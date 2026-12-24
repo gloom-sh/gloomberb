@@ -1,9 +1,10 @@
 /**
  * Seeded manual-lot sync diagnostic.
- * Run with: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last]
+ * Run with: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last] [part of a history's name]
  * Expected data-integrity findings exit 1. Fixture or runtime errors throw.
  */
 import assert from "node:assert/strict";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -240,7 +241,8 @@ class Device {
         },
         saveMemos: (memos) => {
           const memo = memos[COL] as Record<string, unknown> | undefined;
-          const point = memo?.pendingAdoption ? "pending memo" : memo?.adoption ? "applied memo" : "clear memo";
+          const point = memo?.pendingAdoption ? "pending memo" : JSON.stringify(memo ?? null).includes('"sent"') ? "sent memo"
+            : memo?.adoption ? "applied memo" : "clear memo";
           this.boundary?.(point, "before");
           storage.saveMemos!(memos);
           this.boundary?.(point, "after");
@@ -248,6 +250,11 @@ class Device {
         save: (payloads) => {
           this.boundary?.("baseline", "before");
           storage.save(payloads);
+          this.boundary?.("baseline", "after");
+        },
+        saveWithMemos: (payloads, memos) => {
+          this.boundary?.("baseline", "before");
+          storage.saveWithMemos!(payloads, memos);
           this.boundary?.("baseline", "after");
         },
       },
@@ -297,6 +304,29 @@ class Device {
     next.set(row.metadata.ticker, row);
     this.state = appReducer(this.state, { type: "SET_TICKERS", tickers: next });
     return this.repository.saveTicker(row);
+  }
+
+  /** The stored row as text, or with `text` in its place. */
+  storedRow(symbol: string, text?: string): string | undefined {
+    const db = new Database(this.dbPath);
+    try {
+      if (text !== undefined) db.query("UPDATE tickers SET metadata = ? WHERE symbol = ?").run(text, symbol);
+      return db.query<{ metadata: string }, [string]>("SELECT metadata FROM tickers WHERE symbol = ?").get(symbol)?.metadata;
+    } finally {
+      db.close();
+    }
+  }
+
+  async removeRow(symbol: string): Promise<void> {
+    const next = new Map(this.state.tickers);
+    next.delete(symbol);
+    this.state = appReducer(this.state, { type: "SET_TICKERS", tickers: next });
+    await this.repository.deleteTicker(symbol);
+  }
+
+  /** The app opened with nothing in it: reading its rows failed. */
+  dropView(): void {
+    this.state = appReducer(this.state, { type: "SET_TICKERS", tickers: new Map() });
   }
 
   buy({ symbol, listing: _listing, ...terms }: Trade): Promise<void> {
@@ -1236,7 +1266,7 @@ async function resolveLedger(h: History, device: Device, expected: Ledger): Prom
 const originalNames = Object.keys(histories);
 const boundaries = [
   "cleanup", "config", "pulled baseline", "pending memo", "ack 0", "save FIRST", "ack 1", "save SECOND", "ack 2",
-  "applied memo", "push", "baseline", "clear memo",
+  "applied memo", "sent memo", "push", "baseline",
 ] as const;
 type Interruption = "purchase" | "throw" | "restart";
 
@@ -1268,7 +1298,6 @@ async function interruptPull(h: History, point: string, action: Interruption): P
   let savedConfig = stored(h.a.state.config);
   let fired = false;
   let pushAccepted = false;
-  let savedBaseline = false;
   let edit: Promise<void> | undefined;
   const stop = new Error("simulated interruption");
   setConfigStoreHost({
@@ -1283,8 +1312,6 @@ async function interruptPull(h: History, point: string, action: Interruption): P
     if (boundary === "push" && phase === "after") pushAccepted = true;
     // What a pull brought to the settings is recorded before the push has a baseline of its own.
     const name = boundary === "baseline" && !pushAccepted ? "pulled baseline" : boundary;
-    if (name === "baseline" && phase === "after") savedBaseline = true;
-    if (name === "clear memo" && !savedBaseline) return;
     if (fired || point !== name || phase !== (action === "throw" ? "before" : "after")) return;
     fired = true;
     if (action === "purchase") {
@@ -1568,9 +1595,230 @@ histories["both sides correct identical bond copies differently"] = async (h) =>
   return h.settle({ first: unit, second: points });
 };
 
+type Damage = "none" | "damaged row" | "failed load";
+const SEQUENCES = 6;
+const STEPS = 18;
+
+/** One purchase, with every set of terms it has had, the latest last. */
+interface Acquisition { versions: Trade[]; sold: boolean }
+
+/**
+ * Trades, faults, restarts and repairs in an order the seed picks. Every purchase has terms of its own, so the book of
+ * acquisitions says what each holding must end as. A review is answered as that book has it, by hand where no choice
+ * fits; then every device and the cloud must hold it, and no lot may be asked about that only one device ever traded.
+ */
+async function generatedOrder(h: History, sequence: number, damage: Damage): Promise<string[]> {
+  let state = (Math.imul(h.seed, 0x9e3779b1) ^ Math.imul(sequence + 1, 0x85ebca6b) ^ Math.imul(damage.charCodeAt(0), 0xc2b2ae35)) >>> 0;
+  // The same draws at every step, whatever came of the last: one seed is one order on every version of the app.
+  const draw = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), state | 1);
+    t = (t + Math.imul(t ^ (t >>> 7), t | 61)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const keyed = (lot: Trade) => { const { symbol, listing: _listing, ...terms } = lot; return lotKey(symbol, terms); };
+  const latest = ({ versions }: Acquisition) => versions.at(-1)!;
+  const book: Acquisition[] = [{ versions: [h.shared.initial!], sold: false }];
+  // Entered once more after a review: nothing tells it from a second purchase, which Keep both is there for.
+  const typedIn = new Set<string>();
+  let terms = 100;
+  const newLot = (symbol: string) => trade(terms += 1, { symbol, avgCost: terms / 4 });
+  const log: string[] = [];
+  const errors: string[] = [];
+  const traders = new Set<Device>();
+  let unanswered = false;
+  const damaged = new Map<Device, string | null>();
+
+  await h.agree(h.shared);
+  await h.a.sync();
+  const saveLots = (device: Device, symbol: string, lots: Trade[]) => {
+    const row = stored(device.state.tickers.get(symbol) ?? createTestTicker(symbol, symbol, { portfolios: ["main"] }));
+    row.metadata.positions = rows(Object.fromEntries(lots.map((lot, at) => [at, lot])))[0]?.metadata.positions ?? [];
+    return device.saveRow(row);
+  };
+  const lotsOf = (device: Device, symbol: string): Trade[] => (device.state.tickers.get(symbol)?.metadata.positions ?? [])
+    .map(({ broker: _broker, ...lot }) => ({ ...lot, symbol }));
+  /** The lots `device` holds as the book has them now: what its user can sell or correct. */
+  const current = (device: Device, symbol: string) => {
+    const held = new Set(lotsOf(device, symbol).map(keyed));
+    return book.filter((entry) => !entry.sold && held.has(keyed(latest(entry))) && !typedIn.has(keyed(latest(entry))));
+  };
+  const answer = async (device: Device): Promise<void> => {
+    const review = device.controller.getManualLotConflict();
+    if (!review) return;
+    if (traders.size < 2 && !unanswered && damage === "none") errors.push("asked about lots only one device traded");
+    const choices: Record<string, ManualLotConflictChoice> = {};
+    const byHand: Array<[symbol: string, lots: Trade[]]> = [];
+    for (const scope of review.scopes) {
+      const [here, there] = [scope.localLots, scope.cloudLots].map((lots) => new Set(lots.map((lot) => lotKey(scope.ticker, lot))));
+      const target = book.flatMap((entry) => {
+        const versions = entry.versions.filter(({ symbol }) => symbol === scope.ticker).reverse();
+        // One that nobody disputes stays as both have it: the change is still on its way.
+        const seen = (!entry.sold && versions.find((lot) => keyed(lot) === keyed(latest(entry)) && (here!.has(keyed(lot)) || there!.has(keyed(lot)))))
+          || versions.find((lot) => here!.has(keyed(lot)) && there!.has(keyed(lot)))
+          || (!entry.sold && versions.find((lot) => here!.has(keyed(lot)) || there!.has(keyed(lot))));
+        return seen ? [seen] : [];
+      });
+      const both = scope.resultLots["keep-both"]?.map((lot) => lotKey(scope.ticker, lot)).filter((lot) => !typedIn.has(lot)) ?? [];
+      if (new Set(both).size !== both.length || book.some(({ versions }) => versions.filter((lot) => both.includes(keyed(lot))).length > 1)) {
+        errors.push("Keep both would double a lot");
+      }
+      const wanted = show(target.map(keyed).sort());
+      const fits = scope.choices.find((choice) => show(scope.resultLots[choice]!.map((lot) => lotKey(scope.ticker, lot)).sort()) === wanted);
+      choices[scope.id] = fits ?? "keep-local";
+      if (!fits) byHand.push([scope.ticker, target]);
+    }
+    const result = await device.controller.resolveManualLotConflict(review.id, choices);
+    // The cloud can have moved on: the next sync asks again.
+    if (!result.ok) return;
+    h.resolvedReviews++;
+    for (const [symbol, lots] of byHand) {
+      const held = new Set(lotsOf(device, symbol).map(keyed));
+      for (const lot of lots.map(keyed)) if (!held.has(lot)) typedIn.add(lot);
+      await saveLots(device, symbol, lots);
+    }
+  };
+  const fail = (device: Device, phase: "before" | "after") => {
+    device.boundary = (name, at) => { if (name === "push" && at === phase) throw new Error("connection lost"); };
+  };
+  const repair = async (device: Device) => {
+    const text = damaged.get(device);
+    if (text) device.storedRow(SYMBOL, text);
+    damaged.delete(device);
+    await device.restart();
+  };
+
+  for (let step = 0; step < STEPS; step++) {
+    const [who, what, which, how, row] = [draw(), draw(), draw(), draw(), draw()];
+    const device = who < 0.62 ? h.a : h.b;
+    const symbol = row < 0.7 ? SYMBOL : "TWO";
+    const blind = damaged.get(device) === null || (symbol === SYMBOL && damaged.has(device));
+    const trades = async (kind: string, act: () => Promise<void>) => {
+      log.push(`${device.name} ${kind}`);
+      traders.add(device);
+      await act();
+    };
+    const sync = async (kind: string) => {
+      log.push(`${device.name} ${kind}`);
+      await device.sync();
+      device.boundary = undefined;
+      device.afterSave = undefined;
+      if (how < 0.6) await answer(device);
+    };
+    if (what < 0.14 && !blind) {
+      const lot = newLot(symbol);
+      await trades(`buys ${lot.shares}`, () => saveLots(device, symbol, [...lotsOf(device, symbol), lot]));
+      book.push({ versions: [lot], sold: false });
+    } else if (what < 0.26 && !blind) {
+      const held = current(device, symbol);
+      const entry = held[Math.floor(which * held.length)];
+      if (!entry) continue;
+      const gone = keyed(latest(entry));
+      const next = how < 0.3 ? { ...newLot(symbol), shares: latest(entry).shares } : null;
+      await trades(`${next ? "corrects" : "sells"} ${latest(entry).shares}`, () => (
+        !next && how > 0.9 && lotsOf(device, symbol).length === 1 ? device.removeRow(symbol)
+          : saveLots(device, symbol, lotsOf(device, symbol).flatMap((lot) => (keyed(lot) !== gone ? [lot] : next ? [next] : [])))));
+      if (next) entry.versions.push(next);
+      else entry.sold = true;
+    } else if (what < 0.34) {
+      log.push(`${device.name} files another ticker`);
+      await device.saveRow(createTestTicker(`SIDE${step}`, `SIDE${step}`, { portfolios: ["main"] }));
+    } else if (what < 0.52) await sync("syncs");
+    else if (what < 0.61) {
+      fail(device, "before");
+      await sync("push does not land");
+    } else if (what < 0.72) {
+      unanswered = true;
+      fail(device, "after");
+      await sync("push gets no answer");
+      if (which < 0.4) await device.restart();
+    } else if (what < 0.8) {
+      // Killed at any of the writes a sync makes, before or after it.
+      unanswered = true;
+      let writes = Math.floor(which * 30);
+      const stop = new Error("stopped");
+      device.boundary = () => {
+        if (writes-- !== 0) return;
+        device.controller.clearRuntime();
+        throw stop;
+      };
+      await sync("stops while it syncs").catch((error: unknown) => { if (error !== stop) throw error; });
+      device.boundary = undefined;
+      await device.restart();
+    } else if (what < 0.83) {
+      device.failNextPull = true;
+      await sync("cannot pull");
+      device.failNextPull = false;
+    } else if (what < 0.9 && !blind) {
+      const lot = newLot(symbol);
+      let bought = false;
+      device.afterSave = async () => {
+        bought = true;
+        await trades(`buys ${lot.shares} while a pull is saved`, () => saveLots(device, symbol, [...lotsOf(device, symbol), lot]));
+      };
+      if (which < 0.5) fail(device, "before");
+      await sync("syncs, buying meanwhile");
+      if (bought) book.push({ versions: [lot], sold: false });
+    } else if (what < 0.95 || damage === "none") {
+      log.push(`${device.name} restarts`);
+      await device.restart();
+      if (damaged.get(device) === null) damaged.delete(device);
+    } else if (blind) {
+      log.push(`${device.name} is put right`);
+      await repair(device);
+    } else {
+      log.push(`${device.name} has a ${damage}`);
+      if (damage === "failed load") {
+        await device.restart();
+        device.dropView();
+        damaged.set(device, null);
+      } else if (device.state.tickers.has(SYMBOL)) {
+        const text = device.storedRow(SYMBOL)!;
+        device.storedRow(SYMBOL, text.slice(0, Math.floor(text.length * which)));
+        damaged.set(device, text);
+        await device.restart();
+      }
+    }
+  }
+  for (const device of [h.a, h.b]) if (damaged.has(device)) await repair(device);
+  for (let round = 0; round < 6; round++) {
+    for (const device of [h.a, h.b]) {
+      await device.sync();
+      await answer(device);
+    }
+  }
+  const expected = Object.fromEntries(book.flatMap((entry, at) => (entry.sold ? [] : [[at, latest(entry)]])));
+  errors.push(...await h.settle(expected, (portfolio) => portfolio === "main"));
+  if (!errors.length) return [];
+  // Which way it went wrong, for a run on another version to be compared with.
+  const held = [...lotsOf(h.a, SYMBOL), ...lotsOf(h.a, "TWO")].map(keyed);
+  const wrong = new Set(book.flatMap((entry) => {
+    const copies = held.filter((lot) => entry.versions.some((version) => keyed(version) === lot)).length;
+    return entry.sold ? (copies ? ["returned"] : []) : copies === 0 ? ["lost"] : copies > 1 ? ["doubled"] : held.includes(keyed(latest(entry))) ? [] : ["reverted"];
+  }));
+  console.log(`generated ${damage} seed=${h.seed} order=${sequence}: ${[...wrong].join(", ") || "unsettled"}`);
+  return [...new Set(errors), log.join("; ")];
+}
+
+for (const damage of ["none", "damaged row", "failed load"] as const) {
+  histories[`generated order, ${damage === "none" ? "no damage" : damage}`] = async (h) => {
+    const errors: string[] = [];
+    for (let sequence = 0; sequence < SEQUENCES; sequence++) {
+      const run = new History(mkdtempSync(join(h.dir, "order-")), h.seed);
+      try {
+        errors.push(...await generatedOrder(run, sequence, damage));
+        h.resolvedReviews += run.resolvedReviews;
+      } finally {
+        run.close();
+      }
+    }
+    return errors;
+  };
+}
+
 const requested = Bun.argv.slice(2);
 const range = /^([1-9]\d{0,8})(?:\.\.([1-9]\d{0,8}))?$/.exec(requested[0] ?? `1..${DEFAULT_SEEDS}`);
-assert(requested.length <= 1 && range, "usage: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last]");
+assert(requested.length <= 2 && range, "usage: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last] [part of a history's name]");
 const first = Number(range[1]);
 const last = Number(range[2] ?? range[1]);
 assert(last >= first && last - first < 1000, "use an ascending range of at most 1000 seeds");
@@ -1586,7 +1834,7 @@ let activeHistory = "";
 let failures = 0;
 let resolvedReviews = 0;
 try {
-  for (const [name, replay] of Object.entries(histories)) {
+  for (const [name, replay] of Object.entries(histories).filter(([name]) => name.includes(requested[1] ?? ""))) {
     activeHistory = name;
     const failingSeeds: number[] = [];
     let example: string[] = [];
@@ -1618,5 +1866,6 @@ try {
 } finally {
   rmSync(home, { recursive: true, force: true });
 }
-console.log(`${failures}/${seeds.length * Object.keys(histories).length} histories failed (${resolvedReviews} review resolutions converged)`);
+const ran = Object.keys(histories).filter((name) => name.includes(requested[1] ?? "")).length;
+console.log(`${failures}/${seeds.length * ran} histories failed (${resolvedReviews} review resolutions converged)`);
 process.exitCode = failures ? 1 : 0;
