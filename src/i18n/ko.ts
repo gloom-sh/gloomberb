@@ -1441,6 +1441,7 @@ export const ko: Record<string, string> = {
   "Continue without an account": "계정 없이 계속하기",
   "Could not create your account.": "계정을 만들지 못했습니다.",
   "Could not sign you in.": "로그인하지 못했습니다.",
+  "Gloom did not answer. Check your connection and try again.": "Gloom이 응답하지 않습니다. 연결을 확인하고 다시 시도하세요.",
   "Create free account": "무료 계정 만들기",
   "Create your free Gloom Cloud account": "무료 Gloom Cloud 계정 만들기",
   "Create your free account": "무료 계정 생성",

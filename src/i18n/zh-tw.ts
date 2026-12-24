@@ -1450,6 +1450,7 @@ export const zhTW: Record<string, string> = {
   "Continue without an account": "不建立帳戶繼續",
   "Could not create your account.": "無法建立帳戶。",
   "Could not sign you in.": "無法登入。",
+  "Gloom did not answer. Check your connection and try again.": "Gloom 沒有回應。請檢查網路連線後再試一次。",
   "Create free account": "建立免費帳戶",
   "Create your free Gloom Cloud account": "建立你的免費 Gloom 雲端帳戶",
   "Create your free account": "建立你的免費帳戶",

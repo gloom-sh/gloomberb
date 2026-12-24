@@ -5890,6 +5890,7 @@ export const zhCN: Record<string, string> = {
   "Continue without an account": "不创建账户继续",
   "Could not create your account.": "无法创建账户。",
   "Could not sign you in.": "无法登录。",
+  "Gloom did not answer. Check your connection and try again.": "Gloom 没有响应。请检查网络连接后重试。",
   "Create free account": "创建免费账户",
   "Create your free Gloom Cloud account": "创建你的免费 Gloom 云账户",
   "Create your free account": "创建你的免费账户",

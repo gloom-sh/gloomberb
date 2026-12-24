@@ -1441,6 +1441,7 @@ export const ja: Record<string, string> = {
   "Continue without an account": "アカウントなしで続ける",
   "Could not create your account.": "アカウントを作成できませんでした。",
   "Could not sign you in.": "ログインできませんでした。",
+  "Gloom did not answer. Check your connection and try again.": "Gloom から応答がありません。接続を確認して、もう一度お試しください。",
   "Create free account": "無料アカウントを作成",
   "Create your free Gloom Cloud account": "無料の Gloom Cloud アカウントを作成",
   "Create your free account": "無料アカウントの作成",
