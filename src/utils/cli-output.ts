@@ -343,7 +343,11 @@ function padDisplay(text: string, width: number, align: CliAlign = "left"): stri
   return `${text}${" ".repeat(padding)}`;
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// The web app loads this module too, and Firefox before 125 has no Segmenter, where text is cut between code points.
+const { Segmenter } = Intl;
+const graphemes: { segment(text: string): Iterable<{ segment: string }> } = Segmenter
+  ? new Segmenter(undefined, { granularity: "grapheme" })
+  : { segment: (text) => Array.from(text, (segment) => ({ segment })) };
 
 /** Cuts text to `width` cells, ending in an ellipsis, without breaking escape codes or emoji. */
 function truncateDisplay(text: string, width: number): string {
