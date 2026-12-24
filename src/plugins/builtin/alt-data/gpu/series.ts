@@ -10,11 +10,14 @@ const BASE = { frequency: "daily", group: "Alternative data" } as const;
 const TAGS = ["GPU", "rental", "compute", "cloud"];
 
 const both = ["on-demand", "spot"], onDemand = ["on-demand"];
-/** The index's main lines by GPU and form factor. The pane's Index tab lists every one the server publishes. */
+/** Every index line the server publishes, by GPU and form factor, in the pane's order. */
 const INDEX_GPUS: readonly (readonly [name: string, id: string, markets: readonly string[]])[] = [
   ["H100 SXM", "h100:sxm", both], ["H100 PCIe", "h100:pcie", onDemand], ["H200 SXM", "h200:sxm", both], ["B200 SXM", "b200:sxm", both],
   ["B300 SXM", "b300:sxm", both], ["GB200 NVL72", "gb200:nvl72", onDemand], ["A100 SXM", "a100:sxm", both], ["A100 PCIe", "a100:pcie", onDemand],
   ["MI300X OAM", "mi300x:oam", onDemand], ["L40S PCIe", "l40s:pcie", both], ["RTX PRO 6000 PCIe", "rtx-pro-6000:pcie", both],
+  ["GH200", "gh200", onDemand], ["L40 PCIe", "l40:pcie", onDemand], ["A40 PCIe", "a40:pcie", onDemand], ["A10 PCIe", "a10:pcie", onDemand],
+  ["L4 PCIe", "l4:pcie", onDemand], ["V100", "v100", onDemand], ["A6000 PCIe", "a6000:pcie", onDemand], ["RTX 3090", "rtx-3090:pcie", onDemand],
+  ["RTX 4090", "rtx-4090:pcie", onDemand], ["RTX 5090", "rtx-5090:pcie", onDemand], ["RTX 6000 Ada", "rtx-6000:pcie", onDemand],
 ];
 const marketText = (market: string) => market === "spot" ? "spot" : "on demand";
 
