@@ -19,8 +19,7 @@ export class UnreadRows {
     while (hasPendingTickerWrites(repository)) await settleTickerWrites(repository);
     const { symbols, unread } = await repository.storedTickers();
     const inApp = new Set([...held()].map(keyOf));
-    const keys = [...unread, ...symbols].map(keyOf);
-    return new UnreadRows(new Set(keys.filter((key, at) => at < unread.length || !inApp.has(key))));
+    return new UnreadRows(new Set([...Object.keys(unread).map(keyOf), ...symbols.map(keyOf).filter((key) => !inApp.has(key))]));
   }
 
   get size(): number {

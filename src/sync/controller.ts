@@ -427,7 +427,7 @@ export class CloudSyncController {
         const archive = accountId === null ? null : store.archive(accountId);
         const { config } = runtime.getState();
         const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), refilling) : archive;
-        const workspace = await installAccountWorkspace(config, opening, runtime.tickerRepository);
+        const workspace = await installAccountWorkspace(config, opening, runtime.tickerRepository, store.setAside);
         replaced = true;
         clearSyncedProfileAnalytics();
         runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
@@ -944,10 +944,10 @@ export class CloudSyncController {
       progress: runtime.baselineStore?.adoptionProgress,
       unread: this.unread,
     });
-    if (!record) return () => {};
-    memo.set(record);
-    await runtime.baselineStore?.flushMemos?.();
-    return () => { if (memo.get() === record) memo.set(before); };
+    if (record) memo.set(record);
+    // With nothing new to record too: an earlier push may have stopped here, its record in memory alone.
+    if (record || Object.keys(before ?? {}).length > 0) await runtime.baselineStore?.flushMemos?.();
+    return () => { if (record && memo.get() === record) memo.set(before); };
   }
 
   /** Reads what a pull that a closed app cut short had saved, before an edit made since can hide it. */
@@ -1541,6 +1541,8 @@ export class CloudSyncController {
       Object.entries(snapshot.contributors).map(([id, contributor]) => [id, contributor.payload]),
     );
     let memoUpdates: Record<string, unknown> | null = null;
+    let stored: Record<string, unknown> | null | undefined;
+    if (this.unread.size > 0 && !this.unsaved) this.historyReadable(() => { stored = runtime.baselineStore?.load(); });
     for (const entry of commit.contributors) {
       const id = entry.contributor.id;
       const retry = commit.attempts.get(id)?.retry;
@@ -1553,6 +1555,7 @@ export class CloudSyncController {
         previousBaselinePayload: commit.prevBaseline?.[id] ?? null,
         memo: commit.memos[id] ?? null,
         attempt: commit.attempts.get(id),
+        storedBaselinePayload: stored?.[id],
         matchedRevision,
       });
       if (!committed) continue;

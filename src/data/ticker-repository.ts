@@ -10,7 +10,7 @@ import {
   runTickerWrite,
   tickerAlreadyExists,
   listingEditConflict,
-  unreadableTicker,
+  UnreadableTickerError,
   type StoredTickerKeys,
   type TickerSaveExpectation,
 } from "./ticker-writes";
@@ -21,12 +21,13 @@ function parseTickerMetadata(json: string): TickerMetadata {
   return readStoredTicker(JSON.parse(json));
 }
 
-export function requireReadable(symbol: string, read: () => unknown): void {
+export function isReadable(read: () => unknown): boolean {
   try {
     read();
+    return true;
   } catch {
-    // Intentional ignore: loading the row has logged why.
-    throw unreadableTicker(symbol);
+    // Intentional ignore: loading the row logs why.
+    return false;
   }
 }
 
@@ -112,7 +113,10 @@ export class TickerRepository {
   /** Asks the database, so a row that a read left out, or a read that failed, is not taken for a deletion. */
   async storedTickers(): Promise<StoredTickerKeys> {
     const symbols = this.tickers.symbols();
-    return { symbols, unread: symbols.filter((symbol) => !this.copies.has(symbol) && !this.writing(symbol)) };
+    return { symbols, unread: Object.fromEntries(symbols.flatMap((symbol) => {
+      const stored = this.copies.has(symbol) || this.writing(symbol) ? null : this.tickers.get(symbol);
+      return stored === null || isReadable(() => parseTickerMetadata(stored)) ? [] : [[symbol, stored]];
+    })) };
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
@@ -171,10 +175,15 @@ export class TickerRepository {
     });
   }
 
-  /** Saves several tickers in one write. */
-  saveTickers(tickers: readonly TickerRecord[]): Promise<void> {
+  /**
+   * Saves several tickers in one write. One whose stored row cannot be read is left out, and reported once the others
+   * are saved; rows that move lots between them go `together` or not at all.
+   */
+  saveTickers(tickers: readonly TickerRecord[], { together = false } = {}): Promise<void> {
     return runTickerWrite(this, tickers.map((ticker) => ticker.metadata.ticker), () => {
-      this.tickers.saveResolved(tickers.map((ticker) => this.rowToSave(ticker.metadata)));
+      const leftOut = new Set<string>();
+      this.tickers.saveResolved(tickers.map((ticker) => this.rowToSave(ticker.metadata, together ? undefined : leftOut)));
+      if (leftOut.size > 0) throw new UnreadableTickerError(leftOut);
     });
   }
 
@@ -228,7 +237,7 @@ export class TickerRepository {
    * it was built on (`copies`, as it stands then): - no copy: a row this program has not read, written as it is, but
    * never over one it cannot read; - the stored row is gone: another program deleted it since, and it stays deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or reads that one row anew (`loadTicker`); - the stored row is the copy, or this very row: written as it is; - otherwise another program changed it, and that change is folded in.
    */
-  private rowToSave(metadata: TickerMetadata): ResolvedTickerRow {
+  private rowToSave(metadata: TickerMetadata, leftOut?: Set<string>): ResolvedTickerRow {
     const symbol = metadata.ticker;
     const mine = serializeJson(metadata);
     return {
@@ -236,7 +245,11 @@ export class TickerRepository {
       preview: metadata,
       resolve: (stored) => {
         const base = this.copies.get(symbol);
-        if (base === undefined && stored !== null) requireReadable(symbol, () => parseTickerMetadata(stored));
+        if (base === undefined && stored !== null && !isReadable(() => parseTickerMetadata(stored))) {
+          if (!leftOut) throw new UnreadableTickerError([symbol]);
+          leftOut.add(symbol);
+          return null;
+        }
         return mergeTickerRow(metadata, base, stored);
       },
       landed: (written) => {

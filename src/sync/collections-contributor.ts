@@ -303,8 +303,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       throw error;
     }
   },
-  commitBaseline: (payload, { previousBaselinePayload, memo, attempt, matchedRevision }) => (
-    commitCollectionsBaseline(payload, previousBaselinePayload, memo, { unread: attempt?.unread, matchedRevision })
+  commitBaseline: (payload, { previousBaselinePayload, storedBaselinePayload, memo, attempt, matchedRevision }) => (
+    commitCollectionsBaseline(payload, previousBaselinePayload, memo, { unread: attempt?.unread, stored: storedBaselinePayload, matchedRevision })
   ),
 };
 

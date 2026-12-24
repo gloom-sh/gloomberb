@@ -8,13 +8,14 @@ import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-
 import { isRecord } from "../utils/guards";
 import { sameProfileJson } from "./profile-merge";
 import { serializeJson } from "./sqlite/json";
-import { mergeTickerRow, requireReadable } from "./ticker-repository";
+import { isReadable, mergeTickerRow } from "./ticker-repository";
 import {
   hasPendingTickerWrite,
   readTickerSnapshot,
   runTickerWrite,
   tickerAlreadyExists,
   listingEditConflict,
+  UnreadableTickerError,
   type StoredTickerKeys,
   type TickerSaveExpectation,
 } from "./ticker-writes";
@@ -116,8 +117,10 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
 
   /** Every row's key, one this tab could not read included. */
   async storedTickers(): Promise<StoredTickerKeys> {
-    const symbols = Object.keys(this.data.readLatest());
-    return { symbols, unread: symbols.filter((symbol) => !this.copies.has(symbol) && !hasPendingTickerWrite(this, symbol)) };
+    const rows = Object.entries(this.data.readLatest());
+    return { symbols: rows.map(([symbol]) => symbol), unread: Object.fromEntries(rows.flatMap(([symbol, stored]) => (
+      this.copies.has(symbol) || hasPendingTickerWrite(this, symbol) || isReadable(() => readStoredTicker(stored)) ? [] : [[symbol, serializeJson(stored)]]
+    ))) };
   }
 
   /** Whether a load finds the rows as a whole, however many: a new browser has none yet. */
@@ -194,7 +197,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
     const { metadata } = ticker;
     const rows = this.data.readLatest();
     const [base, stored] = [this.copies.get(symbol), Object.hasOwn(rows, symbol) ? rows[symbol] : undefined];
-    if (base === undefined && stored !== undefined) requireReadable(symbol, () => readStoredTicker(stored));
+    if (base === undefined && stored !== undefined && !isReadable(() => readStoredTicker(stored))) throw new UnreadableTickerError([symbol]);
     this.saved.add(ticker);
     const row = mergeRow(metadata, base, stored);
     if (!row) return;

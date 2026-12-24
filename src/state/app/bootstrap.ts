@@ -242,7 +242,7 @@ export async function initializeAppState({
 
   let tickers = await measurePerfAsync("startup.load-tickers", () => tickerRepository.loadAllTickers());
   // Rows that are stored and could not be read. Nothing is filled in or merged around them as if they were not there.
-  const unread = (await tickerRepository.storedTickers?.())?.unread ?? [];
+  const unread = Object.keys((await tickerRepository.storedTickers?.())?.unread ?? {});
   startupLog.info("tickers loaded", { count: tickers.length, unread: unread.length });
 
   // A collection's rows under a vendor's suffixed key (GARAN.IS) merge into their listing's row (GARAN:BIST).

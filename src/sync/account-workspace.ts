@@ -30,6 +30,8 @@ export interface AccountWorkspaceStore {
   archive(accountId: string): AccountWorkspace | null;
   begin(to: string | null, outgoing?: { accountId: string; workspace: AccountWorkspace }): Promise<void>;
   finish(accountId: string | null, history: WorkspaceHistory): Promise<void>;
+  /** Keeps what is stored for listings that cannot be read, beside the workspaces, as those are replaced. */
+  setAside(listings: Record<string, string>): Promise<void>;
 }
 
 export function isAccountWorkspaceBlocked(store: AccountWorkspaceStore, accountId: string | null): boolean {
@@ -45,6 +47,7 @@ export async function installAccountWorkspace(
   config: AppConfig,
   workspace: AccountWorkspace | null,
   repository: AppTickerRepositoryPort,
+  setAside: AccountWorkspaceStore["setAside"],
 ): Promise<{ config: AppConfig; tickers: Map<string, TickerRecord> }> {
   const defaults = createDefaultConfig(config.dataDir);
   const next = materializeDetachedLayouts({
@@ -55,14 +58,16 @@ export async function installAccountWorkspace(
   const tickers = new Map((workspace?.tickers ?? []).map((ticker) => [ticker.metadata.ticker, ticker]));
   await settleTickerWrites(repository);
   const saveConfig = () => saveConfigImmediately(next, { replaceWorkspace: true });
+  // One nobody can read would keep this account's own from being saved. The other's comes back from its cloud copy.
+  const unread = (await repository.storedTickers?.())?.unread ?? {};
+  if (Object.keys(unread).length > 0) await setAside(unread);
   if (repository.replaceAll) {
     await repository.replaceAll([...tickers.values()], saveConfig);
   } else {
     for (const ticker of await repository.loadAllTickers()) {
       if (!tickers.has(ticker.metadata.ticker)) await repository.deleteTicker(ticker.metadata.ticker);
     }
-    // One nobody can read would keep this account's own from being saved. The other's comes back from its cloud copy.
-    for (const symbol of (await repository.storedTickers?.())?.unread ?? []) await repository.deleteTicker(symbol);
+    for (const symbol of Object.keys(unread)) await repository.deleteTicker(symbol);
     for (const ticker of tickers.values()) await repository.saveTicker(ticker);
     await saveConfig();
   }

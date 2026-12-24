@@ -7108,6 +7108,16 @@ function createManualLotSyncHarness() {
         }
       },
       forgetMemos() { createSyncBaselineStore(persistence.pluginState).saveMemos!({}); },
+      setAside: () => persistence.pluginState.get("core.sync", "unreadable-listings")?.value,
+      /** The next `count` writes that have to be on disk at once are refused, as while another program holds the database. */
+      refuseStrictWrites(count: number) {
+        const { pluginState } = persistence;
+        const save = pluginState.setManyStrict.bind(pluginState);
+        pluginState.setManyStrict = (entries) => {
+          if (count-- > 0) throw new Error("database is locked");
+          save(entries);
+        };
+      },
       /** The app is killed before the write of its sync history after the next `count`. */
       stopAtHistoryWrite(count: number) {
         const { pluginState } = persistence;
@@ -8742,6 +8752,26 @@ test.each([
   }
 });
 
+test("no push goes out before the lots in it are on disk, however often that is refused", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  try {
+    await a.setTickers([extraRow(extraLot("main", 1))]);
+    await a.sync();
+    const { revision } = env;
+    await a.saveRow(extraRow(extraLot("main", 1), extraLot("main", 2)));
+    a.refuseStrictWrites(2);
+    for (const _ of [1, 2]) {
+      await a.sync();
+      expect([a.controller.getStatus().phase, env.revision]).toEqual(["error", revision]);
+    }
+    await a.sync();
+    expect([a.controller.getStatus().phase, env.revision]).toEqual(["synced", revision + 1]);
+  } finally {
+    a.close();
+  }
+});
+
 test.each(["kept", "lost"])("Keep both never doubles a lot this device already sent (its record is %s)", async (record) => {
   const env = createManualLotSyncHarness();
   const a = env.makeDevice("a");
@@ -8872,6 +8902,7 @@ test("a row that cannot be read as its account signs out comes back with the acc
     await a.restart();
     await switchTo("two");
     expect([a.state.tickers.size, a.storedRow("LOT")]).toEqual([0, undefined]);
+    expect(a.setAside()).toEqual({ LOT: ["{"] });
     await switchTo("one");
     await b.sync();
     await a.sync();

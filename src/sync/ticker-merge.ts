@@ -229,15 +229,17 @@ export function commitCollectionsBaseline(
   acceptedPayload: unknown,
   previousBaselinePayload: unknown,
   rawMemo: unknown,
-  { unread, matchedRevision }: { unread?: UnreadRows; matchedRevision?: number | null } = {},
+  { unread, stored, matchedRevision }: { unread?: UnreadRows; stored?: unknown; matchedRevision?: number | null } = {},
 ): { baselinePayload?: unknown; memo?: Record<string, unknown> } | undefined {
   if (!isRecord(acceptedPayload)) return undefined;
   // A row this device could not read went out as the cloud had it, which it has yet to take: once read, it is behind,
   // not edited.
   const heldBack = unread?.size && Array.isArray(acceptedPayload.tickers) ? unread : undefined;
+  // One that another tab saved, and this one has yet to read, was synced there: that is on record in storage alone.
+  const heldBaseline = lastSyncedTickersById(stored) ? stored : previousBaselinePayload;
   if (heldBack) {
     const isUnread = (row: unknown) => isRecord(row) && typeof row.ticker === "string" && heldBack.has(row.ticker);
-    const before = recordOrNull(previousBaselinePayload)?.tickers;
+    const before = recordOrNull(heldBaseline)?.tickers;
     acceptedPayload = {
       ...acceptedPayload,
       tickers: [...(acceptedPayload.tickers as unknown[]).filter((row) => !isUnread(row)), ...(Array.isArray(before) ? before.filter(isUnread) : [])],
@@ -249,6 +251,7 @@ export function commitCollectionsBaseline(
   const { nativeLots: priorNative } = readCollectionsMemo(rawMemo, prevBaselineDigest);
   const priorBaselineNative = baselineNativeLotsFromPayload(previousBaselinePayload);
   const prevBaselineTickers = lastSyncedTickersById(previousBaselinePayload);
+  const heldBaselineNative = heldBack && baselineNativeLotsFromPayload(heldBaseline);
   const committedNative: Record<string, Record<string, number>> = {};
 
   for (const ticker of [...acceptedTickers.keys()].sort()) {
@@ -256,13 +259,14 @@ export function commitCollectionsBaseline(
     if (!Array.isArray(acceptedRaw.positions)) continue;
     const acceptedLots = countLotFingerprints(normalizeStoredPositions(acceptedRaw.positions));
     const acceptedReceipts = countAllReceipts(readMergedLots(acceptedRaw.mergedLots));
-    const prevRaw = prevBaselineTickers?.get(ticker);
+    const isHeld = heldBack?.has(ticker) === true;
+    const prevRaw = isHeld ? acceptedRaw : prevBaselineTickers?.get(ticker);
     const prevLots = prevRaw && Array.isArray(prevRaw.positions)
       ? countLotFingerprints(normalizeStoredPositions(prevRaw.positions))
       : new Map<string, number>();
     const prevReceipts = prevRaw ? countAllReceipts(readMergedLots(prevRaw.mergedLots)) : new Map<string, number>();
     const pendingMap = priorNative.get(ticker);
-    const prevCommittedMap = priorBaselineNative.get(ticker);
+    const prevCommittedMap = (isHeld ? heldBaselineNative : priorBaselineNative)?.get(ticker);
 
     const kept: Record<string, number> = {};
     for (const lot of [...acceptedLots.keys()].sort()) {

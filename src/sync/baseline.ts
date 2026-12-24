@@ -11,6 +11,7 @@ const PROGRESS_KEY = "collections-adoption-progress";
 const CLIENT_KEY = "client";
 const ACCOUNT_KEY = "account";
 const WORKSPACE_TRANSITION_KEY = "workspace-transition";
+const SET_ASIDE_KEY = "unreadable-listings";
 const archiveKey = (accountId: string) => `workspace:${accountId}`;
 
 /** The saved rows are gone as a whole, or can no longer be read, which sold nothing: this device takes the cloud's anew. */
@@ -52,6 +53,12 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
       // Claiming a legacy workspace in place keeps its existing progress.
       ...(load(WORKSPACE_TRANSITION_KEY) && { [PROGRESS_KEY]: adoptionProgress ?? null }),
     }),
+    setAside: (listings) => {
+      const kept = load<Record<string, string[]>>(SET_ASIDE_KEY) ?? {};
+      return save({ [SET_ASIDE_KEY]: { ...kept, ...Object.fromEntries(Object.entries(listings).map(([symbol, stored]) => (
+        [symbol, [...new Set([...kept[symbol] ?? [], stored])]]
+      ))) } });
+    },
   };
 }
 

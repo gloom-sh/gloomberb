@@ -1334,11 +1334,61 @@ describe("two tabs of one browser", () => {
     browser.values.clear();
     expect(page.tickers.takeRowsDeletedElsewhere()).toEqual([]);
     await page.tickers.saveTicker(createTestTicker("MSFT"));
-    expect((await page.tickers.storedTickers()).unread).toEqual([]);
+    expect((await page.tickers.storedTickers()).unread).toEqual({});
+  });
+
+  /** `tab` buys a lot in a new listing and syncs it; `sell` sells it on another device. */
+  async function boughtAndSynced(tab: Tab, other?: Tab) {
+    const cloud = createSharedCloud();
+    const theirs = other?.connect(cloud, true);
+    const peer = await new Browser().open();
+    const remote = peer.connect(cloud, true);
+    const row = (...positions: TickerPosition[]) => createTestTicker("LOT", "LOT", { portfolios: ["Manual"], positions });
+    const bought = row(lot("Manual", 7));
+    tab.edit(portfolio("Manual"));
+    await tab.save();
+    const local = tab.connect(cloud, true);
+    await local.poll();
+    await theirs?.poll();
+    tab.dispatch({ type: "UPDATE_TICKER", ticker: bought });
+    await tab.tickers.saveTicker(bought);
+    await local.poll();
+    // Its look at the listings comes after its look at the cloud.
+    await theirs?.poll();
+    expect(other?.state.tickers.has("LOT")).not.toBe(true);
+    for (const { controller } of theirs ? [local, theirs] : [local]) controller.clearRuntime();
+    return {
+      sell: async () => {
+        await remote.poll();
+        expect(peer.state.tickers.get("LOT")?.metadata.positions).toHaveLength(1);
+        peer.dispatch({ type: "UPDATE_TICKER", ticker: row() });
+        await remote.poll();
+      },
+      expectSold: async (device: Tab) => {
+        await device.loadRows();
+        const sync = device.connect(cloud, true);
+        await sync.poll();
+        await remote.poll();
+        expect(sync.controller.getStatus().phase).toBe("synced");
+        expect(sync.controller.getManualLotConflict()).toBeNull();
+        for (const { state } of [device, peer]) expect(state.tickers.get("LOT")?.metadata.positions ?? []).toEqual([]);
+      },
+    };
+  }
+
+  test("a lot another tab bought and synced, sold elsewhere before this tab read it, stays sold", async () => {
+    const browser = new Browser();
+    const first = await browser.open();
+    const second = await browser.open();
+    const { sell, expectSold } = await boughtAndSynced(second, first);
+    browser.closeAll();
+    await sell();
+    await expectSold(await browser.open());
   });
 
   test("what is saved while a hidden tab waits for its turn to switch goes with the old account", async () => {
     const { browser, first, second } = await signedIn("a");
+    const { sell, expectSold } = await boughtAndSynced(second);
     const page = globalThis.document;
     globalThis.document = { hidden: true } as Document;
     try {
@@ -1357,7 +1407,23 @@ describe("two tabs of one browser", () => {
     expect({ owner: fresh.owner, lists: ids(fresh.config.watchlists), symbols: await symbols(fresh) }).toEqual({ owner: "b", lists: [], symbols: [] });
     await fresh.switchTo("a");
     expect(ids(fresh.config.watchlists)).toEqual(expect.arrayContaining(["theirs", "own", "theirs too"]));
-    expect(await symbols(fresh)).toEqual(["AAPL", "MSFT"]);
+    expect(await symbols(fresh)).toEqual(["AAPL", "LOT", "MSFT"]);
+    // The switching tab never read that listing: its history comes back with it all the same.
+    await sell();
+    await expectSold(fresh);
+  });
+
+  test("a listing nobody can read is kept aside as another account's workspace takes its place", async () => {
+    const { browser } = await signedIn("a");
+    browser.closeAll();
+    const key = [...browser.values.keys()].find((name) => name.startsWith(BROWSER_STORAGE_KEYS.tickers))!;
+    browser.values.set(key, JSON.stringify({ ...JSON.parse(browser.values.get(key)!), AAPL: { positions: 5 } }));
+    const page = await browser.open();
+    for (const account of ["b", "a"]) {
+      await page.switchTo(account);
+      expect(await symbols(page)).toEqual([]);
+      expect(page.persistence.pluginState.get("core.sync", "unreadable-listings")?.value).toEqual({ AAPL: ['{"positions":5}'] });
+    }
   });
 
   test("what an older release deletes or resets stays gone", async () => {

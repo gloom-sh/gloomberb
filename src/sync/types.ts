@@ -89,6 +89,8 @@ interface SyncCommitBaselineContext {
   /** This contributor's device-local memo at the time the pushed snapshot was assembled, or null if absent. */
   memo: unknown;
   attempt?: SyncAttempt;
+  /** The baseline in storage, which another tab or program on this profile may have saved since this one read it. */
+  storedBaselinePayload?: unknown;
   /** The cloud revision `payload` was found to match; absent when the cloud has just accepted it. */
   matchedRevision?: number | null;
 }
