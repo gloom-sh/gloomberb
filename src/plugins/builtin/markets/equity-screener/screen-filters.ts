@@ -1,7 +1,6 @@
 import { tf } from "../../../../i18n";
 import { screenText } from "./labels";
 import {
-  ATTENTION_FIELDS,
   BUYBACK_FIELDS,
   DIVIDEND_FIELDS,
   GRADE_FIELDS,
@@ -495,7 +494,7 @@ const GRADE_QUALITY_FIELDS = new Set<string>([...GRADE_FIELDS, ...SCORE_FIELDS, 
 const TECHNICAL_GROUP_FIELDS = new Set<string>([...TECHNICAL_FIELDS, "return1WPercent", "return1MPercent", "return3MPercent", "returnYtdPercent", "return1YPercent", "totalReturn1YPercent", "fromHigh52WPercent", "rsRating"]);
 const VOL_OPTIONS_FIELDS = new Set<string>([...VOLATILITY_FIELDS, ...OPTION_VOLATILITY_FIELDS]);
 const OWNERSHIP_RESEARCH_FIELDS = new Set<string>([...OWNERSHIP_FIELDS, ...RESEARCH_FIELDS, ...SOCIAL_FIELDS, "shortInterestShares", "shortInterestChangePercent", "daysToCover", "insiderPurchases90d", "insiderSales90d", "institutionalHolders", "institutionalNewHolders", "institutionalExits"]);
-const KPI_ALT_FIELDS = new Set<string>([...KPI_FIELDS, ...HIRING_APP_FIELDS, ...ATTENTION_FIELDS]);
+const KPI_ALT_FIELDS = new Set<string>([...KPI_FIELDS, ...HIRING_APP_FIELDS]);
 
 const FIELD_GROUP_ORDER = [
   "Universe & Identity",

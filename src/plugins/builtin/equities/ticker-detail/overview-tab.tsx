@@ -6,7 +6,6 @@ import type { NewsPreview } from "../../markets/news/overview-headlines";
 import { CompanyInsight } from "./overview/company-insight";
 import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
-import { TrendingSummary } from "../../alt-data/attention/trending";
 import { formatFeePercent, fundFactOverviewFields } from "../../filings/sec/fund-facts";
 import { fundFactsKey } from "../../filings/sec/fund-abroad";
 import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
@@ -1106,8 +1105,6 @@ function ResolvedOverviewTab({
             </PaneLinkMenu>
           </Box>
         )}
-
-        <TrendingSummary symbol={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)} onOpen={onOpenFunction ? () => onOpenFunction({ name: "Research attention", templateId: "attention-pane" }) : undefined} />
 
         {/* Description — last, collapsed */}
         {!companyHeader && description && (

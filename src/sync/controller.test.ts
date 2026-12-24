@@ -16,7 +16,7 @@ import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
-import { createBlankLayout, createDefaultConfig, createPaneInstance } from "../types/config";
+import { createBlankLayout, createDefaultConfig, createPaneInstance, type DockLayoutNode, type LayoutConfig } from "../types/config";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import {
   __syncContributorInternalsForTests,
@@ -25,6 +25,7 @@ import {
   watchlistOrdersSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
+import { untouchedStarter } from "./starter-layouts";
 import { createLandingViewKeeper, noteSyncDispatch, subscribeWorkspaceSwapped } from "../app/runtime/landing-view";
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
@@ -2325,6 +2326,18 @@ test("a legacy setup Home with a floating market gauge does not replace the acco
   fresh.restart({ ...config, layout: home.layout, layouts: [home, ...config.layouts.slice(1)] });
   await fresh.sync("startup");
   expect(arrangements(cloud.config()!)).toEqual(expected);
+});
+
+test("the default Home from before Gloom Trending was removed still counts as untouched", () => {
+  const { layout } = createDefaultConfig("");
+  const trending = { instanceId: "attention-trending:home", paneId: "attention-trending", binding: { kind: "none" as const } };
+  const root = layout.dockRoot as Extract<DockLayoutNode, { kind: "split" }>;
+  const old: LayoutConfig = { ...layout, instances: [trending, ...layout.instances], dockRoot: { ...root, second: {
+    kind: "split", axis: "vertical", ratio: 0.76, first: root.second, second: { kind: "pane", instanceId: trending.instanceId },
+  } } };
+  expect(untouchedStarter({ name: "Home", layout: old, paneState: {} })).toBe(true);
+  expect(untouchedStarter({ name: "Desk", layout: old, paneState: {} })).toBe(false);
+  expect(untouchedStarter({ name: "Home", layout: { ...old, instances: old.instances.slice(1) }, paneState: {} })).toBe(false);
 });
 
 function setCollections(device: Device, name: string) {

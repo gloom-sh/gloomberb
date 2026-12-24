@@ -146,7 +146,7 @@ describe("retired plugins in disabledPlugins", () => {
   test("a saved workspace from before the splits loads as it was", () => {
     const paneIds = [
       "ticker-research", "options", "holders", "sec", "credit-documents", "earnings-ripple", "supply-chain", "seasonality",
-      "econ-calendar", "cds", "earnings-calendar", "world-venue-map", "correlation", "attention",
+      "econ-calendar", "cds", "earnings-calendar", "world-venue-map", "correlation", "gpu",
     ];
     const instances = paneIds.map((paneId) => createPaneInstance(paneId, {
       instanceId: `${paneId}:main`,
@@ -160,7 +160,7 @@ describe("retired plugins in disabledPlugins", () => {
       "earnings-ripple:main": { pluginState: { "ticker-research": { tab: "suppliers" } } },
       "cds:main": { pluginState: { macro: { "cds:tenor": "10y" } } },
       "world-venue-map:main": { pluginState: { "market-overview": { layer: "ships" } } },
-      "attention:main": { pluginState: { "market-overview": { "attention:tab": "countries" } } },
+      "gpu:main": { pluginState: { "market-overview": { model: "H100" } } },
     };
     const pluginConfig = {
       "ticker-research": { priceLevels: { AAPL: [200] } },

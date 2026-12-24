@@ -64,7 +64,7 @@ export const STARTER_PACKS: readonly StarterPack[] = [
   {
     id: "alt-data-quant",
     name: "Alt data & quant",
-    tagline: "Supply chains, hiring, attention, ownership and correlations.",
+    tagline: "Supply chains, hiring, ownership and correlations.",
     plugins: ["ticker-core", "alt-data", "quant", "ownership", "screeners"],
   },
 ];

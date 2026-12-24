@@ -3044,11 +3044,11 @@
      "rows": [
       [
        "Free",
-       "Quotes delayed 15 minutes, news delayed 12 hours, sync, chat and the AI command bar"
+       "Quotes delayed 15 minutes, news delayed 12 hours, sync, chat, the AI command bar and delayed [MCP tools](/docs/mcp)"
       ],
       [
        "Plus",
-       "Live US and HKEX stocks and ETFs, US options and indices, news, X and selected [MCP tools](/docs/mcp)"
+       "Live US and HKEX stocks and ETFs, US options and indices, news, X and more [MCP tools](/docs/mcp)"
       ],
       [
        "Pro",
@@ -5399,7 +5399,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`market.search`, `market.quotes`, `market.history`, `market.screener`, `market.options_chain`, `market.options_flow`, `market.short_interest`, `market.stock_funds`, `market.attention`"
+     "text": "`market.search`, `market.quotes`, `market.history`, `market.screener`, `market.options_chain`, `market.options_flow`, `market.short_interest`, `market.stock_funds`"
     },
     {
      "type": "heading",

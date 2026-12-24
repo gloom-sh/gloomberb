@@ -1100,7 +1100,9 @@ describe("saved layouts", () => {
       setLanguage("zh-CN");
       const config = createDefaultConfig("/tmp/gloomberb-labels");
       const home = config.layouts[0]!;
-      const legacy = { name: home.name, layout: home.layout };
+      // The Home that shipped before tabs were marked also had Gloom Trending.
+      const legacy = { name: home.name, layout: { ...home.layout, instances: [...home.layout.instances,
+        createPaneInstance("attention-trending", { instanceId: "attention-trending:home", binding: { kind: "none" } })] } };
       expect(layoutDisplayName(legacy, config.layouts)).not.toBe(home.name);
       expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() }, config.layouts)).toBe(home.name);
       expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" }, config.layouts)).not.toBe("Options");

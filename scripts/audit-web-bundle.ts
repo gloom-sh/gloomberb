@@ -62,7 +62,7 @@ for (const path of outputFiles) {
   if (NATIVE_OR_FORK.test(content)) failures.push(`${name}: forbidden native or fork code`);
   if (NODE_POLYFILL.test(content)) failures.push(`${name}: bundled Node zlib or crypto polyfill`);
   if (UNSUPPORTED_PROVIDER?.test(content)) failures.push(`${name}: unsupported provider code`);
-  if (name.startsWith("assets/share/") && /\/telemetry\/(?:attention|errors|usage)/.test(content)) {
+  if (name.startsWith("assets/share/") && /\/telemetry\/(?:errors|usage)/.test(content)) {
     failures.push(`${name}: authenticated telemetry client in a public share bundle`);
   }
   if (name.endsWith(".html")) {
