@@ -478,9 +478,9 @@ describe("calendar history fetched copies", () => {
     expect(outdated(bars("2026-09-17T00:00:00Z", "2026-09-18T00:00:00Z"), "2026-09-22T21:00:00Z", "2026-09-23T12:00:00Z", { exchange: "" })).toBe(false);
     // The feed labels BSE bars at the 09:15 IST open, the previous New York date.
     expect(outdated(bars("2026-09-21T03:45:00Z", "2026-09-22T03:45:00Z"), "2026-09-22T21:00:00Z", "2026-09-23T02:00:00Z", { exchange: "" })).toBe(false);
-    // The JSE is closed for Heritage Day on Fri 24 Sep 2027, a year whose closures it has not published:
+    // The JSE is closed for Heritage Day on Mon 25 Sep 2028, a year whose closures it has not published:
     // one refetch after each weekday open and close, the holiday's included.
-    expect(polls(bars("2027-09-21T00:00:00Z", "2027-09-22T00:00:00Z"), "2027-09-22T16:00:00Z", "2027-09-23T00:00:00Z", "2027-09-27T00:00:00Z", "JSE")).toBe(4);
+    expect(polls(bars("2028-09-20T00:00:00Z", "2028-09-21T00:00:00Z"), "2028-09-21T16:00:00Z", "2028-09-22T00:00:00Z", "2028-09-26T00:00:00Z", "JSE")).toBe(4);
     const toWednesday = bars("2026-09-22T00:00:00Z", "2026-09-23T00:00:00Z");
     // In 2026 the JSE's closures are published: Heritage Day (Thu 24 Sep) and election day (Wed 4 Nov) are no missing
     // session, so a copy to the day before is not re-checked until the next session opens (07:00 UTC) and closes.
