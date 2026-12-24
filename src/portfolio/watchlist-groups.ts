@@ -78,7 +78,8 @@ function withGroups(config: AppConfig, watchlistId: string, groups: readonly Wat
 /**
  * Puts `symbols` (tickers' keys) in the list's group `group` names, matched in
  * any case, taking each out of any other group of the list; a new group goes
- * last. `null` takes them out of their group. `moved` names the symbols whose
+ * last. `null` takes them out of their group. In a list the user put in order
+ * they come after the rows already there. `moved` names the symbols whose
  * group changed, and `group` is the name they are under now; the config comes
  * back as it was when none moved.
  */
@@ -100,7 +101,9 @@ export function setWatchlistGroup(
     if (existing) existing.symbols.push(...moving);
     else next.push({ name: target, symbols: [...moving] });
   }
-  return { config: withGroups(config, watchlistId, next), group: target, moved: moving };
+  const { order } = watchlist;
+  const placed = order ? setWatchlistOrder(config, watchlistId, [...order.filter((key) => !moving.includes(key)), ...order.filter((key) => moving.includes(key))]) : config;
+  return { config: withGroups(placed, watchlistId, next), group: target, moved: moving };
 }
 
 /** The list's groups and order without `symbols`, tickers that left the list: one added back later starts in no group, at the end. */

@@ -55,7 +55,7 @@ const GROUPS_HELP = {
 const ORDER_HELP = {
   title: "Order",
   lines: [
-    "A watchlist's tickers are alphabetical until you move one: move --before, --after, --first and --last put symbols where you want them, as dragging a row does in PF, and watchlist show then lists them in that order. A symbol added later goes to the end. In a list with groups a symbol moves inside its own group. reset-order makes the list alphabetical again.",
+    "A watchlist's tickers are alphabetical until you move one: move --before, --after, --first and --last put symbols where you want them, as dragging a row does in PF, and watchlist show then lists them in that order. A symbol added later goes to the end. In a list with groups a symbol moves inside its own group. One moved to another group goes to the end of it. reset-order makes the list alphabetical again.",
   ],
 };
 

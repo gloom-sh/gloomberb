@@ -35,7 +35,7 @@ import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { MISSING_VALUE } from "../utils/format";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
-import { moveWatchlistSymbols, withoutStaleWatchlistSymbols } from "./watchlist-groups";
+import { moveWatchlistSymbols, setWatchlistGroup, withoutStaleWatchlistSymbols } from "./watchlist-groups";
 import { normalizeWatchlistOrder, placeWatchlistRows, setWatchlistOrder } from "./watchlist-order";
 
 test("a watchlist's order keeps keys as they are, moves one row at a time and follows renames and tickers that left", () => {
@@ -57,6 +57,9 @@ test("a watchlist's order keeps keys as they are, moves one row at a time and fo
   expect(orderOf(moveWatchlistSymbols(pair, new Map([["GARAN.IS", "GARAN:BIST"]])))).toEqual(["AAPL", "RSP/SPY", "TSLA", "GARAN:BIST", "MSFT"]);
   const left = rows.map((row) => (row.metadata.ticker === "TSLA" ? createTestTicker("TSLA") : row));
   expect(orderOf(withoutStaleWatchlistSymbols(pair, left))).toEqual(["AAPL", "RSP/SPY", "GARAN.IS", "MSFT"]);
+  // Rows moved to another group come after the ones there, in the order they had; a list without an order gets none.
+  expect(orderOf(setWatchlistGroup(pair, listId, ["TSLA", "AAPL"], "Big").config)).toEqual(["RSP/SPY", "GARAN.IS", "MSFT", "AAPL", "TSLA"]);
+  expect(orderOf(setWatchlistGroup(base, listId, ["TSLA"], "Big").config)).toBeUndefined();
   expect(setWatchlistOrder(pair, listId, null).watchlists).toEqual(base.watchlists);
 });
 
