@@ -5,6 +5,7 @@ import { includedBrokerAccounts } from "../../../brokers/account-choice";
 import { updateKeybindingsConfig } from "../../../app/keybindings/config";
 import { recordCommandBarOpen } from "../../../app/command-bar-intro";
 import { resolveTickerFinancialsQuoteState } from "../../../market-data/quotes/resolution";
+import { withWatchlistOrderFollowing } from "../../../portfolio/watchlist-order";
 import {
   bringFloatingToFront,
   clearTickerBindings,
@@ -77,6 +78,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
   return reduceFullView(state, keepBusyPanes(state, reduceAppAction(state, action), action), action);
 }
 
+/** The tickers and, for the watchlists the user put in order, the places of those that joined or left. */
+function withTickers(state: AppState, tickers: AppState["tickers"]): AppState {
+  return { ...state, tickers, config: withWatchlistOrderFollowing(state.config, state.tickers, tickers) };
+}
+
 function reduceAppAction(state: AppState, action: AppAction): AppState {
   const layoutState = reduceLayoutAction(state, action);
   if (layoutState) return layoutState;
@@ -117,12 +123,12 @@ function reduceAppAction(state: AppState, action: AppAction): AppState {
       return { ...state, config: { ...state.config, starPrompt: action.starPrompt } };
 
     case "SET_TICKERS":
-      return { ...state, tickers: action.tickers };
+      return withTickers(state, action.tickers);
 
     case "UPDATE_TICKER": {
       const tickers = new Map(state.tickers);
       tickers.set(action.ticker.metadata.ticker, action.ticker);
-      return { ...state, tickers };
+      return withTickers(state, tickers);
     }
 
     case "REMOVE_TICKER": {
@@ -143,7 +149,7 @@ function reduceAppAction(state: AppState, action: AppAction): AppState {
         financials,
         paneState,
         recentTickers: state.recentTickers.filter((symbol) => symbol !== action.symbol),
-      }, { ...state.config, layout }, { paneState });
+      }, { ...withTickers(state, tickers).config, layout }, { paneState });
     }
 
     case "SET_FINANCIALS": {

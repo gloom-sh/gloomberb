@@ -3,7 +3,7 @@ import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/tick
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { heldCurrencyUnit, normalizeHeldCurrencyCode } from "../utils/currency-units";
 import { compatibleVenues } from "../utils/portfolio-venue";
-import { moveWatchlistGroupSymbols } from "./watchlist-groups";
+import { moveWatchlistSymbols } from "./watchlist-groups";
 import { portfolioExchange } from "./display-ticker";
 import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../utils/exchanges";
 
@@ -262,7 +262,7 @@ export async function mergeSavedSuffixedListings(
   const merge = mergeSuffixedListings(tickers);
   if (!merge) return null;
   // Target weights and watchlist groups follow their rows to the listing's key.
-  const nextConfig = moveWatchlistGroupSymbols(moveTargetWeights(config, merge.moved), merge.moved);
+  const nextConfig = moveWatchlistSymbols(moveTargetWeights(config, merge.moved), merge.moved);
   if (merge.saves.length === 0 && nextConfig === config) return null;
   if (nextConfig !== config) await save.config(nextConfig);
   if (merge.saves.length > 0) await save.tickers(merge.saves);

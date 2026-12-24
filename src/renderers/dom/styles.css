@@ -1859,6 +1859,22 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
   background: var(--gloom-accent);
 }
 
+/* A row dragged to another place lifts the same way, its line across the
+   gap between two rows (renderers/dom/data-table/row-drag.ts). */
+[data-gloom-role="data-table-row"][data-gloom-dragging="true"] > [data-gloom-role="data-table-cell"] {
+  background-image: linear-gradient(var(--gloom-hover-fill), var(--gloom-hover-fill));
+}
+[data-gloom-role="data-table-row-drop-indicator"] {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform: translateY(-50%);
+  z-index: 1;
+  pointer-events: none;
+  background: var(--gloom-accent);
+}
+
 /* A link is the text around it, underlined (external-link.tsx); the pointer or keyboard focus brightens it. */
 [data-gloom-link="true"] { text-underline-offset: 2px; }
 [data-gloom-link="true"]:is(:hover, :focus-visible) { color: var(--gloom-link-hover) !important; }

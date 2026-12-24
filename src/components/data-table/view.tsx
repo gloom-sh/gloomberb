@@ -1,4 +1,4 @@
-import { matchesNavigationKey, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
+import { matchesNavigationKey, rowMoveStep, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
 import {
   useCallback,
   useEffect,
@@ -23,6 +23,7 @@ import { useDataTableColumnMenuItems } from "./column-menu";
 import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollEnd, tableScrollStep } from "../ui/table-layout";
 import { pageCursorTarget } from "../ui/page-cursor";
 import { useDataTableColumnOrder } from "../ui/data-table/use-column-order";
+import { rowMove, rowSectionAt, withRowMoved } from "../ui/data-table/row-order";
 import {
   TableViewFrame,
   useResetTableScroll,
@@ -190,6 +191,8 @@ export interface DataTableViewProps<
   isColumnSortable?: (column: C) => boolean;
   /** Sets the sort outright. */
   onSortChange?: (columnId: string, direction: "asc" | "desc") => void;
+  /** Offers Clear Sort beside "Sort by…" while a column is sorted. */
+  onClearSort?: () => void;
   onRootKeyDown?: (
     event: DataTableKeyEvent,
     context: DataTableRootKeyContext,
@@ -227,6 +230,7 @@ export function DataTableView<
   sortable,
   isColumnSortable,
   onSortChange,
+  onClearSort,
   onRootKeyDown,
   resetScrollKey,
   revealColumnId,
@@ -262,6 +266,7 @@ export function DataTableView<
     sortDirection: tableProps.sortDirection ?? "asc",
     onHeaderClick: onHeaderClick ?? ignoreHeaderClick,
     onSortChange,
+    onClearSort,
     columnItems,
   });
   const {
@@ -330,9 +335,15 @@ export function DataTableView<
         : tableProps.items.length > 0
           ? 0
           : -1;
+  // The row a key just moved, where it goes and the rows in that order, until the pane gives them so. Then the cursor
+  // is on it at once, not first on the row now where it was.
+  const movedRowRef = useRef<{ key: string; to: number; rows: readonly T[] } | null>(null);
+  const movedRow = movedRowRef.current;
+  const rowMovedTo = movedRow ? tableProps.items[movedRow.to] : undefined;
+  const movedIndex = movedRow && rowMovedTo !== undefined && tableProps.getItemKey(rowMovedTo, movedRow.to) === movedRow.key ? movedRow.to : -1;
   const effectiveSelectedIndex = selection.kind === "none"
     ? -1
-    : isValidCursorIndex(cursorIndex)
+    : movedIndex >= 0 ? movedIndex : isValidCursorIndex(cursorIndex)
       ? cursorIndex!
       : defaultCursorIndex;
   const effectiveSelectedIndexRef = useRef(effectiveSelectedIndex);
@@ -617,6 +628,7 @@ export function DataTableView<
       return;
     }
     effectiveSelectedIndexRef.current = index;
+    movedRowRef.current = null;
     keyboardCursorIndexRef.current = options.commit === "deferred" ? index : null;
     setCursorIndex(index);
     onCursorChange?.(item, index, reason);
@@ -724,6 +736,35 @@ export function DataTableView<
     );
     return true;
   };
+
+  const rowReorder = tableProps.rowReorder;
+  const moveSelectedRow = (step: -1 | 1) => {
+    if (!rowReorder) return;
+    if (rowReorder.onBlocked) {
+      rowReorder.onBlocked();
+      return;
+    }
+    const { getItemKey: keyOf, items } = tableProps;
+    // A burst of steps goes on from its own last one.
+    const moved = movedRowRef.current?.rows.length === items.length ? movedRowRef.current : null;
+    const rows = moved?.rows ?? items;
+    const at = moved?.to ?? effectiveSelectedIndexRef.current;
+    const section = rowSectionAt(rows, at, rowReorder.sectionOf);
+    const to = at + step;
+    if (!section || to < section.start || to >= section.end) return;
+    const move = rowMove(rows, at, to, keyOf);
+    if (!move) return;
+    movedRowRef.current = { key: move[0], to, rows: withRowMoved(rows, at, to) };
+    rowReorder.onMove(...move);
+  };
+  useEffect(() => { movedRowRef.current = null; }, [selectionKey]);
+  // The row is kept in view where it went, and the cursor is on it from here on.
+  useEffect(() => {
+    if (movedIndex < 0) return;
+    requestSelectionScroll(movedIndex);
+    // Not one moved again since these rows were drawn.
+    if (cursorIndex === movedIndex && movedRowRef.current === movedRow) movedRowRef.current = null;
+  }, [cursorIndex, movedIndex, movedRow, requestSelectionScroll]);
 
   const activateSelection = useCallback(() => {
     if (!navigableIndices) {
@@ -978,6 +1019,13 @@ export function DataTableView<
     if (matchesNavigationKey(navigation, "up", event)) {
       stopTableKey(event);
       selectByOffset(-1);
+      return;
+    }
+
+    const rowStep = rowReorder ? rowMoveStep(navigation, event) : 0;
+    if (rowStep) {
+      stopTableKey(event);
+      moveSelectedRow(rowStep);
       return;
     }
 

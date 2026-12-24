@@ -138,4 +138,6 @@ export interface Watchlist {
   teamId?: string;
   /** Sections the user put the list's tickers in, in the order they show; a ticker in none shows under Ungrouped. */
   groups?: WatchlistGroup[];
+  /** The rows' keys in the order the user put them in; a row it does not name shows after them, and a list without one is alphabetical. */
+  order?: string[];
 }

@@ -145,9 +145,10 @@ import {
 import { allocationSummaryRows, CASH_ROW_KEY } from "../allocation-rows";
 import { useTargetWeightActions, type TargetRow } from "./target-weights";
 import { groupIdOfRowKey, groupRowKey } from "../../../../../components/ticker/list-table-view";
-import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { withoutWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
+import { useWatchlistRowOrder } from "./row-order";
 import { useCollectionEarningsMenu } from "./earnings-calendar";
 import { TableExample } from "../../../../../components/ui/table-example";
 
@@ -515,7 +516,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => candidateSort.tickers.map((ticker) => ticker.metadata.ticker),
     [candidateSort],
   );
-  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? objectVersion(collectionName) : 0}`;
+  // A row the reader moved shows in its new place at once.
+  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? objectVersion(collectionName) : 0}|${currentWatchlist?.order?.join(" ") ?? ""}`;
   // Rows getting their first figure (the quotes landing after the rows) take their place at once.
   const orderedSymbols = useThrottledTickerOrder(candidateSymbols, orderResetKey, { valuedSymbols: candidateSort.valued });
   // Keyed on the records, not the re-sorted candidates, so the rows keep their
@@ -897,7 +899,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       // Out of its group too: added back later, it starts in none.
       if (collection.kind === "watchlist") {
         const config = appStateRef.current.config;
-        const next = withoutWatchlistGroupSymbols(config, collection.id, [symbol]);
+        const next = withoutWatchlistSymbols(config, collection.id, [symbol]);
         if (next !== config) {
           dispatch({ type: "SET_CONFIG", config: next });
           scheduleConfigSave(next);
@@ -1000,6 +1002,19 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     enabled: focused && viewMode === "table" && !quickAddFocused,
     onMoved: showMovedRow,
   });
+
+  const clearSort = useCallback(() => setSortPreference({ columnId: null, direction: "asc" }), [setSortPreference]);
+  const rowSections = useMemo(() => tableGroups?.map((group) => group.tickers) ?? [sortedTickers], [sortedTickers, tableGroups]);
+  const { rowMove, rowMenuItems: orderRowMenuItems } = useWatchlistRowOrder({
+    watchlist: currentWatchlist,
+    sections: rowSections,
+    // A sort by a column the table no longer has orders nothing.
+    sorted: columns.some((column) => column.id === activeSort.columnId),
+    onClearSort: clearSort,
+  });
+  const watchlistRowMenuItems = useMemo(() => groupRowMenuItems && orderRowMenuItems
+    ? (ticker: TickerRecord) => [...groupRowMenuItems(ticker), ...orderRowMenuItems(ticker)]
+    : undefined, [groupRowMenuItems, orderRowMenuItems]);
 
   usePaneFooter("portfolio-list", () => ({
     info: [
@@ -1180,7 +1195,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           columnReorder={columnReorder}
           groups={tableGroups}
           onToggleGroup={toggleGroup}
-          rowMenuItems={groupRowMenuItems}
+          rowMove={rowMove}
+          onClearSort={rowMove && clearSort}
+          rowMenuItems={watchlistRowMenuItems}
           rowSummary={rowSummary}
         />
       ) : (

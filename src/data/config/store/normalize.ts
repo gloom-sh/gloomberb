@@ -26,6 +26,7 @@ import { sanitizeSavedPaneState } from "./pane-state";
 import { stripLegacyNewsSnapshots } from "../../news-pane-snapshots";
 import { isRecord } from "../../../utils/guards";
 import { normalizeWatchlistGroups } from "../../../portfolio/watchlist-groups";
+import { normalizeWatchlistOrder } from "../../../portfolio/watchlist-order";
 import { mergeDuplicateCollections } from "../../../portfolio/duplicate-collections";
 import { readExcludedAccounts } from "../../../brokers/account-choice";
 import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portfolio/cash-balances";
@@ -455,10 +456,11 @@ function sanitizeWatchlistEntries(value: unknown, fallback: Watchlist[]): Watchl
       && typeof (entry as Watchlist).id === "string"
       && typeof (entry as Watchlist).name === "string",
     )
-    .map(({ groups, ...entry }) => {
-      // Malformed groups are dropped, and a list left with none has no `groups` at all.
-      const kept = normalizeWatchlistGroups(groups);
-      return kept ? { ...entry, groups: kept } : entry;
+    .map(({ groups, order, ...entry }) => {
+      // Malformed groups and rows are dropped, and a list left with none has no `groups` or `order` at all.
+      const keptGroups = normalizeWatchlistGroups(groups);
+      const keptOrder = normalizeWatchlistOrder(order);
+      return { ...entry, ...(keptGroups ? { groups: keptGroups } : {}), ...(keptOrder ? { order: keptOrder } : {}) };
     });
 }
 

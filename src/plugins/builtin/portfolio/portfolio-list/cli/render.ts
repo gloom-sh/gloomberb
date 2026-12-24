@@ -74,6 +74,7 @@ import { isoDateToday } from "../../../../../utils/calendar-date";
 import type { PriceWindow } from "../../../../../utils/price-window";
 import { showPeriodPnl } from "./period-report";
 import { sectionWatchlistItems, UNGROUPED_LABEL, watchlistGroups } from "../../../../../portfolio/watchlist-groups";
+import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import { DIVIDEND_READ_DEADLINE_MS, incomeGapNote, loadHoldingDividends, portfolioIncome, projectDrip, showsIncomeColumns, type DripYear, type HoldingDividend } from "../income";
 import {
   type CollectionMatch,
@@ -280,9 +281,11 @@ async function showCollectionWithMarketData(
   const id = collection.id;
   const displayName = collection.name;
   const structured = ctx.cliOptions?.format != null && ctx.cliOptions.format !== "text";
-  const filtered = tickers.filter((ticker) =>
+  const watchlist = isPortfolio ? undefined : config.watchlists.find((entry) => entry.id === id);
+  // As PF lists them: a watchlist in the order the user put it in, anything else by symbol.
+  const filtered = orderWatchlistItems(watchlist, tickers.filter((ticker) =>
     isPortfolio ? ticker.metadata.portfolios.includes(id) : ticker.metadata.watchlists.includes(id)
-  ).map(portfolioDisplayTicker);
+  ).map(portfolioDisplayTicker), (ticker) => ticker.metadata.ticker);
   // A portfolio reports in its own currency, as its pane totals; a watchlist in the base currency.
   const currency = resolvePortfolioTotalsCurrency(matchedPortfolio, config.baseCurrency);
   const toBase = createBaseConverter(dataProvider, currency);
@@ -803,7 +806,7 @@ async function showCollectionWithMarketData(
     }
   } else {
     // A list with groups runs group by group, as PF shows it, and each row names its group.
-    const sections = sectionWatchlistItems(watchlistGroups(config.watchlists.find((entry) => entry.id === id)), filtered, (ticker) => ticker.metadata.ticker);
+    const sections = sectionWatchlistItems(watchlistGroups(watchlist), filtered, (ticker) => ticker.metadata.ticker);
     const groupOf = new Map(sections?.flatMap((section) => section.items.map((ticker) => [ticker.metadata.ticker, section.name] as const)));
     const valued = await valueWatchlistRows({ tickers: sections ? sections.flatMap((section) => section.items) : filtered, quotes, dataProvider, currency, toBase });
     const watched = sections ? valued.map((entry) => ({ ...entry, row: { ...entry.row, group: groupOf.get(entry.ticker.metadata.ticker) ?? null } })) : valued;

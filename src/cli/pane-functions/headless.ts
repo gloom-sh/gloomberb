@@ -4,6 +4,7 @@ import { getSharedRegistry } from "../../plugins/registry";
 import { seriesExpression, seriesNamedBy } from "../../series/registry";
 import { findCachedPortfolioAccount } from "../../plugins/builtin/portfolio/portfolio-list/cached-account";
 import { findNamedCollection } from "../../portfolio/collection-name";
+import { orderWatchlistItems } from "../../portfolio/watchlist-order";
 import { readBareListing } from "../listing-arg";
 import { apiClient } from "../../api-client";
 import { resolveSavedInstrument } from "../../tickers/saved-instrument";
@@ -238,7 +239,8 @@ export function createHeadlessPaneContext(
     async resolveWatchlist(id) {
       const watchlist = findNamedCollection(context.config.watchlists, id, { prefix: true });
       if (!watchlist) return null;
-      return (await context.store.loadAllTickers()).filter(row => row.metadata.watchlists.includes(watchlist.id));
+      const rows = (await context.store.loadAllTickers()).filter(row => row.metadata.watchlists.includes(watchlist.id));
+      return orderWatchlistItems(watchlist, rows, (row) => row.metadata.ticker);
     },
     resolveInstrument: (key) => resolveSavedInstrument(key, (saved) => context.store.loadTicker(saved)),
     readDeviceState: <T,>(pluginId: string, key: string) =>

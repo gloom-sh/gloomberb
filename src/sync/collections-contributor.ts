@@ -8,7 +8,7 @@ import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
 import { isMigratableSuffixedAlias, lotFingerprint, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
-import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
+import { moveWatchlistSymbols } from "../portfolio/watchlist-groups";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
 import { parsePublicTickerKey } from "../utils/exchanges";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
@@ -26,7 +26,14 @@ import {
 } from "./analytics-payload";
 import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
-import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
+import {
+  collectWatchlistOrders,
+  PORTFOLIOS_CARRY_OTHER_CASH,
+  sanitizePortfolio,
+  sanitizeWatchlist,
+  WATCHLIST_ORDERS,
+  WATCHLISTS_CARRY_GROUPS,
+} from "./sanitize";
 import {
   applyPreservedReceipts,
   baselineNativeLotsFromPayload,
@@ -69,6 +76,7 @@ export function collectCoreCollectionsPayload(
     watchlists: config.watchlists.map(sanitizeWatchlist),
     // The lists carry their groups, as the config payload's do: a reader can tell a list without them from an older build's.
     [WATCHLISTS_CARRY_GROUPS]: true,
+    [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
     accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts),
     tickers: records,
@@ -241,7 +249,7 @@ function mergePulledSuffixedListings(
     else changed.push(row);
   }
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
-  const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
+  const next = moveWatchlistSymbols(moveTargetWeights(config, merged.moved), merged.moved);
   return { config: next === config ? null : next };
 }
 

@@ -27,14 +27,17 @@ import {
 } from "./layout-merge";
 import { mergePluginConfig, PLUGIN_CONFIG_MERGED_BY_KEY } from "./plugin-config-merge";
 import {
+  collectWatchlistOrders,
   PORTFOLIOS_CARRY_OTHER_CASH,
   sanitizeBrokerInstance,
   sanitizePortfolio,
   sanitizeUnknown,
   sanitizeWatchlist,
+  WATCHLIST_ORDERS,
   WATCHLISTS_CARRY_GROUPS,
   withLocalOtherCash,
   withLocalWatchlistFields,
+  withWatchlistOrders,
 } from "./sanitize";
 
 export function collectCoreConfigPayload(config: AppConfig) {
@@ -47,6 +50,7 @@ export function collectCoreConfigPayload(config: AppConfig) {
     [PORTFOLIOS_CARRY_OTHER_CASH]: true,
     watchlists: config.watchlists.map(sanitizeWatchlist),
     [WATCHLISTS_CARRY_GROUPS]: true,
+    [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     ...collectLayoutPayload(config),
     brokerInstances: config.brokerInstances.map(sanitizeBrokerInstance),
     // This build merges profiles one by one before it pushes, so a profile
@@ -120,8 +124,9 @@ export function mergeConfigPayload(
   }
   const next: AppConfig = { ...config };
   // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
-  const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
-  const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
+  const lastSynced = isRecord(lastSyncedPayload) ? withWatchlistOrders(lastSyncedPayload) : null;
+  const wirePayload = (source: AppConfig) => withWatchlistOrders(collectCoreConfigPayload(source) as Record<string, unknown>);
+  const localPayload = wirePayload(config);
   const matchesLastSynced = (key: string) => {
     if (!lastSynced || !(key in lastSynced)) return true;
     const local = asLoaded(key, localPayload[key]);
@@ -157,7 +162,7 @@ export function mergeConfigPayload(
   const mergeEntries = (key: "portfolios" | "watchlists", pulled: Array<Portfolio | Watchlist>) => {
     const own = localPayload[key] as Array<Portfolio | Watchlist>;
     const synced = lastSynced && key in lastSynced ? asLoaded(key, lastSynced[key]) : null;
-    const started = synced || config === baselineConfig ? own : (collectCoreConfigPayload(baselineConfig) as Record<string, unknown>)[key] as typeof own;
+    const started = synced || config === baselineConfig ? own : wirePayload(baselineConfig)[key] as typeof own;
     const merged = mergeCollections(own, pulled, synced, started, (id) => filedIn.has(id));
     if (!merged) return canApply(key) ? pulled : config[key];
     // One taken as it is here keeps what only this device knows of it.
@@ -174,10 +179,11 @@ export function mergeConfigPayload(
       next.portfolios = mergeDuplicateCollections(mergeLocalBrokerPortfolioIdentity(config.portfolios, portfolios, next.brokerInstances));
     }
   }
-  if (Array.isArray(payload.watchlists)) {
-    // An older build pushes its lists without their groups: they keep the groups they have here.
+  const { watchlists } = withWatchlistOrders(payload, config.watchlists);
+  if (Array.isArray(watchlists)) {
+    // An older build pushes its lists without their groups or order: they keep what they have here.
     next.watchlists = mergeEntries("watchlists", withLocalWatchlistFields(
-      mergeDuplicateCollections(payload.watchlists), config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true,
+      mergeDuplicateCollections(watchlists), config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true,
     )) as Watchlist[];
   }
   assign("disabledSources");

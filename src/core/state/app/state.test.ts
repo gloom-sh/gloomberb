@@ -19,6 +19,27 @@ import { createEmbeddedPaneStore } from "../../../state/app/embedded-pane-store"
 const loadedConfig = (config: AppConfig): AppConfig => normalizeLoadedConfig(JSON.parse(JSON.stringify(config)), config.dataDir).config;
 import { buildBrokerPortfolioId } from "../../../utils/broker-instances";
 import { createTestFinancials } from "../../../test-support/data-provider";
+import { createTestTicker } from "../../../test-support/ticker";
+
+test("a ticker added to a watchlist the user put in order goes to its end, one taken off starts there if it comes back, and other lists stay as they are", () => {
+  const config = createDefaultConfig("/tmp/gloomberb-test");
+  const plain = config.watchlists[0]!;
+  config.watchlists = [plain, { id: "mine", name: "Mine", order: ["MSFT", "AAPL"] }];
+  const listed = (symbol: string, ...watchlists: string[]) => createTestTicker(symbol, symbol, { watchlists });
+  const both = [plain.id, "mine"];
+  let state = createInitialState(config);
+  const launched = state.config;
+  const run = (action: Parameters<typeof appReducer>[1]) => { state = appReducer(state, action); return state.config.watchlists; };
+  // Loading the rows at launch is no change to the list.
+  run({ type: "SET_TICKERS", tickers: new Map(["AAPL", "AMD", "MSFT"].map((symbol) => [symbol, listed(symbol, ...both)])) });
+  expect(state.config).toBe(launched);
+
+  expect(run({ type: "UPDATE_TICKER", ticker: listed("ZM", ...both) })[1]!.order).toEqual(["MSFT", "AAPL", "AMD", "ZM"]);
+  expect(run({ type: "UPDATE_TICKER", ticker: listed("COIN", ...both) })[1]!.order).toEqual(["MSFT", "AAPL", "AMD", "ZM", "COIN"]);
+  expect(run({ type: "UPDATE_TICKER", ticker: listed("MSFT", plain.id) })[1]!.order).toEqual(["AAPL", "AMD", "ZM", "COIN"]);
+  expect(run({ type: "SET_TICKERS", tickers: new Map(state.tickers).set("MSFT", listed("MSFT", ...both)) })[1]!.order).toEqual(["AAPL", "AMD", "ZM", "COIN", "MSFT"]);
+  expect(run({ type: "REMOVE_TICKER", symbol: "ZM" })).toEqual([plain, { id: "mine", name: "Mine", order: ["AAPL", "AMD", "COIN", "MSFT"] }]);
+});
 
 describe("resolveTickerForPane", () => {
   test("uses a portfolio pane cursor for inspector follow panes", () => {

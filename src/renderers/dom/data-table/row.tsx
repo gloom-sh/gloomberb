@@ -260,6 +260,7 @@ function WebDataTableRowInner<
   rowStart,
   rowContextMenuSurface,
   selected,
+  dragged = false,
   selectedTextOverridesCellColor,
 }: {
   /** Only compared by the row memo; see `getRowVersion`. */
@@ -278,7 +279,7 @@ function WebDataTableRowInner<
   onRowContextMenu?: DataTableProps<T, C>["onRowContextMenu"];
   onRowHover?: DataTableProps<T, C>["onRowHover"];
   onRowMouseDown?: DataTableProps<T, C>["onRowMouseDown"];
-  onSelectRow: (item: T, index: number) => void;
+  onSelectRow: (item: T, index: number, event: ReactMouseEvent<HTMLElement>) => void;
   index: number;
   item: T;
   itemKey: string;
@@ -291,6 +292,8 @@ function WebDataTableRowInner<
   rowStart: number;
   rowContextMenuSurface: boolean;
   selected: boolean;
+  /** Being dragged to another place (useWebRowDrag), drawn lifted. */
+  dragged?: boolean;
   selectedTextOverridesCellColor: boolean;
 }) {
   // Each cell's box runs on past its column to where the next cell starts, and the first and last out to the row's
@@ -428,6 +431,7 @@ function WebDataTableRowInner<
       data-gloom-row-report-cells={reportCells.length > 0 ? JSON.stringify(reportCells) : undefined}
       data-gloom-context-menu-surface={rowContextMenuSurface ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
+      data-gloom-dragging={dragged ? "true" : undefined}
       style={{
         ...baseRowStyle,
         backgroundColor: rowBg,
@@ -441,7 +445,7 @@ function WebDataTableRowInner<
           return;
         }
         event.preventDefault();
-        onSelectRow(item, index);
+        onSelectRow(item, index, event);
       }}
       onContextMenu={(event) => {
         focusPane();
@@ -516,7 +520,7 @@ function WebDataTableRowInner<
               }
               event.preventDefault();
               event.stopPropagation();
-              onSelectRow(item, index);
+              onSelectRow(item, index, event);
             }}
             onDoubleClick={(event) => {
               if (cell.onMouseDown) {
