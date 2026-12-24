@@ -32,6 +32,7 @@ import {
   sanitizePortfolio,
   sanitizeUnknown,
   sanitizeWatchlist,
+  WATCHLISTS_CARRY_FORMULAS,
   WATCHLISTS_CARRY_GROUPS,
   withLocalOtherCash,
   withLocalWatchlistFields,
@@ -47,6 +48,7 @@ export function collectCoreConfigPayload(config: AppConfig) {
     [PORTFOLIOS_CARRY_OTHER_CASH]: true,
     watchlists: config.watchlists.map(sanitizeWatchlist),
     [WATCHLISTS_CARRY_GROUPS]: true,
+    [WATCHLISTS_CARRY_FORMULAS]: true,
     ...collectLayoutPayload(config),
     brokerInstances: config.brokerInstances.map(sanitizeBrokerInstance),
     // This build merges profiles one by one before it pushes, so a profile
@@ -175,9 +177,9 @@ export function mergeConfigPayload(
     }
   }
   if (Array.isArray(payload.watchlists)) {
-    // An older build pushes its lists without their groups: they keep the groups they have here.
+    // An older build pushes its lists without their groups or formula rows: they keep the ones they have here.
     next.watchlists = mergeEntries("watchlists", withLocalWatchlistFields(
-      mergeDuplicateCollections(payload.watchlists), config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true,
+      mergeDuplicateCollections(payload.watchlists), config.watchlists, payload,
     )) as Watchlist[];
   }
   assign("disabledSources");

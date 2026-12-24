@@ -1,0 +1,210 @@
+import { headlineQuoteDisplay } from "../column-values";
+import { changeBasisSessionDate, quoteChangeBasis } from "../../market-data/market/change-basis";
+import { getActiveQuoteDisplay, quoteDotMarketState, quoteHeadlineTime } from "../../market-data/market/status";
+import { isQuoteStaleForDisplay } from "../../market-data/quotes/freshness";
+import { baseSecuritySeries } from "../../time-series/base-series";
+import { resolveStudies } from "../../time-series/studies/resolve";
+import type { ChartSpec, ResolvedSeries, TimeSeriesPoint } from "../../time-series/types";
+import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
+import type { WatchlistFormula } from "../../types/ticker";
+import { DAY_MS } from "../../utils/duration";
+import { isFiniteNumber } from "../../utils/guards";
+import { formulaChartSpec, legKey } from "./spec";
+
+/** What a leg's listing has loaded, and for a future what its price counts (`USD / barrel`). */
+export interface FormulaLegData {
+  financials: TickerFinancials | null | undefined;
+  priceUnit?: string | null;
+}
+
+export interface FormulaRowValue {
+  /** Null while a leg has no price that belongs with the others'. */
+  value: number | null;
+  /** The value less the formula at the legs' previous closes; null when they are not of one session. */
+  change: number | null;
+  /** Null too when the previous value is zero or below, where a percent says nothing. */
+  changePercent: number | null;
+  /** The formula's series as the chart resolves it, for its unit and decimals; null when it cannot be computed. */
+  series: ResolvedSeries | null;
+  /** The leg the row is dated by: the one that is closed or stale beside one that trades, else the older. */
+  dated: Quote | null;
+  /** When that leg's price is from. */
+  asOf: number | null;
+  /** The legs do not trade together now: a value is of the older leg's session and is not live. */
+  apart: boolean;
+  /** Why there is no value, or what the chart warns of. */
+  note: string | null;
+}
+
+/** The two days the studies are asked for: they read a formula's values by date, and these are the previous close and now. */
+const PREVIOUS = new Date(Date.UTC(2000, 0, 3));
+const CURRENT = new Date(PREVIOUS.getTime() + DAY_MS);
+
+interface ComputedFormula {
+  points: TimeSeriesPoint[];
+  series: ResolvedSeries | null;
+  error: string | null;
+  warning: string | null;
+}
+
+/** A study's message without the study's name before it, which the row already is. */
+const withoutStudyName = (message: string | undefined) => message?.replace(/^(?:Ratio|Spread|Formula): /, "") ?? null;
+
+/** The formula worked out by the chart's own studies over `points`, each leg's prices by date. */
+function computeFormula(spec: ChartSpec, legs: readonly FormulaLegData[], points: ReadonlyArray<readonly TimeSeriesPoint[]>): ComputedFormula {
+  const base = spec.series.flatMap((series, index) => {
+    const { financials, priceUnit } = legs[index]!;
+    // The leg's unit and currency are read as the chart reads them; its prices are the ones given.
+    const resolved = baseSecuritySeries(series, { ...financials, priceHistory: [] } as unknown as TickerFinancials, index, "1d", undefined, priceUnit);
+    return resolved ? [{ ...resolved, points: [...points[index]!] }] : [];
+  });
+  const { series, errors, warnings } = resolveStudies(base, spec.studies, "1d");
+  const [output] = series;
+  return {
+    points: output?.points ?? [],
+    series: output ?? null,
+    error: withoutStudyName(errors[0]),
+    warning: output && output.points.length > 0 ? withoutStudyName(warnings[0]) : null,
+  };
+}
+
+const point = (date: Date, value: number): TimeSeriesPoint => ({ date, observedAt: date, value }) as TimeSeriesPoint;
+
+interface LegPrice {
+  quote: Quote;
+  /** LAST as the leg's own row shows it, and the close its move is from. */
+  price: number;
+  previous: number | null;
+  /** The exchange's date of the session the price and the move are of. */
+  session: string | null;
+  rolling: boolean;
+}
+
+function legPrice(quote: Quote | null | undefined): LegPrice | null {
+  if (!quote || quote.delisting || !isFiniteNumber(quote.price)) return null;
+  const display = headlineQuoteDisplay(getActiveQuoteDisplay(quote), quote);
+  if (!display || !isFiniteNumber(display.price)) return null;
+  const basis = quoteChangeBasis(quote);
+  return {
+    quote,
+    price: display.price,
+    previous: isFiniteNumber(display.change) ? display.price - display.change : null,
+    session: changeBasisSessionDate(quote),
+    rolling: basis?.kind === "24h",
+  };
+}
+
+/** The date of the close a leg's move is measured from, when the quote says it. */
+function previousCloseDate(quote: Quote): string | null {
+  const basis = quoteChangeBasis(quote);
+  if (basis?.kind === "utc day" && basis.day) return new Date(Date.parse(`${basis.day}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+  return basis && "date" in basis ? basis.date ?? null : null;
+}
+
+const barDay = (bar: PricePoint) => new Date(bar.date).toISOString().slice(0, 10);
+
+/** A leg's price for another leg's session: its own when it is of it, else the close it had by then. */
+function priceOfSession(leg: LegPrice, session: string, history: readonly PricePoint[] | undefined): number | null {
+  if (leg.session === session) return leg.price;
+  if (leg.previous != null && previousCloseDate(leg.quote) === session) return leg.previous;
+  const bar = history?.findLast((entry) => barDay(entry) === session);
+  return isFiniteNumber(bar?.close) ? bar.close : null;
+}
+
+const noValue = (note: string | null, dated: LegPrice | null = null): FormulaRowValue => ({
+  value: null, change: null, changePercent: null, series: null, dated: dated?.quote ?? null,
+  asOf: dated ? quoteHeadlineTime(dated.quote) : null, apart: false, note,
+});
+
+/** The leg the row is dated by. A closed or stale leg beside one that trades says so whichever printed last. */
+function datingLeg(legs: readonly LegPrice[], live: (leg: LegPrice) => boolean): LegPrice {
+  const resting = legs.filter((leg) => !live(leg));
+  const candidates = resting.length > 0 ? resting : legs;
+  return candidates.reduce((older, leg) => (quoteHeadlineTime(leg.quote) < quoteHeadlineTime(older.quote) ? leg : older));
+}
+
+/**
+ * A formula row's value and move, from the quotes its legs already have: the chart's formula at each leg's LAST, and at
+ * each leg's previous close. Legs of different sessions (Tokyo's Friday beside New York's Thursday) are never mixed: the
+ * value is then the formula on the older leg's session, dated by it, with no move.
+ */
+export function formulaRowValue(
+  formula: WatchlistFormula,
+  legs: readonly FormulaLegData[],
+  { now = Date.now(), spec = formulaChartSpec(formula) }: { now?: number; spec?: ChartSpec | null } = {},
+): FormulaRowValue {
+  if (!spec) return noValue("This version cannot read the formula.");
+  const prices = legs.map((leg) => legPrice(leg.financials?.quote));
+  const missing = prices.flatMap((price, index) => (price ? [] : [index]));
+  if (missing.length > 0) {
+    // Nothing answered yet says nothing; a leg with a quote and no price is why the row is blank.
+    const named = missing.filter((index) => legs[index]!.financials?.quote || prices.some(Boolean));
+    return noValue(named.length > 0 ? `No price for ${named.map((index) => legKey(formula.legs[index]!)).join(", ")}.` : null);
+  }
+  const priced = prices as LegPrice[];
+  const live = (leg: LegPrice) => quoteDotMarketState(leg.quote, now) === "REGULAR" && !isQuoteStaleForDisplay(leg.quote, now);
+  const dated = datingLeg(priced, live);
+  const sessions = new Set(priced.map((leg) => leg.session));
+  const together = sessions.size === 1 && !sessions.has(null) && new Set(priced.map((leg) => leg.rolling)).size === 1;
+  const stale = priced.filter((leg) => isQuoteStaleForDisplay(leg.quote, now)).length;
+  const apart = !together || priced.some(live) !== priced.every(live) || (stale > 0 && stale < priced.length);
+
+  let current: Array<number | null> = priced.map((leg) => leg.price);
+  let previous: Array<number | null> = priced.map((leg) => leg.previous);
+  let asOf = Math.min(...priced.map((leg) => quoteHeadlineTime(leg.quote)));
+  if (!together) {
+    const known = priced.every((leg) => leg.session != null) && priced.every((leg) => !leg.rolling);
+    const oldest = known ? priced.reduce((older, leg) => (leg.session! < older.session! ? leg : older)) : null;
+    if (!oldest) return { ...noValue("Its listings' prices are not of one session.", dated), apart: true };
+    current = priced.map((leg, index) => priceOfSession(leg, oldest.session!, legs[index]!.financials?.priceHistory));
+    previous = priced.map(() => null);
+    asOf = quoteHeadlineTime(oldest.quote);
+    if (current.some((price) => price == null)) {
+      return { ...noValue(`Its listings' prices are not of one session: ${[...sessions].sort().join(", ")}.`, oldest), apart: true };
+    }
+    return { ...finish(spec, legs, current as number[], null), dated: oldest.quote, asOf, apart: true };
+  }
+  // One leg gone quiet while another trades: the price stands with its age, a move would not be one.
+  const comparable = !(stale > 0 && stale < priced.length) && previous.every((price) => price != null);
+  return { ...finish(spec, legs, current as number[], comparable ? previous as number[] : null), dated: dated.quote, asOf, apart };
+}
+
+function finish(spec: ChartSpec, legs: readonly FormulaLegData[], current: readonly number[], previous: readonly number[] | null): Pick<FormulaRowValue, "value" | "change" | "changePercent" | "series" | "note"> {
+  const computed = computeFormula(spec, legs, current.map((price, index) => [
+    ...previous ? [point(PREVIOUS, previous[index]!)] : [], point(CURRENT, price),
+  ]));
+  const at = (date: Date) => computed.points.find((entry) => entry.date.getTime() === date.getTime())?.value;
+  const value = at(CURRENT);
+  if (computed.error || !isFiniteNumber(value)) {
+    return { value: null, change: null, changePercent: null, series: null, note: computed.error ?? computed.warning };
+  }
+  const before = previous ? at(PREVIOUS) : null;
+  const change = isFiniteNumber(before) ? value - before : null;
+  return {
+    value,
+    change,
+    changePercent: change != null && before! > 0 ? (change / before!) * 100 : null,
+    series: computed.series,
+    note: computed.warning,
+  };
+}
+
+/** The formula over the legs' daily closes, on the dates every leg has: what the row's sparkline draws. */
+export function formulaHistory(spec: ChartSpec, legs: readonly FormulaLegData[]): PricePoint[] {
+  const points = legs.map(({ financials }) => (financials?.priceHistory ?? []).flatMap((bar) => {
+    const date = new Date(`${barDay(bar)}T00:00:00Z`);
+    return isFiniteNumber(bar.close) ? [point(date, bar.close)] : [];
+  }));
+  if (points.some((leg) => leg.length === 0)) return [];
+  return computeFormula(spec, legs, points).points.flatMap(({ date, value }) => (isFiniteNumber(value) ? [{ date, close: value }] : []));
+}
+
+/** Why the chart would not draw the formula for listings in these currencies, before any is quoted; null when it would. */
+export function formulaUnitError(formula: WatchlistFormula, legs: ReadonlyArray<{ currency?: string; instrumentType?: string; priceUnit?: string | null }>): string | null {
+  const spec = formulaChartSpec(formula);
+  if (!spec) return null;
+  const data = legs.map(({ currency, instrumentType, priceUnit }): FormulaLegData => ({
+    financials: { quote: { currency, instrumentType, price: 1, lastUpdated: 0 } as Quote } as TickerFinancials, priceUnit,
+  }));
+  return computeFormula(spec, data, data.map(() => [point(CURRENT, 1)])).error;
+}

@@ -26,7 +26,7 @@ import {
 } from "./analytics-payload";
 import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
-import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
+import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_FORMULAS, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
   applyPreservedReceipts,
   baselineNativeLotsFromPayload,
@@ -67,8 +67,9 @@ export function collectCoreCollectionsPayload(
     // The portfolios carry their cash in other currencies, as the config payload's do.
     [PORTFOLIOS_CARRY_OTHER_CASH]: true,
     watchlists: config.watchlists.map(sanitizeWatchlist),
-    // The lists carry their groups, as the config payload's do: a reader can tell a list without them from an older build's.
+    // The lists carry their groups and formula rows, as the config payload's do: a reader can tell a list without them from an older build's.
     [WATCHLISTS_CARRY_GROUPS]: true,
+    [WATCHLISTS_CARRY_FORMULAS]: true,
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
     accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts),
     tickers: records,

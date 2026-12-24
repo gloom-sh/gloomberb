@@ -25,6 +25,7 @@ import { encodeBuiltinDisabledPluginIds, expandBuiltinPluginGroups } from "../..
 import { sanitizeSavedPaneState } from "./pane-state";
 import { stripLegacyNewsSnapshots } from "../../news-pane-snapshots";
 import { isRecord } from "../../../utils/guards";
+import { normalizeWatchlistFormulas } from "../../../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../../../portfolio/watchlist-groups";
 import { mergeDuplicateCollections } from "../../../portfolio/duplicate-collections";
 import { readExcludedAccounts } from "../../../brokers/account-choice";
@@ -455,10 +456,11 @@ function sanitizeWatchlistEntries(value: unknown, fallback: Watchlist[]): Watchl
       && typeof (entry as Watchlist).id === "string"
       && typeof (entry as Watchlist).name === "string",
     )
-    .map(({ groups, ...entry }) => {
-      // Malformed groups are dropped, and a list left with none has no `groups` at all.
+    .map(({ groups, formulas, ...entry }) => {
+      // Malformed groups and formula rows are dropped, and a list left with none has no `groups` or `formulas` at all.
       const kept = normalizeWatchlistGroups(groups);
-      return kept ? { ...entry, groups: kept } : entry;
+      const rows = normalizeWatchlistFormulas(formulas);
+      return { ...entry, ...(kept ? { groups: kept } : {}), ...(rows ? { formulas: rows } : {}) };
     });
 }
 

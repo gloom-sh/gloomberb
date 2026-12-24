@@ -1,6 +1,7 @@
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Portfolio, TickerPosition, Watchlist } from "../types/ticker";
 import { isRecord } from "../utils/guards";
+import { normalizeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
 import { portfolioCashBalances, withKeptOtherCash } from "../portfolio/cash-balances";
 
@@ -94,17 +95,24 @@ export function withLocalOtherCash(pulled: unknown[], local: readonly Portfolio[
 /** Set on every payload this build pushes with watchlists: its lists carry their groups, so one without `groups` has none. */
 export const WATCHLISTS_CARRY_GROUPS = "watchlistsCarryGroups";
 
-/** Older builds may know about groups but still omit the origin of a list's name. */
-export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Watchlist[], carriesGroups: boolean): Watchlist[] {
+/** Set on every payload this build pushes with watchlists: its lists carry their formula rows, so one without `formulas` has none. */
+export const WATCHLISTS_CARRY_FORMULAS = "watchlistsCarryFormulas";
+
+/** Older builds may know about groups but still omit a list's formula rows or the origin of its name. */
+export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Watchlist[], payload: Record<string, unknown>): Watchlist[] {
+  const carriesGroups = payload[WATCHLISTS_CARRY_GROUPS] === true;
+  const carriesFormulas = payload[WATCHLISTS_CARRY_FORMULAS] === true;
   const localById = new Map(local.map((list) => [list.id, list]));
   return pulled.map((entry) => {
     const source = localById.get(entry.id);
     if (!source) return entry;
     const groups = !carriesGroups && entry.groups === undefined ? source.groups : undefined;
+    const formulas = !carriesFormulas && entry.formulas === undefined ? source.formulas : undefined;
     const nameIsDefault = entry.nameIsDefault === undefined && entry.name === source.name ? source.nameIsDefault : undefined;
     return {
       ...entry,
       ...(groups ? { groups } : {}),
+      ...(formulas ? { formulas } : {}),
       ...(nameIsDefault !== undefined ? { nameIsDefault } : {}),
     };
   });
@@ -113,6 +121,7 @@ export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Wa
 export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
   // The user's own sections: a pulled list without them would erase them on this device.
   const groups = normalizeWatchlistGroups(watchlist.groups);
+  const formulas = normalizeWatchlistFormulas(watchlist.formulas);
   return {
     id: watchlist.id,
     name: watchlist.name,
@@ -121,6 +130,7 @@ export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
     // A team's list says so: without it a pull reads the copy as personal and the team's refresh adds the list again, once per sync.
     ...(watchlist.teamId ? { teamId: watchlist.teamId } : {}),
     ...(groups ? { groups } : {}),
+    ...(formulas ? { formulas } : {}),
   };
 }
 
