@@ -20,6 +20,8 @@ import { formatDay } from "../../../../components/ui/day-cell";
 import { exactQuantity, sortedVolumeHistory, VOLUME_COLUMNS, volumeChange, volumeHistoryPoints, volumePercent, volumePointStatus, volumeQuantity, volumeRowStatus, type VolumeColumn, type VolumeSort } from "./model";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { formatReaderSeconds } from "../../../../utils/utc-time";
+import { usListingsOnlyNote } from "../../../../utils/sec";
+import { tf } from "../../../../i18n";
 
 const DETAIL_LABEL_WIDTH = 26;
 const rowDate = (row: ShortVolumeObservation) => row.ratioPercent == null ? null : new Date(row.date);
@@ -55,6 +57,10 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
     initialData: () => symbol ? cachedShortVolume(symbol, scope) : null, clearOnError: isAccessDenied,
   });
   const data = resource.data?.payload;
+  // FINRA covers trades in the US: a listing abroad with no US line has a year of "Not reported" days, which say nothing.
+  const unreported = !!data && !data.latest && data.history.every((point) => point.unavailableReason === "not_reported");
+  const uncovered = unreported && ticker
+    ? usListingsOnlyNote("FINRA short volume", ticker.metadata.ticker, ticker.metadata.exchange) : null;
   const identity = `${scope}:${symbol}`;
   const [sort, setSort] = usePluginPaneState<VolumeSort>("short-volume:sort", { column: "date", direction: "desc" });
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("short-volume:selected", null);
@@ -89,14 +95,15 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
   usePaneStatusLinkFooter({ registrationId: "short-volume", focused, loading: resource.loading, error: resource.error,
     url: selected?.sourceUrl ?? data?.source.url ?? null, showOpenHint: true,
     // Its source and newest day when it is not today's.
-    info: data ? reportFooterInfo(shortVolumeHeadless, { sections: [{ title: "", columns: [], rows: data.history.map((point) => ({ date: point.date })) }] }) : [],
+    info: data && !unreported ? reportFooterInfo(shortVolumeHeadless, { sections: [{ title: "", columns: [], rows: data.history.map((point) => ({ date: point.date })) }] }) : [],
     stale: !!data && resource.data?.stale,
   });
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="short-volume-signin" action="view daily short volume" needsVerification={session.needsVerification} />;
   if (!symbol) return <EmptyState title="No ticker selected." message="Select a ticker to view daily short volume." />;
   return <Box flexDirection="column" width={width} height={height}>
     <PaneStatusBody loading={resource.loading && !data} error={!data ? resource.error : null} subject="daily short volume"
-      empty={!resource.loading && !resource.error && !!data && !data.history.length} emptyTitle="Daily short volume is awaiting source history.">
+      empty={!resource.loading && !resource.error && !!data && (unreported || !data.history.length)}
+      emptyTitle={uncovered ?? (unreported && data?.history.length ? tf("FINRA reports no short volume for {ticker}.", { ticker: symbol }) : "Daily short volume is awaiting source history.")}>
       {data ? <DataTableStackView<ShortVolumeObservation, VolumeColumn>
         focused={focused} rootWidth={width} rootHeight={height} emptyStateTitle="No reported daily volume." columns={VOLUME_COLUMNS} items={rows} freezeFirstColumn
         getItemKey={rowKey} renderCell={renderCell} resetScrollKey={identity}

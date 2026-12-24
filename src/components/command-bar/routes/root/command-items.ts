@@ -278,7 +278,7 @@ export function createRootCommandItemBuilder({
     if (!shouldShow(command)) return null;
     const label = smartLabel(command);
     const translated = t(label);
-    const keywords = smartSearchText(command);
+    const keywords = [smartSearchText(command), ...command.keywords ?? []].filter(Boolean).join(" ");
     return {
       id: command.id,
       label,

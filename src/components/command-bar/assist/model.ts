@@ -43,6 +43,9 @@ export interface AssistRowHandlers {
   onAskGloom?: (query: string) => void;
 }
 
+/** The row a signed-out reader gets in the AI's place. */
+export const ASSIST_SIGN_UP_ID = "assist:sign-up";
+
 /** Prefix the assistant pane is reached by, shown in the row's badge column. */
 const ASKG_PREFIX = "ASKG";
 
@@ -198,7 +201,7 @@ export function buildAssistResultItems({
   if (!enabled) {
     // The fallback sign-up offer never takes Enter from a local match.
     const signUp = assistRow({
-      id: "assist:sign-up",
+      id: ASSIST_SIGN_UP_ID,
       label: t("Ask AI · sign up to enable"),
       kind: "action",
       action: onSignUp,

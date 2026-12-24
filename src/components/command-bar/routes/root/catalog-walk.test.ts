@@ -121,18 +121,18 @@ afterAll(() => catalog.destroy());
 
 const context = buildPaneTemplateContext({ config, focusedPaneId: null, activeTicker: null, activeCollectionId: null });
 
-function readQuery(query: string) {
+function readQuery(query: string, activeTicker: string | null = null) {
   const paneTemplates = getAvailablePaneShortcutTemplatesForQuery({
     pluginRegistry: {
       paneTemplates: contributions.paneTemplatesMap,
       getPaneTemplatePluginId: (id: string) => contributions.paneTemplatesMap.owners.get(id),
     } as never,
     disabledPlugins: [],
-    context,
+    context: { ...context, activeTicker },
     query,
   });
   return {
-    intent: parseRootShortcutIntent({ query, commands, pluginCommands, paneTemplates, activeTicker: null }),
+    intent: parseRootShortcutIntent({ query, commands, pluginCommands, paneTemplates, activeTicker }),
     leadingCode: leadingShortcutCode({ query, commands, pluginCommands, paneTemplates: [...contributions.paneTemplatesMap.values()] }),
   };
 }
@@ -224,6 +224,15 @@ describe("the catalog's functions in the command bar", () => {
     }
     expect(runnable).toBeGreaterThan(100);
     expect(collisions).toEqual([]);
+  });
+
+  test("a ticker in focus hides no function that takes two or more: it is the first of them", () => {
+    for (const code of ["CMP", "CORR"]) {
+      const { intent } = readQuery(code, "NVDA");
+      expect(intent).toMatchObject({ kind: "inferred-complete", prefix: code, source: "pane-template" });
+    }
+    expect(readQuery("CMP", "NVDA").intent).toMatchObject({ completionQuery: "CMP NVDA, " });
+    expect(readQuery("GF", "NVDA").intent).toMatchObject({ completionQuery: "GF NVDA" });
   });
 
   test("every function typed with an argument it takes is that function, never left to Ask AI", () => {
