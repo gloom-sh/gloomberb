@@ -1,8 +1,9 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { formatShortDate } from "../../../../utils/datetime-format";
+import { utcDay } from "../../../../utils/day-format";
 import type { DataTableColumn } from "../../../../components";
 import { fitChartTableColumns } from "../../../../components/chart-table";
-import { getTableWidth } from "../../../../components/ui/table-layout";
+import { getTableWidth, keepUnfittedTableColumns } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
 import { compareSortValues, type SortPreference } from "../../../../utils/sort-values";
 import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
@@ -128,10 +129,19 @@ function formatEtClock(utcMs: number): string {
   return `${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`;
 }
 
-/** The ET day, `20 Aug` or with its year (`20 Aug '26`), because the feed carries halts that are years apart. */
-export function formatEtDate(utcMs: number, year = true): string {
+/** The ET day, `20 Aug`, or with its year (`20 Aug 2024`) once that is not this one: the feed carries halts that are years apart. */
+export function formatEtDate(utcMs: number, year = etParts(utcMs).year !== etParts(Date.now()).year): string {
+  return formatShortDate(etMidnight(utcMs), { day: "2-digit", year: year ? "numeric" : false, utc: true });
+}
+
+/** The ET day as an export keeps it, `2026-08-20`. */
+export function etIsoDate(utcMs: number): string {
+  return utcDay(etMidnight(utcMs));
+}
+
+function etMidnight(utcMs: number): number {
   const parts = etParts(utcMs);
-  return formatShortDate(Date.UTC(parts.year, parts.month - 1, parts.day), { day: "2-digit", year: year ? "2-digit" : false, utc: true });
+  return Date.UTC(parts.year, parts.month - 1, parts.day);
 }
 
 export function formatEtTime(utcMs: number | null): string {
@@ -141,7 +151,7 @@ export function formatEtTime(utcMs: number | null): string {
 /** Resumption times usually share the halt's session, so the time alone reads cleanly. */
 export function formatEtResumption(utcMs: number | null, haltedAt: number): string {
   if (utcMs == null) return MISSING_VALUE;
-  const sameDay = formatEtDate(utcMs) === formatEtDate(haltedAt);
+  const sameDay = etMidnight(utcMs) === etMidnight(haltedAt);
   return sameDay ? formatEtClock(utcMs) : `${formatEtDate(utcMs, false)} ${formatEtClock(utcMs).slice(0, 5)}`;
 }
 
@@ -272,10 +282,10 @@ export const DEFAULT_HALT_SORT: HaltSortPreference = { columnId: "halted", direc
 const COMPANY_MIN_WIDTH = 12;
 const REASON_MIN_WIDTH = 14;
 
-/**
- * Every column at its narrowest. CODE is six cells because the table never
- * draws a column narrower than its header plus the sort arrow.
- */
+/** Drawn only on asking (Show All Columns), and in exports: REASON says what CODE stands for, and quoting resumes as the halt starts or as trading does. */
+const EXTRA_COLUMNS: readonly HaltColumnId[] = ["code", "quote"];
+
+/** Every column at its narrowest. */
 const HALT_COLUMNS: readonly HaltColumn[] = [
   { id: "symbol", label: "SYMBOL", width: 8, align: "left" },
   // "Non NASDAQ" and "NYSE Arca" are real feed values, so MKT holds all ten cells.
@@ -283,7 +293,7 @@ const HALT_COLUMNS: readonly HaltColumn[] = [
   { id: "company", label: "COMPANY", width: COMPANY_MIN_WIDTH, align: "left", flexGrow: 1 },
   { id: "code", label: "CODE", width: 6, align: "left", omitWhenSame: true },
   { id: "reason", label: "REASON", width: REASON_MIN_WIDTH, align: "left", flexGrow: 1 },
-  { id: "date", label: "DATE ET", width: 10, align: "left", omitWhenSame: true },
+  { id: "date", label: "DATE ET", width: 11, align: "left", omitWhenSame: true },
   { id: "age", label: "AGE", width: 6, align: "right" },
   { id: "halted", label: "HALT ET", width: 9, align: "left" },
   // Set when quoting and trading resume: a halt still in force has neither, so a list of halts in force has no column for them.
@@ -296,15 +306,14 @@ const HALT_COLUMNS: readonly HaltColumn[] = [
 
 /**
  * What a narrow pane gives up first, so STATUS never scrolls out of view. MKT
- * is only the venue, STATUS already reads QUOTE once quoting resumes, and
- * REASON spells out CODE. Trade resumption, halt time and then the age, which
+ * is only the venue. Trade resumption, halt time and then the age, which
  * the date and halt time also give, go only in the narrowest panes; symbol,
  * reason, halt date, how long it was halted for and status always stay.
  */
-const NARROW_DROP_ORDER: readonly HaltColumnId[] = ["market", "quote", "code", "company", "trade", "halted", "age"];
+const NARROW_DROP_ORDER: readonly HaltColumnId[] = ["market", "company", "trade", "halted", "age"];
 
 export function buildHaltColumns(width: number): HaltColumn[] {
-  const columns = fitChartTableColumns(HALT_COLUMNS, width, NARROW_DROP_ORDER);
+  const columns = keepUnfittedTableColumns(fitChartTableColumns(HALT_COLUMNS.filter((column) => !EXTRA_COLUMNS.includes(column.id)), width, NARROW_DROP_ORDER), HALT_COLUMNS);
   // The two text columns share what is left, the company a little under half.
   const spare = Math.max(0, width - 1 - getTableWidth(columns));
   const hasCompany = columns.some((column) => column.id === "company");

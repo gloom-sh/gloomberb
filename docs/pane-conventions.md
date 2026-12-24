@@ -87,6 +87,8 @@ Only what the reader needs and cannot see elsewhere.
 
 Mark a loading message with `progress: true` so the footer does not jump.
 
+Data warnings go through `usePaneNoticeFooter`. Write each one as a sentence that stands alone: a warning with nothing beside it is read out in the footer, and its tooltip says every one.
+
 ## Lists, tables, charts and tabs
 
 - **Tables:** `DataTableView`, with numbers to the right, sortable headers and `MISSING_VALUE` for gaps.
@@ -111,7 +113,7 @@ What concerns one row is said on that row, not in the footer or a toast. Use `us
 
 ### One date format
 
-A day reads `21 Aug 2026`, or `21 Aug` when the year is obvious: `formatDay`, `dayCell` in a table, `formatDaysInText` in a sentence. Exports keep `2026-08-21`.
+A day reads `21 Aug 2026`, or `21 Aug` when the year is obvious: `formatDay`, `dayCell` in a table, `formatDaysInText` in a sentence. A month on its own reads `Aug '26` (`formatMonthYear`). Exports keep `2026-08-21`.
 
 ### Money
 
@@ -128,6 +130,7 @@ One clock everywhere: the `timezone` setting, or the computer's zone (`readerClo
 | Where | Rule |
 |---|---|
 | Table columns | The header names the zone (`TIME SGT`) through `clockLabel` or `clockHeader`. Cells stay short. |
+| A calendar in UTC (`ECO`) | The reader's clock beside UTC, and the reader's clock alone where only one fits. Exports keep UTC. |
 | A time on its own | Names its zone: `formatReaderStamp`, `formatReaderMoment`, `footerStamp` |
 | Exports | ISO UTC |
 | Exchange tape and intraday charts | The exchange's own clock |

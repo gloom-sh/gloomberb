@@ -24,7 +24,7 @@ import type { MarketNewsItem } from "../../../types/news-source";
 import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
 import type { RendererHost } from "../../../ui/host";
 import { Box, Text } from "../../../ui";
-import { formatExpDate } from "../../../utils/options";
+import { formatExpDay } from "../../../utils/options";
 import { CommandBar } from "../../command-bar/surface";
 import { DataTableStackView } from "../../data-table/stack-view";
 import { DataTableView } from "../../data-table/view";
@@ -294,7 +294,7 @@ test("the pane menu keeps Alt+Down from stepping the focused option chain's expi
   });
   const expiry = () => store.getState().config.layout.instances.find((pane) => pane.instanceId === "nav")?.settings?.expiration;
   const altDown = "\x1b[1;3B";
-  await tui.waitForFrameToContain(formatExpDate(next));
+  await tui.waitForFrameToContain(formatExpDay(next));
   await press(altDown);
   expect(expiry()).toBe(next);
   await press("[");

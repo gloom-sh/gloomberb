@@ -8,7 +8,7 @@ import type { AuctionMarket } from "./hk";
  * the pane-item binding steps the sort column.
  */
 export function auctionViewHints(options: {
-  view?: AuctionView;
+  view?: AuctionView | "upcoming";
   toggleView?: () => void;
   market: AuctionMarket;
   toggleMarket: () => void;
@@ -17,9 +17,9 @@ export function auctionViewHints(options: {
 }): PaneHint[] {
   const { view, toggleView, market, toggleMarket, nextSortKey, cycleSort } = options;
   return [
-    ...(view && toggleView ? [view === "after"
-      ? { id: "view", key: "v", label: " results", title: "Show Results", onPress: toggleView }
-      : { id: "view", key: "v", label: " after", title: "Show After", onPress: toggleView }] : []),
+    ...(view && toggleView ? [view === "results" ? { id: "view", key: "v", label: " after", title: "Show After", onPress: toggleView }
+      : view === "after" ? { id: "view", key: "v", label: " upcoming", title: "Show Upcoming", onPress: toggleView }
+        : { id: "view", key: "v", label: " results", title: "Show Results", onPress: toggleView }] : []),
     market === "hk"
       ? { id: "market", key: "m", label: " US", title: "US Treasury Auctions", onPress: toggleMarket }
       : { id: "market", key: "m", label: " HK", title: "Hong Kong Tenders", onPress: toggleMarket },

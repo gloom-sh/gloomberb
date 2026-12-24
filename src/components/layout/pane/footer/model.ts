@@ -541,6 +541,24 @@ export function paneFooterRow<T extends CombinedPaneFooter>(footer: T, nativePan
   return { ...footer, info: footer.info.filter((segment) => segment.icon !== "clock") };
 }
 
+/** A warning in fewer cells than this says less than its icon does. */
+const WARNING_WORDS_MIN = 14;
+
+/**
+ * A warning with nothing written beside it is read out in the row, in the room its hints leave: a lone ⚠
+ * only says that something is off. Its press still opens every warning whole.
+ */
+export function withWarningWords(info: PaneFooterSegment[], width = Number.POSITIVE_INFINITY): PaneFooterSegment[] {
+  const warning = info.find((segment) => segment.icon === "warning" && segment.notes?.length);
+  if (!warning || info.some((segment) => !segment.icon)) return info;
+  const room = width - infoTextWidth(info) - 1;
+  const [notice] = warning.notes!;
+  const text = displayWidth(notice!) <= room ? notice! : cutAtWord(notice!, room);
+  if (!text || room < WARNING_WORDS_MIN) return info;
+  const at = info.indexOf(warning) + 1;
+  return [...info.slice(0, at), { id: `${warning.id}:words`, title: warning.title, parts: [{ text, tone: "muted" }] }, ...info.slice(at)];
+}
+
 /** Desktop and web: the delay clock of a pane's title bar, the one a press upgrades where a pane has several. */
 export function paneDelayClock(footer: CombinedPaneFooter | null | undefined): PaneFooterSegment | null {
   const clocks = footer?.info.filter((segment) => segment.icon === "clock") ?? [];

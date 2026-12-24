@@ -1,5 +1,5 @@
 import { tf } from "../../../../i18n";
-import { earningsDay, earningsText } from "./display";
+import { earningsBasisNote, earningsDay, earningsText } from "./display";
 import { reportDateLabel } from "../../shared/earnings-report";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CompanyLogoMark } from "../../../../components/company-logo";
@@ -95,8 +95,8 @@ function reportTitle(report: BoardReport): string {
   const when = report.timing ? TIMING_LABEL[report.timing] : "time not set";
   // A listing abroad's figures say their currency (CNY for Tencent), as the table's CCY does.
   const currency = report.currency && report.currency !== "USD" ? ` ${report.currency}` : "";
-  const actual = report.epsActual != null ? `EPS ${epsText(report.epsActual)}${currency} (${earningsText(epsBasisName(report.epsBasis))})` : null;
-  const estimate = report.epsEstimate != null ? `${earningsText("EPS est")} ${epsText(report.epsEstimate)}${currency} (${earningsText(estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null }) ?? "unknown")})` : null;
+  const actual = report.epsActual != null ? `EPS ${epsText(report.epsActual)}${currency}${earningsBasisNote(epsBasisName(report.epsBasis))}` : null;
+  const estimate = report.epsEstimate != null ? `${earningsText("EPS est")} ${epsText(report.epsEstimate)}${currency}${earningsBasisNote(estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null }))}` : null;
   const figures = [actual, estimate, report.epsSurprise != null ? signedPercent(report.epsSurprise) : null].filter(Boolean).join(", ");
   return [`${report.symbol} · ${report.name}`, earningsText(when), reportDateLabel(report, earningsText), figures].filter(Boolean).join(" · ");
 }

@@ -39,7 +39,7 @@ export function searchingCallsTitle(ticker: string): string {
 }
 
 export function formatCallDate(value: string | null): string {
-  return formatShortDate(value, { day: "2-digit", year: "2-digit", fallback: MISSING_VALUE });
+  return formatShortDate(value, { day: "2-digit", fallback: MISSING_VALUE });
 }
 
 export function formatDuration(seconds: number | null): string {

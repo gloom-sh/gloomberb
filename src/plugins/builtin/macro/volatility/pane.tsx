@@ -36,7 +36,7 @@ const INDEX_LEVEL_REFRESH_MS = 15_000;
 const TABS = [{ value: "curve", label: "Curve" }, { value: "history", label: "History" }, { value: "board", label: "Cross-asset" }];
 const BOARD_COLUMNS: DataTableColumn[] = [
   { id: "id", label: "Index", width: 8, align: "left" },
-  { id: "label", label: "Name", width: 17, align: "left" },
+  { id: "label", label: "Covers", width: 17, align: "left" },
   { id: "value", label: "Level", width: 9, align: "right" },
   { id: "change1d", label: "1D pts", width: 9, align: "right" },
   { id: "change1dPercent", label: "1D %", width: 9, align: "right" },
@@ -44,10 +44,12 @@ const BOARD_COLUMNS: DataTableColumn[] = [
   // The footer dates the selected index; indexes from different sessions bring the column back.
   { id: "date", label: "As of", width: 12, align: "left", omitWhenSame: true },
 ];
+const MEASURES = new Map<string, string>(VOLATILITY_INDICES.flatMap((definition) => "measures" in definition ? [[definition.id, definition.measures]] : []));
+/** What an index covers ("Nasdaq 100", "S&P 500 30 days"), never its code again. */
+const boardName = (row: Pick<VolatilityBoardRow, "id" | "label">) => MEASURES.get(row.id) ?? row.label;
 /**
- * What a narrow board gives up before its dates: the name (the selected row's
- * name is under the table, and VVIX, SKEW and MOVE repeat their index), then
- * the change in points beside the change in percent, then the percentile.
+ * What a narrow board gives up before its dates: what an index covers (the
+ * selected row's is under the table), then the change in points beside the change in percent, then the percentile.
  */
 const BOARD_DROP_ORDER = ["label", "change1d", "percentile1y"];
 export const fitBoardColumns = (width: number) => dropColumnsToFit(BOARD_COLUMNS, width - 1, BOARD_DROP_ORDER);
@@ -254,7 +256,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
             // A row with a note under the table when selected says so on its symbol.
             ? { text: row.id.toUpperCase(), color: colors.warning }
             : ({ text: column.id === "id" ? row.id.toUpperCase()
-            : column.id === "label" ? row.label
+            : column.id === "label" ? boardName(row)
             : column.id === "percentile1y" ? percentile(row.percentile1y)
             : ["value", "change1d", "change1dPercent"].includes(column.id)
               ? number(row[column.id as "value" | "change1d" | "change1dPercent"], column.id.startsWith("change"))
@@ -265,7 +267,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
               : column.id === "percentile1y" && row.percentile1y != null && Math.round(row.percentile1y) >= 80 ? colors.warning
               : row.value == null ? colors.textMuted : colors.text })} />
         {selected && <>
-          <Box height={1} paddingX={1}><Text fg={colors.textDim}>{`${selected.id.toUpperCase() === selected.label ? selected.label : `${selected.id.toUpperCase()} · ${selected.label}`} · ${selected.unit} · ${formatDay(selected.date)}`}</Text></Box>
+          <Box height={1} paddingX={1}><Text fg={colors.textDim}>{`${selected.id.toUpperCase()} · ${boardName(selected)}`}</Text></Box>
           <VolatilityIndexHistoryChart row={selected} width={width} height={Math.max(3, contentHeight - boardHeight - 1)} focused={focused} />
         </>}
       </>}

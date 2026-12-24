@@ -91,7 +91,7 @@ export interface InstalledPlugin {
 }
 
 /** In list order. */
-export type MarketplaceSection = "featured" | "installed" | "available" | "research" | "builtin";
+export type MarketplaceSection = "featured" | "installed" | "available" | "research" | "builtin" | "elsewhere";
 
 export interface MarketplaceEntry {
   id: string;
@@ -146,13 +146,16 @@ function sectionOf(entry: {
   installed: boolean;
   bundled: boolean;
   featured: boolean;
+  unsupportedHere: boolean;
 }): MarketplaceSection {
   if (entry.bundled) {
     // A pack plugin stays in the section packs reach, featured or not.
     if (PACK_PLUGIN_IDS.includes(entry.id)) return "research";
     return entry.featured ? "featured" : "builtin";
   }
-  return entry.installed ? "installed" : "available";
+  if (entry.installed) return "installed";
+  // Last, under a heading that says so: nothing can be done with it here.
+  return entry.unsupportedHere ? "elsewhere" : "available";
 }
 
 /** Featured by the feed, or by this build's own editorial for a built-in it ships. */
@@ -247,6 +250,17 @@ export function mergeCatalog(options: {
       featured: isFeatured(plugin.id, base.bundled, plugin.featured),
       sponsored: !base.bundled && plugin.sponsored === true,
     };
+    // A plugin this renderer loaded is the answer to "does it run here":
+    // the loader already applied the targets the installed code declares,
+    // which may be newer than what the feed says. Part of the build without
+    // a local report, only the feed's targets can say. Anything absent needs
+    // a renderer that loads plugins from outside the build, which the web
+    // app does not, whatever the plugin declares.
+    const unsupportedHere = local
+      ? !!local.unsupportedTarget
+      : plugin.bundled
+        ? !plugin.targets.includes(target)
+        : !runsExternalPlugins(target) || !plugin.targets.includes(target);
     entries.push({
       id: plugin.id,
       name: builtin?.name ?? plugin.name,
@@ -280,18 +294,8 @@ export function mergeCatalog(options: {
       errorCount: local?.errorCount ?? 0,
       lastError: local?.lastError,
       needsRestart: local?.needsRestart === true,
-      // A plugin this renderer loaded is the answer to "does it run here":
-      // the loader already applied the targets the installed code declares,
-      // which may be newer than what the feed says. Part of the build without
-      // a local report, only the feed's targets can say. Anything absent needs
-      // a renderer that loads plugins from outside the build, which the web
-      // app does not, whatever the plugin declares.
-      unsupportedHere: local
-        ? !!local.unsupportedTarget
-        : plugin.bundled
-          ? !plugin.targets.includes(target)
-          : !runsExternalPlugins(target) || !plugin.targets.includes(target),
-      section: sectionOf({ id: plugin.id, ...base, ...flags }),
+      unsupportedHere,
+      section: sectionOf({ id: plugin.id, ...base, ...flags, unsupportedHere }),
     });
   }
 
@@ -332,7 +336,7 @@ export function mergeCatalog(options: {
       lastError: local.lastError,
       needsRestart: local.needsRestart === true,
       unsupportedHere: !!local.unsupportedTarget,
-      section: sectionOf({ id: local.id, ...base, ...flags }),
+      section: sectionOf({ id: local.id, ...base, ...flags, unsupportedHere: !!local.unsupportedTarget }),
     });
   }
 
@@ -462,8 +466,8 @@ export function statusOf(entry: MarketplaceEntry): MarketplaceStatus {
 }
 
 /**
- * Sorted for a sectioned list: Gloom Cloud, installed, available, then the
- * research built-ins in pack order and the other built-ins. Outside the
+ * Sorted for a sectioned list: Gloom Cloud, installed, available, the
+ * research built-ins in pack order, the other built-ins, and last what cannot run here. Outside the
  * built-ins the curated order: featured, then tier, then stars.
  */
 export function sortEntries(entries: readonly MarketplaceEntry[]): MarketplaceEntry[] {
@@ -473,6 +477,7 @@ export function sortEntries(entries: readonly MarketplaceEntry[]): MarketplaceEn
     available: 2,
     research: 3,
     builtin: 4,
+    elsewhere: 5,
   };
   return [...entries].sort((a, b) => {
     if (a.section !== b.section) return SECTION_RANK[a.section] - SECTION_RANK[b.section];
@@ -524,6 +529,7 @@ export const SECTION_LABELS: Record<MarketplaceSection, string> = {
   available: "Available",
   research: "Research and markets",
   builtin: "Built in",
+  elsewhere: "Not available here",
 };
 
 /** Interleaves section headers into an already sorted list. */

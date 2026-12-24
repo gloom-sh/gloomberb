@@ -678,7 +678,7 @@ test("an OCC option resolved from its own quote keeps option classification, rea
   expect(resolved.ticker.metadata).toMatchObject({
     ticker: "AAPL261218C00300000",
     assetCategory: "OPTION",
-    name: "AAPL 18 Dec '26 $300 Call",
+    name: "AAPL 18 Dec 2026 $300 Call",
     exchange: "OPR",
     currency: "USD",
   });

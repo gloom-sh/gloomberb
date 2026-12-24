@@ -912,7 +912,7 @@ export const zhCN: Record<string, string> = {
   "earningsno est": "无预期",
   "earningsreported": "已公布",
   "earningsprojected": "预计",
-  "earningsest": "预计",
+  "earningsestimated": "预计",
   "earningsconfirmed": "已确认",
   "earningscalendar": "财报日历",
   "earningsissuer calendar": "公司日历",

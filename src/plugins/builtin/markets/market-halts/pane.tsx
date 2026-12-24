@@ -28,6 +28,7 @@ import {
   MARKET_HALTS_PANE_ID,
   buildHaltColumns,
   filterHalts,
+  etIsoDate,
   formatEtDate,
   formatEtResumption,
   formatEtTime,
@@ -184,7 +185,7 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
       case "reason":
         return { text: row.reason, color: selectedColor ?? colors.text };
       case "date":
-        return { text: formatEtDate(row.haltedAt), color: selectedColor ?? colors.textMuted };
+        return { text: formatEtDate(row.haltedAt), value: etIsoDate(row.haltedAt), color: selectedColor ?? colors.textMuted };
       case "age":
         return { text: formatHaltAge(row, now), color: selectedColor ?? colors.textMuted };
       case "halted":

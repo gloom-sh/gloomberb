@@ -41,7 +41,7 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
   const slopeTo = neighbour == null ? undefined : `to ${formatExpDate(neighbour)}`;
   const sameYear = neighbour != null && enrichment != null
     && new Date(neighbour * 1000).getUTCFullYear() === new Date(enrichment.expiration * 1000).getUTCFullYear();
-  const slopeToShort = sameYear && slopeTo ? [slopeTo.replace(/ '\d{2}$/, "")] : undefined;
+  const slopeToShort = sameYear ? [`to ${formatExpDate(neighbour, { year: false })}`] : undefined;
   // A blank flow figure says why. A contract sent without a count leaves its total unknown, not zero;
   // with every contract counted, a blank ratio has no calls to divide by.
   const uncounted = (count: number, what: string, short: string): Pick<StatItem, "detail" | "detailVariants"> =>

@@ -10,7 +10,7 @@ import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } fr
 import { formatDay } from "../../../../utils/day-format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
 import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
-import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
+import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatExpDay, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
 import {
   expiryIsoDate, findListedExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryMessage, missingExpiryText, optionExpiryVenue,
   readOptionExpiration, settlementStampTime,
@@ -359,7 +359,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     // The dates either side name the key that steps to them: a terminal
     // label prefix, a desktop tooltip.
     options: expirationDates.map((ts, index) => ({
-      label: formatExpDate(ts),
+      label: formatExpDay(ts),
       value: String(ts),
       hint: selectedExpirationIndex < 0 ? undefined
         : index === selectedExpirationIndex - 1 ? previousExpiryKey
@@ -1177,7 +1177,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     summary, closeSurfaceAtm, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
     ivRank: showIvRank ? { stats: ivRank } : null,
   });
-  // Dated as the expiry strip dates it ("13 Nov '26"), never the ISO day a report carries.
+  // Dated as the expiry strip dates it ("13 Nov 2026"), never the ISO day a report carries.
   const expiryLabel = selectedExpiration == null ? "" : `${formatExpDate(selectedExpiration)}${expirySettles ? ` ${expirySettles}` : ""}`;
   const expiryDetail = greekDays ? `(${expiryDays} · Greeks ${greekDays})` : `(${expiryDays})`;
   const expiryItem: StatItem = { id: "expiry", label: "Expiry", value: expiryLabel, detail: expiryDetail };

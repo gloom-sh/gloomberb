@@ -1,5 +1,6 @@
 import { MISSING_VALUE } from "../../../../utils/format";
-import { formatExpDate } from "../../../../utils/options";
+import { formatExpDay } from "../../../../utils/options";
+import { formatDay } from "../../../../utils/day-format";
 import type { ScannerFlowEvent, ScannerFlowHistoryQuery, ScannerStatus } from "../../../../api-client";
 import { formatReaderClock, readerDate } from "../../../../utils/utc-time";
 
@@ -185,12 +186,11 @@ export function formatFlowVolOi(volOi: number | null | undefined): string {
   return volOi >= 10 ? `${Math.round(volOi)}x` : `${volOi.toFixed(1)}x`;
 }
 
-/** An expiry as OMON's strip names it, `16 Jun`, with its year when it is not this one: `17 Jun '27`. */
+/** An expiry as OMON's strip names it, `16 Jun`, with its year when it is not this one: `17 Jun 2027`. */
 export function formatFlowExpiry(expiry: string, now = Date.now()): string {
   const [year, month, day] = expiry.split("-");
   if (!year || !month || !day) return expiry;
-  const label = formatExpDate(Date.UTC(Number(year), Number(month) - 1, Number(day)) / 1000);
-  return year === String(new Date(now).getUTCFullYear()) ? label.replace(/ '\d{2}$/, "") : label;
+  return formatExpDay(Date.UTC(Number(year), Number(month) - 1, Number(day)) / 1000, now);
 }
 
 /**
@@ -199,7 +199,7 @@ export function formatFlowExpiry(expiry: string, now = Date.now()): string {
  */
 export function formatFlowTime(at: number, now = Date.now()): string {
   const day = readerDate(at);
-  if (day !== readerDate(now)) return `${day.slice(5, 7)}/${day.slice(8, 10)} ${formatReaderClock(at)}`;
+  if (day !== readerDate(now)) return `${formatDay(day, "no-year")} ${formatReaderClock(at)}`;
   return formatReaderClock(at, true);
 }
 

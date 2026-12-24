@@ -300,7 +300,7 @@ test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue
     expect(supplementEventEarnings(otherEstimate, payload, today, null).earnings[0]?.epsBasis).toBeUndefined();
     const rows = historyRows(payload, today, null);
     const basis = historyColumns(160, rows).find((column) => column.id === "basis")!;
-    expect(renderHistoryCell(rows[0]!, basis).text).toBe("–/adj");
+    expect(renderHistoryCell(rows[0]!, basis)).toMatchObject({ text: "Adjusted", reportText: "–/adj" });
     const historyCsv = () => createDataTableCsv({
       columns: historyColumns(240, rows), items: rows, renderCell: (row, column) => renderHistoryCell(row, column),
     });
