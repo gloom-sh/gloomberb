@@ -1480,6 +1480,7 @@ export const ja: Record<string, string> = {
   "Open the Gloom app on your phone and approve this workspace.": "スマホで Gloom アプリを開き、このワークスペースを承認してください。",
   "Approve the code from a phone that is already signed in.": "すでにログイン済みのスマートフォンでコードを承認してください。",
   "Layouts, watchlists and portfolios sync to your account.": "レイアウト、ウォッチリスト、ポートフォリオがアカウントに同期されます。",
+  "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.": "ブラウザーの保存容量がいっぱいです。アカウントに同期されない限り、ここでの変更はこのタブを閉じるか再読み込みすると失われます。",
   "Use email instead": "メールを使う",
   "Scan with the Gloom app to sign in": "Gloom アプリでスキャンしてログイン",
   "Waiting for approval...": "承認を待っています...",

@@ -5935,6 +5935,7 @@ export const zhCN: Record<string, string> = {
   "Open the Gloom app on your phone and approve this workspace.": "在手机上打开 Gloom 应用并确认此工作区。",
   "Approve the code from a phone that is already signed in.": "在已登录的手机上确认此代码。",
   "Layouts, watchlists and portfolios sync to your account.": "布局、自选列表和投资组合会同步到你的账户。",
+  "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.": "浏览器存储空间已满。除非同步到你的账户，否则在此所做的更改会在关闭或刷新此标签页后丢失。",
   "Use email instead": "改用邮箱",
   "Scan with the Gloom app to sign in": "用 Gloom 应用扫码登录",
   "Waiting for approval...": "等待确认...",
