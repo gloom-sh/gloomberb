@@ -228,7 +228,7 @@ describe("CloudApiRequestTransport market deadlines", () => {
   // The Hiring list sat on its spinner: its read went out on a connection that
   // had died, the health check answered, and so the read was given a save's
   // two minutes. The API cuts a request off at 30 s itself.
-  test("an attention pane's read with nothing back fails at 30 s on a service that answers, into the pane's error", async () => {
+  test("a hiring or app read with nothing back fails at 30 s on a service that answers, into the pane's error", async () => {
     jest.useFakeTimers();
     const health = new ConnectionHealthRegistry();
     registerGloomCloudConnectionSources(health);
@@ -238,7 +238,7 @@ describe("CloudApiRequestTransport market deadlines", () => {
       signals.push(init!.signal!);
       return new Promise<Response>(() => {});
     } });
-    const reads = ["/cloud/jobs?limit=200", "/cloud/jobs/AAPL", "/cloud/hiring?limit=100&offset=0", "/cloud/app-attention/board", "/cloud/attention"];
+    const reads = ["/cloud/jobs?limit=200", "/cloud/jobs/AAPL", "/cloud/hiring?limit=100&offset=0", "/cloud/app-attention/board"];
     const failures = new Map<string, unknown>();
     for (const path of reads) void transport.request(path).catch((error: unknown) => { failures.set(path, error); });
     jest.advanceTimersByTime(4_000);

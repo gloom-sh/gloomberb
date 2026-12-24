@@ -11,7 +11,7 @@ export function shareFixtureConfig(dataDir: string) {
       settings: { chartSpec: buildPriceChartPreset("EXAMPLE") } }],
     floating: [], detached: [],
   };
-  return { ...config, onboardingComplete: true, telemetry: { crashReports: false, usage: false, attention: false },
+  return { ...config, onboardingComplete: true, telemetry: { crashReports: false, usage: false },
     layout, layouts: [{ name: "Share check", layout: cloneLayout(layout), focusedPaneId: "chart:share" }], activeLayoutIndex: 0 };
 }
 

@@ -13,6 +13,10 @@ const oldDesks = new Map([
   ["FX & Macro", ["6738e890"]], ["Trading", ["a465983a"]],
 ]);
 
+// The Home of installations before v0.21.8, with the Gloom Trending pane that
+// has since been removed.
+const OLD_HOME = "f2f39682";
+
 // Ignore only the generated instance IDs, tab timestamps and initial
 // company chosen from the portfolio. Preserve splits, bindings and settings.
 function deskSignature(tab: SavedLayout) {
@@ -45,6 +49,7 @@ export function untouchedStarter(tab: SavedLayout, layout = tab.layout): boolean
     || (tab.name === "Default" && entry.name === "Home"))
     && fingerprint === starterFingerprint(entry.layout);
   if (stock.some(matches)) return true;
+  if (fingerprint === OLD_HOME && (tab.nameIsDefault || tab.name === "Home" || tab.name === "Default")) return true;
   if (oldDesks.get(tab.name)?.includes(deskSignature(tab))) return true;
 
   const [heatmap, list, chart] = layout.instances;

@@ -348,7 +348,7 @@ test("a function with no code is listed by its name when the command line runs i
     const uncoded = (await buildPaneCatalogEntries(registry, context)).filter((entry) => entry.templateId && !entry.shortcut);
     // Left out: New Portfolio Pane and New Watchlist Pane create what PF lists, Debug Log, Team and Unread are the app's.
     expect(uncoded.map((entry) => [entry.token, entry.templateId])).toEqual([
-      ["gloom-trending", "attention-trending-pane"], ["story", "news-story-pane"],
+      ["story", "news-story-pane"],
     ]);
     for (const { token, templateId } of uncoded) expect(findPaneFunction(registry, token)?.template?.id).toBe(templateId);
     // The UI audits still picture the panes left out for a user, under the template ids an older catalog listed them by.

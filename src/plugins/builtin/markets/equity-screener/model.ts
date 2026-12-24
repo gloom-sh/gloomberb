@@ -1,5 +1,4 @@
 import {
-  ATTENTION_FIELDS,
   BUYBACK_FIELDS,
   DIVIDEND_FIELDS,
   HIRING_APP_FIELDS,
@@ -35,7 +34,6 @@ import { LATEST_DISTRIBUTION, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS }
 import { displayWidth, MISSING_VALUE, formatCompact, formatFixed, formatNumber, formatPercentRaw } from "../../../../utils/format";
 import { currencyPriceMinDigits, formatMarketPrice } from "../../../../market-data/market/format";
 import { formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
-import { ATTENTION_LISTED } from "../../alt-data/attention/listing";
 import { kpiFreeLimitNote } from "../../equities/company-kpis/model";
 import { getLanguage } from "../../../../i18n";
 
@@ -96,8 +94,6 @@ export const SHORT_LABELS: Record<NumericField, string> = {
   xPostsVsMedian: "X VS MED",
   wikiViewsPerDay: "WIKI/D",
   wikiViewsVsMedian: "WIKI VS MED",
-  attentionResearchUnits: "ATTN HRS",
-  attentionZScore: "ATTN Z",
   return1WPercent: "1W%",
   return1MPercent: "1M%",
   return3MPercent: "3M%",
@@ -233,7 +229,7 @@ export function screenSignValue(field: NumericField, value: number | null): numb
   if (field === "gradeComposite") return value >= 3.5 ? 1 : value < 2.5 ? -1 : 0;
   return null;
 }
-const COUNTS = new Set<NumericField>(["buybackBlackoutDays", "appRatingCountGrowth7d", "hiringNetAddsWeek", "hiringOpenRoles", "attentionResearchUnits", "insiderPurchases90d", "insiderSales90d", "institutionalHolders", "institutionalNewHolders", "institutionalExits", "ivRank", "ivPercentile", "hvRank",
+const COUNTS = new Set<NumericField>(["buybackBlackoutDays", "appRatingCountGrowth7d", "hiringNetAddsWeek", "hiringOpenRoles", "insiderPurchases90d", "insiderSales90d", "institutionalHolders", "institutionalNewHolders", "institutionalExits", "ivRank", "ivPercentile", "hvRank",
   "macdBullishCrossDays", "macdBearishCrossDays", "goldenCrossDays", "deathCrossDays",
   "newHigh20dDays", "newLow20dDays", "newHigh52wDays", "newLow52wDays", "bollingerWidthPercentile",
   "piotroskiFScore", "magicFormulaRank", "rsRating", "profitableYears", "revenueGrowthYears", "dividendGrowthYears"]);
@@ -561,8 +557,6 @@ export const screenLabel = (field: string) =>
     dividendGrowth3YPercent: "Dividend growth 3Y CAGR %",
     wikiViewsPerDay: "Wikipedia views per day",
     wikiViewsVsMedian: "Wikipedia views vs median",
-    attentionResearchUnits: "Research attention hours (Pro)",
-    attentionZScore: "Abnormal research attention (Pro)",
     return1WPercent: "1W return %",
     return1MPercent: "1M return %",
     return3MPercent: "3M return %",
@@ -1054,21 +1048,6 @@ const unavailableMetric = (): ScreenMetric => ({
   state: "unavailable", scope: "reported", reason: "Not provided by this server", sourceUrl: null,
   percentile: { value: null, sampleCount: 0, scope: "covered-universe" },
 });
-/**
- * The fields the field and metric pickers offer. ATTN's two (ATTN HRS,
- * ATTN Z) stay out until ATTN is listed again (attention/listing.ts), but for
- * one the screen already uses, so a saved screen still shows it.
- */
-export function pickerFields<Field extends { id: string }>(
-  fields: readonly Field[],
-  inUse: readonly string[] = [],
-  listed: boolean = ATTENTION_LISTED,
-): Field[] {
-  if (listed) return [...fields];
-  const unlisted = new Set<string>(ATTENTION_FIELDS);
-  return fields.filter((field) => !unlisted.has(field.id) || inUse.includes(field.id));
-}
-
 /** Company KPIs, guidance, hiring and app attention: the server leaves them out of a screen for a caller without Gloom Pro. */
 const PRO_FIELDS: ReadonlySet<string> = new Set([...KPI_FIELDS, ...HIRING_APP_FIELDS, ...BUYBACK_FIELDS]);
 const withheldMetric = (): ScreenMetric => ({ ...unavailableMetric(), reason: "Needs Gloom Pro", access: "pro" });
@@ -1127,7 +1106,7 @@ export function validateScreenPayload(value: unknown): ScreenPayload {
       // A server from before social, research, volatility, dividend, technical, option volatility, ownership, quality,
       // score, grade or trailing yield fields omits them; they read as unavailable. A Pro field it left out was held back
       // from this caller.
-      if (!row.metrics[field] && ([...SOCIAL_FIELDS, ...RESEARCH_FIELDS, ...VOLATILITY_FIELDS, ...TECHNICAL_FIELDS, ...OPTION_VOLATILITY_FIELDS, ...OWNERSHIP_FIELDS, ...QUALITY_FIELDS, ...SCORE_FIELDS, ...GRADE_FIELDS, ...ATTENTION_FIELDS, ...HIRING_APP_FIELDS, ...KPI_FIELDS, ...DIVIDEND_FIELDS, ...TRAILING_YIELD_FIELDS, ...BUYBACK_FIELDS] as readonly string[]).includes(field))
+      if (!row.metrics[field] && ([...SOCIAL_FIELDS, ...RESEARCH_FIELDS, ...VOLATILITY_FIELDS, ...TECHNICAL_FIELDS, ...OPTION_VOLATILITY_FIELDS, ...OWNERSHIP_FIELDS, ...QUALITY_FIELDS, ...SCORE_FIELDS, ...GRADE_FIELDS, ...HIRING_APP_FIELDS, ...KPI_FIELDS, ...DIVIDEND_FIELDS, ...TRAILING_YIELD_FIELDS, ...BUYBACK_FIELDS] as readonly string[]).includes(field))
         row.metrics[field] = PRO_FIELDS.has(field) ? withheldMetric() : unavailableMetric();
       const metric = row.metrics[field];
       if (

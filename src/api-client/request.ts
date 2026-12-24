@@ -102,14 +102,14 @@ function marketReadLimitMs(pathname: string): number {
   return RESEARCH_MARKET_PATHS.has(pathname) ? DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS : DEFAULT_MARKET_READ_LIMIT_MS;
 }
 
-/** Server cuts off attention-pane reads at 30s; cap client wait here instead of the 2m service limit. */
-const ATTENTION_READ_ROOTS = ["/cloud/jobs", "/cloud/hiring", "/cloud/app-attention", "/cloud/attention"];
-const ATTENTION_READ_LIMIT_MS = 30_000;
+/** The server cuts these reads off at 30s; cap the client's wait here instead of the 2m service limit. */
+const HIRING_APP_READ_ROOTS = ["/cloud/jobs", "/cloud/hiring", "/cloud/app-attention"];
+const HIRING_APP_READ_LIMIT_MS = 30_000;
 
-/** Total deadline for market and attention reads; null falls back to `DEFAULT_SERVICE_REQUEST_LIMIT_MS`. */
+/** Total deadline for market, hiring and app reads; null falls back to `DEFAULT_SERVICE_REQUEST_LIMIT_MS`. */
 export function readLimitMs(pathname: string): number | null {
   if (pathname.startsWith("/market/")) return marketReadLimitMs(pathname);
-  return ATTENTION_READ_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`)) ? ATTENTION_READ_LIMIT_MS : null;
+  return HIRING_APP_READ_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`)) ? HIRING_APP_READ_LIMIT_MS : null;
 }
 
 /** Jittered retry delay for reads dropped by a server restart. */

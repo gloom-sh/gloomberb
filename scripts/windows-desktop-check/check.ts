@@ -233,7 +233,7 @@ async function ports(app: string, out: string, label: string): Promise<void> {
 // --- Profile ---------------------------------------------------------------
 
 /**
- * The first-run layout (a list, chat, research and trending, docked in two
+ * The first-run layout (a list, chat, research and indices, docked in two
  * columns), plus a floating watchlist and a research pane popped out to its
  * own window.
  */
@@ -251,7 +251,7 @@ function seedLayout(detached: Frame) {
       second: {
         kind: "split", axis: "vertical", ratio: 0.72,
         first: { kind: "pane", instanceId: "ticker-research:spy" },
-        second: { kind: "pane", instanceId: "attention-trending:home" },
+        second: { kind: "pane", instanceId: "world-indices:home" },
       },
     },
     instances: [
@@ -261,7 +261,7 @@ function seedLayout(detached: Frame) {
         instanceId: "ticker-research:spy", paneId: "ticker-research",
         settings: { hideTabs: false, lockedTabId: "overview" }, binding: { kind: "fixed", symbol: "SPY" },
       },
-      { instanceId: "attention-trending:home", paneId: "attention-trending", binding: { kind: "none" } },
+      { instanceId: "world-indices:home", paneId: "world-indices", binding: { kind: "none" } },
       {
         instanceId: "portfolio-list:watchlist", paneId: "portfolio-list", title: "Floating Watchlist",
         params: { collectionId: "watchlist" }, binding: { kind: "none" },
@@ -2163,9 +2163,9 @@ class Run {
       await this.reset(main, this.baseRect);
       const before = new Set(this.appWindows().map((info) => info.hwnd));
       const layout = await layoutOf(main.page);
-      // The trending pane, or another docked one where a floating pane left
+      // The indices pane, or another docked one where a floating pane left
       // none of it to click: a click on whatever covers it focuses that instead.
-      const candidates = ["attention-trending:home", ...layout.panes.filter((entry) => !entry.floating).map((entry) => entry.id)];
+      const candidates = ["world-indices:home", ...layout.panes.filter((entry) => !entry.floating).map((entry) => entry.id)];
       let target: { id: string; point: { x: number; y: number } } | null = null;
       for (const id of new Set(candidates)) {
         const point = await evaluate<{ x: number; y: number } | null>(main.page.cdp, `window.__winCheck.panePoint(${JSON.stringify(id)})`, 3_000).catch(() => null);

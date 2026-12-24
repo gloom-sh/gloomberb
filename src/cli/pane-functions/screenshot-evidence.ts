@@ -1,5 +1,4 @@
 import { creditScreenshotEvidence } from "../../plugins/builtin/credit/credit-documents/evidence";
-import { attentionScreenshotEvidence } from "../../plugins/builtin/alt-data/attention/evidence";
 import { catalystsScreenshotEvidence, litigationScreenshotEvidence } from "../../plugins/builtin/filings/catalysts/evidence";
 import { companyKpisScreenshotEvidence, companyGuidanceScreenshotEvidence } from "../../plugins/builtin/equities/company-kpis/screenshot-evidence";
 import { exposureScreenshotEvidence } from "../../plugins/builtin/alt-data/exposure/evidence";
@@ -79,7 +78,6 @@ const PANE_SCREENSHOT_EVIDENCE: readonly PaneScreenshotEvidenceHook[] = [
   exposureScreenshotEvidence,
   supplyScreenshotEvidence,
   creditScreenshotEvidence,
-  attentionScreenshotEvidence,
   catalystsScreenshotEvidence,
   litigationScreenshotEvidence,
   companyKpisScreenshotEvidence,

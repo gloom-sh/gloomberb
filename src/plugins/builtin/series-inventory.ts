@@ -61,7 +61,6 @@ export const SERIES_INVENTORY: readonly SeriesInventoryEntry[] = [
   { module: "filings/buybacks", chart: "A Hong Kong listing's shares bought back each session, on the Exchange and elsewhere, under its closes (the ticker's own price)", series: ["buybacks:*"] },
   { module: "markets/scanner", chart: "Net options premium through the session, for the market or one ticker (FLOW's Tide)", notInCatalog: "per-item", reason: "One per ticker, filter set and session, summed on request from the recorded option prints." },
   { module: "alt-data/jobs", chart: "A company's open job postings", series: ["jobs:*"] },
-  { module: "alt-data/attention", chart: "Research hours on a ticker, hour by hour", series: ["attention:*"] },
   { module: "alt-data/gpu", chart: "Gloom GPU index per GPU and across data center GPUs, and the rental list index per model", series: ["gpu:*"] },
   { module: "alt-data/gpu", chart: "GPU commitment rates by length, as a share of on demand", notInCatalog: "not-a-time-series", reason: "x is the length of the commitment." },
   { module: "alt-data/gpu", chart: "GPU rental prices per provider listing", notInCatalog: "per-item", reason: "One provider listing each, listed by the server and changing without a release." },

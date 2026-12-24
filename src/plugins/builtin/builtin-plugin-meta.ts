@@ -1,6 +1,5 @@
 // Identity of the built-in composite plugins, shared by the native catalog and the browser catalog (catalog-browser.ts).
 
-import { ATTENTION_LISTED } from "./alt-data/attention/listing";
 
 export const applicationPluginMeta = {
   id: "application",
@@ -104,8 +103,7 @@ export const altDataPluginMeta = {
   stateId: "ticker-research",
   name: "Supply Chain & Alt Data",
   version: "1.0.0",
-  // Research attention joins once ATTN is listed again (attention/listing.ts).
-  description: `Supply chains and exposure, job postings, ${ATTENTION_LISTED ? "research attention, " : ""}and GPU prices.`,
+  description: "Supply chains and exposure, job postings, and GPU prices.",
   toggleable: true,
 };
 

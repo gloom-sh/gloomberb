@@ -68,7 +68,6 @@
   "src/market-data/market/dated-previous-close.ts": ["void:this.start()"],
   "src/news/aggregator.ts": ["void:this.pollActiveQueries()","void:this.pollActiveQueries().catch().then()"],
   "src/plugins/auto-update.ts": ["void:scheduler.tick()","void:scheduler.tick()"],
-  "src/plugins/builtin/alt-data/attention/pane.tsx": ["statement:openUpgrade()","void:host.openExternal()","void:host.openExternal()"],
   "src/plugins/builtin/alt-data/exposure/pane.tsx": ["callback:upgrade()","void:host.openExternal()","void:host.openExternal()"],
   "src/plugins/builtin/alt-data/jobs/pane.tsx": ["void:rendererHost.openExternal()","void:rendererHost.openExternal()","void:rendererHost.openExternal()"],
   "src/plugins/builtin/alt-data/supply-chain/pane.tsx": ["statement:openUpgrade()"],
