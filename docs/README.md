@@ -1,24 +1,23 @@
 # Gloom docs
 
-[Back to README](../README.md)
+[Back to README](../README.md) · [Online docs](https://gloom.sh/docs)
 
-## Using Gloom
+| Use Gloom | |
+|---|---|
+| [Installation](installation.md) | Install, update, uninstall, where your data lives |
+| [User guide](usage.md) | Keys, functions, layouts, portfolios, alerts, command line |
+| [Trading](trading.md) | Orders through your broker |
+| [Browser app](browser.md) | What works at term.gloom.sh |
+| [How the numbers are calculated](research-data.md) | Formulas and rules behind the reports |
+| [Open source and Gloom Cloud](open-source.md) | What is open, what is hosted |
+| [Crash reports and usage counts](telemetry.md) | What is sent and how to turn it off |
 
-- [Installation](installation.md): macOS, Linux, Windows, updates, uninstall, data folder
-- [User guide](usage.md): keyboard shortcuts, commands, portfolios, charts, CLI, Gloom Cloud
-- [Trading](trading.md): placing and managing orders through a connected broker
-- [Browser app](browser.md): `term.gloom.sh` capabilities, links, and limits
-- [Open source and Gloom Cloud](open-source.md): what is MIT licensed and what is hosted
-- [Crash reports and usage counts](telemetry.md): what is sent and how to opt out
+| Build with Gloom | |
+|---|---|
+| [Plugins](../PLUGINS.md) | Write your first pane |
+| [Your own market data](market-data-plugins.md) | Connect a licensed feed, or run without Gloom Cloud |
+| [Contributing](../CONTRIBUTING.md) | Set up, test, open a pull request |
+| [Pane conventions](pane-conventions.md) | How panes look and behave |
+| [Checks by area](checks.md) | Which check covers which change |
 
-## Data methodology
-
-- [Research data conventions](research-data.md): timestamps, units, options models, valuation and volatility formulas
-- Full per-function reference lives at [gloom.sh/docs](https://gloom.sh/docs) and inside the app via `DOCS <function>`.
-
-## Building Gloom
-
-- [Contributing](../CONTRIBUTING.md) and [Checks by area](checks.md)
-- [Building plugins](../PLUGINS.md)
-- [Bring your own licensed market data](market-data-plugins.md)
-- [Pane conventions](pane-conventions.md)
+Inside the app, `DOCS OMON` opens the guide to a function.

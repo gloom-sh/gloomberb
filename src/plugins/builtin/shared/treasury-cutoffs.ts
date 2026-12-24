@@ -1,6 +1,6 @@
 /**
  * When in the New York day the US Treasury yields are taken, named beside their dates so two 10-year
- * yields for one day do not read as a contradiction. docs/research-data.md (Cut-off times) explains the difference.
+ * yields for one day do not read as a contradiction.
  */
 
 /**

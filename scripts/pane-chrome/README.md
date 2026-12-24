@@ -2,22 +2,28 @@
 
 [Back to CONTRIBUTING](../../CONTRIBUTING.md#pane-chrome-checks)
 
-`scripts/pane-chrome` drives the real desktop shell in headless Chrome over fixture layouts (`fixture.tsx`, `chat-fixture.tsx`, `layout-fixture.tsx`) with real pointer and keyboard input and no network.
+These scripts open the real desktop interface in headless Chrome, on sample data and with no network, and use it with a real pointer and keyboard.
 
-## Commands
+| Command | Checks |
+|---|---|
+| `bun run check:pane-chrome` | Dragging, layout, top bar, tables, reader, selection, colours, chat |
+| `bun run check:pane-screenshot` | Copying a pane as a picture |
+| `bun run check:chat-mentions` | Mentions in chat |
+| `bun scripts/pane-chrome/chat-latency.ts --quick --check` | Chat scrolling and arrival, in Chromium and WebKit |
+| `bun run check:ui-tokens` | Type, weights, corners and spacing in every pane |
+| `bun run check:terminal-reach` | How much of each pane fits a 110x24 terminal |
+| `bun scripts/pane-chrome/sync-poll.ts --check` | How long a cloud sync blocks the interface |
 
-- `bun run check:pane-chrome` (`checks.ts`): runs pointer, layout, top bar, query bar, table spill, reader, selection, theme/paint, and chat checks. Supports `--only <text>`, `--repeat <n>`, and `--root <checkout>`.
-- `bun run check:pane-screenshot` (`screenshot.ts`): checks clipboard screenshot capture.
-- `bun run check:chat-mentions` (`chat-mentions.ts`) and `bun scripts/pane-chrome/chat-latency.ts --quick --check`: checks chat mention behavior and scroll/arrival latency in Chromium and WebKit.
-- `bun run check:ui-tokens` (`ui-tokens.ts`): audits every built-in and bundled plugin view against design-system type scale, weights, radii, inset, and reach budgets (`src/architecture/ui-tokens-allowlist.json`).
-- `bun run check:terminal-reach` (`terminal-reach.tsx`): audits terminal view reach at 110x24 cells on OpenTUI's test renderer.
-- `bun run audit:ui` (`ui-audit.ts`) and `bun run audit:ui:compare` (`ui-audit-compare.ts`): full UI audit and before/after diff sheets.
-- `bun run ui:benchmark` (`ui-benchmark.ts`): visual blast-radius comparison against a base ref.
-- `bun run benchmark:pane-drag:compare --base <checkout>` (`frame-budget.ts`): compares pane drag/resize frame times and React commits against a base checkout.
-- `bun scripts/pane-chrome/sync-poll.ts --check`: measures cloud sync main-thread blocking in Playwright WebKit.
+| Command | Compares with another version |
+|---|---|
+| `bun run ui:benchmark --base <ref>` | Pictures of every pane a change moved |
+| `bun run benchmark:pane-drag:compare --base <checkout>` | Frame times while dragging and resizing |
+| `bun run audit:ui`, `bun run audit:ui:compare` | A full interface audit, before and after |
 
-## Notes
+**`check:pane-chrome` options:** `--only <text>` runs matching steps, `--repeat <n>` repeats them, `--root <checkout>` tests another checkout.
 
-- First run downloads the pinned Chrome for Testing headless shell (`browser.ts`); override with `CHROME_PATH`.
-- Failed checks save screenshots under `~/.cache/gloomberb-pane-chrome/failures`.
-- To add a regression case, add a step to `checks.ts` driving real pointer or keyboard input on a fixture scenario in `fixture.tsx`.
+**Chrome:** the first run downloads a pinned version. Set `CHROME_PATH` to use yours.
+
+**A failed step** saves a picture in `~/.cache/gloomberb-pane-chrome/failures`.
+
+**To add a step,** put it in `checks.ts`, with its sample layout in `fixture.tsx`.

@@ -56,7 +56,7 @@ function axisLabel(period: string, date: string): string {
   return `${MONTHS[Number(date.slice(5, 7)) - 1]} '${date.slice(2, 4)}`;
 }
 
-/** A report comes within this long after the quarter it reports ends (see `docs/research-data.md`, Dates and timing). */
+/** A report comes within this long after the quarter it reports ends. */
 const REPORT_LAG_MS = 100 * 86_400_000;
 
 /**

@@ -2,16 +2,29 @@
 
 [Back to README](../README.md)
 
-## What is open and what is not
+| Open source, [MIT](../LICENSE) | Hosted, not open source |
+|---|---|
+| Terminal app | Market data, news and filings |
+| Desktop app | Ask Gloom |
+| Browser app | Accounts, sync, chat and teams |
+| Plugin API | |
 
-The app is [MIT licensed](../LICENSE): the terminal app, the desktop app, the web client and the plugin API. By default it gets market data, news, filings and Ask Gloom from Gloom Cloud, a hosted service that is not open source. Plugins can bring other data sources, and you can turn Gloom Cloud off completely (`gloom plugin disable gloomberb-cloud`) and run on your own providers: see [bring your own market data](market-data-plugins.md#running-without-gloom-cloud).
+You can switch Gloom Cloud off and use your own data: see [running without Gloom Cloud](market-data-plugins.md#running-without-gloom-cloud).
 
-The free tier needs no payment. It has rate limits, delays equity and options quotes by 15 minutes and news by 12 hours. Gloom Cloud Plus makes that data real-time and Pro adds the research datasets; both fund the project.
+## Plans
 
-## What it isn't
+| | Quotes | News | Research datasets |
+|---|---|---|---|
+| Free | 15 minutes delayed | 12 hours delayed | Some |
+| Plus | Live stocks, options and indices | Live | Some |
+| Pro | The same, plus CME futures and currencies | Live | All |
 
-Gloom has no fixed-income reference database and no direct exchange feeds.
+Free access has rate limits. Paid plans fund the project. See [pricing](https://gloom.sh/pricing).
+
+## What it does not have
+
+There is no fixed-income reference database and no direct exchange feeds.
 
 ## How it is built
 
-One Bun and React codebase runs all three apps: the terminal app on [OpenTUI](https://opentui.com/), the desktop app on Electrobun, and the browser client. Terminal builds cover macOS and Linux on x64 and ARM64, and Windows on x64. The desktop app covers macOS on Apple Silicon and Windows on x64. [Installation](installation.md#windows) lists what is tested on Windows.
+One Bun and React codebase runs all three apps: the terminal on [OpenTUI](https://opentui.com/), the desktop on [Electrobun](https://electrobun.dev/), and the browser client. [Contributing](../CONTRIBUTING.md) has the map.

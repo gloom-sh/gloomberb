@@ -1,7 +1,7 @@
 import { toBasisPoints } from "./basis-points";
 
 /**
- * The largest fall from a close to a later close (docs/usage.md, under `history`): the peak it fell
+ * The largest fall from a close to a later close: the peak it fell
  * from and the trough it reached, each with its date, the fall as a fraction of the peak, and the first later close back at the peak, if any.
  */
 export interface MaxDrawdown {
