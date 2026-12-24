@@ -359,6 +359,8 @@ export class CloudSyncController {
         await turn;
         continue;
       }
+      // Tried once: where storage has no room for it, what is there stays.
+      earlierRelease = false;
       this.historyEpoch += 1;
       if (owner && incoming === null && signedOut) runtime.sessionEnds?.leaving();
       // Whether what is saved may not be the owner's any more: replaced here, or by a page that closed before it finished.
@@ -366,9 +368,8 @@ export class CloudSyncController {
       const open = async (accountId: string | null) => {
         const archive = accountId === null ? null : store.archive(accountId);
         const { config } = runtime.getState();
-        const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), refill) : archive;
+        const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), owner === null) : archive;
         const workspace = await installAccountWorkspace(config, opening, runtime.tickerRepository);
-        earlierRelease = false;
         replaced = true;
         clearSyncedProfileAnalytics();
         runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });

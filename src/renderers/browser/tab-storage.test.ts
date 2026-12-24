@@ -7,12 +7,12 @@ import { coreConfigSyncContributor, createCoreSyncContributors } from "../../syn
 import { createSharedCloud } from "../../test-support/sync-cloud";
 import { untouchedStarter } from "../../sync/starter-layouts";
 import { createTestTicker } from "../../test-support/ticker";
-import { createPaneInstance, type AppConfig, type LayoutConfig } from "../../types/config";
+import { createDefaultConfig, createPaneInstance, type AppConfig, type LayoutConfig } from "../../types/config";
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
-import { createSessionEndStore } from "../../sync/session-end";
+import { createSessionEndStore, type SessionEndStore } from "../../sync/session-end";
 import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
@@ -210,7 +210,7 @@ class Tab {
   }
 
   /** Signs in as `account`, or out: the sync controller swaps the saved workspace, as it does in the app. */
-  async switchTo(account: string | null) {
+  async switchTo(account: string | null, sessionEnds?: SessionEndStore) {
     const controller = new CloudSyncController();
     const { pluginState } = this.persistence;
     setConfigStoreHost(this.store);
@@ -223,6 +223,7 @@ class Tab {
         tickerRepository: this.tickers,
         baselineStore: createSyncBaselineStore(pluginState),
         workspaceStore: createAccountWorkspaceStore(pluginState),
+        sessionEnds,
         getSessionIdentity: () => null,
         getAccountId: () => account,
         getContributors: () => [],
@@ -1312,6 +1313,46 @@ describe("two tabs of one browser", () => {
       await last.reset();
       expect(await seen(await browser.open())).toMatchObject({ blocked: false, owner: undefined, lists: ["watchlist"], symbols: [], saved: 0 });
     }
+  });
+
+  /** What storage has room for as the empty workspace is filled, and how many writes it takes before it refuses every one. */
+  const refusals = { "the switch": [0, Infinity], "its documents": [1_000, Infinity], "its documents and the way back": [Infinity, 2] } as const;
+  test.each(Object.entries(refusals))("the empty workspace an earlier release left signed out stays usable, tried once, where storage refuses %s", async (refused, [room, taken]) => {
+    const { browser } = await wellFilled();
+    const left = await reopened(browser, null);
+    const { layout, layouts } = createDefaultConfig(BROWSER_DATA_DIR);
+    left.edit(() => ({ layout, layouts, activeLayoutIndex: 0, portfolios: [], watchlists: [], recentTickers: ["KO"] }));
+    await left.save();
+    for (const symbol of await symbols(left)) await left.tickers.deleteTicker(symbol);
+    browser.closeAll();
+    const tab = await browser.open();
+    const ends = createSessionEndStore(tab.persistence.pluginState, () => "ended");
+    let writes = 0;
+    let began = false;
+    browser.quota = browser.used + room;
+    browser.refuses = () => {
+      writes += 1;
+      // A switch made over and over never lets go of the page. Here it finds room in the end, and fills the workspace.
+      if (writes > 100) browser.quota = Infinity;
+      return writes > taken && writes <= 100;
+    };
+    browser.onWrite = (key) => { began ||= key === BROWSER_SAVED_DATA_KEY; };
+    await tab.switchTo(null, ends);
+    const tried = writes;
+    await tab.switchTo(null, ends);
+    // Not even able to go back, the page carries on in memory with the workspace filled.
+    const inMemory = refused === "its documents and the way back";
+    const kept = inMemory ? { ...ann, ...visitor } : { ...ann, owner: null, lists: [], symbols: [] };
+    expect({ began, again: writes - tried, due: ends.isDue(), inMemory: tab.storage.isInMemory, recent: tab.config.recentTickers, ...await seen(tab) })
+      .toEqual({ began: refused === "its documents", again: 0, due: true, inMemory, recent: ["KO"], ...kept });
+
+    browser.refuses = () => false;
+    browser.quota = Infinity;
+    tab.edit(watchlist("mine"));
+    await tab.save();
+    const next = await reopened(browser, null);
+    expect({ recent: next.config.recentTickers, ...await seen(next) }).toEqual({ recent: ["KO"], ...kept, ...(!inMemory && { lists: ["mine"] }) });
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
   });
 
   test("a tab that closes at any point of a switch leaves each account its own workspace", async () => {
