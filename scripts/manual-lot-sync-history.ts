@@ -1235,7 +1235,7 @@ async function resolveLedger(h: History, device: Device, expected: Ledger): Prom
 
 const originalNames = Object.keys(histories);
 const boundaries = [
-  "cleanup", "config", "pending memo", "ack 0", "save FIRST", "ack 1", "save SECOND", "ack 2",
+  "cleanup", "config", "pulled baseline", "pending memo", "ack 0", "save FIRST", "ack 1", "save SECOND", "ack 2",
   "applied memo", "push", "baseline", "clear memo",
 ] as const;
 type Interruption = "purchase" | "throw" | "restart";
@@ -1279,8 +1279,10 @@ async function interruptPull(h: History, point: string, action: Interruption): P
       h.a.boundary?.("config", "after");
     },
   });
-  h.a.boundary = (name, phase) => {
-    if (name === "push" && phase === "after") pushAccepted = true;
+  h.a.boundary = (boundary, phase) => {
+    if (boundary === "push" && phase === "after") pushAccepted = true;
+    // What a pull brought to the settings is recorded before the push has a baseline of its own.
+    const name = boundary === "baseline" && !pushAccepted ? "pulled baseline" : boundary;
     if (name === "baseline" && phase === "after") savedBaseline = true;
     if (name === "clear memo" && !savedBaseline) return;
     if (fired || point !== name || phase !== (action === "throw" ? "before" : "after")) return;
@@ -1306,7 +1308,10 @@ async function interruptPull(h: History, point: string, action: Interruption): P
     setConfigStoreHost(null);
   }
   if (!fired) return [`did not reach ${point}`];
-  if (action === "throw" && h.a.controller.getStatus().phase !== "error") return ["write error was not surfaced"];
+  // The next history write carries a refused pull record with it. Every other refusal ends the sync.
+  if (action === "throw" && point !== "pulled baseline" && h.a.controller.getStatus().phase !== "error") {
+    return ["write error was not surfaced"];
+  }
   if (action === "restart" || (action === "throw" && (bits & 8))) await h.a.restart(savedConfig);
   await h.a.sync();
   // From server acceptance onward, recovery without another purchase must
