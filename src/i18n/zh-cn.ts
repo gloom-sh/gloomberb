@@ -1878,7 +1878,6 @@ export const zhCN: Record<string, string> = {
   // Ticker research
   "{minutes}m delay": "延迟 {minutes} 分钟",
   "Watch {symbol}": "将 {symbol} 加入自选",
-  "+ Watch {symbol}": "+ 自选 {symbol}",
   "+ Watch": "+ 自选",
   "Watching": "已加入自选",
   "Stop watching {symbol}": "取消自选 {symbol}",

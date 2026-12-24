@@ -17,8 +17,12 @@ import { Box, ScrollBox, useUiCapabilities } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
 import { usePaneShareItem, type PaneShareItemPart } from "../../../shares/pane-item";
 
-/** Below this the detail sits under the table instead of beside it. */
+/** From this width the detail sits beside the table, and under it in a narrower pane. */
 const SPLIT_MIN_WIDTH = 108;
+/** From this width it does so too where the pane is too short to hold the table over a chart that reads. */
+const SHORT_SPLIT_MIN_WIDTH = 88;
+/** The rows a detail's figures, legend and chart take under the table. */
+const STACKED_DETAIL_ROWS = 20;
 
 /**
  * The table commits keyboard moves by index after a short delay. When a filter
@@ -166,7 +170,8 @@ export function SeriesListDetail<Row, Column extends DataTableColumn, R extends 
   renderDetail: (size: { width: number; height: number; focused: boolean }) => ReactNode;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
-  const split = width >= SPLIT_MIN_WIDTH;
+  const split = width >= SPLIT_MIN_WIDTH
+    || (width >= SHORT_SPLIT_MIN_WIDTH && height < rows.length + 3 + STACKED_DETAIL_ROWS);
   const listWidth = split ? Math.min(maxListWidth, Math.floor(width * 0.4)) : width;
   const detailWidth = split ? width - listWidth : width;
   // The terminal scroller draws its bar in the last column; the detail stays clear of it.
