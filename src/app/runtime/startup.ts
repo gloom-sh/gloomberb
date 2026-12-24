@@ -165,6 +165,11 @@ export function useAppStartupRuntime({
         });
       } catch (err) {
         logFailure("app.runtime.startup", "Workspace startup hydration failed")(err);
+        // Whatever failed, the rows that load are shown: an empty portfolio invites saving over what is stored.
+        const rows = await tickerRepository.loadAllTickers().catch(logFailure("app.runtime.startup", "Saved listings could not be loaded", []));
+        if (rows.length > 0 && getState().tickers.size === 0) {
+          dispatch({ type: "SET_TICKERS", tickers: new Map(rows.map((ticker) => [ticker.metadata.ticker, ticker])) });
+        }
         dispatch({ type: "SET_INITIALIZED" });
       }
       // The workspace has its data (or gave up on it): stalls from here on are not startup ones.

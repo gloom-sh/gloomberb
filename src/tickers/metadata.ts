@@ -1,5 +1,6 @@
 import { readCalendarDate } from "../utils/calendar-date";
 import type { TickerMetadata, TickerPosition } from "../types/ticker";
+import { isRecord } from "../utils/guards";
 
 const DEFAULT_TICKER_METADATA: Omit<TickerMetadata, "ticker" | "exchange" | "currency" | "name"> = {
   portfolios: [],
@@ -83,6 +84,18 @@ export function hydrateTickerMetadata(data: Record<string, unknown>): TickerMeta
     tags: Array.isArray(data.tags) ? [...data.tags] : [],
     ...hydrateMergedLots(data.mergedLots),
   };
+}
+
+/**
+ * A stored row. One that is damaged throws, also where only its lots are: read as a row without any, it would look
+ * like everything in it was sold.
+ */
+export function readStoredTicker(data: unknown): TickerMetadata {
+  if (!isRecord(data) || typeof data.ticker !== "string" || !data.ticker
+    || (data.positions != null && !(Array.isArray(data.positions) && data.positions.every(isRecord)))) {
+    throw new Error("The stored listing is damaged.");
+  }
+  return hydrateTickerMetadata(data);
 }
 
 /** The merged-lots record, kept only as a map of keys to lists of strings. */

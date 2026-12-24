@@ -963,6 +963,7 @@ export class DesktopBackend {
       case "ticker.loadAll":
       case "ticker.changesElsewhere":
       case "ticker.takeDeletedElsewhere":
+      case "ticker.stored":
       case "ticker.load":
       case "ticker.save":
       case "ticker.delete":

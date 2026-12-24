@@ -83,6 +83,50 @@ describe("ticker rows shared with another program", () => {
     }
   });
 
+  test.each(["{", "[]", "5", JSON.stringify({ ticker: "Z74", positions: "none" })])("a stored row that cannot be read is named and never written over: %s", async (damaged) => {
+    const persistence = new AppPersistence(":memory:");
+    const values = new Map<string, string>();
+    try {
+      const { db } = persistence.tickers as unknown as { db: Database };
+      const stores = {
+        sqlite: {
+          open: () => new TickerRepository(persistence.tickers),
+          damage: () => { db.query("UPDATE tickers SET metadata = ? WHERE symbol = 'Z74'").run(damaged); },
+          stored: () => db.query<{ metadata: string }, []>("SELECT metadata FROM tickers WHERE symbol = 'Z74'").get()?.metadata,
+        },
+        browser: {
+          open: () => new JsonTickerRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); }, removeItem: (key) => { values.delete(key); } }),
+          damage: () => {
+            const [[key, text]] = [...values] as [[string, string]];
+            // A browser keeps every row in one document: text that is no JSON would damage them all.
+            values.set(key, JSON.stringify({ ...JSON.parse(text), Z74: damaged === "{" ? damaged : JSON.parse(damaged) }));
+          },
+          stored: () => JSON.parse([...values.values()][0]!).Z74,
+        },
+      };
+      for (const { open, damage, stored } of Object.values(stores)) {
+        const before = open();
+        for (const symbol of ["AAPL", "Z74"]) await before.saveTicker(createTestTicker(symbol));
+        expect(await before.storedTickers()).toEqual({ symbols: ["AAPL", "Z74"], unread: [] });
+        damage();
+        const left = stored();
+        const app = open();
+        expect((await app.loadAllTickers()).map(({ metadata }) => metadata.ticker)).toEqual(["AAPL"]);
+        expect(await app.storedTickers()).toEqual({ symbols: ["AAPL", "Z74"], unread: ["Z74"] });
+        await app.saveTicker(createTestTicker("Z74")).then(() => { throw new Error("written over"); }, (error: Error) => (
+          expect(error.message).toContain("could not be read")
+        ));
+        await app.saveTicker(createTestTicker("AAPL", "Apple"));
+        expect(stored()).toEqual(left);
+        expect(app.takeRowsDeletedElsewhere()).toEqual([]);
+        await app.deleteTicker("Z74");
+        expect(await app.storedTickers()).toEqual({ symbols: ["AAPL"], unread: [] });
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("a row another program deletes stays deleted when the app saves its copy, until the app has taken in that it is gone", async () => {
     const persistence = new AppPersistence(":memory:");
     try {

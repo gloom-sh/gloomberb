@@ -58,6 +58,18 @@ export class TickerStore {
     return [...bySymbol.values()].sort((a, b) => (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0));
   }
 
+  /** The keys of the rows stored here, readable or not. */
+  symbols(): string[] {
+    const stored = new Set(this.access.run("list tickers", () => (
+      this.db.query<{ symbol: string }, []>("SELECT symbol FROM tickers").all()
+    )).map((row) => row.symbol));
+    for (const [symbol, { metadata }] of this.pending) {
+      if (metadata == null) stored.delete(symbol);
+      else stored.add(symbol);
+    }
+    return [...stored];
+  }
+
   /**
    * A number that changes when another program (a `gloom` command) commits
    * to the database, and only then: SQLite's `data_version`. Null when the

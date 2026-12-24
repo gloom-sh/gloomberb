@@ -10,6 +10,17 @@ export function tickerAlreadyExists(symbol: string): Error {
   return new Error(`A saved listing for ${symbol} already exists or has changed. Reopen the listing to review it.`);
 }
 
+/** A listing whose stored row this program cannot read is not written over: what it holds is unknown. */
+export function unreadableTicker(symbol: string): Error {
+  return new Error(`The saved listing for ${symbol} could not be read, so it was left as it is.`);
+}
+
+/** The keys of the stored rows, and those among them this program holds no copy of: it could not read them, or has not yet. */
+export interface StoredTickerKeys {
+  symbols: string[];
+  unread: string[];
+}
+
 interface TickerWrites {
   revisions: Map<string, number>;
   tails: Map<string, Promise<unknown>>;

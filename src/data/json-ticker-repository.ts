@@ -2,19 +2,20 @@ import { verificationRows } from "./ticker-verification";
 import { checkListingTarget, resolveListingCreation, resolveListingEdit, type ListingState } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
-import { hydrateTickerMetadata } from "../tickers/metadata";
+import { hydrateTickerMetadata, readStoredTicker } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-storage";
 import { isRecord } from "../utils/guards";
 import { sameProfileJson } from "./profile-merge";
 import { serializeJson } from "./sqlite/json";
-import { mergeTickerRow } from "./ticker-repository";
+import { mergeTickerRow, requireReadable } from "./ticker-repository";
 import {
   hasPendingTickerWrite,
   readTickerSnapshot,
   runTickerWrite,
   tickerAlreadyExists,
   listingEditConflict,
+  type StoredTickerKeys,
   type TickerSaveExpectation,
 } from "./ticker-writes";
 
@@ -50,7 +51,7 @@ function normalizeSymbol(symbol: string): string {
 
 function hydrate(metadata: TickerMetadata): TickerRecord | null {
   try {
-    return { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) };
+    return { metadata: readStoredTicker(metadata) };
   } catch (error) {
     logFailure("data.json-ticker-repository", "Hydrating a stored ticker failed")(error);
     return null;
@@ -88,6 +89,8 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   /** The rows this tab held that another one deleted, for the app to drop; added again after, one is a new row. */
   takeRowsDeletedElsewhere(): string[] {
     const stored = this.data.readLatest();
+    // A browser that cleared its data deleted no listing.
+    if (!this.data.isStored()) return [];
     const deleted = [...this.copies].filter(([symbol]) => !Object.hasOwn(stored, symbol) && !hasPendingTickerWrite(this, symbol));
     for (const [symbol] of deleted) this.copies.delete(symbol);
     return deleted.map(([, copy]) => (JSON.parse(copy) as TickerMetadata).ticker);
@@ -109,6 +112,22 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       const ticker = this.read(symbol, metadata);
       return ticker ? [ticker] : [];
     });
+  }
+
+  /** Every row's key, one this tab could not read included. */
+  async storedTickers(): Promise<StoredTickerKeys> {
+    const symbols = Object.keys(this.data.readLatest());
+    return { symbols, unread: symbols.filter((symbol) => !this.copies.has(symbol) && !hasPendingTickerWrite(this, symbol)) };
+  }
+
+  /** Whether a load finds the rows as a whole, however many: a new browser has none yet. */
+  hasStoredRows(): boolean {
+    return this.data.isStored();
+  }
+
+  /** Storage had no room for the latest rows: closing the page loses them. */
+  hasUnsavedRows(): boolean {
+    return this.data.isUnsaved;
   }
 
   async loadAllWithEdits(held: Iterable<TickerRecord>): Promise<TickerRecord[]> {
@@ -174,8 +193,10 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   private writeTicker(symbol: string, ticker: TickerRecord): void {
     const { metadata } = ticker;
     const rows = this.data.readLatest();
+    const [base, stored] = [this.copies.get(symbol), Object.hasOwn(rows, symbol) ? rows[symbol] : undefined];
+    if (base === undefined && stored !== undefined) requireReadable(symbol, () => readStoredTicker(stored));
     this.saved.add(ticker);
-    const row = mergeRow(metadata, this.copies.get(symbol), Object.hasOwn(rows, symbol) ? rows[symbol] : undefined);
+    const row = mergeRow(metadata, base, stored);
     if (!row) return;
     this.data.set({ ...rows, [symbol]: row });
     this.copies.set(symbol, serializeJson(metadata));

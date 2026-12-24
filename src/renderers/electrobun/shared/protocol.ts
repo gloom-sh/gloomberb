@@ -12,7 +12,7 @@ import type { DesktopApplicationMenuCommand } from "../../../types/desktop-menu"
 import type { AppConfig, UpdateChannel } from "../../../types/config";
 import type { WarmResourceRecord } from "../../../data/memory-resource-store";
 import type { ResourceSyncBatch } from "../../../data/durable-resources";
-import type { TickerSaveExpectation } from "../../../data/ticker-writes";
+import type { StoredTickerKeys, TickerSaveExpectation } from "../../../data/ticker-writes";
 import type { TickerRecord } from "../../../types/ticker";
 import type { ReleaseInfo, UpdateCheckResult, UpdateProgress } from "../../../updater";
 import type { CapabilityManifest } from "../../../capabilities";
@@ -281,6 +281,7 @@ interface DesktopBackendRequestMap {
   "ticker.changesElsewhere": { request: null; response: number | null };
   /** The rows another program deleted that the backend held (`TickerRepository.takeRowsDeletedElsewhere`). */
   "ticker.takeDeletedElsewhere": { request: null; response: string[] };
+  "ticker.stored": { request: null; response: StoredTickerKeys };
   "ticker.load": { request: { symbol: string }; response: TickerRecord | null };
   "ticker.save": { request: { ticker: TickerRecord; snapshot?: TickerSaveExpectation }; response: TickerRecord | null };
   "ticker.delete": { request: { symbol: string }; response: null };

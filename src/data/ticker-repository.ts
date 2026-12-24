@@ -3,20 +3,31 @@ import { checkListingTarget, resolveListingCreation, resolveListingEdit, type Li
 import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata, TickerPosition } from "../types/ticker";
 import type { ResolvedTickerRow, StoredTickerRecord, TickerStore } from "./ticker-store";
-import { hydrateTickerMetadata } from "../tickers/metadata";
+import { readStoredTicker } from "../tickers/metadata";
 import {
   hasPendingTickerWrite,
   readTickerSnapshot,
   runTickerWrite,
   tickerAlreadyExists,
   listingEditConflict,
+  unreadableTicker,
+  type StoredTickerKeys,
   type TickerSaveExpectation,
 } from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
 import { applyProfileEdits, diffProfile, sameProfileJson, type ProfileJson } from "./profile-merge";
 
 function parseTickerMetadata(json: string): TickerMetadata {
-  return hydrateTickerMetadata(JSON.parse(json) as Record<string, unknown>);
+  return readStoredTicker(JSON.parse(json));
+}
+
+export function requireReadable(symbol: string, read: () => unknown): void {
+  try {
+    read();
+  } catch {
+    // Intentional ignore: loading the row has logged why.
+    throw unreadableTicker(symbol);
+  }
 }
 
 function verifiedRows(rows: readonly StoredTickerRecord[], keys?: readonly string[]) {
@@ -96,6 +107,12 @@ export class TickerRepository {
         return [];
       }
     });
+  }
+
+  /** Asks the database, so a row that a read left out, or a read that failed, is not taken for a deletion. */
+  async storedTickers(): Promise<StoredTickerKeys> {
+    const symbols = this.tickers.symbols();
+    return { symbols, unread: symbols.filter((symbol) => !this.copies.has(symbol) && !this.writing(symbol)) };
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
@@ -208,7 +225,8 @@ export class TickerRepository {
 
   /**
    * `metadata`, this program's copy, as a row the store resolves when the write lands, against the copy
-   * it was built on (`copies`, as it stands then): - no copy: a row this program has not read, written as it is; - the stored row is gone: another program deleted it since, and it stays deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or reads that one row anew (`loadTicker`); - the stored row is the copy, or this very row: written as it is; - otherwise another program changed it, and that change is folded in.
+   * it was built on (`copies`, as it stands then): - no copy: a row this program has not read, written as it is, but
+   * never over one it cannot read; - the stored row is gone: another program deleted it since, and it stays deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or reads that one row anew (`loadTicker`); - the stored row is the copy, or this very row: written as it is; - otherwise another program changed it, and that change is folded in.
    */
   private rowToSave(metadata: TickerMetadata): ResolvedTickerRow {
     const symbol = metadata.ticker;
@@ -216,7 +234,11 @@ export class TickerRepository {
     return {
       symbol,
       preview: metadata,
-      resolve: (stored) => mergeTickerRow(metadata, this.copies.get(symbol), stored),
+      resolve: (stored) => {
+        const base = this.copies.get(symbol);
+        if (base === undefined && stored !== null) requireReadable(symbol, () => parseTickerMetadata(stored));
+        return mergeTickerRow(metadata, base, stored);
+      },
       landed: (written) => {
         if (written === null) return;
         this.copies.set(symbol, mine);
