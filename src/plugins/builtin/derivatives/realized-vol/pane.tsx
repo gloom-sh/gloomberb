@@ -190,7 +190,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [
     { id: "view", key: "v", label: "iew", onPress: cycleView },
-    { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },
+    { id: "iv", key: "i", label: showIv ? "v off" : "v on", words: showIv ? "IV off" : "IV on", onPress: () => setShowIv(!showIv) },
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
     lookbackKey.hint,
   ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data, lookbackKey.hint]);

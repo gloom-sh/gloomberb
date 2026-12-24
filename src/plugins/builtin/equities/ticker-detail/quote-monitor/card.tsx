@@ -240,7 +240,7 @@ export function QuoteMonitorCard({
     : null;
   const sparklineRange = resolvePriceSparklineRange(priceHistory, chartPeriod);
   // A price in 32nds already has a hyphen (104-16½), so its range reads "to".
-  const rangeSeparator = priceOptions.priceBasis === "thirty-seconds" ? " to " : "-";
+  const rangeSeparator = priceOptions.priceBasis === "thirty-seconds" ? " to " : " – ";
   const rangeLabel = sparklineRange
     ? `${chartPeriod} ${formatMarketPriceWithCurrency(sparklineRange.min, currency, priceOptions)}${rangeSeparator}${formatMarketPriceWithCurrency(sparklineRange.max, currency, priceOptions)}`
     : "";
@@ -297,8 +297,8 @@ export function QuoteMonitorCard({
     <>
       <FigureText fg={changeColor} tick={headlineTick} style={figureHalo}>{headline}</FigureText>
       <Box flexDirection="row" gap={1} justifyContent={alignEnd ? "flex-end" : undefined}>
-        <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changePercentText}</FigureText>
         <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changeValueText}</FigureText>
+        <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changePercentText}</FigureText>
       </Box>
     </>
   );

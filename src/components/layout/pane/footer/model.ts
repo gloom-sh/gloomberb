@@ -10,7 +10,8 @@ import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-f
 import { localizedUiError } from "../../../../utils/ui-error-text";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
-import { formatDaysInText } from "../../../../utils/day-format";
+import { formatDaysInText, withoutPaddedDays, withoutPlainYears } from "../../../../utils/day-format";
+import { sentenceStart } from "../../../ui/header-case";
 
 export interface PaneFooterRegistration {
   order?: number;
@@ -20,7 +21,7 @@ export interface PaneFooterRegistration {
   menu?: ContextMenuItem[];
   /** Keys bound while focused but omitted from the footer (e.g. shown on an empty-state button). */
   keys?: PaneHint[];
-  /** What the pane's body already says of a failure: the footer does not say it again. */
+  /** What the pane's body already says of a failure or of why it is empty: the footer does not say it again. */
   said?: string[];
 }
 
@@ -173,6 +174,8 @@ export interface PaneHint {
   label: string;
   /** Full menu name when it cannot be derived from `key` + `label` (e.g. `[m]re-arm`). */
   title?: string;
+  /** Desktop and web words where the terminal's `[d]es` spells a function code. */
+  words?: string;
   onPress?: (event?: PaneFooterPressEvent) => void;
   disabled?: boolean;
   /** Shared component hint that yields its key to pane-owned hints/keys and moves to the menu keyless. */
@@ -292,8 +295,8 @@ function trimTrailing(info: PaneFooterSegment[], width: number, keep: number, pa
     const own = infoTextWidth([segment]);
     const room = width - (infoTextWidth(fitted) - own) - (index === fitted.length - 1 ? 1 : 0);
     const status = statusCut(segment, room);
-    const clipped = status !== undefined ? status : room * 2 >= own ? clipSegment(segment, room) : null;
-    if (clipped) return [...fitted.slice(0, index), clipped, ...fitted.slice(index + 1)];
+    const clipped = status !== undefined ? status : clipSegment(segment, room);
+    if (clipped && (status || infoTextWidth([clipped]) * 2 >= own)) return [...fitted.slice(0, index), clipped, ...fitted.slice(index + 1)];
     fitted = [...fitted.slice(0, index), ...fitted.slice(index + 1)];
   }
   return fitted;
@@ -342,7 +345,7 @@ function fitNoteLines(info: PaneFooterSegment[], width: number): PaneFooterSegme
 export function fitPaneFooterInfo(
   info: PaneFooterSegment[],
   width: number,
-  { besideHints = true, terminal = false }: { besideHints?: boolean; terminal?: boolean } = {},
+  { terminal = false }: { terminal?: boolean } = {},
 ): PaneFooterSegment[] {
   if (info.some(isNoteLine)) {
     // The rest fits beside the share a note line keeps; the note line then takes what they leave.
@@ -353,23 +356,37 @@ export function fitPaneFooterInfo(
         tone: "warning" }],
     } : segment);
     const notesOf = new Map(info.filter(isNoteLine).map((segment) => [segment.id, segment.notes!]));
-    return fitNoteLines(fitPaneFooterInfo(held, width, { besideHints, terminal })
+    return fitNoteLines(fitPaneFooterInfo(held, width, { terminal })
       .map((segment) => notesOf.has(segment.id) ? { ...segment, notes: notesOf.get(segment.id) } : segment), width);
   }
   const [first, ...rest] = info;
   if (first?.savedCopyAt != null && rest.length && infoTextWidth(info) > width && infoTextWidth([first]) <= width) {
     const room = width - infoTextWidth([first]) - PANE_FOOTER_SEPARATOR.length;
-    const remainder = room > 0 ? fitPaneFooterInfo(rest, room, { besideHints, terminal }) : [];
+    const remainder = room > 0 ? fitPaneFooterInfo(rest, room, { terminal }) : [];
     return infoTextWidth(remainder) <= room ? [first, ...remainder] : [first];
   }
-  if (!besideHints && !terminal) return stepDownTogether(info, width);
   const lastWithVariants = info.findLastIndex((segment) => (segment.variants?.length ?? 0) > 0);
   if (lastWithVariants >= 0 && lastWithVariants < info.length - 1 && infoTextWidth(info) > width) {
     const trimmed = trimTrailing(info, width, lastWithVariants + 1, terminal);
     if (infoTextWidth(trimmed) <= width) return trimmed;
   }
   const fitted = shortenKeptStatus(trimTrailing(stepDownTogether(info, width), width, 1, terminal), width);
-  return terminal ? endOnWholeWord(fitted, width) : fitted;
+  return endOnWholeWord(fitted, width);
+}
+
+/** A status of the desktop's row with fewer cells than this left for its words is only its separator and a letter or two. */
+const SHORTEST_CUT_STATUS = 4;
+
+/** The desktop clips a row that is too narrow at its end: a status that would show no more than its separator is left out. */
+export function withoutBareSeparator(info: PaneFooterSegment[], width: number): PaneFooterSegment[] {
+  let shown = info;
+  while (shown.length > 1 && !shown.at(-1)!.icon) {
+    const before = infoTextWidth(shown.slice(0, -1)) + segmentGapWidth(shown.at(-2)!, shown.at(-1)!);
+    const words = partsWidth(shown.at(-1)!.parts);
+    if (width - before >= Math.min(words, SHORTEST_CUT_STATUS)) break;
+    shown = shown.slice(0, -1);
+  }
+  return shown;
 }
 
 /** Clips the last non-icon segment on a word boundary in narrow terminal rows so warnings show an ellipsis. */
@@ -541,16 +558,33 @@ export function paneFooterRow<T extends CombinedPaneFooter>(footer: T, nativePan
   return { ...footer, info: footer.info.filter((segment) => segment.icon !== "clock") };
 }
 
+/**
+ * The status as a reader takes it in: it opens with a capital, whatever its pane wrote, and its days carry a
+ * year only when that is news. What a pane prints elsewhere (a capture, the CLI) keeps its own words.
+ */
+export function readFooterStatus(info: PaneFooterSegment[]): PaneFooterSegment[] {
+  const first = info.findIndex((segment) => !segment.icon);
+  return info.map((segment, at) => {
+    const read = (parts: PaneFooterPart[]) => parts.map((part, index) => {
+      const text = withoutPaddedDays(withoutPlainYears(part.text));
+      return { ...part, text: at === first && index === 0 ? sentenceStart(text) : text };
+    });
+    return segment.icon ? segment : { ...segment, parts: read(segment.parts), variants: segment.variants?.map(read) };
+  });
+}
+
 /** A warning in fewer cells than this says less than its icon does. */
 const WARNING_WORDS_MIN = 14;
 
 /**
  * A warning with nothing written beside it is read out in the row, in the room its hints leave: a lone ⚠
- * only says that something is off. Its press still opens every warning whole.
+ * only says that something is off. Its press still opens every warning whole. Beside other words it comes
+ * after them: before them it read as their mark, a plain date as something wrong.
  */
 export function withWarningWords(info: PaneFooterSegment[], width = Number.POSITIVE_INFINITY): PaneFooterSegment[] {
   const warning = info.find((segment) => segment.icon === "warning" && segment.notes?.length);
-  if (!warning || info.some((segment) => !segment.icon)) return info;
+  if (!warning) return info;
+  if (info.some((segment) => !segment.icon)) return [...info.filter((segment) => segment !== warning), warning];
   const room = width - infoTextWidth(info) - 1;
   const [notice] = warning.notes!;
   const text = displayWidth(notice!) <= room ? notice! : cutAtWord(notice!, room);
@@ -604,7 +638,12 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
     }
   }
   const said = new Set(ordered.flatMap(([, registration]) => (registration.said ?? []).map(statusWords)));
-  const told = said.size > 0 ? info.filter((segment) => !said.has(statusWords(segment.parts.map((part) => part.text).join(" ")))) : info;
+  const told = said.size > 0 ? info.flatMap((segment): PaneFooterSegment[] => {
+    if (said.has(statusWords(segment.parts.map((part) => part.text).join(" ")))) return [];
+    const notes = segment.notes?.filter((note) => !said.has(statusWords(note)));
+    if (!notes || notes.length === segment.notes!.length) return [segment];
+    return notes.length ? [{ ...segment, notes }] : [];
+  }) : info;
   const kept = yielded.length > 0 ? hints.filter((hint) => !yielded.includes(hint)) : hints;
   const shown = kept.some((hint) => !hint.besideOthers && !hint.disabled) ? kept : kept.filter((hint) => !hint.besideOthers);
 
@@ -738,6 +777,7 @@ export function samePaneFooterRegistration(
         && hint.navigationAction === other.navigationAction
         && hint.label === other.label
         && hint.title === other.title
+        && hint.words === other.words
         && !!hint.onPress === !!other.onPress
         && hint.disabled === other.disabled;
     });

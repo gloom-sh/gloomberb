@@ -168,6 +168,7 @@ export function StaticXAxisLabels({
   cursorColor,
   cursorBackgroundColor,
   extraMarkers,
+  endInset = 0,
 }: {
   labels: string[];
   positionedLabels?: readonly StaticChartXAxisLabel[];
@@ -180,6 +181,8 @@ export function StaticXAxisLabels({
   cursorBackgroundColor?: string;
   /** Anchors that stay put while the cursor moves, such as a measure start. */
   extraMarkers?: readonly StaticXAxisMarker[];
+  /** Cells the last label keeps clear of the axis's end, where that is the pane's own edge. */
+  endInset?: number;
 }) {
   const { cellWidthPx = 8, fractionalViewport = false, nativePaneChrome } = useUiCapabilities();
   const visibleLabels = labels.filter(Boolean);
@@ -205,7 +208,7 @@ export function StaticXAxisLabels({
     ? (
       Math.max(
         halfCursorLabelWidthPx,
-        Math.min(cursorPixelX!, Math.max(pixelWidth - halfCursorLabelWidthPx, halfCursorLabelWidthPx)),
+        Math.min(cursorPixelX!, Math.max(pixelWidth - halfCursorLabelWidthPx - endInset * cellWidthPx, halfCursorLabelWidthPx)),
       ) / Math.max(pixelWidth - 1, 1)
     ) * 100
     : null;
@@ -255,9 +258,9 @@ export function StaticXAxisLabels({
       // on the same inset as the legend above the plot.
       start = 1;
       edgeStyle = { left: "var(--cell-w)" };
-    } else if (ratio * width >= width - halfLabel) {
-      start = width - labelWidth;
-      edgeStyle = { right: 0 };
+    } else if (ratio * width >= width - halfLabel - endInset) {
+      start = width - labelWidth - endInset;
+      edgeStyle = { right: endInset ? `calc(${endInset} * var(--cell-w))` : 0 };
     } else {
       start = ratio * width - halfLabel;
       edgeStyle = { left: `${ratio * 100}%`, transform: "translateX(-50%)" };

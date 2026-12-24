@@ -198,8 +198,8 @@ function EmptyStateBody({ title, message, hint, actions, example, retry, status 
   const { nativePaneChrome } = useUiCapabilities();
   usePaneFooter(
     `status-body:${useId()}`,
-    () => status === "error" ? { said: [title, ...(message ? [message] : [])] } : null,
-    [message, status, title],
+    () => ({ said: [title, ...(message ? [message] : [])] }),
+    [message, title],
   );
   useAppLanguage();
   const retryButton = retry ? (

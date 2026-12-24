@@ -138,7 +138,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
     comparable: (quarter) => quarter.surprisePercent != null || quarter.surpriseNotMeaningful === true,
   }, epsUnit) : [],
     [bars, epsUnit]);
-  const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.period), [bars]);
+  const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.axisLabel), [bars]);
 
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("earningsQuarter", null);
   // Until one is picked, the next report, else the latest one.

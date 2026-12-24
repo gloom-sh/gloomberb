@@ -313,10 +313,6 @@ export function disclosureHeadline(item: CloudDisclosureItem, language = "en"): 
   return `${prefix}${item.companyName}: ${base}`;
 }
 
-export function disclosureSourceLabel(item: CloudDisclosureItem): string {
-  return `${item.listingKey} · ${item.publisher}`;
-}
-
 export function disclosureDetailBody(
   item: CloudDisclosureItem,
   summary: DisclosureReaderSummaryState,

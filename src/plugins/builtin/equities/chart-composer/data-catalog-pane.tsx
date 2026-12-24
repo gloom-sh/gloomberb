@@ -101,7 +101,7 @@ function buildColumns(width: number, showGroup: boolean): CatalogColumn[] {
     { id: "series", label: "SERIES", width: 18, flexGrow: 1, align: "left" },
   ];
   if (showGroup && width >= 70) columns.push({ id: "group", label: "KIND", width: 12, align: "left", omitWhenSame: true });
-  if (width >= 84) columns.push({ id: "unit", label: "UNIT", width: 10, align: "left", omitWhenEmpty: true });
+  if (width >= 84) columns.push({ id: "unit", label: "UNIT", width: 14, align: "left", omitWhenEmpty: true });
   if (width >= 96) columns.push({ id: "frequency", label: "FREQ", width: 9, align: "left", omitWhenEmpty: true });
   if (width >= 60) columns.push({ id: "publisher", label: "PUBLISHER", width: 10, align: "left", omitWhenEmpty: "visible" });
   columns.push({ id: "expression", label: "EXPRESSION", width: expressionWidth, align: "left" });

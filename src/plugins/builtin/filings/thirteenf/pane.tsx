@@ -93,6 +93,7 @@ import type {
   ThirteenFDetailTab,
 } from "./types";
 import { errorMessage } from "../../../../utils/errors";
+import { registeredName } from "../../../../tickers/company-name";
 
 interface FundSeed {
   cik: string;
@@ -198,9 +199,9 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
   const baseColumns = useMemo(() => {
     if (browserMode !== "performance") return buildBrowserColumns(false);
-    if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true });
+    if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true, withCik: false });
     const history = rows[0]?.priorReturns ?? [];
-    return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
+    return [...buildBrowserColumns({ withCik: false }).filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
   }, [browserMode, newestRight, rows, rankedByReportedValue]);
   const columns = useLocalizedColumns(baseColumns, "ownership");
   // With the newest on the right it opens on the newest quarter, and the oldest leaves first for width.
@@ -222,7 +223,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
 
   const openDetail = useCallback((row: FundBrowserRow) => {
     blurSearch();
-    setDetailSeed({ cik: row.cik, name: row.name });
+    setDetailSeed({ cik: row.cik, name: registeredName(row.name) });
   }, [blurSearch]);
   // The fund's first requests are read ahead while the cursor rests on its
   // row, one fund at a time, and stopped when the cursor moves on.
@@ -234,8 +235,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
     pagesSettled && rankedByReportedValue ? browser.pages.find((page) => page.reportedValue)?.reportedValue : undefined
   ), [browser.pages, pagesSettled, rankedByReportedValue]);
   const reportedNotice = reportedValue
-    ? [ownershipText("Ranked by reported value"),
-      reportedValue.through && tf("through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }),
+    ? [reportedValue.through && tf("filings through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }),
       !reportedValue.complete && ownershipText("still indexing")].filter(Boolean).join(" · ")
     : null;
   const browserStatusInfo = useMemo<PaneFooterSegment[]>(() => [
@@ -261,7 +261,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
       search={{
         value: query,
         onChange: updateQuery,
-        placeholder: ownershipText("fund, ticker, CIK, or latest"),
+        placeholder: ownershipText("fund, ticker or CIK"),
         focused: focused && !detailOpen,
         ...searchProps,
         debounceMs: SEARCH_DEBOUNCE_MS,

@@ -2,7 +2,7 @@ import { Button, Icon, PaneLinkMenu, usePaneLinkMenuEntry } from "../../../../..
 import { t } from "../../../../../i18n";
 import { colors } from "../../../../../theme/colors";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
-import { formatDay } from "../../../../../utils/day-format";
+import { formatDay, withoutPaddedDays } from "../../../../../utils/day-format";
 import { displayWidth, truncateToDisplayWidth } from "../../../../../utils/format";
 import type { NewsPreview } from "../../../markets/news/overview-headlines";
 import type { AskFeedCard } from "../../../shared/signals/signal-feed";
@@ -24,10 +24,11 @@ export interface ChangeRow {
 
 function Change({ item, width }: { item: ChangeRow; width: number }) {
   const { nativePaneChrome: native } = useUiCapabilities();
-  const { id, when, source, text, action, open, expanded } = item;
+  const { id, source, text, action, open, expanded } = item;
+  const narrow = width < 86;
+  const when = narrow ? withoutPaddedDays(item.when) : item.when;
   const label = [when, source, text, action].join(" · ");
   usePaneLinkMenuEntry(id, label, open);
-  const narrow = width < 86;
   const actionWidth = 2;
   const sourceWidth = narrow ? Math.max(1, width - displayWidth(when) - actionWidth - 3) : 17;
   const textWidth = narrow ? width : width - 12 - sourceWidth - actionWidth - 4;
@@ -86,7 +87,7 @@ export function WhatChanged({ news, cards, openSignals, revenue, width, featured
   return <PaneLinkMenu>
     <Box flexDirection="column" data-gloom-role="overview-changes"
       style={native ? { gap: width < 86 ? "var(--gloom-space-sm)" : "var(--gloom-space-xs)" } : undefined}>
-      <Box flexDirection="row" alignItems="center" gap={width >= 65 ? 3 : 1} flexWrap="wrap">
+      <Box flexDirection="row" alignItems="center" gap={width >= 65 ? 3 : 2} flexWrap="wrap">
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{quoteText("What changed")}</Text>
         <Box flexGrow={1} />
         {!featured && ask && <OverviewLink label={t("Ask Gloom")} onPress={ask} />}

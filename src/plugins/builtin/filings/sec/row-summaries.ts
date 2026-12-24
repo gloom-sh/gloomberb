@@ -1,9 +1,9 @@
 import type { SecFilingItem } from "../../../../types/data-provider";
 import { decodeHtmlEntities } from "../../../../utils/html-entities";
 import { formatCompact } from "../../../../utils/format";
+import { form4KindText, form4TradeWords } from "../../../../utils/sec-filings";
 import { formatFreeformPersonName, formatInsiderName } from "../insider/display";
-import { parseForm4Xml, transactionTypeLabel } from "../insider/insider-data";
-import { buildInsiderTransactionTitle } from "./filing-display";
+import { parseForm4Xml } from "../insider/insider-data";
 
 /**
  * What a small XML filing's own text says, for its row: who traded and which way on an insider form,
@@ -110,7 +110,13 @@ export function rowSummary(form: string, content: string | null | undefined, kno
   if (!first) return base === "3" ? initialOwnershipSummary(content) : null;
   const codes = new Set(transactions.map((transaction) => transaction.transactionType));
   const direction = codes.has("P") && !codes.has("S") ? "buy" : codes.has("S") && !codes.has("P") ? "sell" : null;
-  if (transactions.length === 1) return { title: `${formatInsiderName(first.reportedName)}: ${buildInsiderTransactionTitle(first)}`, direction };
-  const kinds = [...new Set(transactions.map((transaction) => transactionTypeLabel(transaction.transactionType)))];
-  return { title: `${formatInsiderName(first.reportedName)}: ${transactions.length} transactions, ${kinds.join(", ")}`, direction };
+  if (transactions.length === 1) {
+    const words = form4TradeWords({
+      code: first.transactionType, side: first.acquiredDisposed === "D" ? "disposed" : "acquired", shares: first.shares,
+      price: first.pricePerShare, derivative: first.isDerivative, securityTitle: first.securityTitle,
+    });
+    return { title: `${formatInsiderName(first.reportedName)}: ${words}`, direction };
+  }
+  const kinds = [...new Set(transactions.map((transaction) => form4KindText(transaction.transactionType)))];
+  return { title: `${formatInsiderName(first.reportedName)}: ${transactions.length} transactions (${kinds.join(", ")})`, direction };
 }

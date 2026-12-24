@@ -28,7 +28,7 @@ const rowDate = (row: ShortVolumeObservation) => row.ratioPercent == null ? null
 function renderCell(row: ShortVolumeObservation, column: VolumeColumn, _index: number, state: { selected: boolean }): DataTableCell {
   const text = column.id === "date" ? formatDay(row.date) : column.id === "ratioPercent" ? volumePercent(row.ratioPercent)
     : column.id === "status" ? volumeRowStatus(row) : volumeQuantity(row[column.id]);
-  return { text, ...(column.id === "status" ? { value: volumePointStatus(row) } : column.id === "date" ? { value: row.date } : {}), color: state.selected ? colors.selectedText : column.id === "ratioPercent" ? colors.warning
+  return { text, ...(column.id === "status" ? { value: volumePointStatus(row) } : column.id === "date" ? { value: row.date } : {}), color: state.selected ? colors.selectedText : column.id === "ratioPercent" ? colors.textBright
     : row.unavailableReason ? colors.textMuted : colors.text };
 }
 function VolumeDetail({ row, width, height }: { row: ShortVolumeObservation; width: number; height: number }) {
@@ -91,7 +91,8 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
       detail: stats ? `${formatDay(stats.historyStart)} to ${formatDay(stats.historyEnd)}` : undefined },
   ];
   usePaneNoticeFooter({ registrationId: "short-volume:notices", focused,
-    notices: [...(data?.warnings ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
+    // A ticker FINRA has no rows for is said in the pane.
+    notices: [...(unreported ? [] : data?.warnings ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneStatusLinkFooter({ registrationId: "short-volume", focused, loading: resource.loading, error: resource.error,
     url: selected?.sourceUrl ?? data?.source.url ?? null, showOpenHint: true,
     // Its source and newest day when it is not today's.

@@ -476,9 +476,9 @@ export function PerpsPane({ width, height, focused, marketAction }: Pick<PanePro
     } }] : []),
     ...(current && tab !== "evidence" ? [{ id: "evidence", key: "e", label: "vidence", onPress: () => marketTab ? setTab("evidence") : openMarket(current, "evidence") }] : []),
     ...(current ? [{ id: "source", key: "o", label: "pen source", onPress: () => void host.openExternal(current.sourceUrl) }] : []),
-    ...(underlying ? [{ id: "description", key: "d", label: "es", title: "Description (DES)", onPress: () => openDescription(underlying) },
+    ...(underlying ? [{ id: "description", key: "d", label: "es", words: "overview", title: "Description (DES)", onPress: () => openDescription(underlying) },
       // A fund has no statements to analyse.
-      ...(current?.assetClass === "stocks" ? [{ id: "financials", key: "f", label: "a", title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: underlying }) }] : []),
+      ...(current?.assetClass === "stocks" ? [{ id: "financials", key: "f", label: "a", words: "financials", title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: underlying }) }] : []),
       { id: "graph", key: "g", label: "raph", title: "Price chart (G)", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: underlying }) }] : []),
     ...proUpgradeHints(preview, upgrade),
   ];

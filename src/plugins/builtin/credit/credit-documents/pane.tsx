@@ -111,11 +111,11 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   // Ticker Research has the company's own views as tabs; another company's, off the Screen, still open from here.
   const allHints: PaneHint[] = [
     ...(symbol && !(inResearchTab && target === symbol) ? [
-      { id: "credit:des", key: "d", label: "es", title: "Description (DES)", onPress: () => openDescription(target) },
-      { id: "credit:fa", key: "f", label: "a", title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
+      { id: "credit:des", key: "d", label: "es", words: "overview", title: "Description (DES)", onPress: () => openDescription(target) },
+      { id: "credit:fa", key: "f", label: "a", words: "financials", title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
       { id: "credit:graph", key: "g", label: "raph", title: "Price chart (G)", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },
       { id: "credit:ddis", key: "m", label: "aturities", title: "DDIS maturity schedule", onPress: () => createPaneFromTemplate("debt-maturities-pane", { symbol: target }) },
-      { id: "credit:cds", key: "c", label: "ds", title: "CDS trades", onPress: () => createPaneFromTemplate("cds-pane", { symbol: target }) },
+      { id: "credit:cds", key: "c", label: "ds", words: "CDS", title: "CDS trades", onPress: () => createPaneFromTemplate("cds-pane", { symbol: target }) },
     ] : []),
     ...proUpgradeHints(locked || preview, openUpgrade, { id: "credit:upgrade" }),
   ];

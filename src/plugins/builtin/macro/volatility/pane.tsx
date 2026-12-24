@@ -14,7 +14,7 @@ import { shownPriceColor } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank, formatSignificant } from "../../../../utils/format";
-import { Box, Text } from "../../../../ui";
+import { Box, Text, useUiCapabilities } from "../../../../ui";
 import type { SortPreference } from "../../../../utils/sort-values";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
@@ -69,8 +69,12 @@ const number = (value: number | null | undefined, signed = false) => value == nu
   ? MISSING_VALUE : `${signed && value > 0 ? "+" : ""}${value.toFixed(2)}`;
 const percentile = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(0);
 
+/** Desktop and web: the hairline between the board and the chart of the row chosen in it. */
+const RULE_ABOVE = { boxShadow: "inset 0 1px 0 var(--gloom-hairline)" };
+
 export function VolatilityPane({ focused, width, height }: PaneProps) {
   const colors = useThemeColors();
+  const { nativePaneChrome } = useUiCapabilities();
   // By the sign the two-decimal text shows, so a move that rounds to zero stays neutral.
   const signColor = (value: number) => shownPriceColor(value, 2, colors);
   const [tab, setTab] = useSeededPaneState("initialTab", "activeTabId", "curve");
@@ -267,7 +271,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
               : column.id === "percentile1y" && row.percentile1y != null && Math.round(row.percentile1y) >= 80 ? colors.warning
               : row.value == null ? colors.textMuted : colors.text })} />
         {selected && <>
-          <Box height={1} paddingX={1}><Text fg={colors.textDim}>{`${selected.id.toUpperCase()} · ${boardName(selected)}`}</Text></Box>
+          <Box height={1} paddingX={1} style={nativePaneChrome ? RULE_ABOVE : undefined}><Text fg={colors.textDim}>{`${selected.id.toUpperCase()} · ${boardName(selected)}`}</Text></Box>
           <VolatilityIndexHistoryChart row={selected} width={width} height={Math.max(3, contentHeight - boardHeight - 1)} focused={focused} />
         </>}
       </>}

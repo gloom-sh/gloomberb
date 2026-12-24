@@ -323,7 +323,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       ? `Spot ${priceText(row.spot)}${row.spotBasis ? ` (${scenarioSpotStamp(row.spotBasis, row.source.quoteTimes?.underlying ?? Date.now())})` : ""}`
       : null;
     const parts = [spotPart, row.source.quoteTimes ? scenarioQuoteTimesLabel(row.source.quoteTimes) : null].filter(Boolean);
-    return parts.length ? `${row.symbol}: ${parts.join(" · ")}` : null;
+    return parts.length ? { text: `${row.symbol}: ${parts.join(" · ")}`, tone: "muted" as const } : null;
   };
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}

@@ -6,6 +6,7 @@ import { blendHex } from "../../../theme/colors";
 import type { ThemeColors } from "../../../theme/colors";
 import { Box, Text, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, displayWidth, formatNumber } from "../../../utils/format";
+import { displayTickerKey } from "../../../utils/exchanges";
 
 /**
  * Cells the research data panes share, so attention, hiring, awards, power and the rest read the same
@@ -27,10 +28,12 @@ export function signedColor(value: number | null | undefined, colors: ThemeColor
 /** `6758:JPX` reads as the symbol, with the venue after it in a quieter colour. */
 export function listingCell(key: string | null | undefined, colors: ThemeColors, selected: boolean): DataTableCell {
   if (!key) return missingCell(colors);
-  const at = key.indexOf(":");
-  const symbol = at > 0 ? key.slice(0, at) : key;
-  const venue = at > 0 ? key.slice(at + 1) : "";
-  return { text: key, listing: key, content: <Box flexDirection="row" height={1} overflow="hidden">
+  // A stored key can carry a venue's MIC: `195940:XKOS` is KOSDAQ to a reader.
+  const shown = displayTickerKey(key);
+  const at = shown.indexOf(":");
+  const symbol = at > 0 ? shown.slice(0, at) : shown;
+  const venue = at > 0 ? shown.slice(at + 1) : "";
+  return { text: shown, listing: key, content: <Box flexDirection="row" height={1} overflow="hidden">
     <Text fg={selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>{symbol}</Text>
     {venue ? <Text fg={selected ? colors.selectedText : colors.textDim}>{` ${venue}`}</Text> : null}
   </Box> };

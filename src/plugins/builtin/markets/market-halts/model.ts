@@ -280,7 +280,7 @@ export type HaltSortPreference = SortPreference<HaltColumnId>;
 export const DEFAULT_HALT_SORT: HaltSortPreference = { columnId: "halted", direction: "desc" };
 
 const COMPANY_MIN_WIDTH = 12;
-const REASON_MIN_WIDTH = 14;
+const REASON_MIN_WIDTH = 16;
 
 /** Drawn only on asking (Show All Columns), and in exports: REASON says what CODE stands for, and quoting resumes as the halt starts or as trading does. */
 const EXTRA_COLUMNS: readonly HaltColumnId[] = ["code", "quote"];
@@ -298,8 +298,8 @@ const HALT_COLUMNS: readonly HaltColumn[] = [
   { id: "halted", label: "HALT ET", width: 9, align: "left" },
   // Set when quoting and trading resume: a halt still in force has neither, so a list of halts in force has no column for them.
   { id: "quote", label: "QUOTE ET", width: 12, align: "left", mayBeBlank: true, omitWhenEmpty: true },
-  { id: "trade", label: "TRADE ET", width: 12, align: "left", mayBeBlank: true, omitWhenEmpty: true },
-  { id: "duration", label: "HALTED FOR", width: 12, align: "right" },
+  { id: "trade", label: "TRADE ET", width: 9, align: "left", mayBeBlank: true, omitWhenEmpty: true },
+  { id: "duration", label: "HALTED FOR", width: 10, align: "right" },
   // The list is the whole feed, so one status on every row (the Active or Resumed tab) needs no column.
   { id: "status", label: "STATUS", width: 8, align: "left", omitWhenSame: true },
 ];
@@ -314,11 +314,11 @@ const NARROW_DROP_ORDER: readonly HaltColumnId[] = ["market", "company", "trade"
 
 export function buildHaltColumns(width: number): HaltColumn[] {
   const columns = keepUnfittedTableColumns(fitChartTableColumns(HALT_COLUMNS.filter((column) => !EXTRA_COLUMNS.includes(column.id)), width, NARROW_DROP_ORDER), HALT_COLUMNS);
-  // The two text columns share what is left, the company a little under half.
+  // The two text columns share what is left, the company a little over half: most reasons are two words.
   const spare = Math.max(0, width - 1 - getTableWidth(columns));
   const hasCompany = columns.some((column) => column.id === "company");
   const text = (hasCompany ? COMPANY_MIN_WIDTH : 0) + REASON_MIN_WIDTH + spare;
-  const companyWidth = hasCompany ? Math.max(COMPANY_MIN_WIDTH, Math.floor(text * 0.45)) : 0;
+  const companyWidth = hasCompany ? Math.max(COMPANY_MIN_WIDTH, Math.floor(text * 0.55)) : 0;
   const reasonWidth = text - companyWidth;
   return columns.map((column) => {
     if (column.id === "company") return { ...column, width: companyWidth };

@@ -27,6 +27,7 @@ import { isCikQuery } from "./model";
 import { buildFundOverlap, buildManagerEtfOverlap, overlapPeriod, type FundOverlapRow, type ManagerEtfOverlap, type ManagerEtfRow } from "./overlap";
 import type { FundDetailData, ThirteenFFund } from "./types";
 import { errorMessage } from "../../../../utils/errors";
+import { registeredName } from "../../../../tickers/company-name";
 
 /** An ETF whose holdings file MEMB serves, as the second holdings of an overlap: the symbol it was asked as, and its file. */
 interface OverlapEtf {
@@ -195,7 +196,7 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
     items={choices} getItemKey={row => row.cik} selection={{ kind: "id", selectedId, getId: row => row.cik, onChange: setSelectedId }}
     onActivate={choice => { blurSearch(); if (choice.etf) { setTarget(null); setEtf(choice.etf); } else { setEtf(null); setTarget({ cik: choice.cik, name: choice.name }); } }}
     rootBefore={<QueryBar width={width} search={{ value: query, onChange: setQuery, placeholder: ownershipText("Second fund name, CIK or ETF ticker"), focused, ...searchProps, debounceMs: 250 }} />}
-    renderCell={(row, column, _index, state) => ({ text: column.id === "name" ? row.name : row.etf ? "ETF" : row.cik, color: state.selected ? colors.selectedText : row.etf && column.id === "cik" ? colors.textDim : colors.text })}
+    renderCell={(row, column, _index, state) => ({ text: column.id === "name" ? registeredName(row.name) : row.etf ? "ETF" : row.cik, color: state.selected ? colors.selectedText : row.etf && column.id === "cik" ? colors.textDim : colors.text })}
     emptyStateTitle={loading || paged.loading ? ownershipText("Searching funds...") : query ? ownershipText("No matching funds.") : ownershipText("Search for a second fund or ETF.")}
   />;
 }
