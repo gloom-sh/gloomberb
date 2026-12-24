@@ -8108,7 +8108,7 @@ test("Review later reopens for a new conflicting listing and holds when a scope 
 });
 
 test.each([
-  { late: "buy", restart: false }, { late: "sell", restart: false }, { late: "buy", restart: true },
+  { late: "buy", restart: false }, { late: "sell", restart: false }, { late: "buy", restart: true }, { late: "sell", restart: true },
 ])("a purchase whose push was stored without an answer counts once after a later $late (restart=$restart)", async ({ late, restart }) => {
   const env = createManualLotSyncHarness();
   const a = env.makeDevice("a");
