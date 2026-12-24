@@ -71,7 +71,9 @@ export function useExternalLinkFooter({
         id: "external-link",
         onPress: openUrl,
         parts: [
-          { text: contextLabel === "link" ? "source" : contextLabel, tone: "label" as const },
+          // "ASX announcements" says what it is; "announcements ASX announcements" says it twice.
+          ...(sourceLabel.toLowerCase().includes(contextLabel.toLowerCase()) ? []
+            : [{ text: contextLabel === "link" ? "source" : contextLabel, tone: "label" as const }]),
           { text: sourceLabel, tone: "value" as const },
         ],
       }]

@@ -2,7 +2,7 @@ import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneSettingValue, usePluginAppActions } from "../../../../public/react";
 import { PortfolioRiskPane } from "./risk-pane";
 import { portfolioRiskHeadless } from "./risk-headless";
-import { NO_HOLDINGS_HINT, RISK_EXAMPLE } from "./risk-model";
+import { noHoldingsHint, RISK_EXAMPLE } from "./risk-model";
 import { portfolioRiskCache } from "./risk-client";
 import { riskEpisodeCache } from "./risk-episodes";
 import { Box, Text } from "../../../../ui";
@@ -342,7 +342,7 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
                 message={accountsError ?? undefined}
                 hint={accountsError
                   ? "Reconnect the broker in the Brokers pane (BR), then refresh."
-                  : NO_HOLDINGS_HINT}
+                  : noHoldingsHint()}
                 actions={accountsError ? undefined : <Button label="Open Portfolio" compact onPress={() => showPane("portfolio-list")} />}
                 example={accountsError ? undefined : <TableExample {...RISK_EXAMPLE} />}
               />
