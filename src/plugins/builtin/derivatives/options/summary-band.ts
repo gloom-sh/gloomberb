@@ -2,7 +2,7 @@ import { formatFixed, signedFixed, MISSING_VALUE, formatCompact } from "../../..
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { withCurrencySign } from "../../../../market-data/market/format";
 import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
-import { statDetailFits, statGridColumns, type StatItem } from "../../../../components/ui/stat-grid";
+import { statDetailFits, statGridColumns, statGridRows, type StatItem } from "../../../../components/ui/stat-grid";
 import type { OptionsSummary } from "./analytics";
 import type { OptionsEnrichmentSnapshot } from "./enrichment-model";
 import { formatIv } from "./table";
@@ -109,6 +109,20 @@ function readableFigures(figures: StatItem[], statItems: StatItem[], width: numb
 }
 
 /**
+ * The band with its whole-row figures in two columns each, so they share a row with the others instead of
+ * leaving most of it empty. The skew takes one: its label then says what the sign is of, so it reads without
+ * its detail. Null where a figure does not fit, or the band gets no shorter; two columns have no room to share.
+ */
+function packedBand(expiryCell: StatItem, figures: StatItem[], statWidth: number, columns: number, rows: number): StatItem[] | null {
+  if (columns < 3) return null;
+  const named = figures.map((item) => (item.id === "skew" ? { ...item, label: "Skew P-C", detail: "25d", detailVariants: [""] } : item));
+  const packed = [expiryCell, ...readableFigures(named, [expiryCell, ...named], statWidth, columns)]
+    .map((item) => (item.wide ? { ...item, wide: undefined, span: 2 } : item));
+  const fits = packed.every((item) => !item.span || statDetailFits(packed, statWidth, columns, item));
+  return fits && statGridRows(packed, statWidth, columns) < rows ? packed : null;
+}
+
+/**
  * The band OMON and DES Options draw above the chain: the expiry, then the
  * figures, at `statWidth` (inside the pane's inset) in a pane `width` wide.
  */
@@ -135,5 +149,6 @@ export function optionsStatBand({ figures, expiryItem, width, statWidth }: {
   const expiryInline = Math.floor((statWidth - 2 * (cellColumns - 1)) / cellColumns) >= expiryCells;
   const columns = expiryInline ? cellColumns : figureColumns;
   const expiryCell = expiryInline ? expiryItem : { ...expiryItem, wide: true };
-  return { columns, items: [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, columns)] };
+  const items = [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, columns)];
+  return { columns, items: packedBand(expiryCell, figures, statWidth, columns, statGridRows(items, statWidth, columns)) ?? items };
 }

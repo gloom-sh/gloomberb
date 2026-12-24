@@ -40,6 +40,8 @@ export interface StatItem {
   color?: string;
   /** Takes a whole row, e.g. a figure with a long window description. */
   wide?: boolean;
+  /** Takes this many columns of a grid whose pane sets its column count, e.g. a figure with a date beside two short ones. */
+  span?: number;
   /** A whole and its parts (a Buy/Hold/Sell mix), drawn as a bar after the value when the cell has room. */
   split?: readonly SplitBarPart[];
 }
@@ -94,11 +96,20 @@ export function statGridColumns(items: StatItem[], width: number): number {
   return Math.ceil(cells.length / rows);
 }
 
+/** Columns a cell takes in a grid of `columns`. */
+function cellSpan(item: StatItem, columns: number): number {
+  return Math.max(1, Math.min(columns, item.span ?? 1));
+}
+
+function spanned(row: StatItem[], columns: number): number {
+  return row.reduce((taken, item) => taken + cellSpan(item, columns), 0);
+}
+
 function layoutRows(items: StatItem[], columns: number): StatItem[][] {
   const rows: StatItem[][] = [];
   for (const item of items) {
     const last = rows[rows.length - 1];
-    if (item.wide || !last || last.length >= columns || last[0]?.wide) rows.push([item]);
+    if (item.wide || !last || last[0]?.wide || spanned(last, columns) + cellSpan(item, columns) > columns) rows.push([item]);
     else last.push(item);
   }
   return rows;
@@ -109,8 +120,14 @@ function gridGeometry(items: StatItem[], width: number, columns: number, nativeP
   const labels = labelChars(items);
   const innerWidth = Math.max(1, width - (nativePaneChrome ? 0 : 2));
   const cellWidth = Math.max(8, Math.floor((innerWidth - CELL_GAP * (columns - 1)) / columns));
-  const widestValue = Math.max(0, ...items.filter((item) => !item.wide).map((item) => displayWidth(item.value)));
+  const widestValue = Math.max(0, ...items.filter((item) => !item.wide && cellSpan(item, columns) === 1).map((item) => displayWidth(item.value)));
   return { labels, innerWidth, cellWidth, widestValue };
+}
+
+/** A cell's width: the row for a `wide` item, else its columns and the gaps between them. */
+function itemWidth(item: StatItem, columns: number, { innerWidth, cellWidth }: { innerWidth: number; cellWidth: number }): number {
+  const span = cellSpan(item, columns);
+  return item.wide ? innerWidth : cellWidth * span + CELL_GAP * (span - 1);
 }
 
 /**
@@ -133,8 +150,9 @@ function splitBarCells(room: number): number {
 export function statDetailFits(items: StatItem[], width: number, columns: number, item: StatItem): boolean {
   const shortest = sizingDetail(item);
   if (!shortest) return true;
-  const { labels, cellWidth, widestValue } = gridGeometry(items, width, Math.max(1, columns), false);
-  const valueWidth = Math.max(1, cellWidth - cellLabelWidth(cellWidth, labels, widestValue));
+  const { labels, innerWidth, cellWidth, widestValue } = gridGeometry(items, width, Math.max(1, columns), false);
+  const own = itemWidth({ ...item, wide: false }, Math.max(1, columns), { innerWidth, cellWidth });
+  const valueWidth = Math.max(1, own - cellLabelWidth(own, labels, widestValue));
   const value = displayWidth(clipToDisplayWidth(item.value, valueWidth));
   const barCells = item.split ? splitBarCells(valueWidth - value - 1) : 0;
   return displayWidth(shortest) <= valueWidth - value - (barCells ? barCells + 1 : 0) - 2;
@@ -570,7 +588,10 @@ export function StatGrid({ items: given, width, columns: columnsProp, maxLines }
         return (
         <Box key={rowIndex} height={1} flexDirection="row" gap={nativePaneChrome ? 0 : CELL_GAP} data-gloom-role="stat-grid-row">
           {row.map((item, index) => {
-            const width = item.wide ? innerWidth : cellWidth;
+            const width = itemWidth(item, columns, { innerWidth, cellWidth });
+            // The last cell of a short row takes the columns left over, so the
+            // band never ends in an empty cell.
+            const span = cellSpan(item, columns) + (index === row.length - 1 ? Math.max(0, columns - spanned(row, columns)) : 0);
             const { label, labelYields, labelCut, value, bar: barCells, detail } = statCellLine(item, width, { labels, widestValue, nativePaneChrome: !!nativePaneChrome });
             return (
               <Box
@@ -583,11 +604,7 @@ export function StatGrid({ items: given, width, columns: columnsProp, maxLines }
                 data-wide={item.wide ? "true" : undefined}
                 data-gloom-stat-id={item.id}
                 data-gloom-essential={item.essential === true ? "true" : undefined}
-                // The last cell of a short row takes the columns left over, so the
-                // band never ends in an empty cell.
-                style={nativePaneChrome && !item.wide && index === row.length - 1 && row.length < columns
-                  ? { gridColumn: `span ${columns - row.length + 1}` }
-                  : undefined}
+                style={nativePaneChrome && !item.wide && span > 1 ? { gridColumn: `span ${span}` } : undefined}
               >
                 <Text fg={colors.textDim} data-gloom-role="stat-grid-label" style={nativePaneChrome ? nativeLabelStyle({ labelYields, labelCut }) : undefined}>
                   {label}
