@@ -732,7 +732,7 @@ test("CDS signal summaries parse English evidence in every language and localize
   });
   expect(signalPreviewLine(card)).toContain("5年期 CDS 利差");
   expect(signalPreviewLine(card)).not.toMatch(/(?:signal:|Shares|largest)/);
-  expect(signalText("Evidence", "zh-CN")).toBe("证据");
+  expect(signalText("Evidence", "zh-CN")).toBe("依据");
   expect(t("Evidence")).toBe("Evidence");
 
   setLanguage("en");

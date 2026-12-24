@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { tc } from "../../../../i18n";
+import { t, tc } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { NestedPaneTabs, PaneFooterScope, usePaneTabs } from "../../../../components";
 import { withPluginStateNamespace } from "../../../runtime/context";
@@ -76,6 +76,7 @@ const SECTION_VIEWS: Record<FixedIncomeSection, { defaultView: string; views: Vi
 };
 
 function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: FixedIncomeSection }) {
+  const language = useAppLanguage();
   const definition = SECTION_VIEWS[section];
   const [view, setView] = useCommandValue(
     FIXED_INCOME_PANE_ID,
@@ -88,7 +89,8 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
     setMounted((current) => current.has(view) ? current : new Set([...current, view]));
   }, [view]);
 
-  const tabs = definition.views.map(({ value, label }) => ({ value, label }));
+  // The desktop and the web draw this strip as a query bar, which leaves its options as they are given.
+  const tabs = useMemo(() => definition.views.map(({ value, label }) => ({ value, label: t(label) })), [definition, language]);
   const { strip, rows } = usePaneTabs({
     tabs,
     activeValue: view,

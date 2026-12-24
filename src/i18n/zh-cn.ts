@@ -7510,12 +7510,12 @@ export const zhCN: Record<string, string> = {
   "cds:Previous Sort Column": "上一个排序列",
 
   // Signal cards: evidence controls and the CDS story.
-  "signal:Evidence": "证据",
-  "signal:See evidence": "查看证据",
-  "signal:Hide evidence": "隐藏证据",
+  "signal:Evidence": "依据",
+  "signal:See evidence": "查看依据",
+  "signal:Hide evidence": "隐藏依据",
   "signal:Hide history": "隐藏历史记录",
   "signal:Checking source…": "正在核对来源…",
-  "signal:This signal has changed. Refresh to see the latest evidence.": "该信号已发生变化，请刷新以查看最新证据。",
+  "signal:This signal has changed. Refresh to see the latest evidence.": "该信号已发生变化，请刷新以查看最新依据。",
   "signal:This research is unavailable right now.": "此研究当前不可用。",
   "signal:Couldn’t check the source. Try again.": "无法核对来源，请重试。",
   "signal:Prior": "前值",
