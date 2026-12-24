@@ -298,6 +298,8 @@ test("browser auth sync propagates sign-in and sign-out across tabs without echo
       // Receiving signed-out from another tab immediately signs out this tab without echoing back.
       peerChannel.postMessage({ id: "peer-logout-1", type: "signed-out" });
       expect(apiClient.isSignedIn()).toBe(false);
+      // A tab of an earlier release does not say how, which is never taken for a session that ended by itself.
+      expect(apiClient.getSessionOutcome()).toBe("log-out");
       expect(apiClient.getCurrentUser()).toBeNull();
       expect(readBrowserSessionUser(storage, sessionBinding)).toBeNull();
       expect(receivedByPeer).toHaveLength(1);
@@ -323,7 +325,7 @@ test("browser auth sync propagates sign-in and sign-out across tabs without echo
       // Signing out locally broadcasts signed-out to other tabs.
       await apiClient.signOut();
       expect(receivedByPeer).toHaveLength(2);
-      expect(receivedByPeer[1]).toMatchObject({ type: "signed-out" });
+      expect(receivedByPeer[1]).toMatchObject({ type: "signed-out", outcome: "log-out" });
 
       // Booting a tab that is already signed in does not emit a redundant broadcast.
       signedInOnServer = true;
@@ -355,6 +357,17 @@ test("browser auth sync propagates sign-in and sign-out across tabs without echo
       }
       expect(apiClient.getCurrentUser()?.id).toBe(otherUser.id);
       expect(receivedByPeer).toHaveLength(2);
+
+      // The tab that hears from the server that the session is gone tells the others so, and they take its word.
+      globalThis.fetch = (async () => sessionResponse(null)) as typeof fetch;
+      await apiClient.getSession();
+      expect(receivedByPeer).toHaveLength(3);
+      expect(receivedByPeer[2]).toMatchObject({ type: "signed-out", outcome: "ended" });
+      globalThis.fetch = (async () => sessionResponse(otherUser)) as typeof fetch;
+      await apiClient.getSession();
+      expect(apiClient.getSessionOutcome()).toBe("signed-in");
+      peerChannel.postMessage({ id: "peer-ended", type: "signed-out", outcome: "ended" });
+      expect({ user: apiClient.getCurrentUser(), outcome: apiClient.getSessionOutcome() }).toEqual({ user: null, outcome: "ended" });
     });
   } finally {
     disposeTransport?.();

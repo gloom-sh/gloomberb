@@ -12,6 +12,7 @@ import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
+import { createSessionEndStore } from "../../sync/session-end";
 import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
@@ -1051,6 +1052,27 @@ describe("two tabs of one browser", () => {
     release();
     await first.save();
     expect(ids((await browser.open()).config.watchlists)).toEqual([]);
+  });
+
+  test("a session the server ended is said in one tab, and not again in a later one", async () => {
+    const browser = new Browser();
+    const first = await browser.open();
+    await first.switchTo("a");
+    const second = await browser.open();
+    const endsIn = (tab: Tab) => createSessionEndStore(tab.persistence.pluginState, () => "ended");
+    for (const tab of [first, second]) endsIn(tab).note();
+    await first.switchTo(null);
+    // The workspace it held is gone, so the second page loads again.
+    expect(second.reloads).toBe(1);
+    const tabs = [first, await browser.open()].map(endsIn);
+    for (const tab of tabs) tab.note();
+    expect(tabs.map((tab) => tab.isDue())).toEqual([true, true]);
+    tabs[1]!.markTold();
+    tabs[0]!.note();
+    tabs.push(endsIn(await browser.open()));
+    tabs[2]!.note();
+    expect(tabs.map((tab) => tab.isDue())).toEqual([false, false, false]);
+    expect(tabs[2]!.hadAccount()).toBe(true);
   });
 
   test("a config of the replaced workspace is saved no more, by the tab that replaced it either", async () => {

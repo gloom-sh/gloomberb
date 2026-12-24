@@ -237,9 +237,9 @@ describe("desktop plugin state cloud auth sync", () => {
   test("preserves cloud sign-in across new windows and popped-out panes and propagates sign-out", async () => {
     const { config, services } = await startDesktopServices();
     const { backend, rpcs, cloudSessionState } = createStubBackend(config, services);
-    const broadcasts: Array<{ session: DesktopCloudSession | null; version: number }> = [];
-    const onCloudSessionChange = (session: DesktopCloudSession | null, version: number) => {
-      broadcasts.push({ session, version });
+    const broadcasts: Array<{ session: DesktopCloudSession | null; version: number; outcome?: string }> = [];
+    const onCloudSessionChange = (session: DesktopCloudSession | null, version: number, outcome?: string) => {
+      broadcasts.push({ session, version, outcome });
     };
 
     const mainRpc = makeFakeRpc();
@@ -335,10 +335,10 @@ describe("desktop plugin state cloud auth sync", () => {
       { session: { sessionToken: "tok-bob", user: bob }, version: 2 },
     ]);
 
-    // Signing out deletes both session keys on the first delete and broadcasts sign-out once.
+    // Signing out deletes both session keys on the first delete and broadcasts sign-out once, with how it ended.
     const deleteResult = handleDesktopPluginStateRequest(services.persistence.pluginState, {
       method: "pluginState.delete",
-      payload: { pluginId: "gloomberb-cloud", key: "session", cloudSessionVersion: 2 },
+      payload: { pluginId: "gloomberb-cloud", key: "session", cloudSessionVersion: 2, sessionOutcome: "ended" },
     }, { cloudSessionState, onCloudSessionChange });
     expect(deleteResult).toEqual({ cloudSessionVersion: 3 });
     expect(loadDesktopPluginState(services.pluginRegistry)["gloomberb-cloud"]?.session).toBeUndefined();
@@ -354,8 +354,16 @@ describe("desktop plugin state cloud auth sync", () => {
     expect(broadcasts).toEqual([
       { session: { sessionToken: "tok-alice", user: alice }, version: 1 },
       { session: { sessionToken: "tok-bob", user: bob }, version: 2 },
-      { session: null, version: 3 },
+      { session: null, version: 3, outcome: "ended" },
     ]);
+
+    // A window whose own save came too late is told the same.
+    expect(handleDesktopPluginStateRequest(services.persistence.pluginState, {
+      method: "pluginState.setMany",
+      payload: { cloudSessionVersion: 2, entries: [{ pluginId: "gloomberb-cloud", key: "session", value: bobSession, schemaVersion: 1 }] },
+    }, { cloudSessionState, onCloudSessionChange })).toEqual({
+      cloudSessionVersion: 3, rejectedCloudSession: { session: null, version: 3, outcome: "ended" },
+    });
 
     // A window opened after sign-out opens signed out at the latest version.
     const postLogoutRpc = makeFakeRpc();

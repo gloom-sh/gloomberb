@@ -38,7 +38,7 @@ function subscribeSession(onChange: () => void): () => void {
   return apiClient.subscribeCurrentUser(onChange);
 }
 
-function getWorkspaceAccountId(): string | null | undefined {
+export function getWorkspaceAccountId(): string | null | undefined {
   if (apiClient.getVerifiedSessionIdentity()) return apiClient.getCurrentUser()?.id;
   if (apiClient.isChangingSession() || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable() || apiClient.getCurrentUser()) return undefined;
   return null;

@@ -5,7 +5,7 @@ import type { AccountMode } from "./auth-model";
 /** Whether this install had an account signed in, as src/sync/session-end.ts remembers it. */
 let hadAccount = false;
 const listeners = createListenerSet();
-const read = () => hadAccount;
+export const isReturningInstall = () => hadAccount;
 
 export function setHadAccount(next: boolean): void {
   if (hadAccount === next) return;
@@ -20,5 +20,5 @@ export function accountActions(returning: boolean, offersSignup = true): readonl
 }
 
 export function useAccountActions(offersSignup = true): readonly AccountMode[] {
-  return accountActions(useSyncExternalStore(listeners.subscribe, read, read), offersSignup);
+  return accountActions(useSyncExternalStore(listeners.subscribe, isReturningInstall, isReturningInstall), offersSignup);
 }

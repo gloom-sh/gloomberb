@@ -1,10 +1,8 @@
 import type { GloomPlugin } from "../../../types/plugin";
 import { apiClient } from "../../../api-client";
-import { ApiRequestError } from "../../../api-client/errors";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
 import { accountManagementModule } from "./account-management";
 import { chatModule } from "./chat";
-import { chatController } from "./chat/controller";
 import { composeBuiltinPlugin, type PluginModule } from "../plugin-module";
 import { askgConversationListStore } from "./askg/conversation-store";
 import { ASKG_PANE_ID, ASKGPane } from "./askg/pane";
@@ -17,6 +15,7 @@ import { registerCloudUpgradeCommand } from "./upgrade-command";
 import { CloudUpgradeStatusWidget } from "./upgrade-status-widget";
 import { CloudVerificationStatusWidget } from "./verification-status-widget";
 import { registerMcpConnectSection } from "./mcp-connect/sections";
+import { cloudSyncTransport } from "./sync-transport";
 import { teamModule } from "./team/module";
 import { TerminalControlSection } from "./terminal-relay/connect-section";
 import { terminalRelayGrants } from "./terminal-relay/grants";
@@ -26,33 +25,12 @@ import { askgLockNote } from "./askg/lock-note";
 import { loadCloudSiteMode, registerCloudPrompts } from "../../cloud-prompts";
 import { registerBuiltinCloudPromptUi } from "./prompt-ui";
 import { fireAndForget } from "../../../utils/fire-and-forget";
-import { logFailure } from "../../../utils/log-failure";
-
-/**
- * Sync asks the server every few seconds, so it is often the first to hear that the session ended while the app is
- * open. The refusal alone settles nothing: it has the session itself asked about.
- */
-async function checkingSession<T>(request: Promise<T>): Promise<T> {
-  try {
-    return await request;
-  } catch (error) {
-    if (error instanceof ApiRequestError && error.status === 401) {
-      chatController.refreshSession().catch(logFailure("cloud.sync", "Check the session after sync was refused failed"));
-    }
-    throw error;
-  }
-}
 
 function createCloudDataModule(): PluginModule {
   return {
     capabilities: createGloomberbCloudCapabilities(createGloomberbCloudProvider()),
     setup(ctx) {
-      ctx.registerSyncTransport({
-        id: "gloomberb-cloud",
-        isAvailable: () => apiClient.getVerifiedSessionIdentity() !== null,
-        pullSnapshot: () => checkingSession(apiClient.getSyncSnapshot()),
-        pushSnapshot: (snapshot, options) => checkingSession(apiClient.putSyncSnapshot(snapshot, options)),
-      });
+      ctx.registerSyncTransport(cloudSyncTransport);
     },
     dispose() {
       apiClient.dispose();

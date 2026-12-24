@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { apiClient } from "../api-client";
+import { apiClient, type SessionOutcome } from "../api-client";
 import { cloudSessionGap } from "../api-client/verified-session";
 import { setupCardOpen, subscribeSetupCards } from "../components/onboarding/setup-cards";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
@@ -8,7 +8,7 @@ import { useCloudPromptsActive } from "../plugins/cloud-prompts";
 import { useAppActive } from "../state/app/activity";
 import { useOptionalAppSelector } from "../state/app/context";
 import { cloudSyncController } from "../sync/controller";
-import { createSessionEndStore } from "../sync/session-end";
+import { createSessionEndStore, type SessionEndStore } from "../sync/session-end";
 import { useDialogState } from "../ui/dialog";
 import { isDialogOpen } from "../ui/dialog-stack";
 import { logFailure } from "../utils/log-failure";
@@ -27,42 +27,56 @@ function subscribeSignedOut(onChange: () => void): () => void {
  * Keeps the record of how the last session here ended (sync/session-end.ts), and tells the sign-in walls whether this
  * install had an account. Any window can hear that a session ended; `primary` alone writes it down.
  */
+export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: boolean): () => void {
+  const ends = createSessionEndStore(pluginState);
+  let heard: SessionOutcome | null = null;
+  let signedIn = false;
+  const update = () => {
+    try {
+      const outcome = apiClient.getSessionOutcome();
+      if (primary && outcome !== heard) ends.note();
+      heard = outcome;
+      signedIn = outcome === "signed-in" || (signedIn && outcome !== "account-deleted");
+      setHadAccount(signedIn || (outcome !== "account-deleted" && ends.hadAccount()));
+    } catch (error) {
+      logFailure("session-ended", "Read how the last session ended failed")(error);
+    }
+  };
+  update();
+  return subscribeSignedOut(update);
+}
+
+/** `followSessionEnd` from before the first paint, so that no wall is drawn one way and then the other. */
 export function useSessionEndRecord(pluginState: AppPluginStateStorePort, primary: boolean): void {
-  // Before the first paint, so that no wall is drawn one way and then the other.
-  useLayoutEffect(() => {
-    const ends = createSessionEndStore(pluginState);
-    let heard: ReturnType<typeof apiClient.getSessionOutcome> = null;
-    let signedIn = false;
-    const update = () => {
-      try {
-        const outcome = apiClient.getSessionOutcome();
-        if (primary && outcome !== heard) ends.note();
-        heard = outcome;
-        signedIn = outcome === "signed-in" || (signedIn && outcome !== "account-deleted");
-        setHadAccount(signedIn || (outcome !== "account-deleted" && ends.hadAccount()));
-      } catch (error) {
-        logFailure("session-ended", "Read how the last session ended failed")(error);
-      }
-    };
-    update();
-    return subscribeSignedOut(update);
-  }, [pluginState, primary]);
+  useLayoutEffect(() => followSessionEnd(pluginState, primary), [pluginState, primary]);
+}
+
+function isDue(ends: SessionEndStore): boolean {
+  try {
+    return cloudSessionGap() === "signed-out" && ends.isDue();
+  } catch {
+    return false;
+  }
+}
+
+/** Opens the account form with the line, once for each session that ended, and never over another dialog. */
+export function tellSessionEnded(ends: SessionEndStore, ask = requestAuthDialog, dialogOpen = isDialogOpen): void {
+  if (!isDue(ends) || dialogOpen()) return;
+  const asked = ask({
+    mode: "login",
+    placement: "session-ended",
+    reason: t("You were signed out. Your lists and layouts are saved."),
+  });
+  if (asked) ends.markTold();
 }
 
 /**
- * Says once that the session ended by itself, in the account form it takes to come back. It waits for the signed-out
- * workspace to be on screen in the window in front, with nothing else open. Closed, it does not come back for that session.
+ * Tells the person that their session ended, in the form it takes to come back, once the signed-out workspace is on
+ * screen in the window in front with nothing else open.
  */
 export function SessionEndedNotice({ pluginState }: { pluginState: AppPluginStateStorePort }) {
   const ends = useMemo(() => createSessionEndStore(pluginState), [pluginState]);
-  const isDue = () => {
-    try {
-      return cloudSessionGap() === "signed-out" && ends.isDue();
-    } catch {
-      return false;
-    }
-  };
-  const due = useSyncExternalStore(subscribeSignedOut, isDue, isDue);
+  const due = useSyncExternalStore(subscribeSignedOut, () => isDue(ends), () => isDue(ends));
   const appActive = useAppActive();
   const cloudPrompts = useCloudPromptsActive();
   const dialogOpen = useDialogState((state) => state.isOpen);
@@ -72,16 +86,8 @@ export function SessionEndedNotice({ pluginState }: { pluginState: AppPluginStat
 
   useEffect(() => {
     if (!ready) return;
-    const timer = setTimeout(() => {
-      // Another window may have said it meanwhile, or a dialog opened.
-      if (!isDue() || isDialogOpen()) return;
-      const asked = requestAuthDialog({
-        mode: "login",
-        placement: "session-ended",
-        reason: t("You were signed out. Your lists and layouts are saved."),
-      });
-      if (asked) ends.markTold();
-    }, NOTICE_DELAY_MS);
+    // Another window may have said it meanwhile, or a dialog opened: both are looked at again then.
+    const timer = setTimeout(() => tellSessionEnded(ends), NOTICE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [ends, ready]);
 
