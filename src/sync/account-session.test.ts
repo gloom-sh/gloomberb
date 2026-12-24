@@ -16,7 +16,7 @@ import { captureConfigSaves } from "../test-support/config-store";
 import { MemoryPluginPersistence } from "../test-support/plugin-persistence";
 import { createTestTicker } from "../test-support/ticker";
 import { defaultWatchlistTickers } from "../tickers/starter-symbols";
-import { createDefaultConfig } from "../types/config";
+import { createDefaultConfig, type LayoutConfig } from "../types/config";
 import { workspaceConfig } from "./account-workspace";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
@@ -887,6 +887,10 @@ describe("how a session ended", () => {
   type Surface = "native" | "browser";
   const surfaces = ["native", "browser"] as const;
 
+  const drawnChat = (layout: LayoutConfig, channelId: string): LayoutConfig => ({ ...layout, instances: layout.instances.map((pane) => (
+    pane.paneId === "chat" ? { ...pane, title: `#${channelId}`, settings: { ...pane.settings, channelId } } : pane
+  )) });
+
   /** One install of the app and the server it signs in to. */
   function install(surface: Surface) {
     const persistence = new AppPersistence(":memory:");
@@ -943,7 +947,14 @@ describe("how a session ended", () => {
       },
       async empty() {
         for (const symbol of state.tickers.keys()) await tickerRepository.deleteTicker(symbol);
-        state = createInitialState({ ...createDefaultConfig(":memory:"), portfolios: [], watchlists: [], onboardingComplete: true });
+        const blank = createDefaultConfig(":memory:");
+        // The chat notes the channel it is on once it is drawn.
+        const drawn = drawnChat(blank.layout, "everyone");
+        state = createInitialState({
+          ...blank, portfolios: [], watchlists: [], onboardingComplete: true, layout: drawn,
+          layouts: blank.layouts.map((tab, index) => index === 0 ? { ...tab, layout: drawn } : tab),
+          pluginConfig: { "gloomberb-cloud": { lastChatChannelId: "everyone" } },
+        });
       },
       setTheme: (theme: string) => { state = appReducer(state, { type: "SET_THEME", theme }); },
       symbols: () => [...state.tickers.keys()].sort(),
@@ -1202,8 +1213,9 @@ describe("how a session ended", () => {
       "a list made": (app) => app.dispatch({ type: "SET_CONFIG", config: { ...app.config(), watchlists: [{ id: "mine", name: "Mine" }] } }),
       "a tab renamed": (app) => app.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Mine" }),
       "a tab closed": (app) => app.dispatch({ type: "DELETE_LAYOUT", index: 1 }),
+      "a chat opened": (app) => app.dispatch({ type: "UPDATE_LAYOUT", layout: drawnChat(app.config().layout, "macro") }),
       "a theme chosen": (app) => app.setTheme("green"),
-      "an alert set": (app) => app.dispatch({ type: "SET_CONFIG", config: { ...app.config(), pluginConfig: { alerts: { rules: [{ id: "one", symbol: "KO" }] } } } }),
+      "an alert set": (app) => app.dispatch({ type: "SET_CONFIG", config: { ...app.config(), pluginConfig: { ...app.config().pluginConfig, alerts: { rules: [{ id: "one", symbol: "KO" }] } } } }),
     };
     test.each(Object.keys(touches))("signed out before updating, with %s since: said once, and the workspace left alone", async (what) => {
       const app = await signedIn(surface);

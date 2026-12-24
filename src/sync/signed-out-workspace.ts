@@ -1,6 +1,6 @@
 import { withResearchWorkspace, type WorkspaceScreen } from "../layout/research-workspace";
 import { defaultWatchlistTickers } from "../tickers/starter-symbols";
-import { createDefaultConfig, type AppConfig } from "../types/config";
+import { createDefaultConfig, type AppConfig, type SavedLayout } from "../types/config";
 import type { TickerRecord } from "../types/ticker";
 import { stableStringify } from "../utils/hash";
 import { workspaceConfig, type AccountWorkspace } from "./account-workspace";
@@ -31,11 +31,21 @@ function choices(config: AppConfig) {
   return stableStringify(JSON.parse(JSON.stringify({ ...settings, plugins })));
 }
 
+/** A tab without what its chat wrote into it by being drawn: that it is on the channel it opens on. */
+function asOpened(tab: SavedLayout): SavedLayout {
+  const instances = tab.layout.instances.map((pane) => {
+    if (pane.paneId !== "chat" || pane.settings?.channelId !== "everyone") return pane;
+    const { title: _title, settings: { channelId: _channelId, ...settings }, ...rest } = pane;
+    return { ...rest, settings };
+  });
+  return { ...tab, layout: { ...tab.layout, instances } };
+}
+
 /** Whether this is the workspace of empty panes earlier releases opened for someone signed out, as they opened it. */
 export function isUntouchedBlankWorkspace(config: AppConfig, tickers: ReadonlyMap<string, TickerRecord>): boolean {
   const blank = { ...createDefaultConfig(config.dataDir), portfolios: [], watchlists: [] };
   return tickers.size === 0
     && config.layouts.length === blank.layouts.length
-    && config.layouts.every((tab) => untouchedStarter(tab))
+    && config.layouts.every((tab) => untouchedStarter(asOpened(tab)))
     && choices(config) === choices(blank);
 }
