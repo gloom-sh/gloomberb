@@ -95,6 +95,25 @@ function targetPaneBinding(target: TickerOpenTarget, options?: PinTickerOptions)
 }
 
 /**
+ * A pane of `paneType` bound to the key as typed while the app holds no ticker
+ * under that key: it shows nothing until the lookup of that key settles it, as
+ * the web app's first pane for `?ticker=0700.HK` does.
+ */
+function findWaitingPane(
+  state: AppState,
+  layout: LayoutConfig,
+  paneType: string,
+  typed: string | undefined,
+): PaneInstanceConfig | null {
+  const key = typed?.trim().toUpperCase();
+  if (!key || state.tickers.has(key)) return null;
+  return layout.instances.find((instance) => (
+    instance.paneId === paneType && instance.binding?.kind === "fixed" && instance.binding.symbol === key
+    && !instance.binding.instrument && isPaneInLayout(layout, instance.instanceId)
+  )) ?? null;
+}
+
+/**
  * The pane of `paneType` already showing the target in `layout`, which an
  * open brings forward instead of adding another, and whether its binding
  * stays as it is.
@@ -112,10 +131,12 @@ function findTargetPane(
   const symbol = target.symbol;
   let existing = findFixedTickerPaneForSymbol(layout, paneType, symbol, instrument);
   // A pane bound to the key as typed (the web terminal's first pane for ?ticker=7203:TSE) is the one the
-  // resolved listing (7203:JPX) settles.
+  // resolved listing (7203:JPX) settles. While that key holds no ticker, the pane's binding need not name
+  // the same broker route as the listing found: it says nothing yet, and a search result says public.
   const typedKey = typed?.trim().toUpperCase();
   if (!existing && typedKey && typedKey !== symbol) {
-    existing = findFixedTickerPaneForSymbol(layout, paneType, typedKey, instrument);
+    existing = findFixedTickerPaneForSymbol(layout, paneType, typedKey, instrument)
+      ?? findWaitingPane(state, layout, paneType, typedKey);
   }
   // Without a broker route, the public listing and an unnamed route are the same security: a link that names
   // neither still finds the DES the command bar opened on the public listing, and leaves its binding as it is.
@@ -313,6 +334,8 @@ export function useAppTickerOpenRuntime({
     const layout = state.config.layout;
     if (savedTickerForQuery(rawSymbol, state.tickers)
       || (options?.exchange !== undefined && savedListingRow(rawSymbol, options.exchange, state.tickers))) return null;
+    // The key as typed counts too: `700.HK` is read as `0700.HK`, past the pane still waiting on `700.HK`.
+    if (!options?.forceNewPane && findWaitingPane(state, layout, paneType, rawSymbol)) return null;
     if (!options?.forceNewPane && layout.instances.some((instance) => instance.paneId === paneType
       && instance.binding?.kind === "fixed" && instance.binding.symbol === symbol && isPaneInLayout(layout, instance.instanceId))) return null;
     const binding: PaneBinding = {
@@ -431,8 +454,16 @@ export function useAppTickerOpenRuntime({
       // The pane of a ticker found over the network shows now, not once the lookup answers.
       const ahead = openPaneAhead(rawSymbol, options);
       if (!ahead) {
-        target = await resolveOpenTickerTarget(rawSymbol, options?.instrument === null, undefined, options?.exchange);
-        if (target) placePinnedTickerTarget(target, options, rawSymbol);
+        // A pane already waiting on the key says it is loading, not that no ticker is selected.
+        const paneType = normalizePaneId(options?.paneType ?? TICKER_RESEARCH_PANE_ID);
+        const waiting = findWaitingPane(stateRef.current, stateRef.current.config.layout, paneType, rawSymbol);
+        const stopOpening = waiting ? markTickerPaneOpening(waiting.instanceId) : undefined;
+        try {
+          target = await resolveOpenTickerTarget(rawSymbol, options?.instrument === null, undefined, options?.exchange);
+          if (target) placePinnedTickerTarget(target, options, rawSymbol);
+        } finally {
+          stopOpening?.();
+        }
       } else {
         // Cleared once it settles, so no frame between says no ticker is selected.
         try {
