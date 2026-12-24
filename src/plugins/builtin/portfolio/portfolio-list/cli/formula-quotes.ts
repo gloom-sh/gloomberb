@@ -4,7 +4,7 @@ import { formulaName } from "../../../../../portfolio/formula-rows/add";
 import { formulaChangeText, formulaCurrency, formulaValueText } from "../../../../../portfolio/formula-rows/cells";
 import { formulaLegData, formulaLegRecords } from "../../../../../portfolio/formula-rows/legs";
 import { legKey } from "../../../../../portfolio/formula-rows/spec";
-import { formulaRowValue, type FormulaRowValue } from "../../../../../portfolio/formula-rows/value";
+import { formulaRowValue, legsNeedingCloses, type FormulaRowValue } from "../../../../../portfolio/formula-rows/value";
 import { watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { PricePoint } from "../../../../../types/financials";
@@ -56,14 +56,13 @@ export async function valueFormulas(
     histories.set(symbol, read);
     return read;
   };
-  const valueWith = (formula: WatchlistFormula, closes?: ReadonlyMap<string, PricePoint[]>) => formulaRowValue(formula, formulaLegData(formula.legs, records, {
-    get: (symbol) => ({ quote: quotes.get(symbol), priceHistory: closes?.get(symbol) ?? [], annualStatements: [], quarterlyStatements: [] }),
-  }, priceUnits));
+  const legData = (formula: WatchlistFormula, closes?: ReadonlyMap<string, PricePoint[]>) => formulaLegData(formula.legs, records, {
+    get: (symbol) => ({ quote: quotes.get(symbol), priceHistory: [], annualStatements: [], quarterlyStatements: [] }),
+  }, priceUnits, closes);
   return Promise.all(Object.entries(formulas).map(async ([key, formula]) => {
-    const value = valueWith(formula);
-    if (value.value != null || !value.apart) return { key, formula, value };
-    const tickers = formula.legs.flatMap((leg) => records.get(legKey(leg)) ?? []);
-    return { key, formula, value: valueWith(formula, new Map(await Promise.all(tickers.map(async (ticker) => [ticker.metadata.ticker, await history(ticker)] as const)))) };
+    const tickers = legsNeedingCloses(legData(formula)).flatMap((index) => records.get(legKey(formula.legs[index]!)) ?? []);
+    const closes = new Map(await Promise.all(tickers.map(async (ticker) => [ticker.metadata.ticker, await history(ticker)] as const)));
+    return { key, formula, value: formulaRowValue(formula, legData(formula, closes)) };
   }));
 }
 

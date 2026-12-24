@@ -2,6 +2,7 @@ import { savedListingName } from "../../cli/listing-arg";
 import type { TickerSource } from "../../cli/staged-tickers";
 import { addSymbol, failedReason, failedRow, type SymbolRow, type SymbolStatus } from "../../cli/symbol-rows";
 import { loadFuturesPriceUnit } from "../../market-data/futures-contract";
+import { kindFromListingSyntax } from "../../tickers/instrument-kind";
 import type { DataProvider } from "../../types/data-provider";
 import type { TickerRecord, WatchlistFormula } from "../../types/ticker";
 import { settleWithin } from "../../utils/async-deadline";
@@ -32,7 +33,9 @@ function withVenues(typed: TypedFormula, legs: readonly TickerRecord[]): string 
   if (!separator) return typed.expression;
   const named = typed.legs.map((leg, index) => {
     const { key, exchange } = savedListingName(legs[index]!);
-    return parsePublicTickerKey(leg).exchange || !exchange || isUsListingExchange(exchange) || /[.=^]/.test(leg) ? leg : key;
+    // A coin, a future, an index or a suffixed symbol is one listing however it is typed.
+    const named = parsePublicTickerKey(leg).exchange || !exchange || isUsListingExchange(exchange) || kindFromListingSyntax(leg, exchange) || leg.includes(".");
+    return named ? leg : key;
   }).join(separator);
   const reading = readFormula(named);
   return reading?.kind === "formula" ? reading.formula.expression : typed.expression;

@@ -21,6 +21,8 @@ import { columnContextVersion, PERPETUAL_COLUMN_IDS } from "./cell-version";
 import { getColumnValue, type ColumnContext } from "./metrics";
 import { RANGE_FROM_BARS_NOTE, getRowAsOfIso, periodPnlFigure, tickerDisplayName } from "../../../../portfolio/column-values";
 import { listedSymbol } from "../../../../portfolio/listed-symbol";
+import { formulaCell } from "../../../../portfolio/formula-rows/cells";
+import { formulaKeyOfRow, formulaRowOf, listedRowLabel } from "../../../../portfolio/formula-rows/row";
 import { displayWidth } from "../../../../utils/format";
 import { QUOTE_BOOK_CELL_MAX_WIDTH } from "../../../../market-data/quotes/time";
 import { dropColumnsToFit, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../../components/ui/table-layout";
@@ -116,6 +118,9 @@ export function eligiblePortfolioColumns(
     || (settled ? figured(column) : !hidden.has(column.id) || figured(column)));
 }
 
+const tickerCellLabel = (ticker: TickerRecord, homeMarket: ColumnContext["homeMarket"]) =>
+  formulaKeyOfRow(ticker.metadata.ticker) == null ? listedSymbol(ticker, tickerDisplayName(ticker), homeMarket) : listedRowLabel(ticker);
+
 /** Size listing symbols and give the column carrying the front contract note any spare room. */
 export function portfolioListingColumns(
   columns: readonly PortfolioNameColumn[],
@@ -127,7 +132,7 @@ export function portfolioListingColumns(
   const noteColumnId = columns.some((column) => column.id === "name" && !column.displayOnly) ? "name" : "ticker";
   const hasFrontReference = tickers.some((ticker) => futuresTerms?.get(ticker.metadata.ticker)?.front);
   const tickerWidth = Math.min(MAX_TICKER_COLUMN_WIDTH, tickers.reduce(
-    (widest, ticker) => Math.max(widest, TICKER_DOT_WIDTH + displayWidth(listedSymbol(ticker, tickerDisplayName(ticker), homeMarket))),
+    (widest, ticker) => Math.max(widest, TICKER_DOT_WIDTH + displayWidth(tickerCellLabel(ticker, homeMarket))),
     summaryLabels ? Math.max(...summaryLabels.split("\n").map((label) => TICKER_DOT_WIDTH + displayWidth(label))) : 0,
   ));
   const listingColumns = columns.map((column) => {
@@ -184,7 +189,8 @@ function useLiveSparklineFinancials(
     for (const ticker of tickers) {
       const symbol = ticker.metadata.ticker;
       const source = financialsMap.get(symbol);
-      if (!source) continue;
+      // A formula's history already ends at its legs' live prices.
+      if (!source || formulaRowOf(source)) continue;
       const cached = entries.get(symbol);
       let entry = cached?.source === source ? cached : undefined;
       if (!entry) {
@@ -304,6 +310,8 @@ export function PortfolioTickerTable({
       const key = `${ticker.metadata.ticker}:${column.id}`;
       const version = buildCellVersion(column, ticker, financials, columnContext);
       const cached = cellCacheRef.current.get(key, version, () => {
+        const formula = formulaRowOf(financials);
+        if (formula) return formulaCell(column, ticker, formula, columnContext);
         const cell = getColumnValue(column, ticker, financials, columnContext);
         const marketId = PERPETUAL_COLUMN_IDS.has(column.id) ? columnContext.perpetuals?.get(ticker.metadata.ticker)?.marketId : undefined;
         return marketId ? { ...cell, onPress: () => openPerpetualRef.current?.(marketId) } : cell;
@@ -382,7 +390,8 @@ export function PortfolioTickerTable({
       const financials = tableFinancialsMap.get(ticker.metadata.ticker);
       return {
         cell: (column: ColumnConfig) => resolveCell(column, ticker, financials).text,
-        settled: companyDataSettled(financials, !!answeredSnapshots?.has(ticker.metadata.ticker)),
+        // A formula has no company to wait for.
+        settled: !!formulaRowOf(financials) || companyDataSettled(financials, !!answeredSnapshots?.has(ticker.metadata.ticker)),
       };
     }), hiddenCompanyRef.current.ids).map((column) => column.id));
     return sizedColumns.filter((column) => !eligible.has(column.id)).map((column) => column.id).join(",");
@@ -397,7 +406,7 @@ export function PortfolioTickerTable({
   const book = displayColumns.some((column) => POSITION_COLUMN_IDS.has(column.id));
   // The Export CSV dates each row as its AS OF does: a book at the latest print by the print its LAST is.
   const exportAsOf = useCallback(
-    (ticker: TickerRecord) => getRowAsOfIso(ticker, tableFinancialsMap.get(ticker.metadata.ticker), columnContext),
+    (ticker: TickerRecord) => formulaKeyOfRow(ticker.metadata.ticker) == null ? getRowAsOfIso(ticker, tableFinancialsMap.get(ticker.metadata.ticker), columnContext) : null,
     [columnContext, tableFinancialsMap],
   );
   // Over a period, each currency's part under the rows, so P&L adds up to the header's total as portfolio show --from prints it.

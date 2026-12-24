@@ -525,6 +525,11 @@ export class MarketDataCoordinator {
     if (!this.snapshotStore.hasSaved(buildSnapshotKey(instrument)) && resolveEntryData(this.getSnapshotEntry(instrument)) == null) {
       void this.loadSnapshot(instrument).catch(logFailure("market-data.coordinator.index", "Loading a financial snapshot failed"));
     }
+    this.warmBaselineBars(instrument);
+  }
+
+  /** The bars an instrument's sparkline draws, only when the caches hold none. */
+  warmBaselineBars(instrument: InstrumentRef): void {
     const chartRequest = createBaselineChartRequest(instrument);
     if (!this.chartStore.hasSaved(buildChartKey(chartRequest)) && resolveEntryData(this.getChartEntry(chartRequest)) == null) {
       void this.loadChart(chartRequest).catch(logFailure("market-data.coordinator.index", "Loading chart data failed"));

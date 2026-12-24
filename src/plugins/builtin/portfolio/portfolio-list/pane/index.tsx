@@ -2,7 +2,8 @@ import { collectionNames, nameDirectories } from "../../../../../tickers/collect
 import { logFailure } from "../../../../../utils/log-failure";
 import { objectVersion } from "../../../../../utils/object-version";
 import { listHomeMarket } from "../../../../../portfolio/listed-symbol";
-import { Box, useUiCapabilities } from "../../../../../ui";
+import { Box, useRendererHost, useUiCapabilities } from "../../../../../ui";
+import type { ContextMenuItem } from "../../../../../types/context-menu";
 import { brokerPortfolioLogo } from "../../../../../brokers/logos";
 import { LogoMark } from "../../../../../components/ui/logo-mark";
 import { describeFundamentalMarketCap } from "../../../../../utils/market-capitalization";
@@ -147,6 +148,12 @@ import { useTargetWeightActions, type TargetRow } from "./target-weights";
 import { groupIdOfRowKey, groupRowKey } from "../../../../../components/ticker/list-table-view";
 import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
+import { formulaChangeText } from "../../../../../portfolio/formula-rows/cells";
+import { formulaKeyOfRow, formulaRowKey } from "../../../../../portfolio/formula-rows/row";
+import { removeWatchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import { PRICE_SPARKLINE_COLUMN_ID } from "../../../../../components/price-sparkline/view";
+import { CHART_COMPOSER_TEMPLATE_ID } from "../../../equities/chart-composer/catalog-inventory";
+import { formulaStreamOrder, listedWarmup, useFormulaBars, useFormulaRecords, useFormulaRows, type ListedFormula } from "./formula-rows";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
 import { useCollectionEarningsMenu } from "./earnings-calendar";
 import { TableExample } from "../../../../../components/ui/table-example";
@@ -175,6 +182,8 @@ const NO_COLLECTION_SORTS: Record<string, CollectionSortPreference> = {};
 const CASH_SUMMARY_ROW = "cash";
 /** What it holds, before the group's id, while the cursor is on a watchlist group's header. */
 const GROUP_SUMMARY_ROW = "group:";
+/** What it holds, before the formula's key, while the cursor is on a ratio's or a spread's row. */
+const FORMULA_SUMMARY_ROW = "formula:";
 const NO_COLLAPSED_GROUPS: CollapsedGroup[] = [];
 
 export function PortfolioListPane({ focused, width, height }: PaneProps) {
@@ -191,12 +200,13 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
 
   const [currentCollectionId, setCurrentCollectionId] = usePaneStateValue<string>("collectionId", paneCollection.collectionId ?? "");
   const [committedCursorSymbol, setCommittedCursorSymbol] = usePaneStateValue<string | null>("cursorSymbol", null);
-  // The CASH row's and a group header's cursor have a key of their own: `cursorSymbol`, which followers, recent
-  // tickers and saved layouts read, only ever holds a ticker, and keeps the last one while the cursor is on them.
+  // The CASH row's, a group header's and a formula's cursor have a key of their own: `cursorSymbol`, which followers,
+  // recent tickers and saved layouts read, only ever holds a ticker, and keeps the last one while the cursor is on them.
   const [cursorSummaryRow, setCursorSummaryRow] = usePaneStateValue<string | null>("cursorSummaryRow", null);
   const committedCursorRow = cursorSummaryRow === CASH_SUMMARY_ROW ? CASH_ROW_KEY
     : cursorSummaryRow?.startsWith(GROUP_SUMMARY_ROW) ? groupRowKey(cursorSummaryRow.slice(GROUP_SUMMARY_ROW.length))
-      : committedCursorSymbol;
+      : cursorSummaryRow?.startsWith(FORMULA_SUMMARY_ROW) ? formulaRowKey(cursorSummaryRow.slice(FORMULA_SUMMARY_ROW.length))
+        : committedCursorSymbol;
   const commitCursorRow = useCallback((row: string | null) => {
     if (row === CASH_ROW_KEY) {
       setCursorSummaryRow(CASH_SUMMARY_ROW);
@@ -205,6 +215,11 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     const group = groupIdOfRowKey(row);
     if (group != null) {
       setCursorSummaryRow(`${GROUP_SUMMARY_ROW}${group}`);
+      return;
+    }
+    const formula = formulaKeyOfRow(row);
+    if (formula != null) {
+      setCursorSummaryRow(`${FORMULA_SUMMARY_ROW}${formula}`);
       return;
     }
     setCursorSummaryRow(null);
@@ -276,12 +291,15 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const financialsInstrumentOptions = useMemo(() => ({
     portfolioId: isPortfolioTab ? activeCollectionId : undefined,
   }), [activeCollectionId, isPortfolioTab]);
-  const marketFinancialsMap = useTickerFinancialsMap(tickers, financialsInstrumentOptions);
+  // A watchlist's ratios and spreads, worked out from listings it quotes beside its own tickers.
+  const formulaRecords = useFormulaRecords(currentWatchlist, tickersBySymbol, tickers);
+  const { formulas: listedFormulas, quoted: quotedTickers } = formulaRecords;
+  const marketFinancialsMap = useTickerFinancialsMap(quotedTickers, financialsInstrumentOptions);
   // Until a row's snapshot answers, a dash in its company columns may still fill in: PF hides none yet.
   const answeredSnapshots = useAnsweredSnapshots(tickers, financialsInstrumentOptions);
   const financialsMap = useMemo(
-    () => buildPortfolioFinancialsMap(tickers, cachedFinancials, marketFinancialsMap, financialsInstrumentOptions),
-    [tickers, cachedFinancials, marketFinancialsMap, financialsInstrumentOptions],
+    () => buildPortfolioFinancialsMap(quotedTickers, cachedFinancials, marketFinancialsMap, financialsInstrumentOptions),
+    [quotedTickers, cachedFinancials, marketFinancialsMap, financialsInstrumentOptions],
   );
   // P&L between two closes (the pane's P&L From), as portfolio show --from reads it; since cost without one.
   const periodPnl = usePanePeriodPnl({
@@ -298,7 +316,6 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   });
   const periodColumns = periodPnl?.window ? periodPnl : null;
   const valueFlashingEnabled = useAppSelector((state) => state.config.valueFlashingEnabled);
-  const flashSymbols = useQuoteFlashMap(financialsMap, valueFlashingEnabled);
 
   const accountStateInput = useMemo(() => ({ brokerAccounts, config }), [brokerAccounts, config]);
   const { accountState, accountsError, offline } = usePortfolioAccountState(currentPortfolio, accountStateInput);
@@ -343,6 +360,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   }), [baseColumns, hasVerifiedName, language, paneSettings.nameDisplay, personalTable, viewMode]);
   const collectionName = wantsDirectoryNames && columns.some((column) => column.id === "name")
     ? directoryName : undefined;
+  const showsSparklines = columns.some((column) => column.id === PRICE_SPARKLINE_COLUMN_ID);
+  const formulaRows = useFormulaRows(formulaRecords, financialsMap, showsSparklines);
+  const flashSymbols = useQuoteFlashMap(financialsMap, valueFlashingEnabled, formulaRows.values);
   // A header dragged to a new place rewrites the Columns setting, so Settings lists them as the table shows them;
   // back in the default order, the setting goes, so columns later added to the defaults still show.
   const changeColumnOrder = useCallback((ids: string[] | undefined) => {
@@ -370,8 +390,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const perpetuals = useListPerpetuals(tickers, showsPerpetuals, perpetualsInView);
   const openPerpMarket = useOpenPerpMarket();
   const visibleWarmupRequirements = useMemo(
-    () => resolveVisibleWarmupRequirements(columns),
-    [columns],
+    () => listedWarmup(resolveVisibleWarmupRequirements(columns), tickers),
+    [columns, tickers],
   );
 
   // The broker account's cash when it reports one, else each currency's cash entered by hand.
@@ -508,8 +528,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const sortContext: ColumnContext = useMemo(() => sharePositionMetrics({ ...baseColumnContext, now: sortNow }, baseColumnContext), [baseColumnContext, sortNow]);
 
   const candidateSort = useMemo(
-    () => sortTickers(tickers, financialsMap, activeSort, sortContext, columns),
-    [tickers, financialsMap, activeSort, sortContext, columns],
+    () => sortTickers(formulaRecords.rows, formulaRows.financialsMap, activeSort, sortContext, columns),
+    [formulaRecords.rows, formulaRows.financialsMap, activeSort, sortContext, columns],
   );
   const candidateSymbols = useMemo(
     () => candidateSort.tickers.map((ticker) => ticker.metadata.ticker),
@@ -520,16 +540,16 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const orderedSymbols = useThrottledTickerOrder(candidateSymbols, orderResetKey, { valuedSymbols: candidateSort.valued });
   // Keyed on the records, not the re-sorted candidates, so the rows keep their
   // identity across ticks until the throttled order actually moves.
-  const tickerBySymbol = useMemo(
-    () => new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker])),
-    [tickers],
+  const rowByKey = useMemo(
+    () => new Map(formulaRecords.rows.map((ticker) => [ticker.metadata.ticker, ticker])),
+    [formulaRecords.rows],
   );
   const sortedTickers = useMemo(
     () => orderedSymbols.flatMap((symbol) => {
-      const ticker = tickerBySymbol.get(symbol);
+      const ticker = rowByKey.get(symbol);
       return ticker ? [ticker] : [];
     }),
-    [orderedSymbols, tickerBySymbol],
+    [orderedSymbols, rowByKey],
   );
   // A watchlist with groups shows its rows under them, each group sorted on its own; any other list has none.
   const tableGroups = useMemo(
@@ -550,8 +570,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
 
   // What LAST shows for each row, snapshotted when the table goes out of sight.
   const priceColumn = viewMode === "table" ? columns.find((column) => column.id === "price") : undefined;
-  const lastSeenInputsRef = useRef({ tickers, financialsMap, columnContext });
-  lastSeenInputsRef.current = { tickers, financialsMap, columnContext };
+  const lastSeenInputsRef = useRef({ tickers, financialsMap, columnContext, formulaValues: formulaRows.values });
+  lastSeenInputsRef.current = { tickers, financialsMap, columnContext, formulaValues: formulaRows.values };
   const readLastPrices = useCallback(() => {
     const prices = new Map<string, number>();
     const inputs = lastSeenInputsRef.current;
@@ -560,6 +580,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       const price = getSortValue(priceColumn, ticker, inputs.financialsMap.get(ticker.metadata.ticker), inputs.columnContext);
       if (typeof price === "number") prices.set(ticker.metadata.ticker, price);
     }
+    for (const [key, { value }] of inputs.formulaValues) if (value.value != null) prices.set(key, value.value);
     return prices;
   }, [priceColumn]);
   const appFocused = useAppActive();
@@ -727,21 +748,38 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     setViewMode((current) => current === "table" ? "grid" : "table");
   }, [isPortfolioTab, setViewMode]);
 
+  const { createPaneFromTemplate, notify } = usePluginAppActions();
+  // A ratio or a spread opens its chart in G, on the listings the row was added on.
+  const openFormulaChart = useCallback(({ formula, spec }: ListedFormula) => {
+    if (spec) createPaneFromTemplate(CHART_COMPOSER_TEMPLATE_ID, { shareData: { chartSpec: spec } });
+    else notify({ type: "error", body: tf("This version cannot chart {formula}. Update Gloomberb.", { formula: formula.expression }) });
+  }, [createPaneFromTemplate, notify]);
+
   // A perpetual opens PERP on its market's history, as its PERP% and FUND 8H cells do; any other row its research.
   const handleRowActivate = useCallback((ticker: TickerRecord) => {
     flushCursorSymbol(ticker.metadata.ticker);
+    const formula = listedFormulas.get(ticker.metadata.ticker);
+    if (formula) {
+      openFormulaChart(formula);
+      return;
+    }
     const perpetual = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
     if (perpetual) openPerpMarket(perpetual.marketId);
     else openTickerFloating(ticker);
-  }, [flushCursorSymbol, openPerpMarket, openTickerFloating]);
+  }, [flushCursorSymbol, listedFormulas, openFormulaChart, openPerpMarket, openTickerFloating]);
   const handleTickerAdded = useCallback((symbol: string) => {
     setCursorSymbol(symbol, { immediate: true });
   }, [setCursorSymbol]);
 
   const openTickerInNewPane = useCallback((ticker: TickerRecord) => {
+    // A formula has no research of its own: its chart always opens in a new pane.
+    if (listedFormulas.has(ticker.metadata.ticker)) {
+      handleRowActivate(ticker);
+      return;
+    }
     flushCursorSymbol(ticker.metadata.ticker);
     openTickerFloating(ticker, { newPane: true });
-  }, [flushCursorSymbol, openTickerFloating]);
+  }, [flushCursorSymbol, handleRowActivate, listedFormulas, openTickerFloating]);
 
   // `c` (cash), `d` (delete), and `s` (table or grid) are footer hints, which
   // bind their own keys in both views; the table only adds Shift+Enter.
@@ -804,12 +842,18 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     setPerpetualsInView(new Set(perpetualsInViewKey ? perpetualsInViewKey.split("\u001f") : []));
   }, [perpetualsInViewKey]);
 
+  // A formula in view streams its listings in its place.
+  const stream = useMemo(
+    () => formulaStreamOrder(formulaRecords, streamOrder, effectiveStreamWindow),
+    [effectiveStreamWindow, formulaRecords, streamOrder],
+  );
+  useFormulaBars(formulaRecords, displayedTickers.slice(effectiveStreamWindow.start, effectiveStreamWindow.end), appActive && showsSparklines);
   usePortfolioPaneStreaming({
     appActive,
     activeCollectionId: isPortfolioTab ? activeCollectionId : undefined,
-    sortedTickers: streamOrder,
+    sortedTickers: stream.tickers,
     cursorSymbol,
-    streamWindow: effectiveStreamWindow,
+    streamWindow: stream.window,
     isPortfolioTab,
     activeSort,
     financialsMap,
@@ -817,6 +861,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     liveStreaming,
   });
 
+  // The footer speaks of the quotes on screen, a formula's listings among them.
+  const footerTickers = listedFormulas.size > 0 ? quotedTickers : sortedTickers;
   // The quotes' time of today drops its day; the next day the footer names it.
   const utcDay = useUtcDay();
   const summaryFooterInfo = useThrottledMemo(() => buildPortfolioFooterSegments({
@@ -828,9 +874,10 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     financialsMap,
     isPortfolioTab,
     refreshingSize,
-    sortedTickers,
+    sortedTickers: footerTickers,
+    quotesFormulas: listedFormulas.size > 0,
     totals: portfolioSummaryTotals,
-  }), [financialsMap, sortedTickers], [
+  }), [financialsMap, footerTickers], [
     accountState,
     accountsError,
     brokerPortfolio,
@@ -843,7 +890,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   ], FOOTER_TOTALS_THROTTLE_MS);
   const fxWarning = !!(fxStatus.stale || fxStatus.unknownTime || fxStatus.unavailable);
   // Signed out or free, the rows' prices are the delayed ones; a list of coins is live and says nothing.
-  const quoteDelay = useQuoteDelayFooter(rowQuotes(sortedTickers, financialsMap), "portfolio-delay");
+  const quoteDelay = useQuoteDelayFooter(rowQuotes(footerTickers, financialsMap), "portfolio-delay");
   const summaryNotices = isPortfolioTab
     ? buildPortfolioSummaryNotices({
       totals: portfolioSummaryTotals,
@@ -857,12 +904,13 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const dispatch = useAppDispatch();
   const dialog = useDialog();
   const appStateRef = useAppStateRef();
-  const { notify } = usePluginAppActions();
   const removalCollection = useMemo(
     () => removableCollection(config, activeCollectionId),
     [activeCollectionId, config, language],
   );
-  const selectedTicker = cursorSymbol ? tickerBySymbol.get(cursorSymbol) : undefined;
+  const selectedRow = cursorSymbol ? rowByKey.get(cursorSymbol) : undefined;
+  const selectedFormula = cursorSymbol ? listedFormulas.get(cursorSymbol) : undefined;
+  const selectedTicker = selectedFormula ? undefined : selectedRow;
   const sortedTickersRef = useRef(displayedTickers);
   sortedTickersRef.current = displayedTickers;
   const removingRef = useRef(false);
@@ -910,6 +958,38 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       removingRef.current = false;
     }
   }, [appStateRef, dialog, dispatch, notify, removalCollection, selectedTicker, setCursorSymbol]);
+
+  const removeFormula = useCallback(async ({ key, formula }: ListedFormula) => {
+    if (!removalCollection || removingRef.current) return;
+    const symbol = formula.expression;
+    const collection = removalCollection;
+    removingRef.current = true;
+    try {
+      const confirmed = await confirmDialog(dialog, {
+        title: tf("Remove {symbol} from {collection}?", { symbol, collection: collection.name }),
+        body: [t("Its listings and other lists stay.")],
+        confirmLabel: "Remove",
+      });
+      if (!confirmed) return;
+
+      // The list as it is now, in case a sync touched it while the dialog was open.
+      const current = appStateRef.current.config;
+      const next = removeWatchlistFormulas(current, collection.id, [key]);
+      if (next === current) {
+        notify({ type: "info", body: tf("{symbol} is not in {collection}.", { symbol, collection: collection.name }) });
+        return;
+      }
+      setCursorSymbol(cursorAfterRemoval(sortedTickersRef.current.map((row) => row.metadata.ticker), formulaRowKey(key)), { immediate: true });
+      dispatch({ type: "SET_CONFIG", config: next });
+      scheduleConfigSave(next);
+      notify({ type: "success", body: tf("Removed {symbol} from {collection}.", { symbol, collection: collection.name }) });
+    } finally {
+      removingRef.current = false;
+    }
+  }, [appStateRef, dialog, dispatch, notify, removalCollection, setCursorSymbol]);
+  const startFormulaRemoval = useCallback((formula: ListedFormula) => {
+    removeFormula(formula).catch(logFailure("portfolio-list", "Remove a formula from a watchlist failed"));
+  }, [removeFormula]);
 
   // A broker's positions export, previewed and then saved to a portfolio; the new one is shown.
   const positionsImport = usePositionsImport({
@@ -985,21 +1065,37 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     setCollapsedGroups((current) => toggleCollapsedGroup(current, activeCollectionId, id));
   }, [activeCollectionId, cursorSymbol, setCollapsedGroups, setCursorSymbol, tableGroups]);
   // A row moved to a group that is collapsed opens it, so the cursor stays on the row.
-  const showMovedRow = useCallback((symbol: string, group: string | null) => {
+  const showMovedRow = useCallback((row: TickerRecord, group: string | null) => {
     if (!activeCollectionId) return;
     const id = group ?? "";
     setCollapsedGroups((current) => current.filter((entry) => entry.list !== activeCollectionId || entry.group !== id));
-    setCursorSymbol(symbol, { immediate: true });
+    setCursorSymbol(row.metadata.ticker, { immediate: true });
   }, [activeCollectionId, setCollapsedGroups, setCursorSymbol]);
   const cursorGroupId = groupIdOfRowKey(cursorSymbol);
   const groupRowMenuItems = useWatchlistGroupActions({
     watchlist: currentWatchlist,
-    cursorTicker: selectedTicker ?? null,
+    cursorRow: selectedRow ?? null,
     // Ungrouped has no name to change.
     cursorGroup: cursorGroupId ? cursorGroupId : null,
     enabled: focused && viewMode === "table" && !quickAddFocused,
     onMoved: showMovedRow,
   });
+  // A formula's row menu is all its own: none of what is offered for a listing means anything for it.
+  const { copyText } = useRendererHost();
+  const rowMenuItems = useMemo(() => listedFormulas.size === 0 ? groupRowMenuItems : (row: TickerRecord): ContextMenuItem[] => {
+    const listed = listedFormulas.get(row.metadata.ticker);
+    const groupItems = groupRowMenuItems?.(row) ?? [];
+    if (!listed) return groupItems;
+    return [
+      { id: "formula:open", label: tf("Open {symbol} Chart", { symbol: listed.formula.expression }), accelerator: "Enter", onSelect: () => openFormulaChart(listed) },
+      { id: "formula:copy", label: t("Copy Formula"), onSelect: () => copyText(listed.formula.expression) },
+      { type: "divider", id: "formula:list-divider" },
+      ...groupItems,
+      ...removalCollection
+        ? [{ id: "formula:remove", label: tf("Remove from {collection}", { collection: removalCollection.name }), accelerator: "d", onSelect: () => startFormulaRemoval(listed) }]
+        : [],
+    ];
+  }, [copyText, groupRowMenuItems, language, listedFormulas, openFormulaChart, removalCollection, startFormulaRemoval]);
 
   usePaneFooter("portfolio-list", () => ({
     info: [
@@ -1019,8 +1115,11 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
             key: "d",
             label: translatedHintLabel("Remove", "elete"),
             title: tf("Remove from {collection}", { collection: removalCollection.name }),
-            onPress: () => { void removeSelectedTicker(); },
-            disabled: !selectedTicker,
+            onPress: () => {
+              if (selectedFormula) startFormulaRemoval(selectedFormula);
+              else void removeSelectedTicker();
+            },
+            disabled: !selectedRow,
           }]
         : []),
       ...(showCashDrawer
@@ -1053,10 +1152,12 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     quoteDelay,
     removalCollection,
     removeSelectedTicker,
-    selectedTicker,
+    selectedFormula,
+    selectedRow,
     setCashDrawerExpanded,
     showCashDrawer,
     showsPerpetuals,
+    startFormulaRemoval,
     summaryFooterInfo,
     toggleViewMode,
     viewMode,
@@ -1090,8 +1191,13 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     focused: focused && !quickAddFocused,
   });
   // What concerns the selected holding is said under the list while it is selected, as a table's row note is:
-  // its delisting, where its market cap comes from, its missing multiplier. The footer's notes are the list's.
-  const cursorNote = [delistedNotice, capNotice, multiplierNotice].filter((notice): notice is string => !!notice).join(" ");
+  // its delisting, where its market cap comes from, its missing multiplier, a formula's own note. The footer's notes are the list's.
+  // For a ratio or a spread, why it has no value or what its chart warns of, and the move CHG% cannot say of a value below zero.
+  const selectedValue = selectedFormula && formulaRows.values.get(cursorSymbol!)?.value;
+  const moveNote = selectedValue && selectedValue.change != null && selectedValue.changePercent == null && !columns.some((column) => column.id === "change")
+    ? tf("{change} from the previous close. At or below zero there is no percent.", { change: formulaChangeText(selectedValue) }) : null;
+  const formulaNote = [selectedValue?.note, moveNote].filter(Boolean).join(" ");
+  const cursorNote = [delistedNotice, capNotice, multiplierNotice, formulaNote ? `${selectedFormula!.formula.expression}: ${formulaNote}` : null].filter((notice): notice is string => !!notice).join(" ");
   const cursorNoteHeight = cursorNote ? wrapTextLines(cursorNote, Math.max(1, width - 2)).length : 0;
   const baseContentHeight = Math.max(1, height - headerHeight - summaryHeight - drawerHeight - quickAddHeight - cursorNoteHeight);
   const rowSummary = useMemo(() => {
@@ -1157,7 +1263,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           cursorSymbol={cursorSymbol}
           setCursorSymbol={setCursorSymbol}
           onCursorChange={handleCursorChange}
-          financialsMap={financialsMap}
+          financialsMap={formulaRows.financialsMap}
           columnContext={columnContext}
           futuresFrontNotes={futuresFrontNotes}
           flashSymbols={flashSymbols}
@@ -1180,7 +1286,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           columnReorder={columnReorder}
           groups={tableGroups}
           onToggleGroup={toggleGroup}
-          rowMenuItems={groupRowMenuItems}
+          rowMenuItems={rowMenuItems}
           rowSummary={rowSummary}
         />
       ) : (

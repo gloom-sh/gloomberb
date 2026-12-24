@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { FormulaRow } from "../portfolio/formula-rows/row";
 import type { TickerFinancials } from "../types/financials";
 import { getActiveQuoteDisplay } from "../market-data/market/status";
 import { useAppSelector } from "../state/app/context";
@@ -142,12 +143,15 @@ function useFlashTracker(
 export function useQuoteFlashMap(
   financialsMap: Map<string, TickerFinancials>,
   enabled: boolean,
+  /** Rows worked out from the quotes, by key, which flash as their own value moves. */
+  formulaRows?: ReadonlyMap<string, FormulaRow>,
 ): Map<string, QuoteFlashDirection> {
   return useFlashTracker((tracker, now) => {
     for (const [symbol, financials] of financialsMap) {
       tracker.observe(symbol, resolveFlashPrice(financials), now);
     }
-  }, enabled, [financialsMap]);
+    for (const [key, { value }] of formulaRows ?? []) tracker.observe(key, value.value, now);
+  }, enabled, [financialsMap, formulaRows]);
 }
 
 /** The wash of one price wherever it stands alone: up or down for a moment after it moves, if the user has flashing on. */

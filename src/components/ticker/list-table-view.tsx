@@ -19,7 +19,7 @@ import { colors } from "../../theme/colors";
 import { t, tf } from "../../i18n";
 import { getSharedRegistry } from "../../plugins/registry";
 import { withPluginContextMenuItems } from "../../ui/context-menu";
-import type { ContextMenuItem } from "../../types/context-menu";
+import type { ContextMenuContext, ContextMenuItem } from "../../types/context-menu";
 import type { ColumnConfig } from "../../types/config";
 import type { TickerFinancials, PricePoint } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
@@ -35,6 +35,8 @@ import { toBasisPoints } from "../../utils/basis-points";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../market-data/quotes/export-identity";
 import { changeBasisLabel, quoteChangeBasis } from "../../market-data/market/change-basis";
 import { exportedListingKey } from "../../portfolio/listed-symbol";
+import { formulaExportIdentityCells } from "../../portfolio/formula-rows/cells";
+import { formulaKeyOfRow, formulaRowOf } from "../../portfolio/formula-rows/row";
 import { usePaneFooter } from "../layout/pane/footer";
 
 export interface TickerTableCell {
@@ -121,6 +123,8 @@ function groupHeaderRecord(group: TickerTableGroup): TickerRecord {
 }
 
 const isTickerRow = (item: TickerRecord) => !summaryRowOf.has(item) && !groupHeaderOf.has(item);
+/** A ratio or a spread the list computes: a row like a ticker's, with none of what is offered for a listing. */
+const isFormulaRow = (item: TickerRecord) => formulaKeyOfRow(item.metadata.ticker) != null;
 /** Tickers, and the summary rows that take the cursor (CASH); never the others (TOTAL, a period's FX line). */
 const isNavigableRow = (item: TickerRecord) => {
   const summary = summaryRowOf.get(item);
@@ -266,6 +270,9 @@ function withPaneRowItems(items: ContextMenuItem[], paneItems: readonly ContextM
   return at < 0 ? [...items, ...paneItems] : [...items.slice(0, at), ...paneItems, ...items.slice(at)];
 }
 
+/** A formula is no listing: its menu is the pane's own items, and to plugins it is its text. */
+const formulaMenuContext = (ticker: TickerRecord): ContextMenuContext => ({ kind: "selected-text", text: ticker.metadata.name });
+
 /** What right-clicking the row offers, plugin additions included. */
 function tickerRowMenuItems(
   ticker: TickerRecord,
@@ -274,6 +281,7 @@ function tickerRowMenuItems(
   paneItems?: readonly ContextMenuItem[],
 ): ContextMenuItem[] {
   const registry = getSharedRegistry() ?? null;
+  if (isFormulaRow(ticker)) return withPluginContextMenuItems(formulaMenuContext(ticker), [...paneItems ?? []], registry);
   return withPluginContextMenuItems(
     { kind: "ticker", symbol: ticker.metadata.ticker, ticker, financials },
     withPaneRowItems(tickerContextMenuItems({ ticker, financials, registry, copyText }), paneItems),
@@ -426,7 +434,7 @@ export function TickerListTableView({
       ...(valueUnit ? { valueUnit } : {}),
       color: color || (rowState.selected ? colors.selectedText : undefined),
       ...(tick ? { tick } : {}),
-      ...(column.id === "ticker" ? { listing: ticker.metadata.ticker } : {}),
+      ...(column.id === "ticker" && !isFormulaRow(ticker) ? { listing: ticker.metadata.ticker } : {}),
       ...(backgroundColor ? { backgroundColor } : {}),
       // Any other button falls through to the row, so a right click still opens its menu.
       onMouseDown: onPress ? (event: TableMouseEvent) => {
@@ -457,12 +465,24 @@ export function TickerListTableView({
   const exportsExchange = !columns.some((column) => column.id === "exchange");
   const exportsYieldMove = tickers.some((ticker) => isYieldIndexSymbol(ticker.metadata.ticker));
   const exportIdentity = useMemo(() => {
+    // A broker's quote names the broker as its source.
+    const brokerName = (providerId: string) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
     const identity = (ticker: TickerRecord) => {
-      const quote = financialsRef.current.get(ticker.metadata.ticker)?.quote;
+      const financials = financialsRef.current.get(ticker.metadata.ticker);
+      const formula = formulaRowOf(financials);
+      if (formula) {
+        const basis = formula.value.change == null ? null : quoteChangeBasis(formula.value.dated);
+        return [
+          ...exportsExchange ? [""] : [],
+          ...exportsYieldMove ? [""] : [],
+          basis ? changeBasisLabel(basis, Date.now(), "en") : "",
+          ...formulaExportIdentityCells(formula, brokerName),
+        ];
+      }
+      const quote = financials?.quote;
       const cells = quoteExportIdentityCells(exportedListingKey(ticker), quote,
         Date.now(),
-        // A broker's quote names the broker as its source.
-        (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name,
+        brokerName,
         // Dated as the row's LAST is, where the list says (a book valued at the latest print).
         exportAsOfRef.current?.(ticker));
       const move = quote ? getQuoteSessionFields(quote).change : null;
@@ -506,6 +526,10 @@ export function TickerListTableView({
     ticker: TickerRecord,
     event: TableMouseEvent,
   ) => {
+    if (isFormulaRow(ticker)) {
+      void showContextMenu(formulaMenuContext(ticker), rowMenuItemsRef.current?.(ticker) ?? [], event);
+      return;
+    }
     const financials = financialsRef.current.get(ticker.metadata.ticker);
     const registry = getSharedRegistry() ?? null;
     void showContextMenu(

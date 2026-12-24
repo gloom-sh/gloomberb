@@ -17,6 +17,8 @@ import { formulaChartSpec, legKey } from "./spec";
 export interface FormulaLegData {
   financials: TickerFinancials | null | undefined;
   priceUnit?: string | null;
+  /** Its daily bars, for a value of an earlier session than its quote's (`legsNeedingCloses`). The history of `financials` may hold weekly ones. */
+  closes?: readonly PricePoint[] | null;
 }
 
 export interface FormulaRowValue {
@@ -106,12 +108,25 @@ function previousCloseDate(quote: Quote): string | null {
 /** The exchange's date of a daily bar. */
 const barDay = (bar: PricePoint, exchange: string) => dailyBarDate(new Date(bar.date).getTime(), exchange);
 
-/** A leg's price for another leg's session: its own when it is of it, else the close it had by then. */
-function priceOfSession(leg: LegPrice, session: string, history: readonly PricePoint[] | undefined, exchange: string): number | null {
+/** A leg's price for another leg's session, as its quote has it: its own when it is of it, or its previous close; else null. */
+function quotedPriceOfSession(leg: LegPrice, session: string): number | null {
   if (leg.session === session) return leg.price;
-  if (leg.previous != null && previousCloseDate(leg.quote) === session) return leg.previous;
-  const bar = history?.findLast((entry) => barDay(entry, exchange) === session);
-  return isFiniteNumber(bar?.close) ? bar.close : null;
+  return leg.previous != null && previousCloseDate(leg.quote) === session ? leg.previous : null;
+}
+
+/** The older of the sessions the legs' prices are of; null when one has no session to compare (a coin beside a share). */
+function olderSession(legs: readonly LegPrice[]): LegPrice | null {
+  if (legs.some((leg) => leg.session == null || leg.rolling)) return null;
+  return legs.reduce((older, leg) => (leg.session! < older.session! ? leg : older));
+}
+
+/** The legs whose daily bars the row's value needs: it is then of an older session than their quotes know a price for. */
+export function legsNeedingCloses(legs: readonly FormulaLegData[]): number[] {
+  const prices = legs.map((leg) => legPrice(leg.financials?.quote));
+  if (prices.some((price) => !price)) return [];
+  const priced = prices as LegPrice[];
+  const session = olderSession(priced)?.session;
+  return session ? priced.flatMap((leg, index) => (quotedPriceOfSession(leg, session) == null ? [index] : [])) : [];
 }
 
 const noValue = (note: string | null, dated: LegPrice | null = null): FormulaRowValue => ({
@@ -156,10 +171,12 @@ export function formulaRowValue(
   let previous: Array<number | null> = priced.map((leg) => leg.previous);
   let asOf = Math.min(...priced.map((leg) => quoteHeadlineTime(leg.quote)));
   if (!together) {
-    const known = priced.every((leg) => leg.session != null) && priced.every((leg) => !leg.rolling);
-    const oldest = known ? priced.reduce((older, leg) => (leg.session! < older.session! ? leg : older)) : null;
+    const oldest = olderSession(priced);
     if (!oldest) return { ...noValue("Its listings' prices are not of one session.", dated), apart: true };
-    current = priced.map((leg, index) => priceOfSession(leg, oldest.session!, legs[index]!.financials?.priceHistory, formula.legs[index]!.exchange));
+    current = priced.map((leg, index) => {
+      const bar = legs[index]!.closes?.findLast((entry) => barDay(entry, formula.legs[index]!.exchange) === oldest.session);
+      return quotedPriceOfSession(leg, oldest.session!) ?? (isFiniteNumber(bar?.close) ? bar.close : null);
+    });
     previous = priced.map(() => null);
     asOf = quoteHeadlineTime(oldest.quote);
     if (current.some((price) => price == null)) {
@@ -192,12 +209,15 @@ function finish(spec: ChartSpec, legs: readonly FormulaLegData[], current: reado
   };
 }
 
-/** The formula over the legs' daily closes and live prices, on the dates every leg has: what the row's sparkline draws. */
+/** How many of a leg's latest bars a sparkline's month needs, daily or weekly. */
+const HISTORY_BARS = 60;
+
+/** The formula over the legs' latest bars and live prices, on the dates every leg has: what the row's sparkline draws. */
 export function formulaHistory(formula: WatchlistFormula, legs: readonly FormulaLegData[], spec = formulaChartSpec(formula)): PricePoint[] {
   if (!spec) return [];
   const points = legs.map(({ financials }, index) => {
     // Each leg ends at its live price, as its own row's sparkline does.
-    const history = followLiveSparklinePrice(financials?.priceHistory ?? [], financials?.quote, { assetCategory: financials?.quote?.instrumentType });
+    const history = followLiveSparklinePrice(financials?.priceHistory ?? [], financials?.quote, { assetCategory: financials?.quote?.instrumentType }).slice(-HISTORY_BARS);
     const byDay = new Map(history.flatMap((bar) => (isFiniteNumber(bar.close) ? [[barDay(bar, formula.legs[index]!.exchange), bar.close] as const] : [])));
     return [...byDay].sort(([left], [right]) => left.localeCompare(right)).map(([day, close]) => point(new Date(`${day}T00:00:00Z`), close));
   });

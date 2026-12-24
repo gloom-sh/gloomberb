@@ -2,24 +2,17 @@ import { formatCompositeSeriesValue, unitCurrencyCode } from "../../components/c
 import { PRICE_SPARKLINE_COLUMN_ID } from "../../components/price-sparkline/view";
 import { resolveSparklineHistory, sparklineValues } from "../../components/price-sparkline/model";
 import { marketChangeColor, marketPriceColor, marketStateDot, quoteDotMarketState } from "../../market-data/market/status";
+import { quoteExportIdentityCells, type BrokerNameOf } from "../../market-data/quotes/export-identity";
 import { colors } from "../../theme/colors";
 import type { ColumnConfig } from "../../types/config";
-import type { PricePoint, TickerFinancials } from "../../types/financials";
-import type { TickerRecord, WatchlistFormula } from "../../types/ticker";
+import type { TickerFinancials } from "../../types/financials";
+import type { TickerRecord } from "../../types/ticker";
 import { t } from "../../i18n";
 import { formatPercentRaw, MISSING_VALUE } from "../../utils/format";
 import { getColumnValue, getSortValue, type ColumnContext } from "../column-values";
 import { formulaName } from "./add";
+import type { FormulaRow } from "./row";
 import type { FormulaRowValue } from "./value";
-
-/** A formula row as a list shows it. */
-export interface FormulaRow {
-  key: string;
-  formula: WatchlistFormula;
-  value: FormulaRowValue;
-  /** What its sparkline draws. */
-  history: PricePoint[];
-}
 
 /** The unit the studies give a value whose inputs count they do not know what (an ADR over an ordinary share). */
 const UNKNOWN_UNIT = "unknown";
@@ -109,4 +102,12 @@ export function formulaSortValue(column: ColumnConfig, record: TickerRecord, { f
     }
     default: return DATED_COLUMNS.has(column.id) && value.dated ? getSortValue(column, record, datedFinancials(value), ctx) : null;
   }
+}
+
+/** A formula row's cells under `QUOTE_EXPORT_IDENTITY_HEADERS`: the key for its listing, the chart's unit, and dated by the leg the row is dated by. */
+export function formulaExportIdentityCells({ key, value }: FormulaRow, brokerName?: BrokerNameOf): string[] {
+  const asOf = value.asOf == null ? null : new Date(value.asOf).toISOString();
+  const [session = "", feed = "", noQuote = "", listing = "", , interval = "", source = "", dated = ""] = quoteExportIdentityCells(key, value.dated, Date.now(), brokerName, asOf);
+  const unit = value.series?.unit === UNKNOWN_UNIT ? "" : value.series?.unit ?? "";
+  return [session, feed, value.value == null ? value.note ?? noQuote : "", listing, unit, interval, source, dated];
 }

@@ -1,5 +1,6 @@
 import { resolvedListingKey } from "../../sources/listing-symbols";
-import type { TickerFinancials } from "../../types/financials";
+import { kindFromListingSyntax } from "../../tickers/instrument-kind";
+import type { PricePoint, TickerFinancials } from "../../types/financials";
 import type { TickerRecord, WatchlistFormula, WatchlistFormulaLeg } from "../../types/ticker";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { legKey } from "./spec";
@@ -22,8 +23,8 @@ export function formulaLegRecords(formulas: Iterable<WatchlistFormula>, saved: R
     const listing = resolvedListingKey(leg.symbol, leg.exchange);
     const isListing = (ticker: TickerRecord | undefined) => !!ticker && resolvedListingKey(ticker.metadata.ticker, ticker.metadata.exchange) === listing;
     const row = [leg.symbol, key, listing].map((symbol) => saved.get(symbol)).find(isListing);
-    // A bare symbol is the US listing everywhere else; any other keeps its venue, as does one whose symbol another listing is saved under.
-    const bare = !leg.exchange || (isUsListingExchange(leg.exchange) && !saved.has(leg.symbol));
+    // As the listing would be saved: a US one, a coin or a future bare, any other with its venue, as is one whose symbol another listing has.
+    const bare = !leg.exchange || (!saved.has(leg.symbol) && (isUsListingExchange(leg.exchange) || !!kindFromListingSyntax(leg.symbol, leg.exchange)));
     records.set(key, row ?? transientRecord(bare ? leg.symbol : `${leg.symbol}:${canonicalExchange(leg.exchange)}`, leg.exchange));
   }
   return records;
@@ -35,9 +36,11 @@ export function formulaLegData(
   records: ReadonlyMap<string, TickerRecord>,
   financials: { get(symbol: string): TickerFinancials | undefined },
   priceUnits: ReadonlyMap<string, string | null>,
+  /** Daily bars by the record's symbol, for the legs that need them (`legsNeedingCloses`). */
+  closes?: ReadonlyMap<string, readonly PricePoint[]>,
 ): FormulaLegData[] {
   return legs.map((leg) => {
     const symbol = records.get(legKey(leg))?.metadata.ticker;
-    return { financials: symbol ? financials.get(symbol) : undefined, priceUnit: priceUnits.get(legKey(leg)) ?? null };
+    return { financials: symbol ? financials.get(symbol) : undefined, priceUnit: priceUnits.get(legKey(leg)) ?? null, closes: symbol ? closes?.get(symbol) : undefined };
   });
 }
