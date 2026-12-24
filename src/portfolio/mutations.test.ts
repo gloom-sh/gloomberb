@@ -764,6 +764,55 @@ describe("a watchlist's ratios and spreads", () => {
     expect(valueOf(row, [tokyo("2026-12-25"), spy], at)).toMatchObject({ value: null, note: expect.stringContaining("not of one session") });
   });
 
+  test("a coin beside a share is priced now while both trade, and at the share's session once it has closed", () => {
+    const row = formula("MSTR/BTC-USD", ["MSTR", "NASDAQ"], ["BTC-USD", "CCC"]);
+    const at = (iso: string) => Date.parse(iso);
+    const share = (now: number, quote: Partial<Quote> = {}) => leg("MSTR", 65.9, 4.49, {
+      instrumentType: "EQUITY", exchangeName: "NASDAQ", listingExchangeName: "NASDAQ", lastUpdated: now - 60_000, ...quote,
+    });
+    const coin = (now: number, closes?: FormulaLegData["closes"], quote: Partial<Quote> = {}) => leg("BTC-USD", 48_420, 1_420, {
+      instrumentType: "CRYPTOCURRENCY", exchangeName: "CCC", listingExchangeName: "CCC", lastUpdated: now - 60_000, ...quote,
+    }, { closes });
+    const perpetual = (now: number, closes?: FormulaLegData["closes"]) => coin(now, closes, { instrumentType: "PERP", exchangeName: "HYPERLIQUID", listingExchangeName: "HYPERLIQUID" });
+    const values = (legs: FormulaLegData[], now: number) => valueOf(row, legs, now);
+
+    // Wednesday: both move from Tuesday, the chart's two dates. A perpetual moves from 24 hours ago, which is no close.
+    expect(values([share(now), coin(now)], now)).toMatchObject({ value: 65.9 / 48_420, change: 65.9 / 48_420 - 61.41 / 47_000, apart: false, note: null });
+    for (const rolling of [perpetual(now), coin(now, undefined, { changeBasis: "24h" })]) {
+      expect(values([share(now), rolling], now)).toMatchObject({ value: 65.9 / 48_420, change: null, changePercent: null, apart: false });
+    }
+    // Monday: the share moves from Thursday, the last session before Christmas, and the coin from Sunday.
+    const monday = at("2026-12-28T19:00:00Z");
+    expect(values([share(monday), coin(monday)], monday)).toMatchObject({ value: 65.9 / 48_420, change: null, apart: false });
+    // Two that move over 24 hours are of one basis.
+    expect(valueOf(formula("BTC:HYPERLIQUID/BTC-USD", ["BTC", "HYPERLIQUID"], ["BTC-USD", "CCC"]), [perpetual(now), coin(now, undefined, { changeBasis: "24h" })]).change).toBe(0);
+
+    // The share closed Thursday at 13:00 New York. On Saturday the coin's Thursday is in its daily bars alone.
+    const closed = { marketState: "CLOSED", lastUpdated: at("2026-12-24T18:00:00Z") } as const;
+    const saturday = at("2026-12-26T12:00:00Z");
+    const bars = [["2026-12-23", 46_998], ["2026-12-24", 48_100], ["2026-12-25", 48_300], ["2026-12-26", 48_419]]
+      .map(([day, close], index) => ({ date: new Date(`${day}T00:00:00Z`), close: Number(close), ...index === 3 ? { partial: true } : {} }));
+    for (const other of [coin, perpetual]) {
+      expect(legsNeedingCloses([share(saturday, closed), other(saturday)], saturday)).toEqual([1]);
+      expect(values([share(saturday, closed), other(saturday, bars)], saturday)).toMatchObject({ value: 65.9 / 48_100, change: null, apart: true, asOf: closed.lastUpdated });
+      for (const missing of [undefined, [], bars.filter(({ date }) => date.getUTCDate() !== 24), [{ ...bars[1]!, partial: true }]]) {
+        expect(values([share(saturday, closed), other(saturday, missing)], saturday)).toMatchObject({
+          value: null, change: null, apart: true, asOf: closed.lastUpdated, note: "Its listings' prices are not of one session: 2026-12-24, 2026-12-26.",
+        });
+      }
+    }
+    // A day later the coin's quote has its price at Thursday's end too, for when no bar does.
+    const friday = at("2026-12-25T12:00:00Z");
+    expect(legsNeedingCloses([share(friday, closed), coin(friday)], friday)).toEqual([1]);
+    expect(values([share(friday, closed), coin(friday, bars)], friday).value).toBe(65.9 / 48_100);
+    expect(values([share(friday, closed), coin(friday)], friday).value).toBe(65.9 / 47_000);
+    // Until the coin's Thursday ends, the chart's bar of that day holds its price now: dated by the share, and said.
+    const evening = at("2026-12-24T22:00:00Z");
+    expect(values([share(evening, closed), coin(evening)], evening)).toMatchObject({
+      value: 65.9 / 48_420, apart: true, asOf: closed.lastUpdated, note: "Moves with BTC-USD after the MSTR close.",
+    });
+  });
+
   test("columns about one company are blank and sort last, and the others sort by the exact figure", () => {
     const row = { key: "RSP:ARCA/SPY:ARCA", formula: rspOverSpy, value: valueOf(rspOverSpy, [leg("RSP", 216.06, 1.54), leg("SPY", 734.44, 5.74)]), history: [] };
     const record = formulaRowRecord(row.key, row.formula);

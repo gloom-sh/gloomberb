@@ -1210,7 +1210,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // For a ratio or a spread, why it has no value or what its chart warns of, and the move CHG% cannot say of a value below zero.
   const selectedValue = selectedFormula && formulaRows.values.get(cursorSymbol!)?.value;
   const moveNote = selectedValue && selectedValue.change != null && selectedValue.changePercent == null && !columns.some((column) => column.id === "change")
-    ? tf("{change} from the previous close. At or below zero there is no percent.", { change: formulaChangeText(selectedValue) }) : null;
+    ? tf("{change} (no % at or below zero)", { change: formulaChangeText(selectedValue) }) : null;
   const formulaNote = [selectedValue?.note, moveNote].filter(Boolean).join(" ");
   const cursorNote = [delistedNotice, capNotice, multiplierNotice, formulaNote ? `${selectedFormula!.formula.expression}: ${formulaNote}` : null].filter((notice): notice is string => !!notice).join(" ");
   const cursorNoteHeight = cursorNote ? wrapTextLines(cursorNote, Math.max(1, width - 2)).length : 0;

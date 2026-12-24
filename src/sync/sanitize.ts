@@ -117,7 +117,8 @@ export const WATCHLIST_FORMULAS = "watchlistFormulas";
 export function collectWatchlistFormulas(watchlists: readonly Watchlist[]): Array<{ id: string; formulas: Array<{ key: string } & WatchlistFormula> }> {
   return watchlists.flatMap(({ id, formulas }) => {
     // A row's key is a value here: as a field's name, one that reads as a secret's (PATH:NYSE/SPY:ARCA) is kept off the wire.
-    const rows = Object.entries(normalizeWatchlistFormulas(formulas) ?? {}).map(([key, formula]) => ({ key, ...formula }));
+    // In one order whatever the device's own: two that hold the same rows must send the same list, or each takes the other's for an edit.
+    const rows = Object.entries(normalizeWatchlistFormulas(formulas) ?? {}).map(([key, formula]) => ({ key, ...formula })).sort((left, right) => (left.key < right.key ? -1 : 1));
     return rows.length > 0 ? [{ id, formulas: rows }] : [];
   });
 }

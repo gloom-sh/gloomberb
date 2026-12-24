@@ -9,6 +9,7 @@ import { DAY_MS } from "../../time-series/chart-bounds";
 import type { ChartSpec, ResolvedSeries, TimeSeriesPoint } from "../../time-series/types";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import type { WatchlistFormula } from "../../types/ticker";
+import { tf } from "../../i18n";
 import { canonicalExchange } from "../../utils/exchanges";
 import { isFiniteNumber } from "../../utils/guards";
 import { dailyBarDate } from "../../utils/price-history";
@@ -80,8 +81,9 @@ interface LegPrice {
   /** LAST as the leg's own row shows it, and the close its move is from. */
   price: number;
   previous: number | null;
-  /** The exchange's date of the session the price and the move are of. */
+  /** The exchange's date of the session the price is of; for one that trades round the clock, its UTC day. */
   session: string | null;
+  /** Its move is over the last 24 hours, from no close: a perpetual's, or a coin's its source has no UTC day for. */
   rolling: boolean;
 }
 
@@ -89,13 +91,13 @@ function legPrice(quote: Quote | null | undefined): LegPrice | null {
   if (!quote || quote.delisting || !isFiniteNumber(quote.price)) return null;
   const display = headlineQuoteDisplay(getActiveQuoteDisplay(quote), quote);
   if (!display || !isFiniteNumber(display.price)) return null;
-  const basis = quoteChangeBasis(quote);
+  const rolling = quoteChangeBasis(quote)?.kind === "24h";
   return {
     quote,
     price: display.price,
     previous: isFiniteNumber(display.change) ? display.price - display.change : null,
-    session: changeBasisSessionDate(quote),
-    rolling: basis?.kind === "24h",
+    session: changeBasisSessionDate(quote) ?? (rolling ? new Date(quote.lastUpdated).toISOString().slice(0, 10) : null),
+    rolling,
   };
 }
 
@@ -103,31 +105,49 @@ function legPrice(quote: Quote | null | undefined): LegPrice | null {
 function previousCloseDate(quote: Quote): string | null {
   const basis = quoteChangeBasis(quote);
   if (basis?.kind === "utc day" && basis.day) return new Date(Date.parse(`${basis.day}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
-  return basis && "date" in basis ? basis.date ?? null : null;
+  return basis?.kind === "close" || basis?.kind === "settle" ? basis.date : null;
+}
+
+/** Whether the legs' moves are from one close, as far as their quotes date it, or all over the last 24 hours. */
+function moveTogether(legs: readonly LegPrice[], oneSession: boolean): boolean {
+  if (legs.some((leg) => leg.rolling)) return legs.every((leg) => leg.rolling);
+  const closes = new Set(legs.map((leg) => previousCloseDate(leg.quote)));
+  return closes.size === 1 ? oneSession || !closes.has(null) : oneSession && closes.size === 2 && closes.has(null);
 }
 
 /** The exchange's date of a daily bar. */
 const barDay = (bar: PricePoint, exchange: string) => dailyBarDate(new Date(bar.date).getTime(), exchange);
 
-/** A leg's price for another leg's session, as its quote has it: its own when it is of it, or its previous close; else null. */
-function quotedPriceOfSession(leg: LegPrice, session: string): number | null {
-  if (leg.session === session) return leg.price;
-  return leg.previous != null && previousCloseDate(leg.quote) === session ? leg.previous : null;
+/** A leg's close of an earlier session than its quote's, as the chart draws it: its daily bar's, or its quote's previous close. */
+function closeOfSession(leg: LegPrice, session: string, bars: FormulaLegData["closes"], exchange: string): number | null {
+  // A bar of a day still in progress when it was read has no close yet.
+  const bar = bars?.findLast((entry) => !entry.partial && barDay(entry, exchange) === session);
+  if (isFiniteNumber(bar?.close)) return bar.close;
+  return previousCloseDate(leg.quote) === session ? leg.previous : null;
 }
 
-/** The older of the sessions the legs' prices are of; null when one has no session to compare (a coin beside a share). */
-function olderSession(legs: readonly LegPrice[]): LegPrice | null {
-  if (legs.some((leg) => leg.session == null || leg.rolling)) return null;
-  return legs.reduce((older, leg) => (leg.session! < older.session! ? leg : older));
+/** Whether a leg trades now and says so: what its price needs to stand beside another's of now. */
+const isTrading = ({ quote }: LegPrice, now: number) => quoteDotMarketState(quote, now) === "REGULAR" && !isQuoteStaleForDisplay(quote, now);
+
+/** The leg of the older session, for legs that neither trade together nor closed on one day; null when one's is unknown. */
+function olderSession(legs: readonly LegPrice[], now: number): LegPrice | null {
+  if (legs.some((leg) => leg.session == null) || legs.every((leg) => isTrading(leg, now))) return null;
+  const older = legs.reduce((oldest, leg) => (leg.session! < oldest.session! ? leg : oldest));
+  return legs.some((leg) => leg.session !== older.session) ? older : null;
 }
 
-/** The legs whose daily bars the row's value needs: it is then of an older session than their quotes know a price for. */
-export function legsNeedingCloses(legs: readonly FormulaLegData[]): number[] {
+/**
+ * The legs whose daily bars the row's value needs: it is then of an older session than their quotes know a price for.
+ * A coin's quote has its price at 00:00 UTC, which is near its bar's close and not it, so its bar is read too.
+ */
+export function legsNeedingCloses(legs: readonly FormulaLegData[], now = Date.now()): number[] {
   const prices = legs.map((leg) => legPrice(leg.financials?.quote));
   if (prices.some((price) => !price)) return [];
   const priced = prices as LegPrice[];
-  const session = olderSession(priced)?.session;
-  return session ? priced.flatMap((leg, index) => (quotedPriceOfSession(leg, session) == null ? [index] : [])) : [];
+  const session = olderSession(priced, now)?.session;
+  return session ? priced.flatMap((leg, index) => (
+    leg.session !== session && (previousCloseDate(leg.quote) !== session || quoteChangeBasis(leg.quote)?.kind === "utc day") ? [index] : []
+  )) : [];
 }
 
 const noValue = (note: string | null, dated: LegPrice | null = null): FormulaRowValue => ({
@@ -144,8 +164,9 @@ function datingLeg(legs: readonly LegPrice[], live: (leg: LegPrice) => boolean):
 
 /**
  * A formula row's value and move, from the quotes its legs already have: the chart's formula at each leg's LAST, and at
- * each leg's previous close. Legs of different sessions (Tokyo's Friday beside New York's Thursday) are never mixed: the
- * value is then the formula on the older leg's session, dated by it, with no move.
+ * each leg's previous close where those are of one day. Legs that do not trade together and are of different sessions
+ * (Tokyo's Friday beside New York's Thursday, a coin's Sunday beside a share's Friday) are never mixed: the value is
+ * then the formula on the older leg's session, dated by it, with no move.
  */
 export function formulaRowValue(
   formula: WatchlistFormula,
@@ -161,34 +182,34 @@ export function formulaRowValue(
     return noValue(named.length > 0 ? `No price for ${named.map((index) => legKey(formula.legs[index]!)).join(", ")}.` : null);
   }
   const priced = prices as LegPrice[];
-  const live = (leg: LegPrice) => quoteDotMarketState(leg.quote, now) === "REGULAR" && !isQuoteStaleForDisplay(leg.quote, now);
-  const dated = datingLeg(priced, live);
-  // Two listings of one venue whose quotes do not date their session (a broker's futures) are of the same one.
-  const sessions = new Set(priced.map(({ session, quote }) => session ?? (canonicalExchange(quote.listingExchangeName || quote.exchangeName) || quote.symbol)));
-  const together = sessions.size === 1 && new Set(priced.map((leg) => leg.rolling)).size === 1;
-  const stale = priced.filter((leg) => isQuoteStaleForDisplay(leg.quote, now)).length;
-  const apart = !together || priced.some(live) !== priced.every(live) || (stale > 0 && stale < priced.length);
-
-  let current: Array<number | null> = priced.map((leg) => leg.price);
-  let previous: Array<number | null> = priced.map((leg) => leg.previous);
-  let asOf = Math.min(...priced.map((leg) => quoteHeadlineTime(leg.quote)));
-  if (!together) {
-    const oldest = olderSession(priced);
-    if (!oldest) return { ...noValue("Its listings' prices are not of one session.", dated), apart: true };
-    current = priced.map((leg, index) => {
-      const bar = legs[index]!.closes?.findLast((entry) => barDay(entry, formula.legs[index]!.exchange) === oldest.session);
-      return quotedPriceOfSession(leg, oldest.session!) ?? (isFiniteNumber(bar?.close) ? bar.close : null);
-    });
-    previous = priced.map(() => null);
-    asOf = quoteHeadlineTime(oldest.quote);
-    if (current.some((price) => price == null)) {
-      return { ...noValue(`Its listings' prices are not of one session: ${[...sessions].sort().join(", ")}.`, oldest), apart: true };
+  const live = (leg: LegPrice) => isTrading(leg, now);
+  const oldest = olderSession(priced, now);
+  if (oldest) {
+    const closes = priced.map((leg, index) => (leg.session === oldest.session ? leg.price
+      : closeOfSession(leg, oldest.session!, legs[index]!.closes, formula.legs[index]!.exchange)));
+    if (closes.some((price) => price == null)) {
+      const sessions = [...new Set(priced.map(({ session }) => session))].sort().join(", ");
+      return { ...noValue(`Its listings' prices are not of one session: ${sessions}.`, oldest), apart: true };
     }
-    return { ...finish(spec, legs, current as number[], null), dated: oldest.quote, asOf, apart: true };
+    return { ...finish(spec, legs, closes as number[], null), dated: oldest.quote, asOf: quoteHeadlineTime(oldest.quote), apart: true };
   }
+  const dated = datingLeg(priced, live);
+  const symbolsOf = (state: boolean) => formula.legs.flatMap(({ symbol }, index) => (live(priced[index]!) === state ? [symbol] : []));
+  const [trading, resting] = [symbolsOf(true), symbolsOf(false)];
+  // Two listings of one venue whose quotes do not date their session (a broker's futures) are of the same one.
+  const oneSession = new Set(priced.map(({ session, quote }) => session ?? (canonicalExchange(quote.listingExchangeName || quote.exchangeName) || quote.symbol))).size === 1;
+  if (!oneSession && resting.length > 0) return { ...noValue("Its listings' prices are not of one session.", dated), apart: true };
+  const stale = priced.filter((leg) => isQuoteStaleForDisplay(leg.quote, now)).length;
   // One leg gone quiet while another trades: the price stands with its age, a move would not be one.
-  const comparable = !(stale > 0 && stale < priced.length) && previous.every((price) => price != null);
-  return { ...finish(spec, legs, current as number[], comparable ? previous as number[] : null), dated: dated.quote, asOf, apart };
+  const quiet = stale > 0 && stale < priced.length;
+  const comparable = !quiet && priced.every((leg) => leg.previous != null) && moveTogether(priced, oneSession);
+  const valued = finish(spec, legs, priced.map((leg) => leg.price), comparable ? priced.map((leg) => leg.previous!) : null);
+  const apart = quiet || (trading.length > 0 && resting.length > 0);
+  return {
+    ...valued, dated: dated.quote, asOf: Math.min(...priced.map((leg) => quoteHeadlineTime(leg.quote))), apart,
+    // Its price is of the close, the other's of now, on one day: the chart's bar of that day, and not what the ratio was at the close.
+    note: valued.note ?? (apart && !quiet ? tf("Moves with {trading} after the {closed} close.", { trading: trading.join(", "), closed: resting.join(", ") }) : null),
+  };
 }
 
 function finish(spec: ChartSpec, legs: readonly FormulaLegData[], current: readonly number[], previous: readonly number[] | null): Pick<FormulaRowValue, "value" | "change" | "changePercent" | "series" | "note"> {

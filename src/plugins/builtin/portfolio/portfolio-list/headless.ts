@@ -57,6 +57,7 @@ import {
 import { listedWatchlistRows, listFormulaLegs, valueFormulas, type ValuedFormula } from "./cli/formula-quotes";
 import { formulaName } from "../../../../portfolio/formula-rows/add";
 import { formulaCurrency, formulaDigits } from "../../../../portfolio/formula-rows/cells";
+import { watchlistFormulas } from "../../../../portfolio/watchlist-formulas";
 import {
   costAtTodaysRateNotes,
   costBasisFxLabel,
@@ -800,16 +801,18 @@ async function watchlistHoldings(
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
   const watchlist = ctx.config.watchlists.find((entry) => entry.id === target.id);
   const tickers = members.map(portfolioDisplayTicker).sort(bySymbol);
-  const legs = listFormulaLegs(watchlist, tickers, tickers);
   const listed = listedWatchlistRows(watchlist, tickers);
   const formulas = listed.length - tickers.length;
   const visible = listed.slice(0, limit);
-  const visibleKeys = new Set(visible.flatMap(({ key, ticker }) => ticker ? [] : [key]));
-  const quotes = await loadCollectionQuotes([...visible.flatMap(({ ticker }) => ticker ?? []), ...visibleKeys.size > 0 ? legs.extra : []],
-    target, ctx.marketData, { datesChangeBasis: visibleKeys.size > 0 });
+  const visibleTickers = visible.flatMap(({ ticker }) => ticker ?? []);
+  const visibleKeys = new Set(visible.map(({ key }) => key));
+  // A leg is quoted once: as a row that is shown, or beside them when it is no row or the limit leaves its row out.
+  const legs = listFormulaLegs(watchlist && {
+    ...watchlist, formulas: Object.fromEntries(Object.entries(watchlistFormulas(watchlist)).filter(([key]) => visibleKeys.has(key))),
+  }, tickers, visibleTickers);
+  const quotes = await loadCollectionQuotes([...visibleTickers, ...legs.extra], target, ctx.marketData, { datesChangeBasis: Object.keys(legs.formulas).length > 0 });
   ctx.signal.throwIfAborted();
-  const valued = new Map((await valueFormulas({ ...legs, formulas: Object.fromEntries(Object.entries(legs.formulas).filter(([key]) => visibleKeys.has(key))) }, quotes, ctx.marketData))
-    .map((entry) => [entry.key, entry] as const));
+  const valued = new Map((await valueFormulas(legs, quotes, ctx.marketData)).map((entry) => [entry.key, entry] as const));
   ctx.signal.throwIfAborted();
   const shown = visible.map(({ key, ticker }) => {
     if (!ticker) return formulaHoldingRow(valued.get(key)!);
