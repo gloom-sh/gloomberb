@@ -2,7 +2,7 @@ import type { UpdateChannel } from "../types/config";
 import { reportUpdateFailure, type UpdateInstallKind } from "../telemetry/update-failures";
 import { detectLinuxLibc, type LinuxLibc } from "../utils/linux-libc";
 import { compareSemver, isPrereleaseVersion } from "../utils/semver";
-import { NPM_PACKAGE, PACKAGE_NAME } from "../version";
+import { PACKAGE_NAME } from "../version";
 import {
   classifyUpdateError,
   httpStatusFailureCode,
@@ -90,18 +90,6 @@ let updateHost: UpdateHost | null = null;
  * (`discardStagedUpdate`). Stable updates keep nothing, as before.
  */
 let stagedSwap: { execPath: string; previousPath: string } | null = null;
-
-/**
- * The command that updates a global package install. One of an earlier
- * package name switches to the current one, removing the old one first: both
- * install the `gloom` command, and installing over it fails with EEXIST.
- */
-export function packageUpdateCommand(manager: "bun" | "npm", installed: string = PACKAGE_NAME): string {
-  if (installed === NPM_PACKAGE) return `${manager} install -g ${NPM_PACKAGE}@latest`;
-  return manager === "bun"
-    ? `bun remove -g ${installed} && bun install -g ${NPM_PACKAGE}`
-    : `npm uninstall -g ${installed} && npm install -g ${NPM_PACKAGE}`;
-}
 
 export function setUpdateHost(host: UpdateHost | null): void {
   updateHost = host;
@@ -287,7 +275,7 @@ export function detectUpdateAction(
     || entrypoint.includes("/.bun/install/")
     || entrypoint.includes("/install/global/")
   ) {
-    return { kind: "manual", command: packageUpdateCommand("bun") };
+    return { kind: "manual", command: `bun install -g ${PACKAGE_NAME}@latest` };
   }
 
   if (
@@ -310,7 +298,7 @@ export function detectUpdateAction(
     || entrypoint.includes("/lib/node_modules/")
     || entrypoint.includes("/node_modules/")
   ) {
-    return { kind: "manual", command: packageUpdateCommand("npm") };
+    return { kind: "manual", command: `npm install -g ${PACKAGE_NAME}@latest` };
   }
 
   return null;

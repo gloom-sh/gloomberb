@@ -13,7 +13,6 @@ import {
   detectUpdateAction,
   discardStagedUpdate,
   getAssetBaseNameForRuntime,
-  packageUpdateCommand,
   performUpdate,
   resolveSelfUpdateTargetPath,
   setUpdateHost,
@@ -103,7 +102,7 @@ describe("detectUpdateAction", () => {
       ["/opt/homebrew/bin/bun", "/Users/ada/.bun/install/global/node_modules/gloomberb/bin/gloomberb"],
     )).toEqual({
       kind: "manual",
-      command: "bun remove -g gloomberb && bun install -g @gloom-sh/gloom",
+      command: "bun install -g gloomberb@latest",
     });
   });
 
@@ -113,7 +112,7 @@ describe("detectUpdateAction", () => {
       ["C:\\Program Files\\Bun\\bun.exe", "C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloomberb"],
     )).toEqual({
       kind: "manual",
-      command: "bun remove -g gloomberb && bun install -g @gloom-sh/gloom",
+      command: "bun install -g gloomberb@latest",
     });
   });
 
@@ -123,15 +122,8 @@ describe("detectUpdateAction", () => {
       ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
     )).toEqual({
       kind: "manual",
-      command: "npm uninstall -g gloomberb && npm install -g @gloom-sh/gloom",
+      command: "npm install -g gloomberb@latest",
     });
-  });
-
-  test("moves an install of an earlier package name to @gloom-sh/gloom", () => {
-    // Both install the gloom command, so the old package goes first.
-    expect(packageUpdateCommand("bun", "gloomberb")).toBe("bun remove -g gloomberb && bun install -g @gloom-sh/gloom");
-    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe("npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom");
-    expect(packageUpdateCommand("bun", "@gloom-sh/gloom")).toBe("bun install -g @gloom-sh/gloom@latest");
   });
 
   test("does not offer self-update for standalone Windows executables", () => {

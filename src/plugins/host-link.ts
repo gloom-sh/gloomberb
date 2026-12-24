@@ -14,8 +14,8 @@ import { isPluginPackageName, pluginDirectoryNames } from "./plugin-names";
 // host-modules.ts), so one that imports it should fail to resolve.
 const LINKED_PACKAGES = ["gloomberb", "react"] as const;
 
-/** The names the host is published under: `gloomberb`, which plugins import as, `@gloom-sh/terminal` and `@gloom-sh/gloom`. */
-const HOST_PACKAGE_NAMES: ReadonlySet<string> = new Set(["gloomberb", "@gloom-sh/terminal", "@gloom-sh/gloom"]);
+/** The names the host is published under: `gloomberb`, which plugins import as, and `@gloom-sh/terminal`. */
+const HOST_PACKAGE_NAMES: ReadonlySet<string> = new Set(["gloomberb", "@gloom-sh/terminal"]);
 
 let cachedHostRoot: string | null | undefined;
 
