@@ -294,8 +294,9 @@ function QuickAddField(props: (CollectionQuickAddProps | {
 
   /** An add is done: the row closes, empty, and `a` opens it again. */
   const closeAfterAdd = useCallback(() => {
-    resetInput();
+    // Blurred first: a browser's field reports its text as it loses focus, which would undo the clearing.
     inputRef.current?.blur?.();
+    resetInput();
     setInputFocused(false);
   }, [resetInput]);
 
