@@ -896,7 +896,7 @@ describe("serializeCliResult", () => {
     expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
   });
 
-  test("Simplified Chinese dates stay whole in narrow status lines and source footers", async () => {
+  test("Chinese dates stay whole in narrow status lines and source footers", async () => {
     const previousLanguage = getLanguage();
     const previousZone = readerClockZone();
     try {
@@ -916,15 +916,15 @@ describe("serializeCliResult", () => {
         detail: "2026年12月18日, 20:00 上海",
       });
       // The date and its weekday, time and zone are kept together; the source, weekday, clock and then zone give way first.
-      expect(statusLineCuts(line, "zh-CN")).toEqual([
+      expect(statusLineCuts(line)).toEqual([
         "周五 2026年12月18日 20:00 上海",
         "2026年12月18日 20:00 上海",
         "2026年12月18日 上海",
         "2026年12月18日",
       ]);
-      expect(statusLineShortenings(line, "zh-CN")).toEqual(statusLineCuts(line, "zh-CN"));
-      expect(wordCuts(weekday, true, "zh-CN")).toEqual([]);
-      expect(statusLineWithin([line], 30, "zh-CN")).toBe(`${weekday} ${time}`);
+      expect(statusLineShortenings(line)).toEqual(statusLineCuts(line));
+      expect(wordCuts(weekday, true)).toEqual([]);
+      expect(statusLineWithin([line], 30)).toBe(`${weekday} ${time}`);
       expect(statusLineWithin([line], 28)).toBe(`${date} ${time}`);
       expect(statusLineWithin([line], 24)).toBe(`${date} 上海`);
       expect(statusLineWithin([line], 18)).toBe(date);
@@ -938,8 +938,6 @@ describe("serializeCliResult", () => {
           shown = text;
         },
         () => displayWidth(shown) > 18,
-        async () => false,
-        "zh-CN",
       );
       expect(captured).toBe(date);
       expect(drawn).toEqual([
@@ -952,14 +950,14 @@ describe("serializeCliResult", () => {
 
       const shortLine = `${formatWeekdayDay(at)} ${time}`;
       expect(shortLine).toBe("周五 12月18日 20:00 上海");
-      expect(statusLineCuts(shortLine, "zh-CN")).toEqual([
+      expect(statusLineCuts(shortLine)).toEqual([
         "12月18日 20:00 上海",
         "12月18日 上海",
         "12月18日",
       ]);
-      expect(statusLineCuts(detail, "zh-CN")).toEqual(["2026年12月18日 上海", "2026年12月18日"]);
+      expect(statusLineCuts(detail)).toEqual(["2026年12月18日 上海", "2026年12月18日"]);
       // A qualifier stays beside the full Chinese date, as it does beside an English date.
-      expect(statusLineCuts(`Fixture · ${weekday} ${time} · 2 stale`, "zh-CN").at(-1))
+      expect(statusLineCuts(`Fixture · ${weekday} ${time} · 2 stale`).at(-1))
         .toBe(`${date} · 2 stale`);
 
       // Real zh-CN source-footer output: the narrow date gives up source, weekday, clock and zone, never the date itself.
@@ -981,28 +979,37 @@ describe("serializeCliResult", () => {
       }
 
       // Non-date text keeps the existing whole-word trimming.
-      expect(wordCuts("Fixture status text", true, "zh-CN")).toEqual(["Fixture status…", "Fixture…"]);
-      expect(statusLineCuts("Fixture · markets closed", "zh-CN")).toEqual(["Fixture"]);
+      expect(wordCuts("Fixture status text", true)).toEqual(["Fixture status…", "Fixture…"]);
+      expect(statusLineCuts("Fixture · markets closed")).toEqual(["Fixture"]);
 
       // Existing English and other-language status-line behavior is unchanged.
       setLanguage("en");
       const englishLine = "Fixture · Fri 18 Dec 2026 20:00 Shanghai";
       expect(formatWeekdayDay(at, { year: true })).toBe("Fri 18 Dec 2026");
-      expect(statusLineCuts(englishLine, "en")).toEqual([
+      expect(statusLineCuts(englishLine)).toEqual([
         "Fri 18 Dec 2026 20:00 Shanghai",
         "18 Dec 2026 20:00 Shanghai",
         "18 Dec 2026 Shanghai",
         "18 Dec 2026",
       ]);
-      expect(statusLineWithin([englishLine], 28, "en")).toBe("18 Dec 2026 20:00 Shanghai");
+      expect(statusLineWithin([englishLine], 28)).toBe("18 Dec 2026 20:00 Shanghai");
       for (const language of ["es", "ja", "ko"] as const) {
         setLanguage(language);
         expect(formatWeekdayDay(at, { year: true })).toBe("Fri 18 Dec 2026");
-        expect(statusLineWithin([englishLine], 28, language)).toBe("18 Dec 2026 20:00 Shanghai");
+        expect(statusLineWithin([englishLine], 28)).toBe("18 Dec 2026 20:00 Shanghai");
       }
       setLanguage("zh-TW");
       expect(formatWeekdayDay(at, { year: true })).toBe("週五 2026年12月18日");
-      expect(statusLineCuts(`Fixture · 週五 2026年12月18日 20:00 上海`, "zh-TW")).toEqual(["Fixture"]);
+      expect(statusLineCuts(`Fixture · ${formatWeekdayDay(at, { year: true })} ${formatDetailTime(at)}`)).toEqual([
+        "週五 2026年12月18日 20:00 上海",
+        "2026年12月18日 20:00 上海",
+        "2026年12月18日 上海",
+        "2026年12月18日",
+      ]);
+      // A UTC clock goes with its zone, and a two-digit year stays with its day.
+      setReaderClockZone("UTC");
+      expect(statusLineCuts(formatDetailDate(at))).toEqual(["2026年12月18日"]);
+      expect(statusLineCuts(`News ${formatShortDate("2025-03-03T12:00:00.000Z", { year: "2-digit" })}`)).toEqual(["25年3月3日"]);
     } finally {
       setLanguage(previousLanguage);
       setReaderClockZone(previousZone);
