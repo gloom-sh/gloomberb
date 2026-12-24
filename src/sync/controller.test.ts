@@ -8067,6 +8067,41 @@ test("Review later reopens for a new conflicting listing and holds when a scope 
   }
 });
 
+test.each([
+  { late: "buy", restart: false }, { late: "sell", restart: false }, { late: "buy", restart: true },
+])("a purchase whose push was stored without an answer counts once after a later $late (restart=$restart)", async ({ late, restart }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const [held, bought, again] = [extraLot("main", 1), extraLot("main", 2), extraLot("main", 3)];
+    await a.setTickers([extraRow(held)]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    await a.setTickers([extraRow(held, bought)]);
+    a.setAfterPush(() => { throw new Error("connection lost"); });
+    await a.sync();
+    expect(a.controller.getStatus().phase).toBe("error");
+    await a.setTickers([late === "buy" ? extraRow(held, bought, again) : extraRow(held)]);
+    if (restart) await a.restart();
+    await a.sync();
+
+    // Only the run that sent it can tell that nothing came between. A later one asks, and never offers the lot twice.
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict?.scopes.map(({ choices }) => choices)).toEqual(restart ? [["keep-local", "use-cloud"]] : undefined);
+    if (conflict) expect((await a.controller.resolveManualLotConflict(conflict.id, "keep-local")).ok).toBe(true);
+    await b.sync();
+    for (const device of [a, b]) {
+      expect(lotsIn(device, "main")).toEqual(late === "buy" ? ["manual 1", "manual 2", "manual 3"] : ["manual 1"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
 const extraLot = (portfolio: string, shares: number, broker = "manual") => ({ portfolio, broker, shares, avgCost: 10 + shares, currency: "USD" });
 const extraRow = (...lots: Array<ReturnType<typeof extraLot>>) => (
   createTestTicker("LOT", "LOT", { portfolios: [...new Set(lots.map((lot) => lot.portfolio))], positions: lots })

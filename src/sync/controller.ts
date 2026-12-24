@@ -237,6 +237,8 @@ export class CloudSyncController {
   private baselineSignature: string | null = null;
   private readonly checkWrites = new CheckWrites(() => this.startSync({ reason: "alert-checks" }));
   private pushing: Promise<unknown> | null = null;
+  /** When the push whose answer has not come was made: the cloud may hold it without this device knowing. */
+  private unansweredPush: string | null = null;
   private appliedRevision: number | null = null;
   private mergedPulls = 0;
   private manualLotConflict: ManualLotConflict | null = null;
@@ -326,6 +328,7 @@ export class CloudSyncController {
     this.lastResolutionOutcome = null;
     this.clearManualLotConflict();
     this.cloudCopy = null;
+    this.unansweredPush = null;
     this.checkWrites.stopTimer();
     this.dropEarlyPull();
     this.updateAvailability();
@@ -826,6 +829,7 @@ export class CloudSyncController {
       this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
       const pushCommit = this.captureBaselineCommit(runtime, attempts);
       const startedAt = Date.now();
+      this.unansweredPush = snapshot.createdAt;
       try {
         // The revision this snapshot was merged with. The cloud refuses the
         // write if another device wrote since, instead of losing that write.
@@ -839,6 +843,7 @@ export class CloudSyncController {
           }
           return;
         }
+        this.unansweredPush = null;
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         this.pulledContributors = snapshot.contributors;
@@ -863,6 +868,8 @@ export class CloudSyncController {
           this.lastSignature = null;
           continue;
         }
+        // The cloud may hold this push all the same, so going back to what it held before is an edit to send.
+        this.lastSignature = null;
         this.setStatus({
           phase: "error",
           transportId: transport.id,
@@ -945,9 +952,12 @@ export class CloudSyncController {
             }
           }
 
+          const ownWriter = hasCollectionsContributor
+            && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore));
           const preflight = evaluateManualLotPreflight({
             snapshot: response.snapshot,
-            ownWriter: hasCollectionsContributor && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore)),
+            ownWriter,
+            ownLastPush: ownWriter && response.snapshot.createdAt === this.unansweredPush,
             revision: response.revision,
             state: liveState,
             baselineState: start.state,
@@ -1504,6 +1514,7 @@ export class CloudSyncController {
     this.dropEarlyPull();
     this.lastSignature = null;
     this.cloudCopy = null;
+    this.unansweredPush = null;
     this.baselineSignature = null;
     this.checkWrites.reset();
     this.cloudSignature = null;

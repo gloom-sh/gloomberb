@@ -1476,6 +1476,25 @@ histories["revert an acknowledged row before a later save fails"] = async (h, se
   return h.settle(expected);
 };
 
+for (const late of ["buy again", "sell it"] as const) {
+  histories[`${late} before a push whose answer was lost is retried`] = async (h, seed) => {
+    await h.agree(h.shared);
+    await h.a.write({ ...h.shared, bought: h.added });
+    h.a.boundary = (name, phase) => {
+      if (name === "push" && phase === "after") throw new Error("connection lost");
+    };
+    await h.a.sync();
+    h.a.boundary = undefined;
+    assert.equal(h.a.controller.getStatus().phase, "error");
+    const again = seed % 2 ? h.added : { ...h.added, shares: h.added.shares + 1 };
+    const expected = late === "sell it" ? h.shared : { ...h.shared, bought: h.added, again };
+    await h.a.write(expected);
+    await h.a.sync();
+    if (h.a.controller.getManualLotConflict()) return ["this device's own purchase was taken for another one"];
+    return h.settle(expected);
+  };
+}
+
 histories["deferred review survives unrelated snapshots and a failed resolution pull"] = async (h, seed) => {
   await h.agree(h.shared);
   const local = { ...h.shared, local: h.added };

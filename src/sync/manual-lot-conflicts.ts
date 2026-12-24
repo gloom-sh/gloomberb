@@ -578,6 +578,25 @@ function sameLots(left: readonly TickerPosition[], right: readonly TickerPositio
   return sortedBagSignature(left).every((key, index) => key === other[index]);
 }
 
+/** Whether every one of `part` is among `lots`, as many times. */
+function containsLots(lots: readonly TickerPosition[], part: readonly TickerPosition[]): boolean {
+  const left = sortedBagSignature(lots);
+  return sortedBagSignature(part).every((key) => {
+    const at = left.indexOf(key);
+    return at >= 0 && left.splice(at, 1).length > 0;
+  });
+}
+
+/** These lots, whatever the merge makes of them. Until a push succeeds they differ from the cloud's, the last both sides agreed on. */
+function exactly(
+  lots: TickerPosition[], cloudLots: TickerPosition[], receiptSide: ManualLotPortfolioOverride["receiptSide"],
+): ManualLotPortfolioOverride {
+  return {
+    mode: "exact", lots, receiptSide, unlinkIfEmpty: !lots.length,
+    recordAdoption: true, adoptionLocal: cloudLots, adoptionRemote: cloudLots,
+  };
+}
+
 function groupLots(lots: readonly TickerPosition[]): Map<string, TickerPosition[]> {
   const groups = new Map<string, TickerPosition[]>();
   for (const lot of lots) {
@@ -624,6 +643,7 @@ function computeCombinedLots(
 export function evaluateManualLotPreflight({
   snapshot,
   ownWriter,
+  ownLastPush,
   revision,
   state,
   baselineState,
@@ -638,7 +658,10 @@ export function evaluateManualLotPreflight({
   resolution,
 }: {
   snapshot: SyncSnapshot;
+  /** This device wrote the cloud copy, in this run or an earlier one. */
   ownWriter: boolean;
+  /** The cloud copy is the last push of this run, whose answer never came. */
+  ownLastPush: boolean;
   revision: number | null;
   state: AppState;
   baselineState: AppState;
@@ -837,6 +860,10 @@ export function evaluateManualLotPreflight({
         kind = "removed-portfolio";
       } else if (there === null || (aliasKeysToSkip.has(ticker) && (!here.length || !there.length))) {
         continue;
+      } else if (ownLastPush && !sameLots(here, there)) {
+        // Whatever differs from what this device itself sent was changed here since.
+        setOverride(ticker, portfolioId, exactly(localLots, cloudLots, "local"));
+        continue;
       } else if (cloudBase) {
         // Adopted rows and confirmed rows follow the same comparison. A rejected
         // push can leave different local and incoming reference bags.
@@ -884,7 +911,9 @@ export function evaluateManualLotPreflight({
         takeCloud();
         continue;
       }
+      // Lots of this device's own copy that are still here are the same lots, not a second purchase of each.
       const combinedLots = provenListing && compatibleBase && kind !== "removed-portfolio"
+        && !(ownWriter && containsLots(localLots, cloudLots))
         && (!adoptedScope || sameLots(adoptedScope.local, adoptedScope.remote))
         ? computeCombinedLots(localLots, cloudLots, cloudBase) : undefined;
       // A peer may independently buy an identical lot. Ask only if
@@ -910,12 +939,7 @@ export function evaluateManualLotPreflight({
         continue;
       }
       keepUsable(result);
-      setOverride(ticker, portfolioId, {
-        mode: "exact", lots: result, unlinkIfEmpty: !result.length,
-        receiptSide: picked === "keep-local" ? "local" : picked === "use-cloud" ? "pulled" : "both",
-        // Keeping local changes leaves them unconfirmed until the push succeeds.
-        recordAdoption: true, adoptionLocal: cloudLots, adoptionRemote: cloudLots,
-      });
+      setOverride(ticker, portfolioId, exactly(result, cloudLots, picked === "keep-local" ? "local" : picked === "use-cloud" ? "pulled" : "both"));
     }
   }
 
