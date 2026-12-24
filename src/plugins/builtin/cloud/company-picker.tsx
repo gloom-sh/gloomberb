@@ -3,9 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient, type AuthUser } from "../../../api-client";
 import { matchesNavigationKey, useKeybindings, type NavigationAction } from "../../../app/keybindings";
 import { resolveCompanyLogoSrc } from "../../../components/company-logo";
-import {
-  keyReachesPastOnboardingModal,
-} from "../../../components/onboarding/onboarding-wizard";
+import { useQuestionCardKeyboard } from "../../../components/onboarding/onboarding-keyboard";
+import { holdSetupCard, useSetupCardCovered, useSetupCardMustWait } from "../../../components/onboarding/setup-cards";
 import {
   OnboardingActions,
   OnboardingButton,
@@ -19,7 +18,6 @@ import { ListView, type ListViewItem } from "../../../components/ui/list-view";
 import { LogoInitial } from "../../../components/ui/logo-mark";
 import { t, tf } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
-import { useShortcut } from "../../../react/input";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../../state/app/context";
 import { useThemeColors } from "../../../theme/theme-context";
 import { getSearchResultSymbol } from "../../../tickers/search/result";
@@ -39,6 +37,11 @@ const log = debugLog.createLogger("company-picker");
 const MIN_COMPANY_PICKS = 2;
 /** Only accounts this new are asked; nobody who has used Gloom for a while. */
 const NEW_ACCOUNT_MS = 24 * 60 * 60 * 1000;
+/**
+ * From the last dialog closing to the card. The close hands the keyboard back first, and can lead to another
+ * dialog: the plan, or the feedback, that the sign-up was for.
+ */
+const AFTER_DIALOG_MS = 150;
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_RESULTS = 6;
 const GRID_COLUMNS = 4;
@@ -326,54 +329,45 @@ function CompanyPicker({
 
   // Required, so nothing behind the card takes a key. Arrows walk the grid
   // (or the results while searching), Space picks, Enter adds or finishes.
-  useShortcut((event) => {
+  useQuestionCardKeyboard((event) => {
     const navigate = (action: NavigationAction) => matchesNavigationKey(keybindings, action, event, {
       allowEditable: true, defaultMatches: isPlainKey(event, action),
     });
-    const handled = ((): boolean => {
-      if (showingResults) {
-        if (navigate("down")) { setResultIndex((index) => Math.min(results.length - 1, index + 1)); return true; }
-        if (navigate("up")) { setResultIndex((index) => Math.max(0, index - 1)); return true; }
-        if (isPlainKey(event, "enter", "return")) {
-          const result = results[resultIndex];
-          if (result) addResult(result);
-          return true;
-        }
-        if (isPlainKey(event, "escape")) { setQuery(""); return true; }
-        return false;
-      }
-      const move = (delta: number) => {
-        setCursor((current) => {
-          const next = (current ?? -delta) + delta;
-          return Math.max(0, Math.min(COMPANY_SUGGESTIONS.length - 1, next));
-        });
-        return true;
-      };
-      if (navigate("right")) return move(1);
-      if (navigate("left")) return move(-1);
-      if (navigate("down")) return move(desktop ? GRID_COLUMNS : 6);
-      if (navigate("up")) return move(desktop ? -GRID_COLUMNS : -6);
-      if (isPlainKey(event, "space", " ") && cursor !== null) {
-        const suggestion = COMPANY_SUGGESTIONS[cursor];
-        if (suggestion) toggleSuggestion(suggestion);
-        return true;
-      }
+    if (showingResults) {
+      if (navigate("down")) { setResultIndex((index) => Math.min(results.length - 1, index + 1)); return true; }
+      if (navigate("up")) { setResultIndex((index) => Math.max(0, index - 1)); return true; }
       if (isPlainKey(event, "enter", "return")) {
-        if (ready) finish();
-        else if (cursor !== null && COMPANY_SUGGESTIONS[cursor]) toggleSuggestion(COMPANY_SUGGESTIONS[cursor]!);
+        const result = results[resultIndex];
+        if (result) addResult(result);
         return true;
       }
-      // Required: Esc does not skip it.
-      return isPlainKey(event, "escape");
-    })();
-    if (handled) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
+      if (isPlainKey(event, "escape")) { setQuery(""); return true; }
+      return false;
     }
-    if (keyReachesPastOnboardingModal(event, keybindings)) return;
-    event.stopPropagation();
-  }, { phase: "before", allowEditable: true, scope: "company-picker" });
+    const move = (delta: number) => {
+      setCursor((current) => {
+        const next = (current ?? -delta) + delta;
+        return Math.max(0, Math.min(COMPANY_SUGGESTIONS.length - 1, next));
+      });
+      return true;
+    };
+    if (navigate("right")) return move(1);
+    if (navigate("left")) return move(-1);
+    if (navigate("down")) return move(desktop ? GRID_COLUMNS : 6);
+    if (navigate("up")) return move(desktop ? -GRID_COLUMNS : -6);
+    if (isPlainKey(event, "space", " ") && cursor !== null) {
+      const suggestion = COMPANY_SUGGESTIONS[cursor];
+      if (suggestion) toggleSuggestion(suggestion);
+      return true;
+    }
+    if (isPlainKey(event, "enter", "return")) {
+      if (ready) finish();
+      else if (cursor !== null && COMPANY_SUGGESTIONS[cursor]) toggleSuggestion(COMPANY_SUGGESTIONS[cursor]!);
+      return true;
+    }
+    // Required: Esc does not skip it.
+    return isPlainKey(event, "escape");
+  }, "company-picker", inputRef);
 
   const resultItems: ListViewItem[] = results.map((result) => {
     const symbol = getSearchResultSymbol(result);
@@ -564,28 +558,44 @@ function CompanyPicker({
 /**
  * Mounted next to the onboarding. Opens once per session, when a brand-new
  * account is signed in with only the seeded lists and the onboarding is not
- * running. It waits for an open command bar to close: the card takes every
- * key, so what the user was typing there would go nowhere.
+ * running. It waits for an open dialog (the one that made the account asks to
+ * confirm its email) or command bar to close: the card takes every key, so
+ * under them neither could be finished.
  */
 export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRegistry }) {
   const dispatch = useAppDispatch();
   const stateRef = useAppStateRef();
   const toast = useToastHost();
   const onboardingDone = useAppSelector((state) => state.config.onboardingComplete && !state.config.onboardingProgress);
-  const commandBarOpen = useAppSelector((state) => state.commandBarOpen);
+  const mustWait = useSetupCardMustWait();
+  const covered = useSetupCardCovered();
   const [user, setUser] = useState<AuthUser | null>(() => apiClient.getCurrentUser());
-  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [drawn, setDrawn] = useState(false);
   const askedRef = useRef(false);
+  const releaseRef = useRef<(() => void) | null>(null);
+  const wasCoveredRef = useRef(false);
 
   useEffect(() => apiClient.subscribeCurrentUser(() => setUser(apiClient.getCurrentUser())), []);
 
   useEffect(() => {
-    if (askedRef.current || !onboardingDone || commandBarOpen || !isNewAccount(user)) return;
+    if (askedRef.current || !onboardingDone || mustWait || !isNewAccount(user)) return;
     const watchlistId = stateRef.current.config.watchlists[0]?.id;
     if (!needsCompanyPicks(stateRef.current.tickers.values(), watchlistId)) return;
     askedRef.current = true;
-    setOpen(true);
-  }, [commandBarOpen, onboardingDone, stateRef, user]);
+    // Up from here on, though not drawn yet: "Where did you hear about Gloom?" waits for this one.
+    releaseRef.current = holdSetupCard();
+    setAsking(true);
+  }, [mustWait, onboardingDone, stateRef, user]);
+  useEffect(() => () => releaseRef.current?.(), []);
+
+  // Drawn once, it stays.
+  useEffect(() => {
+    if (covered) wasCoveredRef.current = true;
+    if (!asking || drawn || covered) return;
+    const timer = setTimeout(() => setDrawn(true), wasCoveredRef.current ? AFTER_DIALOG_MS : 0);
+    return () => clearTimeout(timer);
+  }, [asking, covered, drawn]);
 
   const searchCompanies = useCallback<SearchCompanies>(
     (query) => pluginRegistry.marketData.search(query),
@@ -593,7 +603,8 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
   );
 
   const save = useCallback(async (picks: CompanyPick[]) => {
-    setOpen(false);
+    setAsking(false);
+    releaseRef.current?.();
     // Search results go through the usual upsert so they get their listing and contract.
     for (const pick of picks) {
       if (!pick.result || stateRef.current.tickers.has(pick.symbol)) continue;
@@ -627,6 +638,6 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
     toast.success(tf("Following {count} companies. Alerts and your Monday brief will cover them.", { count: picks.length }));
   }, [dispatch, pluginRegistry, stateRef, toast]);
 
-  if (!open) return null;
+  if (!asking || !drawn) return null;
   return <CompanyPicker searchCompanies={searchCompanies} onDone={(picks) => { void save(picks); }} />;
 }

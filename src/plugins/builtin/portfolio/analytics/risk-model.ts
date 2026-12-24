@@ -1,3 +1,4 @@
+import { getCurrentPluginTarget } from "../../../current-target";
 import { portfolioOptionGreeks } from "./risk-options";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
 import { parseReportTime } from "../../../../utils/utc-time";
@@ -657,7 +658,10 @@ export const RISK_EXAMPLE = {
   columns: [{ label: "Risk", width: 24 }, { label: "Value", width: 10, align: "right" as const }],
   rows: [["Volatility 1Y", "18.2%"], ["Beta to S&P 500", "1.12"], ["Worst day 1Y", "-4.1%"], ["Loss, 1 day in 20", "-1.9%"]],
 };
-export const NO_HOLDINGS_HINT = "Add holdings from the Portfolio pane (PF), or connect a broker in BR to sync them.";
+const NO_HOLDINGS_HINT = "Add holdings from the Portfolio pane (PF), or connect a broker in BR to sync them.";
+/** The web app connects no broker: it only adds holdings by hand. */
+const NO_HOLDINGS_WEB_HINT = "Add holdings from the Portfolio pane (PF).";
+export const noHoldingsHint = () => getCurrentPluginTarget() === "web" ? NO_HOLDINGS_WEB_HINT : NO_HOLDINGS_HINT;
 /** Why the basket views show no estimate, when too little of the holdings qualifies. */
 export function riskCoverageShortfall(
   coverage: RiskCoverage | undefined,

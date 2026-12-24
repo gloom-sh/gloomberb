@@ -2712,6 +2712,26 @@ describe("malformed saved exchange tolerance during portfolio CSV import", () =>
     }
   });
 
+  test("a listing whose saved row cannot be read is left out of an import, and the rest lands in its new portfolio", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gloom-unreadable-row-"));
+    const persistence = new AppPersistence(join(dir, "gloom.db"));
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const config = createDefaultConfig(dir);
+      await saveConfig(config);
+      persistence.tickers.save("MSFT", []);
+      const { context } = createTestCliContext({ config, store, dataProvider: fixtureProvider }, { format: "json" });
+      await expect(importPositionsFileCommand({ path: "-", name: "Fresh" }, context,
+        async () => new TextEncoder().encode("Symbol,Shares,Currency\nAAPL,8,USD\nMSFT,3,USD\n"))).rejects.toThrow("MSFT could not be read");
+      const fresh = (await loadConfig(dir)).portfolios.find(({ name }) => name === "Fresh");
+      expect((await store.loadTicker("AAPL"))?.metadata.positions).toMatchObject([{ portfolio: fresh!.id, shares: 8 }]);
+      expect((await store.storedTickers()).unread).toEqual({ MSFT: "[]" });
+    } finally {
+      persistence.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a row matching a holding with a malformed venue refuses atomically without silent merge, repair, or partial writes", async () => {
     const msftLot = {
       portfolio: "main", shares: 10, avgCost: 300, currency: "USD", broker: "manual",

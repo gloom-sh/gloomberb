@@ -379,8 +379,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // The desktop and the web lead each country's code with its flag.
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const flagged = desktop && !compact;
-  // A reader who set a time zone (`config set timezone`) gets their clock in a column beside UTC.
-  // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
+  // The reader's clock: the timezone setting, else the system's, as news and footers read their times. UTC stands
+  // beside it where both fit.
   const readerZone = readerTimeZone(useReaderClockZone());
   // `awaiting` under Actual on a release past its time: the column keeps the word whole.
   const actualNote = useMemo(() => actualNoteWidth(filtered, now, events), [events, filtered, now]);
@@ -730,7 +730,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
         if (source === "user") leavePresent();
       }}
       columns={columns}
-      columnDropOrder={["readerTime", "prior", "impact", "country", "forecast"]}
+      columnDropOrder={["time", "prior", "impact", "country", "forecast"]}
       items={rows}
       isNavigable={(row) => row.kind === "event"}
       sortColumnId={null}

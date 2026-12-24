@@ -90,7 +90,6 @@ import {
   metricDate,
   screenAsOfInformative,
   parseScreenDefinition,
-  pickerFields,
   resultFields,
   screenMetricSetting,
   screenColumnLabel,
@@ -143,7 +142,8 @@ const screenTabs = () => [
   { value: "saved", label: screenText("Saved") },
   { value: "ideas", label: screenText("Ideas") },
 ];
-const criterionText = (criterion: ScreenCriterion) => formatCriterion(criterion, screenText);
+/** A criterion as the pane draws it; what it exports and the CLI prints keep the `>=` a shell can type. */
+const criterionText = (criterion: ScreenCriterion) => formatCriterion(criterion, screenText).replace(" >= ", " ≥ ").replace(" <= ", " ≤ ");
 function criteriaCell(criteria: readonly ScreenCriterion[]) {
   return { text: criteria.map(criterionText).join("; "), value: criteria.map(reportCriterion).join("; ") };
 }
@@ -553,10 +553,7 @@ function EquityScreenView({
     if (source === "user") releaseRefreshAnchor();
     loadMoreNearEnd();
   }, [loadMoreNearEnd, releaseRefreshAnchor]);
-  const metricFields = pickerFields(
-    fields.data?.fields.filter((field) => field.kind === "number") ?? [],
-    [metric],
-  );
+  const metricFields = fields.data?.fields.filter((field) => field.kind === "number") ?? [];
   // AS OF earns its column when it says something on the rows drawn (screenAsOfInformative).
   const staleFocus = useMemo(() => screenAsOfInformative(rows, metric), [metric, rows]);
   // A pre-market, after-hours or overnight column only while a row has such a print.
@@ -1075,7 +1072,7 @@ function EquityScreenView({
               editing !== null ? (
                 <CriterionEditor
                   key={editing}
-                  fields={pickerFields(fields.data.fields, editingCriterion ? [editingCriterion.field] : [])}
+                  fields={fields.data.fields}
                   value={editingCriterion ?? null}
                   universe={data?.universe}
                   watchlistNames={watchlistNames}
@@ -1392,10 +1389,7 @@ function EquityScreenView({
               <CriterionEditor
                 key={`results:${resultsEditing}`}
                 inline
-                fields={pickerFields(
-                  fields.data.fields,
-                  resultsEditingCriterion ? [resultsEditingCriterion.field] : [],
-                )}
+                fields={fields.data.fields}
                 value={resultsEditingCriterion ?? null}
                 universe={data?.universe}
                 watchlistNames={watchlistNames}

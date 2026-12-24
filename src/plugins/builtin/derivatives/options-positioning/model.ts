@@ -83,8 +83,8 @@ export function wallsByExpiry(
   return new Map(payload.byExpiry.map((row) => [row.expiry, { callWall: row.callWall ?? null, putWall: row.putWall ?? null }]));
 }
 
-const dateSeconds = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
-/** Oct 16 '26, as OMON names its expiries. */
+export const dateSeconds = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
+/** 16 Oct 2026. */
 export const expiryLabel = (date: string) => formatExpDate(dateSeconds(date));
 
 /** `16:00 SGT`: the time an expiry settles on the reader's clock, when the venue states one apart from its day (Deribit); null otherwise. */
@@ -94,7 +94,7 @@ export function settlementTime(expiresAt: string | null | undefined): string | n
   return formatReaderClockLabel(at);
 }
 
-/** `Oct 30 '26 08:00 UTC` for an expiry with a settlement time, `Oct 30 '26` for one without. */
+/** `30 Oct 2026 08:00 UTC` for an expiry with a settlement time, `30 Oct 2026` for one without. */
 export function expiryWithTimeLabel(row: { date: string; expiresAt?: string }): string {
   const time = settlementTime(row.expiresAt);
   return time ? `${expiryLabel(row.date)} ${time}` : expiryLabel(row.date);
@@ -357,7 +357,7 @@ export function expiryAxis(dates: readonly string[]) {
       // The year shows once it is not the first expiry's.
       const firstYear = dates[0]?.slice(0, 4);
       return dates.flatMap((date, position) => (position % every === 0
-        ? [{ label: date.startsWith(firstYear ?? "") ? expiryLabel(date).replace(/ '\d\d$/, "") : expiryLabel(date), ratio: ratio(date) }]
+        ? [{ label: date.startsWith(firstYear ?? "") ? formatExpDate(dateSeconds(date), { year: false }) : expiryLabel(date), ratio: ratio(date) }]
         : []));
     },
   };

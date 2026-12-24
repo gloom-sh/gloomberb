@@ -1,6 +1,6 @@
 import Electrobun, { ApplicationMenu, BrowserView, Screen, Utils, type BrowserWindow } from "electrobun/bun";
 import { homedir } from "os";
-import { apiClient } from "../../../../api-client";
+import { apiClient, type SessionOutcome } from "../../../../api-client";
 import { applyCloudSwitch } from "../../../../api-client/cloud-switch";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
 import {
@@ -566,11 +566,11 @@ export class DesktopBackend {
   }
 
   /** Sends a cloud auth change to every ready window except the one that wrote it. */
-  private broadcastCloudSession(session: DesktopCloudSession | null, version: number, fromRpc?: DesktopRpc): void {
+  private broadcastCloudSession(session: DesktopCloudSession | null, version: number, outcome: SessionOutcome | undefined, fromRpc?: DesktopRpc): void {
     const encoded = encodeRpcValue(session) as DesktopCloudSession | null;
     this.rpcs.forEachReadyWindowRpc((windowRpc) => {
       if (windowRpc === fromRpc) return;
-      windowRpc.send["desktop.cloudSession"]({ session: encoded, version });
+      windowRpc.send["desktop.cloudSession"]({ session: encoded, version, outcome });
     });
   }
 
@@ -909,9 +909,9 @@ export class DesktopBackend {
       case "pluginState.delete": {
         const result = handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request, {
           cloudSessionState: this.cloudSessionState,
-          onCloudSessionChange: (session, version) => {
+          onCloudSessionChange: (session, version, outcome) => {
             this.updateWorkspaceSwitching(session?.user?.id ?? null);
-            this.broadcastCloudSession(session, version, rpc);
+            this.broadcastCloudSession(session, version, outcome, rpc);
           },
         });
         if (request.method === "pluginState.setMany" && request.payload.immediate) {
@@ -963,6 +963,7 @@ export class DesktopBackend {
       case "ticker.loadAll":
       case "ticker.changesElsewhere":
       case "ticker.takeDeletedElsewhere":
+      case "ticker.stored":
       case "ticker.load":
       case "ticker.save":
       case "ticker.delete":

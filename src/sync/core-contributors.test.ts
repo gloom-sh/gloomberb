@@ -2851,4 +2851,54 @@ describe("core sync contributors", () => {
     expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes(localSoldId))).toBe(true);
     expect(merged.metadata.positions.some((position) => position.portfolio === localActiveId && position.shares === 7)).toBe(true);
   });
+
+  test("normalizes legacy broker-less and snake_case manual lots before partitioning and compares manual lots as multisets", () => {
+    const brokerBook = "broker:flex-1:demo";
+    const config = createDefaultConfig(":memory:");
+    config.brokerInstances = [{ id: "flex-1", brokerType: "ibkr", label: "Flex", config: {} }];
+    config.portfolios = [
+      ...config.portfolios,
+      { id: brokerBook, name: "Demo", currency: "USD", brokerId: "ibkr", brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100 },
+    ];
+    const localZeroCost = createTestTicker("LOT", "LOT", {
+      portfolios: [brokerBook],
+      positions: [{ portfolio: brokerBook, shares: 7, avgCost: 0, currency: "USD", dateAcquired: "2026-03-04", broker: "manual" }],
+    });
+    const legacyZeroWire = {
+      ticker: "LOT",
+      exchange: "NASDAQ",
+      currency: "USD",
+      portfolios: [brokerBook],
+      positions: [{ portfolio: brokerBook, shares: 7, avg_cost: 0, currency: "USD", date_acquired: "2026-03-04" }],
+    };
+    const mergedFirst = mergePulledTicker(localZeroCost, legacyZeroWire, {
+      lastSyncedTickers: null,
+      brokerPortfolios: new Map([[brokerBook, "pulled"]]),
+      known: knownBrokerHoldings(config),
+      localOnly: null,
+    });
+    expect(mergedFirst.metadata.positions).toHaveLength(1);
+    expect(mergedFirst.metadata.positions[0]).toMatchObject({ broker: "manual", shares: 7, avgCost: 0, dateAcquired: "2026-03-04" });
+
+    // Explicit 0 cost stays distinct from missing cost; reordered local lots match the baseline multiset.
+    const lotA: TickerPosition = { portfolio: "main", shares: 10, avgCost: 0, currency: "USD", broker: "manual" };
+    const lotB: TickerPosition = { portfolio: "main", shares: 10, currency: "USD", broker: "manual" };
+    const editedA: TickerPosition = { ...lotA, shares: 25 };
+    const baseline = {
+      ticker: "LOT",
+      exchange: "NASDAQ",
+      currency: "USD",
+      portfolios: ["main"],
+      positions: [lotA, lotB],
+    };
+    const reorderedLocal = createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lotB, lotA] });
+    const peerEdited = { ...baseline, positions: [editedA, lotB] };
+    const mergedReordered = mergePulledTicker(reorderedLocal, peerEdited, {
+      lastSyncedTickers: new Map([["LOT", baseline]]),
+      brokerPortfolios: new Map(),
+      known: knownBrokerHoldings(config),
+      localOnly: null,
+    });
+    expect(mergedReordered.metadata.positions.map((lot) => [lot.shares, lot.avgCost])).toEqual([[25, 0], [10, undefined]]);
+  });
 });

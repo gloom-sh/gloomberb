@@ -12,7 +12,6 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import { FOLLOWING } from "../../../../../tickers/starter-symbols";
 import { useUiCapabilities } from "../../../../../ui";
 import { errorMessage } from "../../../../../utils/errors";
-import { displayWidth } from "../../../../../utils/format";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { getSharedRegistry } from "../../../../registry";
 import { usePluginAppActions } from "../../../../runtime";
@@ -31,7 +30,7 @@ function listHolds(ticker: TickerRecord, tickers: ReadonlyMap<string, TickerReco
 
 // A symbol in any of your own watchlists reads as watched. The button adds to Following, and takes a
 // symbol out of Following only: never out of another list or a portfolio, and never into a team's list.
-export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: number }) {
+export function WatchCompany({ ticker }: { ticker: TickerRecord }) {
   useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const { createPaneFromTemplate, notify } = usePluginAppActions();
@@ -117,13 +116,12 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
     ...(canOpenList && shown && (canWatch || elsewhere) ? [{ id: shown.id === FOLLOWING.id ? "view-following" : "view-watchlist", label: viewLabel, onSelect: viewShown }] : []),
   ], [canWatch, canOpenList, changeWatch, elsewhere, label, shown, viewLabel, viewShown, watching]);
   if (!canWatch && !elsewhere) return null;
-  const full = width >= 60 && displayWidth(symbol) <= 11;
   const watched = watching || !!elsewhere;
-  // The primary action becomes a quiet confirmation once this listing is in a watchlist.
+  // A quiet control on the company's own line: a confirmation, level with the text, once a watchlist holds the listing.
   return <Button label={label} title={!watching && elsewhere ? tf("{symbol} is in {name}. {action}", { symbol, name: elsewhere.name, action: viewLabel }) : label} stopPropagation
-    variant={watched ? "plain" : "primary"} compact={width < 60} height={nativePaneChrome ? width < 60 ? 1.6 : 2 : 1}
+    variant={watched ? "plain" : "secondary"} compact flush={watched} height={nativePaneChrome && !watched ? 1.3 : 1}
     disabled={!watching && !!elsewhere && !canOpenList}
     pending={saving} pendingLabel={t("Saving…")}
-    displayLabel={watched ? "✓ " + t("Watching") : full ? tf("+ Watch {symbol}", { symbol }) : t("+ Watch")}
+    displayLabel={watched ? "✓ " + t("Watching") : t("+ Watch")}
     onPress={!watching && elsewhere ? viewShown : changeWatch} />;
 }

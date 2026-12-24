@@ -35,6 +35,7 @@ import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/re
 import { useBoundTicker as useSymbolBinding, useTickerRequest } from "../../shared/ticker-request";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { hasAnalystCoverage, loadAnalystResearch, noAnalystActionsText, noAnalystCoverageText } from "./client";
+import { sentenceStart } from "../../../../components/ui/header-case";
 import {
   DEFAULT_RATING_SORT,
   analystReferencePrice,
@@ -387,7 +388,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
         return { text: row.prior ?? MISSING_VALUE, color: colors.textDim };
       case "reason":
         // Leave the cell blank where coverage gave no reason.
-        return { text: ratingReason(row)?.text ?? "", color: colors.textDim };
+        return { text: sentenceStart(ratingReason(row)?.text ?? ""), color: colors.textDim };
     }
   }, [ratingCurrency, rows, view]);
 

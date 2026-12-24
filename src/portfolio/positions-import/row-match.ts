@@ -117,7 +117,7 @@ function securityCodes(given: readonly { isin?: string | null; cusip?: string | 
   };
 }
 
-const sharesAny = (left: ReadonlySet<string>, right: ReadonlySet<string>) => left.values().some((value) => right.has(value));
+const sharesAny = (left: ReadonlySet<string>, right: ReadonlySet<string>) => [...left].some((value) => right.has(value));
 
 /** Whether two sets of codes are one security's, two securities', or cannot be compared. */
 function sameCodes(row: SecurityCodes, other: SecurityCodes): boolean | undefined {
@@ -126,7 +126,7 @@ function sameCodes(row: SecurityCodes, other: SecurityCodes): boolean | undefine
   if (CODES.some((code) => sharesAny(row[code], other[code]))) return true;
   if (CODES.some((code) => row[code].size && other[code].size)) return false;
   // The security of a CUSIP that starts with a digit has a US or Canadian ISIN.
-  const domestic = (codes: SecurityCodes) => codes.cusips.values().some((cusip) => /^\d/.test(cusip));
+  const domestic = (codes: SecurityCodes) => [...codes.cusips].some((cusip) => /^\d/.test(cusip));
   return (domestic(row) && other.isins.size) || (domestic(other) && row.isins.size) ? false : undefined;
 }
 
@@ -272,7 +272,7 @@ export function matchLeftOutRows(
     if (facts.listings) return couldBeOneOf(facts.listings, listing.ticker);
     if (item.found && couldBeOneOf(item.found, listing.ticker)) return true;
     if (item.verified) return false;
-    if (row.kind === "badIsin") return listing.isins.values().some((isin) => oneTypoApart(row.symbol!, isin)) || undefined;
+    if (row.kind === "badIsin") return [...listing.isins].some((isin) => oneTypoApart(row.symbol!, isin)) || undefined;
     if (facts.beside.some(({ ticker }) => ticker && sameSymbol(ticker, listing.ticker))) return true;
     const tied = facts.beside.map(({ codes }) => sameCodes(codes, listing));
     if (tied.includes(true)) return true;
@@ -341,7 +341,7 @@ export function matchLeftOutRows(
   return (listing) => {
     const match = matches.get(listing);
     if (match || !listing.held) return match ?? null;
-    const possible = unknown.values().find(({ item, facts }) => !item.except?.(listing)
+    const possible = [...unknown.values()].find(({ item, facts }) => !item.except?.(listing)
       && placeFits(item.row, listing.ticker) && sameSecurity(item, facts, listing) === undefined);
     return possible ? { row: possible.item.row, sure: false } : null;
   };

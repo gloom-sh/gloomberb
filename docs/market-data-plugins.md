@@ -1,26 +1,28 @@
-# Bring your own licensed market data
+# Bring your own market data
 
-Connect your entitled, documented feed API through Gloom's existing `assetDataProvider` capability. Panes and the CLI use the shared router, not per-pane adapters.
+[Back to README](../README.md) · [Building plugins](../PLUGINS.md)
 
-## Rights and a clean profile
+If you pay for a data feed, a small plugin can put it in Gloom. You write one provider, and every pane, chart and `gloom` command uses it.
 
-Use a fresh, signed-out local profile. Confirm API, storage, sync, export and sharing rights. Keep credentials in your environment or credential store. Keep secrets and licensed data out of repositories, logs and screenshots.
+```
+your feed  ──►  your provider  ─┐
+                                ├─►  data router  ──►  panes, charts, CLI
+                 Gloom Cloud   ─┘
+```
 
-Generic providers are **not** covered by `BrokerAdapter.localMarketData` and may sync if signed in. This guide does not enforce non-redistribution.
+**Before you start,** check that your contract allows this use. A subscription to a charting site such as TradingView does not give you that right by itself. If you are signed in, some of what you load can sync to your account, so use a signed-out profile when that is not allowed. Keep keys and licensed data out of your code, logs and screenshots.
 
-This guide does not implement or endorse a TradingView bridge; a subscription does not establish external API/reuse permission. Confirm [current terms](https://www.tradingview.com/policies/) and permissions before any separate community bridge.
+## One quote provider
 
-## One quote adapter
+This example works as it is, with an invented price. Make a folder `licensed-feed-demo` with two files.
 
-Create `licensed-feed-demo/` outside the checkout with these files. For dependencies, see [Developing a plugin](../PLUGINS.md#developing-a-plugin). The fixture is synthetic, never live.
-
-`gloom.json`:
+`gloom.json`
 
 ```json
 { "id": "licensed-feed-demo", "name": "Licensed feed demo", "minGloom": "0.20.14" }
 ```
 
-`index.ts`:
+`index.ts`
 
 ```typescript
 import { assetDataProvider } from "gloomberb/capabilities";
@@ -113,50 +115,59 @@ export default {
 } satisfies GloomPlugin;
 ```
 
-- Map `ESZ26:CME` to your feed's documented December 2026 E-mini S&P 500 contract on CME. Never substitute a continuous future, another expiry or venue.
+### Make it yours
 
-- **Replace the callback passed to `createProvider` with your licensed feed API call.** The request shape is adapter-owned, not a vendor API. Return `null` for unavailable/unentitled data; surface authentication, transport and malformed-response errors. Rename synthetic labels. Declare fetched hosts in the plugin's `hosts` and `gloom.json` ([Network access](../PLUGINS.md#network-access)).
+**Replace the function passed to `createProvider` with a call to your feed.** Then follow these rules, so nobody reads a wrong price:
 
-- Use a genuine reference close for the same contract, currency and units. Return a miss if unavailable; never invent financials.
+| Rule | Why |
+|---|---|
+| Match the exact contract and exchange | `ESZ26:CME` is one contract, not a continuous future |
+| Return `null` when you have no data or no right to it | Gloom then tries the next source |
+| Throw on a login, network or format error | The user sees what went wrong |
+| Use a real previous close, in the same currency | The change in percent is computed from it |
+| Keep the trade time and the fetch time apart, in milliseconds | Panes show how old a price is |
+| Set `dataSource` to `live`, `delayed` or `snapshot`, as your feed says | Panes label it |
 
-- Preserve source trade time in `lastUpdated`/`lastTradeTime` and retrieval completion time in `retrievedAt`, in epoch milliseconds. Cached observations retain original timestamps. Set `dataSource` to `"live"`, `"delayed"` or `"snapshot"` from actual entitlement/response metadata. Polling real-time observations is still `delivery: "poll"`, not tick-by-tick streaming. Omit `subscribeQuotes`.
+`delivery: "poll"` is right for a price you ask for. For a stream, add `subscribeQuotes`. Put the feed's address in `hosts` ([network access](../PLUGINS.md#network-access)).
 
-## Link, check and read
+## Try it
 
-With Gloom installed, run from the parent directory in a fresh shell. Choose a profile path that does not exist:
+Use a throwaway profile:
 
 ```bash
 export GLOOMBERB_HOME="$HOME/.cache/gloom-smoke/licensed-feed-demo"
-export GLOOMBERB_NO_TELEMETRY=1 DO_NOT_TRACK=1
-unset GLOOMBERB_SESSION_TOKEN
+export GLOOMBERB_NO_TELEMETRY=1
 gloom plugin link ./licensed-feed-demo
 gloom plugin doctor licensed-feed-demo
-gloom api invoke asset-data.licensed-feed-demo.getQuote '{"ticker":"ESZ26","exchange":"CME"}' --json
-gloom api invoke asset-data.licensed-feed-demo.canProvide '{"ticker":"ESZ26","exchange":"NYMEX"}' --json
-gloom api invoke asset-data.licensed-feed-demo.getQuote '{"ticker":"ESZ26","exchange":"NYMEX"}' --json
-gloom quote ESZ26:CME --json
+gloom quote ESZ26:CME
 ```
 
-Expect `6251.25`, `snapshot`, `poll` and distinct trade/retrieval timestamps. The wrong venue returns `false`, then a deliberate provider miss.
+You should see `$6,251.25`. With `--json`, check `providerId`, `dataSource`, `lastTradeTime` and `retrievedAt`.
+
+To call your provider directly, without the router:
+
+```bash
+gloom api invoke asset-data.licensed-feed-demo.getQuote '{"ticker":"ESZ26","exchange":"CME"}' --json
+```
+
+Try another exchange too, such as `NYMEX`: it must fail, not return a price. Restart Gloom after each edit.
+
+### Which source wins
+
+The lower `priority` is asked first. Yours is `50` and Gloom Cloud is `100`. When yours has nothing, the router asks the next one, and it may combine sources for a company's financials.
 
 ## Running without Gloom Cloud
 
-To run Gloom entirely on your own market-data or broker plugins, disable the built-in `gloomberb-cloud` plugin. Nothing is sent to Gloom Cloud while it is off, including crash reports and usage counts:
-
 ```bash
 gloom plugin disable gloomberb-cloud
-gloom plugin link ./licensed-feed-demo
-gloom quote ESZ26:CME --json
 ```
 
-Most functions need Gloom Cloud and say "Gloom Cloud is off" until a plugin brings their data. Quotes, charts, options, news, financials, SEC filings and economic series are among them. IBKR, Equibles, FXMacroData and other market-data and broker plugins plug into the same router.
+Nothing goes to Gloom Cloud while it is off, crash reports and usage counts included. `gloom plugin enable gloomberb-cloud` turns it back on.
 
-These built-in functions read a public source directly and keep working: Treasury auctions (`AUCT`) and the daily statement (`DTS`), New York Fed primary dealers (`PDLR`), Nasdaq halts (`HALT`), FINRA bond trades (`TRACE`), SEC comment letters (`CLTR`), and Fear & Greed (`FNG`, from CNN). So do your own notes and the option calculator (`OVME`).
+| | Without Gloom Cloud |
+|---|---|
+| **Works, from the public source** | Treasury auctions `AUCT` and daily statement `DTS`, primary dealers `PDLR`, Nasdaq halts `HALT`, bond trades `TRACE`, SEC comment letters `CLTR`, Fear & Greed `FNG` |
+| **Works, on your computer** | Notes, the option calculator `OVME` |
+| **Needs a plugin of yours or a broker** | Quotes, charts, options, news, financials, filings, economic series |
 
-Re-enable it anytime with `gloom plugin enable gloomberb-cloud`; an open app loads what was missing.
-
-In `quote --json`, check each row's `quote.providerId`, `dataSource`, `lastTradeTime` and `retrievedAt`. Restart running Gloom apps after linking or editing. Doctor checks compatibility/builds, not feed access.
-
-Ascending priority puts `50` before Gloom Cloud's `100`, not an exclusive override. `createProviderMiss` permits fallback; routed reads may contact other sources or return stale cached data, and financials may merge across sources.
-
-Test missing/wrong venues, another expiry, unavailable entitlement and delayed/cached observations before real use. Remove your throwaway profile and close the shell.
+Until a plugin brings the data, a pane says that Gloom Cloud is off. Broker plugins such as IBKR use the same router.

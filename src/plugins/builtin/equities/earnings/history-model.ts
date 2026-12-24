@@ -1,5 +1,5 @@
 import { getLanguage, tf } from "../../../../i18n";
-import { earningsDate, earningsText } from "./display";
+import { earningsBasisNote, earningsDate, earningsText } from "./display";
 import type { EarningsHistoryPayload, EarningsPeriodKind, EarningsTiming } from "../../../../api-client/earnings";
 import type { StatItem } from "../../../../components";
 import { scalarPoint } from "../../../../components/chart/static/series";
@@ -339,7 +339,7 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const beats = past.filter((row) => row.epsSurprise != null && row.epsActual != null && row.epsEstimate != null);
   const figures: StatItem[] = [];
   if (next) {
-    const estimate = next.epsEstimate == null ? null : `${earningsText("EPS est")} ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${earningsText(estimateEarningsEpsBasis(next) ?? "unknown")})`;
+    const estimate = next.epsEstimate == null ? null : `${earningsText("EPS est")} ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""}${earningsBasisNote(estimateEarningsEpsBasis(next))}`;
     const when = readerReportWhen(next.date, abroad ? null : next.timing, releaseAt);
     const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({

@@ -305,8 +305,8 @@ describe("economic calendar figures", () => {
     expect(econFigureCell("release", { ...event, actual: "3.1%" }, due + 1).text).toBe("3.1%");
   });
 
-  // The reader's clock column took the room a figure needed at 80 columns; it shows only where every figure stays.
-  test("the calendar shows the reader's clock only where the figures and their widths stay as they are without it", () => {
+  // A second clock took the room a figure needed at 80 columns: both show only where every figure stays, and with room for one it is the reader's.
+  test("the calendar shows UTC beside the reader's clock only where the figures and their widths stay as they are without it", () => {
     const at = (time: string, event: string, actual: string | null, forecast: string | null, prior: string | null): EconEvent => ({
       id: `${time}-${event}`, date: new Date(`2026-12-10T${time}:00Z`), time, country: "US", event, actual, forecast, prior, impact: "high",
       referencePeriod: "Nov. 2026", ...(event.includes("YoY") ? { priorReferencePeriod: "Sep 2026" } : {}),
@@ -327,8 +327,8 @@ describe("economic calendar figures", () => {
         const plain = econCalendarColumns({ ...base, readerZone: null }).columns;
         const clocked = econCalendarColumns({ ...base, readerZone: "Asia/Singapore" }).columns;
         const label = `${impactFilter} at ${width}`;
-        if (!clocked.some((column) => column.id === "readerTime")) {
-          expect(clocked.map((column) => column.id), label).toEqual(plain.map((column) => column.id));
+        if (!clocked.some((column) => column.id === "time")) {
+          expect(clocked.map((column) => column.id), label).toEqual(plain.map((column) => column.id === "time" ? "readerTime" : column.id));
           continue;
         }
         shownAt.push(width);
@@ -339,7 +339,7 @@ describe("economic calendar figures", () => {
       expect(shownAt, impactFilter).toEqual(Array.from({ length: 131 - shownAt[0]! }, (_, index) => shownAt[0]! + index));
       return shownAt[0];
     };
-    // At 80 columns the figures come first; with an IMPACT column the clock waits for a wider pane than without one.
+    // At 80 columns the figures come first; with an IMPACT column the second clock waits for a wider pane than without one.
     expect(shownFrom("all")).toBeGreaterThan(80);
     expect(shownFrom("all")).toBeGreaterThan(shownFrom("high")!);
   });

@@ -1,6 +1,6 @@
 import type { IpoDeal, IpoRegion, IpoSourceHealth, IpoStatus } from "../../../../api-client/ipo";
 import type { DataTableColumn } from "../../../../components";
-import { dropColumnsToFit, getTableWidth, narrowColumnsForName } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, narrowColumnsForName } from "../../../../components/ui/table-layout";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { getLanguage } from "../../../../i18n";
 import { MISSING_VALUE, displayWidth, formatCompact } from "../../../../utils/format";
@@ -395,19 +395,24 @@ const IPO_COLUMNS: readonly IpoColumn[] = [
   { id: "lockup", label: "LOCKUP", width: 7, align: "left", mayBeBlank: true },
 ];
 
-/** The columns each list has. */
+/** The columns each list has: a status is said beside its deal's date (ipoDateText), as few deals have one to say. */
 const IPO_LIST_COLUMNS: Record<IpoList, readonly IpoColumnId[]> = {
-  upcoming: ["ticker", "company", "market", "date", "status", "price", "size"],
-  listed: ["ticker", "company", "market", "date", "status", "price", "size", "return", "lockup"],
+  upcoming: ["ticker", "company", "market", "date", "price", "size"],
+  listed: ["ticker", "company", "market", "date", "price", "size", "return", "lockup"],
 };
 
 /** The status every deal on a list has, which its STATUS column leaves blank. */
 const IPO_LIST_STATUS: Record<IpoList, IpoBoardStatus> = { upcoming: "upcoming", listed: "listed" };
 
-/** What a deal's STATUS cell says on `list`: its status where it differs from the list's own, else nothing. */
+/** What a deal's status says on `list`: its status where it differs from the list's own, else nothing. */
 export function ipoListStatus(deal: IpoDeal, list: IpoList | null | undefined, now = new Date()): string {
   const status = ipoBoardStatus(deal, now);
   return list && status === IPO_LIST_STATUS[list] ? "" : status;
+}
+
+/** A deal's DATE cell on `list`: its day, and its status where that says more ("25 Dec priced"). */
+export function ipoDateText(deal: IpoDeal, list: IpoList, now = new Date()): string {
+  return [formatIpoDate(ipoShownDate(deal, now), now), ipoListStatus(deal, list, now)].filter(Boolean).join(" ");
 }
 
 /** What a narrow pane gives up first, so COMPANY and DAY 1 stay. */
@@ -418,7 +423,7 @@ const NARROW_DROP_ORDER: readonly IpoColumnId[] = ["size", "status", "lockup", "
  * next, and whether its book is open, priced or late, is the list's point.
  */
 const NARROW_DROP_ORDER_BY_LIST: Record<IpoList, readonly IpoColumnId[]> = {
-  upcoming: ["size", "market", "price", "ticker", "status", "date"],
+  upcoming: ["size", "market", "price", "ticker", "date"],
   listed: NARROW_DROP_ORDER,
 };
 
@@ -468,23 +473,24 @@ export interface IpoDateWidths {
  * DATE and LOCKUP as wide as the longest date on the board, and no wider:
  * "23 Oct" while every date is near, "7 May 2026" once one is half a year off.
  */
-export function ipoDateColumnWidths(deals: readonly IpoDeal[], now = new Date()): IpoDateWidths {
+export function ipoDateColumnWidths(deals: readonly IpoDeal[], list: IpoList, now = new Date()): IpoDateWidths {
   let date = 6;
   let lockup = 7;
   for (const deal of deals) {
-    date = Math.max(date, displayWidth(formatIpoDate(ipoShownDate(deal, now), now)));
+    if (ipoList(deal, now) === list) date = Math.max(date, displayWidth(ipoDateText(deal, list, now)));
     if (deal.lockup) lockup = Math.max(lockup, displayWidth(formatIpoLockupDate(deal.lockup.endsOn, now)));
   }
   return { date, lockup };
 }
 
-/** The columns of every deal, or of one list's (`list`), that fit `width`. */
+/** The columns of every deal, or of one list's (`list`), that fit `width`; an export keeps a list's STATUS as its own column. */
 export function buildIpoColumns(width: number, marketWidth = 10, list?: IpoList, dates?: IpoDateWidths): IpoColumn[] {
-  const columns = IPO_COLUMNS
-    .filter((column) => !list || IPO_LIST_COLUMNS[list].includes(column.id))
+  const eligible = IPO_COLUMNS
+    .filter((column) => !list || column.id === "status" || IPO_LIST_COLUMNS[list].includes(column.id))
     .map((column) => (column.id === "market" ? { ...column, width: marketWidth }
       : dates && (column.id === "date" || column.id === "lockup") ? { ...column, width: dates[column.id] } : column));
-  return dropColumnsToFit(columns, width - 1, list ? NARROW_DROP_ORDER_BY_LIST[list] : NARROW_DROP_ORDER);
+  const columns = list ? eligible.filter((column) => column.id !== "status") : eligible;
+  return keepUnfittedTableColumns(dropColumnsToFit(columns, width - 1, list ? NARROW_DROP_ORDER_BY_LIST[list] : NARROW_DROP_ORDER), eligible);
 }
 
 /** A deal the app can open, keyed on its own venue so `0700` or `7203` never opens a US ticker. */

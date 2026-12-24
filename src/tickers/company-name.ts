@@ -310,10 +310,10 @@ const NAME_BRANDS: Readonly<Record<string, string>> = {
   PEPSICO: "PepsiCo", BLACKROCK: "BlackRock", SERVICENOW: "ServiceNow", CROWDSTRIKE: "CrowdStrike", FEDEX: "FedEx",
   PAYPAL: "PayPal", EBAY: "eBay", DOORDASH: "DoorDash", DRAFTKINGS: "DraftKings", MONGODB: "MongoDB", HUBSPOT: "HubSpot",
   GODADDY: "GoDaddy", CARMAX: "CarMax", MARKETAXESS: "MarketAxess", AUTOZONE: "AutoZone", AUTONATION: "AutoNation",
-  COSTAR: "CoStar", IDACORP: "IDACORP", AECOM: "AECOM", CBRE: "CBRE", MSCI: "MSCI",
+  ALLIANCEBERNSTEIN: "AllianceBernstein", COSTAR: "CoStar", IDACORP: "IDACORP", AECOM: "AECOM", CBRE: "CBRE", MSCI: "MSCI",
 };
 /** Longer than three letters, yet still capitals: a legal form, a share structure or an index. */
-const NAME_INITIALISMS = new Set(["REIT", "USA", "ADR", "ADS", "VIII"]);
+const NAME_INITIALISMS = new Set(["REIT", "USA", "ADR", "ADS", "VIII", "ASML", "BOCI", "CIBC", "ICBC", "PIMCO", "TIAA"]);
 const NAME_DOMAINS = new Set(["COM", "NET", "ORG", "IO", "AI"]);
 
 /** One run of letters in a name written in capitals. */
@@ -361,8 +361,8 @@ export function companyNameCase(name: string): string {
     const opening = words++ === 0;
     const lead = brand.exec(token)?.[0];
     if (lead) return `${lead}${token.charAt(1)}${token.slice(2).toLowerCase()}`;
-    // A separator inside a word (Coca-Cola, AT&T, Amazon.com, McDonald's) cuts it into words of its own.
-    return token.split(/([-/.&,'\u2019]+)/).map((part, index, parts) => {
+    // A separator inside a word (Coca-Cola, AT&T, Amazon.com, McDonald's) cuts it into words of its own, a bracket too.
+    return token.split(/([-/.&,'\u2019()]+)/).map((part, index, parts) => {
       if (index % 2 === 1) return part;
       const before = parts[index - 1];
       if (part === "S" && before && /['\u2019]$/.test(before)) return "s";
@@ -370,6 +370,15 @@ export function companyNameCase(name: string): string {
       return part.split(/(\d+)/).map((run, at) => at % 2 === 1 ? run : nameWord(run, opening && index === 0 && at === 0, before === ".")).join("");
     }).join("");
   });
+}
+
+/**
+ * A filer's name as a register writes it ("BANK OF AMERICA CORP /DE/", "DEUTSCHE BANK AG\\"), without the state or the
+ * stray mark it files under and in its usual case: "Bank of America Corp", "Deutsche Bank AG". One word alone may be a
+ * code or a brand, and stays as it is.
+ */
+export function registeredName(name: string): string {
+  return !/\S\s+\S/.test(name) ? name : companyNameCase(name.trim().replace(/(?:\s+[/\\][A-Z]{2,4}[/\\]?)?[\s\\]*$/, "") || name);
 }
 
 /** Letters and digits only, in capitals: "JP Morgan" and "JPMorgan" are JPMORGAN. */

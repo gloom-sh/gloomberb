@@ -36,7 +36,7 @@ export function TableExample({ columns, rows }: { columns: readonly TableExample
     <Box flexDirection="column" aria-hidden="true" data-gloom-role="table-example" overflow="hidden"
       style={{ marginTop: "var(--gloom-space-lg)", userSelect: "none", pointerEvents: "none" }}>
       <Box height={1}><Text fg={colors.textMuted}>{t("Example")}</Text></Box>
-      {line(columns.map((column) => t(column.label)), colors.textMuted, TextAttributes.BOLD, 1, "head")}
+      {line(columns.map((column) => t(column.label).toUpperCase()), colors.textMuted, TextAttributes.BOLD, 1, "head")}
       {rows.slice(0, ROW_OPACITY.length).map((row, index) => line(row, colors.text, TextAttributes.NONE, ROW_OPACITY[index]!, row[0]!))}
     </Box>
   );

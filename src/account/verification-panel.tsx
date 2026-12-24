@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient, type AuthUser } from "../api-client";
 import { Button } from "../components/ui/button";
-import { useShortcut } from "../react/input";
 import { Box, Text } from "../ui";
+import { useDialogKeyboard } from "../ui/dialog";
 import { colors } from "../theme/colors";
 import { isPlainKey } from "../utils/keyboard";
+import { accountFailureText } from "./failure-text";
 
 const RESEND_COOLDOWN_MS = 60_000;
 const SENT = "Confirmation link sent. Check your inbox and spam folder.";
@@ -59,7 +60,7 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
     void apiClient.sendVerification().then(() => {
       lastSentAt = Date.now();
       setCooldown(true); setStatus(SENT);
-    }).catch((error) => setStatus(error instanceof Error ? error.message : "Couldn't send email. Try again."))
+    }).catch((error) => setStatus(accountFailureText(error, "Couldn't send email. Try again.")))
       .finally(() => setSending(false));
   }, [accountId, cooldown, sending]);
   const sentOnOpen = useRef(false);
@@ -69,7 +70,7 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
     resend();
   }, [resend, sendOnOpen]);
   // Each button has a key, shown beside its label.
-  useShortcut((event) => {
+  useDialogKeyboard((event) => {
     if (isPlainKey(event, "enter", "return")) void check();
     else if (isPlainKey(event, "r")) resend();
     else if (isPlainKey(event, "c")) onContinueFree();
@@ -82,6 +83,6 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
       <Button label="I've confirmed" variant="primary" shortcut="Enter" onPress={() => { void check(); }} />
       <Button label={cooldown ? "Email sent" : "Resend email"} shortcut="r" disabled={sending || cooldown} onPress={resend} />
     </Box>
-    <Button label="Keep using the terminal" variant="ghost" shortcut="c" onPress={onContinueFree} />
+    <Button label="Keep using Gloom" variant="ghost" shortcut="c" onPress={onContinueFree} />
   </Box>;
 }

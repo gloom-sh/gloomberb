@@ -142,6 +142,8 @@ export function CompactRangeBar({
   const noteCells = note ? displayWidth(note) + 1 : 0;
   const shownNote = note && width - rangeRowChrome(shownLabelWidth, endpointWidth) - noteCells >= RANGE_MIN_TRACK_WIDTH ? note : null;
   const barWidth = Math.max(1, width - rangeRowChrome(shownLabelWidth, endpointWidth) - (shownNote ? noteCells : 0));
+  // A letter is narrower than the desktop's cell: sized in letters, the high ends on the pane's right edge.
+  const endpointStyle = nativePaneChrome ? { width: `${endpointWidth}ch` } : undefined;
 
   // The desktop and the web size the row and its track by CSS, so the high end keeps to the pane's edge on every frame of a
   // resize; the label, the endpoints and which of them show are still worked out from `width`, at each catch-up.
@@ -161,7 +163,7 @@ export function CompactRangeBar({
         <Text fg={colors.textDim}>{shownLabel}</Text>
       </Box>
       {/* The low sits against the track and the high starts after it, so stacked tracks align. */}
-      <Box flexDirection="row" width={endpointWidth} flexShrink={0} justifyContent="flex-end" overflow="hidden">
+      <Box flexDirection="row" width={endpointWidth} flexShrink={0} justifyContent="flex-end" overflow="hidden" style={endpointStyle}>
         <Text fg={colors.text}>{lowText}</Text>
       </Box>
       <Box
@@ -174,7 +176,7 @@ export function CompactRangeBar({
       >
         <RangeTrack width={barWidth} position={position} markerColor={colors.textBright} fill={nativePaneChrome} />
       </Box>
-      <Box width={endpointWidth} flexShrink={0} overflow="hidden">
+      <Box width={endpointWidth} flexShrink={0} overflow="hidden" style={endpointStyle}>
         <Text fg={colors.text}>{highText}</Text>
       </Box>
       {shownNote && (
@@ -403,7 +405,7 @@ function LinkedStatCell({
 
 /**
  * The way from a section into the function that has all of it ("Open
- * Financials" under Fundamentals), as Trending's row opens Research Attention.
+ * Financials" under Fundamentals).
  * Inside a `PaneLinkMenu` the pane menu lists it once with the section's
  * figures that open the same function.
  */

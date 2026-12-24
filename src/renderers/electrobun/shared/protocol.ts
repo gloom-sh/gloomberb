@@ -1,5 +1,5 @@
 import type { AppSessionSnapshot } from "../../../core/state/session-persistence";
-import type { PersistedAuthUser } from "../../../api-client";
+import type { PersistedAuthUser, SessionOutcome } from "../../../api-client";
 import type { PaneRuntimeState } from "../../../core/state/app/state";
 import type {
   DesktopDockPreviewState,
@@ -12,7 +12,7 @@ import type { DesktopApplicationMenuCommand } from "../../../types/desktop-menu"
 import type { AppConfig, UpdateChannel } from "../../../types/config";
 import type { WarmResourceRecord } from "../../../data/memory-resource-store";
 import type { ResourceSyncBatch } from "../../../data/durable-resources";
-import type { TickerSaveExpectation } from "../../../data/ticker-writes";
+import type { StoredTickerKeys, TickerSaveExpectation } from "../../../data/ticker-writes";
 import type { TickerRecord } from "../../../types/ticker";
 import type { ReleaseInfo, UpdateCheckResult, UpdateProgress } from "../../../updater";
 import type { CapabilityManifest } from "../../../capabilities";
@@ -113,6 +113,8 @@ export interface DesktopCloudSession {
 interface DesktopCloudSessionUpdate {
   session: DesktopCloudSession | null;
   version: number;
+  /** How the session ended, as the window that ended it knows it. */
+  outcome?: SessionOutcome;
 }
 
 export interface DesktopPluginStateMutationResult {
@@ -226,7 +228,7 @@ interface DesktopBackendRequestMap {
     response: DesktopPluginStateMutationResult | null;
   };
   "pluginState.delete": {
-    request: { pluginId: string; key: string; cloudSessionVersion?: number };
+    request: { pluginId: string; key: string; cloudSessionVersion?: number; sessionOutcome?: SessionOutcome };
     response: DesktopPluginStateMutationResult | null;
   };
   "plugins.listExternal": { request: null; response: DesktopExternalPluginBundle[] };
@@ -279,6 +281,7 @@ interface DesktopBackendRequestMap {
   "ticker.changesElsewhere": { request: null; response: number | null };
   /** The rows another program deleted that the backend held (`TickerRepository.takeRowsDeletedElsewhere`). */
   "ticker.takeDeletedElsewhere": { request: null; response: string[] };
+  "ticker.stored": { request: null; response: StoredTickerKeys };
   "ticker.load": { request: { symbol: string }; response: TickerRecord | null };
   "ticker.save": { request: { ticker: TickerRecord; snapshot?: TickerSaveExpectation }; response: TickerRecord | null };
   "ticker.delete": { request: { symbol: string }; response: null };
@@ -342,11 +345,6 @@ interface ApplicationMenuSelectMessage {
 
 interface DesktopStateMessage {
   snapshot: DesktopSharedStateSnapshot;
-}
-
-interface DesktopCloudSessionMessage {
-  session: DesktopCloudSession | null;
-  version: number;
 }
 
 interface DesktopDockPreviewMessage {
@@ -433,7 +431,7 @@ export interface ElectrobunDesktopRpcSchema {
       "context-menu.select": ContextMenuSelectMessage;
       "application-menu.select": ApplicationMenuSelectMessage;
       "desktop.state": DesktopStateMessage;
-      "desktop.cloudSession": DesktopCloudSessionMessage;
+      "desktop.cloudSession": DesktopCloudSessionUpdate;
       "desktop.dockPreview": DesktopDockPreviewMessage;
       "desktop.themePreview": DesktopThemePreviewMessage;
       "desktop.deepLink": DesktopDeepLinkMessage;

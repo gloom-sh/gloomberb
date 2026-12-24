@@ -31,6 +31,12 @@ const RECONNECT_MAX_DELAY_MS = 10_000;
  */
 const RECONNECT_JITTER_MIN = 0.25;
 const RECONNECT_JITTER_SPAN = 2;
+/**
+ * The close code of a server that restarts. It spreads its closes over four seconds itself and another process is
+ * already serving, so the first reconnect after one waits this long at most: prices stand still for as little as possible.
+ */
+const SERVICE_RESTART_CLOSE_CODE = 1012;
+const RESTART_RECONNECT_MAX_MS = 150;
 /** The longest the first reconnect after a drop waits. */
 export const SOCKET_FIRST_RECONNECT_MAX_MS = RECONNECT_FIRST_DELAY_MS * (RECONNECT_JITTER_MIN + RECONNECT_JITTER_SPAN);
 /** Outgoing frames worth a debug log line: the subscription changes. */
@@ -225,7 +231,7 @@ export class SocketConnection {
         );
       }
       if (!this.owner.wanted()) return;
-      this.scheduleReconnect();
+      this.scheduleReconnect(opened && closeEvent?.code === SERVICE_RESTART_CLOSE_CODE);
     };
 
     ws.onerror = () => {
@@ -270,11 +276,13 @@ export class SocketConnection {
   }
 
   /** Opens a connection again after the backoff, unless one is already waiting or the owner no longer wants one. */
-  scheduleReconnect(): void {
+  scheduleReconnect(serverRestarted = false): void {
     if (this.reconnectTimer || !this.owner.wanted()) return;
     // Jittered so clients dropped together by a server restart do not all
     // come back in the same instant.
-    const delay = Math.round(this.reconnectDelayMs * (RECONNECT_JITTER_MIN + RECONNECT_JITTER_SPAN * Math.random()));
+    const delay = Math.round(serverRestarted
+      ? RESTART_RECONNECT_MAX_MS * Math.random()
+      : this.reconnectDelayMs * (RECONNECT_JITTER_MIN + RECONNECT_JITTER_SPAN * Math.random()));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, RECONNECT_MAX_DELAY_MS);

@@ -195,7 +195,8 @@ export function useCommandBarPaneTemplateActions({
           ...preset,
         };
         if (template.canCreate && !template.canCreate(getPaneTemplateContext(), createOptions)) {
-          openPaneTemplateWorkflow(template, { arg: trimmedArg });
+          // The ticker in focus is a comparison's first: the form opens with it, ready for the next.
+          openPaneTemplateWorkflow(template, { arg: trimmedArg || `${trimmedList}, ` });
           return;
         }
         if (notes.length > 0) notify(notes.join(" "), { type: "info" });

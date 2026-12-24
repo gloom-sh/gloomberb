@@ -4,9 +4,7 @@ import { SignalPanel, useSignalPage } from "../../shared/signals/signal-research
 import { OverviewSignals, SignalList } from "./overview/signals";
 import type { NewsPreview } from "../../markets/news/overview-headlines";
 import { CompanyInsight } from "./overview/company-insight";
-import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
-import { TrendingSummary } from "../../alt-data/attention/trending";
 import { formatFeePercent, fundFactOverviewFields } from "../../filings/sec/fund-facts";
 import { fundFactsKey } from "../../filings/sec/fund-abroad";
 import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
@@ -125,6 +123,7 @@ import { hiddenOnLogScale, logScaleHiddenWarning } from "../../../../time-series
 import type { AhPairState } from "./adr-pair/ah";
 import type { OtherListingItem } from "./overview/other-listings";
 import { OtherListingsSection } from "./overview/other-listings-section";
+import { formatDay } from "../../../../utils/day-format";
 import {
   autoOverviewChartScale, resolveOverviewChartScale, toggledOverviewChartScale, type OverviewChartScaleChoice,
 } from "./overview/chart-scale";
@@ -469,7 +468,6 @@ function ResolvedOverviewTab({
   // A listing that no longer trades has no book: its quote is its last session's close.
   const delisted = !!quote?.delisting;
   const hasBidAsk = !delisted && (quote?.bid != null || quote?.ask != null);
-  const headlineDelay = useFreeQuoteDelay(quote);
   const companyHeader = !!showResearch && !!quote;
   const quoteBookInline = hasBidAsk && !companyHeader && contentWidth >= 68;
   const quoteBookWidth = quoteBookInline ? Math.min(32, Math.max(24, Math.floor(contentWidth * 0.3))) : Math.min(contentWidth, 32);
@@ -611,7 +609,6 @@ function ResolvedOverviewTab({
   const sessionLead = sessionNotice ? marketStateText : olderClose
     ? tf("{date} close", { date: closeDay.replace(/^\w{3} /, "") })
     : closeDay || extendedApart || sessionLabel === "OPEN" ? "" : marketStateText;
-  const sessionInfo = headlineDelay ? tf("{minutes}m delay", { minutes: headlineDelay }) : "";
   const referenceLabel = changeBasis?.kind === "session reference" || changeBasis?.kind === "ex-dividend reference" ? quoteText("Reference") : quoteText("Prev close");
   const hasDayRange = quote?.low != null && quote?.high != null && quote.high > quote.low;
   const yearRange = liveFiftyTwoWeekRange(quote);
@@ -619,7 +616,7 @@ function ResolvedOverviewTab({
   const nseRange = !delisted && quote && canonicalExchange(returnVenue) === "NSE";
   const rangeDay = nseRange ? quote.dayRangeSessionDate : null;
   const sessionRange = nseRange && quote.dayRangeBasis === "daily-bar";
-  const rangeBasis = sessionRange ? t("Session Range") : rangeDay ? t("Quote Range") : null;
+  const rangeBasis = sessionRange ? t("Session Range") : null;
   const dayRangeLabel = delisted ? t("Last Session") : rangeBasis ?? (companyHeader ? t("Day") : t("Day Range"));
   const yearRangeLabel = companyHeader ? t("52W") : t("52W Range");
   const rangeLabelWidth = Math.max(
@@ -651,8 +648,8 @@ function ResolvedOverviewTab({
             low={quote.low!}
             high={quote.high!}
             label={dayRangeLabel}
-            note={rangeDay ?? (quoteStatsBasisText(quote) || undefined)}
-            shortLabel={delisted ? t("Last") : sessionRange ? t("Session") : rangeDay ? t("Quote") : t("Day")}
+            note={rangeDay ? formatDay(rangeDay, "no-year") : quoteStatsBasisText(quote) || undefined}
+            shortLabel={delisted ? t("Last") : sessionRange ? t("Session") : t("Day")}
             labelWidth={rangeLabelWidth}
             endpointWidth={rangeEndpointCells}
             width={rangeWidth}
@@ -840,9 +837,8 @@ function ResolvedOverviewTab({
               <Box flexDirection="row" width="100%" gap={1} alignItems="flex-start">
                 {breakdown}
                 <Box flexDirection="row" flexGrow={1} flexBasis={0} minWidth={0} flexWrap="wrap" justifyContent="flex-end" columnGap={1}>
-                  {sessionLead && <Text fg={sessionNotice ? quoteSessionColor(quote) : colors.textDim}>{sessionLead}</Text>}
+                  {sessionLead && <Text fg={sessionNotice ? quoteSessionColor(quote) : colors.textDim} title={extendedTime ?? undefined}>{sessionLead}</Text>}
                   {minuteTime && <Text fg={colors.textDim}>{minuteTime}</Text>}
-                  {sessionInfo && <Text fg={colors.textDim} title={extendedTime ?? undefined}>{sessionInfo}</Text>}
                 </Box>
               </Box>
               {changeBasisNoteText && <Text fg={colors.textDim} wrapText>{changeBasisNoteText}</Text>}
@@ -877,7 +873,8 @@ function ResolvedOverviewTab({
             {hasIdentityLine && (
               <Box flexDirection="row" alignItems="center" minWidth={0} overflow="hidden">
                 {identityName && (
-                  <ClippedText fg={colors.textDim} text={identityName} width={identityNameWidth} />
+                  // With no price under it the name is what the page is about.
+                  <ClippedText fg={quote ? colors.textDim : colors.textBright} text={identityName} width={identityNameWidth} />
                 )}
                 {identityVenue && <Text flexShrink={0} fg={colors.textDim}>{identityVenue}</Text>}
                 {marketStateText && (
@@ -968,7 +965,7 @@ function ResolvedOverviewTab({
           )}
         </Box>}
         {showResearch && !quote && (
-          <Box flexDirection="row"><WatchCompany ticker={ticker} width={contentWidth} /></Box>
+          <Box flexDirection="row"><WatchCompany ticker={ticker} /></Box>
         )}
         {!showResearch && hasDirect && <OverviewSignals key={signalRequest} width={contentWidth} cards={cards} openAll={() => setListRequest({ request: signalRequest })} />}
 
@@ -1106,8 +1103,6 @@ function ResolvedOverviewTab({
             </PaneLinkMenu>
           </Box>
         )}
-
-        <TrendingSummary symbol={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)} onOpen={onOpenFunction ? () => onOpenFunction({ name: "Research attention", templateId: "attention-pane" }) : undefined} />
 
         {/* Description — last, collapsed */}
         {!companyHeader && description && (

@@ -18,7 +18,7 @@ async function mergedForWrite<TContext extends ConfigContext>(ctx: Pick<CliComma
   try {
     const merged = await mergeSavedSuffixedListings(await context.store.loadAllTickers(), context.config, {
       config: saveConfig,
-      tickers: (rows) => context.store.saveTickers(rows),
+      tickers: (rows) => context.store.saveTickers(rows, { together: true }),
     });
     // In place: a market context's provider reads the config through this object.
     if (merged) context.config = merged.config;

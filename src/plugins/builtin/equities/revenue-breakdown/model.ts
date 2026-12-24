@@ -40,7 +40,7 @@ export function revenuePeriodLabeler(periods: readonly RevenueBreakdownPeriod[])
   const annual = periods.findLast((period) => "kind" in period && period.kind === "annual");
   const yearEndMonth = annual ? Number(annual.end.slice(5, 7)) : 12;
   return (period: RevenueBreakdownPeriod): string => {
-    if (!("kind" in period)) return `Q${period.fiscalQuarter} ${period.fiscalYear}`;
+    if (!("kind" in period)) return `Q${period.fiscalQuarter} FY${String(period.fiscalYear).slice(-2)}`;
     const year = period.end.slice(0, 4);
     if (period.kind === "quarter") return `3M ${period.end.slice(0, 7)}`;
     if (period.kind === "annual") return `FY ${year}`;

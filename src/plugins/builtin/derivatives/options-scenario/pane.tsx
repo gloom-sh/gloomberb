@@ -504,8 +504,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       ) : statContent}
     </>}
     {!position?.legs.length && !scenario ? <PaneStatusBody loading={!!resource.loading && !market} error={seeded.error} subject="scenario inputs">
-      <Box paddingX={1}><EmptyState title={coverageNote ?? EMPTY_POSITION_TITLE} actions={<Button label="Add leg" onPress={addTyped} />} /></Box>
-    </PaneStatusBody> : !scenario && tab !== "legs" ? <Box paddingX={1}><EmptyState title="Scenario unavailable." hint={error ?? undefined}
+      <Box paddingX={1} paddingTop={1}><EmptyState title={coverageNote ?? EMPTY_POSITION_TITLE} actions={<Button label="Add leg" onPress={addTyped} />} /></Box>
+    </PaneStatusBody> : !scenario && tab !== "legs" ? <Box paddingX={1} paddingTop={1}><EmptyState title="Scenario unavailable." hint={error ?? undefined}
       actions={<Button label="Edit inputs" onPress={() => setDetail("inputs")} />} /></Box> : activeContent}
   </>;
   const chainRows = [...(market?.chain?.calls ?? []).map((contract) => ({ ...contract, side: "call" as const })),

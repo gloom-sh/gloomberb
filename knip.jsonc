@@ -36,8 +36,8 @@
     "src/renderers/electrobun/view/native-stubs/backend-rpc.ts",
     "src/renderers/browser/main.tsx",
     "src/renderers/share/main.tsx",
-    // Built by path in es2023ArrayMethodsScript (src/renderers/dom/build-assets.ts).
-    "src/renderers/dom/es2023-array-methods.ts"
+    // Built by path in builtinPolyfillScript (src/renderers/dom/build-assets.ts).
+    "src/renderers/dom/builtin-polyfills.ts"
   ],
   "project": [
     "scripts/**/*.ts",

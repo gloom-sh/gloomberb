@@ -1,5 +1,4 @@
 import { creditDocumentsModule } from "./builtin/credit/credit-documents";
-import { attentionModule } from "./builtin/alt-data/attention";
 import { catalystsModule } from "./builtin/filings/catalysts";
 import { disclosuresModule } from "./builtin/filings/disclosures";
 import { companyKpisModule } from "./builtin/equities/company-kpis";
@@ -193,7 +192,7 @@ const browserCryptoPlugin = composeBuiltinPlugin({
 const browserAltDataPlugin = composeBuiltinPlugin({
   ...altDataPluginMeta,
   modules: [
-    ...[attentionModule, gpuModule].map((module) => ({ module, stateId: "market-overview" })),
+    { module: gpuModule, stateId: "market-overview" },
     supplyChainModule,
     exposureModule,
     // Hiring data is a Gloom Cloud Pro dataset.

@@ -30,7 +30,6 @@ import type {
   HkCbbcOverviewPayload,
   HkCbbcUnderlyingPayload,
 } from "./hk-cbbc";
-import type { AttentionPayload, AttentionWindow } from "./attention";
 import type { CatalystResponse, CatalystDetail, CatalystFilters, CatalystStatus, CatalystChanges } from "./catalysts";
 import type { KpisPayload, GuidancePayload, KpiQueryOptions } from "./company-kpis";
 import { companyDisclosurePath } from "./company-kpis";
@@ -1212,11 +1211,6 @@ export class CloudDataApi {
 
   getCloudPsdBoard(signal?: AbortSignal): Promise<PsdBoardPayload> {
     return this.request<PsdBoardPayload>("/cloud/psd/board", { signal });
-  }
-
-  async getCloudAttention(window: AttentionWindow = "now", symbol?: string): Promise<AttentionPayload> {
-    const path = symbol ? `/cloud/attention/${encodeURIComponent(symbol)}` : "/cloud/attention";
-    return this.request<AttentionPayload>(`${path}?window=${window}`);
   }
 
   async getCloudGpuBoard(): Promise<GpuBoardPayload> {

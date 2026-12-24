@@ -18,7 +18,8 @@ import { useCaptureDatesData } from "../layout/pane/capture-status";
 import { usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
 import { useChartViewReset } from "../chart/core/view-reset";
 import { displayWidth } from "../../utils/format";
-import { formatDaysInText } from "../../utils/day-format";
+import { formatDaysInText, withoutPlainYears } from "../../utils/day-format";
+import { sentenceStart } from "./header-case";
 
 export interface QueryBarSearch {
   value: string;
@@ -422,6 +423,9 @@ export function useQueryBarSearch(): QueryBarSearchFocus {
   return { active, focus, blur, searchProps: { active, onActiveChange, focusToken, inputRef } };
 }
 
+/** The bar's context, as a footer reads its status: a capital first, and no year a reader knows. */
+const contextLine = (text: string) => sentenceStart(withoutPlainYears(formatDaysInText(text)));
+
 /**
  * The one row above a list that narrows or reorders it: search, filters, a view
  * switch. Every pane with query controls uses it, so they read and behave the
@@ -450,8 +454,8 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
   const steppedMarker = useStripMarker(stepped?.navigation || null);
   const ui = useUiHost();
   const captureDatesData = useCaptureDatesData();
-  const asOf = captureDatesData || !givenAsOf ? undefined : formatDaysInText(givenAsOf);
-  const meta = givenMeta && formatDaysInText(givenMeta);
+  const asOf = captureDatesData || !givenAsOf ? undefined : contextLine(givenAsOf);
+  const meta = givenMeta && contextLine(givenMeta);
   const colors = useThemeColors();
   const HostQueryBar = ui.QueryBar as ComponentType<HostQueryBarProps> | undefined;
   const localInputRef = useRef<InputRenderable | null>(null);

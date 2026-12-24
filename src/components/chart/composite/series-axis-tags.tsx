@@ -51,7 +51,8 @@ export const SeriesAxisTags = memo(function SeriesAxisTags({ placed, pixelHeight
         data-carried={tag.carried ? "true" : undefined}
         aria-label={`${tag.seriesLabel}: ${tag.label}${tag.carried ? " (carried)" : ""}`}
         style={{
-          position: "absolute", [edge]: inset, top: percent(tag.centerY), transform: "translateY(-50%)",
+          // A pixel clear of the panel's own rules, which would draw over the box's edge.
+          position: "absolute", [edge]: inset, top: `clamp(.75em + 1px, ${percent(tag.centerY)}, 100% - .75em - 1px)`, transform: "translateY(-50%)",
           // The value sits in a box in its series colour, as a chart level's label does, so nothing
           // beside it can read as the value's sign. A box wider than its lane is clipped, not wrapped.
           width: "max-content", maxWidth: `calc(${100 / lanes}% - ${lanes > 1 ? ".25em" : "0px"})`,

@@ -1451,7 +1451,7 @@ test("volSurfaceHeadless falls back to latest stored close surface when live quo
     expect(omonText).toContain("6.8% · close surface 15 Dec");
 
     // The OMON and DES Options pane band says it the same way at every width, never the bare
-    // "15 Dec" of a live figure: a cell too narrow for the tag gives the figure a whole row instead.
+    // "15 Dec" of a live figure: a cell too narrow for the tag gives the figure two columns or a whole row instead.
     const figures = optionsSummaryItems({
       spot: { id: "spot", label: "Spot", value: "98.52", detail: "-0.83 -0.84%" },
       summary: null,
@@ -1462,7 +1462,7 @@ test("volSurfaceHeadless falls back to latest stored close surface when live quo
     });
     const atmFigure = figures.find((item) => item.id === "atm-iv")!;
     expect([atmFigure.value, atmFigure.detail, atmFigure.detailVariants]).toEqual(["6.8%", "close surface 15 Dec", undefined]);
-    const expiryItem = { id: "expiry", label: "Expiry", value: "18 Dec '26", detail: "(2d)" };
+    const expiryItem = { id: "expiry", label: "Expiry", value: "18 Dec 2026", detail: "(2d)" };
     const placements = [40, 64, 80, 100, 125, 160, 220].map((width) => {
       const statWidth = width - 2;
       const band = optionsStatBand({ figures, expiryItem, width, statWidth });
@@ -1471,10 +1471,10 @@ test("volSurfaceHeadless falls back to latest stored close surface when live quo
       // A whole row goes after the cells, where the tag has the row's width.
       if (atm.wide) expect(band.items.slice(band.items.indexOf(atm)).every((item) => item.wide)).toBe(true);
       else expect(statDetailFits(band.items, statWidth, band.columns, atm)).toBe(true);
-      return atm.wide ? "row" : "cell";
+      return atm.wide ? "row" : atm.span === 2 ? "two columns" : "cell";
     });
-    // The 1000 px DES tab (125 cells) has four columns, too narrow for the tag in a cell; 220 cells has room.
-    expect(placements[4]).toBe("row");
+    // The 1000 px DES tab (125 cells) has four columns, too narrow for the tag in one; 220 cells has room.
+    expect(placements[4]).toBe("two columns");
     expect(placements.at(-1)).toBe("cell");
   } finally {
     setSystemTime();

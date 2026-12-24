@@ -122,16 +122,16 @@ export function formatTimeAgo(date: Date | string, { short = false }: { short?: 
   const elapsed = elapsedUnits(now - ts);
   if (!elapsed) return short ? (language === "en" ? "<1m" : language === "zh-CN" ? "<1分钟" : "<1分鐘") : localizedJustNow(language);
   if (elapsed.unit === "d" && elapsed.count >= 7) {
-    // As a feed writes a day past the week: "5 Nov", "5 Nov '25" in another year, never "11/5/26".
+    // As a feed writes a day past the week: "5 Nov", "5 Nov 2025" in another year, never "11/5/26".
     const zone = readerClockZone();
     const sameYear = zonedDateTimeParts(ts, zone).year === zonedDateTimeParts(now, zone).year;
-    return formatShortDate(ts, { year: sameYear ? false : "2-digit", timeZone: zone });
+    return formatShortDate(ts, { year: sameYear ? false : "numeric", timeZone: zone });
   }
   return short ? localizedRelative(elapsed.count, elapsed.unit, language) : `${localizedRelative(elapsed.count, elapsed.unit, language)}${language === "en" ? " ago" : "前"}`;
 }
 
 export interface ShortDateOptions {
-  /** "5 Jan 2026" (the default), "5 Jan '26" as option expiries write it, or no year at all ("5 Jan"). */
+  /** "5 Jan 2026" (the default), no year at all ("5 Jan") where it is plain, or "5 Jan '26" where the last cell counts. */
   year?: "numeric" | "2-digit" | false;
   /** "2-digit" pads the day so dates line up in a column ("05 Jan"). */
   day?: "numeric" | "2-digit";
@@ -259,12 +259,25 @@ function utcMidnight(date: Date): number {
 
 /** Days back a feed time names by its weekday: six days back is tomorrow's weekday, read as tomorrow. */
 const FEED_WEEKDAY_DAYS = 6;
+/** Days either side of today a day and its month name one date without a year: last December's, read in January. */
+const PLAIN_YEAR_DAYS = 330;
+
+/** Whether a day this many days from today reads as one date without its year ("4 Jan", in December). */
+export function dayNeedsNoYear(daysAway: number): boolean {
+  return Math.abs(daysAway) <= PLAIN_YEAR_DAYS;
+}
+
+/** A feed's day past the week: "18 Sep", or its month and year ("Sep '25") once the day alone could be another year's. */
+function feedDay(midnight: number, daysAgo: number): string {
+  return dayNeedsNoYear(daysAgo) ? formatShortDate(midnight, { year: false, utc: true })
+    : formatMonthYear(new Date(midnight).toISOString().slice(0, 10));
+}
 
 /**
  * When a feed item was published, on the reader's clock, as a newswire prints it:
  * the time today ("14:32"), the weekday and time over the five days before
- * ("Mon 09:10"), and the date for anything older ("18 Sep", or "18 Sep '25"
- * in another year). A weekday never names a day six or more days back. With
+ * ("Mon 09:10"), and the date for anything older ("18 Sep", or "Sep '25" for
+ * one about a year back). A weekday never names a day six or more days back. With
  * `utc`, the same in UTC, and with `timeZone` on that zone's clock, its days
  * counted there, for a column or section that names the zone.
  */
@@ -287,7 +300,7 @@ export function formatFeedTime(
   const daysAgo = Math.round((utcMidnight(today) - utcMidnight(date)) / 86_400_000);
   if (daysAgo === 0 && !dayToday) return formatClockTime(date, fallback, "UTC");
   if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) return formatWeekdayClock(date, "UTC");
-  return formatShortDate(date, { year: date.getUTCFullYear() === today.getUTCFullYear() ? false : "2-digit", utc });
+  return feedDay(utcMidnight(date), daysAgo);
 }
 
 const zonedWeekdayClockFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -296,11 +309,10 @@ const zonedWeekdayClockFormatters = new Map<string, Intl.DateTimeFormat>();
 function formatZonedFeedTime(date: Date, now: number, timeZone: string, dayToday: boolean): string {
   const day = (time: number) => {
     const parts = zonedDateTimeParts(time, timeZone);
-    return { year: parts.year, midnight: Date.UTC(parts.year, parts.month - 1, parts.day) };
+    return Date.UTC(parts.year, parts.month - 1, parts.day);
   };
-  const stamp = day(date.getTime());
-  const today = day(now);
-  const daysAgo = Math.round((today.midnight - stamp.midnight) / 86_400_000);
+  const midnight = day(date.getTime());
+  const daysAgo = Math.round((day(now) - midnight) / 86_400_000);
   if (daysAgo === 0 && !dayToday) return formatClockTime(date, MISSING_VALUE, timeZone);
   if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) {
     const language = dateLanguage();
@@ -314,7 +326,7 @@ function formatZonedFeedTime(date: Date, now: number, timeZone: string, dayToday
     const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
     return `${parts.weekday} ${parts.hour}:${parts.minute}`;
   }
-  return formatShortDate(stamp.midnight, { year: stamp.year === today.year ? false : "2-digit", utc: true });
+  return feedDay(midnight, daysAgo);
 }
 
 /**

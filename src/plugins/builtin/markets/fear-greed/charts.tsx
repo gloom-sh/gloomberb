@@ -20,6 +20,10 @@ import {
 
 const CHART_META_STACK_WIDTH = 84;
 
+export function sentimentPlotRows(width: number): number {
+  return width >= 96 ? 12 : 10;
+}
+
 function chartOverlay(indicator: FearGreedIndicator): StaticChartOverlay[] | undefined {
   if (indicator.secondaryPoints.length === 0) return undefined;
   return [{ id: "secondary", color: colors.borderFocused, points: indicator.secondaryPoints }];
@@ -112,6 +116,7 @@ function SentimentPlot({
   updatedAt,
   overlays,
   focused = false,
+  height: chartHeight = sentimentPlotRows(width),
 }: {
   rating: FearGreedRating;
   points: FearGreedIndicator["points"];
@@ -120,9 +125,9 @@ function SentimentPlot({
   updatedAt: Date | null;
   overlays?: StaticChartOverlay[];
   focused?: boolean;
+  height?: number;
 }) {
   const chartWidth = Math.max(24, width - 2);
-  const chartHeight = width >= 96 ? 12 : 10;
   const color = ratingColor(rating);
   const palette = useMemo(() => {
     const basePalette = resolveChartPalette(colors, ratingTrend(rating));
@@ -227,7 +232,7 @@ function ChartStats({
 
 // The gauge above already shows the score, its rating and what the series is,
 // so the history is the plot alone.
-export function IndexHistoryChart({ data, width, focused = false }: { data: FearGreedData; width: number; focused?: boolean }) {
+export function IndexHistoryChart({ data, width, height, focused = false }: { data: FearGreedData; width: number; height?: number; focused?: boolean }) {
   return (
     <Box flexDirection="column" paddingX={1}>
       <SentimentPlot
@@ -237,6 +242,7 @@ export function IndexHistoryChart({ data, width, focused = false }: { data: Fear
         valueFormat="score"
         updatedAt={data.overall.updatedAt}
         focused={focused}
+        height={height}
       />
     </Box>
   );

@@ -699,12 +699,21 @@ function layoutTimeAxis({
   // gives way to that tick instead. A month or day axis's start label is a
   // whole date, which reads as the span's start, and keeps its place.
   let showStart = true;
+  // The end label is a bare year as well, drawn at the span's end and not where its year begins: `2024 2025      2026`
+  // read as a year twice as long. With ticks of its own to read by, the axis keeps to those, evenly spaced.
+  const showEnd = interval.unit !== "year" || interiors.length < 2;
   if (interval.unit === "year") {
-    const firstTick = interiors.find((entry) => formatInteriorLabel(entry.timestamp, firstTimestamp, interval, clock) !== endLabel);
+    const firstTick = interiors.find((entry) => !showEnd || formatInteriorLabel(entry.timestamp, firstTimestamp, interval, clock) !== endLabel);
     if (firstTick) {
       const label = formatInteriorLabel(firstTick.timestamp, firstTimestamp, interval, clock);
       showStart = resolveLabelStart(at(firstTick.ratio), label, axisWidth) > startWidth - 1 + endpointGap;
     }
+  }
+
+  // The first year's label, pushed in from the edge, would cost the axis the year after it (`2022 2024 2025`).
+  if (!showStart && !showEnd && interiors.length > 2) {
+    const [first, second] = interiors.map((entry) => ({ centre: at(entry.ratio), width: displayWidth(formatInteriorLabel(entry.timestamp, firstTimestamp, interval, clock)) }));
+    if (first!.centre < first!.width / 2 && second!.centre - second!.width / 2 <= first!.width + minimumGap) interiors.shift();
   }
 
   const placed: CompositeTimeAxisTick[] = [];
@@ -730,11 +739,11 @@ function layoutTimeAxis({
       // With no start label, the first tick says the year.
       : formatInteriorLabel(candidate.timestamp, Date.UTC(1900, 0, 1), interval, clock);
     // A year boundary inside the final year would repeat the right endpoint's year.
-    if (label === endLabel) continue;
+    if (showEnd && label === endLabel) continue;
     const start = resolveLabelStart(at(candidate.ratio), label, axisWidth);
     const end = start + displayWidth(label) - 1;
     if (start <= previousEnd + previousGap) continue;
-    if (end >= endStart - endpointGap) continue;
+    if (showEnd && end >= endStart - endpointGap) continue;
     writeLabel(axis, start, label);
     placed.push({
       timestamp: candidate.timestamp,
@@ -748,14 +757,16 @@ function layoutTimeAxis({
     previousGap = minimumGap;
   }
 
-  writeLabel(axis, endStart, endLabel);
-  placed.push({
-    timestamp: lastTimestamp,
-    ratio: endRatio,
-    label: endLabel,
-    start: endStart,
-    end: endStart + displayWidth(endLabel) - 1,
-  });
+  if (showEnd) {
+    writeLabel(axis, endStart, endLabel);
+    placed.push({
+      timestamp: lastTimestamp,
+      ratio: endRatio,
+      label: endLabel,
+      start: endStart,
+      end: endStart + displayWidth(endLabel) - 1,
+    });
+  }
 
   return {
     text: axis.join(""),

@@ -1,4 +1,4 @@
-import { functionQueryTerms, matchesFunctionPhrase } from "./function-search";
+import { functionQueryTerms, matchesFunctionPhrase, startsWord } from "./function-search";
 
 interface FuzzyMatchResult {
   match: boolean;
@@ -56,8 +56,10 @@ function matchTerm(term: string, haystack: string, label: string, functionLookup
 
 /**
  * Every word of the query has to match on its own; the whole phrase matching too ranks higher.
- * A function is found without the query's small words ("in", "of"), so no row scores for them, and a phrase
- * counts as typed: a "log in" that is only "log" to a function would lose to any row that has both apart.
+ * A function is found without the query's small words ("in", "of"), so no row scores for them.
+ * A phrase counts as typed (a "log in" that is only "log" to a function would lose to any row that has both
+ * apart), but from its first word that names something: "the market" only asks for the market. And it counts
+ * where a word starts: "rate cut" is not in "Corporate cut-offs".
  */
 function fuzzyMatch(query: string, target: string, label: string, functionLookup: boolean): FuzzyMatchResult {
   const q = query.toLowerCase().trim();
@@ -75,7 +77,8 @@ function fuzzyMatch(query: string, target: string, label: string, functionLookup
     if (!result.match) return NO_MATCH;
     if (named.includes(word)) score += result.score;
   }
-  if (haystack.includes(q)) score += PHRASE_BONUS;
+  const phrase = words.slice(words.indexOf(named[0]!));
+  if (phrase.length > 1 && startsWord(haystack, phrase.join(" "))) score += PHRASE_BONUS;
   return { match: true, score };
 }
 

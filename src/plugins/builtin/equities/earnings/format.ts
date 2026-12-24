@@ -15,9 +15,9 @@ export function shortDate(date: string): string {
   return formatShortDate(utcDate(date), { year: false, utc: true, language: "en" });
 }
 
-/** "29 Oct '26" */
+/** "29 Oct 2026" */
 export function datedYear(date: string): string {
-  return formatShortDate(utcDate(date), { year: "2-digit", utc: true, language: "en" });
+  return formatShortDate(utcDate(date), { utc: true, language: "en" });
 }
 
 /** "Wed" */

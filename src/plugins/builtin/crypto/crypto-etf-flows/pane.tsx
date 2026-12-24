@@ -115,9 +115,8 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
   // The publisher and the flows' day when it is not today, as `fn ETFF` ends.
   const footerInfo = useMemo(() => data ? [
     ...reportFooterInfo(cryptoEtfFlowsHeadless, { rows: [], freshness: cryptoEtfFlowFreshness(data, data.asOf) }),
-    ...(hasFundPriceChanges(data) ? [{ id: "etf-price-basis", capture: true, holdsPlace: true,
-      parts: [{ text: "Price %: fund close-to-close median · price time/coverage unknown", tone: "muted" as const }],
-      variants: [[{ text: "Price %: close median · coverage/time unknown", tone: "muted" as const }]],
+    ...(hasFundPriceChanges(data) ? [{ id: "etf-price-basis", capture: true,
+      parts: [{ text: "Price %: median of the funds' closes", tone: "muted" as const }],
     }] : []),
   ] : [], [data, language, utcDay]);
   const refresh = useCallback(() => resource.reload(), [resource.reload]);

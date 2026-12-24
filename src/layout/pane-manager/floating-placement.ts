@@ -14,6 +14,8 @@ const CASCADE_STEP = { x: 2, y: 1 };
 const MIN_FREE_SHARE = 0.5;
 /** Past this many windows to keep clear of, the free spots are slivers: cascade instead of searching them. */
 const MAX_FREE_SEARCH_OBSTACLES = 12;
+/** Past this many windows every place covers some of them, and a cascade at least shows each one's title. */
+const MAX_SPREAD_WINDOWS = 6;
 
 function overlaps(a: LayoutBounds, b: LayoutBounds): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -54,7 +56,8 @@ function screenRect(layout: LayoutConfig, instanceId: string, area: LayoutBounds
 
 /**
  * The rect a new floating window of `size` opens at in a `termWidth` by `termHeight` area: in the
- * largest spot clear of the other floating windows and of the focused pane, shrunk to it when it is a little small, and centred in it; otherwise one step down and right of the frontmost window, a cascade.
+ * largest spot clear of the other floating windows and of the focused pane, shrunk to it when it is a little small, and centred in it;
+ * otherwise where it hides the least of the other windows; among many, one step down and right of the frontmost, a cascade.
  */
 export function placeFloatingRect(
   layout: LayoutConfig,
@@ -77,6 +80,8 @@ export function placeFloatingRect(
   if (!narrow && obstacles.length <= MAX_FREE_SEARCH_OBSTACLES) {
     const spot = bestFreeSpot(area, obstacles, width, height);
     if (spot) return clampFloatingRect(spot, termWidth, termHeight);
+    const spread = leastCoveringRect(area, others, focused, width, height);
+    if (spread) return clampFloatingRect(spread, termWidth, termHeight);
   }
   return cascadeRect(area, others, focused, width, height, termWidth, termHeight);
 }
@@ -113,6 +118,46 @@ function bestFreeSpot(area: LayoutBounds, obstacles: readonly LayoutBounds[], wi
     width: Math.floor(fitWidth),
     height: Math.floor(fitHeight),
   };
+}
+
+function overlapShare(rect: LayoutBounds, other: LayoutBounds): number {
+  const width = Math.min(rect.x + rect.width, other.x + other.width) - Math.max(rect.x, other.x);
+  const height = Math.min(rect.y + rect.height, other.y + other.height) - Math.max(rect.y, other.y);
+  return width > 0 && height > 0 ? (width * height) / Math.max(1, other.width * other.height) : 0;
+}
+
+/**
+ * Where a `width` by `height` window hides the least of the windows on screen: at an edge of the area or of one of
+ * them. A hidden title counts as much as the whole window, since it is what the window is found and moved by. Null
+ * with no window to keep in view, or too many.
+ */
+function leastCoveringRect(
+  area: LayoutBounds,
+  others: readonly LayoutBounds[],
+  focused: LayoutBounds | null,
+  width: number,
+  height: number,
+): FloatingRect | null {
+  if (others.length === 0 || others.length > MAX_SPREAD_WINDOWS) return null;
+  const maxX = Math.max(0, area.width - width);
+  const maxY = Math.max(0, area.height - height);
+  const places = (max: number, near: readonly number[]) => [...new Set([max, 0, Math.floor(max / 2), ...near]
+    .map((value) => Math.round(Math.max(0, Math.min(max, value)))))];
+  const xs = places(maxX, others.flatMap((other) => [other.x + other.width, other.x - width, other.x + CASCADE_STEP.x]));
+  const ys = places(maxY, others.flatMap((other) => [other.y - height, other.y + other.height, other.y + CASCADE_STEP.y]));
+  let best: { rect: FloatingRect; hidden: number } | null = null;
+  for (const y of ys) {
+    for (const x of xs) {
+      const rect = { x, y, width, height };
+      if (focused && contains(rect, focused)) continue;
+      const hidden = others.reduce((sum, other) => sum + overlapShare(rect, other)
+        + overlapShare(rect, { x: other.x, y: other.y, width: other.width, height: 1 }), 0)
+        // A docked pane in focus is under every window: it only breaks ties.
+        + (focused ? overlapShare(rect, focused) / 10 : 0);
+      if (!best || hidden < best.hidden) best = { rect, hidden };
+    }
+  }
+  return best?.rect ?? null;
 }
 
 /**

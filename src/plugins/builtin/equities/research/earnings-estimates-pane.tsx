@@ -31,7 +31,7 @@ import { useEventRowDetail } from "./event-detail";
 import { useEventData } from "./event-data";
 import { buildEarningsHeader, estimateRate, eventMoney, formatEventMetric, forwardEstimates, type EventRow } from "./event-model";
 import { EventsEarningsView, toStat } from "./event-views";
-import { shortEpsBasisName } from "../../shared/earnings-report";
+import { epsBasisWords, shortEpsBasisName } from "../../shared/earnings-report";
 
 type EstimateColumnId =
   | "period" | "ends"
@@ -60,7 +60,7 @@ function estimateColumns(width: number, units: { eps?: string; revenue?: string 
     { id: "period", label: "PERIOD", width: 9, align: "left" },
     { id: "ends", label: "ENDS", width: 11, align: "left" },
     { id: "eps", label: heading("EPS", units.eps), width: Math.max(7, heading("EPS", units.eps).length), align: "right" },
-    { id: "epsBasis", label: "BASIS", width: 7, align: "left", omitWhenEmpty: true },
+    { id: "epsBasis", label: "BASIS", width: 12, align: "left", omitWhenEmpty: true },
     { id: "epsLow", label: "EPS LOW", width: 7, align: "right", title: "Lowest EPS estimate" },
     { id: "epsHigh", label: "EPS HIGH", width: 8, align: "right", title: "Highest EPS estimate" },
     { id: "epsGrowth", label: "EPS Y/Y", width: 8, align: "right", title: "EPS estimate over the year-ago figure" },
@@ -140,7 +140,7 @@ function EstimatesView({ focused, width, height, footerPaneId }: { focused: bool
       case "ends": return { text: formatFilingDate(row.date, row.date), value: row.date, color: colors.textDim };
       case "eps": return amount(eps, eps?.average, epsUnit, "eps", colors.text);
       // Nobody says which: a dash, and no column at all when that is every row. The report keeps the word.
-      case "epsBasis": return { text: row.epsEstimateBasis === "unknown" ? MISSING_VALUE : shortEpsBasisName(row.epsEstimateBasis) || MISSING_VALUE, reportText: shortEpsBasisName(row.epsEstimateBasis) || MISSING_VALUE, color: colors.textDim };
+      case "epsBasis": return { text: epsBasisWords(row.epsEstimateBasis) || MISSING_VALUE, reportText: shortEpsBasisName(row.epsEstimateBasis) || MISSING_VALUE, color: colors.textDim };
       case "epsLow": return amount(eps, eps?.low, epsUnit, "eps", colors.textDim);
       case "epsHigh": return amount(eps, eps?.high, epsUnit, "eps", colors.textDim);
       case "epsGrowth": return growthCell(eps);

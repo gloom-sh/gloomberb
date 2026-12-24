@@ -286,7 +286,7 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
       />
       {bodyStatus ?? (
         <>
-          <RowNote>{CORRELATION_PRICE_RETURN_NOTE}</RowNote>
+          <RowNote tone="muted">{CORRELATION_PRICE_RETURN_NOTE}</RowNote>
           <CorrelationMatrixGrid
             symbols={symbols}
             width={width}

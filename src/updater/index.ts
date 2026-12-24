@@ -111,11 +111,17 @@ export function getAssetBaseNameForRuntime(
   // A musl system keeps the musl build: the glibc one cannot start there.
   const variant = os === "linux" && libc === "musl" ? "-musl" : "";
   const extension = os === "windows" ? ".exe" : "";
-  return `gloomberb-${os}-${arch}${variant}${extension}`;
+  return `gloom-${os}-${arch}${variant}${extension}`;
 }
 
-function getAssetBaseName(): string {
-  return getAssetBaseNameForRuntime();
+/**
+ * The names a release may carry this runtime's binary under, preferred first:
+ * `gloom-linux-x64`, then `gloomberb-linux-x64`, which every release carries
+ * beside it for a while and releases before it carry alone.
+ */
+function getAssetBaseNames(): string[] {
+  const name = getAssetBaseNameForRuntime();
+  return [name, name.replace(/^gloom-/, "gloomberb-")];
 }
 
 function parseAssetDigest(digest: string | undefined): string | undefined {
@@ -125,17 +131,18 @@ function parseAssetDigest(digest: string | undefined): string | undefined {
 function resolveReleaseAsset(
   assets: GitHubReleaseAsset[],
 ): { name: string; browser_download_url: string; compressed: boolean; checksum?: string } | null {
-  const assetBaseName = getAssetBaseName();
-  const gzAsset = assets.find((asset) => asset.name === `${assetBaseName}.gz`);
-  if (gzAsset) {
-    const { name, browser_download_url, digest } = gzAsset;
-    return { name, browser_download_url, compressed: true, checksum: parseAssetDigest(digest) };
-  }
+  for (const assetBaseName of getAssetBaseNames()) {
+    const gzAsset = assets.find((asset) => asset.name === `${assetBaseName}.gz`);
+    if (gzAsset) {
+      const { name, browser_download_url, digest } = gzAsset;
+      return { name, browser_download_url, compressed: true, checksum: parseAssetDigest(digest) };
+    }
 
-  const rawAsset = assets.find((asset) => asset.name === assetBaseName);
-  if (rawAsset) {
-    const { name, browser_download_url, digest } = rawAsset;
-    return { name, browser_download_url, compressed: false, checksum: parseAssetDigest(digest) };
+    const rawAsset = assets.find((asset) => asset.name === assetBaseName);
+    if (rawAsset) {
+      const { name, browser_download_url, digest } = rawAsset;
+      return { name, browser_download_url, compressed: false, checksum: parseAssetDigest(digest) };
+    }
   }
 
   return null;
@@ -400,7 +407,7 @@ export async function checkForUpdateDetailed(
 
     const asset = resolveReleaseAsset(data.assets);
     if (!asset) {
-      return failed(`No compatible release asset found for ${getAssetBaseName()}`, "no_build", version);
+      return failed(`No compatible release asset found for ${getAssetBaseNameForRuntime()}`, "no_build", version);
     }
     if (!asset.checksum) {
       return failed(`Release asset ${asset.name} is missing a valid SHA-256 digest`, "no_build", version);

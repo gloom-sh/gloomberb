@@ -4,7 +4,7 @@ import { kindFromListingSyntax } from "../../../../tickers/instrument-kind";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { getCommandPrefixes, type Command } from "../../commands/registry";
-import { getPaneTemplateDisplayLabel, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
+import { getPaneTemplateDisplayLabel, needsMoreThanFocusedTicker, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
 
 export type RootShortcutArgKind = "text" | "ticker" | "ticker-list";
 type ShortcutIntentKind = "none" | "complete" | "inferred-complete" | "partial" | "ambiguous";
@@ -239,7 +239,9 @@ export function parseRootShortcutIntent({
     ? (match.template?.shortcut?.argOptional && !(issuer && focused && canBeIssuer(focused)) ? null : focused)
     : activeTicker;
   const inferredArg = inferShortcutArg(match.argKind, inferFrom, issuer);
-  const completionQuery = inferredArg ? `${match.prefix} ${inferredArg}` : null;
+  // A comparison takes the ticker in focus as its first and leaves room for the next.
+  const completionQuery = inferredArg
+    ? `${match.prefix} ${inferredArg}${match.template && needsMoreThanFocusedTicker(match.template) ? ", " : ""}` : null;
 
   let kind: Exclude<ShortcutIntentKind, "none">;
   if (argText.length > 0) {

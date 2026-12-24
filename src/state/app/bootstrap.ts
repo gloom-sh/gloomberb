@@ -4,7 +4,8 @@ import { findPaneInstance, isTickerPaneId, type AppConfig } from "../../types/co
 import type { CachedFinancialsTarget, DataProvider } from "../../types/data-provider";
 import type { TickerFinancials } from "../../types/financials";
 import type { BrokerAccount } from "../../types/trading";
-import type { TickerMetadata, TickerRecord } from "../../types/ticker";
+import type { TickerRecord } from "../../types/ticker";
+import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import type { AppAction, AppState, PaneRuntimeState } from "./context";
 import type { AppSessionSnapshot } from "../../core/state/session-persistence";
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
@@ -18,21 +19,6 @@ import { mergeSavedSuffixedListings } from "../../portfolio/suffixed-listings";
 import { withoutStaleWatchlistSymbols } from "../../portfolio/watchlist-groups";
 import { saveConfigImmediately } from "../config-save-scheduler";
 import { errorMessage } from "../../utils/errors";
-
-const DEFAULT_WATCHLIST_TICKERS: Array<Pick<TickerMetadata, "ticker" | "exchange" | "currency" | "name">> = [
-  { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", name: "Apple Inc." },
-  { ticker: "MSFT", exchange: "NASDAQ", currency: "USD", name: "Microsoft Corporation" },
-  { ticker: "GOOGL", exchange: "NASDAQ", currency: "USD", name: "Alphabet Inc." },
-  { ticker: "AMZN", exchange: "NASDAQ", currency: "USD", name: "Amazon.com Inc." },
-  { ticker: "NVDA", exchange: "NASDAQ", currency: "USD", name: "NVIDIA Corporation" },
-  { ticker: "TSLA", exchange: "NASDAQ", currency: "USD", name: "Tesla Inc." },
-  { ticker: "META", exchange: "NASDAQ", currency: "USD", name: "Meta Platforms Inc." },
-  { ticker: "BRK.B", exchange: "NYSE", currency: "USD", name: "Berkshire Hathaway Inc." },
-  { ticker: "JPM", exchange: "NYSE", currency: "USD", name: "JPMorgan Chase & Co." },
-  { ticker: "V", exchange: "NYSE", currency: "USD", name: "Visa Inc." },
-  { ticker: "BTC-USD", exchange: "CCC", currency: "USD", name: "Bitcoin USD" },
-  { ticker: "ETH-USD", exchange: "CCC", currency: "USD", name: "Ethereum USD" },
-];
 
 interface StartupPaneStateSeed {
   cursorSymbol?: string | null;
@@ -255,12 +241,14 @@ export async function initializeAppState({
   });
 
   let tickers = await measurePerfAsync("startup.load-tickers", () => tickerRepository.loadAllTickers());
-  startupLog.info("tickers loaded", { count: tickers.length });
+  // Rows that are stored and could not be read. Nothing is filled in or merged around them as if they were not there.
+  const unread = Object.keys((await tickerRepository.storedTickers?.())?.unread ?? {});
+  startupLog.info("tickers loaded", { count: tickers.length, unread: unread.length });
 
   // A collection's rows under a vendor's suffixed key (GARAN.IS) merge into their listing's row (GARAN:BIST).
   // The moved targets are written before the rows, so a stop in between strands none on an emptied key.
   try {
-    const merged = await mergeSavedSuffixedListings(tickers, config, {
+    const merged = unread.length > 0 ? null : await mergeSavedSuffixedListings(tickers, config, {
       config: saveConfigImmediately,
       tickers: async (rows) => {
         for (const row of rows) await tickerRepository.saveTicker(row);
@@ -279,7 +267,7 @@ export async function initializeAppState({
   }
 
   // A ticker that left a list some other way than its own remove leaves the list's groups too.
-  const ungrouped = withoutStaleWatchlistSymbols(config, tickers);
+  const ungrouped = unread.length > 0 ? config : withoutStaleWatchlistSymbols(config, tickers);
   if (ungrouped !== config) {
     config = ungrouped;
     dispatch({ type: "SET_CONFIG", config });
@@ -290,20 +278,11 @@ export async function initializeAppState({
 
   // Seed default watchlist tickers on first run. An account's workspace with nothing in it yet has no list for them.
   const defaultWatchlistId = config.watchlists[0]?.id;
-  if (tickers.length === 0 && defaultWatchlistId) {
+  if (tickers.length === 0 && unread.length === 0 && defaultWatchlistId) {
+    const seeded = defaultWatchlistTickers(defaultWatchlistId);
     await measurePerfAsync("startup.seed-default-tickers", async () => {
-      for (const entry of DEFAULT_WATCHLIST_TICKERS) {
-        await tickerRepository.createTicker({
-          ...entry,
-          portfolios: [],
-          watchlists: [defaultWatchlistId],
-          positions: [],
-          broker_contracts: [],
-          custom: {},
-          tags: [],
-        });
-      }
-    }, { count: DEFAULT_WATCHLIST_TICKERS.length });
+      for (const metadata of seeded) await tickerRepository.createTicker(metadata);
+    }, { count: seeded.length });
     tickers = await measurePerfAsync("startup.reload-default-tickers", () => tickerRepository.loadAllTickers());
     startupLog.info("default tickers seeded", {
       defaultWatchlistId,

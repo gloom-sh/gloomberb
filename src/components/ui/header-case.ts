@@ -3,6 +3,14 @@ export function headerCase(label: string): string {
   return label.replace(/[^Ͱ-Ͽ]+/g, (run) => run.toLocaleUpperCase());
 }
 
+/**
+ * A status, a placeholder or any line that stands on its own opens with a capital, however its pane wrote it
+ * (`as of 30 Sep`, `filter loaded stories`). A name or a code keeps its own spelling (`iShares`, `bp/yr`).
+ */
+export function sentenceStart(text: string): string {
+  return /^[a-z][a-z'-]*(?=$|[\s,.:;()…])/.test(text) ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text;
+}
+
 /** Short words a title keeps in lower case unless they open or close it. */
 const MINOR_WORDS = new Set([
   "a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "nor",

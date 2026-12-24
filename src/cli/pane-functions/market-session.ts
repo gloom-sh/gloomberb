@@ -76,18 +76,28 @@ interface VenueSession {
 const CLOSED_STATES = new Set(["CLOSED", "PREPRE", "POSTPOST"]);
 const US_EXCHANGE_TIME_ZONE = "America/New_York";
 
+/** Index feeds that pause with the venue whose day they follow: the Nikkei 225's OSAKA, the Hang Seng's HKSE. */
+const INDEX_BREAK_VENUES: Readonly<Record<string, string>> = { OSAKA: "JPX", HKSE: "HKEX" };
+
+/** The venue a row's sessions are read on. An index row marked at lunch is read on the venue that pauses. */
+function observationVenue({ exchange, marketState }: SessionObservation): string {
+  const venue = canonicalExchange(exchange);
+  return (marketState === "LUNCH" && INDEX_BREAK_VENUES[venue]) || venue;
+}
+
 /**
  * A venue's session now, from its calendar (weekends and published holidays), or from the state its
  * source reports when the app has no calendar for it, such as an index publisher or a futures exchange (whose weekend gap it knows); an index quote that states none is placed on the sessions it carries.
  */
 function venueSession(exchange: string, { marketState, stale, time, calendar, cnFixedPriceTrading, optionsCloseOffsetMs = 0 }: SessionObservation, now: number): VenueSession | null {
   if (isAlwaysOpenExchange(exchange)) return { state: "always" };
-  if (exchange === "SSE" || exchange === "SZSE" || exchange === "HKEX") {
-    const pause = activeMiddayBreak(exchange, now);
-    if (pause) {
-      const { end, timeZone } = pause;
-      return { state: "lunch", timeZone, next: { date: zonedDateKey(end, timeZone), open: end } };
-    }
+  // A midday break, by the calendar where the app lists the venue's hours. Bursa Malaysia and Jakarta list
+  // only the break, with no holidays, so there only a print from today says the session is on.
+  const pause = activeMiddayBreak(exchange, now);
+  if (pause && (hasRegularCloseHour(exchange)
+    || (time && !time.dateOnly && zonedDateKey(time.time, pause.timeZone) === zonedDateKey(now, pause.timeZone)))) {
+    const { end, timeZone } = pause;
+    return { state: "lunch", timeZone, next: { date: zonedDateKey(end, timeZone), open: end } };
   }
   // Spot FX trades its week, Sunday 17:00 to Friday 17:00 New York, by the clock as an exchange rate's line has it.
   if (exchange === FX_VENUE) {
@@ -262,7 +272,7 @@ export interface VenueSessionDate {
 export function reportVenueSessionDates(observations: readonly SessionObservation[], now: number): VenueSessionDate[] {
   const newestByMarket = new Map<string, { observation: SessionObservation & { time: ReportTime }; session: VenueSession }>();
   for (const observation of observations) {
-    const exchange = canonicalExchange(observation.exchange);
+    const exchange = observationVenue(observation);
     const time = observation.time;
     if (!exchange || !time) continue;
     const session = venueSession(exchange, observation, now);
@@ -275,7 +285,7 @@ export function reportVenueSessionDates(observations: readonly SessionObservatio
   if (newestByMarket.size < 2) return [];
   return [...newestByMarket].map(([market, { observation, session }]) => {
     // A venue in its session whose newest row is from an earlier day has not printed today: that row is its last close.
-    const exchange = canonicalExchange(observation.exchange);
+    const exchange = observationVenue(observation);
     const inSession = session.state === "open" || session.state === "lunch";
     const last = (inSession && session.timeZone ? lastSessionOf(exchange, now) : undefined) ?? session.last;
     const closeDate = closeDateOf(observation, { ...session, last }, now);
@@ -300,7 +310,7 @@ const MIN_NAMED_MARKETS = 2;
 export function reportVenueMarkets(observations: readonly SessionObservation[], now: number): VenueMarket[] {
   const markets = new Map<string, VenueSession>();
   for (const observation of observations) {
-    const exchange = canonicalExchange(observation.exchange);
+    const exchange = observationVenue(observation);
     if (!exchange) continue;
     const session = venueSession(exchange, observation, now);
     const market = session && session.state !== "always" ? sessionMarketOf(exchange, session) : null;
@@ -334,7 +344,7 @@ export function reportMarketSession(
   const sessions = new Map<string, VenueSession & { exchange: string }>();
   let newest: { observation: SessionObservation; session: VenueSession; exchange: string } | null = null;
   for (const observation of observations) {
-    const exchange = canonicalExchange(observation.exchange);
+    const exchange = observationVenue(observation);
     if (!exchange) continue;
     const key = `${exchange}:${observation.marketState ?? ""}:${observation.cnFixedPriceTrading === true}:${observation.optionsCloseOffsetMs ?? 0}`;
     // Outside mainland coverage the source state depends on each row's timestamp and staleness.

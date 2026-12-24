@@ -28,14 +28,14 @@ function fiftyTwoWeekPosition(price: number | null, low: number | undefined, hig
 }
 
 const EXTENDED_COLUMN_WIDTH = 9;
-/** With an extended or float column, a narrow pane drops MCAP, then 52W%, before the name gets narrower than this. */
-const EXTENDED_MIN_NAME_WIDTH = 12;
+/** A narrow pane drops 52W%, then MCAP, before the name gets narrower than this. */
+const MIN_NAME_WIDTH = 12;
 
 /**
  * The list's columns at `width`. A pre-market or after-hours column follows
  * CHG% for each session in `extendedSessions`, and FLOAT ends the row while a
- * minimum float is set (`float`); to make room for them a narrow pane gives up
- * MCAP, then 52W%, before it cuts the names short. Trending's rows are quotes,
+ * minimum float is set (`float`); a narrow pane gives up 52W%, then MCAP,
+ * before it cuts the names short. Trending's rows are quotes,
  * which carry no average volume or market cap: it has no V/AVG or MCAP.
  */
 export function buildMarketMoverColumns(
@@ -68,8 +68,8 @@ export function buildMarketMoverColumns(
   // Measured the way the table draws them (a header and its sort mark widen a
   // column, gaps between them); the name adds its own width and a gap.
   const nameRoom = () => width - getTableWidth([...lead, ...quote, ...trailing]) - 1;
-  for (const id of ["marketCap", "range"] as const) {
-    if ((extendedSessions.length === 0 && !options.float) || nameRoom() >= EXTENDED_MIN_NAME_WIDTH) break;
+  for (const id of ["range", "marketCap"] as const) {
+    if (nameRoom() >= MIN_NAME_WIDTH) break;
     const at = trailing.findIndex((column) => column.id === id);
     if (at >= 0) trailing.splice(at, 1);
   }

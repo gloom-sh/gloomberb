@@ -40,8 +40,6 @@
       ],
       "contributes": {
         "panes": [
-          "attention",
-          "attention-trending",
           "exposure",
           "gpu",
           "jobs",

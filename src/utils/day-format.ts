@@ -1,4 +1,4 @@
-import { formatClockTime, formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
+import { dayNeedsNoYear, formatClockTime, formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
 import { MISSING_VALUE } from "./format";
 import { readerClockZone } from "./utc-time";
 
@@ -69,6 +69,25 @@ const DAYS_IN_TEXT = /\b(\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec
  */
 export function isoDaysInText(text: string): string {
   return text.replace(DAYS_IN_TEXT, (day) => dayFromText(day) ?? day);
+}
+
+const DATED_DAYS_IN_TEXT = /\b(\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)) (\d{4})\b/g;
+
+/**
+ * A line of status without the years a reader knows: `as of 30 Sep 2026` is `as of 30 Sep`, until the day is
+ * about a year away and could be another year's.
+ */
+export function withoutPlainYears(text: string, now = Date.now()): string {
+  return text.replace(DATED_DAYS_IN_TEXT, (written, day: string) => (
+    dayNeedsNoYear((Date.parse(`${written} UTC`) - now) / 86_400_000) ? day : written
+  ));
+}
+
+const PADDED_DAY_IN_TEXT = /(?<![\d.,])0([1-9] (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))\b/g;
+
+/** `2 Dec 2026` for the `02 Dec 2026` a column lines its days up with: in a sentence there is no column. */
+export function withoutPaddedDays(text: string): string {
+  return text.replace(PADDED_DAY_IN_TEXT, "$1");
 }
 
 const DAY_TIME_TEXT = /^(.+) ([01]\d|2[0-3]):([0-5]\d)( UTC)?$/;

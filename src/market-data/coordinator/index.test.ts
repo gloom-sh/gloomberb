@@ -1336,6 +1336,38 @@ describe("MarketDataCoordinator", () => {
     expect(coordinator.getTickerFinancialsSync({ symbol: "MSFT", exchange: "NASDAQ" })?.fundamentals?.trailingPE).toBe(30);
   });
 
+  it("shows every batched price while the rows a batch left incomplete are still asked for alone", async () => {
+    const price = (symbol: string, value: number) =>
+      ({ symbol, price: value, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.now(), marketState: "REGULAR" as const, sessionConfidence: "explicit" as const });
+    const financialsOf = (symbol: string, value: number) => createTestFinancials({ quote: price(symbol, value), fundamentals: { trailingPE: value } });
+    type Listing = { symbol: string; exchange: string };
+    const single = Promise.withResolvers<void>();
+    const batched = (symbol: string) => ({ AAPL: 150, SPY: 600, GONE: 5 })[symbol]!;
+    const provider = createProvider({
+      getTickerFinancialsBatch: async (targets, options) => targets.map((target) => ({
+        target,
+        financials: financialsOf(target.symbol, batched(target.symbol)),
+        ...(target.symbol !== "AAPL" && options?.deferFollowUps ? { followUp: "default" as const } : {}),
+      })),
+      getTickerFinancials: async (symbol) => {
+        await single.promise;
+        if (symbol === "GONE") throw new Error("unavailable");
+        return financialsOf(symbol, 601);
+      },
+    });
+    const coordinator = new MarketDataCoordinator(provider);
+    const [aapl, spy, gone] = ["AAPL", "SPY", "GONE"].map((symbol) => ({ symbol, exchange: "NASDAQ" })) as [Listing, Listing, Listing];
+    const loading = coordinator.loadSnapshotsBatch([aapl, spy, gone]);
+    await Bun.sleep(0);
+    expect([aapl, spy, gone].map((instrument) => coordinator.getQuoteEntry(instrument).data?.price)).toEqual([150, 600, 5]);
+
+    single.resolve();
+    const entries = await loading;
+    // The row's own read completes it; one that brings nothing leaves what the batch held.
+    expect(entries.map((entry) => entry.data?.fundamentals?.trailingPE)).toEqual([150, 601, 5]);
+    expect(coordinator.getQuoteEntry(gone).data?.price).toBe(5);
+  });
+
   it("does not repeat one by one a snapshot the provider batch reported failing", async () => {
     const batchSymbols: string[][] = [];
     let singleCalls = 0;

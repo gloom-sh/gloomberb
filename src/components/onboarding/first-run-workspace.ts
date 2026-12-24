@@ -241,11 +241,10 @@ export function buildFirstRunLayout({
   if (secondary) instances.push(secondary);
 
   // A market read that stands on its own: the Fear & Greed gauge, else the
-  // indices where a host has no gauge. It shares the spot beside the news with
-  // Trending, in front of it, as tabs: floated, the gauge covered half the
-  // news at 120x36 and most of the screen at 80x24, and a ticker opened from
-  // the command bar floated over it in turn. Its footer keeps the reading in
-  // view when the spot is too short for the dial.
+  // indices where a host has no gauge. It sits beside the news: floated, the
+  // gauge covered half the news at 120x36 and most of the screen at 80x24, and
+  // a ticker opened from the command bar floated over it in turn. Its footer
+  // keeps the reading in view when the spot is too short for the dial.
   const readPaneId = hasPane("fear-greed")
     ? "fear-greed"
     : secondary?.paneId !== "world-indices" && hasPane("world-indices")
@@ -253,6 +252,8 @@ export function buildFirstRunLayout({
       : null;
   const readId = readPaneId === "fear-greed" ? FIRST_RUN_PANE_IDS.sentiment : FIRST_RUN_PANE_IDS.indices;
   if (readPaneId) instances.push({ instanceId: readId, paneId: readPaneId, binding: { kind: "none" } });
+  // No plugin has Gloom Trending any more. Sync still rebuilds the Homes that
+  // earlier setups made with it, to tell an untouched one (starter-layouts.ts).
   const trending = hasPane("attention-trending");
   if (trending) instances.push({ instanceId: FIRST_RUN_PANE_IDS.trending, paneId: "attention-trending", binding: { kind: "none" } });
   const readIds = [

@@ -297,6 +297,7 @@ export function ChartToolbar({
       data-gloom-role="composite-chart-toolbar"
       data-folded={expanded ? undefined : "true"}
       data-pinned={pinned ? "true" : undefined}
+      data-armed={armedTool === null ? undefined : "true"}
       onMouseOver={onHover}
       onMouseOut={(event: ChartMouseEvent) => {
         onLeave(event);

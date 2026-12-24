@@ -2,6 +2,7 @@ import type { PluginStateSetEntry, PluginStateStore } from "../data/plugin-state
 import type { ResourceStore } from "../data/resource-store";
 import type { SessionStore } from "../data/session-store";
 import type { TickerRepository } from "../data/ticker-repository";
+import type { StoredTickerKeys } from "../data/ticker-writes";
 import type { MarketDataCoordinator } from "../market-data/coordinator";
 import type { LoadedExternalPlugin } from "../plugins/loader";
 import type { PluginRegistry } from "../plugins/registry";
@@ -14,6 +15,9 @@ export type AppPluginStateStorePort = Pick<
   PluginStateStore,
   "get" | "set" | "delete" | "keys" | "clear"
 > & Partial<Pick<PluginStateStore, "getStrict">> & {
+  readonly shared?: boolean;
+  /** Every entry in one write, or none. */
+  setMany?(entries: PluginStateSetEntry[]): void;
   setManyStrict?(entries: PluginStateSetEntry[]): void | Promise<void>;
 };
 
@@ -31,6 +35,10 @@ export type AppTickerRepositoryPort = Pick<
   TickerRepository,
   "loadAllTickers" | "loadTicker" | "saveTicker" | "createTicker" | "deleteTicker"
 > & {
+  /** The keys of every stored row, one the app does not hold or could not read included; rejects when they cannot be read. */
+  storedTickers?(): Promise<StoredTickerKeys>;
+  /** Some rows are in memory alone. */
+  hasUnsavedRows?(): boolean;
   /** Every row at once, saved together with the config `saveConfig` writes. */
   replaceAll?(tickers: readonly TickerRecord[], saveConfig?: () => Promise<void>): void | Promise<void>;
   /** Every saved row, with the edits in `held`, the app's own, that are not saved. */

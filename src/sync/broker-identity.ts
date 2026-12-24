@@ -1,5 +1,5 @@
-import { brokerInstanceIdOfPortfolio } from "../brokers/broker-portfolio-sync";
 import type { Portfolio, TickerPosition } from "../types/ticker";
+import { brokerOwnedInstanceId } from "./broker-instances";
 
 function brokerAccountIdFromPortfolioId(portfolioId: string): string | undefined {
   const [kind, instanceId, ...accountParts] = portfolioId.split(":");
@@ -55,9 +55,9 @@ export function mergeLocalBrokerPortfolioIdentity(
       .map((portfolio) => portfolio.id)
       .filter((portfolioId) => localById.has(portfolioId)),
   );
-  // The profile a portfolio was made for: the one its copy here is linked to, else the one its stable id names.
+  // The profile a portfolio was made for: the one its copy here is linked to, else (if still a broker portfolio) the one its stable id names.
   const connectionOf = (portfolio: Portfolio) => (
-    localById.get(portfolio.id)?.brokerInstanceId ?? brokerInstanceIdOfPortfolio(portfolio.id)
+    localById.get(portfolio.id)?.brokerInstanceId ?? brokerOwnedInstanceId(portfolio)
   );
   const profileIds = new Set(profiles.map((profile) => profile.id));
   const localLatestByBroker = latestBrokerSync(localPortfolios, (portfolio) => (portfolio.brokerInstanceId ? portfolio.brokerId : undefined));

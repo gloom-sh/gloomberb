@@ -11,6 +11,8 @@ import { Button } from "./button";
 import { WEB_CELL_WIDTH } from "../../theme/font-scale";
 
 /** A form field's label on the desktop: bold, as TextField draws it. */
+/** The label belongs to the box under it, as a text field's does. */
+const FORM_FIELD_STYLE = { gap: "var(--gloom-space-xs)" } as const;
 const FORM_LABEL_STYLE = { fontWeight: "var(--gloom-weight-bold)" } as const;
 
 export interface SelectControl {
@@ -147,7 +149,8 @@ export function SelectButton<T extends string = string>({
       <Box
         flexDirection={isForm ? "column" : "row"}
         alignItems={isForm ? undefined : "center"}
-        gap={1}
+        gap={isForm ? undefined : 1}
+        style={isForm ? FORM_FIELD_STYLE : undefined}
         id={idPrefix ? `${idPrefix}:select` : undefined}
       >
         {showLabel && (isForm ? (

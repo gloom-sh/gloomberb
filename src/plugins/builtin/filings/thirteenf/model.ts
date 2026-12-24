@@ -1054,23 +1054,25 @@ export function sortTimelineRows(
 
 /** The name column takes the room the figures leave; the table lays it out. */
 export function buildBrowserColumns(
-  options: boolean | { withEstimate?: boolean; rankedByReportedValue?: boolean } = true,
+  options: boolean | { withEstimate?: boolean; rankedByReportedValue?: boolean; withCik?: boolean } = true,
 ): FundBrowserColumn[] {
   const withEstimate = typeof options === "boolean" ? options : (options.withEstimate ?? true);
   const rankedByReportedValue = typeof options === "boolean" ? false : (options.rankedByReportedValue ?? false);
+  // Only a search can list two filers of one name, which their numbers tell apart.
+  const withCik = typeof options === "boolean" ? true : (options.withCik ?? true);
   const cikWidth = 12;
   const periodWidth = 11;
   const filedWidth = 11;
   const valueWidth = rankedByReportedValue ? 16 : 11;
-  const rowsWidth = 6;
+  const rowsWidth = 9;
   const retWidth = withEstimate ? 9 : 0;
   return [
     { id: "fund", label: "FUND", width: 18, align: "left", flexGrow: 1 },
-    { id: "cik", label: "CIK", width: cikWidth, align: "left" },
+    ...(withCik ? [{ id: "cik" as const, label: "CIK", width: cikWidth, align: "left" as const }] : []),
     { id: "period", label: "PERIOD", width: periodWidth, align: "left", omitWhenSame: true },
     ...(retWidth > 0 ? [{ id: "estQuarterReturn" as const, label: "EST 13F", width: retWidth, align: "right" as const }] : []),
     { id: "value", label: rankedByReportedValue ? "REPORTED VALUE" : "VALUE", width: valueWidth, align: "right" },
-    { id: "rows", label: "ROWS", width: rowsWidth, align: "right" },
+    { id: "rows", label: "HOLDINGS", width: rowsWidth, align: "right" },
     { id: "filed", label: "FILED", width: filedWidth, align: "left" },
   ];
 }
@@ -1148,14 +1150,14 @@ export function buildTimelineColumns(width: number): FundTimelineColumn[] {
   const periodWidth = 11;
   const filedWidth = 11;
   const valueWidth = 12;
-  const rowsWidth = 6;
+  const rowsWidth = 9;
   const changeWidth = 9;
   const formWidth = Math.max(10, width - periodWidth - filedWidth - valueWidth - rowsWidth - changeWidth - 7);
   return [
     { id: "period", label: "PERIOD", width: periodWidth, align: "left" },
     { id: "filed", label: "FILED", width: filedWidth, align: "left" },
     { id: "value", label: "VALUE", width: valueWidth, align: "right" },
-    { id: "rows", label: "ROWS", width: rowsWidth, align: "right" },
+    { id: "rows", label: "HOLDINGS", width: rowsWidth, align: "right" },
     { id: "valueChange", label: "VALUE%", width: changeWidth, align: "right" },
     { id: "form", label: "FORM", width: formWidth, align: "left" },
   ];

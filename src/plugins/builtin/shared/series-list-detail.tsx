@@ -17,8 +17,17 @@ import { Box, ScrollBox, useUiCapabilities } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
 import { usePaneShareItem, type PaneShareItemPart } from "../../../shares/pane-item";
 
-/** Below this the detail sits under the table instead of beside it. */
+/** From this width the detail sits beside the table, and under it in a narrower pane. */
 const SPLIT_MIN_WIDTH = 108;
+/** From this width it does so too where the pane is too short to hold the table over a chart that reads. */
+const SHORT_SPLIT_MIN_WIDTH = 88;
+/** Desktop and web: the hairline between the table and the detail beside it, or under it. */
+const TABLE_EDGE = {
+  beside: { borderRight: "1px solid var(--gloom-hairline)" },
+  above: { borderBottom: "1px solid var(--gloom-hairline)" },
+};
+/** The rows a detail's figures, legend and chart take under the table. */
+const STACKED_DETAIL_ROWS = 20;
 
 /**
  * The table commits keyboard moves by index after a short delay. When a filter
@@ -147,6 +156,7 @@ export function SeriesListDetail<Row, Column extends DataTableColumn, R extends 
   renderSectionHeader,
   emptyStateTitle,
   status,
+  extraDetailRows = 0,
   renderDetail,
 }: Pick<DataTableViewProps<Row, Column>, "renderCell" | "isNavigable" | "renderSectionHeader" | "emptyStateTitle" | "status"> & {
   list: ReturnType<typeof useSeriesList<unknown, R>>;
@@ -163,10 +173,13 @@ export function SeriesListDetail<Row, Column extends DataTableColumn, R extends 
   rows: Row[];
   /** Keep module-level, like the cell and header renderers, so memoized rows survive re-renders. */
   getRowId: (row: Row) => string;
+  /** Rows the detail draws besides its figures and chart, which a stacked table leaves to it. */
+  extraDetailRows?: number;
   renderDetail: (size: { width: number; height: number; focused: boolean }) => ReactNode;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
-  const split = width >= SPLIT_MIN_WIDTH;
+  const split = width >= SPLIT_MIN_WIDTH
+    || (width >= SHORT_SPLIT_MIN_WIDTH && height < rows.length + 3 + STACKED_DETAIL_ROWS);
   const listWidth = split ? Math.min(maxListWidth, Math.floor(width * 0.4)) : width;
   const detailWidth = split ? width - listWidth : width;
   // The terminal scroller draws its bar in the last column; the detail stays clear of it.
@@ -177,7 +190,7 @@ export function SeriesListDetail<Row, Column extends DataTableColumn, R extends 
   // Stacked: header plus every row, and one more line for the horizontal scrollbar.
   const tableHeight = split
     ? Math.max(3, bodyHeight)
-    : Math.min(rows.length + 2, Math.max(3, height - 12));
+    : Math.min(rows.length + 2, Math.max(3, height - 12 - extraDetailRows));
   // The stacked table consumes real rows. Giving its detail scroller the whole
   // pane height leaves its lower content clipped outside the scroll viewport.
   const detailHeight = split ? bodyHeight : Math.max(1, bodyHeight - tableHeight);
@@ -192,7 +205,8 @@ export function SeriesListDetail<Row, Column extends DataTableColumn, R extends 
       <QueryBar width={width} search={{ ...list.search, placeholder: searchPlaceholder }} filters={filters} view={list.range} />
       <Box flexDirection={split ? "row" : "column"} flexGrow={1} overflow="hidden" {...(fill ? { flexBasis: 0, minHeight: 0 } : {})}>
         <Box flexDirection="column" width={listWidth} flexShrink={0}>
-          <Box flexDirection="column" width={listWidth} overflow="hidden" {...(fill && split ? fill : { height: tableHeight, flexShrink: 0 })}>
+          <Box flexDirection="column" width={listWidth} overflow="hidden"
+            style={nativePaneChrome ? TABLE_EDGE[split ? "beside" : "above"] : undefined} {...(fill && split ? fill : { height: tableHeight, flexShrink: 0 })}>
             <DataTableView<Row, Column>
               focused={bodyFocused}
               rootWidth={listWidth}

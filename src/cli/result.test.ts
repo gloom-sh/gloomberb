@@ -10,17 +10,17 @@ import { buildDomPaneReportFromRender, headingRows } from "./pane-functions/dom"
 import type { CliGlobalOptions } from "./options";
 import { venueMarketLine, captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
-import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
+import { fitStatusLine, statusLineCuts, statusLineShortenings, statusLineWithin, wordCuts } from "../utils/status-line-fit";
 import { quotesFreshness, valuationFreshness } from "./freshness";
 import { atLivePriceEarnings, liveDividendYield } from "../market-data/quotes/live-valuation";
 import { quoteHeadlineTime, quoteSessionLabel } from "../market-data/market/status";
-import { formatCompact, formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
+import { displayWidth, formatCompact, formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
 import { formatCarryPercent } from "../plugins/builtin/derivatives/options/carry";
 import { formatScreenValue } from "../plugins/builtin/markets/equity-screener/model";
 import { formatFractionPercentCell, roundedPercent } from "./helpers";
 import { assessPaneScreenshot, shotExitCode } from "./pane-functions/screenshot-assessment";
 import { CLI_EXIT_CODES } from "./exit-codes";
-import { quoteSourceFooterSegment } from "../plugins/builtin/shared/source-footer";
+import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { quarterFallbackFooter } from "../plugins/builtin/filings/thirteenf/signals";
 import { econStatisticsHeadless } from "../plugins/builtin/macro/econ-statistics/headless";
 import { statValueText } from "../plugins/builtin/macro/econ-statistics/defs";
@@ -30,7 +30,7 @@ import { createTestDataProvider, createTestQuote } from "../test-support/data-pr
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { fitPaneFooterInfo, footerTimeText, savedCopyFooterSegment, totalHintsWidth } from "../components/layout/pane/footer/model";
 import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
-import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
+import { formatClockTime, formatDetailDate, formatDetailTime, formatShortDate, formatWeekdayDay } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
@@ -88,6 +88,41 @@ test("Shanghai, Shenzhen and Hong Kong reports resume at 13:00 without dating lu
   expect(venueMarketLine("HKEX", Date.parse("2026-12-24T12:09:59+08:00"))?.state).toBe("open");
   expect(venueMarketLine("HKEX", Date.parse("2026-12-24T12:10:00+08:00"))?.state).toBe("closed");
   expect(venueMarketLine("SSE", Date.parse("2026-10-01T12:00:00+08:00"))?.state).toBe("closed");
+});
+
+test("Tokyo reports lunch from 11:30 to 12:30 on its trading days only, the Nikkei's feed included", () => {
+  const at = (time: string, date = "2027-01-12") => Date.parse(`${date}T${time}+09:00`);
+  const listings = [["7203", "JPX"], ["^N225", "OSAKA"]] as const;
+  const quotes = listings.map(([symbol, listingExchangeName]) => createTestQuote({
+    symbol, listingExchangeName, marketState: "REGULAR", lastUpdated: at("11:30:00"),
+  }));
+  expect(venueMarketLine("JPX", at("11:29:59"))?.state).toBe("open");
+  for (const quote of quotes) {
+    for (const now of [at("11:30:00"), at("12:29:59")]) {
+      expect(quotesFreshness([quote], undefined, now)!.market).toEqual({ state: "lunch",
+        reopensAt: "2027-01-12T03:30:00.000Z", reopensOn: "2027-01-12", reopensTimeZone: "Asia/Tokyo" });
+    }
+  }
+  expect(venueMarketLine("JPX", at("12:30:00"))?.state).toBe("open");
+  // Mon 11 Jan 2027 is Coming of Age Day.
+  expect(venueMarketLine("JPX", at("12:00:00", "2027-01-11"))?.state).toBe("closed");
+});
+
+test("Singapore, Kuala Lumpur and Jakarta reports pause at midday, the last two only on a day they printed", () => {
+  const breaks = [
+    ["SGX", "2027-01-12T12:00:00+08:00", "2027-01-12T05:00:00.000Z"],
+    ["BURSAMY", "2027-01-12T13:00:00+08:00", "2027-01-12T06:30:00.000Z"],
+    ["JAKARTA", "2027-01-12T12:30:00+07:00", "2027-01-12T06:30:00.000Z"],
+  ] as const;
+  for (const [listingExchangeName, time, reopensAt] of breaks) {
+    const now = Date.parse(time);
+    const quote = createTestQuote({ symbol: "1155", listingExchangeName, marketState: "REGULAR", lastUpdated: now - 90 * 60_000 });
+    expect(quotesFreshness([quote], undefined, now)!.market).toMatchObject({ state: "lunch", reopensAt });
+  }
+  // No holidays are listed for Kuala Lumpur: with nothing printed today, the report does not claim a lunch.
+  const quiet = createTestQuote({ symbol: "1155", listingExchangeName: "BURSAMY", marketState: "CLOSED",
+    lastUpdated: Date.parse("2027-01-11T17:00:00+08:00") });
+  expect(quotesFreshness([quiet], undefined, Date.parse("2027-01-12T13:00:00+08:00"))!.market).toBeUndefined();
 });
 
 test("Shanghai and Shenzhen quote reports keep the regular close during eligible fixed-price trading", () => {
@@ -656,7 +691,9 @@ describe("serializeCliResult", () => {
       expect(newsTimeCell(story("2026-11-30T09:00:00Z"), now).text).toBe("01:00");
       expect(newsTimeCell(story("2026-11-30T07:00:00Z"), now).text).toBe("Sun 23:00");
       expect(newsTimeCell(story("2026-11-20T12:00:00Z"), now).text).toBe("20 Nov");
-      expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("20 Nov '25");
+      // Last December's reads without its year in January; about a year back, the day gives way to the year.
+      expect(newsTimeCell(story("2026-12-20T12:00:00Z"), Date.parse("2027-01-05T15:40:00Z")).text).toBe("20 Dec");
+      expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("Nov '25");
       // A reader who set UTC reads UTC.
       setReaderClockZone("UTC");
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 19:01", "Sat 12:00", "UTC"]);
@@ -894,6 +931,126 @@ describe("serializeCliResult", () => {
     expect(text(plain)).toBe("30 Sep holders still…");
     expect(plain[0]!.title).toBe("30 Sep holders still being indexed; showing 30 Jun");
     expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
+  });
+
+  test("Chinese dates stay whole in narrow status lines and source footers", async () => {
+    const previousLanguage = getLanguage();
+    const previousZone = readerClockZone();
+    try {
+      setLanguage("zh-CN");
+      setReaderClockZone("Asia/Shanghai");
+      const at = "2026-12-18T12:00:00.000Z";
+      const date = formatShortDate(at);
+      const weekday = formatWeekdayDay(at, { year: true });
+      const time = formatDetailTime(at);
+      const detail = formatDetailDate(at);
+      const line = `Fixture · ${weekday} ${time}`;
+
+      expect({ date, weekday, time, detail }).toEqual({
+        date: "2026年12月18日",
+        weekday: "周五 2026年12月18日",
+        time: "20:00 上海",
+        detail: "2026年12月18日, 20:00 上海",
+      });
+      // The date and its weekday, time and zone are kept together; the source, weekday, clock and then zone give way first.
+      expect(statusLineCuts(line)).toEqual([
+        "周五 2026年12月18日 20:00 上海",
+        "2026年12月18日 20:00 上海",
+        "2026年12月18日 上海",
+        "2026年12月18日",
+      ]);
+      expect(statusLineShortenings(line)).toEqual(statusLineCuts(line));
+      expect(wordCuts(weekday, true)).toEqual([]);
+      expect(statusLineWithin([line], 30)).toBe(`${weekday} ${time}`);
+      expect(statusLineWithin([line], 28)).toBe(`${date} ${time}`);
+      expect(statusLineWithin([line], 24)).toBe(`${date} 上海`);
+      expect(statusLineWithin([line], 18)).toBe(date);
+      expect(statusLineWithin([line], 14)).toBe(date);
+      const drawn: string[] = [];
+      let shown = "";
+      const captured = await fitStatusLine(
+        [line],
+        async (text) => {
+          drawn.push(text);
+          shown = text;
+        },
+        () => displayWidth(shown) > 18,
+      );
+      expect(captured).toBe(date);
+      expect(drawn).toEqual([
+        line,
+        `${weekday} ${time}`,
+        `${date} ${time}`,
+        `${date} 上海`,
+        date,
+      ]);
+
+      const shortLine = `${formatWeekdayDay(at)} ${time}`;
+      expect(shortLine).toBe("周五 12月18日 20:00 上海");
+      expect(statusLineCuts(shortLine)).toEqual([
+        "12月18日 20:00 上海",
+        "12月18日 上海",
+        "12月18日",
+      ]);
+      expect(statusLineCuts(detail)).toEqual(["2026年12月18日 上海", "2026年12月18日"]);
+      // A qualifier stays beside the full Chinese date, as it does beside an English date.
+      expect(statusLineCuts(`Fixture · ${weekday} ${time} · 2 stale`).at(-1))
+        .toBe(`${date} · 2 stale`);
+
+      // Real zh-CN source-footer output: the narrow date gives up source, weekday, clock and zone, never the date itself.
+      const footer = reportFooterInfo(
+        { shape: "rows", freshness: { source: "Fixture", asOf: at } },
+        { rows: [] },
+        { now: Date.parse("2026-12-24T00:00:00.000Z") },
+      );
+      const footerText = (width: number) => fitPaneFooterInfo(footer, width, { terminal: true })
+        .flatMap((segment) => segment.parts.map((part) => part.text)).join(" ");
+      expect(footerText(40)).toBe(line);
+      expect(footerText(30)).toBe(`${weekday} ${time}`);
+      expect(footerText(25)).toBe(`${date} 上海`);
+      expect(footerText(18)).toBe(date);
+      for (let width = 15; width <= 40; width += 1) {
+        const shown = footerText(width);
+        expect(shown, `width ${width}`).toContain(date);
+        expect(shown, `width ${width}`).not.toContain("周五…");
+      }
+
+      // Non-date text keeps the existing whole-word trimming.
+      expect(wordCuts("Fixture status text", true)).toEqual(["Fixture status…", "Fixture…"]);
+      expect(statusLineCuts("Fixture · markets closed")).toEqual(["Fixture"]);
+
+      // Existing English and other-language status-line behavior is unchanged.
+      setLanguage("en");
+      const englishLine = "Fixture · Fri 18 Dec 2026 20:00 Shanghai";
+      expect(formatWeekdayDay(at, { year: true })).toBe("Fri 18 Dec 2026");
+      expect(statusLineCuts(englishLine)).toEqual([
+        "Fri 18 Dec 2026 20:00 Shanghai",
+        "18 Dec 2026 20:00 Shanghai",
+        "18 Dec 2026 Shanghai",
+        "18 Dec 2026",
+      ]);
+      expect(statusLineWithin([englishLine], 28)).toBe("18 Dec 2026 20:00 Shanghai");
+      for (const language of ["es", "ja", "ko"] as const) {
+        setLanguage(language);
+        expect(formatWeekdayDay(at, { year: true })).toBe("Fri 18 Dec 2026");
+        expect(statusLineWithin([englishLine], 28)).toBe("18 Dec 2026 20:00 Shanghai");
+      }
+      setLanguage("zh-TW");
+      expect(formatWeekdayDay(at, { year: true })).toBe("週五 2026年12月18日");
+      expect(statusLineCuts(`Fixture · ${formatWeekdayDay(at, { year: true })} ${formatDetailTime(at)}`)).toEqual([
+        "週五 2026年12月18日 20:00 上海",
+        "2026年12月18日 20:00 上海",
+        "2026年12月18日 上海",
+        "2026年12月18日",
+      ]);
+      // A UTC clock goes with its zone, and a two-digit year stays with its day.
+      setReaderClockZone("UTC");
+      expect(statusLineCuts(formatDetailDate(at))).toEqual(["2026年12月18日"]);
+      expect(statusLineCuts(`News ${formatShortDate("2025-03-03T12:00:00.000Z", { year: "2-digit" })}`)).toEqual(["25年3月3日"]);
+    } finally {
+      setLanguage(previousLanguage);
+      setReaderClockZone(previousZone);
+    }
   });
 
   // `history SIE:XETRA BMW:XETRA --csv` dates every bar by its symbol's bars, yet said each row's as_of was its own.

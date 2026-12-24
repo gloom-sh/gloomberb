@@ -1,118 +1,242 @@
-# Research data conventions
+# How the numbers are calculated
 
-[Back to README](../README.md) · [User guide](usage.md) · [Online docs](https://gloom.sh/docs)
+[Back to README](../README.md) · [User guide](usage.md) · [Function guides](https://gloom.sh/docs/functions)
 
-This document summarizes the shared conventions and mathematical formulas used across Gloom's analytical panes and headless reports. Per-function guides live at [gloom.sh/docs](https://gloom.sh/docs) and inside the app via `DOCS <function>`.
+The formulas and rules behind Gloom's reports. Add `--explain` to any `gloom fn` command to print what its terms mean.
+
+**Options:** [Greeks](#greeks-spot-and-time) · [Volatility](#shared-volatility-calculations) · [IV history](#implied-volatility-history) · [Pricing models](#options-valuation-models) · [Scenarios](#options-scenario-analysis) · [Collar](#collar) · [Cash-secured put](#cash-secured-put) · [Strategy screen](#options-strategy-screen) · [LEAPS](#leaps)
+**Markets:** [VIX](#vix-curve-and-cross-asset-volatility-board) · [FX](#fx-matrix) · [Macro days](#macro-day-reaction) · [Seasonality](#seasonality)
+**Companies:** [P/E band](#pe-band) · [Earnings ripple](#earnings-ripple) · [Short squeeze](#short-squeeze-watch-siw)
 
 ## General conventions
 
-- **Timestamps:** API responses and JSON/CSV exports use UTC ISO-8601 timestamps. Exchange trading days keep the listing venue's calendar date.
-- **Currencies and units:** prices and financial figures stay in their reporting or trading currency unless explicitly converted to your base currency (`baseCurrency`, set with **Base Currency** in the command bar). Multi-currency ratios (such as dividend payout over TTM diluted EPS) are computed only when numerator and denominator share a currency.
-- **Corporate actions:** historical price series use split-adjusted OHLCV; total-return studies incorporate cash dividends where available.
-- **Price history:** if reported prices contradict the range, history and charts retain close and volume but withhold and flag open, high, and low. Monthly `history` can restore those prices from daily bars. Close-based returns still use the reported closes. `history` can withhold drawdown when a large break occurs near a recorded split; the move's size alone does not establish a basis break.
-- **Continuous futures:** daily `history` and `RETURN` mark the first bar on a different contract. Weekly and monthly marks identify the bar containing the change, not the trading date it rolled. `history` labels drawdowns over unattributed bars as continuous, with rolls not marked. `RETURN` does not measure moves across rolls or across gaps in contract attribution. When intraday bars lack contract attribution, `RETURN` measures moves within the same trading session and restarts totals at each session boundary.
-- **Missing vs zero:** missing or unreportable figures render as `-` (`null` in JSON), never fabricated as `0`. Negative or non-positive denominators (such as negative EPS for P/E or negative net income for payout ratio) yield unavailable rather than misleading signs.
-- **Financial statements:** fiscal periods follow company-reported fiscal quarters/years without relabeling calendar months as fiscal quarters. Net debt treats operating and finance lease liabilities consistently with balance-sheet reporting. Bank revenue reports net interest income plus non-interest income where SEC XBRL tags omit a standard top-line revenue fact.
+| Topic | Rule |
+|---|---|
+| Times | JSON and CSV use UTC in ISO 8601. A trading day keeps its exchange's own date. |
+| Currency | Prices stay in the listing's currency until you ask for a conversion. A ratio needs both sides in one currency. |
+| Splits and dividends | Price history is adjusted for splits. Returns leave dividends out unless the report says total return. |
+| Missing data | A dash in the app, `null` in JSON. Never `0`. |
+| Losses | A P/E on zero or negative earnings, and a payout ratio on a loss, stay empty. |
+| Fiscal periods | As the company reports them, not moved to calendar quarters. |
+
+**Bad bars.** When a source's open, high or low contradicts its close, Gloom keeps the close and volume, withholds the rest and says so. Returns use closes only.
+
+**Continuous futures.** Daily `history` and `RETURN` mark the first bar on a new contract. `RETURN` never measures a move across a roll.
 
 ## Greeks, spot and time
 
-Options analytics compute Black-Scholes / Black-76 Greeks from a consistent spot reference, dividend yield, risk-free curve rate, and calendar time to expiry `T = max(secondsToExpiry, 60) / (365 * 86400)`:
+How `OMON` and `gloom options` value a chain:
 
-- Spot uses the latest valid underlying trade or mid price.
-- Continuous dividend yield `q` is inferred from trailing 12-month cash dividends over spot (capped to avoid stale special-dividend distortion), or implied from put-call parity when liquid ATM pairs exist.
-- Risk-free rate `r` interpolates from the current Treasury/OIS yield curve matching `T`.
-- Delta, gamma, vega (per 1% IV move), theta (per calendar day), and rho (per 1% rate move) are computed analytically for European models and by finite difference on binomial trees for American models.
+| Input | What is used |
+|---|---|
+| Spot | The session's official close when the chain is from that session, otherwise the latest price. The pane says which. |
+| VIX options | The VX future that expires with them, not the index. |
+| Implied volatility | Solved from the bid/ask midpoint of the out-of-the-money side, so a call and a put share one figure per strike. |
+| Strikes with no usable quote | Filled in from the nearest solved strikes and marked `~`. |
+| Rate | 4%, or the venue's own (0% for Deribit). |
+| Dividend yield | The current yield, or 0% when none was paid or declared in the last 15 months. |
+| Time | Calendar days to 16:00 New York on the expiry date, divided by 365. |
+
+Theta is per calendar day. Vega is per volatility point and rho per rate point (1% each).
 
 ## Shared volatility calculations
 
-- **Realized (historical) volatility (`HV`):** annualized standard deviation of daily log returns `ln(C_t / C_{t-1})` using `sqrt(252)` trading days per year (close-to-close), plus Parkinson / Garman-Klass range estimators where OHLC bars are complete.
-- **IV Rank:** `(currentIV - minIV) / (maxIV - minIV) * 100` over the lookback window (typically 252 trading days).
-- **IV Percentile:** percentage of historical observations strictly below `currentIV`.
-- **Skew and term structure:** interpolated at standardized deltas (25-delta put vs 25-delta call) and constant-maturity tenors (30D, 60D, 90D, 180D) via linear variance interpolation (`IV^2 * T`).
+**Realized volatility** (`HVG`, `HVT`) comes from daily bars over 10, 20, 30, 60, 90, 180 or 260 sessions. Pick one of five estimators:
+
+| Estimator | Uses |
+|---|---|
+| Close-to-close (default) | Sample standard deviation of log returns |
+| Parkinson | High and low |
+| Garman-Klass | Open, high, low, close |
+| Rogers-Satchell | Open, high, low, close, allowing for a trend |
+| Yang-Zhang | The above plus the overnight gap |
+
+A year is 252 sessions for exchanges, 260 for currency pairs and 365 for markets that never close, such as crypto.
+
+**Implied volatility surface** (`OVDV`) solves each expiry against its put-call parity forward and Treasury rates, then fits an SVI smile. When SVI fits badly it uses a smooth curve through the points instead. Between expiries it interpolates total variance (`IV² × T`).
+
+| Figure | Definition |
+|---|---|
+| Risk reversal | 25-delta call IV minus 25-delta put IV. Negative means puts cost more. |
+| IV rank | `(now - low) / (high - low)` |
+| IV percentile | Share of past readings below today's, with ties counted as half |
 
 ## Implied volatility history
 
-`HVG`, `HVT`, and `IVH` compare constant-maturity implied volatility (30-day ATM interpolated from the two bracketing expiries by total variance) against realized volatility over matching horizons. Gaps in historical option snapshots remain blank rather than forward-filled across extended periods.
+`HIVG` charts one ticker's at-the-money IV at 30 days, 90 days and one year against its realized volatility. `VCA` ranks a list from rich to cheap.
+
+- History starts in February 2024 for US underlyings.
+- Rank and percentile compare the latest close with the 52 weeks before it. They need 120 earlier sessions, or 60 for one-year IV.
+- Readings come from closing trades or from a quote snapshot taken near the close. The two are never mixed in one rank.
+- A reading more than five sessions old is marked stale and left out.
+- A ticker nobody has asked for before is queued. Its history usually arrives within ten minutes.
 
 ## Options valuation models
 
-`OVM` and `OSA` support:
+`OVME` prices one option with the model you pick:
 
-- **Black-Scholes-Merton (European):** closed-form pricing with continuous dividend yield `q` and constant rate `r`.
-- **Cox-Ross-Rubinstein binomial tree (American):** discrete-time recombining tree supporting early exercise and discrete ex-dividend dates.
-- **Implied volatility solver:** Newton-Raphson with Brent/bisection fallback bounded to `[0.001, 5.0]` until price error `< 1e-6`, returning unavailable when the option trades below intrinsic value.
+| | European | American |
+|---|---|---|
+| Method | Black-Scholes-Merton | Cox-Ross-Rubinstein tree |
+| Early exercise | No | Yes |
+| Dividends | Continuous yield | Continuous yield, plus cash dividends on dates you enter |
+| Steps | None | 400 by default, up to 2,000 |
+| Greeks | Formula | Repricing on the same tree |
+
+Implied volatility is found by bisection up to 500%. A price below intrinsic value has none, and the pane says so.
+
+Enter a dividend once, as a yield or as cash dates. Entering both counts it twice.
 
 ## Options scenario analysis
 
-`OSA` evaluates single- and multi-leg positions across a grid of underlying prices, implied volatility shifts (parallel or proportional), and forward evaluation dates up to earliest leg expiration:
+`OSA` values a position of several legs across prices, dates and volatility. Every leg uses the European model.
 
-- Expiry P&L uses intrinsic value minus net entry cost (credit positive, debit negative).
-- Pre-expiry P&L re-prices each leg with the selected valuation model, carrying remaining time to expiry per leg so calendar/diagonal spreads value back-month legs accurately.
-- Breakevens are solved numerically along the price grid at the chosen evaluation date.
+- **Grid:** 21 prices, 30% either side of spot by default, plus every strike and break-even. Dates run from today to the first expiry.
+- **Volatility shift:** the same number of points added to every leg.
+- **P&L:** the position's value minus what it cost to open.
+- **Break-evens, maximum profit and maximum loss:** exact at expiry when all legs expire together. Not reported for mixed expiries.
+- **Hedge budget:** `--nav` and `--budget-bps` size a hedge in whole contracts, bought at the ask and sold at the bid.
 
-## Options strategy screen
-
-Screens candidate spreads and single-leg structures across liquid expiries and strikes using live bid/ask quotes (never stale zero-bid contracts):
-
-- Liquidity filters check open interest, volume, and bid-ask spread width.
-- Annualized return metrics divide max/expected credit or gain by capital at risk and scale by `365 / DTE`.
-- Probability of profit (POP) uses risk-neutral lognormal probabilities (`N(d2)` / `N(-d2)`) at the breakeven price.
-
-## Cash-secured put
-
-`CSP` evaluates selling out-of-the-money puts fully collateralized by cash (`strike * 100` per contract):
-
-- **Breakeven:** `strike - bid` (or selected fill assumption: bid/mid).
-- **Downside cushion:** `(spot - breakeven) / spot`.
-- **Annualized yield:** `(premium / strike) * (365 / DTE)`.
-- **Assignment probability:** approximate risk-neutral `N(-d2)` (shown alongside delta).
-
-## Cash-secured put screen
-
-Ranks `CSP` candidates across a ticker list or watchlist by annualized yield, downside cushion, delta range, DTE band, and liquidity constraints while flagging upcoming earnings dates inside the option's life.
+Fees, margin and early assignment are not modelled.
 
 ## Collar
 
-`COLLAR` pairs an underlying long stock position with a protective OTM put and a covered OTM call:
+`OSA --strategy collar` holds shares, buys a put and sells a call on the same expiry. By default the put is near 10% below spot and the call near 10% above.
 
-- **Net debit / credit:** `putAsk - callBid` (or mid) per share.
-- **Max loss:** `(entryPrice - putStrike) + netDebit` (floored only by the put strike).
-- **Max gain:** `(callStrike - entryPrice) - netDebit`.
-- Zero-cost collars solve for the call strike whose premium offsets the chosen put's cost within the same expiry.
+| Per share | Definition |
+|---|---|
+| Net premium | Call price - put price (a credit when positive) |
+| Floor | Put strike + net premium |
+| Cap | Call strike + net premium |
+
+Example: 100 GLD at 381.30, a 345 put at 12.95 and a 420 call at 25.60. The credit is 12.65, the floor 357.65 and the cap 432.65.
+
+## Cash-secured put
+
+`OSA --strategy csp` sells one put and sets aside the cash to buy the shares.
+
+| Figure | Definition |
+|---|---|
+| Cash secured | Strike × 100 per contract |
+| Yield on cash | Premium / cash secured |
+| Annualised yield | Yield on cash × 365 / days to expiry |
+| Break-even | Strike - premium |
+| Out of the money | (Spot - strike) / spot |
+
+Figures use the quote midpoint, with the yield at the bid beside it, since the bid is what a seller can get at once. Interest on the cash is not included.
+
+## Cash-secured put screen
+
+`CSP JPM GS KO` finds one put per name, up to 20 names, and ranks them by annualised yield **at the bid**.
+
+| Option | Default |
+|---|---|
+| `--delta` | 0.30 |
+| `--days` | 30, the nearest listed expiry |
+| `--max-spread` | 10% of the midpoint. Wider is marked `wide`, not dropped. |
+
+Each row also shows the IV rank and whether earnings fall before expiry.
+
+## Options strategy screen
+
+`CSP --strategy <name>`, or the pane's tabs, runs the same screen for other trades. Legs are picked by delta.
+
+| Strategy | Short or main leg | Wing | Ranked by |
+|---|---|---|---|
+| `covered-call` | 0.30 | | Return a year |
+| `bull-put`, `bear-call` | 0.30 | 0.15 | Return a year |
+| `iron-condor` | 0.20 | 0.10 | Return a year |
+| `bull-call`, `bear-put` | 0.50 | 0.30 | Reward / risk |
+| `calendar` | 0.50 | | Reward / risk |
+| `short-straddle`, `long-straddle` | At the money | | IV rank |
+| `short-strangle`, `long-strangle` | 0.20, 0.30 | | IV rank |
+
+- **Return a year:** maximum gain / maximum loss × 365 / days. A short straddle or strangle has no maximum loss, so its credit is measured against the cash that would secure its put.
+- **Probability of profit:** the model's chance of ending between the break-evens. It is not a forecast.
+
+## LEAPS
+
+`gloom options --leaps` ranks long-dated contracts across tickers.
+
+| Figure | Definition |
+|---|---|
+| Extrinsic | Midpoint - intrinsic value |
+| Extrinsic a year | Extrinsic / spot / years to expiry |
+| `cost` | Midpoint × 100 |
+| `breakeven` | Strike + midpoint for a call, strike - midpoint for a put |
+| `carry-net` | Extrinsic a year after 4% financing on the strike and the dividend yield |
 
 ## VIX curve and cross-asset volatility board
 
-`VIX` displays the cash Cboe VIX tenor curve (`^VIX9D`, `^VIX`, `^VIX3M`, `^VIX6M`, `^VIX1Y` from 9D through 1Y), contango/backwardation state from the `3M/30D` ratio and spread in volatility points, historical `3M/30D` term ratio, and a cross-asset volatility board (ICE Data Indices `^MOVE`, Hang Seng Indexes `^VHSI`, and Cboe equity/commodity/dispersion indices `^VXN`, `^RVX`, `^VVIX`, `^SKEW`, `^OVX`, `^GVZ`). For VIX futures term structure and annualized roll yield across VX contract months, use `CTM VX`.
+`VIX` shows published index closes, not futures. For the futures curve use `CTM VIX`.
+
+- **Curve:** Cboe's 9-day, 30-day, 3-month, 6-month and 1-year indices on one date. A missing tenor stays a gap.
+- **Contango or backwardation:** the 3-month index above or below the 30-day index.
+- **3M/30D ratio:** both closes come from the same publisher on the same date.
+- **Board** (`VOLS`): VVIX, SKEW, MOVE, and volatility indices for the Nasdaq 100, Russell 2000, oil, gold, emerging markets, Hong Kong and single stocks, plus implied correlation. A one-year percentile needs at least 200 closes.
 
 ## P/E band
 
-`PEB` plots historical price against constant valuation multiples (mean, +/-1 standard deviation, and +/-2 standard deviation of trailing or forward P/E over the selected lookback window), excluding periods with negative or extreme outlier earnings so bands reflect normal operating history.
+`PEB` draws the weekly price against lines at fixed multiples of trailing earnings, such as 15x, 20x and 25x.
+
+- **Lines:** three or four round multiples covering the 5th to 95th percentile of the stock's own P/E, always including the ones either side of today's.
+- **Trailing EPS:** the last four reported quarters. Each figure counts from the day it was published, not from the end of the quarter.
+- **Percentile:** the share of weekly P/E readings at or below today's.
+- **Foreign earnings:** converted at the exchange rate on the period's end date.
 
 ## Seasonality
 
-`SEAS` reads a listing's closes in its own currency: price only, so dividends, distributions and currency moves are left out (a fund that pays out in October reads lower that month than its total return).
+`SEAS` uses closes in the listing's own currency. Dividends are left out, so a fund that pays out in October looks weaker that month.
 
-- **Returns** uses month-end closes: a month's return runs from the previous month's last close to its own. The lookback counts calendar years, the current one included. Where a listing's monthly bars start later than its daily history, the earlier month-ends are its daily closes.
-- **By month** gives each calendar month's average, median and share of up years over the completed months in the lookback. The running year and its running month are shown, marked `*`, and left out of By month until the month ends.
-- **Overlay** draws each year's return since the prior year-end at each month-end. Its average is the mean of the completed years only, named beside it (`Average 2017-2025`), so it can differ from By month, which counts the running year's finished months.
-- **Weekdays** uses every daily close served, the last five years, whatever the lookback: each session's return from the session before, filed under its weekday. A session still trading is left out. Turn of month is a month's last session and the next month's first three. A session counts there only once its place in its month is known, so the sessions before the first whole month and the latest session are left out, and Turn of month and Other days hold fewer sessions than the weekdays.
-- **As of**: a report is dated by the session close the running month runs to (`month to date, through Fri 4 Dec 2026`), or by the last month's close once it has ended. `gloom fn SEAS <ticker> --explain` prints these terms under the report.
+| Tab | Shows |
+|---|---|
+| Returns | Each month's return, close to close, with every calendar month's average, median and share of up years |
+| Overlay | Each year's path since the previous year-end, and the average of completed years |
+| Weekdays | Average return by weekday over five years, and around the turn of the month (the last session and the next three) |
+
+The current month and year are marked `*` and stay out of the averages until they end.
 
 ## Earnings ripple
 
-`ERIP` measures historical post-earnings price reactions around past earnings announcement dates:
+`RIPL` lists the customers, suppliers and partners of your holdings that report earnings in the next 30 days.
 
-- Aligns each announcement to the first trading session that reflects the release (same day for BMO, next session for AMC).
-- Reports 1-day, 5-day, and 20-day abnormal and raw returns, implied vs realized move where options history exists, and beat/miss direction.
+- Links come from company filings and announcements, as in `SPLC`.
+- The revenue share is shown only when a filing discloses one, and the row names whose revenue it is.
+- **2 hops** (Pro) adds a supplier's supplier and a customer's customer.
+- A company that is not listed here may still matter: many never name their customers.
 
 ## Macro-day reaction
 
-Measures asset returns around scheduled macro release dates (CPI, FOMC, NFP, PCE, GDP) using the same event-window methodology as earnings ripple, reporting average, median, dispersion, and directional hit rates across historical releases.
+`MDAY` compares a ticker's close-to-close move on release days with a normal day.
+
+| Release | Days covered |
+|---|---|
+| US CPI, payrolls, FOMC decisions | From January 2021 |
+| ECB, Bank of Japan, Brazil's IPCA | Listed apart and not counted as US releases |
+
+- PCE and GDP are not covered, so those days count as normal days.
+- Yields move in basis points, everything else in percent.
+- A release that lands on the company's own earnings reaction is kept apart from both groups.
+- **Hot** and **cool** mean above and below the forecast.
 
 ## FX matrix
 
-`FXC` builds a cross-rate matrix across major and regional currencies using live/latest spot mid rates, cross-checking triangular consistency (`A/B = (A/USD) * (USD/B)` where direct crosses are unavailable) and showing 1D percentage change per pair.
+`FXC` covers 45 currencies and starts with the eight majors.
+
+- **Reading it:** one unit of the row currency buys the amount in the column currency.
+- **Crosses:** calculated through the dollar, so EUR/JPY is EUR/USD ÷ JPY/USD.
+- **Colour:** the move since the previous close, in steps at 0.05%, 0.15%, 0.3%, 0.6% and 1%.
+- **Stale:** a rate more than an hour old, counting only the hours the FX market is open.
 
 ## Short squeeze watch (SIW)
 
-`SIW` combines exchange-reported bi-monthly short interest, float shares, average daily volume (days to cover = `shortInterest / ADV`), daily off-exchange short volume (`SIV`), fails-to-deliver (`FTD`), and borrow/options activity where available to rank crowding and squeeze risk across a watchlist or ticker set.
+`SIW` reads each US name's latest FINRA settlement.
+
+| Column | Definition |
+|---|---|
+| % Float | Shares short / float |
+| Days | Days of average volume needed to cover |
+| SI Chg% | Change in shares short since the previous settlement |
+| 1M% | Price change over a month |
+
+A name is **Crowded** when at least 10% of the float is short, or when it takes five or more days to cover and at least 5% of the float is short. **Crowded, px up** also has a rising price. It is a screen, not a prediction.

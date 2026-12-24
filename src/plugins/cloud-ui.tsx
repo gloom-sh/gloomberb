@@ -183,7 +183,7 @@ export function UpgradeLabel({ text, onPress, role, plan }: { text: string; onPr
   const { nativePaneChrome } = useUiCapabilities();
   if (!plan && !provider) return null;
   return (
-    <Box flexDirection="row" gap={1} onMouseDown={onPress} style={{ cursor: "pointer" }} data-gloom-role={role} data-gloom-ui="pro-lock" data-gloom-lock-plan={plan}>
+    <Box flexDirection="row" alignItems={nativePaneChrome ? "center" : undefined} gap={1} onMouseDown={onPress} style={{ cursor: "pointer" }} data-gloom-role={role} data-gloom-ui="pro-lock" data-gloom-lock-plan={plan}>
       <Icon name="lock" size={11} color={nativePaneChrome ? "var(--gloom-locked)" : colors.textBright} />
       <Text fg={colors.textBright}>{text}</Text>
     </Box>

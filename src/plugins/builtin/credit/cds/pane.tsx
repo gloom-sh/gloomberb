@@ -1,6 +1,7 @@
 import { dayCell } from "../../../../components/ui/day-cell";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { MISSING_VALUE } from "../../../../utils/format";
+import { registeredName } from "../../../../tickers/company-name";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChartTableHeader,
@@ -96,7 +97,7 @@ function renderIssuerCell(
   switch (column.id) {
     case "issuer":
       return {
-        text: row.issuer,
+        text: registeredName(row.issuer),
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };

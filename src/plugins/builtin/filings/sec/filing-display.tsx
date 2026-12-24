@@ -1,6 +1,6 @@
 import { formatFilingDate } from "../../../../utils/datetime-format";
 import { EmptyState } from "../../../../components";
-import { MISSING_VALUE, formatCompact, formatCurrency, formatNumber } from "../../../../utils/format";
+import { MISSING_VALUE, formatCurrency, formatNumber } from "../../../../utils/format";
 import { transactionTypeLabel, type InsiderTransaction } from "../insider/insider-data";
 
 export function formatFilingShortDate(value: Date | string | number): string {
@@ -26,19 +26,6 @@ const FILED_PRICE_DIGITS = 6;
  */
 function formatFiledPrice(value: number): string {
   return formatCurrency(value, "USD", FILED_PRICE_DIGITS);
-}
-
-export function buildInsiderTransactionTitle(transaction: InsiderTransaction): string {
-  const type = transactionTypeLabel(transaction.transactionType);
-  const price = transaction.pricePerShare != null
-    ? ` @ ${formatFiledPrice(transaction.pricePerShare)}`
-    : "";
-  const value = transaction.totalValue != null
-    ? ` | $${formatCompact(transaction.totalValue)}`
-    : "";
-  const shares = transaction.shares != null ? formatCompact(transaction.shares) : MISSING_VALUE;
-  const security = transaction.securityTitle || "shares";
-  return `${type} ${shares} ${security}${transaction.isDerivative ? " (derivative)" : ""}${price}${value}`;
 }
 
 export function buildInsiderTransactionDetailBody(transaction: InsiderTransaction): string {

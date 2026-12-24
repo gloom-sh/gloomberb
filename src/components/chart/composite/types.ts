@@ -339,6 +339,8 @@ export interface CompositeChartProps {
   /** Tick gutter budget. Cursor values can widen it; zero hides both axes. */
   axisWidth?: number;
   showLegend?: boolean;
+  /** Every line solid, for a chart whose series are pieces of one drawing: a dash per piece would say they are apart. */
+  plainLines?: boolean;
   /** Show the regular-session percentage beside latest eligible legend values. */
   showLatestChangePercent?: boolean;
   legendAccessory?: ReactNode;

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
+import { dropColumnsToFit } from "../../../../components/ui/table-layout";
 import { usePaneInstance } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -93,7 +94,15 @@ function formatMove(value: number | null): string {
   return value == null ? "" : `${value > 0 ? "+" : ""}${value.toFixed(0)}`;
 }
 
-const VIEW_OPTIONS = AUCTION_VIEWS.map((value) => ({ value, label: value === "after" ? "After" : "Results" }));
+/** The pane's views: the results, the market after them, and what is announced and not sold yet. */
+type PaneAuctionView = AuctionView | "upcoming";
+const VIEW_OPTIONS: ReadonlyArray<{ value: PaneAuctionView; label: string }> = [
+  ...AUCTION_VIEWS.map((value) => ({ value, label: value === "after" ? "After" : "Results" })),
+  { value: "upcoming", label: "Upcoming" },
+];
+/** An announced auction has its terms and no result: the next one is first. */
+const UPCOMING_COLUMNS: readonly AuctionColumnId[] = ["date", "type", "term", "size", "cusip"];
+const UPCOMING_SORT: AuctionSortPreference = { columnId: "date", direction: "asc" };
 
 function formatMoney(value: number | null): string {
   return value == null ? MISSING_VALUE : `$${formatCompact(value)}`;
@@ -141,7 +150,7 @@ function renderAuctionCell(
       // Announced auctions have no results yet: Rate reads Pending, the other
       // metric cells "—", and the date is bright.
       return {
-        text: formatShortDate(auction.auctionDate, { year: showYear ? "numeric" : false, utc: true, fallback: MISSING_VALUE }),
+        text: formatShortDate(auction.auctionDate, { day: "2-digit", year: showYear ? "numeric" : false, utc: true, fallback: MISSING_VALUE }),
         color: rowState.selected ? colors.selectedText : isPendingAuction(auction) ? colors.textBright : colors.textDim,
       };
     case "type":
@@ -300,12 +309,17 @@ function UsAuctionsView({
   focused, width, height, historyDays, filter, setFilter, searchQuery, setSearchQuery, sortValue, setSortValue, marketFilter,
 }: Parameters<typeof HkTendersView>[0]) {
   const [viewChoice, setView] = useCommandValue<string>(FIXED_INCOME_PANE_ID, "view", auctionParam("auctionView"), "results");
-  const sortPreference = useMemo(() => readSort(sortValue) ?? DEFAULT_AUCTION_SORT, [sortValue]);
-  const setSortPreference = useCallback((next: AuctionSortPreference | ((current: AuctionSortPreference) => AuctionSortPreference)) => {
-    setSortValue(writeSort(typeof next === "function" ? next(readSort(sortValue) ?? DEFAULT_AUCTION_SORT) : next));
-  }, [setSortValue, sortValue]);
+  const upcoming = viewChoice === "upcoming";
+  const [upcomingSort, setUpcomingSort] = useState(UPCOMING_SORT);
+  const resultSort = useMemo(() => readSort(sortValue) ?? DEFAULT_AUCTION_SORT, [sortValue]);
+  const sortPreference = upcoming ? upcomingSort : resultSort;
+  const setSortPreference = useCallback((next: (current: AuctionSortPreference) => AuctionSortPreference) => {
+    if (upcoming) setUpcomingSort(next);
+    else setSortValue(writeSort(next(readSort(sortValue) ?? DEFAULT_AUCTION_SORT)));
+  }, [setSortValue, sortValue, upcoming]);
   // A sort by an after column shows the after view, as `fn AUCT --sort btc-pctl` does.
-  const view: AuctionView = viewChoice === "after" || isAfterColumn(sortPreference.columnId) ? "after" : "results";
+  const view: AuctionView = !upcoming && (viewChoice === "after" || isAfterColumn(resultSort.columnId)) ? "after" : "results";
+  const shownView: PaneAuctionView = upcoming ? "upcoming" : view;
   // The after view reads more than it lists, until each listed tenor has its 24 before the oldest row
   // (widerAfterWindow); the widening holds for one list, and a new search, group or window starts over.
   const listKey = `${historyDays}|${filter}|${searchQuery}`;
@@ -349,24 +363,28 @@ function UsAuctionsView({
   const after = useMemo(() => view === "after" ? projectAuctionAfter(listed, auctions, curves.data?.curves ?? new Map()) : null,
     [auctions, curves.data, listed, view]);
   const yieldsError = view === "after" ? curves.error ?? curves.data?.errors[0] ?? null : null;
+  // Announced auctions have a view of their own, so the results open on the latest one; a search looks through both.
+  const searching = searchQuery.trim() !== "";
   const rows = useMemo(
-    () => visibleAuctions(listed, { filter: "all", query: "", sort: sortPreference, ...(after ? { after } : {}) }),
-    [after, listed, sortPreference],
+    () => visibleAuctions(listed.filter((auction) => upcoming ? isPendingAuction(auction) : searching || !isPendingAuction(auction)),
+      { filter: "all", query: "", sort: sortPreference, ...(after ? { after } : {}) }),
+    [after, listed, searching, sortPreference, upcoming],
   );
 
   const cycleSort = useCallback((step: 1 | -1) => {
     setSortPreference((current) => {
-      const next = cycleSortPreference<AuctionColumnId>(view === "after" ? AUCTION_AFTER_SORT_COLUMN_IDS : AUCTION_SORT_COLUMN_IDS, current, step);
+      const next = cycleSortPreference<AuctionColumnId>(upcoming ? UPCOMING_COLUMNS : view === "after" ? AUCTION_AFTER_SORT_COLUMN_IDS : AUCTION_SORT_COLUMN_IDS, current, step);
       return { columnId: next.columnId ?? DEFAULT_AUCTION_SORT.columnId, direction: next.direction };
     });
-  }, [setSortPreference, view]);
-  const selectView = useCallback((next: AuctionView) => {
+  }, [setSortPreference, upcoming, view]);
+  const selectView = useCallback((next: PaneAuctionView) => {
     setView(next);
+    if (next === "upcoming") return;
     // A sort the next view has no column for goes back to the newest first.
     const columns = next === "after" ? AUCTION_AFTER_SORT_COLUMN_IDS : AUCTION_SORT_COLUMN_IDS;
-    if (!columns.includes(sortPreference.columnId)) setSortValue(null);
-  }, [setSortValue, setView, sortPreference.columnId]);
-  const toggleView = useCallback(() => selectView(view === "after" ? "results" : "after"), [selectView, view]);
+    if (!columns.includes(resultSort.columnId)) setSortValue(null);
+  }, [resultSort.columnId, setSortValue, setView]);
+  const toggleView = useCallback(() => selectView(shownView === "results" ? "after" : shownView === "after" ? "upcoming" : "results"), [selectView, shownView]);
   const toggleMarket = useCallback(() => marketFilter.onChange("hk"), [marketFilter]);
 
   const shell = useAuctionMarketShell({
@@ -387,7 +405,7 @@ function UsAuctionsView({
     setSearchQuery,
     searchPlaceholder: "type, 10Y, CUSIP, or date",
     marketFilter,
-    viewControl: { value: view, options: VIEW_OPTIONS, onChange: (value) => selectView(value as AuctionView) },
+    viewControl: { value: shownView, options: VIEW_OPTIONS, onChange: (value) => selectView(value as PaneAuctionView) },
     reload: () => resource.reload(),
     autoLoad: resource.load,
     cycleSort,
@@ -395,7 +413,9 @@ function UsAuctionsView({
 
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((auction) => auction.auctionDate)), [rows]);
   // A table that scrolls down keeps a cell for its scrollbar.
-  const columns = useMemo(() => buildAuctionColumns({ showYear, view, rows, width: width - 1 }), [rows, showYear, view, width]);
+  const columns = useMemo(() => upcoming
+    ? dropColumnsToFit(buildAuctionColumns({ showYear, rows }).filter((column) => UPCOMING_COLUMNS.includes(column.id)), width - 1, ["cusip"])
+    : buildAuctionColumns({ showYear, view, rows, width: width - 1 }), [rows, showYear, upcoming, view, width]);
   const renderAuctionRow = useCallback((
     auction: TreasuryAuction,
     column: AuctionColumn,
@@ -421,7 +441,7 @@ function UsAuctionsView({
         : [
           { id: "search", key: "/", label: "search", onPress: shell.focusSearch },
           { id: "filter", key: "f", label: "ilter", onPress: shell.cycleFilter },
-          ...auctionViewHints({ view, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
+          ...auctionViewHints({ view: shownView, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
         ],
     };
   }, [
@@ -431,7 +451,7 @@ function UsAuctionsView({
     cycleSort,
     toggleMarket,
     toggleView,
-    view,
+    shownView,
     shell.detailOpen,
     error,
     yieldsError,
@@ -469,7 +489,7 @@ function UsAuctionsView({
       detailContent={shell.selected ? <TreasuryAuctionDetail auction={shell.selected} width={width} after={after?.get(shell.selected.id)} /> : null}
       searchQuery={searchQuery}
       historyDays={historyDays}
-      itemPlural="auctions"
+      itemPlural={upcoming ? "announced auctions" : "auctions"}
       searchFields={AUCTION_SEARCH_FIELDS}
     />
   );

@@ -1,6 +1,6 @@
 import type { FinancialStatement } from "../types/financials";
 
-/** How net debt treats the lease liabilities a listing's balance sheets report (docs/financial-ratios.md#leases). */
+/** How net debt treats the lease liabilities a listing's balance sheets report. */
 export type LeaseBasis = "included" | "excluded";
 
 type OperatingLeases = Pick<FinancialStatement, "operatingLeaseLiabilities" | "operatingLeaseLiabilitiesCurrent"

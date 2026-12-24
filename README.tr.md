@@ -2,9 +2,9 @@
 
 <img src="src/assets/gloomberb-logo.svg" alt="Gloom logosu" width="76" />
 
-# Gloom
+# Gloomberb
 
-**Açık kaynaklı finans terminali. Hızlı, klavye odaklı ve genişletilebilir.**
+**Açık kaynaklı finansal piyasa araştırması. Hızlı, klavye odaklı ve genişletilebilir.**
 
 <a href="#kurulum"><strong>Kurulum</strong></a>
 &nbsp;&middot;&nbsp;
@@ -29,7 +29,7 @@
 
 </div>
 
-Fiyatlar, grafikler, finansallar, yasal bildirimler, opsiyonlar, haberler ve portföyünüz; hepsi klavyeden yönettiğiniz tek bir çalışma alanında. Şirket detayları için `DES AAPL` veya grafik için `GP NVDA` yazın. Terminalinizde (macOS, Linux, Windows), masaüstü uygulaması olarak (macOS, Windows) ve tarayıcıda çalışır.
+Fiyatlar, grafikler, finansallar, yasal bildirimler, opsiyonlar, haberler ve portföyünüz, klavyeden yönettiğiniz tek bir çalışma alanında. Terminalde, masaüstü uygulaması olarak ve tarayıcıda çalışır.
 
 ## Kurulum
 
@@ -45,32 +45,58 @@ Windows, PowerShell içinde:
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-Her üç işletim sisteminde de [Bun](https://bun.sh) ile:
+Her işletim sisteminde, [Bun](https://bun.sh) ile:
 
 ```bash
 bun install -g @gloom-sh/terminal
 ```
 
-`npm install -g @gloom-sh/terminal` da çalışır, ancak komut Bun üzerinde çalıştığı için önce [Bun](https://bun.sh) kurun.
-
-Ardından `gloom` komutunu çalıştırın (eski adı olan `gloomberb` de hâlâ çalışır, Windows PowerShell kurulumu dışında). Apple Silicon üzerinde betik, masaüstü uygulaması Gloom.app'i de kurar. Homebrew, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda](docs/installation.md) yer almaktadır.
-
-Grafikler Ghostty, Kitty ve WezTerm gibi Kitty uyumlu terminallerde görsel olarak, diğerlerinde ise metin olarak çizilir.
+Ardından `gloom` komutunu çalıştırın. Apple Silicon üzerinde betik, masaüstü uygulamasını da kurar. Homebrew, npm, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda (İngilizce)](docs/installation.md) yer alır.
 
 ## Başlangıç
 
-Komut çubuğunu açmak için `Ctrl+P`, hisse senedi kodu aramak için `` ` `` tuşuna basın. `HELP` tüm komutları ve kısayolları listeler; bunları [işlev kataloğunda](https://gloom.sh/docs/functions) da bulabilirsiniz.
+`Ctrl+P` tuşlarına basın ve bir işlev yazın:
 
-Terminalde `gloom quote AAPL` komutu AAPL fiyatını gösterir; betiklerde kullanmak için `--json` ekleyin. [Kullanıcı kılavuzu](docs/usage.md) grafikleri, kısayolları, komut satırı arayüzünü ve aracı kurum hesaplarınızı SnapTrade ile bağlamayı anlatır.
+| Yazın | Görün |
+|---|---|
+| `DES AAPL` | Şirkete genel bakış |
+| `GP NVDA` | Fiyat grafiği |
+| `FA MSFT` | Finansal tablolar |
+| `OMON SPY` | Opsiyon zinciri |
+| `ERN` | Bilanço takvimi |
+| `MOST` | Günün en çok hareket edenleri |
+| `ALRT` | Alarmlar |
+| `HELP` | Tüm komutlar ve kısayollar |
+
+[İşlev kataloğunda (İngilizce)](https://gloom.sh/docs/functions) 100'den fazlası daha var. [Kullanıcı kılavuzu (İngilizce)](docs/usage.md) kısayolları, düzenleri, portföyleri ve aracı kurumları anlatır.
+
+| `HM` piyasa ısı haritası | `OVDV NVDA` volatilite yüzeyi |
+|---|---|
+| <img src="docs/assets/heatmap.webp" alt="Sektöre göre ABD hisselerinin ısı haritası; yeşil yükseliş, kırmızı düşüş." width="420" /> | <img src="docs/assets/volatility-surface.webp" alt="NVDA için vade ve deltaya göre üç boyutlu zımni volatilite yüzeyi." width="420" /> |
+
+## Terminalde
+
+<img src="docs/assets/gloom-terminal.webp" alt="Terminalde Gloom: NVDA grafiği, getiri eğrileri, opsiyon zinciri, en çok hareket edenler ve dünya endeksleri." width="840" />
+
+Grafikler Ghostty, Kitty ve WezTerm gibi Kitty grafiklerini destekleyen terminallerde net görseller olarak, diğerlerinde metin olarak çizilir.
+
+İşlevler kabuktan da çalışır. Betikler için `--json` veya `--csv` ekleyin:
+
+```bash
+gloom quote AAPL
+gloom fn FA MSFT --json
+```
 
 ## Veri ve gizlilik
 
-Ücretsiz piyasa verileri gecikmelidir: fiyatlar 15 dakika, haberler 12 saat. Plus ve Pro gerçek zamanlı veri ekler. Piyasa verileri ve Ask Gloom, açık kaynak olmayan barındırılan bir hizmet olan [Gloom Cloud](https://gloom.sh/cloud) üzerinden sağlanır; uygulamanın kendisi MIT lisanslıdır. Bkz. [neler açık kaynak, neler değil](docs/open-source.md).
-
-Çökme raporları ve kullanım sayımları kapatılabilir: [neler gönderilir](docs/telemetry.md).
+- **Ücretsiz veriler gecikmelidir:** fiyatlar 15 dakika, haberler 12 saat. Ücretli planlar gerçek zamanlıdır.
+- **Uygulama MIT lisanslıdır, veri hizmeti açık kaynak değildir:** piyasa verileri ve Ask Gloom, barındırılan [Gloom Cloud](https://gloom.sh/cloud) hizmetinden gelir. [Kapatıp (İngilizce)](docs/market-data-plugins.md#running-without-gloom-cloud) kendi verinizi kullanabilirsiniz.
+- **Çökme raporları ve kullanım sayımları** varsayılan olarak açıktır. [Neler gönderildiğine ve nasıl kapatılacağına (İngilizce)](docs/telemetry.md) bakın.
 
 ## Eklentiler ve katkıda bulunma
 
-Eklentiler yeni paneller, veri kaynakları, aracı kurumlar ve komutlar ekler. GitHub'dan bir eklentiyi `gloom install gloom-sh/gloom-tv` ile kurabilir veya [eklenti kılavuzu](PLUGINS.md#your-first-pane) ile kendinizinkini oluşturabilirsiniz. Gloom'un kendisi üzerinde çalışmak için `git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` ile klonlayın ve [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyun.
+Eklentiler panel, veri kaynağı, aracı kurum ve komut ekler. `gloom install gloom-sh/gloom-tv` ile birini kurun veya birkaç dakikada [ilk panelinizi yazın (İngilizce)](PLUGINS.md#your-first-pane).
 
-[MIT lisanslıdır](LICENSE). [OpenTUI](https://opentui.com/) ile oluşturulmuştur. [Gloom'a Sponsor Olun](https://gloom.sh/sponsor).
+Gloom'un kendisi üzerinde çalışmak için [CONTRIBUTING.md (İngilizce)](CONTRIBUTING.md) dosyasını okuyun.
+
+[MIT lisanslıdır](LICENSE). [OpenTUI](https://opentui.com/) ile oluşturulmuştur. [Gloom'a sponsor olun](https://gloom.sh/sponsor).

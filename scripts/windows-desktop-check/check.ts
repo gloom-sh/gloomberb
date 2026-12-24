@@ -25,7 +25,11 @@ import type { CheckResult, CheckRun, CheckStatus } from "./results";
  * inside (the page's layout over the DevTools port CEF opens on Windows).
  *
  *   bun scripts/windows-desktop-check/check.ts install --installer <GloomSetup.exe> --dir <install dir>
- *   bun scripts/windows-desktop-check/check.ts run --app <install dir> --out <dir> [--label <name>] [--only <text>]
+ *   bun scripts/windows-desktop-check/check.ts run --app <install dir> --out <dir> [--label <name>] [--only <text>] [--scale <percent> --scales <percent,...>]
+ *
+ * With --scales, the display scales checked side by side, and --scale, this
+ * run's own, the steps that come out the same at every scale (ONCE_STEPS) run
+ * at one of them each.
  *
  * `run` writes results.json and the pictures under --out; report.ts turns
  * one or more runs into a summary. Windows only.
@@ -229,7 +233,7 @@ async function ports(app: string, out: string, label: string): Promise<void> {
 // --- Profile ---------------------------------------------------------------
 
 /**
- * The first-run layout (a list, chat, research and trending, docked in two
+ * The first-run layout (a list, chat, research and indices, docked in two
  * columns), plus a floating watchlist and a research pane popped out to its
  * own window.
  */
@@ -247,7 +251,7 @@ function seedLayout(detached: Frame) {
       second: {
         kind: "split", axis: "vertical", ratio: 0.72,
         first: { kind: "pane", instanceId: "ticker-research:spy" },
-        second: { kind: "pane", instanceId: "attention-trending:home" },
+        second: { kind: "pane", instanceId: "world-indices:home" },
       },
     },
     instances: [
@@ -257,7 +261,7 @@ function seedLayout(detached: Frame) {
         instanceId: "ticker-research:spy", paneId: "ticker-research",
         settings: { hideTabs: false, lockedTabId: "overview" }, binding: { kind: "fixed", symbol: "SPY" },
       },
-      { instanceId: "attention-trending:home", paneId: "attention-trending", binding: { kind: "none" } },
+      { instanceId: "world-indices:home", paneId: "world-indices", binding: { kind: "none" } },
       {
         instanceId: "portfolio-list:watchlist", paneId: "portfolio-list", title: "Floating Watchlist",
         params: { collectionId: "watchlist" }, binding: { kind: "none" },
@@ -922,6 +926,17 @@ const MAXIMIZE_ROUNDS = 4;
 const SIGN_UP = { email: "windows.check@example.invalid", password: "windowscheck1" };
 const ACCOUNT_STEPS = ["account-keyboard", "account-sign-up-mouse", "account-sign-up-enter"];
 /**
+ * Steps on the app's programs, its restarts and what the keyboard sends, which
+ * a display scale does not change. Each list goes to one of the scales checked
+ * side by side, about equally long. The mouse signs up at the last, largest
+ * one, where the form has the least room.
+ */
+const ONCE_STEPS = [
+  ["program-details", "reopen-right-away", "restart-itself"],
+  ["account-keyboard", "account-sign-up-enter"],
+  ["account-sign-up-mouse"],
+];
+/**
  * The sign-up step made to fail, to show that it can. Each runs only when --only names it, and its result has to
  * be a failure: the press reaches the page and does nothing, or the page's requests do not end at the stand-in.
  */
@@ -950,7 +965,8 @@ class Run {
   /** Windows reported with a native title bar, by launch and window, until it goes. */
   captionsSeen = new Set<string>();
 
-  constructor(readonly app: string, readonly out: string, readonly only: string | undefined) {
+  /** `elsewhere`: steps another run beside this one takes. */
+  constructor(readonly app: string, readonly out: string, readonly only: string | undefined, readonly elsewhere: ReadonlySet<string> = new Set()) {
     this.shots = new Shots(join(out, "shots"));
   }
 
@@ -961,6 +977,7 @@ class Run {
   }
 
   async step(id: string, title: string, body: (shots: string[]) => Promise<{ status: CheckStatus; detail: string; data?: unknown }>): Promise<CheckStatus> {
+    if (this.elsewhere.has(id)) return "skip";
     if (this.only && !id.includes(this.only) && !title.toLowerCase().includes(this.only.toLowerCase())) return "skip";
     const started = Date.now();
     const shots: string[] = [];
@@ -2146,9 +2163,9 @@ class Run {
       await this.reset(main, this.baseRect);
       const before = new Set(this.appWindows().map((info) => info.hwnd));
       const layout = await layoutOf(main.page);
-      // The trending pane, or another docked one where a floating pane left
+      // The indices pane, or another docked one where a floating pane left
       // none of it to click: a click on whatever covers it focuses that instead.
-      const candidates = ["attention-trending:home", ...layout.panes.filter((entry) => !entry.floating).map((entry) => entry.id)];
+      const candidates = ["world-indices:home", ...layout.panes.filter((entry) => !entry.floating).map((entry) => entry.id)];
       let target: { id: string; point: { x: number; y: number } } | null = null;
       for (const id of new Set(candidates)) {
         const point = await evaluate<{ x: number; y: number } | null>(main.page.cdp, `window.__winCheck.panePoint(${JSON.stringify(id)})`, 3_000).catch(() => null);
@@ -2836,8 +2853,11 @@ class Run {
           (shots) => this.signUp(standIn, dead ? "dead-press" : "mouse", shots));
         return;
       }
-      await this.start(null);
-      await this.step("account-sign-up-mouse", "Account form: sign up with the mouse", (shots) => this.signUp(standIn, "mouse", shots));
+      if (!this.elsewhere.has("account-sign-up-mouse")) {
+        await this.start(null);
+        await this.step("account-sign-up-mouse", "Account form: sign up with the mouse", (shots) => this.signUp(standIn, "mouse", shots));
+      }
+      if (["account-keyboard", "account-sign-up-enter"].every((id) => this.elsewhere.has(id))) return;
       await this.start(null);
       await this.step("account-keyboard", "Account form: its field keeps the keyboard and its caret after a press on its buttons", (shots) => this.accountKeyboard(shots));
       await this.step("account-sign-up-enter", "Account form: sign up with Enter", (shots) => this.signUp(standIn, "enter", shots));
@@ -3025,6 +3045,15 @@ foreach ($button in $buttons) {
   return match ? { x: Number(match[1]), y: Number(match[2]) } : null;
 }
 
+/** The ONCE_STEPS another scale of --scales takes; none when only some steps are asked for. */
+function stepsElsewhere(): Set<string> {
+  const scales = option("scales")?.split(",").map((scale) => scale.trim()).filter(Boolean) ?? [];
+  if (!scales.length || option("only")) return new Set();
+  const own = scales.indexOf(required("scale"));
+  if (own < 0) throw new Error(`--scale ${option("scale")} is not one of --scales ${scales.join(",")}`);
+  return new Set(ONCE_STEPS.filter((_, index) => index % scales.length !== own).flat());
+}
+
 async function run(): Promise<void> {
   const app = resolve(required("app"));
   const out = resolve(required("out"));
@@ -3032,7 +3061,7 @@ async function run(): Promise<void> {
   await rm(out, { recursive: true, force: true });
   await mkdir(join(out, "shots"), { recursive: true });
   const display = win.primaryMonitor();
-  const runner = new Run(app, out, option("only"));
+  const runner = new Run(app, out, option("only"), stepsElsewhere());
   // The windows start from the same place for every step: the main window
   // on the left of the work area, the popped-out one clear of it on the
   // right. The main window sits well below the top: a popped-out window
@@ -3082,7 +3111,7 @@ async function run(): Promise<void> {
       await runner.newWindows();
       await runner.windowsComeBack();
     }
-    if (!runner.only || [...ACCOUNT_STEPS, ...ACCOUNT_CONTROLS].some((id) => id.includes(runner.only!))) await runner.accountSteps();
+    if (runner.only ? [...ACCOUNT_STEPS, ...ACCOUNT_CONTROLS].some((id) => id.includes(runner.only!)) : !ACCOUNT_STEPS.every((id) => runner.elsewhere.has(id))) await runner.accountSteps();
   } catch (error) {
     fatal = error instanceof Error ? error.stack ?? error.message : String(error);
     console.error(fatal);

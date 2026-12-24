@@ -449,8 +449,8 @@ describe("createAppRemoteController", () => {
   });
 
   test("the snapshot leaves out the schema, the guide and what panes loaded, and names where they are; /full keeps them", async () => {
-    const { controller, getState } = createRegistryHarness();
-    const paneId = getState().config.layout.instances[0]!.instanceId;
+    const { controller } = createRegistryHarness();
+    const paneId = "chat:main";
     await controller.handle({ type: "call", operation: "pane.setState", input: { paneId, patch: { stories: ["a", "b"] } } });
 
     const lean = await controller.handle({ type: "get", resource: "app://snapshot" });

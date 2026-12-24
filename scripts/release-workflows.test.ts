@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { terminalAssets } from "./release-assets";
 
 type Permissions = string | Record<string, string> | undefined;
 interface Step {
@@ -192,6 +194,38 @@ test("the jobs that publish download only the builds and check every file before
       expect(snapshotChecked).toBeLessThan(uploaded);
       expect(snapshotChecked).toBeLessThan(copied);
       for (const position of publishes) expect(copied).toBeLessThan(position);
+    }
+  }
+});
+
+// Installed updaters look for gloomberb-<os>-<arch>.gz and newer ones for gloom-* first. The copies carry names no
+// build attested, so they come after the check that refuses such a file, and before the checksums the installers need.
+test("the jobs that publish carry every terminal binary under both names, copied between the file checks and the checksums", () => {
+  const assets = terminalAssets(workflowText("build-release-assets"));
+  for (const [name, steps, upload] of [
+    ["release", release.jobs.release!.steps!, "upload"],
+    ["nightly", nightly.jobs.publish!.steps!, "draft"],
+  ] as const) {
+    const copies = steps.findIndex((step) => step.name === "Name the terminal binaries for Gloom as well");
+    const checked = steps.findLastIndex((step) => step.run?.startsWith("bun scripts/check-built-files.ts "));
+    const uploaded = steps.findIndex((step) => step.id === upload);
+    expect({ name, copyIf: steps[copies]?.if, order: checked < copies && copies < uploaded }).toEqual({ name, copyIf: undefined, order: true });
+    if (name === "release") {
+      const checksums = steps.findIndex((step) => step.run?.includes("sha256sum"));
+      expect(copies < checksums && checksums < uploaded).toBe(true);
+    }
+
+    const dist = mkdtempSync(join(tmpdir(), "gloom-release-names-"));
+    try {
+      for (const asset of assets) writeFileSync(join(dist, asset), asset);
+      writeFileSync(join(dist, "stable-win-x64-update.json"), "{}");
+      const result = Bun.spawnSync(["bash", "-e", "-c", steps[copies]!.run!], { cwd: dist, env: { PATH: process.env.PATH! }, timeout: 5_000 });
+      expect({ name, exitCode: result.exitCode }).toEqual({ name, exitCode: 0 });
+      const copied = assets.map((asset) => asset.replace(/^gloomberb-/, "gloom-"));
+      expect(readdirSync(dist).sort()).toEqual([...assets, ...copied, "stable-win-x64-update.json"].sort());
+      for (const [index, copy] of copied.entries()) expect(readFileSync(join(dist, copy), "utf8")).toBe(assets[index]!);
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
     }
   }
 });
