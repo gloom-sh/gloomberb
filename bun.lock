@@ -28,7 +28,7 @@
         "gloom-buildout": "github:gloom-sh/gloom-buildout#dee7f3062769ca7f1fa2c210313c7b4f890597d6",
         "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#bd18ca7800d5fd9d2adfbd6ec1a743df4cb128e0",
         "gloom-gov": "github:gloom-sh/gloom-gov#977caa4be29152a50cfb85b22cb60c12679bcd6b",
-        "gloom-growthepie": "github:gloom-sh/gloom-growthepie#8703c68f015add5d476893a858063572302133ca",
+        "gloom-growthepie": "github:gloom-sh/gloom-growthepie#33b31fb2414a12455d4ee1e9c5f31cd4a930eadd",
         "gloom-hackernews": "github:gloom-sh/gloom-hackernews#107f050297b1b2174ad93bd0a57a7296c8d0bf47",
         "gloom-map": "github:gloom-sh/gloom-map#20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
         "gloom-polls": "github:gloom-sh/gloom-polls#90a780e7576e9794227bfc2322c9299c0aa5ec60",
@@ -375,7 +375,7 @@
 
     "gloom-gov": ["gloom-gov@github:gloom-sh/gloom-gov#977caa4", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-gov-977caa4", "sha512-CP1rV7vWPv4cR/qSJ+XGTC2ykUPixiKOHywJ9TSQKqjRNwGTSSL3/i43vn51ZpyFrT9YxYlMEstUqFmYVK+EkA=="],
 
-    "gloom-growthepie": ["gloom-growthepie@github:gloom-sh/gloom-growthepie#8703c68", { "peerDependencies": { "gloomberb": ">=0.15.3", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-growthepie-8703c68", "sha512-OaPmYOoFoCC7QWu7v3t1uskatoI4J70Xk0+FeZ4l2rjd1wSuJ0PLzmFEApFlrLaQM9XKvyYn0k2GnyZJDymjwg=="],
+    "gloom-growthepie": ["gloom-growthepie@github:gloom-sh/gloom-growthepie#33b31fb", { "peerDependencies": { "gloomberb": ">=0.15.3", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-growthepie-33b31fb", "sha512-7aZ92VYDVqrA1oq1RPmu5yQWSQKoEcxrVBpLTXcfZZv2YaiYR6gmGXgoZ1tUeFh8uSjLWxszK+7ZYWQk12EUxQ=="],
 
     "gloom-hackernews": ["gloom-hackernews@github:gloom-sh/gloom-hackernews#107f050", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-hackernews-107f050", "sha512-i7r3hakpYvcTofcaehqDijrTZb3u0wd3f9TeGr+njMYMV0ERQe6t041OLPJZh24w5QcNUWwwas08IAxj3wOiOw=="],
 
