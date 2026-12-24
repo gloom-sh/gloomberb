@@ -8,6 +8,7 @@ import {
 import { isCloudOff } from "../api-client/cloud-switch";
 import { isOfficialPluginRepo } from "../plugins/reviewed-pins";
 import { listExternalPlugins } from "../plugins/external-runtime";
+import { getCurrentPluginTarget } from "../plugins/current-target";
 import type { PluginRegistry } from "../plugins/registry";
 import { TICKER_RESEARCH_PANE_ID, type TelemetryConfig } from "../types/config";
 import { VERSION } from "../version";
@@ -196,6 +197,38 @@ export function recordFunctionShown(fn: UsageFunction): void {
   } catch (error) {
     logFailure("telemetry-usage-counts", "Could not record a function shown at launch")(error);
   }
+}
+
+/** What an opening of the account form is counted for, under the names it is sent by. */
+const ACCOUNT_FORM_COUNTS = {
+  signup: "ACCOUNT-SIGNUP",
+  login: "ACCOUNT-LOGIN",
+  submit: "ACCOUNT-SUBMIT",
+  browser: "ACCOUNT-BROWSER",
+} as const;
+
+type AccountFormStep = keyof typeof ACCOUNT_FORM_COUNTS;
+
+/**
+ * Counts one opening of the account form: shown for sign-up or for log-in, a sign-up sent, the browser's
+ * way in opened. Each at most once an opening, by its fixed name alone. They go out with the function
+ * counts but are no functions, so they have a recorder of their own. An opening that automation started or
+ * took a step in counts nothing more. The browser app reports its account dialog itself. Never throws.
+ */
+export function countAccountFormOpening(automated = false): (step: AccountFormStep) => void {
+  const counted = new Set<AccountFormStep>();
+  return (step) => {
+    try {
+      automated ||= automationDepth > 0;
+      if (automated || counted.has(step) || getCurrentPluginTarget() === "web") return;
+      if (host && !host.isEnabled()) return;
+      counted.add(step);
+      count({ shortcut: ACCOUNT_FORM_COUNTS[step], externalPluginId: null }, "opened");
+      scheduleFlush();
+    } catch (error) {
+      logFailure("telemetry-usage-counts", "Could not record the account form")(error);
+    }
+  };
 }
 
 /** The install as its usage counts name it: the random install id, the surface and the OS. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
 import { recordResearchActivity } from "../../api-client/research-activity";
 import { apiClient } from "../../api-client";
+import { automationActive } from "../../telemetry/usage-counts";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
 import type { AppConfig, OnboardingProgress } from "../../types/config";
@@ -81,12 +82,15 @@ export function useOnboardingProgress({
   const [isFinishing, setIsFinishing] = useState(false);
   const progressSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const finishingRef = useRef(false);
+  /** Whether automation asked for the last step: the step shows once it is saved, when the press that asked is over. */
+  const automatedRef = useRef(false);
 
   const persistProgress = useCallback(async (
     patch: Partial<OnboardingProgress> & Pick<OnboardingProgress, "stage">,
     baseConfig?: AppConfig,
   ): Promise<AppConfig> => {
     if (finishingRef.current) return stateRef.current.config;
+    automatedRef.current = automationActive();
     setPersistenceError(null);
     const operation = progressSaveQueueRef.current
       .catch(() => {
@@ -126,7 +130,7 @@ export function useOnboardingProgress({
 
   return {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
-    persistProgress, saveProgressInBackground,
+    automatedRef, persistProgress, saveProgressInBackground,
   };
 }
 

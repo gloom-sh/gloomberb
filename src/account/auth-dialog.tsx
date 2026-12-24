@@ -20,6 +20,7 @@ import { ProviderSignIn, offersProviderSignIn, takeLogInDue } from "./provider-s
 import { markHeardFromDue } from "./heard-from";
 import { promptDeviceSignIn } from "./device-signin-dialog";
 import { getCurrentPluginTarget } from "../plugins/current-target";
+import { countAccountFormOpening } from "../telemetry/usage-counts";
 import { logFailure } from "../utils/log-failure";
 
 interface PlanPreview {
@@ -209,6 +210,9 @@ export function AuthDialogHost() {
       let submitted = false;
       let signedIn = false;
       const record = request.confirm ? undefined : createAuthDialogActivity(request.placement);
+      // The confirmation step alone is no opening of the form.
+      const countStep = request.confirm ? undefined : countAccountFormOpening();
+      countStep?.(initialMode);
       const onOpen = () => {
         if (opened) return;
         opened = true;
@@ -227,12 +231,16 @@ export function AuthDialogHost() {
               offer={request.offer}
               confirm={request.confirm}
               // Over the form, as the same request: cancelled, the form is still there.
-              onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => promptDeviceSignIn(dialog)}
+              onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => promptDeviceSignIn(dialog, countStep)}
               onCleanChange={setClean}
               onOpen={onOpen}
-              onModeChange={(nextMode) => { mode = nextMode; }}
+              onModeChange={(nextMode) => {
+                mode = nextMode;
+                countStep?.(nextMode);
+              }}
               onSubmit={(attemptedMode) => {
                 submitted = true;
+                if (attemptedMode === "signup") countStep?.("submit");
                 record?.("auth_dialog_submitted", attemptedMode);
               }}
               onRefused={(attemptedMode, error) => record?.("auth_dialog_refused", attemptedMode, error)}
