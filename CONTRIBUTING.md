@@ -55,7 +55,7 @@ Run these before pushing:
 bun run typecheck                # terminal, desktop, browser, Worker, scripts
 bun run knip                     # unused files, exports, and dependencies
 bun run check:floating-promises  # unhandled promises in src/
-bun test
+bun run test
 ```
 
 Area-specific checks (plugin manifests, UI tokens, web build, benchmarks) are listed in [docs/checks.md](docs/checks.md).

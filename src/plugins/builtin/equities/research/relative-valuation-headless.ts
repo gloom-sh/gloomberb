@@ -5,6 +5,7 @@ import { financialStatementBasisNote } from "../../../../utils/financial-stateme
 import type { HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneDefinition } from "../../../../types/headless";
 import { EXTENDED_SESSION_LABELS, type ExtendedSession } from "../../../../market-data/market/status";
 import { MISSING_VALUE, formatCompact, formatCurrency, formatLevelPercent, formatNumber, formatPercent, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { loadHeadlessFinancials, loadHeadlessSymbols } from "../../shared/headless-market-data";
 import { quoteFreshnessFields } from "../../shared/report-freshness";
 import { extendedPriceColumn, extendedPrintTimeColumn } from "../../shared/extended-print";
@@ -83,7 +84,7 @@ const rateGapText = (row: Record<string, unknown>, key: "fcfYield" | "revenueGro
 const VALUATION_COLUMNS: HeadlessPaneColumn[] = [
   // In the currency each peer's cap is in, which exports write in the header or beside the figure.
   { key: "marketCap", header: "Mkt Cap", align: "right", unitKey: "marketCapCurrency", unitColumn: true,
-    format: (value, row) => value == null ? gapText(row, "marketCap") : `${formatCompact(Number(value), { fixedDecimals: true })}${row.marketCapCurrency ? ` ${row.marketCapCurrency}` : ""}` },
+    format: (value, row) => value == null ? gapText(row, "marketCap") : `${formatCompact(Number(value), { fixedDecimals: true, locale: getLanguage() })}${row.marketCapCurrency ? ` ${row.marketCapCurrency}` : ""}` },
   ...([ ["trailingPE", "P/E"], ["forwardPE", "Fwd P/E"] ] as const).map(([key, header]) => {
     // The multiple as reported, else the comparable value itself, so an export reads the column as one of figures.
     const multipleOf = (value: unknown, row: Record<string, unknown>) => {

@@ -9,10 +9,11 @@ import { readCatalog, shardOf } from "./web-app";
 /**
  * Resolves which UI tokens views a pull request can affect so CI can skip
  * unchanged areas or audit only the affected built-in functions on a single
- * runner, while failing closed to the full two-shard sweep whenever shared UI,
- * shell, theme, CSS, workflow, dependency, or unknown files change.
+ * runner, while failing closed to the full sweep whenever shared UI, shell,
+ * theme, CSS, workflow, dependency, or unknown files change.
  *
  *   bun run scripts/pane-chrome/ui-tokens-scope.ts --base <git ref>
+ *   bun run scripts/pane-chrome/ui-tokens-scope.ts --mode full|record    main's runs, whatever changed
  */
 
 const NON_UI_PATTERNS: readonly RegExp[] = [
@@ -61,9 +62,16 @@ const SHELL_VIEWS_BY_BUILTIN_DIR: Readonly<Record<string, readonly string[]>> = 
 
 const shellViewIds = new Set<string>(SHELL_VIEW_IDS);
 
-/** Above this token count, running the two parallel shards is preferable to one scoped runner. */
+/** Above this token count, the full sweep's parallel jobs are preferable to one scoped runner. */
 const MAX_SCOPED_TOKENS = 24;
+/** The data snapshot is kept in two halves, by a hash of each function's token. */
 const SHARD_COUNT = 2;
+/**
+ * The full sweep's jobs: four for the web, two for the terminal. A web shard s
+ * of 4 only holds functions of the snapshot's half s % 2, so each job reads one half.
+ */
+const WEB_SHARDS = 4;
+const TERMINAL_SHARDS = 2;
 const RELATIVE_IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)["'](\.[^"']+)["']/g;
 const DYNAMIC_PANE_RE = /registerPane(?:Template)?\s*\([\s\S]{0,400}?\b(?:id|paneId)\s*:\s*["']([a-z0-9-]+)["']/g;
 const BUILTIN_FILE_RE = /^src\/plugins\/builtin\/(.+)$/;
@@ -97,9 +105,35 @@ export interface UiTokensScopeResult {
   only: string[];
   /** 1-based replay snapshot shards needed (`[1]`, `[2]`, `[1, 2]`, or `[]`). */
   replayShards: number[];
-  /** 1-based matrix shards to launch (`[1]` for scoped, `[1, 2]` for full, `[]` for skip). */
-  matrixShards: number[];
   reason: string;
+}
+
+/** One job of the workflow: which sweeps it runs, on which shard (`i/n`; every function for a scoped run), from which halves of the snapshot. */
+export interface SweepJob {
+  name: string;
+  web: boolean;
+  terminal: boolean;
+  shard: string;
+  replay: string;
+}
+
+/**
+ * The jobs a run launches. Recording, main reads live: the web and the
+ * terminal then run one after the other, since both add to the same half of
+ * the snapshot.
+ */
+export function sweepJobs(mode: UiTokensScopeResult["mode"] | "record", replayShards: readonly number[] = []): SweepJob[] {
+  if (mode === "skip") return [];
+  if (mode === "scoped") return [{ name: "scoped", web: true, terminal: true, shard: "", replay: replayShards.join(",") }];
+  const job = (sweep: "web" | "terminal" | "record", index: number, count: number): SweepJob => ({
+    name: `${sweep} ${index + 1} of ${count}`,
+    web: sweep !== "terminal",
+    terminal: sweep !== "web",
+    shard: `${index}/${count}`,
+    replay: String(index % SHARD_COUNT + 1),
+  });
+  const jobs = (sweep: "web" | "terminal" | "record", count: number) => Array.from({ length: count }, (_, index) => job(sweep, index, count));
+  return mode === "record" ? jobs("record", SHARD_COUNT) : [...jobs("web", WEB_SHARDS), ...jobs("terminal", TERMINAL_SHARDS)];
 }
 
 export function isNonUiFile(file: string): boolean {
@@ -243,7 +277,6 @@ function fullResult(reason: string): UiTokensScopeResult {
     mode: "full",
     only: [],
     replayShards: [1, 2],
-    matrixShards: [1, 2],
     reason,
   };
 }
@@ -264,7 +297,6 @@ export function resolveUiTokensScope(
       mode: "skip",
       only: [],
       replayShards: [],
-      matrixShards: [],
       reason: `All ${files.length} changed files are outside the UI checks' scope; skipping UI tokens and terminal reach.`,
     };
   }
@@ -329,7 +361,7 @@ export function resolveUiTokensScope(
     return fullResult(`No catalog tokens resolved for built-in directories (${[...affectedDirs].sort().join(", ")}); running full UI tokens sweep.`);
   }
   if (tokens.size > MAX_SCOPED_TOKENS) {
-    return fullResult(`Change affects ${tokens.size} tokens (over ${MAX_SCOPED_TOKENS}); running full 2-shard UI tokens sweep.`);
+    return fullResult(`Change affects ${tokens.size} tokens (over ${MAX_SCOPED_TOKENS}); running full UI tokens sweep.`);
   }
 
   const only = [...tokens].sort();
@@ -339,7 +371,6 @@ export function resolveUiTokensScope(
     mode: "scoped",
     only,
     replayShards,
-    matrixShards: [1],
     reason: `Scoped UI tokens to ${only.length} target(s) (${only.join(",")}) from ${[...affectedDirs].sort().join(", ")} using replay shard(s) ${replayShards.join(",")}.`,
   };
 }
@@ -357,21 +388,24 @@ async function main(): Promise<void> {
   const root = resolve(takeOption(args, "--root") ?? join(import.meta.dir, "../.."));
   const filesArg = takeOption(args, "--files");
   const base = takeOption(args, "--base");
-  if (!filesArg && !base) {
-    throw new Error("Usage: ui-tokens-scope.ts --base <git ref> [--root <checkout>] | --files <a,b>");
+  const forced = takeOption(args, "--mode");
+  if (forced !== undefined && forced !== "full" && forced !== "record") throw new Error(`--mode takes full or record, not ${forced}`);
+  if (!forced && !filesArg && !base) {
+    throw new Error("Usage: ui-tokens-scope.ts --base <git ref> [--root <checkout>] | --files <a,b> | --mode full|record");
   }
-  const changedFiles = filesArg !== undefined
+  const changedFiles = forced ? [] : filesArg !== undefined
     ? filesArg.split(",").filter(Boolean)
     : readChangedFiles(root, base!);
 
   let result: UiTokensScopeResult;
-  if (changedFiles.length > 0 && changedFiles.every((file) => isNonUiFile(normalizePosix(file)))) {
+  if (forced) {
+    result = fullResult(forced === "record" ? "No data snapshot this week: recording one, then checking from it." : "Running full UI tokens sweep.");
+  } else if (changedFiles.length > 0 && changedFiles.every((file) => isNonUiFile(normalizePosix(file)))) {
     result = {
       relevant: false,
       mode: "skip",
       only: [],
       replayShards: [],
-      matrixShards: [],
       reason: `All ${changedFiles.length} changed files are outside the UI checks' scope; skipping UI tokens and terminal reach.`,
     };
   } else {
@@ -382,13 +416,13 @@ async function main(): Promise<void> {
 
   console.log(result.reason);
   if (process.env.GITHUB_OUTPUT) {
-    const matrixJson = JSON.stringify(result.matrixShards.length > 0 ? result.matrixShards : [1]);
+    const jobs = sweepJobs(forced === "record" ? "record" : result.mode, result.replayShards);
     const outputs = [
       `relevant=${result.relevant}`,
-      `mode=${result.mode}`,
+      `record=${forced === "record"}`,
       `only=${result.only.join(",")}`,
-      `replay_shards=${result.replayShards.join(",")}`,
-      `matrix_shards=${matrixJson}`,
+      // A matrix with no entries is an error even on a job that is skipped.
+      `jobs=${JSON.stringify(jobs.length > 0 ? jobs : [{ name: "none" }])}`,
     ].join("\n");
     await appendFile(process.env.GITHUB_OUTPUT, `${outputs}\n`);
   }

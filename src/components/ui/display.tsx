@@ -12,6 +12,7 @@ import { usePaneLinkTarget } from "./external-link";
 import { ICON_GLYPHS, Icon, type IconName } from "./icon";
 import { titleCase } from "./header-case";
 import { statToneColor, type StatTone } from "./stat-grid";
+import { formatDaysInText } from "../../utils/day-format";
 
 export { BulletList, FigureList, Prose, READING_WIDTH } from "./prose";
 export type { BulletListProps, FigureListItem, FigureListProps, ProseProps } from "./prose";
@@ -122,8 +123,10 @@ export function ClippedText({ text, width, fg, attributes, flex = "0 1 auto", le
 }
 
 /** Aligned labels and values; a bounded row reserves room for an optional detail. */
-export function KeyValueRow(props: KeyValueRowProps) {
+export function KeyValueRow(given: KeyValueRowProps) {
   const { nativePaneChrome } = useUiCapabilities();
+  // An ISO day is written day first, as every date in a pane.
+  const props = { ...given, value: formatDaysInText(given.value), detail: given.detail && formatDaysInText(given.detail) };
   return nativePaneChrome ? <NativeKeyValueRow {...props} /> : <TerminalKeyValueRow {...props} />;
 }
 

@@ -614,7 +614,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       }
       case "forecast": {
         const cell = econFigureCell("forecast", ev, now, events);
-        return upcoming && ev.forecast ? { ...cell, color: blendHex(colors.positive, colors.textBright, 0.6) } : cell;
+        return upcoming && ev.forecast ? { ...cell, color: colors.textBright } : cell;
       }
       case "release":
       case "actual":

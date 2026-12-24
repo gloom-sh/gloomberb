@@ -3,7 +3,7 @@
  * the backend) or on this device through an installed adapter.
  */
 import { t, tf } from "../i18n";
-import type { BrokerAdapter } from "../types/broker";
+import type { BrokerAdapter, BrokerConfigFieldOption } from "../types/broker";
 import type { SignedInBroker } from "./signed-in/client";
 import { SIGNED_IN_BROKER_TYPE } from "./signed-in/profile";
 
@@ -63,6 +63,28 @@ export function brokerDirectorySummary(entry: BrokerDirectoryEntry): string {
   const described = entry.methods.find((method) => method.kind === "signed-in")?.broker.description?.trim();
   const summary = brokerMethodSummary(entry);
   return described ? `${summary} · ${described}` : summary;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** The adapter's way to connect through the broker's end-of-day Flex statement, as it declares it. */
+export function brokerFlexMode(adapter: BrokerAdapter): BrokerConfigFieldOption | undefined {
+  return adapter.configSchema.find((field) => field.key === "connectionMode")?.options?.find((option) => option.value === "flex");
+}
+
+/**
+ * What connecting this way costs, in a few words beside its label, for a broker that ends each sign-in
+ * on a clock: that, or a statement read once a day. Null where the sign-in lasts, as nothing sets the
+ * two apart then, and where the backend does not say.
+ */
+export function brokerMethodTradeoff(entry: BrokerDirectoryEntry, method: BrokerMethod): string | null {
+  const signIn = entry.methods.find((candidate) => candidate.kind === "signed-in");
+  const days = Math.round((signIn?.broker.signInLifetimeMs ?? 0) / DAY_MS);
+  if (days < 2) return null;
+  if (method.kind === "signed-in") return tf("Ends every {count} days", { count: days });
+  // Named, since the adapter may connect in other ways that this does not describe.
+  const flex = brokerFlexMode(method.adapter);
+  return flex ? tf("{mode}: daily data while its token lasts", { mode: t(flex.label) }) : null;
 }
 
 export function brokerMethodLabel(entry: BrokerDirectoryEntry, method: BrokerMethod): string {

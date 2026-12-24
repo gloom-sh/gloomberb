@@ -2,11 +2,13 @@ import type { DataTableCell } from "../../../../components";
 import { withCompanyLogo } from "../../../../components/company-logo";
 import { getTableWidth } from "../../../../components/ui/table-layout";
 import { TextAttributes } from "../../../../ui";
+import { getLanguage } from "../../../../i18n";
 import { colors, priceColor } from "../../../../theme/colors";
 import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
 import { extendedSessionStateLabel, type ExtendedSession } from "../../../../market-data/market/status";
 import type { MarketMoverColumn, MarketMoverRow } from "./model";
 import { fiftyTwoWeekPositionPercent, formatMoverPrice, moverExtendedMove, moverReferencePrice } from "./model";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 export function formatVolRatio(ratio: number | null): string {
   if (ratio == null || !Number.isFinite(ratio) || ratio < 0) return MISSING_VALUE;
@@ -86,6 +88,7 @@ export function renderMarketMoverCell(
     case "symbol":
       return {
         text: row.symbol,
+        listing: publicTickerKey(row.symbol, row.exchange),
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
@@ -110,7 +113,7 @@ export function renderMarketMoverCell(
       };
     }
     case "volume":
-      return { text: formatCompact(row.volume ?? undefined, { fixedDecimals: true }), value: row.volume, color: colors.textDim };
+      return { text: formatCompact(row.volume ?? undefined, { fixedDecimals: true, locale: getLanguage() }), value: row.volume, color: colors.textDim };
     case "volumeRatio":
       return {
         text: formatVolRatio(row.volumeRatio),
@@ -125,13 +128,13 @@ export function renderMarketMoverCell(
       };
     case "marketCap":
       return {
-        text: row.marketCap != null ? formatCompact(row.marketCap, { fixedDecimals: true }) : MISSING_VALUE,
+        text: row.marketCap != null ? formatCompact(row.marketCap, { fixedDecimals: true, locale: getLanguage() }) : MISSING_VALUE,
         value: row.marketCap,
         color: colors.textDim,
       };
     case "floatShares":
       return {
-        text: row.floatShares != null ? formatCompact(row.floatShares, { fixedDecimals: true }) : MISSING_VALUE,
+        text: row.floatShares != null ? formatCompact(row.floatShares, { fixedDecimals: true, locale: getLanguage() }) : MISSING_VALUE,
         value: row.floatShares ?? null,
         color: colors.textDim,
       };

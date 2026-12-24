@@ -228,7 +228,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
         getExportMetadata={() => [["as of", data.curve.date], ["source", data.curve.source === "fred" ? "FRED" : "Cboe"], ["units", "volatility points"], ["warnings", ...notices]]}
         renderCell={(row, column) => {
           if (column.id === "tenor") return { text: row.tenor, color: row.value == null ? colors.textMuted : colors.text };
-          if (column.id === "value") return { text: number(row.value), color: row.value == null ? colors.textMuted : colors.warning };
+          if (column.id === "value") return { text: number(row.value), color: row.value == null ? colors.textMuted : colors.textBright };
           const change = column.id === "change1w" ? row.change1w : row.change1m;
           // Up and down colors, as on every board; the board's 1Y percentile says whether vol is high.
           return { text: number(change, true), color: change == null ? colors.textMuted : signColor(change) };

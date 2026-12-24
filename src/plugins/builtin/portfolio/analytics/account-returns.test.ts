@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { BrokerPortfolioPerformance } from "../../../../types/trading";
 import { accountDailyReturns, annualizedVolatility, maxDrawdown } from "./account-returns";
 import { brokerPerformanceEvidence } from "./risk-evidence";
+import { buildAnalyticsSummaryRows } from "./pane-model";
+import { colors } from "../../../../theme/colors";
 
 function performance(overrides: Partial<BrokerPortfolioPerformance> = {}): BrokerPortfolioPerformance {
   // Twelve trading days, 1% up then 2% down alternating, with a deposit on day 5.
@@ -27,6 +29,50 @@ function performance(overrides: Partial<BrokerPortfolioPerformance> = {}): Broke
     ...overrides,
   };
 }
+
+const portfolioStats = {
+  totalMktValue: 100,
+  dailyPnl: 0.4,
+  dailyPnlPct: 0.4,
+  totalCostBasis: 100,
+  hasPositions: true,
+  unrealizedPnl: -0.4,
+  unrealizedPnlPct: -0.4,
+  avgWatchlistChange: 0,
+  watchlistCount: 0,
+};
+
+test("broker returns use the sign and color of the displayed percent", () => {
+  const cases = [
+    [-0.00004, "0.00%", colors.neutral],
+    [0, "0.00%", colors.neutral],
+    [0.00004, "0.00%", colors.neutral],
+    [-0.00006, "-0.01%", colors.negative],
+    [0.00006, "+0.01%", colors.positive],
+  ] as const;
+  for (const [cumulativeReturn, value, color] of cases) {
+    const rows = buildAnalyticsSummaryRows({
+      accountState: null, activePortfolio: null, portfolioStats,
+      brokerPerformance: performance({ points: [{ date: "2026-09-11", cumulativeReturn }] }),
+    });
+    expect(rows.find(({ id }) => id === "historical-return"), String(cumulativeReturn)).toMatchObject({ value, color });
+  }
+});
+
+test("analytics P&L uses the currency's displayed minor units", () => {
+  const yenRows = buildAnalyticsSummaryRows({
+    accountState: null, activePortfolio: null, brokerPerformance: null, portfolioStats, currency: "JPY",
+  });
+  for (const id of ["day-pnl", "pnl"]) {
+    expect(yenRows.find((row) => row.id === id)).toMatchObject({ value: "¥0", color: colors.neutral });
+  }
+  const dinarRows = buildAnalyticsSummaryRows({
+    accountState: null, activePortfolio: null, brokerPerformance: null,
+    portfolioStats: { ...portfolioStats, dailyPnl: 0.0004, unrealizedPnl: -0.001 }, currency: "KWD",
+  });
+  expect(dinarRows.find(({ id }) => id === "day-pnl")).toMatchObject({ color: colors.neutral });
+  expect(dinarRows.find(({ id }) => id === "pnl")).toMatchObject({ color: colors.negative });
+});
 
 describe("accountDailyReturns", () => {
   test("rebuilds daily returns from cumulative TWR when no daily figure is given", () => {

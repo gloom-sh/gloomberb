@@ -35,6 +35,7 @@ export const subscribeHeardFromDue = listeners.subscribe;
 export type HeardFromChoice = { answer: HeardFromAnswer; note?: string } | null;
 
 export interface HeardFromQuestionDeps {
+  isCurrent(): boolean;
   getState(): Promise<HeardFromState>;
   reportShown(): Promise<void>;
   answer(answer: HeardFromAnswer, note?: string): Promise<void>;
@@ -51,19 +52,20 @@ export async function runHeardFromQuestion(deps: HeardFromQuestionDeps): Promise
   try {
     state = await deps.getState();
   } catch (error) {
+    if (!deps.isCurrent()) return "not-asked";
     logFailure("heard-from", "Reading whether to ask failed")(error);
     return "not-asked";
   }
-  if (!state.ask) return "not-asked";
+  if (!state.ask || !deps.isCurrent()) return "not-asked";
   let reported = false;
   const shown = () => {
-    if (reported) return;
+    if (reported || !deps.isCurrent()) return;
     reported = true;
     deps.reportShown().catch(logFailure("heard-from", "Reporting the question shown failed"));
   };
   let kept: HeardFromAnswer | null = null;
   const picked = (answer: HeardFromAnswer) => {
-    if (kept) return;
+    if (kept || !deps.isCurrent()) return;
     kept = answer;
     deps.answer(answer).catch(logFailure("heard-from", "Saving the answer failed"));
   };
@@ -74,6 +76,7 @@ export async function runHeardFromQuestion(deps: HeardFromQuestionDeps): Promise
     logFailure("heard-from", "Showing the question failed")(error);
     return kept ? "answered" : "not-asked";
   }
+  if (!deps.isCurrent()) return "not-asked";
   if (kept) {
     if (choice?.answer === kept && choice.note) {
       deps.answer(kept, choice.note).catch(logFailure("heard-from", "Saving the note failed"));

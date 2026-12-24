@@ -1,3 +1,5 @@
+import { CloudOffError, isBlockedCloudUrl } from "../api-client/cloud-switch";
+
 export type HttpFetchTransport = (url: string, init?: RequestInit) => Promise<Response>;
 
 export interface HttpFetchTransportOptions {
@@ -22,5 +24,6 @@ export function isHttpFetchStreaming(): boolean {
 }
 
 export function httpFetch(url: string, init?: RequestInit): Promise<Response> {
+  if (isBlockedCloudUrl(url)) return Promise.reject(new CloudOffError());
   return (httpFetchTransport ?? globalThis.fetch)(url, init);
 }

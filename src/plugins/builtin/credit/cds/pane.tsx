@@ -34,6 +34,7 @@ import {
   loadCdsActivity,
   loadCdsSpreadHistory,
   loadCdsSpreadLevels,
+  loadEntityCdsActivity,
   type CdsActivityLoader,
   type CdsSpreadHistory,
   type CdsSpreadHistoryLoader,
@@ -85,6 +86,7 @@ import {
   type TradeColumnId,
   type TradeSortPreference,
 } from "./model";
+import { usePaneInstance } from "../../../../state/app/context";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 
 function renderIssuerCell(
@@ -314,6 +316,8 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
 }
 
 interface CdsPaneProps extends PaneProps {
+  /** The one reference entity to show, already resolved for the pane's ticker (Ticker Research). */
+  entity?: string;
   /** Injected by tests so the pane renders without the cloud backend. */
   loadActivity?: CdsActivityLoader;
   loadHistory?: CdsSpreadHistoryLoader;
@@ -336,12 +340,16 @@ export function CdsPane({
   focused,
   width,
   height,
-  loadActivity = loadCdsActivity,
+  entity: givenEntity,
+  loadActivity,
   loadHistory = loadCdsSpreadHistory,
   loadLevels = loadCdsSpreadLevels,
 }: CdsPaneProps) {
   const { symbol, ticker } = usePaneTickerIdentity();
-  const issuerQuery = useMemo(() => resolveIssuerQuery(symbol, ticker), [symbol, ticker]);
+  const params = usePaneInstance()?.params;
+  // The entity a signal measured holds only while the pane stays on the ticker it was opened for.
+  const entity = givenEntity ?? (params?.cdsEntityOf === symbol ? params?.cdsEntity : undefined);
+  const issuerQuery = useMemo(() => entity ?? resolveIssuerQuery(symbol, ticker), [entity, symbol, ticker]);
   const scope = useCloudDisplayScope();
 
   // `CDS --sort 1m` (and its shot) opens the list on that order; the headers re-sort it from there, and a reload keeps theirs.
@@ -358,7 +366,10 @@ export function CdsPane({
   const loadActivityRef = useRef(loadActivity);
   loadActivityRef.current = loadActivity;
 
-  const request = useCallback(() => loadActivityRef.current(issuerQuery), [issuerQuery]);
+  const request = useCallback(
+    () => loadActivityRef.current?.(issuerQuery) ?? (entity ? loadEntityCdsActivity(entity) : loadCdsActivity(issuerQuery)),
+    [entity, issuerQuery],
+  );
   const { data: activity, status, error, updatedAt: fetchedAt, load } = useAsyncResource(request, {
     savedCopy: scope !== null ? { key: ["cds-activity", scope, issuerQuery, symbol, ticker?.metadata.exchange] } : null,
   });
@@ -395,10 +406,10 @@ export function CdsPane({
   const resolvedEntity = history.data?.issuer ?? activity?.issuer ?? null;
   const visibleTrades = useMemo(() => sortTrades(
     issuerQuery
-      ? tradesForEntity(trades, resolvedEntity, Boolean(history.data?.issuer))
+      ? tradesForEntity(trades, resolvedEntity, !!entity || Boolean(history.data?.issuer))
       : selectedIssuerKey ? tradesForIssuer(trades, selectedIssuerKey) : [],
     tradeSort,
-  ), [history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
+  ), [entity, history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
   const spreadLine = history.data ?? NO_LINE;
   const spreadPoints = spreadLine.points;
   // The band holds its rows while the first history loads, so the trades do not jump.

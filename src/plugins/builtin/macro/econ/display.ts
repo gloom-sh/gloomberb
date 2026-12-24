@@ -84,7 +84,7 @@ export function releaseDay(date: Date, today?: Date): string {
 }
 
 export function releaseCountdown(ms: number): string {
-  if (getLanguage() !== "zh-CN") return formatCountdown(ms);
+  if (ms >= 86_400_000 || getLanguage() !== "zh-CN") return formatCountdown(ms);
   if (ms <= 60_000) return t("in <1m");
   const total = Math.floor(ms / 60_000);
   const hours = Math.floor(total / 60);

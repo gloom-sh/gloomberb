@@ -63,6 +63,7 @@ import { alertTarget, alertViewHints, priceRuleSubject, useOpenAlertTarget } fro
 import { useCloudSyncStatus } from "../../../../sync/react";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { apiClient } from "../../../../api-client";
+import { TableExample } from "../../../../components/ui/table-example";
 
 type AlertColumnId =
   | "status"
@@ -109,6 +110,11 @@ const ALERT_COLUMNS: AlertColumn[] = [
  */
 const ALERT_COLUMN_DROP_ORDER = ["created", "triggered", "session", "away"] as const;
 const alertRowListing = (alert: AlertRule) => alertListing({ symbol: alert.symbol, exchange: alert.exchange });
+/** Alerts as they look once set, under the empty list. */
+const ALERT_EXAMPLE = {
+  columns: [{ label: "Symbol", width: 8 }, { label: "Alert", width: 26 }, { label: "Status", width: 14 }],
+  rows: [["NVDA", "Price above $150.00", "Watching"], ["AAPL", "Moves 5% in a day", "Watching"], ["EURUSD", "Price below 1.0500", "Triggered"]],
+};
 const DETAIL_ROW = { labelWidth: 10, emphasis: false } as const;
 
 /** "AAPL above 400.00", "GBPUSD=X moves 0.50% from the previous close": the rule, which titles its detail. */
@@ -502,6 +508,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         return {
           // The listing as it was kept: 7203:JPX for Toyota in Tokyo, AAPL for a bare US symbol.
           text: alertListing({ symbol: alert.symbol, exchange: alert.exchange }),
+          listing: alertListing({ symbol: alert.symbol, exchange: alert.exchange }),
           color: colors.textBright,
           attributes: TextAttributes.BOLD,
         };
@@ -588,7 +595,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
           <Button label="Add alert" compact onPress={startAddAlert} />
           {/* A few names the user holds or watches, each opening Add alert's form on that listing. */}
           <AlertStarterButtons kind="price" />
-        </>} />
+        </>} example={<TableExample {...ALERT_EXAMPLE} />} />
       }
       showHorizontalScrollbar={showHorizontalScrollbar}
     />

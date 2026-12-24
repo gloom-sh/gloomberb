@@ -1,3 +1,15 @@
+/* One typeface on every system, so a Mac, a Windows PC and a browser show the same terminal. Geist Mono,
+   licensed under fonts/OFL.txt; its cell is the 0.6em the kit measures by. Scripts and symbols it lacks
+   fall back to the system's monospace. build-assets.ts writes these files into a page that inlines this sheet. */
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/geist-mono-latin-400.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/geist-mono-latin-700.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/geist-mono-latin-ext-400.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/geist-mono-latin-ext-700.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+/* A price that just moved: a wash in the direction's colour that fades to the element's own background. */
+@keyframes gloom-tick { from { background-color: var(--gloom-tick); } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes gloom-tick { from, to { background-color: var(--gloom-tick); } }
+}
 @keyframes gloom-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 html, body, #root { width: 100%; height: 100%; min-height: 100%; overflow: hidden; background: var(--gloom-bg, #272a34); }
 #root:focus { outline: none; }
@@ -31,10 +43,12 @@ body {
   --gloom-elevation: 0 12px 32px color-mix(in srgb, var(--gloom-bg) 48%, transparent);
   /* The app's type is monospace. A surface for reading (the Ask tab) sets its prose in
      --gloom-font-reading and puts every figure, label and pane inside it back in --gloom-font-mono. */
-  --gloom-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --gloom-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --gloom-font-reading: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
   margin: 0;
   font-family: var(--gloom-font-mono);
+  /* A cell holds one character: "!=" and "->" stay two. */
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: var(--cell-h);
   color: var(--gloom-text, #f2f2f2);
@@ -45,7 +59,8 @@ body {
      user-select in this file and in the host is written with both. */
   -webkit-user-select: none;
   user-select: none;
-  color-scheme: dark;
+  /* The browser's own parts (scrollbars, native menus) in the theme's light or dark. */
+  color-scheme: var(--gloom-color-scheme, dark);
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
 }
@@ -93,6 +108,14 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
 [data-gloom-role="data-table-row"]:not([data-selected="true"]):hover,
 [data-gloom-role="data-table-row"]:not([data-selected="true"]):hover > [data-gloom-role="data-table-cell"] {
   background-color: var(--gloom-hover-bg) !important;
+}
+/* One pane has the keyboard: its chosen row is the selection at full strength, with the accent at its
+   edge. Every other pane's is the quiet one (ui-tokens.ts, inactiveSelectionColour). */
+[data-gloom-role="data-table-row"][data-selected="true"] { box-shadow: inset 2px 0 0 var(--gloom-row-mark, var(--gloom-accent)); }
+[data-gloom-role="pane-window"][data-focused="false"] {
+  --gloom-selected: var(--gloom-selected-quiet);
+  --gloom-selected-text: var(--gloom-selected-quiet-text);
+  --gloom-row-mark: transparent;
 }
 [data-gloom-role="pane-window"] {
   background-clip: padding-box;
@@ -914,7 +937,7 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   width: 100%;
   padding: var(--gloom-space-md);
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--gloom-toast-accent) 54%, var(--gloom-control-border));
+  border: 1px solid var(--gloom-control-border);
   border-radius: var(--gloom-radius-lg);
   background: var(--gloom-surface-raised);
   color: var(--gloom-text);
@@ -923,10 +946,7 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
 }
 .gloom-toast[data-type="success"] { --gloom-toast-accent: var(--gloom-positive); }
 .gloom-toast[data-type="error"] { --gloom-toast-accent: var(--gloom-negative); }
-.gloom-toast[data-actionable="true"] {
-  cursor: pointer;
-  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), border-color 120ms ease, background-color 120ms ease;
-}
+.gloom-toast[data-actionable="true"] { cursor: pointer; }
 .gloom-toast[data-actionable="true"]:active { transform: scale(0.985); }
 .gloom-toast-indicator {
   grid-area: 1 / 1;
@@ -1007,8 +1027,8 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   padding: 0;
   box-shadow: var(--gloom-elevation);
 }
-/* Let the plan and the credentials share one column, even on a phone. */
-.gloom-dialog:has([data-gloom-role="plan-offer"]) {
+/* One column for the account form, with a plan over it or not, even on a phone. */
+.gloom-dialog:has([data-gloom-role="plan-offer"], [data-gloom-role="account-form"]) {
   width: min(calc(45 * var(--cell-w)), 100vw - 2 * var(--gloom-space-md));
   max-width: calc(100vw - 2 * var(--gloom-space-md));
 }
@@ -1029,6 +1049,52 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   background: var(--gloom-surface-raised);
   box-shadow: var(--gloom-elevation);
 }
+/* Motion marks what is new and rare: a notice slides in, a menu grows out of its button. What a hand does all
+   day (the command bar, tabs, rows, panes) changes at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .gloom-popover {
+    transition: opacity 110ms ease-out, transform 110ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { opacity: 0; transform: scale(0.97); }
+  }
+  .gloom-ticker-card {
+    transition: opacity 110ms ease-out;
+    @starting-style { opacity: 0; }
+  }
+  .gloom-toast {
+    transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { opacity: 0; transform: translateX(16px); }
+  }
+}
+/* The app's tooltip (tooltips.ts): what an element's title says. Over everything, and never in the way of the pointer. */
+.gloom-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: var(--gloom-space-xs) var(--gloom-space-sm);
+  border: 1px solid var(--gloom-control-border);
+  border-radius: var(--gloom-radius-md);
+  background: var(--gloom-surface-raised);
+  color: var(--gloom-text);
+  box-shadow: var(--gloom-elevation);
+  font-size: var(--gloom-type-ui);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+/* What a ticker says about itself where the pointer rests on it (ticker-hover-card.tsx). */
+.gloom-ticker-card {
+  position: fixed;
+  z-index: 2147483646;
+  padding: var(--gloom-space-sm) var(--gloom-space-md);
+  border: 1px solid var(--gloom-control-border);
+  border-radius: var(--gloom-radius-lg);
+  background: var(--gloom-surface-raised);
+  color: var(--gloom-text);
+  box-shadow: var(--gloom-elevation);
+  pointer-events: none;
+}
+html[data-gloom-screenshot="true"] :is(.gloom-tooltip, .gloom-ticker-card) { visibility: hidden; }
 /* Chart screenshot watermark: mounted by every chart, revealed together by
    html[data-gloom-screenshot] (pane capture, OS screenshot chords, CLI shots). */
 [data-gloom-role="chart-watermark"] {
@@ -1259,6 +1325,12 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
   color: var(--gloom-text-muted);
 }
 .gloom-qb-meta + .gloom-qb-view { margin-left: 0; }
+/* The control before it already ends in a hairline: a second one across the free
+   space draws an empty box between them. */
+.gloom-qb-search + .gloom-qb-view:not([data-placement="start"]),
+.gloom-qb-search + .gloom-qb-fold,
+.gloom-qb-filters:not(:has(> .gloom-qb-clear)) + .gloom-qb-view:not([data-placement="start"]),
+.gloom-qb-filters:not(:has(> .gloom-qb-clear)) + .gloom-qb-fold { box-shadow: none; }
 /* Cut to a sliver of a word, it is not drawn (query-bar.tsx); its box stays. */
 .gloom-qb-meta[data-sliver] { visibility: hidden; }
 /* The as-of keeps its width: inline filters collapse to menus first (query-bar.tsx),
@@ -1664,7 +1736,7 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 }
 .gloom-icon-button:disabled, [data-gloom-role="pane-footer-icon"] { cursor: default; }
 .gloom-icon-button:not(:disabled):hover { background: var(--gloom-hover-fill); color: var(--gloom-text-bright); }
-.gloom-icon-button[aria-pressed="true"] { color: var(--gloom-warning); }
+.gloom-icon-button[aria-pressed="true"] { color: var(--gloom-accent); }
 /* A keyboard-focused icon's name (`focusLabel`): above the panes, under any
    popover, and never in the way of the pointer. */
 .gloom-icon-focus-label {
@@ -1783,6 +1855,22 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
   width: 2px;
   transform: translateX(-50%);
   z-index: 4;
+  pointer-events: none;
+  background: var(--gloom-accent);
+}
+
+/* A row dragged to another place lifts the same way, its line across the
+   gap between two rows (renderers/dom/data-table/row-drag.ts). */
+[data-gloom-role="data-table-row"][data-gloom-dragging="true"] > [data-gloom-role="data-table-cell"] {
+  background-image: linear-gradient(var(--gloom-hover-fill), var(--gloom-hover-fill));
+}
+[data-gloom-role="data-table-row-drop-indicator"] {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform: translateY(-50%);
+  z-index: 1;
   pointer-events: none;
   background: var(--gloom-accent);
 }

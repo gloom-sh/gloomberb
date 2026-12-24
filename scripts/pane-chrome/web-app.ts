@@ -199,7 +199,11 @@ export function serveWebApp(dist: string, replay: Replay, { socket }: { socket?:
         return new Response(answer.bytes, { status: answer.status, headers: { "content-type": answer.type } });
       }
       const file = Bun.file(join(dist, url.pathname.slice(1)));
-      if (!url.pathname.includes("..") && url.pathname !== "/" && await file.exists()) return new Response(file);
+      // The build does not change while this server runs, and each run's port is an origin of its own: the browser
+      // keeps the scripts and their compiled code instead of reading and compiling them again for every view.
+      if (!url.pathname.includes("..") && url.pathname !== "/" && await file.exists()) {
+        return new Response(file, { headers: { "cache-control": "max-age=31536000, immutable" } });
+      }
       return new Response(Bun.file(join(dist, "index.html")), { headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });

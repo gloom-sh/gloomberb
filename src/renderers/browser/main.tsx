@@ -22,12 +22,14 @@ import {
 import { loadWebBundledPlugins } from "./bundled-plugins";
 import { BROWSER_DATA_DIR, hasSavedBrowserConfig, installBrowserConfigStore } from "./config-host";
 import { browserRendererHost, browserUiHost } from "./ui-host";
+import { tabStorage } from "./tab-storage";
 import { installBrowserAppBadgeHost } from "./app-badge-host";
 import { isBrowserAppActive } from "./activity";
 import { setAppActive } from "../../state/app/activity";
 import { createBrowserDeepLinkBridge } from "./deeplink-bridge";
 import { initializeBrowserResearchActivity, recordResearchActivity } from "../../api-client/research-activity";
 import { flushPendingPersistence } from "../../state/persist-scheduler";
+import { cloudSyncController } from "../../sync/controller";
 import { loadOfficialPluginIds } from "../../plugins/marketplace/feed";
 import { crashReportsEnabled, installCrashReporter, reportCrash } from "../../telemetry/crash-reports";
 import {
@@ -42,6 +44,8 @@ import { installWindowUsageFlush } from "../../telemetry/usage-counts-dom";
 import type { AppConfig } from "../../types/config";
 import { logFailure } from "../../utils/log-failure";
 import { errorMessage } from "../../utils/errors";
+import { apiClient } from "../../api-client";
+import { resumeProviderSignIn } from "../../account/provider-sign-in";
 
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
@@ -81,9 +85,13 @@ async function boot(): Promise<void> {
   });
   // A document reload does not unmount React. Flush both config and session
   // timers while localStorage is still available, including background tabs.
-  window.addEventListener("pagehide", () => { void flushPendingPersistence(); });
+  // The last alert checks go to the cloud then too: a hidden page may be discarded without another word.
+  const leave = () => {
+    Promise.all([flushPendingPersistence(), cloudSyncController.flush()]).catch(logFailure("web", "Could not save as the page was left"));
+  };
+  window.addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") void flushPendingPersistence();
+    if (document.visibilityState === "hidden") leave();
   });
   installBrowserFetchTransports();
   // Read the saved Usage switch before any research activity or attribution.
@@ -101,6 +109,8 @@ async function boot(): Promise<void> {
   const savedResources = openBrowserResources();
   await restoreBrowserCloudSession();
   recordResearchActivity("workspace_opened");
+  // Back from Google or GitHub signed in: what the account dialog does once an account is in.
+  resumeProviderSignIn(apiClient.getCurrentUser());
   // Nothing was restored on a first visit, only the starter workspace shown.
   if (!savedLayout) recordRestoredFunctions([]);
   applyLanguageFromConfig(config);
@@ -141,9 +151,9 @@ async function boot(): Promise<void> {
     root: appRootElement,
     save: (frame) => {
       try {
-        localStorage.setItem(BROWSER_STORAGE_KEYS.bootFrame, JSON.stringify(frame));
+        tabStorage().setItem(BROWSER_STORAGE_KEYS.bootFrame, JSON.stringify(frame));
       } catch {
-        // Intentional ignore: storage full or blocked; the next launch draws the bare shell.
+        // Intentional ignore: storage full, blocked or replaced by another tab; the next launch draws the bare shell.
       }
     },
   });

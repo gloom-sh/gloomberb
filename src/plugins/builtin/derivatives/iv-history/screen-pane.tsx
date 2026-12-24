@@ -2,7 +2,7 @@ import { useCustomTickerList } from "../../shared/pane-ticker-list";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo, useState } from "react";
-import { DataTableView, PaneStatusBody, Prose, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
+import { DataTableView, PaneStatusBody, Prose, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { usePaneResource } from "../../shared/pane-resource";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -188,10 +188,10 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
     resource.reload();
     event.preventDefault?.(); event.stopPropagation?.(); return true;
   };
-  const cell = (row: RichCheapRow, id: string): { text: string; color?: string } => {
+  const cell = (row: RichCheapRow, id: string): DataTableCell => {
     switch (id) {
-      case "symbol": return { text: row.symbol, color: colors.textBright };
-      case "iv30": return { text: formatVol(row.iv30), color: row.stale ? colors.textDim : colors.warning };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
+      case "iv30": return { text: formatVol(row.iv30), color: row.stale ? colors.textDim : colors.text };
       case "spot": return { text: formatSpot(row.spot), color: colors.textDim };
       case "date": return { text: row.date ? readingLabel(row.date, row.method, true, { basis: row.basis, stale: row.stale })
         : row.status === "queued" || row.status === "backfilling" ? row.status : row.warning ? "not collected" : MISSING_VALUE,

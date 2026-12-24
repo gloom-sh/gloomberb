@@ -82,6 +82,17 @@ export function periodText(
   return `${row.periodMonths}M ${row.periodKind === "ytd" && year ? year : fiscalMonth(row.fiscalPeriod)}`;
 }
 
+/** The period drawn in the pane: the shared company quarter first, with a zh-CN month-only fallback. */
+export function displayPeriodText(
+  row: Pick<HistoryRow, "periodKind" | "periodMonths" | "periodFiscalYear" | "fiscalHalf" | "fiscalQuarter" | "fiscalPeriod">,
+  short = true,
+): string {
+  if (getLanguage() === "zh-CN" && row.periodKind === "quarter" && !row.fiscalQuarter && row.fiscalPeriod) {
+    return formatMonthYear(row.fiscalPeriod);
+  }
+  return periodText(row, short);
+}
+
 /** Past quarters shown, beside the upcoming report. */
 const HISTORY_QUARTERS = 12;
 const AVERAGE_OVER = 8;

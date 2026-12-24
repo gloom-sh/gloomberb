@@ -227,7 +227,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (state) return state;
     switch (id) {
       case "rank": return { text: row.rank == null ? "" : String(row.rank), color: colors.textDim };
-      case "symbol": return { text: row.symbol, color: colors.textBright };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
       case "expiry": return { ...dayCell(row.expiry), color: colors.textDim };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
       case "spot": return { text: priceText(row.spot) };
@@ -250,7 +250,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (state) return state;
     switch (id) {
       case "rank": return { text: row.rank == null ? "" : String(row.rank), color: colors.textDim };
-      case "symbol": return { text: row.symbol, color: colors.textBright };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
       case "trade": return { text: row.trade ?? MISSING_VALUE };
       case "net": return { text: row.net == null ? MISSING_VALUE : moneyText(row.net) };

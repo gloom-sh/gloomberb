@@ -19,7 +19,6 @@ import { createTestArticle } from "../test-support/news";
 import { marketDataCliCommands } from "./commands/market";
 import { ticker } from "./commands/ticker";
 import * as paneShot from "./desktop-pane-shot";
-import { paneStateMarkers } from "./desktop-pane-shot";
 import { resolveCliListing } from "./listing-arg";
 import { moneyMarketReport } from "../plugins/builtin/macro/money-markets/headless";
 import { runPaneFunction } from "./pane-functions";
@@ -27,6 +26,7 @@ import { DEFAULT_CLI_OPTIONS } from "./options";
 import { serializeCliResult } from "./result";
 import type { MarketContext } from "./types";
 import { setReaderClockZone } from "../utils/utc-time";
+import { paneStateMarkers } from "./desktop-pane-shot-state";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));

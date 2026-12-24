@@ -250,7 +250,7 @@ export function CbbcPositioningView({
               id: "spot",
               xRatio: chartModel.spotRatio,
               label: `Spot ${fmtCbbcLevel(spot?.level ?? summary.spotLevel, summary.isIndex)}`,
-              color: colors.warning,
+              color: colors.textBright,
             },
           ]
         : [];
@@ -265,7 +265,7 @@ export function CbbcPositioningView({
         return chartModel.orderedZones[idx]?.label ?? "";
       },
     };
-  }, [chartModel, summary, spot, colors.warning]);
+  }, [chartModel, summary, spot, colors.textBright]);
 
   const underlyingOptions = useMemo(() => {
     const exists = CBBC_QUICK_UNDERLYINGS.some((u) => u.value === underlying);

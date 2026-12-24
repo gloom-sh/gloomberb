@@ -1,6 +1,6 @@
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { formatActionChords, hasKeybindingCaptureRequest, subscribeKeybindingCapture, useKeybindings } from "../../../../app/keybindings";
+import { formatActionChords, formatAdvertisedChord, hasKeybindingCaptureRequest, subscribeKeybindingCapture, useKeybindings } from "../../../../app/keybindings";
 import { Notice, usePaneFooter, usePaneMenuItems, usePaneTabs, type PaneHint, type TableSection } from "../../../../components";
 import { useAppLanguage } from "../../../../i18n/react";
 import { t, tf } from "../../../../i18n";
@@ -110,6 +110,8 @@ function HelpPane({ focused, width, height }: PaneProps) {
   ];
   const itemBadges = pairBadges("item");
   const commandBarBadges = actionBadges("command-bar");
+  // The one key the top bar shows beside its search.
+  const commandBarKey = formatAdvertisedChord(keybindings, "command-bar", shortcutDisplayMode);
   const tickerSearchBadges = actionBadges("ticker-search");
   const windowMoveBadges = actionBadges("window-move-mode");
   const windowResizeBadges = actionBadges("window-resize-mode");
@@ -308,6 +310,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
       label: "Navigation",
       items: [
         entry("rows", [...actionBadges("navigate-up"), ...actionBadges("navigate-down")], "Move through focused table and list rows."),
+        entry("move-row", [...actionBadges("move-row-up"), ...actionBadges("move-row-down")], "Move a watchlist row up or down, as dragging it does. The list keeps your order."),
         keyEntry("activate", ["Enter"], "Open or activate the selected row."),
         entry("tabs", [...actionBadges("navigate-left"), ...actionBadges("navigate-right")], "Switch tabs when a tab bar is focused."),
         entry("views", pairBadges("view"), "Switch the focused pane's nested view."),
@@ -460,8 +463,8 @@ function HelpPane({ focused, width, height }: PaneProps) {
             {/* One line on how any of it is reached, then one table: every row opens what it names. */}
             <Box marginBottom={1}>
               <Text fg={colors.textDim} wrapText>
-                {commandBarBadges[0]
-                  ? tf("Click a row to open it, or press {key} and type what you want, like \"top news\".", { key: commandBarBadges[0] })
+                {commandBarKey
+                  ? tf("Click a row to open it, or press {key} and type what you want, like \"top news\".", { key: commandBarKey })
                   : t("Click a row to open it, or click the search bar and type what you want, like \"top news\".")}
               </Text>
             </Box>

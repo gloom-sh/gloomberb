@@ -129,6 +129,7 @@ Several official plugins live in separate GitHub repositories under `gloom-sh/*`
 - `gloom-sh/gloom-byok-ai` (`AGENT` / `AI`)
 - `gloom-sh/gloom-buildout` (`TBO` / `TBOC`)
 - `gloom-sh/gloom-twitter` (`TWIT`)
+- `gloom-sh/gloom-backtest` (`BT` / `BTST`) and `gloom-sh/gloom-reverse-dcf` (`RDCF`), only for a saved layout that has the pane; anyone else is offered them on typing the code
 - Broker plugins: `gloom-sh/gloom-ibkr`, `gloom-sh/gloom-ibkr-gateway`, `gloom-sh/gloom-public`, `gloom-sh/gloom-robinhood`, `gloom-sh/gloom-simplefin`
 
 Automatic installs require an exact reviewed commit: a full registry pin or a commit shipped with Gloom for an official repository that has not published version tags yet. If Git or the registry is unavailable, or a listing has no usable pin, Gloom starts normally and retries the failed installs at the next launch. Run `gloom doctor` to see which official plugins could not be seeded, or install one manually later with `gloom install gloom-sh/<repo>`.

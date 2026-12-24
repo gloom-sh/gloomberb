@@ -10,9 +10,10 @@ import {
 import { assertKeepsAnAccount } from "../../brokers/account-choice";
 import {
   accountsShownFor,
+  brokerRemovalOutcome,
   clearLeftoverBrokerHoldings,
-  findPortfolioHeir,
   knownBrokerHoldings,
+  withoutBrokerIdentity,
   withoutExcludedAccountPortfolios,
 } from "../../brokers/broker-portfolio-sync";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
@@ -26,7 +27,7 @@ import { settleWithin } from "../../utils/async-deadline";
 import type { AppAction, AppState } from "../../state/app/context";
 import type { AppConfig, BrokerInstanceConfig } from "../../types/config";
 import type { DataProvider } from "../../types/data-provider";
-import type { TickerRecord } from "../../types/ticker";
+import type { TickerPosition, TickerRecord } from "../../types/ticker";
 import {
   createBrokerInstanceId,
   getBrokerInstance,
@@ -234,46 +235,55 @@ export function bindPluginRegistryRuntimeAccess({
       await settleWithin(Promise.resolve().then(() => broker?.disconnect?.(instance)), ADAPTER_DISCONNECT_WAIT_MS);
 
       // A portfolio another profile of the account can keep (the account switched
-      // to or from sign-in) goes to that profile; only this profile's positions go.
-      const syncsAccount = (candidate: BrokerInstanceConfig, accountId: string) =>
-        (stateRef.current.brokerAccounts[candidate.id] ?? []).some((account) => account.accountId === accountId)
-        || [...stateRef.current.tickers.values()].some((ticker) => ticker.metadata.positions.some((position) =>
-          position.brokerInstanceId === candidate.id && position.brokerAccountId === accountId));
-      const heirs = new Map<string, string>();
-      const removedPortfolioIds = new Set<string>();
-      for (const portfolio of stateRef.current.config.portfolios) {
-        if (portfolio.brokerInstanceId !== instanceId) continue;
-        const heir = findPortfolioHeir(stateRef.current.config, instance, portfolio, pluginRegistry.brokers, syncsAccount);
-        if (heir) heirs.set(portfolio.id, heir.id);
-        else removedPortfolioIds.add(portfolio.id);
-      }
+      // to or from sign-in) goes to that profile, as the confirm said.
+      const { kept, gone } = brokerRemovalOutcome(stateRef.current, instance, pluginRegistry.brokers);
+      const heirs = new Map(kept.map((entry) => [entry.portfolio.id, entry]));
+      const removedPortfolioIds = new Set(gone.map((portfolio) => portfolio.id));
+      // Where that profile has nothing of its own yet, this one's last positions stay until it syncs, which
+      // its broker may be slow to answer or refuse.
+      const heldByHeir = new Set([...stateRef.current.tickers.values()].flatMap(({ metadata }) => metadata.positions.flatMap((position) => (
+        position.brokerInstanceId && position.brokerInstanceId === heirs.get(position.portfolio)?.holder.id ? [position.portfolio] : []
+      ))));
+      const withoutProfile = (position: TickerPosition): TickerPosition[] => {
+        if (!position.brokerInstanceId) return removedPortfolioIds.has(position.portfolio) ? [] : [position];
+        if (position.brokerInstanceId !== instanceId) return [position];
+        return heirs.has(position.portfolio) && !heldByHeir.has(position.portfolio) ? [withoutBrokerIdentity(position)] : [];
+      };
 
       const removeProfile = (config: AppConfig): AppConfig => ({
         ...config,
         brokerInstances: config.brokerInstances.filter((entry) => entry.id !== instanceId),
         portfolios: config.portfolios.flatMap((portfolio) => {
           if (removedPortfolioIds.has(portfolio.id)) return [];
-          const heirId = heirs.get(portfolio.id);
-          if (!heirId) return [portfolio];
-          const heir = getBrokerInstance(config.brokerInstances, heirId);
-          const next = { ...portfolio, brokerInstanceId: heirId };
-          if (heir && !isSignedInBrokerProfile(heir)) delete next.cloudAccountId;
+          const heir = heirs.get(portfolio.id);
+          if (!heir) return [portfolio];
+          const { brokerInstanceId, brokerAccountId } = heir.portfolio;
+          const next = { ...portfolio, brokerInstanceId, brokerAccountId };
+          if (!isSignedInBrokerProfile(heir.holder)) delete next.cloudAccountId;
           return [next];
         }),
       });
+
+      // Dropping the record of a ticker a pane is pinned on would close that pane.
+      const isPinned = (symbol: string) => {
+        const { layout, layouts } = stateRef.current.config;
+        return [layout, ...layouts.map((entry) => entry.layout)].some(({ instances }) => instances.some(({ binding }) => (
+          binding?.kind === "fixed" && binding.symbol === symbol
+        )));
+      };
 
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => stateRef.current.tickers,
         transform: (ticker) => {
           // A position without a profile came from another device's sync of this one.
-          const nextPositions = ticker.metadata.positions.filter((position) => position.brokerInstanceId !== instanceId
-            && !(removedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId));
+          const nextPositions = ticker.metadata.positions.flatMap(withoutProfile);
           const heldPortfolioIds = new Set(nextPositions.map((position) => position.portfolio));
           const nextPortfolioRefs = ticker.metadata.portfolios.filter((portfolioId) =>
             !removedPortfolioIds.has(portfolioId) && (!heirs.has(portfolioId) || heldPortfolioIds.has(portfolioId)));
           const nextBrokerContracts = (ticker.metadata.broker_contracts ?? []).filter((contract) => contract.brokerInstanceId !== instanceId);
           const changed = nextPositions.length !== ticker.metadata.positions.length
+            || nextPositions.some((position, index) => position !== ticker.metadata.positions[index])
             || nextPortfolioRefs.length !== ticker.metadata.portfolios.length
             || nextBrokerContracts.length !== (ticker.metadata.broker_contracts ?? []).length;
           const removedTicker: TickerRecord = changed ? {
@@ -295,7 +305,7 @@ export function bindPluginRegistryRuntimeAccess({
             && (nextTicker.metadata.broker_contracts ?? []).length === 0
             && nextTicker.metadata.tags.length === 0
             && Object.keys(nextTicker.metadata.custom).length === 0;
-          return empty ? null : nextTicker;
+          return empty && !isPinned(nextTicker.metadata.ticker) ? null : nextTicker;
         },
         publish: (symbol, ticker) => {
           if (ticker) dispatch({ type: "UPDATE_TICKER", ticker });
@@ -328,7 +338,7 @@ export function bindPluginRegistryRuntimeAccess({
         break;
       }
       // The profile that kept a portfolio fills in what the removed one held there.
-      for (const heirId of new Set(heirs.values())) {
+      for (const heirId of new Set(kept.flatMap(({ holder }) => (holder.enabled === false ? [] : [holder.id])))) {
         void importBrokerPositions(heirId).catch(logFailure("app.runtime.plugin-bindings", "Replacement broker positions import failed"));
       }
     },

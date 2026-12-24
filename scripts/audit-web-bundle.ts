@@ -170,7 +170,8 @@ const connectSrcWsHosts = new Set(connectSrcTokens
 /**
  * `api.gloom.sh` stays in `WEB_LINK_ONLY_HOSTS` for its bare default origin
  * (`DEFAULT_API_URL`) and the desktop-only RSS default, while docs examples live
- * in `snapshot.chunk.js`. Any other hardcoded `https://api.gloom.sh/<path>` in
+ * in `snapshot.chunk.js`, which only displays the addresses it names, stream
+ * addresses included. Any other hardcoded `https://api.gloom.sh/<path>` in
  * shipped app or plugin code bypassed `getCloudApiBaseUrl()` and is refused by
  * `connect-src` on the hosted web build.
  */
@@ -188,12 +189,12 @@ for (const path of outputFiles.filter((file) => file.endsWith(".js"))) {
     if (connectSrcHosts.has(host) || isProxiedHost(host) || WEB_LINK_ONLY_HOSTS.has(host) || unreachableHosts.has(host)) continue;
     unreachableHosts.set(host, name);
   }
-  for (const [, raw] of content.matchAll(/wss:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi)) {
-    const host = raw!.toLowerCase();
-    if (connectSrcWsHosts.has(host) || unreachableWsHosts.has(host)) continue;
-    unreachableWsHosts.set(host, name);
-  }
   if (name !== "assets/app/snapshot.chunk.js") {
+    for (const [, raw] of content.matchAll(/wss:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi)) {
+      const host = raw!.toLowerCase();
+      if (connectSrcWsHosts.has(host) || unreachableWsHosts.has(host)) continue;
+      unreachableWsHosts.set(host, name);
+    }
     for (const [raw] of content.matchAll(/https:\/\/api\.gloom\.sh\/[^\s"'`\\),;{}]*/gi)) {
       if (ALLOWED_API_ENDPOINT_URLS.has(raw.toLowerCase()) || hardcodedApiUrls.has(raw)) continue;
       hardcodedApiUrls.set(raw, name);

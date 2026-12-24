@@ -1,6 +1,7 @@
 import Electrobun, { ApplicationMenu, BrowserView, Screen, Utils, type BrowserWindow } from "electrobun/bun";
 import { homedir } from "os";
 import { apiClient } from "../../../../api-client";
+import { applyCloudSwitch } from "../../../../api-client/cloud-switch";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
 import {
   APP_SESSION_ID,
@@ -12,8 +13,6 @@ import { withoutExcludedAccountPortfolios } from "../../../../brokers/broker-por
 import { assertKeepsAnAccount } from "../../../../brokers/account-choice";
 import { peekPersistedBrokerAccounts } from "../../../../brokers/account-cache";
 import { saveConfig, watchExternalConfigChanges } from "../../../../data/config/store";
-import { isAccountWorkspaceBlocked } from "../../../../sync/account-workspace";
-import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import { pluginAutoUpdateEnabled } from "../../../../plugins/auto-update";
 import { startNodePluginAutoUpdates } from "../../../../plugins/auto-update-node";
 import { getPluginSeedProgress, subscribePluginSeed } from "../../../../plugins/seed-progress";
@@ -79,7 +78,7 @@ import { handleHttpFetch } from "./http-fetch";
 import { DesktopHttpStreamBridge } from "./http-stream";
 import { initializeDesktopBackend, joinDesktopBackendLaunch } from "./initialization";
 import { applyMacosDockIcon } from "./macos-dock-icon";
-import { handleDesktopPluginStateRequest, type DesktopCloudSessionState } from "./plugin-state";
+import { handleDesktopPluginStateRequest, isDesktopWorkspaceSwitching, type DesktopCloudSessionState } from "./plugin-state";
 import { handleDesktopViewResourceRequest } from "./view-resources";
 import { scheduleDesktopRelaunch } from "./relaunch";
 import { createDesktopRpcRegistry } from "./rpc-registry";
@@ -419,12 +418,7 @@ export class DesktopBackend {
 
   private updateWorkspaceSwitching(accountId: string | null): void {
     const wasSwitching = this.workspaceSwitching;
-    try {
-      const store = createAccountWorkspaceStore(this.requireServices().persistence.pluginState);
-      this.workspaceSwitching = isAccountWorkspaceBlocked(store, accountId);
-    } catch {
-      this.workspaceSwitching = true;
-    }
+    this.workspaceSwitching = isDesktopWorkspaceSwitching(this.services?.persistence.pluginState, accountId);
     if (this.workspaceSwitching && !wasSwitching) this.closeAllWindows();
     if (!this.workspaceSwitching && wasSwitching) this.reconcileWindows();
   }
@@ -449,6 +443,7 @@ export class DesktopBackend {
     const previousNewsConfig = JSON.stringify(this.config?.pluginConfig?.news ?? null);
     const config = syncActiveLayout(nextConfig);
     this.config = config;
+    applyCloudSwitch(config);
     this.syncConfigAccessors();
     if (JSON.stringify(config.pluginConfig?.news ?? null) !== previousNewsConfig) {
       this.services?.newsService.reloadFeed("latest");

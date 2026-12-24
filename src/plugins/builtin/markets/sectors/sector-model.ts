@@ -537,7 +537,7 @@ export function overlayLiveSectorQuote(row: SectorRow, quote: Quote | null | und
   const headline = getRegularSessionDisplay(quote)!;
   const extended = sectorExtendedFields(quote);
   const changePercent = Number.isFinite(headline.changePercent) ? headline.changePercent! : row.changePercent;
-  if (headline.price === row.price && changePercent === row.changePercent && sameExtended(extended, row)) return row;
+  if (!row.quoteIssue && headline.price === row.price && changePercent === row.changePercent && sameExtended(extended, row)) return row;
   const scale = headline.price / row.price;
   // A held close leaves the returns exactly as they were.
   const rescale = (value: number | null) => (value == null || scale === 1 ? value : ((1 + value / 100) * scale - 1) * 100);
@@ -545,6 +545,7 @@ export function overlayLiveSectorQuote(row: SectorRow, quote: Quote | null | und
     ...row,
     price: headline.price,
     lastReportedPrice: headline.price,
+    quoteIssue: null,
     changePercent,
     return1M: rescale(row.return1M),
     return1Y: rescale(row.return1Y),

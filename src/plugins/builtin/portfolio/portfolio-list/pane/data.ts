@@ -12,6 +12,8 @@ import { instrumentFromTicker, type TickerInstrumentOptions } from "../../../../
 import { resolveQuoteAgeTimestamp } from "../../../../../market-data/quotes/time";
 import { compareSortValues } from "../../../../../utils/sort-values";
 import { isOptionTicker } from "../../../../../portfolio/position-metrics";
+import { portfolioDisplayTicker } from "../../../../../portfolio/display-ticker";
+import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import { getSortValue, type ColumnContext } from "../metrics";
 import { objectVersion } from "../../../../../utils/object-version";
 import { columnContextVersion } from "../cell-version";
@@ -263,15 +265,18 @@ export function getCollectionTickersFromConfig(
 ): TickerRecord[] {
   if (!collectionId) return [];
   const isPortfolio = config.portfolios.some((portfolio) => portfolio.id === collectionId);
-  const isWatchlist = !isPortfolio && config.watchlists.some((watchlist) => watchlist.id === collectionId);
-  if (!isPortfolio && !isWatchlist) return [];
-  return [...tickersBySymbol.values()]
+  const watchlist = isPortfolio ? undefined : config.watchlists.find((entry) => entry.id === collectionId);
+  if (!isPortfolio && !watchlist) return [];
+  const tickers = [...tickersBySymbol.values()]
     .filter((ticker) => (
       isPortfolio
         ? ticker.metadata.portfolios.includes(collectionId)
         : ticker.metadata.watchlists.includes(collectionId)
     ))
+    .map(portfolioDisplayTicker)
     .sort((left, right) => left.metadata.ticker.localeCompare(right.metadata.ticker));
+  // Alphabetical, unless the user put the watchlist in an order of their own.
+  return orderWatchlistItems(watchlist, tickers, (ticker) => ticker.metadata.ticker);
 }
 
 export interface SortedTickers {

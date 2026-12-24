@@ -1,3 +1,5 @@
+import type { QuickAddListing } from "../../tickers/collection-listings";
+import { isManualPortfolio } from "../../portfolio/mutations";
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
 import { tf } from "../../i18n";
 import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
@@ -120,7 +122,11 @@ export function buildAddToPortfolioFormRoute(
   ticker: TickerRecord,
   portfolioId: string | null | undefined,
   state: AppState,
+  openedListing?: QuickAddListing,
 ): FormRouteResult {
+  if (openedListing && !state.config.portfolios.some(p => p.id === portfolioId && isManualPortfolio(p))) {
+    return { kind: "notice", message: "Choose a manual portfolio." };
+  }
   const workflow = buildAddToPortfolioWorkflow(state.config, {
     preferredPortfolioId: portfolioId,
     ticker,
@@ -144,7 +150,9 @@ export function buildAddToPortfolioFormRoute(
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
-      payloadMeta: openedListingMeta(workflow.listingKey),
+      payloadMeta: openedListing
+        ? { listingKey: workflow.listingKey, openedTicker: structuredClone(ticker), openedListing: structuredClone(openedListing) }
+        : openedListingMeta(workflow.listingKey),
     },
   };
 }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createGloomberbCloudCapabilities, GloomberbCloudProvider } from "./index";
 import type { NewsCapability } from "../../capabilities";
 import { apiClient, setCloudApiFetchTransport, type CloudNewsPayload } from "../../api-client";
@@ -1017,6 +1017,142 @@ describe("GloomberbCloudProvider", () => {
     expect(calls[callsBeforeRefresh]).toEqual(initialWindow);
   });
 
+  test("preserves exact intraday futures resolution bounds and newest bar across bucket boundaries, plus explicit and delisted bounds", async () => {
+    const calls: Array<{ symbol: string; exchange: string; params: Record<string, string | number | undefined> }> = [];
+    const boundaryBar = { date: "2026-10-16T14:05:00Z", open: 5900, high: 5902, low: 5899.5, close: 5901.25, volume: 420 };
+    const previousBar = { date: "2026-10-16T14:00:00Z", open: 5898, high: 5900.5, low: 5897.5, close: 5900, volume: 380 };
+    apiClient.getCloudHistory = async (symbol, exchange, params = {}) => {
+      calls.push({ symbol, exchange, params: { ...params } });
+      return {
+        status: "success",
+        data: [previousBar, boundaryBar],
+      };
+    };
+
+    const provider = new GloomberbCloudProvider();
+    jest.useFakeTimers();
+    try {
+      // Exact 5-minute bucket boundary: rolling start/end stay unrounded and the newest boundary bar stays visible.
+      jest.setSystemTime(new Date("2026-10-16T14:05:00.000Z"));
+      const aliasAtBoundary = await provider.getPriceHistoryForResolutionWithMetadata("ES=F", "", "1W", "5m");
+      expect(calls.at(-1)).toEqual({
+        symbol: "ES=F",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-09T14:05:00Z",
+          endDate: "2026-10-16T14:05:00Z",
+        },
+      });
+      expect(aliasAtBoundary.points.map((point) => point.date.toISOString())).toEqual([
+        "2026-10-16T14:00:00.000Z",
+        "2026-10-16T14:05:00.000Z",
+      ]);
+
+      // Mid-bucket timestamp on a dated contract: exact moving start and end are preserved without truncating the newest bar.
+      jest.setSystemTime(new Date("2026-10-16T14:05:37.000Z"));
+      const datedMidBucket = await provider.getPriceHistoryForResolutionWithMetadata("CLZ26.NYM", "", "1D", "5m");
+      expect(calls.at(-1)).toEqual({
+        symbol: "CLZ26.NYM",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-15T14:05:37Z",
+          endDate: "2026-10-16T14:05:37Z",
+        },
+      });
+      expect(datedMidBucket.points.at(-1)?.date.toISOString()).toBe("2026-10-16T14:05:00.000Z");
+
+      // Explicit detailed bounds stay exact.
+      await provider.getDetailedPriceHistoryWithMetadata(
+        "CLZ26.NYM",
+        "",
+        new Date("2026-10-15T13:17:29.000Z"),
+        new Date("2026-10-16T14:05:11.000Z"),
+        "5m",
+      );
+      expect(calls.at(-1)).toEqual({
+        symbol: "CLZ26.NYM",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-15T13:17:29Z",
+          endDate: "2026-10-16T14:05:11Z",
+        },
+      });
+
+      // History recovery bounds stay exact and match the validated retention window.
+      const recoveryAt = Date.parse("2026-10-16T14:05:37Z");
+      const recoveryStart = new Date("2026-10-12T14:05:37Z");
+      const recoveryEnd = new Date("2026-10-16T14:05:37Z");
+      await provider.getDetailedPriceHistoryWithMetadata(
+        "ES=F",
+        "",
+        recoveryStart,
+        recoveryEnd,
+        "5m",
+        {
+          historyRecovery: {
+            sourceKey: "provider:gloomberb-cloud",
+            request: {
+              symbol: "ES=F",
+              exchange: "",
+              entityKey: "ES=F",
+              interval: "5min",
+              requestedStart: Date.parse("2026-10-09T14:05:37Z"),
+              requestedEnd: recoveryEnd.getTime(),
+            },
+            retention: {
+              version: 1,
+              source: "gloom",
+              symbol: "ES=F",
+              exchange: "",
+              interval: "5min",
+              requestedStart: Date.parse("2026-10-09T14:05:37Z"),
+              requestedEnd: recoveryEnd.getTime(),
+              observedAt: recoveryAt,
+              availableStart: Date.parse("2026-10-11T14:05:37Z"),
+            },
+          },
+        },
+      );
+      expect(calls.at(-1)).toMatchObject({
+        symbol: "ES=F",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-12T14:05:37Z",
+          endDate: "2026-10-16T14:05:37Z",
+        },
+      });
+      expect(calls.at(-1)?.params.historyRecovery).toBeDefined();
+
+      // Delisted listings keep their last-session end bound on follow-up rolling reads.
+      const delistedCalls: Array<{ startDate?: string; endDate?: string }> = [];
+      apiClient.getCloudHistory = async (_symbol, _exchange, params = {}) => {
+        delistedCalls.push({ startDate: params.startDate, endDate: params.endDate });
+        return {
+          status: "success",
+          delisting: { status: "delisted", historyStart: "2020-01-02", lastTradeDate: "2026-09-30" },
+          data: [{ date: "2026-09-30T14:00:00Z", close: 72.5 }],
+        };
+      };
+      await provider.getPriceHistoryForResolutionWithMetadata("CLV26.NYM", "", "1W", "5m");
+      expect(delistedCalls).toEqual([
+        { startDate: "2026-10-09T14:05:37Z", endDate: "2026-10-16T14:05:37Z" },
+        { startDate: "2026-09-24T00:00:00Z", endDate: "2026-10-01T00:00:00Z" },
+      ]);
+      delistedCalls.length = 0;
+      jest.setSystemTime(new Date("2026-10-16T14:09:42.000Z"));
+      await provider.getPriceHistoryForResolutionWithMetadata("CLV26.NYM", "", "1W", "5m");
+      expect(delistedCalls).toEqual([
+        { startDate: "2026-09-24T00:00:00Z", endDate: "2026-10-01T00:00:00Z" },
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("fetches options chains from the cloud market endpoint", async () => {
     apiClient.ensureVerifiedSession = async () => verifiedUser;
 
@@ -1348,4 +1484,233 @@ test("anonymous earnings retain estimate units and deserialize report dates acro
   expect(events[0]?.estimateBasis?.epsEstimate).toMatchObject({ currency: "GBP", sourceValue: 150, periodEndDate: "2026-09-30" });
   apiClient.getCloudArticleSummary = async url => ({ summary: url === "https://example.com/story" ? "Story summary" : null });
   expect(await provider.getArticleSummary("https://example.com/story")).toBe("Story summary");
+});
+
+describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => {
+  test("gates TWSE->TPEX fallback on positive TPEx membership across quote, metadata, batch, and financials without double-requesting TWSE or unknown codes", async () => {
+    const provider = new GloomberbCloudProvider();
+    const quoteCalls: Array<[string, string | undefined]> = [];
+    apiClient.getCloudQuote = async (symbol, exchange) => {
+      quoteCalls.push([symbol, exchange]);
+      if (symbol === "8299" && exchange === "TPEX") {
+        return {
+          status: "success",
+          data: {
+            symbol: "8299",
+            name: "Phison Electronics Corporation",
+            price: 520,
+            currency: "TWD",
+            change: 10,
+            changePercent: 1.96,
+            lastUpdated: Date.now(),
+            listingExchangeName: "TPEX",
+            exchangeName: "TPEX",
+          },
+        };
+      }
+      return { status: "empty", reasonCode: "NOT_FOUND", message: "Not found", data: null };
+    };
+
+    // Confirmed TPEx code saved under TWSE falls back to TPEX.
+    const phison = await provider.getQuote("8299:TWSE", "TWSE");
+    expect(phison).toMatchObject({
+      symbol: "8299:TWSE",
+      price: 520,
+      listingExchangeName: "TWSE",
+      exchangeName: "TWSE",
+      tradingExchangeName: "TPEX",
+    });
+    expect(providerQuoteMatchesTarget(phison, "8299:TWSE", "TWSE")).toBe(true);
+
+    // TWSE controls (2330, 2317), unknown codes (9999), and prefix/pattern non-members (8299ZZ, 70000Z) make NO TPEX call on NOT_FOUND.
+    for (const nonMember of ["2330", "2317", "9999", "8299ZZ", "70000Z"]) {
+      await expect(provider.getQuote(`${nonMember}:TWSE`, "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
+    expect(quoteCalls).toEqual([
+      ["8299", "TWSE"],
+      ["8299", "TPEX"],
+      ["2330", "TWSE"],
+      ["2317", "TWSE"],
+      ["9999", "TWSE"],
+      ["8299ZZ", "TWSE"],
+      ["70000Z", "TWSE"],
+    ]);
+
+    // Same exact-membership gating applies to getQuoteMetadata.
+    quoteCalls.length = 0;
+    const meta = await provider.getQuoteMetadata("8299:TWSE", "TWSE");
+    expect(meta).toMatchObject({ listingExchangeName: "TWSE" });
+    for (const nonMember of ["2330", "9999", "8299ZZ", "70000Z"]) {
+      await expect(provider.getQuoteMetadata(`${nonMember}:TWSE`, "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
+    expect(quoteCalls).toEqual([
+      ["8299", "TWSE"],
+      ["8299", "TPEX"],
+      ["2330", "TWSE"],
+      ["9999", "TWSE"],
+      ["8299ZZ", "TWSE"],
+      ["70000Z", "TWSE"],
+    ]);
+
+    // Batch quote fallback retries ONLY confirmed exact TPEx codes (never 2330, 2317, 9999, 8299ZZ, or 70000Z).
+    const batchCalls: Array<Array<{ symbol: string; exchange?: string }>> = [];
+    apiClient.getCloudQuotesBatch = async (targets) => {
+      batchCalls.push(targets);
+      return {
+        status: "success",
+        data: {
+          items: targets.map((target) => {
+            if (target.symbol === "8299" && target.exchange === "TPEX") {
+              return {
+                symbol: "8299",
+                exchange: "TPEX",
+                status: "success" as const,
+                data: {
+                  symbol: "8299",
+                  name: "Phison Electronics",
+                  price: 520,
+                  currency: "TWD",
+                  change: 0,
+                  changePercent: 0,
+                  lastUpdated: Date.now(),
+                  listingExchangeName: "TPEX",
+                  exchangeName: "TPEX",
+                },
+              };
+            }
+            return {
+              symbol: target.symbol,
+              exchange: target.exchange,
+              status: "empty" as const,
+              reasonCode: "NOT_FOUND",
+              data: null,
+            };
+          }),
+        },
+      };
+    };
+
+    const batch = await provider.getQuotesBatch([
+      { symbol: "8299:TWSE", exchange: "TWSE" },
+      { symbol: "2330:TWSE", exchange: "TWSE" },
+      { symbol: "2317:TWSE", exchange: "TWSE" },
+      { symbol: "9999:TWSE", exchange: "TWSE" },
+      { symbol: "8299ZZ:TWSE", exchange: "TWSE" },
+      { symbol: "70000Z:TWSE", exchange: "TWSE" },
+    ]);
+    expect(batchCalls).toEqual([
+      [
+        { symbol: "8299", exchange: "TWSE" },
+        { symbol: "2330", exchange: "TWSE" },
+        { symbol: "2317", exchange: "TWSE" },
+        { symbol: "9999", exchange: "TWSE" },
+        { symbol: "8299ZZ", exchange: "TWSE" },
+        { symbol: "70000Z", exchange: "TWSE" },
+      ],
+      [{ symbol: "8299", exchange: "TPEX" }],
+    ]);
+    expect(batch.find((entry) => entry.target.symbol === "8299:TWSE")?.quote).toMatchObject({
+      symbol: "8299:TWSE",
+      price: 520,
+      listingExchangeName: "TWSE",
+      tradingExchangeName: "TPEX",
+    });
+    for (const nonMember of ["2330:TWSE", "9999:TWSE", "8299ZZ:TWSE", "70000Z:TWSE"]) {
+      expect(batch.find((entry) => entry.target.symbol === nonMember)?.quote).toBeNull();
+    }
+
+    // A batch with only prefix/pattern non-members makes a single TWSE call and zero TPEX calls.
+    batchCalls.length = 0;
+    await provider.getQuotesBatch([
+      { symbol: "8299ZZ:TWSE", exchange: "TWSE" },
+      { symbol: "70000Z:TWSE", exchange: "TWSE" },
+    ]);
+    expect(batchCalls).toEqual([[
+      { symbol: "8299ZZ", exchange: "TWSE" },
+      { symbol: "70000Z", exchange: "TWSE" },
+    ]]);
+
+    // Financials also require exact TPEx membership without retrying 2330, 9999, 8299ZZ, or 70000Z.
+    const finCalls: Array<[string, string | undefined]> = [];
+    apiClient.getCloudFinancials = async (symbol, exchange) => {
+      finCalls.push([symbol, exchange]);
+      if (symbol === "8299" && exchange === "TPEX") {
+        return {
+          status: "success",
+          data: {
+            quote: {
+              symbol: "8299",
+              name: "Phison Electronics",
+              price: 520,
+              currency: "TWD",
+              change: 0,
+              changePercent: 0,
+              lastUpdated: Date.now(),
+              listingExchangeName: "TPEX",
+              exchangeName: "TPEX",
+            },
+            annualStatements: [],
+            quarterlyStatements: [],
+            priceHistory: [],
+          },
+        };
+      }
+      return { status: "empty", reasonCode: "NOT_FOUND", data: null };
+    };
+
+    const financials = await provider.getTickerFinancials("8299:TWSE", "TWSE");
+    expect(financials.quote).toMatchObject({
+      symbol: "8299:TWSE",
+      price: 520,
+      listingExchangeName: "TWSE",
+      tradingExchangeName: "TPEX",
+    });
+    for (const nonMember of ["2330", "9999", "8299ZZ", "70000Z"]) {
+      await expect(provider.getTickerFinancials(`${nonMember}:TWSE`, "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
+    expect(finCalls).toEqual([
+      ["8299", "TWSE"],
+      ["8299", "TPEX"],
+      ["2330", "TWSE"],
+      ["9999", "TWSE"],
+      ["8299ZZ", "TWSE"],
+      ["70000Z", "TWSE"],
+    ]);
+  });
+
+  test("rejects mismatched-issuer or unnamed TPEX fallback answers in getTickerFinancials and getQuote", async () => {
+    const provider = new GloomberbCloudProvider();
+
+    for (const mismatchedQuote of [
+      { symbol: "3317", name: "Powerlong Commercial", price: 3.1, currency: "HKD", change: 0, changePercent: 0, lastUpdated: Date.now(), listingExchangeName: "HKEX", exchangeName: "HKEX" },
+      { symbol: "3317", name: "Flying Garden", price: 2400, currency: "JPY", change: 0, changePercent: 0, lastUpdated: Date.now(), listingExchangeName: "JPX", exchangeName: "JPX" },
+      { symbol: "3317", name: "Unnamed Issuer", price: 40, currency: "TWD", change: 0, changePercent: 0, lastUpdated: Date.now() },
+      { symbol: "8299", name: "Wrong Code", price: 520, currency: "TWD", change: 0, changePercent: 0, lastUpdated: Date.now(), listingExchangeName: "TPEX", exchangeName: "TPEX" },
+      undefined,
+    ]) {
+      apiClient.getCloudFinancials = async (_symbol, exchange) => {
+        if (exchange === "TWSE") return { status: "empty", reasonCode: "NOT_FOUND", data: null };
+        return {
+          status: "success",
+          data: {
+            ...(mismatchedQuote ? { quote: mismatchedQuote } : {}),
+            annualStatements: [{ date: "2025-12-31", totalRevenue: 999 }],
+            quarterlyStatements: [],
+            priceHistory: [],
+          } as any,
+        };
+      };
+      await expect(provider.getTickerFinancials("3317:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
+
+    // Unnamed quote on TPEX fallback is also rejected by getQuote.
+    apiClient.getCloudQuote = async (_symbol, exchange) => {
+      if (exchange === "TWSE") return { status: "empty", reasonCode: "NOT_FOUND", data: null };
+      return {
+        status: "success",
+        data: { symbol: "3317", name: "Unnamed", price: 40, currency: "TWD", change: 0, changePercent: 0, lastUpdated: Date.now() },
+      };
+    };
+    await expect(provider.getQuote("3317:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+  });
 });

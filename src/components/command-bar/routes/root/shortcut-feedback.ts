@@ -3,6 +3,7 @@ import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import { commandPromptTicker } from "../../../../layout/selected-ticker";
 import { normalizeTickerInput } from "../../../../tickers/search";
+import { qualifyBareNumericForExchange } from "../../../../sources/listing-symbols";
 import {
   getCollectionCommandAction,
   getCollectionCommandKind,
@@ -44,7 +45,11 @@ export function buildRootShortcutFeedback({
       }
       // Same ticker the intent inferred: the prompt's, so a linked desk counts.
       const inferFrom = commandPromptTicker(state)?.symbol ?? activeTickerSymbol;
-      const symbol = normalizeTickerInput(inferFrom, rootShortcutIntent.argText);
+      const rawArg = rootShortcutIntent.argText;
+      const qualifiedArg = rawArg && rootShortcutIntent.template.shortcut?.defaultNumericExchange
+        ? qualifyBareNumericForExchange(rawArg, rootShortcutIntent.template.shortcut.defaultNumericExchange) ?? rawArg
+        : rawArg;
+      const symbol = normalizeTickerInput(inferFrom, qualifiedArg);
       if (symbol) {
         return rootShortcutIntent.kind === "inferred-complete"
           ? tf("Shortcut: {action} for {symbol} · Tab to accept", { action, symbol })

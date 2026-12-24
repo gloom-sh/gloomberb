@@ -22,7 +22,7 @@ const CHART_META_STACK_WIDTH = 84;
 
 function chartOverlay(indicator: FearGreedIndicator): StaticChartOverlay[] | undefined {
   if (indicator.secondaryPoints.length === 0) return undefined;
-  return [{ id: "secondary", color: colors.warning, points: indicator.secondaryPoints }];
+  return [{ id: "secondary", color: colors.borderFocused, points: indicator.secondaryPoints }];
 }
 
 function SentimentChart({
@@ -179,7 +179,7 @@ function SeriesLegend({
       <Text fg={colors.textDim}>{primaryLabel}</Text>
       {secondaryLabel ? (
         <>
-          <Text fg={colors.warning}>  ● </Text>
+          <Text fg={colors.borderFocused}>  ● </Text>
           <Text fg={colors.textDim}>{secondaryLabel}</Text>
         </>
       ) : null}

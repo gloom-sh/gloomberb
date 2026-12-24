@@ -46,7 +46,10 @@ ArchitecturesInstallIn64BitMode={#Architectures}
 AppendDefaultDirName=no
 OutputDir={#OutputDir}
 OutputBaseFilename=GloomSetup
-Compression=lzma2
+#ifndef Compression
+  #define Compression "lzma2"
+#endif
+Compression={#Compression}
 SolidCompression=yes
 SetupLogging=yes
 SetupIconFile={#SourceDir}\Resources\gloomberb-logo.ico

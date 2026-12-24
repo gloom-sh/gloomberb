@@ -40,7 +40,7 @@ import {
   setPortfolioCash,
   setPortfolioTargetWeight,
 } from "../../../../../portfolio/mutations";
-import { findCollection, listingLabel, renderCollectionOverview, showCollection } from "./render";
+import { findCollection, renderCollectionOverview, showCollection } from "./render";
 import { resolvePortfolioTotalsCurrency } from "../summary/totals";
 import {
   CASH_SYMBOL,
@@ -83,11 +83,13 @@ import {
   requirePortfolio,
   takeCollectionName,
 } from "./shared";
+import { splitSymbolWords } from "../../../../../cli/symbol-args";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../../utils/price-window";
 import { errorMessage } from "../../../../../utils/errors";
+import { listingLabel } from "./collection-quotes";
 
 const ADD_USAGE = "Usage: gloom portfolio add <portfolio> <symbols...> [--file <path>]";
 const CREATE_USAGE = "Usage: gloom portfolio create <name> [--currency <code>]";
@@ -240,7 +242,7 @@ async function addTickerToPortfolioCommand(
   await addOneSymbol(ctx, market, {
     symbol,
     exchange,
-    collection: { kind: "portfolio", name: portfolio.name },
+    collection: { kind: "portfolio", id: portfolio.id, name: portfolio.name },
     notes,
     retry: (key) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`,
     reject: cashRefusal(portfolio, exchange),
@@ -327,7 +329,18 @@ async function removeTickerFromPortfolioCommand(
 async function removeFromPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
   await withCollectionConfigData(ctx, async (context) => {
     const { portfolio, rest } = requirePortfolioArgs(context.config, args, file, "remove", REMOVE_USAGE, ctx);
-    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE);
+    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE, async (entries) => {
+      const out: string[] = [];
+      for (const entry of entries) {
+        const trimmed = entry.trim();
+        if (/\s/.test(trimmed) && (await context.store.loadTicker(trimmed) || await context.store.loadTicker(trimmed.toUpperCase()))) {
+          out.push(trimmed);
+        } else {
+          out.push(...splitSymbolWords([entry]));
+        }
+      }
+      return out;
+    });
     if (list.single) {
       await removeTickerFromPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, context);
       return;
@@ -453,7 +466,8 @@ async function setPositionCommand(
           .values().next().value ?? null
         : null;
       const boughtRate = storedRate ?? dated?.rate ?? null;
-      const rateDate = costFx?.date ?? dated?.date ?? null;
+      const rateDate = storedRate !== null ? lot?.costFxDate ?? null : dated?.date ?? null;
+      const rateSource = storedRate !== null ? lot?.costFxSource ?? "saved" : dated ? "close" : null;
       // The purchase date shows where it was given or sets the rate; a lot in the portfolio's currency otherwise prints as it did.
       const purchaseDate = lot?.dateAcquired && (cost.date || foreign) ? lot.dateAcquired : null;
       ctx.printResult({
@@ -464,7 +478,11 @@ async function setPositionCommand(
               contractSize: (multiplier ?? optionMultiplier) != null ? optionContractSizeLabel((multiplier ?? optionMultiplier)!) : null }
             : {}),
           ...(purchaseDate ? { dateAcquired: purchaseDate } : {}),
-          ...(foreign ? { costFxRate: boughtRate, costFxCurrency: portfolioCurrency, costFxDate: rateDate } : {}),
+          ...(foreign ? {
+            costFxRate: boughtRate, costFxCurrency: portfolioCurrency, costFxDate: rateDate, costFxSource: rateSource,
+            costFxFromCurrency: currency, costFxToCurrency: portfolioCurrency,
+            costFxAppliedRate: boughtRate, costFxAppliedRateExact: boughtRate === null ? null : String(boughtRate),
+          } : {}),
           ...(currencyNote ? { totalsCurrency: portfolioCurrency } : {}),
         },
         warnings: notes.length > 0 ? notes : undefined,

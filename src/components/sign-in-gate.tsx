@@ -1,9 +1,10 @@
 /** Mandatory sign-in for the hosted browser terminal. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiClient } from "../api-client";
 import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
 import { matchesKeyChord, parseKeyChord } from "../app/keybindings";
-import { AuthForm, authFormTitle } from "../account/auth-form";
+import { AUTH_FIELD_WIDTH, AuthForm, authFormTitle } from "../account/auth-form";
 import { markHeardFromDue } from "../account/heard-from";
 import type { AccountMode } from "../account/auth-model";
 import {
@@ -12,11 +13,12 @@ import {
   useDeviceSignIn,
 } from "../account/device-signin-dialog";
 import { useShortcut, useViewport } from "../react/input";
+import { countAccountFormOpening } from "../telemetry/usage-counts";
 import { useThemeColors } from "../theme/theme-context";
-import { Box, Text } from "../ui";
+import { Box, Text, useUiCapabilities } from "../ui";
 import { isPlainKey } from "../utils/keyboard";
 import { Button } from "./ui";
-import { DialogFrame, modalSurfaceStyle } from "./ui/frame";
+import { DialogFrame, fitDialogWidth, modalSurfaceStyle } from "./ui/frame";
 
 /** One scope for every surface inside the gate. */
 const GATE_SCOPE = "sign-in-gate";
@@ -56,11 +58,15 @@ function GateQrPanel({ height, onUseEmail }: { height: number; onUseEmail: () =>
 /** The email form, plus the chord that swaps it for QR sign-in. */
 function GateEmailSignIn({
   onModeChange,
+  onSubmit,
   onShowQr,
 }: {
   onModeChange: (mode: AccountMode) => void;
+  onSubmit: (mode: AccountMode) => void;
   onShowQr: () => void;
 }) {
+  // Where the form's other ways on are plain links, this one is too.
+  const { nativePaneChrome: roomy } = useUiCapabilities();
   useShortcut((event) => {
     if (!matchesKeyChord(SHOW_QR_CHORD, event)) return;
     event.preventDefault();
@@ -69,23 +75,30 @@ function GateEmailSignIn({
   }, { scope: GATE_SCOPE, phase: "before", allowEditable: true });
 
   return (
-    <AuthForm
-      initialMode="signup"
-      shortcutScope={GATE_SCOPE}
-      onModeChange={onModeChange}
-      // Where it heard about Gloom is asked once the gate, and setup after it, have closed.
-      onSignedIn={(user) => markHeardFromDue(user.id)}
-      footer={(
-        <Box flexDirection="row">
-          <Button
-            label={t("Scan with the Gloom app")}
-            variant="ghost"
-            shortcut={SHOW_QR_KEY}
-            onPress={onShowQr}
-          />
-        </Box>
-      )}
-    />
+    // The gate is no dialog, so the form's width is set here.
+    <Box flexDirection="column" style={roomy ? { width: fitDialogWidth(AUTH_FIELD_WIDTH) } : undefined}>
+      <AuthForm
+        initialMode="signup"
+        shortcutScope={GATE_SCOPE}
+        onModeChange={onModeChange}
+        onSubmit={onSubmit}
+        // The session closes the gate before the form's continuation can run.
+        onSessionEstablished={(user) => {
+          if (apiClient.getCurrentUser()?.id === user.id) markHeardFromDue(user.id);
+        }}
+        footer={(
+          <Box flexDirection="row">
+            <Button
+              label={t("Scan with the Gloom app")}
+              variant={roomy ? "plain" : "ghost"}
+              flush={roomy}
+              shortcut={roomy ? undefined : SHOW_QR_KEY}
+              onPress={onShowQr}
+            />
+          </Box>
+        )}
+      />
+    </Box>
   );
 }
 
@@ -95,6 +108,9 @@ export function SignInGate() {
   const viewport = useViewport();
   const [showQr, setShowQr] = useState(false);
   const [mode, setMode] = useState<AccountMode>("signup");
+  // One opening for as long as the gate is up, the code and back included.
+  const [countStep] = useState(() => countAccountFormOpening());
+  useEffect(() => countStep("signup"), [countStep]);
 
   const title = showQr ? t("Scan with the Gloom app") : authFormTitle(mode);
   const subtitle = showQr
@@ -137,7 +153,17 @@ export function SignInGate() {
                 </Box>
               </>
             ) : (
-              <GateEmailSignIn onModeChange={setMode} onShowQr={() => setShowQr(true)} />
+              <GateEmailSignIn
+                onModeChange={(nextMode) => {
+                  setMode(nextMode);
+                  countStep(nextMode);
+                }}
+                onSubmit={(attemptedMode) => { if (attemptedMode === "signup") countStep("submit"); }}
+                onShowQr={() => {
+                  setShowQr(true);
+                  countStep("browser");
+                }}
+              />
             )}
           </Box>
         </DialogFrame>

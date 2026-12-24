@@ -1,3 +1,4 @@
+import { objectVersion } from "../../../../utils/object-version";
 import type { ColumnContext } from "../../../../portfolio/column-values";
 
 const DAY_MS = 86_400_000;
@@ -58,7 +59,7 @@ function targetsVersion(targets: Readonly<Record<string, number>> | undefined): 
 }
 
 export function columnContextVersion(columnId: string, ctx: ColumnContext): string {
-  let version = `${ctx.activeTab ?? ""}|${ctx.baseCurrency}`;
+  let version = `${ctx.activeTab ?? ""}|${ctx.baseCurrency}|${ctx.language ?? "en"}`;
   if (FX_COLUMN_IDS.has(columnId)) version += `|${exchangeRatesVersion(ctx.exchangeRates)}`;
   if (ALLOCATION_COLUMN_IDS.has(columnId)) version += `|${ctx.portfolioWeightBase ?? 0}`;
   if (VALUATION_COLUMN_IDS.has(columnId)) version += `|${ctx.valuationBasis ?? ""}`;
@@ -68,6 +69,7 @@ export function columnContextVersion(columnId: string, ctx: ColumnContext): stri
   if (FUTURES_TERMS_COLUMN_IDS.has(columnId)) version += `|${ctx.futuresTermsVersion ?? 0}`;
   if (columnId === "day_pnl" && ctx.fxDayMoves?.size) version += `|${exchangeRatesVersion(ctx.fxDayMoves)}`;
   if (columnId === "pnl" || columnId === "pnl_pct") version += `|${ctx.periodPnl ? ctx.periodPnlVersion ?? 0 : "cost"}`;
+  if (columnId === "name") version += `|${objectVersion(ctx.collectionName)}`;
   if (columnId === "ticker") version += `|${ctx.homeMarket ?? ""}`;
   if (columnId === "latency") version += `|${ctx.now}`;
   if (DAY_CLOCK_COLUMN_IDS.has(columnId)) version += `|${Math.floor(ctx.now / DAY_MS)}`;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { compareSemver, formatVersion } from "./semver";
+import { compareSemver, formatVersion, requiredGloomberb } from "./semver";
 
 describe("compareSemver", () => {
   test("orders by major, minor, patch and ignores a leading v", () => {
@@ -40,6 +40,14 @@ describe("compareSemver", () => {
     expect(compareSemver("main", "1.0.0")).toBeNull();
     expect(compareSemver(undefined, "1.0.0")).toBeNull();
   });
+});
+
+test("a nightly of the next release runs a plugin that needs that release, and an older build does not", () => {
+  expect(requiredGloomberb("0.21.7", "0.21.7-nightly.20261224.89.gabc1234")).toBeNull();
+  expect(requiredGloomberb("0.21.7", "0.21.7")).toBeNull();
+  expect(requiredGloomberb("0.21.7", "0.21.6")).toBe("0.21.7");
+  expect(requiredGloomberb("0.21.8", "0.21.7-nightly.20261224.89.gabc1234")).toBe("0.21.8");
+  expect(requiredGloomberb("0.21.7", "0.21.7-beta.1")).toBe("0.21.7");
 });
 
 describe("formatVersion", () => {

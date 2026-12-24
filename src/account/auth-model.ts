@@ -6,6 +6,7 @@ import { logFailure } from "../utils/log-failure";
 import { apiClient, type AuthUser } from "../api-client";
 import { identifyResearchUser } from "../api-client/research-activity";
 import { t } from "../i18n";
+import { wasUnanswered } from "../utils/network-failure";
 import { accountSession as chatController } from "./session";
 
 /** `signup` is the one email form that serves new and returning accounts (a duplicate email falls through to login). */
@@ -23,6 +24,11 @@ type AccountErrorKind = "retry" | "switch-to-login";
 export interface AccountSubmitError {
   message: string;
   kind: AccountErrorKind;
+  /**
+   * A password is what stands in the way: the email already has an account, or the password was refused.
+   * An account made with Google or GitHub has none, so the form points it to the browser's sign-in.
+   */
+  passwordAsked?: true;
 }
 
 /** Server rule; keep in sync with the cloud sign-up endpoint. */
@@ -75,18 +81,37 @@ export function isUsernameConflictError(error: unknown): boolean {
 }
 
 /**
+ * Where the form puts "Forgot password?", which only a login shows. The desktop and the web keep it in the
+ * row of links under the action; a plan takes that place for its own way out, and the terminal has no such
+ * row, so there it gets a row of its own.
+ */
+export function forgotPasswordPlacement({ mode, roomy, reviewingPlan }: {
+  mode: AccountMode;
+  /** The desktop and the web's look. */
+  roomy: boolean;
+  reviewingPlan: boolean;
+}): "links-row" | "own-row" | null {
+  if (mode !== "login") return null;
+  return roomy && !reviewingPlan ? "links-row" : "own-row";
+}
+
+/**
  * Turns an auth failure into an inline message plus what enter should do next.
  * A duplicate email is the one case where retrying the same request is useless,
  * so it routes the user into the login form instead.
  */
 export function classifyAccountError(error: unknown, mode: AccountMode): AccountSubmitError {
+  // Asked before the words are read: they are the connection's, for a log and not for a person.
+  if (wasUnanswered(error)) {
+    return { message: t("Gloom did not answer. Check your connection and try again."), kind: "retry" };
+  }
   const message = errorMessage(error);
 
   if (mode === "signup" && /already/i.test(message) && /(user|email|account)/i.test(message)) {
-    return { message: t("That email already has an account."), kind: "switch-to-login" };
+    return { message: t("That email already has an account."), kind: "switch-to-login", passwordAsked: true };
   }
   if (mode === "login" && /(invalid|incorrect|wrong)/i.test(message)) {
-    return { message: t("Email or password is incorrect."), kind: "retry" };
+    return { message: t("Email or password is incorrect."), kind: "retry", passwordAsked: true };
   }
 
   return {

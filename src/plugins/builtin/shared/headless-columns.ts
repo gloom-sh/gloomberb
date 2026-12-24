@@ -1,4 +1,5 @@
 import type { HeadlessPaneColumn } from "../../../types/headless";
+import { getLanguage } from "../../../i18n";
 import { MISSING_VALUE, formatCompact, formatNumber, formatPercentRaw } from "../../../utils/format";
 
 export type CellFormat = NonNullable<HeadlessPaneColumn["format"]>;
@@ -11,7 +12,7 @@ export const fixedCell = (digits: number, options?: { signed?: boolean; suffix?:
   numCell((value) => `${options?.signed && value > 0 ? "+" : ""}${value.toFixed(digits)}${options?.suffix ?? ""}`, options?.fallback);
 
 export const compactCell = (options?: { fixedDecimals?: boolean; prefix?: string; fallback?: string }): UnaryCellFormat =>
-  numCell((value) => `${options?.prefix ?? ""}${formatCompact(value, options?.fixedDecimals ? { fixedDecimals: true } : undefined)}`, options?.fallback);
+  numCell((value) => `${options?.prefix ?? ""}${formatCompact(value, { ...(options?.fixedDecimals ? { fixedDecimals: true } : {}), locale: getLanguage() })}`, options?.fallback);
 
 export const pctRawCell = (fallback = MISSING_VALUE): UnaryCellFormat =>
   numCell((value) => formatPercentRaw(value), fallback);

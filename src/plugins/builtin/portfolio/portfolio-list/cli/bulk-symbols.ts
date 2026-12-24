@@ -2,7 +2,7 @@ import type { CliCommandContext } from "../../../../../types/plugin";
 import type { TickerRecord } from "../../../../../types/ticker";
 import type { MarketContext } from "../../../../../cli/types";
 import type { AllowanceWait } from "../../../../../tickers/batched-lookups";
-import { listingFields, loadSavedListingOf, savedListingCandidates, savedListingName } from "../../../../../cli/listing-arg";
+import { listingFields, loadMalformedSavedForRemoval, loadSavedListingOf, savedListingCandidates, savedListingName } from "../../../../../cli/listing-arg";
 import { withSuggestion } from "../../../../../cli/listing-suggestion";
 import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import { splitSymbolArgs, splitSymbolWords, symbolInputKey } from "../../../../../cli/symbol-args";
@@ -204,7 +204,7 @@ export async function addOneSymbol(
     symbol: string;
     exchange: string | undefined;
     notes?: readonly string[];
-    collection: CollectionRef;
+    collection: CollectionRef & { id: string };
     /** Whether a saved row is in the list added to (`addSymbol`). */
     member?: (ticker: TickerRecord) => boolean;
     /** The add of one listing, for the choices a failure names. */
@@ -215,7 +215,7 @@ export async function addOneSymbol(
 ): Promise<void> {
   const { dataProvider, store } = market;
   const dryRun = ctx.cliOptions.dryRun;
-  const { row, error, lookup } = await addSymbol(symbol, { exchange, store, dataProvider, reject, retry, dryRun, add, member });
+  const { row, error, lookup } = await addSymbol(symbol, { target: collection, exchange, store, dataProvider, reject, retry, dryRun, add, member });
   if (row.status === "needs_choice") {
     const message = row.message ?? symbol;
     const { successors, matches } = choiceOffers([row], retry);
@@ -349,15 +349,24 @@ export async function removeSymbols({
       rows.push(failedRow(input, refusal));
       continue;
     }
-    let listings;
+    let listings: ReturnType<typeof savedListingCandidates>;
     try {
       // GARAN.IS is the row of GARAN:BIST, else a row still saved under that key (a broker's).
       listings = savedListingCandidates(input, exchange, { ownExchangeWins: true });
     } catch (error) {
-      rows.push(failedRow(input, error instanceof Error ? error : new Error(String(error))));
+      const malformed = await loadMalformedSavedForRemoval(staged, input, [], holds);
+      if (!malformed) {
+        rows.push(failedRow(input, error instanceof Error ? error : new Error(String(error))));
+        continue;
+      }
+      const result = remove(malformed.ticker);
+      if (result.changed) await staged.saveTicker(result.ticker);
+      rows.push(listingRow(input, result.changed ? "removed" : "not_listed", result.ticker, { extra: result.extra }));
       continue;
     }
-    const ticker = listings[0]!.symbol ? (await loadSavedListingOf(staged, listings, holds))?.ticker : null;
+    const ticker = listings[0]!.symbol
+      ? ((await loadSavedListingOf(staged, listings, holds)) ?? await loadMalformedSavedForRemoval(staged, input, listings, holds))?.ticker
+      : null;
     if (!ticker) {
       rows.push(failedRow(input, new Error(`Ticker "${listings[0]!.key}" was not found in your local data.`), "not_found"));
       continue;

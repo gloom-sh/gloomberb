@@ -1,3 +1,4 @@
+import { debugLog } from "../../utils/debug-log";
 import { brokerProfileRemovalConfirm } from "../../brokers/remove-profile";
 import type { PluginRegistry } from "../../plugins/registry";
 import { swapPanes } from "../../layout/pane-manager";
@@ -7,6 +8,13 @@ import type { OpenInlineConfirm } from "./routing/confirm";
 import { isCollectionCommand, type CollectionCommandId } from "./helpers";
 import type { CommandBarPickerRoute } from "./workflow/types";
 import type { TickerRecord } from "../../types/ticker";
+import type { QuickAddListing } from "../../tickers/collection-listings";
+
+const log = debugLog.createLogger("command-bar");
+
+function reportCollectionError(error: unknown) {
+  log.error("Collection selection failed", { error });
+}
 
 export function activatePickerSelectionAction({
   closeAll,
@@ -27,6 +35,10 @@ export function activatePickerSelectionAction({
     rawInput?: string,
     explicitTargetId?: string | null,
     selectedTicker?: TickerRecord,
+    directMembership?: boolean,
+    listingKey?: string,
+    resolvedListing?: QuickAddListing,
+    positionOrigin?: object,
   ) => Promise<void>;
   layout: LayoutConfig;
   openInlineConfirm: OpenInlineConfirm;
@@ -78,7 +90,7 @@ export function activatePickerSelectionAction({
       // The same confirm as the Brokers pane's, which says when the Gloom account's connection goes too.
       const instance = pluginRegistry.getConfig().brokerInstances.find((entry) => entry.id === option.id);
       if (!instance) return;
-      openInlineConfirm(brokerProfileRemovalConfirm(instance, instance.label, async () => {
+      openInlineConfirm(brokerProfileRemovalConfirm(instance, instance.label, collectionWorkflowActions.brokerRemovalOutcome(instance), async () => {
         await collectionWorkflowActions.disconnectBrokerInstance(option.id);
       }));
       return;
@@ -86,13 +98,34 @@ export function activatePickerSelectionAction({
     case "base-currency":
       if (setBaseCurrency(option.id)) closeAll({ revertThemePreview: false });
       return;
+    case "collection-listing": {
+      const { commandId, input, target } = route.payload ?? {};
+      if ((commandId !== "add-watchlist" && commandId !== "add-portfolio") || typeof input !== "string") return;
+      executeCollectionCommand(commandId, input, typeof target === "string" ? target : null, undefined, false, option.id)
+        .catch(reportCollectionError);
+      return;
+    }
     case "collection-target": {
       const commandId = String(route.payload?.commandId ?? "");
       const symbol = String(route.payload?.symbol ?? "");
       if (!isCollectionCommand(commandId)) return;
       // AP's portfolio picker keeps the listing it was asked for, which its symbol typed again may not read as.
       const ticker = commandId === "add-portfolio" ? route.payload?.ticker as TickerRecord | undefined : undefined;
-      void executeCollectionCommand(commandId, symbol, option.id, ticker);
+      const key = route.payload?.listingKey;
+      const resolvedListing = route.payload?.resolvedListing as QuickAddListing | undefined;
+      const positionOrigin = route.payload?.positionOrigin;
+      if (resolvedListing && commandId === "add-portfolio" && !positionOrigin) return;
+      executeCollectionCommand(
+        commandId,
+        symbol,
+        option.id,
+        ticker,
+        false,
+        typeof key === "string" ? key : undefined,
+        resolvedListing,
+        positionOrigin as object | undefined,
+      )
+        .catch(reportCollectionError);
       return;
     }
     default:

@@ -12,6 +12,7 @@ import { useAssetData, usePluginPaneState } from "../../../runtime";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../../shared/command-tab";
 import { reportFooterInfo } from "../../shared/source-footer";
+import { useAppLanguage } from "../../../../i18n/react";
 import { CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
 import { getCachedSovrBoard, loadCurrencyMoves, loadSovrBoard } from "./client";
 import { sovrHeadless } from "./headless";
@@ -87,10 +88,11 @@ export function SovrPane({ focused, width, height }: PaneProps) {
     moves.reload();
   }, { focused, enabled: !loading });
 
+  const language = useAppLanguage();
   // Its source and the newest day the rows carry, not when the response was put together, as `fn SOVR` ends.
   const sourceLine = useMemo(() => payload
     ? reportFooterInfo(sovrHeadless, { rows: payload.sovereigns.map((sovereign) => ({ date: sovereign.date })) })
-    : [], [payload]);
+    : [], [language, payload]);
   const info = useMemo(() => creditFooterInfo(sourceLine, !!payload, resource.data?.stale), [payload, sourceLine, resource.data?.stale]);
   usePaneStatusFooter({
     registrationId: "sovr",

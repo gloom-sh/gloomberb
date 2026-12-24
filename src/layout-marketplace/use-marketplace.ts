@@ -107,7 +107,6 @@ export function useTeamLayouts(active: boolean, teams: readonly TeamSummary[]): 
       });
     return () => controller.abort();
     // teamKey stands in for the team list identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, revision, teamKey]);
 
   const refresh = useCallback(() => setRevision((current) => current + 1), []);

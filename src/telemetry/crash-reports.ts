@@ -8,6 +8,7 @@ import {
   type CrashReportsPayload,
   type UpdateFailureReport,
 } from "../api-client";
+import { isCloudOff } from "../api-client/cloud-switch";
 import { redactText } from "../feedback/redact";
 import type { TelemetryConfig } from "../types/config";
 import { isSleepRpcTimeout, RpcTimeoutError } from "../utils/rpc-timeout-error";
@@ -77,7 +78,7 @@ export function crashReportsEnabled(
   config: { telemetry?: TelemetryConfig } | null | undefined,
   env: Record<string, string | undefined> = {},
 ): boolean {
-  if (config?.telemetry?.crashReports === false) return false;
+  if (isCloudOff() || config?.telemetry?.crashReports === false) return false;
   return !telemetryOptedOut(env);
 }
 

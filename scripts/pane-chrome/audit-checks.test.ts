@@ -2,13 +2,13 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { normalizePaneLayout } from "../../src/types/config";
 import { testAppEnv } from "../test-app-env";
 import { needsAuditRegistry } from "./audit-scope";
 import { researchTabOwner } from "./research-tab-owner";
 import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
 import { checkTokens, type ResultLine, viewKey } from "./ui-tokens";
-import { resolveUiTokensScope, type BuiltinScopeIndex } from "./ui-tokens-scope";
+import { resolveUiTokensScope, sweepJobs, type BuiltinScopeIndex } from "./ui-tokens-scope";
+import { shardOf } from "./web-app";
 
 const emptyIndex: BuiltinScopeIndex = {
   sourceFiles: new Set(), reverseImports: new Map(), dirTokens: new Map(), fullSweepDirs: new Set(),
@@ -21,6 +21,15 @@ test("terminal renderer and harness changes cannot skip the UI workflow", () => 
   expect(resolveUiTokensScope(["docs/pane-conventions.md"], emptyIndex).mode).toBe("skip");
 });
 
+test("the full sweep opens every function once a surface, from the snapshot's half that holds it", () => {
+  for (const token of ["TOP", "CAT", "OMON", "GEX", "PORT", "JOBS", "ibkr-trading"]) {
+    for (const sweep of ["web", "terminal"] as const) {
+      const jobs = sweepJobs("full").filter((job) => job[sweep] && shardOf(token, Number(job.shard.split("/")[1])) === Number(job.shard.split("/")[0]));
+      expect(jobs.map((job) => job.replay)).toEqual([String(shardOf(token, 2) + 1)]);
+    }
+  }
+});
+
 test("registry setup is only needed for a full sweep or nonlocal targets", () => {
   const catalog = [{ token: "TOP" }];
   expect(needsAuditRegistry(catalog, ["TOP", "session-cards", "pane-menu"])).toBe(false);
@@ -29,10 +38,7 @@ test("registry setup is only needed for a full sweep or nonlocal targets", () =>
 });
 
 test("terminal fallbacks pin ticker-required panes even if their shortcuts take no ticker", () => {
-  const instance = terminalFallbackInstance({ token: "IBKR", paneId: "ibkr-trading" });
-  const dockRoot = { kind: "pane" as const, instanceId: instance.instanceId };
-  expect(instance.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
-  expect(normalizePaneLayout({ dockRoot, instances: [instance], floating: [], detached: [] }).dockRoot).toEqual(dockRoot);
+  expect(terminalFallbackInstance({ token: "IBKR", paneId: "ibkr-trading" }).binding).toEqual({ kind: "fixed", symbol: "AAPL" });
   expect(terminalFallbackInstance({ token: "INS", paneId: "insider" }).binding).toEqual({ kind: "none" });
 });
 

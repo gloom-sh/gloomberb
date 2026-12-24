@@ -109,6 +109,11 @@ export class PluginStateStore {
       this.cache.delete(cacheKey);
       return { unreadable: "stored" };
     }
+    // Saved as null on purpose, such as a finished account switch: nothing is there, and nothing is wrong with it.
+    if (row.value === "null") {
+      this.cache.delete(cacheKey);
+      return ABSENT;
+    }
 
     const cached = this.cache.get(cacheKey);
     if (cached && cached.schemaVersion === row.schema_version && cached.updatedAt === row.updated_at && cached.rawValue === row.value) {

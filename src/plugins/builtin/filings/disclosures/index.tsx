@@ -46,6 +46,8 @@ export const disclosuresModule: PluginModule = {
         "philippines",
         "korea",
         "taiwan",
+        "公告",
+        "公司公告",
       ],
       shortcut: {
         prefix: "DISC",

@@ -36,7 +36,7 @@ import { beatMissSeries, slotAxis, slotPoints } from "../../shared/beat-miss-cha
 import { shortEpsBasisName, SURPRISE_BASIS_NOTE } from "../../shared/earnings-report";
 import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
-import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
+import { buildEarningsHeader, buildNextUp, eventMoney, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../../market-data/fund-actions";
 import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsChartCurrency, earningsQuarters, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
 
@@ -120,8 +120,8 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   const quarters = useMemo(() => earningsQuarters(allRows, today), [allRows, today]);
   const { catalyst, error: catalystError, reload: reloadCatalyst } = useNextCatalyst(symbol, !fund && !estimates, today);
   const figures = useMemo(() => (estimates
-    ? buildEarningsHeader(allRows, { today, fund })
-    : buildNextUp(allRows, { today, fund, statedExDate: data.statedExDate, catalyst })).map(toStat),
+    ? buildEarningsHeader(allRows, { today, fund, money: eventMoney })
+    : buildNextUp(allRows, { today, fund, statedExDate: data.statedExDate, catalyst, money: eventMoney })).map(toStat),
   [allRows, catalyst, data.statedExDate, estimates, fund, today]);
   const epsUnit = earningsChartCurrency(quarters);
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));

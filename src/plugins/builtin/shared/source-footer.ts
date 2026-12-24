@@ -1,18 +1,31 @@
 import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type FooterDate, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import type { Quote } from "../../../types/financials";
 import type { HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneResult } from "../../../types/headless";
 import { getSharedRegistry } from "../../registry";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { getLanguage } from "../../../i18n";
+import { formatDetailTime, formatWeekdayDay } from "../../../utils/datetime-format";
+
+/** `周五 2026年12月18日`, with ` 20:00 上海` where the data states a time. */
+function chineseFooterDate({ day, at }: FooterDate): string {
+  const text = formatWeekdayDay(`${day}T00:00:00Z`, { timeZone: "UTC", year: true });
+  return at === undefined ? text : `${text} ${formatDetailTime(at)}`;
+}
+
+/** A pane footer's lines, their plain date in Chinese in zh-CN; a session's, a period's or a labelled date, and a report's and a capture's own lines, stay English. */
+function localizedFooterLines(freshness: ReportFreshness): string[] {
+  return paneFooterLineVariants(freshness, getLanguage() === "zh-CN" ? { dateText: chineseFooterDate } : {});
+}
 
 /**
  * The footer's one form for a pane's data, the line paneFooterLineVariants builds: whose it is when it
  * is not Gloom Cloud's, its date when it is not today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
  */
-function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id?: string } = {}): PaneFooterSegment {
-  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
+function sourceFooterSegment(freshness: ReportFreshness, { id = "source", lines = paneFooterLineVariants(freshness) }: { id?: string; lines?: string[] } = {}): PaneFooterSegment {
+  const [line, ...shorter] = lines.map((text) => [{ text, tone: "muted" as const }]);
   return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
 }
 
@@ -27,7 +40,7 @@ export function reportFooterInfo(
 ): PaneFooterSegment[] {
   const freshness = deriveHeadlessFreshness(definition, result, now);
   const delay = paneFooterDelay(freshness);
-  return [sourceFooterSegment(freshness, { id }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
+  return [sourceFooterSegment(freshness, { id, lines: localizedFooterLines(freshness) }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
 }
 
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;

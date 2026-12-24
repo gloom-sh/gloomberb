@@ -1,14 +1,18 @@
 import type { AppConfig } from "../../../types/config";
+import { matchSystemThemes, pickTheme } from "../../../theme/themes";
+import { systemAppearance } from "../../../theme/system-appearance";
 import { includedBrokerAccounts } from "../../../brokers/account-choice";
 import { updateKeybindingsConfig } from "../../../app/keybindings/config";
 import { recordCommandBarOpen } from "../../../app/command-bar-intro";
 import { resolveTickerFinancialsQuoteState } from "../../../market-data/quotes/resolution";
+import { withWatchlistOrderFollowing } from "../../../portfolio/watchlist-order";
 import {
   bringFloatingToFront,
   clearTickerBindings,
   clonePaneStateMap,
   focusPaneState,
   restoreSavedPaneState,
+  getChosenThemeId,
   getEffectiveThemeId,
   getFocusedCollectionId,
   getFocusedTickerSymbol,
@@ -34,6 +38,7 @@ import type { AppSessionSnapshot } from "../session-persistence";
 
 export {
   clonePaneStateMap,
+  getChosenThemeId,
   getEffectiveThemeId,
   getFocusedCollectionId,
   getFocusedTickerSymbol,
@@ -71,6 +76,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
   // change would release it with its work (busy-panes.ts). A full view gives
   // the window back to a layout that is chosen or shown a pane (full-view.ts).
   return reduceFullView(state, keepBusyPanes(state, reduceAppAction(state, action), action), action);
+}
+
+/** The tickers and, for the watchlists the user put in order, the places of those that joined or left. */
+function withTickers(state: AppState, tickers: AppState["tickers"]): AppState {
+  return { ...state, tickers, config: withWatchlistOrderFollowing(state.config, state.tickers, tickers) };
 }
 
 function reduceAppAction(state: AppState, action: AppAction): AppState {
@@ -113,12 +123,12 @@ function reduceAppAction(state: AppState, action: AppAction): AppState {
       return { ...state, config: { ...state.config, starPrompt: action.starPrompt } };
 
     case "SET_TICKERS":
-      return { ...state, tickers: action.tickers };
+      return withTickers(state, action.tickers);
 
     case "UPDATE_TICKER": {
       const tickers = new Map(state.tickers);
       tickers.set(action.ticker.metadata.ticker, action.ticker);
-      return { ...state, tickers };
+      return withTickers(state, tickers);
     }
 
     case "REMOVE_TICKER": {
@@ -139,7 +149,7 @@ function reduceAppAction(state: AppState, action: AppAction): AppState {
         financials,
         paneState,
         recentTickers: state.recentTickers.filter((symbol) => symbol !== action.symbol),
-      }, { ...state.config, layout }, { paneState });
+      }, { ...withTickers(state, tickers).config, layout }, { paneState });
     }
 
     case "SET_FINANCIALS": {
@@ -248,8 +258,14 @@ function reduceAppAction(state: AppState, action: AppAction): AppState {
       return { ...state, statusBarVisible: !state.statusBarVisible };
 
     case "SET_THEME":
-      if (state.config.theme === action.theme && state.themePreview == null) return state;
-      return { ...state, themePreview: null, config: { ...state.config, theme: action.theme } };
+      if (state.config.theme === action.theme && getChosenThemeId(state) === action.theme && state.themePreview == null) return state;
+      return { ...state, themePreview: null, config: pickTheme(state.config, action.theme, state.systemAppearance) };
+
+    case "MATCH_SYSTEM_THEME":
+      return { ...state, themePreview: null, config: matchSystemThemes(state.config, action.on, state.systemAppearance) };
+
+    case "SET_SYSTEM_APPEARANCE":
+      return state.systemAppearance === action.appearance ? state : { ...state, systemAppearance: action.appearance };
 
     case "PREVIEW_THEME":
       if (state.themePreview === action.theme) return state;
@@ -440,6 +456,7 @@ export function createInitialState(config: AppConfig, sessionSnapshot: AppSessio
     commandBarQuery: "",
     commandBarLaunchRequest: null,
     themePreview: null,
+    systemAppearance: systemAppearance(),
     refreshing: new Set(),
     initialized: false,
     statusBarVisible: sessionSnapshot?.statusBarVisible !== false,

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef } from "react";
-import type { GpuBoardRow } from "../../../../api-client/gpu";
+import type { GpuBoardRow, GpuIndexLatest } from "../../../../api-client/gpu";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import {
   buildSectionedRows, DataTableView, EMPTY_TABLE_CELL, isSectionedItemRow, renderSectionedRowHeader, usePaneFooter, usePaneNoticeFooter,
@@ -19,7 +19,7 @@ import { boardQuotes, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCe
 import { useQuoteDelayFooter } from "../../../cloud-ui";
 import { GpuModelQuery } from "./board";
 import { loadGpuEquityHistory } from "./client";
-import { GPU_EQUITIES, GPU_EQUITY_GROUPS, gpuChange, gpuChangeColor, gpuChangesLocked, gpuEquityGap, gpuEquityRows, gpuPrice, gpuShortSource, gpuVariant, type GpuEquityRow } from "./model";
+import { GPU_EQUITIES, GPU_EQUITY_GROUPS, gpuChange, gpuChangeColor, gpuEquityGap, gpuEquityRows, gpuPrice, gpuVariant, type GpuEquityRow } from "./model";
 
 const SYMBOLS = GPU_EQUITIES.map(({ symbol }) => symbol);
 type Row = SectionedRow<GpuEquityRow>;
@@ -34,15 +34,15 @@ function equityColumns(width: number): DataTableColumn[] {
     { id: "five", label: "5D", width: 8, align: "right" },
     ...(medium ? [{ id: "trend", label: "1M", width: wide ? 16 : 10, align: "left" as const }] : []),
     // The GPU move sits next to the share's moves; the series that sets it reads last.
-    { id: "gpuChange", label: "GPU 7D", width: medium ? 8 : 7, align: "right" },
+    { id: "gpuChange", label: "GPU 30D", title: "Move of the GPU price this share is read beside", width: 8, align: "right" },
     { id: "gpuPrice", label: medium ? "$/GPU-hr" : "$/h", width: medium ? 9 : 6, align: "right" },
-    { id: "source", label: "GPU list series", width: wide ? 34 : medium ? 26 : 14, flexGrow: 1, align: "left" },
+    { id: "source", label: "GPU price", width: wide ? 34 : medium ? 26 : 14, flexGrow: 1, align: "left" },
   ];
 }
 
-/** Related shares by what ties them to GPU rents, each beside the list price that ties it. */
-export function GpuEquities({ board, models, locked, model, setModel, reloadBoard, width, height, focused, pending = false }: {
-  board: GpuBoardRow[]; models: readonly string[]; locked: boolean; model: string; setModel: (value: string) => void; reloadBoard: () => void;
+/** Related shares by what ties them to GPU rents, each beside the GPU price that ties it. */
+export function GpuEquities({ board, index, models, locked, model, setModel, reloadBoard, width, height, focused, pending = false }: {
+  board: GpuBoardRow[]; index: readonly GpuIndexLatest[] | undefined; models: readonly string[]; locked: boolean; model: string; setModel: (value: string) => void; reloadBoard: () => void;
   width: number; height: number; focused: boolean;
   /** The picked GPU's free preview is still loading. */
   pending?: boolean;
@@ -63,7 +63,7 @@ export function GpuEquities({ board, models, locked, model, setModel, reloadBoar
     shouldSave: (data) => data.some((row) => row.history.length > 0),
     refreshKey: { onReload: (reload) => { reloadBoard(); refresh(); reload(); } },
   });
-  const rows = useMemo(() => gpuEquityRows(board, model || "H100", locked), [board, model, locked]);
+  const rows = useMemo(() => gpuEquityRows(board, model || "H100", locked, index), [board, model, locked, index]);
   const items = useMemo(() => buildSectionedRows(GPU_EQUITY_GROUPS.map((group) => ({ label: group.label,
     items: rows.filter((row) => (group.roles as readonly string[]).includes(row.role)) })), (row) => row.symbol), [rows]);
   const historyMap = useMemo(() => new Map(history.data?.map((entry) => [entry.symbol, entry]) ?? []), [history.data]);
@@ -82,16 +82,16 @@ export function GpuEquities({ board, models, locked, model, setModel, reloadBoar
   const renderCell = useCallback((item: Row, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
     if (!isSectionedItemRow(item)) return EMPTY_TABLE_CELL;
     const row = item.item;
-    const reference = row.reference;
+    const gauge = row.gauge;
     // A figure the free preview leaves out reads Pro; a share with no series names the one it lacks.
     const lockedCell: DataTableCell = { text: "Pro", value: null, color: colors.textDim };
     const gapCell = row.gap === "pro" ? lockedCell : { text: "" };
     switch (column.id) {
-      case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+      case "symbol": return { text: row.symbol, listing: publicTickerKey(row.symbol, row.exchange), color: colors.textBright, attributes: TextAttributes.BOLD };
       case "source": {
-        if (!reference) return { text: gpuEquityGap(row) ?? "", color: colors.textDim };
-        const name = gpuShortSource(reference);
-        const variant = [row.gpuModel, ...gpuVariant(reference)].join(" ");
+        if (!gauge) return { text: gpuEquityGap(row) ?? "", color: colors.textDim };
+        const name = gauge.source;
+        const variant = [row.gpuModel, ...gpuVariant(gauge)].join(" ");
         // The name keeps its room; the variant gives way first.
         const rest = Math.max(0, column.width - displayWidth(name) - 2);
         // On the desktop the variant gives way first at the column's edge, by CSS.
@@ -100,11 +100,11 @@ export function GpuEquities({ board, models, locked, model, setModel, reloadBoar
           {desktop || rest >= 4 ? <ClippedText fg={state.selected ? colors.selectedText : colors.textDim} lead="  " text={variant} width={rest} flex="0 1000 auto" /> : null}
         </Box> };
       }
-      case "gpuPrice": return reference ? { text: gpuPrice(reference.pricePerGpuHr), value: reference.pricePerGpuHr, color: colors.textBright } : gapCell;
+      case "gpuPrice": return gauge ? { text: gpuPrice(gauge.price), value: gauge.price, color: colors.textBright } : gapCell;
       case "gpuChange": {
-        if (!reference) return gapCell;
-        if (gpuChangesLocked(reference)) return lockedCell;
-        const value = reference.change7d;
+        if (!gauge) return gapCell;
+        if (gauge.locked) return lockedCell;
+        const value = gauge.change30d;
         return value == null ? { text: MISSING_VALUE, value: null, color: colors.textMuted } : { text: gpuChange(value), value, color: gpuChangeColor(value, colors) };
       }
       case "five": {

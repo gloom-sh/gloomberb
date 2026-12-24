@@ -34,8 +34,8 @@ function History({ row, width, height, focused, preview }: { row: DetailRow; wid
   })).reverse(), [row.history]);
   const selectedHour = points.some((point) => point.bucketStart === selected) ? selected : points[0]?.bucketStart ?? null;
   const series = useMemo(() => [staticSeries(historyPoints(row.history), {
-    id: "research-hours", label: `${row.symbol} research hours`, color: colors.warning, calendarSpaced: true,
-  })], [row, colors.warning]);
+    id: "research-hours", label: `${row.symbol} research hours`, color: colors.borderFocused, calendarSpaced: true,
+  })], [row, colors.borderFocused]);
   const link = useChartTableSelection({ rows: points, getId: (point: AttentionPoint) => point.bucketStart, getDate: (point: AttentionPoint) => new Date(point.bucketStart),
     selectedId: selectedHour, onSelect: setSelected, focused });
   return <DataTableView columns={HISTORY_COLUMNS} items={points} sortColumnId="bucketStart" sortDirection="desc" rootWidth={width} rootHeight={height} focused={focused}

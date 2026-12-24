@@ -16,7 +16,7 @@ import type {
 } from "./types";
 import type { OptionSide, OptionValuation } from "../../shared/volatility";
 
-type OptionColorRole = "call" | "put" | "price" | "activity" | "iv" | "strike";
+type OptionColorRole = "call" | "put" | "last" | "figure" | "strike";
 
 type OptionFieldDef = {
   id: OptionFieldId;
@@ -236,11 +236,12 @@ function formatGreek(value: number | undefined): string {
   return formatFixed(value, 3).replace(/^(-?)0\./, "$1.");
 }
 
+/** A column's header: green over the calls and red over the puts, the one place the chain colours a side. */
 export function optionColumnColor(
   column: Pick<OptionColumn, "field" | "side">,
   surface = colors.bg,
 ): string {
-  return optionRoleColor(optionColumnRole(column), surface);
+  return optionRoleColor(column.side ?? "strike", surface);
 }
 
 function optionContractForColumn(row: OptionTableRow, column: OptionColumn): OptionContract | undefined {
@@ -251,25 +252,22 @@ function optionGreeksForColumn(row: OptionTableRow, column: OptionColumn): Optio
   return column.side === "call" ? row.callGreeks : row.putGreeks;
 }
 
-function optionColumnRole(column: Pick<OptionColumn, "field" | "side">): OptionColorRole {
+/** A cell is a figure: neither yellow, which asks for attention, nor a gain's green or a loss's red. The last trade leads its half. */
+function optionCellRole(column: Pick<OptionColumn, "field">): OptionColorRole {
   if (column.field === "strike") return "strike";
-  if (column.field === "iv") return "iv";
-  if (column.field === "volume" || column.field === "openInterest") return "activity";
-  if (column.field === "bid" || column.field === "ask" || column.field === "spread" || column.field === "extrinsicPerYear"
-    || column.field === "costOfSpot") return "price";
-  return column.side ?? "strike";
+  return column.field === "last" ? "last" : "figure";
 }
 
 function optionRoleThemeColor(role: OptionColorRole): string {
   switch (role) {
     case "call":
-    case "iv":
       return colors.positive;
     case "put":
       return colors.negative;
-    case "price":
-      return colors.warning;
-    case "activity":
+    case "last":
+      return colors.textBright;
+    case "figure":
+      return colors.text;
     case "strike":
       return colors.borderFocused;
   }
@@ -422,7 +420,7 @@ export function renderOptionCell(
     ...(iv ? { value: iv.iv === null ? null : iv.iv * 100, reportValueUnit: OPTION_IV_UNIT } : {}),
     ...(!contract ? { mayBeBlank: true } : {}),
     color: contract && !contract.quoteStale && !(column.field === "last" && isStaleOptionLast(contract))
-      ? optionRoleColor(optionColumnRole(column), surface) : optionMutedColor(surface),
+      ? optionRoleColor(optionCellRole(column), surface) : optionMutedColor(surface),
     keepColorWhenSelected: otherHalf,
     backgroundColor,
   };

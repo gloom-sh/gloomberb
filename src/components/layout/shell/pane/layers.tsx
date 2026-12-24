@@ -37,7 +37,7 @@ import { keepsPaneLayer } from "../fullscreen";
  * ticker in its title: the search's key ends the pane's footer, the first hint to go under More when the footer is narrow.
  */
 function withChangeTickerHint(footer: CombinedPaneFooter, ticker: string | null, key: string, onPress: () => void): CombinedPaneFooter {
-  if (!ticker || !key) return footer;
+  if (ticker === null || !key) return footer;
   return { ...footer, hints: [...footer.hints, { id: "change-ticker", key, label: ` ${t("ticker")}`, title: t("Change Ticker"), onPress, yieldsKey: true }] };
 }
 
@@ -58,7 +58,7 @@ interface ShellPaneLayersProps {
   /** Saved insertion order, independent of which floating window is in front. */
   floatingOrder: readonly { instanceId: string }[];
   getPaneTitle: (pane: ResolvedPane) => string;
-  /** The ticker a single-ticker pane shows, which ticker search changes from it; null for any other pane. */
+  /** The ticker a single-ticker pane shows, "" while it shows none, which ticker search changes from it; null for any other pane. */
   getPaneTicker: (pane: ResolvedPane) => string | null;
   getPaneQuickSettings: (paneId: string) => PaneHeaderQuickSetting[];
   handleFloatingClose: (paneId: string) => void;
@@ -265,7 +265,7 @@ function PaneLayerBody({
     <PaneFooterProvider>
       {(registeredFooter) => {
         const footer = captureStampFooter(withChangeTickerHint(registeredFooter, nativePaneChrome ? null : ticker, tickerSearchKey, () => actions.ticker(paneId)), captureStamp);
-        const showFooter = hasPaneFooterContent(footer);
+        const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
         const reserveFooter = shouldReservePaneFooter(nativePaneChrome, showFooter);
         const bodyFrame = resolvePaneBodyFrame({
           width: rect.width,

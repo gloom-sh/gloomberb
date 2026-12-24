@@ -4,6 +4,8 @@ import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { tickerHasListingSuffix, listingSuffixConflictsWithExchange, listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import { searchContractKey } from "../../../tickers/search/identity";
+import { listingIdentity as verifiedIdentity } from "../../../tickers/listing-identity";
+import { portfolioExchange } from "../../../portfolio/display-ticker";
 import type { CollectionKind } from "./tickers";
 
 export class AmbiguousCollectionTickerError extends Error {
@@ -19,8 +21,10 @@ function listingIdentity(ticker: TickerRecord): string | null {
   const instrumentKind = classifyInstrumentKind(metadata.assetCategory);
   if ((metadata.assetCategory?.trim() && instrumentKind !== "equity" && instrumentKind !== "fund")
     || (metadata.broker_contracts ?? []).some((brokerContract) => searchContractKey({ brokerContract, type: metadata.assetCategory || "" }))) return null;
+  const rawExchange = portfolioExchange(metadata);
+  if (rawExchange === null) return null;
   const parsed = parsePublicTickerKey(metadata.ticker);
-  let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
+  let exchange = parsed.exchange ?? canonicalExchange(rawExchange);
   if (exchange === "SMART") {
     const venues = new Set((metadata.broker_contracts ?? []).map((contract) => canonicalExchange(contract.primaryExchange)).filter(Boolean));
     if (venues.size !== 1) return null;
@@ -53,12 +57,17 @@ function listingRow(
   tickers: ReadonlyMap<string, TickerRecord>,
 ): TickerRecord | null {
   if ((ticker.metadata.broker_contracts ?? []).length > 0) return null;
+  const rawExchange = portfolioExchange(ticker.metadata);
+  if (rawExchange === null) return null;
   const parsed = parsePublicTickerKey(ticker.metadata.ticker);
-  const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? ticker.metadata.exchange);
+  const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? rawExchange);
   if (!venue) return null;
   const own = equivalent.find((candidate) => !tickerHasListingSuffix(parsePublicTickerKey(candidate.metadata.ticker).symbol));
   if (own) return own;
-  const onVenue = (row: TickerRecord | undefined) => !!row && canonicalExchange(row.metadata.exchange) === venue.exchange;
+  const onVenue = (row: TickerRecord | undefined) => {
+    const saved = row ? portfolioExchange(row.metadata) : null;
+    return !!row && saved !== null && canonicalExchange(saved) === venue.exchange;
+  };
   const bare = tickers.get(venue.symbol);
   const venueKey = publicTickerKey(venue.symbol, venue.exchange);
   if (onVenue(bare)) return bare!;
@@ -82,6 +91,35 @@ export function resolveCollectionTicker(
   if (!identity) return listingRow(ticker, [], tickers) ?? ticker;
   const equivalent = [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
     .filter((candidate) => listingIdentity(candidate) === identity);
+  return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId);
+}
+
+/** Chinese adds must keep the verified key and include all canonical venue aliases. */
+export function resolveVerifiedTicker(
+  ticker: TickerRecord,
+  tickers: ReadonlyMap<string, TickerRecord>,
+  kind: CollectionKind,
+  collectionId?: string | null,
+  savedSymbol?: string,
+): TickerRecord {
+  ticker = tickers.get(ticker.metadata.ticker) ?? ticker;
+  const identity = verifiedIdentity(ticker);
+  const equivalent = identity
+    ? [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
+      .filter((candidate) => verifiedIdentity(candidate) === identity)
+    : [];
+  return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId, savedSymbol);
+}
+
+/** Select an owner without narrowing an already verified listing group by storage spelling. */
+export function resolveCollectionGroup(
+  ticker: TickerRecord,
+  equivalent: readonly TickerRecord[],
+  tickers: ReadonlyMap<string, TickerRecord>,
+  kind: CollectionKind,
+  collectionId?: string | null,
+  savedSymbol?: string,
+): TickerRecord {
   const owners = equivalent.filter((candidate) => ownsCollection(candidate, kind, collectionId));
   if (owners.length > 1) throw new AmbiguousCollectionTickerError(owners.map((owner) => owner.metadata.ticker), kind);
   if (owners.length === 1) return owners[0]!;
@@ -89,5 +127,13 @@ export function resolveCollectionTicker(
   // If existing records own different collections, the requested empty record
   // can join a new collection without changing either existing owner.
   const otherOwners = collectionId ? equivalent.filter((candidate) => ownsCollection(candidate, kind)) : [];
-  return otherOwners.length === 1 ? otherOwners[0]! : listingRow(ticker, equivalent, tickers) ?? ticker;
+  if (otherOwners.length === 1) return otherOwners[0]!;
+  // A verified, saved alias is already a storage destination. Only ordinary
+  // research lookups need to synthesize a row when no collection owns it.
+  if (savedSymbol) {
+    if (ticker.metadata.ticker === savedSymbol) return ticker;
+    const saved = equivalent.find(row => row.metadata.ticker === savedSymbol);
+    if (saved) return saved;
+  }
+  return listingRow(ticker, equivalent, tickers) ?? ticker;
 }

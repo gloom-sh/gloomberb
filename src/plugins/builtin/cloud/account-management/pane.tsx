@@ -349,7 +349,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     if (trialEnd) {
       return planAccess.tier === "plus"
         ? tf("Plus trial · ends {date}", { date: trialEnd })
-        : tf("Pro trial — ends {date}", { date: trialEnd });
+        : tf("Pro trial · ends {date}", { date: trialEnd });
     }
     // A cancelled paid plan says when it stops, where its Cancel button was.
     if (planAccess.isPayingPro && cancelsOn) return tf("Pro until {date}", { date: cancelsOn });

@@ -33,7 +33,8 @@ import type {
 import { isAccessDenied } from "../../../../api-client/errors";
 import { formatCompactAxis } from "../../../../components/chart-table";
 import { staticSeries } from "../../../../components/chart/static/series";
-import type { PaneProps } from "../../../../types/plugin";
+import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
+import { useInResearchTab } from "../../equities/ticker-detail/research-tab-keys";
 import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { usePaneResource } from "../../shared/pane-resource";
@@ -46,6 +47,7 @@ import { cachedDebtMaturities, loadDebtMaturities } from "./client";
 import { debtMaturitiesHeadless, debtReportFreshness } from "./headless";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import {
   HISTORY_COLUMNS,
   bandScaleText,
@@ -62,6 +64,7 @@ import {
   debtFilingUrl,
   debtMetricCaption,
   debtMetricValue,
+  debtMoney,
   debtFreeFiling,
   debtNotices,
   debtPercent,
@@ -250,7 +253,7 @@ function BandFilingDetail({
       <KeyValueRow
         labelWidth={20}
         label={basis.total}
-        value={`${debtAmount(bandTotal(bands))} ${latest.currency}`}
+        value={debtMoney(bandTotal(bands), latest.currency)}
       />
       {source ? (
         <>
@@ -276,7 +279,7 @@ function BandFilingDetail({
       <KeyValueRow
         labelWidth={20}
         label="Annual interest"
-        value={expense ? `${debtAmount(expense.value)} ${expense.unit}` : "Not reported"}
+        value={expense ? debtMoney(expense.value, expense.unit) : "Not reported"}
         detail={expense?.tag}
       />
       {expense?.start ? (
@@ -447,7 +450,7 @@ function HistoryDetail({
   );
 }
 
-export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
+export function DebtMaturitiesPane({ width, height, focused }: PaneProps | TickerResearchTabProps) {
   const { ticker } = usePaneTickerIdentity();
   const symbol = listingIdentity(ticker?.metadata.ticker)?.symbol ?? null;
   const listing = useIssuerListing(ticker);
@@ -524,7 +527,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
       staticSeries(historyChartPoints(bars), {
         id: "debt-history",
         label: `Principal total (${latest?.currency ?? ""})`,
-        color: colors.warning,
+        color: colors.borderFocused,
         style: "columns",
       }),
     ],
@@ -563,9 +566,14 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
     tab === "maturities" ? !!openBucketRow : tab === "history" && !!openHistoryRow;
   const tabsFocused = focused && !detailOpen;
   const signInWall = !data && isCloudSessionRequired(resource.error);
+  // As a research tab, h/l move between research tabs.
+  const inResearchTab = useInResearchTab();
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(
     symbol && !signInWall
-      ? { tabs, activeValue: tab, onSelect: setTab, focused: tabsFocused, dense: true }
+      ? {
+        tabs, activeValue: tab, onSelect: setTab, focused: tabsFocused, dense: true,
+        keyboardNavigation: !inResearchTab, queryBarWidth: inResearchTab ? width : undefined,
+      }
       : null,
   );
   // `height` is the pane body: the footer is chrome outside it on both targets.
@@ -574,7 +582,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
   // Most important first: a short pane keeps the leading figures.
   const statItems = useMemo<StatItem[]>(() => {
     if (!latest && free) return [
-      { id: "principal", label: "Principal total", value: `${debtAmount(0)} ${free.currency}`, detail: "No debt reported" },
+      { id: "principal", label: "Principal total", value: debtMoney(0, free.currency), detail: "No debt reported" },
       { id: "as-of", label: "As of", value: formatDay(free.asOf) },
       { id: "filed", label: free.form, value: `filed ${formatDay(free.filed)}`, wide: true },
     ];
@@ -586,7 +594,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
         return share === null ? [] : [{ id, label, value: debtPercent(share) }];
       });
       return [
-        { id: "total", label: debtBasis(latest).total, value: `${debtAmount(bandTotal(bands))} ${latest.currency}`,
+        { id: "total", label: debtBasis(latest).total, value: debtMoney(bandTotal(bands), latest.currency),
           detail: debtStandard(latest.taxonomy) ?? undefined },
         ...shares,
         { id: "as-of", label: "As of", value: formatDay(latest.asOf) },
@@ -612,14 +620,15 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
     const values = bars.flatMap((row) => row.totalPrincipal === null ? [] : [row.totalPrincipal]);
     const last = values.at(-1);
     return last == null || values.length < 2 ? null : {
-      label: "Principal total", values, value: debtAmount(last), color: colors.warning,
+      label: "Principal total", values, value: debtAmount(last), color: colors.borderFocused,
     };
   }, [bars]);
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   // Its source and which filing dates it, as `fn DDIS` ends.
   const filingFooter = useMemo(() => data ? [
     ...reportFooterInfo(debtMaturitiesHeadless, { sections: [], freshness: debtReportFreshness(data) }),
-  ] : [], [data, utcDay]);
+  ] : [], [data, language, utcDay]);
   usePaneNoticeFooter({
     registrationId: "debt-maturities:notices",
     focused,
@@ -669,7 +678,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
       : row.value === null
         ? colors.textMuted
         : column.id === "value"
-          ? colors.warning
+          ? colors.textBright
           : colors.text,
   });
   const renderHistory = (

@@ -25,6 +25,7 @@ import type { PaneProps, TickerResearchTabProps } from "../../../../../types/plu
 import type { PricePoint } from "../../../../../types/financials";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, displayWidth, formatCompact, formatPercent } from "../../../../../utils/format";
+import { getLanguage } from "../../../../../i18n";
 import { isPlainKeyboardEvent } from "../../../../../utils/keyboard";
 import { publicTickerKey } from "../../../../../utils/exchanges";
 import { exportedListingSymbol } from "../../../../../portfolio/listed-symbol";
@@ -104,6 +105,13 @@ function formatMaybePrice(value: number | null | undefined, decimals: number, wi
   return value == null || !Number.isFinite(value) ? MISSING_VALUE : formatBarPrice(value, decimals, width);
 }
 
+/** A price's move, its sign before it as the percent beside it has: `+0.22`, `-6.51`. */
+function formatMaybeMove(value: number | null, decimals: number, width: number): string {
+  const rises = value != null && value > 0;
+  const text = formatMaybePrice(value, decimals, rises ? width - 1 : width);
+  return rises && /[1-9]/.test(text) ? `+${text}` : text;
+}
+
 /** The decimals the table's prices need: the one rule `history` and `fn HP` print by (barPriceDecimals). */
 function historicalPriceDecimals(
   rows: readonly HistoricalPriceRow[],
@@ -129,7 +137,7 @@ function spanMark(text: string, row: Pick<HistoricalPriceRow, "changeSpansGap">,
 
 /** Volume as the table shows it; missing reads as missing (`volumeMissing`) in a history that reports volume, never 0. */
 function formatVolume(value: number | null | undefined, volumeMissing: boolean): string {
-  return value == null ? volumeMissing ? MISSING_VOLUME_TEXT : MISSING_VALUE : formatCompact(value);
+  return value == null ? volumeMissing ? MISSING_VOLUME_TEXT : MISSING_VALUE : formatCompact(value, { locale: getLanguage() });
 }
 
 interface HistoricalPriceTable {
@@ -404,7 +412,7 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
         };
       }
       case "change":
-        return { text: spanMark(formatMaybePrice(row.change, priceDecimals, column.width - (row.changeSpansGap ? 1 : 0)), row, row.change),
+        return { text: spanMark(formatMaybeMove(row.change, priceDecimals, column.width - (row.changeSpansGap ? 1 : 0)), row, row.change),
           value: exportPrice(row.change, priceDecimals), color: priceColor(row.change ?? 0) };
       case "changePercent":
         return { text: spanMark(formatMaybePercent(row.changePercent), row, row.changePercent),

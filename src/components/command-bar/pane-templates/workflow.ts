@@ -163,6 +163,13 @@ export function useCommandBarPaneTemplateActions({
     }
 
     if (argKind === "ticker-list") {
+      // A board with a list of its own (RRG's sectors) opens on it: no form to fill, and not the ticker in focus alone.
+      if (!trimmedArg && template.shortcut?.argOptional && !template.shortcut.openWithoutArg) {
+        await openPaneTemplateDirect(template, preset.preset || forceNewPane
+          ? { ...preset, ...(forceNewPane ? { forceNewPane: true } : {}) }
+          : undefined);
+        return;
+      }
       const trimmedList = trimmedArg || normalizeTickerInput(activeTickerSymbol, undefined) || "";
       if (!trimmedList && template.shortcut?.openWithoutArg) {
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);

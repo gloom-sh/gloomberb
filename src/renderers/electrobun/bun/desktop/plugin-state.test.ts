@@ -4,7 +4,9 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { apiClient, type AuthUser } from "../../../../api-client";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
-import { initDataDir } from "../../../../data/config/store";
+import { resolveInitialAppConfig } from "../../../../app/app-bootstrap-state";
+import { detachPaneToFrame } from "../../../../layout/pane-manager";
+import { initDataDir, loadConfig, saveConfig } from "../../../../data/config/store";
 import { BROWSER_STORAGE_KEYS, type StorageLike } from "../../../../data/json-storage";
 import { createBrowserConfigStore } from "../../../browser/config-host";
 import { getDesktopBackendPlugins } from "../../../../plugins/catalog-backend";
@@ -20,12 +22,15 @@ import { BROKER_CAPABILITY_ID, NOTES_FILES_CAPABILITY_ID } from "../../../../cap
 import { registerElectrobunCoreCapabilities } from "../core-capabilities";
 import { activateExternalPlugin, bundleExternalPluginDirectory, resolveExternalPluginDirectory } from "../external-plugins";
 import { readDesktopBootFrame, removeDesktopBootFrame, saveDesktopBootFrame } from "../window/boot-frame";
+import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import {
   handleDesktopPluginStateRequest,
+  isDesktopWorkspaceSwitching,
   loadDesktopPluginState,
   type DesktopCloudSessionState,
 } from "./plugin-state";
-import { initializeDesktopBackend } from "./initialization";
+import { createDesktopWorkspace } from "./workspace";
+import { initializeDesktopBackend, startDesktopBackend } from "./initialization";
 import { createDesktopRpcRegistry } from "./rpc-registry";
 import { DesktopStateBroadcaster } from "./state-broadcaster";
 import { MAIN_WINDOW_RPC_KEY, detachedRpcKey } from "../window/focus";
@@ -69,14 +74,15 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function startDesktopServices() {
-  const dir = mkdtempSync(join(tmpdir(), "gloom-desktop-auth-"));
+async function startDesktopServices(dir = mkdtempSync(join(tmpdir(), "gloom-desktop-auth-"))) {
   tempDirs.push(dir);
   const config = await initDataDir(dir);
   const services = createAppServices({ config, plugins: getDesktopBackendPlugins(), externalPlugins: [] });
-  cleanups.push(() => services.destroy());
+  let open = true;
+  const quit = () => { if (open) services.destroy(); open = false; };
+  cleanups.push(quit);
   await services.ready;
-  return { config, services };
+  return { config, services, dir, quit };
 }
 
 function makeFakeRpc(): DesktopRpc {
@@ -116,7 +122,118 @@ function createStubBackend(config: Awaited<ReturnType<typeof initDataDir>>, serv
   return { backend, rpcs, cloudSessionState };
 }
 
+describe("desktop workspace startup", () => {
+  function profile() {
+    const dir = mkdtempSync(join(tmpdir(), "gloom-desktop-workspace-"));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  async function launch(dir: string) {
+    const backend = {} as DesktopBackend;
+    await startDesktopBackend(backend, {
+      readConfig: () => initDataDir(dir),
+      saveConfig,
+      planPluginRestore: async () => null,
+      startServices: async (config) => { backend.config = config; },
+      prefetchPluginBundles: () => {},
+    });
+    return backend.config!;
+  }
+
+  test("the first shared snapshot and reopened profile agree on Research", async () => {
+    const dir = profile();
+    const config = await launch(dir);
+    expect(config.onboardingComplete).toBe(true);
+    expect(config.layouts.map((tab) => tab.name)).toEqual(["Research", "Monitor", "Macro"]);
+    const workspace = createDesktopWorkspace(config, null);
+    const main = workspace.getWindowSnapshot(MAIN_WINDOW_RPC_KEY)!;
+    expect(main.config.layout).toEqual(workspace.getSnapshot().config.layout);
+    expect(main.focusedPaneId).toBe("ticker-detail:main");
+    expect(main.paneState[main.focusedPaneId!]).toEqual({ activeTabId: "overview" });
+    const persisted = await loadConfig(dir);
+    expect(persisted.onboardingComplete).toBe(true);
+    expect(persisted.layouts[0]).toMatchObject({ name: "Research", focusedPaneId: main.focusedPaneId });
+    const reopened = await launch(dir);
+    expect(reopened.onboardingComplete).toBe(true);
+    expect(reopened.layouts).toEqual(persisted.layouts);
+    expect(createDesktopWorkspace(reopened, null).getSnapshot().paneState).toEqual(main.paneState);
+  });
+
+  test("only the backend upgrades a persisted default Home, never a renderer with a live snapshot", async () => {
+    const dir = profile();
+    const home = await initDataDir(dir);
+    const live = createDesktopWorkspace(home, null).getSnapshot();
+    const config = await launch(dir);
+    expect(config.layouts[0]?.name).toBe("Research");
+    expect(resolveInitialAppConfig({
+      initialConfig: config, desktopSnapshot: live, hasDesktopWindowBridge: true,
+    })).toBe(live.config);
+  });
+
+  test("completed setup, interrupted setup and Run Setup Again keep their saved state", async () => {
+    const dir = profile();
+    const home = await initDataDir(dir);
+    for (const setup of [
+      { onboardingComplete: true },
+      { onboardingComplete: false, onboardingProgress: { version: 1, stage: "account", tickerSymbol: "AMD" } },
+      { onboardingComplete: false, onboardingProgress: { version: 1, stage: "portfolio", rerun: true } },
+    ] as const) {
+      await saveConfig({ ...home, ...setup });
+      const config = await launch(dir);
+      expect(config).toMatchObject(setup);
+      expect(config.layouts[0]?.name).toBe("Home");
+    }
+  });
+
+  test("a saved Home can have the default dock but custom pane state", async () => {
+    const dir = profile();
+    const config = await initDataDir(dir);
+    const home = config.layouts[0]!;
+    home.focusedPaneId = "ticker-detail:main";
+    home.paneState = { "ticker-detail:main": { activeTabId: "news" } };
+    await saveConfig(config);
+    const saved = await launch(dir);
+    expect(saved.onboardingComplete).toBe(true);
+    expect(saved.layouts[0]).toMatchObject({ name: "Home", paneState: home.paneState, focusedPaneId: home.focusedPaneId });
+  });
+
+  test("custom layouts keep their detached panes and extra windows", async () => {
+    const dir = profile();
+    const config = await initDataDir(dir);
+    const frame = { x: 10, y: 30, width: 800, height: 600 };
+    config.layout = detachPaneToFrame(config.layout, "chat:main", frame);
+    config.layouts[0]!.layout = config.layout;
+    config.layouts[1]!.id = "monitor";
+    const windows = [{ id: "extra", layoutIds: ["monitor"], activeLayoutId: "monitor" }];
+    await saveConfig(config);
+    const workspace = createDesktopWorkspace(await launch(dir), null, windows);
+    expect(workspace.getSnapshot().config.onboardingComplete).toBe(true);
+    expect(workspace.getSnapshot().config.layout.detached).toEqual([{ instanceId: "chat:main", ...frame }]);
+    expect(workspace.extraWindows()).toEqual(windows);
+    expect(workspace.getWindowSnapshot("extra")?.config.layouts[0]?.name).toBe("Monitor");
+  });
+});
+
 describe("desktop plugin state cloud auth sync", () => {
+  test("later launches find the account's workspace open, not still switching", async () => {
+    const first = await startDesktopServices();
+    const { pluginState } = first.services.persistence;
+    const workspace = createAccountWorkspaceStore(pluginState);
+    await workspace.begin(alice.id);
+    expect(isDesktopWorkspaceSwitching(pluginState, alice.id)).toBe(true);
+    await workspace.finish(alice.id, { baseline: {}, memos: {} });
+    expect(isDesktopWorkspaceSwitching(pluginState, alice.id)).toBe(false);
+    first.quit();
+
+    const second = await startDesktopServices(first.dir);
+    const reopened = second.services.persistence.pluginState;
+    expect(isDesktopWorkspaceSwitching(reopened, alice.id)).toBe(false);
+    // Another account, or none, still waits for its own workspace.
+    expect(isDesktopWorkspaceSwitching(reopened, bob.id)).toBe(true);
+    expect(isDesktopWorkspaceSwitching(reopened, null)).toBe(true);
+  });
+
   test("preserves cloud sign-in across new windows and popped-out panes and propagates sign-out", async () => {
     const { config, services } = await startDesktopServices();
     const { backend, rpcs, cloudSessionState } = createStubBackend(config, services);

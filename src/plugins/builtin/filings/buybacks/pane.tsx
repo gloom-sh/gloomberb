@@ -54,7 +54,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
   const currency = data?.currency ?? "";
   // Buying is the subject, so it leads the legend and the strip; the close it is read against follows.
   const series = useMemo(() => data ? [
-    { ...staticSeries(boughtPoints(data, "exchange"), { id: "bought", label: "Bought in HK", color: colors.warning, style: "columns", calendarSpaced: true }), panelId: "bought", unit: "shares", unitGroup: "shares" },
+    { ...staticSeries(boughtPoints(data, "exchange"), { id: "bought", label: "Bought in HK", color: colors.borderFocused, style: "columns", calendarSpaced: true }), panelId: "bought", unit: "shares", unitGroup: "shares" },
     ...(boughtElsewhere(data) ? [{ ...staticSeries(boughtPoints(data, "elsewhere"), { id: "elsewhere", label: "Elsewhere", color: colors.textMuted, style: "columns" as const, calendarSpaced: true }), panelId: "bought", unit: "shares", unitGroup: "shares" }] : []),
     { ...staticSeries(closePoints(data), { id: "close", label: "Close", color: colors.textBright, calendarSpaced: true }), panelId: "price", unit: currency, unitGroup: "price" },
   ] : [], [data, currency]);
@@ -86,7 +86,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
         getItemKey={rowKey} resetScrollKey={symbol}
         renderCell={(row, column, _index, state): DataTableCell => ({
           text: cellText(row, column.id),
-          color: state.selected ? colors.selectedText : column.id === "percentOfVolume" ? colors.warning : column.id === "note" ? (row.inBlackout ? colors.warning : colors.textMuted)
+          color: state.selected ? colors.selectedText : column.id === "note" ? (row.inBlackout ? colors.warning : colors.textMuted)
             : column.id === "elsewhere" || column.id === "destination" ? colors.textDim : colors.text,
         })}
         selection={{ kind: "index", selectedIndex: rows.length ? selectedIndex : -1, onChange: (index) => setSelectedId(rows[index] ? rowKey(rows[index]!) : null) }}
@@ -117,7 +117,7 @@ function figuresFor(data: BuybacksPayload): StatItem[] {
   const blackout = blackoutFigure(data, data.asOfSession);
   const onExchange = (sum: typeof last5) => sum.sharesOnExchange !== sum.shares ? `${shares(sum.sharesOnExchange)} in HK · ` : "";
   const bought = (id: string, label: string, sum: typeof last5, essential: boolean): StatItem => ({
-    id, label, essential, value: `${shares(sum.shares)} sh`, color: colors.warning,
+    id, label, essential, value: `${shares(sum.shares)} sh`, color: colors.borderFocused,
     detail: `${onExchange(sum)}${percent(sum.percentOfVolume)} of volume${id === "20d" ? ` · ${sum.days} of ${sum.sessions} sessions` : ""}`,
   });
   const last = lastBoughtFigure(data);

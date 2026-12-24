@@ -1,3 +1,4 @@
+import { CloudOffError, isBlockedCloudUrl } from "../../../../api-client/cloud-switch";
 import {
   connectionHealth,
   GLOOM_CLOUD_FRED_CONNECTION_ID,
@@ -83,5 +84,6 @@ export function requireProxyableUrl(rawUrl: unknown, method: string): URL {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error(`Unsupported ${method} protocol: ${url.protocol}`);
   }
+  if (isBlockedCloudUrl(url)) throw new CloudOffError();
   return url;
 }

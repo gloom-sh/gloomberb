@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "./index";
 import { ChatController } from "../plugins/builtin/cloud/chat/controller";
 import { replaceCredentialInResponseHeaders } from "../test-support/cloud-api";
@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   controller.dispose(); apiClient.dispose(); apiClient.setSessionToken(null); apiClient.setCookieSessionMode(false);
   setCloudApiFetchTransport(null);
+  setSystemTime();
 });
 
 test.each(["dispose", "adopt"])("real HTTP session response cannot overwrite a newer account after controller %s", async (change) => {
@@ -240,7 +241,8 @@ test("a refresh may take the session the app checked moments ago, and asks once 
   await controller.refreshSession({ reuseCheckWithinMs: 30_000 });
   expect(requests).toBe(1);
   expect(controller.getSnapshot().user?.id).toBe(pro.id);
-  await controller.refreshSession({ reuseCheckWithinMs: 0 });
+  setSystemTime(Date.now() + 30_001);
+  await controller.refreshSession({ reuseCheckWithinMs: 30_000 });
   expect(requests).toBe(2);
 });
 

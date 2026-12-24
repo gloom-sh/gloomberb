@@ -3,12 +3,18 @@ import type { Letter, LetterKind, LettersParams, LettersPayload } from "../../..
 import type { PageLoader } from "../../../../../../components";
 import type { HeadlessPaneApiClient } from "../../../../../../types/plugin";
 import { unavailableOnServer } from "../../../../shared/cloud-resource";
-import { DATE_BASIS_LABELS, isOwnKey, LETTER_KIND_LABELS } from "./model";
+import {
+  DATE_BASIS_LABELS,
+  isOwnKey,
+  LETTER_KIND_LABELS,
+  LETTERS_UNAVAILABLE_ERROR,
+  LETTERS_UNREADABLE_ERROR,
+} from "./model";
 
 /** A changed or broken answer becomes an error state, never a wrong row. */
 class UnreadableLetters extends Error {
   constructor() {
-    super("The server returned unreadable letters");
+    super(LETTERS_UNREADABLE_ERROR);
   }
 }
 
@@ -65,7 +71,7 @@ function parseLetters(value: unknown): LettersPayload {
 }
 
 const PAGE_LIMIT = 50;
-const UNAVAILABLE = "Letters are not available right now.";
+const UNAVAILABLE = LETTERS_UNAVAILABLE_ERROR;
 
 type LettersApi = Pick<HeadlessPaneApiClient, "getPublicLetters">;
 

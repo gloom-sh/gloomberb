@@ -22,6 +22,7 @@ import type { CompositeAxisDomain } from "../../../../components/chart/composite
 import { useAsyncResource, useAutoRefresh, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
 import { useAppSelector, usePaneSettingValue, usePaneStateValue } from "../../../../state/app/context";
 import { useSeededPaneState } from "../../shared/pane-resource";
+import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import type { ResolvedSeries } from "../../../../time-series/types";
@@ -160,6 +161,7 @@ function renderCell(
     case "ticker":
       return {
         text: event.underlying,
+        listing: event.underlying,
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
@@ -173,7 +175,7 @@ function renderCell(
       // Bought at the ask reads green, sold at the bid red, as on every tape; the word stays.
       return { text: formatFlowSide(event.side), color: sideColor(event.side) };
     case "size":
-      return { text: formatCompact(event.size) };
+      return { text: formatCompact(event.size, { locale: getLanguage() }) };
     case "premium":
       return {
         text: formatFlowPremium(event.premium),

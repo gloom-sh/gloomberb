@@ -5,6 +5,7 @@ import { MAX_EVENT_ALERTS, type EventAlertRule } from "../../app/alerts/events";
 import { earningsAlertExchange, earningsResultsAlertValues } from "../../app/alerts/research-builder";
 import { readResearchRule } from "../../app/alerts/research-rules";
 import { boardKey, boardRowOf, type BoardReport } from "./board-model";
+import { getLanguage, t, tf } from "../../../../i18n";
 
 /**
  * ERN on one of the person's portfolios or watchlists sets a results-out earnings alert on each of its
@@ -115,20 +116,31 @@ function listAlertValues(plan: ListAlertPlan): Array<Record<string, string>> {
   return plan.add.map(({ symbol, exchange }) => earningsResultsAlertValues(symbol, exchange));
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
 /** AAPL, MSFT, NVDA, and past six names, how many more. */
 function listAlertNamesText(names: readonly string[], shown = NAMES_SHOWN): string {
-  return names.length <= shown ? names.join(", ") : `${names.slice(0, shown).join(", ")} +${names.length - shown} more`;
+  return names.length <= shown
+    ? names.join(", ")
+    : tf("{names} +{count} more", { names: names.slice(0, shown).join(", "), count: names.length - shown });
 }
 
 /** One line for each reason a name is left out. */
 function skippedLines(plan: ListAlertPlan, limit: number): string[] {
   return [
-    plan.already.length ? `Already alerted: ${listAlertNamesText(plan.already)}` : null,
-    plan.abroad.length ? `${plan.abroad.length === 1 ? "Not a US listing" : "Not US listings"}: ${listAlertNamesText(plan.abroad)}` : null,
-    plan.overLimit.length ? `Past the ${limit} event alert limit: ${listAlertNamesText(plan.overLimit)}` : null,
+    plan.already.length ? tf("Already alerted: {names}", { names: listAlertNamesText(plan.already) }) : null,
+    plan.abroad.length
+      ? tf(plan.abroad.length === 1 ? "Not a US listing: {names}" : "Not US listings: {names}", { names: listAlertNamesText(plan.abroad) })
+      : null,
+    plan.overLimit.length ? tf("Past the {limit} event alert limit: {names}", { limit, names: listAlertNamesText(plan.overLimit) }) : null,
   ].filter((line): line is string => line !== null);
+}
+
+/** What Add Event Alert says of an alert it did not save, translated when it is one of its own refusals and verbatim otherwise. */
+export function localizedListAlertRefusal(reason: string): string {
+  if (["This event is already followed.", "Saved event alerts could not be read.", `Keep at most ${MAX_EVENT_ALERTS} event alerts.`].includes(reason)) return t(reason);
+  const abroad = /^Earnings alerts follow US listings, such as CRWV or AAPL:NASDAQ\. (.+) is not one\.$/.exec(reason);
+  return abroad
+    ? tf("Earnings alerts follow US listings, such as CRWV or AAPL:NASDAQ. {listing} is not one.", { listing: abroad[1]! })
+    : reason;
 }
 
 /** The confirm before anything is saved; null when the plan adds nothing, which `nothingToAddText` says instead. */
@@ -136,16 +148,25 @@ export function listAlertsConfirm(plan: ListAlertPlan, limit = MAX_EVENT_ALERTS)
   const count = plan.add.length;
   if (count === 0) return null;
   return {
-    title: `Set ${plural(count, "earnings alert")}?`,
-    body: [`When results are out: ${listAlertNamesText(plan.add.map(({ name }) => name))}`, ...skippedLines(plan, limit)],
-    confirmLabel: count === 1 ? "Set alert" : `Set ${count} alerts`,
+    title: tf(count === 1 ? "Set {count} earnings alert?" : "Set {count} earnings alerts?", { count }),
+    body: [tf("When results are out: {names}", { names: listAlertNamesText(plan.add.map(({ name }) => name)) }), ...skippedLines(plan, limit)],
+    confirmLabel: count === 1 ? t("Set alert") : tf("Set {count} alerts", { count }),
   };
 }
 
 /** Why nothing was offered: every name with a report to come is left out. */
 export function nothingToAddText(plan: ListAlertPlan, limit = MAX_EVENT_ALERTS): string {
   const lines = skippedLines(plan, limit);
-  return lines.length ? `No earnings alerts to set. ${lines.join(". ")}.` : "No reports to come from this list.";
+  if (lines.length === 0) return t("No reports to come from this list.");
+  return tf("No earnings alerts to set. {lines}", { lines: getLanguage() === "zh-CN" ? `${lines.join("；")}。` : `${lines.join(". ")}.` });
+}
+
+/** The names Add Event Alert refused, by what it said of them. A Chinese line runs its clauses together under one full stop. */
+function refusedText(refused: ReadonlyMap<string, readonly string[]>): string {
+  const reasons = [...refused].map(([reason, names]) => ({ names: listAlertNamesText(names), said: localizedListAlertRefusal(reason) }));
+  if (getLanguage() !== "zh-CN") return reasons.map(({ names, said }) => `${names}: ${said}`).join(" ");
+  const text = reasons.map(({ names, said }) => `${names}：${said.replace(/。$/, "")}`).join("；");
+  return !text || /[.!?]$/.test(text) ? text : `${text}。`;
 }
 
 /**
@@ -161,11 +182,14 @@ function listAlertsResult(plan: ListAlertPlan, results: readonly EventAlertAddRe
     const name = plan.add[index]?.name ?? "";
     refused.set(result.error, [...refused.get(result.error) ?? [], name]);
   });
-  const reasons = [...refused].map(([reason, names]) => `${listAlertNamesText(names)}: ${reason}`).join(" ");
-  if (saved === 0) throw new Error(reasons || "No earnings alerts were saved.");
+  const reasons = refusedText(refused);
+  if (saved === 0) {
+    const none = t("No earnings alerts were saved.");
+    throw new Error(getLanguage() === "zh-CN" ? `${none}${reasons}` : reasons || none);
+  }
   return reasons
-    ? { body: `${plural(saved, "earnings alert")} saved. Not saved: ${reasons}`, type: "info" }
-    : { body: `${plural(saved, "earnings alert")} saved.`, type: "success" };
+    ? { body: tf(saved === 1 ? "{saved} earnings alert saved. Not saved: {reasons}" : "{saved} earnings alerts saved. Not saved: {reasons}", { saved, reasons }), type: "info" }
+    : { body: tf(saved === 1 ? "{saved} earnings alert saved." : "{saved} earnings alerts saved.", { saved }), type: "success" };
 }
 
 /**
@@ -177,8 +201,8 @@ function listAlertsResult(plan: ListAlertPlan, results: readonly EventAlertAddRe
  */
 export async function saveListAlerts(names: readonly ListAlertName[], writer: EventAlertWriter | null): Promise<{ body: string; type: "success" | "info" }> {
   const current = writer?.read();
-  if (!writer || !current) throw new Error("Alerts are off.");
-  if (current.error) throw new Error(current.error);
+  if (!writer || !current) throw new Error(t("Alerts are off."));
+  if (current.error) throw new Error(localizedListAlertRefusal(current.error));
   const plan = planListAlerts(names, current.rules);
   if (plan.add.length === 0) throw new Error(nothingToAddText(plan));
   return listAlertsResult(plan, await writer.add(listAlertValues(plan)));

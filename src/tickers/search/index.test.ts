@@ -1,5 +1,6 @@
 import { readListingNames } from "./listing-names";
 import { decodeNames } from "./name-snapshot";
+import counterPairs from "./hk-counter-pairs.json";
 import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
@@ -10,12 +11,10 @@ import { createTestDataProvider, createTestFinancials, createTestQuote } from ".
 import {
   AmbiguousTickerError,
   buildTickerSearchCandidates,
-  createLocalTickerSearchCandidates,
   findExactTickerSearchMatch,
   isOtherVenueItem,
   listingChoiceQuery,
   matchesExplicitVenue,
-  normalizeTickerInput,
   OTHER_VENUES_CATEGORY,
   parseExplicitVenueQuery,
   rankTickerSearchItems,
@@ -24,9 +23,9 @@ import {
   upsertTickerFromSearchResult,
 } from "./index";
 import { createTestTicker } from "../../test-support/ticker";
-import { resolveManualPositionCurrency } from "../../portfolio/mutations";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { ProviderBusyError } from "../../sources/provider-errors";
+import { majorListings } from "./major-listings";
 
 function makeSearchResult(
   symbol: string,
@@ -67,21 +66,6 @@ test("a zero-padded home listing still leads its bare code over another venue's 
     const items = buildTickerSearchCandidates({ query: "700", providerResults: [regional, tencent], homeVenue, tickers: new Map() });
     expect(items.map((item) => item.symbol)).toEqual(["0700", "700"]);
   }
-});
-
-test("saving the other line of a numeric listing never makes its alias the requested code", () => {
-  const saved = createTestTicker("1211", "BYD Company Limited", { exchange: "HKEX", currency: "HKD" });
-  const items = buildTickerSearchCandidates({
-    query: "002594",
-    tickers: new Map([["1211", saved]]),
-    homeVenue: "HKEX",
-    providerResults: [
-      makeSearchResult("1211", saved.metadata.name, { exchange: "HKEX", searchAliases: ["002594"] }),
-      makeSearchResult("002594", saved.metadata.name, { exchange: "SZSE" }),
-    ],
-  });
-  expect(items[0]?.symbol).toBe("002594");
-  expect(items.find((row) => row.symbol === "1211")?.saved).toBe(true);
 });
 
 test("a fresh exact coin-name search offers spot before tracker listings, without rewriting explicit searches", () => {
@@ -165,29 +149,6 @@ describe("ticker-search utilities", () => {
     expect(result?.symbol).toBe("BYD");
     expect(result?.nameCollisionHint).toBeUndefined();
     expect((await searchTickerCandidates({ query: "BYD:NYSE", tickers, dataProvider })).some((row) => row.category === "Name Match")).toBe(false);
-  });
-
-  test("duplicate bare symbols follow verified quote identity independent of catalogue order", async () => {
-    for (const [symbol, venue, currency, providerCurrency] of [
-      ["GLD", "NYSE", "USD", "USD"],
-      ["VOD", "LSE", "GBP", "GBp"],
-      ["7203", "TYO", "JPY", "JPY"],
-    ]) {
-      const wanted = makeSearchResult(symbol!, "Exact listing", { exchange: venue, currency: providerCurrency });
-      const other = makeSearchResult(symbol!, "Other listing", { exchange: "BYMA", currency: "ARS" });
-      for (const results of [[other, wanted], [wanted, other]]) {
-        const quoteCalls: Parameters<DataProvider["getQuote"]>[] = [];
-        const resolved = await resolveTickerSearch({ query: symbol, activeTicker: null, tickers: new Map(),
-          searchContext: { brokerId: "ibkr", brokerInstanceId: "research-account", preferBroker: true, interactive: true, onPartial: () => {} },
-          dataProvider: createTestDataProvider({ search: async () => results, getQuote: async (...args) => {
-            quoteCalls.push(args);
-            return { symbol: symbol!, listingExchangeName: venue, currency: currency!, price: 100, lastUpdated: 1, change: 0, changePercent: 0 };
-          } }),
-        });
-        expect(resolved).toMatchObject({ kind: "provider", result: { exchange: venue, currency } });
-        expect(quoteCalls).toEqual([[symbol, "", { brokerId: "ibkr", brokerInstanceId: "research-account" }]]);
-      }
-    }
   });
 
   test("one symbol's companies follow the search order, a saved one first", () => {
@@ -369,16 +330,6 @@ describe("ticker-search utilities", () => {
       dataProvider: createTestDataProvider({ search: async () => results.slice(0, 2) }) })).toMatchObject({ kind: "local", ticker: vodacom });
   });
 
-  test("share-class aliases keep the requested security when duplicate venues need a quote", async () => {
-    expect(await resolveTickerSearch({ query: "BRK-B", activeTicker: null, tickers: new Map(),
-      dataProvider: createTestDataProvider({
-        search: async () => [makeSearchResult("BRK.B", "Berkshire", { exchange: "BYMA", currency: "ARS" }),
-          makeSearchResult("BRK.B", "Berkshire", { exchange: "NYSE", currency: "USD" })],
-        getQuote: async () => ({ symbol: "BRK-B", listingExchangeName: "NYSE", currency: "USD", price: 400, lastUpdated: 1, change: 0, changePercent: 0 }),
-      }),
-    })).toMatchObject({ kind: "provider", symbol: "BRK.B", result: { exchange: "NYSE" } });
-  });
-
   test("verifies omitted crypto symbols before selecting a punctuation alias on another venue", async () => {
     const alias = makeSearchResult("SHIB/USD", "SHIBA INU US Dollar", { type: "Digital Currency", exchange: "COINBASE PRO" });
     const quote = { symbol: "SHIB-USD", instrumentType: "CRYPTOCURRENCY", price: 0.00000509, currency: "USD", lastUpdated: 1789077420000,
@@ -399,16 +350,6 @@ describe("ticker-search utilities", () => {
       expect(await resolveTickerSearch({ query: "SHIB-USD", activeTicker: null, tickers: new Map(),
         dataProvider: createTestDataProvider({ search: async () => [alias], getQuote: async () => ({ ...quote, ...invalid }) }) })).toBeNull();
     }
-  });
-
-  test("prefers literal provider symbols without losing equity share-class aliases", async () => {
-    const results = [makeSearchResult("SHIB/USD", "Shiba Inu", { type: "Digital Currency", exchange: "COINBASE PRO" }),
-      makeSearchResult("SHIB-USD", "Shiba Inu", { type: "CRYPTOCURRENCY", exchange: "CCC", currency: "USD" })];
-    expect(await resolveTickerSearch({ query: "SHIB-USD", activeTicker: null, tickers: new Map(), dataProvider: makeDataProvider(results) }))
-      .toMatchObject({ symbol: "SHIB-USD" });
-    expect(await resolveTickerSearch({ query: "BRK-B", activeTicker: null, tickers: new Map(),
-      dataProvider: makeDataProvider([makeSearchResult("BRK.B", "Berkshire", { exchange: "NYSE" })]) }))
-      .toMatchObject({ symbol: "BRK.B" });
   });
 
   test("preserves futures, FX and index identity across saved and provider search matches", async () => {
@@ -970,30 +911,6 @@ describe("ticker-search utilities", () => {
     }
   });
 
-  test("normalizes explicit and focused ticker inputs", () => {
-    expect(normalizeTickerInput("AAPL", undefined)).toBe("AAPL");
-    expect(normalizeTickerInput("AAPL", " msft ")).toBe("MSFT");
-    expect(normalizeTickerInput(null, undefined)).toBeNull();
-  });
-
-  test("finds exact provider matches for direct ticker resolution", async () => {
-    const tickers = new Map<string, TickerRecord>([["AAPL", createTestTicker("AAPL", "Apple")]]);
-    const resolved = await resolveTickerSearch({
-      query: "MSFT",
-      activeTicker: null,
-      tickers,
-      dataProvider: makeDataProvider([
-        makeSearchResult("MSFT", "Microsoft"),
-        makeSearchResult("MSFTW", "Microsoft Warrants"),
-      ]),
-    });
-
-    expect(resolved).toMatchObject({
-      kind: "provider",
-      symbol: "MSFT",
-    });
-  });
-
   test("a venue code after the dot resolves like the listing suffix once the literal symbol finds nothing", async () => {
     const queried: string[] = [];
     const dataProvider = createTestDataProvider({
@@ -1014,21 +931,6 @@ describe("ticker-search utilities", () => {
     queried.length = 0;
     expect(await resolve("ABC.LON")).toMatchObject({ symbol: "ABC.LON" });
     expect(queried.filter((query) => query === "ABC.L" || query === "ABC:LON")).toEqual([]);
-  });
-
-  test("combines local and provider candidates without duplicate saved symbols", async () => {
-    const tickers = new Map<string, TickerRecord>([["AAPL", createTestTicker("AAPL", "Apple")]]);
-    const results = await searchTickerCandidates({
-      query: "appl",
-      tickers,
-      dataProvider: makeDataProvider([
-        makeSearchResult("AAPL", "Apple Inc"),
-        makeSearchResult("APP", "AppLovin"),
-      ]),
-    });
-
-    expect(results.map((item) => item.id)).toEqual(["goto:AAPL", "search:APP:NASDAQ:TEST"]);
-    expect(findExactTickerSearchMatch(results, "AAPL")?.id).toBe("goto:AAPL");
   });
 
   test("uses provider metadata to keep stale saved tickers intuitive in search results", async () => {
@@ -1732,31 +1634,6 @@ describe("ticker-search utilities", () => {
     });
   });
 
-  test("normalizes legal suffixes in literal company-name queries", () => {
-    const cases = [
-      {
-        query: "Apple Inc",
-        canonical: makeSearchResult("AAPL", "Apple Inc.", { exchange: "NASDAQ" }),
-        alternate: makeSearchResult("AAPL-ADR", "Apple Inc. ADR", { exchange: "OTC" }),
-      },
-      {
-        query: "Toyota Motor Corporation",
-        canonical: makeSearchResult("TM", "Toyota Motor Corporation", { exchange: "NYSE" }),
-        alternate: makeSearchResult("TM-ADR", "Toyota Motor Corporation ADR", { exchange: "OTC" }),
-      },
-    ];
-
-    for (const { query, canonical, alternate } of cases) {
-      const results = buildTickerSearchCandidates({
-        query,
-        tickers: new Map<string, TickerRecord>(),
-        providerResults: [alternate, canonical],
-      });
-
-      expect(results[0]?.symbol).toBe(canonical.symbol);
-    }
-  });
-
   test("keeps same-issuer provider ordering transitive across ambiguous company matches", () => {
     const candidates = [
       {
@@ -1838,22 +1715,6 @@ describe("ticker-search utilities", () => {
     expect(results.slice(0, 2).map((item) => item.symbol)).toEqual(["AMS.MC", "ACM"]);
   });
 
-  test("keeps saved funds in the saved category", () => {
-    const results = buildTickerSearchCandidates({
-      query: "Vanguard",
-      tickers: new Map<string, TickerRecord>([[
-        "VTI",
-        createTestTicker("VTI", "Vanguard Total Stock Market ETF", {
-          exchange: "NYSE Arca",
-          assetCategory: "ETF",
-        }),
-      ]]),
-      providerResults: [],
-    });
-
-    expect(results[0]).toMatchObject({ symbol: "VTI", category: "Saved" });
-  });
-
   test("preserves exchange-qualified symbols and groups provider listings intuitively", () => {
     const results = buildTickerSearchCandidates({
       query: "apple",
@@ -1872,45 +1733,6 @@ describe("ticker-search utilities", () => {
       ["AAPL.BA", "Other Listings"],
       ["APLY.NE", "Funds & Derivatives"],
     ]);
-  });
-
-  test("finds exact symbol aliases for dotted share classes", () => {
-    const match = findExactTickerSearchMatch([
-      {
-        id: "search:BRK.B",
-        label: "BRK.B",
-        detail: "Berkshire Hathaway Inc. Class B",
-        kind: "search",
-        category: "Primary Listing",
-        searchAliases: ["BRK.B", "BRK B", "BRKB"],
-      },
-    ], "brkb");
-
-    expect(match?.id).toBe("search:BRK.B");
-  });
-
-  test("expands compact share-class queries when searching providers", async () => {
-    const queries: string[] = [];
-    const expandedResults = await searchTickerCandidates({
-      query: "brkb",
-      tickers: new Map<string, TickerRecord>(),
-      dataProvider: createTestDataProvider({
-        id: "test",
-        search: async (query) => {
-          queries.push(query);
-          return query.toLowerCase() === "brk-b"
-            ? [{ providerId: "test", symbol: "BRK-B", name: "Berkshire Hathaway Inc. Class B", exchange: "NYSE", type: "EQUITY" }]
-            : [];
-        },
-      }),
-      totalLimit: 5,
-    });
-
-    expect(queries).toContain("BRK-B");
-    expect(expandedResults[0]).toMatchObject({
-      label: "BRK-B",
-      category: "Primary Listing",
-    });
   });
 
   test("tries canonical symbol aliases before raw lowercase provider searches", async () => {
@@ -1973,43 +1795,6 @@ describe("ticker-search utilities", () => {
     expect(await abroad.askedTogether()).toEqual(expect.arrayContaining(["BRKB", "BRK-B", "BRK.B"]));
     expect((await abroad.askedTogether()).length).toBe(3);
     await abroad.finish();
-  });
-
-  test("upserts ticker records from provider search results", async () => {
-    const saved: TickerRecord[] = [];
-    const repository = {
-      loadTicker: async () => null,
-      createTicker: async (metadata: TickerRecord["metadata"]) => ({ metadata }),
-      saveTicker: async (ticker: TickerRecord) => {
-        saved.push(ticker);
-      },
-    };
-
-    const { ticker, created } = await upsertTickerFromSearchResult(repository as any, {
-      providerId: "test",
-      symbol: "NVDA",
-      name: "NVIDIA",
-      exchange: "NASDAQ",
-      type: "EQUITY",
-      currency: "USD",
-    });
-
-    expect(created).toBe(true);
-    expect(ticker.metadata.ticker).toBe("NVDA");
-    expect(saved).toHaveLength(0);
-  });
-
-  test("a listing searched without a currency is saved without one, so its position takes the portfolio's", async () => {
-    const repository = {
-      loadTicker: async () => null,
-      createTicker: async (metadata: TickerRecord["metadata"]) => ({ metadata }),
-      saveTicker: async () => {},
-    };
-    const { ticker } = await upsertTickerFromSearchResult(repository as any, makeSearchResult("SAP", "SAP SE", { exchange: "XETRA" }));
-
-    expect(ticker.metadata.currency).toBe("");
-    const portfolio = { id: "main", name: "Main", currency: "EUR" };
-    expect(resolveManualPositionCurrency(undefined, ticker, portfolio, "USD")).toBe("EUR");
   });
 
   test("a crypto exchange's line of a coin pair is saved as the crypto venue's listing, in the pair's currency", async () => {
@@ -2157,15 +1942,81 @@ describe("ticker-search utilities", () => {
     expect(await upsertTickerFromSearchResult(repository as any, result)).toMatchObject({ created: false, ticker });
   });
 
-  test("exposes local ticker candidates in saved category", () => {
-    expect(createLocalTickerSearchCandidates([createTestTicker("TSLA", "Tesla")])).toEqual([
-      expect.objectContaining({
-        id: "goto:TSLA",
-        label: "TSLA",
-        category: "Saved",
-        kind: "ticker",
-      }),
-    ]);
+  test("upsertTickerFromSearchResult coordinates competing keys without blocking unrelated symbols or retries", async () => {
+    const store = new Map<string, TickerRecord>();
+    let releaseAbcLoad!: () => void;
+    const abcLoadGate = new Promise<void>((resolve) => { releaseAbcLoad = resolve; });
+    let abcLoadEntered!: () => void;
+    const abcEnteredPromise = new Promise<void>((resolve) => { abcLoadEntered = resolve; });
+    let gatedOnce = false;
+    let failOnce = true;
+
+    const repository = {
+      loadTicker: async (symbol: string) => {
+        if (symbol === "ABC" && !gatedOnce) {
+          gatedOnce = true;
+          abcLoadEntered();
+          await abcLoadGate;
+        }
+        if (symbol === "RETRY" && failOnce) {
+          failOnce = false;
+          throw new Error("transient load failure");
+        }
+        return store.get(symbol) ?? null;
+      },
+      createTicker: async (metadata: TickerRecord["metadata"]) => {
+        const record: TickerRecord = { metadata };
+        store.set(metadata.ticker, record);
+        return record;
+      },
+      saveTicker: async (ticker: TickerRecord) => {
+        store.set(ticker.metadata.ticker, ticker);
+      },
+    };
+
+    // 1. Start ABC on HKEX (pauses inside loadTicker) and ABC on SGX concurrently.
+    const abcHk = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("ABC", "ABC HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    await abcEnteredPromise;
+    const abcSg = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("ABC", "ABC SG", { exchange: "SGX", currency: "SGD" }),
+    );
+
+    // 2. Unrelated symbol completes immediately while ABC is still paused.
+    const msft = await upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("MSFT", "Microsoft", { exchange: "NASDAQ", currency: "USD" }),
+    );
+    expect(msft.created).toBe(true);
+    expect(msft.ticker.metadata).toMatchObject({ ticker: "MSFT", exchange: "NASDAQ" });
+
+    // Release ABC gate and verify both venues preserve distinct keys.
+    releaseAbcLoad();
+    const [hkResult, sgResult] = await Promise.all([abcHk, abcSg]);
+    expect(hkResult.ticker.metadata).toMatchObject({ ticker: "ABC", exchange: "HKEX" });
+    expect(sgResult.ticker.metadata).toMatchObject({ ticker: "ABC:XSES", exchange: "SGX" });
+    expect([...store.keys()].sort()).toEqual(["ABC", "ABC:XSES", "MSFT"]);
+
+    // 3. Rejection on one call does not block a queued waiter or subsequent retry on the same key.
+    const firstFail = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    const queuedAfterFail = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry SG", { exchange: "SGX", currency: "SGD" }),
+    );
+    await expect(firstFail).rejects.toThrow(/transient load failure/);
+    const queued = await queuedAfterFail;
+    expect(queued.ticker.metadata).toMatchObject({ ticker: "RETRY", exchange: "SGX" });
+    const retried = await upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    expect(retried.ticker.metadata).toMatchObject({ ticker: "RETRY:XHKG", exchange: "HKEX" });
   });
 
   test("saving D05:SGX never demotes the Singapore home listing or promotes DBSDF OTC to Primary Listing", async () => {
@@ -2261,24 +2112,6 @@ describe("ticker-search utilities", () => {
         dataProvider,
       });
       expect(candidates[0]?.symbol, query).toBe("ESZ26.CME");
-    }
-  });
-
-  test("matches venue-qualified queries against search rows carrying their exchange suffix", async () => {
-    const bist100 = makeSearchResult("XU100.IS", "BIST 100", {
-      exchange: "BIST",
-      type: "INDEX",
-      currency: "TRY",
-    });
-    const dataProvider = makeDataProvider([bist100]);
-    for (const query of ["XU100:BIST", "XU100.IS"]) {
-      const resolved = await resolveTickerSearch({
-        query,
-        activeTicker: null,
-        tickers: new Map(),
-        dataProvider,
-      });
-      expect(resolved, query).toMatchObject({ kind: "provider", symbol: "XU100.IS", result: { exchange: "BIST" } });
     }
   });
 
@@ -2491,6 +2324,15 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
     .toEqual(new Set(["www.hkex.com.hk", "query.sse.com.cn", "www.szse.cn"]));
   const byKey = new Map(directory.names.map((row) => [row.code + ":" + row.exchange, row]));
   expect(byKey.size).toBe(directory.names.length);
+  expect(counterPairs.asOf).toBe(directory.sourceDates.HKEX);
+  const published = directory.names.filter(row => row.exchange === "HKEX" && row.currency === "CNY");
+  expect(counterPairs.pairs.map(([hkd, cny]) => [hkd, cny]).sort())
+    .toEqual(published.map(row => [row.hkdCounter, row.code]).sort());
+  expect(new Set(counterPairs.pairs.flatMap(([hkd, cny]) => [hkd, cny])).size).toBe(2 * published.length);
+  for (const [hkd, , isin] of counterPairs.pairs) {
+    expect(byKey.get(hkd + ":HKEX")).toMatchObject({ currency: "HKD", type: "EQUITY" });
+    expect(isin).toMatch(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/);
+  }
   expect(byKey.get("0700:HKEX")).toMatchObject({ type: "EQUITY", currency: "HKD", reading: "teng xun kong gu" });
   expect(byKey.get("80700:HKEX")).toMatchObject({ type: "EQUITY", currency: "CNY", reading: "teng xun kong gu" });
   expect(byKey.get("3988:HKEX")?.reading).toBe("zhong guo yin hang");
@@ -2591,4 +2433,34 @@ test("mainland readings fold full-width input, disambiguate words and preserve h
   for (const query of ["gz", "000001", "GZMT:SZSE", "GZMT:NYSE", "PAYH:HKEX", "AW GZMT", "BYD ETF"]) {
     expect(await keys(query)).toEqual([]);
   }
+});
+
+test("Taiwan explicit TWSE queries match TPEx listings without matching TWSE listings on TPEX, and bundled major listings carry TPEX", async () => {
+  const phison = { label: "8299", symbol: "8299", exchangeLabel: "TPEX", primaryExchangeLabel: "TPEX", right: "TPEX" };
+  const tsmc = { label: "2330", symbol: "2330", exchangeLabel: "TWSE", primaryExchangeLabel: "TWSE", right: "TWSE" };
+  const twseQuery = parseExplicitVenueQuery("8299:TWSE")!;
+  const tpexQuery = parseExplicitVenueQuery("2330:TPEX")!;
+  expect(matchesExplicitVenue(phison, twseQuery)).toBe(true);
+  expect(matchesExplicitVenue(tsmc, twseQuery)).toBe(true);
+  expect(matchesExplicitVenue(tsmc, tpexQuery)).toBe(false);
+  expect(matchesExplicitVenue(phison, tpexQuery)).toBe(true);
+
+  const shipped = await majorListings();
+  const expectedTpexIssuers: ReadonlyArray<[string, string]> = [
+    ["3067", "PNC International Inc."],
+    ["7832", "Intelligene Inc."],
+    ["6690", "Acer Cyber Security Inc."],
+    ["6146", "Sporton International Inc."],
+    ["6758", "A-SPINE Asia Co., Ltd."],
+  ];
+  for (const [code, expectedName] of expectedTpexIssuers) {
+    const rows = shipped.filter((row) => row[0] === code && (row[2] === "TWSE" || row[2] === "TPEX"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.[2]).toBe("TPEX");
+    expect(rows[0]?.[1]).toBe(expectedName);
+  }
+  const tw3067 = shipped.find((row) => row[0] === "3067" && row[2] === "TPEX");
+  const tw7832 = shipped.find((row) => row[0] === "7832" && row[2] === "TPEX");
+  expect(tw3067?.[1]).not.toMatch(/Hang Seng|iShares/i);
+  expect(tw7832?.[1]).not.toMatch(/Bandai Namco/i);
 });

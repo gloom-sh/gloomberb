@@ -19,13 +19,14 @@ import { formatMarketQuantity } from "../../../../../market-data/market/format";
 import {
   morePositionsLine,
   moreSkippedLine,
+  partitionKeptHoldings,
   PREVIEW_ROWS_SHOWN,
   positionsImportCost,
   positionsImportShares,
   positionsImportShowsCurrency,
   positionsImportStatus,
 } from "../../../../../portfolio/positions-import/describe";
-import type { PositionsFile, SkippedFileRow } from "../../../../../portfolio/positions-import/parse";
+import type { PositionsFile } from "../../../../../portfolio/positions-import/parse";
 import {
   buildPositionsImportPlan,
   replaceRefusal,
@@ -43,9 +44,11 @@ import { useDialogKeyboard, type PromptContext } from "../../../../../ui/dialog"
 import { errorMessage } from "../../../../../utils/errors";
 import { logFailure } from "../../../../../utils/log-failure";
 import { canonicalExchange, displayTickerKey } from "../../../../../utils/exchanges";
+import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { wrapTextLines } from "../../../../../utils/text-wrap";
 import type { PositionSymbolLookup } from "./lookup";
+import type { SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
 
 const chooseFailed = logFailure("portfolio-list.positions-import", "Choose listings failed");
 
@@ -108,10 +111,11 @@ function planHeadline(plan: PositionsImportPlan, target: PositionsImportTarget, 
   if (target === "replace" && summary.removed > 0) {
     return tf("Replaces the holdings of \"{name}\" with {count}, removing {removed}.", { name: portfolioName, count, removed: summary.removed });
   }
-  if (summary.updated === 0) return tf("Adds {count} to \"{name}\".", { name: portfolioName, count });
-  if (summary.added === 0) return tf("Updates {count} in \"{name}\".", { name: portfolioName, count });
+  if (summary.updated === 0 && summary.added === 0) return t("All positions already match the file.");
+  if (summary.updated === 0 && summary.added === plan.rows.length) return tf("Adds {count} to \"{name}\".", { name: portfolioName, count });
+  if (summary.added === 0 && summary.updated === plan.rows.length) return tf("Updates {count} in \"{name}\".", { name: portfolioName, count });
   return tf("Imports {count} into \"{name}\": {added} new, {updated} updated.", {
-    name: portfolioName, count, added: summary.added, updated: summary.updated,
+    name: portfolioName, count: positionsCount(summary.added + summary.updated), added: summary.added, updated: summary.updated,
   });
 }
 
@@ -127,22 +131,50 @@ function removedLine(tickers: readonly TickerRecord[]): string {
   return tf("Removes {tickers}: not in the file.", { tickers: tickerList(tickers) });
 }
 
-/** A replace leaves these as they are: the file names them, on rows it could not import. */
-function keptLine(tickers: readonly TickerRecord[]): string {
-  return tickers.length === 1
-    ? tf("Keeps {ticker}: the file lists it on a skipped row.", { ticker: tickerList(tickers) })
-    : tf("Keeps {tickers}: the file lists them on a skipped row.", { tickers: tickerList(tickers) });
+/** A replace leaves these as they are: skipped rows or holdings whose saved exchange cannot be read. */
+function keptLines(tickers: readonly TickerRecord[]): string[] {
+  const { skipped, malformed } = partitionKeptHoldings(tickers);
+  const lines: string[] = [];
+  if (skipped.length > 0) {
+    lines.push(skipped.length === 1
+      ? tf("Keeps {ticker}: the file lists it on a skipped row.", { ticker: tickerList(skipped) })
+      : tf("Keeps {tickers}: the file lists them on a skipped row.", { tickers: tickerList(skipped) }));
+  }
+  if (malformed.length > 0) {
+    lines.push(malformed.length === 1
+      ? tf("Keeps {ticker}: its saved exchange can't be read, so the import can't tell whether the file lists it. Remove it by hand if you no longer hold it.", { ticker: tickerList(malformed) })
+      : tf("Keeps {tickers}: their saved exchanges can't be read, so the import can't tell whether the file lists them. Remove them by hand if you no longer hold them.", { tickers: tickerList(malformed) }));
+  }
+  return lines;
+}
+
+function lotWarnings(plan: PositionsImportPlan): string[] {
+  const warnings: string[] = [];
+  for (const row of plan.rows) {
+    if (row.unchanged) continue;
+    const ticker = row.ticker.metadata.ticker;
+    if (row.heldLots > 1) warnings.push(tf("{ticker} combines {count} lots into one position.", { ticker, count: row.heldLots }));
+    if (row.costFxAction === "reset") warnings.push(tf("{ticker} clears recorded purchase FX.", { ticker }));
+    if (row.costFx) {
+      const terms = { ticker, rate: String(row.costFx.rate), into: row.costFx.currency, from: row.currency };
+      warnings.push(row.costFxAction === "blend"
+        ? tf("{ticker} combines purchase FX rates at {rate} {into} per {from}.", terms)
+        : tf("{ticker} keeps purchase FX at {rate} {into} per {from}.", terms));
+    }
+  }
+  return warnings;
 }
 
 /** The second step of a replace: what the portfolio holds after it, and what it loses. */
-function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, heldCount: number): PositionsImportConfirmation {
+function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, heldCount: number, warnings: string[]): PositionsImportConfirmation {
   const held = heldCount === 1 ? t("1 ticker") : tf("{count} tickers", { count: heldCount });
   return {
     title: tf("Replace {name}?", { name: portfolioName }),
     body: [
       tf("\"{name}\" holds {held}. After the replace it holds the file's {count}.", { name: portfolioName, held, count: positionsCount(plan.rows.length) }),
       ...plan.removed.length > 0 ? [removedLine(plan.removed)] : [],
-      ...plan.kept.length > 0 ? [keptLine(plan.kept)] : [],
+      ...warnings,
+      ...keptLines(plan.kept),
     ],
     confirmLabel: t("Replace"),
   };
@@ -181,6 +213,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const plan = useMemo(() => lookup ? buildPositionsImportPlan({
     file: preview.file,
     resolutions: lookup.resolutions,
+    zeroSummaryResolutions: lookup.zeroSummaryResolutions,
     portfolio,
     holdings: target === "new" ? [] : preview.existing?.holdings ?? [],
     mode: target === "replace" ? "replace" : "merge",
@@ -188,7 +221,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     picks,
   }) : null, [lookup, picks, portfolio, preview, target]);
   const heldCount = preview.existing?.holdings.length ?? 0;
-  const refusal = plan && target === "replace" ? replaceRefusal(plan) : null;
+  const refusal = plan?.error ?? (plan && target === "replace" ? replaceRefusal(plan) : null);
   const ready = !!plan && plan.rows.length > 0 && !refusal && !busy && !confirming && !choosing;
   const unchosen = plan?.choices.filter((choice) => choice.picked === undefined).length ?? 0;
 
@@ -216,11 +249,16 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const submit = useCallback(async () => {
     if (!plan || !lookup || !ready) return;
     setSaveError(null);
-    if (target === "replace") {
+    const warnings = lotWarnings(plan);
+    if (target === "replace" || plan.rows.some((row) => !row.unchanged && (row.heldLots > 1 || row.costFxAction === "reset"))) {
       setConfirming(true);
       let sure = false;
       try {
-        sure = await confirm(replaceConfirmation(plan, portfolioName, heldCount));
+        sure = await confirm(target === "replace" ? replaceConfirmation(plan, portfolioName, heldCount, warnings) : {
+          title: tf("Update holdings in {name}?", { name: portfolioName }),
+          body: warnings,
+          confirmLabel: t("Apply"),
+        });
       } catch (error) {
         setSaveError(errorMessage(error, t("Could not complete that action.")));
       } finally {
@@ -309,13 +347,20 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const renderPosition = useCallback((row: PositionsImportRow, column: PositionColumn): DataTableCell => {
     switch (column.id) {
       // The venue says which listing the symbol went to: ASML.AS is ASML on AMS, not the NASDAQ line.
-      case "ticker": return { text: row.ticker.metadata.ticker, note: canonicalExchange(row.ticker.metadata.exchange) || undefined, color: colors.textBright };
+      case "ticker": {
+        const exchange = portfolioExchange(row.ticker.metadata);
+        return { text: row.ticker.metadata.ticker, note: (exchange ? canonicalExchange(exchange) : "") || undefined, color: colors.textBright };
+      }
       case "name": return { text: row.ticker.metadata.name ?? "", color: colors.text };
       case "shares": return { text: positionsImportShares(row), color: colors.text, value: row.shares };
       case "cost": return { text: positionsImportCost(row), color: row.avgCost === null ? colors.textMuted : colors.text, value: row.avgCost };
       case "currency": return { text: row.currency, color: colors.textDim };
       case "bought": return { text: row.dateAcquired ?? "", color: colors.textDim };
-      case "status": return { text: positionsImportStatus(row), color: row.heldShares === null ? colors.positive : colors.textDim };
+      case "status": {
+        const text = row.unchanged ? t("No change")
+          : row.heldLots > 1 ? tf("{count} lots → 1", { count: row.heldLots }) : positionsImportStatus(row);
+        return { text, color: row.heldShares === null ? colors.positive : colors.textDim };
+      }
     }
   }, [colors]);
   const renderChoice = useCallback((choice: PositionsImportChoice, column: ChoiceColumn): DataTableCell => {
@@ -328,7 +373,8 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       case "listing":
         if (choice.picked) {
           // The venue is the choice: it stays in the text, where a fitted column keeps it, not in a note it can drop.
-          const venue = canonicalExchange(choice.picked.metadata.exchange);
+          const rawExchange = portfolioExchange(choice.picked.metadata);
+          const venue = rawExchange ? canonicalExchange(rawExchange) : "";
           const ticker = displayTickerKey(choice.picked.metadata.ticker);
           return venue && !ticker.includes(":")
             ? { text: `${ticker} ${venue}`, keepEnd: ` ${venue}`, color: colors.positive }
@@ -355,14 +401,15 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...withoutCost.length > 0
       ? [tf("No cost in the file for {tickers}: set it with Set Portfolio Position after the import.", { tickers: withoutCost.join(", ") })]
       : [],
+    ...lotWarnings(plan),
     ...plan.rows.flatMap((row) => row.notes.map((note) => `${row.ticker.metadata.ticker}: ${note}`)),
     ...plan.removed.length > 0 && !refusal ? [removedLine(plan.removed)] : [],
-    ...plan.kept.length > 0 && !refusal ? [keptLine(plan.kept)] : [],
+    ...(!refusal ? keptLines(plan.kept) : []),
   ] : [];
-  // A refused replace says why instead of what it would do.
+  // A refused import says why instead of what it would do.
   const headline = plan && !refusal ? planHeadline(plan, target, portfolioName) : null;
   // With listings still to choose, nothing to import yet is not a failure.
-  const status = lookupError ?? (plan && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
+  const status = lookupError ?? (plan && !plan.error && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
   const symbolCount = preview.file.positions.length;
   // Each table lists its first rows: a long one is drawn whole, row by row, and the rest are counted.
   const shownPositions = plan ? plan.rows.slice(0, PREVIEW_ROWS_SHOWN) : [];
@@ -372,11 +419,15 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const shownSkipped = skippedRows.slice(0, PREVIEW_ROWS_SHOWN);
   const moreSkipped = plan ? moreSkippedLine(skippedRows.length) : null;
   const choices = plan?.choices ?? [];
-  const choiceNote = unchosen > 0
-    ? unchosen === 1
-      ? t("1 position trades in several places and the file does not say where: choose its listing, or skip it.")
-      : tf("{count} positions trade in several places and the file does not say where: choose each one's listing, or skip it.", { count: unchosen })
-    : null;
+  // A single option is a listing the import found but could not verify.
+  const unconfirmed = choices.filter((choice) => choice.picked === undefined && choice.options.length === 1).length;
+  const ambiguous = unchosen - unconfirmed;
+  const choiceNote = [
+    ambiguous === 1 ? t("1 position trades in several places and the file does not say where: choose its listing, or skip it.")
+      : ambiguous > 1 ? tf("{count} positions trade in several places and the file does not say where: choose each one's listing, or skip it.", { count: ambiguous }) : null,
+    unconfirmed === 1 ? t("The listing found for 1 position needs checking: confirm it, or skip it.")
+      : unconfirmed > 1 ? tf("The listings found for {count} positions need checking: confirm each one, or skip it.", { count: unconfirmed }) : null,
+  ].filter(Boolean).join(" ");
   const chooseLabel = unchosen > 0 ? t("Choose listings...") : t("Change listings...");
 
   const body = (

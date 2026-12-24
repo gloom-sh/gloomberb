@@ -90,6 +90,7 @@ export const optionsPositioningModule: PluginModule = {
         keywords: ["cbbc", "bull bear", "knockout", "kill zone", "hsi", "hstech", "hkex", "street inventory"],
         shortcut: "CBBC",
         shortcutAliases: ["BULLBEAR"],
+        defaultNumericExchange: "HKEX",
         settings: () => ({ tab: "cbbc" }),
       });
       const withHsi = (context: PaneTemplateContext): PaneTemplateContext =>

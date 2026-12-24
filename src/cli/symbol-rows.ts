@@ -1,3 +1,4 @@
+import { isListingName, namedListings, verifiedAdd } from "./named-listings";
 import { isCounterName } from "../tickers/search/mainland-names";
 import { LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../utils/concurrency";
 import { resolveCounterAdd } from "./counter-add";
@@ -721,12 +722,40 @@ export async function resolveListTicker(
   { store, dataProvider, exchange, member }: { store: TickerSource; dataProvider: DataProvider; exchange: string | undefined; member: BulkSymbolsOptions["member"] },
 ): Promise<CliTicker> {
   const staged = new StagedTickerRepository(store);
-  const looked: CliTickerResolution = { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
+  // Position and target writes need the same counter verification as membership adds.
+  const looked: CliTickerResolution = isCounterName(symbol)
+    ? await resolveCounterAdd(symbol, staged, dataProvider, exchange)
+    : { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
   const kept = await keepListVenue(looked, listVenues(members), { exchange, staged, dataProvider });
   if (kept.error) throw kept.error;
   await staged.commit();
   return kept;
+}
+
+async function resolveNamedAdd(
+  input: string, store: TickerSource, dataProvider: DataProvider, exchange: string | undefined,
+  target: { kind: "portfolio" | "watchlist"; id: string }, retry?: (key: string) => string,
+): Promise<CliTickerResolution | null> {
+  const tickers = new Map((await store.loadAllTickers()).map(row => [row.metadata.ticker, row]));
+  const matches = await namedListings(input, tickers, dataProvider, exchange);
+  if (!matches) return null;
+  const { choices, exact } = matches;
+  if (!exact) {
+    const lines = choices.slice(0, 10).map(({ key, name, description, verify, disabled }) =>
+      [key, name, verify?.type, verify?.currency, description, disabled ? "unavailable" : retry?.(key)].filter(Boolean).join(" · "));
+    throw new ListingChoiceError(
+      `Choose a listing for "${input}" (${choices.length} matches). Enter a code and exchange.`,
+      lines.join("\n"), choices, choices.length, null,
+    );
+  }
+  const choice = choices[0]!;
+  const ticker = await verifiedAdd(choice, store, dataProvider, target.kind, target.id);
+  if (!ticker) throw new Error(`Could not verify listing ${choice.key} for "${input}".`);
+  return {
+    input, ticker, readAs: input + " → " + choice.key, notes: [], ended: null, change: null,
+    formerIssuer: null, coinNote: null, bareSymbol: null, otherVenues: null,
+  };
 }
 
 /**
@@ -735,7 +764,8 @@ export async function resolveListTicker(
  */
 export async function addSymbol(
   input: string,
-  { exchange, store, dataProvider, reject, retry, dryRun = false, add, member }: {
+  { exchange, store, dataProvider, reject, retry, dryRun = false, add, member, target }: {
+    target?: { kind: "portfolio" | "watchlist"; id: string };
     exchange: string | undefined;
     store: TickerSource;
     dataProvider: DataProvider;
@@ -752,9 +782,14 @@ export async function addSymbol(
   let lookup: CliTickerResolution;
   try {
     // A list waits for the symbol's history, which decides whether the match is stored; so does one symbol.
-    lookup = isCounterName(input)
-      ? await resolveCounterAdd(input, staged, dataProvider, exchange)
-      : { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
+    if (isCounterName(input)) {
+      lookup = await resolveCounterAdd(input, staged, dataProvider, exchange);
+    } else {
+      const named = target && isListingName(input)
+        ? await resolveNamedAdd(input, store, dataProvider, exchange, target, retry)
+        : null;
+      lookup = named ?? { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
+    }
   } catch (caught) {
     lookup = { input, error: caught instanceof Error ? caught : new Error(String(caught)) };
   }

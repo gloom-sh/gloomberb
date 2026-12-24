@@ -26,7 +26,8 @@ export { createProviderMiss } from "../sources/provider-errors";
 
 // The coordinator the app loads snapshots through, so a plugin pane that shows
 // its own list of tickers warms the same cache the rest of the app reads.
-export { getSharedMarketDataCoordinator } from "../market-data/coordinator";
+// A report builds its own over the provider its context hands it.
+export { getSharedMarketDataCoordinator, MarketDataCoordinator, resolveEntryValue } from "../market-data/coordinator";
 
 // Values derived from a quote and its fundamentals that a pane must not
 // recompute by hand: whether a quote's timestamp can be trusted, trailing
@@ -37,6 +38,22 @@ export { regularSessionValuationPrice } from "../market-data/quotes/regular-sess
 export { computeTickerPriceReturns } from "../market-data/ticker-price-returns";
 export { selectMarketCapitalization } from "../utils/market-capitalization";
 export type { MarketCapitalization } from "../utils/market-capitalization";
+
+// What a study over daily bars has to agree with the app on: how many bars a
+// year has, which newest bars are not final yet, a continuous future's rolls,
+// a listing that no longer trades, and the unit its prices are in.
+export { barsPerYear, barsPerYearLabel, currencyPairInstrument } from "../market-data/bars-per-year";
+export type { BarsPerYear, BarsPerYearInstrument } from "../market-data/bars-per-year";
+export { dailyBarQuoteKey } from "../time-series/daily-bar-state";
+export type { DailyBarListing } from "../time-series/daily-bar-state";
+export { formingBarsState, formingBarsStep, isFormingBar } from "../plugins/builtin/shared/forming-bars";
+export { ROLLS_BACK_ADJUSTED, rollAdjustedHistory } from "../market-data/futures-roll-returns";
+export { isFuturesInstrument, loadFuturesPriceUnit } from "../market-data/futures-contract";
+export { futuresGenericCaption, futuresGenericListing } from "../utils/futures-generic";
+export { currencyPairCode, fxRateDigits } from "../utils/currency-pair";
+export { delistingLabel } from "../market-data/quotes/delisting";
+export { historyExportUnit, historyUnit } from "../cli/history-rows";
+export { cleanFloat32Price } from "../utils/float32-price";
 
 // Published holiday and early-close exchange session calendars.
 export { hasPublishedApacCalendar, isPublishedApacClosure, publishedApacEarlyClose } from "../market-data/published-apac-sessions";

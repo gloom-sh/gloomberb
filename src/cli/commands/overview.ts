@@ -7,6 +7,7 @@ import { CLI_ERROR_CODE, failWithFields } from "../errors";
 import type { CliResult, CliResultColumn, CliResultRenderOptions } from "../result";
 import { fredCitation, fredPublisher } from "../../sources/gloomberb-cloud/fred-publisher";
 import { MISSING_VALUE, formatCompact } from "../../utils/format";
+import { getLanguage } from "../../i18n";
 import { DATE_OPTION_EXAMPLES, DATE_OPTION_FORMATS, dateOptionError, readCalendarDate } from "../../utils/calendar-date";
 import {
   fetchPreferredMarketMovers,
@@ -157,6 +158,17 @@ function extendedColumn(session: ExtendedSession) {
 const EXTENDED_COLUMNS = [extendedColumn("PRE"), extendedColumn("POST")];
 // A narrow terminal drops these before it cuts the names short.
 const MARKET_CAP_CELL = { key: "marketCap", header: "Mkt Cap", align: "right" as const, optional: true, dropPriority: 1 };
+/** Machine exports keep the compact English baseline; text localizes on its own. */
+const marketCapExport = (row: Record<string, unknown>) =>
+  row.marketCap == null ? "" : formatCompact(Number(row.marketCap));
+const marketCapDisplay = (_value: unknown, row: Record<string, unknown>) =>
+  row.marketCap == null ? "" : formatCompact(Number(row.marketCap), { locale: getLanguage() });
+const volumeExport = (row: Record<string, unknown>) => formatCompact(Number(row.volume));
+const volumeDisplay = (_value: unknown, row: Record<string, unknown>) =>
+  formatCompact(Number(row.volume), { locale: getLanguage() });
+const floatExport = (row: Record<string, unknown>) => formatCompact(Number(row.floatShares));
+const floatDisplay = (_value: unknown, row: Record<string, unknown>) =>
+  formatCompact(Number(row.floatShares), { locale: getLanguage() });
 const MOVER_COLUMNS = [
   { key: "symbol", header: "Symbol" },
   { key: "name", header: "Name" },
@@ -280,7 +292,7 @@ async function runHongKongMovers(args: string[], ctx: Parameters<CliCommandDef["
         { key: "name", header: "Name" },
         PRICE_COLUMN,
         { key: "changePercent", header: "Chg%", align: "right", format: formatChangePercentCell },
-        { ...MARKET_CAP_CELL, value: (row) => row.marketCap == null ? "" : formatCompact(Number(row.marketCap)) },
+        { ...MARKET_CAP_CELL, value: marketCapExport, format: marketCapDisplay },
       ],
     });
   });
@@ -341,9 +353,9 @@ async function runMoverCommand(rawArgs: string[], ctx: Parameters<CliCommandDef[
     columns: [
       ...MOVER_COLUMNS.slice(0, 4),
       ...EXTENDED_COLUMNS,
-      { key: "volume", header: "Volume", align: "right", value: (row) => formatCompact(Number(row.volume)) },
-      { ...MARKET_CAP_CELL, value: (row) => row.marketCap == null ? "" : formatCompact(Number(row.marketCap)) },
-      ...(minFloat != null ? [{ key: "floatShares", header: "Float", align: "right" as const, value: (row: Record<string, unknown>) => formatCompact(Number(row.floatShares)) }] : []),
+      { key: "volume", header: "Volume", align: "right", value: volumeExport, format: volumeDisplay },
+      { ...MARKET_CAP_CELL, value: marketCapExport, format: marketCapDisplay },
+      ...(minFloat != null ? [{ key: "floatShares", header: "Float", align: "right" as const, value: floatExport, format: floatDisplay }] : []),
     ],
   });
 }
@@ -361,7 +373,7 @@ async function runQuoteBasket(symbols: string[], ctx: Parameters<CliCommandDef["
         PRICE_COLUMN,
         { key: "changePercent", header: "Chg%", align: "right", format: formatChangePercentCell },
         ...EXTENDED_COLUMNS,
-        { ...MARKET_CAP_CELL, value: (row) => row.marketCap == null ? "" : formatCompact(Number(row.marketCap)) },
+        { ...MARKET_CAP_CELL, value: marketCapExport, format: marketCapDisplay },
       ],
     });
   });

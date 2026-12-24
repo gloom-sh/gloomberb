@@ -5,6 +5,7 @@ import { resetTerminalInputState } from "./terminal-input-reset";
 import type { KeyEventLike } from "../../react/input";
 import type { NativeRendererHost, PixelResolution, RendererHost } from "../../ui/host";
 import { colors } from "../../theme/colors";
+import { setSystemAppearance } from "../../theme/system-appearance";
 import { safeExternalUrl } from "../../utils/external-url";
 import { browserOpenCommands, runBrowserOpener } from "./browser-open";
 import { buildTerminalMediaArgs, createTerminalMediaReaper, terminalMediaStateFile } from "./terminal-media";
@@ -123,6 +124,9 @@ export async function createOpenTuiHost(): Promise<OpenTuiHost> {
     backgroundColor: colors.bg,
     enableMouseMovement: true,
   });
+  // The terminal's own dark or light, which it reports when asked and as it changes.
+  if (renderer.themeMode) setSystemAppearance(renderer.themeMode);
+  renderer.on("theme_mode", (mode: "dark" | "light") => setSystemAppearance(mode));
   const root = createRoot(renderer);
   let pendingSavedCopyFrame: PromiseWithResolvers<void> | null = null;
   const finishSavedCopyFrame = () => {
@@ -268,6 +272,7 @@ export async function createOpenTuiHost(): Promise<OpenTuiHost> {
     registerLifecyclePass: (renderable) => renderer.registerLifecyclePass(renderable as any),
     unregisterLifecyclePass: (renderable) => renderer.unregisterLifecyclePass(renderable as any),
     getSelection: () => renderer.getSelection(),
+    clearSelection: () => renderer.clearSelection(),
     getCursorState: () => renderer.getCursorState(),
     setCursorPosition: (x, y, visible = true) => renderer.setCursorPosition(x, y, visible),
     addPostProcessFn: (processFn) => renderer.addPostProcessFn(processFn as any),

@@ -114,7 +114,7 @@ export const quantPluginMeta = {
   stateId: "ticker-research",
   name: "Quant",
   version: "1.0.0",
-  description: "Correlation matrix and relationship graphs, backtests, seasonality, and moves on macro release days.",
+  description: "Correlation matrix and relationship graphs, seasonality, and moves on macro release days.",
   toggleable: true,
 };
 

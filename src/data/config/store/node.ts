@@ -17,13 +17,10 @@ import {
   normalizeConfigForSave,
   normalizeLoadedConfig,
 } from "./normalize";
-import { sameProfileJson, type ProfileJson } from "../../profile-merge";
 import {
-  changesHeld,
-  changesSince,
   forgetSharedFile,
-  markChangesHeld,
   noteSharedFileRead,
+  sharedFileChanges,
   watchSharedFile,
   writeSharedFile,
 } from "./shared-file";
@@ -99,14 +96,14 @@ async function loadConfigState(dataDir: string): Promise<{ config: AppConfig; ne
     // A config.json that names a different directory than the one it belongs to came along with a moved folder.
     const recorded = typeof saved.dataDir === "string" ? saved.dataDir : null;
     return {
-      config: markChangesHeld(configPath, state.config),
+      config: sharedFileChanges(configPath).mark(state.config),
       needsSave: state.needsSave || (recorded !== null && recorded !== dataDir),
     };
   } catch {
     // Fresh installs have no former built-in plugins to restore. Record the
     // current baseline so onboarding never waits for plugin network installs.
     return {
-      config: markChangesHeld(configFileFor(dataDir), { ...createDefaultConfig(dataDir), seededPlugins: EXTRACTED_PLUGINS.map((plugin) => plugin.id) }),
+      config: sharedFileChanges(configFileFor(dataDir)).mark({ ...createDefaultConfig(dataDir), seededPlugins: EXTRACTED_PLUGINS.map((plugin) => plugin.id) }),
       needsSave: true,
     };
   }
@@ -144,7 +141,7 @@ export async function saveConfig(config: AppConfig, options?: { replaceWorkspace
   // Written as it was when called, however the caller's object changes while
   // earlier saves are still running.
   const contents = JSON.stringify(normalizeConfigForSave(config), null, 2);
-  const held = options?.replaceWorkspace ? null : changesHeld(configPath, config);
+  const held = options?.replaceWorkspace ? null : sharedFileChanges(configPath).held(config);
   return writeSharedFile(configPath, contents, held, (output) => writeConfigFile(configPath, output));
 }
 
@@ -157,35 +154,8 @@ export function watchExternalChanges(dataDir: string, listener: (change: Externa
   if (dataDir === IN_MEMORY_DATA_DIR) return () => {};
   const configPath = configFileFor(dataDir);
   return watchSharedFile(configPath, (change) => {
-    // A copy that does not say what it holds was built before this change was found.
-    listener({ apply: (config) => foldConfigChanges(configPath, config, change.index + 1, change.index) });
+    listener({ apply: (config) => sharedFileChanges(configPath).foldConfig(config, change, migrationHost) });
   });
-}
-
-/** The top-level settings one derives from the others: a change to either takes all three. */
-const LAYOUT_KEYS = ["layout", "layouts", "activeLayoutIndex"];
-
-/**
- * `config` with the changes it lacks, up to the first `upTo`, folded in. What
- * the changes leave alone keeps its object, so a pane that reads it does not
- * redraw for another program's edit elsewhere.
- */
-function foldConfigChanges(configPath: string, config: AppConfig, upTo: number, unmarked: number): AppConfig {
-  const held = changesHeld(configPath, config, unmarked);
-  if (held >= upTo) return config;
-  const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(config))) as Record<string, ProfileJson>;
-  let merged = saved;
-  for (const change of changesSince(configPath, held).slice(0, upTo - held)) merged = change.apply(merged);
-  if (merged === saved) return markChangesHeld(configPath, { ...config }, upTo);
-  const loaded = normalizeLoadedConfig(merged, config.dataDir, migrationHost).config as unknown as Record<string, unknown>;
-  const next: Record<string, unknown> = { ...config };
-  const touched = new Set(Object.keys({ ...saved, ...merged }).filter((key) => !sameProfileJson(saved[key], merged[key])));
-  if (LAYOUT_KEYS.some((key) => touched.has(key))) for (const key of LAYOUT_KEYS) touched.add(key);
-  for (const key of touched) {
-    if (Object.hasOwn(loaded, key)) next[key] = loaded[key];
-    else delete next[key];
-  }
-  return markChangesHeld(configPath, next as unknown as AppConfig, upTo);
 }
 
 export async function claimReleaseNotes(dataDir: string, version: string): Promise<boolean> {

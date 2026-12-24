@@ -15,6 +15,7 @@ import {
   type RecentCommand,
   type SavedLayout,
 } from "../../../types/config";
+import { chosenThemeId } from "../../../theme/themes";
 import type { DesktopSharedStateSnapshot } from "../../../types/desktop-window";
 import type { BrokerAccount } from "../../../types/trading";
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
@@ -263,8 +264,13 @@ export function getFocusedCollectionId(state: AppState): string | null {
   return state.focusedPaneId ? resolveCollectionForPane(state, state.focusedPaneId) : null;
 }
 
-export function getEffectiveThemeId(state: Pick<AppState, "config" | "themePreview">): string {
-  return state.themePreview ?? state.config.theme;
+/** The chosen theme: the system's look decides which while the app matches it. */
+export function getChosenThemeId(state: Pick<AppState, "config" | "systemAppearance">): string {
+  return chosenThemeId(state.config, state.systemAppearance);
+}
+
+export function getEffectiveThemeId(state: Pick<AppState, "config" | "themePreview" | "systemAppearance">): string {
+  return state.themePreview ?? getChosenThemeId(state);
 }
 
 export function clearTickerBindings(layout: LayoutConfig, symbol: string): LayoutConfig {
@@ -604,12 +610,16 @@ export function withFocusedPane(
     focusedPaneId?: string | null;
     /** Follow sources in another window; `state`'s own by default. */
     externalSourceIds?: ReadonlySet<string>;
+    /** `config` opens another saved layout, whose panes can share ids with the one it replaces. */
+    opensLayout?: boolean;
   } = {},
 ): AppState {
+  // An orphan's last ticker comes from the layout it was in.
+  const lastShown = options.opensLayout ? { ...state, config, paneState: options.paneState ?? {} } : state;
   const normalizedLayout = normalizePaneLayout(config.layout, {
     // Keep a follower alive on its last symbol when its source pane is gone.
-    resolveOrphanSymbol: (instanceId) => resolveTickerForPane(state, instanceId),
-    pinOrphan: pinOrphanedFollower(state.config.layout),
+    resolveOrphanSymbol: (instanceId) => resolveTickerForPane(lastShown, instanceId),
+    pinOrphan: pinOrphanedFollower(lastShown.config.layout),
     externalSourceIds: options.externalSourceIds ?? linkedSourceIds(state),
   });
   const nextConfig = normalizedLayout === config.layout

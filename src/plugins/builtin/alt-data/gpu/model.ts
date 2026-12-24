@@ -1,21 +1,24 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { formatShortDate, formatWeekdayDay } from "../../../../utils/datetime-format";
-import type { GpuBasis, GpuBoardRow, GpuEvent, GpuObservation, GpuSettle } from "../../../../api-client/gpu";
+import { GPU_TERMS, type GpuBasis, type GpuBoardRow, type GpuEvent, type GpuIndexLatest, type GpuObservation, type GpuSettle } from "../../../../api-client/gpu";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { SERIES_COLORS } from "../../../../theme/series-colors";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PricePoint } from "../../../../types/financials";
 import { formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
-export const GPU_TABS = [{ value: "board", label: "Board" }, { value: "history", label: "History" },
+export const GPU_TABS = [{ value: "index", label: "Index" }, { value: "board", label: "Board" }, { value: "terms", label: "Terms" }, { value: "history", label: "History" },
   { value: "availability", label: "Availability" }, { value: "changes", label: "Changes" }, { value: "equities", label: "Equities" }] as const;
 export type GpuTab = typeof GPU_TABS[number]["value"];
 export const gpuTab = (value: unknown): GpuTab => GPU_TABS.find((tab) => tab.value === value)?.value ?? "board";
 export const GPU_MODELS = ["H100", "H200", "B200", "B300", "GB200", "GB300", "A100", "MI300X", "MI355X", "L40S", "RTX PRO 6000"];
 export const gpuArgument = (value: string | null | undefined) => (value ?? "").trim().toUpperCase().replace(/\s+/g, " ");
-const gpuModelRank = (name: string) => GPU_MODELS.indexOf(name) < 0 ? 99 : GPU_MODELS.indexOf(name);
+/** After the ones above, the other data center chips, newest first; workstation and gaming cards follow by name. */
+const GPU_ORDER = [...GPU_MODELS, "RUBIN", "MI350X", "MI325X", "GH200", "H200 NVL", "L40", "A40", "A30", "A10", "L4", "V100", "T4",
+  "TPU V7", "TPU V6E", "TPU V5P", "TPU V5E", "TRAINIUM3", "TRAINIUM2", "TRAINIUM", "GAUDI2"];
+const gpuModelRank = (name: string) => GPU_ORDER.indexOf(name) < 0 ? GPU_ORDER.length : GPU_ORDER.indexOf(name);
 /** Board order: the GPUs people rent most first, the rest by name. */
-const gpuModelOrder = (a: string, b: string) => gpuModelRank(a) - gpuModelRank(b) || a.localeCompare(b);
+export const gpuModelOrder = (a: string, b: string) => gpuModelRank(a) - gpuModelRank(b) || a.localeCompare(b);
 
 /** Every GPU name a reader can ask for: the ones on this board and the ones the full board carries. */
 export const gpuFamilies = (rows: readonly Pick<GpuObservation, "gpuModel">[]) =>
@@ -141,6 +144,8 @@ export function gpuPreviewRows(points: readonly GpuObservation[]): GpuPreviewRow
 
 /** The bases in board order. The licensed index never reaches the board. */
 const GPU_BASES = ["list", "spot", "reserved", "ask"] as const satisfies readonly GpuBasis[];
+/** Commitments from the shortest; a rate without one first. */
+const gpuTermRank = (row: Pick<GpuBoardRow, "term">) => row.term ? GPU_TERMS.indexOf(row.term) : -1;
 const basisRank = (basis: GpuBasis) => { const index = (GPU_BASES as readonly GpuBasis[]).indexOf(basis); return index < 0 ? GPU_BASES.length : index; };
 
 /** One colour per basis from the shared series palette, the same in the ladder, the chart and the table. */
@@ -177,8 +182,10 @@ export interface GpuBoardSection { id: string; label: string; basis: GpuBasis; g
 export function gpuBoardSections(rows: readonly GpuBoardRow[], model = ""): GpuBoardSection[] {
   const ordered = rows.filter((row) => (!model || row.gpuModel === model) && row.basis !== "index").sort((a, b) =>
     gpuModelOrder(a.gpuModel, b.gpuModel) || basisRank(a.basis) - basisRank(b.basis)
-    || Number(gpuHeadline(b)) - Number(gpuHeadline(a)) || gpuSource(a).localeCompare(gpuSource(b))
-    || (b.memoryGb ?? 0) - (a.memoryGb ?? 0) || (a.formFactor ?? "").localeCompare(b.formFactor ?? ""));
+    || Number(gpuHeadline(b)) - Number(gpuHeadline(a))
+    // The index most providers stand behind leads; one of a single provider is that provider's price again.
+    || (gpuHeadline(a) && gpuHeadline(b) ? (b.stats?.n ?? 0) - (a.stats?.n ?? 0) : 0) || gpuSource(a).localeCompare(gpuSource(b))
+    || (b.memoryGb ?? 0) - (a.memoryGb ?? 0) || (a.formFactor ?? "").localeCompare(b.formFactor ?? "") || gpuTermRank(a) - gpuTermRank(b));
   const sections: GpuBoardSection[] = [];
   for (const row of ordered) {
     const id = `${row.gpuModel}:${row.basis}`;
@@ -231,6 +238,8 @@ function quantile(sorted: readonly number[], q: number): number {
   const low = Math.floor(at), high = Math.ceil(at);
   return sorted[low]! + (sorted[high]! - sorted[low]!) * (at - low);
 }
+export const gpuMedian = (values: readonly number[]): number | null =>
+  values.length ? quantile([...values].sort((a, b) => a - b), 0.5) : null;
 
 /**
  * One model's prices per basis: range, quartiles and median over the quotes
@@ -321,7 +330,7 @@ export function gpuAvailability(text: string | null | undefined): GpuAvailabilit
   return { label: value.toLowerCase().startsWith("available") ? "available" : value, tone: "positive" };
 }
 
-const gpuSeriesLabel = (row: GpuObservation) => `${gpuLabel(row)} / ${gpuSource(row)} / ${gpuBasisLabel(row.basis)}`;
+const gpuSeriesLabel = (row: GpuObservation) => `${gpuLabel(row)} / ${gpuSource(row)} / ${gpuBasisLabel(row.basis)}${row.term ? ` ${row.term}` : ""}`;
 export const gpuMatches = (row: GpuBoardRow, query: string) => query.split(/\s+/).every((part) => gpuSeriesLabel(row).toLowerCase().includes(part));
 
 /** Observations are dated by their evidence, never by a backdated effective-date label. */
@@ -353,8 +362,8 @@ export function gpuHistoryChart(rows: readonly GpuBoardRow[], points: readonly G
     const [line, ...observations] = gpuHistorySeries(row, points, color, colors.marker);
     if (!line) return;
     const ambiguous = rows.some((other) => other.id !== row.id && gpuShortSource(other) === gpuShortSource(row));
-    const name = ambiguous ? `${gpuShortSource(row)} ${gpuVariant(row).join(" ")}` : gpuShortSource(row);
-    lines.push({ ...line, id: `rental-price:${row.id}`, label: reference ? `${name.replace("Reference index ", "")} (reference index, third party, anonymised)` : name });
+    const name = [gpuShortSource(row), ...(ambiguous ? gpuVariant(row) : []), row.term?.toUpperCase()].filter(Boolean).join(" ");
+    lines.push({ ...line, id: `rental-price:${row.id}`, label: reference ? name.replace("Reference index ", "Reference ") : name });
     if (index === 0) markers.push(...observations.map((entry) => reference
       ? { ...entry, label: "Published readings", color } : entry));
   });
@@ -424,18 +433,41 @@ const equityModel = (symbol: string, selectedModel: string) => symbol === "AMD" 
 /** The GPUs the Equities tab reads for one selected GPU: AMD reads its own chip, NVIDIA reads H100 beside an AMD chip. */
 export const gpuEquityModels = (selectedModel: string) => [...new Set(GPU_EQUITIES.map(({ symbol }) => equityModel(symbol, selectedModel)))];
 
+/** The GPU price a share is read beside: its own list price, or Gloom's index for a share that sells to every provider. */
+export interface GpuEquityGauge {
+  source: string;
+  gpuModel: string;
+  formFactor: string | null;
+  memoryGb: number | null;
+  price: number;
+  change30d: number | null;
+  /** The free board shows the price and leaves the move to Pro. */
+  locked: boolean;
+}
+
+/** The on-demand index of a GPU's main variant, SXM first. */
+function gpuIndexGauge(index: readonly GpuIndexLatest[], model: string): GpuEquityGauge | null {
+  const row = index.filter((entry) => entry.gpuModel === model && entry.market === "on-demand" && entry.pricePerGpuHr != null)
+    .sort((a, b) => Number(b.formFactor === "SXM") - Number(a.formFactor === "SXM") || b.providers - a.providers)[0];
+  return row ? { source: "Gloom index", gpuModel: model, formFactor: row.formFactor, memoryGb: row.memoryGb, price: row.pricePerGpuHr!, change30d: row.change30d, locked: false } : null;
+}
+
+const gpuListGauge = (row: GpuBoardRow | null | undefined): GpuEquityGauge | null => row ? { source: gpuShortSource(row), gpuModel: row.gpuModel,
+  formFactor: row.formFactor, memoryGb: row.memoryGb, price: row.pricePerGpuHr, change30d: row.change30d ?? null, locked: gpuChangesLocked(row) } : null;
+
 /**
- * Each share beside the list series that ties it to GPU rents. A share with
- * no series says why: `pro` when the free board leaves its series out,
- * `unlisted` when the board has no such series at all.
+ * Each share beside the GPU price that ties it to rents. A share with none
+ * says why: `pro` when the free board leaves its series out, `unlisted` when
+ * the board has no such series at all.
  */
-export function gpuEquityRows(rows: readonly GpuBoardRow[], selectedModel: string, locked = false) {
+export function gpuEquityRows(rows: readonly GpuBoardRow[], selectedModel: string, locked = false, index: readonly GpuIndexLatest[] = []) {
   return GPU_EQUITIES.map((equity) => {
     const model = equityModel(equity.symbol, selectedModel);
     const candidates = gpuRows(rows, model, "list");
-    const reference = ("provider" in equity ? candidates.find((row) => gpuSource(row) === equity.provider) : gpuListIndex(candidates, model)) ?? null;
-    const gap: "pro" | "unlisted" | null = reference ? null : locked ? "pro" : "unlisted";
-    return { ...equity, gpuModel: model, reference, gap };
+    const gauge = "provider" in equity ? gpuListGauge(candidates.filter((row) => gpuSource(row) === equity.provider).sort((a, b) => Number(b.formFactor === "SXM") - Number(a.formFactor === "SXM"))[0])
+      : gpuIndexGauge(index, model) ?? gpuListGauge(gpuListIndex(candidates, model));
+    const gap: "pro" | "unlisted" | null = gauge ? null : locked ? "pro" : "unlisted";
+    return { ...equity, gpuModel: model, gauge, gap };
   });
 }
 export type GpuEquityRow = ReturnType<typeof gpuEquityRows>[number];
@@ -443,7 +475,7 @@ export type GpuEquityRow = ReturnType<typeof gpuEquityRows>[number];
 /**
  * A GPU's list index: of its main variant (SXM first, then the most
  * providers, then the most memory), the neocloud index, else the hyperscaler
- * one. The series a share reads in Equities, and the catalog's GPU list indexes.
+ * one. The series History opens on, and the catalog's GPU list indexes.
  */
 export function gpuListIndex<T extends GpuBoardRow>(rows: readonly T[], model: string): T | null {
   const indexes = gpuRows(rows, model, "list").filter((row) => row.providerClass === "aggregate").sort((a, b) =>
@@ -451,9 +483,9 @@ export function gpuListIndex<T extends GpuBoardRow>(rows: readonly T[], model: s
   return indexes.find((row) => row.provider.startsWith("Neocloud")) ?? indexes[0] ?? null;
 }
 
-/** The series a share would read, named when it has none: "AWS H100 list", "H100 list index". */
+/** The series a share would read, named when it has none: "AWS H100 list", "H100 index". */
 const gpuEquitySeries = (row: Pick<GpuEquityRow, "gpuModel"> & { provider?: string }) =>
-  row.provider ? `${row.provider} ${row.gpuModel} list` : `${row.gpuModel} list index`;
+  row.provider ? `${row.provider} ${row.gpuModel} list` : `${row.gpuModel} index`;
 
 /**
  * The series column of a share with no series: the one Pro unlocks (its price

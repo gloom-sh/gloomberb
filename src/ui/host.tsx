@@ -184,6 +184,8 @@ export interface ScrollBoxRenderable {
   /** A windowed list mounts and measures the target before finishing the scroll. */
   scrollToItem?(key: string, options?: { align?: "auto" | "start" | "center" | "end"; offset?: number }): boolean;
   scrollToEnd?(): void;
+  /** Terminal only: ends the scrolling a text selection held near an edge started. */
+  stopAutoScroll?(): void;
   /** Terminal only: the scrolled content, whose descendants carry their screen rows as laid out last. */
   content?: { findDescendantById?(id: string): { y: number; height: number } | undefined };
 }
@@ -304,6 +306,8 @@ export interface NativeRendererHost {
   registerLifecyclePass(renderable: unknown): void;
   unregisterLifecyclePass(renderable: unknown): void;
   getSelection?(): { getSelectedText(): string } | null;
+  /** Terminal renderers only: lets go of the selected text, a selection still being dragged with it. */
+  clearSelection?(): void;
   getCursorState?(): NativeCursorState;
   setCursorPosition?(x: number, y: number, visible?: boolean): void;
   addPostProcessFn?(processFn: NativePostProcessFn): void;
@@ -635,6 +639,8 @@ export interface HostMenuItem {
   disabled?: boolean;
   /** The current value of a single-select menu. */
   selected?: boolean;
+  /** It opens another list in this one's place, or goes back to the one it came from. */
+  opens?: "submenu" | "parent";
   /** The checkbox state in a multi-select menu. */
   checked?: boolean;
   /** Tints the label, e.g. a status in its tone; the words carry the meaning. */
@@ -656,6 +662,8 @@ export interface HostMenuProps {
   /** Controlled highlight, for a menu driven by another control (an autocomplete input). */
   highlightedId?: string | null;
   onHighlight?(id: string): void;
+  /** The item an uncontrolled menu opens on; the selected one, else the first, without it. */
+  initialHighlightedId?: string | null;
 }
 
 export interface UiHost {
@@ -711,6 +719,8 @@ export interface UiHost {
   Checkbox?: ComponentType<HostCheckboxProps>;
   Popover?: ComponentType<HostPopoverProps>;
   Menu?: ComponentType<HostMenuProps>;
+  /** The card that shows where the pointer rests on a ticker; mounted once per window. */
+  TickerHoverCards?: ComponentType;
   /** Props are `IconProps` / `IconButtonProps` from components/ui/icon. */
   Icon?: ComponentType<any>;
   IconButton?: ComponentType<any>;

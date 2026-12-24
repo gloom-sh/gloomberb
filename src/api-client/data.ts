@@ -85,7 +85,7 @@ import type { FuturesContractTermsPayload, FuturesCurveAsOfPayload, FuturesCurve
 import type { CotBoardPayload, CotContractPayload, CotFamily, CotClass, CotPositions } from "./cot";
 import type { DoeBoardPayload, DoePricesPayload } from "./doe";
 import type { JodiBoardPayload, PsdBoardPayload } from "./commodity-balances";
-import type { GpuBoardPayload, GpuEventsPayload, GpuHistoryPayload, GpuHistoryQuery } from "./gpu";
+import type { GpuBoardPayload, GpuEventsPayload, GpuEventsQuery, GpuHistoryPayload, GpuHistoryQuery, GpuIndexPayload, GpuIndexQuery } from "./gpu";
 import type { CpiBoardPayload } from "./cpi";
 import type { TapeRange, TapeSnapshot } from "./tape";
 import { LIVE_SCAN_PATH, type LiveScanPayload, type LiveScanWireDefinition } from "./live-scan";
@@ -1227,8 +1227,12 @@ export class CloudDataApi {
     return this.request<GpuHistoryPayload>(queryPath("/cloud/gpu/history", query));
   }
 
-  async getCloudGpuEvents(gpuModel?: string): Promise<GpuEventsPayload> {
-    return this.request<GpuEventsPayload>(queryPath("/cloud/gpu/events", { limit: "1000", gpuModel: gpuModel || undefined }));
+  async getCloudGpuEvents(query: GpuEventsQuery = {}): Promise<GpuEventsPayload> {
+    return this.request<GpuEventsPayload>(queryPath("/cloud/gpu/events", { limit: "1000", ...query }));
+  }
+
+  async getCloudGpuIndex(query: GpuIndexQuery = {}): Promise<GpuIndexPayload> {
+    return this.request<GpuIndexPayload>(queryPath("/cloud/gpu/index", query));
   }
 
   async getCloudCpiBoard(): Promise<CpiBoardPayload> {
@@ -1506,7 +1510,7 @@ export class CloudDataApi {
       feed: params.feed || undefined,
       tickers: params.ticker ? (params.exchange ? publicTickerKey(params.ticker, params.exchange) : normalizeSymbol(params.ticker)) : undefined,
       tickerTier: params.tickerTier || undefined, tickerRelations: params.tickerRelations, limit: params.limit,
-      topics: params.topics, categories: params.categories, sectors: params.sectors,
+      topics: params.topics, categories: params.categories, sectors: params.sectors, regions: params.regions,
       sources: params.sources, excludeSources: params.excludeSources, sentiment: params.sentiment || undefined,
       minImportance: params.minImportance, minUrgency: params.minUrgency, breaking: params.breaking,
       since: params.since?.toISOString(), until: params.until?.toISOString(), cursor: params.cursor || undefined,

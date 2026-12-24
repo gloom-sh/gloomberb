@@ -1,5 +1,6 @@
 import { formatFixed, signedFixed, MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { formatShortDate } from "../../../../utils/datetime-format";
+import { withCurrencySign } from "../../../../market-data/market/format";
 import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
 import { statDetailFits, statGridColumns, type StatItem } from "../../../../components/ui/stat-grid";
 import type { OptionsSummary } from "./analytics";
@@ -26,7 +27,10 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
   const whole = (value: number | null | undefined) => value == null ? MISSING_VALUE : String(Math.round(value));
   const rank = ivRank?.stats ?? null;
   const move = (amount: number | null | undefined, percent: number | null | undefined): Pick<StatItem, "value" | "detail"> =>
-    amount == null || percent == null ? { value: MISSING_VALUE } : { value: `${formatFixed(amount, 2)} ${currency}`.trim(), detail: `${formatFixed(percent, 2)}%` };
+    amount == null || percent == null ? { value: MISSING_VALUE }
+      // An index's move is in points ("pts"), which has no sign to lead with.
+      : { value: /^[A-Z]{3}$/.test(currency) ? withCurrencySign(amount, currency, formatFixed(Math.abs(amount), 2)) : `${formatFixed(amount, 2)} ${currency}`.trim(),
+        detail: `${formatFixed(percent, 2)}%` };
   const points = (value: number | null | undefined) => value == null ? null : signedFixed(value * 100, 2);
   const skew = points(enrichment?.skew25);
   const slope = points(enrichment?.termSlope);

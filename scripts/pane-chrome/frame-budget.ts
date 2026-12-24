@@ -33,10 +33,11 @@ import { serveFixturePage, type FixturePage } from "./page";
  * GPU presented. Missed frames are estimated against a fixed 60 Hz display:
  * an interval that rounds to n frame slots missed n - 1 of them.
  *
- *   bun run benchmark:pane-drag:compare --base <checkout> [--runs 5] [--head <checkout>] [--only <text>]
+ *   bun run benchmark:pane-drag:compare --base <checkout> [--runs 5] [--head <checkout>] [--only <text>] [--shard 0/3]
  *
  * `--head` measures another checkout in place of this one; `--only` keeps the
- * scenarios whose name contains the text.
+ * scenarios whose name contains the text; `--shard i/n` keeps every nth one
+ * from the ith, both sides on the same machine, so CI can run the parts at once.
  */
 
 const VIEWPORT = { width: 1400, height: 900 };
@@ -551,11 +552,16 @@ const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const baseRoot = takeOption(args, "--base");
-  if (!baseRoot) throw new Error("Usage: frame-budget.ts --base <checkout> [--runs 5] [--head <checkout>] [--only <text>]");
+  if (!baseRoot) throw new Error("Usage: frame-budget.ts --base <checkout> [--runs 5] [--head <checkout>] [--only <text>] [--shard 0/3]");
   const runs = positiveInteger(takeOption(args, "--runs"), 5, "--runs");
   const only = takeOption(args, "--only");
-  const scenarios = SCENARIOS.filter((scenario) => !only || scenario.name.includes(only));
-  if (scenarios.length === 0) throw new Error(`No scenario matches "${only}"`);
+  const shard = takeOption(args, "--shard") ?? "0/1";
+  const [shardIndex, shardCount] = shard.split("/").map(Number) as [number, number];
+  if (!(shardCount >= 1) || !(shardIndex >= 0 && shardIndex < shardCount)) throw new Error(`--shard takes i/n with 0 <= i < n, not ${shard}`);
+  const scenarios = SCENARIOS
+    .filter((scenario) => !only || scenario.name.includes(only))
+    .filter((_, index) => index % shardCount === shardIndex);
+  if (scenarios.length === 0) throw new Error(`No scenario matches "${only ?? ""}" in shard ${shard}`);
   const sides = {
     // A base without the source this PR's fixture imports is measured with its own fixture.
     base: await serveFixturePage(resolve(baseRoot), cacheDir("build", `budget-base-${process.pid}`), { ownFixtureFallback: true }),

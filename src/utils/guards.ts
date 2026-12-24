@@ -188,8 +188,8 @@ export function isHttpsUrl(value: unknown): value is string {
   return isUrlWithProtocols(value, ["https:"]);
 }
 
-/** A 3-letter uppercase ISO currency code. */
-export function isCurrencyCode(value: unknown): value is string {
+/** Three capitals, as a currency code is written. Whether it is a real currency: `isCurrencyCode` in currency-pair.ts. */
+export function looksLikeCurrencyCode(value: unknown): value is string {
   return typeof value === "string" && /^[A-Z]{3}$/.test(value);
 }
 

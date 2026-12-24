@@ -12,8 +12,16 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - Press `?` inside any pane to open its documentation; press `r` to refresh; press `,` for pane settings.
 - Use `Alt+Up` / `Alt+Down` instead of `[` / `]` for pane items (such as expiries or sort columns), `Ctrl+Alt+PageUp` / `Ctrl+Alt+PageDown` instead of `{` / `}` for nested views, and `Alt+PageUp` / `Alt+PageDown` instead of `(` / `)` for third-level views. Press `.` for the focused pane's menu, or rebind the pairs under **Help → Shortcuts → Navigation**.
 - Link panes by colour group from the pane header so picking a ticker in a watchlist or screener updates linked charts and research panes together.
+- Closing a pane shows **Undo** for a few seconds; it brings the pane back where it was.
+- `Cmd+C` (`Ctrl+C` on Windows, Linux and the web, `Ctrl+Shift+C` or `Alt+C` in a terminal) copies a table's selected row, ready to paste into a sheet. In the desktop app, right-click a cell to copy just that one.
+- The command bar shows a ticker's price, move and year beside the list as you walk it. On the desktop and the web, rest the pointer on a ticker in any table for the same card.
+- **Row Height** in the command bar (desktop and web) switches every table and pane between compact and roomy rows.
 - Run **Tidy Windows** from the command bar to tile floating panes cleanly, or `LAY` to save and switch named workspace layouts.
 - In tmux, or any terminal without the kitty keyboard protocol, `Ctrl+Shift` shortcuts arrive as plain `Ctrl`, so each also answers to `Alt` and the same letter (`Alt+G` tidies windows, `Alt+F` fills the window with the focused pane). The status bar and pane menus show that form there.
+
+## Themes
+
+`TH` in the command bar shows every theme in its own colours and previews the one you are on across the app; Enter keeps it, Esc goes back. **Phosphor** is one theme in seven colours: Left and Right (or a click on a dot) pick the colour, and `TH green` goes straight to one. **Match system**, the first row, shows a dark theme while your system is dark and a light one while it is light; a theme you pick after that takes its own look's place. It works in terminals that report their colours, too, and `gloom config set systemThemes on` turns it on from the shell. `gloom config themes` lists the ids.
 
 ## Core workflows
 
@@ -23,7 +31,7 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - **Chart keys (`GP`, `GIP`, `G`):** `(` / `)` or `Alt+PageUp` / `Alt+PageDown` step the range shorter or longer, down to the newest hour (`1H`) or four hours (`4H`) of the session. `{` / `}` or `Ctrl+Alt+PageUp` / `Ctrl+Alt+PageDown` step the bars finer or coarser. `[` / `]` or `Alt+Up` / `Alt+Down` pick a legend series, drawing, or level. `1`–`8` pick 1D to ALL and `b` lists every bar size. A 1D chart of 1-minute candles opens on as much of the session as it draws at a readable width; pan, zoom out with `-`, or press `0` to come back.
 - **Options and volatility (`OMON`, `OSA`, `OVDV`, `HVG`, `VIX`, `CSP`, `COLLAR`):** live chains, scenario P&L, skew/term-structure surfaces, realized vs implied volatility, and strategy screens.
 - **Markets and macro (`MOST`, `WEI`, `GC`, `AUCT`, `TRACE`, `CTM`, `FXC`, `ECON`, `ECO`):** movers, global equity indices, Treasury yield curves and auctions, corporate bonds, futures curves, FX matrix, and economic calendar.
-- **Screening and backtesting (`EQS`, `SCAN`, `BT`, `PORT`, `MARS`):** fundamental/technical screener, live scanners, rule-based backtests, and portfolio risk/attribution.
+- **Screening and portfolio risk (`EQS`, `SCAN`, `PORT`, `MARS`):** fundamental/technical screener, live scanners, and portfolio risk/attribution.
 - **News and disclosures (`N`, `DISC`, `CATL`):** market and ticker news, Asia/global exchange filings, and upcoming catalysts.
   - On desktop and terminal, `N` merges Gloom Cloud news with enabled RSS feeds. Run **Add News Feed** from the command bar to add a custom RSS or Atom feed, or **Manage News Feeds** (also available from **News Feed Settings**, `,`) to list default and custom feeds, enable or disable any feed, and edit or delete custom feeds.
 
@@ -38,6 +46,7 @@ The same edit keys work in `QQ`, `RIPL`, `CORR`, `CSP`, multi-ticker `INS`, and 
 ## Watchlists, portfolios, and brokers
 
 - Add tickers to a watchlist (`AW AAPL` or press `a` in a watchlist pane; paste comma- or newline-separated lists directly).
+- Put a watchlist in your own order: drag a row, press `Shift+K` / `Shift+J`, or use **Move Up** / **Move Down** in its menu. Clicking a header still sorts; clearing the sort brings your order back, and **Reset to Alphabetical** drops it. On the command line, `gloom watchlist move Core NVDA --first`.
 - Pasted lists skip prices and dates, and aliases of the same listing add only one row. Use `SYMBOL:EXCHANGE` to choose a specific listing.
 - A watchlist's **As of** column dates each price separately, even when markets close at different times.
 - Track holdings in manual portfolios (`PF`) or connect brokerages in `BR` (SnapTrade, Interactive Brokers, Public, Robinhood, SimpleFIN, and external broker plugins).
@@ -81,6 +90,7 @@ During the midday break in Shanghai and Shenzhen (11:30 to 13:00) and Hong Kong 
 
 - **Gloom Cloud (`ACM`):** optional account for cloud workspace sync, higher free rate limits, Plus (real-time quotes and news), and Pro (extended research datasets). See [Open source and Gloom Cloud](open-source.md).
 - **Chat (`CHAT`) and Teams (`TEAM`):** real-time rooms, direct messages, and team-shared layouts, watchlists, and research theses (`THESIS`).
+  - Mute a direct message or group chat with `m`, or with the speaker icon in the chat list. It then counts as unread and alerts you only when someone mentions or replies to you; its row in the chat list still turns bold for new messages. Public and team channels alert only for mentions and replies until you unmute them.
 - **Ask Gloom (`ASKG`):** research assistant backed by Gloom's function tools; or install `gloom-sh/gloom-byok-ai` to use your own OpenAI/Anthropic/Google API keys.
   - Press `Esc` to leave the composer. In the conversation, `j`/`k` select rows, `Home` jumps to the top, `End` jumps to the latest message, and `PageUp`/`PageDown` scroll a page. Switching layouts and back keeps your place.
   - Leaving a conversation while Ask Gloom is still answering (by starting a new conversation with `n` / `Cmd+N` or opening another) lets that answer finish in the background and save to your conversation list, where it shows as `answering` and then `done`. To ask questions side by side, open another Ask Gloom pane (`Shift+Enter` on `ASKG` in the command bar, or **Duplicate Pane**).

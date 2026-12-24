@@ -1,3 +1,6 @@
+import { collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
+import { logFailure } from "../../../../../utils/log-failure";
+import { objectVersion } from "../../../../../utils/object-version";
 import { listHomeMarket } from "../../../../../portfolio/listed-symbol";
 import { Box, useUiCapabilities } from "../../../../../ui";
 import { brokerPortfolioLogo } from "../../../../../brokers/logos";
@@ -35,6 +38,7 @@ import {
   usePaneSettingValue,
   usePaneStateValue,
   type CollectionSortPreference,
+  useUpdatePaneSettings,
   usePaneAppConfig,
 } from "../../../../../state/app/context";
 import { summarizeFxRates, fxStatusLabel } from "../../../../../utils/fx-status";
@@ -46,6 +50,8 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { PaneProps } from "../../../../../types/plugin";
 import type { InstrumentRef } from "../../../../../market-data/request-types";
+import { applyPortfolioPaneSetting, withPortfolioNameColumn } from "../name-column";
+import { portfolioRowSummary } from "../row-summary";
 import {
   calculatePortfolioSummaryTotals,
   getSortValue,
@@ -139,12 +145,22 @@ import {
 import { allocationSummaryRows, CASH_ROW_KEY } from "../allocation-rows";
 import { useTargetWeightActions, type TargetRow } from "./target-weights";
 import { groupIdOfRowKey, groupRowKey } from "../../../../../components/ticker/list-table-view";
-import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { withoutWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
+import { useWatchlistRowOrder } from "./row-order";
 import { useCollectionEarningsMenu } from "./earnings-calendar";
+import { TableExample } from "../../../../../components/ui/table-example";
 
 /** Columns that need the portfolio's total. */
+/** A book as it looks with holdings, under the empty one. */
+const PORTFOLIO_EXAMPLE = {
+  columns: [
+    { label: "Ticker", width: 8 }, { label: "Shares", width: 8, align: "right" as const }, { label: "Last", width: 9, align: "right" as const },
+    { label: "Value", width: 10, align: "right" as const }, { label: "P&L", width: 9, align: "right" as const },
+  ],
+  rows: [["AAPL", "40", "$273.80", "$10,952", "+18.4%"], ["ASML", "12", "€902.10", "€10,825", "+6.1%"], ["7203", "300", "¥3,214", "¥964,200", "-2.7%"]],
+};
 const ALLOCATION_COLUMN_IDS = new Set(["weight", "drift", "trade", "trade_value"]);
 
 // Rows follow every tick. Totals walk the whole collection, so the footer
@@ -201,6 +217,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const [collapsedGroups, setCollapsedGroups] = usePaneStateValue<CollapsedGroup[]>("collapsedGroups", NO_COLLAPSED_GROUPS);
   const [, setViewMode] = usePaneSettingValue<PortfolioViewMode>("viewMode", "table");
   const updateColumnIds = useOptionalPaneSettingUpdater(paneInstance?.instanceId ?? null, "columnIds");
+  const updatePaneSettings = useUpdatePaneSettings(paneInstance?.instanceId);
 
   const [streamWindow, setStreamWindow] = useState({ start: 0, end: 24 });
   const [quickAddFocused, setQuickAddFocused] = useState(false);
@@ -292,19 +309,60 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const portfolioTargets = currentPortfolio?.targetWeights;
   // A boolean, so a quote tick does not rebuild the columns.
   const otherCurrencies = holdsOtherCurrencies(tickers, financialsMap, totalsCurrency);
-  const columns = useMemo(
+  const baseColumns = useMemo(
     () => resolveVisibleColumns(paneSettings.columnIds, isPortfolioTab, { targetWeights: hasTargetWeights(currentPortfolio), otherCurrencies }),
     [currentPortfolio, isPortfolioTab, otherCurrencies, paneSettings.columnIds],
   );
+  const paneVisible = usePaneVisible();
+  const personalTable = !isPortfolioTab || (!!currentPortfolio && isManualPortfolio(currentPortfolio));
+  const personalNameTable = viewMode === "table" && personalTable;
+  const hasBaseName = baseColumns.some((column) => column.id === "name");
+  const wantsDirectoryNames = paneSettings.nameDisplay !== "hidden" && personalNameTable
+    && language.startsWith("zh-") && (hasBaseName || paneSettings.nameDisplay === "auto" || paneSettings.nameDisplay === "always");
+  const { shares, exchange } = useMemo(() => nameDirectories(wantsDirectoryNames ? collectionTickers : []), [wantsDirectoryNames, collectionTickers]);
+  const [names, setNames] = useState<{ language: string; resolve: ColumnContext["collectionName"] }>();
+  useEffect(() => {
+    if (!appActive || !paneVisible || (!shares && !exchange)) return;
+    let active = true;
+    void collectionNames(language, shares, exchange).then(resolve => {
+      if (active) setNames({ language, resolve });
+    }).catch(logFailure("portfolio-list", "Could not prepare the Name column"));
+    return () => { active = false; };
+  }, [appActive, paneVisible, shares, exchange, language]);
+  const directoryName = wantsDirectoryNames && names?.language === language ? names.resolve : undefined;
+  // An automatic Name column must be useful: wait until this mixed list has at least one verified
+  // listing name, so a US-only list keeps its old columns and never loads a Chinese directory.
+  const hasVerifiedName = useMemo(() => !!directoryName && collectionTickers.some((ticker) =>
+    !!directoryName(ticker, financialsMap.get(ticker.metadata.ticker)?.quote)
+  ), [collectionTickers, directoryName, financialsMap]);
+  const columns = useMemo(() => withPortfolioNameColumn(baseColumns, {
+    mode: paneSettings.nameDisplay,
+    language,
+    viewMode,
+    personalTable,
+    verified: hasVerifiedName,
+  }), [baseColumns, hasVerifiedName, language, paneSettings.nameDisplay, personalTable, viewMode]);
+  const collectionName = wantsDirectoryNames && columns.some((column) => column.id === "name")
+    ? directoryName : undefined;
   // A header dragged to a new place rewrites the Columns setting, so Settings lists them as the table shows them;
   // back in the default order, the setting goes, so columns later added to the defaults still show.
+  const changeColumnOrder = useCallback((ids: string[] | undefined) => {
+    if (ids === undefined) {
+      updateColumnIds(() => undefined);
+      return;
+    }
+    updatePaneSettings(applyPortfolioPaneSetting({
+      columnIds: paneSettings.columnIds,
+      nameDisplay: paneSettings.nameDisplay,
+    }, "columnIds", ids));
+  }, [paneSettings.columnIds, paneSettings.nameDisplay, updateColumnIds, updatePaneSettings]);
   const columnReorder = useMemo(() => ({
     control: {
       order: paneSettings.columnIds,
       defaultOrder: DEFAULT_PORTFOLIO_COLUMN_IDS,
-      onChange: (ids: string[] | undefined) => updateColumnIds(() => ids),
+      onChange: changeColumnOrder,
     },
-  }), [paneSettings.columnIds, updateColumnIds]);
+  }), [changeColumnOrder, paneSettings.columnIds]);
   const supplementalData = usePortfolioSupplementalData(tickers, columns, appActive, financialsMap);
   // One lookup for the whole list, only while a perpetual column is on screen.
   const showsPerpetuals = viewMode === "table" && columns.some((column) => PERPETUAL_COLUMN_IDS.has(column.id));
@@ -404,8 +462,10 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // A row outside the list's home market shows its venue (BA:LSE in a US list).
   const homeMarket = useMemo(() => listHomeMarket(collectionTickers), [collectionTickers]);
   const baseColumnContext = useMemo(() => ({
+    collectionName,
     activeTab: isPortfolioTab ? activeCollectionId : undefined,
     homeMarket,
+    language,
     baseCurrency: totalsCurrency,
     exchangeRates,
     fxDayMoves,
@@ -425,11 +485,13 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     ...(periodColumns ? { periodPnl: { rows: periodColumns.rows, pending: periodColumns.pending, lines: periodSummaryLines(periodColumns.result) }, periodPnlVersion: periodColumns.version } : {}),
   }), [
     activeCollectionId,
+    collectionName,
     exchangeRates,
     fxDayMoves,
     futuresTerms,
     homeMarket,
     isPortfolioTab,
+    language,
     periodColumns,
     perpetuals,
     portfolioTargets,
@@ -454,7 +516,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => candidateSort.tickers.map((ticker) => ticker.metadata.ticker),
     [candidateSort],
   );
-  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}`;
+  // A row the reader moved shows in its new place at once.
+  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? objectVersion(collectionName) : 0}|${currentWatchlist?.order?.join(" ") ?? ""}`;
   // Rows getting their first figure (the quotes landing after the rows) take their place at once.
   const orderedSymbols = useThrottledTickerOrder(candidateSymbols, orderResetKey, { valuedSymbols: candidateSort.valued });
   // Keyed on the records, not the re-sorted candidates, so the rows keep their
@@ -502,7 +565,6 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     return prices;
   }, [priceColumn]);
   const appFocused = useAppActive();
-  const paneVisible = usePaneVisible();
   // Away is out of sight, not out of focus: a PF beside the focused pane is still watched.
   const { recap: sinceLastSeen, dismiss: dismissSinceLastSeen } = useSinceLastSeen({
     paneKey: paneInstance?.instanceId,
@@ -545,7 +607,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       targets: portfolioTargets,
     });
     return allocation.cash ? { ...allocation.cash, total: allocation.total } : null;
-  }, [accountState, cashBalances, cashLine, isPortfolioTab, portfolioSummaryTotals, portfolioTargets]);
+  }, [accountState, cashBalances, cashLine, isPortfolioTab, language, portfolioSummaryTotals, portfolioTargets]);
   // Under the holdings of a book with cash entered by hand or targets, its CASH and TOTAL rows, as
   // `portfolio show` prints them: cash takes a target and a trade like a holding, so the trades add up.
   const showsAllocationRows = isPortfolioTab && viewMode === "table" && !paneSettings.hideCash
@@ -584,7 +646,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       total: periodColumns.result?.total ?? null,
       contribution: periodColumns.result?.totalContribution ?? null,
     } : null,
-  }), [brokerPortfolio, cashRowShown, config.baseCurrency, convertAccountValue, isPortfolioTab, manualCash, otherCurrencies, periodColumns, portfolioSummaryTotals,
+  }), [brokerPortfolio, cashRowShown, config.baseCurrency, convertAccountValue, isPortfolioTab, language, manualCash, otherCurrencies, periodColumns, portfolioSummaryTotals,
     summaryAccountState, totalsCurrency, valuationBasis]);
   // The header row sits in the pane's one-cell side padding, like the table.
   const summaryWidth = Math.max(0, width - 2);
@@ -837,7 +899,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       // Out of its group too: added back later, it starts in none.
       if (collection.kind === "watchlist") {
         const config = appStateRef.current.config;
-        const next = withoutWatchlistGroupSymbols(config, collection.id, [symbol]);
+        const next = withoutWatchlistSymbols(config, collection.id, [symbol]);
         if (next !== config) {
           dispatch({ type: "SET_CONFIG", config: next });
           scheduleConfigSave(next);
@@ -870,6 +932,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       {offersBroker ? <Button label="Import from Broker" onPress={startBrokerAdd} /> : null}
     </>
   ) : undefined;
+  const emptyExample = offersImport ? <TableExample {...PORTFOLIO_EXAMPLE} /> : undefined;
   // The empty state's buttons are in the pane menu already, so neither import is listed twice.
   usePaneMenuItems("portfolio-list-import", () => offersImport ? null : [
     { id: "import-positions", label: t("Import Positions…"), onSelect: positionsImport.start },
@@ -939,6 +1002,19 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     enabled: focused && viewMode === "table" && !quickAddFocused,
     onMoved: showMovedRow,
   });
+
+  const clearSort = useCallback(() => setSortPreference({ columnId: null, direction: "asc" }), [setSortPreference]);
+  const rowSections = useMemo(() => tableGroups?.map((group) => group.tickers) ?? [sortedTickers], [sortedTickers, tableGroups]);
+  const { rowMove, rowMenuItems: orderRowMenuItems } = useWatchlistRowOrder({
+    watchlist: currentWatchlist,
+    sections: rowSections,
+    // A sort by a column the table no longer has orders nothing.
+    sorted: columns.some((column) => column.id === activeSort.columnId),
+    onClearSort: clearSort,
+  });
+  const watchlistRowMenuItems = useMemo(() => groupRowMenuItems && orderRowMenuItems
+    ? (ticker: TickerRecord) => [...groupRowMenuItems(ticker), ...orderRowMenuItems(ticker)]
+    : undefined, [groupRowMenuItems, orderRowMenuItems]);
 
   usePaneFooter("portfolio-list", () => ({
     info: [
@@ -1032,7 +1108,31 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // its delisting, where its market cap comes from, its missing multiplier. The footer's notes are the list's.
   const cursorNote = [delistedNotice, capNotice, multiplierNotice].filter((notice): notice is string => !!notice).join(" ");
   const cursorNoteHeight = cursorNote ? wrapTextLines(cursorNote, Math.max(1, width - 2)).length : 0;
-  const contentHeight = Math.max(1, height - headerHeight - summaryHeight - drawerHeight - quickAddHeight - cursorNoteHeight);
+  const baseContentHeight = Math.max(1, height - headerHeight - summaryHeight - drawerHeight - quickAddHeight - cursorNoteHeight);
+  const rowSummary = useMemo(() => {
+    if (!selectedTicker || cursorSummaryRow || cursorNote || baseContentHeight <= 2) return null;
+    if (!columns.some((column) => column.id === "name" && column.showOnlyWhenItFits)) return null;
+    if (!displayedTickers.some((ticker) => ticker.metadata.ticker === selectedTicker.metadata.ticker)) return null;
+    return portfolioRowSummary({
+      ticker: selectedTicker,
+      quote: financialsMap.get(selectedTicker.metadata.ticker)?.quote,
+      collectionName,
+      homeMarket,
+      width,
+    });
+  }, [
+    baseContentHeight,
+    collectionName,
+    columns,
+    cursorNote,
+    cursorSummaryRow,
+    displayedTickers,
+    financialsMap,
+    homeMarket,
+    selectedTicker,
+    width,
+  ]);
+  const contentHeight = baseContentHeight;
   const quickAddRow = activeCollectionId && activeCollectionEntry && quickAddCollectionKind ? (
     <QuickAddTickerInput
       collectionId={activeCollectionId}
@@ -1085,6 +1185,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           onRowActivate={handleRowActivate}
           addTickerShortcut={showQuickAdd ? QUICK_ADD_KEY : undefined}
           emptyActions={emptyActions}
+          emptyExample={emptyExample}
           onOpenPerpetual={showsPerpetuals ? openPerpMarket : undefined}
           rootHeight={contentHeight}
           width={width}
@@ -1094,7 +1195,10 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           columnReorder={columnReorder}
           groups={tableGroups}
           onToggleGroup={toggleGroup}
-          rowMenuItems={groupRowMenuItems}
+          rowMove={rowMove}
+          onClearSort={rowMove && clearSort}
+          rowMenuItems={watchlistRowMenuItems}
+          rowSummary={rowSummary}
         />
       ) : (
         <PortfolioGrid
@@ -1110,6 +1214,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           width={width}
           height={contentHeight}
           emptyActions={emptyActions}
+          emptyExample={emptyExample}
         />
       )}
       <RowNote>{cursorNote}</RowNote>

@@ -6,7 +6,7 @@ import { exposureScreenshotEvidence } from "../../plugins/builtin/alt-data/expos
 import { supplyScreenshotEvidence } from "../../plugins/builtin/alt-data/supply-chain/evidence";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import type { TickerFinancials } from "../../types/financials";
-import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult } from "../desktop-pane-shot";
+import type { DesktopPaneShotPayload } from "../desktop-pane-shot";
 import type { MarketContext } from "../types";
 import type { LoadedHeadlessPaneModel } from "./headless";
 import type { ResolvedPaneFunction } from "./resolver";
@@ -16,6 +16,7 @@ import { realizedVolScreenshotEvidence } from "../../plugins/builtin/derivatives
 import { volSurfaceScreenshotEvidence } from "../../plugins/builtin/derivatives/vol-surface/evidence";
 import { volatilityScreenshotEvidence } from "../../plugins/builtin/macro/volatility/evidence";
 import { marketHeatmapScreenshotEvidence } from "../../plugins/builtin/markets/market-heatmap/evidence";
+import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 /** The envelope every pane's rendered chart-data evidence carries. */
 export interface PaneScreenshotEvidence {

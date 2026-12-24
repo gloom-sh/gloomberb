@@ -122,6 +122,5 @@ export function useTopSurfaceColor(listRef: RefObject<HTMLElement | null>, enabl
       resize.disconnect();
       mutations.disconnect();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, ...deps]);
 }

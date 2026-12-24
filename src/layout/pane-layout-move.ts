@@ -35,7 +35,7 @@ export type PaneNewLayoutBlock =
   | "detached"
   /** A layout of one pane already is one. */
   | "only-pane"
-  /** It follows a list with nothing selected, and a ticker pane with no ticker closes. */
+  /** It follows a list with nothing selected, so away from the list it would have nothing to show. */
   | "no-ticker";
 
 export function paneNewLayoutBlock(
@@ -83,9 +83,9 @@ function pinOrphanedFollowers(
   const instances = layout.instances.map((instance) => {
     if (instance.binding?.kind !== "follow" || ids.has(instance.binding.sourceInstanceId)) return instance;
     changed = true;
-    const symbol = resolveSymbol(instance.instanceId)?.trim() || null;
+    const symbol = resolveSymbol(instance.instanceId)?.trim() ?? "";
     const pinned = pin(instance, symbol);
-    if (symbol) links.push(movedLink(instance, pinned, symbol));
+    links.push(movedLink(instance, pinned, symbol));
     return pinned;
   });
   return { layout: changed ? finalizeLayout({ ...layout, instances }) : layout, links };
@@ -141,9 +141,9 @@ export function movePaneToOwnLayout(
   let moved: PaneInstanceConfig = instance;
   const links: PaneMovedLink[] = [];
   if (instance.binding?.kind === "follow") {
-    const symbol = resolveSymbol(paneId)?.trim() || null;
+    const symbol = resolveSymbol(paneId)?.trim() ?? "";
     moved = pinOrphanedFollower(layout)(instance, symbol);
-    if (symbol) links.push(movedLink(instance, moved, symbol));
+    links.push(movedLink(instance, moved, symbol));
   }
   links.push(...left.links);
   const movedFrom: PaneMovedFrom = {
@@ -215,12 +215,13 @@ function followsInto(layout: LayoutConfig, fromId: string, targetId: string): bo
   return false;
 }
 
-/** Links again the panes the move pinned, while each still shows the ticker it was pinned on. */
+/** Links again the panes the move pinned or left empty, while each still shows what it was left on. */
 function relink(layout: LayoutConfig, links: readonly PaneMovedLink[]): LayoutConfig {
   let next = layout;
   for (const link of links) {
     const instance = findPaneInstance(next, link.instanceId);
-    if (!instance || instance.binding?.kind !== "fixed" || instance.binding.symbol !== link.symbol) continue;
+    if (!instance || instance.binding?.kind === "follow") continue;
+    if ((instance.binding?.kind === "fixed" ? instance.binding.symbol : "") !== link.symbol) continue;
     if (!findPaneInstance(next, link.sourceInstanceId) || followsInto(next, link.sourceInstanceId, link.instanceId)) continue;
     next = {
       ...next,

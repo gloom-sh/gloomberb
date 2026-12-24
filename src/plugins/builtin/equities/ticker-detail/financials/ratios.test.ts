@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { FinancialStatement, PricePoint, TickerFinancials } from "../../../../../types/financials";
+import type { FinancialStatement, PricePoint, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
 import type { AssetDataProvider } from "../../../../../types/data-provider";
 import { createTestFinancials, createTestQuote } from "../../../../../test-support/data-provider";
-import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { cashRunway } from "../../../../../utils/cash-runway";
 import { createValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
 import { getLanguage, setLanguage } from "../../../../../i18n";
@@ -48,6 +47,29 @@ test("quarterly profitability drill-downs show the annualized operands used in t
     expect(ratioCellText(row, cell)).toBe("860.0");
     expect(cell.value as number).toBeCloseTo(value);
   }
+});
+
+test("Chinese ratio details scale each money input row independently and keep the ratio raw", () => {
+  const opening = { date: "2024-12-31", totalEquity: 500_000_000_000, totalAssets: 2_000_000_000_000 };
+  const closing = { date: "2025-12-31", netIncome: 1_500_000_000_000, totalEquity: 500_000_000_000, totalAssets: 2_000_000_000_000 };
+  const table = buildRatioTableModel(
+    RATIO_TABS.find((tab) => tab.key === "profitability")!,
+    [period(closing, opening)],
+    "all",
+    undefined,
+    undefined,
+    "zh-CN",
+    "CNY",
+  );
+  const cell = table.cells.get("roe")![0]!;
+  const income = table.rows.find((row) => row.id === "roe:0")!;
+  const equity = table.rows.find((row) => row.id === "roe:1")!;
+  expect(income).toMatchObject({ kind: "input", unitLabel: "Net Income (CNY 万亿)", divisor: 1_000_000_000_000 });
+  expect(equity).toMatchObject({ kind: "input", unitLabel: "÷ Avg Equity (CNY 亿)", divisor: 100_000_000 });
+  expect(ratioCellText(income, cell, "zh-CN")).toBe("1.50");
+  expect(ratioCellText(equity, cell, "zh-CN")).toBe("5,000.00");
+  expect(cell.value).toBe(3);
+  expect(ratioCellText(table.rows.find((row) => row.id === "roe")!, cell, "zh-CN")).toBe("300.0%");
 });
 
 /**

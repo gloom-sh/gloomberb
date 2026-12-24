@@ -12,6 +12,21 @@ import { createTempDbPath, removeTempDbFiles } from "../../test-support/temp-db"
 afterEach(removeTempDbFiles);
 
 describe("initializeAppState", () => {
+  test("a first run gets the default listings, and an account's workspace with nothing in it yet does not", async () => {
+    for (const [name, lists, seeded] of [["first", 1, true], ["account", 0, false]] as const) {
+      const dbPath = createTempDbPath(`app-bootstrap-seed-${name}`);
+      const persistence = new AppPersistence(dbPath);
+      const repository = new TickerRepository(persistence.tickers);
+      const config = createDefaultConfig(dbPath);
+      config.watchlists = config.watchlists.slice(0, lists);
+      try {
+        await initializeAppState({ config, tickerRepository: repository, dataProvider: {} as any, dispatch: () => {},
+          refreshTicker: () => {}, refreshQuote: () => {}, autoImportBrokerPositions: async () => {} });
+        expect((await repository.loadAllTickers()).length > 0).toBe(seeded);
+      } finally { persistence.close(); }
+    }
+  });
+
   test("a failed scoped cache read does not discard an independent target or stop startup", async () => {
     const dbPath = createTempDbPath("app-bootstrap-partial-cache");
     const persistence = new AppPersistence(dbPath);

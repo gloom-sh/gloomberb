@@ -1,9 +1,9 @@
-import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
 import type { FundamentalPeriod } from "../../time-series/reporting";
 import type { PaneScreenshotEvidence } from "./screenshot-evidence";
 import type { ReportFreshness } from "./freshness";
 import type { PaneScreenshotFinancialRatioEvidence } from "./financial-ratio-shot";
+import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 export const PANE_SWEEP_EVIDENCE_PATH = "GLOOMBERB_PANE_SWEEP_EVIDENCE_PATH";
 

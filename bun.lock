@@ -23,6 +23,7 @@
         "@types/three": "0.165.0",
         "electrobun": "2.0.5",
         "gloom-alt-data": "github:gloom-sh/gloom-alt-data#3c861590544ae3f7012eb88209da1968256199de",
+        "gloom-backtest": "github:gloom-sh/gloom-backtest#9c9b6b8612d5ba028a7d33da002970127ae3a1ef",
         "gloom-bio": "github:gloom-sh/gloom-bio#b70db4ee6aafecba93167401add3a78459c9502c",
         "gloom-buildout": "github:gloom-sh/gloom-buildout#dee7f3062769ca7f1fa2c210313c7b4f890597d6",
         "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#bd18ca7800d5fd9d2adfbd6ec1a743df4cb128e0",
@@ -33,6 +34,7 @@
         "gloom-polls": "github:gloom-sh/gloom-polls#90a780e7576e9794227bfc2322c9299c0aa5ec60",
         "gloom-power": "github:gloom-sh/gloom-power#fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
         "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#ec548ee9498303a3fa4ba4fba07dc6be118bf978",
+        "gloom-reverse-dcf": "github:gloom-sh/gloom-reverse-dcf#53f1c54bdd30200f565c9607df84661b10178e7f",
         "happy-dom": "^21.0.4",
         "playwright-core": "1.60.0",
         "png-to-ico": "^2.1.8",
@@ -363,6 +365,8 @@
 
     "gloom-alt-data": ["gloom-alt-data@github:gloom-sh/gloom-alt-data#3c86159", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-alt-data-3c86159", "sha512-0DGTGg45Gxw6UZuL5+Y4XxDnEXfV5Sgi2fBl6dcwtTbebimH7Cea5ykchRg7NDK8FhJi2YVE7/j3uAfQ6oWOjQ=="],
 
+    "gloom-backtest": ["gloom-backtest@github:gloom-sh/gloom-backtest#9c9b6b8", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-backtest-9c9b6b8", "sha512-qLO0tZeMyUWX/hd5YvTFJ6f61DCz9DMBEdaQGOetQzzkoFFHS0bSNXKlKKjVBQsYrNDka7bsAmypFv0zRf6Rhw=="],
+
     "gloom-bio": ["gloom-bio@github:gloom-sh/gloom-bio#b70db4e", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-bio-b70db4e", "sha512-YMvvSbIszNlj62zDCMKpqdgnkaD6YW3adW0qJgyWPoI13+ZTbn7i3L+aVMzDuxaM57A5oRrim4ol5fLK5Jsevw=="],
 
     "gloom-buildout": ["gloom-buildout@github:gloom-sh/gloom-buildout#dee7f30", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-buildout-dee7f30", "sha512-I7sejGtaTVlGR9OkJXGi7qhAzJIMkgDJp4nzb9MQwzF/vrVivyiPRIKGxxfzDF81o15hYqGoVRECCxTO3XvtxQ=="],
@@ -382,6 +386,8 @@
     "gloom-power": ["gloom-power@github:gloom-sh/gloom-power#fde72af", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-power-fde72af", "sha512-XiNoGmAGSfjq0t+HmOrdD6gWYFIqGMpWU12gi4nItCAQbKYjGkn8+oPzDZmsk8IwylJElxwIKHgw4B2T+U3/9g=="],
 
     "gloom-prediction-markets": ["gloom-prediction-markets@github:gloom-sh/gloom-prediction-markets#ec548ee", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-prediction-markets-ec548ee", "sha512-kE//jo3wc+UwsItSc2ullGZQ6ZA3neKFkf2iHEHRqSzGpZFtUg9nu7PSlaSgdapOEY/luJ908aef2rGhFDO69g=="],
+
+    "gloom-reverse-dcf": ["gloom-reverse-dcf@github:gloom-sh/gloom-reverse-dcf#53f1c54", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-reverse-dcf-53f1c54", "sha512-u0t/UqIyi88qesFaPhTzYUpuD1VH1pDPPEbyGPi3/5LWblbscA60HlAa6kdCtDx9v22Llg1OGc7NuA8Oik7tbw=="],
 
     "happy-dom": ["happy-dom@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "@types/whatwg-mimetype": "^3.0.2", "@types/ws": "^8.18.1", "buffer-image-size": "^0.6.4", "entities": "^7.0.1", "whatwg-mimetype": "^3.0.0", "ws": "^8.21.0" } }, "sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw=="],
 

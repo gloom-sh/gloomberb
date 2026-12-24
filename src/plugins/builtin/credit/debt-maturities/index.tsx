@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
@@ -8,6 +9,16 @@ import { DEBT_MATURITY_SERIES } from "./series";
 
 export const debtMaturitiesModule: PluginModule = {
   series: DEBT_MATURITY_SERIES,
+  setup(ctx) {
+    ctx.registerTickerResearchTab({
+      id: "debt-maturities",
+      name: "Debt Maturities",
+      order: 36,
+      ...lazyBuiltinComponent(() => import("./pane"), "DebtMaturitiesPane"),
+      instruments: ["equity"],
+      isVisible: ({ hasCdsCoverage }) => !!hasCdsCoverage,
+    });
+  },
   paneTemplates: [
     fixedIncomeShortcut({
       ...createTickerSurfacePaneTemplate({

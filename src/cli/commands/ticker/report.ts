@@ -9,6 +9,7 @@ import { type OfferingFiling, cashRunway, burnsCash, runwayMethod, runwayOfferin
 import { exportedFundamentals } from "../../../utils/price-earnings";
 import { viewMarketCapitalization, describeFundamentalMarketCap } from "../../../utils/market-capitalization";
 import { formatCompact, formatPercentRaw, formatNumber } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { quoteFormatOptions, withCurrencyMinorDigits, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
 import { cliStyles, colorBySign, wrapToTerminal } from "../../../utils/cli-output";
 import { exchangeShortName, quoteMarketStateLabel, getRegularSessionDisplay, getExtendedSessionDisplay, headlineCloseDate, extendedPrintTime, quoteHeadlineTime, EXTENDED_SESSION_LABELS, getQuoteSessionFields } from "../../../market-data/market/status";
@@ -217,10 +218,10 @@ export async function buildTickerReport({
     const converted = unit.currency === baseCurrency ? major : await toBase(major, unit.currency);
     if (!Number.isFinite(converted)) return "";
     if (unit.currency !== baseCurrency) convertedCurrencies.add(unit.currency);
-    return ` (${formatCompact(converted)} ${baseCurrency})`;
+    return ` (${formatCompact(converted, { locale: getLanguage() })} ${baseCurrency})`;
   };
   const marketCapText = capitalization
-    ? `${formatCompact(capitalization.value)} ${capitalization.currency}${await inBase(capitalization.value, capitalization.currency)}`
+    ? `${formatCompact(capitalization.value, { locale: getLanguage() })} ${capitalization.currency}${await inBase(capitalization.value, capitalization.currency)}`
     : "—";
   // Shown in the same currency as the market cap, so the two can be compared.
   const evCurrency = enterpriseValueCurrency(quote, fundamentals);

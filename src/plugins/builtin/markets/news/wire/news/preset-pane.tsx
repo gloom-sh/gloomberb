@@ -1,10 +1,7 @@
 import { newsLabel } from "../news-labels";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo } from "react";
 import { Box } from "../../../../../../ui";
-import { apiClient } from "../../../../../../api-client";
-import type { CloudAltLocalNewsItem, CloudAltLocalNewsPayload } from "../../../../../../api-client/altdata";
-import { cloudNewsSnapshotScope } from "../../../../../../news/cloud-session";
-import { RegionalNewsCache } from "../../../../../../news/regional-cache";
+import type { CloudAltLocalNewsPayload } from "../../../../../../api-client/altdata";
 import type { NewsAccess, NewsArticle, NewsQuery } from "../../../../../../news/types";
 import { useLoadNewsStory, useNewsArticles, useNewsTableLoadMore } from "../../../../../../news/hooks";
 import type { PaneProps } from "../../../../../../types/plugin";
@@ -158,38 +155,6 @@ const LOCAL_NEWS_REGIONS = [
   { value: "PH", label: "Philippines (PH)" },
 ] as const;
 
-const regionalCache = new RegionalNewsCache(cloudNewsSnapshotScope);
-const subscribeRegionalScope = (listener: () => void) => apiClient.subscribeCurrentUser(() => {
-  regionalCache.current();
-  listener();
-});
-
-function localNewsItemToArticle(item: CloudAltLocalNewsItem): NewsArticle {
-  const parsed = new Date(item.publishedAt);
-  const publishedAt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-  const summaryParts = [
-    item.titleOriginal ? `Original headline: ${item.titleOriginal}` : null,
-    item.summary,
-  ].filter(Boolean);
-  return {
-    id: `local:${item.id}`,
-    title: item.title,
-    url: item.url ?? "",
-    source: item.country ? `${item.country} · ${item.publisher}` : item.publisher,
-    publishedAt,
-    summary: summaryParts.join("\n\n") || undefined,
-    topic: item.category || "local_news",
-    topics: item.country ? [item.country] : [],
-    sectors: [],
-    categories: [item.country, item.language].filter((v): v is string => Boolean(v)),
-    tickers: item.symbol ? [item.symbol] : [],
-    scores: { importance: 0, urgency: 0, marketImpact: 0, novelty: 0, confidence: 0 },
-    isBreaking: false,
-    isDeveloping: false,
-    importance: 0,
-  };
-}
-
 export interface NewsPresetPaneConfig {
   paneKey: string;
   title: string;
@@ -198,7 +163,7 @@ export interface NewsPresetPaneConfig {
   defaultSort: NewsSortPreference;
   emptyStateTitle: string;
   emptyStateHint: string;
-  /** Enables a Region filter in QueryBar to switch between the global wire and regional local financial press. */
+  /** Enables a Region filter in QueryBar to filter the unified Gloom Wire by market region. */
   regionalFilter?: boolean;
 }
 
@@ -216,86 +181,58 @@ function NewsPresetPane({
   regionalFilter = false,
 }: PaneProps & NewsPresetPaneConfig) {
   const [region, setRegion] = usePluginPaneState<string>(`${paneKey}:region`, "ALL");
-  const useRegional = regionalFilter && region !== "ALL" && LOCAL_NEWS_REGIONS.some((item) => item.value === region);
-  const scope = useSyncExternalStore(subscribeRegionalScope, regionalCache.current, regionalCache.current);
-  const [regionalResult, setRegionalResult] = useState<{
-    scope: typeof scope;
-    region: string;
-    payload?: CloudAltLocalNewsPayload;
-    error?: string;
-  } | null>(null);
-  const result = regionalResult?.scope === scope && regionalResult.region === region ? regionalResult : null;
-  const regionalPayload = result?.payload;
-  const regionalArticles = useMemo(() => regionalPayload?.items.map(localNewsItemToArticle) ?? [], [regionalPayload]);
-  const regionalError = result?.error ?? null;
-
-  useEffect(() => {
-    setRegionalResult(null);
-    if (!useRegional || !scope.scope) return;
-    const controller = new AbortController();
-    void regionalCache.load(scope, region, controller.signal, () => apiClient.getCloudAltLocalNews(
-        { country: region === "ASIA" ? undefined : region, limit: 80 },
-        { signal: controller.signal },
-      ))
-      .then((payload) => {
-        if (payload && !controller.signal.aborted && scope === regionalCache.current()) {
-          setRegionalResult({ scope, region, payload });
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || scope !== regionalCache.current()) return;
-        setRegionalResult({ scope, region, error: err instanceof Error ? err.message : newsLabel("Unable to load regional news.") });
-      });
-    return () => controller.abort();
-  }, [region, scope, useRegional]);
+  const activeRegion = regionalFilter && region !== "ALL" && LOCAL_NEWS_REGIONS.some((item) => item.value === region)
+    ? region
+    : null;
+  const effectiveQuery = useMemo<NewsQuery>(
+    () => (activeRegion ? { ...query, regions: [activeRegion] } : query),
+    [activeRegion, query],
+  );
 
   const [storedFeeds] = usePluginConfigState<unknown>("feeds", null);
   const [storedDisabledIds] = usePluginConfigState<unknown>("disabledDefaultFeedIds", null);
   // The first query can finish before RSS registers, and desktop queries may
   // use Cloud alone. A settings failure must remain visible in either case.
-  const feedSettings = useMemo(() => query.feed === "latest"
+  const feedSettings = useMemo(() => query.feed === "latest" && !activeRegion
     ? parseNewsFeedSettings(storedFeeds, storedDisabledIds)
-    : null, [query.feed, storedFeeds, storedDisabledIds]);
+    : null, [activeRegion, query.feed, storedFeeds, storedDisabledIds]);
   const settingsError = feedSettings?.error;
   const snapshotSuffix = useMemo(() => (
     feedSettings ? newsFeedSnapshotSuffix(feedSettings) : ""
   ), [feedSettings]);
-  const snapshotKey = snapshotSuffix ? `${paneKey}:${snapshotSuffix}:articles` : `${paneKey}:articles`;
-  const newsState = useNewsArticles(query);
-  const wireError = settingsError ?? newsState.error;
+  const snapshotKey = activeRegion
+    ? `${paneKey}:region:${activeRegion}:articles`
+    : snapshotSuffix ? `${paneKey}:${snapshotSuffix}:articles` : `${paneKey}:articles`;
+  const newsState = useNewsArticles(effectiveQuery);
+  const error = settingsError ?? newsState.error;
   const persisted = usePersistedNewsArticles(snapshotKey, {
     articles: newsState.articles,
     phase: newsState.phase,
-    error: wireError,
+    error,
   });
-  const wireArticles = useNewsMuteFilter(persisted, newsMutesApplyToFeed(query.feed));
-  const { scrollRef, onBodyScrollActivity } = useNewsTableLoadMore(query, newsState);
+  const articles = useNewsMuteFilter(persisted, newsMutesApplyToFeed(query.feed));
+  const { scrollRef, onBodyScrollActivity } = useNewsTableLoadMore(effectiveQuery, newsState);
   // The aggregator opens a query in "loading", so the first paint is a loading
   // body rather than a definitive empty wire.
-  const wireLoading = newsState.phase === "loading"
+  const loading = newsState.phase === "loading"
     || (newsState.phase === "refreshing" && persisted.length === 0);
 
-  const articles = useRegional ? regionalArticles : wireArticles;
-  const loading = useRegional ? !result : wireLoading;
-  const error = useRegional ? regionalError : wireError;
-
   const { search, searchQuery, ...stack } = useNewsArticleStack({
-    paneKey: useRegional ? `${paneKey}:region:${region}` : paneKey,
+    paneKey: activeRegion ? `${paneKey}:region:${activeRegion}` : paneKey,
     articles,
     focused,
     width,
     columns,
     defaultSort,
-    refreshing: !useRegional && wireLoading && persisted.length > 0,
+    refreshing: loading && persisted.length > 0,
     error,
-    feedAccess: useRegional ? null : newsState.access,
-    regionalAccess: useRegional ? regionalPayload ?? null : undefined,
+    feedAccess: newsState.access,
   });
   const emptyCopy = newsListEmptyCopy({
     query: searchQuery,
-    loadedCount: useRegional ? regionalArticles.length : persisted.length,
+    loadedCount: persisted.length,
     unmutedCount: articles.length,
-    fallback: useRegional
+    fallback: activeRegion
       ? { title: t("No regional articles"), hint: t("Try another market or clear the filter.") }
       : { title: t(emptyStateTitle), hint: t(emptyStateHint) },
   });

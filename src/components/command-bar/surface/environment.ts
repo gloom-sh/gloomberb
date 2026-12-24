@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef } from "react";
 import { useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { useViewport } from "../../../react/input";
 import {
+  getChosenThemeId,
   getFocusedCollectionId,
   syncConfigActiveLayoutState,
   useAppDispatch,
@@ -39,6 +40,7 @@ function useCommandBarAppState(): AppState {
   const updateProgress = useAppSelector((state) => state.updateProgress);
   const updateCheckInProgress = useAppSelector((state) => state.updateCheckInProgress);
   const updateNotice = useAppSelector((state) => state.updateNotice);
+  const systemAppearance = useAppSelector((state) => state.systemAppearance);
 
   return useMemo(() => ({
     config,
@@ -55,6 +57,7 @@ function useCommandBarAppState(): AppState {
     updateProgress,
     updateCheckInProgress,
     updateNotice,
+    systemAppearance,
   }) as AppState, [
     commandBarLaunchRequest,
     commandBarOpen,
@@ -65,6 +68,7 @@ function useCommandBarAppState(): AppState {
     layoutHistory,
     paneState,
     recentTickers,
+    systemAppearance,
     tickers,
     updateAvailable,
     updateCheckInProgress,
@@ -97,6 +101,7 @@ export function useCommandBarEnvironment() {
   const availableCommands = useMemo(
     () => commands.filter((command) => {
       if (command.id === "cycle-chart-renderer") return !nativePaneChrome;
+      if (command.id === "toggle-row-height") return nativePaneChrome;
       if (command.id === "minimize-window" || command.id === "maximize-window") return drawsWindowControls;
       if (command.id === "new-window") return getDesktopWindows() !== null;
       return true;
@@ -109,7 +114,7 @@ export function useCommandBarEnvironment() {
   const visibleListStateRef = useRef<ListScreenState | null>(null);
   const activeCollectionId = getFocusedCollectionId(state);
   const activePortfolio = state.config.portfolios.find((portfolio) => portfolio.id === activeCollectionId);
-  const getCommittedThemeId = useCallback(() => stateRef.current.config.theme, []);
+  const getCommittedThemeId = useCallback(() => getChosenThemeId(stateRef.current), []);
 
   return {
     activeCollectionId,

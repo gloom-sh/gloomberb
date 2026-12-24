@@ -73,6 +73,8 @@ test("a Treasury future's price written to four or five decimals reads on its ei
     .toEqual(["102-04⅞", "101-28⅛", "-0-08¾", "102-00⅜"]);
   // Exact ticks as before, a hair either side of nothing unsigned, and an adjusted generic 0.0004 off a tick stays off it.
   expect([curvePrice(104.484375, "ZN"), curvePrice(-0.000004, "ZT"), curvePrice(104.4801, "ZN")]).toEqual(["104-15½", "0-00", "104-15.36"]);
+  // The Ultra 10-Year trades in halves of a 32nd, as the 10-Year does.
+  expect([curvePrice(107.40625, "TN"), curvePrice(107.359375, "TN"), curvePrice(-0.015625, "TN")]).toEqual(["107-13", "107-11½", "-0-00½"]);
 });
 
 test("a Change dates the settlement it runs from when sessions since are missing, but not across a weekend or holiday", () => {
@@ -116,6 +118,7 @@ test("live CME curve quotes overlay newer streamed prices and recompute settleme
   expect(isRealtimeCurveRoot("CL")).toBe(true);
   expect(isRealtimeCurveRoot("GC")).toBe(true);
   expect(isRealtimeCurveRoot("ZN")).toBe(true);
+  expect(isRealtimeCurveRoot("TN")).toBe(true);
   expect(isRealtimeCurveRoot("KC")).toBe(false);
   expect(isRealtimeCurveRoot("VX")).toBe(false);
 

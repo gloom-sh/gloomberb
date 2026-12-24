@@ -199,7 +199,11 @@ def hong_kong(payload):
         if code in hkd_counters:
             row.append({"hkdCounter": hkd_counters[code]})
         result.append(row)
-    return as_of, result
+    # A synchronous valuation must not load the search directory or infer the other code.
+    pairs = sorted([hkd_counters[other], other, listings[primary][2]] for primary, other in counters.items())
+    if any(not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", isin) for _, _, isin in pairs):
+        raise ValueError("Invalid HKEX counter ISIN")
+    return as_of, result, {"asOf": as_of.isoformat(), "pairs": pairs}
 
 
 def fund(code, exchange, name, manager, short=None):
@@ -333,7 +337,7 @@ def main():
     dates = {}
     if args.exchanges:
         hk, sh, sz, meta = payloads
-        hk_date, hong_kong_rows = hong_kong(hk)
+        hk_date, hong_kong_rows, counter_index = hong_kong(hk)
         securities = short_names(args.szse_securities, today) if args.szse_securities else None
         sz_date, sz_rows = shenzhen_funds(sz, meta, securities)
         if securities is not None:
@@ -367,6 +371,11 @@ def main():
     with tempfile.TemporaryDirectory(dir=dest.parent) as directory:
         pending = Path(directory) / dest.name
         pending.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")
+        if dates:
+            counters = dest.with_name("hk-counter-pairs.json")
+            pending_counters = Path(directory) / counters.name
+            pending_counters.write_text(json.dumps(counter_index, indent=2) + "\n", encoding="utf8")
+            os.replace(pending_counters, counters)
         os.replace(pending, dest)
     print(f"{len(rows)} listings in {dest.name} as of {today}")
 

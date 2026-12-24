@@ -17,7 +17,7 @@ import { useTranslationRevision } from "../../../i18n/react";
 import { assertUtcHeaderReadsUtc, CLOCK_COLUMN_SAMPLE_LIMIT, hasClockText, isClockHeaderCheckEnabled, parseCellInstant, readerZoneLabel, withCellZoneLabel, zoneColumnLabel, zoneColumnLabelBounded } from "../../../utils/utc-time";
 import { maxTimeZoneLabelLength, timeZoneHasSeasonLabels } from "../../../utils/zoned-date-time";
 import { useReaderClockZone } from "../../use-reader-clock-zone";
-import { figureColumnCells } from "./render-cell";
+import { figureColumnCells, reportCellTime } from "./render-cell";
 import { mutedRowCells } from "./muted-row";
 import { useDataTableColumnOrder } from "./use-column-order";
 import { dataTableDisplayColumns, dataTableReportTextColumns } from "./display-columns";
@@ -126,9 +126,16 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
   headerColumns: readonly C[],
   mixedClockIds: ReadonlySet<string>,
   clockZone: string,
-): { columns: C[]; reportProps: DataTableProps<T, C> } {
-  const headerLabelById = new Map(headerColumns.map((column) => [column.id, column.label]));
-  const allReportCols = [...displayColumns, ...reportOnlyColumns];
+): {
+  columns: C[];
+  reportProps: DataTableProps<T, C>;
+  sortMetadata: Partial<Pick<DataTableProps<T, C>, "sortColumnId" | "sortDirection">>;
+} {
+  const reportedDisplayColumns = displayColumns.filter((column) => !column.displayOnly);
+  const reportedOnlyColumns = reportOnlyColumns.filter((column) => !column.displayOnly);
+  const reportedHeaderColumns = headerColumns.filter((column) => !column.displayOnly);
+  const headerLabelById = new Map(reportedHeaderColumns.map((column) => [column.id, column.label]));
+  const allReportCols = [...reportedDisplayColumns, ...reportedOnlyColumns];
   const hasClockColumn = allReportCols.some((column) => Boolean(column.clockLabel));
   const hasUnresolvedReportClock = allReportCols.some((column) => Boolean(column.clockLabel) && !headerLabelById.has(column.id));
   const hasRowSource = Boolean(props.rowSource);
@@ -161,13 +168,21 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
     const label = resolvedLabelById.get(column.id);
     return label && label !== column.label ? { ...column, label } : column;
   };
-  const columns = displayColumns.map(applyLabel);
-  const reportColumns = reportOnlyColumns.map(applyLabel);
+  const columns = reportedDisplayColumns.map(applyLabel);
+  const reportColumns = reportedOnlyColumns.map(applyLabel);
+  const reportedSortColumnId = props.sortColumnId
+    && allReportCols.some((column) => column.id === props.sortColumnId)
+    ? props.sortColumnId
+    : null;
   const renderCell = withMixedClockCell(props.renderCell, resolvedMixedIds, clockZone, true);
   return {
     columns,
+    // A display-only sort has neither a column nor a direction in a report.
+    sortMetadata: props.sortColumnId && !reportedSortColumnId
+      ? {} : { sortColumnId: reportedSortColumnId, sortDirection: props.sortDirection },
     reportProps: {
       ...props,
+      sortColumnId: reportedSortColumnId,
       renderCell,
       columns,
       reportColumns,
@@ -335,6 +350,8 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     }
     const source = [
       props.items,
+      props.sortColumnId,
+      props.sortDirection,
       displayColumns,
       reportOnlyColumns,
       props.renderCell,
@@ -424,8 +441,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       const reported = getReported();
       return {
         paneInstanceId: paneId,
-        sortColumnId: props.sortColumnId,
-        sortDirection: props.sortDirection,
+        ...reported.sortMetadata,
         columns: reported.columns.map((column) => ({ id: column.id, label: column.label, ...(column.mayBeBlank ? { mayBeBlank: true } : {}) })),
         rowCount: props.items.length,
         selectedId: firstSelectedId(props),
@@ -494,7 +510,9 @@ function resolveTableIndex<T, C extends DataTableColumn>(
 /** Every row as a report reads it: the key, whether it is selected and each column's text, the same text the cells draw. */
 export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>) {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
-  const first = props.columns[0];
+  const drawColumns = props.columns.filter((column) => !column.displayOnly);
+  const extraColumns = (props.reportColumns ?? []).filter((column) => !column.displayOnly);
+  const first = drawColumns[0];
   return props.items.map((item, index) => {
     const selected = props.isSelected(item, index);
     const section = props.renderSectionHeader?.(item, index);
@@ -504,18 +522,18 @@ export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps
         columnLabel: first?.label ?? "Row",
         text: normalize(section.action ? `${section.text} ${section.action.label}` : section.text),
       }]
-      : [...props.columns, ...props.reportColumns ?? []].map((column, columnIndex) => {
+      : [...drawColumns, ...extraColumns].map((column, columnIndex) => {
         const cell = props.renderCell(item, column, index, { selected });
         return {
           columnId: column.id,
           // A header padded to center it over its column (FA's periods) is read as its words.
           columnLabel: normalize(column.label),
           text: normalize(cell.reportText ?? cell.text),
-          ...(cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? { instant: cell.value.toISOString() } : {}),
+          ...reportCellTime(cell),
           ...(typeof cell.value === "number" && Number.isFinite(cell.value) ? { value: cell.value } : {}),
           ...(cell.reportValueUnit ? { unit: cell.reportValueUnit, ...cell.value == null ? { value: null } : {} } : {}),
           // Read by the JSON and CSV, never drawn or printed as text.
-          ...(columnIndex >= props.columns.length ? { reportOnly: true } : {}),
+          ...(columnIndex >= drawColumns.length ? { reportOnly: true } : {}),
         };
       });
     // A section header (FUT's sector) is marked, so a count of the table's rows can leave it out.

@@ -1,4 +1,6 @@
 import { apiClient, type ChatChannel, type ChatMessage } from "../../../../../api-client";
+import { isPeopleConversation } from "../conversation-recency";
+import { isMutedConversation } from "../muted";
 import type { ChannelRuntimeState, ChannelUnreadPeople, UnreadMessageForYou } from "./state";
 import { chatMessageMentionsUsername, normalizeChatUsername } from "./utils";
 
@@ -114,11 +116,12 @@ export class ChatControllerUnreadPeople {
     for (const [channelId, state] of this.options.getChannelStates()) {
       if (state.unreadCount <= 0) continue;
       const channel = channels.get(channelId);
-      const conversation = channel?.kind === "direct" || channel?.kind === "group";
-      const known = peopleOf(this.knownFacts(channelId, state, reader).values(), conversation);
-      // In a DM or group every unread message is for you, held here or not.
-      if (conversation) known.forYouCount = state.unreadCount;
-      const otherPerson = directPerson(channel);
+      const conversation = !!channel && isPeopleConversation(channel);
+      const everyMessageForYou = conversation && !isMutedConversation(channel, state);
+      const known = peopleOf(this.knownFacts(channelId, state, reader, conversation).values(), everyMessageForYou);
+      // In a DM or group every unread message is for you, held here or not, until you mute it.
+      if (everyMessageForYou) known.forYouCount = state.unreadCount;
+      const otherPerson = everyMessageForYou ? directPerson(channel) : null;
       // Everything unread in a DM is from the one person on the other side.
       people[channelId] = otherPerson
         ? {
@@ -140,8 +143,10 @@ export class ChatControllerUnreadPeople {
     for (const [channelId, state] of this.options.getChannelStates()) {
       const marker = state.lastViewedMessageId;
       const channel = channels.get(channelId);
-      if (state.unreadCount <= 0 || !marker || !channel || directPerson(channel) || this.inFlight.has(channelId)) continue;
-      if (this.knownFacts(channelId, state, reader).size >= state.unreadCount) continue;
+      if (state.unreadCount <= 0 || !marker || !channel || this.inFlight.has(channelId)) continue;
+      // A DM's other person is known without its messages; a muted one is read for those that mention you.
+      if (directPerson(channel) && !isMutedConversation(channel, state)) continue;
+      if (this.knownFacts(channelId, state, reader, isPeopleConversation(channel)).size >= state.unreadCount) continue;
       const loaded = this.currentLoad(channelId, marker, reader);
       if (loaded && loaded.loadedFor >= state.unreadCount) continue;
       if (loaded?.failedAt && Date.now() - loaded.failedAt < RETRY_AFTER_FAILURE_MS) continue;
@@ -168,11 +173,19 @@ export class ChatControllerUnreadPeople {
       : null;
   }
 
-  /** The unread messages known for certain: those read from the server after the read marker, and the cached ones after it. */
-  private knownFacts(channelId: string, state: ChannelRuntimeState, reader: Reader): Map<string, UnreadFact> {
+  /**
+   * The unread messages known for certain: those read from the server after the read marker, and the cached ones after it.
+   * A DM or group never read has no marker: there they are the newest ones held, as many as are unread.
+   */
+  private knownFacts(channelId: string, state: ChannelRuntimeState, reader: Reader, conversation: boolean): Map<string, UnreadFact> {
     const facts = new Map<string, UnreadFact>();
     const marker = state.lastViewedMessageId;
-    if (!marker) return facts;
+    if (!marker) {
+      if (!conversation) return facts;
+      const received = state.messages.filter((message) => message.user.id !== reader.id && !message.clientStatus);
+      for (const message of received.slice(-state.unreadCount)) facts.set(message.id, unreadFact(message, reader));
+      return facts;
+    }
     for (const [id, fact] of this.currentLoad(channelId, marker, reader)?.facts ?? []) facts.set(id, fact);
     const markerIndex = state.messages.findIndex((message) => message.id === marker);
     if (markerIndex < 0) return facts;

@@ -4,6 +4,7 @@ import type { Quote } from "../types/financials";
 import { loadPerpetualMarket } from "../sources/gloomberb-cloud/perpetuals";
 import { PERPETUAL_TYPE, perpetualListing } from "../tickers/perpetual-listing";
 import { MISSING_VALUE, formatCompact, signedFixed } from "../utils/format";
+import { getLanguage } from "../i18n";
 import { openInterestSourceOf } from "../market-data/perpetual-open-interest";
 import { formatReaderTime, parseInstant } from "../utils/utc-time";
 
@@ -68,7 +69,7 @@ export function perpetualContractStats(contract: PerpetualContractPayload): [str
   return [
     ["Market", `${contract.marketId} (PERP)`],
     ["Funding 8h", contract.fundingRate8h == null ? MISSING_VALUE : `${percent(contract.fundingRate8h, 4)}${basis ? ` (${basis})` : ""}`],
-    ["Open interest", contract.openInterestUsd == null ? MISSING_VALUE : `${formatCompact(contract.openInterestUsd, { fixedDecimals: true })} USD`],
+    ["Open interest", contract.openInterestUsd == null ? MISSING_VALUE : `${formatCompact(contract.openInterestUsd, { fixedDecimals: true, locale: getLanguage() })} USD`],
     ["Premium", contract.premium == null ? MISSING_VALUE : `${percent(contract.premium, 2)} vs oracle`],
     ["Observed", readAt(contract.observedAt)],
     ...contract.openInterestUsd == null ? [] : [["OI observed", contract.openInterestObservedAt ? readAt(contract.openInterestObservedAt) : "Not stated"] as [string, string]],

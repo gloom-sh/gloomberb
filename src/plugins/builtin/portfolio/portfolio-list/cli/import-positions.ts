@@ -1,10 +1,15 @@
 import { readFile, stat } from "fs/promises";
 import { homedir } from "os";
 import { saveConfig } from "../../../../../data/config/store";
-import { withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
+import { withMarketData } from "../../../../../cli/scoped-context";
+import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
+import type { MarketContext } from "../../../../../cli/types";
+import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
+import { withoutStaleWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
+import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { lookUpFilePositions } from "../positions-import/lookup";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import {
@@ -12,13 +17,14 @@ import {
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
   POSITIONS_EXPORT_BROKERS,
-  POSITIONS_LAYOUT_NAMES,
-  PositionsFileError,
   type PositionsFile,
 } from "../../../../../portfolio/positions-import/parse";
 import {
   defaultImportPortfolioName,
+  MALFORMED_EXCHANGE_KEPT_REASON,
+  malformedKeptLine,
   moreSkippedLine,
+  partitionKeptHoldings,
   positionsImportCost,
   positionsImportShares,
   positionsImportSource,
@@ -29,6 +35,7 @@ import {
   applyPositionsImportPlan,
   buildPositionsImportPlan,
   replaceRefusal,
+  StalePositionsImportError,
   summarizePositionsImport,
   unmatchedListingKeys,
   type ListingConflict,
@@ -40,6 +47,8 @@ import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { progressNotice, retryNotice } from "./bulk-symbols";
 import { failPortfolioCommand, PortfolioCliError } from "./shared";
 import { errorMessage } from "../../../../../utils/errors";
+import { PositionsFileError } from "../../../../../portfolio/positions-import/cells";
+import { POSITIONS_LAYOUT_NAMES } from "../../../../../portfolio/positions-import/columns";
 
 export const POSITIONS_IMPORT_USAGE = "Usage: gloom portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]";
 
@@ -48,9 +57,10 @@ export const POSITIONS_IMPORT_HELP = {
   title: "Importing a broker's positions",
   lines: [
     `portfolio import <file> reads holdings exports (CSV or Excel .xlsx) from ${POSITIONS_EXPORT_BROKERS.join(", ")}, and any table with a Symbol (or ISIN) and a Quantity (or Shares). Include a Cost Basis or Avg Cost, Purchase Date, Currency and Exchange when available. It reads French, German, Italian, Spanish and Dutch headers and numbers such as 1.234,56. A Hong Kong or Singapore listing uses its stated market (for example 700 with HKEX becomes 0700:HKG). The limit is ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions. Trade histories, including Robinhood's activity CSV, are not holdings.`,
-    "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
+    "An ISIN lookup checks the symbol, exchange and price currency together. Cost currency alone cannot choose a listing. When several listings remain, or search has the ISIN on other exchanges but not on the file's, the row is skipped and lists what it can be: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
-    "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (the file's positions replace those of the same listings, a holding's lots becoming one position; the rest stay) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
+    "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (changed holdings become one position each; unchanged lots stay separate) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
+    "Re-importing the same date and cost currency preserves purchase FX. Preview a new purchase date, a cost currency change or lots with incompatible rates before importing: these can reset recorded FX.",
     "--dry-run looks every symbol up and prints the same table without saving. In the app, Import Positions… in the PF pane menu shows the same preview before it saves.",
   ],
 };
@@ -121,11 +131,33 @@ function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created
   const summary = summarizePositionsImport(plan);
   const count = `${plan.rows.length} position${plan.rows.length === 1 ? "" : "s"}`;
   const source = `from ${positionsImportSource(plan.layout, path)}`;
+  if (plan.rows.every((row) => row.unchanged) && !plan.removed.length) return `No changes to the holdings of "${portfolio.name}".`;
   if (created) return `${dryRun ? "Would create" : "Created"} portfolio "${portfolio.name}" with ${count} ${source}.`;
   if (plan.mode === "replace" && summary.removed > 0) {
     return `${dryRun ? "Would replace" : "Replaced"} the holdings of "${portfolio.name}" with ${count} ${source}, removing ${summary.removed}.`;
   }
-  return `${dryRun ? "Would import" : "Imported"} ${count} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
+  const changed = summary.added + summary.updated;
+  return `${dryRun ? "Would import" : "Imported"} ${changed} position${changed === 1 ? "" : "s"} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
+}
+
+// A listing conflict can surface during lookup. Stage the usual collection migrations
+// until the entire file passes validation, including changes to portfolio targets.
+async function stageImportListings(market: MarketContext) {
+  const store = new StagedTickerRepository(market.store);
+  let config = market.config;
+  let migrations: TickerRecord[] = [];
+  await mergeSavedSuffixedListings(await store.loadAllTickers(), config, {
+    config: async (next) => { config = next; },
+    tickers: async (rows) => { migrations = rows; },
+  });
+  // Lookup can enrich a ticker in place. Keep those edits out of the migration.
+  for (const row of migrations) await store.saveTicker(structuredClone(row));
+  config = withoutStaleWatchlistSymbols(config, await store.loadAllTickers());
+  const commit = async () => {
+    if (config !== market.config) await saveConfig(config);
+    if (migrations.length) await market.store.saveTickers(migrations);
+  };
+  return { config, store, commit };
 }
 
 /**
@@ -150,8 +182,10 @@ export async function importPositionsFileCommand(
     }
     return failPortfolioCommand(ctx, error, `Failed to read ${options.path}.`);
   }
-  await withCollectionMarketData(ctx, async ({ config, store, dataProvider }) => {
+  await withMarketData(ctx, async (market) => {
     try {
+      const { config, store } = await stageImportListings(market);
+      const { dataProvider } = market;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
       if (existing && !isManualPortfolio(existing)) {
@@ -168,12 +202,18 @@ export async function importPositionsFileCommand(
       const portfolio = existing ?? created!.portfolio;
 
       // Looked up as `portfolio add` looks a list up; listings found are kept in memory until the import is saved.
-      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store, dataProvider, listings: options.listings },
-        { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) });
+      const { resolutions, zeroSummaryResolutions, conflicts } = await lookUpFilePositions(
+        file.positions,
+        { store, dataProvider, listings: options.listings, zeroSummaries: file.ibkrZeroSummaries, skippedGroups: file.ibkrSkippedGroups, skippedRows: file.skipped },
+        { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) },
+      );
       if (conflicts.length > 0) throw listingConflictError(conflicts);
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
       const mode = options.mode === "replace" && holdings.length > 0 ? "replace" : "merge";
-      const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency });
+      const plan = buildPositionsImportPlan({
+        file, resolutions, zeroSummaryResolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency,
+      });
+      if (plan.error) throw new PortfolioCliError(plan.error);
       // A --listing for a key the file never names did nothing: said, so a typo is not mistaken for a choice.
       const unmatched = unmatchedListingKeys(file.positions, options.listings?.keys() ?? [])
         .map((key) => `--listing ${key}=${options.listings!.get(key)} names no position in the file.`);
@@ -193,18 +233,33 @@ export async function importPositionsFileCommand(
         );
       }
 
+      const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
       if (!dryRun) {
-        const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
-          .map((ticker) => [ticker.metadata.ticker, ticker] as const));
-        const applied = applyPositionsImportPlan(plan, {
-          portfolioId: portfolio.id,
-          config: created?.config ?? config,
-          holdings,
-          current: (key) => latest.get(key),
-        });
-        await store.saveTickers(applied.tickers);
-        const nextConfig = applied.config ?? created?.config;
-        if (nextConfig) await saveConfig(nextConfig);
+        // The app can change the portfolio while the file is looked up: the import is checked against the
+        // saved tickers as they are now, and written on them, so a change it does not touch is kept.
+        const fresh = await stageImportListings(market);
+        const saved = new Map((await fresh.store.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker] as const));
+        let applied: ReturnType<typeof applyPositionsImportPlan>;
+        try {
+          applied = applyPositionsImportPlan(plan, {
+            portfolioId: portfolio.id,
+            config: created?.config ?? fresh.config,
+            holdings: [...saved.values()].filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id)),
+            current: (key) => saved.get(key),
+          });
+        } catch (error) {
+          if (!(error instanceof StalePositionsImportError)) throw error;
+          throw new PortfolioCliError(
+            `The holdings of "${portfolio.name}" changed while the import looked up its positions (${error.named}).`,
+            "Nothing was saved. Run the import again.",
+          );
+        }
+        await fresh.commit();
+        if (changes) {
+          await market.store.saveTickers(applied.tickers);
+          const nextConfig = applied.config ?? created?.config;
+          if (nextConfig) await saveConfig(nextConfig);
+        }
       }
 
       const positions = plan.rows.map((row) => ({
@@ -215,19 +270,30 @@ export async function importPositionsFileCommand(
         currency: row.currency,
         dateAcquired: row.dateAcquired,
         status: row.heldShares === null ? "new" : "updated",
+        unchanged: row.unchanged,
+        costFxAction: row.costFxAction,
+        costFxRate: row.costFx?.rate ?? null,
+        costFxCurrency: row.costFx?.currency ?? null,
+        lotsCombined: !row.unchanged && row.heldLots > 1,
         heldShares: row.heldShares,
         heldLots: row.heldLots,
         costKept: row.keptCost,
         lines: row.lines,
-        ...(row.notes.length > 0 ? { notes: row.notes } : {}),
+        ...!row.unchanged && row.heldLots > 1
+          ? { notes: [...row.notes, `its ${row.heldLots} lots become one position`] }
+          : row.notes.length > 0 ? { notes: row.notes } : {},
       }));
       const removed = plan.removed.map((ticker) => listingFields(savedListingName(ticker)));
-      const kept = plan.kept.map((ticker) => listingFields(savedListingName(ticker)));
+      const { skipped: keptSkipped, malformed: keptMalformed } = partitionKeptHoldings(plan.kept);
+      const kept = plan.kept.map((ticker) => ({
+        ...listingFields(savedListingName(ticker)),
+        ...(portfolioExchange(ticker.metadata) === null ? { reason: MALFORMED_EXCHANGE_KEPT_REASON } : {}),
+      }));
       const withoutCost = plan.rows.filter((row) => row.avgCost === null);
       const dated = plan.rows.some((row) => row.dateAcquired);
       ctx.printResult({
         data: {
-          changed: !dryRun,
+          changed: !dryRun && changes,
           dryRun,
           action: created ? "created" : options.mode ?? "merge",
           portfolio: portfolio.name,
@@ -273,7 +339,16 @@ export async function importPositionsFileCommand(
               ];
             }),
           ),
-          ...plan.rows.flatMap((row) => row.notes.map((note) => cliStyles.muted(`${savedListingName(row.ticker).key}: ${note}`))),
+          ...plan.rows.flatMap((row) => {
+            const key = savedListingName(row.ticker).key;
+            if (row.costFxAction === "reset") return [cliStyles.warning(`${key}: clears recorded purchase FX`)];
+            if (!row.costFx) return [];
+            const rate = `${row.costFx.rate} ${row.costFx.currency} per ${row.currency}`;
+            return [row.costFxAction === "blend"
+              ? cliStyles.warning(`${key}: combines purchase FX rates at ${rate}`)
+              : cliStyles.muted(`${key}: keeps purchase FX at ${rate}`)];
+          }),
+          ...positions.flatMap((row) => (row.notes ?? []).map((note) => cliStyles.muted(`${row.listing}: ${note}`))),
           ...plan.skipped.length > 0
             ? ["", cliStyles.warning(`Skipped ${plan.skipped.length} row${plan.skipped.length === 1 ? "" : "s"}:`),
               renderTable([{ header: "Line", align: "right" }, { header: "Row" }, { header: "Reason" }],
@@ -284,8 +359,11 @@ export async function importPositionsFileCommand(
           ...removed.length > 0
             ? ["", cliStyles.warning(`${dryRun ? "Would remove" : "Removed"} ${removed.map((entry) => entry.listing).join(", ")}: not in the file.`)]
             : [],
-          ...kept.length > 0
-            ? [cliStyles.muted(`${dryRun ? "Would keep" : "Kept"} ${kept.map((entry) => entry.listing).join(", ")}: the file lists ${kept.length === 1 ? "it" : "them"} on a skipped row.`)]
+          ...keptSkipped.length > 0
+            ? [cliStyles.muted(`${dryRun ? "Would keep" : "Kept"} ${keptSkipped.map((ticker) => savedListingName(ticker).key).join(", ")}: the file lists ${keptSkipped.length === 1 ? "it" : "them"} on a skipped row.`)]
+            : [],
+          ...keptMalformed.length > 0
+            ? [cliStyles.warning(malformedKeptLine(keptMalformed.map((ticker) => savedListingName(ticker).key), dryRun ? "Would keep" : "Kept"))]
             : [],
           dryRun ? cliStyles.muted("Dry run: nothing saved.") : renderStats([["ID", portfolio.id]]),
         ].join("\n"),

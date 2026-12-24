@@ -5,12 +5,8 @@ import { ConfirmDialog } from "../../../../../components/ui/confirm-dialog";
 import { t, tf } from "../../../../../i18n";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
-import { defaultImportPortfolioName, positionsImportSource } from "../../../../../portfolio/positions-import/describe";
-import {
-  MAX_POSITIONS_FILE_BYTES,
-  parsePositionsBytes,
-  PositionsFileError,
-} from "../../../../../portfolio/positions-import/parse";
+import { defaultImportPortfolioName, partitionKeptHoldings, positionsImportSource } from "../../../../../portfolio/positions-import/describe";
+import { MAX_POSITIONS_FILE_BYTES, parsePositionsBytes } from "../../../../../portfolio/positions-import/parse";
 import { applyPositionsImportPlan, type PositionsImportChoice, type PositionsImportPlan } from "../../../../../portfolio/positions-import/plan";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
@@ -31,6 +27,7 @@ import {
 } from "./dialog";
 import { lookUpFilePositions, type PositionSymbolLookup } from "./lookup";
 import { readPositionsFilePath } from "./read-file";
+import { PositionsFileError } from "../../../../../portfolio/positions-import/cells";
 
 /** The terminal dialog's border and padding, around the preview's columns. */
 const TERMINAL_DIALOG_INSET = 6;
@@ -126,6 +123,9 @@ export function usePositionsImport({
       tickers: stateRef.current.tickers,
       store: registry.tickerRepository,
       dataProvider: registry.marketData,
+      zeroSummaries: file.ibkrZeroSummaries,
+      skippedGroups: file.ibkrSkippedGroups,
+      skippedRows: file.skipped,
     });
 
     // The listing of a position whose ISIN trades in several places: one of them, null to skip it, undefined to leave it.
@@ -168,7 +168,9 @@ export function usePositionsImport({
 
     // The portfolio this preview made. Import again after a save that failed part way finishes in it, rather than making "Fidelity 2".
     let made: Portfolio | null = null;
-    const commit = async (plan: PositionsImportPlan, lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
+    const commit = async (plan: PositionsImportPlan, _lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
+      // Another app or CLI can have saved a listing before the pane sees the change.
+      const persisted = new Map((await registry.tickerRepository.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker]));
       const current = stateRef.current;
       let nextConfig = current.config;
       let portfolio: Portfolio;
@@ -191,7 +193,25 @@ export function usePositionsImport({
         config: nextConfig,
         holdings,
         current: (key) => current.tickers.get(key),
+        persisted,
       });
+      const notifyMalformedKept = () => {
+        if (target !== "replace") return;
+        const { malformed } = partitionKeptHoldings(plan.kept);
+        if (malformed.length === 0) return;
+        const tickers = malformed.map((ticker) => ticker.metadata.ticker).join(", ");
+        notify({
+          type: "info",
+          body: malformed.length === 1
+            ? tf("Kept {ticker}: its saved exchange can't be read, so the import can't tell whether the file lists it. Remove it by hand if you no longer hold it.", { ticker: tickers })
+            : tf("Kept {tickers}: their saved exchanges can't be read, so the import can't tell whether the file lists them. Remove them by hand if you no longer hold them.", { tickers }),
+        });
+      };
+      if (applied.tickers.length === 0 && !applied.config) {
+        notify({ type: "success", body: t("All positions already match the file.") });
+        notifyMalformedKept();
+        return;
+      }
       const savedConfig = applied.config ?? (nextConfig === current.config ? null : nextConfig);
       if (savedConfig) {
         dispatch({ type: "SET_CONFIG", config: savedConfig });
@@ -200,19 +220,21 @@ export function usePositionsImport({
       for (const ticker of applied.tickers) {
         await registry.tickerRepository.saveTicker(ticker);
         dispatch({ type: "UPDATE_TICKER", ticker });
-        if (lookup.unsaved.has(ticker.metadata.ticker) && !current.tickers.has(ticker.metadata.ticker)) {
+        if (!current.tickers.has(ticker.metadata.ticker)) {
           registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
         }
       }
       onImportedRef.current(portfolio.id);
       const name = collectionDisplayName(portfolio, nextConfig);
-      const count = plan.rows.length === 1 ? t("1 position") : tf("{count} positions", { count: plan.rows.length });
+      const total = target === "replace" ? plan.rows.length : plan.rows.filter((row) => !row.unchanged).length;
+      const count = total === 1 ? t("1 position") : tf("{count} positions", { count: total });
       notify({
         type: "success",
         body: target === "replace"
           ? tf("Replaced the holdings of \"{name}\" with {count}.", { count, name })
           : tf("Imported {count} into \"{name}\".", { count, name }),
       });
+      notifyMalformedKept();
     };
 
     await dialog.prompt<boolean>({

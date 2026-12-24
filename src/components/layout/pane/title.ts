@@ -12,6 +12,7 @@ import { canFollowTickerSource, isTickerLinkPeer } from "../../../layout/ticker-
 import { listingSuffixVenue } from "../../../sources/listing-symbols";
 import { withoutCryptoVenueCode } from "../../../utils/crypto-pair";
 import { LINK_GLYPH } from "./link-note";
+import { getCollectionEntries, getPortfolioPaneSettings, resolveScopedCollectionEntries } from "../../../plugins/builtin/portfolio/portfolio-list/settings";
 import { displayListingKeys, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 
 /** A ticker as a title names it: by its venue's own code, and a coin by its pair alone (USDT-USD, never USDT-USD:CCC). */
@@ -103,8 +104,9 @@ export function getBasePaneDisplayTitle(
     return ticker ? `${mnemonic} ${titleTickerKey(ticker)}` : mnemonic;
   }
 
-  // ERN, EVTS and NI store the default name as an explicit title, including in saved layouts.
-  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry") && instance.title === paneDef.name) return t(paneDef.name);
+  // ERN, EVTS, NI and a story opened by id store the default name as an explicit title, including in saved layouts.
+  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry" || instance.paneId === "news-story")
+    && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.title) return displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {
@@ -120,12 +122,19 @@ export function getBasePaneDisplayTitle(
   return ticker ? `${t(paneDef.name)}: ${titleTickerKey(ticker)}` : t(paneDef.name);
 }
 
+/** A Portfolio pane of several lists shows each as a tab, the active one marked, so its title need not name it again. */
+function showsListTabs(state: Pick<AppState, "config">, instance: PaneInstanceConfig): boolean {
+  if (instance.paneId !== "portfolio-list" || instance.title) return false;
+  return resolveScopedCollectionEntries(getCollectionEntries(state.config), getPortfolioPaneSettings(instance.settings)).length > 1;
+}
+
 export function getPaneDisplayTitle(
   state: Pick<AppState, "config" | "paneState">,
   instance: PaneInstanceConfig,
   paneDef: PaneDef,
   panes?: ReadonlyMap<string, PaneDef>,
 ): string {
+  if (showsListTabs(state, instance)) return t(paneDef.name);
   const title = getBasePaneDisplayTitle(state, instance, paneDef, panes);
   if (!panes) return title;
   const research = instance.paneId === TICKER_RESEARCH_PANE_ID;

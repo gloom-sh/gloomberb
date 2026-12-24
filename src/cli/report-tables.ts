@@ -98,7 +98,7 @@ const CHANGE_NOTE = /^\(?[+\-\u2212]?[\d.,]+%?\)?$/;
  */
 const DISPLAY_SCALES = [1, 100, 0.01, 1e-3, 1e-6, 1e-9, 1e-12, 1e3, 1e6, 1e4];
 /** A figure drawn in thousands, millions, billions or trillions: `1.18M`, `-2.3B`, `$45K`. */
-const COMPACT_FIGURE = /^[+\-\u2212]?[$€£¥]?\d[\d,]*(?:\.\d+)?\s?[KMBT]$/i;
+const COMPACT_FIGURE = /^[+\-\u2212]?[$€£¥]?\d[\d,]*(?:\.\d+)?\s?(?:[KMBT]|万亿|萬億|亿|億|万|萬)$/i;
 // "3M" is as often a tenor as three million.
 const BARE_SCALED = /^[+-]?\d+[kKMBT]$/;
 // Beside "1Y" or "6W", "3M" is three months.
@@ -554,7 +554,7 @@ export function exportEntriesTable(title: string, entries: readonly CliReportEnt
 export function exportTextTable(
   title: string,
   headers: readonly string[],
-  rows: ReadonlyArray<ReadonlyArray<{ text: string; instant?: string; value?: number | null; unit?: string } | undefined>>,
+  rows: ReadonlyArray<ReadonlyArray<{ text: string; instant?: string; rawDate?: string; value?: number | null; unit?: string } | undefined>>,
 ): CliReportTable {
   return assembleTable(title, headers.map((header, index) => resolveColumn(
     header,
@@ -563,7 +563,7 @@ export function exportTextTable(
       if (!cell) return BLANK;
       if (cell.unit) return cell.value == null ? { kind: "blank", unit: cell.unit }
         : { kind: "number", value: exportNumber(cell.value), unit: cell.unit };
-      // The number behind a figure drawn short (a volume of 1.18M) exports as the source gave it.
+      if (cell.rawDate) return time(cell.rawDate);
       if (cell.instant) return exportCell(cell.instant, null);
       // A day the pane draws first (`25 Nov 2026`) exports as its ISO day, as the pane's own Export CSV writes it.
       const day = isoFromDayText(cell.text);

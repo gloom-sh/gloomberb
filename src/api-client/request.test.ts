@@ -4,6 +4,7 @@ import {
   registerGloomCloudConnectionSources,
 } from "../core/connection-health";
 import { ApiRequestError, RevisionConflictError } from "./errors";
+import { applyCloudSwitch, CloudOffError, GLOOM_CLOUD_PLUGIN_ID } from "./cloud-switch";
 import {
   CloudApiRequestTransport,
   putWithRevision,
@@ -13,6 +14,7 @@ import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { debugLog } from "../utils/debug-log";
 import { cloudRequest } from "../public/cloud";
+import { httpFetch, setHttpFetchTransport } from "../utils/http-transport";
 
 test("plugin Cloud requests reject paths that do not stay on the API origin", async () => {
   for (const path of ["api/data", "https://example.com/data", "//example.com/data", "/\\example.com/data"]) {
@@ -28,6 +30,32 @@ test("Cloud requests reject normalized authority references before calling the t
     await expect(transport.request(`${prefix}${host}/health`)).rejects.toThrow(/Gloom Cloud API path/);
   }
   expect(fetchTransport).not.toHaveBeenCalled();
+});
+
+test("with the Gloom Cloud plugin off, no request, stream or health check goes out until it is on again", async () => {
+  const sent: string[] = [];
+  const respond = async (url: string | URL | Request) => {
+    sent.push(String(url));
+    return Response.json({ ok: true });
+  };
+  const transport = new CloudApiRequestTransport({ fetchTransport: respond });
+  setHttpFetchTransport(respond);
+  try {
+    applyCloudSwitch({ disabledPlugins: [GLOOM_CLOUD_PLUGIN_ID] });
+    await expect(transport.request("/market/quote")).rejects.toBeInstanceOf(CloudOffError);
+    await expect(transport.openStream("/ask")).rejects.toBeInstanceOf(CloudOffError);
+    await expect(httpFetch(`${transport.baseUrl}/news/rss`)).rejects.toBeInstanceOf(CloudOffError);
+    expect(sent).toEqual([]);
+    // Only Gloom Cloud is held back: a feed the reader added themselves still loads.
+    await httpFetch("https://example.com/feed.xml");
+    expect(sent).toEqual(["https://example.com/feed.xml"]);
+
+    applyCloudSwitch({ disabledPlugins: [] });
+    await transport.request("/market/quote");
+    expect(sent.at(-1)).toBe(`${transport.baseUrl}/market/quote`);
+  } finally {
+    setHttpFetchTransport(null);
+  }
 });
 
 function responseWithBody(body: () => Promise<string>): Response {
@@ -1026,6 +1054,216 @@ describe("CloudApiRequestTransport shared reads after a change", () => {
       jest.advanceTimersByTime(3_000);
       expect(await read).toEqual({ accounts: [], positions: [] });
       expect(paths.filter((pathname) => pathname === "/brokers/snaptrade/snapshot")).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a slow intraday futures history read is not speculatively hedged for aliases, dated contracts, or generics", async () => {
+    jest.useFakeTimers();
+    try {
+      const flush = async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      };
+      const cases = [
+        "/market/history?symbol=ES%3DF&exchange=&interval=5min&startDate=2026-10-16T10:00:00Z&endDate=2026-10-16T14:00:00Z",
+        "/market/history?symbol=MGC%3DF&exchange=&interval=1min&rangeKey=1D",
+        "/market/history?symbol=CLZ26.NYM&exchange=&interval=1min&startDate=2026-10-16T10:00:00Z&endDate=2026-10-16T14:00:00Z",
+        "/market/history?symbol=ESZ26.CME&exchange=CME&interval=15min",
+        "/market/history?symbol=MGCZ26.CMX&exchange=&interval=30min",
+        "/market/history?symbol=MBTX26.CME&exchange=&interval=1h",
+        "/market/history?symbol=CLZ26&exchange=NYMEX&interval=5min",
+        "/market/history?symbol=ESZ26%3ACME&exchange=&interval=5min",
+        "/market/history?symbol=CL1&exchange=&interval=5min",
+      ];
+      for (const path of cases) {
+        const sent: string[] = [];
+        const transport = new CloudApiRequestTransport({
+          fetchTransport: async (url) => {
+            const pathname = new URL(url).pathname;
+            sent.push(pathname);
+            if (pathname === "/health") return Response.json({ ok: true });
+            return new Promise<Response>((resolve) =>
+              setTimeout(() => resolve(Response.json({ status: "success", data: [{ date: "2026-10-16T14:00:00Z", close: 100 }] })), 6_000),
+            );
+          },
+        });
+        try {
+          const read = transport.request(path);
+          jest.advanceTimersByTime(3_500);
+          await flush();
+          expect(sent.filter((pathname) => pathname === "/market/history"), path).toHaveLength(1);
+          jest.advanceTimersByTime(3_000);
+          await flush();
+          expect(await read, path).toEqual({ status: "success", data: [{ date: "2026-10-16T14:00:00Z", close: 100 }] });
+          expect(sent.filter((pathname) => pathname === "/market/history"), path).toHaveLength(1);
+        } finally {
+          transport.dispose();
+        }
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("intraday futures history still retries real dropped connections and server restarts, and honors cancellation and deadlines", async () => {
+    const dropped = () =>
+      Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ECONNRESET" });
+    spyOn(Math, "random").mockReturnValue(0);
+    try {
+      for (const path of [
+        "/market/history?symbol=ES%3DF&exchange=&interval=5min",
+        "/market/history?symbol=CLZ26.NYM&exchange=&interval=1min",
+      ]) {
+        const attempts: Array<{ fresh: boolean }> = [];
+        const health = new ConnectionHealthRegistry();
+        registerGloomCloudConnectionSources(health);
+        const transport = new CloudApiRequestTransport({
+          connectionHealth: health,
+          fetchTransport: async (_url, init) => {
+            attempts.push({ fresh: init?.keepalive === false });
+            if (attempts.length === 1) throw dropped();
+            return Response.json({ status: "success", data: [{ date: "2026-10-16T14:00:00Z", close: 5900 }] });
+          },
+        });
+        expect(await transport.request(path)).toEqual({
+          status: "success",
+          data: [{ date: "2026-10-16T14:00:00Z", close: 5900 }],
+        });
+        expect(attempts, path).toEqual([{ fresh: false }, { fresh: true }]);
+        expect(health.unreachableSince("gloom-cloud-http")).toBeNull();
+        transport.dispose();
+      }
+
+      // Server restart 503 with Retry-After: 0 still retries once on a fresh connection.
+      const restartAttempts: Array<{ fresh: boolean }> = [];
+      const restartTransport = new CloudApiRequestTransport({
+        fetchTransport: async (_url, init) => {
+          restartAttempts.push({ fresh: init?.keepalive === false });
+          if (restartAttempts.length === 1) {
+            return {
+              ok: false,
+              status: 503,
+              headers: new Headers({ "Retry-After": "0", Connection: "close" }),
+              text: async () => "Server shutting down",
+            } as Response;
+          }
+          return Response.json({ status: "success", data: [] });
+        },
+      });
+      await expect(restartTransport.request("/market/history?symbol=CLZ26.NYM&exchange=NYM&interval=5min"))
+        .resolves.toEqual({ status: "success", data: [] });
+      expect(restartAttempts).toEqual([{ fresh: false }, { fresh: true }]);
+      restartTransport.dispose();
+    } finally {
+      jest.restoreAllMocks();
+    }
+
+    // Caller cancellation aborts the single attempt immediately without retrying.
+    jest.useFakeTimers();
+    try {
+      const flush = async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      };
+      const controller = new AbortController();
+      const signals: AbortSignal[] = [];
+      const cancelTransport = new CloudApiRequestTransport({
+        fetchTransport: async (url, init) => {
+          if (new URL(url).pathname === "/market/history") signals.push(init!.signal!);
+          return new Promise<Response>(() => {});
+        },
+      });
+      const cancelled = cancelTransport.request("/market/history?symbol=ES%3DF&interval=5min", { signal: controller.signal })
+        .catch((error: unknown) => error);
+      jest.advanceTimersByTime(5_000);
+      await flush();
+      expect(signals).toHaveLength(1);
+      controller.abort(new Error("chart closed"));
+      expect(await cancelled).toMatchObject({ message: "chart closed" });
+      expect(signals[0]?.aborted).toBe(true);
+      cancelTransport.dispose();
+
+      // Reachable service still enforces the 25s market read deadline without hedging.
+      const hungSignals: AbortSignal[] = [];
+      const deadlineTransport = new CloudApiRequestTransport({
+        fetchTransport: async (url, init) => {
+          if (new URL(url).pathname === "/health") return Response.json({ ok: true });
+          hungSignals.push(init!.signal!);
+          return new Promise<Response>(() => {});
+        },
+      });
+      const timedOut = deadlineTransport.request("/market/history?symbol=CLZ26.NYM&interval=5min")
+        .catch((error: unknown) => error);
+      jest.advanceTimersByTime(4_000);
+      await flush();
+      jest.advanceTimersByTime(20_999);
+      await flush();
+      expect(hungSignals).toHaveLength(1);
+      expect(hungSignals[0]?.aborted).toBe(false);
+      jest.advanceTimersByTime(1);
+      const timeoutError = await timedOut;
+      expect(timeoutError).toBeInstanceOf(OperationTimeoutError);
+      expect((timeoutError as Error).message).toBe("Cloud market request timed out after 25000ms");
+      expect(hungSignals[0]?.aborted).toBe(true);
+      deadlineTransport.dispose();
+
+      // Unreachable service still enforces the 10s answer deadline without hedging.
+      const unreachableSignals: AbortSignal[] = [];
+      const unreachableTransport = new CloudApiRequestTransport({
+        fetchTransport: async (url, init) => {
+          if (new URL(url).pathname === "/market/history") unreachableSignals.push(init!.signal!);
+          return new Promise<Response>(() => {});
+        },
+      });
+      const unreachable = unreachableTransport.request("/market/history?symbol=ES%3DF&interval=5min")
+        .catch((error: unknown) => error);
+      jest.advanceTimersByTime(10_000);
+      await flush();
+      expect(await unreachable).toBeInstanceOf(DataServiceUnreachableError);
+      expect(unreachableSignals).toHaveLength(1);
+      expect(unreachableSignals[0]?.aborted).toBe(true);
+      unreachableTransport.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("unaffected reads still speculatively hedge after three seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      const flush = async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      };
+      const hedgedCases = [
+        "/market/history?symbol=AAPL&exchange=NASDAQ&interval=5min",
+        "/market/history?symbol=ES&exchange=NYSE&interval=5min",
+        "/market/history?symbol=PL8&exchange=ASX&interval=5min",
+        "/market/history?symbol=DX-Y.NYB&exchange=NYB&interval=5min",
+        "/market/history?symbol=ES%3DF&exchange=&interval=1day",
+        "/market/history?symbol=CLZ26.NYM&exchange=&interval=1day",
+        "/market/quote?symbol=ES%3DF&exchange=CME",
+      ];
+      for (const path of hedgedCases) {
+        const attempts: Array<{ fresh: boolean }> = [];
+        const transport = new CloudApiRequestTransport({
+          fetchTransport: async (url, init) => {
+            const pathname = new URL(url).pathname;
+            if (pathname === "/health") return Response.json({ ok: true });
+            attempts.push({ fresh: init?.keepalive === false });
+            if (attempts.length === 1) return new Promise<Response>(() => {});
+            return Response.json({ status: "success", data: [] });
+          },
+        });
+        try {
+          const read = transport.request(path);
+          jest.advanceTimersByTime(3_000);
+          await flush();
+          expect(await read, path).toEqual({ status: "success", data: [] });
+          expect(attempts, path).toEqual([{ fresh: false }, { fresh: true }]);
+        } finally {
+          transport.dispose();
+        }
+      }
     } finally {
       jest.useRealTimers();
     }

@@ -4,6 +4,7 @@ import {
   createPaneTemplateOrThrow,
 } from "../../components/command-bar/workflow/ops";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
+import { applyCloudSwitch } from "../../api-client/cloud-switch";
 import { openFormModal } from "../../components/form-modal";
 import { t } from "../../i18n";
 import { openBrokerAddFlow } from "../../plugins/builtin/broker/broker-manager/add-request";
@@ -151,6 +152,7 @@ export function bindAppPanePluginRegistry({
     // toast cannot switch the plugin back off.
     const disabledPlugins = applyPluginToggles(current.config.disabledPlugins ?? [], changes);
     if (!disabledPlugins) return;
+    applyCloudSwitch({ disabledPlugins });
     const focused = current.focusedPaneId ? findPaneInstance(current.config.layout, current.focusedPaneId) : undefined;
     const focusHidden = !!focused && collectDisabledPaneIds(pluginRegistry, disabledPlugins).has(focused.paneId);
     dispatch(focusHidden

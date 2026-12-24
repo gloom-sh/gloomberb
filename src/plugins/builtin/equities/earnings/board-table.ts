@@ -11,6 +11,7 @@ import { reportDateLabel, ACTUAL_PENDING, actualPending, epsBasisName, estimateE
 import { listingAbroadVenue } from "../../../../utils/sec";
 import type { BoardKind, BoardReport, BoardRow, BoardSort } from "./board-model";
 import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL, shortDate, type Surprise } from "./format";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 type BoardColumnId =
   | "owned" | "symbol" | "name" | "when" | "status" | "cap" | "epsEstimate" | "analysts" | "epsActual" | "basis"
@@ -150,7 +151,7 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
       return report.owned === "held" ? { text: "●", color: colors.borderFocused, keepColorWhenSelected: true }
         : report.owned === "watched" ? { text: "○", color: dim } : { text: "" };
     case "symbol":
-      return { text: report.symbol, color: colors.text, attributes: TextAttributes.BOLD };
+      return { text: report.symbol, listing: publicTickerKey(report.symbol, report.exchange), color: colors.text, attributes: TextAttributes.BOLD };
     case "name":
       return withCompanyLogo({ text: report.name, color: colors.text }, report, context.logos === true);
     case "when": {

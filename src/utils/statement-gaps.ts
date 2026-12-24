@@ -33,7 +33,7 @@ function removeValue(row: FinancialStatement, field: GapField): void {
 }
 
 /** A copy of the row with these lines declared unavailable and their values removed. */
-export function withStatementGaps<T extends FinancialStatement>(row: T, fields: readonly GapField[]): T {
+function withStatementGaps<T extends FinancialStatement>(row: T, fields: readonly GapField[]): T {
   if (fields.length === 0) return row;
   const result = { ...row };
   for (const field of fields) {

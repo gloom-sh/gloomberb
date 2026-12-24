@@ -9,7 +9,7 @@ import { readingPeriodLabel, type IndicatorViewModel } from "./view";
 import { ZoneColorScale } from "./zone-scale";
 
 function formatTrillions(billions: number): string {
-  return `${formatNumber(billions / 1000, 1)}T`;
+  return `$${formatNumber(billions / 1000, 1)}T`;
 }
 
 /** Zone words, the bar, and its ticks. */

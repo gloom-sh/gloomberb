@@ -1,9 +1,11 @@
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
 import type { AppConfig } from "../../../../types/config";
-import type { Quote } from "../../../../types/financials";
+import type { NextEarnings, Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
+import { formatDay } from "../../../../utils/day-format";
 import { signedFixed } from "../../../../utils/format";
-import { sessionMove } from "./signals";
+import { readerDate } from "../../../../utils/utc-time";
+import { daysUntil, EARNINGS_DAYS, sessionMove, type AskName } from "./signals";
 
 /**
  * The questions a first look can send with one click, worded from what this
@@ -96,38 +98,77 @@ function moveFigure(move: { percent: number; day: { words: string; past: boolean
 interface CardSource extends StarterSource {
   /** The profile's record of a symbol, for the price of the ticker on screen. */
   recordOf?: (symbol: string) => TickerRecord | undefined;
+  /** When a ticker reports next, when the app knows. */
+  nextEarningsOf?: (ticker: TickerRecord) => NextEarnings | null;
+  /** The names the first look reads (`askgFirstLookNames`): what each holding is worth, and what was asked about and when. */
+  names?: readonly AskName[];
   /** The market a question about "the market" is about, and the names read for everybody (market-names.ts). */
   market?: { index: TickerRecord; names: readonly TickerRecord[] };
   /** The symbols a signal card already speaks for: no starter asks about one again. */
   taken?: ReadonlySet<string>;
 }
 
+/** The share of a portfolio one holding has to be, and the holdings it has to be among, for its size to be the question. */
+const LARGE_SHARE = 0.2;
+const LARGE_AMONG = 3;
+
+type SessionMove = NonNullable<ReturnType<typeof sessionMove>>;
+
+/** The figure of a question that already says its day. */
+function dayFigure(move: SessionMove, label?: string): NonNullable<AskStarter["figure"]> {
+  return moveFigure({ ...move, day: { words: "today", past: false } }, label);
+}
+
+/** The largest holding and its share, when every holding has a value to be a share of. */
+function largestShare(names: readonly AskName[]): { symbol: string; share: number } | null {
+  const held = names.filter((name) => name.tie === "held");
+  if (held.length < LARGE_AMONG || !held.every((name) => name.value && name.value > 0)) return null;
+  const total = held.reduce((sum, name) => sum + name.value!, 0);
+  const share = held[0]!.value! / total;
+  return share >= LARGE_SHARE ? { symbol: held[0]!.ticker.metadata.ticker, share } : null;
+}
+
+/** The first of these that reports within the week, and how many more do. */
+function nextReport(tickers: readonly TickerRecord[], nextEarningsOf: CardSource["nextEarningsOf"], now: number): { symbol: string; days: number; more: number } | null {
+  let first: { symbol: string; days: number } | null = null;
+  let count = 0;
+  for (const ticker of tickers) {
+    const report = nextEarningsOf?.(ticker);
+    const days = report ? daysUntil(report.date, now) : null;
+    if (days === null || days > EARNINGS_DAYS) continue;
+    count += 1;
+    if (!first || days < first.days) first = { symbol: ticker.metadata.ticker, days };
+  }
+  return first ? { ...first, more: count - 1 } : null;
+}
+
 /**
  * The Ask tab's questions to start from: four at most, each with the figure
- * behind it when the prices on hand have one. None is about a name a signal
- * card already shows (signals.ts), and none names a ticker nothing is known
- * about: a question without its reason is only a guess at what to ask.
+ * behind it when the prices on hand have one. Each is about the session its
+ * figure is of, so Friday's move is not asked about as today's on a Sunday.
+ * None is about a name a signal card already shows (signals.ts), none names a
+ * ticker nothing is known about, and none asks what the app can already see
+ * has no answer: a question without its reason is only a guess at what to ask.
  */
-export function askgStarterCards({ config, tickers, activeSymbol, quoteOf, now, recordOf, market, taken = new Set() }: CardSource): AskStarter[] {
-  let holds = false;
+export function askgStarterCards({ config, tickers, activeSymbol, quoteOf, now, recordOf, nextEarningsOf, names = [], market, taken = new Set() }: CardSource): AskStarter[] {
+  const holdings: TickerRecord[] = [];
   let up = 0;
   let down = 0;
   // The sessions the holdings' moves are of: one day's for most profiles, two where markets of two continents are held.
   const sessions = new Set<string>();
   const watchlistCounts = new Map<string, number>();
-  const widest = new Map<string, { symbol: string; move: NonNullable<ReturnType<typeof sessionMove>>; said: boolean }>();
+  const watched: TickerRecord[] = [];
+  const widest = new Map<string, { symbol: string; move: SessionMove; said: boolean }>();
   for (const ticker of tickers) {
     const held = ticker.metadata.positions.some((position) => position.shares !== 0);
     if (!held && ticker.metadata.watchlists.length === 0) continue;
+    (held ? holdings : watched).push(ticker);
     const move = OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.toUpperCase() ?? "") ? null : sessionMove(quoteOf(ticker), now);
-    if (held) {
-      holds = true;
-      // Counted as a figure rounds it: a holding that shows 0.0% is neither.
-      if (move && Math.abs(move.percent) >= 0.05) {
-        if (move.percent < 0) down += 1;
-        else up += 1;
-        sessions.add(move.day.words);
-      }
+    // Counted as a figure rounds it: a holding that shows 0.0% is neither.
+    if (held && move && Math.abs(move.percent) >= 0.05) {
+      if (move.percent < 0) down += 1;
+      else up += 1;
+      sessions.add(move.day.words);
     }
     // A list's widest move, and first one no signal card already says.
     const said = taken.has(ticker.metadata.ticker.toUpperCase());
@@ -139,17 +180,20 @@ export function askgStarterCards({ config, tickers, activeSymbol, quoteOf, now, 
       }
     }
   }
+  const holds = holdings.length > 0;
   const list = namedWatchlist(config, watchlistCounts);
   const watchlist = list?.name ?? null;
   const moved = list ? widest.get(list.id) : undefined;
+  // At the weekend the week worth asking about is the one ahead.
+  const weekend = [0, 6].includes(new Date(`${readerDate(now)}T00:00:00Z`).getUTCDay());
+  const week = weekend ? "next week" : "this week";
 
   // How many holdings rose and fell, not what the portfolio made: that takes every position's size and currency.
-  const session = sessions.size === 1 ? [...sessions][0]! : "";
+  const session = sessions.size === 1 ? [...sessions][0]! : sessions.size === 0 ? "today" : "";
   const portfolio: AskStarter | null = holds ? {
-    question: "How is my portfolio doing today?",
+    question: session && session !== "today" ? `How did my portfolio do ${session}?` : `How is my portfolio doing${session ? " today" : ""}?`,
     ...(up + down > 0 ? {
       figure: {
-        label: session === "today" ? "Holdings" : session ? `Holdings ${session}` : "Holdings, last session",
         text: `${up} up, ${down} down`,
         direction: up === down ? "flat" as const : up > down ? "up" as const : "down" as const,
       },
@@ -158,43 +202,65 @@ export function askgStarterCards({ config, tickers, activeSymbol, quoteOf, now, 
 
   const indexMove = market ? sessionMove(quoteOf(market.index), now) : null;
   const marketStarter: AskStarter = {
-    question: "What moved the market today?",
-    ...(market && indexMove ? { figure: moveFigure(indexMove, market.index.metadata.name) } : {}),
+    question: `What moved the market ${indexMove?.day.words ?? "today"}?`,
+    ...(market && indexMove ? { figure: dayFigure(indexMove, market.index.metadata.name) } : {}),
   };
 
-  // One name to ask about: the ticker on screen, the person's watchlist, or the large company that moved most today.
+  // One name to ask about: the ticker on screen, the one asked about before, the person's watchlist, or the large
+  // company that moved most.
   let about: AskStarter | null = null;
   const onScreen = activeSymbol && !taken.has(activeSymbol.toUpperCase()) ? activeSymbol : null;
+  const asked = names.find((name) => name.tie === "asked" && name.at !== undefined
+    && readerDate(name.at) !== readerDate(now) && !taken.has(name.ticker.metadata.ticker.toUpperCase()));
   if (onScreen) {
     const record = recordOf?.(onScreen);
     const move = record ? sessionMove(quoteOf(record), now) : null;
-    about = { question: `What moved ${onScreen} today?`, ...(move ? { figure: moveFigure(move) } : {}) };
+    about = { question: `What moved ${onScreen} ${move?.day.words ?? "today"}?`, ...(move ? { figure: dayFigure(move) } : {}) };
+  } else if (asked) {
+    const move = sessionMove(quoteOf(asked.ticker), now);
+    about = {
+      question: `What is new in ${asked.ticker.metadata.ticker} since ${formatDay(readerDate(asked.at!), "no-year")}?`,
+      ...(move ? { figure: moveFigure(move) } : {}),
+    };
   } else if (watchlist) {
     about = {
-      question: `What moved in ${watchlistPhrase(watchlist)} today?`,
-      ...(moved ? { figure: moveFigure(moved.move, moved.symbol) } : {}),
+      question: `What moved in ${watchlistPhrase(watchlist)} ${moved?.move.day.words ?? "today"}?`,
+      ...(moved ? { figure: dayFigure(moved.move, moved.symbol) } : {}),
     };
   } else if (market) {
-    let best: { name: string; move: NonNullable<ReturnType<typeof sessionMove>> } | null = null;
+    let best: { name: string; move: SessionMove } | null = null;
     for (const ticker of market.names) {
       const { ticker: symbol, name, assetCategory } = ticker.metadata;
       if (assetCategory !== "STK" || !name || taken.has(symbol.toUpperCase())) continue;
       const move = sessionMove(quoteOf(ticker), now);
       if (move && (!best || Math.abs(move.percent) > Math.abs(best.move.percent))) best = { name, move };
     }
-    // Asked about the session the move was in, so the figure beside it needs no day of its own.
     if (best && Math.abs(best.move.percent) >= 0.5) {
-      about = { question: `What moved ${best.name} ${best.move.day.words}?`, figure: moveFigure({ ...best.move, day: { words: "today", past: false } }) };
+      about = { question: `What moved ${best.name} ${best.move.day.words}?`, figure: dayFigure(best.move) };
     }
   }
 
-  const reports: AskStarter | null = holds
-    ? { question: "Which of my holdings report earnings this week?" }
+  // Asked only when a date on hand says one does: "none of them" is an answer nobody needs.
+  const report = nextReport(holds ? holdings : watched, nextEarningsOf, now);
+  const reports: AskStarter | null = report && (holds || watchlist) ? {
+    question: holds ? "Which of my holdings report earnings next?" : `Which names in ${watchlistPhrase(watchlist!)} report next?`,
+    figure: { text: report.more ? `${report.symbol} and ${report.more} more` : report.symbol, direction: "flat" },
+  } : null;
+
+  const largest = largestShare(names);
+  const concentration: AskStarter | null = holds ? {
+    question: "How concentrated is my portfolio?",
+    ...(largest ? { figure: { label: largest.symbol, text: `${Math.round(largest.share * 100)}%`, direction: "flat" } } : {}),
+  } : null;
+
+  const calendar: AskStarter = { question: `What is on ${week}'s economic calendar?` };
+  // Somebody with nothing in the app yet is asking the app itself what it is for.
+  const help: AskStarter = { question: "What can I do with Gloom?" };
+  const order = holds
+    ? [portfolio, about, reports, ...(largest ? [concentration] : []), marketStarter, concentration, calendar]
     : watchlist
-      ? { question: `Which names in ${watchlistPhrase(watchlist)} report this week?` }
-      : null;
-  const calendar: AskStarter = { question: "What is on this week's economic calendar?" };
-  const order = holds ? [portfolio, about, reports, marketStarter, calendar] : [marketStarter, about, reports, calendar];
+      ? [about, marketStarter, reports, calendar, help]
+      : [marketStarter, about, help, calendar];
   const seen = new Set<string>();
   return order.filter((starter): starter is AskStarter => {
     if (!starter || seen.has(starter.question)) return false;

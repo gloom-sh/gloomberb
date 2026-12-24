@@ -1,5 +1,13 @@
 import type { BrokerContractRef, PriceBasis } from "./instrument";
 
+export interface PositionCostFx {
+  rate: number;
+  currency: string;
+  source?: "manual" | "close" | "blended";
+  /** Actual UTC observation day for a close, which can precede the acquisition day. */
+  date?: string;
+}
+
 export interface TickerPosition {
   portfolio: string;
   shares: number;
@@ -15,6 +23,9 @@ export interface TickerPosition {
   costFxRate?: number;
   /** The currency `costFxRate` converts the cost into: the portfolio's when it was entered. */
   costFxCurrency?: string;
+  /** An older saved rate can have no known source. */
+  costFxSource?: PositionCostFx["source"];
+  costFxDate?: string;
   broker: string; // "manual" | future broker plugin IDs
   side?: "long" | "short";
   marketValue?: number;
@@ -127,4 +138,6 @@ export interface Watchlist {
   teamId?: string;
   /** Sections the user put the list's tickers in, in the order they show; a ticker in none shows under Ungrouped. */
   groups?: WatchlistGroup[];
+  /** The rows' keys in the order the user put them in; a row it does not name shows after them, and a list without one is alphabetical. */
+  order?: string[];
 }

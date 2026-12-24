@@ -166,7 +166,7 @@ export function cpiTimeAxis(history: CpiRow["history"]) {
 export interface CpiChartColors {
   positive: string;
   negative: string;
-  warning: string;
+  borderFocused: string;
   textDim: string;
 }
 
@@ -188,7 +188,7 @@ export function cpiChartSeries(row: CpiRow, headline: CpiRow | null, colors: Cpi
   const series: ResolvedSeries[] = [
     { ...staticSeries(points(row.history, 1), { id: "month", label: `${row.label} m/m`, color: colors.positive,
       negativeColor: colors.negative, style: "columns", calendarSpaced: true }), ...MONTH_UNIT, axis: "left" },
-    { ...staticSeries(points(row.history, 2), { id: "year", label: `${row.label} y/y`, color: colors.warning, calendarSpaced: true }),
+    { ...staticSeries(points(row.history, 2), { id: "year", label: `${row.label} y/y`, color: colors.borderFocused, calendarSpaced: true }),
       ...YEAR_UNIT, axis: "right" },
   ];
   if (headline && headline.id !== row.id)

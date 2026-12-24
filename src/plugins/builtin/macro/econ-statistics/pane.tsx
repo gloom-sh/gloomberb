@@ -141,7 +141,7 @@ function renderRowCell(row: Row, column: Column): DataTableCell {
 }
 function renderRowSectionHeader(row: Row) {
   return row.kind === "header"
-    ? { text: categoryLabel(row.category), color: colors.textMuted }
+    ? { text: categoryLabel(row.category) }
     : null;
 }
 

@@ -39,7 +39,7 @@ import {
   type BrokerProfileRow,
 } from "./model";
 import { useBrokerManagerActions } from "./pane-actions";
-import { useSignInReads } from "./sign-in-end";
+import { flexAlternative, useSignInReads } from "./sign-in-end";
 import {
   buildBrokerColumns,
   renderBrokerCell,
@@ -56,7 +56,7 @@ function BrokersPane({ focused, width, height }: PaneProps) {
   const paneId = usePaneInstanceId();
   const brokerAccounts = useAppSelector((state) => state.brokerAccounts);
   const brokerSyncErrors = useAppSelector((state) => state.brokerSyncErrors);
-  const { getBrokerAdapter, getBrokerLogo } = usePluginBrokerActions();
+  const { getBrokerAdapter, getBrokerLogo, getBrokerPluginId } = usePluginBrokerActions();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   // The profile is remembered by id so a reload lands on the same row.
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedId", null);
@@ -173,6 +173,17 @@ function BrokersPane({ focused, width, height }: PaneProps) {
     startAddFlow();
   }, [setDetailOpen, startAddFlow]);
 
+  const flexAdapter = selectedRow && !busy
+    ? flexAlternative(selectedRow.instance, signInReads.get(selectedRow.id), config.brokerInstances, (brokerType) => (
+      // A plugin switched off keeps its adapter registered.
+      config.disabledPlugins.includes(getBrokerPluginId(brokerType) ?? "") ? null : getBrokerAdapter(brokerType)
+    ))
+    : null;
+  const { startFlex } = addFlow;
+  const connectWithFlex = useCallback(() => {
+    if (flexAdapter && selectedRow) startFlex(flexAdapter, selectedRow.instance);
+  }, [flexAdapter, selectedRow, startFlex]);
+
   // Add Broker Account from the command bar or a menu asks through pane state.
   // Work under way stays: an add already open is the one asked for, and an
   // edit is saved or cancelled first.
@@ -208,6 +219,7 @@ function BrokersPane({ focused, width, height }: PaneProps) {
     message,
     actions: {
       connectSelected,
+      connectWithFlex,
       enableSelected,
       openProfileAction,
       removeSelected,
@@ -221,6 +233,7 @@ function BrokersPane({ focused, width, height }: PaneProps) {
     canUseSelectedBroker,
     disabledSelected: selectedRow?.instance.enabled === false ? selectedRow.brokerName : null,
     editing: !!editDraft || adding,
+    offersFlex: flexAdapter !== null,
   });
 
   const cycleEditSelect = useCallback((key: BrokerEditKey, direction: -1 | 1) => {

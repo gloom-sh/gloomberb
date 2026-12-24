@@ -1,4 +1,4 @@
-export interface CloudAltLocalNewsItem {
+interface CloudAltLocalNewsItem {
   id: string;
   publishedAt: string;
   country: string;

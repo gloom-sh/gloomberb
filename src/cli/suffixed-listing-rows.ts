@@ -1,6 +1,6 @@
 import { saveConfig } from "../data/config/store";
 import { mergeSavedSuffixedListings } from "../portfolio/suffixed-listings";
-import { withoutStaleWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
+import { withoutStaleWatchlistSymbols } from "../portfolio/watchlist-groups";
 import type { CliCommandContext } from "../types/plugin";
 import { debugLog } from "../utils/debug-log";
 import { logFailure } from "../utils/log-failure";
@@ -28,7 +28,7 @@ async function mergedForWrite<TContext extends ConfigContext>(ctx: Pick<CliComma
   }
   // A ticker that left a list some other way leaves its groups too, so an add puts it in none.
   try {
-    const ungrouped = withoutStaleWatchlistGroupSymbols(context.config, await context.store.loadAllTickers());
+    const ungrouped = withoutStaleWatchlistSymbols(context.config, await context.store.loadAllTickers());
     if (ungrouped !== context.config) {
       await saveConfig(ungrouped);
       context.config = ungrouped;

@@ -3,10 +3,12 @@ import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../../../state/app/context";
+import type { TickerSaveExpectation } from "../../../data/ticker-writes";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { isManualPortfolio } from "../../../portfolio/mutations";
 import { findNamedCollection, readWatchlistArgument, watchlistMemberSymbol } from "../../../portfolio/collection-name";
+import { orderWatchlistItems } from "../../../portfolio/watchlist-order";
 import type { DataProvider } from "../../../types/data-provider";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { AmbiguousTickerError, resolveTickerSearch, upsertTickerFromSearchResult } from "../../../tickers/search";
@@ -258,13 +260,19 @@ export async function applyCollectionMembershipChange(
   action: CollectionMembershipAction,
   collectionId: string,
   deps: SharedWorkflowDeps,
+  snapshot?: TickerSaveExpectation,
 ): Promise<{ changed: boolean; ticker: TickerRecord }> {
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;
 
-  await deps.tickerRepository.saveTicker(result.ticker);
-  deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-  return result;
+  if (!snapshot) {
+    await deps.tickerRepository.saveTicker(result.ticker);
+    deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+    return result;
+  }
+  const saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot, deps.getState) ?? result.ticker;
+  deps.dispatch({ type: "UPDATE_TICKER", ticker: saved });
+  return { changed: true, ticker: saved };
 }
 
 /** How a function reads a list argument that names a watchlist: at most `maximum` symbols, its note pushed to `notes`. */
@@ -284,7 +292,11 @@ export async function resolveTickerListInput(
   const state = deps.getState();
   const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
   const members = watchlist
-    ? [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id)).map((ticker) => watchlistMemberSymbol(ticker.metadata))
+    ? orderWatchlistItems(
+      watchlist,
+      [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id)),
+      (ticker) => ticker.metadata.ticker,
+    ).map((ticker) => watchlistMemberSymbol(ticker.metadata))
     : [];
   if (watchlist && members.length > 0) {
     const read = readWatchlistArgument(rawInput, watchlist, members, reading?.maximum);

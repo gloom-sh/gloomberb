@@ -1,3 +1,4 @@
+import { readCalendarDate } from "../utils/calendar-date";
 import type { TickerMetadata, TickerPosition } from "../types/ticker";
 
 const DEFAULT_TICKER_METADATA: Omit<TickerMetadata, "ticker" | "exchange" | "currency" | "name"> = {
@@ -10,12 +11,18 @@ const DEFAULT_TICKER_METADATA: Omit<TickerMetadata, "ticker" | "exchange" | "cur
 };
 
 /** A lot's cost FX rate, kept only whole: a positive rate and the currency it converts into. */
-function hydrateCostFx(raw: Record<string, unknown>): Pick<TickerPosition, "costFxRate" | "costFxCurrency"> {
+function hydrateCostFx(raw: Record<string, unknown>): Pick<TickerPosition, "costFxRate" | "costFxCurrency" | "costFxSource" | "costFxDate"> {
   const rate = raw.costFxRate ?? raw.cost_fx_rate;
   const currency = raw.costFxCurrency ?? raw.cost_fx_currency;
-  return typeof rate === "number" && Number.isFinite(rate) && rate > 0 && typeof currency === "string" && currency.trim()
-    ? { costFxRate: rate, costFxCurrency: currency.trim() }
-    : {};
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || typeof currency !== "string" || !currency.trim()) return {};
+  const saved = { costFxRate: rate, costFxCurrency: currency.trim() };
+  const source = raw.costFxSource ?? raw.cost_fx_source;
+  const date = raw.costFxDate ?? raw.cost_fx_date;
+  if (source === "manual" || source === "blended") return { ...saved, costFxSource: source };
+  if (source === "close" && typeof date === "string" && readCalendarDate(date) === date) {
+    return { ...saved, costFxSource: source, costFxDate: date };
+  }
+  return saved;
 }
 
 function hydratePosition(raw: Record<string, unknown>): TickerPosition {
@@ -24,7 +31,8 @@ function hydratePosition(raw: Record<string, unknown>): TickerPosition {
     portfolio: (raw.portfolio as string) ?? "",
     shares: (raw.shares as number) ?? 0,
     avgCost: typeof avgCost === "number" && Number.isFinite(avgCost) ? avgCost : undefined,
-    priceBasis: raw.priceBasis === "per-unit" || raw.priceBasis === "percent-of-par" ? raw.priceBasis : undefined,
+    priceBasis: raw.priceBasis === "per-unit" || raw.priceBasis === "percent-of-par"
+      || raw.priceBasis === "points" || raw.priceBasis === "thirty-seconds" ? raw.priceBasis : undefined,
     currency: typeof raw.currency === "string" ? raw.currency.trim() : undefined,
     dateAcquired: (raw.dateAcquired ?? raw.date_acquired) as string | undefined,
     ...hydrateCostFx(raw),

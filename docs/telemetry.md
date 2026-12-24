@@ -13,7 +13,7 @@ Environment and browser opt-outs:
 
 - `GLOOMBERB_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns all telemetry off (crash reports, function counts, milestones, command-bar search logging, and first-run install experiments).
 - The browser app also respects Do Not Track and Global Privacy Control.
-- To turn off Gloom Cloud traffic altogether (market data, sync, sign-in, and upgrade prompts), run `gloom plugin disable gloomberb-cloud`.
+- To send Gloom Cloud nothing at all, run `gloom plugin disable gloomberb-cloud`, or switch Gloom Cloud off in the Plugins pane. While it is off, `api.gloom.sh` gets no request and no socket: market data, sync, sign-in, company logos, shares, crash reports and usage counts all stop, and an open app stops at once. Update checks (`api.github.com`) and the plugin directory (`plugins.gloom.sh`) are not Gloom Cloud and still work.
 
 ## What is never sent
 
@@ -43,6 +43,10 @@ All items below share the single `telemetry.usage` off switch (and `DO_NOT_TRACK
 - Sends each function mnemonic (such as `DES` or `GP`) with counts, surface, app version, and OS every 15 minutes and on exit.
 - Third-party (non-official) plugin functions are anonymized as `plugin`.
 - Counts are never tied to your account.
+
+### Account form
+- The desktop and terminal apps also count, in the same report and under the same install id, that the account form was shown for sign-up (`ACCOUNT-SIGNUP`) or for log-in (`ACCOUNT-LOGIN`), that a sign-up was sent (`ACCOUNT-SUBMIT`), and that sign-in through the browser was opened (`ACCOUNT-BROWSER`).
+- Each is counted at most once each time the form opens. What you type, any error, and where in the app you opened it from are never sent. The browser app does not send these counts.
 
 ### Also covered by `telemetry.usage`
 - **Command bar searches (signed-in only):** finished searches (text, suggestions, chosen row; never keystrokes) are saved with your account to improve search and deleted with your account. Never sent when signed out.
