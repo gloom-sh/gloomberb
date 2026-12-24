@@ -1,27 +1,36 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   collectDisabledPaneIds,
   resolveShellVisibleLayout,
   restoreShellHiddenPanes,
 } from "../../components/layout/shell/visible-layout";
+import { JsonTickerRepository } from "../../data/json-ticker-repository";
 import { applyDrop, findDockLeaf, removePane } from "../../layout/pane-manager";
 import { getNodeAtPath } from "../../layout/pane-manager/dock-tree";
-import { appReducer, createInitialState } from "../../state/app/context";
+import { BROWSER_DATA_DIR, createBrowserConfigStore } from "../../renderers/browser/config-host";
+import { appReducer, createInitialState, type AppAction, type AppState } from "../../state/app/context";
 import { createTestDataProvider } from "../../test-support/data-provider";
 import {
   createDefaultConfig,
   createPaneInstance,
   findPaneInstance,
+  TICKER_RESEARCH_PANE_ID,
   type AppConfig,
   type LayoutConfig,
   type PaneInstanceConfig,
 } from "../../types/config";
 import type { PaneDef } from "../../types/plugin";
+import type { InstrumentSearchResult } from "../../types/instrument";
 import { subscribeFormModalRequests, type FormModalRequest } from "../../components/form-modal/request";
 import { externalPluginIcon } from "../../plugins/external-runtime";
 import type { LoadedExternalPlugin } from "../../plugins/loader";
 import { getMarketplaceHost } from "../../plugins/marketplace/store";
+import { resolveDesktopDeepLinkAction, tickerDeepLink } from "../runtime/deeplink-action";
+import { researchEntryFromSearch } from "../runtime/research-entry";
 import { bindAppPanePluginRegistry } from "./plugin-bindings";
+import { useAppTickerOpenRuntime } from "./ticker-open-runtime";
 
 const paneDef: PaneDef = {
   id: "prediction-markets",
@@ -450,5 +459,93 @@ describe("activating an installed plugin", () => {
     expect(host.listInstalled()).toMatchObject([{ id: "aries", directory: "gloom-aries", needsRestart: true }]);
     await expect(host.deactivate("aries", "gloom-aries")).rejects.toThrow("Restart before removing it.");
     expect(host.listInstalled()).toHaveLength(1);
+  });
+});
+
+describe("a link to a listing", () => {
+  // Search answers as the service does: a bare symbol with its venue beside it.
+  const listings: Array<Omit<InstrumentSearchResult, "providerId" | "type">> = [
+    { symbol: "0700", exchange: "HKEX", currency: "HKD", name: "Tencent Holdings" },
+    { symbol: "7203", exchange: "JPX", currency: "JPY", name: "Toyota Motor" },
+    { symbol: "D05.SI", exchange: "SGX", currency: "SGD", name: "DBS Group" },
+  ];
+
+  /** A visit of the web app on `search`, over what an earlier visit left, up to where its ticker link has opened. */
+  async function visit(search: string, earlier?: { state: AppState; tickerRepository: JsonTickerRepository }) {
+    const saved = new Map<string, string>();
+    const config = earlier?.state.config ?? await createBrowserConfigStore({
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => { saved.set(key, value); },
+      removeItem: (key) => { saved.delete(key); },
+    }, search).loadConfig(BROWSER_DATA_DIR);
+    const tickerRepository = earlier?.tickerRepository ?? new JsonTickerRepository();
+    const stored = await tickerRepository.loadAllTickers();
+    const stateRef = { current: {
+      ...createInitialState(config),
+      tickers: new Map(stored.map((ticker) => [ticker.metadata.ticker, ticker])),
+      ...(earlier ? { paneState: earlier.state.paneState } : {}),
+    } };
+    const dispatch = (action: AppAction) => { stateRef.current = appReducer(stateRef.current, action); };
+    const notes: string[] = [];
+    let runtime!: ReturnType<typeof useAppTickerOpenRuntime>;
+    renderToStaticMarkup(createElement(() => {
+      runtime = useAppTickerOpenRuntime({
+        activatePane: (paneId) => dispatch({ type: "FOCUS_PANE", paneId }),
+        buildPaneInstance: (paneId, options) => createPaneInstance(paneId, options),
+        dataProvider: createTestDataProvider({
+          search: async (query) => listings.filter((listing) => query.startsWith(listing.symbol))
+            .map((listing) => ({ providerId: "cloud", type: "Common Stock", ...listing })),
+          getQuote: async () => { throw new Error("no quote"); },
+        }),
+        dispatch,
+        focusVisiblePane: (paneId) => dispatch({ type: "FOCUS_PANE", paneId }),
+        persistLayout: (layout) => dispatch({ type: "UPDATE_LAYOUT", layout }),
+        pluginRegistry: {
+          panes: new Map([[TICKER_RESEARCH_PANE_ID, { ...paneDef, id: TICKER_RESEARCH_PANE_ID }]]),
+          getDisabledPaneOwner: () => null,
+          getTermSize: () => ({ width: 160, height: 50 }),
+          notify: (note: { body: string }) => notes.push(note.body),
+          events: { emit() {} },
+        } as any,
+        stateRef,
+        tickerRepository,
+      });
+      return null;
+    }));
+
+    // The link as the address carries it, opened the way the deep-link runtime opens a ticker link.
+    const entry = researchEntryFromSearch(search)!;
+    const action = resolveDesktopDeepLinkAction(tickerDeepLink(entry.symbol, entry.tab));
+    if (action.type !== "open-ticker") throw new Error(action.message);
+    await runtime.openPinnedTicker(action.symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, tabId: action.tabId! });
+
+    const state = stateRef.current;
+    const panes = state.config.layout.instances.filter((pane) => pane.paneId === TICKER_RESEARCH_PANE_ID)
+      .map((pane) => ({
+        key: pane.binding?.kind === "fixed" ? pane.binding.symbol : null,
+        tab: state.paneState[pane.instanceId]?.activeTabId,
+      }));
+    return { state, tickerRepository, panes, notes, floating: state.config.layout.floating.length };
+  }
+
+  test("fills the first visit's research pane with the listing found, and finds it there again", async () => {
+    for (const [link, key] of [
+      ["0700.HK", "0700:HKEX"],
+      ["700.HK", "0700:HKEX"],
+      ["7203:TSE", "7203:JPX"],
+      ["D05.SI", "D05.SI"],
+    ] as const) {
+      const first = await visit(`?ticker=${link}&tab=financials`);
+      expect(first).toMatchObject({ panes: [{ key, tab: "financials" }], floating: 0 });
+
+      const again = await visit(`?ticker=${link}&tab=chart`, first);
+      expect(again).toMatchObject({ panes: [{ key, tab: "chart" }], floating: 0 });
+    }
+  });
+
+  test("that names nothing leaves the first visit's one pane and says so", async () => {
+    const result = await visit("?ticker=ZZZZ.HK&tab=financials");
+    expect(result).toMatchObject({ panes: [{ key: "ZZZZ.HK" }], floating: 0 });
+    expect(result.notes).toEqual(["Could not open ZZZZ.HK: no quote or listing found."]);
   });
 });
