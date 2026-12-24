@@ -237,11 +237,18 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
         if (manualLotPlan && nextAdoption && changed.length) {
           batch = crypto.randomUUID();
-          memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, state.tickers, changed, batch));
-          if (!isCurrent()) return;
-          discardStopped();
-          if (manualLotPlan.progress) await manualLotPlan.progress.save(batch, 0);
-          while (hasPendingTickerWrites(tickerRepository)) await settleTickerWrites(tickerRepository);
+          try {
+            memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, state.tickers, changed, batch));
+            if (!isCurrent()) return;
+            if (manualLotPlan.progress) await manualLotPlan.progress.save(batch, 0);
+            while (hasPendingTickerWrites(tickerRepository)) await settleTickerWrites(tickerRepository);
+            if (!isCurrent()) return;
+          } catch (error) {
+            // No row was touched, such as when a lot was bought meanwhile: left on record, the next sync would have to
+            // take the edited row for one this pull may have reached.
+            memo.set(rawMemo ?? {});
+            throw error;
+          }
           committedMemo = nextMemo;
         } else {
           memo.set(nextMemo);
