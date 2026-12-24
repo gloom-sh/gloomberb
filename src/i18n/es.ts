@@ -807,6 +807,7 @@ export const es: Record<string, string> = {
   "Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.": "Resultados, fechas ex-dividendo y principales publicaciones de EE. UU. de lo que tienes y sigues, en Google, Apple u Outlook Calendar.",
   "c copy link · Esc close": "c copiar enlace · Esc cerrar",
   "Esc close": "Esc cerrar",
+  "You were signed out. Your lists and layouts are saved.": "Se cerró tu sesión. Tus listas y diseños están guardados.",
   "Your calendar link is kept with your account.": "El enlace del calendario se guarda con tu cuenta.",
   "Creating...": "Creando...",
   "Status": "Estado",

@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
+import type { WorkspaceScreen } from "../layout/research-workspace";
 import { stableStringify } from "../utils/hash";
 import { createListenerSet } from "../utils/listeners";
 import { VERSION } from "../version";
@@ -22,6 +23,8 @@ import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
 import { settleWithin } from "../utils/async-deadline";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
+import type { SessionEndStore } from "./session-end";
+import { isUntouchedBlankWorkspace, signedOutWorkspace } from "./signed-out-workspace";
 import { withExternalConfigChanges, workspaceHost } from "../data/config/store";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
@@ -63,6 +66,10 @@ interface SyncRuntime {
   getSessionIdentity?: () => object | null;
   /** Confirmed Cloud account, null when signed out, or undefined while identity is unresolved. */
   getAccountId?: () => string | null | undefined;
+  /** Remembers how the last session here ended, for the app to say so. */
+  sessionEnds?: Pick<SessionEndStore, "leaving" | "noteEarlierRelease">;
+  /** The window in cells, for the workspace that opens signed out to fit. */
+  getScreen?: () => WorkspaceScreen;
   /** Sources whose quotes and bars never leave this device (`BrokerAdapter.localMarketData`); none when absent. */
   isLocalMarketData?: LocalMarketDataLookup;
   /** Storage has no room for this account's workspace: what is changed in it is gone when the app closes. */
@@ -385,6 +392,8 @@ export class CloudSyncController {
   private async prepareWorkspace(runtime: SyncRuntime, store: AccountWorkspaceStore): Promise<void> {
     const identity = runtime.getSessionIdentity?.();
     let turn: Promise<void> | undefined;
+    let earlierRelease = false;
+    let refilling = false;
     while (this.runtime === runtime && runtime.getSessionIdentity?.() === identity) {
       if (this.workspaceChange) {
         await this.workspaceChange;
@@ -393,18 +402,29 @@ export class CloudSyncController {
       const owner = store.owner();
       const pending = store.pending();
       const incoming = pending ? pending.accountId : runtime.getAccountId?.();
-      if (incoming === undefined || (!pending && (owner === incoming || (owner === undefined && incoming === null)))) return;
+      const signedOut = runtime.getAccountId?.() === null;
+      if (!pending && owner === null && signedOut && runtime.sessionEnds?.noteEarlierRelease()) earlierRelease = true;
+      // An earlier release opened empty panes when it signed out. Ones nobody touched make room for what opens now.
+      const refill = earlierRelease && isUntouchedBlankWorkspace(runtime.getState().config, runtime.getState().tickers);
+      if (incoming === undefined || (!pending && !refill && (owner === incoming || (owner === undefined && incoming === null)))) return;
       // What is saved until its turn comes belongs to the outgoing account, so all of it is read after.
       if (!turn && (turn = workspaceHost().turnToReplaceWorkspace?.())) {
         await turn;
         continue;
       }
+      // Tried once: where storage has no room for it, what is there stays.
+      earlierRelease = false;
+      // Until it settles, what is on screen is nobody's. A switch to nobody found under way may be from an account's workspace.
+      refilling = refill || (refilling && pending !== null);
       this.historyEpoch += 1;
+      if (owner && incoming === null && signedOut) runtime.sessionEnds?.leaving();
       // Whether what is saved may not be the owner's any more: replaced here, or by a page that closed before it finished.
       let replaced = pending !== null;
       const open = async (accountId: string | null) => {
         const archive = accountId === null ? null : store.archive(accountId);
-        const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
+        const { config } = runtime.getState();
+        const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), refilling) : archive;
+        const workspace = await installAccountWorkspace(config, opening, runtime.tickerRepository);
         replaced = true;
         clearSyncedProfileAnalytics();
         runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });

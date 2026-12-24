@@ -1,5 +1,6 @@
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
 import { SyncHistoryUnavailableError, type SyncBaselineStore } from "./types";
+import type { SessionEnd } from "./session-end";
 import { logFailure } from "../utils/log-failure";
 import type { AccountWorkspace, AccountWorkspaceStore, WorkspaceHistory } from "./account-workspace";
 
@@ -43,6 +44,20 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
       // Claiming a legacy workspace in place keeps its existing progress.
       ...(load(WORKSPACE_TRANSITION_KEY) && { [PROGRESS_KEY]: adoptionProgress ?? null }),
     }),
+  };
+}
+
+const SESSION_END_KEY = "session-end";
+
+/** How the last session here ended (session-end.ts), kept beside the workspaces it is about so it goes wherever they do. */
+export function createSessionEndRecords(pluginState: AppPluginStateStorePort) {
+  return {
+    load: () => pluginState.get<SessionEnd>(BASELINE_PLUGIN_ID, SESSION_END_KEY)?.value ?? null,
+    save: (record: SessionEnd | null) => {
+      if (record) pluginState.set(BASELINE_PLUGIN_ID, SESSION_END_KEY, record);
+      else pluginState.delete(BASELINE_PLUGIN_ID, SESSION_END_KEY);
+    },
+    hasArchivedAccount: () => pluginState.keys(BASELINE_PLUGIN_ID).some((key) => key.startsWith(archiveKey(""))),
   };
 }
 

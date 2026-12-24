@@ -1,13 +1,29 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
 import { installTestWebSocket } from "../test-support/cloud-api";
 import { ChatController } from "../plugins/builtin/cloud/chat/controller";
+import { cloudSyncTransport } from "../plugins/builtin/cloud/sync-transport";
 import { performEmailAuth } from "../account/auth-model";
-import { accountSession, registerAccountSession } from "../account/session";
-import type { AppState } from "../core/state/app/state";
+import { accountSession, applyExternalAccountSession, registerAccountSession } from "../account/session";
+import { accountActions, isReturningInstall, setHadAccount } from "../account/had-account";
+import { followSessionEnd, tellSessionEnded } from "../account/session-ended";
+import { requestAuthDialog } from "../account/auth-dialog";
+import { appReducer, createInitialState, type AppAction, type AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
+import { AppPersistence } from "../data/app-persistence";
+import { TickerRepository } from "../data/ticker-repository";
+import { captureConfigSaves } from "../test-support/config-store";
+import { MemoryPluginPersistence } from "../test-support/plugin-persistence";
+import { createTestTicker } from "../test-support/ticker";
+import { defaultWatchlistTickers } from "../tickers/starter-symbols";
+import { createDefaultConfig, type LayoutConfig } from "../types/config";
+import { workspaceConfig } from "./account-workspace";
 import { subscribeToCloudVerification } from "./auth-transition";
+import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { CloudSyncController } from "./controller";
+import { coreCollectionsSyncContributor, coreConfigSyncContributor } from "./core-contributors";
+import { getWorkspaceAccountId } from "./react";
+import { createSessionEndStore } from "./session-end";
 import type { SyncSnapshot, SyncTransport } from "./types";
 
 const accountA: AuthUser = { id: "account-a", username: "account-a", name: "Account A", email: "a@example.invalid", emailVerified: true, image: null, createdAt: "", updatedAt: "" };
@@ -23,6 +39,8 @@ afterEach(() => {
   globalThis.WebSocket = originalWebSocket;
   jest.useRealTimers();
 });
+
+captureConfigSaves();
 
 async function flushSessionWork() {
   for (let index = 0; index < 40; index += 1) await Promise.resolve();
@@ -861,4 +879,448 @@ test.each(["recover", "expired", "device adoption"] as const)("native recovery p
   expect(apiClient.getCurrentUser()?.id ?? null).toBe(outcome === "expired" ? null : outcome === "recover" ? "account-b" : "account-a");
   if (outcome === "expired") expect(apiClient.getVerifiedSessionIdentity()).toBeNull();
   else expect(apiClient.getVerifiedSessionIdentity()).not.toBeNull();
+});
+
+describe("how a session ended", () => {
+  const line = { mode: "login", placement: "session-ended", reason: "You were signed out. Your lists and layouts are saved." };
+  const visitorSymbols = defaultWatchlistTickers("watchlist").map(({ ticker }) => ticker).sort();
+  type Surface = "native" | "browser";
+  const surfaces = ["native", "browser"] as const;
+
+  const drawnChat = (layout: LayoutConfig, channelId: string): LayoutConfig => ({ ...layout, instances: layout.instances.map((pane) => (
+    pane.paneId === "chat" ? { ...pane, title: `#${channelId}`, settings: { ...pane.settings, channelId } } : pane
+  )) });
+
+  /** One install of the app and the server it signs in to. */
+  function install(surface: Surface) {
+    const persistence = new AppPersistence(":memory:");
+    const chatStorage = new MemoryPluginPersistence();
+    const tickerRepository = new TickerRepository(persistence.tickers);
+    const workspaces = createAccountWorkspaceStore(persistence.pluginState);
+    const server = {
+      session: accountA as AuthUser | null,
+      /** Answers in place of the server, whatever is asked. */
+      down: null as ((path: string) => Response | Promise<Response> | null) | null,
+      cloud: new Map<string, { snapshot: SyncSnapshot | null; revision: number }>([
+        ["account-a", { snapshot: null, revision: 0 }],
+        ["account-b", { snapshot: null, revision: 0 }],
+      ]),
+    };
+    let state = createInitialState(createDefaultConfig(":memory:"));
+    let quit = () => {};
+    let work = Promise.resolve();
+    installTestWebSocket();
+    setCloudApiFetchTransport(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      const instead = server.down?.(path);
+      if (instead) return instead;
+      const user = surface === "browser" || new Headers(init?.headers).has("cookie") ? server.session : null;
+      const answer = (body: unknown) => user ? Response.json(body) : Response.json({ message: "Unauthorized" }, { status: 401 });
+      if (path === "/auth/sign-out") { server.session = null; return Response.json({ success: true }); }
+      if (path === "/auth/get-session") return Response.json(user ? { user } : null);
+      if (path === "/account/profile") return answer({ profile: user });
+      if (path === "/chat/state") return answer({ channels: [], channelStates: [], notifications: [], onlineCount: 0 });
+      if (path === "/account" && init?.method === "DELETE") { server.session = null; return answer({ deleted: true }); }
+      if (path !== "/sync/snapshot" || !user) return answer({});
+      const cloud = server.cloud.get(user.id)!;
+      if (init?.method !== "PUT") return Response.json({ ...cloud, updatedAt: null });
+      server.cloud.set(user.id, { snapshot: JSON.parse(String(init.body)).snapshot, revision: cloud.revision + 1 });
+      return Response.json({ revision: cloud.revision + 1, updatedAt: null });
+    });
+    const asked: unknown[] = [];
+    const app = {
+      server, workspaces, asked,
+      ends: () => createSessionEndStore(persistence.pluginState),
+      config: () => state.config,
+      theme: () => state.config.theme,
+      dispatch: (action: AppAction) => { state = appReducer(state, action); },
+      /** Leaves this install as an earlier release did once the session was gone: empty panes, and no word of it. */
+      async leftByEarlierRelease() {
+        const history = { baseline: {}, memos: {} };
+        const workspace = { config: workspaceConfig(state.config), tickers: [...state.tickers.values()], ...history };
+        await workspaces.begin(null, { accountId: "account-a", workspace });
+        await workspaces.finish(null, history);
+        persistence.pluginState.delete("core.sync", "session-end");
+        chatStorage.deleteState("session");
+        server.session = null;
+        await app.empty();
+      },
+      forgetOwner: () => persistence.pluginState.delete("core.sync", "account"),
+      async empty() {
+        for (const symbol of state.tickers.keys()) await tickerRepository.deleteTicker(symbol);
+        const blank = createDefaultConfig(":memory:");
+        // The chat notes the channel it is on once it is drawn.
+        const drawn = drawnChat(blank.layout, "everyone");
+        state = createInitialState({
+          ...blank, portfolios: [], watchlists: [], onboardingComplete: true, layout: drawn,
+          layouts: blank.layouts.map((tab, index) => index === 0 ? { ...tab, layout: drawn } : tab),
+          pluginConfig: { "gloomberb-cloud": { lastChatChannelId: "everyone" } },
+        });
+      },
+      setTheme: (theme: string) => { state = appReducer(state, { type: "SET_THEME", theme }); },
+      symbols: () => [...state.tickers.keys()].sort(),
+      add: async (symbol: string) => {
+        const ticker = createTestTicker(symbol, symbol, { watchlists: ["watchlist"] });
+        await tickerRepository.saveTicker(ticker);
+        state = { ...state, tickers: new Map([...state.tickers, [symbol, ticker]]) };
+      },
+      /** Closes the app and opens it again. `interrupted` closes it once more in the middle of changing workspaces. */
+      async open({ interrupted = false, lostToken = false } = {}) {
+        quit();
+        apiClient.dispose();
+        apiClient.setSessionToken(null);
+        apiClient.setCookieSessionMode(surface === "browser");
+        const controller = new CloudSyncController();
+        const chat = new ChatController({ bindComposerToApiSession: surface === "browser" });
+        const previousOwner = accountSession;
+        registerAccountSession(chat);
+        if (lostToken) chatStorage.deleteState("session");
+        chat.attachPersistence(chatStorage);
+        if (surface === "browser") apiClient.waitForCookieIdentity();
+        const stopFollowing = followSessionEnd(persistence.pluginState, true);
+        const run = (force: boolean) => { work = work.then(() => controller.requestSync({ reason: "session-verified", force })); };
+        controller.setRuntime({
+          getState: () => state, dispatch: (action) => { state = appReducer(state, action); }, tickerRepository,
+          baselineStore: createSyncBaselineStore(persistence.pluginState), sessionEnds: app.ends(),
+          workspaceStore: interrupted ? { ...workspaces, finish: async () => { throw new Error("Closed"); } } : workspaces,
+          getSessionIdentity: () => apiClient.getVerifiedSessionIdentity(), getAccountId: getWorkspaceAccountId,
+          getContributors: () => [coreConfigSyncContributor, coreCollectionsSyncContributor].map((contributor) => ({ pluginId: "core", contributor })),
+          getTransport: () => ({ pluginId: "core", transport: cloudSyncTransport }),
+        });
+        const stopVerification = subscribeToCloudVerification(apiClient, () => run(true),
+          (accountId) => controller.resetAccount(accountId), () => controller.retireSession());
+        const stopUser = apiClient.subscribeCurrentUser(() => { if (apiClient.getCurrentUser() === null) run(false); });
+        quit = () => {
+          quit = () => {};
+          for (const stop of [stopUser, stopVerification, stopFollowing]) stop();
+          controller.clearRuntime();
+          registerAccountSession(previousOwner);
+          chat.dispose();
+        };
+        app.sync = async () => {
+          run(false);
+          // A refused sync has the session asked about after it.
+          for (let turn = 0; turn < 5; turn += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            await app.settle();
+          }
+        };
+        app.check = async () => {
+          const checked = chat.refreshSession().catch(() => {}).then(async () => {
+            run(false);
+            await app.settle();
+          });
+          // A server that never answers leaves the check running.
+          await Promise.race([checked, new Promise((resolve) => setTimeout(resolve, 100))]);
+        };
+        await app.check();
+      },
+      /** Asks the server about the session, as the app does while it is open, and carries out what follows. */
+      check: async () => {},
+      /** The app's own poll of the cloud. */
+      sync: async () => {},
+      settle: async () => { await flushSessionWork(); await work; },
+      /** What the person is shown now. */
+      notice: () => {
+        const before = asked.length;
+        tellSessionEnded(app.ends(), (request) => asked.push(request) > 0, () => false);
+        return asked[before] ?? null;
+      },
+      signIn: async (account: AuthUser) => {
+        server.session = account;
+        if (surface === "browser") await apiClient.getSession();
+        else accountSession.adoptSession(`token-${account.id}`, account);
+        await app.settle();
+      },
+    };
+    cleanups.push(() => { quit(); persistence.close(); setHadAccount(false); });
+    if (surface === "native") chatStorage.setState("session", { sessionToken: "token-account-a", user: accountA });
+    return app;
+  }
+
+  /** An install with account A signed in and its own ticker and theme synced. */
+  async function signedIn(surface: Surface) {
+    const app = install(surface);
+    await app.open();
+    await app.add("KO");
+    app.setTheme("green");
+    await app.check();
+    expect({ owner: app.workspaces.owner(), notice: app.notice(), actions: walls() }).toEqual({ owner: "account-a", notice: null, actions: ["login", "signup"] });
+    return app;
+  }
+  const walls = () => accountActions(isReturningInstall());
+  const pushed = (app: ReturnType<typeof install>, account: string) => {
+    const contributors = app.server.cloud.get(account)!.snapshot?.contributors;
+    return {
+      theme: (contributors?.["core.config"]?.payload as { theme: string }).theme,
+      symbols: (contributors?.["core.collections"]?.payload as { tickers: Array<{ ticker: string }> }).tickers.map(({ ticker }) => ticker),
+    };
+  };
+  const unavailable = (status: number) => () => Response.json({ message: "Unavailable" }, { status });
+
+  describe.each(surfaces)("%s", (surface) => {
+    test.each(["at launch", "found by a session check", "found by a sync"])("by itself, %s: said once, over a visitor's workspace, and everything is back on signing in", async (when) => {
+      const app = await signedIn(surface);
+      const end = async () => {
+        app.server.session = null;
+        await (when === "at launch" ? app.open() : when === "found by a sync" ? app.sync() : app.check());
+        expect(app.workspaces.owner()).toBeNull();
+        expect({ symbols: app.symbols(), theme: app.theme() }).toEqual({ symbols: visitorSymbols, theme: createDefaultConfig("").theme });
+      };
+      await end();
+      expect(app.notice()).toEqual(line);
+      expect(app.notice()).toBeNull();
+      await app.open();
+      expect(app.notice()).toBeNull();
+      expect(walls()).toEqual(["login", "signup"]);
+
+      // Nothing done while signed out reaches the account.
+      await app.add("TSM");
+      await app.signIn(accountA);
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols(), theme: app.theme() }).toEqual({ owner: "account-a", symbols: ["KO"], theme: "green" });
+      expect(pushed(app, "account-a")).toEqual({ symbols: ["KO"], theme: "green" });
+
+      await end();
+      expect(app.notice()).toEqual(line);
+    });
+
+    test("by itself, then another account signs in: neither the first account's workspace nor the visitor's follows", async () => {
+      const app = await signedIn(surface);
+      app.server.session = null;
+      await app.open();
+      await app.add("TSM");
+      await app.signIn(accountB);
+      await app.check();
+      expect(app.workspaces.owner()).toBe("account-b");
+      expect(app.symbols()).toEqual([]);
+      expect(pushed(app, "account-b")).toEqual({ symbols: [], theme: createDefaultConfig("").theme });
+      expect(app.notice()).toBeNull();
+      expect(pushed(app, "account-a")).toEqual({ symbols: ["KO"], theme: "green" });
+    });
+
+    test("by itself, with the app closed in the middle of putting the workspace away: said once it is away", async () => {
+      const app = await signedIn(surface);
+      app.server.session = null;
+      await app.open({ interrupted: true });
+      expect(app.workspaces.pending()).toEqual({ accountId: null });
+      await app.open();
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: null, symbols: visitorSymbols, notice: line });
+      await app.signIn(accountA);
+      expect({ symbols: app.symbols(), theme: app.theme() }).toEqual({ symbols: ["KO"], theme: "green" });
+    });
+
+    const logOuts: Record<string, (app: ReturnType<typeof install>) => Promise<unknown>> = {
+      "Log out": () => apiClient.signOut(),
+      "Log out whose request the server failed": (app) => {
+        app.server.down = (path) => path === "/auth/sign-out" ? unavailable(503)() : null;
+        return expect(apiClient.signOut()).rejects.toThrow();
+      },
+      "Log out made offline": (app) => {
+        app.server.down = () => Promise.reject(new TypeError("Failed to fetch"));
+        return expect(apiClient.signOut()).rejects.toThrow();
+      },
+      "Log out after a deletion the server failed": async (app) => {
+        app.server.down = (path) => path === "/account" ? unavailable(503)() : null;
+        await expect(apiClient.deleteAccount()).rejects.toThrow();
+        await apiClient.signOut();
+      },
+      "Log out after a deletion asked for offline": async (app) => {
+        app.server.down = (path) => path === "/account" ? Promise.reject(new TypeError("Failed to fetch")) : null;
+        await expect(apiClient.deleteAccount()).rejects.toThrow();
+        await apiClient.signOut();
+      },
+      "Log out before the server refused a deletion": async (app) => {
+        const answer = Promise.withResolvers<Response>();
+        app.server.down = (path) => path === "/account" ? answer.promise : null;
+        const refused = apiClient.deleteAccount("wrong").catch((error: Error) => error.message);
+        const loggedOut = apiClient.signOut();
+        answer.resolve(Response.json({ message: "Wrong password" }, { status: 403 }));
+        expect(await refused).toBe("Wrong password");
+        await loggedOut;
+      },
+      "Log out in another window": async () => applyExternalAccountSession(null, null, "log-out"),
+      "Log out in another window that does not say so": async () => applyExternalAccountSession(null, null),
+    };
+    test.each(Object.keys(logOuts))("%s says nothing, and still opens a visitor's workspace with Log in first", async (how) => {
+      const app = await signedIn(surface);
+      await logOuts[how]!(app);
+      await app.settle();
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: null, symbols: visitorSymbols, notice: null });
+      // The server agrees from the next launch on that there is no session.
+      app.server.down = null;
+      app.server.session = null;
+      await app.open();
+      expect({ owner: app.workspaces.owner(), notice: app.notice(), actions: walls() }).toEqual({ owner: null, notice: null, actions: ["login", "signup"] });
+    });
+
+    const deletions: Record<string, (app: ReturnType<typeof install>) => Promise<unknown>> = {
+      "deleted": () => apiClient.deleteAccount(),
+      "deleted in another window": async () => applyExternalAccountSession(null, null, "account-deleted"),
+      "deleted by a request that got no answer": async (app) => {
+        app.server.down = (path) => {
+          if (path === "/account") app.server.session = null;
+          return path === "/account" ? Promise.reject(new TypeError("Failed to fetch")) : null;
+        };
+        await expect(apiClient.deleteAccount()).rejects.toThrow();
+        // Asked again, the server only knows that nobody is signed in.
+        app.server.down = null;
+        await expect(apiClient.deleteAccount()).rejects.toThrow("Unauthorized");
+      },
+      "deleted, as the server says": async (app) => {
+        app.server.down = (path) => path === "/auth/get-session" ? Response.json({ message: "Account deleted" }, { status: 401 }) : null;
+        await app.check();
+      },
+    };
+    test.each(Object.keys(deletions))("an account %s never reads as saved", async (how) => {
+      const app = await signedIn(surface);
+      await deletions[how]!(app);
+      app.server.session = null;
+      for (const next of [app.check, app.open]) {
+        await next();
+        expect({ owner: app.workspaces.owner(), notice: app.notice(), actions: walls() }).toEqual({ owner: null, notice: null, actions: ["signup", "login"] });
+      }
+    });
+
+    test("an account the server would not delete, whose session ends later, is still saved", async () => {
+      const app = await signedIn(surface);
+      app.server.down = (path) => path === "/account" ? Response.json({ message: "Wrong password" }, { status: 403 }) : null;
+      await expect(apiClient.deleteAccount("wrong")).rejects.toThrow("Wrong password");
+      app.server.down = null;
+      app.server.session = null;
+      await app.check();
+      expect(app.notice()).toEqual(line);
+    });
+
+    const outages: Record<string, () => Response | Promise<Response>> = {
+      "500": unavailable(500), "503": unavailable(503), "429": unavailable(429), "403": unavailable(403),
+      "offline": () => Promise.reject(new TypeError("Failed to fetch")),
+      "timeout": () => Promise.reject(new DOMException("The operation timed out.", "TimeoutError")),
+      "no answer yet": () => new Promise<Response>(() => {}),
+    };
+    test.each(Object.keys(outages))("a server that cannot tell (%s) ends nothing, at launch or later", async (what) => {
+      const app = await signedIn(surface);
+      app.server.down = outages[what]!;
+      for (const next of [app.check, app.open, app.check]) {
+        await next();
+        expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: "account-a", symbols: ["KO"], notice: null });
+      }
+      // The answer it gives once it can is taken.
+      app.server.down = null;
+      app.server.session = null;
+      await app.open();
+      expect(app.notice()).toEqual(line);
+    });
+
+    test("signed out before updating: said once, and the empty panes nobody touched are filled", async () => {
+      const app = await signedIn(surface);
+      await app.leftByEarlierRelease();
+      app.dispatch({ type: "SET_CONFIG", config: { ...app.config(), recentTickers: ["KO"] } });
+      await app.open();
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: null, symbols: visitorSymbols, notice: line });
+      const { layouts, watchlists } = app.config();
+      expect({ tabs: layouts.map(({ name }) => name), lists: watchlists.map(({ id }) => id) }).toEqual({ tabs: ["Research", "Monitor", "Macro"], lists: ["watchlist"] });
+      expect({ onboardingComplete: app.config().onboardingComplete, recentTickers: app.config().recentTickers }).toEqual({ onboardingComplete: true, recentTickers: ["KO"] });
+      // Emptied by the person afterwards, it is theirs.
+      await app.empty();
+      await app.open();
+      expect({ symbols: app.symbols(), notice: app.notice() }).toEqual({ symbols: [], notice: null });
+      await app.signIn(accountA);
+      expect({ symbols: app.symbols(), theme: app.theme() }).toEqual({ symbols: ["KO"], theme: "green" });
+    });
+
+    const touches: Record<string, (app: ReturnType<typeof install>) => unknown> = {
+      "a ticker added": (app) => app.add("TSM"),
+      "a list made": (app) => app.dispatch({ type: "SET_CONFIG", config: { ...app.config(), watchlists: [{ id: "mine", name: "Mine" }] } }),
+      "a tab renamed": (app) => app.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Mine" }),
+      "a tab closed": (app) => app.dispatch({ type: "DELETE_LAYOUT", index: 1 }),
+      "a chat opened": (app) => app.dispatch({ type: "UPDATE_LAYOUT", layout: drawnChat(app.config().layout, "macro") }),
+      "a theme chosen": (app) => app.setTheme("green"),
+      "an alert set": (app) => app.dispatch({ type: "SET_CONFIG", config: { ...app.config(), pluginConfig: { ...app.config().pluginConfig, alerts: { rules: [{ id: "one", symbol: "KO" }] } } } }),
+    };
+    test.each(Object.keys(touches))("signed out before updating, with %s since: said once, and the workspace left alone", async (what) => {
+      const app = await signedIn(surface);
+      await app.leftByEarlierRelease();
+      await touches[what]!(app);
+      const before = { config: app.config(), symbols: app.symbols() };
+      await app.open();
+      expect({ config: app.config(), symbols: app.symbols() }).toEqual(before);
+      expect(app.notice()).toEqual(line);
+      await app.open();
+      expect(app.notice()).toBeNull();
+      expect({ config: app.config(), symbols: app.symbols() }).toEqual(before);
+    });
+
+    test("a visitor who never had an account hears nothing, with Sign up free first", async () => {
+      const app = install(surface);
+      app.server.session = null;
+      await app.open({ lostToken: true });
+      await app.check();
+      expect({ owner: app.workspaces.owner(), notice: app.notice(), actions: walls() }).toEqual({ owner: undefined, notice: null, actions: ["signup", "login"] });
+    });
+  });
+
+  test.each(["500", "503", "403", "offline"])("a kept session the server names nobody for is not over while the rest cannot tell (%s)", async (what) => {
+    const app = await signedIn("native");
+    app.server.down = (path) => path === "/auth/get-session" ? Response.json(null)
+      : what === "offline" ? Promise.reject(new TypeError("Failed to fetch")) : unavailable(Number(what))();
+    for (const next of [app.check, app.open]) {
+      await next();
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: "account-a", symbols: ["KO"], notice: null });
+    }
+  });
+
+  test("by itself on an install from before workspaces had an owner: said once, and everything is back on signing in", async () => {
+    const app = await signedIn("native");
+    app.forgetOwner();
+    app.server.session = null;
+    await app.open();
+    expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: null, symbols: visitorSymbols, notice: line });
+    await app.signIn(accountA);
+    expect({ owner: app.workspaces.owner(), symbols: app.symbols() }).toEqual({ owner: "account-a", symbols: ["KO"] });
+  });
+
+  test.each(surfaces)("with no workspace here known to be an account's, only a kept session was one that ended (%s)", (surface) => {
+    apiClient.setCookieSessionMode(surface === "browser");
+    const persistence = new AppPersistence(":memory:");
+    cleanups.push(() => persistence.close());
+    const ends = createSessionEndStore(persistence.pluginState, () => "ended");
+    ends.note();
+    expect({ due: ends.isDue(), hadAccount: ends.hadAccount() }).toEqual(surface === "native" ? { due: true, hadAccount: true } : { due: false, hadAccount: false });
+  });
+
+  test("a saved session that is missing, with no word from the server, is not one that ended", async () => {
+    const app = await signedIn("native");
+    await app.open({ lostToken: true });
+    expect({ owner: app.workspaces.owner(), notice: app.notice(), actions: walls() }).toEqual({ owner: null, notice: null, actions: ["login", "signup"] });
+  });
+
+  test("waits for another dialog to close and for a window that can show it, then opens in one tab only", async () => {
+    const app = await signedIn("browser");
+    app.server.session = null;
+    await app.open();
+    const [first, second] = [app.ends(), app.ends()];
+    const ask = jest.fn(() => true);
+    tellSessionEnded(first, ask, () => true);
+    expect(ask).not.toHaveBeenCalled();
+    // Commands and embedded panes mount nothing that could open it.
+    expect(requestAuthDialog(line as Parameters<typeof requestAuthDialog>[0])).toBe(false);
+    tellSessionEnded(first);
+    expect(second.isDue()).toBe(true);
+    tellSessionEnded(second, ask);
+    tellSessionEnded(first, ask);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  test("any window hears that a session ended, and the main one alone writes it down", async () => {
+    const persistence = new AppPersistence(":memory:");
+    cleanups.push(() => persistence.close());
+    await createAccountWorkspaceStore(persistence.pluginState).finish("account-a", { baseline: {}, memos: {} });
+    const ends = createSessionEndStore(persistence.pluginState);
+    const window = (primary: boolean) => cleanups.push(followSessionEnd(persistence.pluginState, primary));
+    window(false);
+    apiClient.noteSessionOutcome("ended");
+    expect(ends.isDue()).toBe(false);
+    window(true);
+    expect(ends.isDue()).toBe(true);
+  });
 });

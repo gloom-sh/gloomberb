@@ -21,6 +21,7 @@ import { createListenerSet } from "../utils/listeners";
 import { sliceWholeCharacters } from "../utils/untrusted-text";
 import { CloudASKGApi } from "./askg";
 import { CloudAuthApi } from "./auth";
+import type { SessionOutcome } from "./session-outcome";
 import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
 import { ApiRequestError, nullOnNotFound } from "./errors";
@@ -63,6 +64,7 @@ export { ThesisConflictError, ThesisGoalpostError } from "./theses";
 export { TeamRevisionConflictError } from "./views";
 export { yearlyRefusalCode } from "./yearly-plan";
 export type * from "./types";
+export type { SessionOutcome } from "./session-outcome";
 export type {
   CommandSearchChoice,
   CommandSearchOutcome,
@@ -236,6 +238,7 @@ class GloomApiClient {
   private verifiedSessionCredential: string | null = null;
   private socketUnverifiedUser: AuthUser | null = null;
   private sessionTransitions = 0;
+  private sessionOutcome: SessionOutcome | null = null;
   private sessionTransition: Promise<void> | null = null;
   /** Device adoption and external session installs supersede pending email auth. */
   private sessionInstallationGeneration = 0;
@@ -252,12 +255,15 @@ class GloomApiClient {
   private sessionRequest: PendingSessionRequest | null = null;
   private sessionRequestGeneration = 0;
   private readonly currentUserListeners = createListenerSet();
+  private readonly sessionOutcomeListeners = createListenerSet();
   private readonly transport = new CloudApiRequestTransport({ onCredentialChange: () => this.credentialReplaced() });
   private readonly auth: CloudAuthApi = new CloudAuthApi({
     getCurrentUser: () => this.currentUser,
     getSessionToken: () => this.transport.getSessionToken(),
     hasSessionCredential: () => this.transport.hasSessionCredential(),
     isCookieSessionMode: () => this.transport.isCookieSessionMode(),
+    getSessionOutcome: () => this.sessionOutcome,
+    noteSessionOutcome: (outcome) => this.noteSessionOutcome(outcome),
     request: (path, options, canApplySession) => this.request(path, options, canApplySession),
     requireCapturedSession: (message) => this.requireCapturedSession(message),
     setCurrentUser: (user, confirmSession) => this.setCurrentUser(user, confirmSession),
@@ -351,6 +357,7 @@ class GloomApiClient {
     this.sessionInstallationGeneration += 1;
     this.sessionChecked = false;
     this.cookieIdentity = "ready";
+    this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
     this.emitCurrentUserChange();
@@ -406,6 +413,33 @@ class GloomApiClient {
    */
   hasSessionCredential(): boolean {
     return this.transport.hasSessionCredential();
+  }
+
+  /** Whether the browser holds the session, so that only the server can say if there is one. */
+  isCookieSessionMode(): boolean {
+    return this.transport.isCookieSessionMode();
+  }
+
+  /** What the server or the person last said about the session here; null until either has. */
+  getSessionOutcome(): SessionOutcome | null {
+    return this.sessionOutcome;
+  }
+
+  /**
+   * A session the person ended stays ended by them whatever the server answers afterwards, until it confirms an account
+   * again. Said before the credential or user it is about changes, so whoever hears of that change can read why.
+   */
+  noteSessionOutcome(outcome: SessionOutcome): void {
+    const current = this.sessionOutcome;
+    if (outcome === current) return;
+    if (outcome === "ended" && (current === "log-out" || current === "account-deleted")) return;
+    if (outcome === "log-out" && current === "account-deleted") return;
+    this.sessionOutcome = outcome;
+    this.sessionOutcomeListeners.notify();
+  }
+
+  subscribeSessionOutcome(listener: () => void): () => void {
+    return this.sessionOutcomeListeners.subscribe(listener);
   }
 
   /** Notifies when the user or credential changes, including plan and trial entitlement. */
@@ -588,6 +622,9 @@ class GloomApiClient {
     return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
   }
   signOut() {
+    // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
+    if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
+    this.noteSessionOutcome("log-out");
     return this.withSessionTransition((isCurrent) => this.auth.signOut(isCurrent), false);
   }
 
@@ -694,6 +731,7 @@ class GloomApiClient {
     } catch (error) {
       if (!canApply()) return;
       if (error instanceof ApiRequestError && error.status === 401) {
+        this.noteSessionOutcome("ended");
         this.installSessionToken(null);
         return;
       }

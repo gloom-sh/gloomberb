@@ -823,6 +823,7 @@ export const zhTW: Record<string, string> = {
   "Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.": "你持有和關注標的的財報、除息日和美國重要數據，顯示在 Google、Apple 或 Outlook 行事曆中。",
   "c copy link · Esc close": "c 複製連結 · Esc 關閉",
   "Esc close": "Esc 關閉",
+  "You were signed out. Your lists and layouts are saved.": "你的登入已失效。你的清單和版面都已儲存。",
   "Your calendar link is kept with your account.": "行事曆連結儲存在你的帳戶中。",
   "Creating...": "建立中...",
   "Status": "狀態",

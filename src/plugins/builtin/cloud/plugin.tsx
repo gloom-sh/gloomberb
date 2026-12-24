@@ -16,6 +16,7 @@ import { CloudSyncConflictStatusWidget } from "./sync-conflict-widget";
 import { CloudUpgradeStatusWidget } from "./upgrade-status-widget";
 import { CloudVerificationStatusWidget } from "./verification-status-widget";
 import { registerMcpConnectSection } from "./mcp-connect/sections";
+import { cloudSyncTransport } from "./sync-transport";
 import { teamModule } from "./team/module";
 import { TerminalControlSection } from "./terminal-relay/connect-section";
 import { terminalRelayGrants } from "./terminal-relay/grants";
@@ -30,12 +31,7 @@ function createCloudDataModule(): PluginModule {
   return {
     capabilities: createGloomberbCloudCapabilities(createGloomberbCloudProvider()),
     setup(ctx) {
-      ctx.registerSyncTransport({
-        id: "gloomberb-cloud",
-        isAvailable: () => apiClient.getVerifiedSessionIdentity() !== null,
-        pullSnapshot: () => apiClient.getSyncSnapshot(),
-        pushSnapshot: (snapshot, options) => apiClient.putSyncSnapshot(snapshot, options),
-      });
+      ctx.registerSyncTransport(cloudSyncTransport);
     },
     dispose() {
       apiClient.dispose();
