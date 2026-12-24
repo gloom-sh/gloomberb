@@ -8067,6 +8067,141 @@ test("Review later reopens for a new conflicting listing and holds when a scope 
   }
 });
 
+const extraLot = (portfolio: string, shares: number, broker = "manual") => ({ portfolio, broker, shares, avgCost: 10 + shares, currency: "USD" });
+const extraRow = (...lots: Array<ReturnType<typeof extraLot>>) => (
+  createTestTicker("LOT", "LOT", { portfolios: [...new Set(lots.map((lot) => lot.portfolio))], positions: lots })
+);
+const lotsIn = (device: { state: AppState }, portfolio: string) => [...device.state.tickers.values()]
+  .flatMap(({ metadata }) => metadata.positions).filter((lot) => lot.portfolio === portfolio).map(({ shares, broker }) => `${broker} ${shares}`).sort();
+const FLEX_BOOK = "broker:flex-1:demo";
+const withExtraPortfolio = (id: string) => (config: AppState["config"]): AppState["config"] => ({
+  ...config,
+  ...(id === FLEX_BOOK ? { brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }] } : {}),
+  portfolios: [...config.portfolios, {
+    id, name: "Extra", currency: "USD",
+    ...(id === FLEX_BOOK ? { brokerId: "ibkr", brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100 } : {}),
+  }],
+});
+const withoutExtraPortfolio = (id: string) => (config: AppState["config"]): AppState["config"] => ({
+  ...config, brokerInstances: [], portfolios: config.portfolios.filter((portfolio) => portfolio.id !== id),
+});
+
+test.each([
+  { id: "extra", held: false }, { id: "extra", held: true }, { id: FLEX_BOOK, held: false }, { id: FLEX_BOOK, held: true },
+])("a lot bought in a portfolio deleted on another device brings the portfolio back with it ($id, held=$held)", async ({ id, held }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const before = [...(held ? [extraLot(id, 1)] : []), ...(id === FLEX_BOOK ? [extraLot(id, 9, "ibkr")] : []), extraLot("main", 3)];
+    a.configure(withExtraPortfolio(id));
+    await a.setTickers([extraRow(...before)]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    a.configure(withoutExtraPortfolio(id));
+    await a.setTickers([extraRow(extraLot("main", 3))]);
+    await b.setTickers([extraRow(...before, extraLot(id, 2))]);
+    await b.sync();
+    await a.sync();
+    const conflict = a.controller.getManualLotConflict();
+    expect(!!conflict).toBe(held);
+    if (conflict) expect((await a.controller.resolveManualLotConflict(conflict.id, "use-cloud")).ok).toBe(true);
+    await b.sync();
+    await a.sync();
+
+    for (const device of [a, b]) {
+      expect(device.controller.getStatus().phase).toBe("synced");
+      expect(device.state.config.portfolios.find((portfolio) => portfolio.id === id)).toEqual({ id, name: "Extra", currency: "USD" });
+      expect(lotsIn(device, id)).toEqual([...(held ? ["manual 1"] : []), "manual 2"]);
+      expect(lotsIn(device, "main")).toEqual(["manual 3"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["keep-local", "use-cloud"] as const)("a portfolio renamed here and deleted elsewhere is not emptied without asking, also after a stop (%s)", async (choice) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  let stopped: ReturnType<typeof spyOn> | undefined;
+  try {
+    a.configure(withExtraPortfolio("extra"));
+    await a.setTickers([extraRow(extraLot("extra", 1), extraLot("main", 3))]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    a.configure((config) => ({
+      ...config, portfolios: config.portfolios.map((portfolio) => (portfolio.id === "extra" ? { ...portfolio, name: "Renamed" } : portfolio)),
+    }));
+    b.configure(withoutExtraPortfolio("extra"));
+    await b.setTickers([extraRow(extraLot("main", 3))]);
+    await b.sync();
+    await a.sync();
+    expect(a.controller.getManualLotConflict()?.scopes).toMatchObject([{ kind: "removed-portfolio", portfolioId: "extra" }]);
+
+    // The settings reach storage and the holdings do not: the choice is asked for again.
+    stopped = spyOn(coreCollectionsSyncContributor, "apply").mockImplementationOnce(async () => { throw new Error("stopped"); });
+    expect((await a.controller.resolveManualLotConflict(a.controller.getManualLotConflict()!.id, choice)).ok).toBe(false);
+    await a.restart();
+    await a.sync();
+    expect(lotsIn(a, "extra")).toEqual(["manual 1"]);
+    expect((await a.controller.resolveManualLotConflict(a.controller.getManualLotConflict()!.id, choice)).ok).toBe(true);
+    await b.sync();
+    await a.sync();
+
+    for (const device of [a, b]) {
+      expect(device.controller.getStatus().phase).toBe("synced");
+      expect(device.state.config.portfolios.find((portfolio) => portfolio.id === "extra")?.name).toBe("Renamed");
+      expect(lotsIn(device, "extra")).toEqual(choice === "keep-local" ? ["manual 1"] : []);
+    }
+  } finally {
+    stopped?.mockRestore();
+    a.close();
+    b.close();
+  }
+});
+
+test("a broker portfolio another profile carries on keeps its broker, the newer imports and lots entered here", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    a.configure(withExtraPortfolio(FLEX_BOOK));
+    await a.setTickers([extraRow(extraLot(FLEX_BOOK, 1), extraLot(FLEX_BOOK, 9, "ibkr"))]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    // The other device replaces the profile and hands its portfolio to the new one, while a lot is bought here.
+    b.configure((config) => ({
+      ...config,
+      brokerInstances: [{ id: "flex-2", label: "Flex 2", brokerType: "ibkr", config: {} }],
+      portfolios: config.portfolios.map((portfolio) => (portfolio.id === FLEX_BOOK ? { ...portfolio, brokerInstanceId: "flex-2", lastSyncedAt: 200 } : portfolio)),
+    }));
+    await b.setTickers([extraRow(extraLot(FLEX_BOOK, 1), extraLot(FLEX_BOOK, 8, "ibkr"))]);
+    await a.setTickers([extraRow(extraLot(FLEX_BOOK, 1), extraLot(FLEX_BOOK, 2), extraLot(FLEX_BOOK, 9, "ibkr"))]);
+    await b.sync();
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    for (const device of [a, b]) {
+      expect(device.controller.getManualLotConflict()).toBeNull();
+      expect(device.state.config.brokerInstances.map(({ id }) => id)).toEqual(["flex-2"]);
+      expect(device.state.config.portfolios.find((portfolio) => portfolio.id === FLEX_BOOK)).toMatchObject({ brokerId: "ibkr", lastSyncedAt: 200 });
+      expect(lotsIn(device, FLEX_BOOK)).toEqual(["ibkr 8", "manual 1", "manual 2"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
 describe("alert rules and plugin settings between two devices", () => {
   const START = Date.parse("2026-11-20T15:00:00Z");
   const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;

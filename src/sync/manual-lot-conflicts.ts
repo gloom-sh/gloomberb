@@ -6,7 +6,7 @@ import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-s
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 import { fnv1aHashString, stableStringify } from "../utils/hash";
 import { isRecord, recordOrNull } from "../utils/guards";
-import { detachPortfolioFromBroker } from "./broker-instances";
+import { detachPortfolioFromBroker, idsOf } from "./broker-instances";
 import { listsHoldingTickers, mergeConfigPayload } from "./config-merge";
 import { isLocalOnlyPortfolio, localOnlyScope } from "./local-only";
 import { sanitizePosition } from "./sanitize";
@@ -663,6 +663,10 @@ export function evaluateManualLotPreflight({
   // 1. Simulate config merge purely to identify portfolios removed by this pull (broker profile or manual portfolio removal).
   const removingPortfolios = new Map<string, Portfolio>();
   const detachedPortfolios = new Map<string, Portfolio>();
+  // Kept here and no longer listed there: what the pull says of its lots is that deletion, not a sale.
+  const survivingPortfolioIds = new Set<string>();
+  // Deleted here and still listed there: lots bought there since bring it back, or they would be in no portfolio.
+  const deletedPortfolios = new Map<string, Portfolio>();
   if (rawConfigPayload !== undefined) {
     const pushedAt = snapshot.contributors[CORE_CONFIG_ID]?.updatedAt;
     const simulated = mergeConfigPayload(
@@ -681,6 +685,16 @@ export function evaluateManualLotPreflight({
         const kept = remaining.get(portfolio.id);
         if (!kept) removingPortfolios.set(portfolio.id, portfolio);
         else if (portfolio.brokerId && !kept.brokerId) detachedPortfolios.set(portfolio.id, kept);
+      }
+      const listed = recordOrNull(rawConfigPayload)?.portfolios;
+      if (Array.isArray(listed)) {
+        const listedIds = idsOf(listed);
+        for (const id of localPortfoliosById.keys()) if (remaining.has(id) && !listedIds.has(id)) survivingPortfolioIds.add(id);
+        for (const entry of listed) {
+          if (isRecord(entry) && typeof entry.id === "string" && !remaining.has(entry.id) && !localPortfoliosById.has(entry.id)) {
+            deletedPortfolios.set(entry.id, detachPortfolioFromBroker(entry as unknown as Portfolio));
+          }
+        }
       }
     }
   }
@@ -798,10 +812,17 @@ export function evaluateManualLotPreflight({
       const localChanged = !localBase || !sameLots(here, localBase);
       const localLots = restore(there ?? [], here);
       const cloudLots = restore(here, there ?? []);
-      const takeCloud = () => setOverride(ticker, portfolioId, {
-        mode: "pulled", lots: cloudLots, unlinkIfEmpty: !cloudLots.length,
-        recordAdoption: true, adoptionRemote: cloudLots,
-      });
+      const keepUsable = (lots: readonly TickerPosition[]) => {
+        const portfolio = removingPortfolio ? detachPortfolioFromBroker(removingPortfolio) : deletedPortfolios.get(portfolioId);
+        if (portfolio && lots.length) detachedPortfolios.set(portfolioId, portfolio);
+      };
+      const takeCloud = () => {
+        keepUsable(cloudLots);
+        setOverride(ticker, portfolioId, {
+          mode: "pulled", lots: cloudLots, unlinkIfEmpty: !cloudLots.length,
+          recordAdoption: true, adoptionRemote: cloudLots,
+        });
+      };
 
       let kind: ManualLotConflictKind;
       if (removingPortfolio && localLots.length) {
@@ -810,6 +831,9 @@ export function evaluateManualLotPreflight({
           takeCloud();
           continue;
         }
+        kind = "removed-portfolio";
+      } else if (survivingPortfolioIds.has(portfolioId) && !localChanged && localLots.length
+        && there && cloudBase && !sameLots(there, cloudBase)) {
         kind = "removed-portfolio";
       } else if (there === null || (aliasKeysToSkip.has(ticker) && (!here.length || !there.length))) {
         continue;
@@ -885,9 +909,7 @@ export function evaluateManualLotPreflight({
         });
         continue;
       }
-      if (removingPortfolio && result.length) {
-        detachedPortfolios.set(portfolioId, detachPortfolioFromBroker(removingPortfolio));
-      }
+      keepUsable(result);
       setOverride(ticker, portfolioId, {
         mode: "exact", lots: result, unlinkIfEmpty: !result.length,
         receiptSide: picked === "keep-local" ? "local" : picked === "use-cloud" ? "pulled" : "both",
