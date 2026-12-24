@@ -1227,6 +1227,16 @@ describe("how a session ended", () => {
     });
   });
 
+  test.each(["500", "503", "403", "offline"])("a kept session the server names nobody for is not over while the rest cannot tell (%s)", async (what) => {
+    const app = await signedIn("native");
+    app.server.down = (path) => path === "/auth/get-session" ? Response.json(null)
+      : what === "offline" ? Promise.reject(new TypeError("Failed to fetch")) : unavailable(Number(what))();
+    for (const next of [app.check, app.open]) {
+      await next();
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: "account-a", symbols: ["KO"], notice: null });
+    }
+  });
+
   test("a saved session that is missing, with no word from the server, is not one that ended", async () => {
     const app = await signedIn("native");
     await app.open({ lostToken: true });
