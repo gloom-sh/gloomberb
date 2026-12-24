@@ -70,29 +70,27 @@ export class JsonPersistence implements AppPersistencePort {
     return this.pluginStateData.readLatest();
   }
 
+  private withPluginState(entries: PluginStateSetEntry[]): PluginState {
+    const state = { ...this.pluginStateData.readLatest() };
+    for (const { pluginId, key, value, schemaVersion = 1 } of entries) {
+      state[pluginId] = { ...state[pluginId], [key]: { value, schemaVersion, updatedAt: Date.now() } };
+    }
+    return state;
+  }
+
   readonly pluginState = {
+    // Concurrent browser tabs merge plugin state one key at a time.
+    shared: true,
     get: <T>(pluginId: string, key: string, schemaVersion = 1): PluginStateRecord<T> | null => {
       const record = this.readPluginState()[pluginId]?.[key];
       if (!isRecord(record) || record.schemaVersion !== schemaVersion || !("value" in record)) return null;
       return record as unknown as PluginStateRecord<T>;
     },
     set: (pluginId: string, key: string, value: unknown, schemaVersion = 1): void => {
-      const state = this.pluginStateData.readLatest();
-      this.pluginStateData.set({
-        ...state,
-        [pluginId]: {
-          ...state[pluginId],
-          [key]: { value, schemaVersion, updatedAt: Date.now() },
-        },
-      });
+      this.pluginStateData.set(this.withPluginState([{ pluginId, key, value, schemaVersion }]));
     },
-    setManyStrict: (entries: PluginStateSetEntry[]): void => {
-      const state = { ...this.pluginStateData.readLatest() };
-      for (const { pluginId, key, value, schemaVersion = 1 } of entries) {
-        state[pluginId] = { ...state[pluginId], [key]: { value, schemaVersion, updatedAt: Date.now() } };
-      }
-      this.pluginStateData.setStrict(state);
-    },
+    setMany: (entries: PluginStateSetEntry[]): void => this.pluginStateData.set(this.withPluginState(entries)),
+    setManyStrict: (entries: PluginStateSetEntry[]): void => this.pluginStateData.setStrict(this.withPluginState(entries)),
     delete: (pluginId: string, key: string): void => {
       const state = this.pluginStateData.readLatest();
       const plugin = { ...state[pluginId] };

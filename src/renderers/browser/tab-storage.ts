@@ -100,8 +100,15 @@ function keyOf(key: string, { rest, plugins }: SavedKeys): string {
 }
 
 /** The keys of a new set. They say when it was made, for a page load to find what a browser that crashed left of one. */
-function newKeys(): SavedKeys {
-  const rest = `@${Date.now().toString(36)}${crypto.randomUUID().slice(0, 4)}`;
+function newKeys(previous: SavedKeys): SavedKeys {
+  const suffix = crypto.randomUUID().slice(0, 4);
+  let time = Date.now();
+  let rest: string;
+  // Recovery can replace the workspace twice in one millisecond. Reusing the
+  // retained plugin key would hide the sync history stored under its old name.
+  do {
+    rest = `@${(time++).toString(36)}${suffix}`;
+  } while (rest === previous.rest || rest === previous.plugins);
   return { rest, plugins: rest };
 }
 const LEFTOVER_AFTER_MS = 60_000;
@@ -226,7 +233,7 @@ export class TabStorage implements StorageLike {
     const contents = Object.entries({ ...documents, ...Object.fromEntries(this.staged) });
     const plugins = keepsPluginState ? this.readShared(PLUGINS).text : null;
     const before = this.keys;
-    const next = newKeys();
+    const next = newKeys(this.keys);
     try {
       for (const [key, text] of contents) this.storage.setItem(keyOf(key, next), text);
       if (plugins !== null) this.storage.setItem(keyOf(PLUGINS, next), plugins);
@@ -297,7 +304,7 @@ export class TabStorage implements StorageLike {
    */
   keepInMemory(): boolean {
     if (this.stored || this.leaveIfReplaced()) return false;
-    const next = newKeys();
+    const next = newKeys(this.keys);
     const values = new Map([[BROWSER_SAVED_DATA_KEY, next.rest]]);
     for (const key of Object.values(BROWSER_STORAGE_KEYS)) {
       const text = this.getItem(key);

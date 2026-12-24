@@ -4,6 +4,7 @@ import { chatController } from "./chat/controller";
 import { requestAuthDialog } from "../../../account/auth-dialog";
 import { requestDeviceSignInDialog } from "../../../account/device-signin-dialog";
 import { accountFailureText } from "../../../account/failure-text";
+import { cloudSyncController } from "../../../sync/controller";
 
 export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
@@ -79,6 +80,16 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       }
       ctx.notify({ body: "Verification email sent.", type: "success" });
     },
+  });
+
+  ctx.registerCommand({
+    id: "sync-review-conflict",
+    label: "Review Sync Conflict",
+    description: "Sync is paused. Choose which lots to keep.",
+    keywords: ["sync", "conflict", "portfolio", "lot", "review", "cloud"],
+    category: "config",
+    hidden: () => cloudSyncController.getManualLotConflict() === null,
+    execute: () => cloudSyncController.reopenManualLotConflict(),
   });
 
   ctx.registerCommand({

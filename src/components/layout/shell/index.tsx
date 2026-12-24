@@ -74,6 +74,7 @@ import { McpConnectDialogHost } from "../../../plugins/builtin/cloud/mcp-connect
 import { ManageNewsFeedsDialogHost } from "../../../plugins/builtin/markets/news/wire/manage-feeds-dialog";
 import { BrokerSignInDialogHost } from "../../../brokers/signed-in/sign-in-dialog";
 import { FeedbackDialogHost } from "../../feedback-dialog";
+import { ManualLotConflictDialogHost } from "../../sync-conflict-dialog";
 import { FormModalHost } from "../../form-modal";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { DataProvider } from "../../../types/data-provider";
@@ -933,6 +934,7 @@ export function Shell({
       <McpConnectDialogHost />
       <ManageNewsFeedsDialogHost />
       <FeedbackDialogHost />
+      <ManualLotConflictDialogHost />
       {dataProvider && tickerRepository && (
         <FormModalHost dataProvider={dataProvider} pluginRegistry={pluginRegistry} tickerRepository={tickerRepository} />
       )}

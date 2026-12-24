@@ -241,12 +241,14 @@ export async function initializeAppState({
   });
 
   let tickers = await measurePerfAsync("startup.load-tickers", () => tickerRepository.loadAllTickers());
-  startupLog.info("tickers loaded", { count: tickers.length });
+  // Rows that are stored and could not be read. Nothing is filled in or merged around them as if they were not there.
+  const unread = Object.keys((await tickerRepository.storedTickers?.())?.unread ?? {});
+  startupLog.info("tickers loaded", { count: tickers.length, unread: unread.length });
 
   // A collection's rows under a vendor's suffixed key (GARAN.IS) merge into their listing's row (GARAN:BIST).
   // The moved targets are written before the rows, so a stop in between strands none on an emptied key.
   try {
-    const merged = await mergeSavedSuffixedListings(tickers, config, {
+    const merged = unread.length > 0 ? null : await mergeSavedSuffixedListings(tickers, config, {
       config: saveConfigImmediately,
       tickers: async (rows) => {
         for (const row of rows) await tickerRepository.saveTicker(row);
@@ -265,7 +267,7 @@ export async function initializeAppState({
   }
 
   // A ticker that left a list some other way than its own remove leaves the list's groups too.
-  const ungrouped = withoutStaleWatchlistSymbols(config, tickers);
+  const ungrouped = unread.length > 0 ? config : withoutStaleWatchlistSymbols(config, tickers);
   if (ungrouped !== config) {
     config = ungrouped;
     dispatch({ type: "SET_CONFIG", config });
@@ -276,7 +278,7 @@ export async function initializeAppState({
 
   // Seed default watchlist tickers on first run. An account's workspace with nothing in it yet has no list for them.
   const defaultWatchlistId = config.watchlists[0]?.id;
-  if (tickers.length === 0 && defaultWatchlistId) {
+  if (tickers.length === 0 && unread.length === 0 && defaultWatchlistId) {
     const seeded = defaultWatchlistTickers(defaultWatchlistId);
     await measurePerfAsync("startup.seed-default-tickers", async () => {
       for (const metadata of seeded) await tickerRepository.createTicker(metadata);

@@ -11,7 +11,7 @@ import { createDefaultConfig, createPaneInstance, type AppConfig, type LayoutCon
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
-import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
+import { createAccountWorkspaceStore, createSyncBaselineStore, forgetSyncedRows } from "../../sync/baseline";
 import { createSessionEndStore, type SessionEndStore } from "../../sync/session-end";
 import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
@@ -131,6 +131,12 @@ class Tab {
     this.state = createInitialState(await this.store.loadConfig(BROWSER_DATA_DIR));
     this.watch();
   }
+  /** Reads the saved listings into the app, as its services and startup do (app-services.ts). */
+  async loadRows() {
+    if (!this.tickers.hasStoredRows()) forgetSyncedRows(this.persistence.pluginState);
+    const rows = await this.tickers.loadAllTickers();
+    this.dispatch({ type: "SET_TICKERS", tickers: new Map(rows.map((row) => [row.metadata.ticker, row])) });
+  }
   /** The app takes other tabs' changes in while the workspace it holds is the account's (app.tsx). */
   private watch() {
     this.stopWatching();
@@ -198,6 +204,15 @@ class Tab {
     }
     return {
       hooks, baselineStore, controller,
+      resolve: async (choice: "keep-local" | "use-cloud") => {
+        setConfigStoreHost(this.store);
+        try {
+          const conflict = controller.getManualLotConflict()!;
+          return await controller.resolveManualLotConflict(conflict.id, choice);
+        } finally {
+          setConfigStoreHost(null);
+        }
+      },
       poll: async () => {
         setConfigStoreHost(this.store);
         try {
@@ -457,9 +472,11 @@ describe("two tabs of one browser", () => {
     first.edit(watchlist("theirs"));
     await first.save();
     await first.switchTo(account);
-    await first.tickers.saveTicker(createTestTicker("AAPL"));
+    const held = createTestTicker("AAPL");
+    await first.tickers.saveTicker(held);
     const second = await browser.open();
     await second.tickers.loadAllTickers();
+    for (const tab of [first, second]) tab.dispatch({ type: "UPDATE_TICKER", ticker: held });
     return { browser, first, second };
   }
   const symbols = async (tab: Tab) => (await tab.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort();
@@ -601,6 +618,15 @@ describe("two tabs of one browser", () => {
       expect(saved.layouts.map(tab => tab.name)).toContain("Sibling");
     }
     await a.poll();
+    if (edit) {
+      // Both devices changed the accepted one-share lot while its acknowledgement was in flight.
+      expect(a.controller.getManualLotConflict()?.scopes).toMatchObject([{
+        kind: "concurrent-edit", localLots: [{ shares: 3 }], cloudLots: [{ shares: 2 }],
+      }]);
+      expect((await a.resolve("keep-local")).ok).toBe(true);
+    } else {
+      expect(a.controller.getManualLotConflict()).toBeNull();
+    }
     await c.poll();
     for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(edit ? 3 : 2);
   });
@@ -681,6 +707,12 @@ describe("two tabs of one browser", () => {
       b.hooks.pause = undefined;
       browser.refuses = key => write === "refused" && key === BROWSER_STORAGE_KEYS.config;
       await a.poll();
+      if (holdings) {
+        expect(a.controller.getManualLotConflict()?.scopes).toMatchObject([{
+          kind: "untracked-diverged", localLots: [{ shares: 1 }], cloudLots: [{ shares: 2 }],
+        }]);
+        await a.resolve("use-cloud");
+      }
       await flushPendingPersistence();
       browser.refuses = () => false;
     };
@@ -696,7 +728,12 @@ describe("two tabs of one browser", () => {
   });
 
   test.each(["refused", "saved"] as const)("overlapping first polls keep the account's holding (write %s)", async write => {
-    const { second, peer, c } = await overlappingFirstPolls(write, true);
+    const { second, peer, b, c } = await overlappingFirstPolls(write, true);
+    // This page still has its own untracked lot. The other page's decision cannot discard it.
+    expect(b.controller.getManualLotConflict()?.scopes).toMatchObject([{
+      kind: "untracked-diverged", localLots: [{ shares: 1 }], cloudLots: [{ shares: 2 }],
+    }]);
+    expect((await b.resolve("use-cloud")).ok).toBe(true);
     await c.poll();
     for (const page of [peer, second]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(2);
   });
@@ -1137,8 +1174,221 @@ describe("two tabs of one browser", () => {
     }
   });
 
+  test("interleaved pulls preserve each tab's acknowledged rows across a reload", async () => {
+    const { browser, first, second } = await signedIn("a");
+    const cursor = (tab: Tab) => createSyncBaselineStore(tab.persistence.pluginState).adoptionProgress!;
+    const a = cursor(first);
+    const b = cursor(second);
+    await a.save("first", 0);
+    await b.save("second", 0);
+    const release = browser.hold(0);
+    await b.save("second", 1);
+    await a.save("first", 2);
+    release();
+    for (const tab of [first, second, await browser.open()]) {
+      expect(cursor(tab).load("first")).toBe(2);
+      expect(cursor(tab).load("second")).toBe(1);
+    }
+  });
+
+  test.each(["saved", "rolled back"])("a switch preserves an acknowledged lot edited back during an interrupted multi-row pull (%s)", async outcome => {
+    const { browser, first } = await signedIn("a");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    peer.edit(portfolio("Manual"));
+    const row = (symbol: string, shares: number) => createTestTicker(symbol, symbol, {
+      portfolios: ["Manual"], positions: [lot("Manual", shares)],
+    });
+    const remote = peer.connect(cloud, true);
+    const local = first.connect(cloud, true);
+    const update = async (shares: number) => {
+      for (const symbol of ["AAPL", "MSFT"]) peer.dispatch({ type: "UPDATE_TICKER", ticker: row(symbol, shares) });
+      await remote.poll();
+    };
+    await update(1);
+    await local.poll();
+    await update(2);
+    const save = first.tickers.saveTicker.bind(first.tickers);
+    const interrupted = spyOn(first.tickers, "saveTicker").mockImplementation(ticker => {
+      if (ticker.metadata.ticker === "MSFT") return Promise.reject(new Error("interrupted"));
+      return save(ticker);
+    });
+    await local.poll();
+    interrupted.mockRestore();
+    expect(local.controller.getStatus().phase).toBe("error");
+    expect(first.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(2);
+    const edited = row("AAPL", 1);
+    await first.tickers.saveTicker(edited);
+    first.dispatch({ type: "UPDATE_TICKER", ticker: edited });
+    if (outcome === "rolled back") {
+      // Fail the ownership commit after replacement. The old account must
+      // return to disk before the incoming one continues in memory.
+      const { pluginState } = first.persistence;
+      const write = pluginState.setManyStrict;
+      spyOn(pluginState, "setManyStrict").mockImplementationOnce(write).mockImplementationOnce(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      });
+    }
+    await first.switchTo("b");
+    expect(first.owner).toBe("b");
+    expect(first.storage.isInMemory).toBe(outcome === "rolled back");
+    await createSyncBaselineStore(first.persistence.pluginState).adoptionProgress!.save("another batch", 0);
+    const back = await reopened(browser, "a");
+    back.dispatch({ type: "SET_TICKERS", tickers: new Map((await back.tickers.loadAllTickers()).map(row => [row.metadata.ticker, row])) });
+    const resumed = back.connect(cloud, true);
+    await resumed.poll();
+    expect(resumed.controller.getStatus().phase).toBe("synced");
+    await remote.poll();
+    for (const page of [back, peer]) {
+      expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(1);
+      expect(page.state.tickers.get("MSFT")?.metadata.positions[0]?.shares).toBe(2);
+    }
+  });
+
+  test("pulls that stop again and again leave no record of their rows", async () => {
+    const browser = new Browser();
+    const page = await browser.open();
+    const peer = await new Browser().open();
+    peer.edit(portfolio("Manual"));
+    const cloud = createSharedCloud();
+    const remote = peer.connect(cloud, true);
+    const local = page.connect(cloud, true);
+    const update = async (shares: number) => {
+      for (const symbol of ["AAPL", "MSFT"]) {
+        peer.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { portfolios: ["Manual"], positions: [lot("Manual", shares)] }) });
+      }
+      await remote.poll();
+    };
+    const records = () => new Set([...browser.values.values()].join().match(/adoption-progress:[\w-]+/g)).size;
+    await update(1);
+    await local.poll();
+    const save = page.tickers.saveTicker.bind(page.tickers);
+    const stops = spyOn(page.tickers, "saveTicker").mockImplementation((ticker) => (
+      ticker.metadata.ticker === "MSFT" ? Promise.reject(new Error("interrupted")) : save(ticker)
+    ));
+    for (const shares of [2, 3, 4]) {
+      await update(shares);
+      await local.poll();
+      expect(local.controller.getStatus().phase).toBe("error");
+      expect(records()).toBe(0);
+    }
+    stops.mockRestore();
+    await local.poll();
+    expect(local.controller.getStatus().phase).toBe("synced");
+    expect(records()).toBe(0);
+    for (const symbol of ["AAPL", "MSFT"]) expect(page.state.tickers.get(symbol)?.metadata.positions[0]?.shares).toBe(4);
+  });
+
+  test.each([
+    ["one that cannot be read", (saved: Record<string, unknown>) => JSON.stringify({ ...saved, AAPL: 5 })],
+    ["a document that cannot be read", () => "{"],
+    ["a document that is gone", () => null],
+    ["one there was no room for", null],
+  ])("a saved listing missing from the page is no sale: %s", async (kind, damage) => {
+    const browser = new Browser();
+    const page = await browser.open();
+    const peer = await new Browser().open();
+    peer.edit(portfolio("Manual"));
+    const cloud = createSharedCloud();
+    const remote = peer.connect(cloud, true);
+    const buy = async (...shares: number[]) => {
+      peer.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "AAPL", { portfolios: ["Manual"], positions: shares.map((count) => lot("Manual", count)) }) });
+      await remote.poll();
+    };
+    const held = (tab: Tab) => tab.state.tickers.get("AAPL")?.metadata.positions.map(({ shares }) => shares);
+    peer.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker("MSFT", "MSFT", { portfolios: ["Manual"] }) });
+    await buy(1);
+    if (!damage) browser.refuses = (key) => key === BROWSER_STORAGE_KEYS.tickers;
+    const before = page.connect(cloud, true);
+    await before.poll();
+    expect(held(page)).toEqual([1]);
+    before.controller.clearRuntime();
+    browser.closeAll();
+    browser.refuses = () => false;
+    const document = damage?.(JSON.parse(browser.values.get(BROWSER_STORAGE_KEYS.tickers)!)) ?? null;
+    if (document === null) browser.values.delete(BROWSER_STORAGE_KEYS.tickers);
+    else browser.values.set(BROWSER_STORAGE_KEYS.tickers, document);
+
+    const reopened = await browser.open();
+    await reopened.loadRows();
+    expect(held(reopened)).toBeUndefined();
+    reopened.edit(watchlist("New"));
+    const local = reopened.connect(cloud, true);
+    await local.poll();
+    await buy(1, 2);
+    expect(held(peer)).toEqual([1, 2]);
+    expect(ids(peer.config.watchlists)).toContain("New");
+    await local.poll();
+    expect(local.controller.getStatus().phase).toBe("synced");
+    // A row that can still be put right waits for that; the others are taken from the cloud.
+    const row = JSON.parse(browser.values.get(BROWSER_STORAGE_KEYS.tickers)!).AAPL;
+    if (kind === "one that cannot be read") expect([held(reopened), row]).toEqual([undefined, 5]);
+    else expect([held(reopened), row.positions.length]).toEqual([[1, 2], 2]);
+    expect(reopened.state.tickers.has("MSFT")).toBe(true);
+  });
+
+  test("data cleared while a tab is open deletes none of its listings", async () => {
+    const browser = new Browser();
+    const page = await browser.open();
+    await page.tickers.saveTicker(createTestTicker("AAPL"));
+    browser.values.clear();
+    expect(page.tickers.takeRowsDeletedElsewhere()).toEqual([]);
+    await page.tickers.saveTicker(createTestTicker("MSFT"));
+    expect((await page.tickers.storedTickers()).unread).toEqual({});
+  });
+
+  /** `tab` buys a lot in a new listing and syncs it; `sell` sells it on another device. */
+  async function boughtAndSynced(tab: Tab, other?: Tab) {
+    const cloud = createSharedCloud();
+    const theirs = other?.connect(cloud, true);
+    const peer = await new Browser().open();
+    const remote = peer.connect(cloud, true);
+    const row = (...positions: TickerPosition[]) => createTestTicker("LOT", "LOT", { portfolios: ["Manual"], positions });
+    const bought = row(lot("Manual", 7));
+    tab.edit(portfolio("Manual"));
+    await tab.save();
+    const local = tab.connect(cloud, true);
+    await local.poll();
+    await theirs?.poll();
+    tab.dispatch({ type: "UPDATE_TICKER", ticker: bought });
+    await tab.tickers.saveTicker(bought);
+    await local.poll();
+    // Its look at the listings comes after its look at the cloud.
+    await theirs?.poll();
+    expect(other?.state.tickers.has("LOT")).not.toBe(true);
+    for (const { controller } of theirs ? [local, theirs] : [local]) controller.clearRuntime();
+    return {
+      sell: async () => {
+        await remote.poll();
+        expect(peer.state.tickers.get("LOT")?.metadata.positions).toHaveLength(1);
+        peer.dispatch({ type: "UPDATE_TICKER", ticker: row() });
+        await remote.poll();
+      },
+      expectSold: async (device: Tab) => {
+        await device.loadRows();
+        const sync = device.connect(cloud, true);
+        await sync.poll();
+        await remote.poll();
+        expect(sync.controller.getStatus().phase).toBe("synced");
+        expect(sync.controller.getManualLotConflict()).toBeNull();
+        for (const { state } of [device, peer]) expect(state.tickers.get("LOT")?.metadata.positions ?? []).toEqual([]);
+      },
+    };
+  }
+
+  test("a lot another tab bought and synced, sold elsewhere before this tab read it, stays sold", async () => {
+    const browser = new Browser();
+    const first = await browser.open();
+    const second = await browser.open();
+    const { sell, expectSold } = await boughtAndSynced(second, first);
+    browser.closeAll();
+    await sell();
+    await expectSold(await browser.open());
+  });
+
   test("what is saved while a hidden tab waits for its turn to switch goes with the old account", async () => {
     const { browser, first, second } = await signedIn("a");
+    const { sell, expectSold } = await boughtAndSynced(second);
     const page = globalThis.document;
     globalThis.document = { hidden: true } as Document;
     try {
@@ -1157,7 +1407,23 @@ describe("two tabs of one browser", () => {
     expect({ owner: fresh.owner, lists: ids(fresh.config.watchlists), symbols: await symbols(fresh) }).toEqual({ owner: "b", lists: [], symbols: [] });
     await fresh.switchTo("a");
     expect(ids(fresh.config.watchlists)).toEqual(expect.arrayContaining(["theirs", "own", "theirs too"]));
-    expect(await symbols(fresh)).toEqual(["AAPL", "MSFT"]);
+    expect(await symbols(fresh)).toEqual(["AAPL", "LOT", "MSFT"]);
+    // The switching tab never read that listing: its history comes back with it all the same.
+    await sell();
+    await expectSold(fresh);
+  });
+
+  test("a listing nobody can read is kept aside as another account's workspace takes its place", async () => {
+    const { browser } = await signedIn("a");
+    browser.closeAll();
+    const key = [...browser.values.keys()].find((name) => name.startsWith(BROWSER_STORAGE_KEYS.tickers))!;
+    browser.values.set(key, JSON.stringify({ ...JSON.parse(browser.values.get(key)!), AAPL: { positions: 5 } }));
+    const page = await browser.open();
+    for (const account of ["b", "a"]) {
+      await page.switchTo(account);
+      expect(await symbols(page)).toEqual([]);
+      expect(page.persistence.pluginState.get("core.sync", "unreadable-listings")?.value).toEqual({ AAPL: ['{"positions":5}'] });
+    }
   });
 
   test("what an older release deletes or resets stays gone", async () => {
@@ -1243,6 +1509,27 @@ describe("two tabs of one browser", () => {
   const bob = { blocked: false, owner: "b", lists: ["b0"], symbols: ["BOB"], saved: 200_000 };
   /** Signed out, a new visitor's workspace. */
   const visitor = { owner: null, lists: ["watchlist"], symbols: defaultWatchlistTickers("watchlist").map(({ ticker }) => ticker).sort() };
+
+  test("an in-place switch cannot reuse the key that still holds another account's sync history", async () => {
+    spyOn(Date, "now").mockReturnValue(Date.now());
+    const { browser, documents } = await wellFilled();
+    const tab = await reopened(browser, "a");
+    browser.quota = browser.used + documents;
+    browser.closesAfter = 7;
+    await tab.switchTo("b");
+    browser.closesAfter = Infinity;
+    const [current, plugins] = browser.values.get(BROWSER_SAVED_DATA_KEY)!.split(" ");
+    expect(current).not.toBe(plugins);
+    // Reopening first completes the interrupted switch, then signs out.
+    // Two replacements in the same millisecond can draw the same four characters.
+    const uuid = crypto.randomUUID();
+    const random = spyOn(crypto, "randomUUID").mockReturnValue((plugins!.slice(-4) + uuid.slice(4)) as typeof uuid);
+    const signedOut = await reopened(browser, null);
+    random.mockRestore();
+    expect(signedOut.owner).toBeNull();
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+    expect(await seen(await reopened(browser, "b"))).toEqual(bob);
+  });
 
   test("an account switch or reset has room where the same documents rewritten in place have", async () => {
     const { browser, documents } = await wellFilled();

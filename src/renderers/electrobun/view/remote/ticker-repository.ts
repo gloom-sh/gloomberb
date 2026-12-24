@@ -1,7 +1,7 @@
 import type { TickerMetadata, TickerRecord } from "../../../../types/ticker";
 import { backendRequest } from "../backend-rpc";
 import { checkListingTarget, type ListingState } from "../../../../tickers/collection-ownership";
-import { listingEditConflict, readTickerSnapshot, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
+import { listingEditConflict, readTickerSnapshot, runTickerWrite, type StoredTickerKeys, type TickerSaveExpectation } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
   async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
@@ -20,6 +20,10 @@ export class RemoteTickerRepository {
   /** The rows another program deleted that the backend held, for this window to drop from what it shows. */
   takeRowsDeletedElsewhere(): Promise<string[]> {
     return backendRequest("ticker.takeDeletedElsewhere");
+  }
+
+  storedTickers(): Promise<StoredTickerKeys> {
+    return backendRequest("ticker.stored");
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {

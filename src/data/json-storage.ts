@@ -72,6 +72,22 @@ export class SafeJsonStorage<T> {
     return this.value;
   }
 
+  /** Whether storage holds a document that can be read. */
+  isStored(): boolean {
+    try {
+      const raw = this.storage?.getItem(this.key) ?? null;
+      return raw !== null && this.parse(raw) !== null;
+    } catch {
+      // Intentional ignore: reading its value logs why.
+      return false;
+    }
+  }
+
+  /** Storage has refused the last write: the value is in memory alone. */
+  get isUnsaved(): boolean {
+    return this.unsaved;
+  }
+
   private parse(raw: string | null): T {
     if (raw === null) return this.fallback;
     const parsed: unknown = JSON.parse(raw);

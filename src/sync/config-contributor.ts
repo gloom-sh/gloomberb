@@ -4,12 +4,13 @@ import { persistTickerCleanup } from "../state/ticker-cleanup";
 import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
+import type { Portfolio } from "../types/ticker";
 import { isRecord, recordOrNull } from "../utils/guards";
 import type { SyncAttempt, SyncContributor, SyncSnapshot } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
-import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
+import { collectCoreConfigPayload, listsHoldingTickers, mergeConfigPayload, valuesEqual } from "./config-merge";
 import { collectWatchlistOrders, WATCHLIST_ORDERS } from "./sanitize";
 import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
 import {
@@ -27,6 +28,22 @@ import {
 export const log = debugLog.createLogger("sync");
 
 export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
+
+/** Keeps broker portfolios detached into stable manual portfolios when the user chose to keep their manual lots. */
+function withDetachedPortfolios(config: AppConfig, detached: ReadonlyMap<string, Portfolio>): AppConfig {
+  if (detached.size === 0) return config;
+  const seen = new Set<string>();
+  const portfolios = config.portfolios.map((portfolio) => {
+    const replacement = detached.get(portfolio.id);
+    if (!replacement) return portfolio;
+    seen.add(portfolio.id);
+    return replacement;
+  });
+  for (const [id, portfolio] of detached) {
+    if (!seen.has(id)) portfolios.push(portfolio);
+  }
+  return { ...config, portfolios };
+}
 
 // A partial sync carries the cloud's tabs through unchanged and leaves the
 // layout baseline at its last successful save. Other fields sync as usual.
@@ -121,22 +138,28 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (edit) memo.set(edit);
   },
   apply: async (payload, {
-    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo,
+    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo, manualLotPlan,
   }) => {
     payload = withCarriedOrders(payload, snapshot);
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
-    // Only a device that never synced asks which of its lists hold something.
-    const filedIn = isRecord(baselinePayload) ? undefined : new Set([...state.tickers.values()].flatMap(({ metadata }) => (
-      [...metadata.watchlists, ...metadata.portfolios, ...metadata.positions.map(({ portfolio }) => portfolio)]
-    )));
-    const merge = (config: AppConfig) => mergeConfigPayload(
-      config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config), filedIn,
-    );
+    const detachedPortfolios = manualLotPlan?.detachedPortfolios;
+    const filedIn = listsHoldingTickers(state.tickers.values(), baselinePayload, attempt?.unread);
+    const letGo = manualLotPlan?.removedPortfolioIds;
+    const merge = (config: AppConfig) => {
+      const merged = mergeConfigPayload(
+        config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config), filedIn,
+      );
+      const kept = merged && detachedPortfolios?.size ? withDetachedPortfolios(merged, detachedPortfolios) : merged;
+      return kept && letGo?.size ? { ...kept, portfolios: kept.portfolios.filter(({ id }) => !letGo.has(id)) } : kept;
+    };
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
     let syncedPayload = recordOrNull(baselinePayload);
-    const removed = removedBrokerHoldings(state.config, nextConfig);
+    const removed = removedBrokerHoldings(state.config, nextConfig, {
+      detachedPortfolioIds: detachedPortfolios?.size ? new Set(detachedPortfolios.keys()) : undefined,
+      extraRemovedPortfolioIds: letGo,
+    });
     const saveLayout = layoutContext.merged && (nextConfig.layouts !== state.config.layouts
       || layoutIntent(layoutContext.merged.wire) !== layoutIntent(baselinePayload));
     if (removed) {
@@ -145,7 +168,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => getState().tickers,
-        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed),
+        transform: (ticker) => (attempt?.unread?.has(ticker.metadata.ticker) ? ticker : withoutRemovedBrokerHoldings(ticker, removed)),
         publish: (symbol, ticker) => {
           const tickers = new Map(getState().tickers);
           if (ticker) tickers.set(symbol, ticker);
@@ -174,14 +197,18 @@ export const coreConfigSyncContributor: SyncContributor = {
           brokerInstances: merged.brokerInstances.filter((instance) => !removed.instanceIds.has(instance.id)),
           portfolios: merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
         };
-        if (saveLayout) savedRemoval = await saveForSync(nextConfig, attempt);
+        if (detachedPortfolios?.size) nextConfig = withDetachedPortfolios(nextConfig, detachedPortfolios);
+        // Defer a failed layout save only if no portfolio removal or detachment depends on it.
+        const changesPortfolios = removed.portfolioIds.size > 0 || removed.detachedPortfolioIds.size > 0;
+        if (saveLayout && !changesPortfolios) savedRemoval = await saveForSync(nextConfig, attempt);
         else {
-          await saveConfigImmediately(nextConfig);
+          await saveConfigImmediately(nextConfig, { requirePersistence: changesPortfolios });
           savedRemoval = true;
         }
-        if (!isCurrent()) return;
+        // Re-enter cleanup through its guarded catch if an edit arrived during the config save.
         if (getState().config !== source || getState().tickers !== cleaned
           || hasPendingTickerWrites(tickerRepository)) continue;
+        if (!isCurrent()) return;
         break;
       }
     } else if (saveLayout || !valuesEqual(nextConfig, state.config)) {

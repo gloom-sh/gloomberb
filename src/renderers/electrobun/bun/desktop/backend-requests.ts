@@ -71,6 +71,8 @@ export async function handleDesktopBackendRequest(
       return backend.requireServices().tickerRepository.changesElsewhere?.() ?? null;
     case "ticker.takeDeletedElsewhere":
       return backend.requireServices().tickerRepository.takeRowsDeletedElsewhere?.() ?? [];
+    case "ticker.stored":
+      return await backend.requireServices().tickerRepository.storedTickers?.() ?? { symbols: [], unread: {} };
     case "ticker.load":
       return backend.requireServices().tickerRepository.loadTicker(request.payload.symbol);
     case "ticker.save":

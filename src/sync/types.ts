@@ -2,6 +2,8 @@ import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { LocalMarketDataLookup } from "./local-only";
+import type { ManualLotApplyPlan } from "./manual-lot-conflicts";
+import type { UnreadRows } from "./unread-rows";
 
 export const SYNC_SNAPSHOT_SCHEMA_VERSION = 1;
 
@@ -39,6 +41,7 @@ export interface SyncAttempt {
     baselinePayload?: unknown;
   };
   savedConfig?: AppState["config"];
+  unread?: UnreadRows;
 }
 
 interface SyncCollectContext {
@@ -76,6 +79,8 @@ interface SyncApplyContext {
   dispatch: Dispatch<AppAction>;
   tickerRepository: AppTickerRepositoryPort;
   memo?: SyncContributorMemo;
+  /** Scoped manual-lot merge/resolution plan computed by controller preflight before applying contributors. */
+  manualLotPlan?: ManualLotApplyPlan;
 }
 
 interface SyncCommitBaselineContext {
@@ -83,6 +88,11 @@ interface SyncCommitBaselineContext {
   previousBaselinePayload: unknown;
   /** This contributor's device-local memo at the time the pushed snapshot was assembled, or null if absent. */
   memo: unknown;
+  attempt?: SyncAttempt;
+  /** The baseline in storage, which another tab or program on this profile may have saved since this one read it. */
+  storedBaselinePayload?: unknown;
+  /** The cloud revision `payload` was found to match; absent when the cloud has just accepted it. */
+  matchedRevision?: number | null;
 }
 
 interface SyncCommitBaselineResult {
@@ -177,14 +187,27 @@ export interface SyncSettings {
 
 /** Durable record of the payloads this device last pushed to the cloud. */
 export interface SyncBaselineStore {
+  /** Stable writer identity for hosts without browser storage. */
+  loadClientId?(): string | null;
+  saveClientId?(id: string): void;
   /** Account that owns this merge history; absent on stores written before account tracking. */
   loadAccountId?(): string | null;
   saveAccountId?(accountId: string): void;
   load(): Record<string, unknown> | null;
   save(payloads: Record<string, unknown>): void;
+  /** Both in one write: memos describe one baseline, and beside another they say nothing. */
+  saveWithMemos?(payloads: Record<string, unknown>, memos: Record<string, unknown>): void;
   /** Contributor memos by contributor id; see `SyncContributorMemo`. */
   loadMemos?(): Record<string, unknown> | null;
   saveMemos?(memos: Record<string, unknown>): void;
+  /** Resolves once the memos are on disk, where a save may be held back a moment. */
+  flushMemos?(): void | Promise<void>;
+  /** A small cursor so acknowledging a row does not rewrite the entire collections memo. */
+  adoptionProgress?: {
+    load(batch: string): number;
+    save(batch: string, count: number): void | Promise<void>;
+    discard?(batch: string): void;
+  };
 }
 
 export interface RegisteredSyncContributor {

@@ -1,7 +1,7 @@
 import { normalizeStoredBaseCurrency } from "../utils/base-currency";
 import { stableStringify } from "../utils/hash";
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
-import type { Portfolio, Watchlist } from "../types/ticker";
+import type { Portfolio, TickerRecord, Watchlist } from "../types/ticker";
 import {
   addLegacyBuiltinDisabledPluginAliases,
   addLegacyBuiltinPluginOwnerAliases,
@@ -26,6 +26,7 @@ import {
   type LayoutMergeContext,
 } from "./layout-merge";
 import { mergePluginConfig, PLUGIN_CONFIG_MERGED_BY_KEY } from "./plugin-config-merge";
+import type { UnreadRows } from "./unread-rows";
 import {
   collectWatchlistOrders,
   PORTFOLIOS_CARRY_OTHER_CASH,
@@ -100,6 +101,14 @@ function asLoaded(key: string, value: unknown): unknown {
     : value;
 }
 
+/** The lists and portfolios tickers are filed in, which only a device that never synced asks. `unread` rows may be in any. */
+export function listsHoldingTickers(tickers: Iterable<TickerRecord>, lastSyncedPayload: unknown, unread?: UnreadRows): Pick<ReadonlySet<string>, "has"> | undefined {
+  if (isRecord(lastSyncedPayload)) return undefined;
+  return unread?.size ? { has: () => true } : new Set([...tickers].flatMap(({ metadata }) => (
+    [...metadata.watchlists, ...metadata.portfolios, ...metadata.positions.map(({ portfolio }) => portfolio)]
+  )));
+}
+
 export function mergeConfigPayload(
   config: AppConfig,
   payload: unknown,
@@ -108,7 +117,7 @@ export function mergeConfigPayload(
   layoutContext: LayoutMergeContext = {},
   scope: LocalOnlyScope | null = null,
   /** The lists and portfolios tickers are filed in here, for a device that never synced. */
-  filedIn: ReadonlySet<string> = new Set(),
+  filedIn: Pick<ReadonlySet<string>, "has"> = new Set(),
 ): AppConfig | null {
   if (!isRecord(payload)) return null;
   if (scope) {

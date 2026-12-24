@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import {
   appReducer,
@@ -5,6 +6,7 @@ import {
   type AppAction,
   type AppState,
 } from "../core/state/app/state";
+import { runTickerWrite } from "../data/ticker-writes";
 import { BROWSER_STORAGE_KEYS } from "../data/json-storage";
 import { resolveInitialAppConfig } from "../app/app-bootstrap-state";
 import { buildDesk, DESKS } from "../layout/desks";
@@ -6469,6 +6471,8 @@ test.each([
     const baselineStore: SyncBaselineStore = mode === "fault-after-baseline-write"
       ? {
         ...baseStore,
+        // A store that can only write them one after the other.
+        saveWithMemos: undefined,
         save: (payloads) => {
           baseStore.save(payloads);
           baselineWriteCount += 1;
@@ -6947,6 +6951,1343 @@ test("same-controller accepted baseline digest matches persisted SQLite JSON acr
   }
 });
 
+/** Minimal two-device harness for manual-lot conflict, adoption checkpoint, and resolution tests. */
+function createManualLotSyncHarness() {
+  let cloudSnapshot: SyncSnapshot | null = null;
+  let revision = 0;
+  let rejected = 0;
+
+  const makeDevice = (name: string, options?: {
+    accountId?: () => string | null | undefined;
+    sessionIdentity?: () => object | null;
+    useWorkspaceStore?: boolean;
+  }) => {
+    const dbPath = createTempDbPath(`sync-manual-lot-${name}`);
+    let persistence = new AppPersistence(dbPath);
+    let state = createInitialState(createDefaultConfig(":memory:"));
+    let controller = new CloudSyncController();
+    let afterSave: ((row: TickerRecord) => Promise<void>) | undefined;
+    let beforeSave: ((row: TickerRecord) => Promise<void>) | undefined;
+    let beforeDelete: ((symbol: string) => Promise<void>) | undefined;
+    let afterPush: (() => void) | undefined;
+    let beforePush: (() => Promise<void>) | undefined;
+    let beforePull: (() => Promise<void>) | undefined;
+    let onRejected: (() => void) | undefined;
+
+    // Reserve on the client before yielding to a hook, like the desktop RPC repository.
+    // The backing SQLite repository owns a separate queue. After-save edits may use the same symbol.
+    const openRepository = () => {
+      const storage = new TickerRepository(persistence.tickers);
+      const client = {
+        loadAllTickers: storage.loadAllTickers.bind(storage),
+        loadTicker: storage.loadTicker.bind(storage),
+        storedTickers: () => storage.storedTickers(),
+        createTicker: storage.createTicker.bind(storage),
+        async saveTicker(row: TickerRecord): Promise<void> {
+          await runTickerWrite(client, row.metadata.ticker, async () => {
+            await beforeSave?.(row);
+            await storage.saveTicker(row);
+          });
+          const hook = afterSave;
+          afterSave = undefined;
+          await hook?.(row);
+        },
+        deleteTicker(symbol: string): Promise<void> {
+          return runTickerWrite(client, symbol, async () => {
+            await beforeDelete?.(symbol);
+            await storage.deleteTicker(symbol);
+          });
+        },
+      };
+      return client;
+    };
+    let repository = openRepository();
+    const connect = () => {
+      const transport: SyncTransport = {
+        id: "test-cloud",
+        isAvailable: () => true,
+        pullSnapshot: async () => {
+          const hook = beforePull;
+          beforePull = undefined;
+          await hook?.();
+          return {
+            snapshot: cloudSnapshot ? structuredClone(cloudSnapshot) : null,
+            revision: cloudSnapshot ? revision : null,
+            updatedAt: cloudSnapshot?.createdAt ?? null,
+          };
+        },
+        pushSnapshot: async (proposal, pushOpts) => {
+          const hook = beforePush;
+          beforePush = undefined;
+          await hook?.();
+          if (pushOpts?.baseRevision !== revision) {
+            rejected += 1;
+            onRejected?.();
+            throw new SyncRevisionConflictError();
+          }
+          cloudSnapshot = structuredClone(proposal);
+          revision++;
+          const stored = afterPush;
+          afterPush = undefined;
+          stored?.();
+          return { revision, updatedAt: proposal.createdAt };
+        },
+      };
+      const contributors = [coreConfigSyncContributor, coreCollectionsSyncContributor].map((contributor) => ({
+        pluginId: "core",
+        contributor,
+      }));
+      controller.setRuntime({
+        getState: () => state,
+        dispatch: (action) => { state = appReducer(state, action); },
+        tickerRepository: repository,
+        getContributors: () => contributors,
+        getTransport: () => ({ pluginId: "test", transport }),
+        baselineStore: createSyncBaselineStore(persistence.pluginState),
+        ...(options?.useWorkspaceStore ? { workspaceStore: createAccountWorkspaceStore(persistence.pluginState) } : {}),
+        ...(options?.accountId ? { getAccountId: options.accountId } : {}),
+        ...(options?.sessionIdentity ? { getSessionIdentity: options.sessionIdentity } : {}),
+      });
+    };
+    connect();
+
+    return {
+      get state() { return state; },
+      get controller() { return controller; },
+      setAfterSave(fn: ((row: TickerRecord) => Promise<void>) | undefined) { afterSave = fn; },
+      setBeforeSave(fn: ((row: TickerRecord) => Promise<void>) | undefined) { beforeSave = fn; },
+      setBeforeDelete(fn: ((symbol: string) => Promise<void>) | undefined) { beforeDelete = fn; },
+      setAfterPush(fn: () => void) { afterPush = fn; },
+      setBeforePush(fn: (() => Promise<void>) | undefined) { beforePush = fn; },
+      setBeforePull(fn: (() => Promise<void>) | undefined) { beforePull = fn; },
+      setOnRejected(fn: (() => void) | undefined) { onRejected = fn; },
+      configure(update: (config: AppState["config"]) => AppState["config"]) {
+        state = appReducer(state, { type: "SET_CONFIG", config: update(state.config) });
+      },
+      async saveRow(record: TickerRecord) {
+        const copy = structuredClone(record);
+        await repository.saveTicker(copy);
+        const next = new Map(state.tickers);
+        next.set(copy.metadata.ticker, copy);
+        state = appReducer(state, { type: "SET_TICKERS", tickers: next });
+      },
+      async setTickers(records: readonly TickerRecord[]) {
+        const next = new Map(records.map((record) => [record.metadata.ticker, structuredClone(record)]));
+        for (const symbol of state.tickers.keys()) {
+          if (!next.has(symbol)) await repository.deleteTicker(symbol);
+        }
+        for (const row of next.values()) await repository.saveTicker(row);
+        state = appReducer(state, { type: "SET_TICKERS", tickers: next });
+      },
+      sync: () => controller.requestSync({ reason: "test" }),
+      async restart() {
+        const savedConfig = structuredClone({ ...normalizeConfigForSave(state.config) });
+        controller.clearRuntime();
+        persistence.close();
+        persistence = new AppPersistence(dbPath);
+        repository = openRepository();
+        state = createInitialState(normalizeLoadedConfig(savedConfig, ":memory:").config);
+        state = {
+          ...state,
+          tickers: new Map((await repository.loadAllTickers()).map((row) => [row.metadata.ticker, row])),
+        };
+        controller = new CloudSyncController();
+        connect();
+      },
+      async diskTickers() {
+        return new TickerRepository(persistence.tickers).loadAllTickers();
+      },
+      /** Writes a stored row as text, or reads it. */
+      storedRow(symbol: string, text?: string): string | undefined {
+        const db = new Database(dbPath);
+        try {
+          if (text !== undefined) db.query("UPDATE tickers SET metadata = ? WHERE symbol = ?").run(text, symbol);
+          return db.query<{ metadata: string }, [string]>("SELECT metadata FROM tickers WHERE symbol = ?").get(symbol)?.metadata;
+        } finally {
+          db.close();
+        }
+      },
+      forgetMemos() { createSyncBaselineStore(persistence.pluginState).saveMemos!({}); },
+      setAside: () => persistence.pluginState.get("core.sync", "unreadable-listings")?.value,
+      /** The next `count` writes that have to be on disk at once are refused, as while another program holds the database. */
+      refuseStrictWrites(count: number) {
+        const { pluginState } = persistence;
+        const save = pluginState.setManyStrict.bind(pluginState);
+        pluginState.setManyStrict = (entries) => {
+          if (count-- > 0) throw new Error("database is locked");
+          save(entries);
+        };
+      },
+      /** The app is killed before the write of its sync history after the next `count`. */
+      stopAtHistoryWrite(count: number) {
+        const { pluginState } = persistence;
+        const setMany = pluginState.setMany.bind(pluginState);
+        pluginState.setMany = (...entries) => {
+          if (count-- <= 0) {
+            controller.clearRuntime();
+            throw new Error("stopped");
+          }
+          setMany(...entries);
+        };
+      },
+      /** The app opened with nothing in it: reading its rows failed at startup. */
+      dropView() { state = { ...state, tickers: new Map() }; },
+      async showStoredRows() {
+        const rows = await repository.loadAllTickers();
+        state = appReducer(state, { type: "SET_TICKERS", tickers: new Map(rows.map((row) => [row.metadata.ticker, row])) });
+      },
+      close() {
+        controller.clearRuntime();
+        persistence.close();
+      },
+    };
+  };
+
+  return {
+    makeDevice,
+    get revision() { return revision; },
+    get rejected() { return rejected; },
+    get snapshot() { return cloudSnapshot; },
+  };
+}
+
+test("manual-lot sync converges one-sided reordered edits and complete-snapshot omissions silently", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const lot1 = { portfolio: "main", broker: "manual", shares: 20, avgCost: 19, currency: "USD" };
+    const lot2 = { portfolio: "main", broker: "manual", shares: 5, avgCost: 19, currency: "USD" };
+    const edited1 = { ...lot1, shares: 70 };
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot1, lot2] })]);
+    await a.sync();
+    await b.sync();
+
+    // Locally reordering identical lots must not overwrite a peer edit.
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot2, lot1] })]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [edited1, lot2] })]);
+    await b.sync();
+    await a.sync();
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares).sort((x, y) => x - y)).toEqual([5, 70]);
+
+    // Complete snapshot omitting a sold row deletes the unchanged local manual lot across view and SQLite.
+    await b.setTickers([]);
+    await b.sync();
+    await a.sync();
+    await b.sync();
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    expect(a.state.tickers.get("LOT")?.metadata.positions ?? []).toEqual([]);
+    expect((await a.diskTickers()).flatMap((row) => row.metadata.positions)).toEqual([]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["keep-local", "use-cloud", "keep-both"] as const)("concurrent manual-lot edits pause safely and converge idempotently on %s", async (choice) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const shared = { portfolio: "main", broker: "manual", shares: 20, avgCost: 19, currency: "USD" };
+    const buyA = {
+      portfolio: "main", broker: "manual", shares: 4, avgCost: 98, currency: "USD",
+      priceBasis: "percent-of-par" as const, costFxRate: 1.1, costFxCurrency: "EUR", costFxSource: "manual" as const,
+    };
+    const buyB = {
+      portfolio: "main", broker: "manual", shares: 9, avgCost: 99, currency: "USD",
+      priceBasis: "percent-of-par" as const, costFxRate: 1.15, costFxCurrency: "EUR",
+      costFxSource: "close" as const, costFxDate: "2026-03-04",
+    };
+    const growthLot = { portfolio: "growth", broker: "manual", shares: 15, avgCost: 30, currency: "USD" };
+    const withGrowth = (config: AppState["config"]) => ({
+      ...config,
+      portfolios: [...config.portfolios, { id: "growth", name: "Growth", currency: "USD" }],
+    });
+    a.configure(withGrowth);
+    b.configure(withGrowth);
+    await a.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main", "growth"], positions: [shared, growthLot] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main", "growth"], positions: [shared, buyA, growthLot] })]);
+    await b.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main", "growth"], positions: [shared, buyB, growthLot] })]);
+    await b.sync();
+    const revBefore = env.revision;
+    await a.sync();
+
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict).not.toBeNull();
+    expect(a.controller.getStatus().phase).toBe("conflict");
+    expect(conflict!.scopes).toHaveLength(1);
+    expect(conflict!.scopes[0]).toMatchObject({ portfolioId: "main", ticker: "NOTE" });
+    const preview = conflict!.scopes[0]!.resultLots[choice]!;
+    expect(preview).toBeDefined();
+    expect(env.revision).toBe(revBefore);
+
+    // Dismiss and re-poll: inputs and cloud remain untouched; reopen restores prompt.
+    a.controller.dismissManualLotConflict(conflict!.id);
+    await a.sync();
+    await a.controller.flush();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
+    expect(env.revision).toBe(revBefore);
+    a.controller.reopenManualLotConflict();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(false);
+
+    const res = await a.controller.resolveManualLotConflict(conflict!.id, choice);
+    expect(res).toEqual({ ok: true, status: "applied" });
+    await b.sync();
+    const settledRev = env.revision;
+    await a.sync();
+    await b.sync();
+    expect(env.revision).toBe(settledRev);
+
+    const expectedMain = choice === "keep-local" ? [4, 20] : choice === "use-cloud" ? [9, 20] : [4, 9, 20];
+    for (const dev of [a, b]) {
+      const lots = dev.state.tickers.get("NOTE")!.metadata.positions;
+      const mainLots = lots.filter((lot) => lot.portfolio === "main");
+      expect(mainLots.map((lot) => lot.shares).sort((x, y) => x - y)).toEqual(expectedMain);
+      expect(mainLots).toEqual(preview);
+      expect(lots.filter((lot) => lot.portfolio === "growth").map((lot) => lot.shares)).toEqual([15]);
+      if (choice === "keep-local" || choice === "keep-both") {
+        expect(mainLots.find((lot) => lot.shares === 4)).toMatchObject({ priceBasis: "percent-of-par", costFxSource: "manual" });
+      }
+      if (choice === "use-cloud" || choice === "keep-both") {
+        expect(mainLots.find((lot) => lot.shares === 9)).toMatchObject({
+          priceBasis: "percent-of-par", costFxSource: "close", costFxDate: "2026-03-04",
+        });
+      }
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each([
+  { sanitized: false, choice: "keep-local" as const },
+  { sanitized: false, choice: "use-cloud" as const },
+  { sanitized: true, choice: "keep-local" as const },
+  { sanitized: true, choice: "use-cloud" as const },
+])("remote broker profile removal preserves unsynced manual lot until resolved (sanitized=$sanitized, choice=$choice)", async ({ sanitized, choice }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  const brokerBook = "broker:flex-1:demo";
+  try {
+    const withBroker = (config: AppState["config"]) => ({
+      ...config,
+      brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }],
+      portfolios: [...config.portfolios, {
+        id: brokerBook, name: "Flex Demo", currency: "USD", brokerId: "ibkr",
+        brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100,
+      }],
+    });
+    const sharedLot = { portfolio: "main", broker: "manual", shares: 10, avgCost: 20, currency: "USD" };
+    const importedLot = { portfolio: brokerBook, broker: "ibkr", shares: 103, brokerInstanceId: "flex-1" };
+    const owner = sanitized ? b : a;
+    owner.configure(withBroker);
+    await owner.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main", brokerBook], positions: [sharedLot, importedLot] })]);
+    await owner.sync();
+    await (sanitized ? a : b).sync();
+
+    const manualPurchase = { portfolio: brokerBook, broker: "manual", shares: 6, avgCost: 19, currency: "USD" };
+    const { brokerInstanceId: _stripped, ...wireImport } = importedLot;
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main", brokerBook], positions: [sharedLot, sanitized ? wireImport : importedLot] }),
+      createTestTicker("MANUAL", "MANUAL", { portfolios: [brokerBook], positions: [manualPurchase] }),
+    ]);
+
+    b.configure((config) => ({
+      ...config,
+      brokerInstances: [],
+      portfolios: config.portfolios.filter((portfolio) => portfolio.id !== brokerBook),
+    }));
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [sharedLot] })]);
+    await b.sync();
+    await a.sync();
+
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict).not.toBeNull();
+    expect(conflict!.scopes[0]).toMatchObject({ kind: "removed-portfolio", portfolioId: brokerBook, ticker: "MANUAL" });
+    expect(a.state.config.brokerInstances).toHaveLength(1);
+    expect(a.state.tickers.get("MANUAL")?.metadata.positions).toHaveLength(1);
+
+    const resolved = await a.controller.resolveManualLotConflict(conflict!.id, choice);
+    expect(resolved).toEqual({ ok: true, status: "applied" });
+    await b.sync();
+    await a.sync();
+    await b.sync();
+
+    for (const dev of [a, b]) {
+      expect(dev.state.config.brokerInstances).toEqual([]);
+      const portfolio = dev.state.config.portfolios.find((entry) => entry.id === brokerBook);
+      const hasImports = [...dev.state.tickers.values()].some((row) =>
+        row.metadata.positions.some((lot) => lot.broker !== "manual"),
+      );
+      expect(hasImports).toBe(false);
+      if (choice === "keep-local") {
+        expect(portfolio).toBeDefined();
+        expect(portfolio?.brokerId).toBeUndefined();
+        expect(portfolio?.brokerInstanceId).toBeUndefined();
+        expect(dev.state.tickers.get("MANUAL")?.metadata.positions.map((lot) => lot.shares)).toEqual([6]);
+      } else {
+        expect(portfolio).toBeUndefined();
+        expect(dev.state.tickers.get("MANUAL")?.metadata.positions ?? []).toEqual([]);
+      }
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["none", "save", "restart"] as const)("rejected CAS push tracks immutable adoption checkpoint across late edits (%s)", async (late) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const initial = { portfolio: "main", broker: "manual", shares: 30, avgCost: 19, currency: "USD" };
+    const peer1 = { ...initial, shares: 60 };
+    const peer2 = { ...initial, shares: 80 };
+    const other = { portfolio: "main", broker: "manual", shares: 7, avgCost: 19, currency: "USD" };
+    const lateLocal = { ...initial, shares: late === "save" ? 30 : 100 };
+
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [initial] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [initial] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+    ]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [peer1] })]);
+    await b.sync();
+
+    if (late === "save") {
+      a.setAfterSave(async () => {
+        await a.setTickers([
+          createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lateLocal] }),
+          createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+        ]);
+      });
+    }
+    a.setBeforePush(async () => {
+      await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [peer2] })]);
+      await b.sync();
+      if (late === "restart") {
+        await a.setTickers([
+          createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lateLocal] }),
+          createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+        ]);
+      }
+    });
+    if (late === "restart") a.setOnRejected(() => a.controller.clearRuntime());
+
+    await a.sync();
+    expect(env.rejected).toBe(1);
+
+    if (late === "none") {
+      await b.sync();
+      expect(a.controller.getManualLotConflict()).toBeNull();
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([80]);
+      expect(a.state.tickers.get("OTHER")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+      expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([80]);
+      expect(b.state.tickers.get("OTHER")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+    } else {
+      if (late === "restart") {
+        await a.restart();
+        await a.sync();
+      }
+      const conflict = a.controller.getManualLotConflict();
+      expect(conflict).not.toBeNull();
+      expect(conflict!.scopes).toHaveLength(1);
+      expect(conflict!.scopes[0]).toMatchObject({ ticker: "LOT", portfolioId: "main" });
+      const res = await a.controller.resolveManualLotConflict(conflict!.id, "keep-local");
+      expect(res).toEqual({ ok: true, status: "applied" });
+      await b.sync();
+      expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([lateLocal.shares]);
+      expect(b.state.tickers.get("OTHER")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("stale manual-lot conflict choices are rejected after local edits, newer cloud revisions, or account switches", async () => {
+  const env = createManualLotSyncHarness();
+  let currentAccount: string | null = "acct-1";
+  let session: object | null = { id: "s1" };
+  const a = env.makeDevice("a", {
+    accountId: () => currentAccount,
+    sessionIdentity: () => session,
+    useWorkspaceStore: true,
+  });
+  const b = env.makeDevice("b");
+  try {
+    const base = { portfolio: "main", broker: "manual", shares: 10, avgCost: 19, currency: "USD" };
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [base] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 12 }] })]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 14 }] })]);
+    await b.sync();
+    await a.sync();
+
+    const conflict1 = a.controller.getManualLotConflict()!;
+    expect(conflict1).not.toBeNull();
+
+    // 1. Stale after local edit.
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 16 }] })]);
+    const staleLocal = await a.controller.resolveManualLotConflict(conflict1.id, "use-cloud");
+    expect(staleLocal.ok).toBe(false);
+    if (!staleLocal.ok) expect(staleLocal.reason).toBe("stale");
+    expect(a.state.tickers.get("LOT")?.metadata.positions[0]?.shares).toBe(16);
+
+    const conflict2 = a.controller.getManualLotConflict()!;
+    expect(conflict2.id).not.toBe(conflict1.id);
+
+    // 2. Stale after newer cloud revision.
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 18 }] })]);
+    await b.sync();
+    const revBefore = env.revision;
+    const staleRemote = await a.controller.resolveManualLotConflict(conflict2.id, "keep-local");
+    expect(staleRemote.ok).toBe(false);
+    if (!staleRemote.ok) expect(staleRemote.reason).toBe("stale");
+    expect(env.revision).toBe(revBefore);
+
+    const conflict3 = a.controller.getManualLotConflict()!;
+    expect(conflict3.remoteRevision).toBe(revBefore);
+
+    // 3. Stale after account switch (even before resetAccount is called, live account mismatch blocks writes).
+    a.controller.dismissManualLotConflict(conflict3.id);
+    currentAccount = "acct-2";
+    session = { id: "s2" };
+    const staleAccount = await a.controller.resolveManualLotConflict(conflict3.id, "keep-local");
+    expect(staleAccount.ok).toBe(false);
+    if (!staleAccount.ok) expect(staleAccount.reason).toBe("account-changed");
+    expect(a.controller.getStatus().phase).not.toBe("conflict");
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    expect(env.revision).toBe(revBefore);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("failed ticker write during pull never rolls back or deletes peer edits after restart (agreed, fresh, and partial multi-row)", async () => {
+  // Case A: agreed [4], peer pushes [9], saveTicker fails before persisting [9], immediate restart.
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    try {
+      const lot4 = { portfolio: "main", broker: "manual", shares: 4, avgCost: 19, currency: "USD" };
+      const lot9 = { ...lot4, shares: 9 };
+      await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot4] })]);
+      await a.sync();
+      await b.sync();
+
+      await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot9] })]);
+      await b.sync();
+
+      a.setBeforeSave(async (row) => {
+        if (row.metadata.ticker === "LOT") throw new Error("disk write failed");
+      });
+      await a.sync();
+      expect(a.controller.getStatus().phase).toBe("error");
+
+      // Immediate restart before any retry: SQLite still holds [4], cloud holds [9].
+      a.setBeforeSave(undefined);
+      await a.restart();
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([4]);
+      await a.sync();
+      await b.sync();
+      expect(a.controller.getManualLotConflict()).toBeNull();
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([9]);
+      expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([9]);
+    } finally {
+      a.close();
+      b.close();
+    }
+  }
+
+  // Case B: fresh receiver with no row fails saveTicker on first pull [9], restarts -> must NOT delete cloud [9].
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    try {
+      const lot9 = { portfolio: "main", broker: "manual", shares: 9, avgCost: 19, currency: "USD" };
+      await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot9] })]);
+      await b.sync();
+
+      a.setBeforeSave(async (row) => {
+        if (row.metadata.ticker === "LOT") throw new Error("disk write failed");
+      });
+      await a.sync();
+      expect(a.controller.getStatus().phase).toBe("error");
+
+      a.setBeforeSave(undefined);
+      await a.restart();
+      expect(a.state.tickers.size).toBe(0);
+      await a.sync();
+      await b.sync();
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([9]);
+      expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([9]);
+    } finally {
+      a.close();
+      b.close();
+    }
+  }
+
+  // Case C: partial multi-row save (LOT1 saved, LOT2 fails) + restart must adopt LOT2 instead of rolling LOT2 back.
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    try {
+      const base = (shares: number) => ({ portfolio: "main", broker: "manual", shares, avgCost: 19, currency: "USD" });
+      await a.setTickers([
+        createTestTicker("LOT1", "LOT1", { portfolios: ["main"], positions: [base(4)] }),
+        createTestTicker("LOT2", "LOT2", { portfolios: ["main"], positions: [base(10)] }),
+      ]);
+      await a.sync();
+      await b.sync();
+
+      await b.setTickers([
+        createTestTicker("LOT1", "LOT1", { portfolios: ["main"], positions: [base(9)] }),
+        createTestTicker("LOT2", "LOT2", { portfolios: ["main"], positions: [base(20)] }),
+      ]);
+      await b.sync();
+
+      a.setBeforeSave(async (row) => {
+        if (row.metadata.ticker === "LOT2") throw new Error("disk write failed on second row");
+      });
+      await a.sync();
+      expect(a.controller.getStatus().phase).toBe("error");
+
+      a.setBeforeSave(undefined);
+      await a.restart();
+      expect(a.state.tickers.get("LOT1")?.metadata.positions.map((lot) => lot.shares)).toEqual([9]);
+      expect(a.state.tickers.get("LOT2")?.metadata.positions.map((lot) => lot.shares)).toEqual([10]);
+      await a.sync();
+      await b.sync();
+      expect(a.state.tickers.get("LOT1")?.metadata.positions.map((lot) => lot.shares)).toEqual([9]);
+      expect(a.state.tickers.get("LOT2")?.metadata.positions.map((lot) => lot.shares)).toEqual([20]);
+      expect(b.state.tickers.get("LOT2")?.metadata.positions.map((lot) => lot.shares)).toEqual([20]);
+    } finally {
+      a.close();
+      b.close();
+    }
+  }
+});
+
+test("intervening local purchase during config cleanup is never erased by a stale preflight plan", async () => {
+  // Case A: local buys LOT [2] while config cleanup removes an unrelated broker profile; peer changed LOT [4]->[9].
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    const brokerBook = "broker:flex-1:demo";
+    try {
+      const withBroker = (config: AppState["config"]) => ({
+        ...config,
+        brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }],
+        portfolios: [...config.portfolios, {
+          id: brokerBook, name: "Flex Demo", currency: "USD", brokerId: "ibkr",
+          brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100,
+        }],
+      });
+      const lot4 = { portfolio: "main", broker: "manual", shares: 4, avgCost: 19, currency: "USD" };
+      const lot2 = { portfolio: "main", broker: "manual", shares: 2, avgCost: 19, currency: "USD" };
+      const lot9 = { portfolio: "main", broker: "manual", shares: 9, avgCost: 19, currency: "USD" };
+      const imp = { portfolio: brokerBook, broker: "ibkr", shares: 50, brokerInstanceId: "flex-1" };
+      a.configure(withBroker);
+      await a.setTickers([
+        createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot4] }),
+        createTestTicker("IMP", "IMP", { portfolios: [brokerBook], positions: [imp] }),
+      ]);
+      await a.sync();
+      await b.sync();
+
+      // B removes broker profile and edits LOT [4]->[9].
+      b.configure((config) => ({
+        ...config,
+        brokerInstances: [],
+        portfolios: config.portfolios.filter((entry) => entry.id !== brokerBook),
+      }));
+      await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot9] })]);
+      await b.sync();
+
+      // During config cleanup's deleteTicker(IMP), user buys LOT [2] locally -> LOT becomes [4, 2].
+      let injected = false;
+      a.setBeforeDelete(async (symbol) => {
+        if (symbol !== "IMP" || injected) return;
+        injected = true;
+        await a.saveRow(createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot4, lot2] }));
+      });
+
+      await a.sync();
+      // LOT [4, 2] vs cloud [9] is a real conflict: [2] must NOT be silently erased!
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares).sort((x, y) => x - y)).toEqual([2, 4]);
+      expect(a.controller.getManualLotConflict()).not.toBeNull();
+    } finally {
+      a.close();
+      b.close();
+    }
+  }
+
+  // Case B: local adds a manual lot to the removed portfolio itself while config cleanup is removing an imported row.
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    const brokerBook = "broker:flex-1:demo";
+    try {
+      const withBroker = (config: AppState["config"]) => ({
+        ...config,
+        brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }],
+        portfolios: [...config.portfolios, {
+          id: brokerBook, name: "Flex Demo", currency: "USD", brokerId: "ibkr",
+          brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100,
+        }],
+      });
+      const imp = { portfolio: brokerBook, broker: "ibkr", shares: 50, brokerInstanceId: "flex-1" };
+      const manualNew = { portfolio: brokerBook, broker: "manual", shares: 6, avgCost: 19, currency: "USD" };
+      a.configure(withBroker);
+      await a.setTickers([createTestTicker("IMP", "IMP", { portfolios: [brokerBook], positions: [imp] })]);
+      await a.sync();
+      await b.sync();
+
+      b.configure((config) => ({
+        ...config,
+        brokerInstances: [],
+        portfolios: config.portfolios.filter((entry) => entry.id !== brokerBook),
+      }));
+      await b.setTickers([]);
+      await b.sync();
+
+      let injected = false;
+      a.setBeforeDelete(async (symbol) => {
+        if (symbol !== "IMP" || injected) return;
+        injected = true;
+        await a.saveRow(createTestTicker("NEWMAN", "NEWMAN", { portfolios: [brokerBook], positions: [manualNew] }));
+      });
+
+      await a.sync();
+      expect(a.state.tickers.get("NEWMAN")?.metadata.positions.map((lot) => lot.shares)).toEqual([6]);
+      expect(a.controller.getManualLotConflict()).not.toBeNull();
+    } finally {
+      a.close();
+      b.close();
+    }
+  }
+});
+
+test("third sanitized receiver missing intermediate profile removal strips stale imports and honours incoming detached manual holdings", async () => {
+  const brokerBook = "broker:flex-1:demo";
+  const withBroker = (config: AppState["config"]) => ({
+    ...config,
+    brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }],
+    portfolios: [...config.portfolios, {
+      id: brokerBook, name: "Flex Demo", currency: "USD", brokerId: "ibkr",
+      brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100,
+    }],
+  });
+  const imported = { portfolio: brokerBook, broker: "ibkr", shares: 103, brokerInstanceId: "flex-1" };
+  const manualY = { portfolio: brokerBook, broker: "manual", shares: 7, avgCost: 22, currency: "USD" };
+  const manualZ = { portfolio: brokerBook, broker: "manual", shares: 11, avgCost: 25, currency: "USD" };
+
+  // Case A: C has only imported X in P, misses B's removal, pulls A's detached P + manual Y directly.
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    const c = env.makeDevice("c");
+    try {
+      b.configure(withBroker);
+      await b.setTickers([createTestTicker("X", "X", { portfolios: [brokerBook], positions: [imported] })]);
+      await b.sync();
+      await a.sync();
+      await c.sync();
+      // C is sanitized: no brokerInstanceId on portfolio or position.
+      expect(c.state.config.portfolios.find((p) => p.id === brokerBook)?.brokerInstanceId).toBeUndefined();
+
+      // A adds manual Y locally; B removes the profile.
+      await a.setTickers([
+        ...a.state.tickers.values(),
+        createTestTicker("Y", "Y", { portfolios: [brokerBook], positions: [manualY] }),
+      ]);
+      b.configure((config) => ({
+        ...config,
+        brokerInstances: [],
+        portfolios: config.portfolios.filter((entry) => entry.id !== brokerBook),
+      }));
+      await b.setTickers([]);
+      await b.sync();
+
+      // A pauses, resolves keep-local -> uploads detached P + Y without X or broker instance.
+      await a.sync();
+      const conflictA = a.controller.getManualLotConflict()!;
+      expect(conflictA).not.toBeNull();
+      expect(await a.controller.resolveManualLotConflict(conflictA.id, "keep-local")).toEqual({ ok: true, status: "applied" });
+
+      // C comes online directly at A's detached revision: must drop stale import X and adopt detached P + Y!
+      await c.sync();
+      await a.sync();
+      await b.sync();
+      expect(c.controller.getManualLotConflict()).toBeNull();
+      expect(c.state.config.brokerInstances).toEqual([]);
+      expect(c.state.config.portfolios.find((p) => p.id === brokerBook)?.brokerId).toBeUndefined();
+      expect(c.state.tickers.get("X")?.metadata.positions ?? []).toEqual([]);
+      expect(c.state.tickers.get("Y")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+      expect(a.state.tickers.get("X")?.metadata.positions ?? []).toEqual([]);
+    } finally {
+      a.close();
+      b.close();
+      c.close();
+    }
+  }
+
+  // Case B: C also has a local manual lot Z on Y while A uploaded detached P + manual Y -> Use cloud must adopt Y (not []).
+  {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    const c = env.makeDevice("c");
+    try {
+      b.configure(withBroker);
+      await b.setTickers([createTestTicker("X", "X", { portfolios: [brokerBook], positions: [imported] })]);
+      await b.sync();
+      await a.sync();
+      await c.sync();
+
+      await a.setTickers([
+        ...a.state.tickers.values(),
+        createTestTicker("Y", "Y", { portfolios: [brokerBook], positions: [manualY] }),
+      ]);
+      await c.setTickers([
+        ...c.state.tickers.values(),
+        createTestTicker("Y", "Y", { portfolios: [brokerBook], positions: [manualZ] }),
+      ]);
+      b.configure((config) => ({
+        ...config,
+        brokerInstances: [],
+        portfolios: config.portfolios.filter((entry) => entry.id !== brokerBook),
+      }));
+      await b.setTickers([]);
+      await b.sync();
+
+      await a.sync();
+      const conflictA = a.controller.getManualLotConflict()!;
+      expect(await a.controller.resolveManualLotConflict(conflictA.id, "keep-local")).toEqual({ ok: true, status: "applied" });
+
+      // C pulls detached P + Y: C has competing local manual Z on Y -> conflict with cloudLots = [manualY], NOT removed-portfolio [].
+      await c.sync();
+      const conflictC = c.controller.getManualLotConflict()!;
+      expect(conflictC).not.toBeNull();
+      expect(conflictC.scopes[0]?.cloudLots.map((lot) => lot.shares)).toEqual([7]);
+      expect(await c.controller.resolveManualLotConflict(conflictC.id, "use-cloud")).toEqual({ ok: true, status: "applied" });
+      await a.sync();
+      expect(c.state.tickers.get("Y")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+      expect(a.state.tickers.get("Y")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+      expect(c.state.tickers.get("X")?.metadata.positions ?? []).toEqual([]);
+    } finally {
+      a.close();
+      b.close();
+      c.close();
+    }
+  }
+});
+
+test("unmigrated suffixed alias lot in a removed portfolio is protected from config cleanup before review", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  const portfolioP = { id: "asia", name: "Asia", currency: "HKD" };
+  try {
+    const withAsia = (config: AppState["config"]) => ({ ...config, portfolios: [...config.portfolios, portfolioP] });
+    a.configure(withAsia);
+    b.configure(withAsia);
+    const watchCanon = createTestTicker("0700:XHKG", "Tencent", {
+      exchange: "HKEX", currency: "HKD", watchlists: ["watchlist"], portfolios: [], positions: [],
+    });
+    await a.setTickers([watchCanon]);
+    await a.sync();
+    await b.sync();
+
+    // Local A adds an unsynced manual lot under suffixed alias 0700.HK in portfolio "asia".
+    const aliasLot = { portfolio: "asia", broker: "manual", shares: 5, avgCost: 300, currency: "HKD" };
+    const aliasRow = createTestTicker("0700.HK", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["asia"], positions: [aliasLot],
+    });
+    await a.setTickers([watchCanon, aliasRow]);
+
+    // Peer B deletes manual portfolio "asia" while retaining 0700:XHKG watchlist row.
+    b.configure((config) => ({ ...config, portfolios: config.portfolios.filter((entry) => entry.id !== "asia") }));
+    await b.sync();
+
+    await a.sync();
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict).not.toBeNull();
+    expect(a.state.config.portfolios.some((entry) => entry.id === "asia")).toBe(true);
+    expect(a.state.tickers.get("0700.HK")?.metadata.positions.map((lot) => lot.shares)).toEqual([5]);
+
+    const res = await a.controller.resolveManualLotConflict(conflict!.id, "keep-local");
+    expect(res).toEqual({ ok: true, status: "applied" });
+    await b.sync();
+    const allSharesA = [...a.state.tickers.values()].flatMap((row) => row.metadata.positions).map((lot) => lot.shares);
+    const allSharesB = [...b.state.tickers.values()].flatMap((row) => row.metadata.positions).map((lot) => lot.shares);
+    expect(allSharesA).toEqual([5]);
+    expect(allSharesB).toEqual([5]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("Keep both preserves an explicit peer bond priceBasis correction or withholds Keep both when provenance is ambiguous", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const sharedPerUnit = {
+      portfolio: "main", broker: "manual", shares: 1000, avgCost: 98, currency: "USD",
+      priceBasis: "per-unit" as const,
+    };
+    const sharedPercentPar = { ...sharedPerUnit, priceBasis: "percent-of-par" as const };
+    const addedA = { portfolio: "main", broker: "manual", shares: 500, avgCost: 99, currency: "USD", priceBasis: "per-unit" as const };
+    const addedB = { portfolio: "main", broker: "manual", shares: 200, avgCost: 97, currency: "USD", priceBasis: "percent-of-par" as const };
+
+    await a.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main"], positions: [sharedPerUnit] })]);
+    await a.sync();
+    await b.sync();
+
+    // A adds a distinct lot; B corrects shared lot per-unit -> percent-of-par AND adds another lot.
+    await a.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main"], positions: [sharedPerUnit, addedA] })]);
+    await b.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main"], positions: [sharedPercentPar, addedB] })]);
+    await b.sync();
+    await a.sync();
+
+    const conflict = a.controller.getManualLotConflict()!;
+    expect(conflict).not.toBeNull();
+    const scope = conflict.scopes[0]!;
+    if (scope.choices.includes("keep-both")) {
+      // If Keep both is offered, the shared lot's explicit percent-of-par correction from B MUST be preserved!
+      expect(scope.combinedLots?.find((lot) => lot.shares === 1000)?.priceBasis).toBe("percent-of-par");
+      expect(await a.controller.resolveManualLotConflict(conflict.id, "keep-both")).toEqual({ ok: true, status: "applied" });
+      await b.sync();
+      expect(a.state.tickers.get("NOTE")?.metadata.positions.find((lot) => lot.shares === 1000)?.priceBasis).toBe("percent-of-par");
+    } else {
+      // Withholding Keep both when provenance changed on the shared lot is also safe (never silently drops B's correction).
+      expect(scope.combinedLots).toBeUndefined();
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("failed resolution pull remains retryable and reopenable after reconnecting on unchanged inputs", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const base = { portfolio: "main", broker: "manual", shares: 10, avgCost: 19, currency: "USD" };
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [base] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 12 }] })]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 14 }] })]);
+    await b.sync();
+    await a.sync();
+
+    const initialConflict = a.controller.getManualLotConflict()!;
+    expect(initialConflict).not.toBeNull();
+    expect(initialConflict.dismissed).toBe(false);
+
+    // Transport fails before preflight while resolving.
+    a.setBeforePull(async () => { throw new Error("network offline"); });
+    const failed = await a.controller.resolveManualLotConflict(initialConflict.id, "keep-local");
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) expect(failed.reason).toBe("sync-failed");
+
+    // Reconnect and poll unchanged inputs, then reopen via status widget / command.
+    await a.sync();
+    const beforeReopen = a.controller.getManualLotConflict()!;
+    expect(beforeReopen).not.toBeNull();
+    let notified = 0;
+    const stop = a.controller.subscribe(() => { notified += 1; });
+    a.controller.reopenManualLotConflict();
+    stop();
+    const reopened = a.controller.getManualLotConflict()!;
+    // Reopening must produce a fresh visible prompt transition so a closed dialog host actually re-opens.
+    expect(reopened.dismissed).toBe(false);
+    expect(notified).toBeGreaterThan(0);
+    expect(reopened).not.toBe(beforeReopen);
+
+    const retried = await a.controller.resolveManualLotConflict(reopened.id, "keep-local");
+    expect(retried).toEqual({ ok: true, status: "applied" });
+    await b.sync();
+    expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([12]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("Review later stays dismissed across unrelated remote revisions, layouts, quotes, and unrelated local edits, reopening only when affected lots change", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const base = { portfolio: "main", broker: "manual", shares: 10, avgCost: 19, currency: "USD" };
+    const other = { portfolio: "main", broker: "manual", shares: 5, avgCost: 50, currency: "USD" };
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [base] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+    ]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 12 }] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+    ]);
+    await b.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 14 }] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+    ]);
+    await b.sync();
+    await a.sync();
+
+    const conflict = a.controller.getManualLotConflict()!;
+    expect(conflict).not.toBeNull();
+    a.controller.dismissManualLotConflict(conflict.id);
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
+
+    // 1. Unrelated remote change (theme / layout / OTHER lot) -> new cloud revision, must stay dismissed!
+    b.configure((config) => ({ ...config, theme: "green" }));
+    await b.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 14 }] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [{ ...other, shares: 8 }] }),
+    ]);
+    await b.sync();
+    await a.sync();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
+
+    // 2. A local purchase on a third listing does not conflict.
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 12 }] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+      createTestTicker("NEW", "NEW", { portfolios: ["main"], positions: [{ ...other, shares: 9 }] }),
+    ]);
+    await a.sync();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
+
+    // 3. Stale conflict.id from before those changes must still be rejected by strict exact-input validation!
+    const staleAttempt = await a.controller.resolveManualLotConflict(conflict.id, "keep-local");
+    expect(staleAttempt.ok).toBe(false);
+    if (!staleAttempt.ok) expect(staleAttempt.reason).toBe("stale");
+
+    // 4. Affected lot changes on peer (LOT 14 -> 18) -> MUST reopen (dismissed becomes false)!
+    await b.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 18 }] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [{ ...other, shares: 8 }] }),
+    ]);
+    await b.sync();
+    await a.sync();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(false);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+function manualRow(symbol: string, ...shares: number[]) {
+  return createTestTicker(symbol, symbol, {
+    portfolios: ["main"],
+    positions: shares.map(count => ({ portfolio: "main", broker: "manual", shares: count, avgCost: 19, currency: "USD" })),
+  });
+}
+
+for (const recovery of ["retry", "restart", "CAS retry"] as const) {
+  test.each(["add", "edit", "new listing"])(`an accepted push with a lost reply confirms one copy on ${recovery} (%s)`, async change => {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    try {
+      await a.setTickers([manualRow("LOT", 4)]);
+      await a.sync();
+      const expected = change === "new listing" ? [manualRow("LOT", 4), manualRow("NEW", 9)]
+        : [change === "add" ? manualRow("LOT", 4, 9) : manualRow("LOT", 9)];
+      await a.setTickers(expected);
+      a.setAfterPush(() => {
+        if (recovery === "CAS retry") throw new SyncRevisionConflictError();
+        throw new Error("reply lost");
+      });
+      await a.sync();
+      if (recovery !== "CAS retry") {
+        expect(a.controller.getStatus().phase).toBe("error");
+        if (recovery === "restart") await a.restart();
+        await a.sync();
+      }
+      expect(a.controller.getManualLotConflict()).toBeNull();
+      expect(a.controller.getStatus().phase).toBe("synced");
+      await b.sync();
+      for (const device of [a, b]) {
+        for (const { metadata } of expected) {
+          expect(device.state.tickers.get(metadata.ticker)?.metadata.positions.map(lot => lot.shares))
+            .toEqual(metadata.positions.map(lot => lot.shares));
+        }
+      }
+      // A later peer correction must compare against the confirmed push.
+      await b.saveRow(manualRow("LOT", 12));
+      await b.sync();
+      await a.sync();
+      expect(a.controller.getStatus().phase).toBe("synced");
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map(lot => lot.shares)).toEqual([12]);
+    } finally {
+      a.close();
+      b.close();
+    }
+  });
+}
+
+test.each(["edit", "addition"])("identical independent changes require review only for a distinct combined result (%s)", async kind => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    await a.setTickers([manualRow("LOT", 4)]);
+    await a.sync();
+    await b.sync();
+    const same = kind === "edit" ? manualRow("LOT", 9) : manualRow("LOT", 4, 9);
+    await a.saveRow(same);
+    await b.saveRow(same);
+    await b.sync();
+    await a.sync();
+    const review = a.controller.getManualLotConflict();
+    if (kind === "addition") {
+      expect(review?.scopes[0]?.resultLots["keep-both"]?.map(lot => lot.shares)).toEqual([4, 9, 9]);
+      expect((await a.controller.resolveManualLotConflict(review!.id, "keep-both")).ok).toBe(true);
+    } else {
+      expect(review).toBeNull();
+    }
+    expect(a.controller.getStatus().phase).toBe("synced");
+    expect(a.state.tickers.get("LOT")?.metadata.positions.map(lot => lot.shares))
+      .toEqual(kind === "edit" ? [9] : [4, 9, 9]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("Review later reopens for a new conflicting listing and holds when a scope drops out", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    await a.setTickers([manualRow("FIRST", 1), manualRow("SECOND", 1)]);
+    await a.sync();
+    await b.sync();
+    await a.setTickers([manualRow("FIRST", 2), manualRow("SECOND", 2)]);
+    await b.saveRow(manualRow("FIRST", 3));
+    await b.sync();
+    await a.sync();
+    a.controller.dismissManualLotConflict(a.controller.getManualLotConflict()!.id);
+    await b.saveRow(manualRow("SECOND", 3));
+    await b.sync();
+    await a.sync();
+    const both = a.controller.getManualLotConflict()!;
+    expect(both.scopes).toHaveLength(2);
+    expect(both.dismissed).toBe(false);
+    a.controller.dismissManualLotConflict(both.id);
+    await a.saveRow(manualRow("FIRST", 1));
+    await a.sync();
+    expect(a.controller.getManualLotConflict()).toMatchObject({ dismissed: true, scopes: [{ ticker: "SECOND" }] });
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each([
+  { late: "buy", restart: false }, { late: "sell", restart: false }, { late: "buy", restart: true }, { late: "sell", restart: true },
+])("a purchase whose push was stored without an answer counts once after a later $late (restart=$restart)", async ({ late, restart }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const [held, bought, again] = [extraLot("main", 1), extraLot("main", 2), extraLot("main", 3)];
+    await a.setTickers([extraRow(held)]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    await a.setTickers([extraRow(held, bought)]);
+    a.setAfterPush(() => { throw new Error("connection lost"); });
+    await a.sync();
+    expect(a.controller.getStatus().phase).toBe("error");
+    await a.setTickers([late === "buy" ? extraRow(held, bought, again) : extraRow(held)]);
+    if (restart) await a.restart();
+    await a.sync();
+
+    // What was sent is on record: the rest was changed here since, also for a later run.
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    await b.sync();
+    for (const device of [a, b]) {
+      expect(lotsIn(device, "main")).toEqual(late === "buy" ? ["manual 1", "manual 2", "manual 3"] : ["manual 1"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+const extraLot = (portfolio: string, shares: number, broker = "manual") => ({ portfolio, broker, shares, avgCost: 10 + shares, currency: "USD" });
+const extraRow = (...lots: Array<ReturnType<typeof extraLot>>) => (
+  createTestTicker("LOT", "LOT", { portfolios: [...new Set(lots.map((lot) => lot.portfolio))], positions: lots })
+);
+const lotsIn = (device: { state: AppState }, portfolio: string) => [...device.state.tickers.values()]
+  .flatMap(({ metadata }) => metadata.positions).filter((lot) => lot.portfolio === portfolio).map(({ shares, broker }) => `${broker} ${shares}`).sort();
+const FLEX_BOOK = "broker:flex-1:demo";
+const withExtraPortfolio = (id: string) => (config: AppState["config"]): AppState["config"] => ({
+  ...config,
+  ...(id === FLEX_BOOK ? { brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }] } : {}),
+  portfolios: [...config.portfolios, {
+    id, name: "Extra", currency: "USD",
+    ...(id === FLEX_BOOK ? { brokerId: "ibkr", brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100 } : {}),
+  }],
+});
+const withoutExtraPortfolio = (id: string) => (config: AppState["config"]): AppState["config"] => ({
+  ...config, brokerInstances: [], portfolios: config.portfolios.filter((portfolio) => portfolio.id !== id),
+});
+
+test.each([
+  { id: "extra", held: false }, { id: "extra", held: true }, { id: FLEX_BOOK, held: false }, { id: FLEX_BOOK, held: true },
+])("a lot bought in a portfolio deleted on another device brings the portfolio back with it ($id, held=$held)", async ({ id, held }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const before = [...(held ? [extraLot(id, 1)] : []), ...(id === FLEX_BOOK ? [extraLot(id, 9, "ibkr")] : []), extraLot("main", 3)];
+    a.configure(withExtraPortfolio(id));
+    await a.setTickers([extraRow(...before)]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    a.configure(withoutExtraPortfolio(id));
+    await a.setTickers([extraRow(extraLot("main", 3))]);
+    await b.setTickers([extraRow(...before, extraLot(id, 2))]);
+    await b.sync();
+    await a.sync();
+    const conflict = a.controller.getManualLotConflict();
+    expect(!!conflict).toBe(held);
+    if (conflict) expect((await a.controller.resolveManualLotConflict(conflict.id, "use-cloud")).ok).toBe(true);
+    await b.sync();
+    await a.sync();
+
+    for (const device of [a, b]) {
+      expect(device.controller.getStatus().phase).toBe("synced");
+      expect(device.state.config.portfolios.find((portfolio) => portfolio.id === id)).toEqual({ id, name: "Extra", currency: "USD" });
+      expect(lotsIn(device, id)).toEqual([...(held ? ["manual 1"] : []), "manual 2"]);
+      expect(lotsIn(device, "main")).toEqual(["manual 3"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["keep-local", "use-cloud"] as const)("a portfolio renamed here and deleted elsewhere is not emptied without asking, also after a stop (%s)", async (choice) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  let stopped: ReturnType<typeof spyOn> | undefined;
+  try {
+    a.configure(withExtraPortfolio("extra"));
+    await a.setTickers([extraRow(extraLot("extra", 1), extraLot("main", 3))]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    a.configure((config) => ({
+      ...config, portfolios: config.portfolios.map((portfolio) => (portfolio.id === "extra" ? { ...portfolio, name: "Renamed" } : portfolio)),
+    }));
+    b.configure(withoutExtraPortfolio("extra"));
+    await b.setTickers([extraRow(extraLot("main", 3))]);
+    await b.sync();
+    await a.sync();
+    expect(a.controller.getManualLotConflict()?.scopes).toMatchObject([{ kind: "removed-portfolio", portfolioId: "extra" }]);
+
+    // The settings reach storage and the holdings do not: the lots kept are asked about again. A portfolio let go takes its lots with it.
+    stopped = spyOn(coreCollectionsSyncContributor, "apply").mockImplementationOnce(async () => { throw new Error("stopped"); });
+    expect((await a.controller.resolveManualLotConflict(a.controller.getManualLotConflict()!.id, choice)).ok).toBe(false);
+    await a.restart();
+    await a.sync();
+    expect(lotsIn(a, "extra")).toEqual(choice === "keep-local" ? ["manual 1"] : []);
+    const again = a.controller.getManualLotConflict();
+    expect(again === null).toBe(choice === "use-cloud");
+    if (again) expect((await a.controller.resolveManualLotConflict(again.id, choice)).ok).toBe(true);
+    await b.sync();
+    await a.sync();
+
+    for (const device of [a, b]) {
+      expect(device.controller.getStatus().phase).toBe("synced");
+      // The cloud has no such portfolio: taking its side deletes it here too.
+      expect(device.state.config.portfolios.find((portfolio) => portfolio.id === "extra")?.name).toBe(choice === "keep-local" ? "Renamed" : undefined);
+      expect(lotsIn(device, "extra")).toEqual(choice === "keep-local" ? ["manual 1"] : []);
+    }
+  } finally {
+    stopped?.mockRestore();
+    a.close();
+    b.close();
+  }
+});
+
+test("a broker portfolio another profile carries on keeps its broker, the newer imports and lots entered here", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    a.configure(withExtraPortfolio(FLEX_BOOK));
+    await a.setTickers([extraRow(extraLot(FLEX_BOOK, 1), extraLot(FLEX_BOOK, 9, "ibkr"))]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    // The other device replaces the profile and hands its portfolio to the new one, while a lot is bought here.
+    b.configure((config) => ({
+      ...config,
+      brokerInstances: [{ id: "flex-2", label: "Flex 2", brokerType: "ibkr", config: {} }],
+      portfolios: config.portfolios.map((portfolio) => (portfolio.id === FLEX_BOOK ? { ...portfolio, brokerInstanceId: "flex-2", lastSyncedAt: 200 } : portfolio)),
+    }));
+    await b.setTickers([extraRow(extraLot(FLEX_BOOK, 1), extraLot(FLEX_BOOK, 8, "ibkr"))]);
+    await a.setTickers([extraRow(extraLot(FLEX_BOOK, 1), extraLot(FLEX_BOOK, 2), extraLot(FLEX_BOOK, 9, "ibkr"))]);
+    await b.sync();
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    for (const device of [a, b]) {
+      expect(device.controller.getManualLotConflict()).toBeNull();
+      expect(device.state.config.brokerInstances.map(({ id }) => id)).toEqual(["flex-2"]);
+      expect(device.state.config.portfolios.find((portfolio) => portfolio.id === FLEX_BOOK)).toMatchObject({ brokerId: "ibkr", lastSyncedAt: 200 });
+      expect(lotsIn(device, FLEX_BOOK)).toEqual(["ibkr 8", "manual 1", "manual 2"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
 describe("alert rules and plugin settings between two devices", () => {
   const START = Date.parse("2026-11-20T15:00:00Z");
   const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
@@ -7355,4 +8696,338 @@ describe("alert rules and plugin settings between two devices", () => {
     await a.sync("poll");
     expect(a.setting("notes", "size")).toBe("large");
   });
+});
+
+const filedRow = (symbol: string) => createTestTicker(symbol, symbol, { portfolios: ["main"] });
+
+// Every way the answer to a push can go missing, then what follows it before the next sync.
+test.each([
+  { after: "restart", bought: "after the pull" }, { after: "peer", bought: "after the pull" },
+  { after: "restart", bought: "while the pull is saved" }, { after: "peer", bought: "while the pull is saved" },
+])("a lot sold after its push went unanswered does not come back ($after, bought $bought)", async ({ after, bought }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const [held, peers, own] = [extraLot("main", 1), extraLot("main", 2), extraLot("main", 3)];
+    await a.setTickers([extraRow(held)]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+
+    // A takes the peer's lot in a pull whose own push never lands, so its last confirmed copy is older than its holdings.
+    await b.setTickers([extraRow(held, peers)]);
+    await b.sync();
+    await a.saveRow(filedRow("OTHER"));
+    if (bought === "while the pull is saved") a.setAfterSave(() => a.saveRow(extraRow(held, peers, own)));
+    a.setBeforePush(async () => { throw new Error("offline"); });
+    await a.sync();
+    if (bought === "after the pull") await a.saveRow(extraRow(held, peers, own));
+    expect(lotsIn(a, "main")).toEqual(["manual 1", "manual 2", "manual 3"]);
+    a.setAfterPush(() => { throw new Error("connection lost"); });
+    await a.sync();
+    expect(a.controller.getStatus().phase).toBe("error");
+
+    if (after === "restart") await a.restart();
+    else {
+      await b.sync();
+      await b.saveRow(filedRow("THIRD"));
+      await b.sync();
+    }
+    await a.saveRow(extraRow(held, peers));
+    await a.sync();
+    // The copy this device sent proves the sale. One a peer wrote since does not, and is asked about.
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict?.scopes.map(({ choices }) => choices)).toEqual(after === "peer" ? [["keep-local", "use-cloud"]] : undefined);
+    if (conflict) expect((await a.controller.resolveManualLotConflict(conflict.id, "keep-local")).ok).toBe(true);
+    await b.sync();
+    await a.sync();
+    for (const device of [a, b]) {
+      expect(device.controller.getStatus().phase).toBe("synced");
+      expect(lotsIn(device, "main")).toEqual(["manual 1", "manual 2"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("no push goes out before the lots in it are on disk, however often that is refused", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  try {
+    await a.setTickers([extraRow(extraLot("main", 1))]);
+    await a.sync();
+    const { revision } = env;
+    await a.saveRow(extraRow(extraLot("main", 1), extraLot("main", 2)));
+    a.refuseStrictWrites(2);
+    for (const _ of [1, 2]) {
+      await a.sync();
+      expect([a.controller.getStatus().phase, env.revision]).toEqual(["error", revision]);
+    }
+    await a.sync();
+    expect([a.controller.getStatus().phase, env.revision]).toEqual(["synced", revision + 1]);
+  } finally {
+    a.close();
+  }
+});
+
+test.each(["kept", "lost"])("Keep both never doubles a lot this device already sent (its record is %s)", async (record) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const [held, sent] = [extraLot("main", 1), extraLot("main", 2)];
+    await a.setTickers([extraRow(held)]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    await a.setTickers([extraRow(held, sent)]);
+    a.setAfterPush(() => { throw new Error("connection lost"); });
+    await a.sync();
+    if (record === "lost") a.forgetMemos();
+    await a.restart();
+    await a.setTickers([extraRow(sent)]);
+    await a.sync();
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict?.scopes.map(({ choices }) => choices)).toEqual(record === "lost" ? [["keep-local", "use-cloud"]] : undefined);
+    if (conflict) expect((await a.controller.resolveManualLotConflict(conflict.id, "keep-local")).ok).toBe(true);
+    await b.sync();
+    for (const device of [a, b]) expect(lotsIn(device, "main")).toEqual(["manual 2"]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("a refused push leaves no record that would ask about a purchase", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    await a.setTickers([extraRow(extraLot("main", 1))]);
+    await a.sync();
+    await b.sync();
+    await a.saveRow(extraRow(extraLot("main", 1), extraLot("main", 2)));
+    // Two writes of the other device's between this one's pull and its push.
+    a.setBeforePush(async () => {
+      for (const symbol of ["OTHER", "THIRD"]) {
+        await b.saveRow(filedRow(symbol));
+        await b.sync();
+      }
+    });
+    await a.sync();
+    expect(env.rejected).toBe(1);
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    await b.sync();
+    for (const device of [a, b]) expect(lotsIn(device, "main")).toEqual(["manual 1", "manual 2"]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each([
+  "{\"ticker\":\"LOT\",\"positions\":[{\"portf", "null", "{\"ticker\":\"LOT\",\"positions\":{\"0\":1}}", "{\"positions\":[]}",
+])("a stored row that cannot be read is no sale and stays as it is: %s", async (damaged) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    a.configure(withExtraPortfolio("extra"));
+    await a.setTickers([extraRow(extraLot("main", 1), extraLot("extra", 5)), filedRow("OTHER")]);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    const before = b.storedRow("LOT")!;
+    b.storedRow("LOT", damaged);
+    await b.restart();
+    expect(b.state.tickers.has("LOT")).toBe(false);
+
+    // On collect: this device's own change goes out, and the row it cannot read goes out as the cloud has it.
+    await b.saveRow(filedRow("THIRD"));
+    await b.sync();
+    expect(b.controller.getStatus().phase).toBe("synced");
+    await a.sync();
+    expect([...a.state.tickers.keys()].sort()).toEqual(["LOT", "OTHER", "THIRD"]);
+    expect(lotsIn(a, "main")).toEqual(["manual 1"]);
+
+    // On pull: the other device's changes arrive, and the row is neither asked about nor written over.
+    await a.saveRow(extraRow(extraLot("main", 1), extraLot("main", 2), extraLot("extra", 5)));
+    await a.saveRow(filedRow("FOURTH"));
+    await a.sync();
+    await b.sync();
+    expect(b.controller.getManualLotConflict()).toBeNull();
+    expect(b.controller.getStatus().phase).toBe("synced");
+    expect(b.state.tickers.has("FOURTH")).toBe(true);
+    expect(b.storedRow("LOT")).toBe(damaged);
+    await b.saveRow(extraRow(extraLot("main", 9))).then(() => { throw new Error("written over"); }, () => {});
+    expect(b.storedRow("LOT")).toBe(damaged);
+    const revision = env.revision;
+    await a.sync();
+    await b.sync();
+    expect(env.revision).toBe(revision);
+
+    // Put right, it takes what it missed: being behind was no edit.
+    b.storedRow("LOT", before);
+    await b.restart();
+    await b.sync();
+    await a.sync();
+    for (const device of [a, b]) {
+      expect(device.controller.getManualLotConflict()).toBeNull();
+      expect([lotsIn(device, "main"), lotsIn(device, "extra")]).toEqual([["manual 1", "manual 2"], ["manual 5"]]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("a row that cannot be read as its account signs out comes back with the account, and is no sale", async () => {
+  const env = createManualLotSyncHarness();
+  let account = "one";
+  let session = {};
+  const a = env.makeDevice("a", { accountId: () => account, sessionIdentity: () => session, useWorkspaceStore: true });
+  const b = env.makeDevice("b");
+  const switchTo = async (next: string) => {
+    [account, session] = [next, {}];
+    if (next === "two") a.setBeforePull(async () => { throw new Error("offline"); });
+    await a.sync();
+  };
+  try {
+    await a.setTickers([extraRow(extraLot("main", 1)), filedRow("OTHER")]);
+    await a.sync();
+    await b.sync();
+    a.storedRow("LOT", "{");
+    await a.restart();
+    await switchTo("two");
+    expect([a.state.tickers.size, a.storedRow("LOT")]).toEqual([0, undefined]);
+    expect(a.setAside()).toEqual({ LOT: ["{"] });
+    await switchTo("one");
+    await b.sync();
+    await a.sync();
+    for (const device of [a, b]) {
+      expect(device.controller.getManualLotConflict()).toBeNull();
+      expect(lotsIn(device, "main")).toEqual(["manual 1"]);
+      expect(device.state.tickers.has("OTHER")).toBe(true);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each([0, 1, 2, 3])("a stop at history write %i keeps what is known of a row that cannot be read", async (write) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const held = extraRow(extraLot("main", 1));
+    await a.setTickers([held]);
+    await a.sync();
+    await b.sync();
+    await a.saveRow(extraRow(extraLot("main", 1), extraLot("main", 2)));
+    await a.sync();
+    // Pulled, while this device's own push does not get through: the second lot is on record, not in the baseline.
+    await b.saveRow(filedRow("OTHER"));
+    b.setBeforePush(async () => { throw new Error("offline"); });
+    await b.sync();
+    expect(lotsIn(b, "main")).toEqual(["manual 1", "manual 2"]);
+    const before = b.storedRow("LOT")!;
+    b.storedRow("LOT", "{");
+    await b.restart();
+    b.stopAtHistoryWrite(write);
+    await b.sync().catch(() => {});
+    b.storedRow("LOT", before);
+    await b.restart();
+
+    await a.sync();
+    await a.saveRow(held);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (const device of [a, b]) {
+      expect(device.controller.getManualLotConflict()).toBeNull();
+      expect(lotsIn(device, "main")).toEqual(["manual 1"]);
+      expect(device.state.tickers.has("OTHER")).toBe(true);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["sold once the app has opened", "added to by a command before that"])("a row saved as its pull was stopped is known to hold those lots: %s", async (edit) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  const [first, second, third] = [extraLot("main", 1), extraLot("main", 2), extraLot("main", 3)];
+  try {
+    await a.setTickers([extraRow(first)]);
+    await a.sync();
+    await b.sync();
+    await a.saveRow(extraRow(first, second));
+    await a.sync();
+    // Killed once the row is stored and before that is on record.
+    b.setAfterSave(async () => {
+      b.controller.clearRuntime();
+      throw new Error("stopped");
+    });
+    await b.sync().catch(() => {});
+    await b.restart();
+    expect(lotsIn(b, "main")).toEqual(["manual 1", "manual 2"]);
+    const isSold = edit.startsWith("sold");
+    if (isSold) {
+      b.setBeforePull(async () => { throw new Error("offline"); });
+      await b.sync();
+    }
+    await b.saveRow(isSold ? extraRow(first) : extraRow(first, second, third));
+    await b.sync();
+    const conflict = b.controller.getManualLotConflict();
+    if (isSold) expect(conflict).toBeNull();
+    else {
+      // The cloud's second lot is not one more: adding both sides up is not offered.
+      expect(conflict!.scopes[0]!.choices).toEqual(["keep-local", "use-cloud"]);
+      expect((await b.controller.resolveManualLotConflict(conflict!.id, "keep-local")).ok).toBe(true);
+    }
+    await a.sync();
+    for (const device of [a, b]) {
+      expect(lotsIn(device, "main")).toEqual(isSold ? ["manual 1"] : ["manual 1", "manual 2", "manual 3"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["restart", "reload"])("rows the app failed to load at startup are not sold, and a %s shows them", async (after) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    await a.setTickers([extraRow(extraLot("main", 1))]);
+    await a.sync();
+    await b.sync();
+    await b.restart();
+    b.dropView();
+    await b.sync();
+    b.configure(withExtraPortfolio("extra"));
+    await b.sync();
+    expect(b.controller.getStatus().phase).toBe("synced");
+    await a.saveRow(extraRow(extraLot("main", 1), extraLot("main", 2)));
+    await a.sync();
+    await b.sync();
+    expect(lotsIn(a, "main")).toEqual(["manual 1", "manual 2"]);
+    if (after === "restart") await b.restart();
+    else await b.showStoredRows();
+    await b.sync();
+    await a.sync();
+    for (const device of [a, b]) {
+      expect(device.state.config.portfolios.some(({ id }) => id === "extra")).toBe(true);
+      expect(lotsIn(device, "main")).toEqual(["manual 1", "manual 2"]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
 });

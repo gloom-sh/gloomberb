@@ -161,6 +161,11 @@ export class RemotePluginStateStore {
     this.record({ pluginId, key, value, schemaVersion }, key === "session" || key === "resume:session");
   }
 
+  /** The batch goes out as one write. */
+  setMany(entries: PluginStateSetEntry[]): void {
+    for (const { pluginId, key, value, schemaVersion } of entries) this.set(pluginId, key, value, schemaVersion);
+  }
+
   async setManyStrict(entries: PluginStateSetEntry[]): Promise<void> {
     await this.flush();
     for (const entry of entries) this.unsaved.delete(changeKey(entry));

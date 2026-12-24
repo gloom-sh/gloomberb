@@ -1,6 +1,7 @@
 import { readFile, stat } from "fs/promises";
 import { homedir } from "os";
 import { saveConfig } from "../../../../../data/config/store";
+import { UnreadableTickerError } from "../../../../../data/ticker-writes";
 import { withMarketData } from "../../../../../cli/scoped-context";
 import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import type { MarketContext } from "../../../../../cli/types";
@@ -155,7 +156,7 @@ async function stageImportListings(market: MarketContext) {
   config = withoutStaleWatchlistSymbols(config, await store.loadAllTickers());
   const commit = async () => {
     if (config !== market.config) await saveConfig(config);
-    if (migrations.length) await market.store.saveTickers(migrations);
+    if (migrations.length) await market.store.saveTickers(migrations, { together: true });
   };
   return { config, store, commit };
 }
@@ -256,9 +257,14 @@ export async function importPositionsFileCommand(
         }
         await fresh.commit();
         if (changes) {
-          await market.store.saveTickers(applied.tickers);
+          // Where a damaged listing is left out, the others are saved, and need their portfolio.
+          const leftOut = await market.store.saveTickers(applied.tickers).then(() => null, (error: unknown) => {
+            if (error instanceof UnreadableTickerError) return error;
+            throw error;
+          });
           const nextConfig = applied.config ?? created?.config;
           if (nextConfig) await saveConfig(nextConfig);
+          if (leftOut) throw new PortfolioCliError(leftOut.message, "The other positions were imported.");
         }
       }
 

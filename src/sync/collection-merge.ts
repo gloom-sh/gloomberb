@@ -76,7 +76,6 @@ function entryOf(parts: ReadonlyMap<string, unknown>): Entry {
 }
 
 function mergeEntry(ours: Entry, theirs: Entry, before: Entry | undefined, synced: boolean): Entry {
-  const lastSyncedAt = Math.max(ours.lastSyncedAt ?? 0, theirs.lastSyncedAt ?? 0);
   const nameIsDefault = theirs.nameIsDefault ?? ours.nameIsDefault;
   const [mine, pulled, base] = [intent(ours), intent(theirs), before && intent(before)] as [Entry, Entry, Entry | undefined];
   let merged = mine;
@@ -92,6 +91,9 @@ function mergeEntry(ours: Entry, theirs: Entry, before: Entry | undefined, synce
       })));
     }
   }
+  // One that lost its broker on either side is synced by none.
+  const isDetached = !merged.brokerId && !!(ours.brokerId || theirs.brokerId);
+  const lastSyncedAt = isDetached ? 0 : Math.max(ours.lastSyncedAt ?? 0, theirs.lastSyncedAt ?? 0);
   const next = { ...merged, ...(lastSyncedAt > 0 ? { lastSyncedAt } : {}), ...(nameIsDefault !== undefined ? { nameIsDefault } : {}) };
   return same(next, ours) ? ours : next;
 }
