@@ -535,15 +535,40 @@ describe("core sync contributors", () => {
     expect(pulled.watchlists).toEqual([mine, { ...teamList, teamId: "org-1" }, { id: "ideas", name: "Ideas" }]);
     expect(pulled.portfolios[0]).toEqual({ ...main, cash: { amount: 250, currency: "USD" } });
 
-    // A real edit here since that push still keeps the pull from overwriting it.
+    // A real edit here since that push stays, next to what the pull brings.
     const edited: AppConfig = {
       ...device,
       watchlists: [...device.watchlists, { id: "local", name: "Local" }],
       portfolios: [{ ...main, cash: { amount: 120, currency: "USD" } }, device.portfolios[1]!],
     };
     const kept = mergeConfigPayload(edited, newer, edited, older)!;
-    expect(kept.watchlists).toEqual(edited.watchlists);
+    expect(kept.watchlists).toEqual([...pulled.watchlists, { id: "local", name: "Local" }]);
     expect(kept.portfolios).toEqual(edited.portfolios);
+  });
+
+  test("lists merge one by one: a change beats a deletion, a deletion beats no change, and one changed on both keeps each part", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-lists");
+    const list = (id: string, more: Partial<AppConfig["watchlists"][number]> = {}) => ({ id, name: id, ...more });
+    const merged = (mine: AppConfig["watchlists"], pulled: AppConfig["watchlists"], synced: AppConfig["watchlists"]) => {
+      const local = { ...base, watchlists: mine };
+      return mergeConfigPayload(
+        local, collectCoreConfigPayload({ ...base, watchlists: pulled }), local, collectCoreConfigPayload({ ...base, watchlists: synced }),
+      )!.watchlists;
+    };
+    const [a, b, c] = [list("a"), list("b"), list("c")];
+    expect(merged([a, b], [b, c], [a, b, c])).toEqual([b]);
+    expect(merged([a, list("b", { name: "mine" })], [a], [a, b])).toEqual([a, list("b", { name: "mine" })]);
+    expect(merged([a], [a, list("b", { name: "theirs" })], [a, b])).toEqual([a, list("b", { name: "theirs" })]);
+    // Renamed on both: this device's name, which its push carries to the other. Parts only one side changed are its.
+    expect(merged(
+      [list("a", { name: "mine", groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }] })],
+      [list("a", { name: "theirs", groups: [{ name: "Small", symbols: ["TSLA"] }, { name: "Big", symbols: ["AAPL"] }] })],
+      [list("a", { groups: [{ name: "Big", symbols: ["AAPL"] }] })],
+    )).toEqual([list("a", { name: "mine", groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }, { name: "Small", symbols: ["TSLA"] }] })]);
+    // The order is the cloud's, unless only this device changed it.
+    expect(merged([b, a], [a, b, c], [a, b])).toEqual([b, a, c]);
+    expect(merged([a, b, c], [b, a], [a, b])).toEqual([b, a, c]);
   });
 
   test("a pulled portfolio listed twice keeps the cash of every currency and the target of every symbol, and copies that disagree stay apart", () => {
@@ -587,6 +612,48 @@ describe("core sync contributors", () => {
     // A build that sends groups and sends none: the list's last group was removed there.
     const removed = mergeConfigPayload(config, { ...older, watchlistsCarryGroups: true }, config, lastSynced);
     expect(removed?.watchlists).toEqual([{ id: "growth", name: "Growth stocks" }, { id: "plain", name: "Plain" }]);
+  });
+
+  test("a watchlist's order merges whole, tickers one side added or removed do not undo the other's order or reset, and a payload that says nothing of it keeps it", () => {
+    const { collectCoreConfigPayload, collectCoreCollectionsPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-order");
+    // An id that reads as a secret's name is still a list's.
+    const groups = [{ name: "Big", symbols: ["B", "A"] }];
+    const withOrder = (order?: string[], id = "tokens") => ({ ...base, watchlists: [{ id, name: "Tokens", groups, ...(order ? { order } : {}) }] });
+    const payloadOf = (order?: string[]) => collectCoreConfigPayload(withOrder(order)) as Record<string, unknown>;
+    const merged = (mine: string[] | undefined, pulled: string[] | undefined, synced: string[] | undefined) => {
+      const local = withOrder(mine);
+      const next = mergeConfigPayload(local, payloadOf(pulled), local, payloadOf(synced))!.watchlists;
+      expect(next).toEqual([{ id: "tokens", name: "Tokens", groups, ...(next[0]!.order ? { order: next[0]!.order } : {}) }]);
+      return next[0]!.order;
+    };
+    const synced = ["A", "B", "C"];
+    expect(merged(synced, ["C", "A", "B"], synced)).toEqual(["C", "A", "B"]);
+    expect(merged(synced, undefined, synced)).toBeUndefined();
+    expect(merged(undefined, ["B", "A"], undefined)).toEqual(["B", "A"]);
+    // Both rearranged: this device's, which its push carries on. A reset gives way to an order made since.
+    expect(merged(["B", "C", "A"], ["C", "A", "B"], synced)).toEqual(["B", "C", "A"]);
+    expect(merged(undefined, ["C", "A", "B"], synced)).toEqual(["C", "A", "B"]);
+    // Adding or removing a ticker arranges nothing.
+    expect(merged(["A", "C", "D"], ["C", "B", "A", "E"], synced)).toEqual(["C", "A", "E", "D"]);
+    expect(merged(["C", "B", "A"], ["A", "B", "C", "D"], synced)).toEqual(["C", "B", "A"]);
+    expect(merged([...synced, "D"], undefined, synced)).toBeUndefined();
+    expect(merged(undefined, [...synced, "D"], synced)).toBeUndefined();
+
+    // A build before orders sends its lists marked for groups alone.
+    const local = withOrder(["C", "A", "B"]);
+    const older = payloadOf();
+    delete older.watchlistOrders;
+    expect(mergeConfigPayload(local, older, local, payloadOf(["C", "A", "B"]))?.watchlists).toEqual(local.watchlists);
+    // A list deleted here stays deleted: that its order is missing there is no edit of the list.
+    const without = { ...base, watchlists: [] };
+    expect(mergeConfigPayload(without, older, without, payloadOf(synced))?.watchlists).toEqual([]);
+
+    const sent = { watchlistOrders: [{ id: "tokens", order: ["C", "A", "B"] }] };
+    expect(payloadOf(["C", "A", "B"])).toMatchObject(sent);
+    expect(collectCoreCollectionsPayload(local, new Map(), new Map(), new Map(), {})).toMatchObject(sent);
+    // On the lists themselves an older build would strip it, and push the difference back on every pull.
+    expect((payloadOf(["C", "A", "B"]).watchlists as object[])[0]).not.toHaveProperty("order");
   });
 
   test("cash in several currencies reaches the account's other devices, and a balance cleared on one is cleared on the others", async () => {

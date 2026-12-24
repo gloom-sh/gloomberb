@@ -21,7 +21,7 @@ import {
 import { chatController, type ChatController } from "./controller";
 import type { ChatStatusPreviewItem } from "./status-preview";
 import { UNREAD_INBOX_TEMPLATE_ID } from "./unread-inbox";
-import { unreadForYou, unreadTotal } from "./unread-badge";
+import { arrivingForYou, unreadForYou, unreadTotal } from "./unread-badge";
 
 interface ChatStatusWidgetProps {
   controller?: Pick<ChatController, "getSnapshot" | "refreshSession" | "subscribe" | "trackUnreadPeople" | "statusPreview">;
@@ -37,7 +37,7 @@ const PREVIEW_LEAST_COLUMNS = 12;
 /** A session the app checked this recently (the web app does before its first paint) is not asked for again on mount. */
 const RECENT_SESSION_CHECK_MS = 30_000;
 
-/** Who the chip names: the sender of the newest message for you, and whether it came in a DM or group chat. */
+/** Who the chip names: the sender of the newest message for you, and whether it came in a DM or group chat you have not muted. */
 interface ChipWho {
   senderName: string;
   direct: boolean;
@@ -134,9 +134,7 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
   // Who wants you: the people the app badge counts, the newest of them named in the chip.
   const forYou = unreadForYou(snapshot);
   const total = unreadTotal(snapshot, notices);
-  // A message on arrival shows until its conversation is read.
-  const unreadIn = (channelId: string) => snapshot.channelStates.find((state) => state.channelId === channelId)?.unreadCount ?? 0;
-  const arriving = preview && unreadIn(preview.channelId) > 0 ? preview : null;
+  const arriving = arrivingForYou(snapshot, preview);
   const who: ChipWho | null = arriving ?? forYou.latest;
   const others = Math.max(0, forYou.people - 1);
   // The status bar holds back its usual columns for every widget's own text; the chip and the message are extra.

@@ -17,7 +17,7 @@ import {
   type ConnectionHealthRegistry,
 } from "../core/connection-health";
 import { SESSION_COOKIE_NAMES } from "./session-cookie";
-import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
+import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure, markUnanswered } from "../utils/network-failure";
 import { listedFuturesSymbol } from "../market-data/futures-board";
 import { kindFromListingSyntax } from "../tickers/instrument-kind";
 import { BAR_INTERVAL_UNIT_MS, parseBarInterval } from "../time-series/resolution";
@@ -25,6 +25,7 @@ import { parsePublicTickerKey } from "../utils/exchanges";
 import { futuresListingVenue } from "../utils/futures-generic";
 
 import { DEFAULT_API_URL, getCloudApiBaseUrl } from "./base-url";
+import { assertCloudOn, isCloudOff } from "./cloud-switch";
 
 export { DEFAULT_API_URL, getCloudApiBaseUrl };
 
@@ -101,14 +102,14 @@ function marketReadLimitMs(pathname: string): number {
   return RESEARCH_MARKET_PATHS.has(pathname) ? DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS : DEFAULT_MARKET_READ_LIMIT_MS;
 }
 
-/** Server cuts off attention-pane reads at 30s; cap client wait here instead of the 2m service limit. */
-const ATTENTION_READ_ROOTS = ["/cloud/jobs", "/cloud/hiring", "/cloud/app-attention", "/cloud/attention"];
-const ATTENTION_READ_LIMIT_MS = 30_000;
+/** The server cuts these reads off at 30s; cap the client's wait here instead of the 2m service limit. */
+const HIRING_APP_READ_ROOTS = ["/cloud/jobs", "/cloud/hiring", "/cloud/app-attention"];
+const HIRING_APP_READ_LIMIT_MS = 30_000;
 
-/** Total deadline for market and attention reads; null falls back to `DEFAULT_SERVICE_REQUEST_LIMIT_MS`. */
+/** Total deadline for market, hiring and app reads; null falls back to `DEFAULT_SERVICE_REQUEST_LIMIT_MS`. */
 export function readLimitMs(pathname: string): number | null {
   if (pathname.startsWith("/market/")) return marketReadLimitMs(pathname);
-  return ATTENTION_READ_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`)) ? ATTENTION_READ_LIMIT_MS : null;
+  return HIRING_APP_READ_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`)) ? HIRING_APP_READ_LIMIT_MS : null;
 }
 
 /** Jittered retry delay for reads dropped by a server restart. */
@@ -628,6 +629,7 @@ export class CloudApiRequestTransport {
    * nothing is buffered or JSON-parsed here, so the body stays a live stream.
    */
   async openStream(path: string, options: RequestInit = {}): Promise<Response> {
+    assertCloudOn();
     throwIfRequestAborted(options.signal);
     const streamFetch = this.fetchTransport ? null : getCloudApiStreamFetch();
     if (!streamFetch) {
@@ -728,6 +730,7 @@ export class CloudApiRequestTransport {
     callerSignal: AbortSignal | null | undefined,
     run: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
+    assertCloudOn();
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort(callerSignal?.reason);
     if (callerSignal?.aborted) {
@@ -744,7 +747,7 @@ export class CloudApiRequestTransport {
     const endpoint = path.split("?")[0]!;
     const failed = (message: string) => {
       requestLog.warn(message, { endpoint });
-      return new OperationTimeoutError(message);
+      return markUnanswered(new OperationTimeoutError(message));
     };
     const timedOut = (ms: number) => failed(`${what} timed out after ${ms}ms`);
     const timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -808,7 +811,7 @@ export class CloudApiRequestTransport {
       if (signal?.aborted) throw error;
       const failure = asDataServiceFailure(error);
       if (failure instanceof DataServiceUnreachableError && !background) this.recordNoAnswer(generation, false, epoch);
-      throw failure;
+      throw markUnanswered(failure);
     }
     this.recordAnswer(epoch);
     return response;
@@ -872,7 +875,7 @@ export class CloudApiRequestTransport {
 
   /** Asks `/health` now whether the unreachable service answers; the next check is scheduled once this one is done. */
   private runRecoveryCheck(): void {
-    if (!this.unreachable || this.recoveryProbe) return;
+    if (!this.unreachable || this.recoveryProbe || isCloudOff()) return;
     const generation = this.recoveryGeneration;
     this.lastRecoveryProbeAt = Date.now();
     this.recoveryDelayMs = Math.min(this.recoveryDelayMs * 2, RECOVERY_PROBE_MAX_MS);
@@ -909,7 +912,7 @@ export class CloudApiRequestTransport {
 
   /** Probes `/health` on a fresh connection to distinguish a slow server from a dead connection. */
   private checkServiceAnswers(): void {
-    if (this.probe && this.probe.expiresAt > Date.now()) return;
+    if (isCloudOff() || (this.probe && this.probe.expiresAt > Date.now())) return;
     this.probe?.controller.abort();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SERVICE_PROBE_TIMEOUT_MS);
@@ -1026,7 +1029,8 @@ export class CloudApiRequestTransport {
       const ownsCredential = canApplySession() && this.sessionToken === sessionTokenAtRequestStart;
       if (ownsCredential) this.extractSessionCookie(res);
       const sessionTokenAfterHeaders = this.sessionToken;
-      const text = await body;
+      // An answer cut off on its way is none.
+      const text = await body.catch((error: unknown) => { throw markUnanswered(error); });
       throwIfRequestAborted(options?.signal);
 
       if (!res.ok) {

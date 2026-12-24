@@ -1,117 +1,141 @@
 # Contributing
 
-Gloom is one Bun and React codebase with three front ends: the terminal app ([OpenTUI](https://opentui.com/)), the desktop app (Electrobun), and the web client (`term.gloom.sh`). Almost every feature is a plugin drawn with a shared UI kit so the same pane runs across all three.
+Bug reports and pull requests are welcome. Ask in `#contributors` on [Discord](https://gloom.sh/discord), follow the [code of conduct](CODE_OF_CONDUCT.md), and report security problems in private ([SECURITY.md](SECURITY.md)).
 
-Bug reports and pull requests are welcome. Please follow the [code of conduct](CODE_OF_CONDUCT.md) and report security issues privately per [SECURITY.md](SECURITY.md). Join `#contributors` on [Discord](https://gloom.sh/discord) for questions.
+Gloom is one Bun and React codebase with three front ends. Almost every feature is a plugin drawn with a shared UI kit, so the same pane runs in all of them.
+
+```
+                 panes and plugins
+              src/plugins, PLUGINS.md
+                        │
+                  shared UI kit
+             src/components, src/ui
+        ┌───────────────┼───────────────┐
+    terminal         desktop           web
+    OpenTUI         Electrobun     term.gloom.sh
+```
 
 ## Running locally
 
-Requires [Bun](https://bun.sh) 1.4.4 (`packageManager` in `package.json`).
+You need [Bun](https://bun.sh) 1.4.4.
 
 ```bash
 git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git
 cd gloomberb
 bun install
-bun run desktop:sync  # downloads Electrobun SDK into .hutch/devkit and applies patches
-bun dev               # terminal app
-bun run desktop:dev   # desktop app
+bun run desktop:sync   # the desktop SDK; type checks and tests need it too
+bun dev                # terminal app
+bun run desktop:dev    # desktop app
 ```
 
-Re-run `bun run desktop:sync` after any `electrobun` upgrade. On macOS, desktop builds also compile `src/renderers/electrobun/native/url-open-relay.c` with `clang` (Xcode Command Line Tools) for `gloomberb://` deep links. CI uses `bun run desktop:sync:pinned` against `scripts/electrobun-toolchain.json`.
-
-Windows desktop builds compile `src/renderers/electrobun/native/windows-url-relay.cs` with the .NET Framework compiler included with Windows. Run `pwsh -File scripts/verify-windows-url.ps1` to test URL argument parsing locally. On a clean Windows CI runner the script also installs the app, opens two links and uninstalls it.
-
-To develop against a throwaway profile without touching `~/.gloomberb` or sending telemetry:
+To try things without touching your own data or sending usage counts, use a separate profile:
 
 ```bash
 GLOOMBERB_NO_TELEMETRY=1 GLOOMBERB_HOME=/tmp/gloomberb-dev bun dev
 ```
 
+Run `bun run desktop:sync` again after an `electrobun` upgrade.
+
+<details>
+<summary>Desktop builds on macOS and Windows</summary>
+
+Both compile a small helper that opens `gloomberb://` links.
+
+- **macOS:** needs `clang`, from the Xcode Command Line Tools.
+- **Windows:** uses the .NET Framework compiler that comes with Windows. `pwsh -File scripts/verify-windows-url.ps1` tests it.
+
+CI pins the SDK with `bun run desktop:sync:pinned`.
+
+</details>
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `src/plugins/builtin/` | Built-in plugins and panes |
-| `src/plugins/` | Plugin host, catalog, loader, registry, and external bundler |
-| `src/layout/` | Dock tree, floating panes, and navigation |
-| `src/components/`, `src/ui/` | Shared UI kit across terminal, desktop, and web |
-| `src/sources/`, `src/market-data/` | Data provider adapters, router, request coordinator, hooks |
-| `src/time-series/` | Chart series catalog, resolution, transforms, and studies |
-| `src/data/` | SQLite persistence, config store, and plugin cache |
-| `src/renderers/` | `opentui/` (terminal), `dom/` (shared web/desktop), `electrobun/` (desktop), `browser/`, `cloudflare/`, `share/` |
-| `src/cli/` | `gloom <command>` CLI, headless `fn`, and `shot` captures |
-| `src/public/`, `src/types/` | Public plugin API (`gloomberb/*` package exports) |
+| `src/plugins/builtin/` | Built-in panes and functions |
+| `src/plugins/` | Plugin host, loader, installer |
+| `src/components/`, `src/ui/` | Shared UI kit |
+| `src/layout/` | Docked and floating windows |
+| `src/market-data/`, `src/sources/` | Data router and providers |
+| `src/time-series/`, `src/series/` | Charts, studies, data catalog |
+| `src/data/`, `src/sync/` | Local database, settings, cloud sync |
+| `src/renderers/` | Terminal, desktop, web, web Worker |
+| `src/cli/` | The `gloom` command |
+| `src/public/`, `src/types/` | Public plugin API |
 | `src/i18n/` | Translations |
-| `src/test-support/` | Shared fixtures and test fakes |
-| `scripts/`, `docs/` | Build/CI scripts and documentation |
-
-For lazy built-in panes and Ticker Research tabs, use `...lazyBuiltinComponent(() => import("./pane"), "ExamplePane")` in the registration. This keeps the component out of startup and lets Bun load it even if a dependency uses top-level `await`. External plugins still register components through the public plugin API.
+| `src/test-support/` | Test fixtures and fakes |
 
 ## Checks
 
-Run these before pushing:
+Run these before you push:
 
 ```bash
-bun run typecheck                # terminal, desktop, browser, Worker, scripts
-bun run knip                     # unused files, exports, and dependencies
-bun run check:floating-promises  # unhandled promises in src/
-bun test
+bun run typecheck
+bun run knip                     # unused files, exports, dependencies
+bun run check:floating-promises  # unhandled promises
+bun run test
 ```
 
-Area-specific checks (plugin manifests, UI tokens, web build, benchmarks) are listed in [docs/checks.md](docs/checks.md).
+Some areas have a check of their own: see [checks by area](docs/checks.md).
 
 ### Pane chrome checks
 
-`bun run check:pane-chrome` drives the desktop shell in headless Chrome over fixture layouts with real pointer input (pane drag/resize, charts, text selection, top bar, UI token audit). Use `--only <text>` to filter steps. See [scripts/pane-chrome/README.md](scripts/pane-chrome/README.md).
+`bun run check:pane-chrome` opens the desktop app in headless Chrome and uses it with a real pointer: drags panes, selects text, reads charts. `--only <text>` runs some of the steps. [More](scripts/pane-chrome/README.md)
 
 ## Tests
 
-Tests run on `bun test` and sit beside the code they test as `*.test.ts`.
+Tests use `bun test` and sit next to the code as `*.test.ts`.
 
 ### What to test
 
-- Be selective: test behavior that is easy to break silently and hard to catch in review.
-- Good targets: parsers, financial math, command/symbol routing, state/cache/SQLite/sync/auth boundaries, plugin host contracts, and build/smoke checks.
-- Skip: one-off ticket regression files, component snapshot/render tests (`.tsx`), CSS class pinning, copied UI text, or heavy `mock.module()` wiring tests.
-- Prefer adding a focused case to an existing core test file over creating a new one, and trim nearby low-value tests when touching a file.
-- `bunfig.toml` preloads `src/test-support/preload.ts`, `test-env.ts`, and `telemetry-guard.ts` so tests reset module state and never emit telemetry. Put shared fakes in `src/test-support/`.
+| Test | Skip |
+|---|---|
+| Parsers and financial math | One file per ticket |
+| Symbol and command routing | Rendered components and snapshots (`.tsx`) |
+| State, database, sync, login | CSS classes and copied UI text |
+| The plugin API | Heavy `mock.module()` wiring |
+
+Test what breaks silently and is hard to see in review. Add a case to an existing file before you make a new one, and cut weak tests you pass on the way. Shared fakes go in `src/test-support/`. Tests never send telemetry.
 
 ## Code rules
 
 ### Host imports
 
-Built-in code under `src/` imports host modules by relative path (`../../../ui`, `../../../components`, `../../../public/react`, `../../../theme/colors`). Reserve `gloomberb/*` for external plugins: Bun resolves self-references on Linux, but Windows desktop builds fail if built-in code uses them. `src/architecture/import-boundaries.test.ts` enforces this and prevents direct OpenTUI/Electrobun/DOM imports outside `src/renderers/`.
+Code in `src/` imports by relative path (`../../../ui`). `gloomberb/*` is for external plugins: using it in `src/` breaks the Windows build. OpenTUI, Electrobun and DOM imports stay in `src/renderers/`. A test enforces both.
+
+### Lazy panes
+
+Register a built-in pane with `...lazyBuiltinComponent(() => import("./pane"), "ExamplePane")`, so it loads when it is opened and not at startup.
 
 ### Floating promises and errors
 
-Handle every promise: await, return, attach `.catch(...)`, or pass to `fireAndForget(promise, label)`. `bun run check:floating-promises` checks `src/` against `src/architecture/floating-promise-allowlist.json` (`bun scripts/update-floating-promise-allowlist.ts` shrinks the allowlist after fixes). Record real errors with `src/utils/log-failure.ts` or surface them to the caller.
+Every promise is awaited, returned, caught or passed to `fireAndForget(promise, label)`. Show a real error to the user or record it with `src/utils/log-failure.ts`. After you fix an old one, run `bun scripts/update-floating-promise-allowlist.ts`.
 
 ### Shared UI kit
 
-Use the shared kit in `src/components/` and `src/ui/` for actions, lists/tables, tabs, fields, headings, labeled values, badges, dividers, and loading/error/empty states. Extend the kit for missing repeated patterns instead of writing pane-local versions. On desktop and web, draw shapes and overlays with DOM/CSS/canvas/SVG, never terminal cell characters. Keep Kitty graphics support working for terminal charts.
+Use the kit for buttons, tables, tabs, fields, headings and loading, empty and error states. If something is missing, add it to the kit, not to one pane. Draw with DOM, canvas or SVG on desktop and web; terminal characters are for the terminal. Charts in the terminal must still work with Kitty graphics.
 
 ## Panes and plugins
 
-See [PLUGINS.md](PLUGINS.md) for the plugin API and [docs/pane-conventions.md](docs/pane-conventions.md) for pane layout, footer rules, density, and checklists.
+- [PLUGINS.md](PLUGINS.md): the plugin API.
+- [Pane conventions](docs/pane-conventions.md): how a pane looks and behaves.
 
-Only top-level product areas implement `GloomPlugin`. Larger built-ins compose internal `PluginModule` objects (using `{ module, stateId }` when moving modules so existing users keep state and caches). External plugins always export one `GloomPlugin`.
+Built-in features are plugins too. A large one is split into `PluginModule` objects; keep the `stateId` when you move one, or people lose their saved state.
 
 ## Pull requests
 
-- Keep each pull request focused on one change with a clear, plain title and summary.
-- Verify relevant checks locally and attach screenshots to the PR description for visual changes (do not commit screenshots to the tree).
-- Keep the README concise; put feature details in `docs/` or the website function catalog.
-- Anything in `package.json` `exports` is public plugin API: deprecate with `@deprecated` before removing or renaming.
+- One change per pull request, with a plain title.
+- Say what you ran. Add a screenshot to the description for anything visible, not to the repository.
+- Keep the README short. Details go in `docs/`.
+- What `package.json` exports is public API: mark it `@deprecated` before you remove or rename it.
 
 ## Release and browser development
 
-Stable releases publish from `v*` tags via `.github/workflows/release.yml` with build provenance attestations (`gh attestation verify <asset> --repo gloom-sh/gloomberb`).
+A `v*` tag publishes a stable release through `.github/workflows/release.yml`. Check where a download came from with `gh attestation verify <file> --repo gloom-sh/gloomberb`.
 
-For local web development:
+To run the web app locally:
 
 ```bash
 bun run web:build
 bunx wrangler dev
 ```
-
-See [docs/browser.md](docs/browser.md) for browser capabilities and limits.

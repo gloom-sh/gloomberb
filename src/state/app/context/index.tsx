@@ -16,6 +16,7 @@ import type { AppSessionStorePort } from "../../../core/app-service-ports";
 import { ThemeProvider } from "../../../theme/theme-context";
 import { setCsvDecimal } from "../../../utils/csv";
 import { syncFontScale } from "../../../theme/font-scale";
+import { subscribeSystemAppearance, systemAppearance } from "../../../theme/system-appearance";
 import {
   findPaneInstance,
   materializeDetachedPanesAsFloating,
@@ -51,6 +52,7 @@ import { fireAndForget } from "../../../utils/fire-and-forget";
 export {
   appReducer,
   createInitialState,
+  getChosenThemeId,
   getEffectiveThemeId,
   getFocusedCollectionId,
   getFocusedTickerSymbol,
@@ -574,11 +576,18 @@ export function AppProvider({
             layout: materializeDetachedPanesAsFloating(action.layout),
           } as AppAction
           : action;
+    const { watchlists } = stateRef.current.config;
     stateRef.current = appReducer(stateRef.current, dispatchedAction);
     for (const listener of listenersRef.current) {
       listener();
     }
     rawDispatch(dispatchedAction);
+    // A ticker that joined or left a list the user put in order took or gave up its place there; nothing else saves that.
+    if ("ticker" in dispatchedAction || dispatchedAction.type === "SET_TICKERS" || dispatchedAction.type === "REMOVE_TICKER") {
+      if (stateRef.current.config.watchlists !== watchlists) {
+        scheduleConfigSave(() => ({ ...stateRef.current.config, recentTickers: stateRef.current.recentTickers }));
+      }
+    }
   }, [desktopBridge, rawDispatch]);
 
   // The linked tickers go back as they came, so the desktop process knows
@@ -706,6 +715,13 @@ export function AppProvider({
     });
   }, [desktopBridge, state.themePreview]);
 
+  // The system turning dark or light, for a theme that matches it.
+  useEffect(() => {
+    const sync = () => dispatch({ type: "SET_SYSTEM_APPEARANCE", appearance: systemAppearance() });
+    sync();
+    return subscribeSystemAppearance(sync);
+  }, [dispatch]);
+
   // Every window previews the theme Settings is trying out in another one.
   useEffect(() => {
     if (!desktopBridge?.subscribeThemePreview) return;
@@ -746,10 +762,10 @@ export function AppProvider({
 
   useLayoutEffect(() => {
     // The DOM renderer measures everything in grid cells, so resizing the cell is what actually scales panes and windows.
-    if (syncFontScale(state.config.fontSize) && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    if (syncFontScale(state.config.fontSize, state.config.rowHeight === "roomy") && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
       window.dispatchEvent(new Event("resize"));
     }
-  }, [state.config.fontSize]);
+  }, [state.config.fontSize, state.config.rowHeight]);
 
   // Every CSV the app exports (a table's Export CSV, the quote board's) writes the decimal mark the reader set.
   useLayoutEffect(() => {

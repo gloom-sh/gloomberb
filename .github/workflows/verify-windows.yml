@@ -121,20 +121,9 @@ jobs:
         shell: pwsh
         run: ./scripts/build-windows-installer.ps1
 
-      # Windows PowerShell 5.1, which the app runs the script with. Before
-      # anything installs or opens the app: it works on the user's own
-      # uninstall entries, shortcuts and PATH.
-      - name: Test retiring an earlier installer's folder, its failures included
-        shell: pwsh
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./scripts/verify-windows-installer-folder.test.ps1 -Installer (Get-ChildItem artifacts/stable-win-*-GloomSetup.exe | Select-Object -First 1).FullName
-
       - name: Write the desktop files under the app's old name
         shell: pwsh
         run: bun scripts/write-legacy-desktop-files.ts artifacts
-
-      - name: Verify Windows desktop artifacts
-        shell: pwsh
-        run: ./scripts/verify-windows-desktop.ps1
 
       - name: Download the last release built with Electrobun 1
         shell: pwsh
@@ -142,8 +131,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release download $env:EARLIER_RELEASE --repo $env:GITHUB_REPOSITORY --pattern stable-win-x64-GloomSetup.exe --dir earlier
 
-      # What the Windows on Arm job installs and updates to.
-      - name: Keep the release copy for Windows on Arm
+      # What the jobs after this one install and update to.
+      - name: Keep the release copy for the install and update checks
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path update-release/artifacts, update-release/earlier | Out-Null
@@ -157,17 +146,9 @@ jobs:
           path: update-release
           retention-days: 7
 
-      # From that release's install in the installer's folder to this build in
-      # Electrobun's, and on to a newer build in place.
-      - name: Verify an installed app updates in place
+      - name: Verify Windows desktop artifacts
         shell: pwsh
-        run: ./scripts/verify-windows-update.ps1 -EarlierInstaller earlier/stable-win-x64-GloomSetup.exe
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: windows-x64-desktop-update-verification
-          path: artifacts/windows-update-verification
+        run: ./scripts/verify-windows-desktop.ps1
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -194,6 +175,43 @@ jobs:
         with:
           name: gloomberb-windows-x64-package
           path: artifacts/*
+
+  # Installing over an earlier install and updating it, on a machine that has none.
+  desktop-update:
+    needs: desktop
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Bun and the sources, for the script's seeded config.
+      - uses: ./.github/actions/setup-bun
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-x64-update-release
+          path: update-release
+
+      # Windows PowerShell 5.1, which the app runs the script with. Before
+      # anything installs or opens the app: it works on the user's own
+      # uninstall entries, shortcuts and PATH.
+      - name: Test retiring an earlier installer's folder, its failures included
+        shell: pwsh
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./scripts/verify-windows-installer-folder.test.ps1 -Installer (Get-Item update-release/artifacts/stable-win-x64-GloomSetup.exe).FullName
+
+      # From that release's install in the installer's folder to this build in
+      # Electrobun's, and on to a newer build in place.
+      - name: Verify an installed app updates in place
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Copy-Item update-release/artifacts/* artifacts/
+          ./scripts/verify-windows-update.ps1 -EarlierInstaller update-release/earlier/stable-win-x64-GloomSetup.exe -Zstd (Resolve-Path update-release/zig-zstd.exe).Path
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: windows-x64-desktop-update-verification
+          path: artifacts/windows-update-verification
 
   # Windows on Arm runs the x64 app under emulation, where a build can open its
   # window and crash seconds later while it runs fine on x64. An install there
@@ -224,6 +242,20 @@ jobs:
         with:
           name: windows-arm64-desktop-update-verification
           path: artifacts/windows-update-verification
+
+  desktop-arm-stays-up:
+    needs: desktop
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Bun and the sources, for the script's seeded config.
+      - uses: ./.github/actions/setup-bun
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-x64-update-release
+          path: update-release
 
       # Under emulation the app used to close some seconds after it opened on
       # most launches but not all, so one launch proves little.

@@ -41,6 +41,25 @@ export function markHiddenTableColumns<C extends TableWidthColumn & { id: string
 ): C[] {
   return restorable ? shown : keepUnfittedTableColumns(shown, unfittedTableColumns(original));
 }
+/**
+ * The columns when every row counts in one unit: it heads the figures (`LEVEL M BBL`) and its own column, which would
+ * say it again on each row, goes (`omitWhenSame`; an export keeps both). Rows of several units keep the column as it is.
+ */
+export function unitInHeader<C extends TableWidthColumn & { id: string; label: string; omitWhenSame?: boolean }>(
+  columns: readonly C[],
+  units: readonly string[],
+  figureIds: readonly string[],
+  unitId = "unit",
+): C[] {
+  const unit = units.length >= 2 && units.every((value) => value === units[0]) ? units[0] : null;
+  if (!unit) return [...columns];
+  return columns.map((column) => {
+    if (column.id === unitId) return { ...column, omitWhenSame: true };
+    if (!figureIds.includes(column.id)) return column;
+    const label = `${column.label} ${unit}`;
+    return { ...column, label, width: Math.max(column.width, displayWidth(label)) };
+  });
+}
 const WEB_CELL_UNIT = "var(--cell-w)";
 
 /** Space the sort indicator (" \u25b2") needs on top of the header label. */
@@ -59,6 +78,18 @@ export function tableColumnLeadGap(
   const previous = columns[index - 1];
   const column = columns[index];
   return previous?.align === "right" && (column?.align ?? "left") === "left" ? 1 : 0;
+}
+
+/**
+ * How many cells a row's cell runs on past its column: the gap after it, and the lead gap before a left-aligned next
+ * column. Its fill covers them, so neighbouring filled cells read as one band in both renderers.
+ */
+export function tableCellReach(
+  columns: readonly TableWidthColumn[],
+  index: number,
+  columnGap = TABLE_COLUMN_GAP,
+): number {
+  return columnGap + (index + 1 < columns.length ? tableColumnLeadGap(columns, index + 1, columnGap) : 0);
 }
 
 /** Effective column width: at least its header label plus `HEADER_RESERVED_WIDTH`. */

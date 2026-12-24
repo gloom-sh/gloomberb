@@ -1,4 +1,4 @@
-import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import {
   appReducer,
   createInitialState,
@@ -17,22 +17,28 @@ import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
-import { createBlankLayout, createDefaultConfig, createPaneInstance } from "../types/config";
+import { createBlankLayout, createDefaultConfig, createPaneInstance, type DockLayoutNode, type LayoutConfig } from "../types/config";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import {
   __syncContributorInternalsForTests,
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
+  watchlistOrdersSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
+import { untouchedStarter } from "./starter-layouts";
 import { createLandingViewKeeper, noteSyncDispatch, subscribeWorkspaceSwapped } from "../app/runtime/landing-view";
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { createTestTicker } from "../test-support/ticker";
 import { subscribeToCloudVerification } from "./auth-transition";
+import { editAlert, evaluateAlert, rearmAlert, type AlertRule } from "../plugins/builtin/app/alerts/alert-engine";
+import { rearmScheduledAlert } from "../plugins/builtin/app/alerts/scheduled";
+import type { EventAlertRule } from "../plugins/builtin/app/alerts/events";
 import { AppPersistence } from "../data/app-persistence";
 import { createTempDbPath, removeTempDbFiles } from "../test-support/temp-db";
 import { lotFingerprint, mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
+import { setWatchlistOrder } from "../portfolio/watchlist-order";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { baselineNativeLotsFromPayload, collectionsBaselineDigest } from "./ticker-merge";
 import { sanitizeTickerMetadata } from "./ticker-payload";
@@ -220,6 +226,34 @@ test.each(["same session", "restart during sign-out", "different account after r
 
 // One running app keeps its transport when its signed-in account changes.
 // Exercise the same auth subscription used by the terminal, desktop and web.
+test("the next launch goes on syncing the account the last one opened", async () => {
+  const path = createTempDbPath("sync-relaunch");
+  const cloud = createSharedCloud();
+  let config = createDefaultConfig(":memory:");
+  for (const theme of ["green", "amber"]) {
+    const persistence = new AppPersistence(path);
+    const workspaceStore = createAccountWorkspaceStore(persistence.pluginState);
+    let state = createInitialState(config);
+    const controller = new CloudSyncController();
+    controller.setRuntime({ ...syncRuntime({
+      transport: cloud.transport({ online: true }), contributors: [coreConfigSyncContributor], getState: () => state,
+      dispatch: (action) => { state = appReducer(state, action); },
+      baselineStore: createSyncBaselineStore(persistence.pluginState), getAccountId: () => "account-a",
+    }), tickerRepository: new TickerRepository(persistence.tickers), workspaceStore });
+    try {
+      await controller.requestSync({ reason: "startup" });
+      expect(isAccountWorkspaceBlocked(workspaceStore, "account-a")).toBe(false);
+      state = appReducer(state, { type: "SET_THEME", theme });
+      await controller.requestSync({ reason: "state-change" });
+      expect(cloud.config()?.theme).toBe(theme);
+    } finally {
+      controller.clearRuntime();
+      persistence.close();
+    }
+    config = state.config;
+  }
+});
+
 test.each([2, 20])("switching accounts keeps local and cloud holdings separate at revision %i", async (revision) => {
   let account: string | null = "account-a";
   let identity: object | null = {};
@@ -1426,6 +1460,7 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
   const device = {
     online: true,
     contributor: coreConfigSyncContributor,
+    moreContributors: [] as SyncContributor[],
     phase: () => controller!.getStatus().phase,
     history: () => ({ baseline: baseline?.["core.config"], memo: memos?.["core.config"] }),
     restartFromDisk: () => {
@@ -1444,6 +1479,9 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
         : action);
     },
     sync: (reason: string) => controller!.requestSync({ reason }),
+    /** The app's own reaction to a change, and its last write as it closes. */
+    changed: () => controller!.schedulePush("state-change"),
+    flush: () => controller!.flush(),
     whenIdle: () => controller!.whenIdle(),
     mergedPulls: () => controller!.getMergedPullCount(),
     /** Quits, then launches again from config.json, read the way a launch reads it. */
@@ -1456,7 +1494,7 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
       controller = startController({
         transport: cloud.transport(device),
         tickerRepository: repository,
-        contributors: repository ? [device.contributor, coreCollectionsSyncContributor] : [device.contributor],
+        contributors: [device.contributor, ...repository ? [coreCollectionsSyncContributor] : [], ...device.moreContributors],
         getState: () => state,
         dispatch: (action) => {
           device.onSyncDispatch?.(action);
@@ -1729,6 +1767,81 @@ function legacyConfigContributor(): SyncContributor {
     },
   };
 }
+
+/** v0.21.7's `core.config`: it neither reads nor sends the rows' order of a watchlist. */
+function contributorWithoutOrders(): SyncContributor {
+  const without = (payload: unknown) => {
+    const { watchlistOrders: _orders, ...rest } = payload as Record<string, unknown>;
+    return rest;
+  };
+  return {
+    ...coreConfigSyncContributor,
+    collect: async (context) => without(await coreConfigSyncContributor.collect(context)),
+    apply: (payload, context) => coreConfigSyncContributor.apply!(without(payload), { ...context, snapshot: undefined }),
+  };
+}
+
+test("a watchlist's row order outlives an older app's pushes, a reset reaches a device that was away, and of two orders one wins whole", async () => {
+  const cloud = createSharedCloud();
+  const stores: AppPersistence[] = [];
+  const device = (name: string) => {
+    const persistence = new AppPersistence(":memory:");
+    stores.push(persistence);
+    return createDevice(cloud, name, { repository: new TickerRepository(persistence.tickers) });
+  };
+  const [desk, laptop, old] = [device("desk"), device("laptop"), device("old")];
+  for (const current of [desk, laptop]) current.moreContributors = [watchlistOrdersSyncContributor];
+  old.contributor = contributorWithoutOrders();
+  for (const entry of [desk, laptop, old]) entry.restart();
+  const listId = desk.state.config.watchlists[0]!.id;
+  const add = (entry: Device, symbol: string) => entry.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { watchlists: [listId] }) });
+  const arrange = (entry: Device, order: string[] | null) => entry.dispatch({ type: "SET_CONFIG", config: setWatchlistOrder(entry.state.config, listId, order) });
+  const rename = (entry: Device, name: string) => entry.dispatch({ type: "SET_CONFIG", config: {
+    ...entry.state.config, watchlists: entry.state.config.watchlists.map((list) => ({ ...list, name })),
+  } });
+  const seen = (entry: Device) => {
+    const { name, order } = entry.state.config.watchlists[0]!;
+    return { name, order, members: [...entry.state.tickers.values()].filter((row) => row.metadata.watchlists.includes(listId)).map((row) => row.metadata.ticker).sort() };
+  };
+  const poll = async (...devices: Device[]) => { for (const entry of devices) await entry.sync("poll"); };
+  try {
+    for (const symbol of ["AAPL", "MSFT", "NVDA"]) add(desk, symbol);
+    await poll(desk, laptop, old);
+    arrange(desk, ["NVDA", "AAPL", "MSFT"]);
+    await poll(desk, old, laptop, desk);
+    const settled = cloud.revision();
+    // The older app takes the order for no edit of its own to push back, however often it pulls.
+    await poll(old, laptop, desk, old, laptop, desk);
+    expect(cloud.revision()).toBe(settled);
+    expect(seen(old).order).toBeUndefined();
+
+    // The older app edits the list and pushes a copy without the order.
+    rename(old, "Tech");
+    add(old, "TSLA");
+    await poll(old);
+    expect(cloud.config()).not.toHaveProperty("watchlistOrders");
+    await poll(laptop, desk, laptop);
+    const ordered = { name: "Tech", order: ["NVDA", "AAPL", "MSFT", "TSLA"], members: ["AAPL", "MSFT", "NVDA", "TSLA"] };
+    expect([seen(desk), seen(laptop)]).toEqual([ordered, ordered]);
+
+    // Reset here, then written over by the older app, while the laptop is away.
+    arrange(desk, null);
+    await poll(desk, old);
+    rename(old, "Chips");
+    await poll(old, laptop, desk);
+    const alphabetical = { ...ordered, name: "Chips", order: undefined };
+    expect([seen(desk), seen(laptop)]).toEqual([alphabetical, alphabetical]);
+
+    // Two orders made apart: the last to sync wins, whole, and every ticker stays once.
+    arrange(desk, ["TSLA", "NVDA", "MSFT", "AAPL"]);
+    arrange(laptop, ["MSFT", "TSLA", "AAPL", "NVDA"]);
+    await poll(desk, laptop, desk, laptop);
+    const won = { ...alphabetical, order: ["MSFT", "TSLA", "AAPL", "NVDA"] };
+    expect([seen(desk), seen(laptop)]).toEqual([won, won]);
+  } finally {
+    for (const persistence of stores) persistence.close();
+  }
+});
 
 test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alternating polls settle", async () => {
   const cloud = createSharedCloud();
@@ -2214,6 +2327,18 @@ test("a legacy setup Home with a floating market gauge does not replace the acco
   fresh.restart({ ...config, layout: home.layout, layouts: [home, ...config.layouts.slice(1)] });
   await fresh.sync("startup");
   expect(arrangements(cloud.config()!)).toEqual(expected);
+});
+
+test("the default Home from before Gloom Trending was removed still counts as untouched", () => {
+  const { layout } = createDefaultConfig("");
+  const trending = { instanceId: "attention-trending:home", paneId: "attention-trending", binding: { kind: "none" as const } };
+  const root = layout.dockRoot as Extract<DockLayoutNode, { kind: "split" }>;
+  const old: LayoutConfig = { ...layout, instances: [trending, ...layout.instances], dockRoot: { ...root, second: {
+    kind: "split", axis: "vertical", ratio: 0.76, first: root.second, second: { kind: "pane", instanceId: trending.instanceId },
+  } } };
+  expect(untouchedStarter({ name: "Home", layout: old, paneState: {} })).toBe(true);
+  expect(untouchedStarter({ name: "Desk", layout: old, paneState: {} })).toBe(false);
+  expect(untouchedStarter({ name: "Home", layout: { ...old, instances: old.instances.slice(1) }, paneState: {} })).toBe(false);
 });
 
 function setCollections(device: Device, name: string) {
@@ -2769,6 +2894,118 @@ test("a crash immediately after a pull reopens the persisted tabs before sync hi
   await web.sync("startup");
   const expected = [...DEFAULT_LAYOUT_NAMES, "B"];
   expect({ reopened, cloud: cloudLayoutNames(cloud) }).toEqual({ reopened: expected, cloud: expected });
+});
+
+test("a list pulled just before a crash is not taken for one deleted here", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  await flushPendingPersistence();
+  setCollections(desktop, "Watchlist");
+  desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.state.config, watchlists: [...desktop.state.config.watchlists, { id: "new", name: "New" }] } });
+  await desktop.sync("state-change");
+  // The app is gone before the pull reaches disk.
+  spyOn(configStore, "saveConfig").mockImplementationOnce(async () => { web.restartFromDisk(); });
+  await web.sync("poll");
+  expect(web.state.config.watchlists).toHaveLength(1);
+  await web.sync("startup");
+  for (const { watchlists } of [web.state.config, cloud.config()!]) expect(watchlists.map(({ id }) => id)).toEqual(["watchlist", "new"]);
+});
+
+describe("lists and portfolios two devices changed apart", () => {
+  const stores: AppPersistence[] = [];
+  afterEach(() => { for (const store of stores.splice(0)) store.close(); });
+
+  function collectionsDevice(cloud: ReturnType<typeof createSharedCloud>, name: string) {
+    const persistence = new AppPersistence(":memory:");
+    stores.push(persistence);
+    const device = createDevice(cloud, name, { repository: new TickerRepository(persistence.tickers) });
+    const change = <K extends "watchlists" | "portfolios">(key: K, next: (rows: AppState["config"][K]) => AppState["config"][K]) => {
+      device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, [key]: next(device.state.config[key]) } });
+    };
+    const file = (symbol: string, next: (metadata: TickerMetadata) => Partial<TickerMetadata>) => {
+      const ticker = device.state.tickers.get(symbol) ?? createTestTicker(symbol, symbol, {});
+      device.dispatch({ type: "UPDATE_TICKER", ticker: { ...ticker, metadata: { ...ticker.metadata, ...next(ticker.metadata) } } });
+    };
+    return Object.assign(device, {
+      change,
+      watch: (symbol: string, list: string) => file(symbol, ({ watchlists }) => ({ watchlists: [...watchlists, list] })),
+      unwatch: (symbol: string, list: string) => file(symbol, ({ watchlists }) => ({ watchlists: watchlists.filter((id) => id !== list) })),
+      buy: (symbol: string, portfolio: string, shares: number) => file(symbol, ({ portfolios, positions }) => ({
+        portfolios: [...new Set([...portfolios, portfolio])], positions: [...positions, { portfolio, broker: "manual", shares, avgCost: 1 }],
+      })),
+      ids: (key: "watchlists" | "portfolios") => device.state.config[key].map(({ id }) => id),
+      /** What a symbol is filed in, with its lots. */
+      filed: (symbol: string) => {
+        const { watchlists = [], positions = [] } = device.state.tickers.get(symbol)?.metadata ?? {};
+        return [...watchlists, ...positions.map(({ portfolio, shares }) => `${portfolio}:${shares}`)].sort();
+      },
+    });
+  }
+
+  test("a device back after weeks loses none of what either side made, renamed or filed", async () => {
+    const cloud = createSharedCloud();
+    const back = collectionsDevice(cloud, "back");
+    const other = collectionsDevice(cloud, "other");
+    other.change("watchlists", (rows) => [...rows, { id: "tech", name: "Tech" }, { id: "old", name: "Old" }, { id: "gone", name: "Gone" }]);
+    other.change("portfolios", (rows) => [...rows, { id: "growth", name: "Growth", currency: "USD" }]);
+    other.watch("AAPL", "tech");
+    other.watch("AAPL", "watchlist");
+    other.buy("AAPL", "main", 10);
+    for (const device of [other, back]) await device.sync("startup");
+
+    back.online = false;
+    back.change("watchlists", (rows) => [...rows.filter(({ id }) => id !== "old").map((row) => (row.id === "tech" ? { ...row, name: "Chips" } : row)), { id: "mine", name: "Mine" }]);
+    back.change("portfolios", (rows) => [...rows.map((row) => (row.id === "main" ? { ...row, cash: { amount: 500, currency: "USD" } } : row)), { id: "bench", name: "Bench", currency: "USD" }]);
+    back.watch("AAPL", "mine");
+    back.buy("NVDA", "bench", 3);
+    await back.sync("state-change");
+    other.change("watchlists", (rows) => [
+      ...rows.filter(({ id }) => id !== "gone").map((row) => (row.id === "tech" ? { ...row, groups: [{ name: "Big", symbols: ["AAPL"] }] } : row)),
+      { id: "theirs", name: "Theirs" },
+    ]);
+    other.change("portfolios", (rows) => [
+      ...rows.filter(({ id }) => id !== "growth").map((row) => ({ ...row, targetWeights: { AAPL: 40 } })),
+      { id: "income", name: "Income", currency: "USD" },
+    ]);
+    other.unwatch("AAPL", "watchlist");
+    other.watch("AAPL", "theirs");
+    other.buy("MSFT", "income", 4);
+    await other.sync("state-change");
+
+    back.online = true;
+    for (const device of [back, other]) await device.sync("poll");
+    const revision = cloud.revision();
+    for (const device of [back, other, back]) await device.sync("poll");
+    expect(cloud.revision()).toBe(revision);
+    for (const device of [back, other]) {
+      expect(device.ids("watchlists")).toEqual(["watchlist", "tech", "theirs", "mine"]);
+      expect(device.state.config.watchlists[1]).toEqual({ id: "tech", name: "Chips", groups: [{ name: "Big", symbols: ["AAPL"] }] });
+      expect(device.ids("portfolios")).toEqual(["main", "income", "bench"]);
+      expect(device.state.config.portfolios[0]).toMatchObject({ cash: { amount: 500, currency: "USD" }, targetWeights: { AAPL: 40 } });
+      expect(device.filed("AAPL")).toEqual(["main:10", "mine", "tech", "theirs"]);
+      expect(device.filed("NVDA")).toEqual(["bench:3"]);
+      expect(device.filed("MSFT")).toEqual(["income:4"]);
+    }
+  });
+
+  test("a device that never synced adds what it holds, and brings back no starter the account deleted", async () => {
+    const cloud = createSharedCloud();
+    const account = collectionsDevice(cloud, "account");
+    account.change("watchlists", () => [{ id: "tech", name: "Tech" }]);
+    account.change("portfolios", () => [{ id: "growth", name: "Growth", currency: "USD" }]);
+    account.watch("AAPL", "tech");
+    account.buy("AAPL", "growth", 10);
+    await account.sync("startup");
+    const local = collectionsDevice(cloud, "local");
+    local.change("watchlists", (rows) => [...rows, { id: "mine", name: "Mine" }]);
+    local.watch("AAPL", "mine");
+    local.buy("AAPL", "main", 3);
+    for (const device of [local, account]) await device.sync("startup");
+    for (const device of [local, account]) {
+      expect(device.ids("watchlists")).toEqual(["tech", "mine"]);
+      expect(device.ids("portfolios")).toEqual(["growth", "main"]);
+      expect(device.filed("AAPL")).toEqual(["growth:10", "main:3", "mine", "tech"]);
+    }
+  });
 });
 
 test.each(["disk", "browser"])("a failed %s layout save leaves the pull retryable without advancing the memo or baseline", async (host) => {
@@ -7828,4 +8065,414 @@ test("Review later reopens for a new conflicting listing and holds when a scope 
     a.close();
     b.close();
   }
+});
+
+describe("alert rules and plugin settings between two devices", () => {
+  const START = Date.parse("2026-11-20T15:00:00Z");
+  const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+  afterEach(() => { setSystemTime(); });
+
+  const rule = (id: string, fields: Partial<AlertRule> = {}): AlertRule => (
+    { id, symbol: id.toUpperCase(), condition: "crosses", targetPrice: 300, createdAt: START - 60_000, status: "active", ...fields }
+  );
+  const parsed = <T,>(value: unknown): T[] => JSON.parse((value as string | undefined) ?? "[]") as T[];
+
+  /** A device that keeps its rules and settings as the app does: whole lists, as JSON, in the plugin settings. */
+  function alertDevice(cloud: ReturnType<typeof createSharedCloud>, name: string, contributor?: SyncContributor) {
+    const device = createDevice(cloud, name);
+    if (contributor) {
+      device.contributor = contributor;
+      device.restart();
+    }
+    const set = (pluginId: string, key: string, value: unknown) => {
+      const { pluginConfig } = device.state.config;
+      const next = { ...pluginConfig[pluginId], [key]: value };
+      if (value === undefined) delete next[key];
+      device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, pluginConfig: { ...pluginConfig, [pluginId]: next } } });
+    };
+    const setting = (pluginId: string, key: string) => device.state.config.pluginConfig[pluginId]?.[key];
+    const rules = (key = "alerts") => parsed<AlertRule>(setting("alerts", key));
+    const update = <T extends { id: string } = AlertRule>(change: (rules: T[]) => T[], key = "alerts") => (
+      set("alerts", key, JSON.stringify(change(parsed<T>(setting("alerts", key)))))
+    );
+    return Object.assign(device, {
+      set, setting, rules, update,
+      ids: (key?: string) => rules(key).map((entry) => entry.id).sort(),
+      rule: (id: string, key?: string) => rules(key).find((entry) => entry.id === id),
+      change: (id: string, change: (rule: AlertRule) => AlertRule) => update((all) => all.map((entry) => (entry.id === id ? change(entry) : entry))),
+      /** One pass of the app's price check: a rule it sets off is triggered and notified, the others keep the reading. */
+      check(price: number): string[] {
+        const fired: string[] = [];
+        const at = Date.now();
+        update((all) => all.map((entry) => {
+          if (entry.status !== "active") return entry;
+          const reading = { lastCheckedPrice: price, lastCheckedAt: at, lastQuoteUpdatedAt: at };
+          if (!evaluateAlert(entry, price)) return { ...entry, ...reading };
+          fired.push(entry.id);
+          return { ...entry, ...reading, status: "triggered", triggeredAt: at };
+        }));
+        return fired;
+      },
+    });
+  }
+
+  /** What v0.21 and earlier do with plugin settings: take the cloud's whole map or refuse it, and push their own. */
+  const olderContributor: SyncContributor = {
+    ...coreConfigSyncContributor,
+    retryBaseline: undefined, edits: undefined, flush: undefined,
+    collect: async ({ state }) => {
+      const { pluginConfigMergedByKey: _mark, ...payload } = collectCoreConfigPayload(state.config) as Record<string, unknown>;
+      return payload;
+    },
+    apply: (payload, { state, baselinePayload, dispatch }) => {
+      const own = (collectCoreConfigPayload(state.config) as AppState["config"]).pluginConfig;
+      const synced = (baselinePayload as AppState["config"] | null)?.pluginConfig;
+      if (synced && !Bun.deepEquals(own, synced)) return;
+      dispatch({ type: "SET_CONFIG", config: { ...state.config, pluginConfig: (payload as AppState["config"]).pluginConfig } });
+    },
+  };
+
+  let clock = START;
+  const later = (ms = 60_000) => { clock += ms; setSystemTime(clock); };
+  /** Both devices hold rules a, b and an event rule, and have synced them. */
+  async function pair(older = false) {
+    clock = START;
+    setSystemTime(clock);
+    const cloud = createSharedCloud();
+    const a = alertDevice(cloud, "a");
+    const b = alertDevice(cloud, "b", older ? olderContributor : undefined);
+    a.update(() => [rule("a1"), rule("b1")]);
+    a.update<EventAlertRule>(() => [
+      { id: "e1", kind: "earnings_date", target: "rule", value: "{}", createdAt: START, status: "active", eventDate: "2026-11-24" },
+    ], "eventAlerts");
+    a.set("notes", "size", "small");
+    a.set("feeds", "layout", "list");
+    for (const device of [a, b, a]) await device.sync("startup");
+    const cloudIds = () => parsed<AlertRule>(cloud.config()?.pluginConfig.alerts?.alerts).map((entry) => entry.id).sort();
+    /** A checks its alerts before every sync, so it always has a change of its own when it pulls. */
+    const settle = async () => {
+      for (let pass = 0; pass < 3; pass += 1) {
+        for (const device of [a, b]) {
+          later(5_000);
+          if (device === a) a.check(250);
+          await device.sync("poll");
+        }
+      }
+    };
+    return { cloud, a, b, cloudIds, settle };
+  }
+
+  test("what one device adds, edits, deletes, fires, re-arms or sets reaches one that keeps checking its alerts", async () => {
+    for (const offline of [false, true]) {
+      const { a, b, cloudIds, settle } = await pair();
+      later();
+      a.check(250);
+      if (offline) a.online = b.online = false;
+      // Settings of unrelated plugins change on each side.
+      b.update((all) => [...all.filter((entry) => entry.id !== "a1"), rule("c1", { targetPrice: 1_000, createdAt: clock })]);
+      b.change("b1", (entry) => editAlert(entry, entry.symbol, "above", 400));
+      b.update((all) => [...all, rule("pe1", { metric: { kind: "pe" } as AlertRule["metric"], createdAt: clock })], "metricAlerts");
+      b.set("notes", "size", "large");
+      a.set("feeds", "layout", "grid");
+      a.set("feeds", "width", 40);
+      await b.sync("state-change");
+      await a.sync("state-change");
+      a.online = b.online = true;
+      await settle();
+      for (const device of [a, b]) {
+        expect(device.ids()).toEqual(["b1", "c1"]);
+        expect(device.ids("metricAlerts")).toEqual(["pe1"]);
+        expect(device.rule("b1")).toMatchObject({ condition: "above", targetPrice: 400, status: "active" });
+        expect(device.state.config.pluginConfig).toMatchObject({ notes: { size: "large" }, feeds: { layout: "grid", width: 40 } });
+      }
+      expect(cloudIds()).toEqual(["b1", "c1"]);
+      // The ledger is only on the wire.
+      expect(Object.keys(a.state.config.pluginConfig.alerts!)).not.toContain("syncedRules");
+
+      // B's rule goes off, and A, whose copy still waits for it, neither re-arms it nor sets it off again.
+      later();
+      if (offline) a.online = false;
+      expect(b.check(410)).toEqual(["b1"]);
+      const firedAt = b.rule("b1")!.triggeredAt!;
+      await b.sync("state-change");
+      later(1_000);
+      a.check(250);
+      a.online = true;
+      await settle();
+      for (const device of [a, b]) expect(device.rule("b1")).toMatchObject({ status: "triggered", triggeredAt: firedAt });
+      expect(a.check(500)).not.toContain("b1");
+
+      // Re-armed on B, it is armed on A too, whose copy says it went off, and judges its first price afresh.
+      later();
+      b.change("b1", rearmAlert);
+      await b.sync("state-change");
+      await settle();
+      for (const device of [a, b]) {
+        expect(device.rule("b1")).toMatchObject({ status: "active" });
+        expect(device.rule("b1")!.triggeredAt).toBeUndefined();
+      }
+    }
+  });
+
+  test("a plugin setting removed on one device goes from the other, and one changed on both keeps the last to sync", async () => {
+    const { a, b, cloud, settle } = await pair();
+    later();
+    a.check(250);
+    b.set("notes", "size", undefined);
+    b.set("feeds", "layout", "grid");
+    await b.sync("state-change");
+    a.set("feeds", "layout", "columns");
+    await settle();
+    for (const device of [a, b]) {
+      expect(device.setting("notes", "size")).toBeUndefined();
+      expect(device.setting("feeds", "layout")).toBe("columns");
+    }
+    // Changed there, it stays although it was removed here.
+    b.set("feeds", "layout", "rows");
+    await b.sync("state-change");
+    a.set("feeds", "layout", undefined);
+    await settle();
+    for (const device of [a, b]) expect(device.setting("feeds", "layout")).toBe("rows");
+    expect(cloud.config()?.pluginConfig.feeds).toEqual({ layout: "rows" });
+  });
+
+  test("the same rule changed on both: the later edit wins, and an edit outlives a deletion", async () => {
+    const { a, b, settle } = await pair();
+    a.online = b.online = false;
+    later();
+    b.change("a1", (entry) => editAlert(entry, entry.symbol, "above", 310));
+    b.update((all) => all.filter((entry) => entry.id !== "b1"));
+    later();
+    a.change("a1", (entry) => editAlert(entry, entry.symbol, "below", 200));
+    a.change("b1", (entry) => editAlert(entry, entry.symbol, "above", 320));
+    a.online = b.online = true;
+    await b.sync("poll");
+    await settle();
+    for (const device of [a, b]) {
+      expect(device.rule("a1")).toMatchObject({ condition: "below", targetPrice: 200 });
+      expect(device.rule("b1")).toMatchObject({ condition: "above", targetPrice: 320 });
+    }
+  });
+
+  test("a deleted rule put back is not taken for a copy the other device had yet to drop", async () => {
+    const { a, b, settle } = await pair();
+    const removed = a.rule("b1")!;
+    a.update((all) => all.filter((entry) => entry.id !== "b1"));
+    await settle();
+    expect(b.ids()).toEqual(["a1"]);
+    a.update((all) => [...all, removed]);
+    b.set("notes", "size", "large");
+    await b.sync("state-change");
+    await settle();
+    for (const device of [a, b]) expect(device.ids()).toEqual(["a1", "b1"]);
+  });
+
+  test("an event alert that went off stays so, and re-arming it for the same event is kept", async () => {
+    const { a, b, settle } = await pair();
+    const event = (device: typeof a) => device.rule("e1", "eventAlerts") as unknown as EventAlertRule;
+    const change = (device: typeof a, update: (entry: EventAlertRule) => EventAlertRule) => (
+      device.update<EventAlertRule>((all) => all.map(update), "eventAlerts")
+    );
+    later();
+    change(b, (entry) => ({ ...entry, firedFor: "2026-11-24" }));
+    // A has looked the date up since, and found it unchanged but for its time.
+    change(a, (entry) => ({ ...entry, eventTime: "2026-11-24T21:00:00Z" }));
+    await b.sync("state-change");
+    await settle();
+    for (const device of [a, b]) expect(event(device)).toMatchObject({ firedFor: "2026-11-24", eventTime: "2026-11-24T21:00:00Z" });
+    later();
+    change(b, (entry) => rearmScheduledAlert(entry));
+    await b.sync("state-change");
+    await settle();
+    for (const device of [a, b]) expect(event(device).firedFor).toBeUndefined();
+  });
+
+  test("a push refused because the other device wrote first keeps both devices' changes, and the newer of two of its values", async () => {
+    const { a, b, settle } = await pair();
+    later();
+    a.check(250);
+    a.update((all) => [...all, rule("mine", { createdAt: clock })]);
+    let writes = 0;
+    a.beforePush = async () => {
+      if ((writes += 1) > 2) return;
+      later(1_000);
+      b.set("notes", "size", `edit ${writes}`);
+      b.update((all) => writes === 1 ? [...all, rule("theirs", { createdAt: clock })] : all.filter((entry) => entry.id !== "a1"));
+      await b.sync("state-change");
+    };
+    await a.sync("state-change");
+    expect(writes).toBe(3);
+    await settle();
+    for (const device of [a, b]) {
+      expect(device.ids()).toEqual(["b1", "mine", "theirs"]);
+      expect(device.setting("notes", "size")).toBe("edit 2");
+    }
+  });
+
+  test("a device on an older version pushing its whole map neither loses nor brings back another's alerts", async () => {
+    const { a, b, cloudIds, settle } = await pair(true);
+    // The older device checks its own alerts too, so it refuses what it pulls and pushes its copy over the cloud's.
+    const overwrite = async () => {
+      later(5_000);
+      b.check(250);
+      await b.sync("state-change");
+    };
+    later();
+    a.update((all) => [...all, rule("c1", { createdAt: clock })]);
+    a.change("b1", (entry) => editAlert(entry, entry.symbol, "above", 400));
+    a.set("notes", "note", "kept");
+    await a.sync("state-change");
+    await overwrite();
+    expect(cloudIds()).toEqual(["a1", "b1"]);
+    await a.sync("poll");
+    expect(a.ids()).toEqual(["a1", "b1", "c1"]);
+    expect(a.rule("b1")!.targetPrice).toBe(400);
+    expect(a.setting("notes", "note")).toBe("kept");
+    // Put right in the cloud at once, not at the next check that is due.
+    expect(cloudIds()).toEqual(["a1", "b1", "c1"]);
+
+    // Deleted here: the older copy still lists it, and does not bring it back.
+    a.update((all) => all.filter((entry) => entry.id !== "a1"));
+    await a.sync("state-change");
+    await overwrite();
+    expect(cloudIds()).toContain("a1");
+    await a.sync("poll");
+    expect(a.ids()).toEqual(["b1", "c1"]);
+    expect(cloudIds()).toEqual(["b1", "c1"]);
+
+    // The older device has taken this copy. What it adds and deletes from here on is followed.
+    await b.sync("poll");
+    expect(b.ids()).toEqual(["b1", "c1"]);
+    later();
+    b.update((all) => [...all.filter((entry) => entry.id !== "c1"), rule("old1", { createdAt: clock })]);
+    await b.sync("state-change");
+    await settle();
+    expect(a.ids()).toEqual(["b1", "old1"]);
+    expect(b.ids()).toEqual(["b1", "old1"]);
+  });
+
+  test("a first pull joins both sides' rules and settings, the cloud's value winning, and an edit made meanwhile stays", async () => {
+    const { cloud, a } = await pair();
+    const fresh = alertDevice(cloud, "fresh");
+    fresh.update(() => [rule("own"), rule("a1", { symbol: "OLD" })]);
+    fresh.set("notes", "size", "tiny");
+    fresh.set("notes", "own", true);
+    fresh.set("feeds", "layout", "tiles");
+    fresh.duringPull = () => {
+      fresh.duringPull = undefined;
+      fresh.set("feeds", "layout", "columns");
+      fresh.update((all) => [...all, rule("meanwhile")]);
+    };
+    await fresh.sync("startup");
+    expect(fresh.ids()).toEqual(["a1", "b1", "meanwhile", "own"]);
+    expect(fresh.rule("a1")!.symbol).toBe("A1");
+    expect(fresh.state.config.pluginConfig).toMatchObject({ notes: { size: "small", own: true }, feeds: { layout: "columns" } });
+    await a.sync("poll");
+    expect(a.ids()).toEqual(["a1", "b1", "meanwhile", "own"]);
+  });
+
+  test("each device's secrets stay on it, beside the settings merged around them", async () => {
+    const { cloud, a, b, settle } = await pair();
+    a.set("social", "token", "a-token");
+    a.set("social", "account", { name: "desk", sessionToken: "a-session" });
+    b.set("social", "token", "b-token");
+    b.set("social", "url", "https://social.example");
+    await settle();
+    b.set("social", "account", { name: "renamed" });
+    await b.sync("state-change");
+    await settle();
+    expect(a.state.config.pluginConfig.social).toEqual({
+      token: "a-token", url: "https://social.example", account: { name: "renamed", sessionToken: "a-session" },
+    });
+    expect(b.state.config.pluginConfig.social).toEqual({ token: "b-token", url: "https://social.example", account: { name: "renamed" } });
+    expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
+  });
+
+  test("a rule only checked never refuses a pull, whichever side checked it last", () => {
+    const base = createDefaultConfig("/tmp/gloomberb-sync-alert-check-test");
+    const config = (rules: AlertRule[], other: AppState["config"]["pluginConfig"] = {}) => (
+      { ...base, pluginConfig: { ...base.pluginConfig, alerts: { alerts: JSON.stringify(rules) }, ...other } }
+    );
+    const checked = (id: string, at: number) => rule(id, { lastCheckedAt: at, lastCheckedPrice: at });
+    const synced = config([checked("a1", 1_000)]);
+    const cloud = collectCoreConfigPayload(config([checked("a1", 1_500), checked("b1", 1)], { notes: { size: "large" } }));
+    for (const [local, newest] of [[synced, 1_500], [config([checked("a1", 2_000)]), 2_000]] as const) {
+      const merged = mergeConfigPayload(local, cloud, local, collectCoreConfigPayload(synced))!;
+      expect(parsed<AlertRule>(merged.pluginConfig.alerts!.alerts)).toEqual([checked("a1", newest), checked("b1", 1)]);
+      expect(merged.pluginConfig.notes).toEqual({ size: "large" });
+    }
+  });
+
+  /**
+   * Half an hour of an app checking an alert every `every` seconds, on its real timers; `poll` as while it is in
+   * front. Returns when it wrote its copy.
+   */
+  async function writesWhileChecking({ every, poll, failAt = [] }: { every: number; poll: boolean; failAt?: number[] }) {
+    jest.useFakeTimers({ now: START });
+    clock = START;
+    const cloud = createSharedCloud();
+    const device = alertDevice(cloud, "a");
+    try {
+      device.update(() => [rule("a1", { targetPrice: 1_000 })]);
+      await device.sync("startup");
+      const writes: number[] = [];
+      let attempts = 0;
+      device.beforePush = async () => { if (failAt.includes(attempts += 1)) throw new Error("unreachable"); };
+      device.afterPush = () => { writes.push((Date.now() - START) / 1_000); };
+      for (let second = 1; second <= 30 * 60; second += 1) {
+        jest.advanceTimersByTime(1_000);
+        if (second % every === 0) {
+          device.check(250 + (second % 7));
+          device.changed();
+        }
+        if (poll && second % 15 === 0) void device.sync("poll");
+        for (let turn = 0; turn < 40; turn += 1) await Promise.resolve();
+      }
+      const times = [0, ...writes];
+      return { writes, longestGap: Math.max(...times.slice(1).map((at, index) => at - times[index]!)), cloud, device };
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+
+  test("checks alone are written every few minutes, not at every check, and well inside the 15 minutes that mean a closed app", async () => {
+    const front = await writesWhileChecking({ every: 15, poll: true });
+    // The first reading after a rule is armed goes out at once: a crossing is judged from it.
+    expect(front.writes[0]).toBeLessThan(20);
+    // Every check was a write before: 120 of them.
+    expect(front.writes.length).toBe(8);
+    expect(front.longestGap).toBe(4 * 60);
+    // Hidden, with the slowest check: no poll comes along, only checks and the timer behind them.
+    const hidden = await writesWhileChecking({ every: 300, poll: false });
+    expect(hidden.longestGap).toBeLessThanOrEqual(5 * 60 + 5);
+    // Two writes in a row that fail are tried again a minute later each, without waiting for the next check.
+    const failing = await writesWhileChecking({ every: 300, poll: false, failAt: [3, 4] });
+    expect(failing.longestGap).toBeLessThanOrEqual(7 * 60 + 5);
+  });
+
+  test("a closing app leaves its last check behind, and one another device outran leaves that device's copy", async () => {
+    const { cloud, a, b } = await pair();
+    a.check(250);
+    await a.sync("state-change");
+    later();
+    a.check(275);
+    b.set("notes", "size", "large");
+    await a.sync("poll");
+    const cloudPrice = () => parsed<AlertRule>(cloud.config()?.pluginConfig.alerts?.alerts)[0]!.lastCheckedPrice;
+    expect(cloudPrice()).toBe(250);
+    await a.flush();
+    expect(cloudPrice()).toBe(275);
+    const revision = cloud.revision();
+    await a.flush();
+    expect(cloud.revision()).toBe(revision);
+
+    await b.sync("state-change");
+    later();
+    a.check(290);
+    await a.flush();
+    expect(cloud.config()?.pluginConfig.notes).toEqual({ size: "large" });
+    expect(cloudPrice()).toBe(275);
+    await a.sync("poll");
+    expect(a.setting("notes", "size")).toBe("large");
+  });
 });

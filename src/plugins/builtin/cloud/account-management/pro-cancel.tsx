@@ -1,5 +1,6 @@
 import { confirmDialog, confirmDialogChoice, confirmDialogWithAnswer } from "../../../../components/ui/confirm-dialog";
 import { formatUsdCents } from "../../../../account/billing";
+import { accountFailureText } from "../../../../account/failure-text";
 import { t, tf } from "../../../../i18n";
 import {
   CLOUD_CANCEL_COMMENT_MAX,
@@ -191,7 +192,7 @@ export async function cancelProAfterSteps(
         } catch (error) {
           // The offer went away (used already, or the plan changed): the honest
           // move is to let them finish cancelling, not to trap them here.
-          status = error instanceof Error && error.message ? error.message : t("Offer could not be applied.");
+          status = accountFailureText(error, t("Offer could not be applied."));
         }
       }
     }
@@ -221,7 +222,7 @@ export async function cancelProAfterSteps(
           return { kind: "saved", message: tf("Moved to Plus, {price}.", { price }) };
         } catch (error) {
           // The move was refused (the plan changed meanwhile): let them finish cancelling.
-          status = error instanceof Error && error.message ? error.message : t("The move to Plus could not be made.");
+          status = accountFailureText(error, t("The move to Plus could not be made."));
         }
       }
     }

@@ -1,5 +1,5 @@
 import { getLanguage, tf } from "../../../../i18n";
-import { earningsDate, earningsText } from "./display";
+import { earningsBasisNote, earningsDate, earningsText } from "./display";
 import type { EarningsHistoryPayload, EarningsPeriodKind, EarningsTiming } from "../../../../api-client/earnings";
 import type { StatItem } from "../../../../components";
 import { scalarPoint } from "../../../../components/chart/static/series";
@@ -80,6 +80,17 @@ export function periodText(
   if (row.periodKind === "year" && year) return year;
   if (row.periodKind === "half" && year && row.fiscalHalf != null) return `H${row.fiscalHalf} ${year}`;
   return `${row.periodMonths}M ${row.periodKind === "ytd" && year ? year : fiscalMonth(row.fiscalPeriod)}`;
+}
+
+/** The period drawn in the pane: the shared company quarter first, with a zh-CN month-only fallback. */
+export function displayPeriodText(
+  row: Pick<HistoryRow, "periodKind" | "periodMonths" | "periodFiscalYear" | "fiscalHalf" | "fiscalQuarter" | "fiscalPeriod">,
+  short = true,
+): string {
+  if (getLanguage() === "zh-CN" && row.periodKind === "quarter" && !row.fiscalQuarter && row.fiscalPeriod) {
+    return formatMonthYear(row.fiscalPeriod);
+  }
+  return periodText(row, short);
 }
 
 /** Past quarters shown, beside the upcoming report. */
@@ -328,7 +339,7 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const beats = past.filter((row) => row.epsSurprise != null && row.epsActual != null && row.epsEstimate != null);
   const figures: StatItem[] = [];
   if (next) {
-    const estimate = next.epsEstimate == null ? null : `${earningsText("EPS est")} ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${earningsText(estimateEarningsEpsBasis(next) ?? "unknown")})`;
+    const estimate = next.epsEstimate == null ? null : `${earningsText("EPS est")} ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""}${earningsBasisNote(estimateEarningsEpsBasis(next))}`;
     const when = readerReportWhen(next.date, abroad ? null : next.timing, releaseAt);
     const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({

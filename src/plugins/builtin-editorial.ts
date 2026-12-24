@@ -94,9 +94,9 @@ export const BUILTIN_EDITORIAL: Readonly<Record<string, BuiltinEditorial>> = {
   portfolio: { categories: ["portfolio"], tagline: "Portfolios, watchlists and position sizing." },
   quant: {
     categories: ["markets", "research"],
-    tagline: "Correlations, backtests and seasonality.",
-    highlights: ["CORR", "BT", "SEAS"],
-    screenshots: ["BT", "CORR", "SEAS"],
+    tagline: "Correlations, seasonality and macro days.",
+    highlights: ["CORR", "SEAS", "MDAY"],
+    screenshots: ["CORR", "SEAS"],
   },
   "rates-macro": {
     categories: ["macro"],

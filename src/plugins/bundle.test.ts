@@ -209,7 +209,7 @@ describe("bundleExternalPlugin", () => {
       const code = await Bun.file(result.outputPath).text();
 
       expect(result.shared).toEqual([]);
-      expect(code).toContain("Market research and portfolio tracker for the terminal");
+      expect(code).toContain("Open-source market research and portfolio tracking, in your terminal");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

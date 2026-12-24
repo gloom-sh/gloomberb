@@ -581,6 +581,28 @@ export interface SplitHistory {
   coverage: "available" | "unavailable";
 }
 
+interface SecEpsSplitEvidence {
+  date: string;
+  ratio: number;
+  accessionNumber: string;
+  filed: string;
+  comparativePeriodEnd?: string;
+  beforeAccessionNumber?: string;
+  beforeEps?: number;
+  afterEps?: number;
+}
+
+/** How Gloom Cloud put an SEC-reported EPS on the current share basis, with the filings that show the split. */
+export interface SecEpsBasis {
+  status: "split-adjusted" | "unresolved";
+  source: "sec";
+  originalValue: number;
+  originalFiled?: string;
+  basisDate: string;
+  factor?: number;
+  evidence: SecEpsSplitEvidence[];
+}
+
 /** How a reported EPS relates to the company's statements: `gaap` is the quarter's diluted EPS as the statements report it. */
 export type EarningsEpsBasis = "gaap" | "adjusted" | "company-adjusted" | "street";
 
@@ -970,7 +992,7 @@ export interface FinancialStatement {
    */
   withdrawnObservations?: string[];
   /** SEC EPS share basis; raw source values remain available in the evidence. */
-  epsBasis?: import("../utils/sec-eps-basis").SecEpsBasis;
+  epsBasis?: SecEpsBasis;
   /** Post-filing share splits handled by `market-data/statement-split-basis` (`adjusted`, `withheld`, or `kept`). */
   tradingBasis?: StatementTradingBasis;
   date: string;

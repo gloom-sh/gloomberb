@@ -1,6 +1,7 @@
 import { COUNTRY_FLAG_CELLS } from "../../../../components/ui/country-flag";
 import { markHiddenTableColumns, tableColumnWidth } from "../../../../components/ui/table-layout";
-import { timeZoneCity, zonedClock } from "../../../../utils/utc-time";
+import { localTimeZoneShortName } from "../../../../utils/datetime-format";
+import { zonedClock } from "../../../../utils/utc-time";
 import {
   CALENDAR_TIME_ZONE_LABEL,
   figuresBesideNames,
@@ -18,6 +19,9 @@ const SPELLED_IMPACT = "IMPACT";
 const SPELLED_COUNTRY = "COUNTRY";
 /** Event names this wide still read; past it the headers spell themselves out. */
 const SPELLED_HEADER_MIN_EVENT_WIDTH = 24;
+
+/** The clocks the list gives a release's time on. */
+type Clocks = "utc" | "reader" | "both";
 
 /** Whether the list has a country column: not where a filter names one country (the euro area's are several). */
 export function countryColumnShown(countryFilter: CountryFilter): boolean {
@@ -44,7 +48,7 @@ export function econCalendarColumns({
   minCompactValueWidth?: number;
   upcoming?: boolean;
 }): { columns: EconCalendarColumn[]; exportColumns: EconCalendarColumn[]; exportInReaderOrder: boolean } {
-  // Named by its zone, as the reader's column is by its city: "TIME (UTC)" took 13
+  // Named by its zone, as the reader's column is by theirs (HKT): "TIME (UTC)" took 13
   // cells over "07:00" while EVENT read "GDP Growth Ra…" (review, 12 Nov 2026).
   const timeLabelText = CALENDAR_TIME_ZONE_LABEL;
   const timeWidth = tableColumnWidth({ width: events.some(isAllDayEvent) ? "All day".length : 5, label: timeLabelText });
@@ -62,7 +66,7 @@ export function econCalendarColumns({
   // A prior that names its period stays whole where PRIOR narrows for the names.
   const priorNote = labelledPriorWidth(events);
   // The reader's clock, with the weekday on rows where it is another day than the UTC one they are listed under.
-  const readerLabel = readerZone ? timeZoneCity(readerZone).toUpperCase() : null;
+  const readerLabel = readerZone ? localTimeZoneShortName(Date.now(), readerZone) : null;
   const readerWidth = !readerZone || !readerLabel ? 0 : tableColumnWidth({ label: readerLabel,
     width: events.some((ev) => !hasNoReleaseTime(ev) && zonedClock(ev.date.getTime(), readerZone).label.length > 5) ? readerCrossDayWidth : 5 });
   const figureColumnsFor = (note: number): EconCalendarColumn[] => [
@@ -82,9 +86,9 @@ export function econCalendarColumns({
 
   // The columns before the figures, and the figures kept, beside figure columns as wide as `figureColumns` and names
   // of up to `longestName` cells, with `note` the word ACTUAL keeps whole.
-  const layout = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number, withReader: boolean) => {
-    const times = withReader ? 2 : 1;
-    const timesWidth = withReader ? timeWidth + readerWidth : timeWidth;
+  const layout = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number, clocks: Clocks) => {
+    const times = clocks === "both" ? 2 : 1;
+    const timesWidth = (clocks === "reader" ? 0 : timeWidth) + (clocks === "utc" ? 0 : readerWidth);
     // The names come first, as in every narrow table: where three figure columns leave "GDP Growt…", PRIOR goes, and
     // in a narrower pane still the forecast; the single column below labels upcoming estimates. The event's detail has all three.
     const kept = keptFigureColumns(figureColumns, (columns) => underShortHeaders(roomBeside(columns, times, timesWidth)), longestName, minEventWidth,
@@ -101,8 +105,8 @@ export function econCalendarColumns({
     const eventRoom = (columns: readonly EconCalendarColumn[]) =>
       roomBeside(columns, times, timesWidth)(tableColumnWidth(impactColumn), tableColumnWidth(countryColumn));
     const leading = (eventWidth: number): EconCalendarColumn[] => [
-      { id: "time", label: timeLabelText, width: timeWidth, align: "left" },
-      ...withReader ? [{ id: "readerTime" as const, label: readerLabel!, width: readerWidth, align: "left" as const, title: readerZone! }] : [],
+      ...clocks === "reader" ? [] : [{ id: "time" as const, label: timeLabelText, width: timeWidth, align: "left" as const }],
+      ...clocks !== "utc" ? [{ id: "readerTime" as const, label: readerLabel!, width: readerWidth, align: "left" as const, title: readerZone! }] : [],
       ...showImpact ? [{ id: "impact" as const, ...impactColumn, align: "left" as const }] : [],
       ...showCountry ? [{ id: "country" as const, ...countryColumn, align: "left" as const }] : [],
       // The names take any room the pane has past these widths too: the desktop and the web otherwise spread it over
@@ -111,11 +115,12 @@ export function econCalendarColumns({
     ];
     return { kept, eventRoom, leading };
   };
-  // The reader's column only where the event names keep room to read beside it, under the short headers, and where
-  // every figure is whole without it and stays so with it: at 80 columns the figures come before a second clock, and
-  // a pane widened past where it first fits keeps it (it came and went between 91 and 105 columns).
-  const arrange = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number) => {
-    const plain = layout(figureColumns, longestName, note, false);
+  // Both clocks only where the event names keep room to read beside them, under the short headers, and where
+  // every figure is whole with one and stays so with two: at 80 columns the figures come before a second clock, and
+  // a pane widened past where it first fits keeps it (it came and went between 91 and 105 columns). With room for
+  // one it is `single`: on screen the reader's own, which every other pane beside the calendar reads in.
+  const arrange = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number, single: Exclude<Clocks, "both">) => {
+    const plain = layout(figureColumns, longestName, note, single);
     // Then the names have what a long figure weeks out took, up to the longest of them: the figure is cut, not every name.
     const figuresOf = (shown: typeof plain) => figuresBesideNames(shown.kept, shown.eventRoom, longestName, minEventWidth, note, priorNote);
     const plainFigures = figuresOf(plain);
@@ -125,14 +130,14 @@ export function econCalendarColumns({
       && underShortHeaders(roomBeside(figureColumns, 2, timeWidth + readerWidth)) >= minEventWidth)) {
       return { shown: plain, figures: plainFigures };
     }
-    const clocked = layout(figureColumns, longestName, note, true);
+    const clocked = layout(figureColumns, longestName, note, "both");
     const clockedFigures = figuresOf(clocked);
     return sameFigures(clockedFigures, plainFigures) ? { shown: clocked, figures: clockedFigures } : { shown: plain, figures: plainFigures };
   };
 
   const figureColumns = figureColumnsFor(actualNote);
   const longestName = displayNameWidth ?? longestEventName(events, showCountry);
-  const { shown, figures } = arrange(figureColumns, longestName, actualNote);
+  const { shown, figures } = arrange(figureColumns, longestName, actualNote, readerWidth > 0 ? "reader" : "utc");
   const displayFigures: EconCalendarColumn[] = figures.length === 1
     ? [{ id: "release", label: "ACT/EST", title: "Actual or upcoming estimate (Est)", align: "right",
         width: Math.max(9, figures[0]!.width, valueColumnWidth(events, "forecast", 0) + 4) }]
@@ -141,7 +146,7 @@ export function econCalendarColumns({
   // Export CSV writes the columns it always did, decided at the figures' own widths and the names as the source
   // writes them: a row awaiting its figure, which widens ACT in the table, never takes the reader's clock from the file.
   const filedFigures = figureColumnsFor(0);
-  const { shown: filed } = arrange(filedFigures, longestEventName(events), 0);
+  const { shown: filed } = arrange(filedFigures, longestEventName(events), 0, "utc");
   const listed: EconCalendarColumn[] = upcoming ? [
     ...leading.map((column) => column.id === "country" ? { ...column, width: 2, label: "", title: "Country" }
       : column.id === "event" ? { ...column, width: minEventWidth } : column),

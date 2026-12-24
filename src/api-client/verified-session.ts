@@ -31,3 +31,14 @@ update();
 export const getVerifiedCloudSession = (): VerifiedCloudSession | null => session;
 export const getVerifiedCloudSessionVersion = (): number => version;
 export const subscribeVerifiedCloudSession = listeners.subscribe;
+
+/**
+ * Why no verified session is in use, once that is settled. Null while there is one, or while one is being
+ * restored, checked or changed, or could not be checked.
+ */
+export function cloudSessionGap(): "signed-out" | "unverified-email" | null {
+  if (apiClient.getVerifiedSessionIdentity() || apiClient.isChangingSession()
+    || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable()) return null;
+  if (!apiClient.getCurrentUser()) return "signed-out";
+  return apiClient.getConfirmedDisplayUser() ? "unverified-email" : null;
+}

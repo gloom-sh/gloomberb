@@ -38,12 +38,17 @@ const RESEARCH_TABS = [
   STARTER_ECON_CALENDAR_ID,
 ];
 
-function researchGrid(): DockLayoutNode {
+/** World Indices over Sectors: the sectors are eleven rows, the indices three times that. */
+const SIDE_COLUMN_RATIO = 0.62;
+/** What the side column was split at before v0.21.8: a saved layout of it is still the starter. */
+const OLD_SIDE_COLUMN_RATIO = 0.5;
+
+function researchGrid(sideRatio = SIDE_COLUMN_RATIO): DockLayoutNode {
   return {
     kind: "split",
     axis: "horizontal",
     ratio: 0.3,
-    first: column(STARTER_WORLD_INDICES_ID, STARTER_SECTORS_ID),
+    first: column(STARTER_WORLD_INDICES_ID, STARTER_SECTORS_ID, sideRatio),
     second: {
       kind: "split",
       axis: "horizontal",
@@ -63,15 +68,16 @@ function matchesGrid(node: DockLayoutNode, grid: DockLayoutNode): boolean {
 /** Draw the original three columns as tabs when each side would have fewer than
  * 30 cells. A resize never writes to the saved dock or changes a custom split. */
 export function fitResearchGrid(layout: LayoutConfig, width: number, focus: string | null, previous: string | null): LayoutConfig {
-  if (width >= 100 || !layout.dockRoot || !matchesGrid(layout.dockRoot, researchGrid())) return layout;
+  const root = layout.dockRoot;
+  if (width >= 100 || !root || ![SIDE_COLUMN_RATIO, OLD_SIDE_COLUMN_RATIO].some((ratio) => matchesGrid(root, researchGrid(ratio)))) return layout;
   const active = focus && RESEARCH_TABS.includes(focus) ? focus : previous;
   return { ...layout, dockRoot: buildDockStack(RESEARCH_TABS, active) };
 }
 
 /** The first-visit workspace: six panes, with one company down the middle. */
-function createResearchLayout(symbol: string, screen?: WorkspaceScreen): LayoutConfig {
+function createResearchLayout(symbol: string, screen?: WorkspaceScreen, sideRatio?: number): LayoutConfig {
   const follow = { kind: "follow" as const, sourceInstanceId: STARTER_RESEARCH_PANE_ID };
-  const dockRoot = holdsGrid(screen) ? researchGrid() : buildDockStack(RESEARCH_TABS, STARTER_RESEARCH_PANE_ID);
+  const dockRoot = holdsGrid(screen) ? researchGrid(sideRatio) : buildDockStack(RESEARCH_TABS, STARTER_RESEARCH_PANE_ID);
   return {
     dockRoot,
     instances: [
@@ -91,6 +97,9 @@ function createResearchLayout(symbol: string, screen?: WorkspaceScreen): LayoutC
     detached: [],
   };
 }
+
+/** The first-visit workspace as versions before v0.21.8 laid it out, to know an untouched one by. */
+export const oldResearchLayout = (symbol: string) => createResearchLayout(symbol, undefined, OLD_SIDE_COLUMN_RATIO);
 
 /** A starter tab's panes as one stack, in the order its layout lists them, the focused one (or the first) in front. */
 function asOneStack(saved: SavedLayout): SavedLayout {

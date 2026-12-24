@@ -1,4 +1,6 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
+import { getChosenThemeId } from "../../../state/app/context";
+import { matchSystemThemes, pickTheme } from "../../../theme/themes";
 import type { LayoutBounds } from "../../../layout/pane-manager";
 import type { CommandBarPanelProps } from "./types";
 import type { CommandBarNavigationState } from "../routing/navigation-state";
@@ -21,6 +23,7 @@ interface CommandBarPanelRuntimeOptions {
   acceptSelectedShortcutTab: () => boolean;
   activateListSelection: (options?: { secondary?: boolean; item?: ResultItem }) => void;
   applyThemePreview: (themeId: string | null) => void;
+  matchSystemTheme: (on: boolean) => void;
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   commitTheme: (themeId: string) => void;
   /** A click outside the bar: a dismissal, unlike `closeAll` after a commit. */
@@ -42,6 +45,7 @@ export function useCommandBarPanelRuntime({
   acceptSelectedShortcutTab,
   activateListSelection,
   applyThemePreview,
+  matchSystemTheme,
   closeAll,
   commitTheme,
   dismissOverlay,
@@ -61,7 +65,7 @@ export function useCommandBarPanelRuntime({
     nativePaneChrome,
     nativeWindowChrome,
     persistConfig,
-    state: { config: { theme: committedThemeId } },
+    state,
     stateRef,
     termHeight,
     termWidth,
@@ -158,15 +162,27 @@ export function useCommandBarPanelRuntime({
 
   const runShortcut = useCallback(() => activateListSelectionRef.current(), []);
 
+  const { systemAppearance } = state;
+  const committedThemeId = getChosenThemeId(state);
   const handleThemeCommit = useCallback((themeId: string) => {
-    const nextConfig = {
-      ...stateRef.current.config,
-      theme: themeId,
-    };
+    const nextConfig = pickTheme(stateRef.current.config, themeId, systemAppearance);
     commitTheme(themeId);
     persistConfig(nextConfig);
     closeAll({ revertThemePreview: false });
-  }, [closeAll, commitTheme, persistConfig, stateRef]);
+  }, [closeAll, commitTheme, persistConfig, stateRef, systemAppearance]);
+
+  const { theme, systemThemes } = state.config;
+  const matchSystem = useMemo(() => systemAppearance && {
+    on: systemThemes !== undefined,
+    ...matchSystemThemes({ theme, systemThemes }, true, systemAppearance).systemThemes!,
+    ...systemThemes,
+  }, [systemAppearance, systemThemes, theme]);
+  const handleMatchSystem = useCallback((on: boolean) => {
+    const nextConfig = matchSystemThemes(stateRef.current.config, on, systemAppearance);
+    matchSystemTheme(on);
+    persistConfig(nextConfig);
+    closeAll({ revertThemePreview: false });
+  }, [closeAll, matchSystemTheme, persistConfig, stateRef, systemAppearance]);
 
   return {
     bodySlotKey,
@@ -187,6 +203,8 @@ export function useCommandBarPanelRuntime({
     onNativeOccluderChange,
     onOverlayClose: dismissOverlay,
     onQueryChange: setActiveListQuery,
+    matchSystem,
+    onMatchSystem: handleMatchSystem,
     onThemeCommit: handleThemeCommit,
     onThemePreview: applyThemePreview,
     panelBounds: panelLayout.panelBounds,
@@ -201,6 +219,7 @@ export function useCommandBarPanelRuntime({
     themePickerFilter,
     themePickerRef,
     trailingWidth: panelLayout.trailingWidth,
+    previewWidth: panelLayout.previewWidth,
     visibleListState,
   };
 }

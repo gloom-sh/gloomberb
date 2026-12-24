@@ -146,7 +146,7 @@ const BLOOMBERG_INDEX_FUTURE_ROOTS: Readonly<Record<string, string>> = {
 
 /** Futures roots Bloomberg spells its own way (CO is Brent); the quote service reads these as its own roots. */
 const BLOOMBERG_FUTURES_ALIASES: ReadonlySet<string> = new Set([
-  "TY", "US", "FV", "TU", "WN", "DM", "FF", "SFR", "CO", "XB", "LC", "LH", "FC", "SM", "BO", "KW",
+  "TY", "US", "FV", "TU", "UXY", "WN", "DM", "FF", "SFR", "CO", "XB", "LC", "LH", "FC", "SM", "BO", "KW",
 ]);
 
 /** "EUR Curncy" is the dollar rate in market convention: these as XXXUSD, every other currency as USDXXX. */

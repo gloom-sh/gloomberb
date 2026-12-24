@@ -322,6 +322,8 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
+  /** The theme for each look of the system, while the app matches it. Kept on this machine only. */
+  systemThemes?: { dark: string; light: string };
   chartPreferences: ChartPreferences;
   valueFlashingEnabled: boolean;
   fontSize: number;
@@ -366,6 +368,8 @@ export interface AppConfig {
    * put the newest period. Absent is the left, newest first; `right` runs the periods oldest to newest.
    */
   newestPeriod?: NewestPeriodSide;
+  /** Taller rows at the same text size, on the desktop and the web. Absent is the compact height. */
+  rowHeight?: "roomy";
 }
 
 /** The side of a table with a column per period that its newest period is on (`AppConfig.newestPeriod`). */
@@ -444,12 +448,9 @@ const DEFAULT_HOME_LAYOUT: LayoutConfig = {
       first: { kind: "pane", instanceId: "portfolio-list:main" },
       second: { kind: "pane", instanceId: "chat:main" },
     },
-    second: { kind: "split", axis: "vertical", ratio: 0.76,
-      first: { kind: "pane", instanceId: "ticker-detail:main" },
-      second: { kind: "pane", instanceId: "attention-trending:home" } },
+    second: { kind: "pane", instanceId: "ticker-detail:main" },
   },
   instances: [
-    { instanceId: "attention-trending:home", paneId: "attention-trending", binding: { kind: "none" } },
     {
       instanceId: "portfolio-list:main",
       paneId: "portfolio-list",

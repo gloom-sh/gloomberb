@@ -4,7 +4,7 @@ import { listingAbroad, type IssuerListingParams } from "./paths";
 type QuoteMatchMode = "exact" | "whitespace" | "nfkc_whitespace";
 
 type KpiBasis = "reported" | "adjusted" | "constant_currency" | "organic"
-export type KpiUnit = "currency" | "currency_per_share" | "currency_per_unit" | "percent" | "basis_points" | "count" | "ratio" | "volume"
+type KpiUnit = "currency" | "currency_per_share" | "currency_per_unit" | "percent" | "basis_points" | "count" | "ratio" | "volume"
 /** Known kinds; the server may add more (KPIS reads them as text). */
 type KpiSourceKind = "press_release" | "filing" | "transcript" | "opendart" | "ir" | "esef" | "edinet" | "exchange" | (string & {})
 type GuidanceDirection = "raised" | "cut" | "reiterated" | "mixed" | "initiated" | "withdrawn" | "not_comparable"

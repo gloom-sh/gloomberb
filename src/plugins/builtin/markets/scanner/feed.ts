@@ -121,7 +121,6 @@ export function useScannerStatusFooter(
   const { access, hint: upgradeHint, segment } = useCloudAccessFooter({
     delayLabel: tf("{count}m", { count: state.payload?.delayMinutes || CLOUD_QUOTE_DELAY_MINUTES }),
     degraded: delayed,
-    showDelayLabel: true,
     focused,
     segmentId: `${registrationId}-access`,
     placement: `${registrationId}-footer`,
@@ -156,7 +155,6 @@ export function useScannerStatusFooter(
           id: "scanner-delay",
           detail: tf("{delay} delayed", { delay: tf("{count}m", { count: delayMinutes }) }),
           delay: tf("{count}m", { count: delayMinutes }),
-          showLabel: true,
         }) : null;
       const observed = observationFooterSegment(asOf);
       return [segment, delay, observed, ...status, extra].filter((item): item is PaneFooterSegment => item != null);

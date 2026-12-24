@@ -37,6 +37,7 @@ import { chatController } from "../chat/controller";
 import { SignInWall, useBillingPortalAction, useCloudUpgradeAction } from "../../../cloud-ui";
 import { loadUpgradeOffer } from "../../../../account/upgrade-dialog";
 import { changeAccountPassword } from "../../../../account/auth-model";
+import { accountFailureText } from "../../../../account/failure-text";
 import { openMcpConnectDialog } from "../mcp-connect/dialog";
 import { TeamsAccountTab } from "../team/acm-tab";
 import { AgentsAccountTab } from "../terminal-relay/acm-tab";
@@ -349,7 +350,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     if (trialEnd) {
       return planAccess.tier === "plus"
         ? tf("Plus trial · ends {date}", { date: trialEnd })
-        : tf("Pro trial — ends {date}", { date: trialEnd });
+        : tf("Pro trial · ends {date}", { date: trialEnd });
     }
     // A cancelled paid plan says when it stops, where its Cancel button was.
     if (planAccess.isPayingPro && cancelsOn) return tf("Pro until {date}", { date: cancelsOn });
@@ -515,7 +516,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     }).catch((error: unknown) => {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to load account profile."),
+        text: accountFailureText(error, t("Failed to load account profile.")),
       });
     });
   }, []);
@@ -622,7 +623,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
             } catch (error) {
               setMessage({
                 tone: "error",
-                text: error instanceof Error ? error.message : t("Failed to change password."),
+                text: accountFailureText(error, t("Failed to change password.")),
               });
               throw error;
             } finally {
@@ -696,7 +697,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to save account profile."),
+        text: accountFailureText(error, t("Failed to save account profile.")),
       });
     } finally {
       setBusy(null);
@@ -724,7 +725,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to update alert settings."),
+        text: accountFailureText(error, t("Failed to update alert settings.")),
       });
     } finally {
       setBusy(null);
@@ -833,7 +834,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to cancel the trial."),
+        text: accountFailureText(error, t("Failed to cancel the trial.")),
       });
     } finally {
       setBusy(null);
@@ -873,7 +874,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Cancel failed."),
+        text: accountFailureText(error, t("Cancel failed.")),
       });
     } finally {
       setBusy(null);

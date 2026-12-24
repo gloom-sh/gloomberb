@@ -194,6 +194,17 @@ export const alertsPlugin: GloomPlugin = {
       return null;
     };
 
+    /**
+     * A check that found no quote newer than the alert's reading, which another device may have synced: the reading
+     * stays and only the time moves on, so the synced copy still shows this one checking.
+     */
+    const noteCheckWithoutNews = (alert: AlertRule, now: number): boolean => {
+      // A move rule's reading never leaves this device.
+      if (alert.move) return false;
+      alert.lastCheckedAt = now;
+      return true;
+    };
+
     // The last price each alert was judged on by the stream, and the arming
     // it was judged in. `crosses` needs it tick to tick, and writing it to the
     // store on every tick would churn the saved config. An alert with one also
@@ -218,8 +229,12 @@ export const alertsPlugin: GloomPlugin = {
         const regular = range?.regular?.latest;
         const quote = acceptsAlertSession(alert, latest) ? latest : regular && (!regular.lastUpdated || regular.lastUpdated >= armingOf(alert))
           ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now) : null;
+        if (!quote || !acceptsAlertSession(alert, quote)) continue;
         // A quote older than the one the alert was last checked on is no news of its price.
-        if (!quote || !acceptsAlertSession(alert, quote) || printedBeforeLastCheck(alert, quote)) continue;
+        if (printedBeforeLastCheck(alert, quote)) {
+          touched = noteCheckWithoutNews(alert, now) || touched;
+          continue;
+        }
         // A new or edited alert's first check judges its quote alone: earlier ticks may be from before it. An edited
         // move rule is one too, though this device's reading of it (a poll's since the edit) comes back with it.
         const baseline = streamedBaselines.get(alert.id);
@@ -664,7 +679,10 @@ export const alertsPlugin: GloomPlugin = {
         }
         // A cached quote older than the alert's last check (one read before the app last closed) is left alone:
         // judged, it would set the alert off at a price already gone, or wind its baseline back.
-        if (printedBeforeLastCheck(alert, quote)) continue;
+        if (printedBeforeLastCheck(alert, quote)) {
+          changed = noteCheckWithoutNews(alert, Date.now()) || changed;
+          continue;
+        }
         if (!acceptsAlertSession(alert, quote)) {
           // Outside regular hours, never trigger a `--session regular` rule or set its trigger baseline;
           // populate only a display-only verified regular close when neither a checked nor display price exists.

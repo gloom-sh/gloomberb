@@ -13,7 +13,7 @@ import { REACH_MEASURE, type ReachMeasure } from "./reach-measure";
 import { writeAuditReport } from "./ui-audit-report";
 import {
   createReplay, discover, fallbackInstance, key, loadLayout, readCatalog, routeDirectReads,
-  runCommand, serveWebApp, settle, shardOf, shot, type CatalogEntry, type SeedOptions,
+  runCommand, serveWebApp, settle, shardOf, shot, slowestFirst, type CatalogEntry, type SeedOptions,
 } from "./web-app";
 
 /**
@@ -78,7 +78,7 @@ const offline = args.includes("--offline");
 const replay = createReplay(replayDir, { offline, stableMarketBatches: benchmarkCapture });
 const shard = parseShard(takeOption(args, "--shard"));
 const rawConcurrency = Number.parseInt(takeOption(args, "--concurrency") ?? "1", 10);
-const requestedConcurrency = Math.max(1, Math.min(4, Number.isFinite(rawConcurrency) && rawConcurrency > 0 ? rawConcurrency : 1));
+const requestedConcurrency = Math.max(1, Math.min(6, Number.isFinite(rawConcurrency) && rawConcurrency > 0 ? rawConcurrency : 1));
 const report = !args.includes("--no-report");
 const shots = !args.includes("--no-shots");
 const variants = shots && !args.includes("--no-variants");
@@ -455,7 +455,7 @@ async function main(): Promise<void> {
   try {
     const pendingShells = shells.filter((shell) => !done.has(shell.id));
     let shellCursor = 0;
-    const pendingEntries = entries.filter((entry) => !done.has(entry.token));
+    const pendingEntries = slowestFirst(entries.filter((entry) => !done.has(entry.token)), "web");
     let entryCursor = 0;
 
     await Promise.all(

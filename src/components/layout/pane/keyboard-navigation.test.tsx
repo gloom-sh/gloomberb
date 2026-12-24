@@ -9,6 +9,7 @@ import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../
 import { createDemoBroker } from "../../../plugins/builtin/broker/broker-trading/test-fixture";
 import { BrokerTicketView } from "../../../plugins/builtin/broker/broker-trading/ticket";
 import { OptionsView } from "../../../plugins/builtin/derivatives/options/view";
+import { NewsArticleStackView } from "../../../plugins/builtin/markets/news/wire/news/table";
 import { PluginRegistry } from "../../../plugins/registry";
 import { createOpenTuiTestHarness, TestDialogProvider } from "../../../renderers/opentui/test-utils";
 import { FINANCIAL_SECTIONS } from "../../../plugins/builtin/equities/ticker-detail/financials/ratios";
@@ -19,10 +20,11 @@ import { createStaticAppStore } from "../../../test-support/app-store";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { createDefaultConfig } from "../../../types/config";
 import type { FinancialStatement, OptionsChain, TickerFinancials } from "../../../types/financials";
+import type { MarketNewsItem } from "../../../types/news-source";
 import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
 import type { RendererHost } from "../../../ui/host";
 import { Box, Text } from "../../../ui";
-import { formatExpDate } from "../../../utils/options";
+import { formatExpDay } from "../../../utils/options";
 import { CommandBar } from "../../command-bar/surface";
 import { DataTableStackView } from "../../data-table/stack-view";
 import { DataTableView } from "../../data-table/view";
@@ -292,7 +294,7 @@ test("the pane menu keeps Alt+Down from stepping the focused option chain's expi
   });
   const expiry = () => store.getState().config.layout.instances.find((pane) => pane.instanceId === "nav")?.settings?.expiration;
   const altDown = "\x1b[1;3B";
-  await tui.waitForFrameToContain(formatExpDate(next));
+  await tui.waitForFrameToContain(formatExpDay(next));
   await press(altDown);
   expect(expiry()).toBe(next);
   await press("[");
@@ -320,6 +322,33 @@ test("brackets reorder a searchable multi-select while its filter has focus", as
   expect(filter?.editBuffer.getText()).toBe("a");
 });
 
+test("news listed by day steps over its day headers, opens stories only, and shows the first header again at the top", async () => {
+  const articles = [
+    ["tue-b", "2026-12-22T17:00:00Z"], ["tue-a", "2026-12-22T09:00:00Z"], ["mon-b", "2026-12-21T17:00:00Z"], ["mon-a", "2026-12-21T09:00:00Z"],
+  ].map(([id, at]) => ({ id, title: `Story ${id}`, source: "Wire", publishedAt: new Date(at!), tickers: [], topics: [], categories: [], importance: 1 }) as unknown as MarketNewsItem);
+  const opened: string[] = [];
+  function News({ focused, width }: { focused: boolean; width: number }) {
+    const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+    return <Box height={5} width={width}>
+      <NewsArticleStackView articles={articles} groupByDay focused={focused} width={width} columns={["time", "source", "title"]}
+        selectedArticleId={selectedArticleId} setSelectedArticleId={setSelectedArticleId}
+        sortPreference={{ columnId: "time", direction: "desc" }} setSortPreference={noop}
+        onOpenArticle={(article) => opened.push(article.id)} detailOpen={false} detailContent={null} onBack={noop} emptyStateTitle="No news" />
+    </Box>;
+  }
+  await renderWorkspace(undefined, undefined, undefined, News);
+  await tui.waitForFrameToContain("Tue 22 Dec 2026");
+  const [down, up, enter] = ["\x1b[B", "\x1b[A", "\r"];
+  await press(enter);
+  for (const key of [down, down, enter, down, down, enter]) await press(key);
+  expect(opened).toEqual(["tue-b", "mon-b", "mon-a"]);
+  await tui.waitForFrameToContain("Story mon-a");
+  expect(tui.frame()).not.toContain("Tue 22 Dec 2026");
+  for (const key of [up, up, up, up, enter]) await press(key);
+  expect(opened.at(-1)).toBe("tue-b");
+  await tui.waitForFrameToContain("Tue 22 Dec 2026");
+});
+
 describe("periods with the newest on the right", () => {
   const shiftLeft = "\x1b[1;2D";
   const shiftRight = "\x1b[1;2C";
@@ -335,8 +364,9 @@ describe("periods with the newest on the right", () => {
     })),
     priceHistory: [],
   }) as TickerFinancials;
-  const financialsPane = (financials: TickerFinancials) => ({ focused, width }: { focused: boolean; width: number }) => (
-    <ResolvedFinancialsTab focused={focused} width={width} financials={financials} />
+  // 90 columns hold four of the six quarters the pane shows.
+  const financialsPane = (financials: TickerFinancials) => ({ focused }: { focused: boolean; width: number }) => (
+    <Box width={90} flexGrow={1}><ResolvedFinancialsTab focused={focused} width={90} financials={financials} /></Box>
   );
   const setSide = (store: AppContextStoreValue, side: "left" | "right") => {
     const { newestPeriod: _, ...config } = store.getState().config;
@@ -388,7 +418,7 @@ describe("periods with the newest on the right", () => {
       return <DataTableStackView focused={focused} detailOpen={false} onBack={noop} detailContent={null} rootWidth={width}
         columns={columns} openAtEnd={layout.openAtEnd} columnDropOrder={layout.columnDropOrder} columnReorder={false}
         items={funds} getItemKey={(row) => row.id} selection={{ kind: "index", selectedIndex: 0, onChange: noop }}
-        renderCell={(row, column) => ({ text: column.id === "fund" ? row.name : column.id.startsWith("return") ? "1.0%" : "x" })} />;
+        renderCell={(row, column) => ({ text: column.id === "fund" ? row.name : column.id.startsWith("return") ? "1.0%" : row.id })} />;
     }
     jest.useFakeTimers();
     try {

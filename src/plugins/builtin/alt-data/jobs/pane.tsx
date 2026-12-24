@@ -523,7 +523,7 @@ function CompanyView({
             ) : tab === "locations" ? (
               countryRows.length === 0
                 ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
-                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />
+                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.borderFocused} showDelta flags />
             ) : tab === "seniority" ? (
               <Box flexDirection="column">
                 <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />
@@ -724,7 +724,7 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
   const renderCell = useCallback((row: MoverRow, column: MoverColumn): DataTableCell => {
     switch (column.id) {
       case "ticker":
-        return { text: row.ticker, color: colors.textBright, attributes: TextAttributes.BOLD };
+        return { text: row.ticker, listing: row.ticker, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "company":
         return { text: row.company, color: colors.text };
       case "open":

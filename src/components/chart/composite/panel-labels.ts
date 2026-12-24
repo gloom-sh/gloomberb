@@ -165,10 +165,10 @@ export function resolveSeriesCursorYRatio(
   return null;
 }
 
-/** The one colour a line is drawn in; null for one drawn in two (candles, a histogram with its own colour below zero). */
+/** The one colour a line is drawn in; null for one drawn in two (candles, volume by its bar's direction, a histogram with its own colour below zero). */
 function singleColor(series: CompositePanelScene["series"][number]): string | null {
-  const { style, color, negativeColor } = series.source;
-  return isOhlcSeriesStyle(style) || (negativeColor && negativeColor !== color) ? null : color;
+  const { style, color, negativeColor, unitGroup } = series.source;
+  return isOhlcSeriesStyle(style) || unitGroup === "volume" || (negativeColor && negativeColor !== color) ? null : color;
 }
 
 /**

@@ -40,8 +40,6 @@
       ],
       "contributes": {
         "panes": [
-          "attention",
-          "attention-trending",
           "exposure",
           "gpu",
           "jobs",
@@ -53,7 +51,7 @@
           {
             "code": "GPU",
             "name": "GPU Rental Prices",
-            "description": "Pro GPU rental list prices, provider-declared spot and marketplace asks, with sourced price history and related equities. Free preview available.",
+            "description": "What every GPU rents for: Gloom's daily index on demand and on spot with years of history, and Pro list, spot, commitment and marketplace prices per provider. Free preview available.",
             "access": "preview"
           },
           {
@@ -1282,8 +1280,8 @@
     {
       "id": "quant",
       "name": "Quant",
-      "description": "Correlation matrix and relationship graphs, backtests, seasonality, and moves on macro release days.",
-      "tagline": "Correlations, backtests and seasonality.",
+      "description": "Correlation matrix and relationship graphs, seasonality, and moves on macro release days.",
+      "tagline": "Correlations, seasonality and macro days.",
       "categories": [
         "markets",
         "research"
@@ -1297,7 +1295,6 @@
       ],
       "contributes": {
         "panes": [
-          "backtest",
           "correlation",
           "macro-day",
           "relationship-graph",
@@ -1317,16 +1314,6 @@
             "description": "Graph ratio, rolling correlation, and regression between two tickers."
           },
           {
-            "code": "BT",
-            "name": "Backtest",
-            "description": "Test a long-only indicator rule on daily history against buy-and-hold."
-          },
-          {
-            "code": "BTST",
-            "name": "Backtest (BTST)",
-            "description": "Test a long-only indicator rule on daily history against buy-and-hold."
-          },
-          {
             "code": "SEAS",
             "name": "Seasonality",
             "description": "Monthly returns by year, each month's average and hit rate, every year's path on one calendar, and returns by weekday and turn of month."
@@ -1340,11 +1327,10 @@
       },
       "highlights": [
         "CORR",
-        "BT",
-        "SEAS"
+        "SEAS",
+        "MDAY"
       ],
       "screenshots": [
-        "BT",
         "CORR",
         "SEAS"
       ]
@@ -1575,7 +1561,6 @@
           "relative-valuation",
           "returns",
           "revenue-breakdown",
-          "reverse-dcf",
           "ticker-research",
           "time-sales"
         ],
@@ -1707,11 +1692,6 @@
             "description": "Cash distribution history, trailing and forward yield, payout and growth; gloom fn DVD with several tickers ranks them by yield. A bond fund's SEC yield beside its distribution yield, and with --tax-rate a muni fund's tax-equivalent yield. Future payments are not forecast."
           },
           {
-            "code": "RDCF",
-            "name": "Reverse DCF",
-            "description": "The free cash flow growth the current enterprise value prices in, next to the growth the company delivered."
-          },
-          {
             "code": "PEB",
             "name": "P/E Band",
             "description": "Price against round multiples of trailing EPS, and where today's P/E ranks in the stock's own history."
@@ -1750,6 +1730,10 @@
     {
       "id": "alt-data-feeds",
       "repo": "gloom-sh/gloom-alt-data"
+    },
+    {
+      "id": "backtest",
+      "repo": "gloom-sh/gloom-backtest"
     },
     {
       "id": "bio",
@@ -1792,6 +1776,10 @@
       "repo": "gloom-sh/gloom-public"
     },
     {
+      "id": "reverse-dcf",
+      "repo": "gloom-sh/gloom-reverse-dcf"
+    },
+    {
       "id": "robinhood",
       "repo": "gloom-sh/gloom-robinhood"
     },
@@ -1818,6 +1806,7 @@
   ],
   "webBundled": [
     "gloom-sh/gloom-alt-data",
+    "gloom-sh/gloom-backtest",
     "gloom-sh/gloom-bio",
     "gloom-sh/gloom-buildout",
     "gloom-sh/gloom-fear-greed-crypto",
@@ -1827,6 +1816,7 @@
     "gloom-sh/gloom-map",
     "gloom-sh/gloom-polls",
     "gloom-sh/gloom-power",
-    "gloom-sh/gloom-prediction-markets"
+    "gloom-sh/gloom-prediction-markets",
+    "gloom-sh/gloom-reverse-dcf"
   ]
 }

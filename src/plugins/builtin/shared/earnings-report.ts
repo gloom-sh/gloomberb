@@ -38,14 +38,15 @@ export function dateStatusFromEstimateFlag(isDateEstimate: boolean | null | unde
   return isDateEstimate === true ? "projected" : isDateEstimate === false ? "confirmed" : null;
 }
 
+/** "confirmed", "estimated", and where the date is from when that is not the earnings calendar ("confirmed · board meeting"). */
 export function reportDateLabel(
   row: { dateStatus?: EarningsDateStatus | null; dateBasis?: EarningsRecord["dateBasis"] },
   translate: (text: string) => string = (text) => text,
 ): string {
   const status = row.dateStatus;
   if (!status || status === "reported" || !row.dateBasis) return status ? translate(status) : "";
-  const label = status === "projected" && row.dateBasis.includes("calendar") ? "est" : status;
-  return `${translate(label)} · ${translate(row.dateBasis)}`;
+  const label = translate(status === "projected" && row.dateBasis.includes("calendar") ? "estimated" : status);
+  return row.dateBasis === "calendar" ? label : `${label} · ${translate(row.dateBasis)}`;
 }
 
 export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" | "unknown";
@@ -54,7 +55,7 @@ export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" |
 export const EPS_BASIS_NOTE = "GAAP: diluted statement EPS. Company-adjusted (coAdj): diluted EPS as the company defines it. Street: a separately sourced actual that is not verified as either company figure. An actual's basis does not establish the estimate's basis. Comparisons use only a release actual identified as being on the basis of the estimate served with it.";
 export const EPS_BASIS_UNCONFIRMED = "EPS comparison unconfirmed";
 /** Why a reported quarter's surprise is blank beside both figures (EPS_BASIS_NOTE's last rule, in a pane's words). */
-export const SURPRISE_BASIS_NOTE = "SURPRISE is blank where the reported EPS is not confirmed to be on the same basis (GAAP or company-adjusted) as the estimate beside it.";
+export const SURPRISE_BASIS_NOTE = "No surprise where the reported EPS may be on another basis (GAAP or company-adjusted) than its estimate.";
 
 interface EpsComparisonRow {
   epsActual?: number | null;
@@ -95,6 +96,12 @@ export function epsBasisPair(actual?: EpsBasisName | "basic" | null, estimate?: 
 
 export const shortEpsBasisName = (basis?: EpsBasisName | "basic" | null) => basis === "company-adjusted" ? "coAdj"
   : basis === "adjusted" ? "adj" : basis ?? "";
+
+const BASIS_WORDS: Record<EpsBasisName | "basic", string> = {
+  GAAP: "GAAP", adjusted: "Adjusted", "company-adjusted": "Company adj.", street: "Street", basic: "Basic", unknown: "",
+};
+/** The basis in words, as a table's cell reads; blank where nobody states one. */
+export const epsBasisWords = (basis?: EpsBasisName | "basic" | null) => (basis ? BASIS_WORDS[basis] : "");
 
 /** The basis as rows, exports and tools name it. */
 export function epsBasisName(basis: EarningsEpsBasis | null): EpsBasisName {

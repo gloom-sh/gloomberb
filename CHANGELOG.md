@@ -21,10 +21,10 @@ How to edit this file (update it in the release commit):
 
 - **Ask what drove sales.** The research updates from 0.20.33 through 0.20.36 put the sales breakdown, annual report and a question for Ask Gloom together in `Overview`. (0.21.0)
   ![Apple Overview showing sales growth by product](https://raw.githubusercontent.com/gloom-sh/gloomberb/489d52d7d74c6af163730c089eb050162c9b5cea/overview.png)
-- **Read volatility at the pointer.** Hover over the 3D surface in `OVDV` to see the selected expiry, strike and implied volatility. (0.21.0)
-- **Keep every portfolio lot.** Collection sync preserves saved lots when it retries or merges edits; ambiguous IBKR Flex imports stop before changing your holdings. (0.21.4)
-- **Monthly Asian economic data.** `CAT` and `G` cover 54 monthly indicators for China, Hong Kong, Singapore, Japan, South Korea and Taiwan. (0.21.2)
-- **Gloom in Simplified Chinese.** `LANG zh-CN` covers research, charts, news, portfolios, settings and Ask Gloom; the command bar finds mainland companies and can open their financials, dividends or filings from a Chinese request. (0.21.3, 0.21.4)
+- **Nothing you saved gets lost.** Collection sync keeps every portfolio lot, and imports stop on ambiguous or partly read files. Layout tabs, alerts, lists and plugin settings changed on two devices are merged, and a terminal and a desktop app open on one profile each keep their own tab. (0.21.4, 0.21.5, 0.21.6, 0.21.7)
+- **A calmer look, fewer steps.** Panes share one background, `TH` shows a drawing of each theme, closing a pane offers Undo, and one key copies a table row. (0.21.7)
+- **More series to chart.** `CAT` and `G` cover 54 monthly indicators for China, Hong Kong, Singapore, Japan, South Korea and Taiwan, and `GPU` has a daily rental price index per GPU back to March 2023. (0.21.2, 0.21.7)
+- **Gloom in Simplified Chinese.** `LANG zh-CN` covers research, charts, news, portfolios, settings and Ask Gloom; the command bar finds mainland companies, opens their financials, dividends or filings, and adds them to a watchlist or portfolio from a Chinese request. (0.21.3, 0.21.4, 0.21.5)
 
 ## 0.20: A faster desktop app, broker CSV imports, and safer workspaces
 
@@ -59,7 +59,7 @@ How to edit this file (update it in the release commit):
 - **CME futures.** `FUT`, `CTM` and `COT` cover CME sector, industry, equity index and energy futures. (0.17.4)
 - **Insider buying across the market.** `INS` ranks the companies whose insiders buy in the open market. (0.17.6)
 
-## 0.16: Supply chain maps, a live heat map, and assistants that drive the terminal
+## 0.16: Supply chain maps, a live heat map, and assistants that drive the app
 
 - **`SPLC` supply chain.** Who a company sells to and buys from, with each link's share of revenue. (0.16.0)
   ![SPLC](https://gloom.sh/screenshots/fn/SPLC.png)
@@ -67,5 +67,5 @@ How to edit this file (update it in the release commit):
   ![HM](https://gloom.sh/screenshots/fn/HM.png)
 - **`GPU` rental prices.** By model and provider, with history, price changes and related stocks. (0.16.0)
   ![GPU](https://gloom.sh/screenshots/fn/GPU.png)
-- **Assistants can drive the terminal.** Connect one with `MCP`, and with Terminal control it can operate the open terminal or desktop app. (0.16.4)
+- **Assistants can drive the app.** Connect one with `MCP`, and with App control it can operate the open terminal or desktop app. (0.16.4)
 - **Share any pane, or ask about it.** Post a pane to chat as a picture, or open Ask Gloom with it attached. (0.16.6)

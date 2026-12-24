@@ -18,6 +18,7 @@ import { useCaptureDatesData } from "../layout/pane/capture-status";
 import { usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
 import { useChartViewReset } from "../chart/core/view-reset";
 import { displayWidth } from "../../utils/format";
+import { formatDaysInText } from "../../utils/day-format";
 
 export interface QueryBarSearch {
   value: string;
@@ -427,7 +428,7 @@ export function useQueryBarSearch(): QueryBarSearchFocus {
  * same everywhere. The desktop draws soft chips with menus; the terminal keeps
  * text controls and the choice dialogs.
  */
-export function QueryBar({ width, search, filters: rawFilters = [], view: rawView, meta, asOf: given, leading }: QueryBarProps) {
+export function QueryBar({ width, search, filters: rawFilters = [], view: rawView, meta: givenMeta, asOf: givenAsOf, leading }: QueryBarProps) {
   const language = useAppLanguage();
   // Measure and render the same captions. Option labels can be symbols or user names.
   const filters = useMemo(() => rawFilters.map((filter) => ({
@@ -449,7 +450,8 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
   const steppedMarker = useStripMarker(stepped?.navigation || null);
   const ui = useUiHost();
   const captureDatesData = useCaptureDatesData();
-  const asOf = captureDatesData ? undefined : given;
+  const asOf = captureDatesData || !givenAsOf ? undefined : formatDaysInText(givenAsOf);
+  const meta = givenMeta && formatDaysInText(givenMeta);
   const colors = useThemeColors();
   const HostQueryBar = ui.QueryBar as ComponentType<HostQueryBarProps> | undefined;
   const localInputRef = useRef<InputRenderable | null>(null);
@@ -670,7 +672,6 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
       onReset: () => { if (filter.defaultValue !== undefined) filter.onChange(filter.defaultValue); },
     };
     // textNodes is rebuilt from `filters` each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [filters]);
 
   // Pane shortcuts open a filter through its SelectControl ref on every host.

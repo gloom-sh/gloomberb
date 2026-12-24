@@ -4,8 +4,10 @@
 // ASX are listed below the closures (PUBLISHED_APAC_EARLY_CLOSES). Checked 2026-10-09:
 // KRX, also KOSDAQ: http://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
 // TWSE, whose closures TPEx shares: https://www.twse.com.tw/en/trading/holiday.html
-//   (2027 not yet published; 12 and 13 Feb 2026 are clearing-only days without trading)
+//   (12 and 13 Feb 2026, and 2 and 3 Feb 2027, are clearing-only days without trading)
 //   and a day it closed unscheduled: 23 Oct 2026 for Typhoon Champi, announced the evening before
+//   2027 (checked 2026-12-24):
+//   https://www.twse.com.tw/rwd/en/holidaySchedule/holidaySchedule?response=json&date=20270101
 // BHB closes on the dates its own daily closes skip in 2026, which match the holidays it lists
 //   (some moved, as its list warns), and on National Day, 16 and 17 Dec. Its week is Sunday to Thursday.
 // HKEX: https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2025/ce_SEHK_CT_075_2025.pdf
@@ -24,6 +26,9 @@
 // JSE closes on South Africa's public holidays, a Sunday one moving to the Monday (Women's Day, 9 Aug 2026):
 //   JSE Market Notice 380/25, JSE Markets Calendar 2026 (clientportal.jse.co.za), and the
 //   local government election day, Wed 4 Nov 2026, declared a public holiday on 15 Sep 2026 (gov.za).
+//   2027: JSE Market Notice 373/2026 of 8 Oct 2026, JSE Markets Calendar 2027 (checked 2026-12-24):
+//   https://clientportal.jse.co.za/reports/trading-calendars
+// BHB, MSX and EGX had published no 2027 closures on 2026-12-24, so their 2027 is absent.
 const KRX_CLOSURES: Record<number, readonly string[]> = {
   2026: [
     "01-01", "02-16", "02-17", "02-18", "03-02", "05-01", "05-05", "05-25", "06-03",
@@ -44,6 +49,10 @@ const TWSE_CLOSURES: Record<number, readonly string[]> = {
   2026: [
     "01-01", "02-12", "02-13", "02-16", "02-17", "02-18", "02-19", "02-20", "02-27",
     "04-03", "04-06", "05-01", "06-19", "09-25", "09-28", "10-09", "10-23", "10-26", "12-25",
+  ],
+  2027: [
+    "01-01", "02-02", "02-03", "02-04", "02-05", "02-08", "02-09", "02-10", "03-01", "04-05",
+    "04-06", "04-30", "06-09", "09-15", "09-28", "10-11", "10-25", "12-24", "12-31",
   ],
 };
 
@@ -84,6 +93,7 @@ const PUBLISHED_APAC_CLOSURES: Readonly<Record<string, Record<number, readonly s
   },
   JSE: {
     2026: ["01-01", "04-03", "04-06", "04-27", "05-01", "06-16", "08-10", "09-24", "11-04", "12-16", "12-25"],
+    2027: ["01-01", "03-22", "03-26", "03-29", "04-27", "06-16", "08-09", "09-24", "12-16", "12-27"],
   },
   EGX: {
     2026: [

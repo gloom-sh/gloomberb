@@ -29,16 +29,17 @@ export async function saveAlerts(
   const entries = Object.entries(writeLevelAlertStores(alerts)).filter(([key, value]) => (scope === "all"
     || (scope === "price" ? quoted(key) : !quoted(key))) && !(stores.errors[key] && value === "[]"));
   for (const [key] of entries) if (stores.errors[key]) throw new Error(stores.errors[key]!);
-  for (const [key, value] of entries) {
+  const changed = entries.filter(([key, value]) => {
     const current = ctx.configState.get<unknown>(key);
     // A list never written that stays empty (moves, on a profile without them) is left unwritten.
-    if (current === value || (current == null && value === "[]")) continue;
+    if (current === value || (current == null && value === "[]")) return false;
     // Move rules that read as the ones to write are left as written, whatever the order of their fields: a check changes no rule.
     // A list an older app wrote, without `syncsMoveDay`, is written once more, so Gloom Cloud may judge its rules.
-    if (key === MOVE_ALERTS_KEY && !stores.errors[key] && serializeAlerts(deserializeAlerts(current).map(moveRuleOnly)) === value
-      && deserializeAlerts(current).every((alert) => alert.syncsMoveDay === true)) continue;
-    await ctx.configState.set(key, value);
-  }
+    return !(key === MOVE_ALERTS_KEY && !stores.errors[key] && serializeAlerts(deserializeAlerts(current).map(moveRuleOnly)) === value
+      && deserializeAlerts(current).every((alert) => alert.syncsMoveDay === true));
+  });
+  // Together, not one after another: a sync landing between two writes would have its rules written over by the second.
+  await Promise.all(changed.map(([key, value]) => ctx.configState.set(key, value)));
 }
 
 /** Both alert stores as the saved config holds them, for the CLI and the reports, which have no plugin context. */

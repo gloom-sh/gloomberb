@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
@@ -7,6 +8,16 @@ import { creditHeadless, covenantsHeadless } from "./headless";
 
 export const creditDocumentsModule: PluginModule = {
   caches: [creditCache],
+  setup(ctx) {
+    ctx.registerTickerResearchTab({
+      id: "credit-documents",
+      name: "Credit Documents",
+      order: 36,
+      ...lazyBuiltinComponent(() => import("./pane"), "CreditDocumentsPane"),
+      instruments: ["equity"],
+      isVisible: ({ hasCdsCoverage }) => !!hasCdsCoverage,
+    });
+  },
   paneTemplates: [
     fixedIncomeShortcut({
       ...createTickerSurfacePaneTemplate({

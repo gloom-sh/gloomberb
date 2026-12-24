@@ -55,7 +55,7 @@ export function PaneFooterProvider({
 
   const register = useCallback((registrationId: string, registration: PaneFooterRegistration | null) => {
     setRegistrations((current) => {
-      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0);
+      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0 || (registration.said?.length ?? 0) > 0);
       if (hasContent ? current.get(registrationId) === registration : !current.has(registrationId)) return current;
       const next = new Map(current);
       if (hasContent) {
@@ -342,7 +342,6 @@ export function usePaneFooter(
         ))
         : undefined,
     } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [context, language, registrationId, ...deps]);
 }
 

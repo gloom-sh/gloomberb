@@ -199,7 +199,11 @@ export function serveWebApp(dist: string, replay: Replay, { socket }: { socket?:
         return new Response(answer.bytes, { status: answer.status, headers: { "content-type": answer.type } });
       }
       const file = Bun.file(join(dist, url.pathname.slice(1)));
-      if (!url.pathname.includes("..") && url.pathname !== "/" && await file.exists()) return new Response(file);
+      // The build does not change while this server runs, and each run's port is an origin of its own: the browser
+      // keeps the scripts and their compiled code instead of reading and compiling them again for every view.
+      if (!url.pathname.includes("..") && url.pathname !== "/" && await file.exists()) {
+        return new Response(file, { headers: { "cache-control": "max-age=31536000, immutable" } });
+      }
       return new Response(Bun.file(join(dist, "index.html")), { headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });
@@ -284,6 +288,41 @@ export async function loadLayout(cdp: Cdp, url: string, replay: Replay, layout: 
   await cdp.send("Page.navigate", { url });
   await loaded;
   await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+}
+
+/**
+ * Seconds the slow functions take a sweep (many tabs, or a slow drawing), in the browser and in the terminal, as
+ * measured in CI in December 2026; any other takes about SECONDS_OTHERWISE. An old number, or a slow function missing
+ * here, only makes a sweep wait for one browser or app at the end.
+ */
+const SWEEP_SECONDS: Record<string, [web: number, terminal: number]> = {
+  OVDV: [83, 11], PM: [80, 18], CAT: [62, 27], ADR: [55, 23], T: [47, 22], NGS: [43, 13], HIRE: [34, 14], GTP: [32, 12],
+  AUCT: [29, 17], DDIS: [29, 12], YAS: [28, 11], COT: [27, 15], PORT: [27, 13], MARS: [26, 14], DOE: [25, 13],
+  PERP: [25, 12], SOVR: [25, 13], CATL: [24, 12], CSP: [24, 11], JODI: [24, 11], CCASSM: [22, 10], FUT: [22, 14],
+  COVN: [20, 12], CRDOC: [20, 12], GPU: [20, 12], MOST: [20, 13], CTM: [19, 12], POWER: [19, 13], PSD: [18, 12],
+  CRD: [15, 14], DTS: [15, 12], PDLR: [15, 12], CDS: [14, 14], CDX: [14, 12], FI: [14, 13], GEX: [12, 34], OPX: [10, 32],
+  OMON: [8, 35], GE: [7, 22], GP: [7, 16], CHOKE: [7, 14], G: [7, 14], GF: [7, 14], HP: [7, 13], MDAY: [7, 12],
+};
+const SECONDS_OTHERWISE = 7;
+
+function sweepSeconds(token: string, renderer: "web" | "terminal"): number {
+  return SWEEP_SECONDS[token]?.[renderer === "web" ? 0 : 1] ?? SECONDS_OTHERWISE;
+}
+
+/** The slow functions first, so that a sweep of several browsers ends with all of them busy. */
+export function slowestFirst<T extends { token: string }>(entries: readonly T[], renderer: "web" | "terminal"): T[] {
+  return [...entries].sort((a, b) => sweepSeconds(b.token, renderer) - sweepSeconds(a.token, renderer));
+}
+
+/** Deals functions out to `count` apps, each about as long at it as the others, the same way every time. */
+export function dealOut<T extends { token: string }>(entries: readonly T[], count: number, renderer: "web" | "terminal"): T[][] {
+  const hands = Array.from({ length: count }, () => ({ seconds: 0, entries: [] as T[] }));
+  for (const entry of slowestFirst(entries, renderer)) {
+    const lightest = hands.reduce((least, hand) => hand.seconds < least.seconds ? hand : least);
+    lightest.entries.push(entry);
+    lightest.seconds += sweepSeconds(entry.token, renderer);
+  }
+  return hands.map((hand) => hand.entries);
 }
 
 /** The shard a function belongs to: by its token, so adding a function moves no other. */

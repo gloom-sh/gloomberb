@@ -2,24 +2,12 @@ import type { AppTickerRepositoryPort } from "../../../../../core/app-service-po
 import { ListingArgError } from "../../../../../cli/listing-arg";
 import { resolveTickersForCli, upsertSnapshotListing } from "../../../../../cli/ticker-resolution";
 import {
-  brokerVenueCodes, chooseIsinListing, compatibleListingFields, importListingIdentity, importListingKey, isLiveIsinResult,
+  brokerVenueCodes, chooseIsinListing, compatibleListingFields, importListingIdentity, importListingKey, isinAnswerLacksVenue, isLiveIsinResult,
   listingChoiceDetail, listingMismatch, matchesIsinResult, recognizedVenue, venueOf,
 } from "../../../../../portfolio/positions-import/listing";
-import {
-  ibkrZeroLookupKey,
-  isinsOfCusip,
-  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
-  MAX_IMPORT_POSITIONS,
-  PositionsFileError,
-  skippedGroupsForPositions,
-  zeroSummariesForPositions,
-  type FilePosition,
-  type IbkrSkippedGroup,
-  type IbkrZeroSummary,
-  type SkippedFileRow,
-} from "../../../../../portfolio/positions-import/parse";
+import { MAX_IMPORT_POSITIONS } from "../../../../../portfolio/positions-import/parse";
 import { attachSavedTickers, attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
-import { codeListingsKey, fileCusips, savedCusip } from "../../../../../portfolio/positions-import/row-match";
+import { codeListingsKey, fileCusips, listingGroupKey, savedCusip } from "../../../../../portfolio/positions-import/row-match";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
 import type { DataProvider } from "../../../../../types/data-provider";
@@ -29,6 +17,16 @@ import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
 import { isKnownExchangeCode } from "../../../../../utils/exchanges";
 import { portfolioExchange } from "../../../../../portfolio/display-ticker";
+import {
+  ibkrZeroLookupKey,
+  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
+  skippedGroupsForPositions,
+  zeroSummariesForPositions,
+  type IbkrSkippedGroup,
+  type IbkrZeroSummary,
+} from "../../../../../portfolio/positions-import/ibkr-rows";
+import { isinsOfCusip, PositionsFileError } from "../../../../../portfolio/positions-import/cells";
+import type { FilePosition, SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -84,7 +82,9 @@ async function searchIsins(isins: readonly string[], dataProvider: DataProvider)
  * as `portfolio add` reads it (on the venue the file names, when the app
  * knows it), an ISIN by searching it and taking the listing the file's
  * venue, ticker or currency names (`chooseIsinListing`), or offering its
- * listings to choose from. `listings` names the listing to use for a
+ * listings to choose from. When search has the ISIN on other venues but not on
+ * the file's, the file's symbol is looked up there and offered to confirm.
+ * `listings` names the listing to use for a
  * position by its own key, ISIN or symbol (the CLI's --listing); a key that
  * several positions answer to (one ISIN on two listings) goes only to the one
  * of them still waiting for a choice, and is a conflict when none or several
@@ -438,7 +438,13 @@ export async function lookUpFilePositions(
     if (!queries.size) return;
     for (const lookup of await resolveTickersForCli([...queries.keys()], snapshot, dataProvider, undefined, { ...options, currentSnapshot: true })) {
       const keys = queries.get(lookup.input) ?? [lookup.input];
-      const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
+      const set = (resolution: { error: string }) => {
+        for (const key of keys) {
+          // An ISIN answer that already refused the row stays the reason, with why its symbol did not settle it either.
+          const refused = resolutions.get(key);
+          resolutions.set(key, refused && "error" in refused ? { ...refused, error: `${refused.error} ${resolution.error}` } : resolution);
+        }
+      };
       if (lookup.error) {
         const details = lookup.error instanceof ListingArgError ? lookup.error.details : null;
         set({ error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
@@ -453,6 +459,7 @@ export async function lookUpFilePositions(
       for (const key of keys) {
         const position = byKey.get(key)!;
         let isinFallback: "symbol" | "confirmed" | undefined;
+        let isinElsewhere = false;
         if (position.isin) {
           const { ticker: symbol } = ticker.metadata;
           const exchange = portfolioExchange(ticker.metadata);
@@ -461,16 +468,22 @@ export async function lookUpFilePositions(
             continue;
           }
           const answer = isinAnswers.get(position.isin);
-          if (!Array.isArray(answer) || !answer.some(isLiveIsinResult)) {
+          const live = Array.isArray(answer) && answer.some(isLiveIsinResult);
+          isinElsewhere = live && isinAnswerLacksVenue(answer, position) && !listingMismatch(position, symbol, exchange, ticker.metadata.currency);
+          if (!live || isinElsewhere) {
             // The plan also has the target holdings and can check saved ISIN evidence.
             isinFallback = targets?.picked.has(key) || answered.has(key) ? "confirmed" : "symbol";
           } else if (!answer.some((row) => matchesIsinResult(row, position, symbol, exchange))) {
-            resolutions.set(key, { error: `${lookup.input} does not match the file's listing for ISIN ${position.isin}.`, evidence: ticker });
+            if (!resolutions.has(key)) {
+              resolutions.set(key, { error: `${lookup.input} does not match the file's listing for ISIN ${position.isin}.`, evidence: ticker });
+            }
             continue;
           }
         }
         noteUnsaved(ticker);
-        resolutions.set(key, { ticker, notes: change ? [change] : [], ...(isinFallback ? { isinFallback } : {}) });
+        resolutions.set(key, {
+          ticker, notes: change ? [change] : [], ...(isinFallback ? { isinFallback } : {}), ...(isinElsewhere ? { isinElsewhere } : {}),
+        });
       }
     }
     queries.clear();
@@ -502,12 +515,16 @@ export async function lookUpFilePositions(
       }
       resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
     } else if (choice?.kind === "conflict") {
-      // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a
-      // contradictory ISIN answer as an unconstrained symbol lookup.
+      // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a contradictory ISIN answer as
+      // an unconstrained symbol lookup. An answer without the file's venue contradicts nothing: the file's own
+      // listing is looked up there, and the row stays refused unless that agrees with every field it gives.
       const evidence = position.ibkrEvidence?.length && choice.candidate
         ? (await upsertSnapshotListing(snapshot, choice.candidate)).ticker
         : undefined;
       resolutions.set(position.lookupSymbol, { error: choice.reason, evidence });
+      if (position.ticker && Array.isArray(answer) && isinAnswerLacksVenue(answer, position)) {
+        ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
+      }
     } else if (position.ticker) {
       // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
       ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
@@ -525,7 +542,11 @@ export async function lookUpFilePositions(
   for (const [key, { listing, positions: named }] of targets?.shared ?? []) {
     const waiting = named.filter((position) => {
       const resolution = resolutions.get(position.lookupSymbol);
-      return !!resolution && "choices" in resolution && !answered.has(position.lookupSymbol);
+      if (!resolution || answered.has(position.lookupSymbol)) return false;
+      if ("choices" in resolution) return true;
+      // The plan asks to confirm a listing no ISIN evidence backs, so it waits for a choice too.
+      return "ticker" in resolution && resolution.isinFallback === "symbol" && !savedBefore.some((saved) =>
+        saved.metadata.isin?.toUpperCase() === position.isin && listingGroupKey(saved) === listingGroupKey(resolution.ticker));
     });
     if (waiting.length === 1) {
       const position = waiting[0]!;

@@ -13,6 +13,7 @@ import {
 } from "../brokers/broker-portfolio-sync";
 import { isLocalOnlyPortfolio, type LocalOnlyScope } from "./local-only";
 import { mergeLocalBrokerPositionIdentity } from "./broker-identity";
+import { mergeMemberships } from "./collection-merge";
 import { sanitizePosition } from "./sanitize";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 import type { ManualLotAdoptionCheckpoint, ManualLotPortfolioOverride } from "./manual-lot-conflicts";
@@ -35,9 +36,9 @@ export function sameAsStored(left: unknown, right: unknown): boolean {
   return stableStringify(asStoredJson(left)) === stableStringify(asStoredJson(right));
 }
 
-/** A ticker's own fields (excluding per-portfolio holdings and their migration receipts). */
+/** A ticker's own fields (excluding per-portfolio holdings and their migration receipts, and the lists it is in). */
 function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unknown> {
-  const { quote: _quote, positions: _positions, portfolios: _portfolios, mergedLots: _mergedLots, ...rest } = metadata;
+  const { quote: _quote, positions: _positions, portfolios: _portfolios, mergedLots: _mergedLots, watchlists: _watchlists, ...rest } = metadata;
   return rest;
 }
 
@@ -1427,6 +1428,8 @@ export interface PulledTickersMerge {
   known: KnownBrokerHoldings;
   /** Connections kept on this device: their portfolios' holdings here outlast any pull. */
   localOnly: LocalOnlyScope | null;
+  /** Portfolios a first sync finds here alone: the holdings here outlast that pull, unless the user chose otherwise. */
+  onlyHere?: ReadonlySet<string>;
   /** Live manual lots supplied by suffixed alias rows in this same pull, keyed by alias ticker then lot fingerprint. */
   pulledAliasLots?: PulledAliasLots;
   /** Historical receipt multiplicity floors to restore after alias consolidation, keyed by listing ticker. */
@@ -1459,7 +1462,9 @@ export function latestBrokerPortfolioSyncs(
   }
   const sides = new Map<string, "local" | "pulled">();
   for (const portfolio of live.portfolios) {
-    if (!getBrokerInstance(live.brokerInstances, portfolio.brokerInstanceId)) continue;
+    // A pulled portfolio names its broker but no profile, and one another device handed to a profile it
+    // kept may name a profile that is gone: their stamps tell the later sync all the same.
+    if (!portfolio.brokerId && !getBrokerInstance(live.brokerInstances, portfolio.brokerInstanceId)) continue;
     const localSyncedAt = atPullStart.portfolios.find((entry) => entry.id === portfolio.id)?.lastSyncedAt;
     // Never synced here: its positions merge like a manual portfolio's.
     if (!isFiniteNumber(localSyncedAt)) continue;
@@ -1532,10 +1537,12 @@ export function mergePulledTicker(
   const portfolios: string[] = [];
   const receiptSides = new Map<string, ReceiptSide>();
   for (const portfolioId of portfolioIds) {
-    const isLocalOnly = merge.localOnly ? isLocalOnlyPortfolio({ id: portfolioId }, merge.localOnly) : false;
+    const planned = tickerOverrides?.get(portfolioId);
+    const isLocalOnly = (merge.localOnly ? isLocalOnlyPortfolio({ id: portfolioId }, merge.localOnly) : false)
+      || (merge.onlyHere?.has(portfolioId) === true && (!planned || planned.mode === "local"));
+    const override = !isLocalOnly ? planned : undefined;
     const isDetached = merge.detachedPortfolioIds?.has(portfolioId) === true;
     const brokerSide = isDetached ? undefined : merge.brokerPortfolios.get(portfolioId);
-    const override = !isLocalOnly ? tickerOverrides?.get(portfolioId) : undefined;
     const takePulled = isLocalOnly ? false : brokerSide
       ? brokerSide === "pulled"
       : !comparable || sameHoldingIn(localPositions, localLinks, baselinePositions, baselineLinks, portfolioId);
@@ -1633,6 +1640,7 @@ export function mergePulledTicker(
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
       currency,
+      ...(local ? { watchlists: mergeMemberships(local.watchlists, pulled.watchlists, baseline?.watchlists) } : {}),
       positions,
       portfolios,
       mergedLots,

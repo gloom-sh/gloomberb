@@ -83,7 +83,7 @@ export interface TranscriptFind {
 
 function speakerColor(turn: CloudTranscriptTurnPayload): string {
   if (turn.speaker === "Operator") return colors.textDim;
-  if (turn.role === "Analyst") return colors.warning;
+  if (turn.role === "Analyst") return colors.text;
   return colors.textBright;
 }
 
@@ -247,7 +247,6 @@ export function TranscriptView({
     if (!current || Date.now() - userScrolledAt.current < FOLLOW_PAUSE_MS) return;
     return reveal(current);
     // The line, not the object that names it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentKey, tab, reveal]);
 
   // Stepping the find brings its match into view and holds playback off it.
@@ -257,7 +256,6 @@ export function TranscriptView({
     if (!activeMatch) return;
     userScrolledAt.current = Date.now();
     return reveal(activeMatch);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchKey, reveal]);
 
   const playFrom = playback?.onPlay;

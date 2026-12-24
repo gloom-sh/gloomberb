@@ -1,7 +1,8 @@
 import { formatFixed, signedFixed, MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { formatShortDate } from "../../../../utils/datetime-format";
+import { withCurrencySign } from "../../../../market-data/market/format";
 import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
-import { statDetailFits, statGridColumns, type StatItem } from "../../../../components/ui/stat-grid";
+import { statDetailFits, statGridColumns, statGridRows, type StatItem } from "../../../../components/ui/stat-grid";
 import type { OptionsSummary } from "./analytics";
 import type { OptionsEnrichmentSnapshot } from "./enrichment-model";
 import { formatIv } from "./table";
@@ -26,7 +27,10 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
   const whole = (value: number | null | undefined) => value == null ? MISSING_VALUE : String(Math.round(value));
   const rank = ivRank?.stats ?? null;
   const move = (amount: number | null | undefined, percent: number | null | undefined): Pick<StatItem, "value" | "detail"> =>
-    amount == null || percent == null ? { value: MISSING_VALUE } : { value: `${formatFixed(amount, 2)} ${currency}`.trim(), detail: `${formatFixed(percent, 2)}%` };
+    amount == null || percent == null ? { value: MISSING_VALUE }
+      // An index's move is in points ("pts"), which has no sign to lead with.
+      : { value: /^[A-Z]{3}$/.test(currency) ? withCurrencySign(amount, currency, formatFixed(Math.abs(amount), 2)) : `${formatFixed(amount, 2)} ${currency}`.trim(),
+        detail: `${formatFixed(percent, 2)}%` };
   const points = (value: number | null | undefined) => value == null ? null : signedFixed(value * 100, 2);
   const skew = points(enrichment?.skew25);
   const slope = points(enrichment?.termSlope);
@@ -37,7 +41,7 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
   const slopeTo = neighbour == null ? undefined : `to ${formatExpDate(neighbour)}`;
   const sameYear = neighbour != null && enrichment != null
     && new Date(neighbour * 1000).getUTCFullYear() === new Date(enrichment.expiration * 1000).getUTCFullYear();
-  const slopeToShort = sameYear && slopeTo ? [slopeTo.replace(/ '\d{2}$/, "")] : undefined;
+  const slopeToShort = sameYear ? [`to ${formatExpDate(neighbour, { year: false })}`] : undefined;
   // A blank flow figure says why. A contract sent without a count leaves its total unknown, not zero;
   // with every contract counted, a blank ratio has no calls to divide by.
   const uncounted = (count: number, what: string, short: string): Pick<StatItem, "detail" | "detailVariants"> =>
@@ -105,6 +109,20 @@ function readableFigures(figures: StatItem[], statItems: StatItem[], width: numb
 }
 
 /**
+ * The band with its whole-row figures in two columns each, so they share a row with the others instead of
+ * leaving most of it empty. The skew takes one: its label then says what the sign is of, so it reads without
+ * its detail. Null where a figure does not fit, or the band gets no shorter; two columns have no room to share.
+ */
+function packedBand(expiryCell: StatItem, figures: StatItem[], statWidth: number, columns: number, rows: number): StatItem[] | null {
+  if (columns < 3) return null;
+  const named = figures.map((item) => (item.id === "skew" ? { ...item, label: "Skew P-C", detail: "25d", detailVariants: [""] } : item));
+  const packed = [expiryCell, ...readableFigures(named, [expiryCell, ...named], statWidth, columns)]
+    .map((item) => (item.wide ? { ...item, wide: undefined, span: 2 } : item));
+  const fits = packed.every((item) => !item.span || statDetailFits(packed, statWidth, columns, item));
+  return fits && statGridRows(packed, statWidth, columns) < rows ? packed : null;
+}
+
+/**
  * The band OMON and DES Options draw above the chain: the expiry, then the
  * figures, at `statWidth` (inside the pane's inset) in a pane `width` wide.
  */
@@ -131,5 +149,6 @@ export function optionsStatBand({ figures, expiryItem, width, statWidth }: {
   const expiryInline = Math.floor((statWidth - 2 * (cellColumns - 1)) / cellColumns) >= expiryCells;
   const columns = expiryInline ? cellColumns : figureColumns;
   const expiryCell = expiryInline ? expiryItem : { ...expiryItem, wide: true };
-  return { columns, items: [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, columns)] };
+  const items = [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, columns)];
+  return { columns, items: packedBand(expiryCell, figures, statWidth, columns, statGridRows(items, statWidth, columns)) ?? items };
 }

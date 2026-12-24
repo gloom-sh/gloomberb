@@ -185,7 +185,7 @@ export interface TimeSeriesPoint {
   provenance?: {
     priceHistoryIntegrity?: import("../utils/price-history-integrity").PriceHistoryIntegrity;
     valuationPriceIssues?: import("./valuation-price").ValuationPriceIssue[];
-    secEpsBasis?: import("../utils/sec-eps-basis").SecEpsBasis;
+    secEpsBasis?: import("../types/financials").SecEpsBasis;
     /** @deprecated No longer populated. */
     earningsResult?: import("../types/financials").EarningsResultProvenance;
     unavailableEarnings?: import("../types/financials").EarningsField[];

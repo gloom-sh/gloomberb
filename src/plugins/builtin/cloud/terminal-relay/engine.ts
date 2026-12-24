@@ -253,7 +253,7 @@ export class TerminalRelayEngine {
       if (call.caller.id !== clientId) continue;
       call.controller.abort();
       this.live.delete(call.id);
-      this.reply(call, { ok: false, error: { code: "revoked", message: "This assistant's access to the terminal was revoked." } });
+      this.reply(call, { ok: false, error: { code: "revoked", message: "This assistant's access to this app was revoked." } });
     }
     this.options.onActivity?.({ type: "revoked", clientId });
   }
@@ -321,7 +321,7 @@ export class TerminalRelayEngine {
       // Last check before anything runs.
       if (!this.isLive(call)) return;
       if (this.options.grants.decision(caller.id) === "deny" || this.options.grants.decision(caller.id) === null) {
-        throw new RelayRefusal("revoked", "This assistant's access to the terminal was revoked.");
+        throw new RelayRefusal("revoked", "This assistant's access to this app was revoked.");
       }
       const stale = await plan.recheck?.(this.promptOpen);
       if (stale) throw new RelayRefusal("not_allowed", stale);
@@ -399,17 +399,17 @@ export class TerminalRelayEngine {
     const decision = this.options.grants.decision(call.caller.id);
     if (decision === "always" || decision === "session") return;
     if (decision === "deny") {
-      throw new RelayRefusal("denied", `The person declined to let ${call.caller.name} control this terminal. They can change that in Account Management, Agents.`);
+      throw new RelayRefusal("denied", `The person declined to let ${call.caller.name} control this app. They can change that in Account Management, Agents.`);
     }
     const answer = await this.prompt(call, "approval", (signal) => this.options.prompts.askApproval(call.caller, signal));
     if (!this.isLive(call)) throw new RelayRefusal("app_error", "cancelled");
     if (answer === "timeout") {
-      throw new RelayRefusal("confirmation_timeout", `Nobody answered the request to let ${call.caller.name} control this terminal within ${Math.round(this.confirmWindowMs / 1_000)} s, so nothing ran.`);
+      throw new RelayRefusal("confirmation_timeout", `Nobody answered the request to let ${call.caller.name} control this app within ${Math.round(this.confirmWindowMs / 1_000)} s, so nothing ran.`);
     }
     // A decision made while this prompt waited (a revoke) does not get overwritten.
     this.options.grants.decide(call.caller.id, call.caller.name, answer, this.now());
     if (answer === "deny") {
-      throw new RelayRefusal("denied", `The person declined to let ${call.caller.name} control this terminal.`);
+      throw new RelayRefusal("denied", `The person declined to let ${call.caller.name} control this app.`);
     }
   }
 

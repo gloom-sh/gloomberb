@@ -50,7 +50,7 @@ export interface StatDef {
   reference: { value: number; label: string } | null;
   /** How old the newest print may get before the pane flags it stale. */
   staleAfterMs: number;
-  /** Searchable description; the long-form reference lives in docs/economics-reference.md. */
+  /** Searchable description. */
   note: string;
   /** Other words the catalog and the pane's filter find it by: `PMMS` for the mortgage rate. */
   keywords?: readonly string[];

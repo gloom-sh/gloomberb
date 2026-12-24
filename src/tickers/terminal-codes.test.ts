@@ -65,6 +65,7 @@ test.each([
   ["EUR Curncy", "EURUSD=X"],
   ["CL1 Comdty", "CL1E"],
   ["CO1 Comdty", "CO1E"],
+  ["UXY1 Comdty", "UXY1E"],
   ["MOVE Index", "^MOVE"],
   ["DXY Curncy", "DX-Y.NYB"],
   ["JY1 Curncy", "6J1E"],

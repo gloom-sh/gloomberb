@@ -90,7 +90,6 @@ import {
   metricDate,
   screenAsOfInformative,
   parseScreenDefinition,
-  pickerFields,
   resultFields,
   screenMetricSetting,
   screenColumnLabel,
@@ -133,6 +132,7 @@ import {
   parseEqsArg,
   type ScreenUpdateResult,
 } from "./screen-filters";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 /** How often a live sort re-reads the figures it orders by. */
 const LIVE_ORDER_SAMPLE_MS = 5_000;
@@ -261,7 +261,7 @@ export function resultCell(
   }
   if (column.id === "sector" && row.sector) return { text: screenText(row.sector), value: row.sector };
   if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
-  return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
+  return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE), ...(column.id === "symbol" ? { listing: publicTickerKey(row.symbol, row.exchange ?? undefined) } : {}) };
 }
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;
@@ -498,7 +498,7 @@ function EquityScreenView({
     () => mode === "results" && !openId && data && screenDefinitionKey(data.definition) === screenDefinitionKey(definition)
       ? screenWatchlistList({ definition, rows, matched: data.universe.matched, savedName: currentSaved?.name })
       : null,
-    [currentSaved?.name, data, definition, mode, openId, shownOrder], // eslint-disable-line react-hooks/exhaustive-deps
+    [currentSaved?.name, data, definition, mode, openId, shownOrder],
   );
   useMembersMenu("equity-screener:watchlist", watchlistList);
   // A watchlist's name typed for the symbol field reads as its symbols, as `fn EQS` reads it.
@@ -552,10 +552,7 @@ function EquityScreenView({
     if (source === "user") releaseRefreshAnchor();
     loadMoreNearEnd();
   }, [loadMoreNearEnd, releaseRefreshAnchor]);
-  const metricFields = pickerFields(
-    fields.data?.fields.filter((field) => field.kind === "number") ?? [],
-    [metric],
-  );
+  const metricFields = fields.data?.fields.filter((field) => field.kind === "number") ?? [];
   // AS OF earns its column when it says something on the rows drawn (screenAsOfInformative).
   const staleFocus = useMemo(() => screenAsOfInformative(rows, metric), [metric, rows]);
   // A pre-market, after-hours or overnight column only while a row has such a print.
@@ -1074,7 +1071,7 @@ function EquityScreenView({
               editing !== null ? (
                 <CriterionEditor
                   key={editing}
-                  fields={pickerFields(fields.data.fields, editingCriterion ? [editingCriterion.field] : [])}
+                  fields={fields.data.fields}
                   value={editingCriterion ?? null}
                   universe={data?.universe}
                   watchlistNames={watchlistNames}
@@ -1391,10 +1388,7 @@ function EquityScreenView({
               <CriterionEditor
                 key={`results:${resultsEditing}`}
                 inline
-                fields={pickerFields(
-                  fields.data.fields,
-                  resultsEditingCriterion ? [resultsEditingCriterion.field] : [],
-                )}
+                fields={fields.data.fields}
                 value={resultsEditingCriterion ?? null}
                 universe={data?.universe}
                 watchlistNames={watchlistNames}

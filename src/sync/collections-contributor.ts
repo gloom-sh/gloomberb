@@ -8,7 +8,7 @@ import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
 import { isMigratableSuffixedAlias, lotFingerprint, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
-import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
+import { moveWatchlistSymbols } from "../portfolio/watchlist-groups";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
 import { parsePublicTickerKey } from "../utils/exchanges";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
@@ -28,7 +28,14 @@ import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { buildManualLotAdoptionCheckpoint, pendingCollectionsMemo } from "./manual-lot-conflicts";
-import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
+import {
+  collectWatchlistOrders,
+  PORTFOLIOS_CARRY_OTHER_CASH,
+  sanitizePortfolio,
+  sanitizeWatchlist,
+  WATCHLIST_ORDERS,
+  WATCHLISTS_CARRY_GROUPS,
+} from "./sanitize";
 import {
   applyPreservedReceipts,
   baselineNativeLotsFromPayload,
@@ -71,6 +78,7 @@ export function collectCoreCollectionsPayload(
     watchlists: config.watchlists.map(sanitizeWatchlist),
     // The lists carry their groups, as the config payload's do: a reader can tell a list without them from an older build's.
     [WATCHLISTS_CARRY_GROUPS]: true,
+    [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
     accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts),
     tickers: records,
@@ -124,6 +132,10 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       ...(manualLotPlan?.overrides.size ? { manualLotOverrides: manualLotPlan.overrides } : {}),
       ...(detachedPortfolioIds ? { detachedPortfolioIds } : {}),
     };
+    if (!merge.lastSyncedTickers && Array.isArray(pulledPortfolios)) {
+      const pulledIds = new Set(idEntries(pulledPortfolios).map(({ id }) => id));
+      merge.onlyHere = new Set(state.config.portfolios.flatMap(({ id }) => (pulledIds.has(id) ? [] : [id])));
+    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.
@@ -288,7 +300,7 @@ function mergePulledSuffixedListings(
   changed.push(...others, ...merged.saves);
   for (const row of merged.saves) tickers.set(row.metadata.ticker, row);
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
-  const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
+  const next = moveWatchlistSymbols(moveTargetWeights(config, merged.moved), merged.moved);
   return { config: next === config ? null : next };
 }
 

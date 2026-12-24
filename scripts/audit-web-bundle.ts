@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from "fs/promises";
 import { dirname, join, relative } from "path";
 import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../src/plugins/web-bundled";
-import { ES2023_ARRAY_METHODS, es2023ArrayMethodsScript } from "../src/renderers/dom/build-assets";
 import { isProxiedHost } from "../src/utils/plugin-proxy-hosts";
 import { IMMUTABLE_ASSET_PATH, SECURITY_HEADERS } from "../src/renderers/cloudflare/worker";
+import { builtinFailures, earlyScriptFailures, pageBundleFailures } from "./page-builtins";
 import { WEB_LINK_ONLY_HOSTS } from "./web-link-hosts";
 
 const root = join(process.cwd(), "dist", "web");
@@ -62,7 +62,7 @@ for (const path of outputFiles) {
   if (NATIVE_OR_FORK.test(content)) failures.push(`${name}: forbidden native or fork code`);
   if (NODE_POLYFILL.test(content)) failures.push(`${name}: bundled Node zlib or crypto polyfill`);
   if (UNSUPPORTED_PROVIDER?.test(content)) failures.push(`${name}: unsupported provider code`);
-  if (name.startsWith("assets/share/") && /\/telemetry\/(?:attention|errors|usage)/.test(content)) {
+  if (name.startsWith("assets/share/") && /\/telemetry\/(?:errors|usage)/.test(content)) {
     failures.push(`${name}: authenticated telemetry client in a public share bundle`);
   }
   if (name.endsWith(".html")) {
@@ -111,21 +111,15 @@ for (const packageName of WEB_BUNDLED_PLUGIN_PACKAGES) {
   }
 }
 
-// Chrome before 110 and Firefox before 115 lack the ES2023 array methods: each page bundle starts with their polyfill, and a script that runs before the bundle may not call them.
-const arrayPolyfill = await es2023ArrayMethodsScript();
+// Older browsers lack some built-ins: each page bundle starts with their polyfills, and a script that runs before the bundle may not call them.
 const shareBundleName = named("assets/share", "main", ".js")[0];
 if (!shareBundleName) failures.push("assets/share/main-<hash>.js: missing share bundle");
-for (const entry of [appBundleName, shareBundleName]) {
-  if (entry && !(await readFile(join(root, ...entry.split("/")), "utf8")).startsWith(arrayPolyfill)) {
-    failures.push(`${entry}: does not start with the array polyfill (src/renderers/dom/es2023-array-methods.ts)`);
-  }
-}
 for (const path of outputFiles.filter((file) => file.endsWith(".js"))) {
   const name = relative(root, path).replaceAll("\\", "/");
-  if (name === appBundleName || name === shareBundleName || name.startsWith("assets/plugins/") || name.endsWith(".chunk.js")) continue;
-  const content = await readFile(path, "utf8");
-  const called = ES2023_ARRAY_METHODS.filter((method) => new RegExp(`\\.${method}\\b`).test(content));
-  if (called.length) failures.push(`${name}: calls .${called.join(", .")} before any array polyfill has run`);
+  const code = await readFile(path, "utf8");
+  if (name === appBundleName || name === shareBundleName) failures.push(...await pageBundleFailures(name, code));
+  else if (name.startsWith("assets/plugins/") || name.endsWith(".chunk.js")) failures.push(...builtinFailures(name, code));
+  else failures.push(...earlyScriptFailures(name, code));
 }
 
 /**
@@ -170,7 +164,8 @@ const connectSrcWsHosts = new Set(connectSrcTokens
 /**
  * `api.gloom.sh` stays in `WEB_LINK_ONLY_HOSTS` for its bare default origin
  * (`DEFAULT_API_URL`) and the desktop-only RSS default, while docs examples live
- * in `snapshot.chunk.js`. Any other hardcoded `https://api.gloom.sh/<path>` in
+ * in `snapshot.chunk.js`, which only displays the addresses it names, stream
+ * addresses included. Any other hardcoded `https://api.gloom.sh/<path>` in
  * shipped app or plugin code bypassed `getCloudApiBaseUrl()` and is refused by
  * `connect-src` on the hosted web build.
  */
@@ -188,12 +183,12 @@ for (const path of outputFiles.filter((file) => file.endsWith(".js"))) {
     if (connectSrcHosts.has(host) || isProxiedHost(host) || WEB_LINK_ONLY_HOSTS.has(host) || unreachableHosts.has(host)) continue;
     unreachableHosts.set(host, name);
   }
-  for (const [, raw] of content.matchAll(/wss:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi)) {
-    const host = raw!.toLowerCase();
-    if (connectSrcWsHosts.has(host) || unreachableWsHosts.has(host)) continue;
-    unreachableWsHosts.set(host, name);
-  }
   if (name !== "assets/app/snapshot.chunk.js") {
+    for (const [, raw] of content.matchAll(/wss:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi)) {
+      const host = raw!.toLowerCase();
+      if (connectSrcWsHosts.has(host) || unreachableWsHosts.has(host)) continue;
+      unreachableWsHosts.set(host, name);
+    }
     for (const [raw] of content.matchAll(/https:\/\/api\.gloom\.sh\/[^\s"'`\\),;{}]*/gi)) {
       if (ALLOWED_API_ENDPOINT_URLS.has(raw.toLowerCase()) || hardcodedApiUrls.has(raw)) continue;
       hardcodedApiUrls.set(raw, name);

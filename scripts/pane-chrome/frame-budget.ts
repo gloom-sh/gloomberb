@@ -33,10 +33,11 @@ import { serveFixturePage, type FixturePage } from "./page";
  * GPU presented. Missed frames are estimated against a fixed 60 Hz display:
  * an interval that rounds to n frame slots missed n - 1 of them.
  *
- *   bun run benchmark:pane-drag:compare --base <checkout> [--runs 5] [--head <checkout>] [--only <text>]
+ *   bun run benchmark:pane-drag:compare --base <checkout> [--runs 5] [--head <checkout>] [--only <text>] [--shard 0/3]
  *
  * `--head` measures another checkout in place of this one; `--only` keeps the
- * scenarios whose name contains the text.
+ * scenarios whose name contains the text; `--shard i/n` keeps every nth one
+ * from the ith, both sides on the same machine, so CI can run the parts at once.
  */
 
 const VIEWPORT = { width: 1400, height: 900 };
@@ -53,6 +54,13 @@ const MAX_FRAME_RATIO = 1.5;
 const MIN_FRAME_DELTA_MS = 0.4;
 const MAX_COMMIT_RATIO = 1.5;
 const MIN_COMMIT_DELTA = 10;
+/**
+ * Three runs a side are enough when they leave at least half of each of these
+ * allowances unused; anything nearer its limit gets the full runs, and is
+ * judged on all of them. On the same code the medians differ by a few percent.
+ */
+const EARLY_RUNS = 3;
+const EARLY_SHARE = 0.5;
 /**
  * A pane move, docked or floating, draws at the display's rate whatever the
  * base does: its 95th percentile frame interval stays under one and a half
@@ -551,32 +559,40 @@ const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const baseRoot = takeOption(args, "--base");
-  if (!baseRoot) throw new Error("Usage: frame-budget.ts --base <checkout> [--runs 5] [--head <checkout>] [--only <text>]");
+  if (!baseRoot) throw new Error("Usage: frame-budget.ts --base <checkout> [--runs 5] [--head <checkout>] [--only <text>] [--shard 0/3]");
   const runs = positiveInteger(takeOption(args, "--runs"), 5, "--runs");
   const only = takeOption(args, "--only");
-  const scenarios = SCENARIOS.filter((scenario) => !only || scenario.name.includes(only));
-  if (scenarios.length === 0) throw new Error(`No scenario matches "${only}"`);
+  const shard = takeOption(args, "--shard") ?? "0/1";
+  const [shardIndex, shardCount] = shard.split("/").map(Number) as [number, number];
+  if (!(shardCount >= 1) || !(shardIndex >= 0 && shardIndex < shardCount)) throw new Error(`--shard takes i/n with 0 <= i < n, not ${shard}`);
+  const scenarios = SCENARIOS
+    .filter((scenario) => !only || scenario.name.includes(only))
+    .filter((_, index) => index % shardCount === shardIndex);
+  if (scenarios.length === 0) throw new Error(`No scenario matches "${only ?? ""}" in shard ${shard}`);
   const sides = {
     // A base without the source this PR's fixture imports is measured with its own fixture.
     base: await serveFixturePage(resolve(baseRoot), cacheDir("build", `budget-base-${process.pid}`), { ownFixtureFallback: true }),
     head: await serveFixturePage(resolve(takeOption(args, "--head") ?? join(import.meta.dir, "../..")), cacheDir("build", `budget-head-${process.pid}`)),
   };
   const samples: Record<keyof typeof sides, Array<Record<string, DragSample>>> = { base: [], head: [] };
-  let verdict: { lines: string[]; problems: string[] };
+  let verdict!: { lines: string[]; problems: string[] };
   try {
-    // A result over budget is measured again, on twice the runs, before it
-    // fails: one slow stretch of a shared runner should not fail a PR.
-    for (let attempt = 1; ; attempt += 1) {
-      for (let run = 1; run <= runs; run += 1) {
+    // A clear pass stops early. A result over budget is measured again, on
+    // twice the runs, before it fails: one slow stretch of a shared runner
+    // should not fail a PR.
+    const stops = [...new Set([Math.min(EARLY_RUNS, runs), runs, runs * 2])];
+    for (const stop of stops) {
+      while (samples.head.length < stop) {
         for (const side of ["base", "head"] as const) {
           const result = await runSide(sides[side], side, scenarios);
           samples[side].push(result);
           console.error(`${side} ${samples[side].length}: ${Object.entries(result).map(([name, sample]) => `${name} ${round(sample.mainMsPerFrame)} ms/frame, ${sample.commits} commits${sample.frameLagPx !== undefined ? `, ${round(sample.frameLagPx, 1)} px behind` : ""}`).join("; ")}`);
         }
       }
-      verdict = judge(scenarios, samples, sides.base.ownFixture);
-      if (verdict.problems.length === 0 || attempt === 2) break;
-      console.error("Over budget; measuring again.");
+      const early = stop < runs;
+      verdict = judge(scenarios, samples, sides.base.ownFixture, early ? EARLY_SHARE : 1);
+      if (verdict.problems.length === 0) break;
+      if (stop < runs * 2) console.error(early ? "Too near a limit to stop early; measuring on." : "Over budget; measuring again.");
     }
   } finally {
     await sides.base.close();
@@ -589,8 +605,12 @@ async function main(): Promise<void> {
   if (verdict.problems.length > 0) process.exitCode = 1;
 }
 
-function judge(scenarios: Scenario[], samples: Record<"base" | "head", Array<Record<string, DragSample>>>, baseOwnFixture: boolean): { lines: string[]; problems: string[] } {
+/** `share`: how much of what a drag may cost over the base it may use up. */
+function judge(scenarios: Scenario[], samples: Record<"base" | "head", Array<Record<string, DragSample>>>, baseOwnFixture: boolean, share = 1): { lines: string[]; problems: string[] } {
   const runs = samples.head.length;
+  const allowance = (ratio: number, delta: number) => ({ ratio: 1 + (ratio - 1) * share, delta: delta * share });
+  const frameLimit = allowance(MAX_FRAME_RATIO, MIN_FRAME_DELTA_MS);
+  const commitLimit = allowance(MAX_COMMIT_RATIO, MIN_COMMIT_DELTA);
   const lines = [
     "### Pane drag and resize frame budget",
     "",
@@ -630,8 +650,9 @@ function judge(scenarios: Scenario[], samples: Record<"base" | "head", Array<Rec
         ["moved off the pointer's motion", "offPointerFrames", minOffPointerDelta ?? MIN_OFF_POINTER_DELTA],
       ] as const) {
         const value = { base: pick("base", key), head: pick("head", key) };
-        if (value.head > value.base * MAX_OFF_POINTER_RATIO && value.head - value.base >= minDelta) {
-          problems.push(`${name}: the pane ${what} on ${value.head} frames, against ${value.base} on main (limit: +${Math.round((MAX_OFF_POINTER_RATIO - 1) * 100)}% and +${minDelta}).`);
+        const limit = allowance(MAX_OFF_POINTER_RATIO, minDelta);
+        if (value.head > value.base * limit.ratio && value.head - value.base >= limit.delta) {
+          problems.push(`${name}: the pane ${what} on ${value.head} frames, against ${value.base} on main (limit: +${Math.round((limit.ratio - 1) * 100)}% and +${limit.delta}).`);
         }
       }
       // Only where the base draws at the display's rate: a host that paints a
@@ -677,12 +698,12 @@ function judge(scenarios: Scenario[], samples: Record<"base" | "head", Array<Rec
       continue;
     }
     const frame = { base: pick("base", "mainMsPerFrame"), head: pick("head", "mainMsPerFrame") };
-    if (frame.head > frame.base * MAX_FRAME_RATIO && frame.head - frame.base >= MIN_FRAME_DELTA_MS) {
-      problems.push(`${name}: main thread per frame went from ${round(frame.base)} to ${round(frame.head)} ms (limit: +${Math.round((MAX_FRAME_RATIO - 1) * 100)}% and +${MIN_FRAME_DELTA_MS} ms).`);
+    if (frame.head > frame.base * frameLimit.ratio && frame.head - frame.base >= frameLimit.delta) {
+      problems.push(`${name}: main thread per frame went from ${round(frame.base)} to ${round(frame.head)} ms (limit: +${Math.round((frameLimit.ratio - 1) * 100)}% and +${frameLimit.delta} ms).`);
     }
     const commits = { base: pick("base", "commits"), head: pick("head", "commits") };
-    if (commits.head > commits.base * MAX_COMMIT_RATIO && commits.head - commits.base >= MIN_COMMIT_DELTA) {
-      problems.push(`${name}: React commits went from ${commits.base} to ${commits.head} (limit: +${Math.round((MAX_COMMIT_RATIO - 1) * 100)}% and +${MIN_COMMIT_DELTA}).`);
+    if (commits.head > commits.base * commitLimit.ratio && commits.head - commits.base >= commitLimit.delta) {
+      problems.push(`${name}: React commits went from ${commits.base} to ${commits.head} (limit: +${Math.round((commitLimit.ratio - 1) * 100)}% and +${commitLimit.delta}).`);
     }
   }
   if (notes.length > 0) lines.push("", ...notes.map((note) => `- ${note}`));

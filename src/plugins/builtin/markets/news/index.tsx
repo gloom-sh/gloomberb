@@ -7,9 +7,10 @@ import { useCallback } from "react";
 import { useDebouncedPluginPaneState, usePluginPaneState } from "../../../runtime";
 import { EmptyState, PaneStatusBody, QueryBar, usePaneNoticeFooter } from "../../../../components";
 import { useCompanyDataFooter } from "../../../../components/layout/pane/status-footer";
-import { newsFallbackNotice } from "../../../../sources/gloomberb-cloud/news";
+import { NEWS_FALLBACK_NOTICE } from "../../../../sources/gloomberb-cloud/news";
 import { newsMuteSettingsDef, newsMutesApplyToFeed, useNewsMuteFilter } from "./wire/mutes";
 import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { newsListEmptyCopy } from "./wire/filter-articles";
 import { useNewsListSearch, useNewsListSearchHint } from "./wire/news/list-search";
 import { usePopOutNewsArticle } from "./wire/news/pop-out";
@@ -22,6 +23,7 @@ import {
 } from "./wire/news/table";
 import { useNewsArticleFooter } from "./wire/news/footer";
 import { usePersistedNewsArticles } from "./wire/persisted-articles";
+import { newsLabel } from "./wire/news-labels";
 import { useNewsReadState } from "./wire/read-state";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { tickerNewsHeadless } from "./headless";
@@ -31,8 +33,19 @@ import { displayTickerKey } from "../../../../utils/exchanges";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import type { TickerRecord } from "../../../../types/ticker";
 
-const LATEST_SORT: NewsSortPreference = { columnId: "time", direction: "desc" };
-const DEFAULT_SORT: NewsSortPreference = { columnId: "rank", direction: "desc" };
+type NewsOrder = "rank" | "latest";
+
+/** What the Sort control offers. A column header can put the list in any other order. */
+const ORDER_SORTS: Record<NewsOrder, NewsSortPreference> = {
+  rank: { columnId: "rank", direction: "desc" },
+  latest: { columnId: "time", direction: "desc" },
+};
+
+/** The choice a sort is, none for an order only a column header gives: the control then marks neither. */
+export function tickerNewsOrder({ columnId, direction }: NewsSortPreference): NewsOrder | "" {
+  if (direction !== "desc") return "";
+  return columnId === "rank" ? "rank" : columnId === "time" ? "latest" : "";
+}
 
 export function tickerNewsEmptyCopy(
   ticker: Pick<TickerRecord, "metadata">,
@@ -53,6 +66,7 @@ export function tickerNewsEmptyCopy(
 }
 
 function TickerNewsView({ width, height, focused }: { width: number; height: number; focused: boolean }) {
+  useAppLanguage();
   const { ticker } = usePaneTickerIdentity();
   const symbol = ticker?.metadata.ticker ?? "none";
   const stateKeys = tickerNewsStateKeys(symbol);
@@ -60,11 +74,14 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
     stateKeys.selectedArticleId,
     null,
   );
-  const [order, setOrder] = usePluginPaneState<"rank" | "latest">("ticker-news:order", "latest");
-  const [sortPreference, setSortPreference] = usePluginPaneState<NewsSortPreference>(
-    "ticker-news:sort",
-    DEFAULT_SORT,
-  );
+  // "rank" once the saved sort applies; until the reader picks one the list is the latest news.
+  const [order, setOrder] = usePluginPaneState<NewsOrder>("ticker-news:order", "latest");
+  const [savedSort, setSavedSort] = usePluginPaneState<NewsSortPreference>("ticker-news:sort", ORDER_SORTS.rank);
+  const sortPreference = order === "latest" ? ORDER_SORTS.latest : savedSort;
+  const setSortPreference = useCallback((next: NewsSortPreference) => {
+    setSavedSort(next);
+    setOrder(tickerNewsOrder(next) === "latest" ? "latest" : "rank");
+  }, [setOrder, setSavedSort]);
   const instrument = instrumentFromTicker(ticker, ticker?.metadata.ticker ?? null);
   const newsQuery = tickerNewsQuery(ticker);
   const newsState = useNewsArticles(newsQuery);
@@ -115,7 +132,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
   const searchedFor = loaded[0]?.searchedFor;
   usePaneNoticeFooter({
     registrationId: "ticker-news-notices",
-    notices: searchedFor && instrument ? [newsFallbackNotice(instrument.symbol, searchedFor)] : [],
+    notices: searchedFor && instrument ? [tf(NEWS_FALLBACK_NOTICE, { ticker: instrument.symbol, searchedFor })] : [],
     focused,
   });
   useNewsArticleFooter({
@@ -127,7 +144,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
     loading: detailLoading || (loading && loaded.length > 0),
     error: [error, detailError].filter(Boolean).join(" ") || null,
     info: loadingSummary
-      ? [{ id: "summary", parts: [{ text: "summary loading", tone: "muted" as const }] }]
+      ? [{ id: "summary", parts: [{ text: t("summary loading"), tone: "muted" as const }] }]
       : undefined,
     onPopOut: readableArticle ? popOutReadable : undefined,
     feedAccess: newsState.access,
@@ -156,8 +173,8 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
       readArticleIds={readArticleIds}
       selectedArticleId={selectedArticleId}
       setSelectedArticleId={setSelectedArticleId}
-      latest={order === "latest"}
-      sortPreference={order === "latest" ? LATEST_SORT : sortPreference}
+      groupByDay
+      sortPreference={sortPreference}
       setSortPreference={setSortPreference}
       onOpenArticle={openListedArticle}
       onArticleRead={markArticleRead}
@@ -177,12 +194,13 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
         <QueryBar
           width={width}
           filters={[{
-            id: "order", label: "Sort", inline: true, value: order,
-            options: [{ value: "rank", label: "Top" }, { value: "latest", label: "Latest" }],
-            onChange: (value: "rank" | "latest") => {
-              if (value === "rank") setSortPreference(DEFAULT_SORT);
-              setOrder(value);
+            id: "order", label: "Sort", inline: true, value: tickerNewsOrder(sortPreference),
+            options: [{ value: "rank", label: newsLabel("Top") }, { value: "latest", label: newsLabel("Latest") }],
+            onChange: (value: NewsOrder) => {
+              setSortPreference(ORDER_SORTS[value]);
+              // The other list starts at its first story.
               setSelectedArticleId(null);
+              scrollRef.current?.scrollTo(0);
             },
           }]}
           search={{

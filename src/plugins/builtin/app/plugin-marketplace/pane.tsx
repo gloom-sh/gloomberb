@@ -144,7 +144,8 @@ const STATUS_COLORS: Record<MarketplaceStatusKind, string> = {
   failed: colors.negative,
   duplicate: colors.warning,
   "needs-restart": colors.warning,
-  unsupported: colors.warning,
+  // Nothing to act on here: the section says it, the word only where else it runs.
+  unsupported: colors.textMuted,
   "needs-setup": colors.warning,
   update: colors.textBright,
   "needs-gloomberb": colors.warning,
@@ -166,6 +167,7 @@ function renderCell(
   column: Column,
   rowState: { selected: boolean },
   rowStatus: (entry: MarketplaceEntry) => MarketplaceStatus,
+  failureFor: (entry: MarketplaceEntry) => ActionFailure | null,
   facts: (entry: MarketplaceEntry) => EntryFacts,
 ): DataTableCell {
   if (row.type === "header") return { text: "" };
@@ -181,7 +183,7 @@ function renderCell(
       return { text: facts(entry).codes.join(" "), color: selected ?? colors.text };
     case "pro": {
       const pro = facts(entry).pro;
-      return { text: pro > 0 ? String(pro) : "", color: selected ?? colors.warning };
+      return { text: pro > 0 ? String(pro) : "", color: selected ?? colors.textBright };
     }
     case "name":
       return {
@@ -189,8 +191,12 @@ function renderCell(
         color: selected ?? (entry.featured ? colors.textBright : colors.text),
         ...(entry.featured ? { attributes: TextAttributes.BOLD } : {}),
       };
-    case "tagline":
-      return { text: entry.tagline, color: selected ?? colors.textDim };
+    case "tagline": {
+      const failure = failureFor(entry);
+      return failure
+        ? { text: failure.reason, color: selected ?? STATUS_COLORS[failure.kind ?? "failed"] }
+        : { text: entry.tagline, color: selected ?? colors.textDim };
+    }
     case "status": {
       const status = rowStatus(entry);
       return { text: status.text, color: selected ?? STATUS_COLORS[status.kind] };
@@ -411,12 +417,14 @@ type Busy = { id: string; verb: "installing" | "updating" | "removing" } | null;
 
 /**
  * What the last action on one plugin ran into, said on its row: `status` in
- * STATUS, `text` in its detail. It stands while the row's own status is what
- * it was when the failure first showed, and goes when that moves: a toggle,
- * a restart, a later install.
+ * STATUS, `reason` in place of its description, `text` in its detail. It
+ * stands while the row's own status is what it was when the failure first
+ * showed, and goes when that moves: a toggle, a restart, a later install.
  */
 interface ActionFailure {
   status: string;
+  /** Why, without the plugin's name, which the row has. */
+  reason: string;
   text: string;
   /** STATUS's tone; a failure by default. */
   kind?: MarketplaceStatusKind;
@@ -503,7 +511,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     column: Column,
     _index: number,
     rowState: { selected: boolean },
-  ) => renderCell(row, column, rowState, rowStatus, factsFor), [factsFor, rowStatus]);
+  ) => renderCell(row, column, rowState, rowStatus, failureFor, factsFor), [factsFor, failureFor, rowStatus]);
 
   // Keyed by the folders themselves: the entries array is rebuilt whenever an
   // answer lands, and re-running the check on its own result would never stop.
@@ -613,6 +621,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
       setFailure(entry.id, {
         kind: "needs-gloomberb",
         status: `needs ${required}`,
+        reason: `Needs Gloom ${required}. Update Gloom first.`,
         text: `${entry.name} needs Gloom ${required}. Update Gloom first.`,
       });
     }
@@ -643,7 +652,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     const result = await manager.install(repo, pin);
     if (!result.ok) {
       setBusy(null);
-      setFailure(entry.id, { status: "install failed", text: `Could not install ${entry.name}: ${result.error}` });
+      setFailure(entry.id, { status: "install failed", reason: result.error, text: `Could not install ${entry.name}: ${result.error}` });
       return;
     }
     const activated = await activateInstall(result, host, manager);
@@ -651,7 +660,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     bump();
     if (activated.ok && activated.restart) notify({ body: `Restart to finish installing ${entry.name}.`, type: "info" });
     else if (activated.ok) announceAdded(activated.pluginId, activated.name, "Installed", host);
-    else setFailure(entry.id, { status: "load failed", text: `${entry.name} installed but did not load: ${activated.error}` });
+    else setFailure(entry.id, { status: "load failed", reason: activated.error, text: `${entry.name} installed but did not load: ${activated.error}` });
   }, [announceAdded, bump, busy, confirmWidth, dialog, host, manager, notify, refuseTooNew, selected, setFailure]);
 
   const updateSelected = useCallback(async () => {
@@ -665,7 +674,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     const result = await manager.update(directory, registryPin(entry));
     if (!result.ok) {
       setBusy(null);
-      setFailure(entry.id, { status: "update failed", text: `Could not update ${entry.name}: ${result.error}` });
+      setFailure(entry.id, { status: "update failed", reason: result.error, text: `Could not update ${entry.name}: ${result.error}` });
       return;
     }
     if (result.kept) {
@@ -681,7 +690,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     } else if (activated.ok) {
       announceAdded(activated.pluginId, activated.name, reinstall ? "Reloaded" : "Updated", host);
     } else {
-      setFailure(entry.id, { status: "load failed", text: `${entry.name} updated but did not load: ${activated.error}` });
+      setFailure(entry.id, { status: "load failed", reason: activated.error, text: `${entry.name} updated but did not load: ${activated.error}` });
     }
   }, [announceAdded, bump, busy, host, manager, notify, refuseTooNew, selected, setFailure]);
 
@@ -720,12 +729,12 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
       removalStarted = true;
       const result = await manager.remove(entry.directory!);
       if (result.ok) notify({ body: `Removed ${entry.name}.`, type: "success" });
-      else failRemoval(entry, { status: "remove failed", text: `Could not remove ${entry.name}: ${result.error}` });
+      else failRemoval(entry, { status: "remove failed", reason: result.error, text: `Could not remove ${entry.name}: ${result.error}` });
     } catch (error) {
       logFailure("plugin-marketplace.pane", "Remove plugin failed")(error);
       failRemoval(entry, removalStarted
-        ? { status: "remove failed", text: `Could not remove ${entry.name}. Removal failed. Restart and try again.` }
-        : { status: "stop failed", text: `Could not remove ${entry.name}. Plugin could not be stopped. Files kept. Restart before removing it.` });
+        ? { status: "remove failed", reason: "Removal failed. Restart and try again.", text: `Could not remove ${entry.name}. Removal failed. Restart and try again.` }
+        : { status: "stop failed", reason: "Could not be stopped. Files kept. Restart before removing it.", text: `Could not remove ${entry.name}. Plugin could not be stopped. Files kept. Restart before removing it.` });
     } finally {
       setBusy(null);
       bump();

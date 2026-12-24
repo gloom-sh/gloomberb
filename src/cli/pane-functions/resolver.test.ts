@@ -56,7 +56,6 @@ import { getCollectionEntries } from "../../plugins/builtin/portfolio/portfolio-
 import { portfolioListModule } from "../../plugins/builtin/portfolio/portfolio-list";
 import { createTestTicker } from "../../test-support/ticker";
 import { buildDomPaneReportFromRender } from "./dom";
-import { paneStateMarkers } from "../desktop-pane-shot";
 import { CLI_EXIT_CODES } from "../exit-codes";
 import { themesHeadless } from "../../plugins/builtin/markets/themes/headless";
 import { marketMoversModule } from "../../plugins/builtin/markets/market-movers";
@@ -107,6 +106,7 @@ import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/markets/news/wire/news/story-evidence";
 import type { SeriesSource } from "../series-search";
 import { setReaderClockZone } from "../../utils/utc-time";
+import { paneStateMarkers } from "../desktop-pane-shot-state";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
@@ -300,7 +300,7 @@ test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue
     expect(supplementEventEarnings(otherEstimate, payload, today, null).earnings[0]?.epsBasis).toBeUndefined();
     const rows = historyRows(payload, today, null);
     const basis = historyColumns(160, rows).find((column) => column.id === "basis")!;
-    expect(renderHistoryCell(rows[0]!, basis).text).toBe("–/adj");
+    expect(renderHistoryCell(rows[0]!, basis)).toMatchObject({ text: "Adjusted", reportText: "–/adj" });
     const historyCsv = () => createDataTableCsv({
       columns: historyColumns(240, rows), items: rows, renderCell: (row, column) => renderHistoryCell(row, column),
     });

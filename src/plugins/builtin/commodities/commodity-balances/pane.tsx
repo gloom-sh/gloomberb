@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  buildSectionedRows,
   DataTableView,
+  EMPTY_TABLE_CELL,
+  isSectionedItemRow,
   PaneStatusBody,
   usePaneNoticeFooter,
   usePaneStatusFooter,
   usePaneTabs,
   type DataTableCell,
   type DataTableColumn,
+  type SectionedRow,
 } from "../../../../components";
 import { type PaneFooterSegment } from "../../../../components/layout/pane/footer";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneResource } from "../../shared/pane-resource";
 import { usePaneInstance } from "../../../../state/app/context";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { withCountryFlag, withFlagRoom } from "../../../../components/ui/country-flag";
+import { markHiddenTableColumns, unitInHeader } from "../../../../components/ui/table-layout";
+import { MISSING_VALUE } from "../../../../utils/format";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { usePluginPaneState } from "../../../runtime";
 import { fetchCommodityBalances } from "./client";
@@ -24,37 +31,47 @@ import { reportFooterInfo } from "../../shared/source-footer";
 import {
   BALANCE_SORT,
   PRICE_SORT,
+  balanceAttributes,
+  balancesByCrop,
+  balanceValueColumn,
   formatBalanceValue,
   formatForecast,
-  sortBalanceRows,
   sortPriceRows,
   type BalanceColumnId,
   type BalanceRow,
+  type CountryBalance,
   type PriceColumnId,
   type PriceForecast,
 } from "./model";
 
 const PANE_ID = "commodity-balances";
 const EMPTY_ROWS: BalanceRow[] = [];
+type BoardRow = SectionedRow<CountryBalance>;
+const boardRowKey = (row: BoardRow) => row.key;
+const cropHeader = (row: BoardRow) => row.kind === "section" ? { text: row.label } : null;
 const EMPTY_PRICES: PriceForecast[] = [];
 
 type BalanceColumn = DataTableColumn & { id: BalanceColumnId };
 type PriceColumn = DataTableColumn & { id: PriceColumnId };
 
-const BALANCE_COLUMNS: BalanceColumn[] = [
-  { id: "crop", label: "Crop", width: 10, align: "left" },
-  { id: "country", label: "Country", width: 16, align: "left", flexGrow: 1 },
-  { id: "attribute", label: "Attribute", width: 14, align: "left" },
-  { id: "value", label: "Value", width: 12, align: "right" },
-  { id: "unit", label: "Unit", width: 20, align: "left", flexGrow: 1 },
-  { id: "year", label: "Year", width: 8, align: "left" },
-];
+/** The header over a crop's countries names the crop and its unit; an export has them as columns. */
+function balanceBoardColumns(attributes: readonly string[], flagged: boolean): BalanceColumn[] {
+  const country: BalanceColumn = { id: "country", label: "Country", width: 16, align: "left", flexGrow: 1 };
+  const shown: BalanceColumn[] = [
+    withFlagRoom(country, flagged),
+    ...attributes.map((attribute): BalanceColumn => ({ id: balanceValueColumn(attribute), label: attribute, width: Math.max(10, attribute.length), align: "right" })),
+    { id: "year", label: "Year", width: 8, align: "left", omitWhenSame: true },
+  ];
+  return markHiddenTableColumns([
+    { id: "crop", label: "Crop", width: 10, align: "left" }, ...shown, { id: "unit", label: "Unit", width: 20, align: "left" },
+  ], shown);
+}
 
 const PRICE_COLUMNS: PriceColumn[] = [
   { id: "crop", label: "Crop", width: 12, align: "left", flexGrow: 1 },
   { id: "forecast", label: "Forecast", width: 10, align: "right" },
   { id: "unit", label: "Unit", width: 8, align: "left" },
-  { id: "season", label: "Season", width: 8, align: "left" },
+  { id: "season", label: "Season", width: 8, align: "left", omitWhenSame: true },
 ];
 
 const TABS = [
@@ -73,10 +90,12 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
   const [priceId, setPriceId] = usePluginPaneState<string | null>("selectedPrice", null);
   const prices = data?.prices ?? EMPTY_PRICES;
   const activeTab = tab === "prices" ? "prices" : "balances";
-  const balanceRows = useMemo(
-    () => sortBalanceRows(data?.rows ?? EMPTY_ROWS, balanceSort),
+  const balanceRows = useMemo<BoardRow[]>(
+    () => buildSectionedRows(balancesByCrop(data?.rows ?? EMPTY_ROWS, balanceSort)
+      .map(({ crop, unit, countries }) => ({ key: crop, label: `${crop} · ${unit}`, items: countries })), (row) => row.id),
     [balanceSort, data?.rows],
   );
+  const countryRows = useMemo(() => balanceRows.filter(isSectionedItemRow), [balanceRows]);
   const priceRows = useMemo(() => sortPriceRows(prices, priceSort), [priceSort, prices]);
   // PSD coffee opens the board at coffee's first row, once per command: a later move is the reader's.
   const pane = usePaneInstance();
@@ -95,6 +114,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     queryBarWidth: width,
   });
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   // Its source and the estimates' month, as `fn PSD` ends.
   const info = useMemo<PaneFooterSegment[]>(() => {
     if (!data) return [];
@@ -103,7 +123,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
       ...reportFooterInfo(commodityBalancesHeadless, { sections: [], ...(data.month ? { metadata: { asOf: `${data.month}-01` } } : {}) }),
       ...(year ? [{ id: "year", parts: [{ text: year, tone: "muted" as const }] }] : []),
     ];
-  }, [data, utcDay]);
+  }, [data, language, utcDay]);
 
   usePaneStatusFooter({
     registrationId: PANE_ID,
@@ -118,20 +138,21 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
   useEffect(() => {
     if (!cropPending || !data) return;
     setShownRequest(cropRequest);
-    const first = balanceRows.find((row) => row.crop === requestedCrop);
+    const first = countryRows.find((row) => row.item.crop === requestedCrop);
     if (!first) return;
     setTab("balances");
-    setBalanceId(first.id);
-    setCropAnchor((current) => ({ id: first.id, version: (current?.version ?? 0) + 1 }));
-  }, [balanceRows, cropPending, cropRequest, data, requestedCrop, setBalanceId, setShownRequest, setTab]);
-  const anchorIndex = cropAnchor ? balanceRows.findIndex((row) => row.id === cropAnchor.id) : -1;
+    setBalanceId(first.key);
+    setCropAnchor((current) => ({ id: first.key, version: (current?.version ?? 0) + 1 }));
+  }, [countryRows, cropPending, cropRequest, data, requestedCrop, setBalanceId, setShownRequest, setTab]);
+  // The crop's header above its first country.
+  const anchorIndex = cropAnchor ? balanceRows.findIndex((row) => row.key === cropAnchor.id) - 1 : -1;
 
   useEffect(() => {
     // The crop's row is chosen above; the first row would overwrite it in the same pass.
-    if (cropPending || balanceRows.length === 0) return;
-    if (balanceId && balanceRows.some((row) => row.id === balanceId)) return;
-    setBalanceId(balanceRows[0]!.id);
-  }, [balanceId, balanceRows, cropPending, setBalanceId]);
+    if (cropPending || countryRows.length === 0) return;
+    if (balanceId && countryRows.some((row) => row.key === balanceId)) return;
+    setBalanceId(countryRows[0]!.key);
+  }, [balanceId, countryRows, cropPending, setBalanceId]);
 
   useEffect(() => {
     if (priceRows.length === 0) return;
@@ -142,7 +163,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
   const onBalanceHeader = useCallback((columnId: string) => {
     setCropAnchor(null);
     setBalanceSort((current) => nextHeaderSort(current, columnId as BalanceColumnId, {
-      firstDirection: columnId === "value" ? "desc" : "asc",
+      firstDirection: columnId.startsWith("value:") ? "desc" : "asc",
       resetTo: BALANCE_SORT,
     }));
   }, [setBalanceSort]);
@@ -154,20 +175,21 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
   }, [setPriceSort]);
   // The desktop and the web lead each country with its flag.
   const flagged = useUiCapabilities().nativePaneChrome === true;
-  const balanceColumns = useMemo(
-    () => BALANCE_COLUMNS.map((column) => (column.id === "country" ? withFlagRoom(column, flagged) : column)),
-    [flagged],
-  );
-  const renderBalanceCell = useCallback((row: BalanceRow, column: BalanceColumn): DataTableCell => {
+  const balanceColumns = useMemo(() => balanceBoardColumns(balanceAttributes(data?.rows ?? EMPTY_ROWS), flagged), [data?.rows, flagged]);
+  const priceColumns = useMemo(() => unitInHeader(PRICE_COLUMNS, priceRows.map((row) => row.unit), ["forecast"]), [priceRows]);
+  const renderBalanceCell = useCallback((boardRow: BoardRow, column: BalanceColumn): DataTableCell => {
+    if (!isSectionedItemRow(boardRow)) return EMPTY_TABLE_CELL;
+    const row = boardRow.item;
     switch (column.id) {
       case "crop":
         return { text: row.crop, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "country":
         return withCountryFlag({ text: row.country, color: colors.text }, row.country, flagged);
-      case "attribute":
-        return { text: row.attribute, color: colors.text };
-      case "value":
-        return { text: formatBalanceValue(row.value), value: row.value, color: colors.text };
+      default: {
+        const value = row.values[column.id.slice("value:".length)];
+        return value === undefined ? { text: MISSING_VALUE, color: colors.textMuted }
+          : { text: formatBalanceValue(value), value, color: colors.text };
+      }
       case "unit":
         return { text: row.unit, color: colors.textMuted };
       case "year":
@@ -214,7 +236,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
           focused={focused}
           rootWidth={width}
           rootHeight={tableHeight}
-          columns={PRICE_COLUMNS}
+          columns={priceColumns}
           items={priceRows}
           getItemKey={(row) => row.id}
           sortColumnId={priceSort.columnId}
@@ -233,13 +255,15 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
           resetScrollKey={activeTab}
         />
       ) : (
-        <DataTableView<BalanceRow, BalanceColumn>
+        <DataTableView<BoardRow, BalanceColumn>
           focused={focused}
           rootWidth={width}
           rootHeight={tableHeight}
           columns={balanceColumns}
           items={balanceRows}
-          getItemKey={(row) => row.id}
+          getItemKey={boardRowKey}
+          isNavigable={isSectionedItemRow}
+          renderSectionHeader={cropHeader}
           sortColumnId={balanceSort.columnId}
           sortDirection={balanceSort.direction}
           onHeaderClick={onBalanceHeader}
@@ -251,7 +275,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
           selection={{
             kind: "id",
             selectedId: balanceId,
-            getId: (row) => row.id,
+            getId: boardRowKey,
             onChange: (id) => {
               if (id !== cropAnchor?.id) setCropAnchor(null);
               setBalanceId(id);

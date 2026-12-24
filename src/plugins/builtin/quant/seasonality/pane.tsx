@@ -110,7 +110,7 @@ function overlaySeries(model: SeasonalityModel, colors: ReturnType<typeof useThe
     ...past.reverse().map((path, index) => toSeries(`y${path.year}`, String(path.year),
       blendHex(colors.bg, colors.textDim, 0.35 + 0.65 * ((index + 1) / past.length)), path.points)),
     // Named by the years it averages: the running year is drawn but left out of it.
-    ...(model.averagePath.length ? [toSeries("average", averagePathLabel(model), colors.warning, model.averagePath)] : []),
+    ...(model.averagePath.length ? [toSeries("average", averagePathLabel(model), colors.borderFocused, model.averagePath)] : []),
     // The newest year stands out in the text colour, not a gain's or a loss's: it can be either.
     ...(latest ? [toSeries(`y${latest.year}`, String(latest.year), colors.textBright, latest.points)] : []),
   ];

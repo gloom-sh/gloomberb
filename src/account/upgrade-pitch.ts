@@ -5,6 +5,8 @@ import { isRegularSessionTime } from "../market-data/market/freshness";
 export function plusAction(placement: string, now: number): string {
   if (placement === "ma-footer") return t("Get deal updates");
   if (placement === "opx-footer" || placement === "omon-footer") return t("Get live options");
+  // The scanner runs before the open and after the close too: its offer is always its prices.
+  if (placement === "scanner-live-footer" || placement === "hilo-footer") return t("Get live quotes");
   if (placement === "news-footer" || isRegularSessionTime("NYSE", now) === false) return t("Get live news");
   return t("Get live quotes");
 }

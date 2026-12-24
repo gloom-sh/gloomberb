@@ -5,7 +5,7 @@ import { withMarketData } from "../../../../../cli/scoped-context";
 import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import type { MarketContext } from "../../../../../cli/types";
 import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
-import { withoutStaleWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { withoutStaleWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
@@ -17,8 +17,6 @@ import {
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
   POSITIONS_EXPORT_BROKERS,
-  POSITIONS_LAYOUT_NAMES,
-  PositionsFileError,
   type PositionsFile,
 } from "../../../../../portfolio/positions-import/parse";
 import {
@@ -49,6 +47,8 @@ import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { progressNotice, retryNotice } from "./bulk-symbols";
 import { failPortfolioCommand, PortfolioCliError } from "./shared";
 import { errorMessage } from "../../../../../utils/errors";
+import { PositionsFileError } from "../../../../../portfolio/positions-import/cells";
+import { POSITIONS_LAYOUT_NAMES } from "../../../../../portfolio/positions-import/columns";
 
 export const POSITIONS_IMPORT_USAGE = "Usage: gloom portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]";
 
@@ -57,7 +57,7 @@ export const POSITIONS_IMPORT_HELP = {
   title: "Importing a broker's positions",
   lines: [
     `portfolio import <file> reads holdings exports (CSV or Excel .xlsx) from ${POSITIONS_EXPORT_BROKERS.join(", ")}, and any table with a Symbol (or ISIN) and a Quantity (or Shares). Include a Cost Basis or Avg Cost, Purchase Date, Currency and Exchange when available. It reads French, German, Italian, Spanish and Dutch headers and numbers such as 1.234,56. A Hong Kong or Singapore listing uses its stated market (for example 700 with HKEX becomes 0700:HKG). The limit is ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions. Trade histories, including Robinhood's activity CSV, are not holdings.`,
-    "An ISIN lookup checks the symbol, exchange and price currency together. Cost currency alone cannot choose a listing. When several listings remain, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
+    "An ISIN lookup checks the symbol, exchange and price currency together. Cost currency alone cannot choose a listing. When several listings remain, or search has the ISIN on other exchanges but not on the file's, the row is skipped and lists what it can be: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
     "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (changed holdings become one position each; unchanged lots stay separate) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
     "Re-importing the same date and cost currency preserves purchase FX. Preview a new purchase date, a cost currency change or lots with incompatible rates before importing: these can reset recorded FX.",
@@ -152,7 +152,7 @@ async function stageImportListings(market: MarketContext) {
   });
   // Lookup can enrich a ticker in place. Keep those edits out of the migration.
   for (const row of migrations) await store.saveTicker(structuredClone(row));
-  config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
+  config = withoutStaleWatchlistSymbols(config, await store.loadAllTickers());
   const commit = async () => {
     if (config !== market.config) await saveConfig(config);
     if (migrations.length) await market.store.saveTickers(migrations);

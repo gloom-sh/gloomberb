@@ -109,7 +109,10 @@ export async function loadSectorRows(
         ? unconfirmed.has(sector.etf) ? "pre-market quote without a confirmed last close"
           : `quote from ${sessionDate}; shared session is ${asOfDate}`
       : null;
-    const price = priceIssue ? null : lastReportedPrice;
+    // One from the shared session is only behind (a delayed feed in the first minutes after the open): it shows, dimmed
+    // and named in the footer. One from another session would rank a different day's move.
+    const behind = quote?.stale === true && lastReportedPrice != null && sessionDate != null && sessionDate === asOfDate;
+    const price = priceIssue && !behind ? null : lastReportedPrice;
     const changePercent = price != null && Number.isFinite(headline?.changePercent) ? headline!.changePercent! : null;
     const quoteIssue = priceIssue ?? (changePercent == null ? "1D change unavailable" : null);
     // A strict trailing request may begin after the prior year's weekend or

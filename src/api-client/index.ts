@@ -1,3 +1,4 @@
+import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connection-health";
 import { getLanguage } from "../i18n";
 import { logFailure } from "../utils/log-failure";
 import {
@@ -24,6 +25,7 @@ import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
 import { ApiRequestError, nullOnNotFound } from "./errors";
 import { CloudApiRequestTransport, putWithRevision } from "./request";
+import { isCloudOff, onCloudSwitch } from "./cloud-switch";
 import { CloudApiSocket } from "./socket";
 import { CloudCollectionsApi } from "./collections";
 import { CloudFeedbackApi } from "./feedback";
@@ -95,6 +97,8 @@ function cancelFeedbackBody(feedback: CloudCancelFeedback): CloudCancelFeedback 
 const ASSIST_ARG_OPTION_VALUE_MAX_LENGTH = 40;
 const ASSIST_ARG_OPTION_LABEL_MAX_LENGTH = 60;
 const ASSIST_REQUEST_TIMEOUT_MS = 6_000;
+/** Under the 64 KiB a browser lets requests that outlive their page hold between them. */
+const MAX_KEEPALIVE_BYTES = 60_000;
 const SESSION_REVALIDATION_INITIAL_MS = 1_000;
 const SESSION_REVALIDATION_MAX_MS = 30_000;
 
@@ -965,13 +969,16 @@ class GloomApiClient {
    * the header it refuses that write (409), raised as SyncRevisionConflictError
    * so the controller pulls again instead.
    */
-  async putSyncSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null }): Promise<CloudSyncPushResponse> {
+  async putSyncSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null; keepalive?: boolean }): Promise<CloudSyncPushResponse> {
     const baseRevision = options?.baseRevision ?? null;
+    const body = JSON.stringify({ snapshot, baseRevision });
     try {
       return await this.request<CloudSyncPushResponse>("/sync/snapshot", {
         method: "PUT",
         ...(baseRevision !== null ? { headers: { "If-Match": String(baseRevision) } } : {}),
-        body: JSON.stringify({ snapshot, baseRevision }),
+        body,
+        // A browser refuses a larger one outright; sent as an ordinary request it still lands unless the page closes.
+        ...(options?.keepalive && new Blob([body]).size <= MAX_KEEPALIVE_BYTES ? { keepalive: true } : {}),
       });
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 409) throw new SyncRevisionConflictError(error.message);
@@ -1128,6 +1135,11 @@ class GloomApiClient {
     }
   }
 
+  /** Opens or closes the realtime connection to match what wants it now. */
+  syncSocket(): void {
+    this.socket.syncAuthState();
+  }
+
   dispose(): void {
     this.cancelSessionRevalidation();
     this.sessionInstallationGeneration += 1;
@@ -1183,3 +1195,14 @@ class GloomApiClient {
 }
 
 export const apiClient = new GloomApiClient();
+/** Time for the app, and the desktop's own process, to take the plugin's sources back before panes ask again. */
+const CLOUD_ON_RELOAD_DELAY_MS = 500;
+
+// Turned off, the open connection closes; turned on, what still listens gets one, and what failed meanwhile loads.
+onCloudSwitch(() => {
+  apiClient.syncSocket();
+  if (isCloudOff()) return;
+  setTimeout(() => {
+    if (!isCloudOff()) connectionHealth.reportRecovery(GLOOM_CLOUD_HTTP_CONNECTION_ID);
+  }, CLOUD_ON_RELOAD_DELAY_MS);
+});

@@ -2,7 +2,7 @@ import type { AppConfig, BrokerExcludedAccount, BrokerInstanceConfig } from "../
 import type { Portfolio, TickerRecord } from "../types/ticker";
 import { isRecord } from "../utils/guards";
 import { readExcludedAccounts, sameExcludedAccounts } from "../brokers/account-choice";
-import { brokerInstanceIdOfPortfolio } from "../brokers/broker-portfolio-sync";
+import { brokerInstanceIdOfPortfolio, withoutBrokerIdentity } from "../brokers/broker-portfolio-sync";
 import { hydratePosition } from "../tickers/metadata";
 
 /**
@@ -60,7 +60,10 @@ export function idsOf(entries: unknown[]): Set<string> {
   return new Set(entries.flatMap((entry) => (isRecord(entry) && typeof entry.id === "string" ? [entry.id] : [])));
 }
 
-/** Takes the pulled profiles when this device has not changed its own since it last synced. */
+/**
+ * Takes the pulled profiles when this device has not changed its own since it last synced. One that never synced
+ * (`synced` null) keeps every profile of both sides: nothing says any was removed.
+ */
 export function mergeBrokerInstances(
   local: BrokerInstanceConfig[],
   incoming: Array<Partial<BrokerInstanceConfig>>,
@@ -83,7 +86,11 @@ export function mergeBrokerInstances(
       config: current?.config ?? {},
     };
   };
-  if (localUnchanged) return incoming.map(fromIncoming);
+  const incomingIds = idsOf(incoming);
+  if (localUnchanged) {
+    const pulled = incoming.map(fromIncoming);
+    return synced ? pulled : [...pulled, ...local.filter((instance) => !incomingIds.has(instance.id))];
+  }
 
   const pulledById = new Map(incoming.flatMap((instance) => (
     typeof instance.id === "string" ? [[instance.id, instance] as const] : []
@@ -105,10 +112,7 @@ export function mergeBrokerInstances(
     return { ...instance, ...withExcludedAccounts(excludedAccounts) };
   });
   const current = choiceMerged ? merged : local;
-  if (!synced) return current;
-
-  const incomingIds = idsOf(incoming);
-  const kept = removalsCount
+  const kept = removalsCount && synced
     ? current.filter((instance) => incomingIds.has(instance.id) || !syncedById.has(instance.id))
     : current;
   const added = incoming.filter((instance) => (
@@ -134,30 +138,28 @@ export function withoutRemovedBrokerPortfolios(
   if (removed.size === 0) return next.portfolios;
   const pulled = new Map((Array.isArray(pulledPortfolios) ? pulledPortfolios : [])
     .filter(isRecord).map((portfolio) => [portfolio.id, portfolio]));
-  return next.portfolios.flatMap((portfolio) => {
+  const portfolios = next.portfolios.flatMap((portfolio) => {
     const ownerId = brokerOwnedInstanceId(portfolio);
     if (!ownerId || !removed.has(ownerId)) return [portfolio];
     const incoming = pulled.get(portfolio.id);
     if (!incoming) return [];
-    // A linked receiver may have retained its newer broker stamp or local credentials.
-    // The stable id survived the removal, but the old connection did not.
-    const manual = detachPortfolioFromBroker(portfolio);
-    if (typeof incoming.brokerId !== "string") return [manual];
-    return [{
-      ...manual, brokerId: incoming.brokerId,
-      ...(typeof incoming.lastSyncedAt === "number" ? { lastSyncedAt: incoming.lastSyncedAt } : {}),
-    }];
+    // Without a broker there it was kept for its manual lots alone, whatever connection or newer stamp is left here.
+    return [typeof incoming.brokerId === "string" ? portfolio : detachPortfolioFromBroker(portfolio)];
   });
+  return portfolios.length === next.portfolios.length && portfolios.every((portfolio, index) => portfolio === next.portfolios[index])
+    ? next.portfolios
+    : portfolios;
 }
 
-export interface RemovedBrokerHoldings {
+interface RemovedBrokerHoldings {
   instanceIds: ReadonlySet<string>;
   portfolioIds: ReadonlySet<string>;
-  /** Portfolios kept as detached manual portfolios: remove imported lots/contracts only, preserve manual lots. */
+  /** Portfolios kept for their manual lots alone: what a broker imported there goes. */
   detachedPortfolioIds: ReadonlySet<string>;
+  keptPortfolioIds: ReadonlySet<string>;
 }
 
-/** The profiles a pull removed, and the portfolios that went with them (or were detached to keep manual lots). */
+/** The profiles a pull removed, and the portfolios that went with them or lost their broker. */
 export function removedBrokerHoldings(
   before: AppConfig,
   after: AppConfig,
@@ -177,37 +179,38 @@ export function removedBrokerHoldings(
   const portfolioIds = new Set<string>();
   for (const portfolio of before.portfolios) {
     const ownerId = brokerOwnedInstanceId(portfolio);
+    const ownerRemoved = !!ownerId && instanceIds.has(ownerId);
     const kept = keptPortfolios.get(portfolio.id);
-    // Sanitized positions have no instance id. Purge old imports by stable portfolio id
-    // even on devices that missed the removal and first see a detached or relinked book.
-    if (kept && ((ownerId && instanceIds.has(ownerId)) || (portfolio.brokerId && portfolio.brokerId !== kept.brokerId))) {
+    if (!kept) {
+      if (ownerRemoved) portfolioIds.add(portfolio.id);
+    } else if (portfolio.brokerId ? portfolio.brokerId !== kept.brokerId : ownerRemoved && !kept.brokerId) {
+      // Sanitized positions have no instance id. Purge old imports by stable portfolio id
+      // even on devices that missed the removal and first see a detached or relinked book.
       detachedPortfolioIds.add(portfolio.id);
-    } else if (ownerId && instanceIds.has(ownerId) && !kept) {
-      portfolioIds.add(portfolio.id);
     }
   }
   for (const id of options?.extraRemovedPortfolioIds ?? []) {
     if (!keptPortfolios.has(id)) portfolioIds.add(id);
   }
   if (instanceIds.size === 0 && portfolioIds.size === 0 && detachedPortfolioIds.size === 0) return null;
-  return { instanceIds, portfolioIds, detachedPortfolioIds };
+  return { instanceIds, portfolioIds, detachedPortfolioIds, keptPortfolioIds: new Set(keptPortfolios.keys()) };
 }
 
 /**
- * The ticker as the removal on the other device left it: without the removed profiles' positions and
- * contracts, or its place in their portfolios. Detached portfolios drop non-manual imports while keeping manual lots.
+ * The ticker as the removal on the other device left it: without the removed profiles' contracts, or anything in
+ * the portfolios that went with them. A detached portfolio keeps its manual lots and drops what a broker imported.
+ * In one handed to another profile, the removed one's positions stay without a profile, for the pulled tickers to
+ * say what it holds.
  */
 export function withoutRemovedBrokerHoldings(ticker: TickerRecord, removed: RemovedBrokerHoldings): TickerRecord | null {
   const { metadata } = ticker;
-  const positions = metadata.positions.filter((rawPosition) => {
-    const position = hydratePosition(rawPosition as unknown as Record<string, unknown>);
-    const isManual = position.broker === "manual";
-    if (removed.detachedPortfolioIds.has(position.portfolio)) {
-      return isManual;
-    }
-    if (!isManual && position.brokerInstanceId && removed.instanceIds.has(position.brokerInstanceId)) return false;
-    if (removed.portfolioIds.has(position.portfolio)) return false;
-    return true;
+  const positions = metadata.positions.flatMap((position) => {
+    if (removed.portfolioIds.has(position.portfolio)) return [];
+    const isManual = hydratePosition(position as unknown as Record<string, unknown>).broker === "manual";
+    if (isManual) return [position];
+    if (removed.detachedPortfolioIds.has(position.portfolio)) return [];
+    if (!position.brokerInstanceId || !removed.instanceIds.has(position.brokerInstanceId)) return [position];
+    return removed.keptPortfolioIds.has(position.portfolio) ? [withoutBrokerIdentity(position)] : [];
   });
   const heldPortfolios = new Set(positions.map((position) => position.portfolio));
   const portfolios = metadata.portfolios.filter((portfolioId) => {
@@ -219,7 +222,8 @@ export function withoutRemovedBrokerHoldings(ticker: TickerRecord, removed: Remo
     !(contract.brokerInstanceId && removed.instanceIds.has(contract.brokerInstanceId))
   ));
   if (
-    positions.length === metadata.positions.length
+    positions.every((position, index) => position === metadata.positions[index])
+    && positions.length === metadata.positions.length
     && portfolios.length === metadata.portfolios.length
     && contracts.length === (metadata.broker_contracts ?? []).length
   ) {

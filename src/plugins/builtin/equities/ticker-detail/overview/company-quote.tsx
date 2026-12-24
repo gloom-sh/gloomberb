@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Button, ExternalLinkText, PaneLinkMenu } from "../../../../../components";
 import { CompanyLogo } from "../../../../../components/company-logo";
+import { usePriceTick } from "../../../../../components/quote-flash";
+import { tickTextProps } from "../../../../../components/ui/tick";
 import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import { t, tf } from "../../../../../i18n";
 import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, type MarketFormatOptions } from "../../../../../market-data/market/format";
@@ -27,6 +29,8 @@ import type { StatField } from "./types";
 
 /** Space for a readable signal, the price ladder and their gutter. Smaller panes put the signal below both quote columns. */
 const SIGNAL_BESIDE_QUOTE_MIN = 84;
+/** The watch control beside a name, with its gap: "✓ Watching". */
+const WATCH_CELLS = 13;
 
 interface QuoteProps {
   ticker: TickerRecord;
@@ -107,6 +111,7 @@ export function CompanyQuote(props: QuoteProps) {
   const { minute, eligible } = props.europe;
   const headline = minute ?? quote;
   const regular = getRegularSessionDisplay(headline)!;
+  const tick = usePriceTick(ticker.metadata.ticker, regular.price);
   const book = !minute && (quote.ask != null || quote.bid != null);
   const { askPrice, bidPrice, spreadText } = quoteBookPrices(quote, options);
   const price = (value: number | undefined) => formatMarketPriceWithCurrency(value, quote.currency, options);
@@ -142,14 +147,18 @@ export function CompanyQuote(props: QuoteProps) {
   const hasProfile = !!props.description || props.profile.length > 0;
   const compact = pair && width - bookWidth < 45;
   const venueLabel = [venue, quoteCurrency].filter(Boolean).join(" · ");
-  const room = width - (pair ? bookWidth + 2 : 0)
+  const nameRoom = width - (pair ? bookWidth + 2 : 0)
     - (native ? Math.ceil(logoRows * cellHeightPx / cellWidthPx) + 1 : 0)
     - (compact || !hasProfile ? 0 : displayWidth(t("About")) + 4)
     - (pair ? 0 : width >= 60 ? Math.max(14, displayWidth(ticker.metadata.ticker) + 11) : 13);
   const short = shortCompanyName(name) || name;
+  // Watch stands on the line of the other facts about the company, on its own under them only where that is full.
+  const watchBeside = pair && !compact && nameRoom - WATCH_CELLS >= displayWidth(short);
+  const room = nameRoom - (watchBeside ? WATCH_CELLS : 0);
   const company = displayWidth(name) + (compact ? 0 : displayWidth(venueLabel) + 2) <= room ? name : short;
   const showVenue = !!venueLabel && !compact && displayWidth(venueLabel) + Math.min(7, displayWidth(company)) + 2 <= room;
   const about = hasProfile && <OverviewLink label={t("About")} expanded={showProfile} onPress={() => setShowProfile(!showProfile)} />;
+  const watch = <WatchCompany ticker={ticker} />;
   const identity = <Box flexDirection="column" minWidth={0}>
     <Box flexDirection="row" alignItems="center" gap={1} minWidth={0}>
       <CompanyLogo symbol={ticker.metadata.ticker} exchange={ticker.metadata.exchange} assetCategory={quote.instrumentType}
@@ -161,12 +170,12 @@ export function CompanyQuote(props: QuoteProps) {
       </Text>}
       {showVenue && <Text fg={colors.textDim}>{venueLabel}</Text>}
       {!compact && about}
+      {watchBeside && <Box marginLeft={1}>{watch}</Box>}
     </Box>
-    {compact && <Box flexDirection="row" gap={1} flexWrap="wrap">
-      {venueLabel && <Text fg={colors.textDim}>{venueLabel}</Text>}{about}
+    {compact && <Box flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap">
+      {venueLabel && <Text fg={colors.textDim}>{venueLabel}</Text>}{about}{watch}
     </Box>}
   </Box>;
-  const watch = <WatchCompany ticker={ticker} width={width} />;
   const row = (title: string, value: string, middle: string, ink: string, lead = false) => (
     <Box flexDirection="row" alignItems="center" height={1} width={bookWidth} flexShrink={0} gap={1}>
       <Text fg={lead ? colors.textBright : colors.textDim} attributes={lead ? TextAttributes.BOLD : undefined}>{title}</Text>
@@ -175,7 +184,8 @@ export function CompanyQuote(props: QuoteProps) {
       </Box>
       <Box flexDirection="row" justifyContent="flex-end" width={priceCells}>
         <Text fg={ink} attributes={lead ? TextAttributes.BOLD : undefined}
-          style={native && lead ? { fontSize: width < 50 ? "var(--gloom-type-body)" : "var(--gloom-type-heading)", lineHeight: 1 } : undefined}>{value}</Text>
+          {...tickTextProps(lead ? tick : undefined, native === true, colors,
+            lead ? { fontSize: width < 50 ? "var(--gloom-type-body)" : "var(--gloom-type-heading)", lineHeight: 1 } : undefined)}>{value}</Text>
       </Box>
     </Box>
   );
@@ -230,7 +240,7 @@ export function CompanyQuote(props: QuoteProps) {
       <Box flexDirection="row" gap={beside ? 5 : 1} justifyContent="space-between" alignItems="flex-start">
         {beside && <Box flexDirection="column" flexGrow={1} flexBasis={0} minWidth={0}>{signal}</Box>}
         {pair && <Box flexDirection="column" flexGrow={1} flexBasis={0} alignItems="flex-start" minWidth={0}
-          style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>{identity}{watch}</Box>}
+          style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>{identity}{!compact && !watchBeside && watch}</Box>}
         {ladder}
       </Box>
       {hasDetails && detailed && <Box flexDirection="column" data-gloom-role="quote-details"

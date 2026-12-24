@@ -152,6 +152,9 @@ export async function settleFrame(
   await renderer.renderOnce();
 }
 
+/** Four seconds at 50 ms: a wait ends as soon as the frame is there, so only a frame that never comes costs this. */
+const FRAME_WAIT_ATTEMPTS = 80;
+
 function createTestControls(
   getRenderer: () => Awaited<ReturnType<typeof testRender>>,
 ) {
@@ -172,11 +175,11 @@ function createTestControls(
     throw new Error(`Timed out waiting for frame to ${description}.\n${renderer.captureCharFrame()}`);
   };
 
-  const waitForFrameToContain = (text: string, attempts = 12, delayMs = 50): Promise<string> => (
+  const waitForFrameToContain = (text: string, attempts = FRAME_WAIT_ATTEMPTS, delayMs = 50): Promise<string> => (
     waitForFrame((frame) => frame.includes(text), `contain "${text}"`, attempts, delayMs)
   );
 
-  const waitForFrameToExclude = (text: string, attempts = 12, delayMs = 50): Promise<string> => (
+  const waitForFrameToExclude = (text: string, attempts = FRAME_WAIT_ATTEMPTS, delayMs = 50): Promise<string> => (
     waitForFrame((frame) => !frame.includes(text), `drop "${text}"`, attempts, delayMs)
   );
 

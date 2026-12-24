@@ -30,7 +30,7 @@ export function listingCell(key: string | null | undefined, colors: ThemeColors,
   const at = key.indexOf(":");
   const symbol = at > 0 ? key.slice(0, at) : key;
   const venue = at > 0 ? key.slice(at + 1) : "";
-  return { text: key, content: <Box flexDirection="row" height={1} overflow="hidden">
+  return { text: key, listing: key, content: <Box flexDirection="row" height={1} overflow="hidden">
     <Text fg={selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>{symbol}</Text>
     {venue ? <Text fg={selected ? colors.selectedText : colors.textDim}>{` ${venue}`}</Text> : null}
   </Box> };

@@ -167,7 +167,7 @@ test("a portfolio's cash, target weights and 13F import source survive a save an
   expect(bad).toEqual({ id: "bad", name: "Bad", currency: "USD" });
 });
 
-test("copies of one list heal on load into one tab each, keeping every group, balance, target and list made on purpose", async () => {
+test("copies of one list heal on load into one tab each, keeping every group, row order, balance, target and list made on purpose", async () => {
   const dataDir = await createTempConfigDir();
   const team = "team:org_1:5847f6ae";
   // As a profile synced through builds that dropped a team list's team: the list once per sync,
@@ -177,11 +177,11 @@ test("copies of one list heal on load into one tab each, keeping every group, ba
     watchlists: [
       { id: "watchlist", name: "Watchlist" },
       copy, copy, copy,
-      { id: "tech", name: "Tech", groups: [{ name: "Chips", symbols: ["NVDA"] }] },
+      { id: "tech", name: "Tech", order: ["NVDA", "AMD"], groups: [{ name: "Chips", symbols: ["NVDA"] }] },
       copy, copy, copy, copy,
-      { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
-      { id: "following", name: "Following" },
-      { id: "ideas", name: "Ideas" },
+      { id: "tech", name: "Tech", order: ["NET", 7, "NVDA", " "], description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
+      { id: "following", name: "Following", order: "AAPL" },
+      { id: "ideas", name: "Ideas", order: [] },
       { id: "ideas-2", name: "Ideas" },
     ],
     portfolios: [
@@ -200,7 +200,7 @@ test("copies of one list heal on load into one tab each, keeping every group, ba
   const healed = [
     { id: "watchlist", name: "Watchlist" },
     { id: team, name: "Listed GPs", teamId: "org_1" },
-    { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
+    { id: "tech", name: "Tech", description: "AI names", order: ["NVDA", "AMD", "NET"], groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
     { id: "following", name: "Following" },
     { id: "ideas", name: "Ideas" },
     { id: "ideas-2", name: "Ideas" },
@@ -368,6 +368,26 @@ test("extracted bio, gov, alt-data-feeds, and power packs auto-migrate and respe
   const bothBioDisabled: string[] = [];
   await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { bothBioDisabled.push(ref); }, dataDir);
   expect(bothBioDisabled).not.toContain("gloom-sh/gloom-bio");
+});
+
+test("backtest and reverse-dcf come back only for a saved layout that has their pane, and not once their old group was off", async () => {
+  const dataDir = await createTempConfigDir();
+  const seededPlugins = EXTRACTED_PLUGINS.filter((plugin) => !["backtest", "reverse-dcf"].includes(plugin.id)).map((plugin) => plugin.id);
+  const layoutWith = (paneId: string) => ({ dockRoot: null, detached: [],
+    instances: [{ instanceId: `${paneId}:main`, paneId, binding: { kind: "fixed", symbol: "AAPL" } }],
+    floating: [{ instanceId: `${paneId}:main`, x: 0, y: 0, width: 80, height: 20 }] });
+  const seed = async (saved: Record<string, unknown>) => {
+    await writeConfigJson(dataDir, createSavedConfig({ seededPlugins, ...saved }));
+    const installed: string[] = [];
+    const { seeded } = await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { installed.push(ref); }, dataDir);
+    return { installed, seeded: seeded.filter((id) => !(seededPlugins as string[]).includes(id)) };
+  };
+  // Without the pane nothing is installed or settled, so a layout that gains it later still gets it.
+  expect(await seed({})).toEqual({ installed: [], seeded: [] });
+  // On screen or in a layout kept for later.
+  expect(await seed({ layouts: [{ name: "Desk", layout: layoutWith("backtest") }, { name: "Value", layout: layoutWith("reverse-dcf") }] }))
+    .toEqual({ installed: ["gloom-sh/gloom-backtest", "gloom-sh/gloom-reverse-dcf"], seeded: ["backtest", "reverse-dcf"] });
+  expect(await seed({ layout: layoutWith("backtest"), disabledPlugins: ["quant"] })).toEqual({ installed: [], seeded: ["backtest"] });
 });
 
 // The drop targets added nothing to how a layout is saved but the `stack` key

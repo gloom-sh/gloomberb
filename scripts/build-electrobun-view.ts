@@ -1,4 +1,4 @@
-import { mkdir, rm } from "fs/promises";
+import { mkdir, readdir, readFile, rm } from "fs/promises";
 import { join } from "path";
 import {
   electrobunViewPath,
@@ -6,6 +6,7 @@ import {
 } from "../src/renderers/dom/build-assets";
 import { BOOT_FRAME_ELEMENT_ID } from "../src/renderers/dom/boot-frame-page";
 import { DESKTOP_BOOT_FRAME_GLOBAL } from "../src/renderers/electrobun/shared/boot-frame";
+import { builtinFailures, earlyScriptFailures, pageBundleFailures } from "./page-builtins";
 import { patchElectrobunDevkit } from "./patch-electrobun-devkit";
 
 // The desktop build runs this first (electrobun.config.ts), before it bundles
@@ -18,7 +19,7 @@ const outdir = join(process.cwd(), "dist", "electrobun-view");
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 
-await writeElectrobunViewPage({
+const page = await writeElectrobunViewPage({
   entrypoint: electrobunViewPath("main.tsx"),
   outdir,
   failureMessage: "Failed to build Electrobun view assets",
@@ -83,3 +84,13 @@ await writeElectrobunViewPage({
       window.addEventListener("unhandledrejection", (event) => renderBootstrapError(event.reason, "", "unhandledrejection"));
 `,
 });
+
+// macOS draws this page with the system's WebKit, which can be older than the
+// built-ins the code calls. Every desktop build stops here on one it lacks.
+const inlineScripts = [...(await readFile(page, "utf8")).matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => code).join("\n");
+const failures = earlyScriptFailures("index.html", inlineScripts);
+for (const name of (await readdir(outdir, { recursive: true })).filter((file) => file.endsWith(".js"))) {
+  const code = await readFile(join(outdir, name), "utf8");
+  failures.push(...name === "main.js" ? await pageBundleFailures(name, code) : builtinFailures(name, code));
+}
+if (failures.length) throw new Error(`Desktop view audit failed:\n${failures.join("\n")}`);

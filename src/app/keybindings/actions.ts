@@ -10,6 +10,8 @@ export type CoreKeybindingActionId =
   | "navigate-next-subview"
   | "navigate-prev-item"
   | "navigate-next-item"
+  | "move-row-up"
+  | "move-row-down"
   | "command-bar"
   | "ticker-search"
   | "help"
@@ -396,6 +398,18 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Navigation",
     description: "Next pane item (such as an expiry, sort column, or drawing).",
     defaults: ["]", "Alt+Down"],
+  },
+  {
+    id: "move-row-up",
+    category: "Navigation",
+    description: "Move a watchlist's selected row up, in an order of your own.",
+    defaults: ["Shift+K"],
+  },
+  {
+    id: "move-row-down",
+    category: "Navigation",
+    description: "Move a watchlist's selected row down, in an order of your own.",
+    defaults: ["Shift+J"],
   },
 ];
 

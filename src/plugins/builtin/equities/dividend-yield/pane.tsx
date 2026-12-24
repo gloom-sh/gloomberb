@@ -129,7 +129,6 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
       ...(trailingNote ? { detail: trailingNote } : {}) },
     // Dated by the distribution it annualizes, or marked declared (with its stated amount) beside the next ex-date;
     // a dividend that stopped has none, dated by its last ex-date, and a monthly payer's history that ends says so.
-    // docs/research-data.md says how it is built.
     metrics.lapse
       ? { id: "forward-yield", essential: true, label: fwdLabel, value: lapseValue(metrics.lapse), ...(forwardNote ? { detail: forwardNote } : {}) }
       : { id: "forward-yield", essential: true, label: fwdLabel, value: `${formatDividendYield(metrics.forwardYield)}${metrics.forwardEstimate ? " estimated" : ""}`, color: priceColor(metrics.forwardYield ?? 0),
@@ -371,9 +370,9 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const selectedId = sortedRows.some((row) => row.key === selectedKey) ? selectedKey : sortedRows[0]?.key ?? null;
   const selectedSchedule = sortedRows.find((row) => row.key === selectedId)?.sourceScheduleUrl;
   usePaneMenuItems("dividend-notice-schedule", () => selectedSchedule ? [{
-    id: "dividend-notice-schedule", label: "Open dividend schedule",
+    id: "dividend-notice-schedule", label: t("Open dividend schedule"),
     onSelect: () => openNotice(selectedSchedule),
-  }] : [], [openNotice, selectedSchedule]);
+  }] : [], [language, openNotice, selectedSchedule]);
   const link = useChartTableSelection({
     rows: sortedRows, getId: rowKey, getDate: rowDate, selectedId, onSelect: setSelectedKey, focused,
   });
@@ -431,7 +430,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       selection={{ kind: "id", selectedId, getId: rowKey, onChange: (id) => setSelectedKey(id) }}
       onActivate={(row) => { if (row.sourceUrl) openNotice(row.sourceUrl); }}
       rowNote={(row) => row.pending && row.payDate && row.payDate !== nextPayDate
-        ? { text: `Payable ${formatDay(row.payDate)}`, tone: "muted" } : null}
+        ? { text: tf("Payable {date}", { date: formatDay(row.payDate) }), tone: "muted" } : null}
       onRootKeyDown={handleKeyDown}
       resetScrollKey={symbol}
       rootWidth={width}

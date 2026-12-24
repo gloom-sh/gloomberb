@@ -20,7 +20,7 @@ type Summary = ReturnType<typeof signalSummary>;
 // Only compare matching, non-negative quantities. Keep currencies, scales,
 // percent signs and count units distinct. Ranks have no meaningful zero.
 function amount(value: string) {
-  const match = /^([A-Z]{3} |[$€£¥])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(%|bn|tn|m|k|×| shares| reviews| vehicles)?$/.exec(value);
+  const match = /^([A-Z]{3} |[$€£¥])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(%|bn|tn|bp|m|k|×| shares| reviews| vehicles)?$/.exec(value);
   if (!match || value.length > 24) return;
   const n = Number(match[2]!.replaceAll(",", "") + "." + (match[3] ?? "0"));
   if (!Number.isFinite(n) || n > Number.MAX_SAFE_INTEGER) return;
@@ -126,6 +126,11 @@ export function signalGraphic(card: AskFeedCard, summary: Summary): Graphic | un
     return { kind: "split", days: split[7]!, rows: [row(first.label, split[2]!, split[3]!), row(second.label, split[5]!, split[6]!)] };
   }
   if (!summary || "quote" in summary) return;
+  if (kind === "cds") {
+    const levels = / to ([\d.]+bp) from ([\d.]+bp)$/.exec(first.value);
+    // The bars carry the levels, so the words under the figure do not repeat them.
+    return levels ? bars(levels[2]!, levels[1]!, "Prior", "Latest", summary.comparison.replace(/^to [\d.]+bp[,.] /, ""), summary.figure) : undefined;
+  }
   if (kind === "social") return bars("1×", summary.figure, "Median", "Latest", summary.comparison.replace(/^the /, "vs "), summary.figure);
   if (kind === "jobs") {
     const count = /^([\d,]+) → ([\d,]+)$/.exec(first.value);

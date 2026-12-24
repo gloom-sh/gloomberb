@@ -1,0 +1,48 @@
+name: Rerun a release that got no machine
+
+# GitHub cancels a job that waited 15 minutes for a machine, and is often short
+# of Apple silicon Macs for hours: on 23 December 2026 one release took ten
+# attempts over three hours, each started by hand. This starts the next attempt
+# by itself. Only the jobs that did not pass run again, exactly as with
+# `gh run rerun --failed`. A run that failed for any other reason is left alone.
+on:
+  workflow_run:
+    workflows: [Release, Nightly]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: ${{ github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 12 && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+    steps:
+      - name: Start the next attempt
+        run: |
+          set -euo pipefail
+          # A person who cancels a run leaves jobs that waited for less.
+          waited="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            .jobs[]
+            | select((.conclusion == "cancelled" or .conclusion == "failure") and .runner_id == 0 and (.steps | length) == 0)
+            | select((.completed_at | fromdate) - (.created_at | fromdate) >= 14 * 60)
+            | .name')"
+          if [ -z "$waited" ]; then
+            echo "Every job got a machine: nothing to start again."
+            exit 0
+          fi
+          newest="$(gh api "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?per_page=1" --jq '.workflow_runs[0].id')"
+          if [ "$newest" != "$RUN" ]; then
+            echo "A newer run of this workflow exists: leaving this one."
+            exit 0
+          fi
+          printf 'Got no machine: %s\n' "$waited"
+          gh run rerun "$RUN" --failed

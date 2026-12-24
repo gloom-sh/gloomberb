@@ -244,10 +244,11 @@ export function displayIssuerName(name: string): string {
 
 /**
  * What a listing's name says about the security rather than the company:
- * share class, stock or receipt type. The tape names issuers, never their
- * shares, so "Alphabet Inc. Class A Common Stock" has to become "Alphabet Inc.".
+ * share class, stock or receipt type, or the `New` a source keeps after a
+ * reverse split. The tape names issuers, never their shares, so
+ * "Alphabet Inc. Class A Common Stock" has to become "Alphabet Inc.".
  */
-const SECURITY_SUFFIX = /[\s,-]+(?:(?:class|series)\s+[a-z0-9]{1,2}|common|ordinary|stock|shares?|(?:american\s+)?(?:depositary|depository)(?:\s+(?:shares?|receipts?))?|ads|adrs?)$/i;
+const SECURITY_SUFFIX = /[\s,-]+(?:(?:class|series)\s+[a-z0-9]{1,2}|common|ordinary|stock|shares?|(?:american\s+)?(?:depositary|depository)(?:\s+(?:shares?|receipts?))?|ads|adrs?|new)$/i;
 
 /** The issuer a listing's name stands for, as the tape would name it: its comma back, its share class gone. */
 export function issuerNameOf(name: string): string {
@@ -394,6 +395,10 @@ const TRAILING_LEGAL_FORMS: ReadonlyArray<readonly [readonly string[], string]> 
     [["as"], "as"],
     [["ab"], "ab"],
     [["oyj"], "oyj"],
+    [["publ"], "publ"],
+    [["s", "a", "b", "de", "c", "v"], "sab"],
+    [["sab", "de", "cv"], "sab"],
+    [["s", "a", "bursatil", "cap", "variable"], "sab"],
     [["l", "l", "c"], "llc"],
     [["llc"], "llc"],
     [["limited", "partnership"], "lp"],
@@ -414,7 +419,7 @@ const TRAILING_LEGAL_FORMS: ReadonlyArray<readonly [readonly string[], string]> 
   ] as Array<[string[], string]>
 ).sort((a, b) => b[0].length - a[0].length);
 
-function stripLegalForms(name: string): { stem: string; forms: string[] } {
+export function stripLegalForms(name: string): { stem: string; forms: string[] } {
   const found = new Set<string>();
   let rest = nameTokens(displayIssuerName(name)).filter((token) => token !== "the");
   const leading = rest.length > 1 ? LEADING_LEGAL_FORMS.get(rest[0]!) : undefined;
@@ -442,7 +447,7 @@ function stripLegalForms(name: string): { stem: string; forms: string[] } {
   };
 }
 
-function compatibleLegalForms(left: readonly string[], right: readonly string[]): boolean {
+export function compatibleLegalForms(left: readonly string[], right: readonly string[]): boolean {
   const [small, large] = left.length <= right.length ? [left, right] : [right, left];
   return small.every((form) => large.includes(form));
 }
@@ -558,8 +563,9 @@ export function summarizeIssuers(trades: readonly CdsTrade[]): CdsIssuerSummary[
   return [...byIssuer.values()];
 }
 
-interface CdsSpreadLevel {
-  spreadBp: number;
+export interface CdsSpreadLevel {
+  /** Null for a name only its points upfront place. */
+  spreadBp: number | null;
   date: string;
   change1wBp: number | null;
   change1mBp: number | null;
@@ -586,22 +592,22 @@ const finiteOrNull = (value: unknown): number | null => (typeof value === "numbe
 export function spreadLevelsOf(levels: readonly CloudCdsLevelPayload[]): CdsSpreadLevels {
   const byKey = new Map<string, { issuer: string; level: CdsSpreadLevel }>();
   for (const level of levels) {
-    if (typeof level.issuer !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(level.date) || !Number.isFinite(level.spreadBp)) continue;
+    const spreadBp = finiteOrNull(level.spreadBp), upfrontPts = level.quote === "upfront" ? finiteOrNull(level.upfrontPts) : null;
+    if (typeof level.issuer !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(level.date) || (spreadBp == null && upfrontPts == null)) continue;
     const issuer = displayIssuerName(level.issuer);
     if (!issuer) continue;
     const key = issuerGroupKey(issuer);
     const current = byKey.get(key);
     if (current && preferredIssuerName(current.issuer, issuer) === current.issuer) continue;
-    const upfrontPts = finiteOrNull(level.upfrontPts);
     byKey.set(key, {
       issuer,
       level: {
-        spreadBp: level.spreadBp,
+        spreadBp,
         date: level.date,
         change1wBp: finiteOrNull(level.change1W),
         change1mBp: finiteOrNull(level.change1M),
         // A server before points upfront, or a level it could not convert, stays in bp.
-        ...(level.quote === "upfront" && upfrontPts != null ? {
+        ...(upfrontPts != null ? {
           quote: "upfront",
           upfrontPts,
           change1wPts: finiteOrNull(level.change1WPts),
@@ -745,7 +751,7 @@ export function formatQuotedMove(unit: CdsQuoteUnit, value: number | null): stri
 }
 
 /** A listed issuer's level and moves as quoted: bp, or points upfront for a name quoted upfront. */
-export function quotedLevel(row: CdsIssuerSummary): {
+export function quotedLevel(row: Pick<CdsIssuerSummary, "quote" | "spread5yBp" | "upfrontPts" | "change1wBp" | "change1mBp" | "change1wPts" | "change1mPts">): {
   unit: CdsQuoteUnit;
   level: number | null;
   change1w: number | null;

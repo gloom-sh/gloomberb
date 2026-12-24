@@ -76,7 +76,7 @@ type CallColumn = DataTableColumn;
 const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 function callListColumns(width: number, showTicker: boolean): CallColumn[] {
   const tickerWidth = showTicker ? 8 : 0;
-  const dateWidth = 10;
+  const dateWidth = 11;
   const periodWidth = 8;
   const lengthWidth = 7;
   // Wide enough for a state such as "in progress" on calls not yet produced.
@@ -104,7 +104,7 @@ function callListColumns(width: number, showTicker: boolean): CallColumn[] {
 function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: number): DataTableCell {
   switch (column.id) {
     case "ticker":
-      return { text: call.ticker };
+      return { text: call.ticker, listing: call.ticker };
     case "company":
       return { text: call.companyName ?? call.ticker, color: colors.textDim };
     case "date":
@@ -712,7 +712,6 @@ function CallsListView({
       setProducing(false);
     };
     // The call's identity is what matters; list refreshes must not restart this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailOpen, selectedCallId, selectedUpcoming, ticker, shelfTicker, access.emailVerified, access.hasProAccess]);
 
   const scrollTranscriptBy = useCallback((delta: number) => {

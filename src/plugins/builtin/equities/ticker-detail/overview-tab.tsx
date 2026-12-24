@@ -4,9 +4,7 @@ import { SignalPanel, useSignalPage } from "../../shared/signals/signal-research
 import { OverviewSignals, SignalList } from "./overview/signals";
 import type { NewsPreview } from "../../markets/news/overview-headlines";
 import { CompanyInsight } from "./overview/company-insight";
-import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
-import { TrendingSummary } from "../../alt-data/attention/trending";
 import { formatFeePercent, fundFactOverviewFields } from "../../filings/sec/fund-facts";
 import { fundFactsKey } from "../../filings/sec/fund-abroad";
 import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
@@ -26,6 +24,7 @@ import { EmptyState, ExternalLinkText, PaneLinkMenu, PaneStatusBody, SectionHead
 import { CompositeChart, createPriceSeriesResolver } from "../../../../components/chart/composite";
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../../components/ui/figure";
+import { usePriceTick } from "../../../../components/quote-flash";
 import { PriceReturnStrip } from "../../../../components/price-performance";
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
@@ -162,6 +161,8 @@ interface OverviewTabProps {
   financials: TickerFinancials | null;
   nextReport?: CalendarReport | null;
   beta?: StatField | null;
+  /** The company's 5Y CDS level, where the tape covers it. */
+  cds?: StatField | null;
   /** A click on the price chart opens the full chart. */
   onOpenChart?: () => void;
   /** A click on a figure opens its research function (beta to GR, holders to HDS). */
@@ -217,7 +218,7 @@ const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: 
 type ListingNameResolver = NonNullable<Awaited<ReturnType<typeof collectionNames>>>;
 
 function ResolvedOverviewTab({
-  width, height, focused = false, linkedChart = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
+  width, height, focused = false, linkedChart = false, ticker, financials, beta, cds, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
   chartScale: chartScaleChoice = "auto", onChartScaleChange, nextReport,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
@@ -466,7 +467,6 @@ function ResolvedOverviewTab({
   // A listing that no longer trades has no book: its quote is its last session's close.
   const delisted = !!quote?.delisting;
   const hasBidAsk = !delisted && (quote?.bid != null || quote?.ask != null);
-  const headlineDelay = useFreeQuoteDelay(quote);
   const companyHeader = !!showResearch && !!quote;
   const quoteBookInline = hasBidAsk && !companyHeader && contentWidth >= 68;
   const quoteBookWidth = quoteBookInline ? Math.min(32, Math.max(24, Math.floor(contentWidth * 0.3))) : Math.min(contentWidth, 32);
@@ -481,6 +481,7 @@ function ResolvedOverviewTab({
   // A future's move that nothing confirms is measured from its last confirmed settlement, as `quote` reads it.
   const movedQuote = futuresQuoteFromSettle(headline, contractTerms);
   const sessionQuote = getRegularSessionDisplay(movedQuote);
+  const priceTick = usePriceTick(ticker.metadata.ticker, sessionQuote?.price);
   const extendedQuote = yieldIndex ? null : getExtendedSessionDisplay(quote);
   // A price in cents says what it is per (314.95¢/lb), and the move what it is measured from (vs Fri 16 Oct close).
   const quotePriceText = sessionQuote
@@ -607,7 +608,6 @@ function ResolvedOverviewTab({
   const sessionLead = sessionNotice ? marketStateText : olderClose
     ? tf("{date} close", { date: closeDay.replace(/^\w{3} /, "") })
     : closeDay || extendedApart || sessionLabel === "OPEN" ? "" : marketStateText;
-  const sessionInfo = headlineDelay ? tf("{minutes}m delay", { minutes: headlineDelay }) : "";
   const referenceLabel = changeBasis?.kind === "session reference" || changeBasis?.kind === "ex-dividend reference" ? quoteText("Reference") : quoteText("Prev close");
   const hasDayRange = quote?.low != null && quote?.high != null && quote.high > quote.low;
   const yearRange = liveFiftyTwoWeekRange(quote);
@@ -734,7 +734,7 @@ function ResolvedOverviewTab({
     trailingEpsYear: financials ? trailingEpsFiscalYear(financials) : undefined,
     notMeaningful: servedRatesNotMeaningful(shownFundamentals, financials),
   });
-  const gridFields = beta ? [...stats, beta] : stats;
+  const gridFields = [...stats, ...(beta ? [beta] : []), ...(cds ? [cds] : [])];
   // The rate a base-currency figure was converted at is said where the grid has room to show one.
   const fundamentalsColumns = fundamentalsCurrencyGridColumns(gridFields, contentWidth, nativePaneChrome === true);
   const conversions = showResearch ? [] : shownFundamentalsConversions(gridFields, contentWidth, nativePaneChrome === true, fundamentalsColumns);
@@ -836,9 +836,8 @@ function ResolvedOverviewTab({
               <Box flexDirection="row" width="100%" gap={1} alignItems="flex-start">
                 {breakdown}
                 <Box flexDirection="row" flexGrow={1} flexBasis={0} minWidth={0} flexWrap="wrap" justifyContent="flex-end" columnGap={1}>
-                  {sessionLead && <Text fg={sessionNotice ? quoteSessionColor(quote) : colors.textDim}>{sessionLead}</Text>}
+                  {sessionLead && <Text fg={sessionNotice ? quoteSessionColor(quote) : colors.textDim} title={extendedTime ?? undefined}>{sessionLead}</Text>}
                   {minuteTime && <Text fg={colors.textDim}>{minuteTime}</Text>}
-                  {sessionInfo && <Text fg={colors.textDim} title={extendedTime ?? undefined}>{sessionInfo}</Text>}
                 </Box>
               </Box>
               {changeBasisNoteText && <Text fg={colors.textDim} wrapText>{changeBasisNoteText}</Text>}
@@ -895,7 +894,7 @@ function ResolvedOverviewTab({
                 gap={stackQuoteSummary ? 0 : 2}
                 alignItems={stackQuoteSummary ? undefined : "baseline"}
               >
-                <FigureText>{quotePriceText}</FigureText>
+                <FigureText tick={priceTick}>{quotePriceText}</FigureText>
                 {!delisted && (
                   <Box flexDirection={stackQuoteChange ? "column" : "row"} gap={stackQuoteChange ? 0 : 1}
                     alignItems={changeBasisInline ? "baseline" : undefined}>
@@ -964,7 +963,7 @@ function ResolvedOverviewTab({
           )}
         </Box>}
         {showResearch && !quote && (
-          <Box flexDirection="row"><WatchCompany ticker={ticker} width={contentWidth} /></Box>
+          <Box flexDirection="row"><WatchCompany ticker={ticker} /></Box>
         )}
         {!showResearch && hasDirect && <OverviewSignals key={signalRequest} width={contentWidth} cards={cards} openAll={() => setListRequest({ request: signalRequest })} />}
 
@@ -1051,7 +1050,7 @@ function ResolvedOverviewTab({
               statements={hasStatementFinancials(financials)} onOpen={onOpenFunction} onOpenListing={onOpenListing}
               otherListings={otherListings} rates={fxObservations} markets={perpetualMarkets} />}
           </CompanyInsight>
-        ) : (stats.length > 0 || beta) && (
+        ) : gridFields.length > 0 && (
           <Box flexDirection="column">
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
@@ -1102,8 +1101,6 @@ function ResolvedOverviewTab({
             </PaneLinkMenu>
           </Box>
         )}
-
-        <TrendingSummary symbol={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)} onOpen={onOpenFunction ? () => onOpenFunction({ name: "Research attention", templateId: "attention-pane" }) : undefined} />
 
         {/* Description — last, collapsed */}
         {!companyHeader && description && (

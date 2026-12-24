@@ -4,6 +4,7 @@ import {
   registerGloomCloudConnectionSources,
 } from "../core/connection-health";
 import { ApiRequestError, RevisionConflictError } from "./errors";
+import { applyCloudSwitch, CloudOffError, GLOOM_CLOUD_PLUGIN_ID } from "./cloud-switch";
 import {
   CloudApiRequestTransport,
   putWithRevision,
@@ -13,6 +14,7 @@ import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { debugLog } from "../utils/debug-log";
 import { cloudRequest } from "../public/cloud";
+import { httpFetch, setHttpFetchTransport } from "../utils/http-transport";
 
 test("plugin Cloud requests reject paths that do not stay on the API origin", async () => {
   for (const path of ["api/data", "https://example.com/data", "//example.com/data", "/\\example.com/data"]) {
@@ -28,6 +30,32 @@ test("Cloud requests reject normalized authority references before calling the t
     await expect(transport.request(`${prefix}${host}/health`)).rejects.toThrow(/Gloom Cloud API path/);
   }
   expect(fetchTransport).not.toHaveBeenCalled();
+});
+
+test("with the Gloom Cloud plugin off, no request, stream or health check goes out until it is on again", async () => {
+  const sent: string[] = [];
+  const respond = async (url: string | URL | Request) => {
+    sent.push(String(url));
+    return Response.json({ ok: true });
+  };
+  const transport = new CloudApiRequestTransport({ fetchTransport: respond });
+  setHttpFetchTransport(respond);
+  try {
+    applyCloudSwitch({ disabledPlugins: [GLOOM_CLOUD_PLUGIN_ID] });
+    await expect(transport.request("/market/quote")).rejects.toBeInstanceOf(CloudOffError);
+    await expect(transport.openStream("/ask")).rejects.toBeInstanceOf(CloudOffError);
+    await expect(httpFetch(`${transport.baseUrl}/news/rss`)).rejects.toBeInstanceOf(CloudOffError);
+    expect(sent).toEqual([]);
+    // Only Gloom Cloud is held back: a feed the reader added themselves still loads.
+    await httpFetch("https://example.com/feed.xml");
+    expect(sent).toEqual(["https://example.com/feed.xml"]);
+
+    applyCloudSwitch({ disabledPlugins: [] });
+    await transport.request("/market/quote");
+    expect(sent.at(-1)).toBe(`${transport.baseUrl}/market/quote`);
+  } finally {
+    setHttpFetchTransport(null);
+  }
 });
 
 function responseWithBody(body: () => Promise<string>): Response {
@@ -200,7 +228,7 @@ describe("CloudApiRequestTransport market deadlines", () => {
   // The Hiring list sat on its spinner: its read went out on a connection that
   // had died, the health check answered, and so the read was given a save's
   // two minutes. The API cuts a request off at 30 s itself.
-  test("an attention pane's read with nothing back fails at 30 s on a service that answers, into the pane's error", async () => {
+  test("a hiring or app read with nothing back fails at 30 s on a service that answers, into the pane's error", async () => {
     jest.useFakeTimers();
     const health = new ConnectionHealthRegistry();
     registerGloomCloudConnectionSources(health);
@@ -210,7 +238,7 @@ describe("CloudApiRequestTransport market deadlines", () => {
       signals.push(init!.signal!);
       return new Promise<Response>(() => {});
     } });
-    const reads = ["/cloud/jobs?limit=200", "/cloud/jobs/AAPL", "/cloud/hiring?limit=100&offset=0", "/cloud/app-attention/board", "/cloud/attention"];
+    const reads = ["/cloud/jobs?limit=200", "/cloud/jobs/AAPL", "/cloud/hiring?limit=100&offset=0", "/cloud/app-attention/board"];
     const failures = new Map<string, unknown>();
     for (const path of reads) void transport.request(path).catch((error: unknown) => { failures.set(path, error); });
     jest.advanceTimersByTime(4_000);

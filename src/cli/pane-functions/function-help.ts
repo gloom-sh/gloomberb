@@ -533,13 +533,6 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     access: "preview",
     bloomberg: ["CAST", "DDIS"],
   },
-  ATTN: {
-    summary: "See which tickers Gloom users are researching, with delayed privacy-qualified hourly counts, abnormal attention, sectors, countries and market context. Suppressed activity is unavailable, never zero.",
-    usage: ["ATTN", "ATTN 6758:JPX"],
-    keys: [OPEN, key("e", "vidence"), key("d", "es"), key("g", "raph"), key("n", "ews")],
-    data: { free: "Three published rows per section and the latest history point", pro: "All published rows and hourly history; minimum one-hour publication lag" },
-    access: "preview",
-  },
   HIRE: {
     summary: "Pro hiring momentum: weekly observed open roles, additions and removals, role families, seniority, remote and location mix, peers and primary posting evidence. Moves ranks the companies whose new roles accelerated or slowed against their own weeks and their peers, with why and the postings behind it. Observed requisitions are not headcount. No argument opens the covered-company board.",
     usage: ["HIRE", "HIRE NET", "HIRE 0700:HKEX", "gloom fn HIRE RIVN --tab moves"],
@@ -818,10 +811,10 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     access: "preview",
   },
   GPU: {
-    summary: "Pro GPU rental list prices, provider-declared spot rates and marketplace asks in USD per GPU-hour. Compare clouds and hardware variants, inspect observations, anonymised third-party reference indices and dated price changes, and open related equities or TheBuildout.",
+    summary: "What GPUs rent for in USD per GPU-hour. Without a GPU: Gloom's daily index of every GPU, on demand and on spot, with like-for-like moves and years of history. With one: its Pro list, spot, reserved and marketplace prices by provider, commitment rates by length, dated price changes, hourly availability and related equities.",
     usage: ["GPU", "GPU H100", "GPU B200"],
     keys: [key("t", "BO")],
-    data: same("Hourly asks and AWS spot; other published prices every 6 or 24 hours"),
+    data: { free: "The index with its last 30 days; three board rows or the latest of one GPU", pro: "Hourly asks and AWS spot; other published prices every 6 or 24 hours; the index daily at 20:00 UTC" },
     access: "preview",
   },
   EPWR: {

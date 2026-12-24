@@ -403,7 +403,7 @@ function LinkedStatCell({
 
 /**
  * The way from a section into the function that has all of it ("Open
- * Financials" under Fundamentals), as Trending's row opens Research Attention.
+ * Financials" under Fundamentals).
  * Inside a `PaneLinkMenu` the pane menu lists it once with the section's
  * figures that open the same function.
  */

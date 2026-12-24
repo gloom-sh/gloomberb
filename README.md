@@ -4,7 +4,7 @@
 
 # Gloomberb
 
-**Open-source finance terminal. Fast, keyboard-driven, and extensible.**
+**Open-source market research. Fast, keyboard-driven, and extensible.**
 
 <a href="#install"><strong>Install</strong></a>
 &nbsp;&middot;&nbsp;
@@ -29,7 +29,7 @@
 
 </div>
 
-Quotes, charts, financials, filings, options, news and your portfolio in one workspace you drive from the keyboard. Type `DES AAPL` for company details or `GP NVDA` for a chart. It runs in your terminal (macOS, Linux, Windows), as a desktop app (macOS, Windows), and in the browser.
+Quotes, charts, financials, filings, options, news and your portfolio in one workspace you drive from the keyboard. It runs in your terminal, as a desktop app, and in the browser.
 
 ## Install
 
@@ -45,32 +45,58 @@ Windows, in PowerShell:
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-Or with [Bun](https://bun.sh), on any of them:
+Any of them, with [Bun](https://bun.sh):
 
 ```bash
 bun install -g @gloom-sh/terminal
 ```
 
-`npm install -g @gloom-sh/terminal` works too, but the command runs on Bun, so install [Bun](https://bun.sh) first.
-
-Then run `gloom` (or `gloomberb`, except from the Windows PowerShell install). On Apple Silicon the script also installs the desktop app, Gloom.app. Homebrew, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).
-
-Charts draw as images in Kitty-compatible terminals such as Ghostty, Kitty and WezTerm, and as text elsewhere.
+Then run `gloom`. On Apple Silicon the script also installs the desktop app. Homebrew, npm, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).
 
 ## Start
 
-Press `Ctrl+P` for the command bar, or `` ` `` to search for a ticker. `HELP` lists every command and shortcut, and the [function catalog](https://gloom.sh/docs/functions) shows them all.
+Press `Ctrl+P` and type a function:
 
-From your shell, `gloom quote AAPL` prints a quote; add `--json` for scripts. The [user guide](docs/usage.md) covers charts, shortcuts, the CLI and connecting your brokerages with SnapTrade.
+| Type | Get |
+|---|---|
+| `DES AAPL` | Company overview |
+| `GP NVDA` | Price chart |
+| `FA MSFT` | Financial statements |
+| `OMON SPY` | Options chain |
+| `ERN` | Earnings calendar |
+| `MOST` | Today's biggest movers |
+| `ALRT` | Alerts |
+| `HELP` | Every command and shortcut |
+
+There are over 100 more in the [function catalog](https://gloom.sh/docs/functions). The [user guide](docs/usage.md) covers keys, layouts, portfolios and brokers.
+
+| `HM` market heat map | `OVDV NVDA` volatility surface |
+|---|---|
+| <img src="docs/assets/heatmap.webp" alt="Heat map of US stocks by sector, green for gains and red for losses." width="420" /> | <img src="docs/assets/volatility-surface.webp" alt="3D implied volatility surface for NVDA by expiry and delta." width="420" /> |
+
+## In a terminal
+
+<img src="docs/assets/gloom-terminal.webp" alt="Gloom in a terminal: an NVDA chart, yield curves, an options chain, market movers and world indices." width="840" />
+
+Charts draw as sharp images in terminals with Kitty graphics, such as Ghostty, Kitty and WezTerm, and as text everywhere else.
+
+Functions also run from your shell. Add `--json` or `--csv` for scripts:
+
+```bash
+gloom quote AAPL
+gloom fn FA MSFT --json
+```
 
 ## Data and privacy
 
-Free market data is delayed: quotes by 15 minutes, news by 12 hours. Plus and Pro add real-time data. Market data and Ask Gloom come from [Gloom Cloud](https://gloom.sh/cloud), a hosted service that is not open source; the app itself is MIT licensed. See [what is open and what is not](docs/open-source.md).
-
-Crash reports and usage counts can be turned off: [what is sent](docs/telemetry.md).
+- **Free data is delayed:** quotes by 15 minutes, news by 12 hours. Paid plans make it real time.
+- **The app is MIT licensed. The data service is not:** market data and Ask Gloom come from [Gloom Cloud](https://gloom.sh/cloud), which is hosted and closed source. You can [turn it off](docs/market-data-plugins.md#running-without-gloom-cloud) and bring your own data.
+- **Crash reports and usage counts** are on by default. See [what is sent and how to turn them off](docs/telemetry.md).
 
 ## Plugins and contributing
 
-Plugins add panes, data sources, brokers and commands. Install one from GitHub with `gloom install gloom-sh/gloom-tv`, or build your own with the [plugin guide](PLUGINS.md#your-first-pane). To work on Gloom itself, clone it with `git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` and read [CONTRIBUTING.md](CONTRIBUTING.md).
+Plugins add panes, data sources, brokers and commands. Install one with `gloom install gloom-sh/gloom-tv`, or [write your first pane](PLUGINS.md#your-first-pane) in a few minutes.
+
+To work on Gloom itself, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT licensed](LICENSE). Built with [OpenTUI](https://opentui.com/). [Sponsor Gloom](https://gloom.sh/sponsor).

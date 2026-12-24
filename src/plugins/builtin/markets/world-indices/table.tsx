@@ -6,7 +6,7 @@ import type { Quote } from "../../../../types/financials";
 import { TextAttributes } from "../../../../ui";
 import { formatNumber } from "../../../../utils/format";
 import { renderQuoteBoardCell, type BoardQuoteMap, type BoardQuoteState } from "../../shared/use-quote-board";
-import { isFeedGap, NOT_IN_FEED } from "./client";
+import { isFeedGap, feedGapReason } from "./client";
 import { dollarIndexQuoteStatus } from "./dollar-index";
 import { marketStateColor, marketStateDot, marketStateLabel } from "../../../../market-data/market/status";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../../market-data/quotes/export-identity";
@@ -144,13 +144,14 @@ export function renderWorldIndexCell(
     case "symbol":
       return {
         text: entry.shortName,
+        listing: entry.symbol,
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
     case "name": {
       const name = tc("world-index", entry.name);
       if (unavailable || failed) {
-        const reason = unavailable ? NOT_IN_FEED : "no quote";
+        const reason = unavailable ? feedGapReason() : "no quote";
         const original = `${reason} · ${entry.name}`;
         return {
           text: `${tc("world-index", reason)} · ${name}`,

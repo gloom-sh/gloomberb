@@ -3,6 +3,7 @@ import type { AlertCondition, AlertRule } from "./types";
 import { alertListing } from "./format";
 import { alertListingKey, alertPriceWithCurrency } from "./price-text";
 import { moveRuleWords } from "./move";
+import { nextArming } from "./arming";
 import { logFailure } from "../../../../utils/log-failure";
 import type { StreamTickRange, StreamTickReading } from "../../../../market-data/quotes/tick-range";
 
@@ -49,7 +50,7 @@ export function editAlert(
     condition,
     targetPrice,
     createdAt: alert.createdAt,
-    armedAt: Date.now(),
+    armedAt: nextArming(alert),
     status: "active",
     message: alert.message,
     ...(alert.metric ? { metric: alert.metric } : {}),

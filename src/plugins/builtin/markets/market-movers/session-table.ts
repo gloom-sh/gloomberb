@@ -11,6 +11,7 @@ import { US_LIST_VENUE } from "./footer";
 import { formatMoverPrice, moverReferencePrice } from "./model";
 import { leadCatalyst, type SessionMoverColumnId, type SessionMoverRow } from "./session";
 import { formatVolRatio, volRatioColor } from "./table";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 export type SessionMoverColumn = DataTableColumn & { id: SessionMoverColumnId };
 
@@ -72,7 +73,7 @@ export function renderSessionMoverCell(row: SessionMoverRow, column: SessionMove
     case "rank":
       return { text: String(row.rank), color: colors.textDim };
     case "symbol":
-      return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+      return { text: row.symbol, listing: publicTickerKey(row.symbol, row.exchange), color: colors.textBright, attributes: TextAttributes.BOLD };
     case "name":
       return withCompanyLogo({ text: row.name }, row, logos);
     case "price":

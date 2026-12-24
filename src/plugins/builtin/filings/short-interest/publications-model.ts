@@ -85,7 +85,7 @@ const ATS_PERCENT = "ats-percent";
 export function publicationChartSeries(
   kind: PublicationKind,
   rows: readonly PublicationRow[],
-  palette: { warning: string; text: string },
+  palette: { accent: string; text: string },
 ): ResolvedSeries[] {
   const oldest = rows.toReversed();
   const at = (row: PublicationRow) => new Date(`${row.date}T00:00:00Z`);
@@ -93,12 +93,12 @@ export function publicationChartSeries(
   if (kind === "ats") {
     const points = oldest.map((row) => scalarPoint(at(row), number(row.atsSharePercent)));
     if (points.filter((point) => point.value != null).length < CHART_MIN_POINTS) return [];
-    return [{ ...staticSeries(points, { id: "ats-percent", label: "ATS %", color: palette.warning, calendarSpaced: true }), unit: "%", unitGroup: ATS_PERCENT }];
+    return [{ ...staticSeries(points, { id: "ats-percent", label: "ATS %", color: palette.accent, calendarSpaced: true }), unit: "%", unitGroup: ATS_PERCENT }];
   }
   if (sharedFailIdentity(rows).cusip == null || rows.length < CHART_MIN_POINTS) return [];
   const fails: ResolvedSeries = {
     ...staticSeries(oldest.map((row) => scalarPoint(at(row), number(row.quantity))),
-      { id: "fail-shares", label: "Fail shares", color: palette.warning, style: "columns", calendarSpaced: true }),
+      { id: "fail-shares", label: "Fail shares", color: palette.accent, style: "columns", calendarSpaced: true }),
     unit: "shares", unitGroup: FAIL_SHARES, axis: "left",
   };
   const prices = oldest.map((row) => scalarPoint(at(row), number(row.price)));

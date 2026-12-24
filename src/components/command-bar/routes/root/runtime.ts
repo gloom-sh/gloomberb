@@ -4,7 +4,7 @@ import type { DataProvider } from "../../../../types/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import { listingChoiceQuery, parseExplicitVenueQuery, symbolSearchQuery } from "../../../../tickers/search";
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
-import { isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
+import { ASSIST_CATEGORY, ASSIST_SIGN_UP_ID, isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
 import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { assistAfterListings, type CommandBarCategoryPriorities } from "../../view-model";
@@ -298,6 +298,14 @@ export function useCommandBarRootRuntime({
   }, [activeMatch, chineseActive, currentRoute, pluginInstallItem, rootListingChoice, rootQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
   const rootTickerSearchArg = rootSecurityDescriptionArg ?? shortcutTickerQuery ?? rootPlainTickerSearchArg;
 
+  // The sign-up row answers nothing: it leads only where the bar found nothing of its own.
+  const offersSignUpBesideMatches = rootResultModel.items.some((item) => item.id === ASSIST_SIGN_UP_ID)
+    && rootResultModel.items.some((item) => item.category !== ASSIST_CATEGORY && !isProviderResultItem(item));
+  const offerCategoryPriorities = useMemo(
+    () => (offersSignUpBesideMatches ? assistAfterListings(providerCategoryPriorities) : providerCategoryPriorities),
+    [offersSignUpBesideMatches, providerCategoryPriorities],
+  );
+
   const {
     activeRootProviderResultsKey,
     orderedRootResults: answeredRootResults,
@@ -309,7 +317,7 @@ export function useCommandBarRootRuntime({
   } = useRootProviderSearch({
     activeCollectionId,
     buildTickerSearchResultItems,
-    categoryPriorities: providerCategoryPriorities,
+    categoryPriorities: offerCategoryPriorities,
     currentRoute,
     dataProvider,
     homeVenue,

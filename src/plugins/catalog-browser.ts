@@ -1,5 +1,4 @@
 import { creditDocumentsModule } from "./builtin/credit/credit-documents";
-import { attentionModule } from "./builtin/alt-data/attention";
 import { catalystsModule } from "./builtin/filings/catalysts";
 import { disclosuresModule } from "./builtin/filings/disclosures";
 import { companyKpisModule } from "./builtin/equities/company-kpis";
@@ -79,11 +78,9 @@ import { volSurfaceModule } from "./builtin/derivatives/vol-surface";
 import { realizedVolModule } from "./builtin/derivatives/realized-vol";
 import { seasonalityModule } from "./builtin/quant/seasonality";
 import { earningsRippleModule } from "./builtin/equities/earnings-ripple";
-import { reverseDcfModule } from "./builtin/equities/reverse-dcf";
 import { peBandModule } from "./builtin/equities/pe-band";
 import { macroDayModule } from "./builtin/quant/macro-day";
 import { ivHistoryModule } from "./builtin/derivatives/iv-history";
-import { backtestModule } from "./builtin/quant/backtest";
 import { composeBuiltinPlugin, type PluginModule } from "./builtin/plugin-module";
 import { portfolioListModule } from "./builtin/portfolio/portfolio-list";
 import { researchModule } from "./builtin/equities/research";
@@ -142,7 +139,6 @@ const browserTickerCorePlugin = composeBuiltinPlugin({
     companyKpisModule,
     revenueBreakdownModule,
     browserDividendYieldModule,
-    reverseDcfModule,
     peBandModule,
     executivesModule,
     timeSalesModule,
@@ -196,7 +192,7 @@ const browserCryptoPlugin = composeBuiltinPlugin({
 const browserAltDataPlugin = composeBuiltinPlugin({
   ...altDataPluginMeta,
   modules: [
-    ...[attentionModule, gpuModule].map((module) => ({ module, stateId: "market-overview" })),
+    { module: gpuModule, stateId: "market-overview" },
     supplyChainModule,
     exposureModule,
     // Hiring data is a Gloom Cloud Pro dataset.
@@ -206,7 +202,7 @@ const browserAltDataPlugin = composeBuiltinPlugin({
 
 const browserQuantPlugin = composeBuiltinPlugin({
   ...quantPluginMeta,
-  modules: [{ module: correlationModule, stateId: "market-overview" }, backtestModule, seasonalityModule, macroDayModule],
+  modules: [{ module: correlationModule, stateId: "market-overview" }, seasonalityModule, macroDayModule],
 });
 
 // The same panes as on the terminal.

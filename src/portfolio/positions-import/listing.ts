@@ -3,7 +3,7 @@
  * trades on several exchanges in several currencies (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London).
  */
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
-import { hongKongWorkingCode, resolvedListingKey } from "../../sources/listing-symbols";
+import { hongKongWorkingCode, listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
@@ -214,6 +214,18 @@ export function matchesIsinResult(row: InstrumentSearchResult, hints: ListingFie
   const candidate = importListingIdentity(ticker, exchange);
   const result = importListingIdentity(row.symbol, venue);
   return candidate.symbol === result.symbol && candidate.exchange === result.exchange;
+}
+
+/**
+ * Whether search has live lines of a row's ISIN and none on the venue the row names, in its exchange cell or its
+ * ticker (0700.HK). Search can know a security's lines abroad and miss the one at home, so such an answer is
+ * incomplete: it does not contradict the row. A line on that venue does, ended or not.
+ */
+export function isinAnswerLacksVenue(rows: readonly InstrumentSearchResult[], hints: Pick<ListingFields, "ticker" | "exchange">): boolean {
+  if (!hints.ticker) return false;
+  const venue = recognizedVenue(hints.exchange) ?? parsePublicTickerKey(hints.ticker).exchange ?? listingSuffixVenue(hints.ticker)?.exchange;
+  return !!venue && rows.some(isLiveIsinResult)
+    && !rows.some((row) => !!row.symbol && matchesVenue(venue, importListingIdentity(row.symbol, venueOf(row)).exchange));
 }
 
 /** The listings in the order they are offered: the home listing, then by venue. */

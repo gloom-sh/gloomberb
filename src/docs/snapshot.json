@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-16",
+ "updatedAt": "2026-12-24",
  "categories": [
   {
    "id": "research",
@@ -224,6 +224,10 @@
    "detail": "Tests a long-only rule on daily history against buy-and-hold: a preset like golden cross or RSI, or your own, like rsi(14) < 30. Equity and drawdown curves, CAGR, Sharpe, and every trade. BTST opens it too.",
    "category": "research",
    "arg": "AAPL",
+   "plugin": {
+    "id": "backtest",
+    "name": "Backtest"
+   },
    "shot": "https://gloom.sh/screenshots/fn/BT.png",
    "lesson": "/academy/company-and-price/history-and-returns/backtesting"
   },
@@ -699,7 +703,7 @@
    "code": "SUB",
    "name": "Substack",
    "description": "Substack inbox",
-   "detail": "Your Substack subscriptions as a reader feed inside the terminal, signed in with your own account.",
+   "detail": "Your Substack subscriptions as a reader feed inside Gloom, signed in with your own account.",
    "category": "news",
    "plugin": {
     "id": "substack",
@@ -948,6 +952,10 @@
    "detail": "The yearly free cash flow growth over ten years that makes a DCF equal today's enterprise value, next to the growth the company actually delivered.",
    "category": "research",
    "arg": "AAPL",
+   "plugin": {
+    "id": "reverse-dcf",
+    "name": "Reverse DCF"
+   },
    "shot": "https://gloom.sh/screenshots/fn/RDCF.png",
    "lesson": "/academy/fundamentals-and-earnings/the-statements/reverse-dcf"
   },
@@ -1681,7 +1689,7 @@
    "code": "IBKR",
    "name": "IBKR trading",
    "description": "Trading console",
-   "detail": "Live IBKR market data, a trading console and order entry through Gateway or TWS, in the terminal and desktop app only. Open Trading, Buy Selected and Sell Selected prefill a ticket. Orders hit your real account.",
+   "detail": "Live IBKR market data, a trading console and order entry through Gateway or TWS, in the desktop and terminal apps only. Open Trading, Buy Selected and Sell Selected prefill a ticket. Orders hit your real account.",
    "category": "cloud",
    "plugin": {
     "id": "ibkr-gateway",
@@ -1894,7 +1902,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Install the terminal interface. Ghostty, Kitty and WezTerm support charts."
+     "text": "Install the terminal interface. Ghostty, Kitty and WezTerm draw charts as images. Other terminals draw them as text."
     },
     {
      "type": "code",
@@ -1934,7 +1942,7 @@
     },
     {
      "type": "paragraph",
-     "text": "[Open Gloom in your browser](https://term.gloom.sh). Search, charts and most panes work without an account. Free quotes are delayed 15 minutes and news 12 hours. Sign in for filings, scanners and sync. Brokers and local plugins need the app."
+     "text": "[Open Gloom in your browser](https://term.gloom.sh). Search, charts, filings and most panes work without an account. Free quotes are delayed 15 minutes and news 12 hours. Sign in for sync and chat. Brokers and local plugins need the app."
     },
     {
      "type": "heading",
@@ -2295,6 +2303,269 @@
       "`GP BDRY`: a dry-bulk freight futures fund",
       "`CMP SBLK, GNK, DSX`: shipowners side by side",
       "`CHOKE`: daily transits through Suez, Panama, Hormuz and other straits"
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "how-do-i",
+   "title": "How do I...",
+   "lead": "The command or key for the things people ask about most, and what Gloom cannot do yet.",
+   "category": "Using Gloom",
+   "tags": [
+    "how to",
+    "faq",
+    "watchlist",
+    "position",
+    "average cost",
+    "currency",
+    "export",
+    "CSV",
+    "Excel",
+    "time zone",
+    "rename",
+    "undo",
+    "log out",
+    "real-time",
+    "API key",
+    "Python",
+    "backtest",
+    "feature request",
+    "moving average",
+    "indicator"
+   ],
+   "updatedAt": "2026-12-23",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "Open the command bar with `Ctrl+P` or `Cmd/Ctrl+K`, then type the command's name or code."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Watchlists and portfolios"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Add a ticker to a watchlist",
+       "`AW NVDA`. With a list open in `PF`, press `a`. Name the exchange for a foreign listing: `AW WES:ASX`"
+      ],
+      [
+       "Remove one",
+       "`RW NVDA`"
+      ],
+      [
+       "Set or change shares and average cost",
+       "**Set Portfolio Position**. Positions synced from a broker change at the broker"
+      ],
+      [
+       "Create or delete a list",
+       "**New Watchlist**, **New Portfolio**, **Delete Watchlist**, **Delete Portfolio**"
+      ],
+      [
+       "Change the currency of totals",
+       "**Base Currency**, or `Base Currency EUR`"
+      ],
+      [
+       "Choose columns",
+       "`PS` on the list, then **Columns**"
+      ],
+      [
+       "Import holdings",
+       "Pane menu (`.`) in `PF`, then **Import Positions…**"
+      ],
+      [
+       "Disconnect a broker",
+       "**Disconnect Broker Account**"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Panes and layouts"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Save a layout",
+       "Nothing: it saves as you go"
+      ],
+      [
+       "Undo a layout change",
+       "`Cmd/Ctrl+Z`, or **Undo Layout Change**"
+      ],
+      [
+       "Go back to the default panes",
+       "**Reset Current Layout**"
+      ],
+      [
+       "Name, copy or add a layout",
+       "**Rename Layout**, **Duplicate Layout**, **New Layout**"
+      ],
+      [
+       "Make a pane follow another",
+       "Pane menu (`.`), then **Link to**. **Unlink from** stops it"
+      ],
+      [
+       "Move or resize",
+       "Drag a title or an edge. `GL` tiles everything"
+      ],
+      [
+       "Build a table of your own",
+       "`VIEW`, or ask Ask Gloom for one. Its prices update on their own"
+      ],
+      [
+       "Chart several series together",
+       "`G`, such as prices, statement lines and FRED series"
+      ],
+      [
+       "Add a moving average or another indicator",
+       "`GP NVDA`, then `i` and pick **Simple moving average**. `p` on it sets the period, 100 for example"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Data and files"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Export a table",
+       "`Cmd/Ctrl+Shift+E` saves the focused pane as CSV, which Excel opens. In a shell, add `--csv` or `--json` to a command"
+      ],
+      [
+       "Get real-time quotes",
+       "[Plus or Pro](/pricing). Free quotes are 15 minutes delayed"
+      ],
+      [
+       "Use your own data feed, broker or exchange",
+       "A [plugin](/docs/plugins) can add one. [Market data plugins](https://github.com/gloom-sh/gloomberb/blob/main/docs/market-data-plugins.md) has the steps"
+      ],
+      [
+       "Use your own AI key",
+       "The [BYOK AI](/plugins/byok-ai) plugin takes OpenAI, Anthropic, Gemini and others"
+      ],
+      [
+       "Read Gloom's data from Python",
+       "The [REST API](/docs/rest-api) (Pro), or a shell command with `--json`"
+      ],
+      [
+       "See a central bank's past rates",
+       "`CBR`, then open the bank"
+      ],
+      [
+       "See futures against spot",
+       "`CTM`"
+      ],
+      [
+       "Test a strategy",
+       "`BT` runs a rule against buy-and-hold. It is the [Backtest](/plugins/backtest) plugin from 0.21.7 on: typing `BT` offers to install it"
+      ],
+      [
+       "Add a news feed",
+       "**Add News Feed** takes an RSS address"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Orders"
+    },
+    {
+     "type": "paragraph",
+     "text": "Gloom places orders through a broker you connect, in the desktop app and the terminal: `BUY AAPL 10`. See [Trading](/docs/trading)."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "The app"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Use a light theme or other colors",
+       "`TH`, then pick one, such as **Paper**"
+      ],
+      [
+       "Change the text size",
+       "`FONT+` and `FONT-`"
+      ],
+      [
+       "Change the language",
+       "`LANG`"
+      ],
+      [
+       "Change the time zone",
+       "In a shell: `gloom config set timezone Europe/Paris`. Otherwise Gloom uses your computer's"
+      ],
+      [
+       "Find past Ask Gloom conversations",
+       "The list on the left of the Ask tab (`Cmd/Ctrl+0`). In an Ask Gloom pane, **← conversations**"
+      ],
+      [
+       "Copy an answer",
+       "**Copy Answer** in the pane menu (`.`)"
+      ],
+      [
+       "Log out",
+       "**Logout**"
+      ],
+      [
+       "Delete the account",
+       "`ACM`"
+      ],
+      [
+       "Send a bug or an idea",
+       "`FB`"
+      ],
+      [
+       "Fix `gloom: command not found`",
+       "Run the [install command](/docs/getting-started), then open a new shell. The desktop app does not need it"
+      ],
+      [
+       "Open Gloom on another computer",
+       "Sign in there, or use the [browser version](https://term.gloom.sh)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Not possible yet"
+    },
+    {
+     "type": "list",
+     "items": [
+      "Rename a watchlist, a portfolio or a pane. Make a new list instead.",
+      "See swap curves, such as SONIA swaps. `GC` shows government bond curves, gilts included.",
+      "List newly launched ETFs. `IPO` covers companies, and `ETF` one fund.",
+      "Invert scrolling: that is your computer's setting.",
+      "Ask Gloom cannot see your clipboard, place orders or change your account."
      ]
     }
    ]
@@ -2757,7 +3028,7 @@
     "pricing",
     "privacy"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-24",
    "blocks": [
     {
      "type": "heading",
@@ -2773,11 +3044,11 @@
      "rows": [
       [
        "Free",
-       "Quotes delayed 15 minutes, news delayed 12 hours, sync, chat and the AI command bar"
+       "Quotes delayed 15 minutes, news delayed 12 hours, sync, chat, the AI command bar and delayed [MCP tools](/docs/mcp)"
       ],
       [
        "Plus",
-       "Live US and HKEX stocks and ETFs, US options and indices, news, X and selected [MCP tools](/docs/mcp)"
+       "Live US and HKEX stocks and ETFs, US options and indices, news, X and more [MCP tools](/docs/mcp)"
       ],
       [
        "Pro",
@@ -2870,7 +3141,7 @@
     },
     {
      "type": "paragraph",
-     "text": "The app reports crashes and counts function opens. These reports exclude tickers, portfolios and searches. Use **Crash Reports** and **Usage Counts** in the command bar to turn them off."
+     "text": "The app reports crashes and counts function opens. The desktop and terminal apps also count account form opens, sign-ups sent and browser sign-ins opened. The browser app also counts steps such as signing up, with a random visitor id and how you arrived. These reports exclude tickers, portfolios, searches and anything you type. Use **Crash Reports** and **Usage Counts** in the command bar to turn them off."
     },
     {
      "type": "paragraph",
@@ -2914,7 +3185,7 @@
     {
      "type": "list",
      "items": [
-      "In the terminal, run `TEAM invite link` and share the resulting link.",
+      "In the app, run `TEAM invite link` and share the resulting link.",
       "In your [Gloom account](/cloud/account?view=teams), open Teams, select your team, then choose **Invite links** → **New link** and share the resulting link."
      ]
     },
@@ -3329,7 +3600,7 @@
      "items": [
       "`SPLC`: Free shows three relationships per role, Pro all.",
       "`SEG`: Free shows two lines, Pro all.",
-      "`RIPL`: free.",
+      "`RIPL`: Free checks three relationships per role, Pro all.",
       "`EXPO`: Free analyses the first holding. Pro covers 100 holdings and four hops."
      ]
     },
@@ -3745,7 +4016,7 @@
     "compute",
     "rental"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-23",
    "blocks": [
     {
      "type": "heading",
@@ -3773,6 +4044,7 @@
     {
      "type": "list",
      "items": [
+      "**Index:** what each GPU rents for on average, on demand and on spot, with its move over a day, a week, a month and a year. Select a GPU for its chart.",
       "**Board:** one row per provider and variant, in USD per GPU-hour, with 1, 7 and 30-day change and availability. The Gloom settled row on top is the official daily price. The Hyperscaler and Neocloud rows are list indexes.",
       "**History:** the selected row's price over time.",
       "**Changes:** price and availability moves, newest first.",
@@ -3800,13 +4072,26 @@
       ],
       [
        "Reserved",
-       "A rate that needs a commitment"
+       "A rate that needs a commitment, from a dated block to five years"
       ],
       [
        "Reference",
        "An anonymised third-party index, for context"
       ]
      ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Gloom GPU index"
+    },
+    {
+     "type": "paragraph",
+     "text": "One price a day per GPU, on demand and on spot: the average across the providers that quote it. Moves and charts are like for like. Each provider is compared only with its own earlier prices, so a cheap one joining lowers the average without showing a fall. The GPU compute lines average the data center GPUs, one vote each, and start at 100."
+    },
+    {
+     "type": "paragraph",
+     "text": "History goes back to 2023 for the A100 and H100, and to 2025 for newer cards. Days before December 2026 were built afterwards from stored and archived price lists."
     },
     {
      "type": "heading",
@@ -3824,7 +4109,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Pro includes the full board, history and Changes. Free, signed in or not, shows a three-row sample led by H100, B200 and H200. Asks update hourly, other rates every 6 to 24 hours."
+     "text": "Pro includes the full board, all history and Changes. Free, signed in or not, shows the index with its last 30 days, and a three-row sample of the board led by H100, B200 and H200. Asks update hourly, other rates every 6 to 24 hours."
     },
     {
      "type": "paragraph",
@@ -4661,7 +4946,7 @@
     {
      "type": "list",
      "items": [
-      "[Terminal REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets) use your Pro market data key.",
+      "[REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets) use your Pro market data key.",
       "[News API](/docs/news-api) serves ticker and topic feeds.",
       "[Gloom Data](/docs/datasets) has separate keys for datasets, bulk exports and its own MCP server."
      ]
@@ -4941,7 +5226,11 @@
     },
     {
      "type": "code",
-     "code": "gloom alerts add <symbol> earnings [--days <n> | results]\ngloom alerts add <calendar event> [--country <code>] [--days <n>]\ngloom alerts add [symbol] news <keyword>\ngloom alerts add <symbol> filing [8-K|10-K|10-Q|S-1|13D|13G|6-K|20-F]\ngloom alerts add <symbol> insider [buy|sell]\ngloom alerts add <symbol> analyst [upgrade|downgrade]\ngloom alerts add <symbol> 52-week <high|low>\ngloom alerts add <symbol> unusual volume [<multiple>x]\ngloom alerts add <symbol> short interest [increase|decrease]\ngloom alerts add <symbol> hiring [accelerating|slowing]\ngloom alerts add perps <market> <funding|oi|premium|closed-premium> <above|below> <percent>\ngloom alerts add catalyst [type <type> | agency <agency> | country <code>]\ngloom alerts add congress [member name]\ngloom alerts add 13f <fund CIK>\ngloom alerts add ipo <company or keyword>"
+     "code": "gloom alerts add <symbol> earnings [--days <n> | results]\ngloom alerts add <calendar event> [--country <code>] [--days <n>]\ngloom alerts add [symbol] news <keyword>\ngloom alerts add <symbol> filing [8-K|10-K|10-Q|S-1|13D|13G|6-K|20-F]\ngloom alerts add <symbol> insider [buy|sell]\ngloom alerts add <symbol> analyst [upgrade|downgrade]\ngloom alerts add <symbol> 52-week <high|low>\ngloom alerts add <symbol> unusual volume [<multiple>x]\ngloom alerts add <symbol> short interest [increase|decrease]\ngloom alerts add <symbol> hiring [accelerating|slowing]\n# a perpetual by venue and market, such as binance:default:BTCUSDT\ngloom alerts add perps hyperliquid:default:BTC funding above 0.05%\ngloom alerts add catalyst [type <type> | agency <agency> | country <code>]\ngloom alerts add congress [member name]\ngloom alerts add 13f <fund CIK>\ngloom alerts add ipo <company or keyword>"
+    },
+    {
+     "type": "paragraph",
+     "text": "For perpetuals, `oi`, `premium` and `closed-premium` work like `funding`."
     },
     {
      "type": "paragraph",
@@ -4969,10 +5258,10 @@
     "cloud",
     "api",
     "automation",
-    "terminal",
+    "app control",
     "remote control"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-23",
    "blocks": [
     {
      "type": "heading",
@@ -5026,8 +5315,10 @@
      "type": "list",
      "items": [
       "`?groups=market,company,filings` lists only those groups (`market`, `company`, `filings`, `macro`, `credit`, `derivatives`, `alt`, `workspace`, `portfolio`, `brokers`, `terminal`, or `research`).",
-      "`?mode=compact` lists three discovery tools (`gloom.tools`, `gloom.describe`, `gloom.call`, ~3 KB total) that reach every tool on demand. Large multi-broker lists auto-switch to compact mode over 200 KB unless `?mode=full` is passed.",
-      "`?naming=underscore` lists tools with `_` instead of `.` (`market_quotes`, `company_transcripts`) for harnesses whose tool APIs reject dots. Both dotted and underscore names, as well as legacy tool names, work on `tools/call`."
+      "`?mode=compact` lists three discovery tools (`gloom.discover`, `gloom.describe`, `gloom.call`, ~2.6 KB total) that reach every tool on demand. Large multi-broker lists auto-switch to compact mode over 200 KB unless `?mode=full` is passed.",
+      "`?mode=code` lists `gloom.discover`, `gloom.run_script` (read-only QuickJS-in-WASM sandbox for multi-ticker fan-out, joins and filtering in one round trip) and `gloom.call` (~2.6 KB total). `gloom.discover` and `gloom.run_script` are also included in the default tool list.",
+      "`?naming=underscore` lists tools with `_` instead of `.` (`market_quotes`, `company_transcripts`) for harnesses whose tool APIs reject dots. Both dotted and underscore names, as well as legacy tool names, work on `tools/call`.",
+      "Supports both MCP 2026-07-28 (`server/discover`) and 2025-era (`initialize`) clients on the same URL."
      ]
     },
     {
@@ -5041,7 +5332,7 @@
       "**Market data only** gives access to data tools on your plan. Pro keys with this scope also work for [REST](/docs/rest-api) and [Google Sheets](/docs/google-sheets).",
       "**Read** adds teams, notes, collections and [connected brokers](#brokers).",
       "**Read and write** allows note and list edits.",
-      "[Terminal control](#terminal-control) requires a separate grant."
+      "[App control](#app-control) requires a separate grant."
      ]
     },
     {
@@ -5060,27 +5351,27 @@
       [
        "Free",
        "$0",
-       "Browser sign-in, tool discovery, ticker search, daily GPU settle and connected portfolio reads. No new bearer keys."
+       "Browser sign-in, tool discovery, ticker search, delayed quotes, price history, company financials, earnings calendar, SEC filings, macro basics and delayed news (50 calls a day, with a delayed-data notice), plus daily GPU settle and connected portfolio reads. No new bearer keys."
       ],
       [
        "Gloom Plus",
        "$29/mo or $249/yr, 7-day free trial",
-       "500 calls a day, bearer keys, market data, news, filings and workspace tools."
+       "500 calls a day, bearer keys, live US quotes, live news, options chains, market movers and fundamental screener, ownership, global disclosures and workspace tools."
       ],
       [
        "Gloom Pro",
        "$99/mo or $899/yr, 7-day free trial",
-       "5,000 calls a day, all research tools and REST access."
+       "5,000 calls a day, all research tools (transcripts, KPIs, Taiwan revenue, dilution, HK CCASS/CBBC, alt-data, credit, supply chain, options flow) and REST access."
       ]
      ]
     },
     {
      "type": "list",
      "items": [
-      "Paid tools need a verified email. On Plus, up to 150 of your daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
+      "Paid tools need a verified email. On Free, up to 25 of your 50 daily calls can read news or filings; on Plus, up to 150 of your 500 daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
       "Keys and OAuth allow up to 120 requests a minute. Request limits return `429` with `Retry-After`.",
       "Keys stay if a paid plan lapses, but calls follow the account's current plan.",
-      "Results are capped at 256 KB. Pass optional `fields` or `sections` on heavy tools to trim payloads."
+      "A script counts as one call, plus one for each tool call it makes. Each account can run two scripts at once."
      ]
     },
     {
@@ -5095,11 +5386,20 @@
     {
      "type": "heading",
      "level": 3,
+     "text": "Discovery and scripting"
+    },
+    {
+     "type": "paragraph",
+     "text": "`gloom.discover`, `gloom.run_script`"
+    },
+    {
+     "type": "heading",
+     "level": 3,
      "text": "Market"
     },
     {
      "type": "paragraph",
-     "text": "`market.search`, `market.quotes`, `market.history`, `market.screener`, `market.options_chain`, `market.options_flow`, `market.short_interest`, `market.stock_funds`, `market.attention`"
+     "text": "`market.search`, `market.quotes`, `market.history`, `market.screener`, `market.options_chain`, `market.options_flow`, `market.short_interest`, `market.stock_funds`"
     },
     {
      "type": "heading",
@@ -5108,7 +5408,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`company.profile`, `company.statements`, `company.financials`, `company.holders`, `company.analyst_research`, `company.corporate_actions`, `equity.diagnostic`"
+     "text": "`company.profile`, `company.statements`, `company.financials`, `company.holders`, `company.analyst_research`, `company.corporate_actions`, `company.earnings`, `equity.diagnostic`"
     },
     {
      "type": "heading",
@@ -5117,7 +5417,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`, `market.disclosures`, `company.disclosures`, `company.disclosure_read`"
+     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`, `company.disclosures`"
     },
     {
      "type": "heading",
@@ -5126,7 +5426,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`altdata.catalog`, `altdata.resolve_entity`, `altdata.query_series`, `altdata.store_footprints`, `altdata.ecommerce_velocity`, `altdata.utilization_pulse`, `altdata.asia_filings_search`, `altdata.consumer_reviews`, `altdata.buyback_champions`, `altdata.signal_radar`"
+     "text": "`altdata.explore`, `altdata.series`"
     },
     {
      "type": "heading",
@@ -5203,7 +5503,7 @@
     {
      "type": "list",
      "items": [
-      "**Prompts (`prompts/list`):** `company_brief`, `earnings_prep`, `insider_and_13f`, `options_flow_scan`, `credit_and_debt_check`, `macro_week_ahead`, `portfolio_risk_review`, and `supply_chain_exposure`.",
+      "**Prompts (`prompts/list`):** `company_brief`, `earnings_prep`, `insider_and_13f`, `options_flow_scan`, `credit_and_debt_check`, `macro_week_ahead`, `portfolio_risk_review`, `supply_chain_exposure`, `asia_company_check`, and `dilution_and_events`.",
       "**Resources (`resources/list`):** `gloom://catalog/tools`, `gloom://portfolio/summary`, `gloom://terminal/snapshot`, plus templates `gloom://notes/{id}` and `gloom://collections/{teamId}/{collectionId}`.",
       "**Interactive MCP Apps widgets:** `ui://gloom/quote-card`, `ui://gloom/yield-curve`, `ui://gloom/options-flow`, and `ui://gloom/portfolio-summary` attach to their corresponding tools in MCP Apps hosts."
      ]
@@ -5211,11 +5511,11 @@
     {
      "type": "heading",
      "level": 2,
-     "text": "Terminal control"
+     "text": "App control"
     },
     {
      "type": "paragraph",
-     "text": "Terminal control drives your open, signed-in app through the [remote API](/docs/agents). Five read tools (`terminal.devices`, `terminal.call_result`, `terminal.snapshot`, `terminal.pane_content`, `terminal.pane.screenshot`) and four grouped action tools (`terminal.navigate`, `terminal.pane`, `terminal.layout`, `terminal.app`) cover every remote operation (individual `terminal.*` names also remain callable as aliases)."
+     "text": "App control drives your open, signed-in app through the [remote API](/docs/agents). Five read tools (`terminal.devices`, `terminal.call_result`, `terminal.snapshot`, `terminal.pane_content`, `terminal.pane.screenshot`) and four grouped action tools (`terminal.navigate`, `terminal.pane`, `terminal.layout`, `terminal.app`) cover every remote operation (individual `terminal.*` names also remain callable as aliases)."
     },
     {
      "type": "paragraph",
@@ -5249,7 +5549,21 @@
     },
     {
      "type": "paragraph",
-     "text": "Each call returns text plus `structuredContent` with `status`, `rowCount`, `truncated`, `asOf` and `data`. Clients that send `_meta.progressToken` with `Accept: text/event-stream` receive periodic `notifications/progress` updates during long-running calls."
+     "text": "Each call returns text plus `structuredContent` with `status`, `rowCount`, `truncated`, `asOf`, `note` and `data`."
+    },
+    {
+     "type": "list",
+     "items": [
+      "An answer stops at about 45 KB, which is under the 25,000 tokens some clients allow. `note` says what was cut and how to read on: `offset`, `cursor` or a narrower request.",
+      "`fields` returns only the columns you name, and `sections` only those parts. `gloom.discover` with `tool` lists both for each tool.",
+      "`detail: \"full\"`, where a tool has it, adds the columns left out by default.",
+      "`gloom.run_script` reads whole answers, uncut, and returns what your script picks (up to 40 KB).",
+      "An option a read tool does not have is ignored and named in `note`."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Clients that send `_meta.progressToken` with `Accept: text/event-stream` receive periodic `notifications/progress` updates during long-running calls."
     }
    ]
   },
@@ -5278,7 +5592,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Pass `--app tui` or `--app desktop` when both run. For Claude Code or Codex, the [MCP server](/docs/mcp) with Terminal control gives the same operations."
+     "text": "Pass `--app tui` or `--app desktop` when both run. For Claude Code or Codex, the [MCP server](/docs/mcp) with App control gives the same operations."
     },
     {
      "type": "heading",
@@ -5483,18 +5797,23 @@
   {
    "slug": "news-api",
    "title": "News API",
-   "lead": "Read market news by ticker, topic or sector using a News API key.",
+   "lead": "Read and stream market news by ticker, event or topic with one key.",
    "category": "APIs and data",
    "tags": [
     "news api",
     "developer api",
-    "market news"
+    "market news",
+    "websocket"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-24",
    "blocks": [
     {
      "type": "code",
-     "code": "curl -s 'https://api.gloom.sh/v1/news?feed=top&limit=25' \\\n  -H 'Authorization: Bearer gloom_news_...'"
+     "code": "curl -s 'https://api.gloom.sh/v1/stories?tickers=NVDA&limit=10' \\\n  -H 'Authorization: Bearer gds_...'"
+    },
+    {
+     "type": "paragraph",
+     "text": "Create a key in the [Gloom Data console](/datasets/console?plan=free). Send it as `Authorization: Bearer` or `x-api-key`. Try the filters without a key on the [live playground](/news)."
     },
     {
      "type": "heading",
@@ -5502,20 +5821,47 @@
      "text": "Access"
     },
     {
-     "type": "list",
-     "items": [
-      "**Free key:** news 12 hours delayed, with the full response. Create or rotate it in your [News API account](/news/account).",
-      "**Real-time:** available with the [News plan](/datasets/pricing#news). Existing Unlimited subscriptions keep real-time access."
+     "type": "table",
+     "headers": [
+      "Plan",
+      "A month",
+      "Reads"
+     ],
+     "rows": [
+      [
+       "Free",
+       "$0, no card",
+       "10 tickers in real time, 100 calls a day, 1 key, 1 stream"
+      ],
+      [
+       "Personal",
+       "$99",
+       "Every ticker, 1 key, 150,000 credits"
+      ],
+      [
+       "Company",
+       "$299",
+       "Internal company use, 20 keys, 1,000,000 credits"
+      ],
+      [
+       "Display",
+       "$499",
+       "Headlines, metadata and publisher links in your app or site, 20 keys, 1,000,000 credits"
+      ]
      ]
     },
     {
      "type": "paragraph",
-     "text": "Send the key as `Authorization: Bearer` or `x-api-key`. A [Gloom Data](/docs/datasets) key (`gds_`) with news access works too. `GET /v1/me` returns your plan and delay."
+     "text": "Free reads AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, NFLX and JPM, at most 10 stories a call. A list call costs 2 credits, and stream messages cost none. Yearly plans charge ten months. [Compare plans](/datasets/pricing#news)."
+    },
+    {
+     "type": "paragraph",
+     "text": "With no subscription, [pay per call with x402](/datasets/docs/x402): $0.06 per `/v1/stories` call, with stories 12 hours behind."
     },
     {
      "type": "heading",
      "level": 2,
-     "text": "List news"
+     "text": "List stories"
     },
     {
      "type": "table",
@@ -5537,18 +5883,23 @@
       ],
       [
        "`limit`, `cursor`",
-       "`25`, `nextCursor`",
+       "`25`, `meta.page.nextCursor`",
        "1 to 100 a page"
+      ],
+      [
+       "`events`",
+       "`guidance_raised,mna_announced`",
+       "What a story reports, from [more than 50 types](/datasets/docs/datasets/news). Stories from 23 December 2026 on."
       ],
       [
        "`topics`, `sectors`",
        "`earnings,mna`",
-       "Values from `/v1/news/facets`"
+       "Values from `/v1/stories/facets`"
       ],
       [
        "`sources`, `excludeSources`",
        "source keys",
-       "Values from `/v1/news/sources`"
+       "Values from `/v1/stories/sources`"
       ],
       [
        "`minImportance`, `sentiment`",
@@ -5568,12 +5919,8 @@
      ]
     },
     {
-     "type": "code",
-     "code": "curl -s 'https://api.gloom.sh/v1/news?feed=ticker&tickers=NVDA:XNAS&tickerTier=primary' \\\n  -H 'x-api-key: gloom_news_...'"
-    },
-    {
      "type": "paragraph",
-     "text": "`GET /v1/news/{storyId}` returns one story with its source items."
+     "text": "`GET /v1/stories/{id}` returns one story with its source items."
     },
     {
      "type": "heading",
@@ -5582,11 +5929,108 @@
     },
     {
      "type": "paragraph",
-     "text": "The full story also includes topics, sectors and flags."
+     "text": "The full story also includes key facts, topics, sectors, flags, breaking state and its ISINs."
     },
     {
      "type": "code",
-     "code": "{\n  \"items\": [\n    {\n      \"id\": \"story-id\",\n      \"headline\": \"Company reports earnings beat\",\n      \"summary\": \"...\",\n      \"sentiment\": \"positive\",\n      \"lastPublishedAt\": \"2026-05-07T12:00:00.000Z\",\n      \"scores\": { \"importance\": 82, \"urgency\": 76 },\n      \"tickerLinks\": [\n        { \"canonicalTicker\": \"AAPL:XNAS\", \"relationType\": \"direct\", \"displayTier\": \"primary\" }\n      ]\n    }\n  ],\n  \"nextCursor\": \"...\"\n}"
+     "code": "{\n  \"data\": [\n    {\n      \"id\": \"story-id\",\n      \"headline\": \"Company raises its full-year outlook\",\n      \"summary\": \"...\",\n      \"event\": { \"type\": \"guidance_raised\", \"status\": \"happened\", \"effect\": \"positive\", \"confidence\": 97 },\n      \"stage\": \"first_announcement\",\n      \"sentiment\": \"positive\",\n      \"lastPublishedAt\": \"2026-05-07T12:00:00.000Z\",\n      \"sourceCount\": 5,\n      \"scores\": { \"importance\": 82, \"urgency\": 76 },\n      \"tickerLinks\": [\n        { \"canonicalTicker\": \"AAPL:XNAS\", \"relationType\": \"direct\", \"displayTier\": \"primary\" }\n      ],\n      \"version\": 2,\n      \"revisedAt\": \"2026-05-07T12:01:10.000Z\"\n    }\n  ],\n  \"meta\": { \"page\": { \"hasMore\": true, \"nextCursor\": \"...\" } }\n}"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Field",
+      "Says"
+     ],
+     "rows": [
+      [
+       "`event`",
+       "What happened, whether it is done, planned or rumored, and its effect for holders. Null for the first second or two."
+      ],
+      [
+       "`stage`",
+       "Where the main report stands: a first announcement, a confirmation, an update"
+      ],
+      [
+       "`originalSource`",
+       "Who that report credits, such as Reuters"
+      ],
+      [
+       "`version`, `revisedAt`",
+       "The story's last revision"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Follow every version"
+    },
+    {
+     "type": "paragraph",
+     "text": "A story is revised as reports join it. `GET /v1/stories/changes` lists each version as it was served, oldest first, with what `changed`: headline, event, tickers, scores. Use it to keep a store in step, or to read what was known at a given second."
+    },
+    {
+     "type": "code",
+     "code": "curl -s 'https://api.gloom.sh/v1/stories/changes?since=2026-12-24T00:00:00Z&events=mna_announced' \\\n  -H 'Authorization: Bearer gds_...'"
+    },
+    {
+     "type": "paragraph",
+     "text": "Send `meta.cursor` back as `cursor` to go on from the last read. A page costs 1 credit. Versions start on 23 December 2026."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Stream stories"
+    },
+    {
+     "type": "paragraph",
+     "text": "Connect to `wss://api.gloom.sh/v1/datasets/stream` from your server with the same key, wait for `ready`, then subscribe."
+    },
+    {
+     "type": "code",
+     "code": "{\"type\": \"subscribe\", \"news\": {\"tickers\": [\"NVDA\", \"AAPL\"], \"events\": [\"guidance_raised\", \"guidance_cut\"], \"minImportance\": 70}}"
+    },
+    {
+     "type": "paragraph",
+     "text": "Send `\"news\": true` for every story your plan reads. Each new or changed story arrives as one message:"
+    },
+    {
+     "type": "code",
+     "code": "{\"type\": \"news\", \"event\": \"created\", \"story\": {\"id\": \"story-id\", \"headline\": \"...\"}, \"at\": 1797949812000}"
+    },
+    {
+     "type": "paragraph",
+     "text": "Add `\"flash\": true` for company releases and filings the moment they arrive, about ten seconds before their stories. [Streaming](/datasets/docs/streaming#news) covers flashes, updates, reconnects and errors."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "SDKs"
+    },
+    {
+     "type": "paragraph",
+     "text": "The [TypeScript and Python SDKs](https://github.com/gloom-sh/financial-news-api) read `GLOOM_API_KEY` and reconnect the stream for you."
+    },
+    {
+     "type": "code",
+     "code": "import { GloomClient } from \"@gloom-sh/sdk\"\n\nconst gloom = new GloomClient()\nconst { data } = await gloom.news.list({ tickers: [\"NVDA\"], limit: 10 })\nfor (const story of data) console.log(story.sourceCount, story.headline)"
+    },
+    {
+     "type": "code",
+     "code": "from gloom import GloomClient\n\nclient = GloomClient()\npage = client.news.list(tickers=[\"NVDA\"], limit=10)\nfor story in page[\"data\"]:\n    print(story[\"sourceCount\"], story[\"headline\"])"
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "/v1/news and older keys"
+    },
+    {
+     "type": "paragraph",
+     "text": "`/v1/news` takes the same filters and also accepts `gds_` keys with a News plan. It returns `items` and `nextCursor` at the top level instead of `data` and `meta`."
+    },
+    {
+     "type": "paragraph",
+     "text": "Older `gloom_news_` keys keep working there, 12 hours behind unless you have an Unlimited subscription. Rotate or revoke yours in your [News API account](/news/account). `GET /v1/me` returns its plan and delay."
     },
     {
      "type": "heading",
@@ -5595,7 +6039,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Ticker problems return `400` with a `reasonCode`: `TICKERS_REQUIRED` when `feed=ticker` has no `tickers`, or `AMBIGUOUS_TICKER`, where `candidates` lists the exchange-qualified symbols to send instead."
+     "text": "On `/v1/news`, ticker problems return `400` with a `reasonCode`: `TICKERS_REQUIRED` when `feed=ticker` has no `tickers`, or `AMBIGUOUS_TICKER`, where `candidates` lists the exchange-qualified symbols to send instead."
     }
    ]
   },
@@ -5618,7 +6062,7 @@
     "cftc",
     "cot"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-22",
    "blocks": [
     {
      "type": "heading",
@@ -5637,6 +6081,7 @@
     {
      "type": "list",
      "items": [
+      "[Free](/datasets/console?plan=free) reads 10 tickers, 100 calls a day, with real-time news and one WebSocket stream. No card.",
       "[Financial APIs](/datasets/pricing) cover reference data, filings and research, or news. [Quote a request](/datasets/docs/credits) before using credits.",
       "For [fund research](/datasets/research), request a sample and confirm coverage and history with Gloom."
      ]
@@ -5658,11 +6103,11 @@
        "`gds_`"
       ],
       [
-       "[Terminal MCP](/docs/mcp)",
+       "[Gloom Cloud MCP](/docs/mcp)",
        "`gloom_mcp_` or browser sign-in"
       ],
       [
-       "[Terminal REST API](/docs/rest-api) and [Sheets](/docs/google-sheets)",
+       "[Gloom Cloud REST API](/docs/rest-api) and [Sheets](/docs/google-sheets)",
        "Pro `gloom_mcp_` key with Market data only access"
       ],
       [
@@ -5867,119 +6312,119 @@
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/first-ten-minutes",
    "title": "Your first 10 minutes",
    "summary": "Gloom is a grid of screens you open by typing a short code and a ticker; in ten minutes you can set up your holdings, open a company, see what moves today, set an alert and find help.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/command-bar",
    "title": "The command bar and function codes",
    "summary": "The command bar is the one place you type everything: a function code, then what it applies to (DES AAPL), or plain words to search; it answers \"how do I open X?\".",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/tickers-and-exchanges",
    "title": "Tickers, listings and asset classes",
    "summary": "The same company can trade under several tickers on several exchanges, so Gloom lets you pick the exact listing with a suffix or a search and filter by asset class.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/panes-and-linking",
    "title": "Panes, focus and linking (WIN, GL, PS, LMA)",
    "summary": "Every function opens in a pane, one pane at a time has the focus and receives your keys, and panes can be moved, stacked as tabs, tidied, given a new ticker and linked so they follow a list.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/layouts-and-desks",
    "title": "Layouts and desks (LAY, DESK)",
    "summary": "A layout is a saved screen of panes, DESK adds a ready-made one for a kind of market, and LAY switches, adds and shares layouts.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/help-cards",
    "title": "Getting help (HELP, F1, CHG, FB)",
    "summary": "HELP opens the guide and every function, and F1 opens the help card of the pane in front of you, including how fresh its data is on your plan.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/free-pro-and-freshness",
    "title": "Free, Pro and how fresh your data is (UPGRADE, CONN)",
    "summary": "Every number has an age (real-time, 15 minutes behind, daily or on release), and the help card's Data line and the clock mark on a quote tell you which.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/the-cli",
    "title": "Gloom from your shell (the CLI)",
    "summary": "The functions you open in panes also run from your computer's command line, printing a table or JSON and CSV for scripts and spreadsheets.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/make-it-yours",
    "title": "Make it yours (VIEW, PL, TH, LANG, FONT, SB, VF, CR)",
    "summary": "VIEW builds your own table from any data function, PL manages plugins, and a few short commands change the theme, language, font size and visual effects.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/portfolios-and-watchlists",
    "title": "Portfolios and watchlists (PF, AP, AW, RP, RW)",
    "summary": "PF shows what you own (positions, cost, profit and loss) and what you follow (watchlists) with live prices, and AP, AW, RP and RW add or remove tickers from anywhere.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/portfolio-risk",
    "title": "Portfolio risk (PORT, MARS)",
    "summary": "PORT (also MARS) measures your portfolio's risk against a benchmark: how much it swings, its worst fall, a bad-day loss estimate, which holdings move together, and what a crash or a rate jump would do to it.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/position-sizing",
    "title": "How big a position? (KELLY)",
    "summary": "KELLY turns your own guesses (chance of being right, upside, downside) into a position size, caps it with your risk limits, and says how much to add or trim.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/alerts",
    "title": "Alerts (ALRT, SA)",
    "summary": "An alert watches the market for you, firing on a price level, a day's move, a valuation or technical level, or an event such as an earnings date, a filing or an insider trade, and ALRT lists them all.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/notes-and-theses",
    "title": "Notes and theses (NOTE, THESIS)",
    "summary": "Notes are your free-form memory (NOTE), and a thesis (THESIS) is a checkable reason for holding something, with pillars that must stay true and kill conditions that would make you sell.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/chat-and-teams",
    "title": "Chat and teams (CHAT, DM, TEAM)",
    "summary": "CHAT opens public channels by topic, DM @user starts a private conversation, and TEAM creates a private group that shares layouts, lists, notes and its own chat.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/account-and-brokers",
    "title": "Your account and your broker (ACM, BR, IBKR)",
    "summary": "ACM manages your Gloom account, and BR connects a brokerage account so your real positions appear in a portfolio and stay in sync.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/ai-helpers",
    "title": "The AI helpers (ASKG, AI, AGENT)",
    "summary": "Gloom has three AI helpers: Ask Gloom (ASKG) answers with Gloom's own tools and cites its sources, the AI screener (AI) turns a sentence into a list of tickers, and the agent (AGENT) can operate the app for you.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {

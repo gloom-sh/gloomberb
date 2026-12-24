@@ -59,6 +59,11 @@ export function canPromptForPaneTemplateArg(template: PaneTemplateDef): boolean 
     || argKind === "query";
 }
 
+/** Whether the ticker in focus is only the start of what the template takes: a comparison is of two or more. */
+export function needsMoreThanFocusedTicker(template: PaneTemplateDef): boolean {
+  return getPaneTemplateArgKind(template) === "ticker-list" && (template.headless?.argument.minimum ?? 1) > 1;
+}
+
 export function buildPaneTemplateContext(options: {
   config: PaneTemplateContext["config"];
   focusedPaneId: string | null;
@@ -93,7 +98,7 @@ export function getAvailablePaneTemplatesForState(options: {
         if (canCreate) return true;
         return !!options.includePromptableTickerTemplates
           && !options.createOptions?.arg
-          && !options.context.activeTicker
+          && (!options.context.activeTicker || needsMoreThanFocusedTicker(template))
           && canPromptForPaneTemplateArg(template);
       } catch (error) {
         options.logError?.("Pane template canCreate failed", {
@@ -170,7 +175,7 @@ function matchingShortcutTemplates(
       // or more) is still that function: its row opens the form or says why,
       // where dropping it would leave the text to search and Ask AI.
       if (arg) return canPromptForPaneTemplateArg(template);
-      return !options.context.activeTicker && canPromptForPaneTemplateArg(template);
+      return (!options.context.activeTicker || needsMoreThanFocusedTicker(template)) && canPromptForPaneTemplateArg(template);
     } catch (error) {
       options.logError?.("Pane shortcut canCreate failed", {
         templateId: template.id,

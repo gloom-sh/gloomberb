@@ -14,6 +14,7 @@ import { DialogActions } from "../components/ui/dialog-actions";
 import { FORM_DIALOG_WIDTH, DialogFrame } from "../components/ui/frame";
 import { SignInCodePanel } from "../components/sign-in-code-panel";
 import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../ui/dialog";
+import { countAccountFormOpening } from "../telemetry/usage-counts";
 import { clickOutsideWhileClean } from "../ui/dialog-stack";
 import { isPlainKey, type KeyboardModifierEventLike } from "../utils/keyboard";
 import { logFailure } from "../utils/log-failure";
@@ -113,9 +114,11 @@ function isDeviceSignInPending(snapshot: Pick<DeviceSignInSnapshot, "phase">): b
   return snapshot.phase === "waiting" || snapshot.phase === "approved";
 }
 
-function DeviceSignInDialog({ resolve, dismiss, onCleanChange }: PromptContext<AuthUser | undefined> & {
+function DeviceSignInDialog({ resolve, dismiss, onCleanChange, onApproved }: PromptContext<AuthUser | undefined> & {
   /** A click outside closes it only while no code is out: never while one may be approved in the browser. */
   onCleanChange?: (clean: boolean) => void;
+  /** The sign-in went through, before the approval has had its moment on screen. */
+  onApproved: (user: AuthUser) => void;
 }) {
   useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
@@ -124,6 +127,8 @@ function DeviceSignInDialog({ resolve, dismiss, onCleanChange }: PromptContext<A
   const { snapshot, retry } = useDeviceSignIn({ onApproved: resolve });
   const pending = isDeviceSignInPending(snapshot);
   useEffect(() => onCleanChange?.(!pending), [onCleanChange, pending]);
+  const approved = snapshot.phase === "approved" ? snapshot.user : null;
+  useEffect(() => { if (approved) onApproved(approved); }, [approved, onApproved]);
 
   useDialogKeyboard((event) => {
     event.stopPropagation();
@@ -165,16 +170,24 @@ function DeviceSignInDialog({ resolve, dismiss, onCleanChange }: PromptContext<A
   );
 }
 
-/** Gloom's device sign-in as a full dialog, closing on a click outside while no code is out. */
-export function promptDeviceSignIn(dialog: DialogApi): Promise<AuthUser | undefined> {
+/**
+ * Gloom's device sign-in as a full dialog, closing on a click outside while no code is out. Resolves with
+ * nobody when it was cancelled; closing it once it was approved is no cancel. Over the account form, it is
+ * counted with that form's opening.
+ */
+export async function promptDeviceSignIn(dialog: DialogApi, countStep = countAccountFormOpening()): Promise<AuthUser | undefined> {
+  countStep("browser");
   const { closeOnClickOutside, setClean } = clickOutsideWhileClean();
-  return dialog.prompt<AuthUser | undefined>({
+  let approved: AuthUser | undefined;
+  const onApproved = (user: AuthUser) => { approved = user; };
+  const user = await dialog.prompt<AuthUser | undefined>({
     size: "full",
     closeOnClickOutside,
     content: (context: unknown) => (
-      <DeviceSignInDialog {...(context as PromptContext<AuthUser | undefined>)} onCleanChange={setClean} />
+      <DeviceSignInDialog {...(context as PromptContext<AuthUser | undefined>)} onCleanChange={setClean} onApproved={onApproved} />
     ),
   });
+  return user ?? approved;
 }
 
 export interface DeviceSignInDialogRequest {

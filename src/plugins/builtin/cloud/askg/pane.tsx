@@ -5,9 +5,8 @@ import { recordWallCtaClicked } from "../../../../api-client/research-activity";
 import { useCloudPromptsActive } from "../../../cloud-prompts";
 import { useWallView } from "../auth-actions";
 import { GuestExamples } from "./guest-examples";
-import { CLOUD_PLAN_KEY, SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
+import { SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
 import {
-  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -15,7 +14,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
 } from "react";
 import { apiClient } from "../../../../api-client";
 import { portfolioQuote } from "../../../../portfolio/valuation-quote";
@@ -24,8 +22,6 @@ import { getVerifiedCloudSession, getVerifiedCloudSessionVersion, subscribeVerif
 import {
   Box,
   ScrollBox,
-  Text,
-  TextAttributes,
   useCommandBarShortcut,
   useRendererHost,
   useUiCapabilities,
@@ -36,19 +32,15 @@ import {
 import {
   Button,
   Divider,
-  EmptyState,
   getPaneSidebarWidth,
-  IconButton,
   MessageComposer,
   PaneStatusBody,
-  Prose,
   shouldShowPaneSidebar,
   usePaneFooter,
   type PaneHint,
 } from "../../../../components";
 import { choiceDialog, textPromptDialog } from "../../../../components/ui";
-import { MarkdownText } from "../../../../components/markdown-text";
-import { READER_MEASURE_CHARACTERS, ReaderMeasure } from "../../../../components/reader/reader-text";
+import { ReaderMeasure } from "../../../../components/reader/reader-text";
 import { matchesKeyChord } from "../../../../app/keybindings";
 import { useShortcut } from "../../../../react/input";
 import {
@@ -64,20 +56,18 @@ import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { fxRateCurrencies } from "../../../../utils/currency-units";
 import { useInlineTickerOpener, useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
-import { RemoteUiScope } from "../../../../remote/semantic-tree";
 import { ASKG_PROMPT_SCOPE } from "../terminal-relay/policy";
-import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps, PanePersonalData } from "../../../../types/plugin";
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import { collectUniqueTickerSymbols } from "../../../../tickers/tokenizer";
 import { countEscapeTowardClose } from "../../../../utils/double-escape-close";
 import { isPlainKey } from "../../../../utils/keyboard";
-import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap";
+import { wrapTextLines } from "../../../../utils/text-wrap";
 import { usePluginAppActions, usePluginConfigState, usePluginTickerActions } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { resolveEntryData } from "../../../../market-data/selectors";
-import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
+import { usePlanAccess } from "../../../../api-client/plan-access";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
 import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
 import {
@@ -88,29 +78,19 @@ import {
 import { askgDrawsPanes, createASKGPaneSession, disposeASKGPaneSession } from "./pane-session";
 import { getSharedRegistry } from "../../../registry";
 import {
-  answerReadNothing,
   answerSourcesByTurn,
   answerText,
   answerWithSourceLinks,
   createSourceResolver,
   formatSourceCommand,
-  CITED_LINK_SCHEME,
-  linkCitations,
-  SOURCE_LINK_SCHEME,
-  sourceRefFromHref,
   type ASKGAnswerSource,
   type ASKGSourceTarget,
 } from "./sources";
-import { AnswerSources, answerSourceLabel } from "./answer-sources";
-import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
-import { ANSWER_BLOCK_INSET_CELLS, ANSWER_LEAD_STYLE, ANSWER_TABLE_STYLE, answerLead } from "./answer-block";
-import { answerSegments } from "./placed-blocks";
-import { findPaneInstance, type AppConfig } from "../../../../types/config";
-import { AnswerPane } from "./answer-pane";
-import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
+import { answerSourceLabel } from "./answer-sources";
+import { findPaneInstance } from "../../../../types/config";
+import { createAnswerPaneReader } from "./answer-panes";
 import { AnswerSignal } from "./answer-signal";
 import {
-  AnswerFollowUps,
   FollowUpCompletionHint,
   followUpCompletionForDraft,
   followUpKey,
@@ -157,7 +137,7 @@ import { askgFirstLookNames, askgNames, askgSignals, firstLookRequests, type ASK
 import { ASK_ASKED_NAMES_SETTING, askedInTitles, rememberAsked, storedAsked, turnSubjects, type AskedName } from "./asked";
 import { ASK_MARKET_INDEX, ASK_MARKET_NAMES } from "./market-names";
 import { useAccountWorkspaceOwner } from "../../../../sync/react";
-import { ASK_SIGNAL_FEED_SETTING, loadAskSignalFeed, type AskFeedCard } from "../../shared/signals/signal-feed";
+import { ASK_SIGNAL_FEED_SETTING } from "../../shared/signals/signal-feed";
 import { ASK_POSITIONS_CARD_SETTING, AskFirstLook, type AskPositionsOffer } from "./first-look";
 import { AskDataExplainedDialog } from "./data-explained";
 import { brokerAddOffered, startBrokerAdd } from "../../broker/broker-manager/add-request";
@@ -166,36 +146,28 @@ import type { TickerRecord } from "../../../../types/ticker";
 import {
   ASK_COLUMN_CELLS,
   ASK_CONVERSATION_COLUMN_STYLE,
-  ASK_HEADING_STYLE,
-  ASK_LIST_GAP,
   ASK_NEW_CONVERSATION,
-  ASK_PROSE_STYLE,
-  ASK_RAIL_CELLS,
   ASK_RAIL_MIN_VIEW_CELLS,
   AskFullViewFrame,
   AskRail,
   AskSendControl,
   askFieldHeight,
+  askRailWidth,
   askTitleRepeatsQuestion,
-  useAskFullView,
 } from "./full-view-layout";
 import {
   activeTurn,
   canRateTurn,
   canRetryASKGError,
-  describeASKGError,
-  formatCellValue,
   isTurnRunning,
   pendingConfirmation,
   toolResultTables,
   type ASKGConversationState,
-  type ASKGErrorState,
   type ASKGToolRow,
   type ASKGTurn,
-  type ASKGTurnFeedback,
 } from "./model";
-import type { ASKGFeedbackRating, ASKGFeedbackReason, JsonValue } from "./protocol";
-import { describeToolRow, toolTitle, type ToolDisplayContext } from "./tool-display";
+import type { ASKGFeedbackRating, ASKGFeedbackReason } from "./protocol";
+import { describeToolRow, type ToolDisplayContext } from "./tool-display";
 import {
   canUndo,
   ToolResultDetail,
@@ -204,100 +176,38 @@ import {
   turnTimelineIds,
   UNDO_KEY,
 } from "./tool-timeline";
-import { ClippedText } from "../../../../components/ui/display";
-import { TurnProgress, TurnQuestion } from "./turn-parts";
 import { logFailure } from "../../../../utils/log-failure";
-import { functionsForQuestion, type FunctionForQuestion } from "../../../../cli/pane-functions/catalog";
-import { ASKG_QUESTION_FUNCTIONS } from "./lock-note";
-import { asksForExport } from "../../../../cli/known-gaps";
 import { errorMessage } from "../../../../utils/errors";
+import { confirmationPreviewRows, confirmationBlockHeight, ConfirmationPrompt } from "./confirmation-prompt";
+import {
+  useWallQuestionFunctions,
+  upgradeLiftsCap,
+  UPGRADE_KEY,
+  LOW_QUOTA,
+  remainingQuestions,
+  askgWallHint,
+} from "./question-wall";
+import {
+  answerStopId,
+  NO_FOLLOW_UPS,
+  onlyFeedbackChanged,
+  NO_SOURCES,
+  FEEDBACK_REASONS,
+  SHARE_ANSWER_KEY,
+  GOOD_ANSWER_KEY,
+  BAD_ANSWER_KEY,
+  TurnView,
+} from "./turn-view";
+import { useFirstLookClock, FIRST_LOOK_PRICES_EVERY_MS, useAskSignalFeed, ASKGWelcome } from "./welcome";
 
 export const ASKG_PANE_ID = "askg";
 
 const MIN_DETAIL_HEIGHT = 8;
 /** The composer grows with the question up to this many lines, then scrolls. */
 const MAX_COMPOSER_LINES = 6;
-/** The daily allowance is news only once it runs low. */
-const LOW_QUOTA = 20;
-
-function remainingQuestions(count: number): string {
-  if (count === 0) return t("No questions left today");
-  return count === 1 ? t("1 question left today") : tf("{count} questions left today", { count });
-}
-
-/** What unlocks Ask Gloom: a free account with a verified email; a paid plan only changes the model. */
-const ASKG_WALL_HINT = "Free with a verified Gloom account.";
-/** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. */
-const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
-/** Where a pane's rows go to a spreadsheet, for a question that asks for one. */
-const ASKG_WALL_EXPORT = "To export, open the pane and pick Export CSV in its ... menu.";
-
-/**
- * The wall's hint, the routes `fn ASKG`'s note gives (`askgLockNote`): the account, the AI on the
- * reader's own key, and what answers without AI.
- */
-function askgWallHint(found: readonly FunctionForQuestion[], commandBarKey: string, question: string | null): string {
-  const withoutAi = found.length > 0
-    ? tf("You can also explore {functions}.", {
-      functions: found.map((entry) => `${entry.input ?? entry.code} ${t(entry.label)}`).join(", "),
-    })
-    : tf("Without AI, type a topic in the command bar{shortcut} to find its function.", {
-      shortcut: commandBarKey ? ` (${commandBarKey})` : "",
-    });
-  // A question that asks for a file ("export ... to a spreadsheet") is told where every pane writes one.
-  const exporting = question && asksForExport(question) ? ` ${t(ASKG_WALL_EXPORT)}` : "";
-  const queued = question ? `“${truncateWithEllipsis(question.replace(/\s+/g, " "), 160)}”\n` : "";
-  return `${queued}${t(ASKG_WALL_HINT)} ${t(ASKG_WALL_OWN_KEY)} ${withoutAi}${exporting}`;
-}
-
-/** The functions the catalog finds for a question asked behind the sign-in wall (`functionsForQuestion`); none without one. */
-function useWallQuestionFunctions(question: string | null): FunctionForQuestion[] {
-  const [found, setFound] = useState<FunctionForQuestion[]>([]);
-  useEffect(() => {
-    const registry = getSharedRegistry();
-    if (!question || !registry) {
-      setFound([]);
-      return;
-    }
-    let live = true;
-    functionsForQuestion(registry, question, ASKG_QUESTION_FUNCTIONS).then((entries) => {
-      if (live) setFound(entries);
-    }, logFailure("askg.pane", "Find the functions for a question failed"));
-    return () => {
-      live = false;
-    };
-  }, [question]);
-  return found;
-}
-
-function changeLabel(row: ASKGToolRow): string {
-  if (row.writeTier === "read") return t("changes data");
-  if (row.writeTier === "ui-write") return t("changes layout");
-  if (row.writeTier === "user-data") return t("changes your data");
-  return t("changes broker");
-}
-
-function previewLines(preview: JsonValue | undefined): string[] {
-  if (preview == null) return [];
-  if (typeof preview === "string") return preview.split("\n");
-  if (typeof preview === "number" || typeof preview === "boolean") return [String(preview)];
-  if (Array.isArray(preview)) return preview.map((entry) => formatCellValue(entry));
-  return Object.entries(preview).map(([key, value]) => `${key}: ${formatCellValue(value)}`);
-}
-
-/** Upgrade from a Pro-only answer, on the key every Pro prompt uses. */
-const UPGRADE_KEY = CLOUD_PLAN_KEY;
-
-/** A daily cap on the standard tier, which Pro's higher limit lifts. */
-function upgradeLiftsCap(error: ASKGErrorState): boolean {
-  return error.code === "daily_turn_cap" && error.tier === "standard";
-}
 
 const NO_EXAMPLES: string[] = [];
 const NO_SIGNALS: ASKGSignal[] = [];
-const NO_FEED: readonly AskFeedCard[] = [];
-/** How long an answer of the signal feed stands before the first look asks again: the stories behind it change a few times a day. */
-const SIGNAL_FEED_EVERY_MS = 30 * 60_000;
 const NO_NAMES: Array<{ symbol: string; name: string | null }> = [];
 const NO_ASKED: AskedName[] = [];
 const ASK_MARKET = { index: ASK_MARKET_INDEX, names: ASK_MARKET_NAMES };
@@ -330,570 +240,10 @@ function afterPaint(): Promise<void> {
   });
 }
 
-/** How soon the first look reads the prices again after it comes up (the app is still fetching them at launch), and how often after. */
-const FIRST_LOOK_EARLY_MS = [2_000, 6_000, 15_000];
-const FIRST_LOOK_EVERY_MS = 60_000;
-/** How often the tab's first look reads the prices of the person's names again. */
-const FIRST_LOOK_PRICES_EVERY_MS = 5 * 60_000;
-
-/** A count that goes up when the first look should read what is on hand again; still while `active` is false. */
-function useFirstLookClock(active: boolean): number {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!active) return;
-    const bump = () => setTick((value) => value + 1);
-    const early = FIRST_LOOK_EARLY_MS.map((delay) => setTimeout(bump, delay));
-    const every = setInterval(bump, FIRST_LOOK_EVERY_MS);
-    return () => {
-      for (const timer of early) clearTimeout(timer);
-      clearInterval(every);
-    };
-  }, [active]);
-  return tick;
-}
-const NO_SOURCES: readonly ASKGAnswerSource[] = [];
-const NO_FOLLOW_UPS: readonly string[] = [];
-
-/** Rate the answer the keyboard is on: the selected one, else the latest. */
-const GOOD_ANSWER_KEY = "g";
-const BAD_ANSWER_KEY = "b";
-/** Send the answer a thumbs down is open on. */
-const SHARE_ANSWER_KEY = "s";
-
-/** `hint` is the footer's short form; the row and the pane menu say it in full. */
-const FEEDBACK_REASONS: ReadonlyArray<{ reason: ASKGFeedbackReason; label: string; hint: string; title: string; key: string }> = [
-  { reason: "wrong", label: "Wrong", hint: "wrong", title: "Reason: Wrong", key: "1" },
-  { reason: "slow", label: "Too slow", hint: "slow", title: "Reason: Too Slow", key: "2" },
-  { reason: "missing_data", label: "Missing data", hint: "missing", title: "Reason: Missing Data", key: "3" },
-  { reason: "other", label: "Other", hint: "other", title: "Reason: Other", key: "4" },
-];
-
-/**
- * Exactly what the send carries. The answer goes as written, so whatever it
- * says about the person's holdings goes with it; the rows the tools returned
- * never do. A consent line must not promise less than what is sent.
- */
-const SHARE_DISCLOSURE = "Sends your question, this answer as written (it can mention your holdings) and which tools ran, not the data they returned.";
-
-/** True when the only thing that changed between two transcripts is a rating. */
-function onlyFeedbackChanged(previous: readonly ASKGTurn[], next: readonly ASKGTurn[]): boolean {
-  if (previous === next || previous.length !== next.length) return false;
-  return previous.every((turn, index) => {
-    const other = next[index];
-    if (!other) return false;
-    if (turn === other) return true;
-    const { feedback: _before, ...rest } = turn;
-    const { feedback: _after, ...otherRest } = other;
-    return (Object.keys(rest) as Array<keyof typeof rest>).every((key) => rest[key] === otherRest[key]);
-  });
-}
-
-/** The timeline stop an answer's rating sits on, beside the tool rows. */
-function answerStopId(turnId: string): string {
-  return `answer:${turnId}`;
-}
-
-/**
- * The rating under a finished answer: two quiet thumbs, and after a thumbs
- * down the reasons and the one action that sends the answer, with a line that
- * says what goes and what never does. Keys show beside the thumbs on the
- * answer the keyboard would rate.
- */
-function AnswerFeedback({
-  feedback,
-  width,
-  keysShown,
-  followUpOpen,
-  selected,
-  selectedRowRef,
-  onRate,
-  onReason,
-  onShare,
-}: {
-  feedback: ASKGTurnFeedback | undefined;
-  width: number;
-  /** This is the answer `g` and `b` rate. */
-  keysShown: boolean;
-  followUpOpen: boolean;
-  selected: boolean;
-  selectedRowRef: (node: BoxRenderable | null) => void;
-  onRate: (rating: ASKGFeedbackRating) => void;
-  onReason: (reason: ASKGFeedbackReason) => void;
-  onShare: () => void;
-}) {
-  const colors = useThemeColors();
-  const rating = feedback?.rating ?? null;
-  const sharing = feedback?.pending === "share";
-  return (
-    <Box ref={selected ? selectedRowRef : undefined} flexDirection="column" paddingTop={1}>
-      <Box flexDirection="row" height={1} alignItems="center">
-        <IconButton
-          icon="thumbs-up"
-          label="Good answer"
-          shortcut={keysShown ? GOOD_ANSWER_KEY : undefined}
-          pressed={rating === "up"}
-          onPress={() => onRate("up")}
-        />
-        {keysShown ? <Text fg={colors.textMuted}>{`${GOOD_ANSWER_KEY} `}</Text> : null}
-        <IconButton
-          icon="thumbs-down"
-          label="Bad answer"
-          shortcut={keysShown ? BAD_ANSWER_KEY : undefined}
-          pressed={rating === "down"}
-          onPress={() => onRate("down")}
-        />
-        {keysShown ? <Text fg={colors.textMuted}>{BAD_ANSWER_KEY}</Text> : null}
-        {feedback?.shared ? <Text fg={colors.textMuted}>{"  "}{t("Sent to Gloom")}</Text> : null}
-      </Box>
-      {followUpOpen ? (
-        <Box flexDirection="column" paddingLeft={1}>
-          <Box flexDirection="row" flexWrap="wrap">
-            {FEEDBACK_REASONS.map((entry) => (
-              <Box key={entry.reason} flexDirection="row" height={1} marginRight={2}>
-                <Button
-                  label={entry.label}
-                  variant="ghost"
-                  compact
-                  active={feedback?.reason === entry.reason}
-                  selected={feedback?.reason === entry.reason}
-                  shortcut={entry.key}
-                  onPress={() => onReason(entry.reason)}
-                />
-              </Box>
-            ))}
-          </Box>
-          <Box flexDirection="row" height={1}>
-            <Button
-              label={sharing ? "Sending\u2026" : "Send this answer to Gloom"}
-              variant="secondary"
-              compact
-              disabled={sharing}
-              shortcut={SHARE_ANSWER_KEY}
-              onPress={onShare}
-            />
-          </Box>
-          <Prose
-            text={t(feedback?.shareFailed ? "Could not send: Gloom no longer has this answer." : SHARE_DISCLOSURE)}
-            width={Math.max(10, width - 1)}
-            color={colors.textMuted}
-            figures={false}
-          />
-        </Box>
-      ) : null}
-    </Box>
-  );
-}
-
-/** The answer reads its citations as links, and only them: a link the model wrote stays text. */
-function isSourceLink(href: string): boolean {
-  return href.startsWith(SOURCE_LINK_SCHEME) || href.startsWith(CITED_LINK_SCHEME);
-}
-
-/** A citation is pressed when its source opens a pane. */
-function opensSource(href: string): boolean {
-  return href.startsWith(SOURCE_LINK_SCHEME);
-}
-
-/**
- * Rows the confirmation's preview always gets. It takes every line it has
- * while the conversation keeps its slice, so an order shows its size and
- * price, not only its symbol and side.
- */
-const MIN_PREVIEW_LINES = 4;
-
-function confirmationPreviewRows(row: ASKGToolRow, room: number): number {
-  return Math.min(previewLines(row.preview).length, Math.max(MIN_PREVIEW_LINES, room));
-}
-
-/** The title row, then the preview, then the buttons under a blank row. */
-function confirmationBlockHeight(previewRows: number): number {
-  return 3 + previewRows;
-}
-
-function ConfirmationPrompt({
-  row,
-  previewRows,
-  width,
-  onApprove,
-  onDecline,
-}: {
-  row: ASKGToolRow;
-  previewRows: number;
-  width: number;
-  onApprove: () => void;
-  onDecline: () => void;
-}) {
-  const colors = useThemeColors();
-  const lines = previewLines(row.preview).slice(0, previewRows);
-  return (
-    // Marked so no assistant's UI call can press Approve here (terminal-relay/policy.ts).
-    <RemoteUiScope scope={ASKG_PROMPT_SCOPE}>
-      <Box
-        flexDirection="column"
-        flexShrink={0}
-        paddingX={1}
-        height={confirmationBlockHeight(lines.length)}
-        backgroundColor={colors.panel}
-      >
-        <Box flexDirection="row" height={1}>
-          {row.confirmTitle ? (
-            // A UI action: the control it presses, by label and role.
-            <ClippedText fg={colors.warning} attributes={TextAttributes.BOLD} text={tf("{action}?", { action: row.confirmTitle })} width={Math.max(10, width - 2)} cut={truncateWithEllipsis} />
-          ) : (
-            <>
-              <Text fg={colors.warning} attributes={TextAttributes.BOLD}>{tf("Approve {tool}?", { tool: toolTitle(row.name) })}</Text>
-              <Text fg={colors.textDim}>
-                {`  ${changeLabel(row)}${row.argumentSummary ? ` · ${row.argumentSummary}` : ""}`}
-              </Text>
-            </>
-          )}
-        </Box>
-        {lines.map((line, index) => (
-          <Box key={index} height={1}>
-            <ClippedText fg={colors.text} text={line} width={Math.max(10, width - 2)} cut={truncateWithEllipsis} />
-          </Box>
-        ))}
-        <Box flexDirection="row" height={2} paddingTop={1}>
-          <Button label="Approve" variant="primary" shortcut="y" onPress={onApprove} />
-          <Box width={2} />
-          <Button label="Decline" shortcut="n" onPress={onDecline} />
-        </Box>
-      </Box>
-    </RemoteUiScope>
-  );
-}
-
-/** The first look: what to ask, and three questions that ask themselves. */
-function ASKGWelcome({
-  examples,
-  width,
-  selectedIndex,
-  onAsk,
-}: {
-  examples: string[];
-  width: number;
-  selectedIndex: number | null;
-  onAsk: (question: string) => void;
-}) {
-  const { nativePaneChrome } = useUiCapabilities();
-  return (
-    <Box flexDirection="column" paddingTop={1}>
-      <EmptyState
-        title={t("Ask about your portfolio, a ticker or the market.")}
-        hint={t("Gloom reads your panes and data to answer, and lists each source it used.")}
-      />
-      {/* The empty state's actions: each sends its question. A terminal
-          button has no border, so a blank row keeps the three apart. */}
-      <Box flexDirection="column" alignItems="flex-start" paddingTop={1} gap={nativePaneChrome ? 0.5 : 1}>
-        {examples.map((question, index) => (
-          <Button
-            key={question}
-            label={nativePaneChrome ? question : truncateWithEllipsis(question, Math.max(10, width - 4))}
-            variant="ghost"
-            active={selectedIndex === index}
-            onPress={() => onAsk(question)}
-          />
-        ))}
-      </Box>
-    </Box>
-  );
-}
-
-/** A pane the answer placed, where this client draws panes and the words name one it has; nothing otherwise. */
-function AnswerPaneBlock({
-  words,
-  blockId,
-  width,
-  readPane,
-  getConfig,
-  onNotice,
-}: {
-  words: string;
-  blockId: string;
-  width: number;
-  readPane: (words: string) => ASKGAnswerPane | null;
-  getConfig: () => AppConfig;
-  onNotice: (message: string) => void;
-}) {
-  const { nativePaneChrome } = useUiCapabilities();
-  const pane = nativePaneChrome ? readPane(words) : null;
-  return pane ? <AnswerPane pane={pane} blockId={blockId} width={width} getConfig={getConfig} onNotice={onNotice} /> : null;
-}
-
-function TurnView({
-  turn,
-  width,
-  latest,
-  rateable,
-  feedbackSelected,
-  feedbackKeysShown,
-  feedbackFollowUpOpen,
-  selectedRowRef,
-  catalog,
-  openTicker,
-  tools,
-  research,
-  sources,
-  followUps,
-  displayContext,
-  onOpenSource,
-  onAskFollowUp,
-  onRetry,
-  onUpgrade,
-  onRate,
-  onReason,
-  onShare,
-  readPane,
-  getConfig,
-  onNotice,
-}: {
-  turn: ASKGTurn;
-  width: number;
-  /** The last turn: its Retry and Upgrade answer the pane's keys. */
-  latest: boolean;
-  /** The answer shows the rating control. */
-  rateable: boolean;
-  /** The keyboard is on this answer's rating. */
-  feedbackSelected: boolean;
-  feedbackKeysShown: boolean;
-  feedbackFollowUpOpen: boolean;
-  selectedRowRef: (node: BoxRenderable | null) => void;
-  catalog: ReturnType<typeof useInlineTickers>["catalog"];
-  openTicker: (symbol: string) => void;
-  /** The turn's tool timeline. */
-  tools: ReactNode;
-  research: ReactNode;
-  /** What the answer cites, or the reads behind it when it cites none. */
-  sources: readonly ASKGAnswerSource[];
-  /** Questions to ask next: only the newest answer offers them. */
-  followUps: readonly string[];
-  displayContext: ToolDisplayContext;
-  onOpenSource: (source: ASKGAnswerSource) => void;
-  onAskFollowUp: (question: string) => void;
-  onRetry: () => void;
-  onUpgrade: () => void;
-  onRate: (rating: ASKGFeedbackRating) => void;
-  onReason: (reason: ASKGFeedbackReason) => void;
-  onShare: () => void;
-  /** The pane a tag's words name, or null when this app draws none for them. */
-  readPane: (words: string) => ASKGAnswerPane | null;
-  getConfig: () => AppConfig;
-  onNotice: (message: string) => void;
-}) {
-  const colors = useThemeColors();
-  // The server holds back the questions to ask next and leaves the blank lines before them, which would open a gap under the answer.
-  const answerText = turn.answer.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
-  // An answer that places its blocks reads as text and blocks in the order written; any other is its text, with its blocks under it.
-  const streaming = turn.status === "streaming";
-  const segments = useMemo(
-    () => (turn.placed ? answerSegments(answerText, turn.artifacts, streaming) : null),
-    [answerText, streaming, turn.artifacts, turn.placed],
-  );
-  // A citation opens its source and shows its chip's number; one that opens nothing stays text.
-  const answer = useMemo(() => linkCitations(answerText, sources), [answerText, sources]);
-  const segmentTexts = useMemo(
-    () => segments?.map((segment) => (segment.kind === "text" ? linkCitations(segment.text, sources) : "")) ?? null,
-    [segments, sources],
-  );
-  const openLink = useCallback((href: string) => {
-    const ref = sourceRefFromHref(href);
-    const source = ref === null ? undefined : sources.find((entry) => entry.ref === ref);
-    if (source) onOpenSource(source);
-  }, [onOpenSource, sources]);
-  const finished = turn.status === "complete" && answerText.length > 0;
-  // The desktop and the web wrap the answer in CSS, in the reading column; a
-  // table is laid out in characters, so it is fitted to that column's measure.
-  const { nativePaneChrome } = useUiCapabilities();
-  // The Ask tab's column is as wide as its blocks are; its prose is set in reading type.
-  const fullView = useAskFullView();
-  const columnWidth = nativePaneChrome && !fullView ? Math.min(width, READER_MEASURE_CHARACTERS) : width;
-  // A chart or a table is laid out in cells, so it takes the cells that column has.
-  const blockColumn = useBlockColumn(columnWidth);
-  // A table typed into the answer is laid out in characters. The tab's prose is set in the reading face,
-  // so there the table takes the app's face in a frame of its own, and the cells that frame leaves it.
-  const answerWidth = fullView ? Math.max(24, blockColumn.width - ANSWER_BLOCK_INSET_CELLS) : columnWidth;
-  const proseStyle = fullView ? ASK_PROSE_STYLE : undefined;
-  const tableStyle = fullView ? ANSWER_TABLE_STYLE : undefined;
-  // The Ask tab sets the sentence the answer opens on apart, as the answer.
-  const lead = useMemo(() => {
-    if (!fullView) return null;
-    const first = segments ? segments[0] : null;
-    if (segments && first?.kind !== "text") return null;
-    const text = segments ? segmentTexts?.[0] ?? "" : answer;
-    return answerLead(text, !!segments && segments.length > 1);
-  }, [answer, fullView, segmentTexts, segments]);
-  const prose = (text: string, key?: number) => (text ? (
-    <Box key={key} paddingTop={1} style={proseStyle}>
-      <MarkdownText
-        text={text}
-        lineWidth={answerWidth}
-        tableStyle={tableStyle}
-        headingStyle={fullView ? ASK_HEADING_STYLE : undefined}
-        catalog={catalog}
-        textColor={colors.text}
-        openTicker={openTicker}
-        onOpenLink={openLink}
-        readsLink={isSourceLink}
-        linkChips
-        linkOpens={opensSource}
-        badgeLogos
-        colorMoves
-        // The tab's bold lead-ins stand out of the body, and its list items sit apart.
-        strongColor={fullView ? colors.textBright : undefined}
-        listGap={fullView ? ASK_LIST_GAP : undefined}
-      />
-    </Box>
-  ) : null);
-  const leadCard = lead ? (
-    <Box key="lead" paddingTop={1} flexShrink={0}>
-      <Box flexDirection="column" data-gloom-role="askg-lead" style={ANSWER_LEAD_STYLE}>
-        <MarkdownText
-          text={lead.lead}
-          catalog={catalog}
-          textColor={colors.textBright}
-          openTicker={openTicker}
-          onOpenLink={openLink}
-          readsLink={isSourceLink}
-          linkChips
-          linkOpens={opensSource}
-          badgeLogos
-          colorMoves
-        />
-      </Box>
-    </Box>
-  ) : null;
-  return (
-    <Box flexDirection="column" paddingTop={fullView ? 2 : 1}>
-      {blockColumn.rule}
-      <TurnQuestion text={turn.prompt} width={width} />
-      {tools}
-      {segments ? segments.map((segment, index) => (segment.kind === "text" ? (
-        index === 0 && lead
-          ? <Fragment key={index}>{leadCard}{prose(lead.rest)}</Fragment>
-          : prose(segmentTexts?.[index] ?? segment.text, index)
-      ) : segment.kind === "pane" ? (
-        <AnswerPaneBlock
-          key={`pane:${segment.words}`}
-          words={segment.words}
-          blockId={`${turn.id}:${index}`}
-          width={blockColumn.width}
-          readPane={readPane}
-          getConfig={getConfig}
-          onNotice={onNotice}
-        />
-      ) : (
-        <PlacedBlock key={index} segment={segment} width={blockColumn.width} openTicker={openTicker} />
-      ))) : answerText ? (
-        lead ? <>{leadCard}{prose(lead.rest)}</> : prose(answer)
-      ) : null}
-      {!segments && turn.artifacts ? (
-        <AnswerArtifacts
-          artifacts={turn.artifacts}
-          width={blockColumn.width}
-          openTicker={openTicker}
-        />
-      ) : null}
-      {turn.status === "streaming" ? <TurnProgress turn={turn} width={width} /> : null}
-      {finished ? (
-        <AnswerSources
-          sources={sources}
-          citations={turn.artifacts?.citations}
-          readNothing={answerReadNothing(turn)}
-          width={width}
-          context={displayContext}
-          onOpen={onOpenSource}
-        />
-      ) : null}
-      {finished && research}
-      {finished ? <AnswerFollowUps questions={followUps} width={width} onAsk={onAskFollowUp} /> : null}
-      {rateable ? (
-        <AnswerFeedback
-          feedback={turn.feedback}
-          width={width}
-          keysShown={feedbackKeysShown}
-          followUpOpen={feedbackFollowUpOpen}
-          selected={feedbackSelected}
-          selectedRowRef={selectedRowRef}
-          onRate={onRate}
-          onReason={onReason}
-          onShare={onShare}
-        />
-      ) : null}
-      {turn.status === "cancelled" ? (
-        <Box flexDirection="row" paddingTop={1} gap={2}>
-          <Text fg={colors.textMuted}>{t("Stopped.")}</Text>
-          {latest ? <Button label="Ask again" variant="ghost" compact shortcut="r" onPress={onRetry} /> : null}
-        </Box>
-      ) : null}
-      {turn.error ? (
-        <Box flexDirection="column" paddingTop={1}>
-          {/* A failure that loses its tail tells the user nothing, so it wraps
-              rather than running off the edge of the pane. */}
-          <Prose
-            text={describeASKGError(turn.error)}
-            width={width}
-            // Running out of questions is a state, said again in the footer, not a failure.
-            color={turn.error.code === "daily_turn_cap" ? colors.textDim : colors.negative}
-            figures={false}
-          />
-          {/* A row of its own, so the desktop draws a button rather than a bar. */}
-          {turn.error.code === "tier_required" || upgradeLiftsCap(turn.error) ? (
-            <Box flexDirection="row" paddingTop={1}>
-              <Button label="Upgrade to Pro" variant="primary" shortcut={latest ? UPGRADE_KEY : undefined} onPress={onUpgrade} />
-            </Box>
-          ) : canRetryASKGError(turn.error) ? (
-            <Box flexDirection="row" paddingTop={1}>
-              <Button label="Retry" variant="primary" shortcut={latest ? "r" : undefined} onPress={onRetry} />
-            </Box>
-          ) : null}
-        </Box>
-      ) : null}
-    </Box>
-  );
-}
-
 export function ASKGPane(props: PaneProps) {
   useAppLanguage();
   const version = useSyncExternalStore(subscribeVerifiedCloudSession, getVerifiedCloudSessionVersion, getVerifiedCloudSessionVersion);
   return <ASKGAccountPane key={version} {...props} cloudSession={getVerifiedCloudSession()} version={version} />;
-}
-
-/**
- * The cards of one request to the signal feed (signal-feed.ts): asked with the tickers alone, while the first look has
- * the keyboard. An answer stands for half an hour, so coming back to the tab does not ask again.
- */
-function useAskSignalFeed(body: string | null, reads: boolean, cloudSession: VerifiedCloudSession | null): readonly AskFeedCard[] {
-  const scope = useCloudDisplayScope();
-  const [answer, setAnswer] = useState<{ scope: string; body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
-  const answerRef = useRef(answer);
-  answerRef.current = answer;
-  useEffect(() => {
-    if (!scope || !body || !cloudSession) {
-      setAnswer(null);
-      return;
-    }
-    if (!reads) return;
-    const abort = new AbortController();
-    const read = () => {
-      if (cloudSession.signal.aborted) return;
-      const held = answerRef.current;
-      if (held && held.scope === scope && held.body === body && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
-      loadAskSignalFeed(body, abort.signal).then((cards) => {
-        if (!abort.signal.aborted) setAnswer({ scope, body, at: Date.now(), cards });
-      }, (error: unknown) => {
-        if (abort.signal.aborted) return;
-        setAnswer({ scope, body, at: Date.now(), cards: NO_FEED });
-        logFailure("cloud.askg.first-look", "Reading the signals in the first look's names failed")(error);
-      });
-    };
-    read();
-    const timer = setInterval(read, FIRST_LOOK_PRICES_EVERY_MS);
-    return () => {
-      abort.abort();
-      clearInterval(timer);
-    };
-  }, [body, cloudSession, reads, scope]);
-  return answer && answer.scope === scope && answer.body === body ? answer.cards : NO_FEED;
 }
 
 function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version }: PaneProps & {
@@ -1132,7 +482,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
   const showSidebar = listRoom && sidebarFocused;
   const listCoversBody = !fullView && showSidebar && !listBeside;
   const sidebarWidth = fullView
-    ? (railShown ? ASK_RAIL_CELLS : 0)
+    ? (railShown ? askRailWidth(width, conversations.railWidth) : 0)
     : !showSidebar
       ? 0
       : listCoversBody
@@ -1324,6 +674,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
         ...source,
         recordOf: (symbol) => appState.tickers.get(symbol),
         market: ASK_MARKET,
+        nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
+        names: askNames,
         taken: new Set(signals.map((signal) => signal.symbol.toUpperCase())),
       })
       : askgStarters(source).map((question) => ({ question }));
@@ -1766,8 +1118,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
     inputRef.current?.editBuffer.setText?.("");
     resetTimeline();
     settlePaneConsent();
-    ask(trimmed);
-  }, [ask, readDraft, resetTimeline, session, settlePaneConsent]);
+    // Only a suggested question's number is that question.
+    ask(followUpCompletionForDraft(trimmed, followUps, false)?.question ?? trimmed);
+  }, [ask, followUps, readDraft, resetTimeline, session, settlePaneConsent]);
 
   // The terminal textarea reports edits only through `onContentChange`, and
   // the composer grows with what it holds, so the pane binds whichever
@@ -2514,7 +1867,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
       list.push({
         id: "complete-follow-up",
         key: "Tab",
-        label: " complete",
+        label: " edit",
         title: tf("Fill: {question}", { question: followUpCompletion.question }),
         onPress: acceptFollowUpCompletion,
       });
@@ -2890,11 +2243,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
         />
       ) : null}
 
-      {followUpCompletion ? (
+      {/* The tab says it in the line under the field. */}
+      {followUpCompletion && !fullView ? (
         <FollowUpCompletionHint
           question={followUpCompletion.question}
           width={promptWidth}
-          onAccept={acceptFollowUpCompletion}
+          onAsk={submitInput}
         />
       ) : null}
     </>
@@ -2924,6 +2278,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
       <AskFullViewFrame
         rail={(
           <AskRail
+            width={sidebarWidth}
+            viewWidth={width}
             conversations={visibleConversations}
             openId={shownId}
             cursorId={showSidebar && !sidebarSearchFocused ? sidebarCursorId : null}
@@ -2949,6 +2305,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
             }}
             onPress={() => {
               if (inputFocused) blurInput();
+            }}
+            // The pointer took the keyboard to drag the edge: a question being written gets it back.
+            onResized={() => {
+              if (inputFocused) focusInput();
             }}
           />
         )}
@@ -2995,7 +2355,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
           ? [railFits ? t("↑↓ Browse") : "↑↓", t("Enter Ticker"), activeSignal.card?.research && t("E Evidence"),
             quota !== 0 && !activeSignal.locked && t("A Ask"), railFits ? t("Esc Back") : "Esc"].filter(Boolean).join(railFits ? "   " : " ")
           : followUpCompletion
-            ? t("Tab Complete follow-up · Enter Send")
+            ? tf("Enter asks: {question}   Tab edits it first", { question: followUpCompletion.question })
             : lowQuota
               ? remainingQuestions(quota)
               : null}

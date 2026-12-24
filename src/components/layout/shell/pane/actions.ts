@@ -24,6 +24,7 @@ import { getDesktopWindows } from "../../../../state/desktop-windows";
 import { getTopFloatingPaneId } from "../../../../core/state/app/layout";
 import { paneHoldsUnsentWork } from "../../../../state/pane-unsent-work";
 import { adjacentStackTabId } from "../../pane/cycle-order";
+import { closedPaneNotice } from "../../pane/closed-notice";
 
 function notifyPaneLocked(pluginRegistry: PluginRegistry): void {
   pluginRegistry.notify({ body: "Pane is locked. Unlock it in pane settings.", type: "info" });
@@ -44,6 +45,7 @@ interface UseShellPaneActionsOptions {
   desktopWindowBridge?: DesktopWindowBridge;
   focusedPaneId: string | null;
   focusPane: (paneId: string) => void;
+  getPaneTitle: (pane: ResolvedPane) => string;
   nativePaneChrome: boolean;
   paneMap: Map<string, ResolvedPane>;
   persistLayout: (nextLayout: LayoutConfig, options?: { pushHistory?: boolean; focusedPaneId?: string | null }) => void;
@@ -60,6 +62,7 @@ export function useShellPaneActions({
   desktopWindowBridge,
   focusedPaneId,
   focusPane,
+  getPaneTitle,
   nativePaneChrome,
   paneMap,
   persistLayout,
@@ -128,6 +131,17 @@ export function useShellPaneActions({
     return true;
   }, [canExportPaneCsv, exportPaneCsv, focusedPaneId]);
 
+  /** Closes a pane, leaving a short notice that puts it back where it was. */
+  const closePane = useCallback((paneId: string, { focusNextFloating = false }: { focusNextFloating?: boolean } = {}) => {
+    const pane = paneMap.get(paneId);
+    const nextLayout = removePane(visibleLayout, paneId);
+    const nextFloatingPaneId = focusNextFloating ? getTopFloatingPaneId(nextLayout) : null;
+    persistLayout(nextLayout, nextFloatingPaneId
+      ? { focusedPaneId: nextFloatingPaneId }
+      : removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
+    if (pane) pluginRegistry.notify(closedPaneNotice(getPaneTitle(pane), () => persistLayout(visibleLayout, { focusedPaneId: paneId })));
+  }, [focusedPaneId, getPaneTitle, paneMap, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
+
   const closeFocusedPane = useCallback(({ focusNextFloating = false }: { focusNextFloating?: boolean } = {}) => {
     if (!focusedPaneId || !isPaneInLayout(visibleLayout, focusedPaneId)) return false;
     if (isPaneLockedInLayout(visibleLayout, focusedPaneId)) {
@@ -135,13 +149,9 @@ export function useShellPaneActions({
       // Handled, so the keypress never reaches the host's own close shortcut.
       return true;
     }
-    const nextLayout = removePane(visibleLayout, focusedPaneId);
-    const nextFloatingPaneId = focusNextFloating ? getTopFloatingPaneId(nextLayout) : null;
-    persistLayout(nextLayout, nextFloatingPaneId
-      ? { focusedPaneId: nextFloatingPaneId }
-      : removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
+    closePane(focusedPaneId, { focusNextFloating });
     return true;
-  }, [focusedPaneId, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
+  }, [closePane, focusedPaneId, pluginRegistry, visibleLayout]);
 
   /**
    * Esc Esc closes the focused pane, as Ctrl+W does, except one holding work an Esc must not throw away
@@ -181,6 +191,8 @@ export function useShellPaneActions({
     }
     const nextLayout = removeFloatingPanes(visibleLayout, { keepInstanceIds: lockedIds });
     persistLayout(nextLayout, removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
+    pluginRegistry.notify(closedPaneNotice({ count: visibleLayout.floating.length - lockedIds.size },
+      () => persistLayout(visibleLayout, { focusedPaneId })));
     return true;
   }, [focusedPaneId, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
 
@@ -240,11 +252,6 @@ export function useShellPaneActions({
     return true;
   }, [contentHeight, persistLayout, pluginRegistry, visibleLayout, width]);
 
-  const handleFloatingClose = useCallback((paneId: string) => {
-    const nextLayout = removePane(visibleLayout, paneId);
-    persistLayout(nextLayout, removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
-  }, [focusedPaneId, persistLayout, previousFocusedPaneId, visibleLayout]);
-
   return {
     canExportPaneCsv,
     closeAllFloatingPanes,
@@ -256,7 +263,7 @@ export function useShellPaneActions({
     exportFocusedPaneCsv,
     exportPaneCsv,
     gridlockVisiblePanes,
-    handleFloatingClose,
+    closePane,
     openFocusedPaneSettings,
     openPaneSettings,
     popOutFocusedPane,

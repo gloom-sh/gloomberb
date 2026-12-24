@@ -118,6 +118,7 @@ export interface NewsQuery {
   tickerRelations?: string[];
   topics?: string[];
   sectors?: string[];
+  regions?: string[];
   sources?: string[];
   excludeSources?: string[];
   sentiment?: NewsSentiment;

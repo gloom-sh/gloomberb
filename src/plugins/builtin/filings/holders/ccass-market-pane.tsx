@@ -261,7 +261,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     const stockW = Math.max(14, Math.floor((width - 8 - fixed) * 0.42));
     const partW = Math.max(16, width - 8 - fixed - stockW);
     return [
-      { id: "date", label: "DATE", width: 11, align: "left" },
+      { id: "date", label: "DATE", width: 11, align: "left", omitWhenSame: true },
       { id: "symbol", label: "CODE", width: 9, align: "left" },
       { id: "stock", label: "STOCK", width: stockW, align: "left" },
       { id: "participant", label: "PARTICIPANT", width: partW, align: "left" },

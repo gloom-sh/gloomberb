@@ -126,6 +126,7 @@ test("a futures board code no security uses is its future; one a security keeps,
   expect(parseListingArg("MET").key).toBe("MET");
   expect(parseListingArg("clz26").key).toBe("CLZ26.NYM");
   expect(parseListingArg("ZNH27").key).toBe("ZNH27.CBT");
+  expect(parseListingArg("TNH27").key).toBe("TNH27.CBT");
   expect(parseListingArg("ABCX26").key).toBe("ABCX26");
 });
 

@@ -26,7 +26,7 @@ import {
   positionsImportShowsCurrency,
   positionsImportStatus,
 } from "../../../../../portfolio/positions-import/describe";
-import type { PositionsFile, SkippedFileRow } from "../../../../../portfolio/positions-import/parse";
+import type { PositionsFile } from "../../../../../portfolio/positions-import/parse";
 import {
   buildPositionsImportPlan,
   replaceRefusal,
@@ -48,6 +48,7 @@ import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { wrapTextLines } from "../../../../../utils/text-wrap";
 import type { PositionSymbolLookup } from "./lookup";
+import type { SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
 
 const chooseFailed = logFailure("portfolio-list.positions-import", "Choose listings failed");
 
@@ -418,11 +419,15 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const shownSkipped = skippedRows.slice(0, PREVIEW_ROWS_SHOWN);
   const moreSkipped = plan ? moreSkippedLine(skippedRows.length) : null;
   const choices = plan?.choices ?? [];
-  const choiceNote = unchosen > 0
-    ? unchosen === 1
-      ? t("1 position trades in several places and the file does not say where: choose its listing, or skip it.")
-      : tf("{count} positions trade in several places and the file does not say where: choose each one's listing, or skip it.", { count: unchosen })
-    : null;
+  // A single option is a listing the import found but could not verify.
+  const unconfirmed = choices.filter((choice) => choice.picked === undefined && choice.options.length === 1).length;
+  const ambiguous = unchosen - unconfirmed;
+  const choiceNote = [
+    ambiguous === 1 ? t("1 position trades in several places and the file does not say where: choose its listing, or skip it.")
+      : ambiguous > 1 ? tf("{count} positions trade in several places and the file does not say where: choose each one's listing, or skip it.", { count: ambiguous }) : null,
+    unconfirmed === 1 ? t("The listing found for 1 position needs checking: confirm it, or skip it.")
+      : unconfirmed > 1 ? tf("The listings found for {count} positions need checking: confirm each one, or skip it.", { count: unconfirmed }) : null,
+  ].filter(Boolean).join(" ");
   const chooseLabel = unchosen > 0 ? t("Choose listings...") : t("Change listings...");
 
   const body = (

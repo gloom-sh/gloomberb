@@ -1,17 +1,16 @@
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../../i18n";
-import { financialLineLabel } from "./display";
-import type { CorporateActionsData, FinancialStatement, Quote, TickerFinancials } from "../../../../../types/financials";
+import { displayedPeriodEnd, financialLineLabel } from "./display";
+import type { CorporateActionsData, FinancialStatement, Quote, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
 import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
-import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
 import type { RevenueBreakdownPayload } from "../../../../../api-client/revenue-breakdown";
 import { salesGrowth } from "../overview/sales-growth";
 import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
-import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialGrowthHeading, financialLabelWidth, financialPeriodWidth, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../../components/ui";
 import { renderedRowTables } from "../../../../../cli/pane-functions/dom";
@@ -102,6 +101,18 @@ test("growth labels follow the comparison when quarterly data contains half year
     ["2026-09-30", "QoQ", 0.1], ["2026-06-30", null, undefined], ["2026-03-31", "YoY", 0.25],
     ["2025-12-31", null, undefined], ["2025-03-31", null, undefined],
   ]);
+});
+
+test("growth every column shares is named once, so a phone still fits two periods", () => {
+  const ends = ["2026-10-25", "2026-01-25", "2025-01-26", "2024-01-28"];
+  const heading = financialGrowthHeading([null, "YoY", "YoY", null]);
+  expect(heading).toEqual({ shared: "YoY", columns: [null, null, null, null] });
+  const periodWidth = financialPeriodWidth(["361.8", "215.9"], ["TTM Q3 FY27", "FY2026"], ends.map((end, index) => displayedPeriodEnd(end, heading.columns[index])));
+  const phone = 54;
+  expect(Math.floor((phone - 5 - financialLabelWidth(phone, periodWidth, ends.length, true)) / (periodWidth + 1))).toBe(2);
+  // A half beside quarters is against another period than they are: each column says its own.
+  expect(financialGrowthHeading(["QoQ", null, "YoY"])).toEqual({ shared: null, columns: ["QoQ", null, "YoY"] });
+  expect(financialGrowthHeading([null, null])).toEqual({ shared: null, columns: [null, null] });
 });
 
 test("an uncontradicted reporting currency supports known zero and loss comparisons without quote currency", () => {
@@ -428,11 +439,11 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
     quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
   });
   const stat = (label: string) => stats.find((field) => field.label === label);
-  expect(stat("Revenue")?.value).toBe("361.81B USD");
+  expect(stat("Revenue")?.value).toBe("$361.81B");
   expect(stat("Revenue")?.detail).toBeUndefined();
-  expect(stat("Net Income")?.value).toBe("226.26B USD");
+  expect(stat("Net Income")?.value).toBe("$226.26B");
   expect(stat("Profit Marg")?.value).toBe("62.54%");
-  expect(stat("FCF")).toMatchObject({ value: "70B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
+  expect(stat("FCF")).toMatchObject({ value: "$70B", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
   // FA's annual cash flow measures a newer release from the newest quarter with cash flow on file, as its quarterly view
   // does, not from the FY2026 column: the Q3 FY27 release (EPS only, 2026-10-25) is newer than it.
   expect(newestFiledQuarter({ quarterlyStatements }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-07-26");
@@ -440,15 +451,15 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
   expect(newestFiledQuarter({ quarterlyStatements: [] }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-01-25");
   const served = buildOverviewStats({ quote: undefined, fundamentals: { revenue: 361.81e9, freeCashFlow: 96.68e9, financialCurrency: "USD" },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" }, quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value });
-  expect(served.find(({ label }) => label === "FCF")?.value).toBe("96.68B USD");
+  expect(served.find(({ label }) => label === "FCF")?.value).toBe("$96.68B");
   const converted = buildOverviewStats({
     quote: undefined, fundamentals: { revenue: 10, netIncome: 6, financialCurrency: "HKD", ttmConversion: { from: "USD", rate: 8 } },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
     quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
   });
-  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("560B HKD");
-  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("10 HKD");
-  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("6 HKD");
+  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("HK$560B");
+  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("HK$10");
+  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("HK$6");
 });
 
 test("positions use the portfolio's totals currency, not the app currency", () => {
@@ -469,15 +480,15 @@ test("positions use the portfolio's totals currency, not the app currency", () =
 });
 
 test("DES Overview's computed EV keeps the base currency's figure beside how it was reached", () => {
-  // GOOGL for a EUR reader read "EV 3.51T USD computed", with no EUR figure beside it as Market Cap has.
+  // GOOGL for a EUR reader read "EV $3.51T computed", with no EUR figure beside it as Market Cap has.
   const ev = (enterpriseValue: Parameters<typeof buildOverviewStats>[0]["enterpriseValue"], baseCurrency = "EUR") => buildOverviewStats({
     quote: undefined, fundamentals: {}, quoteCurrency: "USD", baseCurrency, toBase: (value) => value,
     valuationFxRates: new Map([["EUR", { rate: 1.09, asOf: null }]]), enterpriseValue,
   }).find((field) => field.label === "EV");
   expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" })).toMatchObject({
-    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], conversion: { currency: "EUR" },
+    value: "$3.51T", detail: ["€3.22T · cap + debt - cash", "€3.22T computed", "€3.22T calc.", "€3.22T"], conversion: { currency: "EUR" },
   });
-  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", conversion: { currency: "EUR" } });
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "€3.22T", conversion: { currency: "EUR" } });
   // In the base currency already: how it was reached alone, nothing for the rate note to explain.
   const own = ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" }, "USD");
   expect(own).toMatchObject({ detail: ["cap + debt - cash", "computed"] });

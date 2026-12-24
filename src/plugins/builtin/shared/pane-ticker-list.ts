@@ -15,6 +15,8 @@ interface PaneTickerList {
   maximum?: number;
   minimum?: number;
   key?: (symbol: string) => string;
+  /** Display-only mapping for a cap or validation error thrown by `appendPaneTicker`. */
+  errorText?: (message: string) => string;
   save: (symbols: string[]) => void;
 }
 
@@ -25,7 +27,7 @@ export function usePaneTickerList(list: PaneTickerList | null) {
   const { notify } = usePluginAppActions();
   usePaneFooter("pane-ticker-list", () => {
     if (!list || !dialog) return null;
-    const { symbols, selected, maximum, minimum = 0, key, save } = list;
+    const { symbols, selected, maximum, minimum = 0, key, errorText, save } = list;
     const add = async () => {
       const { pickPaneTicker } = await import("../portfolio/portfolio-list/quick-add");
       const picked = await pickPaneTicker(dialog, notify);
@@ -35,7 +37,8 @@ export function usePaneTickerList(list: PaneTickerList | null) {
         if (next) save(next);
         else notify({ type: "info", body: tf("{symbol} is already in this pane.", { symbol: displayTickerKey(picked) }) });
       } catch (error) {
-        notify({ type: "error", body: error instanceof Error ? error.message : t("Could not add ticker.") });
+        const message = error instanceof Error ? error.message : t("Could not add ticker.");
+        notify({ type: "error", body: errorText ? errorText(message) : message });
       }
     };
     const remove = async (symbol: string) => {

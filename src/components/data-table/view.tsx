@@ -1,4 +1,4 @@
-import { matchesNavigationKey, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
+import { matchesNavigationKey, rowMoveStep, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
 import {
   useCallback,
   useEffect,
@@ -9,15 +9,21 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type { ScrollBoxRenderable } from "../../ui";
+import { useNativeRenderer, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../ui";
+import { tableRowText } from "../../ui/table-copy";
+import { t } from "../../i18n";
+import { getSharedRegistry } from "../../plugins/registry";
+import { figureColumnCells } from "../ui/data-table/render-cell";
 import { useBeforeShortcut, useShortcut } from "../../react/input";
 import { isPlainKey, isPlainKeyboardEvent } from "../../utils/keyboard";
+import { errorMessage } from "../../utils/errors";
 import { DataTable, PaneStatusBody, RowNote, type DataTableColumn, type DataTableColumnFit, type DataTableProps, type NoticeProps, type PaneStatusBodyProps } from "../ui";
 import { useDataTableSortMenu } from "./sort-menu";
 import { useDataTableColumnMenuItems } from "./column-menu";
 import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollEnd, tableScrollStep } from "../ui/table-layout";
 import { pageCursorTarget } from "../ui/page-cursor";
 import { useDataTableColumnOrder } from "../ui/data-table/use-column-order";
+import { rowMove, rowSectionAt, withRowMoved } from "../ui/data-table/row-order";
 import {
   TableViewFrame,
   useResetTableScroll,
@@ -46,6 +52,23 @@ function stopTableKey(event: DataTableKeyEvent) {
 }
 
 const DATA_TABLE_SELECTION_COMMIT_DELAY_MS = 150;
+
+const ROW_COPIED_MS = 1500;
+
+/**
+ * Cmd+C, or Ctrl+C where a page has it to itself. A terminal's own Ctrl+C stays with the terminal: there it is
+ * Ctrl+Shift+C, or Alt+C where a terminal cannot send that (`legacyTerminalSends`).
+ */
+function isRowCopyKey(event: DataTableKeyEvent, desktop: boolean): boolean {
+  if (event.name !== "c") return false;
+  if (event.alt || event.option) return !desktop && !event.ctrl && !event.shift;
+  return event.super === true || event.meta === true || (event.ctrl === true && (desktop ? !event.shift : event.shift === true));
+}
+
+/** Text the reader selected on the page is what a copy takes. */
+function pageTextSelected(): boolean {
+  return typeof window !== "undefined" && typeof window.getSelection === "function" && !!window.getSelection()?.toString();
+}
 
 /** The keys that step the cursor: a burst of them is what the commit delay collapses. */
 function isCursorStepKey(event: DataTableKeyEvent, bindings: ResolvedKeybindings): boolean {
@@ -168,6 +191,8 @@ export interface DataTableViewProps<
   isColumnSortable?: (column: C) => boolean;
   /** Sets the sort outright. */
   onSortChange?: (columnId: string, direction: "asc" | "desc") => void;
+  /** Offers Clear Sort beside "Sort by…" while a column is sorted. */
+  onClearSort?: () => void;
   onRootKeyDown?: (
     event: DataTableKeyEvent,
     context: DataTableRootKeyContext,
@@ -205,6 +230,7 @@ export function DataTableView<
   sortable,
   isColumnSortable,
   onSortChange,
+  onClearSort,
   onRootKeyDown,
   resetScrollKey,
   revealColumnId,
@@ -240,6 +266,7 @@ export function DataTableView<
     sortDirection: tableProps.sortDirection ?? "asc",
     onHeaderClick: onHeaderClick ?? ignoreHeaderClick,
     onSortChange,
+    onClearSort,
     columnItems,
   });
   const {
@@ -252,6 +279,9 @@ export function DataTableView<
     syncHeaderScroll,
   });
   const navigation = useKeybindings();
+  const nativeRenderer = useNativeRenderer();
+  const rendererHost = useRendererHost();
+  const desktop = useUiCapabilities().nativePaneChrome === true;
   const [cursorIndex, setCursorIndex] = useState<number | null>(null);
   const pendingCommitRef = useRef(false);
   const pendingCommitTargetRef = useRef<SelectionCommitTarget | null>(null);
@@ -305,9 +335,15 @@ export function DataTableView<
         : tableProps.items.length > 0
           ? 0
           : -1;
+  // The row a key just moved, where it goes and the rows in that order, until the pane gives them so. Then the cursor
+  // is on it at once, not first on the row now where it was.
+  const movedRowRef = useRef<{ key: string; to: number; rows: readonly T[] } | null>(null);
+  const movedRow = movedRowRef.current;
+  const rowMovedTo = movedRow ? tableProps.items[movedRow.to] : undefined;
+  const movedIndex = movedRow && rowMovedTo !== undefined && tableProps.getItemKey(rowMovedTo, movedRow.to) === movedRow.key ? movedRow.to : -1;
   const effectiveSelectedIndex = selection.kind === "none"
     ? -1
-    : isValidCursorIndex(cursorIndex)
+    : movedIndex >= 0 ? movedIndex : isValidCursorIndex(cursorIndex)
       ? cursorIndex!
       : defaultCursorIndex;
   const effectiveSelectedIndexRef = useRef(effectiveSelectedIndex);
@@ -451,6 +487,9 @@ export function DataTableView<
       || previous.kind !== current.kind
       || previous.key !== current.key;
     const selectedRowAppeared = !previous?.resolved && current.resolved;
+    // A pane that asks for this very row has the table bring it in, on the pane's terms: a target of the selection's own
+    // would outlive that request, and pull the reader back to the row once their scroll has ended it.
+    if (scrollToIndex != null && scrollToIndex === defaultCursorIndex && !pendingCommitRef.current) return;
     if (selectionChanged || selectedRowAppeared) {
       // An external selection renders before the optimistic cursor's syncing
       // effect commits. Scroll to the new selection, retaining an immediate
@@ -589,6 +628,7 @@ export function DataTableView<
       return;
     }
     effectiveSelectedIndexRef.current = index;
+    movedRowRef.current = null;
     keyboardCursorIndexRef.current = options.commit === "deferred" ? index : null;
     setCursorIndex(index);
     onCursorChange?.(item, index, reason);
@@ -681,6 +721,51 @@ export function DataTableView<
     return true;
   }, [effectiveScrollRef, navigableIndices, selectByOffset, tableProps.items.length, updateCursorIndex]);
 
+  /** Copies the row as drawn, its cells split by tabs, so it pastes into a sheet as cells. */
+  const copyRow = (index: number): boolean => {
+    const item = tableProps.items[index];
+    if (item === undefined || tableProps.renderSectionHeader?.(item, index)) return false;
+    const cell = figureColumnCells(tableProps.renderCell);
+    const text = tableRowText(columns.map((column) => cell(item, column, index, { selected: false }).text));
+    if (!text) return false;
+    const notify = (body: string, type: "success" | "error") =>
+      getSharedRegistry()?.notify({ body, type, duration: type === "success" ? ROW_COPIED_MS : undefined, key: "row-copied" });
+    rendererHost.copyText(text).then(
+      () => notify(t("Row copied"), "success"),
+      (error: unknown) => notify(errorMessage(error, t("Could not copy this row.")), "error"),
+    );
+    return true;
+  };
+
+  const rowReorder = tableProps.rowReorder;
+  const moveSelectedRow = (step: -1 | 1) => {
+    if (!rowReorder) return;
+    if (rowReorder.onBlocked) {
+      rowReorder.onBlocked();
+      return;
+    }
+    const { getItemKey: keyOf, items } = tableProps;
+    // A burst of steps goes on from its own last one.
+    const moved = movedRowRef.current?.rows.length === items.length ? movedRowRef.current : null;
+    const rows = moved?.rows ?? items;
+    const at = moved?.to ?? effectiveSelectedIndexRef.current;
+    const section = rowSectionAt(rows, at, rowReorder.sectionOf);
+    const to = at + step;
+    if (!section || to < section.start || to >= section.end) return;
+    const move = rowMove(rows, at, to, keyOf);
+    if (!move) return;
+    movedRowRef.current = { key: move[0], to, rows: withRowMoved(rows, at, to) };
+    rowReorder.onMove(...move);
+  };
+  useEffect(() => { movedRowRef.current = null; }, [selectionKey]);
+  // The row is kept in view where it went, and the cursor is on it from here on.
+  useEffect(() => {
+    if (movedIndex < 0) return;
+    requestSelectionScroll(movedIndex);
+    // Not one moved again since these rows were drawn.
+    if (cursorIndex === movedIndex && movedRowRef.current === movedRow) movedRowRef.current = null;
+  }, [cursorIndex, movedIndex, movedRow, requestSelectionScroll]);
+
   const activateSelection = useCallback(() => {
     if (!navigableIndices) {
       if (tableProps.items.length === 0) return;
@@ -750,7 +835,8 @@ export function DataTableView<
   const handleRowContextMenu = useCallback((item: T, index: number, event: any) => {
     const latest = rowHandlerStateRef.current;
     const owner = latest.ownerIndex(index);
-    latest.updateCursorIndex(owner, { commit: "immediate" });
+    // Already the chosen row, a second press on it would open it where a table opens its rows that way.
+    if (owner !== effectiveSelectedIndexRef.current) latest.updateCursorIndex(owner, { commit: "immediate" });
     latest.onRowContextMenu?.(latest.items[owner] ?? item, owner, event);
   }, []);
 
@@ -918,6 +1004,12 @@ export function DataTableView<
     // free for the pane scroll keys to scroll the rows.
     if (tableProps.items.length === 0 || selection.kind === "none") return;
 
+    if (isRowCopyKey(event, desktop) && !event.targetEditable && !nativeRenderer.getSelection?.()?.getSelectedText()
+      && !pageTextSelected() && copyRow(effectiveSelectedIndexRef.current)) {
+      stopTableKey(event);
+      return;
+    }
+
     if (matchesNavigationKey(navigation, "down", event)) {
       stopTableKey(event);
       selectByOffset(1);
@@ -927,6 +1019,13 @@ export function DataTableView<
     if (matchesNavigationKey(navigation, "up", event)) {
       stopTableKey(event);
       selectByOffset(-1);
+      return;
+    }
+
+    const rowStep = rowReorder ? rowMoveStep(navigation, event) : 0;
+    if (rowStep) {
+      stopTableKey(event);
+      moveSelectedRow(rowStep);
       return;
     }
 

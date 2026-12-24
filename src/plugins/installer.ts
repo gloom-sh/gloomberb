@@ -18,7 +18,7 @@ import {
   readPluginCommit,
   resolvePluginEntry,
 } from "./loader";
-import { pluginDirectoryNames } from "./plugin-names";
+import { currentPluginRepo, pluginDirectoryNames } from "./plugin-names";
 import { gitInstallAdvice } from "./extracted-plugins";
 import { pluginFromModule } from "./plugin-export";
 import { classifyOfficialRegistryRows, isFullPluginCommit, isOfficialPluginRepo, reviewedPluginPin } from "./reviewed-pins";
@@ -626,10 +626,11 @@ export interface PluginUpdateResult extends PluginDirectoryInfo {
 }
 
 function githubRepoFromUrl(url: string): string | null {
-  return parseGitHubOriginRepo(url);
+  const repo = parseGitHubOriginRepo(url);
+  return repo && currentPluginRepo(repo);
 }
 
-/** `owner/repo` from the checkout's origin remote, or null for anything that is not a GitHub clone. */
+/** `owner/repo` from the checkout's origin remote, as the registry spells it now, or null for anything that is not a GitHub clone. */
 export function readPluginRemote(pluginDir: string): string | null {
   try {
     return githubRepoFromUrl(execFileSync(gitExecutable(), ["config", "--get", "remote.origin.url"], { cwd: pluginDir, stdio: ["ignore", "pipe", "ignore"] })
@@ -729,9 +730,11 @@ export async function updatePlugin(name: string, options: PluginInstallOptions =
   const official = isOfficialPluginRepo(remote);
   let pin = options.pin;
   if (official && remote) {
-    const listing = (await loadRegistryListings({ reviewed: true })).get(remote);
+    const listings = await loadRegistryListings({ reviewed: true });
+    if (listings.size === 0) fail("The plugin directory did not answer. Check your connection, then try again.");
+    const listing = listings.get(remote);
     pin = listing?.pin ?? undefined;
-    if (!pin) fail(`No reviewed commit available for ${remote}.`);
+    if (!pin) fail(`The plugin directory lists no reviewed version of ${remote}.`);
     if (pinMatches(before, pin.commit)) {
       if (!quiet) console.log(cliStyles.muted(`${name} is already up to date.`));
       return { directory: name, path: targetDir, commit: before, plugin: null, before, changed: false };

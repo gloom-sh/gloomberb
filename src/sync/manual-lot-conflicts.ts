@@ -7,7 +7,7 @@ import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../uti
 import { fnv1aHashString, stableStringify } from "../utils/hash";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { detachPortfolioFromBroker } from "./broker-instances";
-import { mergeConfigPayload } from "./config-merge";
+import { listsHoldingTickers, mergeConfigPayload } from "./config-merge";
 import { isLocalOnlyPortfolio, localOnlyScope } from "./local-only";
 import { sanitizePosition } from "./sanitize";
 import {
@@ -672,6 +672,7 @@ export function evaluateManualLotPreflight({
       baselineConfig,
       { memo: configMemo, pushedAt },
       scope,
+      listsHoldingTickers(state.tickers.values(), baselineConfig),
     );
     if (simulated) {
       const remaining = new Map(simulated.portfolios.map((portfolio) => [portfolio.id, portfolio]));

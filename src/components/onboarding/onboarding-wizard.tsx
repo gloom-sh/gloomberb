@@ -79,8 +79,6 @@ import { useOnboardingUpgrade } from "./use-onboarding-upgrade";
 import { useCloudPromptsActive, useOnboardingUpgradeEnabled } from "../../plugins/cloud-prompts";
 import { getPluginManager } from "../../plugins/marketplace/store";
 
-export { keyReachesPastOnboardingModal } from "./onboarding-keyboard";
-
 interface OnboardingWizardProps {
   pluginRegistry: PluginRegistry;
   importBrokerPositions: AppBrokerImportRuntime["importBrokerPositions"];
@@ -187,13 +185,15 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   });
   const {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
-    persistProgress, saveProgressInBackground,
+    automatedRef, persistProgress, saveProgressInBackground,
   } = useOnboardingProgress({
     stateRef, dispatch,
   });
 
   // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed (e.g. HN launch mode or Cloud plugin disabled).
   const account = useOnboardingAccount({
+    shown: stage === "account" && cloudPrompts,
+    automatedRef,
     nextStep: () => {
       if (!rerun) recordResearchActivity("onboarding_signed_in");
       saveProgressInBackground({
@@ -317,7 +317,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     if (!editingField) return;
     const timer = setTimeout(() => inputRef.current?.focus?.(), 10);
     return () => clearTimeout(timer);
-  }, [account.accountFieldIdx, account.accountSub, brokerFieldIdx, editingField, portfolioSub, positions.fieldIdx]);
+  }, [account.accountFieldIdx, account.accountFieldRequest, account.accountSub, brokerFieldIdx, editingField, portfolioSub, positions.fieldIdx]);
 
   // "Which tickers do you follow?" opens with the cursor in its search.
   useEffect(() => {

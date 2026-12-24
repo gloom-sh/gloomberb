@@ -255,7 +255,7 @@ function EstimateDetail({
               : column.id === "analysts"
                 ? count(row.analysts)
                 : eps(row[column.id as "average" | "low" | "high"]),
-        color: state.selected ? colors.selectedText : row.source === "gloom" ? colors.text : colors.warning,
+        color: state.selected ? colors.selectedText : row.source === "gloom" ? colors.text : colors.textDim,
       })}
       emptyStateTitle="No stored observations."
     />
@@ -431,6 +431,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
     pinnedTarget.id,
     pinnedTarget.notice,
   ]);
+  const signInWall = !data && isCloudSessionRequired(resource.error);
   usePaneNoticeFooter({
     registrationId: "estimates:notices",
     focused,
@@ -445,13 +446,13 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
     focused,
     showOpenHint: tab === "guidance",
     loading: resource.loading,
-    error: resource.error,
+    // The wall in the body asks for the account; the footer does not ask again.
+    error: signInWall ? null : resource.error,
     url: tab === "guidance" ? (data?.guidance?.transcriptURL ?? null) : null,
     // When the estimates are as of, only when it is not today: every footer dates its data so.
     info: [timestampFooterSegment("asof", "as of", data?.generatedAt)].filter((segment) => segment !== null),
     stale: !!data && resource.data?.stale,
   });
-  const signInWall = !data && isCloudSessionRequired(resource.error);
   // Every tab would show the same wall, so the strip waits for data.
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(!symbol || signInWall ? null : {
     tabs: TABS,

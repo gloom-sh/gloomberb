@@ -3,31 +3,15 @@ import { apiClient } from "../../../api-client";
 import { chatController } from "./chat/controller";
 import { requestAuthDialog } from "../../../account/auth-dialog";
 import { requestDeviceSignInDialog } from "../../../account/device-signin-dialog";
+import { accountFailureText } from "../../../account/failure-text";
 import { cloudSyncController } from "../../../sync/controller";
 
 export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
-    id: "auth-login-qr",
-    label: "Log In with QR Code",
-    description: "Sign in by scanning a QR code with the Gloom app",
-    keywords: ["login", "sign in", "qr", "scan", "device", "mobile", "phone", "app", "code"],
-    category: "config",
-    hidden: () => apiClient.isSignedIn(),
-    execute: () => {
-      const opened = requestDeviceSignInDialog({
-        onSignedIn: () => ctx.showPane("chat"),
-      });
-      if (!opened) {
-        ctx.notify({ body: "QR sign-in is not available right now.", type: "error" });
-      }
-    },
-  });
-
-  ctx.registerCommand({
     id: "auth-login",
     label: "Log In",
     description: "Log in to your Gloom account",
-    keywords: ["login", "sign in", "auth", "account"],
+    keywords: ["sign in", "signin", "login", "auth", "account"],
     category: "config",
     hidden: () => apiClient.isSignedIn(),
     execute: () => {
@@ -38,6 +22,23 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       });
       if (!opened) {
         ctx.notify({ body: "Sign-in is not available right now.", type: "error" });
+      }
+    },
+  });
+
+  ctx.registerCommand({
+    id: "auth-login-qr",
+    label: "Log In with QR Code",
+    description: "Sign in by scanning a QR code with the Gloom app",
+    keywords: ["login", "sign in", "signin", "qr", "scan", "device", "mobile", "phone", "app", "code"],
+    category: "config",
+    hidden: () => apiClient.isSignedIn(),
+    execute: () => {
+      const opened = requestDeviceSignInDialog({
+        onSignedIn: () => ctx.showPane("chat"),
+      });
+      if (!opened) {
+        ctx.notify({ body: "QR sign-in is not available right now.", type: "error" });
       }
     },
   });
@@ -72,7 +73,11 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       return !apiClient.isSignedIn() || !user || user.emailVerified;
     },
     execute: async () => {
-      await apiClient.sendVerification();
+      try {
+        await apiClient.sendVerification();
+      } catch (error) {
+        throw new Error(accountFailureText(error, "Couldn't send the email. Try again."), { cause: error });
+      }
       ctx.notify({ body: "Verification email sent.", type: "success" });
     },
   });
@@ -97,7 +102,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
     id: "auth-logout",
     label: "Logout",
     description: "Log out of your Gloom account",
-    keywords: ["logout", "sign out"],
+    keywords: ["logout", "sign out", "signout"],
     category: "config",
     execute: async () => {
       if (!apiClient.isSignedIn()) {

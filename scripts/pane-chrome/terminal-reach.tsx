@@ -9,7 +9,7 @@ import { cacheDir } from "./browser";
 import { checkoutPlugin, pluginLock } from "./plugin-lock";
 import { researchTabOwner } from "./research-tab-owner";
 import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
-import { argument, createReplay, readCatalog, serveWebApp, shardOf, type CatalogEntry } from "./web-app";
+import { argument, createReplay, dealOut, readCatalog, serveWebApp, shardOf, type CatalogEntry } from "./web-app";
 
 /**
  * Every function in the catalog in the terminal, as the UI audit opens it on
@@ -36,7 +36,7 @@ import { argument, createReplay, readCatalog, serveWebApp, shardOf, type Catalog
  *
  * `--list` prints the functions it would open (token, pane, plugin) and stops.
  * `--jobs 3` runs this shard as three processes at once, each an app of its
- * own on a third of the functions.
+ * own on its share of the functions, dealt so that they end together.
  *
  * A view with content out of reach fails the run, unless
  * `src/architecture/ui-tokens-allowlist.json` allows `reach` for the
@@ -57,7 +57,10 @@ const withRegistry = args.includes("--registry");
 const replayDir = resolve(takeOption(args, "--replay") ?? cacheDir("ui-tokens-replay"));
 const replay = createReplay(replayDir, { offline });
 const jobs = Math.max(1, Number(takeOption(args, "--jobs") ?? 1));
-const home = cacheDir(`terminal-reach-home-${shardIndex}of${shardCount}`);
+/** Which of the --jobs of this shard this process is, as `1/5`; none for a sweep in one process. */
+const [job, jobCount] = process.env.TERMINAL_REACH_JOB?.split("/").map(Number) as [number, number] | undefined ?? [0, 1];
+const part = `${shardIndex}of${shardCount}${jobCount > 1 ? `-${job}of${jobCount}` : ""}`;
+const home = cacheDir(`terminal-reach-home-${part}`);
 
 interface SweepEntry extends CatalogEntry {
   /** The registry plugin a function comes from; built-in functions have none. */
@@ -108,7 +111,7 @@ async function report({ results, unopened, pluginRenderWarnings, hiringFailures 
   return !results.length || failing.length || hiringFailures.length || unopened.length ? 1 : 0;
 }
 
-const builtInCatalog: SweepEntry[] = readCatalog(root, cacheDir(`terminal-reach-catalog-${shardIndex}of${shardCount}`));
+const builtInCatalog: SweepEntry[] = readCatalog(root, cacheDir(`terminal-reach-catalog-${part}`));
 const inShard = (entry: SweepEntry) => shardOf(entry.token, shardCount) === shardIndex && (!only || only.includes(entry.token));
 const wantsRegistry = withRegistry && needsAuditRegistry(builtInCatalog, only);
 const pluginsDir = cacheDir("ui-audit-plugins");
@@ -139,27 +142,26 @@ async function registryPluginDirs(): Promise<string[]> {
 }
 
 if (jobs > 1 && !args.includes("--list")) {
-  // A function in shard s of n is in shard s + k*n of n*jobs for one k: a hash mod n*jobs, mod n, is the hash mod n.
   const rest: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
-    if (args[index] === "--shard" || args[index] === "--jobs") index += 1;
-    else if (!/^--(shard|jobs)=/.test(args[index]!)) rest.push(args[index]!);
+    if (args[index] === "--jobs") index += 1;
+    else if (!args[index]!.startsWith("--jobs=")) rest.push(args[index]!);
   }
   // Checked out once, here, rather than by every process at the same time; one clock for all of them.
   if (wantsRegistry) await registryPluginDirs();
   await replay.clock();
   await mkdir(out, { recursive: true });
   if (shardCount === 1) await rm(join(out, "frames"), { recursive: true, force: true });
-  const outcomes = Array.from({ length: jobs }, (_, k) => join(out, `outcome-${shardIndex + k * shardCount}of${shardCount * jobs}.json`));
+  const outcomes = Array.from({ length: jobs }, (_, k) => join(out, `outcome-${part}-${k}.json`));
   const children = outcomes.map((outcome, k) => Bun.spawn(
-    [process.execPath, import.meta.path, ...rest, "--shard", `${shardIndex + k * shardCount}/${shardCount * jobs}`],
-    { stdout: "inherit", stderr: "inherit", env: { ...process.env, TERMINAL_REACH_OUTCOME: outcome, TERMINAL_REACH_REGISTRY_READY: wantsRegistry ? "1" : "" } },
+    [process.execPath, import.meta.path, ...rest],
+    { stdout: "inherit", stderr: "inherit", env: { ...process.env, TERMINAL_REACH_JOB: `${k}/${jobs}`, TERMINAL_REACH_OUTCOME: outcome, TERMINAL_REACH_REGISTRY_READY: wantsRegistry ? "1" : "" } },
   ));
   const codes = await Promise.all(children.map((child) => child.exited));
   const merged: Outcome = { results: [], unopened: [], pluginRenderWarnings: [], hiringFailures: [] };
   for (const [k, outcome] of outcomes.entries()) {
     const file = Bun.file(outcome);
-    if (codes[k] !== 0 || !(await file.exists())) { merged.unopened.push(`shard ${shardIndex + k * shardCount}/${shardCount * jobs} (exited ${codes[k]})`); continue; }
+    if (codes[k] !== 0 || !(await file.exists())) { merged.unopened.push(`process ${k} of ${jobs} (exited ${codes[k]})`); continue; }
     const part: Outcome = await file.json();
     merged.results.push(...part.results);
     merged.unopened.push(...part.unopened);
@@ -254,8 +256,10 @@ const registry = wantsRegistry
   : { loaded: [] as LoadedPlugin[], entries: [] as SweepEntry[] };
 const registryIds = new Set(registry.loaded.map((entry) => entry.plugin.id));
 const available = [...builtInCatalog, ...registry.entries];
-const catalog = available.filter(inShard);
-const checksHiring = shardOf("JOBS", shardCount) === shardIndex && (!only || only.includes("JOBS"));
+const inThisShard = available.filter(inShard);
+const catalog = jobCount > 1 ? dealOut(inThisShard, jobCount, "terminal")[job]! : inThisShard;
+// The last of a shard's processes, which is dealt to last.
+const checksHiring = job === jobCount - 1 && shardOf("JOBS", shardCount) === shardIndex && (!only || only.includes("JOBS"));
 if (args.includes("--list")) {
   for (const entry of catalog) console.log(`${entry.token}\t${entry.paneId}\t${entry.plugin ?? ""}`);
   app.stop();
@@ -502,7 +506,7 @@ async function checkHiringCompany(): Promise<string[]> {
 }
 
 await mkdir(out, { recursive: true });
-const resultsFile = join(out, `results-${shardIndex}of${shardCount}.jsonl`);
+const resultsFile = join(out, `results-${part}.jsonl`);
 await rm(resultsFile, { force: true });
 const results: ViewResult[] = [];
 const availableTokens = new Set<string>([...available.map((entry) => entry.token), ...SHELL_VIEW_IDS]);
@@ -510,7 +514,7 @@ const unopened = (only ?? []).filter((token) => !availableTokens.has(token)).map
 const pluginRenderWarnings: string[] = [];
 const hiringFailures: string[] = [];
 const frameDir = join(out, "frames");
-if (shardCount === 1) await rm(frameDir, { recursive: true, force: true });
+if (shardCount === 1 && jobCount === 1) await rm(frameDir, { recursive: true, force: true });
 await mkdir(frameDir, { recursive: true });
 
 async function saveFrame(token: string, view: string): Promise<void> {

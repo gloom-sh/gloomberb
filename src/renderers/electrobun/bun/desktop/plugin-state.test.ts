@@ -22,8 +22,10 @@ import { BROKER_CAPABILITY_ID, NOTES_FILES_CAPABILITY_ID } from "../../../../cap
 import { registerElectrobunCoreCapabilities } from "../core-capabilities";
 import { activateExternalPlugin, bundleExternalPluginDirectory, resolveExternalPluginDirectory } from "../external-plugins";
 import { readDesktopBootFrame, removeDesktopBootFrame, saveDesktopBootFrame } from "../window/boot-frame";
+import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import {
   handleDesktopPluginStateRequest,
+  isDesktopWorkspaceSwitching,
   loadDesktopPluginState,
   type DesktopCloudSessionState,
 } from "./plugin-state";
@@ -72,14 +74,15 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function startDesktopServices() {
-  const dir = mkdtempSync(join(tmpdir(), "gloom-desktop-auth-"));
+async function startDesktopServices(dir = mkdtempSync(join(tmpdir(), "gloom-desktop-auth-"))) {
   tempDirs.push(dir);
   const config = await initDataDir(dir);
   const services = createAppServices({ config, plugins: getDesktopBackendPlugins(), externalPlugins: [] });
-  cleanups.push(() => services.destroy());
+  let open = true;
+  const quit = () => { if (open) services.destroy(); open = false; };
+  cleanups.push(quit);
   await services.ready;
-  return { config, services };
+  return { config, services, dir, quit };
 }
 
 function makeFakeRpc(): DesktopRpc {
@@ -213,6 +216,24 @@ describe("desktop workspace startup", () => {
 });
 
 describe("desktop plugin state cloud auth sync", () => {
+  test("later launches find the account's workspace open, not still switching", async () => {
+    const first = await startDesktopServices();
+    const { pluginState } = first.services.persistence;
+    const workspace = createAccountWorkspaceStore(pluginState);
+    await workspace.begin(alice.id);
+    expect(isDesktopWorkspaceSwitching(pluginState, alice.id)).toBe(true);
+    await workspace.finish(alice.id, { baseline: {}, memos: {} });
+    expect(isDesktopWorkspaceSwitching(pluginState, alice.id)).toBe(false);
+    first.quit();
+
+    const second = await startDesktopServices(first.dir);
+    const reopened = second.services.persistence.pluginState;
+    expect(isDesktopWorkspaceSwitching(reopened, alice.id)).toBe(false);
+    // Another account, or none, still waits for its own workspace.
+    expect(isDesktopWorkspaceSwitching(reopened, bob.id)).toBe(true);
+    expect(isDesktopWorkspaceSwitching(reopened, null)).toBe(true);
+  });
+
   test("preserves cloud sign-in across new windows and popped-out panes and propagates sign-out", async () => {
     const { config, services } = await startDesktopServices();
     const { backend, rpcs, cloudSessionState } = createStubBackend(config, services);

@@ -41,6 +41,7 @@ import {
   type TreasuryTab,
 } from "./model";
 import { footerDate, timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { dayCell } from "../../../../components/ui/day-cell";
 
 const EMPTY_CASH: CashAccount[] = [];
 const EMPTY_DEBT: DebtDay[] = [];
@@ -151,7 +152,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
     return scaledCell(value, formatBillions(value), colors.textMuted);
   }, [colors.textMuted]);
   const renderDebt = useCallback((row: DebtDay, column: DebtColumn): DataTableCell => {
-    if (column.id === "date") return { text: row.date, value: row.date, color: colors.textMuted };
+    if (column.id === "date") return { ...dayCell(row.date), color: colors.textMuted };
     const value = column.id === "heldByPublic" ? row.heldByPublic
       : column.id === "intragovernmental" ? row.intragovernmental
         : row.total;

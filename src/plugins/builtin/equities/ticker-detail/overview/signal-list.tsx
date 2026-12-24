@@ -1,4 +1,5 @@
 import { Button, Icon } from "../../../../../components";
+import { signedMoveColor } from "../../../../../components/market-board";
 import { t } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useThemeColors } from "../../../../../theme/theme-context";
@@ -64,7 +65,9 @@ function SignalFact({ item, width, sales, pick }: {
     .replace(/^Shares (up|down) ([\d,.]+%) over (\d+) months? to /, (_, move, pct, months) =>
       "Shares " + (move === "up" ? "+" : "−") + pct + " · " + months + "M to ")
     .replace(/ in ([\d.]+) years?$/, " in $1y");
-  const ink = figure.startsWith("+") ? colors.positive : /^[−-]/.test(figure) ? colors.negative : colors.textBright;
+  const sign = figure.startsWith("+") ? 1 : /^[−-]/.test(figure) ? -1 : 0;
+  // A wider spread is worse credit, and the CDS pane colours it so.
+  const ink = sign ? signedMoveColor(sign, card.research?.action?.kind === "cds" ? "up" : "down", colors) : colors.textBright;
   const role = RELATION_WORDS[card.relation];
   const reading = native ? { fontFamily: "var(--gloom-font-reading)", lineHeight: 1.4, minWidth: 0 } : undefined;
   // Reserve the ticker, relationship, figure and comparison before laying out the name.

@@ -3,6 +3,7 @@ import type {
   HkCbbcZoneBucket,
 } from "../../../../api-client/hk-cbbc";
 import { scalarPoint, staticSeries, type DataTableColumn } from "../../../../components";
+import { keepUnfittedTableColumns } from "../../../../components/ui/table-layout";
 import { barSessionDay } from "../../../../market-data/market/period-return";
 import { quoteTradingDay } from "../../../../market-data/quotes/day-range";
 import type { PricePoint, Quote } from "../../../../types/financials";
@@ -213,10 +214,8 @@ export function cbbcZoneColumns(width: number): DataTableColumn[] {
     cols.push({ id: "turnover", label: "Turnover", width: 11, align: "right" });
     cols.push({ id: "issuer", label: "Top Issuer", width: 14, align: "left" });
   }
-  if (width >= 98) {
-    cols.push({ id: "flag", label: "Kill Zone", width: 12, align: "left" });
-  }
-  return cols;
+  // The two heaviest zones stand out in bold and head the pane; an export names them in a column of their own.
+  return keepUnfittedTableColumns(cols, [...cols, { id: "flag", label: "Kill Zone", width: 12, align: "left" }]);
 }
 
 export function cbbcContractColumns(width: number): DataTableColumn[] {

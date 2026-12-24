@@ -26,6 +26,7 @@ import { sanitizeSavedPaneState } from "./pane-state";
 import { stripLegacyNewsSnapshots } from "../../news-pane-snapshots";
 import { isRecord } from "../../../utils/guards";
 import { normalizeWatchlistGroups } from "../../../portfolio/watchlist-groups";
+import { normalizeWatchlistOrder } from "../../../portfolio/watchlist-order";
 import { mergeDuplicateCollections } from "../../../portfolio/duplicate-collections";
 import { readExcludedAccounts } from "../../../brokers/account-choice";
 import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portfolio/cash-balances";
@@ -51,6 +52,12 @@ function sanitizeTheme(value: unknown, fallback: string): string {
     configLog.warn(`Unknown theme "${value}" in config; showing ${DEFAULT_THEME}. gloom config themes lists the ids.`);
   }
   return value;
+}
+
+/** Both looks or none: half a pair could not follow the system. */
+function withSystemThemes(value: unknown): Pick<AppConfig, "systemThemes"> {
+  if (!isRecord(value) || typeof value.dark !== "string" || typeof value.light !== "string") return {};
+  return { systemThemes: { dark: sanitizeTheme(value.dark, DEFAULT_THEME), light: sanitizeTheme(value.light, DEFAULT_THEME) } };
 }
 
 export function normalizeLoadedConfig(
@@ -113,9 +120,11 @@ export function normalizeLoadedConfig(
     ...(candidate.csvDecimal === "comma" ? { csvDecimal: "comma" as const } : {}),
     // Only the right is saved; the left is the default.
     ...(candidate.newestPeriod === "right" ? { newestPeriod: "right" as const } : {}),
+    ...(candidate.rowHeight === "roomy" ? { rowHeight: "roomy" as const } : {}),
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
+    ...withSystemThemes(candidate.systemThemes),
     chartPreferences: sanitizeChartPreferences(candidate.chartPreferences, defaults.chartPreferences),
     valueFlashingEnabled: typeof candidate.valueFlashingEnabled === "boolean" ? candidate.valueFlashingEnabled : defaults.valueFlashingEnabled,
     fontSize: sanitizeFontSize(candidate.fontSize, defaults.fontSize),
@@ -206,6 +215,9 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   // Only the right is saved; the left is the default.
   delete persisted.newestPeriod;
   if (config.newestPeriod === "right") persisted.newestPeriod = "right";
+  if (config.rowHeight !== "roomy") delete persisted.rowHeight;
+  delete persisted.systemThemes;
+  Object.assign(persisted, withSystemThemes(config.systemThemes));
 
   return persisted;
 }
@@ -444,10 +456,11 @@ function sanitizeWatchlistEntries(value: unknown, fallback: Watchlist[]): Watchl
       && typeof (entry as Watchlist).id === "string"
       && typeof (entry as Watchlist).name === "string",
     )
-    .map(({ groups, ...entry }) => {
-      // Malformed groups are dropped, and a list left with none has no `groups` at all.
-      const kept = normalizeWatchlistGroups(groups);
-      return kept ? { ...entry, groups: kept } : entry;
+    .map(({ groups, order, ...entry }) => {
+      // Malformed groups and rows are dropped, and a list left with none has no `groups` or `order` at all.
+      const keptGroups = normalizeWatchlistGroups(groups);
+      const keptOrder = normalizeWatchlistOrder(order);
+      return { ...entry, ...(keptGroups ? { groups: keptGroups } : {}), ...(keptOrder ? { order: keptOrder } : {}) };
     });
 }
 

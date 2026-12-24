@@ -6,7 +6,7 @@ import type { EarningsEvent } from "../../../../../types/data-provider";
 import type { CorporateActionsData } from "../../../../../types/financials";
 import { withResolvedEarnings } from "../../../shared/earnings-calendar";
 import { createTestTicker } from "../../../../../test-support/ticker";
-import { boardReportKind, boardRows, fallbackReport, namedReports, ownershipBySymbol, relativeDays } from "../board-model";
+import { boardReportKind, boardRows, fallbackReport, marketDays, namedReports, ownershipBySymbol, relativeDays } from "../board-model";
 import { buildEventRows } from "../../research/event-model";
 import { historyRows } from "../history-model";
 import { loadBoardReports } from "./board";
@@ -372,4 +372,14 @@ test("elapsed schedules need publication evidence on the board, in history and i
 test("an old event with no release status or figures does not count as a published quarter", () => {
   const data = { ...actions("JD"), earnings: [{ date: "2020-03-10", epsEstimate: 12 }] };
   expect(buildEventRows(data, null, null, "USD")).toMatchObject([{ earningsState: "pending" }]);
+});
+
+test("the market's days reach the following week when a holiday leaves no session in this one", () => {
+  const spans = (day: string) => marketDays(day).map(({ label, from, to }) => [label, from, to]);
+  // Friday 25 December is Christmas: Wednesday's board goes on to the 31st, not to an empty Friday.
+  expect(spans("2026-12-23")).toEqual([
+    ["Today", "2026-12-23", "2026-12-23"], ["Tomorrow", "2026-12-24", "2026-12-24"], ["Next week", "2026-12-25", "2027-01-01"],
+  ]);
+  expect(spans("2026-12-15").at(-1)).toEqual(["Rest of week", "2026-12-17", "2026-12-18"]);
+  expect(spans("2026-12-17").at(-1)).toEqual(["Next week", "2026-12-19", "2026-12-25"]);
 });

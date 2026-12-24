@@ -3,6 +3,7 @@ import { compareSemver, formatVersion, requiredGloomberb } from "../../utils/sem
 import { runsExternalPlugins } from "../current-target";
 import { BUILTIN_EDITORIAL } from "../builtin-editorial";
 import { builtinPluginGroupMembers } from "../ownership";
+import { pluginDirectoryNames } from "../plugin-names";
 import { isOfficialPluginRepo, reviewedPluginPin } from "../reviewed-pins";
 import type { FunctionAccess } from "../../cli/pane-functions/function-help";
 import { PACK_PLUGIN_IDS } from "./packs";
@@ -90,7 +91,7 @@ export interface InstalledPlugin {
 }
 
 /** In list order. */
-export type MarketplaceSection = "featured" | "sponsored" | "installed" | "available" | "research" | "builtin";
+export type MarketplaceSection = "featured" | "installed" | "available" | "research" | "builtin" | "elsewhere";
 
 export interface MarketplaceEntry {
   id: string;
@@ -104,7 +105,7 @@ export interface MarketplaceEntry {
   repo?: string;
   stars: number;
   featured: boolean;
-  /** A sponsor's plugin, as the feed says. Never a built-in. */
+  /** A sponsor's plugin, as the feed says. The placement is the website's: here it is listed once installed, or searched for. */
   sponsored: boolean;
   /** Ships inside Gloomberb; there is nothing to install or remove. */
   bundled: boolean;
@@ -145,15 +146,16 @@ function sectionOf(entry: {
   installed: boolean;
   bundled: boolean;
   featured: boolean;
-  sponsored: boolean;
+  unsupportedHere: boolean;
 }): MarketplaceSection {
   if (entry.bundled) {
     // A pack plugin stays in the section packs reach, featured or not.
     if (PACK_PLUGIN_IDS.includes(entry.id)) return "research";
     return entry.featured ? "featured" : "builtin";
   }
-  if (entry.sponsored) return "sponsored";
-  return entry.installed ? "installed" : "available";
+  if (entry.installed) return "installed";
+  // Last, under a heading that says so: nothing can be done with it here.
+  return entry.unsupportedHere ? "elsewhere" : "available";
 }
 
 /** Featured by the feed, or by this build's own editorial for a built-in it ships. */
@@ -161,11 +163,10 @@ function isFeatured(id: string, bundled: boolean, feedFeatured: boolean | undefi
   return feedFeatured === true || (bundled && BUILTIN_EDITORIAL[id]?.featured === true);
 }
 
-/** Merges the remote catalog with what is actually loaded. */
-/** The folder `gloom install owner/repo` creates, which is the repository name. */
-function repoDirectory(repo: string | undefined): string | null {
+/** The folders `gloom install owner/repo` creates or once created: the repository's name, and the one it had before a rename. */
+function repoDirectories(repo: string | undefined): string[] {
   const name = repo?.split("/")[1]?.replace(/\.git$/, "");
-  return name ? name.toLowerCase() : null;
+  return name ? pluginDirectoryNames(name.toLowerCase()) : [];
 }
 
 /**
@@ -185,6 +186,7 @@ function builtinTagline(local: InstalledPlugin): string {
   return BUILTIN_EDITORIAL[local.id]?.tagline ?? local.description ?? "";
 }
 
+/** Merges the remote catalog with what is actually loaded. */
 export function mergeCatalog(options: {
   registry: readonly RegistryPlugin[];
   /** Remote default-branch heads by plugin folder, from `PluginManager.remoteHeads`. */
@@ -218,10 +220,10 @@ export function mergeCatalog(options: {
   // rather than beside it as a second, unlisted plugin.
   for (const plugin of registry) {
     if (localFor.has(plugin.id)) continue;
-    const directory = repoDirectory(plugin.repo);
-    if (!directory) continue;
+    const directories = repoDirectories(plugin.repo);
+    if (directories.length === 0) continue;
     for (const [id, local] of installedById) {
-      if (local.source === "external" && (local.directory ?? id).toLowerCase() === directory) {
+      if (local.source === "external" && directories.includes((local.directory ?? id).toLowerCase())) {
         localFor.set(plugin.id, local);
         installedById.delete(id);
         break;
@@ -248,6 +250,17 @@ export function mergeCatalog(options: {
       featured: isFeatured(plugin.id, base.bundled, plugin.featured),
       sponsored: !base.bundled && plugin.sponsored === true,
     };
+    // A plugin this renderer loaded is the answer to "does it run here":
+    // the loader already applied the targets the installed code declares,
+    // which may be newer than what the feed says. Part of the build without
+    // a local report, only the feed's targets can say. Anything absent needs
+    // a renderer that loads plugins from outside the build, which the web
+    // app does not, whatever the plugin declares.
+    const unsupportedHere = local
+      ? !!local.unsupportedTarget
+      : plugin.bundled
+        ? !plugin.targets.includes(target)
+        : !runsExternalPlugins(target) || !plugin.targets.includes(target);
     entries.push({
       id: plugin.id,
       name: builtin?.name ?? plugin.name,
@@ -281,18 +294,8 @@ export function mergeCatalog(options: {
       errorCount: local?.errorCount ?? 0,
       lastError: local?.lastError,
       needsRestart: local?.needsRestart === true,
-      // A plugin this renderer loaded is the answer to "does it run here":
-      // the loader already applied the targets the installed code declares,
-      // which may be newer than what the feed says. Part of the build without
-      // a local report, only the feed's targets can say. Anything absent needs
-      // a renderer that loads plugins from outside the build, which the web
-      // app does not, whatever the plugin declares.
-      unsupportedHere: local
-        ? !!local.unsupportedTarget
-        : plugin.bundled
-          ? !plugin.targets.includes(target)
-          : !runsExternalPlugins(target) || !plugin.targets.includes(target),
-      section: sectionOf({ id: plugin.id, ...base, ...flags }),
+      unsupportedHere,
+      section: sectionOf({ id: plugin.id, ...base, ...flags, unsupportedHere }),
     });
   }
 
@@ -333,7 +336,7 @@ export function mergeCatalog(options: {
       lastError: local.lastError,
       needsRestart: local.needsRestart === true,
       unsupportedHere: !!local.unsupportedTarget,
-      section: sectionOf({ id: local.id, ...base, ...flags }),
+      section: sectionOf({ id: local.id, ...base, ...flags, unsupportedHere: !!local.unsupportedTarget }),
     });
   }
 
@@ -463,19 +466,18 @@ export function statusOf(entry: MarketplaceEntry): MarketplaceStatus {
 }
 
 /**
- * Sorted for a sectioned list: Gloom Cloud, sponsors' plugins, installed,
- * available, then the research built-ins in pack order and the other
- * built-ins. Outside the built-ins the curated order: featured, then tier,
- * then stars.
+ * Sorted for a sectioned list: Gloom Cloud, installed, available, the
+ * research built-ins in pack order, the other built-ins, and last what cannot run here. Outside the
+ * built-ins the curated order: featured, then tier, then stars.
  */
 export function sortEntries(entries: readonly MarketplaceEntry[]): MarketplaceEntry[] {
   const SECTION_RANK: Record<MarketplaceSection, number> = {
     featured: 0,
-    sponsored: 1,
-    installed: 2,
-    available: 3,
-    research: 4,
-    builtin: 5,
+    installed: 1,
+    available: 2,
+    research: 3,
+    builtin: 4,
+    elsewhere: 5,
   };
   return [...entries].sort((a, b) => {
     if (a.section !== b.section) return SECTION_RANK[a.section] - SECTION_RANK[b.section];
@@ -501,6 +503,7 @@ export function filterEntries(
     // toggleable built-in is, Gloom Cloud included, unless the built-in
     // filter is off.
     if (entry.bundled && (!entry.toggleable || !options.showBuiltin)) return false;
+    if (entry.sponsored && !entry.installed && !query) return false;
     if (options.category && !entry.categories.includes(options.category)) return false;
     if (!query) return true;
     return [entry.name, entry.id, entry.tagline, entry.description, ...entry.categories]
@@ -522,11 +525,11 @@ export type MarketplaceRow =
 
 export const SECTION_LABELS: Record<MarketplaceSection, string> = {
   featured: "Featured",
-  sponsored: "Sponsored",
   installed: "Installed",
   available: "Available",
   research: "Research and markets",
   builtin: "Built in",
+  elsewhere: "Not available here",
 };
 
 /** Interleaves section headers into an already sorted list. */

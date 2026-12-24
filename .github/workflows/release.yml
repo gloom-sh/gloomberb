@@ -118,6 +118,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/check-built-files.ts catalog-snapshot
 
+      # Each terminal binary under the Gloom name too, the same bytes:
+      # gloom-linux-x64.gz beside gloomberb-linux-x64.gz. Updaters and install
+      # scripts from this release on read gloom-*; earlier ones read
+      # gloomberb-*, so both stay until those have updated.
+      - name: Name the terminal binaries for Gloom as well
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for file in gloomberb-*.gz; do cp "$file" "gloom-${file#gloomberb-}"; done
+
       # install.sh and install.ps1 read each asset's SHA-256 from
       # `<asset>.sha256` beside it, by its download URL (the API's digests are
       # rate limited), and install nothing without it.

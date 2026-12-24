@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthUser } from "../api-client";
 import { t } from "../i18n";
+import { wasUnanswered } from "../utils/network-failure";
 import {
   advanceAccountField,
   classifyAccountError,
@@ -119,7 +120,8 @@ export function useEmailAuthAttempt(options: EmailAuthAttemptOptions): EmailAuth
         optionsRef.current.onSignedIn(user, { mode: attemptedMode, email: trimmedEmail });
       } catch (error) {
         if (attemptRef.current !== attemptId) return;
-        const fellThrough = attemptedMode !== mode;
+        // A login nobody answered says nothing of the password: the same press tries both again.
+        const fellThrough = attemptedMode !== mode && !wasUnanswered(error);
         const failure: AccountSubmitError = fellThrough
           ? { kind: "retry", message: t("This email already has an account, and that password did not match.") }
           : classifyAccountError(error, attemptedMode);

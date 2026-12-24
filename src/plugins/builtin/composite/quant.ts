@@ -1,6 +1,5 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { rendererOnly } from "./shared";
-import { backtestModule } from "../quant/backtest";
 import { quantPluginMeta } from "../builtin-plugin-meta";
 import { correlationModule } from "../quant/correlation";
 import { macroDayModule } from "../quant/macro-day";
@@ -10,6 +9,6 @@ export const quantPlugin = composeBuiltinPlugin({
   ...quantPluginMeta,
   modules: [
     { module: correlationModule, stateId: "market-overview" },
-    ...[backtestModule, seasonalityModule, macroDayModule].map(rendererOnly),
+    ...[seasonalityModule, macroDayModule].map(rendererOnly),
   ],
 });

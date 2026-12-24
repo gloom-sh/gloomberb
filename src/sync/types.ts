@@ -100,6 +100,21 @@ export interface SyncContributor {
   schemaVersion: number;
   /** Which parts of another browser page's baseline this page can adopt. */
   browserBaseline?(local: unknown, shared: unknown): unknown;
+  /**
+   * What a pull that follows a refused push is compared with: `started` is the baseline the sync began with,
+   * `latest` the one the refused attempt's own pull left (`commitApplied`). `started` when absent.
+   */
+  retryBaseline?(started: unknown, latest: unknown): unknown;
+  /**
+   * `payload` without what changes by itself while the app runs, such as when an alert was last checked. Copies
+   * that differ only there hold the same edits, and are written now and then instead of at every change.
+   */
+  edits?(payload: unknown): unknown;
+  /**
+   * The cloud's copy `payload`, already merged here, with what this device may add to it at once and by itself:
+   * for the last write of an app that is closing (`CloudSyncController.flush`).
+   */
+  flush?(payload: unknown, context: Pick<SyncCollectContext, "state" | "baselinePayload">): unknown;
   collect(context: SyncCollectContext): unknown | Promise<unknown>;
   apply?(payload: unknown, context: SyncApplyContext): void | Promise<void>;
   /**
@@ -131,8 +146,11 @@ export interface SyncTransport {
   id: string;
   isAvailable(): boolean;
   pullSnapshot(): Promise<SyncSnapshotResponse>;
-  /** `baseRevision` is the stored revision the snapshot was merged with (0 when there was none). */
-  pushSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null }): Promise<SyncPushResult>;
+  /**
+   * `baseRevision` is the stored revision the snapshot was merged with (0 when there was none). `keepalive` asks
+   * for a request that outlives the page it is sent from.
+   */
+  pushSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null; keepalive?: boolean }): Promise<SyncPushResult>;
 }
 
 /** Another device wrote since this one pulled; its push would have replaced that write. */

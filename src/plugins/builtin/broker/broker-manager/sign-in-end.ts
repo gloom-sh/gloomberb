@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { apiClient } from "../../../../api-client";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
+import { isFlexProfile } from "../../../../brokers/broker-portfolio-sync";
+import { brokerFlexMode } from "../../../../brokers/directory";
 import {
   type BrokerReplacePrompt,
   fetchSignedInBrokerConnection,
@@ -9,6 +11,7 @@ import {
 import { isSignedInBrokerProfile, signedInBrokerId } from "../../../../brokers/signed-in/profile";
 import { tf } from "../../../../i18n";
 import { useAsyncResource } from "../../../../react/async-resource";
+import type { BrokerAdapter } from "../../../../types/broker";
 import type { BrokerInstanceConfig } from "../../../../types/config";
 import { formatDetailDate, formatShortDate } from "../../../../utils/datetime-format";
 import { parseInstant } from "../../../../utils/utc-time";
@@ -20,9 +23,11 @@ export interface SignInEnd {
   soon: boolean;
 }
 
-/** What Gloom says about a profile's sign-in: when it ends, and what the broker asks on the next one. */
+/** What Gloom says about a profile's sign-in: when it ends, whether it has, and what the broker asks on the next one. */
 interface SignInRead {
   end: SignInEnd | null;
+  /** Gloom holds no live sign-in for the broker any more. */
+  ended?: boolean;
   /** Whether the broker will or may ask to replace the Gloom connection it lists when the user signs in again. */
   replacePrompt?: BrokerReplacePrompt | null;
 }
@@ -38,8 +43,25 @@ function signInEndOf(connection: Pick<SignedInBrokerConnection, "expiresAt" | "e
 
 /** What Gloom says about the account's connection to a broker. */
 function signInReadOf(connection: SignedInBrokerConnection): SignInRead {
-  const end = signInEndOf(connection);
-  return "replacePrompt" in connection ? { end, replacePrompt: connection.replacePrompt ?? null } : { end };
+  const read: SignInRead = { end: signInEndOf(connection), ended: connection.status !== "connected" };
+  return "replacePrompt" in connection ? { ...read, replacePrompt: connection.replacePrompt ?? null } : read;
+}
+
+/**
+ * The installed adapter that can keep the profile's account going by Flex statement, once its sign-in
+ * has ended or is about to. Null while the sign-in has time left or Gloom has not said, where nothing
+ * installed offers Flex for that broker, and when a Flex profile for it is on already.
+ */
+export function flexAlternative(
+  profile: BrokerInstanceConfig,
+  read: SignInRead | undefined,
+  profiles: readonly BrokerInstanceConfig[],
+  getBrokerAdapter: (brokerType: string) => BrokerAdapter | null,
+): BrokerAdapter | null {
+  if (!isSignedInBrokerProfile(profile) || profile.enabled === false || !(read?.ended || read?.end?.soon)) return null;
+  const adapter = getBrokerAdapter(signedInBrokerId(profile));
+  if (!adapter || !brokerFlexMode(adapter)) return null;
+  return profiles.some((entry) => entry.brokerType === adapter.id && entry.enabled !== false && isFlexProfile(entry)) ? null : adapter;
 }
 
 /** The profile row's status, in the place of "Connected": "Ends Oct 10". */

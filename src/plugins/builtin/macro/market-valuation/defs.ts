@@ -77,7 +77,7 @@ export interface IndicatorDef {
   label: string;
   /** Fits the summary table's INDICATOR column. */
   shortLabel: string;
-  /** Concise formula/input basis; interpretation lives in docs/valuation-reference.md. */
+  /** Concise formula/input basis. */
   description: string;
   input: IndicatorInput;
   /** Multiplies the raw value: 100 renders a quotient as a percent. */

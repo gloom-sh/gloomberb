@@ -25,7 +25,7 @@ import { parsePaneFunctionArgs, SHOT_SIZE_LIMITS } from "./pane-functions/option
 import { checkCliCommandOptions, foldCommandArgs } from "./command-options";
 import { foldTypedText } from "../utils/typed-text";
 import { CLI_EXIT_CODES } from "./exit-codes";
-import { asUsageError, fail, inferCliErrorOptions, printCliError } from "./errors";
+import { asUsageError, fail, inferCliErrorOptions, printCliError, printCloudOffHint } from "./errors";
 import { cliStyles, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { setReaderClockZone } from "../utils/utc-time";
 import { setCsvDecimal } from "../utils/csv";
@@ -504,6 +504,7 @@ export async function dispatchCli(args: string[], options: DispatchCliOptions = 
       createCliCommandContext(target.ownerId, registry, parsed.options, commandArgs),
     )));
     if (outputPath) await saveFileExport(outputPath, parsed.options, resolved.command.name, replacing);
+    printCloudOffHint(parsed.options);
     return normalizeCliDispatchResult(result);
   } catch (error) {
     takeCliFileExport();

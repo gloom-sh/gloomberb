@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { MenuPopover } from "../../ui/menu";
 import { colors } from "../../../theme/colors";
-import { MENU_Z_INDEX, type PaneMenuEntry } from "./menu";
+import { MENU_BACK_ID, MENU_Z_INDEX, type PaneMenuEntry } from "./menu";
 import { RemoteUiScope } from "../../../remote/semantic-tree";
 import { t } from "../../../i18n";
 import { displayWidth, padTo, truncateToDisplayWidth } from "../../../utils/format";
@@ -15,8 +15,16 @@ export interface ActionMenuState {
   items: PaneMenuEntry[];
   /** Terminal: the most rows the menu may take before it scrolls. */
   maxRows?: number;
+  /** The menu this one is a submenu of, and its entry this one opened from, which its first row goes back to. */
+  parent?: { menu: ActionMenuState; entryId: string };
   /** Desktop: where the menu pops out from, in px (the `...` button or the pointer). */
   anchor?: { x: number; y: number; placement: "bottom-start" | "bottom-end" };
+}
+
+/** The menu after an entry is chosen, and the entry it opens on: its submenu, or the menu it goes back to; null for an entry that acts. */
+export function menuPageAfter(menu: ActionMenuState, entry: PaneMenuEntry): { menu: ActionMenuState; entryId?: string } | null {
+  if (entry.id === MENU_BACK_ID) return menu.parent ?? null;
+  return entry.submenu ? { menu: { ...menu, items: entry.submenu, parent: { menu, entryId: entry.id } } } : null;
 }
 
 /** Under the pane's "..." button, for a menu the keyboard opened. */
@@ -34,11 +42,14 @@ export function ShellActionMenuOverlay({
   menuState,
   hoveredMenuItemId,
   onClose,
+  onChoose,
   onHoverItem,
 }: {
   menuState: ActionMenuState | null;
   hoveredMenuItemId: string | null;
   onClose: () => void;
+  /** An entry was chosen: its page opens, or the menu closes and it runs. */
+  onChoose: (entry: PaneMenuEntry) => void;
   onHoverItem: (itemId: string) => void;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
@@ -55,18 +66,27 @@ export function ShellActionMenuOverlay({
   if (nativePaneChrome) {
     return scoped(
       <MenuPopover
+        // Each page starts its own highlight, and takes the room its own rows need.
+        key={menuState.parent?.entryId ?? "root"}
         open
+        closeOnSelect={false}
         onOpenChange={(open) => { if (!open) onClose(); }}
         anchorPoint={menuState.anchor ?? null}
         placement={menuState.anchor?.placement ?? "bottom-start"}
         label="Pane"
+        initialHighlightedId={hoveredMenuItemId}
         items={menuState.items.map((item) => item.divider
           ? { id: item.id, label: "", kind: "divider" as const }
-          : { id: item.id, label: t(item.label), hint: item.accelerator, checked: item.checked })}
+          : {
+            id: item.id,
+            label: t(item.label),
+            hint: item.accelerator,
+            checked: item.checked,
+            opens: item.id === MENU_BACK_ID ? "parent" as const : item.submenu ? "submenu" as const : undefined,
+          })}
         onSelect={(id) => {
           const item = menuState.items.find((entry) => entry.id === id);
-          onClose();
-          item?.action();
+          if (item) onChoose(item);
         }}
       />,
     );
@@ -136,8 +156,7 @@ export function ShellActionMenuOverlay({
             onMouseDown={(mouseEvent: any) => {
               mouseEvent.stopPropagation();
               mouseEvent.preventDefault();
-              onClose();
-              item.action();
+              onChoose(item);
             }}
             data-gloom-interactive="true"
           >

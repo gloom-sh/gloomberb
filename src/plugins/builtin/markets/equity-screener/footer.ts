@@ -11,7 +11,7 @@ function screenMatchesText(matched: number): string {
  * What the footer says of a screen's result: the matches, and the currency
  * that narrowed them (a screen of every currency says none). The covered
  * universe and the snapshot's time are not here: the first is the same for
- * every screen (see the screener's section of docs/usage.md), the second is
+ * every screen, the second is
  * never more than two hours old and the rows carry live quotes over it.
  */
 export function screenResultInfo(

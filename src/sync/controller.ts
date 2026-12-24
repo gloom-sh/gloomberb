@@ -20,10 +20,12 @@ import {
 import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
+import { settleWithin } from "../utils/async-deadline";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
 import { withExternalConfigChanges, workspaceHost } from "../data/config/store";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
+import { CheckWrites } from "./check-writes";
 import {
   computeManualLotEvidenceDigest,
   computeManualLotLocalInputDigest,
@@ -158,13 +160,23 @@ function resolveClientId(store?: SyncBaselineStore): string {
  * The content of a snapshot as it reads once stored, so one assembled here
  * (with fields left undefined) compares equal to the same one pulled back.
  */
-function snapshotContentSignature(snapshot: SyncSnapshot): string {
+function snapshotContentSignature(snapshot: Pick<SyncSnapshot, "contributors">): string {
   return stableStringify(JSON.parse(JSON.stringify(Object.fromEntries(
     Object.entries(snapshot.contributors).map(([id, contributor]) => [
       id,
       { schemaVersion: contributor.schemaVersion, payload: contributor.payload },
     ]),
   ))));
+}
+
+/** The signature of the edits a copy holds, without what its contributors say changes by itself. */
+function snapshotEditsSignature(snapshot: Pick<SyncSnapshot, "contributors">, registered: RegisteredSyncContributor[]): string {
+  const contributors = { ...snapshot.contributors };
+  for (const { contributor } of registered) {
+    const entry = contributors[contributor.id];
+    if (entry && contributor.edits) contributors[contributor.id] = { ...entry, payload: contributor.edits(entry.payload) };
+  }
+  return snapshotContentSignature({ contributors });
 }
 
 // Shared JSON storage keeps object identity until another page saves.
@@ -219,6 +231,12 @@ export class CloudSyncController {
   private baseline: Record<string, unknown> | null = null;
   private baselineLoaded = false;
   private pulledContributors: SyncSnapshot["contributors"] = {};
+  /** The cloud's copy `pulledContributors` holds, once merged here; null while that is not so. `flush` writes onto it. */
+  private cloudCopy: (PullResult & { session: object | null | undefined }) | null = null;
+  /** The cloud copy whose edits the stored baseline holds. */
+  private baselineSignature: string | null = null;
+  private readonly checkWrites = new CheckWrites(() => this.startSync({ reason: "alert-checks" }));
+  private pushing: Promise<unknown> | null = null;
   private appliedRevision: number | null = null;
   private mergedPulls = 0;
   private manualLotConflict: ManualLotConflict | null = null;
@@ -307,6 +325,8 @@ export class CloudSyncController {
     this.pendingResolution = null;
     this.lastResolutionOutcome = null;
     this.clearManualLotConflict();
+    this.cloudCopy = null;
+    this.checkWrites.stopTimer();
     this.dropEarlyPull();
     this.updateAvailability();
   }
@@ -628,12 +648,59 @@ export class CloudSyncController {
     }).finally(async () => {
       if (this.inFlight !== run) return;
       this.inFlight = null;
+      if (this.status.phase === "error") this.checkWrites.failed();
       if (!this.syncQueued) return;
       this.syncQueued = false;
       await this.requestSync({ reason: "queued-state-change" });
     });
     this.inFlight = run;
     return run;
+  }
+
+  /**
+   * Writes the alert checks and plugin settings the cloud's copy does not have yet, as the app closes or goes into
+   * the background. Nothing is read or waited for first, since only this moment may be left: they go onto the copy
+   * last merged, and the cloud refuses them if another device wrote since. Other unsent edits wait for a sync.
+   */
+  async flush({ timeoutMs = 1_500 }: { timeoutMs?: number } = {}): Promise<void> {
+    await settleWithin(this.writeChecks().catch(logFailure("sync.controller", "Write last alert checks failed")), timeoutMs);
+  }
+
+  private async writeChecks(): Promise<void> {
+    const runtime = this.runtime;
+    const transport = runtime?.getTransport()?.transport;
+    if (!runtime || !transport?.isAvailable() || workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) === false) return;
+    // Sent a moment ago, it holds the same checks: closing only has to wait for it.
+    if (this.pushing) return void await this.pushing.catch(() => {});
+    const copy = this.cloudCopy;
+    if (!copy || copy.session !== runtime.getSessionIdentity?.()) return;
+    const contributors = { ...this.pulledContributors };
+    for (const { contributor } of runtime.getContributors()) {
+      const entry = contributors[contributor.id];
+      if (!entry || !contributor.flush) continue;
+      contributors[contributor.id] = {
+        ...entry,
+        payload: contributor.flush(entry.payload, { state: runtime.getState(), baselinePayload: this.baseline?.[contributor.id] ?? null }),
+      };
+    }
+    const signature = snapshotContentSignature({ contributors });
+    if (signature === copy.signature) return;
+    const startedAt = Date.now();
+    const result = await this.push(transport, this.snapshotOf(runtime, contributors, nowIso()), { baseRevision: copy.revision, keepalive: true });
+    if (this.cloudCopy !== copy) return;
+    this.pulledContributors = contributors;
+    this.cloudCopy = { ...copy, revision: result.revision, signature };
+    this.checkWrites.wrote(startedAt);
+  }
+
+  private async push(transport: SyncTransport, snapshot: SyncSnapshot, options: Parameters<SyncTransport["pushSnapshot"]>[1]) {
+    const pushing = transport.pushSnapshot(snapshot, options);
+    this.pushing = pushing;
+    try {
+      return await pushing;
+    } finally {
+      if (this.pushing === pushing) this.pushing = null;
+    }
   }
 
   private async syncOnce(options: { reason?: string; force?: boolean }, retryStart?: PullStart): Promise<PullStart | void> {
@@ -736,18 +803,33 @@ export class CloudSyncController {
         // The cloud already holds exactly this: pushing it back would only
         // bump the revision under another device's next push.
         this.lastSignature = retry ? null : signature;
+        this.baselineSignature = signature;
         if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
           this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
+        }
+        return;
+      }
+      if (!options.force && !retry && this.checkWrites.mayWait(signature, pulled.signature, () => (
+        snapshotEditsSignature(snapshot, runtime.getContributors())
+          === snapshotEditsSignature({ contributors: this.pulledContributors }, runtime.getContributors())
+      ))) {
+        // Every edit is in the cloud's copy, so it is what the next one compares with, as if this had been pushed.
+        if (this.baselineSignature !== pulled.signature) {
+          this.baselineSignature = pulled.signature;
+          if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
+            this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
+          }
         }
         return;
       }
 
       this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
       const pushCommit = this.captureBaselineCommit(runtime, attempts);
+      const startedAt = Date.now();
       try {
         // The revision this snapshot was merged with. The cloud refuses the
         // write if another device wrote since, instead of losing that write.
-        const result = await transport.pushSnapshot(snapshot, { baseRevision: pulled.revision });
+        const result = await this.push(transport, snapshot, { baseRevision: pulled.revision });
         if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) {
           // The cloud holds this push even though the sync was retired (a sign-out, a cleared runtime). While the
           // history it merged with is still in use and no newer session has superseded it, commit using the inputs
@@ -759,6 +841,10 @@ export class CloudSyncController {
         }
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
+        this.pulledContributors = snapshot.contributors;
+        this.cloudCopy = retry ? null : { revision: result.revision, signature, session: sessionIdentity };
+        this.baselineSignature = signature;
+        this.checkWrites.wrote(startedAt);
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
         this.setStatus({
           phase: saved && !retry ? "synced" : "error",
@@ -808,6 +894,7 @@ export class CloudSyncController {
       // Even if we just pushed this revision, a partial sync must carry
       // forward its exact payload, never the older pull that preceded it.
       this.pulledContributors = response.snapshot?.contributors ?? {};
+      this.cloudCopy = null;
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
         const contributors = runtime.getContributors();
         this.assertSnapshotCompatible(response.snapshot, contributors);
@@ -944,7 +1031,7 @@ export class CloudSyncController {
             attempt,
             snapshot: response.snapshot,
             baselineState: start.state,
-            baselinePayload: comparison?.[entry.contributor.id] ?? null,
+            baselinePayload: this.comparedWith(entry.contributor, comparison),
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: core ? checkPlan
@@ -988,10 +1075,12 @@ export class CloudSyncController {
         lastSyncAt: response.updatedAt ?? this.status.lastSyncAt,
         error: null,
       });
-      return {
+      const copy = {
         revision: response.snapshot ? response.revision : 0,
         signature: response.snapshot ? this.pulledSignature(transport, response.revision, response.snapshot) : null,
       };
+      this.cloudCopy = this.appliedRevision === null ? null : { ...copy, session: sessionIdentity };
+      return copy;
     } catch (error) {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
       if (error instanceof LotInputsChanged) {
@@ -1006,6 +1095,12 @@ export class CloudSyncController {
     } finally {
       if (early && this.earlyPull?.response === early) this.dropEarlyPull();
     }
+  }
+
+  /** What a contributor's part of a pull is compared with: the baseline this sync began with, or on a retry what the contributor makes of it. */
+  private comparedWith({ id, retryBaseline }: SyncContributor, started: Record<string, unknown> | null): unknown {
+    const [before, latest] = [started?.[id] ?? null, this.baseline?.[id] ?? null];
+    return before === latest || !retryBaseline ? before : retryBaseline(before, latest);
   }
 
   /** The early read as this sync's pull when it was made for it, or null to read now. */
@@ -1089,13 +1184,17 @@ export class CloudSyncController {
         payload,
       };
     }
+    return this.snapshotOf(runtime, payloads, createdAt);
+  }
+
+  private snapshotOf(runtime: SyncRuntime, contributors: SyncSnapshot["contributors"], createdAt: string): SyncSnapshot {
     return {
       schemaVersion: SYNC_SNAPSHOT_SCHEMA_VERSION,
       appId: "gloomberb",
-      clientId: this.clientId ??= resolveClientId(attempts.has("core.collections") ? runtime.baselineStore : undefined),
+      clientId: this.clientId ??= resolveClientId("core.collections" in contributors ? runtime.baselineStore : undefined),
       createdAt,
       appVersion: VERSION,
-      contributors: payloads,
+      contributors,
     };
   }
 
@@ -1404,6 +1503,9 @@ export class CloudSyncController {
     }
     this.dropEarlyPull();
     this.lastSignature = null;
+    this.cloudCopy = null;
+    this.baselineSignature = null;
+    this.checkWrites.reset();
     this.cloudSignature = null;
     this.appliedRevision = null;
     this.baseline = null;

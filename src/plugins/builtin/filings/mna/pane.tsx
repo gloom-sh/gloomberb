@@ -326,7 +326,6 @@ function MnaDealsView({ focused, width, height, symbol, autoOpenSingle = false }
   const loader = useCallback(
     (force: boolean) => loadMnaDeals(params, pro, force),
     // The session key reloads a list opened before sign-in or an upgrade.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [paramsKey, pro, session.requestKey],
   );
   const resource = usePaneResource(loader, {

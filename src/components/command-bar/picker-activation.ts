@@ -90,7 +90,7 @@ export function activatePickerSelectionAction({
       // The same confirm as the Brokers pane's, which says when the Gloom account's connection goes too.
       const instance = pluginRegistry.getConfig().brokerInstances.find((entry) => entry.id === option.id);
       if (!instance) return;
-      openInlineConfirm(brokerProfileRemovalConfirm(instance, instance.label, async () => {
+      openInlineConfirm(brokerProfileRemovalConfirm(instance, instance.label, collectionWorkflowActions.brokerRemovalOutcome(instance), async () => {
         await collectionWorkflowActions.disconnectBrokerInstance(option.id);
       }));
       return;

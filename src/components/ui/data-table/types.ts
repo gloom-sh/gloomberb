@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import type { ScrollBoxRenderable } from "../../../ui";
 import type { ColumnConfig } from "../../../types/config";
+import type { PriceTick } from "../tick";
 
 export type DataTableColumn = Pick<
   ColumnConfig,
@@ -62,6 +63,10 @@ export interface DataTableCell {
   /** Keeps cell `color` on selected rows when `selectedTextOverridesCellColor` is set. */
   keepColorWhenSelected?: boolean;
   backgroundColor?: string;
+  /** The listing this cell names (`NVDA`, `7203:TSE`): the desktop and the web show its price and chart when the pointer rests on it. */
+  listing?: string;
+  /** The figure just moved this way: a brief wash in the direction's colour. */
+  tick?: PriceTick;
   attributes?: number;
   onMouseDown?: (event: any) => void;
 }
@@ -83,6 +88,16 @@ export interface DataTableSectionHeader {
     title?: string;
     onPress: () => void;
   };
+}
+
+/** Rows the reader puts in an order of their own (`DataTableProps.rowReorder`), by a drag or the move-row keys. */
+export interface DataTableRowReorder<T> {
+  /** The section a row moves within, whose rows are next to each other; null for a row that stays put (a group's header, a total). */
+  sectionOf: (item: T, index: number) => string | null;
+  /** The row `key` goes right before or after the row `anchor`, both as `getItemKey` names them. */
+  onMove: (key: string, anchor: string, side: "before" | "after") => void;
+  /** Set while the rows follow a column's sort: a move calls this instead, and no row is lifted or moved. */
+  onBlocked?: () => void;
 }
 
 /** Column drag-reorder configuration (`DataTableProps.columnReorder`). */
@@ -155,6 +170,8 @@ export interface DataTableProps<
   onColumnMove?: (columnId: string, toIndex: number) => void;
   /** Internal: leading columns excluded from drag/drop. */
   anchoredColumns?: number;
+  /** Rows move by a drag, and in `DataTableView` by the move-row keys. Without it a press on a row only selects or opens it. */
+  rowReorder?: DataTableRowReorder<T>;
   /**
    * Columns to hide first when narrow (least needed first; string[] entries drop/keep as an atomic
    * group, and overlapping groups merge).
@@ -191,6 +208,8 @@ export interface DataTableProps<
   visibleRangeBuffer?: number;
   onRowMouseDown?: (item: T, index: number, event: any) => boolean | void;
   onRowContextMenu?: (item: T, index: number, event: any) => void;
+  /** The row under the pointer, or null once it leaves; section headers never report. */
+  onRowHover?: (item: T | null, index: number) => void;
   rowContextMenuSurface?: boolean;
   renderCell: (
     item: T,
@@ -226,6 +245,8 @@ export interface DataTableProps<
   emptyStateHint?: string;
   /** Action buttons rendered under `emptyStateTitle` (e.g., Clear search). */
   emptyStateActions?: ReactNode;
+  /** A faint sketch of the filled table (TableExample) under the empty state on the desktop and the web. */
+  emptyStateExample?: ReactNode;
   virtualize?: boolean;
   /** Sizes the table to fit all rows inline without internal scrolling (e.g., shortcut tables). */
   fitRows?: boolean;
@@ -263,6 +284,10 @@ export interface DataTableProps<
   reportEveryRow?: boolean;
   /** Hidden columns rendered via `renderCell` for CSV export and `reportEveryRow` JSON/CSV reports (omitted from text reports). */
   reportColumns?: readonly C[];
+  /**
+   * The row to bring into view. A centered or top row keeps its place when the body changes height, until the reader
+   * scrolls; a new `scrollToIndexVersion` asks again.
+   */
   scrollToIndex?: number | null;
   /** Secondary anchor row above `scrollToIndex` brought into view together if space permits (ignored when centered). */
   scrollToIndexFrom?: number | null;

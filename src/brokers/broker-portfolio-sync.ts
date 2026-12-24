@@ -3,8 +3,9 @@ import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Portfolio, TickerPosition, TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
 import { buildBrokerPortfolioId, getBrokerInstance, isBrokerPortfolioId } from "../utils/broker-instances";
+import { isLocalOnlyPortfolio, localOnlyScope } from "../sync/local-only";
 import { includedBrokerAccounts, isExcludedAccount } from "./account-choice";
-import { isSignedInBrokerProfile } from "./signed-in/profile";
+import { isSignedInBrokerProfile, SIGNED_IN_BROKER_TYPE, signedInBrokerId } from "./signed-in/profile";
 
 /** The broker a profile's portfolios belong to. */
 export function resolvePortfolioBrokerId(instance: BrokerInstanceConfig, adapter?: BrokerAdapter | null): string {
@@ -19,6 +20,11 @@ function getInstanceMode(instance: BrokerInstanceConfig): string {
       : "";
 }
 
+/** A profile that reads the broker's end-of-day Flex statement. */
+export function isFlexProfile(instance: BrokerInstanceConfig): boolean {
+  return getInstanceMode(instance) === "flex";
+}
+
 function findBrokerInstanceMode(config: AppConfig, instanceId: string | undefined): string {
   const instance = config.brokerInstances.find((entry) => entry.id === instanceId);
   return instance ? getInstanceMode(instance) : "";
@@ -26,7 +32,8 @@ function findBrokerInstanceMode(config: AppConfig, instanceId: string | undefine
 
 /**
  * Whether `next` takes the portfolio over: a live Gateway beats anything else, signing in replaces a
- * Flex statement, and a portfolio whose profile is gone goes to whoever syncs it.
+ * Flex statement, and a portfolio whose profile is gone goes to whoever syncs it. A Flex statement
+ * takes one from a sign-in only once that has ended (`handPortfolioTo`).
  */
 function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next: BrokerInstanceConfig): boolean {
   if (current.brokerInstanceId === next.id) return false;
@@ -46,6 +53,59 @@ export function isHeldByOtherSignedInProfile(
   const ownerId = config.portfolios.find((portfolio) => portfolio.id === portfolioId)?.brokerInstanceId;
   const owner = getBrokerInstance(config.brokerInstances, ownerId);
   return !!owner && owner.id !== instance.id && isSignedInBrokerProfile(owner);
+}
+
+/** Whether a broker wrote positions into the portfolio, by any of its profiles or one kind of them. */
+export function hasBrokerPositions(tickers: Iterable<TickerRecord>, portfolioId: string, brokerType?: string): boolean {
+  for (const ticker of tickers) {
+    if (ticker.metadata.positions.some((position) => position.portfolio === portfolioId
+      && (brokerType ? position.broker === brokerType : position.broker !== "manual"))) return true;
+  }
+  return false;
+}
+
+/**
+ * The signed-in profile that holds the portfolio a Flex profile is about to write. A link here to a
+ * sign-in or a Gateway settles it, and so does the id of a pulled one made for a sign-in. Flex linked
+ * here, or named by the id, may have lost it to a sign-in on another device since: its positions tell.
+ */
+export function findSignedInHolder(
+  config: Pick<AppConfig, "portfolios" | "brokerInstances">,
+  tickers: Iterable<TickerRecord>,
+  portfolioId: string,
+): BrokerInstanceConfig | null {
+  const portfolio = config.portfolios.find((entry) => entry.id === portfolioId);
+  if (!portfolio) return null;
+  const linked = getBrokerInstance(config.brokerInstances, portfolio.brokerInstanceId);
+  if (linked && !isFlexProfile(linked)) return isSignedInBrokerProfile(linked) ? linked : null;
+  const maker = portfolio.brokerInstanceId ? null : getBrokerInstance(config.brokerInstances, brokerInstanceIdOfPortfolio(portfolioId));
+  if (maker && isSignedInBrokerProfile(maker)) return maker;
+  if (!hasBrokerPositions(tickers, portfolioId, SIGNED_IN_BROKER_TYPE)) return null;
+  return config.brokerInstances.find((entry) => (
+    isSignedInBrokerProfile(entry) && signedInBrokerId(entry) === portfolio.brokerId
+  )) ?? null;
+}
+
+/** The config with the portfolio held by `instance`, all else about it kept. */
+export function handPortfolioTo(config: AppConfig, portfolioId: string, instance: BrokerInstanceConfig): AppConfig {
+  return {
+    ...config,
+    portfolios: config.portfolios.map((portfolio) => {
+      if (portfolio.id !== portfolioId) return portfolio;
+      const { cloudAccountId: _owner, ...rest } = portfolio;
+      return { ...rest, brokerInstanceId: instance.id };
+    }),
+  };
+}
+
+/**
+ * Whether the portfolio stays where it is once `instance` holds it, in Gloom Cloud or on this device
+ * only: leaving the cloud deletes it on the user's other devices, and joining it uploads it.
+ */
+export function keepsCloudPlace(config: AppConfig, portfolio: Portfolio, instance: BrokerInstanceConfig): boolean {
+  const scope = localOnlyScope(config);
+  return !scope || isLocalOnlyPortfolio(portfolio, scope)
+    === isLocalOnlyPortfolio({ ...portfolio, brokerInstanceId: instance.id }, { ...scope, portfolioIds: new Set() });
 }
 
 /**
@@ -100,26 +160,107 @@ export function withoutExcludedAccountPortfolios<T extends Pick<AppConfig, "port
 }
 
 /**
- * Who keeps a portfolio when the profile holding it is removed: another enabled profile of the same
- * broker that syncs the same account.
+ * Where a portfolio ends up if `holder` keeps it once `removed` is gone, when that is not where it is now:
+ * on this device only, which deletes it on the user's others, or in Gloom Cloud, which uploads it.
  */
-export function findPortfolioHeir(
-  config: AppConfig,
+export function placeChangeOnRemoval(
+  config: Pick<AppConfig, "brokerInstances">,
+  portfolio: Portfolio,
+  removed: BrokerInstanceConfig,
+  holder: BrokerInstanceConfig,
+): "device" | "cloud" | null {
+  const isLocalOnly = (brokerInstances: BrokerInstanceConfig[], entry: Portfolio) => (
+    localOnlyScope({ brokerInstances, portfolios: [entry] })?.portfolioIds.has(entry.id) ?? false
+  );
+  const before = isLocalOnly(config.brokerInstances, portfolio);
+  const after = isLocalOnly(config.brokerInstances.filter((entry) => entry.id !== removed.id), { ...portfolio, brokerInstanceId: holder.id });
+  return before === after ? null : after ? "device" : "cloud";
+}
+
+/**
+ * Who keeps a portfolio when the profile holding it is removed: another enabled profile of the same
+ * broker that syncs the same account, one that leaves it where it is kept before one that does not.
+ */
+function findPortfolioHeir(
+  { config, tickers, brokerAccounts }: BrokerRemovalState,
   removed: BrokerInstanceConfig,
   portfolio: Portfolio,
-  brokers: ReadonlyMap<string, BrokerAdapter>,
-  syncsAccount: (instance: BrokerInstanceConfig, accountId: string) => boolean,
+  accountId: string | undefined,
+  brokers: BrokerAdapters,
 ): BrokerInstanceConfig | null {
-  const accountId = portfolio.brokerAccountId;
   if (!accountId) return null;
   const brokerId = portfolio.brokerId ?? resolvePortfolioBrokerId(removed, brokers.get(removed.brokerType));
-  return config.brokerInstances.find((candidate) =>
+  const syncsAccount = (candidate: BrokerInstanceConfig) =>
+    (brokerAccounts[candidate.id] ?? []).some((account) => account.accountId === accountId)
+    || [...tickers.values()].some((ticker) => ticker.metadata.positions.some((position) =>
+      position.brokerInstanceId === candidate.id && position.brokerAccountId === accountId));
+  const candidates = config.brokerInstances.filter((candidate) =>
     candidate.id !== removed.id
     && candidate.enabled !== false
     && (isSignedInBrokerProfile(removed) || isSignedInBrokerProfile(candidate))
     && resolvePortfolioBrokerId(candidate, brokers.get(candidate.brokerType)) === brokerId
-    && syncsAccount(candidate, accountId)
-  ) ?? null;
+    && syncsAccount(candidate)
+  );
+  return candidates.find((candidate) => !placeChangeOnRemoval(config, portfolio, removed, candidate)) ?? candidates[0] ?? null;
+}
+
+/** A position its profile left behind, as another device's sync of it reads: no profile, account or contract of its own. */
+export function withoutBrokerIdentity(position: TickerPosition): TickerPosition {
+  const { brokerInstanceId: _profile, brokerAccountId: _account, brokerContractId: _contract, brokerContractIdentity: _identity, ...rest } = position;
+  return rest;
+}
+
+/** The adapters by broker type, from the registry or a pane's own lookup. */
+interface BrokerAdapters {
+  get(brokerType: string): BrokerAdapter | null | undefined;
+}
+
+interface BrokerRemovalState {
+  config: AppConfig;
+  tickers: ReadonlyMap<string, TickerRecord>;
+  brokerAccounts: Readonly<Record<string, readonly BrokerAccount[]>>;
+}
+
+/** A portfolio that outlasts a removed profile, as `holder` keeps it. */
+interface KeptBrokerPortfolio {
+  portfolio: Portfolio;
+  holder: BrokerInstanceConfig;
+  placeChange: ReturnType<typeof placeChangeOnRemoval>;
+}
+
+export interface BrokerRemovalOutcome {
+  kept: KeptBrokerPortfolio[];
+  gone: Portfolio[];
+}
+
+/**
+ * What removing a profile does to the portfolios it holds: which another profile keeps, and which go with it.
+ * One whose place in Gloom Cloud or on this device changes is kept too. Refusing would protect nothing: the
+ * other profile syncs the account into a portfolio of its own, in its own place, and this one would be lost.
+ */
+export function brokerRemovalOutcome(
+  state: BrokerRemovalState,
+  removed: BrokerInstanceConfig,
+  brokers: BrokerAdapters,
+): BrokerRemovalOutcome {
+  const { config, tickers } = state;
+  const kept: KeptBrokerPortfolio[] = [];
+  const gone: Portfolio[] = [];
+  for (const portfolio of config.portfolios) {
+    const own = portfolio.brokerInstanceId === removed.id;
+    const held = own || findSignedInHolder(config, tickers.values(), portfolio.id)?.id === removed.id;
+    const makerId = brokerInstanceIdOfPortfolio(portfolio.id);
+    const accountId = portfolio.brokerAccountId ?? (makerId ? accountIdInPortfolioId(portfolio.id, makerId) : undefined);
+    const holder = (own ? null : getBrokerInstance(config.brokerInstances, portfolio.brokerInstanceId))
+      ?? (held ? findPortfolioHeir(state, removed, portfolio, accountId, brokers) : null);
+    if (!holder) {
+      if (own) gone.push(portfolio);
+      continue;
+    }
+    const placeChange = placeChangeOnRemoval(config, portfolio, removed, holder);
+    if (held || placeChange) kept.push({ portfolio: { ...portfolio, brokerInstanceId: holder.id, brokerAccountId: accountId }, holder, placeChange });
+  }
+  return { kept, gone };
 }
 
 function updateBrokerPortfolioSource(
@@ -200,18 +341,35 @@ export function ensureBrokerPortfolio(
   };
 }
 
+/**
+ * The portfolio of the account, whichever profile it was made for. One pulled from another device
+ * carries no account number: its id names it.
+ */
 export function findReusableBrokerPortfolioId(
   config: AppConfig,
   instance: BrokerInstanceConfig,
   accountId: string | undefined,
   brokerId = instance.brokerType,
 ): string {
-  if (!accountId) return buildBrokerPortfolioId(instance.id, accountId);
-  const existing = config.portfolios.find((portfolio) =>
-    portfolio.brokerId === brokerId
-    && portfolio.brokerAccountId === accountId
-  );
-  return existing?.id ?? buildBrokerPortfolioId(instance.id, accountId);
+  const ownId = buildBrokerPortfolioId(instance.id, accountId);
+  if (!accountId) return ownId;
+  const candidates = config.portfolios.filter((portfolio) => portfolio.brokerId === brokerId);
+  const linked = candidates.find((portfolio) => portfolio.brokerAccountId === accountId);
+  if (linked) return linked.id;
+  if (candidates.some((portfolio) => portfolio.id === ownId)) return ownId;
+  return candidates.find((portfolio) => !portfolio.brokerInstanceId && !portfolio.brokerAccountId
+    && canReusePulledPortfolio(config, portfolio, accountId, instance))?.id ?? ownId;
+}
+
+function canReusePulledPortfolio(config: AppConfig, portfolio: Portfolio, accountId: string, instance: BrokerInstanceConfig): boolean {
+  const makerId = brokerInstanceIdOfPortfolio(portfolio.id);
+  if (!makerId || accountIdInPortfolioId(portfolio.id, makerId) !== accountId) return false;
+  const maker = getBrokerInstance(config.brokerInstances, makerId);
+  // Whether Flex may write it is settled when it syncs; a second portfolio of the account never helps.
+  if (maker && isSignedInBrokerProfile(maker) && isFlexProfile(instance)) return true;
+  // A live Gateway on another device keeps its own.
+  if (maker && getInstanceMode(maker) === "gateway" && getInstanceMode(instance) !== "gateway") return false;
+  return keepsCloudPlace(config, portfolio, instance);
 }
 
 export function removeStaleBrokerPortfolios(
@@ -320,7 +478,10 @@ export function clearLeftoverBrokerHoldings(ticker: TickerRecord, known: KnownBr
 }
 
 function inferBrokerAccountId(position: TickerPosition, portfolioId: string, instanceId: string): string | undefined {
-  if (position.brokerAccountId) return position.brokerAccountId;
+  return position.brokerAccountId || accountIdInPortfolioId(portfolioId, instanceId);
+}
+
+function accountIdInPortfolioId(portfolioId: string, instanceId: string): string | undefined {
   const prefix = `broker:${instanceId}:`;
   if (!portfolioId.startsWith(prefix)) return undefined;
   const accountId = portfolioId.slice(prefix.length).trim();

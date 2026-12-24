@@ -1,12 +1,11 @@
 import { creditScreenshotEvidence } from "../../plugins/builtin/credit/credit-documents/evidence";
-import { attentionScreenshotEvidence } from "../../plugins/builtin/alt-data/attention/evidence";
 import { catalystsScreenshotEvidence, litigationScreenshotEvidence } from "../../plugins/builtin/filings/catalysts/evidence";
 import { companyKpisScreenshotEvidence, companyGuidanceScreenshotEvidence } from "../../plugins/builtin/equities/company-kpis/screenshot-evidence";
 import { exposureScreenshotEvidence } from "../../plugins/builtin/alt-data/exposure/evidence";
 import { supplyScreenshotEvidence } from "../../plugins/builtin/alt-data/supply-chain/evidence";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import type { TickerFinancials } from "../../types/financials";
-import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult } from "../desktop-pane-shot";
+import type { DesktopPaneShotPayload } from "../desktop-pane-shot";
 import type { MarketContext } from "../types";
 import type { LoadedHeadlessPaneModel } from "./headless";
 import type { ResolvedPaneFunction } from "./resolver";
@@ -16,6 +15,7 @@ import { realizedVolScreenshotEvidence } from "../../plugins/builtin/derivatives
 import { volSurfaceScreenshotEvidence } from "../../plugins/builtin/derivatives/vol-surface/evidence";
 import { volatilityScreenshotEvidence } from "../../plugins/builtin/macro/volatility/evidence";
 import { marketHeatmapScreenshotEvidence } from "../../plugins/builtin/markets/market-heatmap/evidence";
+import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 /** The envelope every pane's rendered chart-data evidence carries. */
 export interface PaneScreenshotEvidence {
@@ -78,7 +78,6 @@ const PANE_SCREENSHOT_EVIDENCE: readonly PaneScreenshotEvidenceHook[] = [
   exposureScreenshotEvidence,
   supplyScreenshotEvidence,
   creditScreenshotEvidence,
-  attentionScreenshotEvidence,
   catalystsScreenshotEvidence,
   litigationScreenshotEvidence,
   companyKpisScreenshotEvidence,

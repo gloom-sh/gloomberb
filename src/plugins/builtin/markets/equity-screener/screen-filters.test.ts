@@ -187,14 +187,14 @@ test("Chinese screen pickers keep English search terms, API values and raw repor
     expect(screenText("min")).toBe("最小值");
     expect(screenText("max")).toBe("最大值");
 
-    // All 141 screener fields stay searchable in English and Chinese while keeping canonical field IDs.
+    // All 139 screener fields stay searchable in English and Chinese while keeping canonical field IDs.
     const allFields: ScreenFieldDefinition[] = [
       ...NUMERIC_FIELDS.map((id): ScreenFieldDefinition => ({ id, label: screenLabel(id), kind: "number", unit: "", description: "", operators: ["gte"] })),
       ...CATEGORY_FIELDS.map((id): ScreenFieldDefinition => ({ id, label: screenLabel(id), kind: "category", unit: "", description: "", operators: ["in"] })),
     ];
-    expect(allFields).toHaveLength(141);
+    expect(allFields).toHaveLength(139);
     const grouped = groupedFieldOptions(allFields);
-    expect(grouped).toHaveLength(141);
+    expect(grouped).toHaveLength(139);
     expect(new Set(grouped.map((option) => option.value))).toEqual(new Set(allFields.map((entry) => entry.id)));
     for (const option of grouped) {
       const english = screenLabel(option.value);

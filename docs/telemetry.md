@@ -1,50 +1,52 @@
 # Crash reports and usage counts
 
-[Back to README](../README.md) · [User guide](usage.md)
+[Back to README](../README.md)
 
-Gloom sends crash reports and anonymous usage counts unless you turn them off. There are no third-party analytics SDKs in the client. Run `Crash Reports` or `Usage Counts` from the command bar, or turn both off from the CLI:
+Gloom sends crash reports and usage counts unless you turn them off. The app contains no third-party analytics.
 
-```bash
-gloom config set telemetry.crashReports false
-gloom config set telemetry.usage false
-```
+## Turn them off
 
-Environment and browser opt-outs:
+| To stop | Do |
+|---|---|
+| Crash reports | **Crash Reports** in the command bar, or `gloom config set telemetry.crashReports false` |
+| Usage counts | **Usage Counts** in the command bar, or `gloom config set telemetry.usage false` |
+| Both, everywhere | Set `DO_NOT_TRACK=1` or `GLOOMBERB_NO_TELEMETRY=1` |
+| Both, in the browser | Turn on Do Not Track or Global Privacy Control |
+| Everything sent to Gloom Cloud | `gloom plugin disable gloomberb-cloud` |
 
-- `GLOOMBERB_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns all telemetry off (crash reports, function counts, milestones, command-bar search logging, and first-run install experiments).
-- The browser app also respects Do Not Track and Global Privacy Control.
-- To turn off Gloom Cloud traffic altogether (market data, sync, sign-in, and upgrade prompts), run `gloom plugin disable gloomberb-cloud`.
+The last one also stops market data, sync and sign-in. Update checks (`api.github.com`) and the plugin directory (`plugins.gloom.sh`) still work, since they are not part of Gloom Cloud.
 
-## What is never sent
+## Never sent
 
-Neither crash reports nor usage counts include tickers you research, command arguments, portfolios, watchlists, positions, broker credentials, layouts, or settings. Signed-out users never send command-bar search text. Crash reports and function counts carry a random install id stored locally in `install-id` inside your data folder (`~/.gloomberb`, or browser local storage).
+No report includes your portfolios, watchlists, positions, layouts, settings, broker credentials or the tickers you research. There is one exception: when you are signed in, a finished command bar search is sent as you typed it, so it can contain a ticker.
+
+Reports carry a random install id, kept in `install-id` in your data folder or in the browser's storage.
 
 ## Crash reports
 
-### Errors
-- Uncaught errors, render crashes, and plugin load failures go to `api.gloom.sh`, which forwards them to error tracking.
-- Payload: error type, message, stack trace (home directory masked as `~`), app version, OS, surface (`terminal`, `desktop`, `web`), and failing plugin id if applicable. Tied to your account only when signed in.
-- Bundled web plugin load reports include the browser family and major version, OS family, and any download retry key, not the full user agent. The browser does not report failed downloads from clients that identify themselves as automated; it still retries the download and reports plugin execution errors.
-- A failed plugin download is reported only once someone uses the page (a key, click, touch or scroll) or it has stayed in view for 10 seconds, and the report says which (`use=input` or `use=visible`). A page closed sooner, as crawlers close the pages they render, sends nothing.
+They go to `api.gloom.sh`, which passes them to error tracking.
 
-### Failed updates
-- Failed binary or desktop updates send a fixed reason code (such as `offline` or `interrupted`), the failing step, installed and target versions, release channel, platform/arch, and install method (at most once a day per app version).
+| Report | Contains |
+|---|---|
+| **Error:** a crash or a plugin that fails to load | Error type, message and stack trace with your home folder replaced by `~`, app version, system, terminal/desktop/web, and the plugin's id. Linked to your account only when you are signed in. |
+| **Failed update,** at most once a day per version | A fixed reason such as `offline`, the step that failed, both versions, release channel, system and install method |
+| **Freeze** of a second or more, at most once a day per version | How long, which process, the last measured step, how long the app had been running, app version, system, and rough processor load |
 
-### Freezes
-- Freezes are logged locally to `stall-log.txt` (never uploaded verbatim).
-- Freezes of 1 second or more send a bucketed summary at most once per day per version: duration bucket, process name, last measured step name, uptime bucket, app version, platform/arch, and coarse CPU/Windows counter buckets where supported.
+Freezes are also logged to `stall-log.txt` on your computer. That file is never uploaded.
+
+In the browser, a plugin that fails to load also reports the browser's name and major version, and whether the page was in use. A page closed within ten seconds without a click or a key sends nothing.
 
 ## Usage counts
 
-All items below share the single `telemetry.usage` off switch (and `DO_NOT_TRACK=1` / `GLOOMBERB_NO_TELEMETRY=1`).
+One switch, `telemetry.usage`, covers all of these.
 
-### Functions
-- Counts how often each function opens and which functions are open on launch.
-- Sends each function mnemonic (such as `DES` or `GP`) with counts, surface, app version, and OS every 15 minutes and on exit.
-- Third-party (non-official) plugin functions are anonymized as `plugin`.
-- Counts are never tied to your account.
+| What | Sent | Linked to |
+|---|---|---|
+| **Functions opened** | Each code, such as `DES`, with how often it was opened, app version and system. Every 15 minutes and on exit. Functions from unofficial plugins are sent as `plugin`. | Install id, never your account |
+| **Account form** | That the sign-up or log-in form was shown, sent or refused, or that browser sign-in was opened. Never what you type. | Install id, or a visitor id in the browser |
+| **Command bar searches** (signed in only) | Finished searches: the text, the suggestions and the row you chose. Never single keystrokes. | Your account, and deleted with it |
+| **Milestones** (signed in, or any visit to the browser app) | Broad steps once a session, such as "workspace opened", the research tab, setup choices, or which upgrade button was used. Never tickers or content. | Your account, or a visitor id |
+| **How you arrived** (browser app, or a desktop app opened from a gloom.sh link) | The first page you opened, the site that sent you and any campaign name in the link, sent with the milestones. Kept for 30 days. | Your account, or a visitor id |
+| **First-run experiments** | Asks which version of the setup screens to show | Install id |
 
-### Also covered by `telemetry.usage`
-- **Command bar searches (signed-in only):** finished searches (text, suggestions, chosen row; never keystrokes) are saved with your account to improve search and deleted with your account. Never sent when signed out.
-- **Product milestones (signed-in, or web/desktop sessions with an attribution id):** sent at most once per session for coarse product events (workspace opened, ticker-research tab id, onboarding desk picks, sign-in/upgrade placement id; never prompt copy, tickers, or workspace contents). Third-party tab ids are anonymized as `plugin`.
-- **First-run install experiments:** on first run, asks `api.gloom.sh` which onboarding variant to show by install id (never tied to an account). With `telemetry.usage` off, `DO_NOT_TRACK=1`, or `GLOOMBERB_NO_TELEMETRY=1`, defaults apply and nothing is sent.
+The visitor id is random too. The browser app makes one, and a gloom.sh link can pass it to the desktop app. The terminal app never has one.
