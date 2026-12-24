@@ -35,6 +35,30 @@ import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { MISSING_VALUE } from "../utils/format";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
+import { moveWatchlistSymbols, withoutStaleWatchlistSymbols } from "./watchlist-groups";
+import { normalizeWatchlistOrder, placeWatchlistRows, setWatchlistOrder } from "./watchlist-order";
+
+test("a watchlist's order keeps keys as they are, moves one row at a time and follows renames and tickers that left", () => {
+  expect(normalizeWatchlistOrder([" NVDA ", 4, "", "RSP/SPY", null, "NVDA", "AAPL"])).toEqual(["NVDA", "RSP/SPY", "AAPL"]);
+  expect([normalizeWatchlistOrder([]), normalizeWatchlistOrder("AAPL"), normalizeWatchlistOrder([" "])]).toEqual([undefined, undefined, undefined]);
+
+  const base = createDefaultConfig("/tmp/gloomberb-order");
+  const listId = base.watchlists[0]!.id;
+  const rows = ["TSLA", "AAPL", "MSFT", "GARAN.IS"].map((symbol) => createTestTicker(symbol, symbol, { watchlists: [listId] }));
+  const orderOf = (config: typeof base) => config.watchlists[0]!.order;
+  // The first move writes every row's place down; one that changes nothing leaves the list alphabetical.
+  expect(placeWatchlistRows(base, listId, rows, ["AAPL"], { anchor: "GARAN.IS", side: "before" })).toBe(base);
+  const first = placeWatchlistRows(base, listId, rows, ["TSLA"], { anchor: "GARAN.IS", side: "before" });
+  expect(orderOf(first)).toEqual(["AAPL", "TSLA", "GARAN.IS", "MSFT"]);
+  // A key with no loaded row (a pair, a ticker a pull has not written yet) keeps its place among the others.
+  const pair = setWatchlistOrder(first, listId, ["AAPL", "RSP/SPY", "TSLA", "GARAN.IS", "MSFT"]);
+  expect(orderOf(placeWatchlistRows(pair, listId, rows, ["MSFT", "TSLA"], "first"))).toEqual(["MSFT", "TSLA", "AAPL", "RSP/SPY", "GARAN.IS"]);
+
+  expect(orderOf(moveWatchlistSymbols(pair, new Map([["GARAN.IS", "GARAN:BIST"]])))).toEqual(["AAPL", "RSP/SPY", "TSLA", "GARAN:BIST", "MSFT"]);
+  const left = rows.map((row) => (row.metadata.ticker === "TSLA" ? createTestTicker("TSLA") : row));
+  expect(orderOf(withoutStaleWatchlistSymbols(pair, left))).toEqual(["AAPL", "RSP/SPY", "GARAN.IS", "MSFT"]);
+  expect(setWatchlistOrder(pair, listId, null).watchlists).toEqual(base.watchlists);
+});
 
 const makeTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
 

@@ -5,11 +5,12 @@ import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
 import { isRecord, recordOrNull } from "../utils/guards";
-import type { SyncAttempt, SyncContributor } from "./types";
+import type { SyncAttempt, SyncContributor, SyncSnapshot } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
+import { collectWatchlistOrders, WATCHLIST_ORDERS } from "./sanitize";
 import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
 import {
   collectLayoutPayload,
@@ -34,7 +35,7 @@ const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) =>
 );
 
 // Merged one by one: a pull of them is merged for good once it is on disk, like the plugin settings.
-const LISTS = ["watchlists", "portfolios"];
+const LISTS = ["watchlists", "portfolios", WATCHLIST_ORDERS];
 const listsOf = (payload: Record<string, unknown>) => withFieldsFrom({}, payload, LISTS.filter((key) => Array.isArray(payload[key])));
 const bringsEntry = (pulled: unknown, synced: unknown) => (
   Array.isArray(pulled) && Array.isArray(synced) && [...idsOf(pulled)].some((id) => !idsOf(synced).has(id))
@@ -53,6 +54,22 @@ async function saveForSync(config: AppConfig, attempt?: SyncAttempt): Promise<bo
     attempt.retry = { message: "Config changes could not be saved. Sync will retry." };
     return false;
   }
+}
+
+/**
+ * The lists' row orders again, on their own. A build before orders writes its settings without them, but carries a
+ * contributor it does not know as it pulled it, so the last order or reset any device sent outlives that build's push.
+ */
+export const watchlistOrdersSyncContributor: SyncContributor = {
+  id: "core.watchlist-orders",
+  schemaVersion: 1,
+  collect: async ({ state }) => ({ [WATCHLIST_ORDERS]: collectWatchlistOrders(state.config.watchlists) }),
+};
+
+/** A pulled config with the row orders an older build left out of it, where the snapshot still carries them. */
+function withCarriedOrders(payload: unknown, snapshot: SyncSnapshot | undefined): unknown {
+  const carried = snapshot?.contributors[watchlistOrdersSyncContributor.id]?.payload;
+  return isRecord(payload) && isRecord(carried) ? { ...withFieldsFrom({}, carried, [WATCHLIST_ORDERS]), ...payload } : payload;
 }
 
 export const coreConfigSyncContributor: SyncContributor = {
@@ -106,6 +123,7 @@ export const coreConfigSyncContributor: SyncContributor = {
   apply: async (payload, {
     attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo,
   }) => {
+    payload = withCarriedOrders(payload, snapshot);
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
     // Only a device that never synced asks which of its lists hold something.
@@ -240,7 +258,8 @@ export const coreConfigSyncContributor: SyncContributor = {
         const merged = withPulledPluginConfig(syncedPayload, payload);
         if (merged !== syncedPayload || !valuesEqual(lists, withFieldsFrom({}, syncedPayload, Object.keys(lists)))) commitApplied?.({ ...merged, ...lists });
       }
-      if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(listsOf(payload), listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();
+      const sent = { [WATCHLIST_ORDERS]: [], ...listsOf(payload) };
+      if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(sent, listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();
     }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },

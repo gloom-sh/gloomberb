@@ -22,6 +22,7 @@ import {
   __syncContributorInternalsForTests,
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
+  watchlistOrdersSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
 import { createLandingViewKeeper, noteSyncDispatch, subscribeWorkspaceSwapped } from "../app/runtime/landing-view";
@@ -35,6 +36,7 @@ import type { EventAlertRule } from "../plugins/builtin/app/alerts/events";
 import { AppPersistence } from "../data/app-persistence";
 import { createTempDbPath, removeTempDbFiles } from "../test-support/temp-db";
 import { lotFingerprint, mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
+import { setWatchlistOrder } from "../portfolio/watchlist-order";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { baselineNativeLotsFromPayload, collectionsBaselineDigest } from "./ticker-merge";
 import { sanitizeTickerMetadata } from "./ticker-payload";
@@ -1456,6 +1458,7 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
   const device = {
     online: true,
     contributor: coreConfigSyncContributor,
+    moreContributors: [] as SyncContributor[],
     phase: () => controller!.getStatus().phase,
     history: () => ({ baseline: baseline?.["core.config"], memo: memos?.["core.config"] }),
     restartFromDisk: () => {
@@ -1489,7 +1492,7 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
       controller = startController({
         transport: cloud.transport(device),
         tickerRepository: repository,
-        contributors: repository ? [device.contributor, coreCollectionsSyncContributor] : [device.contributor],
+        contributors: [device.contributor, ...repository ? [coreCollectionsSyncContributor] : [], ...device.moreContributors],
         getState: () => state,
         dispatch: (action) => {
           device.onSyncDispatch?.(action);
@@ -1762,6 +1765,81 @@ function legacyConfigContributor(): SyncContributor {
     },
   };
 }
+
+/** v0.21.7's `core.config`: it neither reads nor sends the rows' order of a watchlist. */
+function contributorWithoutOrders(): SyncContributor {
+  const without = (payload: unknown) => {
+    const { watchlistOrders: _orders, ...rest } = payload as Record<string, unknown>;
+    return rest;
+  };
+  return {
+    ...coreConfigSyncContributor,
+    collect: async (context) => without(await coreConfigSyncContributor.collect(context)),
+    apply: (payload, context) => coreConfigSyncContributor.apply!(without(payload), { ...context, snapshot: undefined }),
+  };
+}
+
+test("a watchlist's row order outlives an older app's pushes, a reset reaches a device that was away, and of two orders one wins whole", async () => {
+  const cloud = createSharedCloud();
+  const stores: AppPersistence[] = [];
+  const device = (name: string) => {
+    const persistence = new AppPersistence(":memory:");
+    stores.push(persistence);
+    return createDevice(cloud, name, { repository: new TickerRepository(persistence.tickers) });
+  };
+  const [desk, laptop, old] = [device("desk"), device("laptop"), device("old")];
+  for (const current of [desk, laptop]) current.moreContributors = [watchlistOrdersSyncContributor];
+  old.contributor = contributorWithoutOrders();
+  for (const entry of [desk, laptop, old]) entry.restart();
+  const listId = desk.state.config.watchlists[0]!.id;
+  const add = (entry: Device, symbol: string) => entry.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { watchlists: [listId] }) });
+  const arrange = (entry: Device, order: string[] | null) => entry.dispatch({ type: "SET_CONFIG", config: setWatchlistOrder(entry.state.config, listId, order) });
+  const rename = (entry: Device, name: string) => entry.dispatch({ type: "SET_CONFIG", config: {
+    ...entry.state.config, watchlists: entry.state.config.watchlists.map((list) => ({ ...list, name })),
+  } });
+  const seen = (entry: Device) => {
+    const { name, order } = entry.state.config.watchlists[0]!;
+    return { name, order, members: [...entry.state.tickers.values()].filter((row) => row.metadata.watchlists.includes(listId)).map((row) => row.metadata.ticker).sort() };
+  };
+  const poll = async (...devices: Device[]) => { for (const entry of devices) await entry.sync("poll"); };
+  try {
+    for (const symbol of ["AAPL", "MSFT", "NVDA"]) add(desk, symbol);
+    await poll(desk, laptop, old);
+    arrange(desk, ["NVDA", "AAPL", "MSFT"]);
+    await poll(desk, old, laptop, desk);
+    const settled = cloud.revision();
+    // The older app takes the order for no edit of its own to push back, however often it pulls.
+    await poll(old, laptop, desk, old, laptop, desk);
+    expect(cloud.revision()).toBe(settled);
+    expect(seen(old).order).toBeUndefined();
+
+    // The older app edits the list and pushes a copy without the order.
+    rename(old, "Tech");
+    add(old, "TSLA");
+    await poll(old);
+    expect(cloud.config()).not.toHaveProperty("watchlistOrders");
+    await poll(laptop, desk, laptop);
+    const ordered = { name: "Tech", order: ["NVDA", "AAPL", "MSFT", "TSLA"], members: ["AAPL", "MSFT", "NVDA", "TSLA"] };
+    expect([seen(desk), seen(laptop)]).toEqual([ordered, ordered]);
+
+    // Reset here, then written over by the older app, while the laptop is away.
+    arrange(desk, null);
+    await poll(desk, old);
+    rename(old, "Chips");
+    await poll(old, laptop, desk);
+    const alphabetical = { ...ordered, name: "Chips", order: undefined };
+    expect([seen(desk), seen(laptop)]).toEqual([alphabetical, alphabetical]);
+
+    // Two orders made apart: the last to sync wins, whole, and every ticker stays once.
+    arrange(desk, ["TSLA", "NVDA", "MSFT", "AAPL"]);
+    arrange(laptop, ["MSFT", "TSLA", "AAPL", "NVDA"]);
+    await poll(desk, laptop, desk, laptop);
+    const won = { ...alphabetical, order: ["MSFT", "TSLA", "AAPL", "NVDA"] };
+    expect([seen(desk), seen(laptop)]).toEqual([won, won]);
+  } finally {
+    for (const persistence of stores) persistence.close();
+  }
+});
 
 test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alternating polls settle", async () => {
   const cloud = createSharedCloud();

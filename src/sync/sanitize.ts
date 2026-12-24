@@ -2,6 +2,7 @@ import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Portfolio, TickerPosition, Watchlist } from "../types/ticker";
 import { isRecord } from "../utils/guards";
 import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
+import { normalizeWatchlistOrder } from "../portfolio/watchlist-order";
 import { portfolioCashBalances, withKeptOtherCash } from "../portfolio/cash-balances";
 
 const SENSITIVE_KEY_PATTERN = /(token|secret|password|credential|private|api[_-]?key|access[_-]?key|refresh[_-]?key|session|cookie|dataDir|path|directory|localPath|^askProfile$)/i;
@@ -94,6 +95,37 @@ export function withLocalOtherCash(pulled: unknown[], local: readonly Portfolio[
 /** Set on every payload this build pushes with watchlists: its lists carry their groups, so one without `groups` has none. */
 export const WATCHLISTS_CARRY_GROUPS = "watchlistsCarryGroups";
 
+/**
+ * The rows' saved order of each watchlist that has one, sent beside the lists on every payload this build pushes
+ * with them: a payload that has it vouches for every list's order, so a list it does not name has none. Not on the
+ * lists themselves: a build before orders strips what it does not know from a list it pulled, takes the difference
+ * for an edit of its own and pushes, on every pull, for as long as both builds are open.
+ */
+export const WATCHLIST_ORDERS = "watchlistOrders";
+
+export function collectWatchlistOrders(watchlists: readonly Watchlist[]): Array<{ id: string; order: string[] }> {
+  return watchlists.flatMap(({ id, order }) => {
+    const kept = normalizeWatchlistOrder(order);
+    return kept ? [{ id, order: kept }] : [];
+  });
+}
+
+/** A config payload's lists with their orders on them, as they are saved here: `kept`'s where the payload does not say. */
+export function withWatchlistOrders<T extends Record<string, unknown>>(payload: T, kept: readonly Watchlist[] = []): T {
+  const { watchlists, [WATCHLIST_ORDERS]: sent } = payload;
+  if (!Array.isArray(watchlists)) return payload;
+  const orders = new Map((Array.isArray(sent) ? sent.filter(isRecord) : kept).map((entry) => [entry.id, normalizeWatchlistOrder(entry.order)]));
+  return {
+    ...payload,
+    watchlists: watchlists.map((entry: unknown) => {
+      if (!isRecord(entry)) return entry;
+      const { order: _order, ...list } = entry;
+      const order = orders.get(entry.id as string);
+      return order ? { ...list, order } : list;
+    }),
+  };
+}
+
 /** Older builds may know about groups but still omit the origin of a list's name. */
 export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Watchlist[], carriesGroups: boolean): Watchlist[] {
   const localById = new Map(local.map((list) => [list.id, list]));
@@ -110,6 +142,7 @@ export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Wa
   });
 }
 
+/** A list as it is sent; its rows' order goes beside it (`WATCHLIST_ORDERS`). */
 export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
   // The user's own sections: a pulled list without them would erase them on this device.
   const groups = normalizeWatchlistGroups(watchlist.groups);

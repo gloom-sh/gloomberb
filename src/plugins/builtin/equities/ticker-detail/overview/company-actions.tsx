@@ -5,7 +5,7 @@ import { useAppLanguage } from "../../../../../i18n/react";
 import { Button } from "../../../../../components/ui";
 import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../../../../../components/command-bar/workflow/collection-ticker";
 import { addTickerToWatchlist, removeTickerFromWatchlist } from "../../../../../portfolio/mutations";
-import { watchlistTakesGroups, withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { watchlistTakesGroups, withoutWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../../state/app/context";
 import { saveConfigImmediately } from "../../../../../state/config-save-scheduler";
 import type { TickerRecord } from "../../../../../types/ticker";
@@ -78,7 +78,7 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
       dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       if (watching) {
         const { config } = getState();
-        const next = withoutWatchlistGroupSymbols(config, FOLLOWING.id, [saved.metadata.ticker]);
+        const next = withoutWatchlistSymbols(config, FOLLOWING.id, [saved.metadata.ticker]);
         if (next !== config) {
           dispatch({ type: "SET_CONFIG", config: next });
           await saveConfigImmediately(next);

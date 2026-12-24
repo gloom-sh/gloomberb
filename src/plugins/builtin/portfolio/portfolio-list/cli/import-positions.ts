@@ -5,7 +5,7 @@ import { withMarketData } from "../../../../../cli/scoped-context";
 import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import type { MarketContext } from "../../../../../cli/types";
 import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
-import { withoutStaleWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { withoutStaleWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
@@ -152,7 +152,7 @@ async function stageImportListings(market: MarketContext) {
   });
   // Lookup can enrich a ticker in place. Keep those edits out of the migration.
   for (const row of migrations) await store.saveTicker(structuredClone(row));
-  config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
+  config = withoutStaleWatchlistSymbols(config, await store.loadAllTickers());
   const commit = async () => {
     if (config !== market.config) await saveConfig(config);
     if (migrations.length) await market.store.saveTickers(migrations);

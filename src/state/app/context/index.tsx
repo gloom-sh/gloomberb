@@ -576,11 +576,18 @@ export function AppProvider({
             layout: materializeDetachedPanesAsFloating(action.layout),
           } as AppAction
           : action;
+    const { watchlists } = stateRef.current.config;
     stateRef.current = appReducer(stateRef.current, dispatchedAction);
     for (const listener of listenersRef.current) {
       listener();
     }
     rawDispatch(dispatchedAction);
+    // A ticker that joined or left a list the user put in order took or gave up its place there; nothing else saves that.
+    if ("ticker" in dispatchedAction || dispatchedAction.type === "SET_TICKERS" || dispatchedAction.type === "REMOVE_TICKER") {
+      if (stateRef.current.config.watchlists !== watchlists) {
+        scheduleConfigSave(() => ({ ...stateRef.current.config, recentTickers: stateRef.current.recentTickers }));
+      }
+    }
   }, [desktopBridge, rawDispatch]);
 
   // The linked tickers go back as they came, so the desktop process knows

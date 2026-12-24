@@ -145,7 +145,7 @@ import {
 import { allocationSummaryRows, CASH_ROW_KEY } from "../allocation-rows";
 import { useTargetWeightActions, type TargetRow } from "./target-weights";
 import { groupIdOfRowKey, groupRowKey } from "../../../../../components/ticker/list-table-view";
-import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { withoutWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
 import { useCollectionEarningsMenu } from "./earnings-calendar";
@@ -897,7 +897,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       // Out of its group too: added back later, it starts in none.
       if (collection.kind === "watchlist") {
         const config = appStateRef.current.config;
-        const next = withoutWatchlistGroupSymbols(config, collection.id, [symbol]);
+        const next = withoutWatchlistSymbols(config, collection.id, [symbol]);
         if (next !== config) {
           dispatch({ type: "SET_CONFIG", config: next });
           scheduleConfigSave(next);
