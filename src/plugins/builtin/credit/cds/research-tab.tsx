@@ -13,7 +13,7 @@ export function CdsResearchTab({ width, height, focused }: TickerResearchTabProp
   const language = useAppLanguage();
   const { ticker, financials } = usePaneTicker();
   const { coverage, loading } = useCdsCoverage(ticker, financials);
-  if (loading) return <PaneStatusBody loading width={width} height={height} loadingLabel="Loading CDS activity..." />;
+  if (loading || !ticker) return <PaneStatusBody loading width={width} height={height} loadingLabel="Loading CDS activity..." />;
   if (!coverage) return <EmptyState title={cdsText("CDS coverage unavailable.", language)} />;
   return (
     <CdsPane paneId={CDS_PANE_ID} paneType={CDS_PANE_ID} width={width} height={height} focused={focused}

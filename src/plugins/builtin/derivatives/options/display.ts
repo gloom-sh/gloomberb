@@ -1,34 +1,27 @@
 import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
 import { formatCompact } from "../../../../utils/format";
-import { dayNeedsNoYear, formatClockTime, formatShortDate } from "../../../../utils/datetime-format";
+import { dayNeedsNoYear, formatShortDate } from "../../../../utils/datetime-format";
+import { formatDay } from "../../../../utils/day-format";
+import { footerDate } from "../../../../components/layout/pane/footer/freshness";
 import { formatExpDate, formatExpDay } from "../../../../utils/options";
-import { daysToExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryText } from "../../../../utils/option-expiry";
-import { readerClockZone, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { daysToExpiry, formatDaysToExpiry, isLiveOptionExpiry } from "../../../../utils/option-expiry";
+import { formatReaderClockLabel, readerDate } from "../../../../utils/utc-time";
 import type { DataTableCell } from "../../../../components";
 import type { OptionColumn, OptionTableRow } from "./types";
 import type { OptionSide } from "../../shared/volatility";
 import {
+  formatModelSpotPrice,
   modelSpotLabel,
   modelSpotStamp,
   modelSpotStampVariants,
-  formatCalendarDay,
   formatSpotTime,
   type OptionModelSpot,
 } from "./model-spot";
-import type { OpenInterestAsOf } from "./open-interest-as-of";
-import {
-  IV_FILLED_DETAIL,
-  IV_FILLED_NOTE,
-  IV_FILLED_SHORT,
-  IV_UNSOLVED_NOTE,
-  IV_UNSOLVED_SHORT,
-} from "./analytics";
-import { strikeWindowShortLabel, type StrikeWindow } from "./strike-window";
+import { openInterestAsOfLabel, volumeSessionLabel, type OpenInterestAsOf } from "./open-interest-as-of";
 
 /**
- * Simplified-Chinese display text for the options entry. Every helper returns its
- * input unchanged in en, zh-TW, es, ja and ko, so dictionaries, reports and
- * exports keep their existing language.
+ * What the options chain draws, in Simplified Chinese; every other language keeps the English passed in.
+ * Reports, CSV and the remote tree never come through here.
  */
 export function optionsText(text: string, language: AppLanguage = getLanguage()): string {
   return language === "zh-CN" ? tcInLanguage(language, "options:", text) : text;
@@ -42,8 +35,10 @@ export function optionsTemplate(
   return formatTemplate(optionsText(template, language), params);
 }
 
+/** A chain header: the side's letter stays (`C 买价`, as `P/C` in the band above), the field is translated. */
 export function optionColumnLabel(label: string, language: AppLanguage = getLanguage()): string {
-  return optionsText(label, language);
+  const [, side = "", field = label] = /^([CP] )(.+)$/.exec(label) ?? [];
+  return `${side}${optionsText(field, language)}`;
 }
 
 /** Localize headers for display; raw labels stay available to reports and CSV. */
@@ -123,16 +118,8 @@ export function optionGreekClockText(greekDays: string | null, language: AppLang
   return greekDays.replace(/^~(\d+)d$/, "~$1天");
 }
 
-export function optionSideText(side: OptionSide | "call" | "put", language: AppLanguage = getLanguage()): string {
-  return side === "call" ? optionsText("Call", language) : optionsText("Put", language);
-}
-
-export function optionFieldLabel(field: { label: string }, language: AppLanguage = getLanguage()): string {
-  return optionsText(field.label, language);
-}
-
-export function optionFieldDescription(field: { description: string }, language: AppLanguage = getLanguage()): string {
-  return optionsText(field.description, language);
+function optionSideText(side: OptionSide, language: AppLanguage = getLanguage()): string {
+  return optionsText(side === "call" ? "Call" : "Put", language);
 }
 
 const NEW_YORK_DATE = new Intl.DateTimeFormat("en-CA", {
@@ -142,19 +129,14 @@ const NEW_YORK_DATE = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-function optionCalendarDay(date: string, language: AppLanguage): string {
-  if (language !== "zh-CN") return formatCalendarDay(date);
-  return formatShortDate(date, { year: "numeric", day: "numeric", utc: true, language });
-}
-
-function localizedSession(session: NonNullable<OptionModelSpot["session"]>, language: AppLanguage): string {
-  return optionsText(session, language);
+function chineseDay(date: string): string {
+  return formatShortDate(date, { year: "numeric", day: "numeric", utc: true, language: "zh-CN" });
 }
 
 export function optionModelSpotStampText(spot: OptionModelSpot, language: AppLanguage = getLanguage()): string | null {
   if (language !== "zh-CN") return modelSpotStamp(spot);
   const dated = Number.isFinite(spot.observedAt);
-  const day = dated ? optionCalendarDay(NEW_YORK_DATE.format(spot.observedAt), language) : "";
+  const day = dated ? chineseDay(NEW_YORK_DATE.format(spot.observedAt)) : "";
   if (spot.basis === "future") {
     const label = `${spot.futureSymbol ?? "VX"} ${optionsText("future", language)}`;
     return dated ? `${label} ${day}` : label;
@@ -162,7 +144,7 @@ export function optionModelSpotStampText(spot: OptionModelSpot, language: AppLan
   if (spot.basis === "close") {
     return dated ? `${optionsText("close", language)} ${day}` : optionsText("close", language);
   }
-  return spot.session && dated ? `${localizedSession(spot.session, language)} ${formatSpotTime(spot.observedAt)}` : null;
+  return spot.session && dated ? `${optionsText(spot.session, language)} ${formatSpotTime(spot.observedAt)}` : null;
 }
 
 export function optionModelSpotStampVariantsText(spot: OptionModelSpot, language: AppLanguage = getLanguage()): string[] {
@@ -172,8 +154,8 @@ export function optionModelSpotStampVariantsText(spot: OptionModelSpot, language
   if (spot.basis === "close") return [optionsText("close", language)];
   if (!spot.session) return [];
   return [
-    `${localizedSession(spot.session, language)} ${formatClockTime(spot.observedAt, "", readerClockZone())} ${readerZoneLabel(spot.observedAt)}`,
-    localizedSession(spot.session, language),
+    `${optionsText(spot.session, language)} ${formatReaderClockLabel(spot.observedAt)}`,
+    optionsText(spot.session, language),
   ];
 }
 
@@ -182,160 +164,58 @@ export function optionModelSpotLabelText(spot: OptionModelSpot, language: AppLan
   return optionModelSpotStampText(spot, language) ?? `${optionsText("last", language)} ${formatSpotTime(spot.observedAt)}`;
 }
 
-export function optionExtendedPrintText(
-  raw: string | null,
-  language: AppLanguage = getLanguage(),
-): string | null {
-  if (language !== "zh-CN" || raw == null) return raw;
-  const session = raw.startsWith("after hours") ? "after hours"
-    : raw.startsWith("pre-market") ? "pre-market" : raw.startsWith("overnight") ? "overnight" : null;
-  if (!session) return raw;
-  const rest = raw.slice(session.length);
-  if (rest.startsWith(" mid ")) return `${optionsText(session, language)} ${optionsText("mid", language)}${rest.slice(4)}`;
-  return `${optionsText(session, language)}${rest}`;
+/** The extended print beside a close: `after hours 201.50`, `overnight mid 201.50`. */
+export function optionExtendedPrintText(print: string | null, language: AppLanguage = getLanguage()): string | null {
+  if (language !== "zh-CN" || print == null) return print;
+  return print.replace(/^(after hours|pre-market|overnight)( mid)?/, (_, session: string, mid?: string) =>
+    `${optionsText(session, language)}${mid ? ` ${optionsText("mid", language)}` : ""}`);
 }
 
 export function optionOpenInterestAsOfLabel(asOf: Pick<OpenInterestAsOf, "date"> | null, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") {
-    return asOf?.date ? `OI as of ${formatCalendarDay(asOf.date)}` : "OI date not published";
-  }
+  if (language !== "zh-CN") return openInterestAsOfLabel(asOf);
   return asOf?.date
-    ? optionsTemplate("OI as of {date}", { date: optionCalendarDay(asOf.date, language) }, language)
+    ? optionsTemplate("OI as of {date}", { date: chineseDay(asOf.date) }, language)
     : optionsText("OI date not published", language);
 }
 
 export function optionVolumeSessionLabel(date: string, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return `Volume for ${formatCalendarDay(date)}`;
-  return optionsTemplate("Volume for {date}", { date: optionCalendarDay(date, language) }, language);
+  if (language !== "zh-CN") return volumeSessionLabel(date);
+  return optionsTemplate("Volume for {date}", { date: chineseDay(date) }, language);
 }
 
 export function optionOiShortText(date: string | null, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return date ? `OI ${formatDayNoYear(date, language)}` : "OI undated";
-  return date
-    ? optionsTemplate("OI {date}", { date: formatDayNoYear(date, language) }, language)
-    : optionsText("OI undated", language);
+  return date ? optionsTemplate("OI {date}", { date: formatDay(date, "no-year") }, language) : optionsText("OI undated", language);
 }
 
 export function optionVolumeShortText(date: string, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return `Vol ${formatDayNoYear(date, language)}`;
-  return optionsTemplate("Vol {date}", { date: formatDayNoYear(date, language) }, language);
-}
-
-function formatDayNoYear(date: string, language: AppLanguage): string {
-  const dateLanguage = language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en";
-  return formatShortDate(date, { year: false, day: "2-digit", utc: true, language: dateLanguage });
-}
-
-export function optionIvFilledNote(language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? optionsText(IV_FILLED_NOTE, language) : IV_FILLED_NOTE;
-}
-
-export function optionIvFilledShort(language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? optionsText(IV_FILLED_SHORT, language) : IV_FILLED_SHORT;
-}
-
-export function optionIvFilledDetail(language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? optionsText(IV_FILLED_DETAIL, language) : IV_FILLED_DETAIL;
-}
-
-export function optionIvUnsolvedNote(language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? optionsText(IV_UNSOLVED_NOTE, language) : IV_UNSOLVED_NOTE;
-}
-
-export function optionIvUnsolvedShort(language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? optionsText(IV_UNSOLVED_SHORT, language) : IV_UNSOLVED_SHORT;
+  return optionsTemplate("Vol {date}", { date: formatDay(date, "no-year") }, language);
 }
 
 export function optionHiddenFieldsText(count: number, language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN"
-    ? optionsTemplate("{count} fields hidden", { count }, language)
-    : `${count} ${count === 1 ? "field" : "fields"} hidden`;
+  return optionsTemplate(count === 1 ? "{count} field hidden" : "{count} fields hidden", { count }, language);
 }
 
-export function optionHiddenFieldsShort(count: number, language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN"
-    ? optionsTemplate("{count} hidden", { count }, language)
-    : `${count} hidden`;
-}
-
-export function optionHiddenFieldsTitle(fields: readonly string[], language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") {
-    const hiddenFields = fields.join(", ");
-    return `Too narrow for ${hiddenFields}: a wider pane shows them, and Export CSV keeps them.`;
-  }
-  return optionsTemplate("Too narrow for {fields}: a wider pane shows them, and Export CSV keeps them.", {
-    fields: fields.join("、"),
-  }, language);
-}
-
+/** The footer's Greeks price: the VX future, a spot index standing in for it, or the last trade with its time. */
 export function optionBasisFooterText(spot: OptionModelSpot, short: boolean, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") {
-    if (!short) {
-      return spot.basis === "future" ? `${spot.futureSymbol ?? "VX"} future ${formatModelSpotPriceForDisplay(spot.price)}`
-        : spot.vixSpotFallback ? `spot ^VIX ${formatModelSpotPriceForDisplay(spot.price)} (no matched VX future)`
-          : `spot ${formatModelSpotPriceForDisplay(spot.price)} ${modelSpotLabel(spot)}`;
-    }
-    return spot.basis === "future" ? `${spot.futureSymbol ?? "VX"} ${formatModelSpotPriceForDisplay(spot.price)}`
-      : spot.vixSpotFallback ? `spot ^VIX ${formatModelSpotPriceForDisplay(spot.price)}`
-        : `${formatModelSpotPriceForDisplay(spot.price)} last ${readerDateText(spot.observedAt, language)}`;
+  const price = formatModelSpotPrice(spot.price);
+  if (spot.basis === "future") {
+    const contract = spot.futureSymbol ?? "VX";
+    return short ? `${contract} ${price}` : optionsTemplate("{contract} future {price}", { contract, price }, language);
   }
-  const price = formatModelSpotPriceForDisplay(spot.price);
-  if (spot.basis === "future") return optionsTemplate("{contract} future {price}", { contract: spot.futureSymbol ?? "VX", price }, language);
   if (spot.vixSpotFallback) {
-    return short
-      ? optionsTemplate("spot ^VIX {price}", { price }, language)
-      : optionsTemplate("spot ^VIX {price} (no matched VX future)", { price }, language);
+    return optionsTemplate(short ? "spot ^VIX {price}" : "spot ^VIX {price} (no matched VX future)", { price }, language);
   }
-  if (short) return optionsTemplate("{price} last {time}", { price, time: readerDateText(spot.observedAt, language) }, language);
-  return optionsTemplate("spot {price} {label}", { price, label: optionModelSpotLabelText(spot, language) }, language);
+  if (!short) return optionsTemplate("spot {price} {label}", { price, label: optionModelSpotLabelText(spot, language) }, language);
+  const clock = formatReaderClockLabel(spot.observedAt);
+  const time = readerDate(spot.observedAt) === readerDate(Date.now()) ? clock : footerDate(spot.observedAt)?.full ?? clock;
+  return optionsTemplate("{price} last {time}", { price, time }, language);
 }
 
-function formatModelSpotPriceForDisplay(price: number): string {
-  return price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: price < 1 ? 4 : 2 });
-}
-
-function readerDateText(time: number, language: AppLanguage): string {
-  const today = readerDate(time) === readerDate(Date.now());
-  if (today) return `${formatClockTime(time, "", readerClockZone())} ${readerZoneLabel(time)}`;
-  const dateLanguage = language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en";
-  return `${formatShortDate(time, { language: dateLanguage })} ${formatClockTime(time, "", readerClockZone())}`;
-}
-
-export function optionStrikeShortLabel(window: StrikeWindow, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return strikeWindowShortLabel(window);
-  if (window.kind === "all") return optionsText("All", language);
-  if (window.kind === "around") return `±${window.count}`;
-  const text = (n: number) => n.toFixed(2).replace(/^0\./, ".");
-  return `Δ ${text(window.min)}-${text(window.max)}`;
-}
-
-export function optionStrikeFallbackNotice(fallback: "no-price" | "no-delta" | null, language: AppLanguage = getLanguage()): string | null {
-  if (!fallback) return null;
-  return language === "zh-CN"
-    ? optionsText(fallback === "no-delta"
-      ? "The delta window needs a current underlying quote; showing every strike."
-      : "No price to centre the strike window on; showing every strike.", language)
-    : fallback === "no-delta"
-      ? "The delta window needs a current underlying quote; showing every strike."
-      : "No price to centre the strike window on; showing every strike.";
-}
-
-const OPTIONS_FILTER_LABELS: Readonly<Record<string, string>> = {
-  "zero bid or ask": "零买卖报价",
-  "wide spread": "价差过宽",
-  "zero open interest": "零未平仓量",
-  crossed: "报价交叉",
-  "stale duplicate": "过期重复",
-  "invalid contract": "无效合约",
-};
-
-function optionFilterSummaryText(text: string, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return text;
+/** What the quote cleaner dropped: `187 zero open interest, 74 zero bid or ask`. */
+function optionFilterSummaryText(text: string, language: AppLanguage): string {
   return text.split(", ").map((part) => {
-    const match = /^(\d+) (.+)$/.exec(part);
-    if (!match) return part;
-    const label = OPTIONS_FILTER_LABELS[match[2]!];
-    return label ? `${match[1]} ${label}` : part;
+    const [, count, reason] = /^(\d+) (.+)$/.exec(part) ?? [];
+    return count ? optionsTemplate("{count} {reason}", { count, reason: optionsText(reason!, language) }, language) : part;
   }).join("，");
 }
 
@@ -365,7 +245,7 @@ export function optionsUiMessage(text: string, language: AppLanguage = getLangua
   if (text.includes("; ")) {
     const parts = text.split("; ");
     const mapped = parts.map((part) => optionsUiMessage(part, language));
-    if (mapped.some((part, index) => part !== parts[index])) return mapped.join("; ");
+    if (mapped.some((part, index) => part !== parts[index])) return mapped.join("；");
   }
   match = /^Treasury (.+) rate held outside the published tenor range$/.exec(text);
   if (match) {
@@ -393,8 +273,8 @@ export function optionsUiMessage(text: string, language: AppLanguage = getLangua
   if (match) return optionsTemplate("Options on spot FX pairs ({pair}) are not served.", { pair: match[1]! }, language);
   match = /^OTC FX volatility is not covered for (.+)\.$/.exec(text);
   if (match) return optionsTemplate("OTC FX volatility is not covered for {pair}.", { pair: match[1]! }, language);
-  match = /^Options on CME (.+) futures \((.+)\) are not served\.$/.exec(text);
-  if (match) return optionsTemplate("Options on CME {currency} futures ({symbol}) are not served.", { currency: match[1]!, symbol: match[2]! }, language);
+  match = /^Options on CME .+ futures \((.+)\) are not served\.$/.exec(text);
+  if (match) return optionsTemplate("Options on CME currency futures ({symbol}) are not served.", { symbol: match[1]! }, language);
   match = /^Options on ([A-Z0-9]+) listings \((.+)\) are not served\.$/.exec(text);
   if (match) return optionsTemplate("Options on {venue} listings ({listing}) are not served.", { venue: match[1]!, listing: match[2]! }, language);
   match = /^Options data covers US listings only, and (.+) is listed on (.+)\.$/.exec(text);
@@ -406,56 +286,28 @@ export function optionsUiMessage(text: string, language: AppLanguage = getLangua
   match = /^Currency funds with listed options: (.+)\.$/.exec(text);
   if (match) return optionsTemplate("Currency funds with listed options: {funds}.", { funds: match[1]! }, language);
   match = /^no expiry (\d{4}-\d{2}-\d{2})(?: for (.+))?; the chain lists no expiries$/.exec(text);
-  if (match) {
-    return match[2]
-      ? optionsTemplate("No expiry {date} for {subject}; the chain lists no expiries", { date: match[1]!, subject: match[2]! }, language)
-      : optionsTemplate("No expiry {date}; the chain lists no expiries", { date: match[1]! }, language);
-  }
+  if (match) return optionSubject(match[2]) + optionsTemplate("no expiry {date}; the chain lists no expiries", { date: match[1]! }, language);
   match = /^no expiry (\d{4}-\d{2}-\d{2})(?: for (.+))?; available: (.+)$/.exec(text);
   if (match) {
-    return match[2]
-      ? optionsTemplate("No expiry {date} for {subject}; available: {choices}", {
-        date: match[1]!, subject: match[2]!, choices: optionChoicesText(match[3]!, language),
-      }, language)
-      : optionsTemplate("No expiry {date}; available: {choices}", {
-        date: match[1]!, choices: optionChoicesText(match[3]!, language),
-      }, language);
+    return optionSubject(match[2])
+      + optionsTemplate("no expiry {date}; available: {choices}", { date: match[1]!, choices: optionChoicesText(match[3]!) }, language);
   }
-  match = /^no option contracts returned for (.+) expiry (\d{4}-\d{2}-\d{2}); nearest others: (.+)$/.exec(text);
+  match = /^no option contracts returned for (?:(.+) )?expiry (\d{4}-\d{2}-\d{2}); nearest others: (.+)$/.exec(text);
   if (match) {
-    return optionsTemplate("No option contracts returned for {subject} expiry {date}; nearest others: {choices}", {
-      subject: match[1]!, date: match[2]!, choices: optionChoicesText(match[3]!, language),
+    return optionSubject(match[1]) + optionsTemplate("no option contracts returned for expiry {date}; nearest others: {choices}", {
+      date: match[2]!, choices: optionChoicesText(match[3]!),
     }, language);
   }
   return text;
 }
 
-function optionChoicesText(choices: string, language: AppLanguage): string {
-  if (language !== "zh-CN") return choices;
-  return choices.replace(/\(\+(\d+) more\)/g, "（另有 $1 个）");
+/** The ticker a message names, leading its Chinese sentence. */
+function optionSubject(symbol: string | undefined): string {
+  return symbol ? `${symbol} ` : "";
 }
 
-export function optionsMissingExpiryText(
-  requested: number,
-  expirations: readonly number[],
-  language: AppLanguage = getLanguage(),
-  subject?: string,
-): string {
-  const raw = missingExpiryText(requested, expirations, subject);
-  if (language !== "zh-CN") return raw;
-  const message = optionsUiMessage(raw, language);
-  return message.charAt(0).toUpperCase() + message.slice(1);
-}
-
-export function optionNoServiceTitle(
-  rawTitle: string | null,
-  language: AppLanguage = getLanguage(),
-): string | null {
-  return rawTitle == null ? null : optionsUiMessage(rawTitle, language);
-}
-
-export function optionNoServiceHint(rawHint: string, language: AppLanguage = getLanguage()): string {
-  return optionsUiMessage(rawHint, language);
+function optionChoicesText(choices: string): string {
+  return choices.replace(/ ?\(\+(\d+) more\)/g, "（另有 $1 个）");
 }
 
 export function optionPositionText(
@@ -468,10 +320,7 @@ export function optionPositionText(
   if (language !== "zh-CN") {
     return `Position: ${count} ${side} contract${Math.abs(count) !== 1 ? "s" : ""}${short ? " (SHORT)" : ""} @ $${strike}`;
   }
-  return optionsTemplate("Position: {count} {side} contracts{short} @ ${strike}", {
-    count,
-    side: optionSideText(side, language),
-    short: short ? optionsText("short", language) : "",
-    strike,
+  return optionsTemplate(short ? "Position: {count} {side} contracts (SHORT) @ ${strike}" : "Position: {count} {side} contracts @ ${strike}", {
+    count, side: optionSideText(side, language), strike,
   }, language);
 }

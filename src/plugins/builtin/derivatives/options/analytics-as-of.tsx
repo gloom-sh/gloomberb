@@ -18,43 +18,34 @@ export function analyticsAsOfRows(
   enrichment: OptionsEnrichmentSnapshot,
   language: AppLanguage = getLanguage(),
 ): AnalyticsAsOfRow[] {
-  const unavailable = language === "zh-CN" ? optionsText("unavailable", language) : "unavailable";
+  const unavailable = optionsText("unavailable", language);
+  const { asOf, neighbourAsOf, rateAsOf, spot, spotAsOf } = enrichment;
   return [
-    { label: optionsText("Selected", language), value: enrichment.asOf ?? unavailable },
-    { label: optionsText("Adjacent", language), value: enrichment.neighbourAsOf ?? unavailable },
-    { label: optionsText("Treasury", language), value: enrichment.rateAsOf.join(", ") || unavailable },
-    {
-      label: optionsText("Underlying mark", language),
-      value: language === "zh-CN"
-        ? optionsTemplate("{spot} as of {time}", {
-          spot: enrichment.spot,
-          time: enrichment.spotAsOf ?? optionsText("time unavailable", language),
-        }, language)
-        : `${enrichment.spot} as of ${enrichment.spotAsOf ?? "unavailable"}`,
-    },
+    { label: optionsText("Selected", language), value: asOf ?? unavailable },
+    { label: optionsText("Adjacent", language), value: neighbourAsOf ?? unavailable },
+    { label: optionsText("Treasury", language), value: rateAsOf.join(", ") || unavailable },
+    { label: optionsText("Underlying mark", language), value: spotAsOf
+      ? optionsTemplate("{spot} as of {time}", { spot, time: spotAsOf }, language)
+      : optionsTemplate("{spot} as of unavailable", { spot }, language) },
   ];
 }
 
 /** The footer's analytics time in full, for the keyboard and the terminal, which have no tooltip. */
-export function AnalyticsAsOfDialog({
-  rows,
-  enrichment,
-  dismiss,
-}: AlertContext & { rows?: AnalyticsAsOfRow[]; enrichment?: OptionsEnrichmentSnapshot }) {
+export function AnalyticsAsOfDialog({ enrichment, dismiss }: AlertContext & { enrichment: OptionsEnrichmentSnapshot }) {
   const language = useAppLanguage();
-  const shownRows = rows ?? (enrichment ? analyticsAsOfRows(enrichment, language) : []);
+  const rows = analyticsAsOfRows(enrichment, language);
   useDialogKeyboard((event) => {
     if (!isPlainKey(event, "escape", "enter", "return")) return;
     event.preventDefault();
     event.stopPropagation();
     dismiss();
   });
-  const labelWidth = Math.max(0, ...shownRows.map((row) => displayWidth(row.label))) + 2;
-  const width = Math.max(40, labelWidth + Math.max(0, ...shownRows.map((row) => displayWidth(row.value))));
+  const labelWidth = Math.max(...rows.map((row) => displayWidth(row.label))) + 2;
+  const width = Math.max(40, labelWidth + Math.max(...rows.map((row) => displayWidth(row.value))));
   return (
     <DialogFrame title={optionsText("Analytics as of", language)} onClose={dismiss}>
       <Box flexDirection="column" width={width}>
-        {shownRows.map((row) => (
+        {rows.map((row) => (
           <KeyValueRow key={row.label} label={row.label} labelWidth={labelWidth} value={row.value} emphasis={false} />
         ))}
       </Box>

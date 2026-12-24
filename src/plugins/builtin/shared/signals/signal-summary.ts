@@ -1,4 +1,4 @@
-import { getLanguage, type AppLanguage } from "../../../../i18n";
+import { getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { formatDay } from "../../../../utils/day-format";
 import { feedCardLine, type AskFeedCard } from "./signal-feed";
@@ -7,73 +7,45 @@ import { signalTemplate, signalText } from "./signal-display";
 
 type Summary = { topic: string; figure: string; comparison: string } | { topic: string; quote: string };
 
-function shareMove(card: AskFeedCard, language: AppLanguage, localizedPhrase = false) {
+/**
+ * The share move the published line ends with, `Shares down 17% over 1 month to 07 Dec`: one language throughout.
+ * The line is published in English, so its day is matched in English whatever the reader's language.
+ */
+function shareMove(card: AskFeedCard, language: AppLanguage = "en") {
   const row = card.research?.evidence.find((item) => item.label.startsWith("Share price · "));
   const period = row && /^Share price · (\d+ months?) to (\d{4}-\d{2}-\d{2})$/.exec(row.label);
-  if (!row || !period || !/^(?:up|down) [\d,.]+%$/.test(row.value)) return;
-  // The published line is always English; match that form, then format the reader's copy.
-  const dateLanguage = language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en";
-  const sourceDay = formatShortDate(period[2], { year: false, day: "2-digit", utc: true, language: "en" });
-  const day = formatShortDate(period[2], {
-    year: false,
-    day: language === "zh-CN" ? "numeric" : "2-digit",
-    utc: true,
-    language: dateLanguage,
-  });
+  const move = row && /^(up|down) ([\d,.]+%)$/.exec(row.value);
+  if (!row || !period || !move) return;
+  const day = formatShortDate(period[2], { year: false, day: "2-digit", utc: true, language: "en" });
   const words = `Shares were ${row.value} over ${period[1]} to `;
   // The published line writes a day under ten without its zero.
-  if (![sourceDay, sourceDay.replace(/^0/, "")].some((text) => card.line.endsWith(". " + words + text + "."))) return;
-  if (localizedPhrase && language === "zh-CN") {
-    return signalTemplate("Shares were {direction} {percent} over {period} to {date}", {
-      direction: signalText(row.value.startsWith("down") ? "down" : "up", language),
-      percent: row.value.replace(/^(?:up|down) /, ""),
-      period: signalPeriod(period[1]!, language),
-      date: day,
-    }, language);
-  }
-  return `Shares ${row.value} over ${period[1]} to ${day}`;
+  if (![day, day.replace(/^0/, "")].some((text) => card.line.endsWith(". " + words + text + "."))) return;
+  if (language !== "zh-CN") return words.replace("were ", "") + day;
+  return signalTemplate("Shares {direction} {percent} over {period} to {date}", {
+    direction: signalText(move[1]!, language),
+    percent: move[2]!,
+    period: signalPeriod(period[1]!, language),
+    date: formatShortDate(period[2], { year: false, utc: true, language }),
+  }, language);
 }
 
+/** `4 weeks`, `1 month`, `1.9 years`. */
 function signalPeriod(period: string, language: AppLanguage): string {
-  if (language !== "zh-CN") return period;
-  const match = /^(\d+(?:\.\d+)?) (months?|weeks?|years?)$/.exec(period);
-  if (!match) return period;
-  const unit = match[2]!.startsWith("month") ? "个月" : match[2]!.startsWith("week") ? "周" : "年";
-  return `${match[1]}${unit}`;
+  const match = language === "zh-CN" && /^([\d.]+) (week|month|year)s?$/.exec(period);
+  return match ? signalTemplate(`{count} ${match[2]}s`, { count: match[1]! }, language) : period;
 }
 
-function signalDate(date: string, language: AppLanguage): string {
-  if (language !== "zh-CN") return date;
-  const parsed = new Date(`${date} UTC`);
-  const dateLanguage = language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en";
-  return Number.isFinite(parsed.getTime()) ? formatShortDate(parsed, { year: "numeric", day: "numeric", utc: true, language: dateLanguage }) : date;
-}
-
-function cdsRarity(
-  rarity: RegExpExecArray,
-  language: AppLanguage,
-  kind: "change" | "level",
-): string {
-  const scope = rarity[3]!;
+/** How rare the move or the level is: `largest widening since 12 Mar 2026`, `at its widest in the 1.9 years on record`. */
+function cdsRarity([, direction = "", extreme = "", scope = ""]: readonly (string | undefined)[], language: AppLanguage): string {
+  const what = direction ? "largest {direction}" : "at its {extreme}";
+  const words = { direction: signalText(direction, language), extreme: signalText(extreme, language) };
   const since = /^since (.+)$/.exec(scope)?.[1];
-  const record = /^in the (.+) on record$/.exec(scope)?.[1];
-  if (language !== "zh-CN") {
-    return kind === "change" ? `largest ${rarity[1]} ${scope}` : `at its ${rarity[2]} ${scope}`;
+  if (since) {
+    const date = language === "zh-CN" ? formatShortDate(new Date(`${since} UTC`), { utc: true, language, fallback: since }) : since;
+    return signalTemplate(`${what} since {date}`, { ...words, date }, language);
   }
-  if (kind === "change") {
-    const direction = signalText(rarity[1]!, language);
-    return since
-      ? signalTemplate("largest {direction} since {date}", { direction, date: signalDate(since, language) }, language)
-      : signalTemplate("largest {direction} in the {period} on record", {
-        direction, period: signalPeriod(record ?? "", language),
-      }, language);
-  }
-  const extreme = signalText(rarity[2]!, language);
-  return since
-    ? signalTemplate("at its {extreme} since {date}", { extreme, date: signalDate(since, language) }, language)
-    : signalTemplate("at its {extreme} in the {period} on record", {
-      extreme, period: signalPeriod(record ?? "", language),
-    }, language);
+  const period = signalPeriod(scope.replace(/^in the (.+) on record$/, "$1"), language);
+  return signalTemplate(`${what} in the {period} on record`, { ...words, period }, language);
 }
 
 /**
@@ -100,7 +72,7 @@ export function signalObservation(card: AskFeedCard, language: AppLanguage = "en
     if (!sales || first.value !== `${sales[2]} ${sales[3]} on the year`) return;
     const topic = sales[1] + " sales · YoY";
     const figure = (sales[2] === "up" ? "+" : "−") + sales[3];
-    const move = shareMove(card, language);
+    const move = shareMove(card);
     if (move) return { topic, figure, comparison: move };
     const history = /^the (largest|smallest) (rise|fall) on the year (since .+|in the [\d.]+ years? on record)$/.exec(second.value);
     if (!history || sales[4] !== ", " + second.value + "." || (sales[2] === "up") !== (history[2] === "rise")) return;
@@ -111,36 +83,27 @@ export function signalObservation(card: AskFeedCard, language: AppLanguage = "en
   if (kind === "insider" && first) {
     const trade = /^(.+) (bought|sold) (\$[\d,.]+[mkbn]*) in shares over 90 days\.(.*)$/.exec(line);
     if (!trade || first.label !== trade[1] || first.value !== trade[3] + " over 90 days") return;
-    const move = shareMove(card, language);
+    const move = shareMove(card);
     if (trade[4] && !move) return;
     return { topic: `${first.label} ${trade[2]} · 90 days`, figure: trade[3]!, comparison: move ?? "in shares" };
   }
   if (kind === "cds" && first && second) {
     const fact = `5Y CDS spread ${first.value}, ${second.value}.`;
-    const move = shareMove(card, language, true);
+    const move = shareMove(card, language);
     if (line !== fact && !(move && line.startsWith(fact + " Shares were "))) return;
     // Wider or tighter, against a day or against the whole record.
     const rarity = /^the (?:largest (widening|tightening)|(widest|tightest)) (since \d{1,2} [A-Z][a-z]{2} \d{4}|in the [\d.]+ (?:months?|years?) on record)$/.exec(second.value);
     if (!rarity) return;
+    const chinese = language === "zh-CN";
+    const topic = tcInLanguage(language, "series:", "5Y CDS spread");
+    const rare = cdsRarity(rarity, language);
     const change = /^(widened|tightened) ([\d.]+bp) in (\d+ weeks?) to ([\d.]+bp) from [\d.]+bp$/.exec(first.value);
-    if (change && rarity[1] === (change[1] === "widened" ? "widening" : "tightening")) {
-      const rarityText = cdsRarity(rarity, language, "change");
-      return {
-        topic: language === "zh-CN"
-          ? signalTemplate("5Y CDS spread · {period}", { period: signalPeriod(change[3]!, language) }, language)
-          : "5Y CDS spread · " + change[3],
-        figure: (change[1] === "widened" ? "+" : "−") + change[2],
-        comparison: language === "zh-CN"
-          ? signalTemplate("to {level}", { level: change[4]! }, language) + (move ? `，${move}` : `，${rarityText}`)
-          : `to ${change[4]}` + (move ? ". " + move : `, ${rarityText}`),
-      };
-    }
-    const level = /^stands at ([\d.]+bp)$/.exec(first.value);
-    if (level && rarity[2]) return {
-      topic: language === "zh-CN" ? signalText("5Y CDS spread", language) : "5Y CDS spread",
-      figure: level[1]!,
-      comparison: cdsRarity(rarity, language, "level") + (move ? (language === "zh-CN" ? `，${move}` : ". " + move) : ""),
+    if (change && rarity[1] === (change[1] === "widened" ? "widening" : "tightening")) return {
+      topic: `${topic} · ${signalPeriod(change[3]!, language)}`, figure: (change[1] === "widened" ? "+" : "−") + change[2],
+      comparison: `${chinese ? signalText(change[1]!, language) : "to"} ${change[4]}${chinese ? "，" : move ? ". " : ", "}${move ?? rare}`,
     };
+    const level = /^stands at ([\d.]+bp)$/.exec(first.value);
+    if (level && rarity[2]) return { topic, figure: level[1]!, comparison: rare + (move ? (chinese ? "，" : ". ") + move : "") };
     return;
   }
   if (kind === "calls" && first && line.endsWith(`“${first.value}”`)) {

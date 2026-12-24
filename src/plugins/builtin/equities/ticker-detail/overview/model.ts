@@ -109,21 +109,13 @@ export const FINANCIALS: OverviewFunctionLink = { name: "Financials", tabId: "fi
 const ADR_PAIR: OverviewFunctionLink = { name: "Cross-Listings", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
 
 /** The latest 5Y CDS level as the CDS views quote it, in bp or points upfront, with its 1W move and its day. */
-export function buildOverviewCds(coverage: CdsCoverage | null, language: AppLanguage = "en"): StatField | null {
+export function buildOverviewCds(coverage: CdsCoverage | null, language: AppLanguage = getLanguage()): StatField | null {
   if (!coverage) return null;
   const { spreadBp, date, ...quote } = coverage.level;
   const { unit, level, change1w } = quotedLevel({ ...quote, spread5yBp: spreadBp });
-  const dateLanguage = language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en";
-  const day = formatShortDate(date, {
-    year: false,
-    day: language === "zh-CN" ? "numeric" : "2-digit",
-    utc: true,
-    language: dateLanguage,
-  });
-  const move = change1w == null ? null
-    : language === "zh-CN"
-      ? `${formatQuotedMove(unit, change1w)}（${cdsText("1W", language)}）`
-      : `${formatQuotedMove(unit, change1w)} 1W`;
+  const day = formatDay(date, "no-year");
+  const change = formatQuotedMove(unit, change1w);
+  const move = change1w == null ? null : language === "zh-CN" ? `${cdsText("1W", language)} ${change}` : `${change} 1W`;
   return { label: "5Y CDS", value: formatQuoted(unit, level), detail: move ? [`${move} · ${day}`, move, day] : [day], link: CDS };
 }
 

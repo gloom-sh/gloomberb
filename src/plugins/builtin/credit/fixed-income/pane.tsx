@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { tc } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { NestedPaneTabs, PaneFooterScope, usePaneTabs } from "../../../../components";
 import { withPluginStateNamespace } from "../../../runtime/context";
@@ -75,7 +76,6 @@ const SECTION_VIEWS: Record<FixedIncomeSection, { defaultView: string; views: Vi
 };
 
 function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: FixedIncomeSection }) {
-  useAppLanguage();
   const definition = SECTION_VIEWS[section];
   const [view, setView] = useCommandValue(
     FIXED_INCOME_PANE_ID,
@@ -128,7 +128,7 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
 }
 
 export function FixedIncomePane(props: PaneProps) {
-  useAppLanguage();
+  const language = useAppLanguage();
   const [section, setSection] = useCommandTab(
     FIXED_INCOME_PANE_ID,
     "fixed-income:section",
@@ -140,8 +140,10 @@ export function FixedIncomePane(props: PaneProps) {
     setMounted((current) => current.has(section) ? current : new Set([...current, section]));
   }, [section]);
 
+  // Scoped: elsewhere "Bonds" is a long Treasury bond and "Treasury" a company's own shares.
+  const tabs = useMemo(() => FIXED_INCOME_SECTIONS.map(({ value, label }) => ({ value, label: tc("fixed-income:", label) })), [language]);
   const { strip, rows } = usePaneTabs({
-    tabs: FIXED_INCOME_SECTIONS,
+    tabs,
     activeValue: section,
     onSelect: (value) => setSection(value as FixedIncomeSection),
     focused: props.focused,

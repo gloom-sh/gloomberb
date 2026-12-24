@@ -1,26 +1,29 @@
 import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
 import { formatCompact } from "../../../../utils/format";
-import { isoDay } from "../../../../utils/day-format";
-import { formatShortDate } from "../../../../utils/datetime-format";
+import { formatDay } from "../../../../utils/day-format";
 import { SETTLEMENT_TEXT } from "../credit-boards/model";
 import {
   formatBp,
+  formatNotional,
   formatPoints,
   formatQuoted,
   formatQuotedMove,
   formatSpreadRange,
+  formatUpfront,
   newerPrintThanLevel,
   noLevelMessage,
-  noTradesMessage,
   spreadSummary,
   spreadFigures,
-  type CdsQuoteUnit,
+  type CdsNewerPrint,
   type CdsSpreadLine,
   type CdsTrade,
 } from "./model";
 import type { StatItem } from "../../../../components";
 
-/** Simplified-Chinese display text for the CDS entry; every other language is returned unchanged. */
+/**
+ * What the CDS views draw, in Simplified Chinese; every other language keeps the English passed in.
+ * Reports and CSV never come through here.
+ */
 export function cdsText(text: string, language: AppLanguage = getLanguage()): string {
   return language === "zh-CN" ? tcInLanguage(language, "cds:", text) : text;
 }
@@ -33,65 +36,31 @@ function cdsTemplate(
   return formatTemplate(cdsText(template, language), params);
 }
 
-const UPFRONT_LABEL = /^ABS UPFRONT(?: ([A-Z]{3}))?$/;
-
-function cdsColumnLabel(label: string, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return label;
-  const upfront = UPFRONT_LABEL.exec(label);
-  if (upfront) {
-    return upfront[1]
-      ? cdsTemplate("ABS UPFRONT {currency}", { currency: upfront[1] }, language)
-      : cdsText("ABS UPFRONT", language);
-  }
-  return cdsText(label, language);
+/** `ABS UPFRONT USD`: the currency every print shares stays as it is. */
+function cdsColumnLabel(label: string, language: AppLanguage): string {
+  const [, text = label, currency = ""] = /^(ABS UPFRONT)( [A-Z]{3})$/.exec(label) ?? [];
+  return `${cdsText(text, language)}${currency}`;
 }
 
-/** Localize drawn headers without changing the raw columns used by exports and reports. */
+/**
+ * Localize drawn headers without changing the raw columns used by exports and reports. A column of times
+ * takes its label without the zone, which the table adds after it (`最近成交 EST`).
+ */
 export function localizeCdsColumns<C extends { label: string; clockLabel?: string; displayLabel?: string }>(
   columns: readonly C[],
   language: AppLanguage = getLanguage(),
 ): C[] {
   if (language !== "zh-CN") return [...columns];
-  return columns.map((column) => {
-    const displayLabel = cdsColumnLabel(column.clockLabel ?? column.label, language);
-    return displayLabel === column.label ? column : { ...column, displayLabel };
-  });
+  return columns.map((column) => ({ ...column, displayLabel: cdsColumnLabel(column.clockLabel ?? column.label, language) }));
 }
 
-export function cdsObservationLabel(observation: string | undefined, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return observation ?? "last trade";
-  return cdsText(observation ?? "last trade", language);
-}
-
-/** Localize a footer line assembled by the shared freshness formatter. */
-export function cdsFooterLine(line: string, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return line;
-  return line.replace(/ · lag (\d+) days?$/, (_, days: string) => ` · 滞后 ${days} 天`);
-}
-
-function cdsStaleLevelText(
-  newer: NonNullable<ReturnType<typeof newerPrintThanLevel>>,
-  language: AppLanguage,
-): string {
-  const date = cdsDay(newer.date, language);
-  if (newer.value == null) {
-    return cdsTemplate("stale: {days} days before the newest print, {date}", {
-      days: newer.days,
-      date,
+/** A level older than the name's newest print: how much older, and that print's day and quote. */
+function cdsStaleLevelText({ days, date, unit, value }: CdsNewerPrint, language: AppLanguage): string {
+  return value == null
+    ? cdsTemplate("stale: {days} days before the newest print, {date}", { days, date: formatDay(date) }, language)
+    : cdsTemplate("stale: {days} days before the newest print, {quote} on {date}", {
+      days, quote: formatQuoted(unit, value), date: formatDay(date),
     }, language);
-  }
-  return cdsTemplate("stale: {days} days before the newest print, {quote} on {date}", {
-    days: newer.days,
-    quote: formatQuoted(newer.unit, newer.value),
-    date,
-  }, language);
-}
-
-function cdsSpreadRange(unit: CdsQuoteUnit, range: { low: number; high: number }, language: AppLanguage = getLanguage()): string {
-  const typed = range as Parameters<typeof formatSpreadRange>[1];
-  if (language !== "zh-CN") return formatSpreadRange(unit, typed);
-  const raw = formatSpreadRange(unit, typed);
-  return raw.replace(" to ", " 至 ");
 }
 
 /** The 5Y figure band, in Simplified Chinese when the UI asks for it. */
@@ -105,7 +74,7 @@ export function cdsSpreadFigures(
   if (!summary) return [];
   const { unit } = summary;
   const newer = newerPrintThanLevel(summary, trades);
-  const summaryDay = cdsDay(summary.date, language);
+  const summaryDay = formatDay(summary.date);
   const day = newer ? `${summaryDay} · ${cdsText("stale", language)}` : summaryDay;
   const dated = summary.settlement ? `${day} · ${cdsText(SETTLEMENT_TEXT, language)}` : day;
   const stale = newer ? {
@@ -118,7 +87,8 @@ export function cdsSpreadFigures(
         id: "spread",
         label: cdsText("5Y upfront", language),
         value: formatPoints(summary.level),
-        detail: summary.couponBp == null ? dated : `${dated} · ${formatBp(summary.couponBp)} ${cdsText("coupon", language)}`,
+        detail: summary.couponBp == null ? dated
+          : `${dated} · ${cdsTemplate("{coupon} coupon", { coupon: formatBp(summary.couponBp) }, language)}`,
         ...stale,
       }
       : {
@@ -133,74 +103,42 @@ export function cdsSpreadFigures(
     ...(summary.range ? [{
       id: "range",
       label: cdsText("Range", language),
-      value: cdsSpreadRange(unit, summary.range, language),
-      detail: cdsTemplate("since {date}", { date: cdsDay(summary.range.since, language) }, language),
+      value: formatSpreadRange(unit, summary.range).replace(" to ", " 至 "),
+      detail: cdsTemplate("since {date}", { date: formatDay(summary.range.since) }, language),
     }] : []),
   ];
 }
 
-/** Same calendar-day conventions as `formatDay`, without depending on the active global language. */
-function cdsDay(value: string, language: AppLanguage): string {
-  const day = isoDay(value);
-  if (!day) return value || "—";
-  if (language === "zh-CN") return day;
-  if (language === "zh-TW") return formatShortDate(day, { year: false, day: "2-digit", utc: true, language: "zh-TW" });
-  return formatShortDate(day, {
-    year: "numeric",
-    day: "2-digit",
-    utc: true,
-    language: "en",
-  });
-}
-
+/** Why a name has no level, or none since `lastLevel`. */
 export function cdsNoLevelMessage(
   reason: Parameters<typeof noLevelMessage>[0],
   lastLevel: string | null,
   language: AppLanguage = getLanguage(),
 ): string | null {
-  if (language !== "zh-CN") return noLevelMessage(reason, lastLevel);
-  if (reason !== "upfront-side-unknown") return null;
+  const message = noLevelMessage(reason, lastLevel);
+  if (language !== "zh-CN" || !message) return message;
   return lastLevel
-    ? cdsTemplate("5Y level not derivable after {date}: DTCC prints carry upfront without payer side", { date: lastLevel }, language)
-    : cdsText("5Y level not derivable: DTCC prints carry upfront without payer side", language);
+    ? cdsTemplate("5Y level not derivable after {date}: DTCC prints carry upfront without payer side", { date: formatDay(lastLevel) }, language)
+    : cdsText(message, language);
 }
 
-export function cdsNoTradesMessage(raw: string, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return raw;
-  let match = /^No single-name CDS trades in the last (\d+) days\.$/.exec(raw);
-  if (match) return cdsTemplate("No single-name CDS trades in the last {days} days.", { days: Number(match[1]) }, language);
-  match = /^No CDS trades for (.+) in the last (\d+) days\.$/.exec(raw);
+/** The model's `noTradesMessage`, matched back to its template. */
+export function cdsNoTradesMessage(message: string, language: AppLanguage = getLanguage()): string {
+  if (language !== "zh-CN") return message;
+  let match = /^No single-name CDS trades in the last (\d+) days\.$/.exec(message);
+  if (match) return cdsTemplate("No single-name CDS trades in the last {days} days.", { days: match[1]! }, language);
+  match = /^No CDS trades for (.+) in the last (\d+) days\.$/.exec(message);
+  if (match) return cdsTemplate("No CDS trades for {name} in the last {days} days.", { name: match[1]!, days: match[2]! }, language);
+  match = /^No CDS issuer matches (.+)\. Closest covered issuers: (.+)\.$/.exec(message);
   if (match) {
-    return cdsTemplate("No CDS trades for {name} in the last {days} days.", {
-      name: match[1]!, days: Number(match[2]),
-    }, language);
+    return cdsTemplate("No CDS issuer matches {query}. Closest covered issuers: {issuers}.", { query: match[1]!, issuers: match[2]! }, language);
   }
-  match = /^No CDS issuer matches (.+)\. Closest covered issuers: (.+)\.$/.exec(raw);
-  if (match) {
-    return cdsTemplate("No CDS issuer matches {query}. Closest covered issuers: {issuers}.", {
-      query: match[1]!, issuers: match[2]!,
-    }, language);
-  }
-  match = /^No CDS issuer matches (.+)\.$/.exec(raw);
-  if (match) return cdsTemplate("No CDS issuer matches {query}.", { query: match[1]! }, language);
-  return raw;
-}
-
-export function cdsNoTradesMessageFor(
-  params: Parameters<typeof noTradesMessage>[0],
-  language: AppLanguage = getLanguage(),
-): string {
-  return cdsNoTradesMessage(noTradesMessage(params), language);
-}
-
-export function cdsUiMessage(text: string, language: AppLanguage = getLanguage()): string {
-  if (!text || language !== "zh-CN") return text;
-  return cdsText(text, language);
+  match = /^No CDS issuer matches (.+)\.$/.exec(message);
+  return match ? cdsTemplate("No CDS issuer matches {query}.", { query: match[1]! }, language) : message;
 }
 
 export function cdsDisplayNotional(trade: Pick<CdsTrade, "notional" | "notionalCapped">, language: AppLanguage = getLanguage()): string {
-  if (trade.notional == null) return "—";
-  if (language !== "zh-CN") return `${formatCompact(trade.notional)}${trade.notionalCapped ? "+" : ""}`;
+  if (language !== "zh-CN" || trade.notional == null) return formatNotional(trade);
   return `${formatCompact(trade.notional, { locale: language })}${trade.notionalCapped ? "+" : ""}`;
 }
 
@@ -209,11 +147,7 @@ export function cdsDisplayUpfront(
   headerCurrency: string | null = null,
   language: AppLanguage = getLanguage(),
 ): string {
-  if (trade.upfront == null) return "—";
-  if (language !== "zh-CN") {
-    const code = trade.upfrontCurrency && trade.upfrontCurrency !== headerCurrency ? ` ${trade.upfrontCurrency}` : "";
-    return `${formatCompact(Math.abs(trade.upfront), { fixedDecimals: true })}${code}`;
-  }
+  if (language !== "zh-CN" || trade.upfront == null) return formatUpfront(trade, headerCurrency);
   const code = trade.upfrontCurrency && trade.upfrontCurrency !== headerCurrency ? ` ${trade.upfrontCurrency}` : "";
   return `${formatCompact(Math.abs(trade.upfront), { fixedDecimals: true, locale: language })}${code}`;
 }

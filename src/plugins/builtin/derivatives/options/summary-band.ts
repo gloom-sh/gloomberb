@@ -41,46 +41,24 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
   // The selected expiry is the active choice in the bar above, so the slope names only the one it runs to:
   // the later expiry's IV less the selected one's. The year goes first where both share it.
   const neighbour = enrichment?.neighbourExpiration ?? null;
-  const slopeTo = neighbour == null ? undefined : language === "zh-CN"
-    ? optionsTemplate("to {date}", { date: optionExpiryDate(neighbour, language) }, language)
-    : `to ${optionExpiryDate(neighbour, language)}`;
+  const slopeDate = (year: boolean) =>
+    optionsTemplate("to {date}", { date: optionExpiryDate(neighbour!, language, { year }) }, language);
+  const slopeTo = neighbour == null ? undefined : slopeDate(true);
   const sameYear = neighbour != null && enrichment != null
     && new Date(neighbour * 1000).getUTCFullYear() === new Date(enrichment.expiration * 1000).getUTCFullYear();
-  const slopeToShort = sameYear
-    ? [language === "zh-CN"
-      ? optionsTemplate("to {date}", { date: optionExpiryDate(neighbour!, language, { year: false }) }, language)
-      : `to ${optionExpiryDate(neighbour!, language, { year: false })}`]
-    : undefined;
+  const slopeToShort = sameYear ? [slopeDate(false)] : undefined;
   // A blank flow figure says why. A contract sent without a count leaves its total unknown, not zero;
   // with every contract counted, a blank ratio has no calls to divide by.
-  const uncounted = (count: number, kind: "volume" | "openInterest"): Pick<StatItem, "detail" | "detailVariants"> => {
-    if (language === "zh-CN") {
-      return kind === "volume"
-        ? {
-          detail: optionsTemplate(count === 1 ? "{count} contract without a volume count" : "{count} contracts without a volume count", { count }, language),
-          detailVariants: [optionsTemplate("{count} without volume", { count }, language)],
-        }
-        : {
-          detail: optionsTemplate(count === 1 ? "{count} contract without an OI count" : "{count} contracts without an OI count", { count }, language),
-          detailVariants: [optionsTemplate("{count} without OI", { count }, language)],
-        };
-    }
-    return kind === "volume"
-      ? {
-        detail: `${count} ${count === 1 ? "contract" : "contracts"} without a volume count`,
-        detailVariants: [`${count} without volume`],
-      }
-      : {
-        detail: `${count} ${count === 1 ? "contract" : "contracts"} without an OI count`,
-        detailVariants: [`${count} without OI`],
-      };
-  };
+  const uncounted = (count: number, what: string, short: string): Pick<StatItem, "detail" | "detailVariants"> => ({
+    detail: optionsTemplate(`{count} ${count === 1 ? "contract" : "contracts"} without ${what}`, { count }, language),
+    detailVariants: [optionsTemplate(`{count} without ${short}`, { count }, language)],
+  });
   const volumeBlank = summary && summary.expirationVolume == null && summary.uncounted.volume
-    ? uncounted(summary.uncounted.volume, "volume") : {};
+    ? uncounted(summary.uncounted.volume, "a volume count", "volume") : {};
   const putCallVolumeBlank = summary && summary.putCallVolumeRatio == null && summary.expirationVolume != null
     ? { detail: optionsText("no call volume", language) } : {};
   const putCallOpenInterestBlank = !summary || summary.putCallOpenInterestRatio != null ? {}
-    : summary.uncounted.openInterest ? uncounted(summary.uncounted.openInterest, "openInterest")
+    : summary.uncounted.openInterest ? uncounted(summary.uncounted.openInterest, "an OI count", "OI")
       : { detail: optionsText("no call OI", language) };
   const straddleStrike = enrichment?.expectedMove.strike ?? null;
   const straddleMatchesUniqueAtm = straddleStrike != null && summary?.atmStrike != null
@@ -88,7 +66,7 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
   const straddleItem = (() => {
     const base = move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent);
     if (!base.detail || straddleStrike == null || straddleMatchesUniqueAtm) return base;
-    const strikeTag = optionsTemplate("K {strike}", { strike: formatStrikeLabel(straddleStrike) }, language);
+    const strikeTag = `K ${formatStrikeLabel(straddleStrike)}`;
     return { ...base, detail: `${base.detail} · ${strikeTag}`, detailVariants: [`${base.detail} ${strikeTag}`, strikeTag] };
   })();
   const atmIv = summary?.atmImpliedVolatility ?? closeSurfaceAtm?.value ?? null;
@@ -103,20 +81,17 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
       value: iv(atmIv),
       ...(atmFromCloseSurface ? {
         detail: language === "zh-CN"
-          ? optionsTemplate("close surface {date}", { date: formatShortDate(closeSurfaceAtm.sessionDate, { year: false, utc: true, language }) }, language)
+          ? optionsTemplate("close surface {date}", { date: formatShortDate(closeSurfaceAtm.sessionDate, { year: false, utc: true }) }, language)
           : closeSurfaceTag(closeSurfaceAtm.sessionDate),
       } : {}),
     },
     { id: "hv30", label: optionsText("HV30", language), value: iv(summary?.historicalVolatility30d) },
-    { id: "iv-hv", label: optionsText("IV/HV", language), value: formatRatio(summary?.impliedHistoricalRatio) },
+    { id: "iv-hv", label: "IV/HV", value: formatRatio(summary?.impliedHistoricalRatio) },
     ...(ivRank ? [{
       id: "ivr", label: optionsText("IV30 Rank", language), value: whole(rank?.rank),
-      detail: rank ? language === "zh-CN"
-        ? optionsTemplate("pctl {percentile} · {date}", {
-          percentile: whole(rank.percentile),
-          date: formatShortDate(rank.date, { year: false, utc: true, language }),
-        }, language)
-        : `pctl ${whole(rank.percentile)} · ${formatShortDate(rank.date, { year: false, utc: true })}` : undefined,
+      detail: rank ? optionsTemplate("pctl {percentile} · {date}", {
+        percentile: whole(rank.percentile), date: formatShortDate(rank.date, { year: false, utc: true }),
+      }, language) : undefined,
     }] : []),
     { id: "straddle", label: optionsText("Straddle", language), ...straddleItem },
     { id: "sigma", label: optionsText("1σ fit", language), ...move(enrichment?.expectedMove.sigma, enrichment?.expectedMove.sigmaPercent) },
@@ -124,7 +99,7 @@ export function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment
     {
       id: "skew",
       label: optionsText("Skew", language),
-      value: skew == null ? MISSING_VALUE : `${skew} ${optionsText("pp", language)}`,
+      value: skew == null ? MISSING_VALUE : `${skew} pp`,
       detail: optionsText("25d P-C", language),
       detailVariants: [optionsText("P-C", language)],
     },
@@ -212,8 +187,9 @@ export function optionsStatBand({ figures, expiryItem, width, statWidth, languag
   // figure is squeezed. Sized for four-digit days, so the band does not
   // reflow as the chain's as-of arrives or the expiry steps.
   const cellColumns = Math.max(figureColumns, Math.ceil((figures.length + 1) / statRowBudget));
+  const widestDays = optionsTemplate("({days})", { days: language === "zh-CN" ? "9999天" : "9999d" }, language);
   const expiryCells = Math.max(...figures.map((item) => displayWidth(item.label)), displayWidth(expiryItem.label)) + 1
-    + displayWidth(expiryItem.value) + 2 + Math.max(displayWidth("(9999d)"), displayWidth(expiryItem.detail ?? ""));
+    + displayWidth(expiryItem.value) + 2 + Math.max(displayWidth(widestDays), displayWidth(expiryItem.detail ?? ""));
   const expiryInline = Math.floor((statWidth - 2 * (cellColumns - 1)) / cellColumns) >= expiryCells;
   const columns = expiryInline ? cellColumns : figureColumns;
   const expiryCell = expiryInline ? expiryItem : { ...expiryItem, wide: true };

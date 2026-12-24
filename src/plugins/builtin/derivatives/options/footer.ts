@@ -31,8 +31,8 @@ function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayLabel?: 
 function optionContractFooterSegments(
   reference: OptionMarketReference | undefined,
   spreadColumnVisible = false,
-  now = Date.now(),
   language: AppLanguage = getLanguage(),
+  now = Date.now(),
 ): PaneFooterSegment[] {
   if (!reference) return [];
   const spread = optionSpread(reference);
@@ -55,12 +55,10 @@ function optionContractFooterSegments(
       parts: [
         { text: optionsText("spread", language), tone: "label" },
         {
-          text: language === "zh-CN"
-            ? optionsTemplate("{price} ({percent}% of mid)", {
-              price: formatOptionPrice(spread.spread),
-              percent: spread.percentOfMid.toFixed(1),
-            }, language)
-            : `${formatOptionPrice(spread.spread)} (${spread.percentOfMid.toFixed(1)}% of mid)`,
+          text: optionsTemplate("{price} ({percent}% of mid)", {
+            price: formatOptionPrice(spread.spread),
+            percent: spread.percentOfMid.toFixed(1),
+          }, language),
           tone: "value",
         },
       ],
@@ -144,18 +142,10 @@ export function useOptionsAccessFooter({
     if (snapshot?.status === "stale" || snapshot?.status === "unreported") {
       const stamp = footerDate(snapshot.asOf)?.full;
       const stale = snapshot.status === "stale";
-      const title = stale
-        ? language === "zh-CN"
-          ? stamp
-            ? optionsTemplate("Stale options snapshot · {stamp}", { stamp }, language)
-            : optionsText("Stale options snapshot", language)
-          : `Stale options snapshot${stamp ? ` · ${stamp}` : ""}`
-        : optionsText(snapshot.note ?? "Option snapshot time not reported", language);
+      const title = stale ? `${optionsText("Stale options snapshot", language)}${stamp ? ` · ${stamp}` : ""}`
+        : snapshot.note && optionsText(snapshot.note, language);
       const snapshotStatus: PaneFooterSegment = { ...segment, id: "options-snapshot", title,
-        parts: [{
-          text: optionsText(stale ? "stale snapshot" : "undated snapshot", language),
-          tone: "warning",
-        }] };
+        parts: [{ text: optionsText(stale ? "stale snapshot" : "undated snapshot", language), tone: "warning" }] };
       // Live bids and asks need no word; mixed with the snapshot's, they are said.
       if (quoteCoverage.status === "mixed") {
         return [{
@@ -177,7 +167,7 @@ export function useOptionsAccessFooter({
     ...accessInfo,
     ...(closed && !unserved && snapshot?.status !== "stale"
       ? [{ id: "options-market-closed", parts: [{ text: optionsText("markets closed", language), tone: "muted" as const }] }] : []),
-    ...optionContractFooterSegments(reference, spreadColumnVisible, Date.now(), language),
+    ...optionContractFooterSegments(reference, spreadColumnVisible, language),
   ];
 
   usePaneStatusFooter({

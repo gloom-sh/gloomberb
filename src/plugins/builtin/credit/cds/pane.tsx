@@ -65,6 +65,7 @@ import {
   hasPointsQuotes,
   issuerListSort,
   lastTradeOf,
+  noTradesMessage,
   resolveIssuerQuery,
   sortIssuers,
   sortTrades,
@@ -90,13 +91,10 @@ import {
 import {
   cdsDisplayNotional,
   cdsDisplayUpfront,
-  cdsFooterLine,
   cdsNoLevelMessage,
-  cdsNoTradesMessageFor,
-  cdsObservationLabel,
+  cdsNoTradesMessage,
   cdsSpreadFigures,
   cdsText,
-  cdsUiMessage,
   localizeCdsColumns,
 } from "./display";
 import { usePaneInstance } from "../../../../state/app/context";
@@ -252,8 +250,9 @@ function CdsTradeTable({
       onHeaderClick={(columnId) => onSort(columnId as TradeColumnId)}
       getItemKey={tradeKey}
       renderCell={renderTradeRow}
-      exportCsv={() => createDataTableCsv({
-        columns: buildTradeColumns(width, points, upfrontCurrency),
+      // The file keeps the English columns and figures, in the order the reader gave the columns.
+      exportCsv={(inReaderOrder) => createDataTableCsv({
+        columns: inReaderOrder(buildTradeColumns(width, points, upfrontCurrency)),
         items: trades,
         renderCell: (trade, column) => renderTradeCell(trade, column, lineMaturity, upfrontCurrency),
       })}
@@ -367,16 +366,10 @@ interface CdsPaneProps extends PaneProps {
  * The line `fn CDS` and `shot CDS` end with, from the same declaration:
  * `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
  */
-function cdsStatusSegments(lastTrade: number | string | null, observation: string | undefined, language: AppLanguage): PaneFooterSegment[] {
+function cdsStatusSegments(lastTrade: number | string | null, observation: string, language: AppLanguage): PaneFooterSegment[] {
   if (lastTrade == null) return [];
-  const freshness = deriveHeadlessFreshness(
-    { shape: "rows" },
-    { rows: [], freshness: cdsFreshness(lastTrade, observation == null ? undefined : cdsObservationLabel(observation, language)) },
-  );
-  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{
-    text: cdsFooterLine(text, language),
-    tone: "muted" as const,
-  }]);
+  const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade, cdsText(observation, language)) });
+  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
   return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
 }
 
@@ -534,24 +527,23 @@ export function CdsPane({
   const lastTrade = tradesInFront
     ? lastTradeOf(visibleTrades, spreadPoints)
     : activity ? lastTradeOf(trades) : null;
-  const observation = tradesInFront ? cdsObservationOf(lastTrade, spreadPoints) : undefined;
+  const observation = cdsObservationOf(lastTrade, tradesInFront ? spreadPoints : undefined);
   const footerInfo = useMemo(() => cdsStatusSegments(lastTrade, observation, language), [language, lastTrade, observation]);
-  const displayError = error ? cdsUiMessage(error, language) : error;
   usePaneStatusFooter({
     registrationId: paneId,
     loading: status === "loading"
       || (!!historyIssuer && history.loading && !history.data)
       || (!issuerQuery && levels.loading && !levels.data),
-    error: displayError,
+    error: error && cdsText(error, language),
     info: footerInfo,
   });
-  const emptyMessage = cdsNoTradesMessageFor({
+  const emptyMessage = cdsNoTradesMessage(noTradesMessage({
     query: issuerQuery ? activity?.query ?? issuerQuery : selectedSummary?.issuer ?? null,
     issuer: issuerQuery ? activity?.issuer ?? null : selectedSummary?.issuer ?? null,
     days: activity?.days ?? CDS_TRADE_DAYS,
     // A name the covered issuers do not have, once the tape has neither trades nor a line under it.
     unmatched: issuerQuery && activity?.unmatched && !visibleTrades.length && history.data && !history.data.issuer ? activity.unmatched : null,
-  }, language);
+  }), language);
 
   if (status === "loading" && !activity) {
     return (
@@ -642,11 +634,6 @@ export function CdsPane({
       ))}
       getItemKey={issuerKey}
       renderCell={renderIssuerCell}
-      exportCsv={() => createDataTableCsv({
-        columns: buildIssuerColumns(),
-        items: issuers,
-        renderCell: renderIssuerCell,
-      })}
       selectedTextOverridesCellColor
       emptyStateTitle={error ? cdsText("CDS activity unavailable.", language) : emptyMessage}
     />

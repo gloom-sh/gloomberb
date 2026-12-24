@@ -1,5 +1,4 @@
 import type { PaneSettingsDef, TickerResearchTabProps } from "../../../../types/plugin";
-import { useAppLanguage } from "../../../../i18n/react";
 import type { PluginModule } from "../../plugin-module";
 import { holdsActiveTicker } from "../../../../shares/pane-image";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
@@ -11,13 +10,11 @@ import { OPTIONS_REPORT_OPTIONS, optionsHeadless } from "./headless";
 
 /** The registered chain shows IV rank; isolated view renders stay offline. */
 function OptionsPane(props: OptionsViewProps) {
-  useAppLanguage();
   return <OptionsView {...props} ivRank />;
 }
 
 /** The research tab strip keeps h/l and the arrows, so the chain steps expiries with [ and ]. */
 function OptionsResearchTab({ width, height, focused }: TickerResearchTabProps) {
-  useAppLanguage();
   return <OptionsView width={width} height={height} focused={focused} ivRank nestedInTabs />;
 }
 import {
@@ -29,14 +26,10 @@ import {
   STRIKE_WINDOW_PRESETS,
   STRIKE_WINDOW_SETTING,
   resolveStrikeWindow,
+  strikeWindowShortLabel,
   strikeWindowValue,
 } from "./strike-window";
-import {
-  optionFieldDescription,
-  optionFieldLabel,
-  optionStrikeShortLabel,
-  optionsText,
-} from "./display";
+import { optionsText } from "./display";
 
 function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
   const strikeWindow = resolveStrikeWindow(settings[STRIKE_WINDOW_SETTING]);
@@ -47,7 +40,7 @@ function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
     description: optionsText(description),
   }));
   return {
-    title: optionsText("Options Settings"),
+    title: "Options Settings",
     values: {
       optionColumnIds: resolveOptionFieldIds(settings.optionColumnIds),
       [STRIKE_WINDOW_SETTING]: strikeWindowText,
@@ -55,38 +48,38 @@ function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
     fields: [
       {
         key: STRIKE_WINDOW_SETTING,
-        label: optionsText("Strikes"),
-        description: optionsText("Which strikes the chain lists: all of them, a count either side of the money, or those whose call or put delta falls in a band."),
+        label: "Strikes",
+        description: "Which strikes the chain lists: all of them, a count either side of the money, or those whose call or put delta falls in a band.",
         type: "select",
         // A window typed on the command line that no preset matches stays selectable.
         options: strikeWindowOptions.some((option) => option.value === strikeWindowText) ? strikeWindowOptions
           : [...strikeWindowOptions, {
             value: strikeWindowText,
-            label: optionStrikeShortLabel(strikeWindow),
+            label: optionsText(strikeWindowShortLabel(strikeWindow)),
             description: optionsText("Set from the command line."),
           }],
       },
       {
         key: "optionColumnIds",
-        label: optionsText("Columns"),
-        description: optionsText("Choose and order the fields mirrored around the strike. Cost % of spot shows on the put side only."),
+        label: "Columns",
+        description: "Choose and order the fields mirrored around the strike. Cost % of spot shows on the put side only.",
         type: "ordered-multi-select",
         options: OPTION_FIELD_DEFS.map((field) => ({
           value: field.id,
-          label: optionFieldLabel(field),
-          description: optionFieldDescription(field),
+          label: optionsText(field.label),
+          description: optionsText(field.description),
         })),
       },
       {
         key: "chainRefreshMinutes",
-        label: optionsText("Chain refresh"),
-        description: optionsText("How often the whole chain snapshot is refetched. Quotes for visible strikes stream separately."),
+        label: "Chain refresh",
+        description: "How often the whole chain snapshot is refetched. Quotes for visible strikes stream separately.",
         type: "select",
         options: [
-          { value: "1", label: optionsText("Every minute") },
-          { value: "5", label: optionsText("Every 5 minutes") },
-          { value: "10", label: optionsText("Every 10 minutes") },
-          { value: "30", label: optionsText("Every 30 minutes") },
+          { value: "1", label: "Every minute" },
+          { value: "5", label: "Every 5 minutes" },
+          { value: "10", label: "Every 10 minutes" },
+          { value: "30", label: "Every 30 minutes" },
         ],
       },
     ],

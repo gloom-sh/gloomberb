@@ -131,7 +131,7 @@ export function signalGraphic(card: AskFeedCard, summary: Summary, language: App
   if (kind === "cds") {
     const levels = / to ([\d.]+bp) from ([\d.]+bp)$/.exec(first.value);
     // The bars carry the levels, so the words under the figure do not repeat them.
-    const caption = summary.comparison.replace(/^(?:to|至) [\d.]+bp(?:[,.]|，)\s*/, "");
+    const caption = summary.comparison.replace(/^\S+ [\d.]+bp[,.，] ?/, "");
     return levels ? bars(levels[2]!, levels[1]!, signalText("Prior", language), signalText("Latest", language), caption, summary.figure) : undefined;
   }
   if (kind === "social") return bars("1×", summary.figure, "Median", "Latest", summary.comparison.replace(/^the /, "vs "), summary.figure);

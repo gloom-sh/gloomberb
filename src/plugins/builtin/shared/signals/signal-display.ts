@@ -1,6 +1,6 @@
 import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
 
-/** Simplified-Chinese display vocabulary for signal cards; other languages keep their source text. */
+/** What a signal card draws, in Simplified Chinese; every other language keeps the English passed in. */
 export function signalText(text: string, language: AppLanguage = getLanguage()): string {
   return language === "zh-CN" ? tcInLanguage(language, "signal:", text) : text;
 }
