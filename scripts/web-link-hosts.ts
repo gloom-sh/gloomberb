@@ -31,7 +31,6 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
   "app.pascal.trade",
   "crypto.com",
   "doc.twse.com.tw",
-  "docs.growthepie.com",
   "ember-energy.org",
   "en.wikipedia.org",
   // MAS's interest rates page, credited as SORA's source; the rate itself comes through Gloom Cloud.
