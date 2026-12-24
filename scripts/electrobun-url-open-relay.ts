@@ -1,9 +1,10 @@
 /**
- * Builds the macOS URL relay (src/renderers/electrobun/native/url-open-relay.c)
- * into a desktop bundle, beside Electrobun's native wrapper, where the patched
- * SDK registers it as the app's URL handler. Without it a link that starts the
- * app arrives unreadable: the SDK logs that and falls back to the handler it
- * had. A build for users fails without it; a dev build only warns.
+ * Builds the macOS URL and menu click relay (src/renderers/electrobun/native/
+ * url-open-relay.c) into a desktop bundle, beside Electrobun's native wrapper,
+ * where the patched SDK registers it as the app's URL and menu handlers.
+ * Without it a link that starts the app arrives unreadable, and so can a click
+ * in a menu: the SDK logs that and falls back to the handlers it had. A build
+ * for users fails without it; a dev build only warns.
  */
 import { existsSync } from "fs";
 import { join, resolve } from "path";
@@ -43,7 +44,7 @@ export function buildUrlOpenRelay(runtimePath: string, arch: "arm64" | "x64"): s
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
-  const message = `Could not build ${URL_OPEN_RELAY_LIBRARY} (${failure}): a link that starts the app would arrive unreadable`;
+  const message = `Could not build ${URL_OPEN_RELAY_LIBRARY} (${failure}): a link that starts the app or a click in a menu would arrive unreadable`;
   if ((process.env.ELECTROBUN_BUILD_ENV ?? "dev") !== "dev") throw new Error(message);
   console.warn(message);
   return null;
