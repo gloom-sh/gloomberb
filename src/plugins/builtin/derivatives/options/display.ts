@@ -225,14 +225,15 @@ function optionFilterSummaryText(text: string, language: AppLanguage): string {
 
 /**
  * Localize known client messages and warnings raised around the options view.
- * Unknown provider errors are returned verbatim.
+ * Unknown provider errors are returned verbatim, and so is a longer note that opens with a sentence known here:
+ * a pattern takes a symbol as one word and a name without a full stop, so it never reads on into the next sentence.
  */
 export function optionsUiMessage(text: string, language: AppLanguage = getLanguage()): string {
   if (!text || language !== "zh-CN") return text;
   const exact = optionsText(text, language);
   if (exact !== text) return exact;
 
-  let match = /^Options chain does not match underlying (.+)$/.exec(text);
+  let match = /^Options chain does not match underlying (\S+)$/.exec(text);
   if (match) return optionsTemplate("Options chain does not match underlying {symbol}", { symbol: match[1]! }, language);
   match = /^Expiry (\d{4}-\d{2}-\d{2}) unavailable$/.exec(text);
   if (match) return optionsTemplate("Expiry {date} unavailable", { date: match[1]! }, language);
@@ -251,13 +252,13 @@ export function optionsUiMessage(text: string, language: AppLanguage = getLangua
     const mapped = parts.map((part) => optionsUiMessage(part, language));
     if (mapped.some((part, index) => part !== parts[index])) return mapped.join("；");
   }
-  match = /^Treasury (.+) rate held outside the published tenor range$/.exec(text);
+  match = /^Treasury (\S+) rate held outside the published tenor range$/.exec(text);
   if (match) {
     return optionsTemplate("Treasury {maturity} rate held outside the published tenor range", { maturity: match[1]! }, language);
   }
   match = /^(\d+) butterfly arbitrage warnings?$/.exec(text);
   if (match) return optionsTemplate("{count} butterfly arbitrage warning(s)", { count: Number(match[1]) }, language);
-  match = /^No paired two-sided quotes after cleaning: (.+)$/.exec(text);
+  match = /^No paired two-sided quotes after cleaning: ([^.]+)$/.exec(text);
   if (match) {
     return optionsTemplate("No paired two-sided quotes after cleaning: {counts}", {
       counts: optionFilterSummaryText(match[1]!, language),
@@ -269,34 +270,34 @@ export function optionsUiMessage(text: string, language: AppLanguage = getLangua
       return optionsTemplate(`${label.trimEnd()} {reason}`, { reason: optionsText(reason, language) }, language);
     }
   }
-  match = /^No options available for (.+)\.$/.exec(text);
+  match = /^No options available for (\S+)\.$/.exec(text);
   if (match) return optionsTemplate("No options available for {ticker}.", { ticker: match[1]! }, language);
-  match = /^Options are not available for (.+)\.$/.exec(text);
+  match = /^Options are not available for (\S+)\.$/.exec(text);
   if (match) return optionsTemplate("Options are not available for {ticker}.", { ticker: match[1]! }, language);
-  match = /^Options on spot FX pairs \((.+)\) are not served\.$/.exec(text);
+  match = /^Options on spot FX pairs \((\S+)\) are not served\.$/.exec(text);
   if (match) return optionsTemplate("Options on spot FX pairs ({pair}) are not served.", { pair: match[1]! }, language);
-  match = /^OTC FX volatility is not covered for (.+)\.$/.exec(text);
+  match = /^OTC FX volatility is not covered for (\S+)\.$/.exec(text);
   if (match) return optionsTemplate("OTC FX volatility is not covered for {pair}.", { pair: match[1]! }, language);
-  match = /^Options on CME .+ futures \((.+)\) are not served\.$/.exec(text);
+  match = /^Options on CME [^.]+ futures \((\S+)\) are not served\.$/.exec(text);
   if (match) return optionsTemplate("Options on CME currency futures ({symbol}) are not served.", { symbol: match[1]! }, language);
-  match = /^Options on ([A-Z0-9]+) listings \((.+)\) are not served\.$/.exec(text);
+  match = /^Options on ([A-Z0-9]+) listings \((\S+)\) are not served\.$/.exec(text);
   if (match) return optionsTemplate("Options on {venue} listings ({listing}) are not served.", { venue: match[1]!, listing: match[2]! }, language);
-  match = /^Options data covers US listings only, and (.+) is listed on (.+)\.$/.exec(text);
+  match = /^Options data covers US listings only, and (\S+) is listed on ([^.]+)\.$/.exec(text);
   if (match) return optionsTemplate("Options data covers US listings only, and {listing} is listed on {venue}.", { listing: match[1]!, venue: match[2]! }, language);
-  match = /^Options data covers US listings only, so (.+) has no current IV\.$/.exec(text);
+  match = /^Options data covers US listings only, so (\S+) has no current IV\.$/.exec(text);
   if (match) return optionsTemplate("Options data covers US listings only, so {symbol} has no current IV.", { symbol: match[1]! }, language);
-  match = /^Nearest listed alternative: (.+) \((.+)\)\.$/.exec(text);
+  match = /^Nearest listed alternative: (\S+) \(([^.]+)\)\.$/.exec(text);
   if (match) return optionsTemplate("Nearest listed alternative: {symbol} ({name}).", { symbol: match[1]!, name: match[2]! }, language);
-  match = /^Currency funds with listed options: (.+)\.$/.exec(text);
+  match = /^Currency funds with listed options: (\S+(?:, \S+)*)\.$/.exec(text);
   if (match) return optionsTemplate("Currency funds with listed options: {funds}.", { funds: match[1]! }, language);
-  match = /^no expiry (\d{4}-\d{2}-\d{2})(?: for (.+))?; the chain lists no expiries$/.exec(text);
+  match = /^no expiry (\d{4}-\d{2}-\d{2})(?: for (\S+))?; the chain lists no expiries$/.exec(text);
   if (match) return optionSubject(match[2]) + optionsTemplate("no expiry {date}; the chain lists no expiries", { date: match[1]! }, language);
-  match = /^no expiry (\d{4}-\d{2}-\d{2})(?: for (.+))?; available: (.+)$/.exec(text);
+  match = /^no expiry (\d{4}-\d{2}-\d{2})(?: for (\S+))?; available: ([^.;]+)$/.exec(text);
   if (match) {
     return optionSubject(match[2])
       + optionsTemplate("no expiry {date}; available: {choices}", { date: match[1]!, choices: optionChoicesText(match[3]!) }, language);
   }
-  match = /^no option contracts returned for (?:(.+) )?expiry (\d{4}-\d{2}-\d{2}); nearest others: (.+)$/.exec(text);
+  match = /^no option contracts returned for (?:(\S+) )?expiry (\d{4}-\d{2}-\d{2}); nearest others: ([^.;]+)$/.exec(text);
   if (match) {
     return optionSubject(match[1]) + optionsTemplate("no option contracts returned for expiry {date}; nearest others: {choices}", {
       date: match[2]!, choices: optionChoicesText(match[3]!),

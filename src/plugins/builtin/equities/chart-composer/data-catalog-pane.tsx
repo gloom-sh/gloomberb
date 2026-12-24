@@ -45,7 +45,7 @@ import {
 import { useCatalogUniverse, useRegisteredSeries } from "./use-series-catalog";
 import { buildRegisteredSeriesChart } from "./presets";
 import { currencyCodeLabel } from "../../../../utils/currency-units";
-import { seriesDisplayName } from "./series-display";
+import { seriesNameCell } from "./series-display";
 
 type CatalogColumnId = "series" | "group" | "unit" | "frequency" | "publisher" | "expression";
 type CatalogColumn = DataTableColumn & { id: CatalogColumnId };
@@ -221,7 +221,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
   ): DataTableCell => {
     switch (column.id) {
       case "series":
-        return { text: seriesDisplayName(row.label, language), color: colors.textBright };
+        return { ...seriesNameCell(row.label, language), color: colors.textBright };
       case "group":
         return { text: row.group, color: colors.textDim };
       case "unit":

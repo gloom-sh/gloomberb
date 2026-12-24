@@ -36,11 +36,13 @@ import { createPaneInstance } from "../types/config";
 import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../types/plugin";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
+import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
 import { missingExpiryText } from "../utils/option-expiry";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
 import { setLanguage, t, tc, tf } from ".";
 import { createDataTableCsv } from "../components/data-table/export";
+import { reportedRows } from "../components/ui/data-table";
 import {
   buildIssuerColumns,
   buildTradeColumns,
@@ -62,6 +64,7 @@ import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/mo
 import {
   localizeOptionColumns,
   optionDaysToExpiry,
+  optionDisplayCell,
   optionExpiryDate,
   optionExpiryDay,
   optionHiddenFieldsText,
@@ -77,12 +80,12 @@ import {
 } from "../plugins/builtin/derivatives/options/display";
 import { analyticsAsOfRows } from "../plugins/builtin/derivatives/options/analytics-as-of";
 import { optionsSummaryItems } from "../plugins/builtin/derivatives/options/summary-band";
-import { createOptionColumns, OPTION_FIELD_DEFS } from "../plugins/builtin/derivatives/options/table";
+import { createOptionColumns, OPTION_FIELD_DEFS, renderOptionCell } from "../plugins/builtin/derivatives/options/table";
 import { STRIKE_WINDOW_PRESETS, strikeWindowShortLabel } from "../plugins/builtin/derivatives/options/strike-window";
 import { optionsModule } from "../plugins/builtin/derivatives/options";
 import { optionContractFields } from "../plugins/builtin/equities/ticker-detail/overview/option-contract";
 import { buildOverviewCds } from "../plugins/builtin/equities/ticker-detail/overview/model";
-import { seriesDisplayName } from "../plugins/builtin/equities/chart-composer/series-display";
+import { seriesDisplayName, seriesNameCell } from "../plugins/builtin/equities/chart-composer/series-display";
 import { signalText } from "../plugins/builtin/shared/signals/signal-display";
 import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
 import { signalGraphic } from "../plugins/builtin/shared/signals/signal-graphic";
@@ -508,6 +511,28 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
   expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
 });
 
+test("table cells drawn in Chinese keep the English in the CSV and the pane's report", () => {
+  setLanguage("zh-CN");
+  const reported = (table: object) => reportedRows({ ...table, getItemKey: String, isSelected: () => false } as never)[0]!.cells;
+
+  const catalog = {
+    columns: [{ id: "series", label: "SERIES", width: 18, align: "left" as const }],
+    items: ["5Y CDS spread", "Volume"],
+    renderCell: (name: string) => seriesNameCell(name),
+  };
+  expect(catalog.items.map((name) => catalog.renderCell(name).text)).toEqual(["5年期 CDS 利差", "Volume"]);
+  expect(createDataTableCsv(catalog).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["SERIES", "5Y CDS spread", "Volume"]);
+  expect(reported(catalog)[0]!.text).toBe("5Y CDS spread");
+
+  // A last trade outside today's quotes, and counts that Chinese groups by ten thousand.
+  const row = { strike: 300, put: { strike: 300, bid: 7, ask: 7.2, lastPrice: 5, volume: 0, openInterest: 1_230_000 } } as never;
+  const columns = createOptionColumns(["last", "openInterest"]).filter((column) => column.side === "put");
+  const english = (_: unknown, column: (typeof columns)[number]) => renderOptionCell(row, column, 0, { selected: false });
+  const drawn = (_: unknown, column: (typeof columns)[number]) => optionDisplayCell(row, column, english(_, column));
+  expect(columns.map((column) => drawn(row, column).text).sort()).toEqual(["123.0万", "旧价"]);
+  expect(reported({ columns, items: [row], renderCell: drawn })).toEqual(reported({ columns, items: [row], renderCell: english }));
+});
+
 test("options and CDS display helpers isolate Simplified Chinese from English and zh-TW", () => {
   const expiry = Date.UTC(2026, 11, 18) / 1000;
   const before = Date.UTC(2026, 11, 1);
@@ -699,6 +724,22 @@ test("known option analytics and warning messages localize while provider text s
     expect(shown, message).not.toMatch(/^(?:options:|cds:)/);
   }
   expect(optionsUiMessage("Provider says: upstream timeout", "zh-CN")).toBe("Provider says: upstream timeout");
+
+  expect(optionsUiMessage("No options available for BRK.B.", "zh-CN")).toBe("BRK.B 暂无可用期权。");
+  // A longer note that opens with one of these sentences stays whole, rather than its rest standing in for the symbol.
+  for (const note of [
+    fxVolatilityNote("EURUSD=X")!,
+    fxVolatilityNote("6E=F")!,
+    fxVolatilityNote("EURCHF=X")!,
+    optionsUnavailableDetails("GC=F", (symbol) => `gloom fn OMON ${symbol}`),
+    "No options available for AAPL. The chain returns no contracts for BRK.B.",
+    "Options are not available for SOL-USD. Options are not available for DOGE-USD.",
+    "Options on spot FX pairs (EURUSD=X) are not served. Options on spot FX pairs (USDJPY=X) are not served.",
+    "Options data covers US listings only, and 0700:HKEX is listed on HKEX. US listings have no venue.",
+    "Nearest listed alternative: GLD (SPDR Gold Shares). Or SLV (iShares Silver Trust).",
+    "Currency funds with listed options: FXE, FXY. Their quotes are thin, so read them with care.",
+    "No paired two-sided quotes after cleaning: 74 zero bid or ask. The market is closed.",
+  ]) expect(optionsUiMessage(note, "zh-CN")).toBe(note);
 });
 
 test("CDS signal summaries parse English evidence in every language and localize only zh-CN display", () => {

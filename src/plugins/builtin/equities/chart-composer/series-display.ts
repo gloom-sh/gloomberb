@@ -15,3 +15,9 @@ export function seriesDisplayName(label: string, language: AppLanguage = getLang
   }
   return label;
 }
+
+/** The name in a table: the CSV and the pane's report keep the English one. */
+export function seriesNameCell(name: string, language: AppLanguage = getLanguage()) {
+  const text = seriesDisplayName(name, language);
+  return text === name ? { text } : { text, value: name, reportText: name };
+}
