@@ -101,8 +101,8 @@ export function useOnboardingAccount({
       setAccountSub("signed-in");
       nextStep();
     },
-    onFailed: (error, mode) => {
-      onboardingLog.error("Onboarding account step failed", { mode, error: error.message });
+    onFailed: (error, mode, cause) => {
+      onboardingLog.error("Onboarding account step failed", { mode, error: cause instanceof Error ? cause.message : error.message });
       if (shown) setEditingField(true);
     },
   });

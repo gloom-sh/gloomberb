@@ -30,6 +30,7 @@ import {
   isUsernameConflictError,
 } from "./auth-model";
 import { useEmailAuthAttempt } from "./email-auth-attempt";
+import { setCloudApiFetchTransport } from "../api-client/request";
 
 describe("deriveUsernameFromEmail", () => {
   test("builds a server-legal username from the email local part", () => {
@@ -598,6 +599,106 @@ describe("the account form's keyboard", () => {
         .toEqual([["fixture@example.invalid", "first-one"], ["fixture@example.invalid", "first-one-again"]]);
     } finally {
       signup.mockRestore();
+      await tui.destroy();
+      setSharedRegistryForTests(registryBefore);
+    }
+  });
+});
+
+describe("an account request nobody answered", () => {
+  const tui = createOpenTuiTestHarness();
+  const type = (text: string) => act(async () => { await tui.setup().mockInput.typeText(text); });
+  const NO_ANSWER = "Gloom did not answer.";
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  // The words of a connection that closed, without its code: all the desktop's bridge hands on.
+  const dropped = () => new Error("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()");
+  /** The account requests sent, each answered by `answer` or failed with the error it returns. */
+  function serve(answer: (path: string) => Response | Error): string[] {
+    const sent: string[] = [];
+    setCloudApiFetchTransport(async (url) => {
+      const path = new URL(url).pathname;
+      if (!path.includes("/auth/sign-")) return json(404, { message: "Not here" });
+      sent.push(path.split("/").slice(-2).join("/"));
+      const result = answer(path);
+      if (result instanceof Error) throw result;
+      return result;
+    });
+    return sent;
+  }
+
+  test("is said plainly in the dialog, sent again only by a press, and the server's own refusal stays as it is", async () => {
+    let answer: () => Response | Error = dropped;
+    const sent = serve(() => answer());
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => { requestAuthDialog({ mode: "signup", placement: "command-bar" }); });
+      await tui.waitForFrameToContain("Log in instead");
+      await type("fixture@example.invalid");
+      await tui.emitKeypress({ name: "tab" });
+      await type("fixture-password");
+      await tui.clickFrameText("Create Account");
+      const frame = await tui.waitForFrameToContain(NO_ANSWER);
+      expect(frame).not.toContain("socket");
+      expect(sent).toEqual(["sign-up/email"]);
+      answer = () => json(403, { message: "Sign-ups are closed." });
+      await tui.clickFrameText("Create Account");
+      expect(await tui.waitForFrameToContain("Sign-ups are closed.")).not.toContain(NO_ANSWER);
+      expect(sent).toEqual(["sign-up/email", "sign-up/email"]);
+      // A login too, whose connection's words can sound like a refused password.
+      answer = () => new Error("write EPROTO: wrong version number");
+      await tui.clickFrameText("Log in instead");
+      await tui.waitForFrameToContain("Log in to Gloom Cloud");
+      await type("fixture-password");
+      await tui.clickFrameText("Log In");
+      expect(await tui.waitForFrameToContain(NO_ANSWER)).not.toContain("incorrect");
+    } finally {
+      setCloudApiFetchTransport(null);
+      await tui.destroy();
+    }
+  });
+
+  test("is no refused password in setup, where the same press signs up or logs in", async () => {
+    const config = createDefaultConfig("");
+    config.onboardingComplete = false;
+    config.onboardingProgress = { version: 1, stage: "account", rerun: true };
+    const state = createInitialState(config);
+    const store = { dispatch: () => {}, getState: () => state, subscribe: () => () => {} };
+    const registryBefore = getSharedRegistry();
+    let login: () => Response | Error = dropped;
+    const sent = serve((path) => path.includes("/sign-up/")
+      ? json(422, { code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", message: "User already exists. Use another email." })
+      : login());
+    const { root } = await tui.createRoot({ width: 100, height: 40 });
+    const typeInField = async (text: string) => {
+      for (let wait = 0; wait < 40 && !tui.setup().renderer.currentFocusedRenderable; wait += 1) await settleFrame(tui.setup());
+      await type(text);
+    };
+    try {
+      await act(async () => {
+        root.render(createElement(AppContext.Provider, { value: store },
+          createElement(TestDialogProvider, null, createElement(OnboardingWizard, {
+            pluginRegistry: new PluginRegistry(),
+            importBrokerPositions: async () => ({ imported: 0, skipped: 0, errors: [], totalImported: 0 }),
+            onComplete: () => {},
+          }))));
+      });
+      await tui.waitForFrameToContain("Connect Gloom Cloud");
+      await tui.clickFrameText("Continue");
+      await typeInField("fixture@example.invalid");
+      await tui.clickFrameText("Continue");
+      await tui.waitForFrameToContain("Password");
+      await typeInField("fixture-password");
+      await tui.clickFrameText("Continue");
+      const frame = await tui.waitForFrameToContain(NO_ANSWER);
+      expect(frame).not.toContain("did not match");
+      expect(frame).not.toContain("socket");
+      login = () => json(401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
+      await tui.clickFrameText("Continue");
+      await tui.waitForFrameToContain("This email already has an account");
+      expect(sent).toEqual(["sign-up/email", "sign-in/email", "sign-up/email", "sign-in/email"]);
+    } finally {
+      setCloudApiFetchTransport(null);
       await tui.destroy();
       setSharedRegistryForTests(registryBefore);
     }

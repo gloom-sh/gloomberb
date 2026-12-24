@@ -1467,6 +1467,7 @@ export const es: Record<string, string> = {
   "hide": "ocultar",
   "signing in...": "iniciando sesión...",
   "Could not sign you in.": "No se pudo iniciar tu sesión.",
+  "Gloom did not answer. Check your connection and try again.": "Gloom no respondió. Revisa tu conexión e inténtalo de nuevo.",
   "Signs this terminal in to your account.": "Inicia sesión en tu cuenta desde esta terminal.",
   "Email and password — that's it": "Correo y contraseña: nada más",
   "Email or password is incorrect.": "El correo o la contraseña no son correctos.",
