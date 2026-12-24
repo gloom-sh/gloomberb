@@ -1,15 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { apiClient, type SessionOutcome } from "../api-client";
 import { cloudSessionGap } from "../api-client/verified-session";
-import { setupCardOpen, subscribeSetupCards } from "../components/onboarding/setup-cards";
+import { useSetupCardMustWait } from "../components/onboarding/setup-cards";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
 import { t } from "../i18n";
 import { useCloudPromptsActive } from "../plugins/cloud-prompts";
 import { useAppActive } from "../state/app/activity";
-import { useOptionalAppSelector } from "../state/app/context";
 import { cloudSyncController } from "../sync/controller";
 import { createSessionEndStore, type SessionEndStore } from "../sync/session-end";
-import { useDialogState } from "../ui/dialog";
 import { isDialogOpen } from "../ui/dialog-stack";
 import { logFailure } from "../utils/log-failure";
 import { requestAuthDialog } from "./auth-dialog";
@@ -79,10 +77,8 @@ export function SessionEndedNotice({ pluginState }: { pluginState: AppPluginStat
   const due = useSyncExternalStore(subscribeSignedOut, () => isDue(ends), () => isDue(ends));
   const appActive = useAppActive();
   const cloudPrompts = useCloudPromptsActive();
-  const dialogOpen = useDialogState((state) => state.isOpen);
-  const commandBarOpen = useOptionalAppSelector((state) => state.commandBarOpen, false);
-  const cardOpen = useSyncExternalStore(subscribeSetupCards, setupCardOpen, setupCardOpen);
-  const ready = due && appActive && cloudPrompts && !dialogOpen && !commandBarOpen && !cardOpen;
+  const mustWait = useSetupCardMustWait();
+  const ready = due && appActive && cloudPrompts && !mustWait;
 
   useEffect(() => {
     if (!ready) return;
