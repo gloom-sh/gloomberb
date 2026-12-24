@@ -301,6 +301,22 @@ export interface TickerFinancialsBatchResult {
   target: CachedFinancialsTarget;
   financials: TickerFinancials | null;
   error?: unknown;
+  /**
+   * Set only with `deferFollowUps`: what the batch read holds of this target is incomplete, and
+   * `getTickerFinancials` with this cache mode is the read that settles it.
+   */
+  followUp?: "default" | "refresh";
+}
+
+export interface TickerFinancialsBatchOptions {
+  forceRefresh?: boolean;
+  /** The caller prints what each move is from (MarketDataRequestContext.datesChangeBasis). */
+  datesChangeBasis?: boolean;
+  /**
+   * Answer from the cache and the batch read alone, so no target waits for another's own request: one they
+   * leave incomplete comes back with what they hold and `followUp`.
+   */
+  deferFollowUps?: boolean;
 }
 
 export interface AssetDataProvider {
@@ -324,7 +340,7 @@ export interface AssetDataProvider {
    * (trailing history, dated option expiries), so a caller that otherwise keeps a few in flight may ask them all at once.
    */
   batchesReads?(method: BatchedReadMethod): boolean | Promise<boolean>;
-  getTickerFinancialsBatch?(targets: CachedFinancialsTarget[], options?: { forceRefresh?: boolean; datesChangeBasis?: boolean }): Promise<TickerFinancialsBatchResult[]>;
+  getTickerFinancialsBatch?(targets: CachedFinancialsTarget[], options?: TickerFinancialsBatchOptions): Promise<TickerFinancialsBatchResult[]>;
   getTickerFinancials(ticker: string, exchange?: string, context?: MarketDataRequestContext): Promise<TickerFinancials>;
   getQuote(ticker: string, exchange?: string, context?: MarketDataRequestContext): Promise<Quote>;
   /** Listing facts may outlive the quote price; this method never returns price/session values. */
