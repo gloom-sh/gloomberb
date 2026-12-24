@@ -4,7 +4,9 @@ description: >-
   Ubuntu 24.04 runner, for jobs that drive WebKit through playwright-core.
   Needs the repository's packages installed first (the setup-bun action).
 
-# Only the browser files are cached, keyed by the playwright-core version.
+# The browser files are cached by the playwright-core version, and the 220 MB
+# of Ubuntu packages by the week: apt checks each kept package against its
+# signed index and downloads only what is missing or newer.
 # The commands below allow two four-minute apt attempts and a 150-second
 # browser install. Callers give the whole action a 12-minute backstop.
 runs:
@@ -16,12 +18,21 @@ runs:
       run: |
         version="$(node -p 'require("playwright-core/package.json").version')"
         echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
     - name: Cache the pinned Playwright browser files
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/.cache/ms-playwright
         key: playwright-webkit-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+    - name: Cache the Ubuntu packages WebKit needs
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/webkit-packages
+        key: webkit-packages-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.week }}
+        restore-keys: |
+          webkit-packages-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-
 
     - name: Install WebKit system libraries (apt)
       shell: bash
@@ -33,12 +44,26 @@ runs:
           fi
         done
 
+        packages="$HOME/.cache/webkit-packages"
+        mkdir -p "$packages/partial"
+        # The kept packages go to whoever saves the cache, without apt's own files.
+        finish() {
+          rm -f "$apt_config"
+          sudo -n rm -rf "$packages/partial" "$packages/lock"
+          sudo -n chown -R "$(id -u):$(id -g)" "$packages"
+        }
+        # Nothing here reads a manual page, and the machine is thrown away.
+        sudo -n rm -f /var/lib/man-db/auto-update
+
         apt_config="$(mktemp)"
-        trap 'rm -f "$apt_config"' EXIT
-        cat > "$apt_config" <<'EOF'
+        trap finish EXIT
+        cat > "$apt_config" <<EOF
         Acquire::Retries "2";
         Acquire::http::Timeout "30";
         Acquire::https::Timeout "30";
+        Dir::Cache::archives "$packages/";
+        APT::Keep-Downloaded-Packages "true";
+        DPkg::Options:: "--force-unsafe-io";
         EOF
 
         bun_path="$(command -v bun)"

@@ -7,11 +7,12 @@ name: Windows desktop check
 # several display scales, pictured step by step. It checks this commit's
 # build against the list of known failures; manual runs also run the same
 # steps on the latest release to compare, on x64 and, when asked, on Windows on
-# Arm. Each display scale runs on a machine of its own, all at once. One more
-# machine opens gloomberb:// links through the installed app, checks what it
-# listens on as shipped, and times how long the app's own thread goes without
-# answering while an update unpacks, a context menu is open and a window is
-# held mid-move or mid-resize (responsiveness.ts).
+# Arm. Each display scale runs on a machine of its own, all at once, and the
+# steps a scale does not change run at one of them. One more machine opens
+# gloomberb:// links through the installed app, checks what it listens on as
+# shipped, and times how long the app's own thread goes without answering while
+# an update unpacks, a context menu is open and a window is held mid-move or
+# mid-resize (responsiveness.ts).
 
 on:
   workflow_dispatch:
@@ -179,8 +180,12 @@ jobs:
           src/utils/main-thread-stall.test.ts src/renderers/electrobun/view/rpc-timeout.test.ts
           src/renderers/electrobun/bun/desktop/rpc-timing.test.ts
 
+      # Quick: the update archive the installer is made from, packed in seconds
+      # instead of over three minutes. Only its size differs from a release's.
       - name: Build the desktop package
         shell: pwsh
+        env:
+          GLOOMBERB_QUICK_PACKAGE: "1"
         run: ./scripts/build-windows-desktop-package.ps1
 
       # The release's pinned Inno Setup, so this checks the compiler it ships with.
@@ -242,6 +247,7 @@ jobs:
       MACHINE: ${{ matrix.machine }}
       LABEL: ${{ matrix.build }}-${{ matrix.machine }}
       ONLY: ${{ inputs.only }}
+      SCALES: ${{ inputs.scales || '100,125,150' }}
     steps:
       # builds and machines come from a dispatch's inputs as JSON lists; any
       # other entry stops here, before it names a file or reaches a script.
@@ -386,7 +392,7 @@ jobs:
           $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
           $Only = if ($env:ONLY) { @("--only", $env:ONLY) } else { @() }
           ./scripts/windows-desktop-check/display.ps1 -Scale $env:PART
-          & $Bun scripts/windows-desktop-check/check.ts run --app "$env:RUNNER_TEMP\Gloom check" --out "windows-desktop-check\$env:LABEL-$env:PART" --label $env:LABEL @Only
+          & $Bun scripts/windows-desktop-check/check.ts run --app "$env:RUNNER_TEMP\Gloom check" --out "windows-desktop-check\$env:LABEL-$env:PART" --label $env:LABEL --scale $env:PART --scales $env:SCALES @Only
           ./scripts/windows-desktop-check/display.ps1 -Scale 100
           exit 0
 
