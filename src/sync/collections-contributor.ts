@@ -5,6 +5,7 @@ import type { TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
+import type { UnreadRows } from "./unread-rows";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
 import { isMigratableSuffixedAlias, lotFingerprint, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
@@ -27,7 +28,7 @@ import {
 import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
-import { buildManualLotAdoptionCheckpoint, pendingCollectionsMemo } from "./manual-lot-conflicts";
+import { buildManualLotAdoptionCheckpoint, pendingCollectionsMemo, withStoppedPullSettled } from "./manual-lot-conflicts";
 import {
   collectWatchlistOrders,
   PORTFOLIOS_CARRY_OTHER_CASH,
@@ -88,13 +89,16 @@ export function collectCoreCollectionsPayload(
 export const coreCollectionsSyncContributor: SyncContributor = {
   id: "core.collections",
   schemaVersion: 1,
-  collect: async ({ state, isLocalMarketData }) => {
+  collect: async ({ state, isLocalMarketData, attempt, baselinePayload }) => {
     // Connections the user keeps on this device stay here, with their portfolios, account values and
     // positions; so do the quotes and bars of a source that keeps its market data local.
     const scope = localOnlyScope(state.config);
     const config = publicConfig(state.config, scope);
-    const tickers = publicTickers(state.tickers, scope);
-    return collectCoreCollectionsPayload(
+    const unread = attempt?.unread?.size ? attempt.unread : undefined;
+    // An emptied cloud gets what this device last knew of them.
+    const kept = unread ? rowsAsPulled(attempt?.pulledPayload, unread) ?? rowsAsPulled(baselinePayload, unread) ?? new Map() : undefined;
+    const tickers = kept ? withRowsAsPulled(publicTickers(state.tickers, scope), kept, unread!) : publicTickers(state.tickers, scope);
+    const payload = collectCoreCollectionsPayload(
       config,
       tickers,
       state.financials,
@@ -102,8 +106,9 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       state.brokerAccounts,
       publicMarketData(state.financials, isLocalMarketData),
     );
+    return kept?.size ? { ...payload, tickers: payload.tickers.map((row) => kept.get(row.ticker)?.row ?? row) } : payload;
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo, manualLotPlan }) => {
+  apply: async (payload, { attempt, snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo, manualLotPlan }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -114,7 +119,10 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const pulledPortfolios = Array.isArray(payload.portfolios) ? payload.portfolios : pulledConfig?.portfolios;
     // A copy without its ticker list says nothing of what any portfolio holds:
     // a later sync stamp there must not take this device's broker positions.
-    const pulledTickers = Array.isArray(payload.tickers) ? payload.tickers : null;
+    // Rows this device could not read are left out on both sides: nothing pulled is written over them.
+    const unread = attempt?.unread;
+    const pulledTickers = Array.isArray(payload.tickers)
+      ? payload.tickers.filter((row) => !unread?.size || !isRecord(row) || !unread.has(String(row.ticker))) : null;
     const detachedPortfolioIds = manualLotPlan?.detachedPortfolios.size
       ? new Set(manualLotPlan.detachedPortfolios.keys())
       : undefined;
@@ -194,14 +202,14 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       changed.push(record);
     }
     for (const ticker of state.tickers.values()) {
-      if (pulledSymbols.has(ticker.metadata.ticker)) continue;
+      if (pulledSymbols.has(ticker.metadata.ticker) || unread?.has(ticker.metadata.ticker)) continue;
       const kept = withoutUnpulledHoldings(ticker, merge) ?? ticker;
       const next = withoutMissingWatchlists(kept, watchlistIds);
       if (next === ticker) continue;
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
-    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
+    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config, unread);
     restorePreservedReceipts(nextTickers, changed, preservedReceipts);
     // Capture the adoption checkpoint immutably from the exact post-merge rows handed to state,
     // BEFORE dispatching or awaiting persistence, so a late edit during save or a rejected push
@@ -229,7 +237,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
         if (manualLotPlan && nextAdoption && changed.length) {
           batch = crypto.randomUUID();
-          memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, changed, batch));
+          memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, state.tickers, changed, batch));
           if (!isCurrent()) return;
           discardStopped();
           if (manualLotPlan.progress) await manualLotPlan.progress.save(batch, 0);
@@ -276,13 +284,43 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         }
         dispatch({ type: "SET_TICKERS", tickers: restored });
       }
+      const settled = batch && manualLotPlan && isCurrent() ? withStoppedPullSettled(memo?.get(), {
+        accountId: manualLotPlan.accountId, baselineDigest: () => currentBaselineDigest, saved,
+      }) : null;
+      try {
+        if (settled) memo?.set(settled.memo);
+        if (settled && batch) manualLotPlan?.progress?.discard?.(batch);
+      } catch {
+        // Intentional ignore: storage refused it, and has it written with the next history.
+      }
       throw error;
     }
   },
-  commitBaseline: (payload, { previousBaselinePayload, memo }) => (
-    commitCollectionsBaseline(payload, previousBaselinePayload, memo)
+  commitBaseline: (payload, { previousBaselinePayload, memo, attempt, matchedRevision }) => (
+    commitCollectionsBaseline(payload, previousBaselinePayload, memo, { unread: attempt?.unread, matchedRevision })
   ),
 };
+
+type RowsAsPulled = Map<string, { row: Record<string, unknown>; before: ReadonlySet<string> }>;
+
+/** The rows of `payload` this device could not read, each with the ones after it; null without a list of rows. */
+function rowsAsPulled(payload: unknown, unread: UnreadRows): RowsAsPulled | null {
+  const rows = recordOrNull(payload)?.tickers;
+  if (!Array.isArray(rows)) return null;
+  const named = rows.filter((row): row is Record<string, unknown> => isRecord(row) && typeof row.ticker === "string");
+  return new Map(named.flatMap((row, at) => (unread.has(String(row.ticker))
+    ? [[String(row.ticker), { row, before: new Set(named.slice(at + 1).map((next) => String(next.ticker))) }] as const] : [])));
+}
+
+/** This device's rows with the ones it could not read as the cloud has them, in their place there. */
+function withRowsAsPulled(own: ReadonlyMap<string, TickerRecord>, kept: RowsAsPulled, unread: UnreadRows): Map<string, TickerRecord> {
+  const rows = [...own].filter(([ticker]) => !unread.has(ticker));
+  for (const [ticker, { row, before }] of kept) {
+    const at = rows.findIndex(([next]) => before.has(next));
+    rows.splice(at < 0 ? rows.length : at, 0, [ticker, { metadata: hydrateTickerMetadata(row) }]);
+  }
+  return new Map(rows);
+}
 
 /**
  * An older build still files lots under a vendor's suffixed key (GARAN.IS) and pushes them: pulled,
@@ -292,9 +330,10 @@ function mergePulledSuffixedListings(
   tickers: Map<string, TickerRecord>,
   changed: TickerRecord[],
   config: AppConfig,
+  unread?: UnreadRows,
 ): { config: AppConfig | null } {
   const merged = mergeSuffixedListings([...tickers.values()]);
-  if (!merged) return { config: null };
+  if (!merged || merged.saves.some((row) => unread?.has(row.metadata.ticker))) return { config: null };
   // Keep the migration's listing-before-emptied-alias order even if the
   // incoming snapshot put the alias first.
   const moved = new Set(merged.saves.map((row) => row.metadata.ticker));

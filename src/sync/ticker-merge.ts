@@ -5,7 +5,7 @@ import { lotFingerprint, mergedLotPortfolio } from "../portfolio/suffixed-listin
 import type { AppConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { hydrateTickerMetadata, normalizeStoredPositions } from "../tickers/metadata";
-import { isFiniteNumber, isRecord } from "../utils/guards";
+import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
 import { getBrokerInstance } from "../utils/broker-instances";
 import {
   clearLeftoverBrokerHoldings,
@@ -17,6 +17,7 @@ import { mergeMemberships } from "./collection-merge";
 import { sanitizePosition } from "./sanitize";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 import type { ManualLotAdoptionCheckpoint, ManualLotPortfolioOverride } from "./manual-lot-conflicts";
+import type { UnreadRows } from "./unread-rows";
 
 export function lastSyncedTickersById(baselinePayload: unknown): Map<string, Record<string, unknown>> | null {
   if (!isRecord(baselinePayload) || !Array.isArray(baselinePayload.tickers)) return null;
@@ -228,8 +229,20 @@ export function commitCollectionsBaseline(
   acceptedPayload: unknown,
   previousBaselinePayload: unknown,
   rawMemo: unknown,
+  { unread, matchedRevision }: { unread?: UnreadRows; matchedRevision?: number | null } = {},
 ): { baselinePayload?: unknown; memo?: Record<string, unknown> } | undefined {
   if (!isRecord(acceptedPayload)) return undefined;
+  // A row this device could not read went out as the cloud had it, which it has yet to take: once read, it is behind,
+  // not edited.
+  const heldBack = unread?.size && Array.isArray(acceptedPayload.tickers) ? unread : undefined;
+  if (heldBack) {
+    const isUnread = (row: unknown) => isRecord(row) && typeof row.ticker === "string" && heldBack.has(row.ticker);
+    const before = recordOrNull(previousBaselinePayload)?.tickers;
+    acceptedPayload = {
+      ...acceptedPayload,
+      tickers: [...(acceptedPayload.tickers as unknown[]).filter((row) => !isUnread(row)), ...(Array.isArray(before) ? before.filter(isUnread) : [])],
+    };
+  }
   const acceptedTickers = lastSyncedTickersById(acceptedPayload);
   if (!acceptedTickers) return undefined;
   const prevBaselineDigest = collectionsBaselineDigest(previousBaselinePayload);
@@ -278,11 +291,68 @@ export function commitCollectionsBaseline(
 
   const hasCommitted = Object.keys(committedNative).length > 0;
   const hadMemo = isRecord(rawMemo) && Object.keys(rawMemo).length > 0;
-  if (!hasCommitted && !hadMemo) return undefined;
+  if (!hasCommitted && !hadMemo && !heldBack) return undefined;
+  const baselinePayload = hasCommitted ? { ...acceptedPayload as object, [BASELINE_NATIVE_LOTS_KEY]: committedNative } : acceptedPayload;
   return {
-    ...(hasCommitted ? { baselinePayload: { ...acceptedPayload, [BASELINE_NATIVE_LOTS_KEY]: committedNative } } : {}),
-    ...(hadMemo ? { memo: {} } : {}),
+    ...(hasCommitted || heldBack ? { baselinePayload } : {}),
+    ...(hadMemo ? { memo: memoOnNewBaseline(rawMemo, prevBaselineDigest, baselinePayload, (ticker, scope) => {
+      if (heldBack?.has(ticker)) return scope;
+      // The copy matched here is no answer to a push made on it, which may land yet.
+      const sent = matchedRevision === undefined ? [] : waitingPushes(scope.sent, matchedRevision);
+      return sent.length > 0 ? { sent } : null;
+    }) } : {}),
   };
+}
+
+/** A history without the rows that are not kept with it: this device then never synced them, and their cloud copy opens anew. */
+export function withoutSyncedRows(baselinePayload: unknown, rawMemo: unknown, gone: UnreadRows): { baselinePayload: unknown; memo: unknown } {
+  if (!isRecord(baselinePayload) || !Array.isArray(baselinePayload.tickers)) return { baselinePayload, memo: rawMemo };
+  const without = (byTicker: unknown) => Object.fromEntries(Object.entries(recordOrNull(byTicker) ?? {}).filter(([ticker]) => !gone.has(ticker)));
+  const next = {
+    ...baselinePayload,
+    tickers: baselinePayload.tickers.filter((row) => !isRecord(row) || typeof row.ticker !== "string" || !gone.has(row.ticker)),
+    ...(BASELINE_NATIVE_LOTS_KEY in baselinePayload ? { [BASELINE_NATIVE_LOTS_KEY]: without(baselinePayload[BASELINE_NATIVE_LOTS_KEY]) } : {}),
+  };
+  const [before, baselineDigest] = [collectionsBaselineDigest(baselinePayload), collectionsBaselineDigest(next)];
+  if (!isRecord(rawMemo) || rawMemo.baselineDigest !== before) return { baselinePayload: next, memo: rawMemo };
+  const moved = (adoption: unknown) => isRecord(adoption) ? { ...adoption, baselineDigest, scopes: without(adoption.scopes) } : adoption;
+  const pending = recordOrNull(rawMemo.pendingAdoption);
+  return {
+    baselinePayload: next,
+    memo: {
+      ...rawMemo, baselineDigest, adoption: moved(rawMemo.adoption),
+      ...(pending ? { pendingAdoption: { ...pending, adoption: moved(pending.adoption) } } : {}),
+    },
+  };
+}
+
+/** The pushes in a stored record that a copy of `revision` leaves unanswered; without one, all that can be read. */
+export function waitingPushes<T extends { onRevision: number | null; lots: unknown }>(raw: unknown, revision?: number | null): T[] {
+  return (Array.isArray(raw) ? raw : []).filter((push): push is T => (
+    isRecord(push) && Array.isArray(push.lots) && (push.onRevision === null || typeof push.onRevision === "number")
+    && (revision === undefined || (revision !== null && push.onRevision !== null && revision <= push.onRevision))
+  ));
+}
+
+/** What a collections memo still says once `baselinePayload` is the saved one: the scopes `keep` leaves of its record. */
+function memoOnNewBaseline(
+  rawMemo: unknown,
+  previousDigest: string | null,
+  baselinePayload: unknown,
+  keep: (ticker: string, scope: Record<string, unknown>) => Record<string, unknown> | null,
+): Record<string, unknown> {
+  const { adoption } = readCollectionsMemo(rawMemo, previousDigest);
+  if (!isRecord(adoption) || !isRecord(adoption.scopes)) return {};
+  const scopes = Object.fromEntries(Object.entries(adoption.scopes).flatMap(([ticker, byPortfolio]) => {
+    const kept = Object.entries(recordOrNull(byPortfolio) ?? {}).flatMap(([portfolioId, scope]) => {
+      const left = isRecord(scope) ? keep(ticker, scope) : null;
+      return left ? [[portfolioId, left] as const] : [];
+    });
+    return kept.length > 0 ? [[ticker, Object.fromEntries(kept)] as const] : [];
+  }));
+  if (Object.keys(scopes).length === 0) return {};
+  const baselineDigest = collectionsBaselineDigest(baselinePayload);
+  return { baselineDigest, adoption: { ...adoption, baselineDigest, scopes } };
 }
 
 export function readMergedLots(raw: unknown): MergedLots {

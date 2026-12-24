@@ -11,7 +11,7 @@ import { createDefaultConfig, createPaneInstance, type AppConfig, type LayoutCon
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
-import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
+import { createAccountWorkspaceStore, createSyncBaselineStore, forgetSyncedRows } from "../../sync/baseline";
 import { createSessionEndStore, type SessionEndStore } from "../../sync/session-end";
 import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
@@ -130,6 +130,12 @@ class Tab {
   async load() {
     this.state = createInitialState(await this.store.loadConfig(BROWSER_DATA_DIR));
     this.watch();
+  }
+  /** Reads the saved listings into the app, as its services and startup do (app-services.ts). */
+  async loadRows() {
+    if (!this.tickers.hasStoredRows()) forgetSyncedRows(this.persistence.pluginState);
+    const rows = await this.tickers.loadAllTickers();
+    this.dispatch({ type: "SET_TICKERS", tickers: new Map(rows.map((row) => [row.metadata.ticker, row])) });
   }
   /** The app takes other tabs' changes in while the workspace it holds is the account's (app.tsx). */
   private watch() {
@@ -466,9 +472,11 @@ describe("two tabs of one browser", () => {
     first.edit(watchlist("theirs"));
     await first.save();
     await first.switchTo(account);
-    await first.tickers.saveTicker(createTestTicker("AAPL"));
+    const held = createTestTicker("AAPL");
+    await first.tickers.saveTicker(held);
     const second = await browser.open();
     await second.tickers.loadAllTickers();
+    for (const tab of [first, second]) tab.dispatch({ type: "UPDATE_TICKER", ticker: held });
     return { browser, first, second };
   }
   const symbols = async (tab: Tab) => (await tab.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort();
@@ -1237,7 +1245,7 @@ describe("two tabs of one browser", () => {
     }
   });
 
-  test("pulls that stop again and again leave no record of rows but the last one's", async () => {
+  test("pulls that stop again and again leave no record of their rows", async () => {
     const browser = new Browser();
     const page = await browser.open();
     const peer = await new Browser().open();
@@ -1262,13 +1270,71 @@ describe("two tabs of one browser", () => {
       await update(shares);
       await local.poll();
       expect(local.controller.getStatus().phase).toBe("error");
-      expect(records()).toBe(1);
+      expect(records()).toBe(0);
     }
     stops.mockRestore();
     await local.poll();
     expect(local.controller.getStatus().phase).toBe("synced");
     expect(records()).toBe(0);
     for (const symbol of ["AAPL", "MSFT"]) expect(page.state.tickers.get(symbol)?.metadata.positions[0]?.shares).toBe(4);
+  });
+
+  test.each([
+    ["one that cannot be read", (saved: Record<string, unknown>) => JSON.stringify({ ...saved, AAPL: 5 })],
+    ["a document that cannot be read", () => "{"],
+    ["a document that is gone", () => null],
+    ["one there was no room for", null],
+  ])("a saved listing missing from the page is no sale: %s", async (kind, damage) => {
+    const browser = new Browser();
+    const page = await browser.open();
+    const peer = await new Browser().open();
+    peer.edit(portfolio("Manual"));
+    const cloud = createSharedCloud();
+    const remote = peer.connect(cloud, true);
+    const buy = async (...shares: number[]) => {
+      peer.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "AAPL", { portfolios: ["Manual"], positions: shares.map((count) => lot("Manual", count)) }) });
+      await remote.poll();
+    };
+    const held = (tab: Tab) => tab.state.tickers.get("AAPL")?.metadata.positions.map(({ shares }) => shares);
+    peer.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker("MSFT", "MSFT", { portfolios: ["Manual"] }) });
+    await buy(1);
+    if (!damage) browser.refuses = (key) => key === BROWSER_STORAGE_KEYS.tickers;
+    const before = page.connect(cloud, true);
+    await before.poll();
+    expect(held(page)).toEqual([1]);
+    before.controller.clearRuntime();
+    browser.closeAll();
+    browser.refuses = () => false;
+    const document = damage?.(JSON.parse(browser.values.get(BROWSER_STORAGE_KEYS.tickers)!)) ?? null;
+    if (document === null) browser.values.delete(BROWSER_STORAGE_KEYS.tickers);
+    else browser.values.set(BROWSER_STORAGE_KEYS.tickers, document);
+
+    const reopened = await browser.open();
+    await reopened.loadRows();
+    expect(held(reopened)).toBeUndefined();
+    reopened.edit(watchlist("New"));
+    const local = reopened.connect(cloud, true);
+    await local.poll();
+    await buy(1, 2);
+    expect(held(peer)).toEqual([1, 2]);
+    expect(ids(peer.config.watchlists)).toContain("New");
+    await local.poll();
+    expect(local.controller.getStatus().phase).toBe("synced");
+    // A row that can still be put right waits for that; the others are taken from the cloud.
+    const row = JSON.parse(browser.values.get(BROWSER_STORAGE_KEYS.tickers)!).AAPL;
+    if (kind === "one that cannot be read") expect([held(reopened), row]).toEqual([undefined, 5]);
+    else expect([held(reopened), row.positions.length]).toEqual([[1, 2], 2]);
+    expect(reopened.state.tickers.has("MSFT")).toBe(true);
+  });
+
+  test("data cleared while a tab is open deletes none of its listings", async () => {
+    const browser = new Browser();
+    const page = await browser.open();
+    await page.tickers.saveTicker(createTestTicker("AAPL"));
+    browser.values.clear();
+    expect(page.tickers.takeRowsDeletedElsewhere()).toEqual([]);
+    await page.tickers.saveTicker(createTestTicker("MSFT"));
+    expect((await page.tickers.storedTickers()).unread).toEqual([]);
   });
 
   test("what is saved while a hidden tab waits for its turn to switch goes with the old account", async () => {

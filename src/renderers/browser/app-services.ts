@@ -9,6 +9,7 @@ import { JsonPersistence } from "../../data/json-persistence";
 import { isBrokerAccountSnapshotKey } from "../../brokers/account-cache";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
 import { BROWSER_STORAGE_KEYS } from "../../data/json-storage";
+import { forgetSyncedRows } from "../../sync/baseline";
 import type { BrowserResources } from "./resource-db";
 import { tabStorage } from "./tab-storage";
 
@@ -20,12 +21,14 @@ export function createBrowserAppServices({ config, plugins, externalPlugins }: A
     keepResource: isBrokerAccountSnapshotKey,
     durable: resources && { saved: resources.records.splice(0), sink: resources.sink },
   });
+  const tickerRepository = new JsonTickerRepository(storage);
+  if (!tickerRepository.hasStoredRows()) forgetSyncedRows(persistence.pluginState);
   const stopWatching = storage.onChange(BROWSER_STORAGE_KEYS.pluginState, () => persistence.pluginStateChanged());
   const dataProvider = new AssetDataRouter(null, [cloudProvider], persistence.resources, connectionHealth);
   return createAppRuntime({
     config, plugins, externalPlugins, dataProvider,
     persistence,
-    tickerRepository: new JsonTickerRepository(storage),
+    tickerRepository,
     registryOptions: { connectionHealth },
     configure({ pluginRegistry, newsService }) {
       dataProvider.attachRegistry(pluginRegistry);

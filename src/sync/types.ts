@@ -3,6 +3,7 @@ import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { LocalMarketDataLookup } from "./local-only";
 import type { ManualLotApplyPlan } from "./manual-lot-conflicts";
+import type { UnreadRows } from "./unread-rows";
 
 export const SYNC_SNAPSHOT_SCHEMA_VERSION = 1;
 
@@ -40,6 +41,7 @@ export interface SyncAttempt {
     baselinePayload?: unknown;
   };
   savedConfig?: AppState["config"];
+  unread?: UnreadRows;
 }
 
 interface SyncCollectContext {
@@ -86,6 +88,9 @@ interface SyncCommitBaselineContext {
   previousBaselinePayload: unknown;
   /** This contributor's device-local memo at the time the pushed snapshot was assembled, or null if absent. */
   memo: unknown;
+  attempt?: SyncAttempt;
+  /** The cloud revision `payload` was found to match; absent when the cloud has just accepted it. */
+  matchedRevision?: number | null;
 }
 
 interface SyncCommitBaselineResult {
@@ -188,9 +193,13 @@ export interface SyncBaselineStore {
   saveAccountId?(accountId: string): void;
   load(): Record<string, unknown> | null;
   save(payloads: Record<string, unknown>): void;
+  /** Both in one write: memos describe one baseline, and beside another they say nothing. */
+  saveWithMemos?(payloads: Record<string, unknown>, memos: Record<string, unknown>): void;
   /** Contributor memos by contributor id; see `SyncContributorMemo`. */
   loadMemos?(): Record<string, unknown> | null;
   saveMemos?(memos: Record<string, unknown>): void;
+  /** Resolves once the memos are on disk, where a save may be held back a moment. */
+  flushMemos?(): void | Promise<void>;
   /** A small cursor so acknowledging a row does not rewrite the entire collections memo. */
   adoptionProgress?: {
     load(batch: string): number;

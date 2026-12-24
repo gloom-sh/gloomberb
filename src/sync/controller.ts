@@ -36,11 +36,15 @@ import {
   evaluateManualLotPreflight,
   normalizeManualLotChoices,
   reviewLots,
+  withSentLots,
+  withStoppedPullSettled,
   type ManualLotApplyPlan,
   type ManualLotConflict,
   type ManualLotConflictChoice,
   type ManualLotResolutionResult,
 } from "./manual-lot-conflicts";
+import { collectionsBaselineDigest, withoutSyncedRows } from "./ticker-merge";
+import { UnreadRows } from "./unread-rows";
 
 type CloudSyncPhase = "idle" | "disabled" | "syncing" | "synced" | "conflict" | "error";
 
@@ -244,8 +248,8 @@ export class CloudSyncController {
   private baselineSignature: string | null = null;
   private readonly checkWrites = new CheckWrites(() => this.startSync({ reason: "alert-checks" }));
   private pushing: Promise<unknown> | null = null;
-  /** When the push whose answer has not come was made: the cloud may hold it without this device knowing. */
-  private unansweredPush: string | null = null;
+  /** The rows the last pull and push were made without. */
+  private unread = UnreadRows.none;
   private appliedRevision: number | null = null;
   private mergedPulls = 0;
   private manualLotConflict: ManualLotConflict | null = null;
@@ -335,7 +339,6 @@ export class CloudSyncController {
     this.lastResolutionOutcome = null;
     this.clearManualLotConflict();
     this.cloudCopy = null;
-    this.unansweredPush = null;
     this.checkWrites.stopTimer();
     this.dropEarlyPull();
     this.updateAvailability();
@@ -454,6 +457,14 @@ export class CloudSyncController {
           const state = runtime.getState();
           const tickers = new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker]));
           if (!edited) for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
+          // The archive cannot hold a row nobody could read, and opened without it would say it was sold.
+          const left = await UnreadRows.in(runtime.tickerRepository, () => tickers.keys());
+          const synced = history.baseline["core.collections"];
+          if (left.size > 0 && synced) {
+            const { baselinePayload, memo } = withoutSyncedRows(synced, history.memos["core.collections"], left);
+            history.baseline = { ...history.baseline, "core.collections": baselinePayload };
+            history.memos = { ...history.memos, "core.collections": memo };
+          }
           await store.begin(incoming, {
             accountId: owner,
             workspace: { ...history, config: workspaceConfig(withExternalConfigChanges(state.config)), tickers: [...tickers.values()] },
@@ -756,6 +767,7 @@ export class CloudSyncController {
         }
       }
     }
+    if (readable) this.settleStoppedPull(runtime);
     const historyProblem = !readable ? SYNC_HISTORY_UNREADABLE : this.flushHistory(runtime) ? null : SYNC_HISTORY_UNSAVED;
     const generation = this.generation;
     const sessionIdentity = runtime.getSessionIdentity?.();
@@ -827,7 +839,7 @@ export class CloudSyncController {
         // bump the revision under another device's next push.
         this.lastSignature = retry ? null : signature;
         this.baselineSignature = signature;
-        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
+        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true, pulled.revision)) {
           this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
         }
         return;
@@ -839,7 +851,7 @@ export class CloudSyncController {
         // Every edit is in the cloud's copy, so it is what the next one compares with, as if this had been pushed.
         if (this.baselineSignature !== pulled.signature) {
           this.baselineSignature = pulled.signature;
-          if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
+          if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true, pulled.revision)) {
             this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
           }
         }
@@ -847,9 +859,19 @@ export class CloudSyncController {
       }
 
       this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
+      let forgetSentLots: () => void;
+      try {
+        forgetSentLots = await this.recordSentLots(runtime, snapshot, pulled.revision);
+      } catch (error) {
+        // Sent without the record, a push whose answer is lost would leave its lots without a history.
+        logFailure("sync.controller", "Recording the lots of a push failed")(error);
+        if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+        this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
+        return;
+      }
+      if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
       const pushCommit = this.captureBaselineCommit(runtime, attempts);
       const startedAt = Date.now();
-      this.unansweredPush = snapshot.createdAt;
       try {
         // The revision this snapshot was merged with. The cloud refuses the
         // write if another device wrote since, instead of losing that write.
@@ -863,7 +885,6 @@ export class CloudSyncController {
           }
           return;
         }
-        this.unansweredPush = null;
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         this.pulledContributors = snapshot.contributors;
@@ -881,6 +902,7 @@ export class CloudSyncController {
         return;
       } catch (error) {
         if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+        if (error instanceof SyncRevisionConflictError) forgetSentLots();
         if (error instanceof SyncRevisionConflictError && conflicts < MAX_CONFLICT_RETRIES) {
           // Pull whatever the other device wrote, even an older revision than
           // this process last saw, such as a restored snapshot.
@@ -900,6 +922,60 @@ export class CloudSyncController {
     }
   }
 
+  /**
+   * Keeps what a push says of the manual lots before it goes out, on disk: an answer that never comes leaves the cloud
+   * with them or without, and this is all there is to tell a lot sold since from one bought elsewhere. The returned call
+   * takes it back, for a push the cloud refused.
+   */
+  private async recordSentLots(runtime: SyncRuntime, snapshot: SyncSnapshot, revision: number | null): Promise<() => void> {
+    const id = "core.collections";
+    const sentCollections = snapshot.contributors[id]?.payload;
+    if (!runtime.getContributors().some(({ contributor }) => contributor.id === id && contributor.apply)) return () => {};
+    const memo = this.memoFor(runtime, id);
+    const before = memo.get();
+    const record = withSentLots({
+      memo: before,
+      accountId: this.liveAccountId(runtime),
+      baselineCollections: this.loadBaseline(runtime)?.[id] ?? null,
+      pulledCollections: this.pulledContributors[id]?.payload ?? null,
+      sentCollections,
+      revision,
+      tickers: runtime.getState().tickers,
+      progress: runtime.baselineStore?.adoptionProgress,
+      unread: this.unread,
+    });
+    if (!record) return () => {};
+    memo.set(record);
+    await runtime.baselineStore?.flushMemos?.();
+    return () => { if (memo.get() === record) memo.set(before); };
+  }
+
+  /** Reads what a pull that a closed app cut short had saved, before an edit made since can hide it. */
+  private settleStoppedPull(runtime: SyncRuntime): void {
+    const id = "core.collections";
+    const memo = this.memoFor(runtime, id);
+    const progress = runtime.baselineStore?.adoptionProgress;
+    const settled = withStoppedPullSettled(memo.get(), {
+      accountId: this.liveAccountId(runtime),
+      baselineDigest: () => collectionsBaselineDigest(this.loadBaseline(runtime)?.[id] ?? null),
+      saved: progress,
+      tickers: runtime.getState().tickers,
+    });
+    if (!settled) return;
+    try {
+      memo.set(settled.memo);
+      if (typeof settled.batch === "string") progress?.discard?.(settled.batch);
+    } catch {
+      // Intentional ignore: storage refused it, which the sync that follows reports.
+    }
+  }
+
+  /** The account a merge is made for: null when signed out, the saved one while the session is not known. */
+  private liveAccountId(runtime: SyncRuntime): string | null {
+    const account = runtime.getAccountId?.();
+    return account !== undefined ? account : this.accountId;
+  }
+
   private async runPull(
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
     sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, start: PullStart,
@@ -912,6 +988,8 @@ export class CloudSyncController {
       // An early read that failed is read again, and that answer is the one reported.
       const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      const unread = await UnreadRows.in(runtime.tickerRepository, () => runtime.getState().tickers.keys());
+      if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
       if (this.browserCommitChanged(runtime, historyEpoch)) {
         this.setStatus({ phase: "idle" });
@@ -922,6 +1000,8 @@ export class CloudSyncController {
       // forward its exact payload, never the older pull that preceded it.
       this.pulledContributors = response.snapshot?.contributors ?? {};
       this.cloudCopy = null;
+      // A row that can be read again has yet to take what was applied without it.
+      if (!this.unread.isWithin(unread)) this.appliedRevision = null;
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
         const contributors = runtime.getContributors();
         this.assertSnapshotCompatible(response.snapshot, contributors);
@@ -940,7 +1020,7 @@ export class CloudSyncController {
           const liveState = runtime.getState();
           expected = liveState;
           runtimeAccountId = runtime.getAccountId?.();
-          const liveAccountId = runtimeAccountId !== undefined ? runtimeAccountId : this.accountId;
+          const liveAccountId = this.liveAccountId(runtime);
           const savedMemos = this.loadMemos(runtime);
           const baselineConfig = comparison?.["core.config"] ?? null;
           const baselineCollections = comparison?.["core.collections"] ?? null;
@@ -977,7 +1057,7 @@ export class CloudSyncController {
           const preflight = evaluateManualLotPreflight({
             snapshot: response.snapshot,
             ownWriter,
-            ownLastPush: ownWriter && response.snapshot.createdAt === this.unansweredPush,
+            unread,
             revision: response.revision,
             state: liveState,
             baselineState: start.state,
@@ -1055,7 +1135,7 @@ export class CloudSyncController {
             if (!checkPlan()) return null;
             if (hasPendingTickerWrites(runtime.tickerRepository)) throw new LotInputsChanged();
           }
-          const attempt: SyncAttempt = { pulledPayload: contributorPayload.payload };
+          const attempt: SyncAttempt = { pulledPayload: contributorPayload.payload, unread };
           attempts.set(entry.contributor.id, attempt);
           await entry.contributor.apply(contributorPayload.payload, {
             attempt,
@@ -1096,6 +1176,7 @@ export class CloudSyncController {
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      this.unread = unread;
       this.mergedPulls += 1;
       this.setStatus({
         phase: response.snapshot ? "synced" : "idle",
@@ -1183,6 +1264,9 @@ export class CloudSyncController {
     runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
   ): Promise<SyncSnapshot | null> {
     const contributors = runtime.getContributors();
+    const unread = this.unread.with(await UnreadRows.in(runtime.tickerRepository, () => runtime.getState().tickers.keys()));
+    if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return null;
+    this.unread = unread;
     const createdAt = nowIso();
     // The snapshot replaces the stored one wholesale, so data owned by a
     // contributor this client does not run (disabled plugin, older build) is
@@ -1193,7 +1277,7 @@ export class CloudSyncController {
       let payload: unknown;
       try {
         const id = entry.contributor.id;
-        const attempt = attempts.get(id) ?? { pulledPayload: this.pulledContributors[id]?.payload };
+        const attempt = { ...attempts.get(id) ?? { pulledPayload: this.pulledContributors[id]?.payload }, unread };
         attempts.set(id, attempt);
         payload = await entry.contributor.collect({
           attempt,
@@ -1274,10 +1358,17 @@ export class CloudSyncController {
     const unsaved = this.unsaved;
     if (!unsaved) return true;
     const store = runtime.baselineStore;
+    // Rows storage had no room for are gone once the app closes: saved ahead of them, their history would say they were sold.
+    const rowsSaved = !runtime.tickerRepository.hasUnsavedRows?.();
     try {
       // The owning account last, so a stored account never vouches for another account's payloads.
-      if (unsaved.baseline) store?.save(unsaved.baseline);
-      if (unsaved.memos) store?.saveMemos?.(unsaved.memos);
+      const baseline = unsaved.baseline && (rowsSaved ? unsaved.baseline : withCollectionsFrom(unsaved.baseline, store?.load()));
+      const memos = unsaved.memos && (rowsSaved ? unsaved.memos : withCollectionsFrom(unsaved.memos, store?.loadMemos?.()));
+      if (baseline && memos && store?.saveWithMemos) store.saveWithMemos(baseline, memos);
+      else {
+        if (baseline) store?.save(baseline);
+        if (memos) store?.saveMemos?.(memos);
+      }
       if (unsaved.accountId !== undefined) store?.saveAccountId?.(unsaved.accountId);
     } catch (error) {
       // The store has already logged the refused write; the unsaved history stays to be written again.
@@ -1443,6 +1534,8 @@ export class CloudSyncController {
     snapshot: SyncSnapshot,
     commit: CapturedBaselineCommit,
     updateMemory: boolean,
+    /** The cloud revision `snapshot` was found to match, where it was not pushed. */
+    matchedRevision?: number | null,
   ): boolean {
     const payloads = Object.fromEntries(
       Object.entries(snapshot.contributors).map(([id, contributor]) => [id, contributor.payload]),
@@ -1459,6 +1552,8 @@ export class CloudSyncController {
       const committed = entry.contributor.commitBaseline(payloads[id], {
         previousBaselinePayload: commit.prevBaseline?.[id] ?? null,
         memo: commit.memos[id] ?? null,
+        attempt: commit.attempts.get(id),
+        matchedRevision,
       });
       if (!committed) continue;
       if (committed.baselinePayload !== undefined) payloads[id] = committed.baselinePayload;
@@ -1534,7 +1629,7 @@ export class CloudSyncController {
     this.dropEarlyPull();
     this.lastSignature = null;
     this.cloudCopy = null;
-    this.unansweredPush = null;
+    this.unread = UnreadRows.none;
     this.baselineSignature = null;
     this.checkWrites.reset();
     this.cloudSignature = null;

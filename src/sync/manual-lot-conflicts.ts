@@ -22,8 +22,10 @@ import {
   restorePriceBasis,
   sameBasisListing,
   sameListingIdentity,
+  waitingPushes,
 } from "./ticker-merge";
 import type { SyncBaselineStore, SyncSnapshot } from "./types";
+import type { UnreadRows } from "./unread-rows";
 
 const CORE_CONFIG_ID = "core.config";
 const CORE_COLLECTIONS_ID = "core.collections";
@@ -32,11 +34,19 @@ type ManualLotConflictKind = "concurrent-edit" | "untracked-diverged" | "removed
 
 export type ManualLotConflictChoice = "keep-local" | "use-cloud" | "keep-both";
 
+/** Manual lots that went out in a push nobody has answered: the cloud may hold them since the revision it was made on. */
+interface SentLots {
+  onRevision: number | null;
+  lots: TickerPosition[];
+}
+
+/** What this device knows of one scope beyond the confirmed baseline. */
 interface AdoptedScopeRecord {
-  /** Normalized manual lots actually handed to local state when this pull was adopted. */
-  local: TickerPosition[];
-  /** Normalized manual lots that came from the pulled cloud snapshot for this scope. */
-  remote: TickerPosition[];
+  /** Normalized manual lots handed to local state when a pull was adopted, and the ones that pull held; the baseline's when absent. */
+  local?: TickerPosition[];
+  remote?: TickerPosition[];
+  /** Only a pull of a later revision, or an answer, settles these. */
+  sent?: SentLots[];
 }
 
 export interface ManualLotAdoptionCheckpoint {
@@ -159,6 +169,8 @@ function provenSameListing(local: TickerMetadata | undefined, remote: Record<str
     && agreementsMatch(local.assetCategory, remote.assetCategory);
 }
 
+const storedLots = (raw: unknown) => normalizeStoredPositions(raw).filter((lot) => lot.broker === "manual");
+
 /** Validates and loads a persisted manual-lot adoption checkpoint; returns null if missing, corrupt, or out of scope. */
 function readManualLotAdoptionCheckpoint(
   rawMemo: unknown,
@@ -188,10 +200,13 @@ function readManualLotAdoptionCheckpoint(
     if (!isRecord(rawByPortfolio)) return null;
     const byPortfolio: Record<string, AdoptedScopeRecord> = {};
     for (const [portfolioId, rawEntry] of Object.entries(rawByPortfolio)) {
-      if (!isRecord(rawEntry) || !Array.isArray(rawEntry.local) || !Array.isArray(rawEntry.remote)) return null;
+      if (!isRecord(rawEntry)) return null;
+      const adopted = Array.isArray(rawEntry.local) && Array.isArray(rawEntry.remote);
+      const sent = waitingPushes(rawEntry.sent);
+      if (!adopted && !sent.length) return null;
       byPortfolio[portfolioId] = {
-        local: normalizeStoredPositions(rawEntry.local).filter((lot) => lot.broker === "manual"),
-        remote: normalizeStoredPositions(rawEntry.remote).filter((lot) => lot.broker === "manual"),
+        ...(adopted ? { local: storedLots(rawEntry.local), remote: storedLots(rawEntry.remote) } : {}),
+        ...(sent.length ? { sent: sent.map(({ onRevision, lots }) => ({ onRevision, lots: storedLots(lots) })) } : {}),
       };
     }
     if (Object.keys(byPortfolio).length > 0) scopes[ticker] = byPortfolio;
@@ -215,23 +230,33 @@ function readManualLotAdoptionCheckpoint(
 export function pendingCollectionsMemo(
   next: Record<string, unknown>,
   plan: ManualLotApplyPlan,
+  before: ReadonlyMap<string, TickerRecord>,
   changed: readonly TickerRecord[],
   batch: string,
 ): Record<string, unknown> {
   const { adoption, ...rest } = next;
   const expected = changed.map(({ metadata }) => [
-    metadata.ticker, manualRowSignature(metadata.positions),
+    metadata.ticker, manualRowSignature(metadata.positions), manualRowSignature(before.get(metadata.ticker)?.metadata.positions),
   ]);
   return { ...rest, adoption: plan.priorAdoption, pendingAdoption: { batch, adoption, expected } };
 }
 
 function manualRowSignature(positions: unknown): string {
-  return JSON.stringify(sortedBagSignature(normalizeStoredPositions(positions).filter((lot) => lot.broker === "manual")));
+  return JSON.stringify(sortedBagSignature(storedLots(positions)));
 }
 
+/** Whether a row holds what a pull was to write there: undefined where it was edited since, or cannot be read. */
+type RowWritten = (ticker: string, written: string, before: unknown) => boolean | undefined;
+
+const lookAtRow = (tickers: ReadonlyMap<string, TickerRecord>, unread?: UnreadRows): RowWritten => (ticker, written, before) => {
+  if (unread?.has(ticker)) return undefined;
+  const held = manualRowSignature(tickers.get(ticker)?.metadata.positions);
+  return held === written ? true : held === before ? false : undefined;
+};
+
 function recoverAdoption(
-  rawMemo: unknown, accountId: string | null, baselineDigest: string | null, tickers: ReadonlyMap<string, TickerRecord>,
-  progress: SyncBaselineStore["adoptionProgress"],
+  rawMemo: unknown, accountId: string | null, baselineDigest: string | null,
+  savedRows: number | SyncBaselineStore["adoptionProgress"], isWritten: RowWritten,
 ): ManualLotAdoptionCheckpoint | null {
   const prior = readManualLotAdoptionCheckpoint(rawMemo, accountId, baselineDigest);
   const pending = recordOrNull(recordOrNull(rawMemo)?.pendingAdoption);
@@ -240,17 +265,47 @@ function recoverAdoption(
   if (!next) return prior;
   // An acknowledged row can have been edited back to its pre-pull terms.
   // Compare only unacknowledged writes, including the row in flight at a crash.
-  const saved = progress?.load(pending.batch) ?? 0;
+  const saved = typeof savedRows === "number" ? savedRows : savedRows?.load(pending.batch) ?? 0;
   if (saved < 0 || saved > pending.expected.length) return prior;
-  for (const entry of pending.expected.slice(saved)) {
+  for (const [at, entry] of pending.expected.slice(saved).entries()) {
     if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "string") return prior;
-    const [ticker, expected] = entry;
-    if (manualRowSignature(tickers.get(ticker)?.metadata.positions) === expected) continue;
-    const previous = prior?.scopes[ticker];
-    if (previous) next.scopes[ticker] = previous;
+    const [ticker, written, before] = entry;
+    const isSaved = isWritten(ticker, written, before);
+    if (isSaved) continue;
+    const scopes = { ...prior?.scopes[ticker] };
+    // Only the row in flight can have been written unseen. Edited since, its lots are ones both sides may have held.
+    if (at === 0 && isSaved === undefined) {
+      for (const [portfolioId, { remote }] of Object.entries(next.scopes[ticker] ?? {})) {
+        if (remote) scopes[portfolioId] = { ...scopes[portfolioId], sent: [...scopes[portfolioId]?.sent ?? [], { onRevision: null, lots: remote }] };
+      }
+    }
+    if (Object.keys(scopes).length > 0) next.scopes[ticker] = scopes;
     else delete next.scopes[ticker];
   }
   return next;
+}
+
+/**
+ * The collections memo without the pull that stopped between its rows, which counts for the ones that were saved: null
+ * when there is none. Asked while the rows are as that pull left them, since an edit hides which of them it reached:
+ * right as it stops, with their number, and as the app opens after it. A row that is missing then is left for the
+ * next pull to look into.
+ */
+export function withStoppedPullSettled(rawMemo: unknown, { accountId, baselineDigest, saved, tickers }: {
+  accountId: string | null;
+  baselineDigest: () => string | null;
+  saved: number | SyncBaselineStore["adoptionProgress"];
+  tickers?: ReadonlyMap<string, TickerRecord>;
+}): { memo: Record<string, unknown>; batch: unknown } | null {
+  const { pendingAdoption, adoption: _adoption, ...rest } = recordOrNull(rawMemo) ?? {};
+  const pending = recordOrNull(pendingAdoption);
+  if (!pending) return null;
+  let missing = false;
+  const adoption = recoverAdoption(rawMemo, accountId, baselineDigest(), saved, (...row) => {
+    missing ||= tickers?.has(row[0]) === false;
+    return tickers ? lookAtRow(tickers)(...row) : false;
+  });
+  return missing ? null : { memo: { ...rest, ...(adoption ? { adoption } : {}) }, batch: pending.batch };
 }
 
 /** Builds the immutable adoption checkpoint right before dispatching/persisting a pulled collections apply. */
@@ -260,14 +315,7 @@ export function buildManualLotAdoptionCheckpoint(
 ): ManualLotAdoptionCheckpoint | null {
   const scopes: Record<string, Record<string, AdoptedScopeRecord>> = {};
   for (const [ticker, byPortfolio] of Object.entries(plan.priorAdoption?.scopes ?? {})) {
-    const copy: Record<string, AdoptedScopeRecord> = {};
-    for (const [portfolioId, entry] of Object.entries(byPortfolio)) {
-      copy[portfolioId] = {
-        local: entry.local.map((lot) => sanitizePosition(lot)),
-        remote: entry.remote.map((lot) => sanitizePosition(lot)),
-      };
-    }
-    if (Object.keys(copy).length > 0) scopes[ticker] = copy;
+    if (Object.keys(byPortfolio).length > 0) scopes[ticker] = { ...byPortfolio };
   }
   for (const [ticker, byPortfolio] of plan.overrides) {
     const afterRecord = afterTickers.get(ticker);
@@ -277,7 +325,8 @@ export function buildManualLotAdoptionCheckpoint(
       const adoptedLocal = (override.adoptionLocal ?? manualLotsOf(afterPositions, portfolioId)).map((lot) => sanitizePosition(lot));
       const adoptedRemote = (override.adoptionRemote ?? adoptedLocal).map((lot) => sanitizePosition(lot));
       const tickerScopes = scopes[ticker] ?? {};
-      tickerScopes[portfolioId] = { local: adoptedLocal, remote: adoptedRemote };
+      const sent = waitingPushes<SentLots>(tickerScopes[portfolioId]?.sent, plan.revision);
+      tickerScopes[portfolioId] = { local: adoptedLocal, remote: adoptedRemote, ...(sent.length ? { sent } : {}) };
       scopes[ticker] = tickerScopes;
     }
   }
@@ -289,6 +338,55 @@ export function buildManualLotAdoptionCheckpoint(
     pulledDigest: plan.pulledDigest,
     baselineDigest: plan.baselineDigest,
     scopes,
+  };
+}
+
+/**
+ * The collections memo with what a push is about to say of the manual lots, or null when it changes none of the
+ * cloud's. Kept before the push goes out: whatever becomes of its answer, and of this app, the lots in it are known to
+ * have been sent from here.
+ */
+export function withSentLots({ memo, accountId, baselineCollections, pulledCollections, sentCollections, revision, tickers, progress, unread }: {
+  memo: unknown;
+  accountId: string | null;
+  baselineCollections: unknown;
+  /** The cloud's copy this push replaces, or null when it has none. */
+  pulledCollections: unknown;
+  sentCollections: unknown;
+  revision: number | null;
+  tickers: ReadonlyMap<string, TickerRecord>;
+  progress: SyncBaselineStore["adoptionProgress"];
+  unread?: UnreadRows;
+}): Record<string, unknown> | null {
+  const pulled = lastSyncedTickersById(pulledCollections);
+  const sent = lastSyncedTickersById(sentCollections);
+  if (!sent) return null;
+  const baselineDigest = collectionsBaselineDigest(baselineCollections);
+  const adoption = recoverAdoption(memo, accountId, baselineDigest, progress, lookAtRow(tickers, unread));
+  const scopes = { ...adoption?.scopes };
+  let added = false;
+  for (const ticker of new Set([...pulled?.keys() ?? [], ...sent.keys()])) {
+    // Sent as it was pulled.
+    if (unread?.has(ticker)) continue;
+    const [there, own] = [storedLots(pulled?.get(ticker)?.positions), storedLots(sent.get(ticker)?.positions)];
+    for (const portfolioId of new Set([...there, ...own].map((lot) => lot.portfolio))) {
+      const lots = manualLotsOf(own, portfolioId);
+      const entry = scopes[ticker]?.[portfolioId];
+      if (sameLots(lots, manualLotsOf(there, portfolioId))
+        || entry?.sent?.some((push) => push.onRevision === revision && sameLots(push.lots, lots))) continue;
+      const push = { onRevision: revision, lots: lots.map((lot) => sanitizePosition(lot)) };
+      scopes[ticker] = { ...scopes[ticker], [portfolioId]: { ...entry, sent: [...entry?.sent ?? [], push] } };
+      added = true;
+    }
+  }
+  if (!added) return null;
+  const { adoption: _adoption, pendingAdoption: _pending, ...rest } = recordOrNull(memo) ?? {};
+  return {
+    ...(rest.baselineDigest === baselineDigest ? rest : { baselineDigest }),
+    adoption: {
+      ...(adoption ?? { version: 1, accountId, revision, pulledDigest: computeCollectionsPullDigest(pulledCollections), baselineDigest }),
+      scopes,
+    },
   };
 }
 
@@ -578,14 +676,17 @@ function sameLots(left: readonly TickerPosition[], right: readonly TickerPositio
   return sortedBagSignature(left).every((key, index) => key === other[index]);
 }
 
-/** Whether every one of `part` is among `lots`, as many times. */
-function containsLots(lots: readonly TickerPosition[], part: readonly TickerPosition[]): boolean {
-  const left = sortedBagSignature(lots);
-  return sortedBagSignature(part).every((key) => {
-    const at = left.indexOf(key);
-    return at >= 0 && left.splice(at, 1).length > 0;
-  });
+/** What each side held when they last agreed; null when they never did. */
+interface LotBase {
+  local: TickerPosition[] | null;
+  cloud: TickerPosition[] | null;
 }
+
+/** What one such base makes of a scope: a side to take, or a question. */
+type LotVerdict = { localLots: TickerPosition[]; cloudLots: TickerPosition[] } & (
+  | { take: "nothing" | "either" | "local" | "cloud"; ask?: undefined; combinedLots?: undefined }
+  | { take?: undefined; ask: ManualLotConflictKind; combinedLots: TickerPosition[] | undefined }
+);
 
 /** These lots, whatever the merge makes of them. Until a push succeeds they differ from the cloud's, the last both sides agreed on. */
 function exactly(
@@ -643,7 +744,7 @@ function computeCombinedLots(
 export function evaluateManualLotPreflight({
   snapshot,
   ownWriter,
-  ownLastPush,
+  unread,
   revision,
   state,
   baselineState,
@@ -660,8 +761,8 @@ export function evaluateManualLotPreflight({
   snapshot: SyncSnapshot;
   /** This device wrote the cloud copy, in this run or an earlier one. */
   ownWriter: boolean;
-  /** The cloud copy is the last push of this run, whose answer never came. */
-  ownLastPush: boolean;
+  /** Rows this device cannot say anything of: whatever the cloud holds for them stays its own. */
+  unread?: UnreadRows;
   revision: number | null;
   state: AppState;
   baselineState: AppState;
@@ -699,7 +800,7 @@ export function evaluateManualLotPreflight({
       baselineConfig,
       { memo: configMemo, pushedAt },
       scope,
-      listsHoldingTickers(state.tickers.values(), baselineConfig),
+      listsHoldingTickers(state.tickers.values(), baselineConfig, unread),
     );
     if (simulated) {
       const remaining = new Map(simulated.portfolios.map((portfolio) => [portfolio.id, portfolio]));
@@ -735,7 +836,7 @@ export function evaluateManualLotPreflight({
   const baselineTickers = lastSyncedTickersById(baselineCollections);
   const baselineDigest = collectionsBaselineDigest(baselineCollections);
   const pulledDigest = computeCollectionsPullDigest(collectionsPayload);
-  const adoption = recoverAdoption(collectionsMemo, accountId, baselineDigest, state.tickers, progress);
+  const adoption = recoverAdoption(collectionsMemo, accountId, baselineDigest, progress, lookAtRow(state.tickers, unread));
   const incomingMatchesAdoptedSnapshot = !!adoption
     && adoption.pulledDigest === pulledDigest
     && (adoption.revision === null || revision === null || adoption.revision === revision);
@@ -780,8 +881,12 @@ export function evaluateManualLotPreflight({
     overrides.set(ticker, map);
   };
   const conflicts: ManualLotConflictScope[] = [];
+  // Portfolios with anything left in them once this pull is applied, and those the user let go with their lots.
+  const heldPortfolioIds = new Set<string>();
+  const givenUpPortfolioIds = new Set<string>();
 
   for (const ticker of [...allTickers].sort()) {
+    if (unread?.has(ticker)) continue;
     const localRecord = state.tickers.get(ticker);
     const localMeta = localRecord?.metadata;
     const pulledRow = pulledTickersById?.get(ticker);
@@ -826,16 +931,73 @@ export function evaluateManualLotPreflight({
       const baselineLots = baselineTickers !== null ? manualLotsOf(rawBaselinePositions, portfolioId) : null;
       const adoptedScope = adoptionForTicker?.[portfolioId] ?? null;
       const removingPortfolio = removingPortfolios.get(portfolioId);
-      const localBase = adoptedScope?.local ?? baselineLots;
-      const cloudBase = adoptedScope?.remote ?? baselineLots;
       const local = manualLotsOf(rawLocalPositions, portfolioId);
       const remote = manualLotsOf(rawPulledPositions, portfolioId);
-      const here = localBase && compatibleBase ? restore(localBase, local) : local;
-      const there = !hasRemoteInfo ? null : cloudBase && compatibleBase ? restore(cloudBase, remote) : remote;
-      const localChanged = !localBase || !sameLots(here, localBase);
-      const localLots = restore(there ?? [], here);
-      const cloudLots = restore(here, there ?? []);
+
+      /** What to do where `localBase` and `cloudBase` are what each side held when they last agreed. */
+      const judge = ({ local: localBase, cloud: cloudBase }: LotBase): LotVerdict => {
+        const here = localBase && compatibleBase ? restore(localBase, local) : local;
+        const there = !hasRemoteInfo ? null : cloudBase && compatibleBase ? restore(cloudBase, remote) : remote;
+        const localChanged = !localBase || !sameLots(here, localBase);
+        const localLots = restore(there ?? [], here);
+        const cloudLots = restore(here, there ?? []);
+        const lots = { localLots, cloudLots };
+        const ask = (kind: ManualLotConflictKind): LotVerdict => ({
+          ...lots, ask: kind,
+          // An older copy of this device's own holds no purchase of someone else's to add.
+          combinedLots: kind !== "removed-portfolio" && !ownWriter && provenListing && compatibleBase
+            && (!localBase || !cloudBase || sameLots(localBase, cloudBase))
+            ? computeCombinedLots(localLots, cloudLots, cloudBase) : undefined,
+        });
+
+        if (removingPortfolio && localLots.length) {
+          // Check the actual rows, even aliases that will migrate after config cleanup.
+          return !localChanged && there?.length === 0 ? { ...lots, take: "cloud" } : ask("removed-portfolio");
+        }
+        // Lots the cloud dropped with a portfolio kept here went in no sale.
+        if (survivingPortfolioIds.has(portfolioId) && localLots.length && there && cloudBase && !sameLots(there, cloudBase)) {
+          return ask("removed-portfolio");
+        }
+        if (there === null || (aliasKeysToSkip.has(ticker) && (!here.length || !there.length))) return { ...lots, take: "nothing" };
+        if (cloudBase) {
+          // Adopted rows and confirmed rows follow the same comparison. A rejected
+          // push can leave different local and incoming reference bags.
+          const newAlias = !!adoptedScope?.remote && !incomingMatchesAdoptedSnapshot && hasAlias;
+          const remoteChanged = newAlias || !sameLots(there, cloudBase);
+          if (!localChanged && !remoteChanged) return { ...lots, take: "either" };
+          if (!localChanged || (!localLots.length && !cloudLots.length)) return { ...lots, take: "cloud" };
+          return !remoteChanged || isAliasMigrationOnlyRemoteChange(
+            cloudBase, cloudLots, baselineMergedLots, pulledMergedLots, portfolioId,
+          ) ? { ...lots, take: "local" } : ask("concurrent-edit");
+        }
+        if (!localLots.length) return { ...lots, take: cloudLots.length ? "cloud" : "either" };
+        if (!cloudLots.length) return { ...lots, take: "local" };
+        // Identical untracked legacy copies count once. They carry no acquisition IDs.
+        if (provenListing && sameLots(localLots, cloudLots)) return { ...lots, take: "local" };
+        if (provenListing && isUntrackedAliasMigrationOnlyDifference(
+          localLots, cloudLots, localMergedLots, pulledMergedLots, portfolioId,
+        )) return { ...lots, take: "nothing" };
+        return ask("untracked-diverged");
+      };
+
+      // Both sides last agreed on what a push from here left in the cloud, where the pull proves it did. Where another
+      // device wrote since, it may have: then only what holds either way needs no question.
+      const known: LotBase = { local: adoptedScope?.local ?? baselineLots, cloud: adoptedScope?.remote ?? baselineLots };
+      const sent = adoptedScope?.sent ?? [];
+      const landed = sent.filter(({ onRevision, lots }) => (
+        onRevision === null || revision === null || revision > onRevision + 1
+        || (revision > onRevision && ownWriter && sameLots(remote, lots))
+      )).map(({ lots }): LotBase => ({ local: lots, cloud: lots }));
+      const proven = ownWriter && landed.find((base) => sameLots(remote, base.cloud!));
+      const verdicts = (proven ? [proven] : [known, ...landed]).map(judge);
+      const { localLots, cloudLots } = verdicts[0]!;
+      if (verdicts.some(({ take }) => take === "nothing")) {
+        if (localLots.length) heldPortfolioIds.add(portfolioId);
+        continue;
+      }
+
       const keepUsable = (lots: readonly TickerPosition[]) => {
+        if (lots.length) heldPortfolioIds.add(portfolioId);
         const portfolio = removingPortfolio ? detachPortfolioFromBroker(removingPortfolio) : deletedPortfolios.get(portfolioId);
         if (portfolio && lots.length) detachedPortfolios.set(portfolioId, portfolio);
       };
@@ -846,79 +1008,32 @@ export function evaluateManualLotPreflight({
           recordAdoption: true, adoptionRemote: cloudLots,
         });
       };
-
-      let kind: ManualLotConflictKind;
-      if (removingPortfolio && localLots.length) {
-        // Check the actual rows, even aliases that will migrate after config cleanup.
-        if (!localChanged && there?.length === 0) {
+      const asked = verdicts.find(({ ask }) => ask);
+      const results = verdicts.map(({ take, ...lots }) => (take === "cloud" ? lots.cloudLots : lots.localLots));
+      if (!asked && results.every((lots) => sameLots(lots, results[0]!))) {
+        if (verdicts.some(({ take }) => take === "cloud")) {
           takeCloud();
           continue;
         }
-        kind = "removed-portfolio";
-      } else if (survivingPortfolioIds.has(portfolioId) && !localChanged && localLots.length
-        && there && cloudBase && !sameLots(there, cloudBase)) {
-        kind = "removed-portfolio";
-      } else if (there === null || (aliasKeysToSkip.has(ticker) && (!here.length || !there.length))) {
+        if (localLots.length) heldPortfolioIds.add(portfolioId);
+        // This pull answers every push made on an older revision: the next one is compared with it alone.
+        const answered = sent.length > waitingPushes(sent, revision).length;
+        const changed = verdicts.some(({ take }) => take === "local");
+        if (answered || changed || (adoptedScope && (localLots.length || cloudLots.length))) setOverride(ticker, portfolioId, {
+          mode: "local",
+          ...(answered ? { recordAdoption: true, adoptionLocal: cloudLots, adoptionRemote: cloudLots }
+            : !known.cloud && cloudLots.length ? { recordAdoption: true, adoptionRemote: cloudLots } : {}),
+        });
         continue;
-      } else if (ownLastPush && !sameLots(here, there)) {
-        // Whatever differs from what this device itself sent was changed here since.
-        setOverride(ticker, portfolioId, exactly(localLots, cloudLots, "local"));
-        continue;
-      } else if (cloudBase) {
-        // Adopted rows and confirmed rows follow the same comparison. A rejected
-        // push can leave different local and incoming reference bags.
-        const newAlias = !!adoptedScope && !incomingMatchesAdoptedSnapshot && hasAlias;
-        const remoteChanged = newAlias || !sameLots(there, cloudBase);
-        if (!localChanged && !remoteChanged) {
-          if (adoptedScope && (localLots.length || cloudLots.length)) setOverride(ticker, portfolioId, { mode: "local" });
-          continue;
-        }
-        if (!localChanged || (!localLots.length && !cloudLots.length)) {
-          takeCloud();
-          continue;
-        }
-        if (!remoteChanged || isAliasMigrationOnlyRemoteChange(
-          cloudBase, cloudLots, baselineMergedLots, pulledMergedLots, portfolioId,
-        )) {
-          setOverride(ticker, portfolioId, { mode: "local" });
-          continue;
-        }
-        kind = "concurrent-edit";
-      } else {
-        if (!localLots.length) {
-          if (cloudLots.length) takeCloud();
-          continue;
-        }
-        if (!cloudLots.length) {
-          setOverride(ticker, portfolioId, { mode: "local" });
-          continue;
-        }
-        // Identical untracked legacy copies count once. They carry no acquisition IDs.
-        if (provenListing && sameLots(localLots, cloudLots)) {
-          setOverride(ticker, portfolioId, { mode: "local", recordAdoption: true, adoptionRemote: cloudLots });
-          continue;
-        }
-        if (provenListing && isUntrackedAliasMigrationOnlyDifference(
-          localLots, cloudLots, localMergedLots, pulledMergedLots, portfolioId,
-        )) continue;
-        kind = "untracked-diverged";
       }
 
-      // A lost acknowledgement makes our own purchase look like two
-      // independent additions. Require the exact multiset, including FX and units.
-      const identical = kind === "concurrent-edit" && provenListing && sameLots(localLots, cloudLots);
-      if (identical && ownWriter) {
-        takeCloud();
-        continue;
-      }
-      // Lots of this device's own copy that are still here are the same lots, not a second purchase of each.
-      const combinedLots = provenListing && compatibleBase && kind !== "removed-portfolio"
-        && !(ownWriter && containsLots(localLots, cloudLots))
-        && (!adoptedScope || sameLots(adoptedScope.local, adoptedScope.remote))
-        ? computeCombinedLots(localLots, cloudLots, cloudBase) : undefined;
-      // A peer may independently buy an identical lot. Ask only if
-      // combining would produce a genuinely different holding.
-      if (identical && !combinedLots) {
+      const kind = asked?.ask ?? "concurrent-edit";
+      const combinedLots = verdicts.every(({ combinedLots: lots }) => lots && sameLots(lots, verdicts[0]!.combinedLots!))
+        ? verdicts[0]!.combinedLots : undefined;
+      // A lost acknowledgement makes our own purchase look like two independent additions, and a peer may
+      // independently buy an identical lot. Ask only if combining would produce a genuinely different holding.
+      // Require the exact multiset, including FX and units.
+      if (kind === "concurrent-edit" && !combinedLots && provenListing && sameLots(localLots, cloudLots)) {
         takeCloud();
         continue;
       }
@@ -938,6 +1053,7 @@ export function evaluateManualLotPreflight({
         });
         continue;
       }
+      if (picked === "use-cloud" && survivingPortfolioIds.has(portfolioId)) givenUpPortfolioIds.add(portfolioId);
       keepUsable(result);
       setOverride(ticker, portfolioId, exactly(result, cloudLots, picked === "keep-local" ? "local" : picked === "use-cloud" ? "pulled" : "both"));
     }
@@ -960,6 +1076,14 @@ export function evaluateManualLotPreflight({
   const removedPortfolioIds = new Set<string>();
   for (const portfolioId of removingPortfolios.keys()) {
     if (!detachedPortfolios.has(portfolioId)) removedPortfolioIds.add(portfolioId);
+  }
+  // Deleted elsewhere and changed here, such as renamed: with the cloud's side taken it is deleted here too.
+  for (const { metadata } of state.tickers.values()) {
+    for (const lot of normalizeStoredPositions(metadata.positions)) if (lot.broker !== "manual") heldPortfolioIds.add(lot.portfolio);
+  }
+  // A row nobody can read may have more in it.
+  for (const portfolioId of givenUpPortfolioIds) {
+    if (!heldPortfolioIds.has(portfolioId) && !unread?.size) removedPortfolioIds.add(portfolioId);
   }
 
   return {

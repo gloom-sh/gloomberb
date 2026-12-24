@@ -144,19 +144,21 @@ export const coreConfigSyncContributor: SyncContributor = {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
     const detachedPortfolios = manualLotPlan?.detachedPortfolios;
-    const filedIn = listsHoldingTickers(state.tickers.values(), baselinePayload);
+    const filedIn = listsHoldingTickers(state.tickers.values(), baselinePayload, attempt?.unread);
+    const letGo = manualLotPlan?.removedPortfolioIds;
     const merge = (config: AppConfig) => {
       const merged = mergeConfigPayload(
         config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config), filedIn,
       );
-      return merged && detachedPortfolios?.size ? withDetachedPortfolios(merged, detachedPortfolios) : merged;
+      const kept = merged && detachedPortfolios?.size ? withDetachedPortfolios(merged, detachedPortfolios) : merged;
+      return kept && letGo?.size ? { ...kept, portfolios: kept.portfolios.filter(({ id }) => !letGo.has(id)) } : kept;
     };
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
     let syncedPayload = recordOrNull(baselinePayload);
     const removed = removedBrokerHoldings(state.config, nextConfig, {
       detachedPortfolioIds: detachedPortfolios?.size ? new Set(detachedPortfolios.keys()) : undefined,
-      extraRemovedPortfolioIds: manualLotPlan?.removedPortfolioIds,
+      extraRemovedPortfolioIds: letGo,
     });
     const saveLayout = layoutContext.merged && (nextConfig.layouts !== state.config.layouts
       || layoutIntent(layoutContext.merged.wire) !== layoutIntent(baselinePayload));
@@ -166,7 +168,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => getState().tickers,
-        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed),
+        transform: (ticker) => (attempt?.unread?.has(ticker.metadata.ticker) ? ticker : withoutRemovedBrokerHoldings(ticker, removed)),
         publish: (symbol, ticker) => {
           const tickers = new Map(getState().tickers);
           if (ticker) tickers.set(symbol, ticker);

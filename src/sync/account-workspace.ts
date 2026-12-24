@@ -61,6 +61,8 @@ export async function installAccountWorkspace(
     for (const ticker of await repository.loadAllTickers()) {
       if (!tickers.has(ticker.metadata.ticker)) await repository.deleteTicker(ticker.metadata.ticker);
     }
+    // One nobody can read would keep this account's own from being saved. The other's comes back from its cloud copy.
+    for (const symbol of (await repository.storedTickers?.())?.unread ?? []) await repository.deleteTicker(symbol);
     for (const ticker of tickers.values()) await repository.saveTicker(ticker);
     await saveConfig();
   }

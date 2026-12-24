@@ -13,6 +13,14 @@ const ACCOUNT_KEY = "account";
 const WORKSPACE_TRANSITION_KEY = "workspace-transition";
 const archiveKey = (accountId: string) => `workspace:${accountId}`;
 
+/** The saved rows are gone as a whole, or can no longer be read, which sold nothing: this device takes the cloud's anew. */
+export function forgetSyncedRows(pluginState: Pick<AppPluginStateStorePort, "get" | "set">): void {
+  for (const key of [BASELINE_KEY, MEMOS_KEY]) {
+    const { "core.collections": synced, ...others } = pluginState.get<Record<string, unknown>>(BASELINE_PLUGIN_ID, key)?.value ?? {};
+    if (synced !== undefined) pluginState.set(BASELINE_PLUGIN_ID, key, others);
+  }
+}
+
 export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort): AccountWorkspaceStore {
   const load = <T>(key: string) => (pluginState.getStrict
     ? pluginState.getStrict<T>(BASELINE_PLUGIN_ID, key)
@@ -105,7 +113,7 @@ export function withSyncHistoryOf(set: string, pluginState: string): string {
  * changed while the app was closed".
  */
 export function createSyncBaselineStore(
-  pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict" | "setManyStrict" | "shared">
+  pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict" | "setMany" | "setManyStrict" | "shared">
     & Partial<Pick<AppPluginStateStorePort, "delete">>,
 ): SyncBaselineStore {
   // TabStorage reconciles concurrent writes by plugin key. Batch IDs are
@@ -123,9 +131,15 @@ export function createSyncBaselineStore(
       throw new SyncHistoryUnavailableError();
     }
   };
-  const save = (key: string, value: Record<string, unknown>) => {
+  const save = (key: string, value: Record<string, unknown>, memos?: Record<string, unknown>) => {
     try {
-      pluginState.set(BASELINE_PLUGIN_ID, key, value);
+      if (!memos) pluginState.set(BASELINE_PLUGIN_ID, key, value);
+      else if (pluginState.setMany) {
+        pluginState.setMany([{ pluginId: BASELINE_PLUGIN_ID, key, value }, { pluginId: BASELINE_PLUGIN_ID, key: MEMOS_KEY, value: memos }]);
+      } else {
+        pluginState.set(BASELINE_PLUGIN_ID, key, value);
+        pluginState.set(BASELINE_PLUGIN_ID, MEMOS_KEY, memos);
+      }
     } catch (error) {
       logFailure("sync.baseline", "Save sync baseline failed")(error);
       throw new SyncHistoryUnavailableError();
@@ -144,8 +158,13 @@ export function createSyncBaselineStore(
     saveAccountId: (id) => save(ACCOUNT_KEY, { id }),
     load: () => load(BASELINE_KEY),
     save: (payloads) => save(BASELINE_KEY, payloads),
+    saveWithMemos: (payloads, memos) => save(BASELINE_KEY, payloads, memos),
     loadMemos: () => load(MEMOS_KEY),
     saveMemos: (memos) => save(MEMOS_KEY, memos),
+    // A browser writes at once, and keeps what it has no room for in memory.
+    ...(pluginState.setManyStrict && !pluginState.shared ? {
+      flushMemos: () => pluginState.setManyStrict!([{ pluginId: BASELINE_PLUGIN_ID, key: MEMOS_KEY, value: load(MEMOS_KEY) }]),
+    } : {}),
     adoptionProgress: {
       load: (batch) => {
         const cursor = load(progressKey(batch)) ?? (pluginState.shared ? load(PROGRESS_KEY) : null);
