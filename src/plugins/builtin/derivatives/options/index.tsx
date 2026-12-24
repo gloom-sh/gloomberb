@@ -29,11 +29,16 @@ import {
   strikeWindowShortLabel,
   strikeWindowValue,
 } from "./strike-window";
+import { optionsText } from "./display";
 
 function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
   const strikeWindow = resolveStrikeWindow(settings[STRIKE_WINDOW_SETTING]);
   const strikeWindowText = strikeWindowValue(strikeWindow);
-  const strikeWindowOptions = STRIKE_WINDOW_PRESETS.map(({ value, label, description }) => ({ value, label, description }));
+  const strikeWindowOptions = STRIKE_WINDOW_PRESETS.map(({ value, label, description }) => ({
+    value,
+    label: optionsText(label),
+    description: optionsText(description),
+  }));
   return {
     title: "Options Settings",
     values: {
@@ -48,7 +53,11 @@ function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
         type: "select",
         // A window typed on the command line that no preset matches stays selectable.
         options: strikeWindowOptions.some((option) => option.value === strikeWindowText) ? strikeWindowOptions
-          : [...strikeWindowOptions, { value: strikeWindowText, label: strikeWindowShortLabel(strikeWindow), description: "Set from the command line." }],
+          : [...strikeWindowOptions, {
+            value: strikeWindowText,
+            label: optionsText(strikeWindowShortLabel(strikeWindow)),
+            description: optionsText("Set from the command line."),
+          }],
       },
       {
         key: "optionColumnIds",
@@ -57,8 +66,8 @@ function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
         type: "ordered-multi-select",
         options: OPTION_FIELD_DEFS.map((field) => ({
           value: field.id,
-          label: field.label,
-          description: field.description,
+          label: optionsText(field.label),
+          description: optionsText(field.description),
         })),
       },
       {

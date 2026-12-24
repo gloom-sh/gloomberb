@@ -2,6 +2,7 @@ import { Button, Icon } from "../../../../../components";
 import { signedMoveColor } from "../../../../../components/market-board";
 import { t } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
+import type { AppLanguage } from "../../../../../i18n";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { shortCompanyName } from "../../../../../tickers/company-name";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
@@ -19,11 +20,11 @@ function companyLabel(card: AskFeedCard) {
 
 /** A comparison needs the same metric, reporting month and publication day.
  * Keep the feed's rank within each group. Never mix history with current data. */
-function groupsFor(cards: AskFeedCard[], historical: boolean) {
+function groupsFor(cards: AskFeedCard[], historical: boolean, language: AppLanguage) {
   const groups = new Map<string, Group>();
   for (const card of cards) {
     const { about, relation, day } = card;
-    const summary = signalObservation(card);
+    const summary = signalObservation(card, language);
     const role = RELATION_WORDS[relation];
     const sales = !!(about && role && summary && "figure" in summary && card.research?.action?.kind === "monthly");
     const title = sales && summary ? summary.topic : companyLabel(card);
@@ -112,8 +113,8 @@ export function SignalGroups({ cards, width, pick, historical = false }: {
 }) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
-  useAppLanguage();
-  const groups = groupsFor(cards, historical);
+  const language = useAppLanguage();
+  const groups = groupsFor(cards, historical, language);
   const section = ({ title, day, caption, sales, items }: Group, space: number) => (
     <Box key={items[0]!.card.id} flexDirection="column" flexShrink={0} marginBottom={1}
       style={native ? { gap: "var(--gloom-space-xs)", marginBottom: "var(--gloom-space-lg)" } : undefined}>

@@ -3,6 +3,9 @@ import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../..
 import { MISSING_VALUE } from "../../../../utils/format";
 import { registeredName } from "../../../../tickers/company-name";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { AppLanguage } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { createDataTableCsv } from "../../../../components/data-table/export";
 import {
   ChartTableHeader,
   DataTableStackView,
@@ -62,7 +65,6 @@ import {
   hasPointsQuotes,
   issuerListSort,
   lastTradeOf,
-  noLevelMessage,
   noTradesMessage,
   resolveIssuerQuery,
   sortIssuers,
@@ -71,7 +73,6 @@ import {
   quotedPoints,
   spreadPoints,
   spreadChartPoints,
-  spreadFigures,
   summarizeIssuers,
   tradeSortColumnIds,
   tradesForEntity,
@@ -87,6 +88,15 @@ import {
   type TradeColumnId,
   type TradeSortPreference,
 } from "./model";
+import {
+  cdsDisplayNotional,
+  cdsDisplayUpfront,
+  cdsNoLevelMessage,
+  cdsNoTradesMessage,
+  cdsSpreadFigures,
+  cdsText,
+  localizeCdsColumns,
+} from "./display";
 import { usePaneInstance } from "../../../../state/app/context";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 
@@ -164,6 +174,21 @@ function renderTradeCell(row: CdsTrade, column: TradeColumn, lineMaturity: strin
   }
 }
 
+function renderDisplayTradeCell(
+  row: CdsTrade,
+  column: TradeColumn,
+  lineMaturity: string | null,
+  upfrontCurrency: string | null,
+  language: AppLanguage,
+): DataTableCell {
+  const cell = renderTradeCell(row, column, lineMaturity, upfrontCurrency);
+  if (language !== "zh-CN") return cell;
+  const text = column.id === "notional" ? cdsDisplayNotional(row, language)
+    : column.id === "upfront" ? cdsDisplayUpfront(row, upfrontCurrency, language)
+      : cell.text;
+  return text === cell.text ? cell : { ...cell, text, reportText: cell.reportText ?? cell.text };
+}
+
 function CdsTradeTable({
   trades,
   focused,
@@ -177,6 +202,7 @@ function CdsTradeTable({
   before,
   lineMaturity = null,
   emptyMessage,
+  language,
 }: {
   trades: CdsTrade[];
   focused: boolean;
@@ -192,14 +218,18 @@ function CdsTradeTable({
   lineMaturity?: string | null;
   /** What an empty table says: the window and the name searched. */
   emptyMessage: string;
+  language: AppLanguage;
 }) {
   const points = hasPointsQuotes(trades);
   // One upfront currency for every print heads the column instead of trailing each amount.
   const upfrontCurrency = useMemo(() => sharedUpfrontCurrency(trades), [trades]);
-  const columns = useMemo(() => buildTradeColumns(width, points, upfrontCurrency), [points, upfrontCurrency, width]);
+  const columns = useMemo(
+    () => localizeCdsColumns(buildTradeColumns(width, points, upfrontCurrency), language),
+    [language, points, upfrontCurrency, width],
+  );
   const renderTradeRow = useCallback((trade: CdsTrade, column: TradeColumn) => (
-    renderTradeCell(trade, column, lineMaturity, upfrontCurrency)
-  ), [lineMaturity, upfrontCurrency]);
+    renderDisplayTradeCell(trade, column, lineMaturity, upfrontCurrency, language)
+  ), [language, lineMaturity, upfrontCurrency]);
   return (
     <DataTableView<CdsTrade, TradeColumn>
       focused={focused}
@@ -220,6 +250,12 @@ function CdsTradeTable({
       onHeaderClick={(columnId) => onSort(columnId as TradeColumnId)}
       getItemKey={tradeKey}
       renderCell={renderTradeRow}
+      // The file keeps the English columns and figures, in the order the reader gave the columns.
+      exportCsv={(inReaderOrder) => createDataTableCsv({
+        columns: inReaderOrder(buildTradeColumns(width, points, upfrontCurrency)),
+        items: trades,
+        renderCell: (trade, column) => renderTradeCell(trade, column, lineMaturity, upfrontCurrency),
+      })}
       selectedTextOverridesCellColor
       emptyStateTitle={emptyMessage}
     />
@@ -259,7 +295,7 @@ const tradeDate = (trade: CdsTrade) =>
  * table layout. The selected trade is the chart's cursor. A name without a
  * level says why in the chart's band, when the server can say.
  */
-function IssuerHeader({ issuer, line, trades, width, height, focused, loading, selectedId, onSelect }: {
+function IssuerHeader({ issuer, line, trades, width, height, focused, loading, selectedId, onSelect, language }: {
   /** Left out in the stack detail, whose title already names the issuer. */
   issuer?: string;
   line: CdsSpreadHistory;
@@ -270,6 +306,7 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  language: AppLanguage;
 }) {
   // The level and its moves, as the index board heads its detail, then whose
   // spread it is and the range: in a short pane the figures at the end give
@@ -280,21 +317,21 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
   const unit: CdsQuoteUnit = line.quote === "upfront" && line.upfrontPts != null ? "pts" : "bp";
   const charted = useMemo(() => unit === "pts" ? quotedPoints(line) : spreadPoints(points), [line, points, unit]);
   const shown = loading && !points.length
-    ? [{ id: "spread", label: "5Y spread", value: MISSING_VALUE }]
-    : spreadFigures(line, trades);
-  const why = !points.length ? noLevelMessage(line.noLevelReason, null) : null;
+    ? [{ id: "spread", label: cdsText("5Y spread", language), value: MISSING_VALUE }]
+    : cdsSpreadFigures(line, trades, language);
+  const why = !points.length ? cdsNoLevelMessage(line.noLevelReason, null, language) : null;
   const moves = shown.filter((item) => item.id === "spread" || item.id === "1w" || item.id === "1m");
   // A coupon every print shares leaves the table; an upfront level already names its coupon.
   const coupon = unit === "pts" ? null : sharedTradeCoupon(trades);
   const figures: StatItem[] = [
     ...moves,
-    ...(issuer ? [{ id: "issuer", label: "Issuer", value: issuer }] : []),
+    ...(issuer ? [{ id: "issuer", label: cdsText("Issuer", language), value: issuer }] : []),
     ...shown.filter((item) => !moves.includes(item)),
-    ...(coupon != null ? [{ id: "coupon", label: "Coupon", value: formatBp(coupon) }] : []),
+    ...(coupon != null ? [{ id: "coupon", label: cdsText("Coupon", language), value: formatBp(coupon) }] : []),
   ];
   const series = useMemo(() => [staticSeries(spreadChartPoints(charted), {
-    id: "cds-5y", label: unit === "pts" ? "5Y upfront" : "5Y spread", color: colors.positive, calendarSpaced: true,
-  })], [charted, unit]);
+    id: "cds-5y", label: cdsText(unit === "pts" ? "5Y upfront" : "5Y spread", language), color: colors.positive, calendarSpaced: true,
+  })], [charted, unit, language]);
   // Until a trade is picked the cursor rests, so the legend reads the line's last level, the one the figures quote:
   // Goodyear's first trade row put 1021bp on 25 Nov under a 1013bp figure dated 27 Nov.
   const link = useChartTableSelection({
@@ -305,7 +342,7 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
   });
   return (
     <ChartTableHeader width={width} height={height} tableRows={trades.length} figures={figures}
-      tableColumns={buildTradeColumns(width, hasPointsQuotes(trades), sharedUpfrontCurrency(trades))}
+      tableColumns={localizeCdsColumns(buildTradeColumns(width, hasPointsQuotes(trades), sharedUpfrontCurrency(trades)), language)}
       chart={points.length >= 2 || loading || why ? {
         series,
         formatValue: (value: number) => formatQuoted(unit, value),
@@ -329,9 +366,9 @@ interface CdsPaneProps extends PaneProps {
  * The line `fn CDS` and `shot CDS` end with, from the same declaration:
  * `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
  */
-function cdsStatusSegments(lastTrade: number | string | null, observation?: string): PaneFooterSegment[] {
+function cdsStatusSegments(lastTrade: number | string | null, observation: string, language: AppLanguage): PaneFooterSegment[] {
   if (lastTrade == null) return [];
-  const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade, observation) });
+  const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade, cdsText(observation, language)) });
   const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
   return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
 }
@@ -346,6 +383,7 @@ export function CdsPane({
   loadHistory = loadCdsSpreadHistory,
   loadLevels = loadCdsSpreadLevels,
 }: CdsPaneProps) {
+  const language = useAppLanguage();
   const { symbol, ticker } = usePaneTickerIdentity();
   const params = usePaneInstance()?.params;
   // The entity a signal measured holds only while the pane stays on the ticker it was opened for.
@@ -417,15 +455,15 @@ export function CdsPane({
   const historyLoading = !!historyIssuer && history.loading && !history.data;
   const lineMaturity = spreadPoints.at(-1)?.maturity ?? null;
   // A level older than the prints after it says why those prints set none; with no level at all the chart band says it.
-  const staleLevel = spreadPoints.length ? noLevelMessage(spreadLine.noLevelReason, spreadPoints.at(-1)!.date) : null;
+  const staleLevel = spreadPoints.length ? cdsNoLevelMessage(spreadLine.noLevelReason, spreadPoints.at(-1)!.date, language) : null;
   // Without it a failed request reads as a name with no 5Y line.
   usePaneNoticeFooter({
     registrationId: `${paneId}:cds-history`,
     focused,
     notices: [
-      ...(historyIssuer && history.error && !history.data ? ["5Y spread history unavailable."] : []),
-      ...(historyIssuer && staleLevel ? [`${staleLevel}.`] : []),
-      ...(summaries.length && levels.error && !levels.data ? ["5Y spreads unavailable."] : []),
+      ...(historyIssuer && history.error && !history.data ? [cdsText("5Y spread history unavailable.", language)] : []),
+      ...(historyIssuer && staleLevel ? [language === "zh-CN" ? `${staleLevel}。` : `${staleLevel}.`] : []),
+      ...(summaries.length && levels.error && !levels.data ? [cdsText("5Y spreads unavailable.", language)] : []),
     ],
   });
 
@@ -479,33 +517,33 @@ export function CdsPane({
   const tradesInFront = !!issuerQuery || (detailOpen && !!selectedSummary);
   const hasActivity = !!activity;
   usePaneMenuItems("cds:sort-keys", () => !hasActivity ? null : [
-    { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"),
+    { id: "sort-next", label: cdsText("Next Sort Column", language), accelerator: navigationKeyLabel(bindings, "next-item"),
       onSelect: () => (tradesInFront ? cycleTradeSort : cycleIssuerSort)(1) },
-    { id: "sort-previous", label: "Previous Sort Column", accelerator: navigationKeyLabel(bindings, "prev-item"),
+    { id: "sort-previous", label: cdsText("Previous Sort Column", language), accelerator: navigationKeyLabel(bindings, "prev-item"),
       onSelect: () => (tradesInFront ? cycleTradeSort : cycleIssuerSort)(-1) },
-  ], [bindings, cycleIssuerSort, cycleTradeSort, hasActivity, tradesInFront]);
+  ], [bindings, cycleIssuerSort, cycleTradeSort, hasActivity, language, tradesInFront]);
 
   // Dated by the last trade of what is in front: the issuer's, or the whole tape's.
   const lastTrade = tradesInFront
     ? lastTradeOf(visibleTrades, spreadPoints)
     : activity ? lastTradeOf(trades) : null;
-  const observation = tradesInFront ? cdsObservationOf(lastTrade, spreadPoints) : undefined;
-  const footerInfo = useMemo(() => cdsStatusSegments(lastTrade, observation), [lastTrade, observation]);
+  const observation = cdsObservationOf(lastTrade, tradesInFront ? spreadPoints : undefined);
+  const footerInfo = useMemo(() => cdsStatusSegments(lastTrade, observation, language), [language, lastTrade, observation]);
   usePaneStatusFooter({
     registrationId: paneId,
     loading: status === "loading"
       || (!!historyIssuer && history.loading && !history.data)
       || (!issuerQuery && levels.loading && !levels.data),
-    error,
+    error: error && cdsText(error, language),
     info: footerInfo,
   });
-  const emptyMessage = noTradesMessage({
+  const emptyMessage = cdsNoTradesMessage(noTradesMessage({
     query: issuerQuery ? activity?.query ?? issuerQuery : selectedSummary?.issuer ?? null,
     issuer: issuerQuery ? activity?.issuer ?? null : selectedSummary?.issuer ?? null,
     days: activity?.days ?? CDS_TRADE_DAYS,
     // A name the covered issuers do not have, once the tape has neither trades nor a line under it.
     unmatched: issuerQuery && activity?.unmatched && !visibleTrades.length && history.data && !history.data.issuer ? activity.unmatched : null,
-  });
+  }), language);
 
   if (status === "loading" && !activity) {
     return (
@@ -514,7 +552,7 @@ export function CdsPane({
   }
   if (!activity) {
     // The reason lives in the footer, so the body never repeats it.
-    return <EmptyState title="CDS activity unavailable." />;
+    return <EmptyState title={cdsText("CDS activity unavailable.", language)} />;
   }
 
   if (issuerQuery) {
@@ -524,7 +562,7 @@ export function CdsPane({
     const header = (
       <IssuerHeader issuer={activity.issuer ?? issuerQuery} line={spreadLine} trades={visibleTrades}
         width={width} height={height} focused={focused} loading={historyLoading}
-        selectedId={selectedTradeId} onSelect={setSelectedTradeId} />
+        selectedId={selectedTradeId} onSelect={setSelectedTradeId} language={language} />
     );
     return (
       <CdsTradeTable
@@ -540,11 +578,12 @@ export function CdsPane({
         before={header}
         lineMaturity={lineMaturity}
         emptyMessage={emptyMessage}
+        language={language}
       />
     );
   }
 
-  const issuerColumns = buildIssuerColumns();
+  const issuerColumns = localizeCdsColumns(buildIssuerColumns(), language);
   return (
     <DataTableStackView<CdsIssuerSummary, IssuerColumn>
       focused={focused}
@@ -559,7 +598,7 @@ export function CdsPane({
           before={spreadPoints.length || historyLoading || spreadLine.noLevelReason ? (
             <IssuerHeader line={spreadLine} trades={visibleTrades} width={width}
               height={Math.max(0, height - 1)} focused={focused && detailOpen} loading={historyLoading}
-              selectedId={selectedTradeId} onSelect={setSelectedTradeId} />
+              selectedId={selectedTradeId} onSelect={setSelectedTradeId} language={language} />
           ) : undefined}
           sort={tradeSort}
           onSort={(columnId) => setTradeSort((current) => nextHeaderSort(current, columnId, { resetTo: DEFAULT_TRADE_SORT }))}
@@ -568,6 +607,7 @@ export function CdsPane({
           onKeyDown={handleTradeKey}
           lineMaturity={lineMaturity}
           emptyMessage={emptyMessage}
+          language={language}
         />
       ) : null}
       onDetailKeyDown={handleTradeKey}
@@ -595,7 +635,7 @@ export function CdsPane({
       getItemKey={issuerKey}
       renderCell={renderIssuerCell}
       selectedTextOverridesCellColor
-      emptyStateTitle={error ? "CDS activity unavailable." : emptyMessage}
+      emptyStateTitle={error ? cdsText("CDS activity unavailable.", language) : emptyMessage}
     />
   );
 }

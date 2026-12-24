@@ -7,7 +7,7 @@ import { withheldMarketCap } from "../../../../../utils/market-capitalization";
 import { appCrossRate, type AppFxRate } from "../../../../../utils/fundamentals";
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { priceColor } from "../../../../../theme/colors";
-import { getLanguage } from "../../../../../i18n";
+import { getLanguage, type AppLanguage } from "../../../../../i18n";
 import { notMeaningfulColor } from "../../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../../api-client/crypto-markets";
 import { NOT_MEANINGFUL_TEXT, revenueMargin } from "../../../../../utils/growth";
@@ -42,6 +42,7 @@ import type { OverviewFunctionLink, PositionTableRow, StatField } from "./types"
 import type { OverviewDividendState } from "./dividend";
 import type { CdsCoverage } from "../../../credit/cds/coverage";
 import { formatQuoted, formatQuotedMove, quotedLevel } from "../../../credit/cds/model";
+import { cdsText } from "../../../credit/cds/display";
 import { forwardDividendNote, lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../../utils/forward-dividend";
 import { readDividendDeclarations, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../../utils/declared-dividends";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../../portfolio/position-metrics";
@@ -108,12 +109,13 @@ export const FINANCIALS: OverviewFunctionLink = { name: "Financials", tabId: "fi
 const ADR_PAIR: OverviewFunctionLink = { name: "Cross-Listings", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
 
 /** The latest 5Y CDS level as the CDS views quote it, in bp or points upfront, with its 1W move and its day. */
-export function buildOverviewCds(coverage: CdsCoverage | null): StatField | null {
+export function buildOverviewCds(coverage: CdsCoverage | null, language: AppLanguage = getLanguage()): StatField | null {
   if (!coverage) return null;
   const { spreadBp, date, ...quote } = coverage.level;
   const { unit, level, change1w } = quotedLevel({ ...quote, spread5yBp: spreadBp });
   const day = formatDay(date, "no-year");
-  const move = change1w == null ? null : `${formatQuotedMove(unit, change1w)} 1W`;
+  const change = formatQuotedMove(unit, change1w);
+  const move = change1w == null ? null : language === "zh-CN" ? `${cdsText("1W", language)} ${change}` : `${change} 1W`;
   return { label: "5Y CDS", value: formatQuoted(unit, level), detail: move ? [`${move} · ${day}`, move, day] : [day], link: CDS };
 }
 

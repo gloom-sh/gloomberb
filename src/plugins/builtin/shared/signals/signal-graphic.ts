@@ -1,6 +1,8 @@
+import type { AppLanguage } from "../../../../i18n";
 import { formatDay } from "../../../../utils/day-format";
 import type { AskFeedCard } from "./signal-feed";
 import type { signalSummary } from "./signal-summary";
+import { signalText } from "./signal-display";
 
 interface Point {
   label: string;
@@ -105,7 +107,7 @@ function revision(card: AskFeedCard, before: string, after: string): Graphic | u
 }
 
 /** No extra requests. The same dated rows the person can inspect feed the graphic. */
-export function signalGraphic(card: AskFeedCard, summary: Summary): Graphic | undefined {
+export function signalGraphic(card: AskFeedCard, summary: Summary, language: AppLanguage = "en"): Graphic | undefined {
   if (!card.research || card.locked || card.about || card.relation !== "direct") return;
   const [first, second] = card.research.evidence;
   const kind = card.research.action?.kind;
@@ -129,7 +131,8 @@ export function signalGraphic(card: AskFeedCard, summary: Summary): Graphic | un
   if (kind === "cds") {
     const levels = / to ([\d.]+bp) from ([\d.]+bp)$/.exec(first.value);
     // The bars carry the levels, so the words under the figure do not repeat them.
-    return levels ? bars(levels[2]!, levels[1]!, "Prior", "Latest", summary.comparison.replace(/^to [\d.]+bp[,.] /, ""), summary.figure) : undefined;
+    const caption = summary.comparison.replace(/^\S+ [\d.]+bp[,.，] ?/, "");
+    return levels ? bars(levels[2]!, levels[1]!, signalText("Prior", language), signalText("Latest", language), caption, summary.figure) : undefined;
   }
   if (kind === "social") return bars("1×", summary.figure, "Median", "Latest", summary.comparison.replace(/^the /, "vs "), summary.figure);
   if (kind === "jobs") {

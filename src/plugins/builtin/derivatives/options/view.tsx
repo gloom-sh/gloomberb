@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AppLanguage } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
@@ -7,10 +9,9 @@ import { colors, priceColor } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
-import { formatDay } from "../../../../utils/day-format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
 import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
-import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatExpDay, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
+import { chainOptionContract, defaultOptionsChainRequest, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
 import {
   expiryIsoDate, findListedExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryMessage, missingExpiryText, optionExpiryVenue,
   readOptionExpiration, settlementStampTime,
@@ -66,6 +67,29 @@ import {
   resolveDefaultStrikeTarget,
   resolveOptionFieldIds,
 } from "./table";
+import {
+  localizeOptionColumns,
+  optionBasisFooterText,
+  optionColumnLabel,
+  optionDaysToExpiry,
+  optionDisplayCell,
+  optionExpiryDate,
+  optionExpiryDay,
+  optionExtendedPrintText,
+  optionGreekClockText,
+  optionHiddenFieldsText,
+  optionModelSpotLabelText,
+  optionModelSpotStampText,
+  optionModelSpotStampVariantsText,
+  optionOiShortText,
+  optionOpenInterestAsOfLabel,
+  optionPositionText,
+  optionVolumeSessionLabel,
+  optionVolumeShortText,
+  optionsTemplate,
+  optionsText,
+  optionsUiMessage,
+} from "./display";
 import type { OptionColumn, OptionFieldId, OptionTableRow, OptionsViewProps } from "./types";
 import {
   buildOptionQuoteTargets,
@@ -91,7 +115,7 @@ import { useOptionsSessionOpen, useThrottledValue } from "../../shared/volatilit
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { optionCarry, optionCostOfSpot } from "./carry";
 import {
-  extendedSession, formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, latestOptionSpot, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
+  extendedSession, formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, latestOptionSpot, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
   vixOptionModelSpot, type OptionModelSpot,
 } from "./model-spot";
 import { chainOpenInterestAsOf, loadListedOpenInterest, openInterestAsOfLabel, readListedOpenInterest, statedOpenInterestAsOf, volumeSessionLabel } from "./open-interest-as-of";
@@ -109,8 +133,8 @@ import {
   strikeWindowValue,
 } from "./strike-window";
 import { logFailure } from "../../../../utils/log-failure";
-import { timestampFooterSegment, footerDate } from "../../../../components/layout/pane/footer/freshness";
-import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
+import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { parseInstant } from "../../../../utils/utc-time";
 import { optionReportSession } from "../../shared/volatility/option-snapshot";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
@@ -132,22 +156,26 @@ function spotItem(
   underlying: TickerFinancials | null | undefined,
   assetCategory: string | undefined,
   valuationSpot: OptionModelSpot | null,
+  language: AppLanguage,
 ): StatItem {
   if (valuationSpot?.basis === "future") return { id: "spot", label: valuationSpot.futureSymbol ?? "VX",
-    value: `${valuationSpot.price.toFixed(4)} pts`, detail: modelSpotLabel(valuationSpot) };
+    value: `${valuationSpot.price.toFixed(4)} pts`, detail: optionModelSpotLabelText(valuationSpot, language) };
   const quote = underlying?.quote;
-  if (!quote || !Number.isFinite(quote.price)) return { id: "spot", label: "Spot", value: MISSING_VALUE };
+  if (!quote || !Number.isFinite(quote.price)) return { id: "spot", label: optionsText("Spot", language), value: MISSING_VALUE };
   const modelSpot = optionHeaderSpot(quote, valuationSpot, Date.now());
   const options = liveQuoteFormatOptions(quote, quote.currency, assetCategory, underlying?.quoteMetadata?.instrumentType);
-  const stamp = modelSpot ? modelSpotStamp(modelSpot) : null;
+  const stamp = modelSpot ? optionModelSpotStampText(modelSpot, language) : null;
   if (modelSpot && stamp) {
     const move = modelSpot.basis === "close" ? getRegularSessionDisplay(quote)?.change : quote.change;
-    const extended = modelSpotExtendedPrint(quote, modelSpot, (price) => formatMarketPrice(price, options));
+    const extended = optionExtendedPrintText(
+      modelSpotExtendedPrint(quote, modelSpot, (price) => formatMarketPrice(price, options)),
+      language,
+    );
     // The band keeps its columns: the extended print, then the stamp's day, give way first.
-    const shorter = modelSpotStampVariants(modelSpot);
+    const shorter = optionModelSpotStampVariantsText(modelSpot, language);
     return {
       id: "spot",
-      label: "Spot",
+      label: optionsText("Spot", language),
       value: formatMarketPrice(modelSpot.price, options),
       detail: extended ? `${stamp} · ${extended}` : stamp,
       detailVariants: extended ? [stamp, ...shorter] : shorter,
@@ -156,19 +184,20 @@ function spotItem(
   }
   if (!modelSpot && extendedSession(quote) != null) {
     const ext = latestOptionSpot(quote);
+    const session = optionsText(ext.session ?? "", language);
     return {
       id: "spot",
-      label: "Spot",
+      label: optionsText("Spot", language),
       value: MISSING_VALUE,
-      detail: `${ext.session} ${formatMarketPrice(ext.price, options)} (not applied)`,
-      detailVariants: [`${ext.session} (not applied)`, "session close missing"],
+      detail: optionsTemplate("{print} (not applied)", { print: `${session} ${formatMarketPrice(ext.price, options)}` }, language),
+      detailVariants: [optionsTemplate("{print} (not applied)", { print: session }, language), optionsText("session close missing", language)],
       color: colors.textDim,
     };
   }
   const change = Number.isFinite(quote.change) ? quote.change : 0;
   return {
     id: "spot",
-    label: "Spot",
+    label: optionsText("Spot", language),
     value: formatMarketPrice(quote.price, options),
     detail: Number.isFinite(quote.change) && Number.isFinite(quote.changePercent)
       ? `${formatSignedMarketPrice(quote.change, options)} ${formatPercentRaw(quote.changePercent)}` : undefined,
@@ -177,6 +206,7 @@ function spotItem(
 }
 
 export function OptionsView({ width, height, focused, nestedInTabs = false, ivRank: showIvRank = false }: OptionsViewProps) {
+  const language = useAppLanguage();
   const bindings = useKeybindings();
   const previousExpiryKey = navigationKeyLabel(bindings, "prev-item");
   const nextExpiryKey = navigationKeyLabel(bindings, "next-item");
@@ -258,8 +288,12 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // table's width less its scrollbar); the desktop's table gives up the same
   // fields in the same order as whole columns and names them (OPTION_COLUMN_DROP_ORDER).
   const chainWidth = Math.max(1, width - 3);
-  const shownFieldIds = useMemo(() => nativePaneChrome ? optionFieldIds : fitOptionFieldIds(optionFieldIds, chainWidth),
-    [chainWidth, nativePaneChrome, optionFieldIds]);
+  const shownFieldIds = useMemo(
+    () => nativePaneChrome
+      ? optionFieldIds
+      : fitOptionFieldIds(optionFieldIds, chainWidth, (label) => optionColumnLabel(label, language)),
+    [chainWidth, language, nativePaneChrome, optionFieldIds],
+  );
   const [storedStrikeWindow] = usePaneSettingValue<unknown>(STRIKE_WINDOW_SETTING, ALL_STRIKES);
   const strikeWindow = useMemo(() => resolveStrikeWindow(storedStrikeWindow), [storedStrikeWindow]);
   const strikeWindowText = strikeWindowValue(strikeWindow);
@@ -334,17 +368,27 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const expirationPickRef = useRef<(value: string) => void>(() => {});
   const selectedExpirationIndex = selectedExpiration == null ? -1 : expirationDates.indexOf(selectedExpiration);
   const strikeWindowOptions = useMemo(() => {
-    const presets = STRIKE_WINDOW_PRESETS.map(({ value, label, short, description }) => ({ value, label, short, description }));
+    const presets = STRIKE_WINDOW_PRESETS.map(({ value, label, short, description }) => ({
+      value,
+      label: optionsText(label, language),
+      short: optionsText(short, language),
+      description: optionsText(description, language),
+    }));
     // A window typed on the command line that no preset matches still reads on the chip.
     if (presets.some((preset) => preset.value === strikeWindowText)) return presets;
-    const label = strikeWindowShortLabel(resolveStrikeWindow(strikeWindowText));
-    return [...presets, { value: strikeWindowText, label, short: label, description: "Set from the command line." }];
-  }, [strikeWindowText]);
+    const label = optionsText(strikeWindowShortLabel(resolveStrikeWindow(strikeWindowText)), language);
+    return [...presets, {
+      value: strikeWindowText,
+      label,
+      short: label,
+      description: optionsText("Set from the command line.", language),
+    }];
+  }, [language, strikeWindowText]);
   // The window chip leads: the expiry strip after it can run past the edge of the bar.
   const queryFilters = useMemo<QueryBarFilter[]>(() => [{
     id: "strikes",
-    label: "Strikes",
-    title: "Strikes",
+    label: optionsText("Strikes", language),
+    title: optionsText("Strikes", language),
     value: strikeWindowText,
     // Every strike is the default, so any window narrows the chain and the chip says so.
     defaultValue: ALL_STRIKES,
@@ -352,21 +396,21 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     onChange: (value: string) => updatePaneSettings({ [STRIKE_WINDOW_SETTING]: value }),
   }, {
     id: "expiration",
-    label: "Exp",
+    label: optionsText("Exp", language),
     inline: true,
     scrolls: true,
     value: String(selectedExpiration),
     // The dates either side name the key that steps to them: a terminal
     // label prefix, a desktop tooltip.
     options: expirationDates.map((ts, index) => ({
-      label: formatExpDay(ts),
+      label: optionExpiryDay(ts, language),
       value: String(ts),
       hint: selectedExpirationIndex < 0 ? undefined
         : index === selectedExpirationIndex - 1 ? previousExpiryKey
           : index === selectedExpirationIndex + 1 ? nextExpiryKey : undefined,
     })),
     onChange: (value: string) => expirationPickRef.current(value),
-  }], [expirationDates, nextExpiryKey, previousExpiryKey, selectedExpiration, selectedExpirationIndex, strikeWindowOptions, strikeWindowText, updatePaneSettings]);
+  }], [expirationDates, language, nextExpiryKey, previousExpiryKey, selectedExpiration, selectedExpirationIndex, strikeWindowOptions, strikeWindowText, updatePaneSettings]);
   // A scheduled refresh of a chain already on screen is quiet: the in-session
   // cadence would otherwise blink the footer every few seconds.
   const loading = (initialChainEntry?.phase === "loading" || initialChainEntry?.phase === "refreshing") && !chain
@@ -376,7 +420,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // Surface that warning even when the cached chain is still usable.
   // The body names the dates nearest the one asked for; the footer only flags it.
   const unavailableExpiry = expirationUnavailable && selectedExpiration != null
-    ? sentenceCase(missingExpiryText(selectedExpiration, availableExpirations)) : null;
+    ? sentenceCase(optionsUiMessage(missingExpiryText(selectedExpiration, availableExpirations), language)) : null;
   // A chain kept because the refresh could not get through (offline, a timeout) is a saved copy the footer dates,
   // not an error; any other failure stays the error beside the old chain.
   const initialSavedAt = savedCopyEntryAt(initialChainEntry);
@@ -388,6 +432,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     ?? (expirationSavedAt == null ? expirationChainEntry?.error?.message : null)
     ?? (initialChainEntry?.phase === "error" || expirationChainEntry?.phase === "error"
       ? "Failed to load options" : null);
+  const displayError = error ? optionsUiMessage(error, language) : null;
   // Nothing lists a chain here for the instrument (a spot FX pair, a future, a coin other than BTC and ETH): the body
   // says what is not served and what to read instead. No plan changes it, so it is no error and offers no upgrade.
   const unserved = !!abroad || (!chain && !!error && isOptionsUnavailableError(error));
@@ -473,21 +518,23 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const strikes = strikeWindowResult.strikes;
   usePaneNoticeFooter({ registrationId: "options-strike-window", focused,
     notices: strikeWindowResult.fallback === "no-delta"
-      ? ["The delta window needs a current underlying quote; showing every strike."]
-      : strikeWindowResult.fallback === "no-price" ? ["No price to centre the strike window on; showing every strike."] : [] });
+      ? [optionsText("The delta window needs a current underlying quote; showing every strike.", language)]
+      : strikeWindowResult.fallback === "no-price"
+        ? [optionsText("No price to centre the strike window on; showing every strike.", language)] : [] });
   // What the chain shows, in every renderer and in its reports: the expiry
   // and its calendar days left today, beside the chain's own dated feed.
   // Published ahead of the strike window, so a report names the expiry first.
   const asOfChain = strikeChain ?? chain;
   const chainAsOfMs = asOfChain?.asOf ? Date.parse(asOfChain.asOf) : Number.NaN;
   const expiry = selectedExpiration == null ? null : optionExpiryFacts(selectedExpiration, now, expiryVenue);
-  const expiryDays = selectedExpiration == null ? "" : formatDaysToExpiry(selectedExpiration, now, expiryVenue);
+  const reportExpiryDays = selectedExpiration == null ? "" : formatDaysToExpiry(selectedExpiration, now, expiryVenue);
+  const expiryDays = selectedExpiration == null ? "" : optionDaysToExpiry(selectedExpiration, now, expiryVenue, language);
   // An expiry that settles at a stated time (a coin's, 08:00 UTC on any day) names it wherever its day is shown.
   const expirySettles = selectedExpiration == null ? null : settlementStampTime(selectedExpiration);
   useRemoteUiNode(expiry && chain && !expirationUnavailable ? {
     role: "report-notice",
     label: "Expiry",
-    getMetadata: () => ({ text: `Expiry ${expiry.date}${expirySettles ? ` ${expirySettles}` : ""} (${expiryDays})`, key: "expiry", value: expiry }),
+    getMetadata: () => ({ text: `Expiry ${expiry.date}${expirySettles ? ` ${expirySettles}` : ""} (${reportExpiryDays})`, key: "expiry", value: expiry }),
   } : null);
   // A coin's chain is an exchange's own (BTC-USD's and ETH-USD's are Deribit's), which the pane and its report name.
   const optionsExchange = effectiveTicker ? coinOptionsExchange(effectiveTicker) : null;
@@ -653,6 +700,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     [greeksDividendYield, greeksSpot, modelSpot?.valuationTime, liveChain, useSpotAsForward],
   );
   const greekDays = selectedExpiration == null ? null : optionGreekClock(selectedExpiration, now, expiryVenue, modelSpot?.valuationTime);
+  const displayGreekDays = optionGreekClockText(greekDays, language);
   const marked = liveChain != null && isMarkedChain(liveChain);
   const rows = useMemo<OptionTableRow[]>(() => strikes.map((strike) => {
     const call = callsByStrike.get(strike);
@@ -716,7 +764,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // volume is the last session's, which is not the day the counts are read on.
   const volumeSession = strikeChain ? optionQuoteSession(strikeChain, effectiveExchange || undefined) : null;
   const volumeSessionText = volumeSession ? volumeSessionLabel(volumeSession) : "";
-  const volumeSessionShortText = volumeSession ? `Vol ${formatDay(volumeSession, "no-year")}` : "";
+  const volumeSessionDisplayText = volumeSession ? optionVolumeSessionLabel(volumeSession, language) : "";
+  const volumeSessionShortText = volumeSession ? optionVolumeShortText(volumeSession, language) : "";
   useRemoteUiNode(volumeSessionText ? {
     role: "report-notice",
     label: "Volume session",
@@ -731,21 +780,14 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // then gives way to the contract under the cursor. A stamped spot (a close,
   // an extended print) is already the Spot figure's.
   const footerSpot = modelSpot && (!modelSpotStamp(modelSpot) || modelSpot.basis === "future" || modelSpot.vixSpotFallback) ? modelSpot : null;
-  const basisText = !footerSpot ? ""
-    : footerSpot.basis === "future" ? `${footerSpot.futureSymbol ?? "VX"} future ${formatModelSpotPrice(footerSpot.price)}`
-      : footerSpot.vixSpotFallback ? `spot ^VIX ${formatModelSpotPrice(footerSpot.price)} (no matched VX future)`
-        : `spot ${formatModelSpotPrice(footerSpot.price)} ${modelSpotLabel(footerSpot)}`;
-  const shortBasisText = !footerSpot ? ""
-    : footerSpot.basis === "future" ? `${footerSpot.futureSymbol ?? "VX"} ${formatModelSpotPrice(footerSpot.price)}`
-      : footerSpot.vixSpotFallback ? `spot ^VIX ${formatModelSpotPrice(footerSpot.price)}`
-        : `${formatModelSpotPrice(footerSpot.price)} last ${readerDate(footerSpot.observedAt) === readerDate(Date.now())
-          ? formatReaderClockLabel(footerSpot.observedAt)
-          : footerDate(footerSpot.observedAt)?.full ?? formatReaderClockLabel(footerSpot.observedAt)}`;
+  const basisText = footerSpot ? optionBasisFooterText(footerSpot, false, language) : "";
+  const shortBasisText = footerSpot ? optionBasisFooterText(footerSpot, true, language) : "";
   // The open interest's date, which its counts cannot be read without: while the chain shows OI it shortens but
   // stays, before the spot and the contract under the cursor give way, and a picture of the pane keeps it.
   const openInterestShown = shownFieldIds.includes("openInterest");
-  const openInterestDateText = strikeChain && !listedOpenInterest.loading ? openInterestAsOfLabel(openInterestAsOf) : "";
-  const openInterestShortText = openInterestAsOf?.date ? `OI ${formatDay(openInterestAsOf.date, "no-year")}` : "OI undated";
+  const openInterestDateText = strikeChain && !listedOpenInterest.loading
+    ? optionOpenInterestAsOfLabel(openInterestAsOf, language) : "";
+  const openInterestShortText = optionOiShortText(openInterestAsOf?.date ?? null, language);
   // How IV was solved is said while the chain shows a figure that was not: a strike with no two-sided
   // out-of-the-money quote has its IV read off the neighbouring strikes, and its cell leads with "~".
   const ivFilledShown = shownFieldIds.includes("iv") && rows.some((row) => row.impliedVolatilityFilled && row.impliedVolatility != null);
@@ -758,10 +800,12 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   usePaneFooter("options-oi-date", () => {
     const dated = (volume: string, openInterest: string) => [{ text: [volume, openInterest].filter(Boolean).join(" · "), tone: "muted" as const }];
     return { order: -1, info: openInterestDateText ? [{
-      id: "oi-as-of", capture: openInterestShown, holdsPlace: openInterestShown, parts: dated(volumeSessionText, openInterestDateText),
-      variants: [dated(volumeSessionShortText, openInterestShortText), ...(openInterestShown ? [] : [[]])],
+      id: "oi-as-of", capture: openInterestShown, holdsPlace: openInterestShown, parts: dated(volumeSessionDisplayText, openInterestDateText),
+      // Chinese words run wider: the volume's day gives way there before the open interest's is cut.
+      variants: [dated(volumeSessionShortText, openInterestShortText), ...(language === "zh-CN" ? [dated("", openInterestShortText)] : []),
+        ...(openInterestShown ? [] : [[]])],
     }] : [] };
-  }, [openInterestDateText, openInterestShortText, openInterestShown, volumeSessionText, volumeSessionShortText]);
+  }, [language, openInterestDateText, openInterestShortText, openInterestShown, volumeSessionDisplayText, volumeSessionShortText]);
   // A chain whose out-of-the-money side nobody bids (SHY's, a point between strikes) has no IV to solve: its blank
   // IV and delta columns say why, in the footer and in a report of the pane.
   const ivUnsolvedShown = shownFieldIds.includes("iv") && !marked && !!volatilities && greeksSpot != null
@@ -774,11 +818,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   usePaneFooter("options-basis", () => ({ info: [
     ...(basisText ? [{ id: "greeks-basis", parts: [{ text: basisText, tone: "muted" as const }],
       variants: [[{ text: shortBasisText, tone: "muted" as const }], []] }] : []),
-    ...(ivFilledShown ? [{ id: "iv-filled", parts: [{ text: IV_FILLED_NOTE, tone: "muted" as const }],
-      title: IV_FILLED_DETAIL, variants: [[{ text: IV_FILLED_SHORT, tone: "muted" as const }]] }] : []),
-    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, parts: [{ text: IV_UNSOLVED_NOTE, tone: "muted" as const }],
-      variants: [[{ text: IV_UNSOLVED_SHORT, tone: "muted" as const }]] }] : []),
-  ] }), [basisText, shortBasisText, ivFilledShown, ivUnsolvedShown]);
+    ...(ivFilledShown ? [{ id: "iv-filled", parts: [{ text: optionsText(IV_FILLED_NOTE, language), tone: "muted" as const }],
+      title: optionsText(IV_FILLED_DETAIL, language), variants: [[{ text: optionsText(IV_FILLED_SHORT, language), tone: "muted" as const }]] }] : []),
+    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, parts: [{ text: optionsText(IV_UNSOLVED_NOTE, language), tone: "muted" as const }],
+      variants: [[{ text: optionsText(IV_UNSOLVED_SHORT, language), tone: "muted" as const }]] }] : []),
+  ] }), [basisText, shortBasisText, ivFilledShown, ivUnsolvedShown, language]);
   // Fields the terminal chain gave up for width, counted so a narrow chain does
   // not read as all there is; hover names them. It leads the footer and holds
   // its place beside the open interest's date, so a crowded row gives up the
@@ -786,16 +830,18 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const hiddenFields = OPTION_FIELD_DEFS.filter((field) => optionFieldIds.includes(field.id) && !shownFieldIds.includes(field.id))
     .map((field) => field.label).join(", ");
   usePaneFooter("options-fit", () => {
-    const count = hiddenFields ? hiddenFields.split(", ").length : 0;
+    const fields = hiddenFields ? hiddenFields.split(", ").map((label) => optionsText(label, language)) : [];
+    const count = fields.length;
     return { order: -1, info: count ? [{
       id: "options-hidden-fields",
       capture: true,
       holdsPlace: true,
-      parts: [{ text: `${count} ${count === 1 ? "field" : "fields"} hidden`, tone: "muted" as const }],
-      title: `Too narrow for ${hiddenFields}: a wider pane shows them, and Export CSV keeps them.`,
-      variants: [[{ text: `${count} hidden`, tone: "muted" as const }]],
+      parts: [{ text: optionHiddenFieldsText(count, language), tone: "muted" as const }],
+      title: optionsTemplate("Too narrow for {fields}: a wider pane shows them, and Export CSV keeps them.",
+        { fields: fields.join(language === "zh-CN" ? "、" : ", ") }, language),
+      variants: [[{ text: optionsTemplate("{count} hidden", { count }, language), tone: "muted" as const }]],
     }] : [] };
-  }, [hiddenFields]);
+  }, [hiddenFields, language]);
   // Figures that summarise the whole expiry move at most once a second, so a
   // busy stream reads as a steady strip rather than flicker.
   // A new expiry, a refreshed snapshot or the underlying price arriving or
@@ -863,28 +909,33 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const enrichment = expirationUnavailable ? null : enrichmentState.snapshot;
   usePaneNoticeFooter({ registrationId: "options-enrichment-warnings", focused,
     notices: [...(enrichment?.warnings ?? []), enrichmentState.error, enrichment?.error]
-      .filter((value): value is string => !!value) });
+      .filter((value): value is string => !!value)
+      .map((notice) => optionsUiMessage(notice, language)) });
   const dialog = useOptionalDialog();
   // The footer tooltip's detail, for the keyboard and the terminal (which has
   // no tooltip): the pane menu opens it in a dialog.
   const showAnalyticsAsOf = useCallback(() => {
     if (!dialog || !enrichment?.asOf) return;
-    const rows = analyticsAsOfRows(enrichment);
     void dialog.alert({
       closeOnClickOutside: true,
-      content: (ctx: AlertContext) => <AnalyticsAsOfDialog {...ctx} rows={rows} />,
+      content: (ctx: AlertContext) => <AnalyticsAsOfDialog {...ctx} enrichment={enrichment} />,
     }).catch(logFailure("options.view", "Open analytics as-of dialog failed"));
   }, [dialog, enrichment]);
   usePaneFooter("options-enrichment", () => ({ info: [
-    ...(enrichmentState.loading || (needCloseSurfaceAtm && closeSurfaceAtmState.loading) ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
+    ...(enrichmentState.loading || (needCloseSurfaceAtm && closeSurfaceAtmState.loading)
+      ? [{ id: "enrichment-loading", progress: true, parts: [{ text: optionsText("loading analytics", language), tone: "muted" as const }] }]
+      : []),
     // When the analytics are from, only when that is not today.
-    ...[timestampFooterSegment("enrichment-asof", "analytics", enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
-      ...segment, title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
-  ] }), [enrichmentState.loading, needCloseSurfaceAtm, closeSurfaceAtmState.loading, enrichment]);
-  const optionColumns = useMemo<OptionColumn[]>(() => createOptionColumns(shownFieldIds).map((column) => ({
-    ...column,
-    headerColor: optionColumnColor(column, colors.panel),
-  })), [shownFieldIds]);
+    ...[timestampFooterSegment("enrichment-asof", optionsText("analytics", language), enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
+      ...segment, title: analyticsAsOfRows(enrichment, language).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
+  ] }), [enrichmentState.loading, needCloseSurfaceAtm, closeSurfaceAtmState.loading, enrichment, language]);
+  const optionColumns = useMemo<OptionColumn[]>(() => localizeOptionColumns(
+    createOptionColumns(shownFieldIds).map((column) => ({
+      ...column,
+      headerColor: optionColumnColor(column, colors.panel),
+    })),
+    language,
+  ), [language, shownFieldIds]);
   const rowAsOf = optionChainAsOf(liveChain?.asOf);
   const reportColumns = useMemo<OptionColumn[]>(() => [
     { id: "expiry", label: "Expiry", field: "expiry", side: null, width: 10, align: "left" },
@@ -1002,13 +1053,27 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   }, [selectContract, selectedRow, sideTarget]);
 
   // With a broker that trades the contract, [t]rade opens its ticket on Buy, and Sell is chosen there.
-  const footerHints = useMemo(() => [
-    ...(sideTarget ? [{ id: "side", key: SIDE_KEY, label: ` ${sideTarget}`, title: sideTarget === "put" ? "Select Put" : "Select Call", onPress: switchSide }] : []),
-    ...(tradable ? [{ id: "trade-contract", key: "t", label: "rade", title: "Trade Contract", onPress: tradeContract }] : []),
-    ...(calcParams ? [{ id: "calc", key: "c", label: "alc", onPress: openCalculator }] : []),
-    ...(scenarioAvailable ? [{ id: "scenario", key: "a", label: "dd to OSA", onPress: openScenario }] : []),
-    ...(ticker && selectedExpiration != null ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ], [sideTarget, switchSide, tradable, tradeContract, calcParams, openCalculator, scenarioAvailable, openScenario, ticker, selectedExpiration, openSurface]);
+  const footerHints = useMemo(() => {
+    // `[c]alc` in English; a translated word stands beside its key.
+    const hint = (words: string, suffix: string) => {
+      const text = optionsText(words, language);
+      return text === words ? suffix : ` ${text}`;
+    };
+    return [
+      ...(sideTarget ? [{
+        id: "side",
+        key: SIDE_KEY,
+        label: hint(sideTarget === "put" ? "Put" : "Call", ` ${sideTarget}`),
+        title: optionsText(sideTarget === "put" ? "Select Put" : "Select Call", language),
+        onPress: switchSide,
+      }] : []),
+      ...(tradable ? [{ id: "trade-contract", key: "t", label: hint("Trade", "rade"), title: optionsText("Trade Contract", language), onPress: tradeContract }] : []),
+      ...(calcParams ? [{ id: "calc", key: "c", label: hint("calculator", "alc"), onPress: openCalculator }] : []),
+      ...(scenarioAvailable ? [{ id: "scenario", key: "a", label: hint("Add to OSA", "dd to OSA"), onPress: openScenario }] : []),
+      ...(ticker && selectedExpiration != null ? [{ id: "surface", key: "s", label: hint("surface", "urface"), onPress: openSurface }] : []),
+    ];
+  }, [sideTarget, switchSide, tradable, tradeContract, calcParams, openCalculator, scenarioAvailable, openScenario,
+    ticker, selectedExpiration, openSurface, language]);
 
   // Back to where the chain opens: the held contract's strike, else the money.
   const defaultStrikeIndex = strikes.length === 0 ? -1 : (() => {
@@ -1023,20 +1088,20 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   }, [centerStrike, defaultStrikeIndex, rows, selectContract]);
 
   usePaneMenuItems("options-chain", () => [
-    { id: "expiry-previous", label: "Previous Expiry", accelerator: previousExpiryKey,
+    { id: "expiry-previous", label: optionsText("Previous Expiry", language), accelerator: previousExpiryKey,
       enabled: selectedExpirationIndex > 0, onSelect: () => selectAdjacentExpiration(-1) },
-    { id: "expiry-next", label: "Next Expiry", accelerator: nextExpiryKey,
+    { id: "expiry-next", label: optionsText("Next Expiry", language), accelerator: nextExpiryKey,
       enabled: selectedExpirationIndex >= 0 && selectedExpirationIndex < expirationDates.length - 1,
       onSelect: () => selectAdjacentExpiration(1) },
-    { id: "default-strike", label: parsed ? "Go to Held Strike" : "Go to ATM Strike",
+    { id: "default-strike", label: optionsText(parsed ? "Go to Held Strike" : "Go to ATM Strike", language),
       enabled: defaultStrikeIndex >= 0, onSelect: goToDefaultStrike },
-    ...(enrichment?.asOf && dialog ? [{ id: "analytics-as-of", label: "Analytics As Of…", onSelect: showAnalyticsAsOf }] : []),
-    { id: "open-contract", label: "Open Contract", accelerator: "Enter", enabled: !!scenarioContract, onSelect: () => openContract(scenarioContract) },
-    ...(tradable ? [{ id: "trade-contract", label: "Trade Contract", accelerator: "t", onSelect: tradeContract }] : []),
+    ...(enrichment?.asOf && dialog ? [{ id: "analytics-as-of", label: optionsText("Analytics As Of…", language), onSelect: showAnalyticsAsOf }] : []),
+    { id: "open-contract", label: optionsText("Open Contract", language), accelerator: "Enter", enabled: !!scenarioContract, onSelect: () => openContract(scenarioContract) },
+    ...(tradable ? [{ id: "trade-contract", label: optionsText("Trade Contract", language), accelerator: "t", onSelect: tradeContract }] : []),
   ], [defaultStrikeIndex, dialog, enrichment?.asOf, expirationDates.length, goToDefaultStrike, parsed,
-    nextExpiryKey, previousExpiryKey, selectAdjacentExpiration, selectedExpirationIndex, showAnalyticsAsOf, scenarioContract, openContract, tradable, tradeContract]);
+    nextExpiryKey, previousExpiryKey, selectAdjacentExpiration, selectedExpirationIndex, showAnalyticsAsOf, scenarioContract, openContract, tradable, tradeContract, language]);
 
-  const renderCell = useCallback((
+  const renderMachineCell = useCallback((
     row: OptionTableRow,
     column: OptionColumn,
     index: number,
@@ -1061,6 +1126,24 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       },
     };
   }, [expiry?.date, rowAsOf, selectContract, selectedSide]);
+  const renderCell = useCallback((
+    row: OptionTableRow,
+    column: OptionColumn,
+    index: number,
+    rowState: { selected: boolean },
+  ) => optionDisplayCell(row, column, renderMachineCell(row, column, index, rowState), language), [language, renderMachineCell]);
+
+  const footerErrorParts = unserved ? [] : [
+    error,
+    underlyingStale ? "Underlying quote stale: Greeks and calculator unavailable" : null,
+    selectedContract && strikeChain && !selectedContractAvailable
+      ? `Selected ${formatStrikeLabel(selectedContract.strike)} ${selectedContract.side} unavailable` : null,
+    summary?.historicalVolatilityUnavailableReason,
+    dailyHistoryEntry?.error?.message,
+  ].filter((part): part is string => !!part);
+  const footerError = footerErrorParts.length
+    ? footerErrorParts.map((part) => optionsUiMessage(part, language)).join(" · ")
+    : null;
 
   useOptionsAccessFooter({
     broker: !!optionQuoteBroker,
@@ -1068,10 +1151,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     closed: !optionsSessionOpen && !asOfChain?.venue,
     snapshot,
     unserved,
-    error: unserved ? null : [error, underlyingStale ? "Underlying quote stale: Greeks and calculator unavailable" : null,
-      selectedContract && strikeChain && !selectedContractAvailable
-        ? `Selected ${formatStrikeLabel(selectedContract.strike)} ${selectedContract.side} unavailable` : null,
-      summary?.historicalVolatilityUnavailableReason, dailyHistoryEntry?.error?.message].filter(Boolean).join(" · ") || null,
+    error: footerError,
     focused,
     hints: footerHints,
     loading,
@@ -1138,11 +1218,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     // A coin other than BTC and ETH: the coins that have options, and a bitcoin-linked fund's.
     return (
       <EmptyState
-        title={optionsUnavailableTitle(effectiveTicker)}
-        hint={COIN_OPTIONS_HINT}
+        title={optionsUiMessage(optionsUnavailableTitle(effectiveTicker), language)}
+        hint={optionsUiMessage(COIN_OPTIONS_HINT, language)}
         actions={<>
-          <Button label="BTC-USD options" onPress={() => createPaneFromTemplate("options-pane", { symbol: "BTC-USD" })} />
-          <Button label="IBIT options" onPress={() => createPaneFromTemplate("options-pane", { symbol: "IBIT" })} />
+          <Button label={optionsText("BTC-USD options", language)} onPress={() => createPaneFromTemplate("options-pane", { symbol: "BTC-USD" })} />
+          <Button label={optionsText("IBIT options", language)} onPress={() => createPaneFromTemplate("options-pane", { symbol: "IBIT" })} />
         </>}
       />
     );
@@ -1153,18 +1233,18 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     const alternative = listedOptionsAlternative(effectiveTicker);
     return (
       <EmptyState
-        title={coverageTitle ?? optionsUnavailableTitle(effectiveTicker, effectiveExchange)}
-        hint={optionsUnavailableHint(effectiveTicker, effectiveExchange)}
+        title={optionsUiMessage(coverageTitle ?? optionsUnavailableTitle(effectiveTicker, effectiveExchange), language)}
+        hint={optionsUiMessage(optionsUnavailableHint(effectiveTicker, effectiveExchange), language)}
         actions={alternative ? <>
-          <Button label={`${alternative.symbol} options`} onPress={() => createPaneFromTemplate("options-pane", { symbol: alternative.symbol })} />
+          <Button label={optionsTemplate("{symbol} options", { symbol: alternative.symbol }, language)} onPress={() => createPaneFromTemplate("options-pane", { symbol: alternative.symbol })} />
           <Button label={`OSA ${alternative.symbol}`} onPress={() => createPaneFromTemplate("options-scenario-pane", { symbol: alternative.symbol })} />
         </> : undefined}
       />
     );
   }
-  if (error && !chain) return <EmptyState title="Options chain unavailable." message={error} />;
+  if (error && !chain) return <EmptyState title={optionsText("Options chain unavailable.", language)} message={displayError ?? error} />;
   if (!chain || expirationDates.length === 0) {
-    return <EmptyState title={`No options available for ${displayTickerKey(effectiveTicker)}.`} />;
+    return <EmptyState title={optionsTemplate("No options available for {ticker}.", { ticker: displayTickerKey(effectiveTicker) }, language)} />;
   }
 
   const positionContracts = isOpt && parsed
@@ -1173,15 +1253,18 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // The root insets the terminal body, so the band gets the width inside it.
   const statWidth = Math.max(1, width - (nativePaneChrome ? 0 : 2));
   const figures = optionsSummaryItems({
-    spot: spotItem(underlying, isOpt ? undefined : ticker.metadata.assetCategory, modelSpot),
+    spot: spotItem(underlying, isOpt ? undefined : ticker.metadata.assetCategory, modelSpot, language),
     summary, closeSurfaceAtm, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
     ivRank: showIvRank ? { stats: ivRank } : null,
+    language,
   });
-  // Dated as the expiry strip dates it ("13 Nov 2026"), never the ISO day a report carries.
-  const expiryLabel = selectedExpiration == null ? "" : `${formatExpDate(selectedExpiration)}${expirySettles ? ` ${expirySettles}` : ""}`;
-  const expiryDetail = greekDays ? `(${expiryDays} · Greeks ${greekDays})` : `(${expiryDays})`;
+  // Dated as the expiry strip dates it ("2026年11月13日"), never the ISO day a report carries.
+  const expiryLabel = selectedExpiration == null ? "" : `${optionExpiryDate(selectedExpiration, language)}${expirySettles ? ` ${expirySettles}` : ""}`;
+  const expiryDetail = displayGreekDays
+    ? optionsTemplate("({days} · Greeks {clock})", { days: expiryDays, clock: displayGreekDays }, language)
+    : optionsTemplate("({days})", { days: expiryDays }, language);
   const expiryItem: StatItem = { id: "expiry", label: "Expiry", value: expiryLabel, detail: expiryDetail };
-  const { columns: statColumns, items: statItems } = optionsStatBand({ figures, expiryItem, width, statWidth });
+  const { columns: statColumns, items: statItems } = optionsStatBand({ figures, expiryItem, width, statWidth, language });
   // A short band gives up figures from the end, by lines: a row that wraps
   // takes two. The expiry leads, so it stays.
   const summaryLines = Math.min(statGridRows(statItems, statWidth, statColumns), Math.max(0, height - 6));
@@ -1205,7 +1288,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       {isOpt && parsed && (
         <Box height={1} paddingX={inset}>
           <Text fg={colors.textBright}>
-            {`Position: ${positionContracts} ${parsed.side === "C" ? "call" : "put"} contract${Math.abs(positionContracts) !== 1 ? "s" : ""}${positionContracts < 0 ? " (SHORT)" : ""} @ $${parsed.strike}`}
+            {optionPositionText(positionContracts, parsed.side === "C" ? "call" : "put", parsed.strike, positionContracts < 0, language)}
           </Text>
         </Box>
       )}
@@ -1232,7 +1315,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
           columns: [...createOptionColumns(optionFieldIds).map((column) => column.field === "iv"
             ? { ...column, label: `${column.label} (${OPTION_IV_UNIT})`, align: "left" as const } : column),
           ...reportColumns.filter((column) => column.field !== "iv")],
-          items: rows, renderCell,
+          items: rows, renderCell: renderMachineCell,
         })}
         // Calls and puts mirror each other around the strike; Settings orders their fields.
         columnReorder={false}
@@ -1248,8 +1331,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
         renderCell={renderCell}
         onActivate={(row) => openContract(selectedSide === "put" ? row.put : selectedSide === "call" ? row.call : null)}
         selectedTextOverridesCellColor
-        emptyStateTitle={unavailableExpiry ?? (error && !strikeChain ? "Selected expiration unavailable." : strikesLoading ? "Loading strikes..."
-          : strikeWindowResult.total > 0 ? "No strikes in this window." : "No strikes available.")}
+        emptyStateTitle={unavailableExpiry ?? (error && !strikeChain ? optionsText("Selected expiration unavailable.", language)
+          : strikesLoading ? optionsText("Loading strikes...", language)
+            : strikeWindowResult.total > 0 ? optionsText("No strikes in this window.", language) : optionsText("No strikes available.", language))}
         reportEveryRow
         reportColumns={reportColumns}
         rootWidth={Math.max(1, width - 2 + inset * 2)}

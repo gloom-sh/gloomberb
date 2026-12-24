@@ -4,6 +4,7 @@ import { cloudDisplayScope, useCloudDisplayScope, usePlanAccess } from "../../..
 import { recordResearchActivity } from "../../../../api-client/research-activity";
 import { Button, Icon, usePaneMenuItems } from "../../../../components";
 import { t } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useAppSelector } from "../../../../state/app/context";
@@ -19,9 +20,17 @@ import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
 import { SignalHeading, SignalPreview } from "./signal-preview";
 import { signalPreviewLine, signalSummary } from "./signal-summary";
+import { signalText } from "./signal-display";
 import { askSignalFeedOn, currentSignal, feedCardLine, loadSignalPage, signalPrompt, signalRequest, type AskFeedCard } from "./signal-feed";
 
 type Surface = "ask" | "ticker" | "answer";
+const STATUS_TEXT = {
+  checking: "Checking source…",
+  changed: "This signal has changed. Refresh to see the latest evidence.",
+  unavailable: "This research is unavailable right now.",
+  failed: "Couldn’t check the source. Try again.",
+} as const;
+type StatusKey = keyof typeof STATUS_TEXT;
 const panes = new Map([
   ["jobs", "jobs-pane"], ["hiring", "hiring-pane"], ["guidance", "company-guidance-pane"],
   ["kpis", "company-kpis-pane"], ["monthly", "company-kpis-pane"], ["calls", "earnings-calls-pane"],
@@ -145,6 +154,7 @@ function ResearchKeys({ inspect, ask, open }: { inspect: () => void; ask?: () =>
 /** A fact is inspectable without spending a turn or opening the plan dialog.
  * Only explicitly chosen, installed research panes may receive parameters. */
 export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss, openAll, detail, featured, keyboardActive }: Props) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const { createPaneFromTemplate } = usePluginAppActions();
@@ -161,7 +171,8 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
   const upgrade = useCloudUpgradeAction(surface + "-signals", action?.plan === "plus" ? "plus" : "pro");
   const [expanded, setExpanded] = useState(!!detail);
   const [history, setHistory] = useState(false);
-  const [status, setStatus] = useState("");
+  const [statusKey, setStatusKey] = useState<StatusKey | null>(null);
+  const status = statusKey ? signalText(STATUS_TEXT[statusKey], language) : "";
   const owner = apiClient.getCurrentUser()?.id;
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), [card.id, scope]);
@@ -178,11 +189,11 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
-    setStatus("Checking source…");
+    setStatusKey("checking");
     currentSignal(card, controller.signal, here).then((fresh) => {
       if (controller.signal.aborted || scope !== cloudDisplayScope()) return;
-      if (!fresh) { setStatus("This signal has changed. Refresh to see the latest evidence."); return; }
-      setStatus("");
+      if (!fresh) { setStatusKey("changed"); return; }
+      setStatusKey(null);
       if (intent === "ask") {
         const prompt = signalPrompt(fresh);
         submitted = { digest: digest(prompt), body: signalRequest(card.symbol, card.exchange), id: card.id, owner: apiClient.getCurrentUser()?.id, until: Date.now() + 30 * 60_000 };
@@ -193,7 +204,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
       }
       const target = fresh.research?.action;
       if (!target || target.kind !== kind || (target.plan !== "free" && !target.params && kind === "series")) {
-        setStatus("This research is unavailable right now.");
+        setStatusKey("unavailable");
         return;
       }
       if (kind === "series") {
@@ -206,7 +217,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
         createPaneFromTemplate(pane, { symbol, arg: kind === "positioning" ? about.symbol.replace(/=F$/, "") : symbol, values });
       }
       track(surface, kind, "signal_research");
-    }).catch(() => { if (!controller.signal.aborted) setStatus("Couldn’t check the source. Try again."); });
+    }).catch(() => { if (!controller.signal.aborted) setStatusKey("failed"); });
   }, [card, createPaneFromTemplate, here, kind, onAsk, pane, scope, surface]);
   const intent = useSyncExternalStore(subscribe, pendingSnapshot, pendingSnapshot);
   useEffect(() => {
@@ -232,20 +243,20 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
   };
   const ask = () => act("ask");
   const tier = locked ? (action?.plan === "plus" ? " · Plus" : " · Pro") : "";
-  const destination = history ? "Hide history" : featured && kind === "calls" ? "Transcript" : action?.label ?? "";
+  const destination = history ? signalText("Hide history", language) : featured && kind === "calls" ? "Transcript" : action?.label ?? "";
   const label = destination + tier;
-  const proofLabel = expanded ? "Hide evidence" : "See evidence";
+  const proofLabel = signalText(expanded ? "Hide evidence" : "See evidence", language);
   usePaneMenuItems("signal:" + surface + ":" + card.id, () => [
     { id: "proof", label: proofLabel + " · " + card.symbol, onSelect: inspect },
     ...(canOpen ? [{ id: "open", label, onSelect: open }] : []),
     ...(canAsk ? [{ id: "ask", label: card.question, onSelect: ask }] : []),
-  ], [card, canAsk, canOpen, label, proofLabel, open, ask]);
+  ], [card, canAsk, canOpen, label, proofLabel, open, ask, language]);
   const fact = feedCardLine(card);
   const limit = Math.max(12, width - 4);
   const showAction = canOpen && (surface !== "ask" || expanded);
   // A featured quotation credits its speaker and quarter once, in the disclosure.
   // Inspecting a source stays free even when the underlying research pane is paid.
-  const summary = featured && kind === "calls" ? signalSummary(card) : undefined;
+  const summary = featured && kind === "calls" ? signalSummary(card, language) : undefined;
   const call = summary && "quote" in summary ? summary : undefined;
   const callTitle = call?.topic.replace(/^(Q[1-4] FY\d{4}) · /, "$1 call · ");
   const signalsLabel = t(featured && width < 50 ? "Signals" : "All signals");
@@ -292,7 +303,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
         {!featured && <Button compact flush variant="plain" stopPropagation label={proofLabel} expanded={expanded} onPress={inspect}>
           <Box flexDirection="row" alignItems="center" style={native ? actionStyle : undefined}>
             <Icon name={expanded ? "chevron-down" : "chevron-right"} color={colors.textDim} />
-            <Text fg={colors.text}>{expanded ? "Hide evidence" : "Evidence"}</Text>
+            <Text fg={colors.text}>{signalText(expanded ? "Hide evidence" : "Evidence", language)}</Text>
           </Box>
         </Button>}
         {canAsk && <Button compact flush={!featured} variant={featured ? "secondary" : "plain"} stopPropagation label={"Ask Gloom · " + card.question} title={card.question} onPress={ask}>

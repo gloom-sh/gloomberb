@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { t, tc } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { NestedPaneTabs, PaneFooterScope, usePaneTabs } from "../../../../components";
 import { withPluginStateNamespace } from "../../../runtime/context";
 import { Box } from "../../../../ui";
@@ -74,6 +76,7 @@ const SECTION_VIEWS: Record<FixedIncomeSection, { defaultView: string; views: Vi
 };
 
 function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: FixedIncomeSection }) {
+  const language = useAppLanguage();
   const definition = SECTION_VIEWS[section];
   const [view, setView] = useCommandValue(
     FIXED_INCOME_PANE_ID,
@@ -86,7 +89,8 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
     setMounted((current) => current.has(view) ? current : new Set([...current, view]));
   }, [view]);
 
-  const tabs = definition.views.map(({ value, label }) => ({ value, label }));
+  // The desktop and the web draw this strip as a query bar, which leaves its options as they are given.
+  const tabs = useMemo(() => definition.views.map(({ value, label }) => ({ value, label: t(label) })), [definition, language]);
   const { strip, rows } = usePaneTabs({
     tabs,
     activeValue: view,
@@ -126,6 +130,7 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
 }
 
 export function FixedIncomePane(props: PaneProps) {
+  const language = useAppLanguage();
   const [section, setSection] = useCommandTab(
     FIXED_INCOME_PANE_ID,
     "fixed-income:section",
@@ -137,8 +142,10 @@ export function FixedIncomePane(props: PaneProps) {
     setMounted((current) => current.has(section) ? current : new Set([...current, section]));
   }, [section]);
 
+  // Scoped: elsewhere "Bonds" is a long Treasury bond and "Treasury" a company's own shares.
+  const tabs = useMemo(() => FIXED_INCOME_SECTIONS.map(({ value, label }) => ({ value, label: tc("fixed-income:", label) })), [language]);
   const { strip, rows } = usePaneTabs({
-    tabs: FIXED_INCOME_SECTIONS,
+    tabs,
     activeValue: section,
     onSelect: (value) => setSection(value as FixedIncomeSection),
     focused: props.focused,

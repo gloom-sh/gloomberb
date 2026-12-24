@@ -125,8 +125,11 @@ const OPTION_FIELD_DROP_ORDER: readonly OptionFieldId[] = [
  * draws it, widened to its header and sort mark ("C LAST" takes 8 cells, not
  * its field's 7), and the table's gap after each, with no padding.
  */
-function optionChainWidth(fields: readonly OptionFieldId[]): number {
-  return getTableWidth(createOptionColumns(fields), TABLE_COLUMN_GAP, 0);
+function optionChainWidth(fields: readonly OptionFieldId[], labelFor?: (label: string) => string): number {
+  const columns = createOptionColumns(fields);
+  return getTableWidth(labelFor
+    ? columns.map((column) => ({ ...column, label: labelFor(column.label) }))
+    : columns, TABLE_COLUMN_GAP, 0);
 }
 
 /**
@@ -136,10 +139,14 @@ function optionChainWidth(fields: readonly OptionFieldId[]): number {
  * way on both sides together, in OPTION_FIELD_DROP_ORDER, keeping the order
  * Settings gave the rest.
  */
-export function fitOptionFieldIds(fieldIds: readonly OptionFieldId[], width: number): OptionFieldId[] {
+export function fitOptionFieldIds(
+  fieldIds: readonly OptionFieldId[],
+  width: number,
+  labelFor?: (label: string) => string,
+): OptionFieldId[] {
   let fields = resolveOptionFieldIds(fieldIds);
   for (const drop of OPTION_FIELD_DROP_ORDER) {
-    if (optionChainWidth(fields) <= width) break;
+    if (optionChainWidth(fields, labelFor) <= width) break;
     if (fields.length > 1) fields = fields.filter((field) => field !== drop);
   }
   return fields;

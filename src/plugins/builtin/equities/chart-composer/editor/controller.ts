@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAppLanguage } from "../../../../../i18n/react";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../../app/keybindings";
 import type { InputRenderable } from "../../../../../ui";
 import type { ListViewItem } from "../../../../../components/ui";
@@ -34,6 +35,7 @@ import {
   setPairStudies,
 } from "../studies";
 import { appendCatalogSuggestion, buildEmptyChartPreset } from "../presets";
+import { seriesDisplayName } from "../series-display";
 import type { SeriesCatalogInstrument, SeriesCatalogSuggestion } from "../series-catalog";
 import { useSeriesCatalogSuggestions } from "../use-series-catalog";
 import type {
@@ -106,6 +108,7 @@ export function useSeriesEditorController({
   initialSpec: ChartSpec;
   isDesktop: boolean;
 }) {
+  const language = useAppLanguage();
   const [draft, setDraft] = useState(() => parseChartSpecOr(initialSpec, buildEmptyChartPreset()));
   const bindings = useKeybindings();
   const [selectedIndex, setSelectedIndex] = useState(() => clampIndex(0, initialSpec.series.length, -1));
@@ -577,7 +580,7 @@ export function useSeriesEditorController({
 
   const items = useMemo<ListViewItem[]>(() => draft.series.map((series) => ({
     id: series.id,
-    label: chartSeriesLabel(series),
+    label: seriesDisplayName(chartSeriesLabel(series), language),
     description: [
       titleCaseSeriesEditorValue(series.style),
       timingDescription(series),
@@ -585,13 +588,13 @@ export function useSeriesEditorController({
       `${titleCaseSeriesEditorValue(series.axis)} axis`,
       series.panelId,
     ].filter(Boolean).join(" · "),
-  })), [draft.series]);
+  })), [draft.series, language]);
   const quickAddItems = useMemo<ListViewItem[]>(() => quickAddSuggestions.map((suggestion) => ({
     id: suggestion.id,
-    label: suggestion.label,
+    label: seriesDisplayName(suggestion.label, language),
     description: suggestion.description,
     detail: suggestion.detail,
-  })), [quickAddSuggestions]);
+  })), [language, quickAddSuggestions]);
   const fields = buildSeriesEditorFields({
     draft,
     selected,
