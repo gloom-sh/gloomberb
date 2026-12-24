@@ -1,19 +1,21 @@
 import { createElement, type SVGProps } from "react";
-import { Box } from "../../ui";
+import { Box, useUiCapabilities } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 import {
   compactSegmentLabel,
   DESKTOP_GAUGE,
+  DESKTOP_MAX_WIDTH_PX,
+  DESKTOP_VIEWBOX_WIDTH,
   desktopGaugeLabel,
+  desktopGaugeRows,
+  desktopViewBoxHeight,
   formatGaugeValue,
+  gaugeCells,
   gaugePoint,
   valueToDegrees,
   type SpeedometerGaugeProps,
 } from "./model";
 
-const DESKTOP_VIEWBOX_WIDTH = 520;
-const DESKTOP_VIEWBOX_HEIGHT = 232;
-const DESKTOP_COMPACT_VIEWBOX_HEIGHT = 214;
 const { centerX: DESKTOP_CENTER_X, centerY: DESKTOP_CENTER_Y, arcRadius: DESKTOP_ARC_RADIUS, arcStroke: DESKTOP_ARC_STROKE } = DESKTOP_GAUGE;
 const DESKTOP_NEEDLE_RADIUS = 104;
 
@@ -41,9 +43,10 @@ export function DesktopSpeedometerGauge({
   compact,
 }: Required<SpeedometerGaugeProps>) {
   const colors = useThemeColors();
-  const gaugeWidth = Math.min(Math.max(width - 2, minWidth), maxWidth);
-  const gaugeHeight = compact ? 9 : 12;
-  const viewBoxHeight = compact ? DESKTOP_COMPACT_VIEWBOX_HEIGHT : DESKTOP_VIEWBOX_HEIGHT;
+  const { cellWidthPx, cellHeightPx } = useUiCapabilities();
+  const gaugeWidth = gaugeCells(width, minWidth, maxWidth);
+  const gaugeHeight = desktopGaugeRows(gaugeWidth, compact, cellWidthPx, cellHeightPx);
+  const viewBoxHeight = desktopViewBoxHeight(compact);
   const needleAngle = valueToDegrees(value, min, max);
   const needleEnd = gaugePoint(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_NEEDLE_RADIUS, needleAngle);
 
@@ -53,7 +56,7 @@ export function DesktopSpeedometerGauge({
       height={gaugeHeight}
       marginTop={compact ? 0 : 1}
       overflow="hidden"
-      style={{ alignSelf: "center", maxWidth: 420 }}
+      style={{ alignSelf: "center", maxWidth: DESKTOP_MAX_WIDTH_PX }}
     >
       <svg
         viewBox={`0 0 ${DESKTOP_VIEWBOX_WIDTH} ${viewBoxHeight}`}

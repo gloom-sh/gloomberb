@@ -10,6 +10,7 @@ import {
   SectionHeading,
   SpeedometerGauge,
   StatGrid,
+  statGridRows,
   usePaneStatusFooter,
   type StatItem,
 } from "../../../../components";
@@ -18,13 +19,14 @@ import { isTransientFailure } from "../../../../api-client/errors";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../../react/async-resource";
 import type { PaneProps } from "../../../../types/plugin";
-import { Box, ScrollBox, useUiHost } from "../../../../ui";
+import { Box, ScrollBox, useUiCapabilities, useUiHost } from "../../../../ui";
 import { useAutoRefresh, useUtcDay } from "../../../../react/auto-refresh";
 import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { fearGreedHeadless, fearGreedReport } from "./headless";
 import { getCachedFearGreedData, loadFearGreed, type FearGreedLoadResult } from "./cache";
-import { IndexHistoryChart, IndicatorChart } from "./charts";
+import { desktopGaugeRows, gaugeCells } from "../../../../components/speedometer-gauge/model";
+import { IndexHistoryChart, IndicatorChart, sentimentPlotRows } from "./charts";
 import type { FearGreedData } from "./data";
 import {
   fearGreedGaugeSegments,
@@ -49,10 +51,22 @@ function previousScoreItems(data: FearGreedData, palette: ThemeColors): StatItem
   }));
 }
 
+const MIN_HISTORY_ROWS = 5;
+
+/** The dial and the year's line with its dates fit a short pane together: the dial loses its foot, then the line its spare height. */
+function fitDialAndHistory(rows: number, width: number, cells: number, cellWidthPx?: number, cellHeightPx?: number): { compact: boolean; historyRows: number } {
+  const full = sentimentPlotRows(width);
+  // A row of space above the line, and one above the dial unless it is compact.
+  const left = (compact: boolean) => rows - (compact ? 1 : 2) - desktopGaugeRows(cells, compact, cellWidthPx, cellHeightPx);
+  const compact = left(false) < full;
+  return { compact, historyRows: Math.min(full, Math.max(MIN_HISTORY_ROWS, left(compact))) };
+}
+
 const loadFearGreedResource = (force: boolean) => loadFearGreed(force);
 
 export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   const isDesktopWeb = useUiHost().kind === "desktop-web";
+  const { nativePaneChrome, cellWidthPx, cellHeightPx } = useUiCapabilities();
   const theme = useThemeColors();
   const surface = usePaneSurface() ?? theme.bg;
   const palette = useMemo(() => {
@@ -108,6 +122,11 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     return <EmptyState status={error ? "error" : "empty"} title="Fear & Greed unavailable." message={error ?? undefined} />;
   }
 
+  const gaugeMinWidth = isDesktopWeb ? Math.min(34, Math.max(1, width - 2)) : undefined;
+  const fit = nativePaneChrome
+    ? fitDialAndHistory(height - statGridRows(previousScores, width), width, gaugeCells(width, gaugeMinWidth), cellWidthPx, cellHeightPx)
+    : null;
+
   return (
     <Box flexDirection="column" width={width} height={height}>
       <StatGrid items={previousScores} width={width} />
@@ -118,9 +137,10 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
             valueLabel={ratingLabel(data.overall.rating)}
             width={width}
             segments={segments}
-            minWidth={isDesktopWeb ? Math.min(34, Math.max(1, width - 2)) : undefined}
+            minWidth={gaugeMinWidth}
+            compact={fit?.compact}
           />
-          <IndexHistoryChart data={data} width={width} focused={focused} />
+          <IndexHistoryChart data={data} width={width} height={fit?.historyRows} focused={focused} />
           <Box paddingX={1} marginTop={2}>
             <SectionHeading title="Indicators" />
           </Box>
