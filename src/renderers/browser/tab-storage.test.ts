@@ -12,6 +12,7 @@ import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
+import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
 import { flushPendingPersistence } from "../../state/persist-scheduler";
@@ -1217,6 +1218,8 @@ describe("two tabs of one browser", () => {
   }
   const ann = { blocked: false, owner: "a", lists: ["ann"], symbols: ["AAPL", "MSFT"], saved: 200_000 };
   const bob = { blocked: false, owner: "b", lists: ["b0"], symbols: ["BOB"], saved: 200_000 };
+  /** Signed out, a new visitor's workspace. */
+  const visitor = { owner: null, lists: ["watchlist"], symbols: defaultWatchlistTickers("watchlist").map(({ ticker }) => ticker).sort() };
 
   test("an account switch or reset has room where the same documents rewritten in place have", async () => {
     const { browser, documents } = await wellFilled();
@@ -1225,7 +1228,7 @@ describe("two tabs of one browser", () => {
     let tab = await reopened(browser, "a");
     expect(await seen(tab)).toEqual(ann);
     await tab.switchTo(null);
-    expect(await seen(tab)).toEqual({ ...ann, owner: null, lists: [], symbols: [] });
+    expect(await seen(tab)).toEqual({ ...ann, ...visitor });
     await tab.switchTo("b");
     expect(await seen(tab)).toEqual(bob);
     tab.edit(watchlist("new"));
@@ -1264,14 +1267,14 @@ describe("two tabs of one browser", () => {
       const back = await reopened(browser, "a");
       expect({ lacks, stored: !back.storage.isInMemory, ...await seen(back) }).toEqual({ lacks, stored: true, ...ann });
       const signedOut = await reopened(browser, null);
-      expect(await seen(signedOut)).toEqual({ ...ann, owner: null, lists: [], symbols: [] });
+      expect(await seen(signedOut)).toEqual({ ...ann, ...visitor });
       if (lacks === "documents") {
         // A signed-out workspace has no archive to come back from.
         signedOut.edit(watchlist("mine"));
         await signedOut.save();
         await signedOut.tickers.saveTicker(createTestTicker("MINE"));
         expect(await seen(await reopened(browser, "b"))).toEqual({ ...bob, lists: theirLists });
-        expect(await seen(await reopened(browser, null))).toEqual({ ...ann, owner: null, lists: ["mine"], symbols: ["MINE"] });
+        expect(await seen(await reopened(browser, null))).toEqual({ ...ann, ...visitor, lists: ["watchlist", "mine"], symbols: [...visitor.symbols, "MINE"].sort() });
       }
       const { quota } = browser;
       browser.quota = Infinity;
@@ -1314,7 +1317,7 @@ describe("two tabs of one browser", () => {
           browser.closesAfter = Infinity;
           const when = { room, writes, next };
           const after = await reopened(browser, next);
-          const expected = next === "a" ? ann : next === "b" ? theirBob : { ...ann, owner: null, lists: [], symbols: [] };
+          const expected = next === "a" ? ann : next === "b" ? theirBob : { ...ann, ...visitor };
           expect({ when, ...await seen(after) }).toEqual({ when, ...expected });
           if (after.config.timezone !== "Asia/Tokyo") settingsLost.add(room);
           expect({ when, ...await seen(await reopened(browser, "a")) }).toEqual({ when, ...ann });
@@ -1338,9 +1341,9 @@ describe("two tabs of one browser", () => {
     });
     const own = {
       a: { ...ann, symbols: ["AAPL"], lots: [5], synced: "a".repeat(50_000) }, b: { ...bob, lots: [7], synced: "b".repeat(50_000) },
-      "": { blocked: false, owner: null, lists: ["mine"], symbols: ["MINE"], saved: 200_000, lots: [9], synced: undefined },
+      "": { ...ann, ...visitor, lists: ["mine"], symbols: [...visitor.symbols, "MINE"].sort(), lots: [9], synced: undefined },
     };
-    const signedOut = { ...own[""], lists: [], symbols: [], lots: [] };
+    const signedOut = { ...own[""], ...visitor, lots: [] };
     // Room for both sets; for one, moved in place; and for one without the new account's sync history.
     for (const [room, characters] of Object.entries({ both: Infinity, one: 60_000, "no history": 20_000 })) {
       for (const [from, to] of [[null, "a"], ["a", null], ["a", "b"]] as const) {
@@ -1349,7 +1352,8 @@ describe("two tabs of one browser", () => {
         tab.persistence.pluginState.set("osa", "saved", "x".repeat(200_000));
         for (const account of ["b", "a", ...(from === null ? [null] : [])] as const) {
           await tab.switchTo(account);
-          const { lists, symbols: [symbol], lots: [shares], synced } = own[account ?? ""];
+          const { lists, lots: [shares], synced } = own[account ?? ""];
+          const symbol = account === null ? "MINE" : own[account].symbols[0];
           tab.edit(() => ({ watchlists: lists.map((id) => ({ id, name: id })) }));
           await tab.save();
           const ticker = createTestTicker(symbol!);
@@ -1381,12 +1385,12 @@ describe("two tabs of one browser", () => {
           // The next load, which may have to finish the switch, can be refused a write as well.
           for (let again = 1; await refusing(after, null, again); again += 1) {
             const { lists } = await found(await reopened(browser, null));
-            expect({ when, again, lists }).toEqual({ when, again, lists: from === null && lists.length > 0 ? ["mine"] : [] });
+            expect({ when, again, lists }).toEqual({ when, again, lists: from === null && lists.includes("mine") ? ["mine"] : visitor.lists });
           }
           for (const next of [null, "a", "b"] as const) {
             restore(after);
             const reloaded = await found(await reopened(browser, next));
-            const mine = next === null && from === null && reloaded.lists.length > 0;
+            const mine = next === null && from === null && reloaded.lists.includes("mine");
             expect({ when, next, ...reloaded }).toEqual({ when, next, ...(next !== null || mine ? own[next ?? ""] : signedOut) });
             browser.quota = Infinity;
             for (const account of ["b", "a"] as const) {

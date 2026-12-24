@@ -624,6 +624,7 @@ export class ChatController {
     this.setSessionUser(normalizeSessionUser(user));
     this.session.sessionToken = sessionToken;
     this.session.sessionChecked = true;
+    apiClient.noteSessionOutcome("signed-in");
     apiClient.setSessionToken(sessionToken);
     apiClient.setWebSocketToken(null);
     apiClient.restoreCachedUser(user);

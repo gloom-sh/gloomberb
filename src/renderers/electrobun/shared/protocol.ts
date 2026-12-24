@@ -1,5 +1,5 @@
 import type { AppSessionSnapshot } from "../../../core/state/session-persistence";
-import type { PersistedAuthUser } from "../../../api-client";
+import type { PersistedAuthUser, SessionOutcome } from "../../../api-client";
 import type { PaneRuntimeState } from "../../../core/state/app/state";
 import type {
   DesktopDockPreviewState,
@@ -113,6 +113,8 @@ export interface DesktopCloudSession {
 interface DesktopCloudSessionUpdate {
   session: DesktopCloudSession | null;
   version: number;
+  /** How the session ended, as the window that ended it knows it. */
+  outcome?: SessionOutcome;
 }
 
 export interface DesktopPluginStateMutationResult {
@@ -226,7 +228,7 @@ interface DesktopBackendRequestMap {
     response: DesktopPluginStateMutationResult | null;
   };
   "pluginState.delete": {
-    request: { pluginId: string; key: string; cloudSessionVersion?: number };
+    request: { pluginId: string; key: string; cloudSessionVersion?: number; sessionOutcome?: SessionOutcome };
     response: DesktopPluginStateMutationResult | null;
   };
   "plugins.listExternal": { request: null; response: DesktopExternalPluginBundle[] };
@@ -344,11 +346,6 @@ interface DesktopStateMessage {
   snapshot: DesktopSharedStateSnapshot;
 }
 
-interface DesktopCloudSessionMessage {
-  session: DesktopCloudSession | null;
-  version: number;
-}
-
 interface DesktopDockPreviewMessage {
   preview: DesktopDockPreviewState;
 }
@@ -433,7 +430,7 @@ export interface ElectrobunDesktopRpcSchema {
       "context-menu.select": ContextMenuSelectMessage;
       "application-menu.select": ApplicationMenuSelectMessage;
       "desktop.state": DesktopStateMessage;
-      "desktop.cloudSession": DesktopCloudSessionMessage;
+      "desktop.cloudSession": DesktopCloudSessionUpdate;
       "desktop.dockPreview": DesktopDockPreviewMessage;
       "desktop.themePreview": DesktopThemePreviewMessage;
       "desktop.deepLink": DesktopDeepLinkMessage;

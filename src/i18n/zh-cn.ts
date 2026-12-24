@@ -4912,6 +4912,7 @@ export const zhCN: Record<string, string> = {
   "Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.": "你持有和关注的标的的财报、除息日和美国重要数据，显示在 Google、Apple 或 Outlook 日历中。",
   "c copy link · Esc close": "c 复制链接 · Esc 关闭",
   "Esc close": "Esc 关闭",
+  "You were signed out. Your lists and layouts are saved.": "你的登录已失效。你的列表和布局都已保存。",
   "Your calendar link is kept with your account.": "日历链接保存在你的账户中。",
   "Creating...": "正在创建...",
   "Status": "状态",

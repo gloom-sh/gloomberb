@@ -1,4 +1,4 @@
-import { apiClient, type PersistedAuthUser } from "../api-client";
+import { apiClient, type PersistedAuthUser, type SessionOutcome } from "../api-client";
 
 /** Session persistence and realtime wiring supplied by the host's session owner. */
 interface AccountSession {
@@ -19,11 +19,18 @@ export function registerAccountSession(session: AccountSession): void {
  * Applies a session change reported by another window or tab without writing
  * back to local persistence. Falls back to `apiClient` when no chat session
  * owner is registered (e.g. isolated unit tests).
+ *
+ * `outcome` is how the session ended there. A window that does not say it is taken to have logged out: only one that
+ * heard it from the server may tell the person their session ended.
  */
 export function applyExternalAccountSession(
   sessionToken: string | null,
   user: PersistedAuthUser | null,
+  outcome: SessionOutcome = "log-out",
 ): void {
+  // An account being deleted may still look signed in elsewhere: only the server's own answer takes that back.
+  if (!sessionToken) apiClient.noteSessionOutcome(outcome);
+  else if (apiClient.getSessionOutcome() !== "account-deleted") apiClient.noteSessionOutcome("signed-in");
   if (accountSession) {
     accountSession.applyExternalSession(sessionToken, user);
     return;

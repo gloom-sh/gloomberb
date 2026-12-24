@@ -41,6 +41,7 @@ import { setWatchlistOrder } from "../portfolio/watchlist-order";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { baselineNativeLotsFromPayload, collectionsBaselineDigest } from "./ticker-merge";
 import { sanitizeTickerMetadata } from "./ticker-payload";
+import { defaultWatchlistTickers } from "../tickers/starter-symbols";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import {
   SYNC_SNAPSHOT_SCHEMA_VERSION,
@@ -194,9 +195,14 @@ test.each(["same session", "restart during sign-out", "different account after r
     await controller.requestSync({ reason: "startup" });
     expect(workspaceStore.owner()).toBeNull();
     expect(isAccountWorkspaceBlocked(workspaceStore, null)).toBe(false);
-    expect(state.config.layouts[0]!.name).toBe(originalConfig.layouts[0]!.name);
-    expect(state.tickers.size).toBe(0);
-    expect(await repository.loadAllTickers()).toEqual([]);
+    const visitor = resolveInitialAppConfig({ initialConfig: createDefaultConfig(":memory:"), hasDesktopWindowBridge: false });
+    expect(state.config).toMatchObject({
+      layouts: visitor.layouts.map(({ name, layout }) => ({ name, layout })),
+      portfolios: visitor.portfolios, watchlists: visitor.watchlists, theme: visitor.theme,
+    });
+    const seeded = defaultWatchlistTickers(visitor.watchlists[0]!.id);
+    expect([...state.tickers.values()].map(({ metadata }) => metadata)).toEqual(seeded);
+    expect((await repository.loadAllTickers()).map(({ metadata }) => metadata.name).sort()).toEqual(seeded.map(({ name }) => name).sort());
 
     account = scenario === "different account after restart" ? "account-b" : "account-a";
     identity = {};

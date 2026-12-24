@@ -822,6 +822,7 @@ export const ko: Record<string, string> = {
   "Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.": "보유·관심 종목의 실적, 배당락일, 미국 주요 지표를 Google, Apple, Outlook 캘린더에서 확인하세요.",
   "c copy link · Esc close": "c 링크 복사 · Esc 닫기",
   "Esc close": "Esc 닫기",
+  "You were signed out. Your lists and layouts are saved.": "로그아웃되었습니다. 목록과 레이아웃은 저장되어 있습니다.",
   "Your calendar link is kept with your account.": "캘린더 링크는 계정에 저장됩니다.",
   "Creating...": "만드는 중...",
   "Status": "상태",
