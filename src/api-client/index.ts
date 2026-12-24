@@ -622,6 +622,8 @@ class GloomApiClient {
     return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
   }
   signOut() {
+    // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
+    if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
     this.noteSessionOutcome("log-out");
     return this.withSessionTransition((isCurrent) => this.auth.signOut(isCurrent), false);
   }

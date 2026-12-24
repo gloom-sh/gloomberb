@@ -331,7 +331,8 @@ export class CloudAuthApi {
       });
     } catch (error) {
       const refused = error instanceof ApiRequestError && error.status !== undefined && error.status < 500;
-      if (refused && !asked) this.options.noteSessionOutcome("signed-in");
+      // Unless the person logged out meanwhile.
+      if (refused && !asked && this.options.getSessionOutcome() === "account-deleted") this.options.noteSessionOutcome("signed-in");
       throw error;
     }
     this.options.setSessionToken(null);

@@ -1119,6 +1119,25 @@ describe("how a session ended", () => {
         app.server.down = () => Promise.reject(new TypeError("Failed to fetch"));
         return expect(apiClient.signOut()).rejects.toThrow();
       },
+      "Log out after a deletion the server failed": async (app) => {
+        app.server.down = (path) => path === "/account" ? unavailable(503)() : null;
+        await expect(apiClient.deleteAccount()).rejects.toThrow();
+        await apiClient.signOut();
+      },
+      "Log out after a deletion asked for offline": async (app) => {
+        app.server.down = (path) => path === "/account" ? Promise.reject(new TypeError("Failed to fetch")) : null;
+        await expect(apiClient.deleteAccount()).rejects.toThrow();
+        await apiClient.signOut();
+      },
+      "Log out before the server refused a deletion": async (app) => {
+        const answer = Promise.withResolvers<Response>();
+        app.server.down = (path) => path === "/account" ? answer.promise : null;
+        const refused = apiClient.deleteAccount("wrong").catch((error: Error) => error.message);
+        const loggedOut = apiClient.signOut();
+        answer.resolve(Response.json({ message: "Wrong password" }, { status: 403 }));
+        expect(await refused).toBe("Wrong password");
+        await loggedOut;
+      },
       "Log out in another window": async () => applyExternalAccountSession(null, null, "log-out"),
       "Log out in another window that does not say so": async () => applyExternalAccountSession(null, null),
     };
