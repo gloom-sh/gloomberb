@@ -79,8 +79,6 @@ import { useOnboardingUpgrade } from "./use-onboarding-upgrade";
 import { useCloudPromptsActive, useOnboardingUpgradeEnabled } from "../../plugins/cloud-prompts";
 import { getPluginManager } from "../../plugins/marketplace/store";
 
-export { keyReachesPastOnboardingModal } from "./onboarding-keyboard";
-
 interface OnboardingWizardProps {
   pluginRegistry: PluginRegistry;
   importBrokerPositions: AppBrokerImportRuntime["importBrokerPositions"];

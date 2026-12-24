@@ -16,6 +16,7 @@ import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-mod
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
+import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
 import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
@@ -157,6 +158,15 @@ test("the ways to ask for an account find its command, ahead of a setting that o
   } finally {
     signedIn.mockRestore();
   }
+});
+
+test("a phrase counts from its first word that names something, and only where a word starts", () => {
+  const first = (query: string, rows: string[]) => fuzzyFilter(rows, query, (row) => row, undefined, () => true)[0];
+  const market = ["Earnings Days Reports due across the market", "Market Movers Gainers and losers"];
+  expect(first("the market", market)).toBe(market[1]);
+  expect(first("across the market", [...market].reverse())).toBe(market[0]);
+  expect(first("rate cut", ["Corporate cut-offs", "Rates and cuts"])).toBe("Rates and cuts");
+  expect(first("log in", ["Overview chart log scale, in the window", "Log In"])).toBe("Log In");
 });
 
 test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on the same exchange", (kind) => {

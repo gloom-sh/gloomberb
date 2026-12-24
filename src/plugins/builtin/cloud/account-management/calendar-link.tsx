@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmDialog, Notice, StatGrid, type StatItem } from "../../../../components";
 import { apiClient, type CalendarFeed } from "../../../../api-client";
+import { accountFailureText } from "../../../../account/failure-text";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { t } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
@@ -14,7 +15,7 @@ type CalendarLinkMessage ={ tone: "info" | "success" | "error"; text: string };
 function errorText(error: unknown, fallback: string): string {
   // A server without the endpoint yet answers 404 for the route itself.
   if (error instanceof ApiRequestError && error.status === 404) return t("Calendar links are not available yet.");
-  return error instanceof Error && error.message ? error.message : fallback;
+  return accountFailureText(error, fallback);
 }
 
 /** The account's calendar link and what copying or replacing it came to. */

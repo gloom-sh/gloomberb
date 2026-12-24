@@ -1,8 +1,9 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import type { BrokerConfigField } from "../../types/broker";
 import { useShortcut, type KeyEventLike } from "../../react/input";
-import { matchKeybinding, matchesKeybindingAction, matchesNavigationKey, type ResolvedKeybindings } from "../../app/keybindings";
+import type { InputRenderable } from "../../ui";
+import { matchKeybinding, matchesKeybindingAction, matchesNavigationKey, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
 import { isPlainKey } from "../../utils/keyboard";
 import { keepEscapeFromClosing } from "../../utils/double-escape-close";
 import { isCopyShortcut, isPasteShortcut } from "../../utils/selection-clipboard";
@@ -13,6 +14,7 @@ import type { PortfolioSub } from "./onboarding-steps";
 import { BROKER_GUIDE_KEY } from "./portfolio-step/broker-setup-panel";
 import { REMOVE_POSITION_KEY } from "./portfolio-step/positions-panel";
 import type { OnboardingSectionId } from "./onboarding-frame";
+import { useSetupCardCovered } from "./setup-cards";
 import type { useOnboardingAccount } from "./wizard-account";
 import { POSITION_FIELDS, type useOnboardingPositions } from "./wizard-positions";
 import { toggleDeskChoice } from "./desks-step";
@@ -79,6 +81,30 @@ export function keyReachesPastOnboardingModal(event: KeyEventLike, keybindings: 
     return !chord || !match;
   }
   return false;
+}
+
+/**
+ * The keys of a card that asks one question over the whole window. `handle` says whether it used the key; the
+ * rest stop here, so nothing behind the card takes them. Something open over the card has the keyboard instead,
+ * and as it closes the card's `field` is typed into again.
+ */
+export function useQuestionCardKeyboard(
+  handle: (event: KeyEventLike) => boolean,
+  scope: string,
+  field: RefObject<InputRenderable | null>,
+): void {
+  const keybindings = useKeybindings();
+  const covered = useSetupCardCovered();
+  useEffect(() => {
+    if (covered) return;
+    const timer = setTimeout(() => field.current?.focus?.(), 0);
+    return () => clearTimeout(timer);
+  }, [covered, field]);
+  useShortcut((event) => {
+    if (handle(event)) event.preventDefault();
+    else if (keyReachesPastOnboardingModal(event, keybindings)) return;
+    event.stopPropagation();
+  }, { phase: "before", allowEditable: true, scope, enabled: !covered });
 }
 
 export function useOnboardingKeyboard({
