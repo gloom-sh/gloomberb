@@ -90,6 +90,41 @@ test("Shanghai, Shenzhen and Hong Kong reports resume at 13:00 without dating lu
   expect(venueMarketLine("SSE", Date.parse("2026-10-01T12:00:00+08:00"))?.state).toBe("closed");
 });
 
+test("Tokyo reports lunch from 11:30 to 12:30 on its trading days only, the Nikkei's feed included", () => {
+  const at = (time: string, date = "2027-01-12") => Date.parse(`${date}T${time}+09:00`);
+  const listings = [["7203", "JPX"], ["^N225", "OSAKA"]] as const;
+  const quotes = listings.map(([symbol, listingExchangeName]) => createTestQuote({
+    symbol, listingExchangeName, marketState: "REGULAR", lastUpdated: at("11:30:00"),
+  }));
+  expect(venueMarketLine("JPX", at("11:29:59"))?.state).toBe("open");
+  for (const quote of quotes) {
+    for (const now of [at("11:30:00"), at("12:29:59")]) {
+      expect(quotesFreshness([quote], undefined, now)!.market).toEqual({ state: "lunch",
+        reopensAt: "2027-01-12T03:30:00.000Z", reopensOn: "2027-01-12", reopensTimeZone: "Asia/Tokyo" });
+    }
+  }
+  expect(venueMarketLine("JPX", at("12:30:00"))?.state).toBe("open");
+  // Mon 11 Jan 2027 is Coming of Age Day.
+  expect(venueMarketLine("JPX", at("12:00:00", "2027-01-11"))?.state).toBe("closed");
+});
+
+test("Singapore, Kuala Lumpur and Jakarta reports pause at midday, the last two only on a day they printed", () => {
+  const breaks = [
+    ["SGX", "2027-01-12T12:00:00+08:00", "2027-01-12T05:00:00.000Z"],
+    ["BURSAMY", "2027-01-12T13:00:00+08:00", "2027-01-12T06:30:00.000Z"],
+    ["JAKARTA", "2027-01-12T12:30:00+07:00", "2027-01-12T06:30:00.000Z"],
+  ] as const;
+  for (const [listingExchangeName, time, reopensAt] of breaks) {
+    const now = Date.parse(time);
+    const quote = createTestQuote({ symbol: "1155", listingExchangeName, marketState: "REGULAR", lastUpdated: now - 90 * 60_000 });
+    expect(quotesFreshness([quote], undefined, now)!.market).toMatchObject({ state: "lunch", reopensAt });
+  }
+  // No holidays are listed for Kuala Lumpur: with nothing printed today, the report does not claim a lunch.
+  const quiet = createTestQuote({ symbol: "1155", listingExchangeName: "BURSAMY", marketState: "CLOSED",
+    lastUpdated: Date.parse("2027-01-11T17:00:00+08:00") });
+  expect(quotesFreshness([quiet], undefined, Date.parse("2027-01-12T13:00:00+08:00"))!.market).toBeUndefined();
+});
+
 test("Shanghai and Shenzhen quote reports keep the regular close during eligible fixed-price trading", () => {
   const at = (time: string) => Date.parse(`2026-09-30T${time}+08:00`);
   const equity = createTestQuote({ symbol: "600519", listingExchangeName: "SSE", currency: "CNY", instrumentType: "EQUITY",
