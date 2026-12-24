@@ -26,7 +26,7 @@ export function lazyBuiltinComponent<Export extends string, Module extends Recor
     },
   );
 
-  function LazyBuiltin({ props }: { props: Parameters<Module[Export]>[0] }) {
+  function LazyBuiltin(props: object) {
     const Component = loaded;
     const [failure, setFailure] = useState<{ error: unknown } | null>(null);
     const [, redraw] = useReducer((count: number) => count + 1, 0);
@@ -45,7 +45,7 @@ export function lazyBuiltinComponent<Export extends string, Module extends Recor
   }
 
   return {
-    component: (...[props]: Parameters<Module[Export]>) => createElement(LazyBuiltin, { props }),
+    component: (...[props]: Parameters<Module[Export]>) => createElement(LazyBuiltin, props),
     [loadBuiltinComponent]: load,
   };
 }
