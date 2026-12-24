@@ -30,10 +30,12 @@ import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { buildManualLotAdoptionCheckpoint, pendingCollectionsMemo, withStoppedPullSettled } from "./manual-lot-conflicts";
 import {
+  collectWatchlistFormulas,
   collectWatchlistOrders,
   PORTFOLIOS_CARRY_OTHER_CASH,
   sanitizePortfolio,
   sanitizeWatchlist,
+  WATCHLIST_FORMULAS,
   WATCHLIST_ORDERS,
   WATCHLISTS_CARRY_GROUPS,
 } from "./sanitize";
@@ -80,6 +82,7 @@ export function collectCoreCollectionsPayload(
     // The lists carry their groups, as the config payload's do: a reader can tell a list without them from an older build's.
     [WATCHLISTS_CARRY_GROUPS]: true,
     [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
+    [WATCHLIST_FORMULAS]: collectWatchlistFormulas(config.watchlists),
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
     accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts),
     tickers: records,

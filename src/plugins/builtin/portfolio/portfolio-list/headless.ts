@@ -19,7 +19,6 @@ import type { PortfolioValuationBasis } from "../../../../portfolio/valuation-ba
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../portfolio/position-metrics";
 import { portfolioDisplayTicker } from "../../../../portfolio/display-ticker";
-import { orderWatchlistItems } from "../../../../portfolio/watchlist-order";
 import { dailyFuturesHistory, loadPortfolioFuturesTerms } from "../../../../portfolio/futures-terms";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import {
@@ -55,6 +54,10 @@ import {
   loadCollectionQuotes,
   type CollectionMatch,
 } from "./cli/collection-quotes";
+import { listedWatchlistRows, listFormulaLegs, valueFormulas, type ValuedFormula } from "./cli/formula-quotes";
+import { formulaName } from "../../../../portfolio/formula-rows/add";
+import { formulaCurrency, formulaDigits } from "../../../../portfolio/formula-rows/cells";
+import { watchlistFormulas } from "../../../../portfolio/watchlist-formulas";
 import {
   costAtTodaysRateNotes,
   costBasisFxLabel,
@@ -201,8 +204,13 @@ const WATCHLIST_COLUMNS: HeadlessPaneColumn[] = [
 ];
 
 /** A watchlist's columns; with an extended print, when it was observed ends an export's row, the text saying it beside the print. */
-function watchlistColumns(tickers: readonly TickerRecord[], sessions: readonly ExtendedSession[]): { columns: HeadlessPaneColumn[]; textColumns?: HeadlessPaneColumn[] } {
-  const columns = withListingLabels(withExtendedColumns(WATCHLIST_COLUMNS, sessions), tickers);
+function watchlistColumns(
+  tickers: readonly TickerRecord[], formulas: ReadonlyMap<string, string>, sessions: readonly ExtendedSession[],
+): { columns: HeadlessPaneColumn[]; textColumns?: HeadlessPaneColumn[] } {
+  // A formula's value reads to the decimals its chart gives it (0.2942); an export keeps the number whole.
+  const last: HeadlessPaneColumn[] = formulas.size === 0 ? WATCHLIST_COLUMNS : WATCHLIST_COLUMNS.map((column) => column.key !== "price" ? column
+    : { ...column, textFormat: (value, row) => formulas.get(String(row.symbol)) ?? (typeof value === "number" ? String(value) : formatNumber(undefined)) });
+  const columns = withListingLabels(withExtendedColumns(last, sessions), tickers);
   return sessions.length > 0 ? { columns: [...columns, ...sessions.map(extendedPrintTimeColumn)], textColumns: columns } : { columns };
 }
 
@@ -767,6 +775,23 @@ async function portfolioPeriodHoldings(
   };
 }
 
+/** A formula's row among a watchlist's tickers, dated by the listing its value is. */
+function formulaHoldingRow({ formula, value }: ValuedFormula) {
+  return {
+    ...quoteFreshnessFields(value.dated),
+    updatedAt: value.asOf,
+    symbol: formula.expression,
+    name: formulaName(formula),
+    exchange: null,
+    price: value.value,
+    priceCurrency: formulaCurrency(value),
+    session: quoteSessionStateLabel(value.dated ?? undefined),
+    feed: quoteExportFeed(value.dated ?? undefined),
+    changePercent: value.changePercent,
+    changeBasis: value.changePercent == null ? null : "regular-session",
+  };
+}
+
 async function watchlistHoldings(
   target: Extract<CollectionMatch, { kind: "watchlist" }>,
   limit: number,
@@ -774,15 +799,23 @@ async function watchlistHoldings(
 ): Promise<HeadlessRowsResult> {
   const members = await ctx.resolveWatchlist?.(target.id);
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
-  const tickers = orderWatchlistItems(
-    ctx.config.watchlists.find((watchlist) => watchlist.id === target.id),
-    members.map(portfolioDisplayTicker).sort(bySymbol),
-    (ticker) => ticker.metadata.ticker,
-  );
-  const visible = tickers.slice(0, limit);
-  const quotes = await loadCollectionQuotes(visible, target, ctx.marketData);
+  const watchlist = ctx.config.watchlists.find((entry) => entry.id === target.id);
+  const tickers = members.map(portfolioDisplayTicker).sort(bySymbol);
+  const listed = listedWatchlistRows(watchlist, tickers);
+  const formulas = listed.length - tickers.length;
+  const visible = listed.slice(0, limit);
+  const visibleTickers = visible.flatMap(({ ticker }) => ticker ?? []);
+  const visibleKeys = new Set(visible.map(({ key }) => key));
+  // A leg is quoted once: as a row that is shown, or beside them when it is no row or the limit leaves its row out.
+  const legs = listFormulaLegs(watchlist && {
+    ...watchlist, formulas: Object.fromEntries(Object.entries(watchlistFormulas(watchlist)).filter(([key]) => visibleKeys.has(key))),
+  }, tickers, visibleTickers);
+  const quotes = await loadCollectionQuotes([...visibleTickers, ...legs.extra], target, ctx.marketData, { datesChangeBasis: Object.keys(legs.formulas).length > 0 });
   ctx.signal.throwIfAborted();
-  const shown = visible.map((ticker) => {
+  const valued = new Map((await valueFormulas(legs, quotes, ctx.marketData)).map((entry) => [entry.key, entry] as const));
+  ctx.signal.throwIfAborted();
+  const shown = visible.map(({ key, ticker }) => {
+    if (!ticker) return formulaHoldingRow(valued.get(key)!);
     const quote = quotes.get(ticker.metadata.ticker);
     // As the watchlist pane shows it: the regular session, then any extended print from its close.
     const { headline, extended } = collectionQuoteHeadline(quote);
@@ -802,18 +835,22 @@ async function watchlistHoldings(
       extendedUpdatedAt: extendedTime(extended, quote),
     };
   });
+  const hidden = listed.length - shown.length;
+  const notices = [
+    ...[...valued.values()].flatMap(({ formula, value }) => value.note ? [`${formula.expression}: ${value.note}`] : []),
+    ...hidden > 0 ? [`${hidden} more ${formulas > 0 ? "row" : "ticker"}${hidden === 1 ? "" : "s"} not shown.`] : [],
+  ];
   return {
     freshness: { source: bookSource("Local watchlist", quotes.values(), brokerNameOf(ctx)), datesEachVenue: true },
-    ...watchlistColumns(tickers, extendedSessionsOf(shown.map((row) => row.extendedSession))),
+    ...watchlistColumns(tickers, new Map([...valued.values()].map(({ formula, value }) => [formula.expression, formulaDigits(value)])), extendedSessionsOf(shown.map((row) => "extendedSession" in row ? row.extendedSession : null))),
     rows: shown,
     // Each exported row is dated by its own quote: Hong Kong's close is no observation of New York's.
     rowAsOfKey: "updatedAt",
     metadata: {
       collection: { kind: "watchlist", id: target.id, name: target.name },
       tickers: tickers.length,
-      ...(tickers.length > shown.length
-        ? { notices: [`${tickers.length - shown.length} more ticker${tickers.length - shown.length === 1 ? "" : "s"} not shown.`] }
-        : {}),
+      ...(formulas > 0 ? { formulas } : {}),
+      ...(notices.length > 0 ? { notices } : {}),
     },
   };
 }

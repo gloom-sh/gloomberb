@@ -13,6 +13,8 @@ import { resolveQuoteAgeTimestamp } from "../../../../../market-data/quotes/time
 import { compareSortValues } from "../../../../../utils/sort-values";
 import { isOptionTicker } from "../../../../../portfolio/position-metrics";
 import { portfolioDisplayTicker } from "../../../../../portfolio/display-ticker";
+import { formulaSortValue } from "../../../../../portfolio/formula-rows/cells";
+import { formulaRowOf } from "../../../../../portfolio/formula-rows/row";
 import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import { getSortValue, type ColumnContext } from "../metrics";
 import { objectVersion } from "../../../../../utils/object-version";
@@ -307,7 +309,10 @@ export function sortTickers(
     const value = sortValueCache.get(
       `${ticker.metadata.ticker}:${sortColumn.id}`,
       version,
-      () => getSortValue(sortColumn, ticker, financials, columnContext),
+      () => {
+        const formula = formulaRowOf(financials);
+        return formula ? formulaSortValue(sortColumn, ticker, formula, columnContext) : getSortValue(sortColumn, ticker, financials, columnContext);
+      },
     );
     sortValues.set(ticker.metadata.ticker, value);
     if (value != null && !(typeof value === "number" && !Number.isFinite(value))) valued.add(ticker.metadata.ticker);

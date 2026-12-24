@@ -128,6 +128,21 @@ export interface WatchlistGroup {
   symbols: string[];
 }
 
+/** One listing a watchlist's formula reads, as it resolved when the row was added, so the row never moves to another venue. */
+export interface WatchlistFormulaLeg {
+  symbol: string;
+  /** Empty for a listing with no venue. */
+  exchange: string;
+}
+
+/** A ratio, spread or formula of listings a watchlist holds as its own row (`Watchlist.formulas`): RSP/SPY. */
+export interface WatchlistFormula {
+  /** As the chart composer reads it: `RSP/SPY`, `CL=F - BZ=F`, `(42*HO=F - BZ=F)/EURUSD=X`. */
+  expression: string;
+  /** Its listings, in the order the chart's series come. */
+  legs: WatchlistFormulaLeg[];
+}
+
 export interface Watchlist {
   id: string;
   /** False when a user recreates the starter list under its original name and id. */
@@ -140,4 +155,6 @@ export interface Watchlist {
   groups?: WatchlistGroup[];
   /** The rows' keys in the order the user put them in; a row it does not name shows after them, and a list without one is alphabetical. */
   order?: string[];
+  /** Rows computed from listings, by the key that names each in `groups` too; never a ticker record, which quotes and brokers would read as a listing. */
+  formulas?: Record<string, WatchlistFormula>;
 }

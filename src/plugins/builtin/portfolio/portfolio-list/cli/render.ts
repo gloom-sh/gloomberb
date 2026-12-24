@@ -3,7 +3,7 @@ import { createBaseConverter } from "../../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
 import { commandWord } from "../../../../../utils/shell-word";
 import { withMarketData } from "../../../../../cli/scoped-context";
-import { countCollectionTickers } from "../../../../../cli/helpers";
+import { countCollectionTickers, countWatchlistRows } from "../../../../../cli/helpers";
 import { windowTextRows } from "../../../../../cli/row-window";
 import {
   cliStyles,
@@ -30,7 +30,7 @@ import { dailyFuturesHistory, loadPortfolioFuturesTerms, type PortfolioFuturesSo
 import { loadPurchaseDateCostFx, type CostFxHistoryClient } from "../../../../../portfolio/cost-fx";
 import { apiClient } from "../../../../../api-client";
 import { parseCellInstant, readerColumnZoneLabel, withCellZoneLabel } from "../../../../../utils/utc-time";
-import { bookSource } from "../../../shared/report-freshness";
+import { bookSource, quoteFreshnessFields } from "../../../shared/report-freshness";
 import { resolvePortfolioTotalsCurrency } from "../summary/totals";
 import {
   EXTENDED_SESSION_LABELS,
@@ -78,6 +78,7 @@ import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import { DIVIDEND_READ_DEADLINE_MS, incomeGapNote, loadHoldingDividends, portfolioIncome, projectDrip, showsIncomeColumns, type DripYear, type HoldingDividend } from "../income";
 import {
   type CollectionMatch,
+  type CollectionQuote,
   loadCollectionQuotes,
   listingLabel,
   EXTENDED_TIME_APPENDED_KEYS,
@@ -111,6 +112,9 @@ import {
   holdsFutures,
 } from "./valuation-basis";
 import { valueWatchlistRows, marketCapNotes } from "./watchlist-rows";
+import { formulaChangeCell, formulaExportRow, formulaValueText, listedWatchlistRows, listFormulaLegs, valueFormulas } from "./formula-quotes";
+import { legKey } from "../../../../../portfolio/formula-rows/spec";
+import { lastTradeDate } from "../../../../../tickers/listing-fate";
 
 export function renderCollectionOverview(config: AppConfig, tickers: TickerRecord[]): string {
   const blocks: string[] = [];
@@ -145,14 +149,14 @@ export function renderCollectionOverview(config: AppConfig, tickers: TickerRecor
       ],
       config.watchlists.map((watchlist) => [
         watchlist.name,
-        String(countCollectionTickers(tickers, "watchlists", watchlist.id)),
+        String(countWatchlistRows(tickers, watchlist)),
       ]),
     ));
   }
   // Nothing in any of them: the commands that fill one, as `alerts` names the one that adds an alert.
   const empty = [
     ...config.portfolios.map((portfolio) => countCollectionTickers(tickers, "portfolios", portfolio.id)),
-    ...config.watchlists.map((watchlist) => countCollectionTickers(tickers, "watchlists", watchlist.id)),
+    ...config.watchlists.map((watchlist) => countWatchlistRows(tickers, watchlist)),
   ].every((count) => count === 0);
   const adds = [
     config.portfolios[0] ? collectionAddCommand("portfolio", config.portfolios[0].name) : null,
@@ -292,7 +296,10 @@ async function showCollectionWithMarketData(
   const account = matchedPortfolio ? findCachedPortfolioAccount(config, matchedPortfolio, persistence?.resources) : null;
   const hasCash = !!resolvePortfolioCash(matchedPortfolio, account) || hasTargetWeights(matchedPortfolio);
 
-  if (filtered.length === 0 && !structured && !hasCash) {
+  const legs = listFormulaLegs(watchlist, tickers, filtered);
+  const formulaCount = Object.keys(legs.formulas).length;
+
+  if (filtered.length === 0 && formulaCount === 0 && !structured && !hasCash) {
     console.log(cliStyles.bold(displayName));
     console.log(cliStyles.muted(`No tickers in this ${isPortfolio ? "portfolio" : "watchlist"}. Add some with ${collectionAddCommand(isPortfolio ? "portfolio" : "watchlist", displayName)}.`));
     if (explain) console.log(`\n${renderReportGlossary(EXPLAINED_REPORT, [])}`);
@@ -304,7 +311,8 @@ async function showCollectionWithMarketData(
   const futuresHeld = filtered.filter((ticker) => isFuturesTicker(ticker)
     && ticker.metadata.positions.some((position) => position.portfolio === id && position.shares !== 0));
   // A book says what its day's move is from on either basis, and a list's export in its changeBasis column, so their quotes' previous closes are dated.
-  const quotesRead = loadCollectionQuotes(filtered, collection, dataProvider, { datesChangeBasis: isPortfolio || structured });
+  // A formula's listings are quoted beside the list's own, dated so that sessions apart are told apart.
+  const quotesRead = loadCollectionQuotes([...filtered, ...legs.extra], collection, dataProvider, { datesChangeBasis: isPortfolio || structured || formulaCount > 0 });
   // What each holding pays a year is read beside its quote, under one deadline from here.
   const dividendsRead = matchedPortfolio && !period
     ? loadHoldingDividends(filtered.filter((ticker) => ticker.metadata.positions.some((position) => position.portfolio === id && position.shares !== 0)),
@@ -338,7 +346,8 @@ async function showCollectionWithMarketData(
 
   if (!structured) {
     console.log(cliStyles.bold(displayName + (isPortfolio ? ` (${currency})` : "")));
-    console.log(cliStyles.muted(`${filtered.length} ticker${filtered.length === 1 ? "" : "s"}`));
+    const count = filtered.length + formulaCount;
+    console.log(cliStyles.muted(`${count} ${formulaCount > 0 ? "row" : "ticker"}${count === 1 ? "" : "s"}`));
     const imported = matchedPortfolio ? importedFromText(matchedPortfolio) : null;
     if (imported) console.log(cliStyles.muted(imported));
     if (isPortfolio) console.log(cliStyles.muted(valuationBasisLine(basis, futuresHeld.length > 0, valuation ? marketsStillTrading(valuation) : null)));
@@ -805,17 +814,25 @@ async function showCollectionWithMarketData(
       if (unprojected.length > 0) console.log(cliStyles.muted(`Not projected: ${unprojected.join("; ")}.`));
     }
   } else {
-    // A list with groups runs group by group, as PF shows it, and each row names its group.
-    const sections = sectionWatchlistItems(watchlistGroups(watchlist), filtered, (ticker) => ticker.metadata.ticker);
-    const groupOf = new Map(sections?.flatMap((section) => section.items.map((ticker) => [ticker.metadata.ticker, section.name] as const)));
-    const valued = await valueWatchlistRows({ tickers: sections ? sections.flatMap((section) => section.items) : filtered, quotes, dataProvider, currency, toBase });
-    const watched = sections ? valued.map((entry) => ({ ...entry, row: { ...entry.row, group: groupOf.get(entry.ticker.metadata.ticker) ?? null } })) : valued;
+    // A list with groups runs group by group, as PF shows it, and each row names its group. A formula sits among the tickers.
+    const formulas = new Map((await valueFormulas(legs, quotes, dataProvider)).map((entry) => [entry.key, entry] as const));
+    const items = listedWatchlistRows(watchlist, filtered);
+    const sections = sectionWatchlistItems(watchlistGroups(watchlist), items, (item) => item.key);
+    const groupOf = new Map(sections?.flatMap((section) => section.items.map((item) => [item.key, section.name] as const)));
+    const ordered = sections ? sections.flatMap((section) => section.items) : items;
+    const valued = await valueWatchlistRows({ tickers: ordered.flatMap(({ ticker }) => ticker ?? []), quotes, dataProvider, currency, toBase });
+    const byKey = new Map(valued.map((entry) => [entry.ticker.metadata.ticker, entry]));
+    const watched = ordered.map(({ key }) => byKey.get(key) ?? formulas.get(key)!);
+    const keyOf = (entry: typeof watched[number]) => "ticker" in entry ? entry.ticker.metadata.ticker : entry.key;
     if (structured) {
       // Each row's unit as `quote --csv` and QQ name it: index points, pct for a yield, JPY per USD for a pair.
-      const units = new Map(valued.map((entry) => [entry.row.symbol, quoteExportUnit(entry.ticker.metadata.ticker, entry.quote ?? null)
-        ?? (typeof entry.row.currency === "string" ? entry.row.currency : null)] as const));
+      const units = new Map<unknown, string | null>([
+        ...valued.map((entry) => [entry.row.symbol, quoteExportUnit(entry.ticker.metadata.ticker, entry.quote ?? null)
+          ?? (typeof entry.row.currency === "string" ? entry.row.currency : null)] as const),
+        ...[...formulas.values()].map(({ formula, value }) => [formula.expression, value.series?.statedUnit ?? value.series?.unit ?? null] as const),
+      ]);
       ctx.printResult({
-        data: watched.map((entry) => entry.row),
+        data: watched.map((entry) => ({ ..."ticker" in entry ? entry.row : formulaExportRow(entry), ...sections ? { group: groupOf.get(keyOf(entry)) ?? null } : {} })),
         metadata: { watchlistId: id, watchlistName: displayName, baseCurrency: currency, ...(explain ? { glossary: [] } : {}) },
         freshness,
       }, { exportAppendedKeys: EXTENDED_TIME_APPENDED_KEYS, exportIdentity: bookRowIdentity("quoteAsOf", (row) => units.get(row.symbol)) });
@@ -823,13 +840,32 @@ async function showCollectionWithMarketData(
     }
     // `--limit` and `--tail` keep rows of the table as every list keeps them, and the line under it says of how many.
     const window = windowTextRows(watched, ctx.cliOptions ?? {});
-    const shown = window.rows;
-    const shownQuotes = shown.map(({ quote }) => quote);
+    const shown = window.rows.flatMap((entry) => "ticker" in entry ? [entry] : []);
+    const shownFormulas = window.rows.flatMap((entry) => "ticker" in entry ? [] : [entry]);
+    // A leg off the list is read for its formula all the same, so its quote dates and sources the report too.
+    const shownQuotes = [...shown.map(({ quote }) => quote), ...shownFormulas.flatMap(({ formula }) => formula.legs.map((leg) => quotes.get(legs.records.get(legKey(leg))?.metadata.ticker ?? "")))];
     freshness = quotesFreshness(shownQuotes, { source: bookSource(holdings, shownQuotes, dataProvider.sourceNameOf), datesEachVenue: true });
     const extendedSessions = extendedSessionsOf(shown.map(({ extended }) => extended?.session));
     // Funding is the one column a list earns by holding perpetual markets; any other list's table is unchanged.
     const showFunding = shown.some(({ funding }) => funding !== undefined);
-    const rows = shown.map(({ ticker, quote, headline, extended, venue, marketCap, funding, stale: rowStale, lastTrade }) => {
+    const updatedCell = (quote: CollectionQuote | null | undefined, stale: boolean, lastTrade: string | null) => {
+      const staleText = quote?.delisting ? delistingLabel(quote.delisting) : lastTrade ? `STALE ${lastTrade}` : "STALE";
+      const clock = formatQuoteObservationClock(quote ? quoteHeadlineTime(quote) : null);
+      return stale ? cliStyles.warning(clock && !quote?.delisting ? `STALE · ${clock}` : staleText)
+        : formatQuoteSessionAsOf(quote) ?? (clock || "—");
+    };
+    const rows = window.rows.map((entry) => {
+      if (!("ticker" in entry)) {
+        const { key, formula, value } = entry;
+        const live = (text: string) => value.apart ? cliStyles.muted(text) : colorBySign(text, value.change);
+        return [
+          ...sections ? [groupOf.get(key) ?? UNGROUPED_LABEL] : [],
+          formula.expression, "", live(formulaValueText(value)), live(formulaChangeCell(value)),
+          updatedCell(value.dated, quoteFreshnessFields(value.dated).stale === true, value.dated ? lastTradeDate(value.dated) : null),
+          ...extendedSessions.map(() => ""), ...showFunding ? [""] : [], "",
+        ];
+      }
+      const { ticker, quote, headline, extended, venue, marketCap, funding, stale: rowStale, lastTrade } = entry;
       const priceText = quote && headline
         ? colorBySign(formatListPrice(headline.price, quote, ticker), headline.change)
         : "—";
@@ -838,17 +874,13 @@ async function showCollectionWithMarketData(
       const yieldMove = isYieldIndexSymbol(ticker.metadata.ticker) && headline?.change != null && Number.isFinite(headline.change);
       const changeText = quote?.delisting ? "—" : !headline ? "—"
         : colorBySign(yieldMove ? formatBasisPoints(headline.change!, 1) : formatPercentRaw(headline.changePercent), headline.change);
-      const staleText = quote?.delisting ? delistingLabel(quote.delisting) : lastTrade ? `STALE ${lastTrade}` : "STALE";
-      const clock = formatQuoteObservationClock(quote ? quoteHeadlineTime(quote) : null);
-      const updated = rowStale ? cliStyles.warning(clock && !quote?.delisting ? `STALE · ${clock}` : staleText)
-        : formatQuoteSessionAsOf(quote) ?? (clock || "—");
       return [
         ...sections ? [groupOf.get(ticker.metadata.ticker) ?? UNGROUPED_LABEL] : [],
         listingLabel(ticker),
         venue ?? "—",
         priceText,
         changeText,
-        updated,
+        updatedCell(quote, rowStale, lastTrade),
         ...extendedCells(extendedSessions, extended, quote, ticker),
         ...showFunding ? [funding == null ? "—" : colorBySign(formatPerpetualRate(funding, 4), funding)] : [],
         marketCap == null ? "—" : `${formatCompact(marketCap, { locale: getLanguage() })} ${currency}`,
@@ -872,7 +904,7 @@ async function showCollectionWithMarketData(
       rows,
     ));
     if (window.note) console.log(cliStyles.muted(window.note));
-    const notes = marketCapNotes(shown);
+    const notes = [...shownFormulas.flatMap(({ formula, value }) => value.note ? [`${formula.expression}: ${value.note}`] : []), ...marketCapNotes(shown)];
     if (notes.length > 0) console.log(["", ...notes.map((note) => cliStyles.muted(note))].join("\n"));
   }
   if (freshness) console.log(`\n${cliFreshnessFooter(freshness)}`);

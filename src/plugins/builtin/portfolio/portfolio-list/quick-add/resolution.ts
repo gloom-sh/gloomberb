@@ -20,6 +20,9 @@ import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../
 import { isProviderBusy } from "../../../../../sources/provider-errors";
 import { addSymbolList, readPastedList, type PastedListRead } from "../../../../../components/command-bar/commands/collection-list";
 import type { SymbolRow } from "../../../../../cli/symbol-rows";
+import { resolveFormulaAdd, type FoundFormula } from "../../../../../portfolio/formula-rows/add";
+import { formulaRefusal, watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import type { AppConfig } from "../../../../../types/config";
 import { quotedListingName } from "../../../../../tickers/listing-name";
 import {
   describeFormerIssuer,
@@ -68,6 +71,8 @@ export type QuickAddValidation =
   | { status: "choose"; query: string; listings?: readonly QuickAddListing[] }
   | { status: "missing"; query: string; message: string }
   | { status: "error"; query: string; message: string }
+  /** A ratio or a spread (RSP/SPY), and whether the list already has it. */
+  | { status: "formula"; query: string; found: FoundFormula; listed: boolean }
   /**
    * A pasted list (`usd/jpy, EUR/JPY, gbp-chf`, a sheet's column of 300 codes), every entry of it read and
    * decided as `watchlist add` decides it (`checkQuickAddList`): `rows` say what Enter adds and what it leaves out.
@@ -320,6 +325,21 @@ export async function resolveQuickAddValidation({
   }
 }
 
+/** A ratio or a spread typed into the row, as `watchlist add` takes it, or why it is refused; null when the text is a symbol's or a company's. */
+export async function checkQuickAddFormula({ text, collection, config, ...lookup }: {
+  text: string;
+  collection: { kind: QuickAddCollectionKind; id: string };
+  config: AppConfig;
+} & Parameters<typeof resolveFormulaAdd>[1]): Promise<QuickAddValidation | null> {
+  const query = normalizeQuickAddQuery(text);
+  const found = await resolveFormulaAdd(foldTypedText(text), lookup);
+  if (!found) return null;
+  if (found.kind === "refused") return { status: "error", query, message: found.message };
+  const refusal = formulaRefusal(config, collection)?.(found.formula.expression);
+  if (refusal) return { status: "error", query, message: refusal };
+  return { status: "formula", query, found, listed: !!watchlistFormulas(config.watchlists.find((entry) => entry.id === collection.id))[found.key] };
+}
+
 /**
  * A pasted list read as `watchlist add` reads it and each symbol decided as it would add it
  * (`addSymbolList`, a dry run): its lines and cells, any length, a sheet's noise named as no symbol rather than refusing the list, and a symbol whose company moved or whose line stopped trading left for a choice.
@@ -331,11 +351,13 @@ export async function checkQuickAddList({
   dataProvider,
   tickerRepository,
   getTickers,
+  config,
   onProgress,
 }: {
   value: string;
   collectionId: string;
   collectionKind: QuickAddCollectionKind;
+  config: AppConfig;
   dataProvider: DataProvider;
   tickerRepository: Parameters<typeof addSymbolList>[0]["tickerRepository"];
   getTickers: () => ReadonlyMap<string, TickerRecord>;
@@ -344,7 +366,7 @@ export async function checkQuickAddList({
   const list = await readPastedList(foldTypedText(value), dataProvider);
   if (list.symbols.length === 1 && list.notes.length === 0) return { entry: list.symbols[0]! };
   const { rows } = await addSymbolList({
-    list, collection: { kind: collectionKind, id: collectionId }, dataProvider, tickerRepository, getTickers, onProgress, dryRun: true,
+    list, collection: { kind: collectionKind, id: collectionId }, config, dataProvider, tickerRepository, getTickers, onProgress, dryRun: true,
   });
   return { list, rows };
 }

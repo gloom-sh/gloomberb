@@ -66,6 +66,7 @@ Layouts save as you go. Drag a pane by its title, or drag an edge to resize.
 |---|---|
 | Watch a ticker | `AW NVDA`, or press `a` in a watchlist and paste a list |
 | Name one listing | Add its exchange: `7203:JPX`, `0700:HKEX` |
+| Watch a ratio or a spread | `AW RSP/SPY`, or `AW CL=F - BZ=F` with a space on both sides of the minus |
 | Put rows in your own order | Drag them, or `Shift+K` and `Shift+J` |
 | Add a holding | `AP NVDA` |
 | Import holdings | In `PF`, pane menu, **Import Positions…** (a broker's CSV or Excel file) |

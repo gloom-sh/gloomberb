@@ -2,7 +2,7 @@ import { saveConfig } from "../../../../../data/config/store";
 import { exitLeavingReadsBehind } from "../../../../../cli/result";
 import { withConfigData } from "../../../../../cli/scoped-context";
 import { withCollectionConfigData, withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
-import { countCollectionTickers, findWatchlist } from "../../../../../cli/helpers";
+import { countWatchlistRows, findWatchlist } from "../../../../../cli/helpers";
 import { windowTextRows } from "../../../../../cli/row-window";
 import { takeFlag, takeFlagOption, takeOption } from "../../../../../cli/commands/command-utils";
 import { EXCHANGE_OPTION, loadSavedListingOf, requireSavedListing, savedListingCandidates, savedListingName } from "../../../../../cli/listing-arg";
@@ -34,7 +34,10 @@ import { placeWatchlistRows, setWatchlistOrder, withJoinedWatchlistRows, type Wa
 import { collectionAddCommand, showCollection } from "./render";
 import { listingFields, misplacedSymbolList, refuseDryRun, takeCollectionName } from "./shared";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
-import { readNameEntries } from "../../../../../cli/name-entries";
+import { readNameEntryGroups } from "../../../../../cli/name-entries";
+import { formulaAdder, keepingFormulas } from "../../../../../portfolio/formula-rows/add";
+import { addWatchlistFormulas, formulaRefusal, removeWatchlistFormulas, watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import { addOneFormula, FORMULA_HELP, formulaRemover, removeOneFormula, requireFormulaKey, typedFormula } from "./watchlist-formulas";
 import { CLI_COMMAND_GROUPS } from "../../../../../cli/help";
 import { errorMessage } from "../../../../../utils/errors";
 
@@ -193,7 +196,13 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
     const group = requireGroupName(watchlist, rawGroup, ADD_USAGE, ctx);
     // Reading the names and looking the symbols up share their answers, so nothing is asked twice.
     const lookups = await listAddLookups(market.dataProvider, { onWait: allowanceNotice(ctx) });
-    const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, (entries) => readNameEntries(entries, lookups));
+    const formula = file == null ? typedFormula(rest) : null;
+    const addedFormula = formula ? await addOneFormula(ctx, market, lookups, watchlist, formula, exchange) : null;
+    if (addedFormula) {
+      await placeAdded(ctx, { ...market, config: addedFormula.config }, watchlist, [addedFormula.key], group);
+      return lookupsStillWaiting(lookups);
+    }
+    const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, keepingFormulas((entries) => readNameEntryGroups(entries, lookups)));
     if (list.single) {
       await addTickerToWatchlistCommand(watchlist, list.single, list.notes, exchange, ctx, market, group);
       return lookupsStillWaiting(lookups);
@@ -202,8 +211,11 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
     const dryRun = ctx.cliOptions.dryRun;
     // The rows added, or found already in the list, which `--group` puts in its group.
     const added: string[] = [];
+    const formulas = formulaAdder({ store: market.store, dataProvider: lookups, exchange }, watchlistFormulas(watchlist),
+      formulaRefusal(market.config, { kind: "watchlist", id: watchlist.id }));
     const rows = await addSymbols({
       symbols: list.symbols,
+      other: formulas.add,
       exchange,
       store: market.store,
       dataProvider: lookups,
@@ -219,8 +231,15 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
       },
       member: (ticker) => ticker.metadata.watchlists.includes(watchlist.id),
     });
+    let { config } = market;
+    if (Object.keys(formulas.rows).length > 0 && !dryRun) {
+      // In a list the user put in order the tickers join its end as typed, then the formulas.
+      const tickers = await market.store.loadAllTickers();
+      config = addWatchlistFormulas(withJoinedWatchlistRows(config, watchlist.id, tickers, added), watchlist.id, formulas.rows, tickers);
+      await saveConfig(config);
+    }
     printSymbolRows(ctx, rows, { verb: "add", collection: { kind: "watchlist", name: watchlist.name }, repeated: list.repeated, notes: list.notes, retry, dryRun });
-    await placeAdded(ctx, market, watchlist, added, group);
+    await placeAdded(ctx, { ...market, config }, watchlist, [...added, ...formulas.keys], group);
     return lookupsStillWaiting(lookups);
   });
 }
@@ -237,6 +256,11 @@ async function requireListedKeys(
   const keys: string[] = [];
   const missing: string[] = [];
   for (const input of symbols) {
+    const formula = requireFormulaKey(ctx, watchlist, input, usage);
+    if (formula) {
+      keys.push(formula);
+      continue;
+    }
     let listings;
     try {
       listings = savedListingCandidates(input, exchange, { ownExchangeWins: true });
@@ -249,6 +273,15 @@ async function requireListedKeys(
   }
   if (missing.length > 0) ctx.fail(`Not in "${watchlist.name}": ${missing.join(", ")}.`, usage);
   return keys;
+}
+
+/** The rows the arguments after a list's name are, one formula or any number of symbols and formulas (`requireListedKeys`). */
+async function requireTypedKeys(
+  args: string[], exchange: string | undefined, store: ConfigContext["store"], watchlist: Watchlist, usage: string, ctx: CliCommandContext,
+): Promise<string[]> {
+  const formula = typedFormula(args);
+  const symbols = formula ? [formula] : (await requireSymbolList(ctx, args, undefined, usage, keepingFormulas())).symbols;
+  return requireListedKeys(symbols, exchange, store, watchlist, usage, ctx);
 }
 
 /**
@@ -274,8 +307,7 @@ async function groupWatchlistSymbols(
       if (!named) ctx.fail(usage);
       keys = [...named.symbols];
     } else {
-      const list = await requireSymbolList(ctx, rest, undefined, usage);
-      keys = await requireListedKeys(list.symbols, exchange, store, watchlist, usage, ctx);
+      keys = await requireTypedKeys(rest, exchange, store, watchlist, usage, ctx);
     }
     const result = setWatchlistGroup(config, watchlist.id, keys, action === "move" ? group : null);
     if (result.moved.length > 0) await saveConfig(result.config);
@@ -307,8 +339,7 @@ async function orderWatchlistSymbols(
     const { watchlist, rest } = requireWatchlistArgs(config, args, undefined, "move", MOVE_USAGE, ctx);
     if (!watchlistTakesGroups(watchlist)) ctx.fail(`"${watchlist.name}" is a team watchlist; only your own watchlists can be put in order.`);
     if (rest.length === 0 || (typeof to === "object" && !to.symbol.trim())) ctx.fail(MOVE_USAGE);
-    const list = await requireSymbolList(ctx, rest, undefined, MOVE_USAGE);
-    const keys = await requireListedKeys(list.symbols, exchange, store, watchlist, MOVE_USAGE, ctx);
+    const keys = await requireTypedKeys(rest, exchange, store, watchlist, MOVE_USAGE, ctx);
     let place: WatchlistRowPlace;
     let where: string;
     if (typeof to === "object") {
@@ -378,14 +409,18 @@ async function removeTickerFromWatchlist(
 async function removeFromWatchlistCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
   await withCollectionConfigData(ctx, async (context) => {
     const { watchlist, rest } = requireWatchlistArgs(context.config, args, file, "remove", REMOVE_USAGE, ctx);
-    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE);
+    const formula = file == null ? typedFormula(rest) ?? (rest.length === 1 ? rest[0]! : null) : null;
+    if (formula && await removeOneFormula(ctx, context, watchlist, formula)) return;
+    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE, keepingFormulas());
     if (list.single) {
       await removeTickerFromWatchlist(watchlist, list.single, list.notes, exchange, ctx, context);
       return;
     }
     const removed: string[] = [];
+    const formulas: string[] = [];
     const rows = await removeSymbols({
       symbols: list.symbols,
+      other: formulaRemover(watchlist, formulas),
       exchange,
       store: context.store,
       holds: (ticker) => ticker.metadata.watchlists.includes(watchlist.id),
@@ -395,7 +430,9 @@ async function removeFromWatchlistCommand(args: string[], file: string | undefin
         return result;
       },
     });
-    await withoutPlaces(context.config, watchlist, removed);
+    const config = removeWatchlistFormulas(context.config, watchlist.id, formulas);
+    if (config !== context.config) await saveConfig(config);
+    await withoutPlaces(config, watchlist, removed);
     printSymbolRows(ctx, rows, { verb: "remove", collection: { kind: "watchlist", name: watchlist.name }, repeated: list.repeated, notes: list.notes });
   });
 }
@@ -406,7 +443,7 @@ async function listWatchlists(ctx: CliCommandContext) {
     const rows = config.watchlists.map((watchlist) => ({
       id: watchlist.id,
       name: watchlist.name,
-      tickerCount: countCollectionTickers(tickers, "watchlists", watchlist.id),
+      tickerCount: countWatchlistRows(tickers, watchlist),
     }));
 
     if (ctx.cliOptions.format !== "text") {
@@ -450,7 +487,7 @@ async function listWatchlists(ctx: CliCommandContext) {
 export const watchlistCliCommand: CliCommandDef = {
   name: "watchlist",
   aliases: ["watchlists"],
-  description: "Show watchlist quotes, add or remove symbols, group them and put them in order",
+  description: "Show watchlist quotes, add or remove symbols, ratios and spreads, group them and put them in order",
   help: {
     group: CLI_COMMAND_GROUPS.portfolios,
     usage: [
@@ -474,6 +511,8 @@ export const watchlistCliCommand: CliCommandDef = {
       "watchlist add Growth SAN:EPA",
       "watchlist add Energy hyperliquid:xyz:BRENTOIL",
       "watchlist add Growth NVDA AMD,AVGO",
+      "watchlist add Growth RSP/SPY",
+      "watchlist add Energy \"CL=F - BZ=F\"",
       "watchlist add Growth --file holdings.csv",
       "watchlist add Growth --file holdings.csv --dry-run",
       "watchlist show Growth --csv",
@@ -483,7 +522,7 @@ export const watchlistCliCommand: CliCommandDef = {
       "watchlist move Growth NVDA --first",
       "watchlist move Growth AMD --after NVDA",
     ],
-    sections: [SYMBOL_LIST_HELP, GROUPS_HELP, ORDER_HELP],
+    sections: [SYMBOL_LIST_HELP, FORMULA_HELP, GROUPS_HELP, ORDER_HELP],
   },
   execute: async (rawArgs, ctx) => {
     const args = [...rawArgs];

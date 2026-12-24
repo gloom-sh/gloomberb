@@ -3,6 +3,8 @@ import type { CliCommandContext } from "../../../../../types/plugin";
 import { parseListingArg } from "../../../../../cli/listing-arg";
 import { findPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import { CASH_SYMBOL } from "../../../../../portfolio/allocation";
+import { readFormula } from "../../../../../portfolio/formula-rows/spec";
+import { portfolioRefusal } from "../../../../../portfolio/watchlist-formulas";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { readCurrencyAmount, readTypedNumber, TYPED_AMOUNT_FORMAT } from "../../../../../utils/decimal-comma";
 import { isProviderBusy } from "../../../../../sources/provider-errors";
@@ -124,10 +126,14 @@ export function isCashArgument(symbol: string, exchange?: string): boolean {
 }
 
 /**
- * Bare `CASH` would resolve to a company that trades under that symbol and
- * value the cash as its shares. Cash has its own line.
+ * What a portfolio cannot hold as a ticker. Bare `CASH` would resolve to a company that trades under that symbol and value
+ * the cash as its shares: cash has its own line. A ratio or a spread (`RSP/SPY`) is no holding at all.
  */
-export function rejectCashSymbol(symbol: string, exchange: string | undefined, portfolioName: string): void {
+export function rejectUnheldSymbol(symbol: string, exchange: string | undefined, portfolioName: string): void {
+  const reading = readFormula(symbol);
+  if (reading && !(reading.kind === "formula" && reading.formula.listingFirst)) {
+    throw new PortfolioCliError(portfolioRefusal(reading.kind === "formula" ? reading.formula.expression : symbol.trim()));
+  }
   if (!isCashArgument(symbol, exchange)) return;
   throw new PortfolioCliError(
     "CASH is the portfolio's cash line, not a ticker.",

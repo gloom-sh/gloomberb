@@ -1,12 +1,12 @@
 import { t, tf } from "../../../i18n";
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
-import type { TickerRecord } from "../../../types/ticker";
+import type { TickerRecord, WatchlistFormula } from "../../../types/ticker";
 import { splitSymbolArgs, splitSymbolWords, symbolInputKey, uniqueSymbols } from "../../../cli/symbol-args";
 import { notASymbolError, protectFigureCommas, restoreFigureCommas } from "../../../cli/symbol-cells";
 import { readSymbolList } from "../../../cli/symbol-list";
 import { endsInLegalForm, isLegalForm, readTerminalListingCode } from "../../../tickers/terminal-codes";
-import { readNameEntries } from "../../../cli/name-entries";
+import { readNameEntryGroups } from "../../../cli/name-entries";
 import {
   addSymbols,
   NO_MATCH,
@@ -16,6 +16,10 @@ import {
   type SymbolRow,
 } from "../../../cli/symbol-rows";
 import type { DataProvider } from "../../../types/data-provider";
+import type { AppConfig } from "../../../types/config";
+import { formulaAdder, keepingFormulas } from "../../../portfolio/formula-rows/add";
+import { addWatchlistFormulas, formulaRefusal, watchlistFormulas } from "../../../portfolio/watchlist-formulas";
+import { applyConfig } from "../../../state/app/apply-config";
 import { AmbiguousContractError, AmbiguousTickerError } from "../../../tickers/search";
 import {
   getCollectionTargetOptions,
@@ -278,7 +282,7 @@ export interface PastedListRead {
  * a symbol (`ED 2.582,52`) is left out and named.
  */
 export function readPastedList(rawInput: string, dataProvider: DataProvider): Promise<PastedListRead> {
-  return readSymbolList({ args: [rawInput], stdinPiped: false, readEntries: (entries) => readNameEntries(entries, dataProvider) });
+  return readSymbolList({ args: [rawInput], stdinPiped: false, readEntries: keepingFormulas((entries) => readNameEntryGroups(entries, dataProvider)) });
 }
 
 /**
@@ -298,11 +302,13 @@ export function withSavedTickers(tickers: ReadonlyMap<string, TickerRecord>, sav
  * symbol several listings carry is left out and named, for the single add to ask which. With `dryRun`, nothing is
  * saved: the rows say what the add would do. `onSaved` gets each record written, as written, once the add ends,
  * however it ends, for the caller to put into the app's state in one update (`withSavedTickers`): an add that fails
- * partway has still saved the records before it.
+ * partway has still saved the records before it. With them come the ratios and spreads found, which are the caller's to
+ * save in the watchlist (`addWatchlistFormulas`); they are part of the config, not records.
  */
 export async function addSymbolList({
   list,
   collection,
+  config,
   dataProvider,
   tickerRepository,
   getTickers,
@@ -313,13 +319,14 @@ export async function addSymbolList({
 }: {
   list: PastedListRead;
   collection: { kind: CollectionKind; id: string };
+  config: AppConfig;
   dataProvider: DataProvider;
   tickerRepository: Pick<SharedWorkflowDeps["tickerRepository"], "loadTicker" | "loadAllTickers" | "saveTicker">;
   /** The records the app holds now, for a holding's alias to resolve to the holding's own record. */
   getTickers: () => ReadonlyMap<string, TickerRecord>;
   onRetry?: (count: number, waitMs: number) => void;
   onProgress?: (looked: number, total: number) => void;
-  onSaved?: (saved: readonly TickerRecord[]) => void;
+  onSaved?: (saved: readonly TickerRecord[], formulas: Readonly<Record<string, WatchlistFormula>>) => void;
   dryRun?: boolean;
 }): Promise<{ rows: SymbolRow[] }> {
   const { kind, id } = collection;
@@ -333,9 +340,12 @@ export async function addSymbolList({
       saved.push(ticker);
     },
   };
+  const formulas = formulaAdder({ store: tickerRepository, dataProvider },
+    watchlistFormulas(config.watchlists.find((entry) => entry.id === id)), formulaRefusal(config, collection));
   try {
     const rows = await addSymbols({
       symbols: list.symbols,
+      other: formulas.add,
       exchange: undefined,
       store,
       dataProvider,
@@ -350,7 +360,7 @@ export async function addSymbolList({
     });
     return { rows };
   } finally {
-    if (saved.length > 0) onSaved?.(saved);
+    if (saved.length > 0 || Object.keys(formulas.rows).length > 0) onSaved?.(saved, formulas.rows);
   }
 }
 
@@ -442,6 +452,7 @@ export async function addPastedListToWatchlist(options: {
   const { rows } = await addSymbolList({
     list: read,
     collection: { kind: "watchlist", id: targetId },
+    config: state.config,
     dataProvider: deps.dataProvider,
     tickerRepository: deps.tickerRepository,
     getTickers: () => deps.getState().tickers,
@@ -449,12 +460,14 @@ export async function addPastedListToWatchlist(options: {
       `Gloom Cloud refused some requests; looking ${count} symbol${count === 1 ? "" : "s"} up again in ${Math.round(waitMs / 1000)} s.`,
       { type: "info" },
     ),
-    onSaved: (saved) => {
+    onSaved: (saved, formulas) => {
       deps.dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(deps.getState().tickers, saved) });
       for (const ticker of saved) {
         const previous = before.get(ticker.metadata.ticker);
         if (!previous) deps.pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
       }
+      const current = deps.getState();
+      applyConfig(current, deps.dispatch, addWatchlistFormulas(current.config, targetId, formulas, current.tickers.values()));
     },
   });
 

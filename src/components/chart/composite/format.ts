@@ -54,7 +54,7 @@ function compactNumber(value: number, locale: string | null | undefined = getLan
   return formatCompact(value, { fixedDecimals: false, locale });
 }
 
-function unitCurrencyCode(unit: string): string | null {
+export function unitCurrencyCode(unit: string): string | null {
   const currency = unit.trim().toUpperCase().split(/[\s/]/)[0] ?? "";
   return CURRENCY_CODES.has(currency) ? currency : null;
 }

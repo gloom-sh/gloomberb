@@ -18,12 +18,13 @@ import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
-import { createBlankLayout, createDefaultConfig, createPaneInstance, type DockLayoutNode, type LayoutConfig } from "../types/config";
+import { createBlankLayout, createDefaultConfig, createPaneInstance, type AppConfig, type DockLayoutNode, type LayoutConfig } from "../types/config";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import {
   __syncContributorInternalsForTests,
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
+  watchlistFormulasSyncContributor,
   watchlistOrdersSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
@@ -39,9 +40,11 @@ import type { EventAlertRule } from "../plugins/builtin/app/alerts/events";
 import { AppPersistence } from "../data/app-persistence";
 import { createTempDbPath, removeTempDbFiles } from "../test-support/temp-db";
 import { lotFingerprint, mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
+import { addWatchlistFormulas, removeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { setWatchlistOrder } from "../portfolio/watchlist-order";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { baselineNativeLotsFromPayload, collectionsBaselineDigest } from "./ticker-merge";
+import type { collectWatchlistFormulas } from "./sanitize";
 import { sanitizeTickerMetadata } from "./ticker-payload";
 import { defaultWatchlistTickers } from "../tickers/starter-symbols";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
@@ -1775,10 +1778,10 @@ function legacyConfigContributor(): SyncContributor {
   };
 }
 
-/** v0.21.7's `core.config`: it neither reads nor sends the rows' order of a watchlist. */
-function contributorWithoutOrders(): SyncContributor {
+/** v0.21.7's `core.config`: it neither reads nor sends the rows' order of a watchlist, or its formula rows. */
+function contributorWithoutRows(): SyncContributor {
   const without = (payload: unknown) => {
-    const { watchlistOrders: _orders, ...rest } = payload as Record<string, unknown>;
+    const { watchlistOrders: _orders, watchlistFormulas: _formulas, ...rest } = payload as Record<string, unknown>;
     return rest;
   };
   return {
@@ -1798,7 +1801,7 @@ test("a watchlist's row order outlives an older app's pushes, a reset reaches a 
   };
   const [desk, laptop, old] = [device("desk"), device("laptop"), device("old")];
   for (const current of [desk, laptop]) current.moreContributors = [watchlistOrdersSyncContributor];
-  old.contributor = contributorWithoutOrders();
+  old.contributor = contributorWithoutRows();
   for (const entry of [desk, laptop, old]) entry.restart();
   const listId = desk.state.config.watchlists[0]!.id;
   const add = (entry: Device, symbol: string) => entry.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { watchlists: [listId] }) });
@@ -1848,6 +1851,97 @@ test("a watchlist's row order outlives an older app's pushes, a reset reaches a 
   } finally {
     for (const persistence of stores) persistence.close();
   }
+});
+
+test("a watchlist's ratios outlive an older app's pushes without being pushed back and forth, and one removed stays removed", async () => {
+  const cloud = createSharedCloud();
+  const [desk, laptop, old] = [createDevice(cloud, "desk"), createDevice(cloud, "laptop"), createDevice(cloud, "old")];
+  for (const current of [desk, laptop]) current.moreContributors = [watchlistOrdersSyncContributor, watchlistFormulasSyncContributor];
+  old.contributor = contributorWithoutRows();
+  for (const entry of [desk, laptop, old]) entry.restart();
+  const listId = desk.state.config.watchlists[0]!.id;
+  const ratio = (over: string) => ({ [`${over}:ARCA/SPY:ARCA`]: { expression: `${over}/SPY`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: "SPY", exchange: "ARCA" }] } });
+  const edit = (entry: Device, change: (config: AppConfig) => AppConfig) => entry.dispatch({ type: "SET_CONFIG", config: change(entry.state.config) });
+  const add = (entry: Device, over: string) => edit(entry, (config) => addWatchlistFormulas(config, listId, ratio(over), []));
+  const rename = (entry: Device, name: string) => edit(entry, (config) => ({ ...config, watchlists: config.watchlists.map((list) => ({ ...list, name })) }));
+  const seen = (entry: Device) => { const { name, formulas, order } = entry.state.config.watchlists[0]!; return { name, formulas, order }; };
+  const poll = async (...devices: Device[]) => { for (const entry of devices) await entry.sync("poll"); };
+
+  add(desk, "RSP");
+  await poll(desk, old, laptop, desk);
+  const settled = cloud.revision();
+  // The older app takes the row for no edit of its own to push back, however often it pulls.
+  await poll(old, laptop, desk, old, laptop, desk);
+  expect(cloud.revision()).toBe(settled);
+  expect(seen(laptop).formulas).toEqual(ratio("RSP"));
+  expect(seen(old).formulas).toBeUndefined();
+
+  // The older app writes its copy over the settings while each of the others adds a row of its own.
+  rename(old, "Breadth");
+  add(desk, "IWM");
+  add(laptop, "MDY");
+  await poll(old, desk, laptop, desk, laptop);
+  const all = { name: "Breadth", formulas: { ...ratio("RSP"), ...ratio("IWM"), ...ratio("MDY") }, order: undefined };
+  expect([seen(desk), seen(laptop)]).toEqual([all, all]);
+
+  // Removed here from a list put in order, then written over by the older app, while the laptop is away.
+  edit(desk, (config) => setWatchlistOrder(config, listId, ["MDY:ARCA/SPY:ARCA", "RSP:ARCA/SPY:ARCA", "IWM:ARCA/SPY:ARCA"]));
+  edit(desk, (config) => removeWatchlistFormulas(config, listId, ["RSP:ARCA/SPY:ARCA"]));
+  await poll(desk, old);
+  rename(old, "Size");
+  await poll(old, laptop, desk);
+  const left = { name: "Size", formulas: { ...ratio("IWM"), ...ratio("MDY") }, order: ["MDY:ARCA/SPY:ARCA", "IWM:ARCA/SPY:ARCA"] };
+  expect([seen(desk), seen(laptop)]).toEqual([left, left]);
+});
+
+test("devices that hold a watchlist's ratios in different orders send the same list, so their polls settle", async () => {
+  const cloud = createSharedCloud();
+  const [desk, laptop] = [createDevice(cloud, "desk"), createDevice(cloud, "laptop")];
+  for (const current of [desk, laptop]) {
+    current.moreContributors = [watchlistOrdersSyncContributor, watchlistFormulasSyncContributor];
+    current.restart();
+  }
+  const listId = desk.state.config.watchlists[0]!.id;
+  const keyOf = (over: string) => `${over}:ARCA/SPY:ARCA`;
+  const edit = (entry: Device, change: (config: AppConfig) => AppConfig) => entry.dispatch({ type: "SET_CONFIG", config: change(entry.state.config) });
+  const add = (entry: Device, over: string) => edit(entry, (config) => addWatchlistFormulas(config, listId, {
+    [keyOf(over)]: { expression: `${over}/SPY`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: "SPY", exchange: "ARCA" }] },
+  }, []));
+  const held = (entry: Device) => Object.keys(entry.state.config.watchlists[0]!.formulas ?? {});
+  const poll = async (...devices: Device[]) => { for (const entry of devices) await entry.sync("poll"); };
+  /** The revisions three rounds of polls leave behind: one that keeps growing is two devices answering each other. */
+  const revisions = async () => {
+    const seen: number[] = [];
+    for (let round = 0; round < 3; round++) {
+      await poll(desk, laptop);
+      seen.push(cloud.revision());
+    }
+    return seen;
+  };
+
+  // Both add the same two rows before either has synced, each in its own order.
+  for (const over of ["RSP", "IWM"]) add(desk, over);
+  for (const over of ["IWM", "RSP"]) add(laptop, over);
+  await poll(desk, laptop);
+  expect([held(desk), held(laptop)]).toEqual([[keyOf("IWM"), keyOf("RSP")], [keyOf("RSP"), keyOf("IWM")]]);
+  let settled = cloud.revision();
+  expect(await revisions()).toEqual([settled, settled, settled]);
+
+  // One removes a row and adds it back, which puts it first here, while the other is closed.
+  edit(desk, (config) => removeWatchlistFormulas(config, listId, [keyOf("RSP")]));
+  await poll(desk);
+  add(desk, "RSP");
+  await poll(desk, laptop);
+  settled = cloud.revision();
+  expect(await revisions()).toEqual([settled, settled, settled]);
+
+  // A copy written in the order of the device that sent it is put right by one push.
+  cloud.updateConfig((config) => {
+    const { watchlistFormulas } = config as unknown as { watchlistFormulas: ReturnType<typeof collectWatchlistFormulas> };
+    return { ...config, watchlistFormulas: watchlistFormulas.map(({ id, formulas }) => ({ id, formulas: formulas.toReversed() })) };
+  });
+  settled = cloud.revision() + 1;
+  expect(await revisions()).toEqual([settled, settled, settled]);
 });
 
 test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alternating polls settle", async () => {

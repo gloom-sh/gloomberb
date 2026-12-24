@@ -36,10 +36,11 @@ export function setWatchlistOrder(config: AppConfig, watchlistId: string, order:
   };
 }
 
-const membersOf = (tickers: Iterable<TickerRecord>, watchlistId: string) => [...tickers]
-  .filter((ticker) => ticker.metadata.watchlists.includes(watchlistId))
-  .map((ticker) => ticker.metadata.ticker)
-  .sort((left, right) => left.localeCompare(right));
+/** The keys of the list's rows, its tickers' and its formulas', as one without an order shows them. */
+const membersOf = (tickers: Iterable<TickerRecord>, { id, formulas }: Watchlist) => [
+  ...[...tickers].filter((ticker) => ticker.metadata.watchlists.includes(id)).map((ticker) => ticker.metadata.ticker),
+  ...Object.keys(formulas ?? {}),
+].sort((left, right) => left.localeCompare(right));
 
 /** Where rows go: beside another row of the list, or to one of its ends. */
 export type WatchlistRowPlace = { anchor: string; side: "before" | "after" } | "first" | "last";
@@ -53,7 +54,7 @@ export function placeWatchlistRows(
 ): AppConfig {
   const watchlist = config.watchlists.find((entry) => entry.id === watchlistId);
   if (!watchlist) return config;
-  const current = normalizeWatchlistOrder([...watchlist.order ?? [], ...membersOf(tickers, watchlistId)]) ?? [];
+  const current = normalizeWatchlistOrder([...watchlist.order ?? [], ...membersOf(tickers, watchlist)]) ?? [];
   const moving = keys.filter((key) => current.includes(key));
   const next = current.filter((key) => !moving.includes(key));
   const at = place === "first" ? 0 : place === "last" ? next.length : next.indexOf(place.anchor) + (place.side === "after" ? 1 : 0);
@@ -63,13 +64,14 @@ export function placeWatchlistRows(
 }
 
 /**
- * The config once tickers joined a list: at the end of one the user put in order, after the rows its order never
+ * The config once rows joined a list: at the end of one the user put in order, after the rows its order never
  * named, which are written down first. A list without an order stays without.
  */
 export function withJoinedWatchlistRows(config: AppConfig, watchlistId: string, tickers: Iterable<TickerRecord>, joined: readonly string[]): AppConfig {
-  const order = config.watchlists.find((entry) => entry.id === watchlistId)?.order;
+  const watchlist = config.watchlists.find((entry) => entry.id === watchlistId);
+  const order = watchlist?.order;
   if (!order || joined.every((key) => order.includes(key))) return config;
-  const members = membersOf(tickers, watchlistId).filter((key) => !joined.includes(key));
+  const members = membersOf(tickers, watchlist).filter((key) => !joined.includes(key));
   return setWatchlistOrder(config, watchlistId, [...order, ...members, ...joined]);
 }
 
