@@ -124,14 +124,14 @@ function buildTools(viewSources = ""): TerminalRelayTool[] {
   return [
     readTool(
       "snapshot",
-      "Terminal: Snapshot",
+      "App: Snapshot",
       "What is on screen: the active and saved layouts, panes with placement and ticker binding (follow bindings name the source instance), focus, the command bar and any open form.",
       { type: "object", properties: {}, additionalProperties: false },
       { kind: "snapshot" },
     ),
     readTool(
       "pane_content",
-      "Terminal: Pane content",
+      "App: Pane content",
       "What one pane shows: its ticker binding, settings, runtime state and semantic UI nodes (table rows, tabs, lists, buttons, chart data). paneId is an instance id from terminal.snapshot.",
       {
         type: "object",
@@ -143,7 +143,7 @@ function buildTools(viewSources = ""): TerminalRelayTool[] {
     ),
     readTool(
       "get_resource",
-      "Terminal: Get resource",
+      "App: Get resource",
       `Read one remote API resource. Resources: ${RESOURCE_LIST}. Configuration arrives with credentials removed.`,
       {
         type: "object",
@@ -155,8 +155,8 @@ function buildTools(viewSources = ""): TerminalRelayTool[] {
     ),
     readTool(
       "market_data",
-      "Terminal: Market data",
-      "Market data through the terminal's own sources: search, quote, financials, secFilings, holders, analystResearch, corporateActions, earningsCalendar.",
+      "App: Market data",
+      "Market data through the app's own sources: search, quote, financials, secFilings, holders, analystResearch, corporateActions, earningsCalendar.",
       {
         type: "object",
         properties: {
@@ -177,7 +177,7 @@ function buildTools(viewSources = ""): TerminalRelayTool[] {
     ),
     {
       name: "patch_resource",
-      title: "Terminal: Patch resource",
+      title: "App: Patch resource",
       description: `Apply a JSON Patch to a mutable resource: app://layout/current, app://pane-state/{paneId}, app://pane-settings/{paneId} or app://config. Pass expectRev from a read so a stale edit fails. Tier: local-write. ${policySentence(patchPolicy("app://layout/current").policy)} Patching app://config is confirmed by the person on each call.`,
       inputSchema: {
         type: "object",

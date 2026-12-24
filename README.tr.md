@@ -4,7 +4,7 @@
 
 # Gloom
 
-**Açık kaynaklı finans terminali. Hızlı, klavye odaklı ve genişletilebilir.**
+**Açık kaynaklı finansal piyasa araştırması. Hızlı, klavye odaklı ve genişletilebilir.**
 
 <a href="#kurulum"><strong>Kurulum</strong></a>
 &nbsp;&middot;&nbsp;

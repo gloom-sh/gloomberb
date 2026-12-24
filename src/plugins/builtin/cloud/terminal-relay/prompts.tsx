@@ -110,7 +110,7 @@ function AssistantApprovalDialog({
   const deny = useCallback(() => resolve("deny"), [resolve]);
   return (
     <RelayPromptFrame
-      title={tf("{name} wants to control this terminal", { name: caller.name })}
+      title={tf("{name} wants to control this app", { name: caller.name })}
       footer={t("S this session · A always · N or Esc deny")}
       signal={signal}
       keyGraceMs={keyGraceMs}
@@ -126,7 +126,7 @@ function AssistantApprovalDialog({
       )}
     >
       <Text fg={colors.text} wrapText>
-        {t("It connected through Gloom Cloud with Terminal control. It can read what is on screen, open and arrange panes and switch layouts.")}
+        {t("It connected through Gloom Cloud with App control. It can read what is on screen, open and arrange panes and switch layouts.")}
       </Text>
       <Box height={1} />
       <Text fg={colors.textDim} wrapText>

@@ -259,7 +259,7 @@ const BANK_FIGURES_POINTER = {
  */
 const TOPIC_POINTERS: ReadonlyArray<{
   topic: string;
-  /** What is true of it, when "not in the terminal yet" is not: no source carries it. */
+  /** What is true of it, when "not in Gloom yet" is not: no source carries it. */
   availability?: string;
   phrases: readonly string[];
   /** Words that ask for the topic only as the whole query: "utilization" alone, but "capacity utilization" is another thing. */
@@ -354,7 +354,7 @@ export function topicPointer(query: string): { message: string; codes: string[] 
   if (!pointer) return null;
   const closest = pointer.closest.map(([code, gives]) => `${code} (${gives})`).join(", ");
   return {
-    message: `${pointer.topic}: ${pointer.availability ?? "not in the terminal yet"}; ${pointer.closestLabel ?? "closest"}: ${closest}`,
+    message: `${pointer.topic}: ${pointer.availability ?? "not in Gloom yet"}; ${pointer.closestLabel ?? "closest"}: ${closest}`,
     codes: pointer.closest.map(([code]) => code),
   };
 }

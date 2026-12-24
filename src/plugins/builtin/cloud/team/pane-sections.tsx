@@ -821,7 +821,7 @@ export function SettingsSection({
               <Muted width={width}>
                 {isOwner
                   ? "Removes the team for everyone: its channels, shared layouts, notes, watchlists, and views. Members keep personal copies of linked tabs."
-                  : "Your linked tabs become personal copies. Team notes and collections leave your terminal."}
+                  : "Your linked tabs become personal copies. Team notes and collections leave your workspace."}
               </Muted>
               <Box flexDirection="row">
                 <ConfirmAction

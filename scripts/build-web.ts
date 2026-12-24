@@ -36,7 +36,7 @@ await writeFile(join(outdir, "app-icon-512.png"), await readFile(join(root, "ico
 await writeFile(join(outdir, "manifest.webmanifest"), `${JSON.stringify({
   name: "Gloom",
   short_name: "Gloom",
-  description: "An open-source financial terminal.",
+  description: "Open-source market research.",
   start_url: "/",
   scope: "/",
   display: "standalone",

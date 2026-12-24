@@ -59,7 +59,7 @@ How to edit this file (update it in the release commit):
 - **CME futures.** `FUT`, `CTM` and `COT` cover CME sector, industry, equity index and energy futures. (0.17.4)
 - **Insider buying across the market.** `INS` ranks the companies whose insiders buy in the open market. (0.17.6)
 
-## 0.16: Supply chain maps, a live heat map, and assistants that drive the terminal
+## 0.16: Supply chain maps, a live heat map, and assistants that drive the app
 
 - **`SPLC` supply chain.** Who a company sells to and buys from, with each link's share of revenue. (0.16.0)
   ![SPLC](https://gloom.sh/screenshots/fn/SPLC.png)
@@ -67,5 +67,5 @@ How to edit this file (update it in the release commit):
   ![HM](https://gloom.sh/screenshots/fn/HM.png)
 - **`GPU` rental prices.** By model and provider, with history, price changes and related stocks. (0.16.0)
   ![GPU](https://gloom.sh/screenshots/fn/GPU.png)
-- **Assistants can drive the terminal.** Connect one with `MCP`, and with Terminal control it can operate the open terminal or desktop app. (0.16.4)
+- **Assistants can drive the app.** Connect one with `MCP`, and with App control it can operate the open terminal or desktop app. (0.16.4)
 - **Share any pane, or ask about it.** Post a pane to chat as a picture, or open Ask Gloom with it attached. (0.16.6)

@@ -642,7 +642,6 @@ export const ko: Record<string, string> = {
   "Submit multiline command forms.": "여러 줄 명령 양식을 제출합니다.",
 
   // ── Onboarding ───────────────────────────────────────────────
-  "The open terminal for modern finance.": "현대 금융을 위한 오픈 소스 터미널.",
   "Let's set things up (~30s).": "빠른 설정을 시작합니다(~30초).",
   "Theme": "테마",
   "Change it later from the command bar with ": "나중에 명령 팔레트에서 변경: ",
@@ -1472,7 +1471,7 @@ export const ko: Record<string, string> = {
   "We'll email you a verification link.": "인증 링크를 이메일로 보내드립니다.",
   "show": "표시",
   "hide": "숨기기",
-  "Signs this terminal in to your account.": "이 터미널을 계정에 로그인합니다.",
+  "Signs this app in to your account.": "이 앱을 계정에 로그인합니다.",
   "Skip for now": "지금은 건너뛰기",
   "Scan QR with the mobile app": "모바일 앱으로 QR 스캔",
   "Approve from your phone, no typing": "입력 없이 휴대폰에서 승인",

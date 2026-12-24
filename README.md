@@ -4,7 +4,7 @@
 
 # Gloomberb
 
-**Open-source finance terminal. Fast, keyboard-driven, and extensible.**
+**Open-source market research. Fast, keyboard-driven, and extensible.**
 
 <a href="#install"><strong>Install</strong></a>
 &nbsp;&middot;&nbsp;
