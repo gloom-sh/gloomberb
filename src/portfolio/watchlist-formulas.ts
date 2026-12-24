@@ -67,3 +67,11 @@ export function teamListRefusal(name: string): string {
 export function portfolioRefusal(expression: string): string {
   return `${expression} is computed from other listings, so a portfolio cannot hold it. Add it to a watchlist.`;
 }
+
+/** How a collection refuses a formula, given its expression; null for a watchlist of the user's own, which takes it. */
+export function formulaRefusal(config: AppConfig, { kind, id }: { kind: "watchlist" | "portfolio"; id: string }): ((expression: string) => string) | null {
+  if (kind === "portfolio") return portfolioRefusal;
+  const watchlist = config.watchlists.find((entry) => entry.id === id);
+  if (!watchlist) return () => "Watchlist not found.";
+  return watchlistTakesFormulas(watchlist) ? null : () => teamListRefusal(watchlist.name);
+}

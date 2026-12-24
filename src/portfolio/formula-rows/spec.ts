@@ -5,7 +5,7 @@ import type { ChartSpec, ChartStudySpec } from "../../time-series/types";
 import type { WatchlistFormula, WatchlistFormulaLeg } from "../../types/ticker";
 import { errorMessage } from "../../utils/errors";
 import { isSpotCommodityOrCurrencyPair } from "../../utils/crypto-pair";
-import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey } from "../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
 
 /** Longer than any formula of a chart's eight series needs. */
 const MAX_EXPRESSION_LENGTH = 240;
@@ -121,6 +121,21 @@ export function formulaChartSpec(formula: WatchlistFormula): ChartSpec | null {
         : series;
     }),
   };
+}
+
+/** A chart of one listing's price over or less another's, as the text a watchlist adds it by (`RSP/SPY`); null for any other chart. */
+export function chartFormulaText(spec: ChartSpec): string | null {
+  const study = formulaStudy(spec);
+  const separator = study?.kind === "ratio" ? "/" : study?.kind === "spread" && study.parameters.multiplier === 1 ? " - " : null;
+  if (!study || !separator || unquotedSeries(spec)) return null;
+  const legs = study.inputSeriesIds.map((id) => {
+    const source = spec.series.find((series) => series.id === id)?.source;
+    if (source?.kind !== "security") return null;
+    const { symbol, exchange } = source.instrument;
+    return isUsListingExchange(exchange ?? "") ? symbol : listingKey(symbol, exchange);
+  });
+  const text = legs.join(separator);
+  return legs.length === spec.series.length && legs.every(Boolean) && readFormula(text)?.kind === "formula" ? text : null;
 }
 
 /** What a formula's chart is: a ratio, a spread, or a longer formula. */

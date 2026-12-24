@@ -147,6 +147,7 @@ import { allocationSummaryRows, CASH_ROW_KEY } from "../allocation-rows";
 import { useTargetWeightActions, type TargetRow } from "./target-weights";
 import { groupIdOfRowKey, groupRowKey } from "../../../../../components/ticker/list-table-view";
 import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { applyConfig } from "../../../../../state/app/apply-config";
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
 import { formulaChangeText } from "../../../../../portfolio/formula-rows/cells";
 import { formulaKeyOfRow, formulaRowKey } from "../../../../../portfolio/formula-rows/row";
@@ -979,9 +980,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
         notify({ type: "info", body: tf("{symbol} is not in {collection}.", { symbol, collection: collection.name }) });
         return;
       }
-      setCursorSymbol(cursorAfterRemoval(sortedTickersRef.current.map((row) => row.metadata.ticker), formulaRowKey(key)), { immediate: true });
-      dispatch({ type: "SET_CONFIG", config: next });
-      scheduleConfigSave(next);
+      const rows = sortedTickersRef.current.map((row) => row.metadata.ticker);
+      applyConfig(appStateRef.current, dispatch, next);
+      setCursorSymbol(cursorAfterRemoval(rows, formulaRowKey(key)), { immediate: true });
       notify({ type: "success", body: tf("Removed {symbol} from {collection}.", { symbol, collection: collection.name }) });
     } finally {
       removingRef.current = false;

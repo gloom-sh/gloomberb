@@ -1,5 +1,6 @@
 import { savedListingName } from "../../cli/listing-arg";
 import type { TickerSource } from "../../cli/staged-tickers";
+import { splitSymbolWords } from "../../cli/symbol-args";
 import { addSymbol, failedReason, failedRow, type SymbolRow, type SymbolStatus } from "../../cli/symbol-rows";
 import { loadFuturesPriceUnit } from "../../market-data/futures-contract";
 import { kindFromListingSyntax } from "../../tickers/instrument-kind";
@@ -10,13 +11,22 @@ import { logFailure } from "../../utils/log-failure";
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { isFuturesTicker } from "../futures-positions";
 import { formulaKey, formulaKind, readFormula, type TypedFormula } from "./spec";
-import { formulaUnitError } from "./value";
+import { formulaRowValue, formulaUnitError, type FormulaRowValue } from "./value";
 
 /** How long a future's price unit has to answer; the units of its formula are then checked by currency alone. */
 const PRICE_UNIT_WAIT_MS = 1_500;
 
-export type FormulaAdd =
-  | { kind: "formula"; key: string; formula: WatchlistFormula; notes: string[] }
+export interface FoundFormula {
+  kind: "formula";
+  key: string;
+  formula: WatchlistFormula;
+  notes: string[];
+  /** The formula at the quotes its listings were settled by. */
+  value: FormulaRowValue;
+}
+
+type FormulaAdd =
+  | FoundFormula
   /** A formula no row can be made of, and why; `not_looked_up` when a listing got no answer and it can be tried again. */
   | { kind: "refused"; status: Extract<SymbolStatus, "failed" | "not_looked_up">; message: string };
 
@@ -85,7 +95,21 @@ export async function resolveFormulaAdd(text: string, { store, dataProvider, exc
   if (mismatch) return { kind: "refused", status: "failed", message: mismatch };
   // What the add of each listing alone says beside it: listed only abroad, or a symbol another company had.
   const notes = looked.flatMap(({ row }) => [row.abroad, row.changeNote, row.hint].filter((note): note is string => !!note));
-  return { kind: "formula", key: formulaKey(formula), formula, notes };
+  const value = formulaRowValue(formula, quotes.map((quote, index) => ({
+    financials: quote ? { quote, priceHistory: [], annualStatements: [], quarterlyStatements: [] } : null, priceUnit: priceUnits[index],
+  })));
+  return { kind: "formula", key: formulaKey(formula), formula, notes, value };
+}
+
+type EntryGroups = (entries: string[]) => Promise<string[][]>;
+
+/** Reads a list's entries, by default as the symbols they hold, with its formulas kept whole: the words of `CL=F - BZ=F` are not three symbols. */
+export function keepingFormulas(read: EntryGroups = async (entries) => entries.map((entry) => splitSymbolWords([entry]))) {
+  return async (entries: string[]): Promise<string[]> => {
+    const symbols = entries.filter((entry) => !readFormula(entry));
+    const groups = new Map((await read(symbols)).map((group, index) => [symbols[index]!, group] as const));
+    return entries.flatMap((entry) => groups.get(entry) ?? [entry]);
+  };
 }
 
 const KIND_NAMES = { ratio: "Ratio", spread: "Spread", formula: "Formula" } as const;
@@ -100,18 +124,18 @@ export function formulaSymbolRow(input: string, status: SymbolStatus, key: strin
 
 /**
  * How a list add takes the formulas among its symbols (`addSymbols`' `other`): each is resolved and kept in `rows`, for the
- * caller to store with the list once the add ends.
+ * caller to store with the list once the add ends. `refusal` is why the collection takes none (`formulaRefusal`).
  */
-export function formulaAdder(lookup: FormulaLookup, held: Readonly<Record<string, WatchlistFormula>>, refusal: string | null = null) {
+export function formulaAdder(lookup: FormulaLookup, held: Readonly<Record<string, WatchlistFormula>>, refusal: ((expression: string) => string) | null) {
   const rows: Record<string, WatchlistFormula> = {};
   /** The keys the entries named, already in the list or not, in their order. */
   const keys: string[] = [];
   const add = async (input: string): Promise<SymbolRow | null> => {
     const found = await resolveFormulaAdd(input, lookup);
     if (!found) return null;
-    const failure = found.kind === "refused" ? found : refusal ? { status: "failed" as const, message: refusal } : null;
-    if (failure) return { ...failedRow(input, new Error(failure.message), failure.status) };
-    const { key, formula, notes } = found as Extract<FormulaAdd, { kind: "formula" }>;
+    if (found.kind === "refused") return failedRow(input, new Error(found.message), found.status);
+    const { key, formula, notes } = found;
+    if (refusal) return failedRow(input, new Error(refusal(formula.expression)), "failed");
     const added = !held[key] && !rows[key];
     if (added) rows[key] = formula;
     keys.push(key);

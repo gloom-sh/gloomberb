@@ -33,9 +33,9 @@ import { collectionAddCommand, showCollection } from "./render";
 import { listingFields, misplacedSymbolList, refuseDryRun, takeCollectionName } from "./shared";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntryGroups } from "../../../../../cli/name-entries";
-import { formulaAdder } from "../../../../../portfolio/formula-rows/add";
-import { addWatchlistFormulas, removeWatchlistFormulas, teamListRefusal, watchlistFormulas, watchlistTakesFormulas } from "../../../../../portfolio/watchlist-formulas";
-import { addOneFormula, FORMULA_HELP, formulaRemover, keepingFormulas, removeOneFormula, requireFormulaKey, typedFormula } from "./watchlist-formulas";
+import { formulaAdder, keepingFormulas } from "../../../../../portfolio/formula-rows/add";
+import { addWatchlistFormulas, formulaRefusal, removeWatchlistFormulas, watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import { addOneFormula, FORMULA_HELP, formulaRemover, removeOneFormula, requireFormulaKey, typedFormula } from "./watchlist-formulas";
 import { CLI_COMMAND_GROUPS } from "../../../../../cli/help";
 import { errorMessage } from "../../../../../utils/errors";
 
@@ -192,7 +192,7 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
     // The rows added, or found already in the list, which `--group` puts in its group.
     const added: string[] = [];
     const formulas = formulaAdder({ store: market.store, dataProvider: lookups, exchange }, watchlistFormulas(watchlist),
-      watchlistTakesFormulas(watchlist) ? null : teamListRefusal(watchlist.name));
+      formulaRefusal(market.config, { kind: "watchlist", id: watchlist.id }));
     const rows = await addSymbols({
       symbols: list.symbols,
       other: formulas.add,

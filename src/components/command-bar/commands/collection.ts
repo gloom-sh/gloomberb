@@ -28,6 +28,7 @@ import type { CommandBarRoute } from "../workflow/types";
 import { AmbiguousCollectionTickerError, resolveCollectionTicker, resolveVerifiedTicker } from "../workflow/collection-ticker";
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
+import { runFormulaCommand } from "./formula";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
 import { tickerListing, tickerListingKey } from "../../../tickers/listing-identity";
 import { listingCreation, listingEdit, sameListingIdentity, samePortfolioHolding } from "../../../tickers/collection-ownership";
@@ -102,6 +103,16 @@ export async function executeCollectionCommandAction(options: {
     options.openAddToPortfolioWorkflow(ticker, id, openedListing);
     return;
   }
+  if (options.rawInput && !options.selectedTicker && !options.resolvedListing && !options.listingKey && await runFormulaCommand({
+    commandId: options.commandId,
+    text: options.rawInput,
+    explicitTargetId: options.explicitTargetId,
+    activeCollectionId: options.activeCollectionId,
+    deps,
+    pushRoute: options.pushRoute,
+    notify: options.notify,
+    closeAll: options.closeAll,
+  })) return;
   // Capture before the first lookup. A picker returning without a target
   // must not adopt a collection that became active while it was open.
   const listingTarget = options.explicitTargetId ?? (action === "add" && !options.listingKey

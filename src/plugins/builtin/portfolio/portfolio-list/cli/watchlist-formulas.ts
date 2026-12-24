@@ -1,5 +1,4 @@
 import { saveConfig } from "../../../../../data/config/store";
-import { splitSymbolWords } from "../../../../../cli/symbol-args";
 import { failedRow, type SymbolRow } from "../../../../../cli/symbol-rows";
 import { dryRunNote } from "../../../../../cli/helpers";
 import type { ConfigContext, MarketContext } from "../../../../../cli/types";
@@ -31,17 +30,6 @@ export function typedFormula(args: readonly string[]): string | null {
   const text = args.join(" ").trim();
   const one = args.length === 1 || args.slice(1, -1).some((arg) => LONE_OPERATOR.test(arg));
   return one && readFormula(text) ? text : null;
-}
-
-type EntryGroups = (entries: string[]) => Promise<string[][]>;
-
-/** Reads a list's entries, by default as the symbols they hold, with its formulas kept whole: the words of `CL=F - BZ=F` are not three symbols. */
-export function keepingFormulas(read: EntryGroups = async (entries) => entries.map((entry) => splitSymbolWords([entry]))) {
-  return async (entries: string[]): Promise<string[]> => {
-    const symbols = entries.filter((entry) => !readFormula(entry));
-    const groups = new Map((await read(symbols)).map((group, index) => [symbols[index]!, group] as const));
-    return entries.flatMap((entry) => groups.get(entry) ?? [entry]);
-  };
 }
 
 /** Adds one formula to the list, and gives its key and the config with it; null when the text is a listing's or a company's after all, to add as one. */

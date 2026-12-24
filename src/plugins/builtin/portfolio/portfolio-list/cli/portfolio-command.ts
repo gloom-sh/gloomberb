@@ -86,7 +86,8 @@ import {
 import { splitSymbolWords } from "../../../../../cli/symbol-args";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntryGroups } from "../../../../../cli/name-entries";
-import { keepingFormulas, typedFormula } from "./watchlist-formulas";
+import { keepingFormulas } from "../../../../../portfolio/formula-rows/add";
+import { typedFormula } from "./watchlist-formulas";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../../utils/price-window";
 import { errorMessage } from "../../../../../utils/errors";

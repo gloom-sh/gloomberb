@@ -14,8 +14,8 @@ import {
   watchlistTakesGroups,
 } from "../../../../../portfolio/watchlist-groups";
 import { listedRowLabel, listedRowSymbol } from "../../../../../portfolio/formula-rows/row";
-import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
-import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
+import { applyConfig } from "../../../../../state/app/apply-config";
+import { useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
 import type { AppConfig } from "../../../../../types/config";
 import type { ContextMenuItem } from "../../../../../types/context-menu";
 import type { TickerRecord, Watchlist } from "../../../../../types/ticker";
@@ -91,13 +91,7 @@ export function useWatchlistGroupActions({
   const onMovedRef = useRef(onMoved);
   onMovedRef.current = onMoved;
 
-  // With the panes' live state in the layout, so the config keeps the cursor where the row went.
-  const save = useCallback((config: AppConfig) => {
-    const state = stateRef.current;
-    const synced = syncConfigActiveLayoutState(config, state.paneState, state.focusedPaneId);
-    dispatch({ type: "SET_CONFIG", config: synced });
-    scheduleConfigSave(synced);
-  }, [dispatch, stateRef]);
+  const save = useCallback((config: AppConfig) => applyConfig(stateRef.current, dispatch, config), [dispatch, stateRef]);
 
   // The list as it is now, in case a sync changed it while a dialog was open.
   const currentList = useCallback(() => (listId ? stateRef.current.config.watchlists.find((entry) => entry.id === listId) ?? null : null), [listId, stateRef]);
