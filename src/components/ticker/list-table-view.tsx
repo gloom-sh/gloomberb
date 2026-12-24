@@ -127,6 +127,13 @@ const isNavigableRow = (item: TickerRecord) => {
   return summary ? summary.selectable === true : true;
 };
 
+/** A list whose rows the reader puts in order: `symbol` goes right before or after `anchor`, a row of its own group. */
+export interface TickerRowMove {
+  onMove: (symbol: string, anchor: string, side: "before" | "after") => void;
+  /** Set while the rows follow a column's sort: a move calls this and nothing moves. */
+  onBlocked?: () => void;
+}
+
 export interface TickerListVisibleRange {
   start: number;
   end: number;
@@ -204,6 +211,8 @@ export interface TickerListTableViewProps {
   overscan?: number;
   /** How the header drags reorder the columns (`DataTableProps.columnReorder`). */
   columnReorder?: false | DataTableColumnReorder;
+  /** Rows move by a drag or the move-row keys, each within its group (`DataTableProps.rowReorder`). */
+  rowMove?: TickerRowMove;
   /** What the list gives up first where it is too narrow for its columns (`DataTableProps.columnDropOrder`). */
   columnDropOrder?: readonly (string | readonly string[])[];
   /** Optional one-line context above the table header, after columns are fitted to the pane. */
@@ -361,6 +370,7 @@ export function TickerListTableView({
   exportName,
   exportAsOf,
   columnReorder,
+  rowMove,
   columnDropOrder,
   tableTop,
 }: TickerListTableViewProps) {
@@ -568,6 +578,12 @@ export function TickerListTableView({
     return ({ start, end }: TickerListVisibleRange) => onVisibleRangeChange({ start: at(start), end: at(end) });
   }, [grouped, onVisibleRangeChange]);
 
+  const groupIds = useMemo(() => new Map(groups?.flatMap((group) => group.tickers.map((ticker) => [ticker.metadata.ticker, group.id] as const))), [groups]);
+  const rowReorder = useMemo(() => rowMove && {
+    ...rowMove,
+    sectionOf: (item: TickerRecord) => isTickerRow(item) ? groupIds.get(item.metadata.ticker) ?? "" : null,
+  }, [groupIds, rowMove]);
+
   // The cursor row's right-click menu, for the keyboard, while the table is focused.
   const cursorTicker = selectedIndex >= 0 ? tickers[selectedIndex] ?? null : null;
   const cursorFinancials = cursorTicker ? financialsMap.get(cursorTicker.metadata.ticker) ?? null : null;
@@ -585,6 +601,7 @@ export function TickerListTableView({
       focused={focused}
       columns={columns}
       columnReorder={columnReorder}
+      rowReorder={rowReorder}
       columnDropOrder={columnDropOrder}
       items={items}
       isNavigable={summaries.length ? isNavigableRow : undefined}

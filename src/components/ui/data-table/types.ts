@@ -90,6 +90,16 @@ export interface DataTableSectionHeader {
   };
 }
 
+/** Rows the reader puts in an order of their own (`DataTableProps.rowReorder`), by a drag or the move-row keys. */
+export interface DataTableRowReorder<T> {
+  /** The section a row moves within, whose rows are next to each other; null for a row that stays put (a group's header, a total). */
+  sectionOf: (item: T, index: number) => string | null;
+  /** The row `key` goes right before or after the row `anchor`, both as `getItemKey` names them. */
+  onMove: (key: string, anchor: string, side: "before" | "after") => void;
+  /** Set while the rows follow a column's sort: a move calls this instead, and no row is lifted or moved. */
+  onBlocked?: () => void;
+}
+
 /** Column drag-reorder configuration (`DataTableProps.columnReorder`). */
 export interface DataTableColumnReorder {
   /** Leading anchored columns kept first; defaults to `rowAnchorColumnCount`. */
@@ -160,6 +170,8 @@ export interface DataTableProps<
   onColumnMove?: (columnId: string, toIndex: number) => void;
   /** Internal: leading columns excluded from drag/drop. */
   anchoredColumns?: number;
+  /** Rows move by a drag, and in `DataTableView` by the move-row keys. Without it a press on a row only selects or opens it. */
+  rowReorder?: DataTableRowReorder<T>;
   /**
    * Columns to hide first when narrow (least needed first; string[] entries drop/keep as an atomic
    * group, and overlapping groups merge).

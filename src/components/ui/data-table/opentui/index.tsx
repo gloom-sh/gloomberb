@@ -42,6 +42,7 @@ import { ObservedTableRow } from "../observed-row";
 import { useStableColumns } from "../stable-columns";
 import { tableCellSpill } from "../spill";
 import { COLUMN_DRAG_THRESHOLD_CELLS, columnDropBoundary, columnDropIndex } from "../column-order";
+import { useRowDrag } from "./row-drag";
 import {
   columnsShownWhole,
   cutColumnText,
@@ -144,9 +145,11 @@ function OpenTuiDataTableRowInner<
   renderSectionHeader,
   rowContextMenuSurface,
   sectionWidth,
-  selected,
+  selected: rowSelected,
   selectionBg,
   selectionLit: paneSelectionLit,
+  lifted = false,
+  hoverable = true,
   selectedTextOverridesCellColor,
   columnClips,
   cellWidths,
@@ -194,11 +197,16 @@ function OpenTuiDataTableRowInner<
   /** The selected row's fill (`useSelectionFill`): quieter, in the row's own text colours, when the pane is not focused. */
   selectionBg: string;
   selectionLit: boolean;
+  /** Being dragged to another place: the look of a dragged header, in place of the selection's. */
+  lifted?: boolean;
+  /** Off for every row while one is dragged, so only that one stands out. */
+  hoverable?: boolean;
   selectedTextOverridesCellColor: boolean;
   /** How the viewport cuts each column, null when every column shows whole (resolveDataTableColumnClips). */
   columnClips: readonly (DataTableColumnClip | null)[] | null;
 }) {
   const sectionHeader = renderSectionHeader?.(item, index) ?? null;
+  const selected = rowSelected && !lifted;
   const selectionLit = selected && paneSelectionLit;
   // On the quieter fill a row keeps its own colours, each lifted only where it would not read there.
   const ink = (color: string) => (selected && !selectionLit ? inactiveSelectedText(color, colors) : color);
@@ -267,8 +275,8 @@ function OpenTuiDataTableRowInner<
   const widths: (number | null)[] = [];
   cellWidths.set(itemKey, { columnsKey, widths });
   const rowBackgroundColor = getRowBackgroundColor?.(item, index, rowState);
-  const rowBg = selected ? selectionBg : rowBackgroundColor ?? colors.bg;
-  const rowHoverBg = selected ? undefined : hoverBg(colors);
+  const rowBg = selected ? selectionBg : lifted ? hoverBg(colors) : rowBackgroundColor ?? colors.bg;
+  const rowHoverBg = selected ? undefined : hoverable ? hoverBg(colors) : rowBg;
   const madeCells = displayColumns.map((column, columnIndex) => renderCell(item, cellColumns[columnIndex] ?? column, index, rowState));
   // The cells of a column hidden under the frozen first one, as the table scrolls sideways.
   const insetOf = (columnIndex: number) => {
@@ -381,7 +389,7 @@ function OpenTuiDataTableRowInner<
                 fg={selectionLit
                   ? selectedRowCellColor(cell.color, !!selectedTextOverridesCellColor, cell.keepColorWhenSelected, colors) ?? colors.selectedText
                   // A cell on a fill of its own keeps the colour it chose for it.
-                  : cell.backgroundColor && cell.backgroundColor !== selectionBg ? cell.color ?? colors.text : ink(cell.color ?? colors.text)}
+                  : cell.backgroundColor && cell.backgroundColor !== selectionBg ? cell.color ?? colors.text : ink(cell.color ?? (lifted ? colors.textBright : colors.text))}
               >
                 {fitted.note ? <>
                   {`${frozen ? " ".repeat(horizontalPadding) : ""}${" ".repeat(inset)}${fitted.text}`}
@@ -408,6 +416,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   onHeaderClick,
   onColumnMove,
   anchoredColumns = 1,
+  rowReorder,
   headerScrollRef,
   scrollRef,
   syncHeaderScroll,
@@ -780,6 +789,13 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
         : undefined,
     });
 
+  const { drag: rowDrag, pressRow, bodyHandlers: rowDragHandlers } = useRowDrag({ scrollRef, items, getItemKey, rowReorder, onActivate });
+  // A row that moves is selected on the press and opened on the release: the press may be the start of a drag.
+  const handleMovableRowMouseDown = useCallback((targetKey: string, target: DataTableRowPointerTarget<T>, event?: { detail?: number }) => {
+    if (pressRow(targetKey, target.index, event ?? {})) onSelect(target.item, target.index);
+    else handleRowMouseDown(targetKey, target, event);
+  }, [handleRowMouseDown, onSelect, pressRow]);
+
   const handleBodyScrollActivity = useCallback(() => {
     if (virtualize) {
       setScrollVersion((current) => current + 1);
@@ -991,6 +1007,13 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     scrollVersion,
   ]);
 
+  // The gap a dragged row drops into: a line of its own between two rows, over their whole width.
+  const rowDropLine = rowDrag?.boundary == null ? null : (
+    <Box key="row-drop-line" height={1} {...tableContentWidthProps(scrollContentWidth)}>
+      <Text fg={colors.borderFocused} selectable={false}>{"─".repeat(Math.max(1, scrollContentWidth))}</Text>
+    </Box>
+  );
+
   return (
     <Box
       flexDirection="column"
@@ -1161,6 +1184,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
           focusPane();
           onTableMouseDown?.({});
         }}
+        {...rowDragHandlers}
         onSizeChange={handleBodySizeChange}
       >
         {items.length === 0 ? (
@@ -1174,7 +1198,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
             {virtualize && startIndex > 0 && <Box height={startIndex} />}
             {measurePerf(
               "data-table.render-visible-rows",
-              () => visibleItems.map((item, visibleIndex) => {
+              () => visibleItems.flatMap((item, visibleIndex) => {
                 const index = startIndex + visibleIndex;
                 const itemKey = getItemKey(item, index);
                 const renderRow = (item: T) => (
@@ -1189,7 +1213,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
                     focusPane={focusPane}
                     frozenColumnOffset={freezeFirstColumn ? frozenColumnOffset : undefined}
                     getRowBackgroundColor={getRowBackgroundColor}
-                    handleRowMouseDown={handleRowMouseDown}
+                    handleRowMouseDown={rowReorder ? handleMovableRowMouseDown : handleRowMouseDown}
                     horizontalPadding={horizontalPadding}
                     index={index}
                     item={item}
@@ -1206,6 +1230,8 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
                     selected={isSelected(item, index)}
                     selectionBg={selectionFill.bg}
                     selectionLit={selectionFill.lit}
+                    lifted={rowDrag?.key === itemKey}
+                    hoverable={rowDrag === null}
                     selectedTextOverridesCellColor={selectedTextOverridesCellColor}
                     columnClips={columnClips}
                     cellWidths={rowCellWidths}
@@ -1213,7 +1239,9 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
                     columnsKey={columnsKey}
                   />
                 );
-                return rowSource ? <ObservedTableRow key={itemKey} item={item} source={rowSource}>{renderRow}</ObservedTableRow> : renderRow(item);
+                const row = rowSource ? <ObservedTableRow key={itemKey} item={item} source={rowSource}>{renderRow}</ObservedTableRow> : renderRow(item);
+                if (rowDrag?.boundary === index) return [rowDropLine, row];
+                return rowDrag?.boundary === index + 1 && index + 1 === endIndex ? [row, rowDropLine] : [row];
               }),
               {
                 columnCount: displayColumns.length,

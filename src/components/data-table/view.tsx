@@ -1,4 +1,4 @@
-import { matchesNavigationKey, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
+import { matchesNavigationKey, rowMoveStep, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
 import {
   useCallback,
   useEffect,
@@ -23,6 +23,7 @@ import { useDataTableColumnMenuItems } from "./column-menu";
 import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollEnd, tableScrollStep } from "../ui/table-layout";
 import { pageCursorTarget } from "../ui/page-cursor";
 import { useDataTableColumnOrder } from "../ui/data-table/use-column-order";
+import { rowMove, rowSectionAt, withRowMoved } from "../ui/data-table/row-order";
 import {
   TableViewFrame,
   useResetTableScroll,
@@ -725,6 +726,38 @@ export function DataTableView<
     return true;
   };
 
+  // The rows as moved by keys since the pane last gave them, so a burst of steps goes on from its own last one; and the
+  // row to keep in view once the pane gives them in their new order.
+  const rowReorder = tableProps.rowReorder;
+  const movedRowsRef = useRef<{ from: readonly T[]; rows: readonly T[]; key: string } | null>(null);
+  const moveSelectedRow = (step: -1 | 1) => {
+    if (!rowReorder) return;
+    if (rowReorder.onBlocked) {
+      rowReorder.onBlocked();
+      return;
+    }
+    const keyOf = tableProps.getItemKey;
+    const selected = effectiveSelectedIndexRef.current;
+    const item = tableProps.items[selected];
+    if (item === undefined) return;
+    const key = keyOf(item, selected);
+    const rows = movedRowsRef.current?.from === tableProps.items ? movedRowsRef.current.rows : tableProps.items;
+    const at = rows.findIndex((row, index) => keyOf(row, index) === key);
+    const section = rowSectionAt(rows, at, rowReorder.sectionOf);
+    const to = at + step;
+    if (!section || to < section.start || to >= section.end) return;
+    const move = rowMove(rows, at, to, keyOf);
+    if (!move) return;
+    movedRowsRef.current = { from: tableProps.items, rows: withRowMoved(rows, at, to), key };
+    rowReorder.onMove(...move);
+  };
+  useEffect(() => {
+    const moved = movedRowsRef.current;
+    if (!moved || moved.from === tableProps.items) return;
+    movedRowsRef.current = null;
+    requestSelectionScroll(tableProps.items.findIndex((item, index) => tableProps.getItemKey(item, index) === moved.key));
+  }, [requestSelectionScroll, tableProps.getItemKey, tableProps.items]);
+
   const activateSelection = useCallback(() => {
     if (!navigableIndices) {
       if (tableProps.items.length === 0) return;
@@ -978,6 +1011,13 @@ export function DataTableView<
     if (matchesNavigationKey(navigation, "up", event)) {
       stopTableKey(event);
       selectByOffset(-1);
+      return;
+    }
+
+    const rowStep = rowReorder ? rowMoveStep(navigation, event) : 0;
+    if (rowStep) {
+      stopTableKey(event);
+      moveSelectedRow(rowStep);
       return;
     }
 

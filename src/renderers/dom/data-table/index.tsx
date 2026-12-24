@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -57,6 +58,7 @@ import {
 } from "./dom";
 import { WebDataTableHeader, WebDataTableRow } from "./row";
 import { useWebColumnDrag } from "./column-drag";
+import { useWebRowDrag } from "./row-drag";
 
 interface VirtualRow {
   index: number;
@@ -126,6 +128,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   onHeaderClick,
   onColumnMove,
   anchoredColumns = 1,
+  rowReorder,
   headerScrollRef,
   scrollRef,
   syncHeaderScroll: _syncHeaderScroll,
@@ -185,6 +188,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     onColumnMove,
     onHeaderClick,
   });
+  const { drag: rowDrag, pressRow } = useWebRowDrag({ contentRef: contentElementRef, bodyRef: bodyElementRef, items, getItemKey, rowReorder });
   const headerHorizontal = useScrollbarState(false);
   const headerVertical = useScrollbarState(false);
   const bodyHorizontal = useScrollbarState(showHorizontalScrollbar);
@@ -204,9 +208,10 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   const everFilledRef = useRef(false);
   if (items.length > 0) everFilledRef.current = true;
   const showsHeader = everFilledRef.current;
-  const selectRow = useCallback((item: T, index: number) => {
+  const selectRow = useCallback((item: T, index: number, event: ReactMouseEvent<HTMLElement>) => {
     onSelect(item, index);
-  }, [onSelect]);
+    pressRow(item, index, event);
+  }, [onSelect, pressRow]);
   const activateRow = useCallback((item: T, index: number) => {
     onActivate?.(item, index);
   }, [onActivate]);
@@ -652,6 +657,13 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
               style={{ left: columnDrag.dropLeft }}
             />
           ) : null}
+          {rowDrag?.dropTop != null ? (
+            <div
+              data-gloom-role="data-table-row-drop-indicator"
+              aria-hidden="true"
+              style={{ top: rowDrag.dropTop }}
+            />
+          ) : null}
           {items.length === 0 ? (
             emptyContent ?? (
               <EmptyBody body={bodyElementRef}>
@@ -698,6 +710,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
                     rowContextMenuSurface={rowContextMenuSurface}
                     rowVersion={getRowVersion?.(item, row.index)}
                     selected={selected}
+                    dragged={rowDrag?.key === itemKey}
                     selectedTextOverridesCellColor={selectedTextOverridesCellColor}
                   />
                 );

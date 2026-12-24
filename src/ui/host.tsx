@@ -184,6 +184,8 @@ export interface ScrollBoxRenderable {
   /** A windowed list mounts and measures the target before finishing the scroll. */
   scrollToItem?(key: string, options?: { align?: "auto" | "start" | "center" | "end"; offset?: number }): boolean;
   scrollToEnd?(): void;
+  /** Terminal only: ends the scrolling a text selection held near an edge started. */
+  stopAutoScroll?(): void;
   /** Terminal only: the scrolled content, whose descendants carry their screen rows as laid out last. */
   content?: { findDescendantById?(id: string): { y: number; height: number } | undefined };
 }
@@ -304,6 +306,8 @@ export interface NativeRendererHost {
   registerLifecyclePass(renderable: unknown): void;
   unregisterLifecyclePass(renderable: unknown): void;
   getSelection?(): { getSelectedText(): string } | null;
+  /** Terminal renderers only: lets go of the selected text, a selection still being dragged with it. */
+  clearSelection?(): void;
   getCursorState?(): NativeCursorState;
   setCursorPosition?(x: number, y: number, visible?: boolean): void;
   addPostProcessFn?(processFn: NativePostProcessFn): void;
