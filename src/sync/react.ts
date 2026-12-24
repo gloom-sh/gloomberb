@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppPluginStateStorePort, AppTickerRepositoryPort } from "../core/app-service-ports";
+import type { WorkspaceScreen } from "../layout/research-workspace";
 import { apiClient } from "../api-client";
 import type { PluginRegistry } from "../plugins/registry";
 import { t } from "../i18n";
+import { createSessionEndStore } from "./session-end";
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
@@ -28,13 +30,15 @@ interface CloudSyncRuntimeOptions {
    */
   launching?: boolean;
   appActive?: boolean;
+  /** The window in cells, for a workspace opened here to fit; the same function across renders. */
+  getScreen?: () => WorkspaceScreen;
 }
 
 function subscribeSession(onChange: () => void): () => void {
   return apiClient.subscribeCurrentUser(onChange);
 }
 
-function getWorkspaceAccountId(): string | null | undefined {
+export function getWorkspaceAccountId(): string | null | undefined {
   if (apiClient.getVerifiedSessionIdentity()) return apiClient.getCurrentUser()?.id;
   if (apiClient.isChangingSession() || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable() || apiClient.getCurrentUser()) return undefined;
   return null;
@@ -52,6 +56,7 @@ export function useCloudSyncRuntime({
   primary = true,
   launching = false,
   appActive = true,
+  getScreen,
 }: CloudSyncRuntimeOptions): { holdingStartup: boolean; workspaceBlocked: boolean } {
   const baselineStore = useMemo(
     () => createSyncBaselineStore(pluginRegistry.persistence.pluginState),
@@ -79,6 +84,8 @@ export function useCloudSyncRuntime({
       tickerRepository,
       baselineStore,
       workspaceStore,
+      sessionEnds: createSessionEndStore(pluginRegistry.persistence.pluginState),
+      getScreen,
       getSessionIdentity: () => apiClient.getVerifiedSessionIdentity(),
       getAccountId: getWorkspaceAccountId,
       getContributors: () => pluginRegistry.getEnabledSyncContributors(),
@@ -95,7 +102,7 @@ export function useCloudSyncRuntime({
         body: t("Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account."),
       }),
     });
-  }, [baselineStore, dispatch, getState, pluginRegistry, primary, tickerRepository, workspaceStore]);
+  }, [baselineStore, dispatch, getScreen, getState, pluginRegistry, primary, tickerRepository, workspaceStore]);
 
   // After the runtime above is in place. The session is usually restored by
   // now; in the browser it is confirmed a moment later.

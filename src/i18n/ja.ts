@@ -822,6 +822,7 @@ export const ja: Record<string, string> = {
   "Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.": "保有・ウォッチ中の銘柄の決算、配当落ち日、米国の主要指標を、Google、Apple、Outlook のカレンダーで確認できます。",
   "c copy link · Esc close": "c リンクをコピー · Esc 閉じる",
   "Esc close": "Esc 閉じる",
+  "You were signed out. Your lists and layouts are saved.": "ログアウトされました。リストとレイアウトは保存されています。",
   "Your calendar link is kept with your account.": "カレンダーリンクはアカウントに保存されます。",
   "Creating...": "作成中...",
   "Status": "ステータス",

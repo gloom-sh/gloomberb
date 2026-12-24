@@ -7,6 +7,7 @@ import type {
   DesktopCloudSession,
   DesktopPluginStateMutationResult,
 } from "../../shared/protocol";
+import type { SessionOutcome } from "../../../../api-client";
 import { logFailure } from "../../../../utils/log-failure";
 import type { PluginStateSetEntry } from "../../../../data/plugin-state-store";
 
@@ -43,7 +44,7 @@ interface RemotePluginStateTransport {
 interface RemotePluginStateStoreOptions {
   initialCloudSessionVersion?: number;
   transport: RemotePluginStateTransport;
-  onRejectedCloudSession?: (session: DesktopCloudSession | null, version: number) => void;
+  onRejectedCloudSession?: (session: DesktopCloudSession | null, version: number, outcome?: SessionOutcome) => void;
 }
 
 export class RemotePluginStateStore {
@@ -52,7 +53,7 @@ export class RemotePluginStateStore {
   private cloudSessionVersion: number;
   private cloudSession: DesktopCloudSession | null;
   private readonly transport: RemotePluginStateTransport;
-  private readonly onRejectedCloudSession?: (session: DesktopCloudSession | null, version: number) => void;
+  private readonly onRejectedCloudSession?: RemotePluginStateStoreOptions["onRejectedCloudSession"];
   /** A save is armed or queued that has not taken the unsaved batch yet. */
   private pending = false;
   // One batch for every key, armed by the first unsaved change and not pushed
@@ -102,8 +103,8 @@ export class RemotePluginStateStore {
         if (result.status !== "fulfilled" || !result.value) continue;
         const mutation = result.value;
         if (mutation.rejectedCloudSession) {
-          const { session, version } = mutation.rejectedCloudSession;
-          if (this.onRejectedCloudSession) this.onRejectedCloudSession(session, version);
+          const { session, version, outcome } = mutation.rejectedCloudSession;
+          if (this.onRejectedCloudSession) this.onRejectedCloudSession(session, version, outcome);
           else this.applyExternalCloudSession(session, version);
         } else if (
           typeof mutation.cloudSessionVersion === "number"

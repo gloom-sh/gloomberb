@@ -1,5 +1,29 @@
+import type { TickerMetadata } from "../types/ticker";
+
+const DEFAULT_WATCHLIST_TICKERS: ReadonlyArray<Pick<TickerMetadata, "ticker" | "exchange" | "currency" | "name">> = [
+  { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", name: "Apple Inc." },
+  { ticker: "MSFT", exchange: "NASDAQ", currency: "USD", name: "Microsoft Corporation" },
+  { ticker: "GOOGL", exchange: "NASDAQ", currency: "USD", name: "Alphabet Inc." },
+  { ticker: "AMZN", exchange: "NASDAQ", currency: "USD", name: "Amazon.com Inc." },
+  { ticker: "NVDA", exchange: "NASDAQ", currency: "USD", name: "NVIDIA Corporation" },
+  { ticker: "TSLA", exchange: "NASDAQ", currency: "USD", name: "Tesla Inc." },
+  { ticker: "META", exchange: "NASDAQ", currency: "USD", name: "Meta Platforms Inc." },
+  { ticker: "BRK.B", exchange: "NYSE", currency: "USD", name: "Berkshire Hathaway Inc." },
+  { ticker: "JPM", exchange: "NYSE", currency: "USD", name: "JPMorgan Chase & Co." },
+  { ticker: "V", exchange: "NYSE", currency: "USD", name: "Visa Inc." },
+  { ticker: "BTC-USD", exchange: "CCC", currency: "USD", name: "Bitcoin USD" },
+  { ticker: "ETH-USD", exchange: "CCC", currency: "USD", name: "Ethereum USD" },
+];
+
+/** What a new visitor's watchlist starts with. */
+export function defaultWatchlistTickers(watchlistId: string): TickerMetadata[] {
+  return DEFAULT_WATCHLIST_TICKERS.map((entry) => ({
+    ...entry, portfolios: [], watchlists: [watchlistId], positions: [], broker_contracts: [], custom: {}, tags: [],
+  }));
+}
+
 /**
- * Every ticker the app seeds: `DEFAULT_WATCHLIST_TICKERS` in src/state/app/bootstrap.ts and
+ * Every ticker the app seeds: `DEFAULT_WATCHLIST_TICKERS` above and
  * `FIRST_RUN_WATCHLIST` in src/components/onboarding/first-run-workspace.ts.
  */
 export const STARTER_SYMBOLS: ReadonlySet<string> = new Set([
