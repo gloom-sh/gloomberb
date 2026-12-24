@@ -2,122 +2,202 @@
 
 [Back to README](../README.md) · [Plugins](../PLUGINS.md) · [Contributing](../CONTRIBUTING.md)
 
-Every pane renders from one React component across terminal (OpenTUI), desktop (Electrobun), and web (`term.gloom.sh`). Follow these conventions whenever adding or editing a pane, tab, footer, or shared control.
+One React component draws a pane in the terminal, on the desktop and on the web. These rules keep every pane looking and working the same.
+
+```
+┌─ GP NVDA ─────────────────────────────── ? … ─┐  title bar   drawn by the app
+│ Overview  Chart  Financials                   │  tabs        usePaneTabs
+│ Range 1Y   Bars Daily                         │  query bar   QueryBar
+├───────────────────────────────────────────────┤
+│                                               │
+│  table, chart or text                         │  body        DataTableView, ScrollBox, …
+│                                               │
+├───────────────────────────────────────────────┤
+│ ◷15m delayed                  [s]eries  More  │  footer      usePaneStatusFooter
+└───────────────────────────────────────────────┘
+```
 
 ## Principles
 
-1. **One convention per element:** use the shared UI kit (`src/components/`, `src/ui/` for built-ins; `gloomberb/components`, `gloomberb/ui` for external plugins). Do not build pane-local buttons, tabs, tables, badges, inputs, or status banners.
-2. **Tokens instead of raw values:** use theme colour roles and design tokens (`src/theme/ui-tokens.ts` / `--gloom-*` CSS variables), never hardcoded pixel sizes, weights, radii, or colours.
-3. **Renderer parity without lowest-common-denominator hacks:** on desktop and web, draw charts, lines, and overlays with real DOM/CSS/SVG/canvas; reserve terminal cell characters for OpenTUI. Everything interactive must support both keyboard and mouse.
-4. **Say each thing once:** never repeat a pane title, ticker name, or detail header inside the body. Put methodology and long explanations in `docs/`, not permanent pane chrome.
+1. **Use the shared kit.** Built-in code takes components from `src/components/` and `src/ui/`, plugins from `gloomberb/components` and `gloomberb/ui`. Never write your own button, tab, table, badge or status banner.
+2. **Use tokens.** No pixel sizes, weights, corner radii or colours of your own.
+3. **Draw natively.** On the desktop and web use DOM, CSS, SVG or canvas. Cell characters are for the terminal.
+4. **Keyboard and mouse.** Everything interactive works with both.
+5. **Say each thing once.** No pane title, ticker or header repeated in the body. Long explanations go in `docs/`.
 
 ## Design system
 
-Desktop and web views adhere to a fixed token scale enforced by CI:
+Every shared component is drawn in [kit-fixture.tsx](../scripts/pane-chrome/kit-fixture.tsx), in each of its states.
 
-- **Type scale & weights:** only `--gloom-type-*` sizes and the two allowed `--gloom-weight-*` weights (`regular`, `semibold`).
-- **Spacing, radii & inset:** use `--gloom-space-*`, `--gloom-radius-*`, `--gloom-inset`, and `--gloom-elevation` tokens.
-- **Kit page:** run `bun run kit:page` (`scripts/pane-chrome/kit-fixture.tsx`) to inspect every shared component family across themes and widths.
-- **One floor:** every pane body is the page colour (`paneBg()`), as tables and charts are. Focus shows in the title bar and frame, never in the body's tint.
-- **Text levels:** `textBright` for what a row is, `text` for figures and prose, `textDim` for labels and metadata, `textMuted` for hints. A theme keeps them four steps apart (`src/theme/themes.ts`), so pick by meaning, never to make something a little lighter.
-- **Tones mean one thing:** `warning` asks for attention (stale, delayed, a limit close by, a mixed-up figure), `positive` and `negative` say which way a figure went. A chart's only line takes the accent (`borderFocused`), a figure that matters `textBright`, and series told apart by name the palette (`SERIES_COLORS`).
-- **Motion:** state changes fade in about 110 ms and overlays in at most 180 ms, nothing loops at rest, and `prefers-reduced-motion` turns all of it off.
-- **Selection:** the focused pane's chosen row is the selection at full strength; every other pane's is the quiet one. Tables get both from `--gloom-selected`; anything else drawing a selection uses `useSelectionFill`.
-- **Literals check:** `src/architecture/ui-literals.test.ts` catches raw type/weight/radius/shadow/colour literals outside `src/architecture/ui-literals-allowlist.json`.
+### Tokens
 
-## Anatomy
+Defined in `src/theme/ui-tokens.ts` and as CSS variables in `src/renderers/dom/styles.css`.
 
-A standard pane consists of:
-1. **Pane chrome (host-owned):** title bar, focus/link indicator, pane menu, pop-out/close controls.
-2. **Optional top strip:** `usePaneTabs` (tabs) and/or `QueryBar` (filters and inline search). Never add custom body toolbars that duplicate footer actions.
-3. **Body:** `DataTableView`, `ChartTableHeader`, `ScrollBox` / `DetailScrollBody`, or `PaneStatusBody` (loading, error, empty states).
-4. **Footer (`usePaneStatusFooter` / `usePaneNoticeFooter`):** one high-signal bottom row.
+| Token | Value | Use |
+|---|---|---|
+| `--gloom-type-caption` | 10 px | Key caps only |
+| `--gloom-type-ui` | 12 px | Tables, controls, tabs, labels |
+| `--gloom-type-body` | 14 px | Text people read |
+| `--gloom-type-heading`, `-title` | 16, 20 px | Headings, titles |
+| `--gloom-weight-regular`, `-bold` | 400, 700 | The only two weights |
+| `--gloom-space-xs` to `-xl` | 4, 8, 12, 16, 24 px | Gaps and padding |
+| `--gloom-inset` | One cell, 8 px | Space around a pane's body |
+| `--gloom-radius-sm`, `-md`, `-lg` | 3, 6, 8 px | Chips, controls, floating surfaces |
+| `--gloom-hairline` | | Every dividing line |
+| `--gloom-elevation` | | The one shadow, for floating surfaces only |
+
+### Colour
+
+| Role | Means |
+|---|---|
+| `textBright` | What a row is |
+| `text` | Figures and prose |
+| `textDim` | Labels and metadata |
+| `textMuted` | Hints |
+| `warning` | Needs attention: stale, delayed, close to a limit |
+| `positive`, `negative` | Which way a figure went |
+| `borderFocused` | The accent: focus, and a chart's only line |
+| `SERIES_COLORS` | Several lines on one chart |
+
+Every pane body is the page colour (`paneBg()`). Focus shows in the title bar and frame, never in the body.
+
+### Motion and selection
+
+State changes fade in about 110 ms and overlays in at most 180 ms. Nothing moves at rest, and `prefers-reduced-motion` turns it all off. The focused pane shows its chosen row at full strength, other panes show theirs faintly (`useSelectionFill`).
+
+### Company and coin logos
+
+A table of companies or coins shows each logo beside the name on the desktop and web (`withCompanyLogo`). The terminal and exports show the name only.
+
+### Dialogs, menus and surfaces
+
+Dialogs, menus, popovers and the command bar share one raised surface. Open them with `openFormModal`, `choiceDialog` or `textPromptDialog`.
 
 ## What a footer says
 
-The pane footer is the pane's most valuable row. Show ONLY what the reader needs there and cannot see elsewhere:
+Only what the reader needs and cannot see elsewhere.
 
-- **State:** loading/refreshing (mark progress-only segments with `progress: true` so desktop doesn't jump-insert a footer row during refreshes), errors, stale/cached indicator, or auth prompt.
-- **Source attribution:** only when the data is NOT from Gloom Cloud (e.g. a connected broker, exchange, or outside publisher). Never display `"Gloom Cloud"` or internal provider ids (`provider:*`, raw feed slugs).
-- **Data date:** only when the data is NOT from the reader's today (on their clock, see Times).
-- **Plan / delay:** Pro preview/lock note, limits, and the upgrade shortcut (`CLOUD_PLAN_KEY`) when relevant. Register the delay clock (`delayedFooterSegment`) here too: the terminal draws it in the footer (`◷15m delayed`), the desktop and the web beside the pane's title, where a press opens the upgrade.
-- **Pane actions:** preserve concise pane-specific shortcuts (`hints`) in the footer instead of body button bars.
+| Show | Leave out |
+|---|---|
+| Loading, errors, stale or saved data, a sign-in prompt | "Live", "real-time", market open or closed |
+| The source, when it is not Gloom Cloud | "Gloom Cloud", internal provider ids |
+| The data's date, when it is not today | Today's date, "updated 2m ago" |
+| The delay (`delayedFooterSegment`), a Pro lock | Row counts, the pane's title |
+| The pane's own actions, as key hints | `Esc`, `Enter`, `j/k` |
 
-**Never put in a footer:** `"Gloom Cloud"`, `"updated 2m ago"` / load ages, `"live"` or `"real-time"`, market open/closed status, today's date, fixed pane titles, row counts, or generic keyboard hints (`Esc`, `Enter`, `j/k`).
+Mark a loading message with `progress: true` so the footer does not jump.
 
-## Lists, tables, charts, and tabs
+## Lists, tables, charts and tabs
 
-- **Tables:** use `DataTableView` with right-aligned numbers, `MISSING_VALUE` (`-`) for missing cells, keyboard + mouse selection, sortable headers, and `usePaneRefreshKey` for `r`.
-- **Columns that say nothing go:** `omitWhenSame` hides a column whose rows all read alike, `omitWhenEmpty` one with nothing in it; exports keep both. Say the shared fact once instead: a unit in the figures' header (`unitInHeader`), a date or a period in the footer.
-- **A listing in a cell:** set the cell's `listing` (`listingCell` does), so the desktop and the web show its price and year when the pointer rests on it. `TickerBadge` has it built in.
-- **Moving prices:** a cell takes `tick` (`useQuoteFlashMap`) for the brief wash when its figure moves. Never animate a figure any other way.
-- **Copy and menus:** on the desktop every table offers its cell and its row on a right click, and everywhere it copies its row on `Cmd+C` by itself. Add only what is the pane's own.
-- **Chart over table:** use `ChartTableHeader` + `useChartTableSelection` so selecting a row highlights the chart point and vice versa.
-- **Tabs:** use `usePaneTabs` (`dense: true` when compact). Keep tab state in `usePluginPaneState`.
-- **Empty panes:** say what is missing in one line, offer the one action that fills it, and pass `example` (`TableExample`) where a new reader would not know what the pane is for: three made-up rows, dimmed, never in a capture or an export. A table that never had a row hides its header by itself.
-- **Failures:** said once. When the body says why nothing loaded (`PaneStatusBody`, `EmptyState` with `status="error"`), a footer status with the same words is dropped by itself.
-- **Trees:** a name's place is its leading blanks, two a level; a group's chevron stands at its own level, so its lines read under its name.
-- **Names in a status:** the name the row shows (`DXY stale`), never the feed's symbol (`DX-Y.NYB`); see `quoteBoardStatus`.
-- **Boards with a list of their own** open on it when no ticker is typed (`argOptional` without `openWithoutArg`), never on a form with nothing to fill.
-- **Tooltips:** give a control `title`; the desktop and the web draw it in the app's own style. Never use the browser's.
-- **Forms:** use `FieldRow`, `Input`, `Select`, `Button`, and `openFormModal` / `choiceDialog` / `textPromptDialog`. Never intercept printable keys while an input is focused (`useAppInputCapture`).
+- **Tables:** `DataTableView`, with numbers to the right, sortable headers and `MISSING_VALUE` for gaps.
+- **Charts over tables:** `ChartTableHeader` with `useChartTableSelection`, so choosing a row marks its point.
+- **Tabs:** `usePaneTabs`. Keep the open tab in `usePluginPaneState`.
+- **Columns with nothing to say:** hide them with `omitWhenSame` and `omitWhenEmpty`. Exports keep them.
+- **Listings:** set a cell's `listing` (`listingCell`) and the desktop shows its price card on hover.
+- **Moving prices:** give the cell a `tick` from `useQuoteFlashMap`. Animate nothing else.
+- **Forms:** `FieldRow`, `Input`, `Select`, `Button`. While a field has focus, letters belong to it (`useAppInputCapture`).
+- **Tooltips:** give a control a `title`.
+- **Empty panes:** one line on what is missing, the one action that fills it, and a dimmed `example` where the pane's purpose is not obvious.
+- **Names:** write what the row shows (`DXY stale`), never the feed's symbol (`DX-Y.NYB`).
+- **Boards with a default list** open on it when no ticker is typed (`argOptional`).
 
-## One date format
+### Columns in a narrow pane
 
-A calendar day reads `21 Aug 2026`, or `21 Aug` where the year is plain: `formatDay`, `dayCell` in a table, `formatDaysInText` for a day inside a sentence. Stat grids, key-value rows, query bars, notices and footers write a raw `2026-08-21` this way by themselves. Exports keep the ISO day, and a day cell carries it as its `value`.
+Codes, dates and figures keep their full width. Names and sentences take the space that is left and are cut first. Set `flexGrow` on those columns.
 
-## Money
+### Row messages
 
-- **Panes** put the currency's sign first, after a minus: `$3.22T`, `HK$4.87B`, `-€77.30M` (`formatCompactMoney`), and `formatMarketPriceWithCurrency` for a price. A minor unit (pence, cents) keeps its code after the figure.
-- **A column in one currency** names it in the header (`EPS USD`) and leaves the cells bare.
-- **The CLI and exports** write the code (`3.22T USD`), as their text leaves the screen that says which dollar.
+What concerns one row is said on that row, not in the footer or a toast. Use `useRowNotes`: a short state in the status cell (`Sync failed`), the full reason in the row's detail. It stays until the next action on the row, or until the row's own state changes.
 
-## Times
+### One date format
 
-One clock everywhere: the `timezone` setting, else the system's zone (`readerClockZone()` in `src/utils/utc-time.ts`). Never print a bare UTC time or the host's clock unnamed.
+A day reads `21 Aug 2026`, or `21 Aug` when the year is obvious: `formatDay`, `dayCell` in a table, `formatDaysInText` in a sentence. Exports keep `2026-08-21`.
 
-- **Table columns:** set `clockLabel` (DataTable `ColumnConfig`) or `clockHeader` (headless text), and the header names the zone (`TIME SGT`); cells stay short (`formatReaderDayTime`, `formatReaderWeekdayTime`). Keep `label` / `header` as `X UTC` for exports.
-- **A time standing alone** names its zone: `formatReaderClockLabel`, `formatReaderMoment`, `formatReaderStamp`, `formatReaderAt`, footer stamps (`footerStamp`).
-- **Exports** (CSV, NDJSON, JSON) keep ISO UTC values.
-- **Day definitions** stay in UTC and say so (`since 00:00 UTC`, a `00:00 UTC` bar, a UTC day), as do inputs that take UTC.
-- **Venue clocks** stay where the venue's time is the point (a tape in exchange time, intraday chart axes); a 24-hour market's chart reads UTC, its day.
-- **A calendar of scheduled releases** lists UTC with the reader's clock beside it (`readerClockBeside`).
-- **Pictures** (`shot`) use the reader's clock, including the system zone when no zone is set.
-- Panes that format at render subscribe with `useReaderClockZone()` so a change of setting redraws them.
+### Money
+
+| Where | Form | Helper |
+|---|---|---|
+| Panes | `$3.22T`, `HK$4.87B`, `-€77.30M` | `formatCompactMoney`, `formatMarketPriceWithCurrency` |
+| A column in one currency | Currency in the header, bare cells | `EPS USD` |
+| CLI and exports | `3.22T USD` | |
+
+### Times
+
+One clock everywhere: the `timezone` setting, or the computer's zone (`readerClockZone()`).
+
+| Where | Rule |
+|---|---|
+| Table columns | The header names the zone (`TIME SGT`) through `clockLabel` or `clockHeader`. Cells stay short. |
+| A time on its own | Names its zone: `formatReaderStamp`, `formatReaderMoment`, `footerStamp` |
+| Exports | ISO UTC |
+| Exchange tape and intraday charts | The exchange's own clock |
+
+Panes that format times call `useReaderClockZone()` so they redraw when the setting changes.
 
 ## Stack
 
-For list + detail drill-downs, use `PageStack` + `DetailScrollBody` so Backspace/Escape and the back header behave uniformly across panes. Every body taller than its container must sit inside a `ScrollBox` or `DetailScrollBody` so nothing clips unreachable off the bottom edge (enforced at 480 px desktop height and 110x24 terminal cells).
+For a list that opens a detail, use `DataTableStackView` or `PageStackView`. Going back then works the same everywhere.
 
-## Reserved keys
+Anything taller than its box goes in a `ScrollBox` or `DetailScrollBody`. Nothing may be cut off out of reach at 480 px on the desktop, or 110 by 24 cells in a terminal.
 
-Do not override global shell shortcuts: `Ctrl+P` (command bar), `` ` `` (ticker search), `Alt+H/J/K/L` (pane focus), `Ctrl+W` (close pane), `F11` (fullscreen), `?` (pane docs), `,` (pane settings). Inside a focused pane without active text input: `j/k` or `Up/Down` navigate rows, `Enter` activates, `Escape`/`Backspace` steps back, `/` focuses search, `r` refreshes.
+## Keys
 
-## Switching views
+These belong to the app. A pane must not use them for something else.
 
-- `h` / `l` (also Left / Right) step through the pane's main tabs.
-- `{` / `}` (or `Ctrl+Alt+PageUp` / `Ctrl+Alt+PageDown`) cycle the active tab's nested views. If there are no nested tabs, they cycle the pane's view switch or range instead.
-- `(` / `)` (or `Alt+PageUp` / `Alt+PageDown`) cycle a third-level strip when one is present.
-- `[` / `]` (or `Alt+Up` / `Alt+Down`) step through pane-specific items such as expiries, sort columns, or chart drawings. Use the shared pane-item actions for these, not literal key checks.
-- Charts step instead of cycling, and stop at either end: `{` / `}` make the bars finer or coarser and `(` / `)` the range shorter or longer.
-- In the terminal, a strip marks its open option with the pair that moves it, as the user has it bound: `{Statements}`, `(Annual)`. The main tabs, a strip no pair moves, and keys that are not a matching pair of brackets keep `[Overview]`. The shared strips draw this themselves; a pane that steps a `QueryBar` choice itself, as a chart does, names the pair with `navigation: "view"` or `"subview"`.
+| Key | App action |
+|---|---|
+| `Ctrl+P`, `` ` `` | Command bar, ticker search |
+| `Tab`, `Shift+Tab` | Next or previous pane |
+| `.`, `Ctrl+,` | Pane menu, pane settings |
+| `?`, `F1` | Help, the pane's help card |
+| `Ctrl+W`, `Ctrl+Z` | Close, undo |
 
-Rebind these Navigation actions in **Help → Shortcuts**. The pane menu (`.`) shows the current keys for pane actions, and F1 lists the navigation shortcuts. Footer hints, pane menus and the Help reference name only the first key of a pair (`navigationKeyLabel`, `navigationPairLabel`), so a hint reads `() range`, not every alternate; the alternates keep working and Help → Shortcuts lists them. Wrap the body of a nested tab in `NestedPaneTabs` and scope hidden bodies with `PaneFooterScope`, so only visible controls receive shortcuts. Use `QueryBar.view` for view and range switches, and `SegmentedControl` with `paneView` for standalone view switches, not form fields.
+These mean the same in every pane:
+
+| Key | Does |
+|---|---|
+| `j` `k`, Up, Down | Move through rows |
+| `Enter` | Open |
+| `Esc`, `Backspace` | Go back |
+| `/` | Search |
+| `r` | Refresh (`usePaneRefreshKey`) |
+
+### Switching views
+
+| Keys | Step through |
+|---|---|
+| `h` `l` | Main tabs |
+| `{` `}` | The tab's nested views. On a chart, bar size. |
+| `(` `)` | A third level. On a chart, the range. |
+| `[` `]` | Items: expiries, sort columns, drawings |
+
+People can change these keys, so use the shared navigation actions, never a check for the letter. Name keys in hints with `navigationKeyLabel` and `navigationPairLabel`. Wrap a nested tab's body in `NestedPaneTabs`, and hidden bodies in `PaneFooterScope`, so only what is visible receives keys.
+
+### Esc
+
+`Esc` pressed twice closes a pane. If your pane uses `Esc` itself:
+
+- Closing your own menu: call `keepEscapeFromClosing(event)`, so it does not count.
+- Leaving an empty field: call `countEscapeTowardClose(event)`, so it does.
+- Holding a draft or an answer still arriving: `usePaneUnsentWork`, and `Esc` never closes the pane.
 
 ## Holding the line
 
-Every UI change is verified across all panes and plugins:
+| Command | Fails when |
+|---|---|
+| `bun run check:ui-tokens` | A view uses a value outside the tokens, or cuts content off |
+| `bun run check:terminal-reach` | Content is out of reach in a 110 by 24 terminal |
+| `bun run check:pane-chrome` | Dragging, resizing, charts, selection or the top bar break |
+| `bun run ui:benchmark --base origin/main` | Never. It shows which views your change altered. Attach the sheet to the pull request. |
 
-- **`bun run check:ui-tokens`:** checks every rendered desktop view against the type, weight, radius, inset, and reach rules (480 px height, no unreachable clipped content). Justified exceptions go in `src/architecture/ui-tokens-allowlist.json` with a reason.
-- **`bun run check:terminal-reach`:** opens every function in OpenTUI at 110x24 cells and fails on clipped unreachable rows.
-- **`bun run ui:benchmark --base origin/main`:** diffs every view against `main` and reports `"N of M views changed"` so only intended views move. Attach blast-radius sheets to UI PRs.
-- **`bun run check:pane-chrome`:** verifies real pointer drag/resize, charts, selection, and top bar in headless Chrome.
+A justified exception goes in `src/architecture/ui-tokens-allowlist.json` or `ui-literals-allowlist.json`, with a reason.
 
 ## New pane checklist
 
-- Uses shared kit components and theme tokens (`bun run check:ui-tokens` passes).
-- Works in terminal, desktop, and web with keyboard and mouse.
-- Footer follows [What a footer says](#what-a-footer-says) (no provider ids, no `"Gloom Cloud"`, no load ages).
-- No title/header duplication inside body; scrollable body (`ScrollBox` / `DetailScrollBody`) so nothing clips at 480 px or 110x24.
-- Supports `r` refresh, `?` docs target (`src/plugins/builtin/app/docs/targets.ts`), and `headless` definition when applicable.
-- Registered in `plugin-manifest.json` (`bun run plugins:manifest`) and covered by `src/cli/pane-functions/catalog-snapshot.test.ts`.
+- [ ] Shared components and tokens only
+- [ ] Works in the terminal, desktop and web, by keyboard and mouse
+- [ ] Footer follows [the table above](#what-a-footer-says)
+- [ ] Nothing cut off at 480 px or 110 by 24 cells
+- [ ] `r` refreshes, and `F1` has something to show (`src/plugins/builtin/app/docs/targets.ts`)
+- [ ] A `headless` report, so `gloom fn` can run it, where that makes sense
+- [ ] `bun run plugins:manifest` run after adding it

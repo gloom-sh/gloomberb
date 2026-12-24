@@ -10,7 +10,7 @@ import type { TreasuryAuction } from "./types";
 import { errorMessage } from "../../../../utils/errors";
 
 /**
- * The after view (docs/research-data.md, Treasury auctions): how an auction ranked against its tenor's
+ * The after view: how an auction ranked against its tenor's
  * own recent history, and what the matching constant-maturity yield did after it.
  */
 

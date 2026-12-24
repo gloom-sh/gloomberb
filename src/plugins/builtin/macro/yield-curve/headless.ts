@@ -104,7 +104,7 @@ const defaultDependencies: Required<YieldCurveHeadlessDependencies> = {
 
 const bp = (value: number | null) => value == null ? null : Math.round(value * 100);
 
-/** The official publisher of each curve, as docs/research-data.md lists them. */
+/** The official publisher of each curve. */
 const CURVE_PUBLISHERS: Record<CurveId, string> = {
   us: "US Treasury",
   "us-real": "US Treasury",

@@ -691,7 +691,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
 
 const reportAmount = (amount: RatioAmount) => (typeof amount === "number" ? amount : null);
 
-/** What the profitability tab's figures are, said under it, as docs/financial-ratios.md defines them. */
+/** What the profitability tab's figures are, said under it. */
 const PROFITABILITY_NOTES = [
   "ROIC is NOPAT / average (equity + total debt), cash not netted; ROIC ex Cash takes cash and short-term investments out of that capital.",
   "NOPAT is operating income x (1 - tax provision / pretax income), the rate held between 0% and 100%; a pretax loss pays no tax.",

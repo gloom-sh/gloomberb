@@ -2,7 +2,7 @@
 
 <img src="src/assets/gloomberb-logo.svg" alt="Gloom のロゴ" width="76" />
 
-# Gloom
+# Gloomberb
 
 **オープンソースの金融市場リサーチ。高速で、キーボードで操作でき、拡張できます。**
 
@@ -29,7 +29,7 @@
 
 </div>
 
-株価、チャート、財務情報、開示書類、オプション、ニュース、そしてあなたのポートフォリオを、キーボードで操作する 1 つのワークスペースにまとめています。企業の詳細なら `DES AAPL`、チャートなら `GP NVDA` と入力します。ターミナル（macOS、Linux、Windows）、デスクトップアプリ（macOS、Windows）、ブラウザーで動きます。
+株価、チャート、財務情報、開示書類、オプション、ニュース、そしてあなたのポートフォリオを、キーボードで操作する 1 つのワークスペースにまとめています。ターミナル、デスクトップアプリ、ブラウザーで動きます。
 
 ## インストール
 
@@ -45,32 +45,58 @@ Windows では PowerShell で：
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-あるいは、どのプラットフォームでも [Bun](https://bun.sh) で：
+どの OS でも [Bun](https://bun.sh) で：
 
 ```bash
 bun install -g @gloom-sh/terminal
 ```
 
-`npm install -g @gloom-sh/terminal` でもインストールできますが、コマンドは Bun で動くので、先に [Bun](https://bun.sh) をインストールしてください。
-
-それから `gloom` を実行します（以前の名前の `gloomberb` も引き続き使えます。ただし Windows の PowerShell でのインストールを除きます）。Apple Silicon では、スクリプトがデスクトップアプリの Gloom.app もインストールします。Homebrew、Windows のデスクトップ版インストーラー、手動でのダウンロードについては[インストールガイド](docs/installation.md)にあります。
-
-チャートは、Ghostty、Kitty、WezTerm など Kitty 互換のターミナルでは画像として、それ以外ではテキストとして描画されます。
+それから `gloom` を実行します。Apple Silicon では、スクリプトがデスクトップアプリもインストールします。Homebrew、npm、Windows のデスクトップ版インストーラー、手動でのダウンロードは[インストールガイド（英語）](docs/installation.md)にあります。
 
 ## はじめる
 
-`Ctrl+P` でコマンドバーを、`` ` `` でティッカーの検索を開きます。`HELP` ですべてのコマンドとショートカットが一覧でき、[機能カタログ](https://gloom.sh/docs/functions)ではそのすべてを見られます。
+`Ctrl+P` を押して、機能を入力します：
 
-シェルからは、`gloom quote AAPL` で株価を表示します。スクリプトで使うには `--json` を付けます。チャート、ブローカー、ショートカット、CLI については[ユーザーガイド](docs/usage.md)で説明しています。
+| 入力 | 表示されるもの |
+|---|---|
+| `DES AAPL` | 企業の概要 |
+| `GP NVDA` | 株価チャート |
+| `FA MSFT` | 財務諸表 |
+| `OMON SPY` | オプションチェーン |
+| `ERN` | 決算カレンダー |
+| `MOST` | 今日の値動きが大きい銘柄 |
+| `ALRT` | アラート |
+| `HELP` | すべてのコマンドとショートカット |
+
+[機能カタログ（英語）](https://gloom.sh/docs/functions)には、ほかにも 100 以上の機能があります。ショートカット、レイアウト、ポートフォリオ、ブローカーについては[ユーザーガイド（英語）](docs/usage.md)で説明しています。
+
+| `HM` マーケットのヒートマップ | `OVDV NVDA` ボラティリティ・サーフェス |
+|---|---|
+| <img src="docs/assets/heatmap.webp" alt="業種別の米国株ヒートマップ。緑は上昇、赤は下落。" width="420" /> | <img src="docs/assets/volatility-surface.webp" alt="NVDA のインプライド・ボラティリティを満期とデルタで表した 3D サーフェス。" width="420" /> |
+
+## ターミナルで
+
+<img src="docs/assets/gloom-terminal.webp" alt="ターミナルの Gloom。NVDA のチャート、イールドカーブ、オプションチェーン、値動きの大きい銘柄、世界の指数。" width="840" />
+
+Ghostty、Kitty、WezTerm など Kitty グラフィックスに対応したターミナルでは、チャートが鮮明な画像で表示されます。それ以外ではテキストで描画されます。
+
+機能はシェルからも実行できます。スクリプトでは `--json` か `--csv` を付けます：
+
+```bash
+gloom quote AAPL
+gloom fn FA MSFT --json
+```
 
 ## データとプライバシー
 
-無料のマーケットデータは遅延しています：株価は 15 分、ニュースは 12 時間です。Plus と Pro ではリアルタイムのデータが使えます。マーケットデータと Ask Gloom は、オープンソースではないホスト型のサービスである [Gloom Cloud](https://gloom.sh/cloud) から提供されます。アプリ自体は MIT ライセンスです。[何がオープンで何がそうでないか](docs/open-source.md)を参照してください。
-
-クラッシュレポートと利用回数の送信はオフにできます：[送信される内容](docs/telemetry.md)。
+- **無料のデータは遅延します：** 株価は 15 分、ニュースは 12 時間です。有料プランではリアルタイムになります。
+- **アプリは MIT ライセンスですが、データサービスはオープンソースではありません：** マーケットデータと Ask Gloom は、ホスト型の [Gloom Cloud](https://gloom.sh/cloud) から提供されます。[オフにして（英語）](docs/market-data-plugins.md#running-without-gloom-cloud)、自分のデータを使うこともできます。
+- **クラッシュレポートと利用回数**の送信は、初期設定でオンです。[送信される内容とオフにする方法（英語）](docs/telemetry.md)を参照してください。
 
 ## プラグインとコントリビューション
 
-プラグインは、ペイン、データソース、ブローカー、コマンドを追加します。`gloom install gloom-sh/gloom-tv` で GitHub からインストールすることも、[プラグインガイド](PLUGINS.md#your-first-pane)で自分で作ることもできます。Gloom 自体の開発に参加するには、`git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` でクローンし、[CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。
+プラグインは、ペイン、データソース、ブローカー、コマンドを追加します。`gloom install gloom-sh/gloom-tv` でインストールするか、数分で[最初のペインを作れます（英語）](PLUGINS.md#your-first-pane)。
+
+Gloom 自体の開発に参加するには、[CONTRIBUTING.md（英語）](CONTRIBUTING.md)を読んでください。
 
 [MIT ライセンス](LICENSE)。[OpenTUI](https://opentui.com/) で作られています。[Gloom をスポンサーする](https://gloom.sh/sponsor)。

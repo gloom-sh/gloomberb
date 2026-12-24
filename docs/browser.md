@@ -2,29 +2,44 @@
 
 [Back to README](../README.md) · [User guide](usage.md)
 
-[term.gloom.sh](https://term.gloom.sh) opens a starter workspace with no account. It shares its layout and panes with the desktop app, and keeps your configuration, tickers, layouts and plugin state in the browser. On a phone, upright or on its side, each starter tab opens as one stack of tabs at the full width, the company's research in front; the chevron in the pane's title bar lists every pane in the stack, and the pane's own tabs (a company's Overview, Chart, Financials and the rest) sit in a row of their own under the title bar, which scrolls sideways. Tidy Windows on a wider screen tiles them again.
+[term.gloom.sh](https://term.gloom.sh) runs Gloom in a browser tab, with no install and no account to start. Your layouts, watchlists and settings stay in that browser, and sync to your other devices once you sign in.
 
-## Accounts and data
+On a phone, the panes stack at full width. The arrow in the title bar lists them.
 
-- Many functions open signed out, including Market Movers (`MOST`), 13F funds (`13F`), earnings (`ERN`, `EVTS`), institutional holders (`HDS`), Treasury auctions (`AUCT`), the bond tape (`TRACE`), trading halts (`HALT`), Fear & Greed (`FNG`), comment letters (`CLTR`), prediction markets (`PM`) and polls (`POLL`). Free access has rate limits, higher when signed in. The Gaps tab in Market Movers requires Pro.
-- Some panes, such as filings and insider transactions, need a free, verified Gloom Cloud account; others need Pro. Chat needs a free account and is read-only until its email is verified.
-- Log in or sign up with an email and a password, or with **Continue with Google** or **Continue with GitHub** over the form. Those leave for gloom.sh, sign you in there (or make the account when that email has none) and bring you back to the app, on the company and tab in the address when it names them. An account made with Google or GitHub has no password, so the buttons are its way in; in the desktop app and the terminal it uses **Sign in with the browser instead** on the same form. The buttons never join an email that already has an account with a password: you come back to the Log in form to use that password, and can connect Google or GitHub from your account page afterwards.
-- Free data is delayed: equity and options quotes by 15 minutes, news by 12 hours. Plus adds real-time data and Pro adds additional datasets.
+## Accounts
+
+Most functions open signed out, with limits. Chat, teams and sync need a free account. [Plans](open-source.md#plans) shows what Plus and Pro add.
+
+Sign in with an email and password, or with **Google** or **GitHub**.
+
+- An account made with Google or GitHub has no password. In the desktop app and the terminal, choose **Sign in with the browser instead**.
+- If your email already has a password, use it. You can connect Google or GitHub from your account page afterwards.
 
 ## Links
 
-- A function link opens one function, as typing it would: `term.gloom.sh/?fn=ERN&arg=NVDA` opens NVDA's earnings. The argument is one word: a symbol, a comma list, or what the function shows (`?fn=PERP&arg=BTC` opens Bitcoin's perpetuals). A link to a function that acts on its text, such as Ask Gloom (`?fn=ASKG&arg=...`), Theses or Chat, waits for you to click Run on the notice that shows the command. `?ticker=NVDA&tab=news` opens the research pane on a tab.
-- A share link opens the shared pane as the sender saw it, with a chart's drawings and zoom or a news pane's open story. Opening one needs no account, though panes served by Gloom Cloud ask the receiver to sign in. Creating one needs a verified account.
-- When you’re signed in on macOS or Windows, **Open in Desktop App** in the command bar opens the focused pane’s ticker in the desktop app on the same research tab. If that pane has no ticker, the command uses the research pane’s ticker. The notice that follows offers a [download](https://gloom.sh/download) if you need the app. The command stays hidden on phones, tablets and Linux, and when no ticker is on screen.
+| Link | Opens |
+|---|---|
+| `term.gloom.sh/?fn=ERN&arg=NVDA` | A function, as if you typed `ERN NVDA` |
+| `term.gloom.sh/?ticker=NVDA&tab=news` | A company, on one tab |
+| A share link | A pane as the sender saw it, with its drawings and zoom |
 
-## Plugins
+A link that carries text for Ask Gloom, Theses or Chat shows the command first and waits for you to press **Run**.
 
-Every plugin that runs on the web is compiled into the build, so Polls and Prediction Markets are there on first load. Disable any of them from the plugin directory.
+Anyone can open a share link. To make one, you need a verified account. A pane with Gloom Cloud data asks the reader to sign in.
 
-The browser app does not install plugins: a plugin is code that would run with your session and the app's own modules, so there is nothing to sandbox it with. The desktop app and the terminal install them. The plugin directory still lists every plugin and says where each one runs.
+On a Mac or Windows computer, **Open in Desktop App** in the command bar continues with the same ticker in the desktop app. It shows when you are signed in.
 
-## Not in the browser
+## Compared with the desktop app
 
-Brokers and native integrations, filesystem notes, local AI, plugin installation, the updater and debug tools, application menus, native window controls and context menus, pop-out windows, custom RSS feeds and Substack, and TV.
+| | Browser | Desktop |
+|---|---|---|
+| Charts, news, filings, screeners, alerts | Yes | Yes |
+| Plugins | A built-in set, such as Polls and Prediction Markets | Any |
+| Brokers | No | Yes |
+| TV, Substack, custom RSS feeds | No | Yes |
+| Notes as files, AI on your own computer | No | Yes |
+| Panes in windows of their own | No | Yes |
 
-For local development and deployment, see [Contributing](../CONTRIBUTING.md#browser-development).
+The browser app [does not install plugins](../PLUGINS.md#where-plugins-run).
+
+To run it on your own machine, see [Contributing](../CONTRIBUTING.md#release-and-browser-development).
