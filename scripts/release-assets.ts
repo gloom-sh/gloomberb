@@ -7,8 +7,10 @@
  * The upload publishes the release, and a release with one platform missing
  * leaves that platform's installs, self-updates and desktop updates on a 404.
  * So a missing file fails the release job here, by name, and the draft stays
- * a draft. `gh run rerun <run> --failed` builds what is missing again, runs the
- * release job once more, and that publishes it.
+ * a draft. The run's next attempt builds what is missing, runs the release job
+ * once more, and that publishes it. rerun-release.yml starts that attempt when
+ * GitHub only had no machine for a build; after any other failure a person
+ * does, with `gh run rerun <run> --failed`.
  *
  * The terminal binaries are read from the build matrices in
  * build-release-assets.yml (`build`, and `build-windows`, which signs), so a
@@ -96,7 +98,8 @@ if (import.meta.main) {
   if (missing.length > 0) {
     const rerun = process.env.GITHUB_RUN_ID ? `gh run rerun ${process.env.GITHUB_RUN_ID} --failed` : "gh run rerun <run> --failed";
     console.error(`::error title=Release held back::${missing.length} of ${expected.length} release files were not built: ${missing.join(", ")}`);
-    console.error(`Nothing was uploaded and the draft stays a draft. \`${rerun}\` builds them again and publishes the release.`);
+    console.error("Nothing was uploaded and the draft stays a draft. If a build only got no machine from GitHub, the next attempt starts by itself and publishes the release.");
+    console.error(`If a build failed, fix the cause first; \`${rerun}\` then builds the files again and publishes the release.`);
     process.exit(1);
   }
   console.log(`All ${expected.length} release files are here:`);

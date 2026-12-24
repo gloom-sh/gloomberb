@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { terminalAssets } from "./release-assets";
+import { RELEASE_FILES_STEP, RELEASE_JOB, WATCHED } from "./rerun-release";
 
 type Permissions = string | Record<string, string> | undefined;
 interface Step {
@@ -15,7 +16,8 @@ interface Step {
   with?: Record<string, unknown>;
 }
 interface Workflow {
-  on?: { workflow_call?: { secrets?: Record<string, unknown> } };
+  name?: string;
+  on?: { workflow_call?: { secrets?: Record<string, unknown> }; workflow_run?: { workflows?: string[] } };
   permissions?: Permissions;
   jobs: Record<string, {
     permissions?: Permissions;
@@ -277,4 +279,38 @@ test("every job that builds the Windows installer installs the pinned Inno Setup
     "verify-windows.yml desktop",
     "windows-desktop-check.yml build",
   ]));
+});
+
+// It runs with write access after runs of other workflows, so what it can do is held here.
+test("the listener that reruns a release takes no secret and nothing from the run, and no job of it can both start runs and write contents", () => {
+  const listener = workflow("rerun-release");
+  expect(Object.keys(listener.on ?? {})).toEqual(["workflow_run"]);
+  expect(workflowText("rerun-release")).not.toMatch(/\bsecrets\b/);
+  expect(listener.permissions).toEqual({});
+  const { draft, rerun, ...others } = listener.jobs;
+  expect(others).toEqual({});
+  expect([draft!.environment, rerun!.environment]).toEqual([undefined, undefined]);
+  expect(draft!.permissions).toEqual({ contents: "write" });
+  expect(draft!.steps!.filter((step) => step.uses)).toEqual([]);
+  expect(rerun!.permissions).toEqual({ actions: "write", checks: "read", contents: "read" });
+  // The checkout names no ref: in a workflow_run job that is the default branch.
+  expect(rerun!.steps!.filter((step) => step.uses).map((step) => [step.uses!.split("@")[0], step.with])).toEqual([
+    ["actions/checkout", { "persist-credentials": false }],
+    ["./.github/actions/setup-bun", { install: "false" }],
+  ]);
+});
+
+// A renamed workflow or step would leave releases waiting for a person again, with nothing failing to say so.
+test("the listener hears every workflow its script knows, and the release job still refuses to publish at the step it looks for", () => {
+  expect(workflow("rerun-release").on?.workflow_run?.workflows).toEqual(Object.values(WATCHED).map(({ name }) => name));
+  for (const [path, { name, events }] of Object.entries(WATCHED)) {
+    const watched = workflow(path.replace(/^\.github\/workflows\/(.+)\.yml$/, "$1"));
+    expect({ path, name: watched.name }).toEqual({ path, name });
+    expect(Object.keys(watched.on ?? {})).toEqual(expect.arrayContaining(events));
+  }
+  const steps = release.jobs[RELEASE_JOB]!.steps!;
+  // Before that step the job only checks out, downloads and sets up Bun, so its failure there leaves nothing behind.
+  expect(steps.slice(0, steps.findIndex((step) => step.name === RELEASE_FILES_STEP)).map((step) => step.uses?.split("@")[0])).toEqual([
+    "actions/checkout", "actions/download-artifact", "./.github/actions/setup-bun",
+  ]);
 });
