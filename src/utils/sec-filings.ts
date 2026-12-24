@@ -299,7 +299,7 @@ export function form4KindText(code: string): string {
  * options read as "options", and any other derivative title keeps its own name.
  */
 function form4SecurityUnit(trade: { derivative?: boolean; securityTitle?: string | null }): string {
-  const title = trade.securityTitle?.trim().replace(/\s+/g, " ").replace(/,?\s*(?:\$?[\d.]+\s+)?par value.*$/i, "");
+  const title = trade.securityTitle?.trim().replace(/\s+/g, " ").replace(/,?\s*(?:(?:no|\$?[\d.]+)\s+)?par value.*$/i, "");
   if (title) {
     if (/^(?:common|(?:common|ordinary|capital)\s+(?:stock|shares?))$/i.test(title)) return "shares";
     const classShare = /^(Class\s+[A-Z0-9]+)(?:\s+(?:common|ordinary|capital|voting|non-voting))*\s+(?:stock|shares?)$/i.exec(title)
