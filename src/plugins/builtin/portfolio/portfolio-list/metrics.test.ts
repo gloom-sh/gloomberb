@@ -1,5 +1,6 @@
 import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
-import { sortTickers } from "./pane/data";
+import { getCollectionTickersFromConfig, sortTickers } from "./pane/data";
+import { sectionWatchlistItems, watchlistGroups } from "../../../../portfolio/watchlist-groups";
 import counterPairs from "../../../../tickers/search/hk-counter-pairs.json";
 import { getRowAsOfIso } from "../../../../portfolio/column-values";
 import { portfolioQuote } from "../../../../portfolio/valuation-quote";
@@ -403,6 +404,26 @@ describe("portfolio-metrics", () => {
       columnId: "pnl",
       direction: "asc",
     } satisfies CollectionSortPreference);
+  });
+
+  test("a watchlist put in order shows that order inside each group, and a column sort leaves it as it was", () => {
+    const list = { id: "list", name: "List", order: ["TSLA", "RSP/SPY", "MSFT", "AAPL"], groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }] };
+    const config = { ...createDefaultConfig("/tmp/gloomberb-order"), watchlists: [list] };
+    const rows = new Map(["AAPL", "AMD", "MSFT", "TSLA", "ZM"].map((symbol, index) => [
+      symbol, createTestTicker(symbol, `${9 - index} ${symbol}`, { watchlists: ["list"] }),
+    ]));
+    const shown = (sort: CollectionSortPreference) => {
+      const { tickers } = sortTickers(getCollectionTickersFromConfig(config, rows, "list"), new Map(), sort, {} as ColumnContext,
+        [{ id: "name", label: "NAME", width: 10, align: "left" }]);
+      return sectionWatchlistItems(watchlistGroups(list), tickers, (ticker) => ticker.metadata.ticker)!
+        .map(({ name, items }) => [name, items.map((ticker) => ticker.metadata.ticker)]);
+    };
+    // The tickers the order does not name follow it by symbol; its key with no row keeps its place and shows nowhere.
+    const ordered = [["Big", ["MSFT", "AAPL"]], [null, ["TSLA", "AMD", "ZM"]]];
+    expect(shown({ columnId: null, direction: "asc" })).toEqual(ordered);
+    expect(shown({ columnId: "name", direction: "asc" })).toEqual([["Big", ["MSFT", "AAPL"]], [null, ["ZM", "TSLA", "AMD"]]]);
+    expect(shown({ columnId: null, direction: "asc" })).toEqual(ordered);
+    expect(config.watchlists[0]!.order).toEqual(["TSLA", "RSP/SPY", "MSFT", "AAPL"]);
   });
 
   test("shows broker mark price when no live quote is available", () => {

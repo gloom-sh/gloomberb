@@ -5,11 +5,12 @@ import { useChartQueries } from "../../../../../market-data/hooks";
 import { instrumentFromTicker, type ChartRequest } from "../../../../../market-data/request-types";
 import { buildChartKey, buildSnapshotKey, resolveEntryData } from "../../../../../market-data/selectors";
 import { formulaLegData, formulaLegRecords } from "../../../../../portfolio/formula-rows/legs";
-import { formulaRowFinancials, formulaRowKey, formulaRowOf, formulaRowRecord, listedRowLabel, type FormulaRow } from "../../../../../portfolio/formula-rows/row";
+import { formulaRowFinancials, formulaRowKey, formulaRowOf, formulaRowRecord, listedRowSymbol, type FormulaRow } from "../../../../../portfolio/formula-rows/row";
 import { formulaChartSpec, legKey } from "../../../../../portfolio/formula-rows/spec";
 import { formulaHistory, formulaRowValue, legsNeedingCloses } from "../../../../../portfolio/formula-rows/value";
 import { isFuturesTicker } from "../../../../../portfolio/futures-positions";
 import { watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import type { ChartSpec } from "../../../../../time-series/types";
 import type { PricePoint, TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord, Watchlist, WatchlistFormula } from "../../../../../types/ticker";
@@ -54,10 +55,12 @@ export function useFormulaRecords(
     return {
       formulas,
       legs,
-      rows: [...tickers, ...formulaRecords].sort((left, right) => listedRowLabel(left).localeCompare(listedRowLabel(right))),
+      rows: orderWatchlistItems(
+        watchlist, [...tickers, ...formulaRecords].sort((left, right) => listedRowSymbol(left).localeCompare(listedRowSymbol(right))), listedRowSymbol,
+      ),
       quoted: [...quoted.values()],
     };
-  }, [formulaRecords, formulas, saved, tickers]);
+  }, [formulaRecords, formulas, saved, tickers, watchlist]);
 }
 
 /** What each futures leg's price counts (`USD / barrel`), as the chart asks for it, by the leg. */

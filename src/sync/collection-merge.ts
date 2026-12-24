@@ -25,6 +25,35 @@ function pick<T>(ours: T | undefined, theirs: T | undefined, before: T | undefin
   return before !== undefined && equal(ours, before) ? theirs : ours;
 }
 
+/** Whether an order is `before` rearranged, not `before` with rows that joined at its end or left it. */
+function rearranged(order: readonly string[], before: readonly string[]): boolean {
+  const kept = before.filter((key) => order.includes(key));
+  return !same(order.slice(0, kept.length), kept);
+}
+
+/**
+ * A watchlist's row order. Rearranged on both sides, one side's wins whole, as `pick` has it. A side that only had
+ * tickers added or removed arranged nothing: the other side's order stands, a reset too, with those rows joined at
+ * its end or gone.
+ */
+function mergeOrder(ours: string[] | undefined, theirs: string[] | undefined, before: string[] | undefined, synced: boolean): string[] | undefined {
+  if (!synced || !before) return pick(ours, theirs, before, synced);
+  if (!ours || !theirs) {
+    const left = ours ?? theirs;
+    return left && rearranged(left, before) ? left : undefined;
+  }
+  if (rearranged(ours, before)) return ours;
+  const joined = ours.filter((key) => !before.includes(key) && !theirs.includes(key));
+  return [...theirs.filter((key) => ours.includes(key) || !before.includes(key)), ...joined];
+}
+
+/** Whether an entry is as it was at the last sync, but for a watchlist's rows that joined or left its order, or formula rows that left it. */
+function unchangedSince(entry: Entry, before: Entry): boolean {
+  const [{ order, formulas, ...fields }, { order: orderBefore, formulas: formulasBefore, ...fieldsBefore }] = [intent(entry), intent(before)];
+  return same(fields, fieldsBefore) && (!order || (orderBefore !== undefined && !rearranged(order, orderBefore)))
+    && Object.keys(formulas ?? {}).every((key) => formulasBefore?.[key] !== undefined);
+}
+
 /** An entry as the parts that change one by one: each field, each currency's cash, each symbol's target and group, each formula row. */
 function partsOf(entry: Entry | undefined): Map<string, unknown> {
   const { cash: _cash, otherCash: _otherCash, targetWeights, groups: _groups, formulas: _formulas, ...fields } = entry ?? {} as Entry;
@@ -61,7 +90,9 @@ function mergeEntry(ours: Entry, theirs: Entry, before: Entry | undefined, synce
     else if (!synced || !base || !same(pulled, base)) {
       const [left, right, old] = [partsOf(mine), partsOf(pulled), partsOf(base)];
       merged = entryOf(new Map([...new Set([...left.keys(), ...right.keys()])].flatMap((key) => {
-        const value = pick(left.get(key), right.get(key), old.get(key), synced);
+        const value = key === "field order"
+          ? mergeOrder(mine.order, pulled.order, base?.order, synced)
+          : pick(left.get(key), right.get(key), old.get(key), synced);
         return value === undefined ? [] : [[key, value] as const];
       })));
     }
@@ -106,7 +137,7 @@ export function mergeCollections(
     const [own, cloud, old] = [ours!.get(id), theirs!.get(id), before!.get(id)];
     if (own && cloud) return [mergeEntry(own, cloud, old, base !== null)];
     if (own && !base && isUntouchedStarter(own) && !isFiled(id)) return [];
-    return pick(own, cloud, old, base !== null, (a, b) => same(intent(a), intent(b))) ?? [];
+    return pick(own, cloud, old, base !== null, unchangedSince) ?? [];
   });
 }
 

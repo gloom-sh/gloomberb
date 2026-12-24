@@ -1,16 +1,24 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { act, createElement, StrictMode, useEffect, useState } from "react";
-import { apiClient, type AuthUser } from "../api-client";
+import { apiClient, type AuthUser, type UsageCountsPayload } from "../api-client";
+import { applyCloudSwitch, GLOOM_CLOUD_PLUGIN_ID } from "../api-client/cloud-switch";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
 import { OnboardingWizard } from "../components/onboarding/onboarding-wizard";
 import { getSharedRegistry, PluginRegistry, setSharedRegistryForTests } from "../plugins/registry";
 import { createOpenTuiTestHarness, settleFrame, TestDialogProvider } from "../renderers/opentui/test-utils";
-import { AppContext, createInitialState } from "../state/app/context";
+import { type AppAction, AppContext, appReducer, createInitialState } from "../state/app/context";
+import { SignInGate } from "../components/sign-in-gate";
+import { flushUsageCounts, installUsageCounter, runAutomated, usageCountsEnabled } from "../telemetry/usage-counts";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
 import { createDefaultConfig } from "../types/config";
+import { VERSION } from "../version";
 import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
+import { DeviceSignInDialogHost, requestDeviceSignInDialog } from "./device-signin-dialog";
 import { CloudVerificationPanel } from "./verification-panel";
 import { HeardFromQuestionHost } from "./heard-from-question";
 import { heardFromDueAccount, markHeardFromDue, runHeardFromQuestion, takeHeardFromDue } from "./heard-from";
@@ -22,6 +30,7 @@ import {
   isUsernameConflictError,
 } from "./auth-model";
 import { useEmailAuthAttempt } from "./email-auth-attempt";
+import { setCloudApiFetchTransport } from "../api-client/request";
 
 describe("deriveUsernameFromEmail", () => {
   test("builds a server-legal username from the email local part", () => {
@@ -596,6 +605,106 @@ describe("the account form's keyboard", () => {
   });
 });
 
+describe("an account request nobody answered", () => {
+  const tui = createOpenTuiTestHarness();
+  const type = (text: string) => act(async () => { await tui.setup().mockInput.typeText(text); });
+  const NO_ANSWER = "Gloom did not answer.";
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  // The words of a connection that closed, without its code: all the desktop's bridge hands on.
+  const dropped = () => new Error("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()");
+  /** The account requests sent, each answered by `answer` or failed with the error it returns. */
+  function serve(answer: (path: string) => Response | Error): string[] {
+    const sent: string[] = [];
+    setCloudApiFetchTransport(async (url) => {
+      const path = new URL(url).pathname;
+      if (!path.includes("/auth/sign-")) return json(404, { message: "Not here" });
+      sent.push(path.split("/").slice(-2).join("/"));
+      const result = answer(path);
+      if (result instanceof Error) throw result;
+      return result;
+    });
+    return sent;
+  }
+
+  test("is said plainly in the dialog, sent again only by a press, and the server's own refusal stays as it is", async () => {
+    let answer: () => Response | Error = dropped;
+    const sent = serve(() => answer());
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => { requestAuthDialog({ mode: "signup", placement: "command-bar" }); });
+      await tui.waitForFrameToContain("Log in instead");
+      await type("fixture@example.invalid");
+      await tui.emitKeypress({ name: "tab" });
+      await type("fixture-password");
+      await tui.clickFrameText("Create Account");
+      const frame = await tui.waitForFrameToContain(NO_ANSWER);
+      expect(frame).not.toContain("socket");
+      expect(sent).toEqual(["sign-up/email"]);
+      answer = () => json(403, { message: "Sign-ups are closed." });
+      await tui.clickFrameText("Create Account");
+      expect(await tui.waitForFrameToContain("Sign-ups are closed.")).not.toContain(NO_ANSWER);
+      expect(sent).toEqual(["sign-up/email", "sign-up/email"]);
+      // A login too, whose connection's words can sound like a refused password.
+      answer = () => new Error("write EPROTO: wrong version number");
+      await tui.clickFrameText("Log in instead");
+      await tui.waitForFrameToContain("Log in to Gloom Cloud");
+      await type("fixture-password");
+      await tui.clickFrameText("Log In");
+      expect(await tui.waitForFrameToContain(NO_ANSWER)).not.toContain("incorrect");
+    } finally {
+      setCloudApiFetchTransport(null);
+      await tui.destroy();
+    }
+  });
+
+  test("is no refused password in setup, where the same press signs up or logs in", async () => {
+    const config = createDefaultConfig("");
+    config.onboardingComplete = false;
+    config.onboardingProgress = { version: 1, stage: "account", rerun: true };
+    const state = createInitialState(config);
+    const store = { dispatch: () => {}, getState: () => state, subscribe: () => () => {} };
+    const registryBefore = getSharedRegistry();
+    let login: () => Response | Error = dropped;
+    const sent = serve((path) => path.includes("/sign-up/")
+      ? json(422, { code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", message: "User already exists. Use another email." })
+      : login());
+    const { root } = await tui.createRoot({ width: 100, height: 40 });
+    const typeInField = async (text: string) => {
+      for (let wait = 0; wait < 40 && !tui.setup().renderer.currentFocusedRenderable; wait += 1) await settleFrame(tui.setup());
+      await type(text);
+    };
+    try {
+      await act(async () => {
+        root.render(createElement(AppContext.Provider, { value: store },
+          createElement(TestDialogProvider, null, createElement(OnboardingWizard, {
+            pluginRegistry: new PluginRegistry(),
+            importBrokerPositions: async () => ({ imported: 0, skipped: 0, errors: [], totalImported: 0 }),
+            onComplete: () => {},
+          }))));
+      });
+      await tui.waitForFrameToContain("Connect Gloom Cloud");
+      await tui.clickFrameText("Continue");
+      await typeInField("fixture@example.invalid");
+      await tui.clickFrameText("Continue");
+      await tui.waitForFrameToContain("Password");
+      await typeInField("fixture-password");
+      await tui.clickFrameText("Continue");
+      const frame = await tui.waitForFrameToContain(NO_ANSWER);
+      expect(frame).not.toContain("did not match");
+      expect(frame).not.toContain("socket");
+      login = () => json(401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
+      await tui.clickFrameText("Continue");
+      await tui.waitForFrameToContain("This email already has an account");
+      expect(sent).toEqual(["sign-up/email", "sign-in/email", "sign-up/email", "sign-in/email"]);
+    } finally {
+      setCloudApiFetchTransport(null);
+      await tui.destroy();
+      setSharedRegistryForTests(registryBefore);
+    }
+  });
+});
+
 describe("the account form's way in through the browser", () => {
   const tui = createOpenTuiTestHarness();
 
@@ -702,6 +811,275 @@ describe("the account form's way in through the browser", () => {
     } finally {
       setCurrentPluginTarget(previousTarget);
       await tui.destroy();
+    }
+  });
+});
+
+describe("what an opening of the account form is counted for", () => {
+  allowTelemetryInTests();
+  const tui = createOpenTuiTestHarness();
+  const EMAIL = "typed-fixture@example.invalid";
+  const PASSWORD = "typed-password";
+  const signup = "ACCOUNT-SIGNUP", login = "ACCOUNT-LOGIN", submit = "ACCOUNT-SUBMIT", browser = "ACCOUNT-BROWSER";
+  const paste = (text: string) => act(async () => { await tui.setup().mockInput.pasteBracketedText(text); });
+  const open = (mode: "signup" | "login") => act(async () => {
+    expect(requestAuthDialog({ mode, placement: "fixture-placement" })).toBe(true);
+  });
+  const chord = (name: string) => tui.emitKeypress({ name, ctrl: true });
+
+  /** What an app on `target` sends for `work`, each name with its count. The sign-up is refused twice: the derived username, then the retry. */
+  async function countsFor(
+    work: () => Promise<void>,
+    { target = "tui", config = {} }: { target?: "tui" | "desktop" | "web"; config?: Parameters<typeof usageCountsEnabled>[0] } = {},
+  ): Promise<Record<string, number>> {
+    const previousTarget = getCurrentPluginTarget();
+    const surface = target === "tui" ? "terminal" : target;
+    const host = { surface, isEnabled: () => usageCountsEnabled(config, process.env), getInstallId: () => "fixture-install" } as const;
+    const sent: UsageCountsPayload[] = [];
+    let refusals = 0;
+    const signUp = spyOn(apiClient, "signUp").mockImplementation(async () => {
+      refusals += 1;
+      throw new Error(refusals % 2 ? "USERNAME_IS_ALREADY_TAKEN" : "Fixture refusal");
+    });
+    const signIn = spyOn(apiClient, "signIn").mockRejectedValue(new Error("Invalid email or password"));
+    const start = spyOn(apiClient, "startDeviceSignIn").mockReturnValue(new Promise(() => {}));
+    setCurrentPluginTarget(target);
+    // Whatever other tests counted with no app to send it.
+    installUsageCounter({ ...host, isEnabled: () => false })();
+    const uninstall = installUsageCounter({ ...host, send: async (payload) => { sent.push(payload); } });
+    try {
+      await work();
+      await flushUsageCounts();
+    } finally {
+      uninstall();
+      setCurrentPluginTarget(previousTarget);
+      start.mockRestore();
+      signIn.mockRestore();
+      signUp.mockRestore();
+      await tui.destroy();
+    }
+    if (sent.length === 0) return {};
+    // The whole payload: fixed names and numbers, so nothing typed, refused or placed is in it.
+    const counts = sent[0]!.counts;
+    expect(sent).toEqual([{ installId: "fixture-install", surface, appVersion: VERSION, counts }]);
+    for (const entry of counts) {
+      expect(entry).toEqual({ fn: expect.stringMatching(/^ACCOUNT-(SIGNUP|LOGIN|SUBMIT|BROWSER)$/), opened: expect.any(Number), restored: 0 });
+    }
+    return Object.fromEntries(counts.map(({ fn, opened }) => [fn, opened]));
+  }
+
+  /** Pasted: the gate, made for the browser's own fields, holds every key back from a terminal's. */
+  async function fillIn() {
+    await paste(EMAIL);
+    await tui.emitKeypress({ name: "tab" });
+    await paste(PASSWORD);
+  }
+
+  /** Every step the form has, more than once: the modes there and back, two refused sign-ups, the browser's way in. */
+  async function takeEveryStep(browserSays: string | null) {
+    await chord("l");
+    await tui.waitForFrameToContain("Sign up instead");
+    await chord("l");
+    await fillIn();
+    for (let press = 0; press < 2; press += 1) {
+      await tui.clickFrameText("Create Account");
+      await tui.waitForFrameToContain("Fixture refusal");
+    }
+    for (let press = 0; browserSays && press < 2; press += 1) {
+      await chord("g");
+      await tui.waitForFrameToContain(browserSays);
+      await tui.emitKeypress({ name: "escape" }, { trackPropagation: true });
+      await tui.waitForFrameToExclude(browserSays);
+    }
+  }
+
+  async function useDialogTwice() {
+    const { root } = await tui.createRoot({ width: 100, height: 40 });
+    await act(async () => { root.render(createElement(AuthDialogHost)); });
+    await open("signup");
+    await tui.waitForFrameToContain("Create Account");
+    await takeEveryStep(offersBrowserSignIn() ? "Continue in your browser or scan the code." : null);
+    await tui.emitKeypress({ name: "escape" });
+    expect(isAuthDialogOpen()).toBe(false);
+    await open("login");
+    await tui.waitForFrameToContain("Forgot password?");
+    await fillIn();
+    await tui.clickFrameText("Log In");
+    await tui.waitForFrameToContain("Email or password is incorrect.");
+    await tui.emitKeypress({ name: "escape" });
+  }
+
+  test("the account dialog counts each once an opening, on the desktop and in the terminal", async () => {
+    for (const target of ["tui", "desktop"] as const) {
+      expect(await countsFor(useDialogTwice, { target })).toEqual({ [signup]: 1, [login]: 2, [submit]: 1, [browser]: 1 });
+    }
+  });
+
+  test("nothing is counted with the counts, telemetry or the cloud off, nor from the browser app", async () => {
+    // Turned on again before they would go out: what was done while they were off stays out.
+    const config = { telemetry: { usage: false } };
+    expect(await countsFor(async () => { await useDialogTwice(); config.telemetry.usage = true; }, { config })).toEqual({});
+    for (const name of ["DO_NOT_TRACK", "GLOOMBERB_NO_TELEMETRY"]) {
+      process.env[name] = "1";
+      expect(await countsFor(useDialogTwice)).toEqual({});
+      delete process.env[name];
+    }
+    applyCloudSwitch({ disabledPlugins: [GLOOM_CLOUD_PLUGIN_ID] });
+    try {
+      expect(await countsFor(useDialogTwice)).toEqual({});
+    } finally {
+      applyCloudSwitch({});
+    }
+    expect(await countsFor(useDialogTwice, { target: "web" })).toEqual({});
+  });
+
+  test("automation counts nothing, nor does what follows in a form it opened or took a step in", async () => {
+    expect(await countsFor(async () => {
+      const { root } = await tui.createRoot({ width: 100, height: 40 });
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await runAutomated(() => open("signup"));
+      await chord("l");
+      await tui.emitKeypress({ name: "escape" });
+      await open("signup");
+      await runAutomated(() => chord("l"));
+      await chord("g");
+    })).toEqual({ [signup]: 1 });
+  });
+
+  test("the sign-in code by itself is the browser's way in, and confirming an email is no opening", async () => {
+    const account = { id: "unconfirmed", email: EMAIL, emailVerified: false } as AuthUser;
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(account);
+    const send = spyOn(apiClient, "sendVerification").mockResolvedValue({ sent: true });
+    try {
+      expect(await countsFor(async () => {
+        const { root } = await tui.createRoot();
+        await act(async () => { root.render(createElement(AuthDialogHost)); });
+        await act(async () => { expect(requestEmailConfirmation()).toBe(true); });
+        await tui.waitForFrameToContain(`Confirm ${EMAIL}`);
+      })).toEqual({});
+    } finally {
+      send.mockRestore();
+      user.mockRestore();
+    }
+    expect(await countsFor(async () => {
+      const { root } = await tui.createRoot();
+      await act(async () => { root.render(createElement(DeviceSignInDialogHost)); });
+      await act(async () => { requestDeviceSignInDialog(); requestDeviceSignInDialog(); });
+      await tui.waitForFrameToContain("Continue in your browser or scan the code.");
+    })).toEqual({ [browser]: 1 });
+  });
+
+  test("the sign-in gate is one opening, the code and back included, and sends nothing from the browser app", async () => {
+    const showGate = async () => {
+      const { root } = await tui.createRoot({ width: 100, height: 90 });
+      await act(async () => { root.render(createElement(StrictMode, null, createElement(SignInGate))); });
+      await tui.waitForFrameToContain("Create Account");
+    };
+    const useGate = async () => {
+      await showGate();
+      await takeEveryStep("Use email instead");
+    };
+    expect(await countsFor(showGate, { target: "desktop" })).toEqual({ [signup]: 1 });
+    expect(await countsFor(useGate, { target: "desktop" })).toEqual({ [signup]: 1, [login]: 1, [submit]: 1, [browser]: 1 });
+    expect(await countsFor(useGate, { target: "web" })).toEqual({});
+  });
+
+  test("setup's account step is an opening each time it shows, but not to automation or to someone signed in", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "gloom-setup-"));
+    const registryBefore = getSharedRegistry();
+    /** Set, it keeps what setup dispatches until it is let go. */
+    let held: Array<() => void> | null = null;
+    const showSetup = async (stage: "research" | "account") => {
+      const config = createDefaultConfig(dataDir);
+      config.onboardingComplete = false;
+      config.onboardingProgress = { version: 1, stage, rerun: true, tickerSymbol: "AAPL" };
+      let state = createInitialState(config);
+      const listeners = new Set<() => void>();
+      const store = {
+        getState: () => state,
+        subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+        dispatch: (action: AppAction) => {
+          const apply = () => { state = appReducer(state, action); for (const listener of listeners) listener(); };
+          if (held) held.push(apply);
+          else apply();
+        },
+      };
+      const { root } = await tui.createRoot({ width: 110, height: 40 });
+      await act(async () => {
+        root.render(createElement(AppContext.Provider, { value: store },
+          createElement(TestDialogProvider, null, createElement(OnboardingWizard, {
+            pluginRegistry: new PluginRegistry(),
+            importBrokerPositions: async () => ({ imported: 0, skipped: 0, errors: [], totalImported: 0 }),
+            onComplete: () => {},
+          }))));
+      });
+    };
+    // The step gives the field the keyboard a moment after it shows.
+    const fieldFocused = async () => {
+      for (let wait = 0; wait < 40 && !tui.setup().renderer.currentFocusedRenderable; wait += 1) await settleFrame(tui.setup());
+    };
+    const connect = async () => {
+      await tui.waitForFrameToContain("Connect free Cloud");
+      await tui.clickFrameText("Connect free Cloud");
+    };
+    const browserSignIn = async () => {
+      await tui.waitForFrameToContain("Connect Gloom Cloud");
+      await fieldFocused();
+      await tui.emitKeypress({ name: "escape" });
+      await tui.emitKeypress({ name: "b" });
+      await tui.waitForFrameToExclude("Connect Gloom Cloud");
+    };
+    try {
+      expect(await countsFor(async () => {
+        await showSetup("research");
+        await connect();
+        for (let press = 0; press < 2; press += 1) {
+          await browserSignIn();
+          await tui.clickFrameText("Back");
+        }
+        await tui.waitForFrameToContain("Connect Gloom Cloud");
+        await tui.clickFrameText("Back");
+        await connect();
+        await tui.waitForFrameToContain("Connect Gloom Cloud");
+      })).toEqual({ [signup]: 2, [browser]: 1 });
+
+      // Its one form carries an email that has an account over to log-in.
+      expect(await countsFor(async () => {
+        spyOn(apiClient, "signUp").mockRejectedValue(new Error("User already exists USER_ALREADY_EXISTS"));
+        await showSetup("account");
+        await tui.waitForFrameToContain("Connect Gloom Cloud");
+        for (const text of [EMAIL, PASSWORD]) {
+          await fieldFocused();
+          await paste(text);
+          await tui.clickFrameText("Continue");
+        }
+        await tui.waitForFrameToContain("Enter the password for this account.");
+      })).toEqual({ [signup]: 1, [submit]: 1, [login]: 1 });
+
+      // The step shows only once it is saved, when the press that asked for it is over.
+      expect(await countsFor(async () => {
+        await showSetup("research");
+        const landing: Array<() => void> = held = [];
+        await runAutomated(connect);
+        for (let wait = 0; wait < 40 && landing.length === 0; wait += 1) await settleFrame(tui.setup());
+        held = null;
+        await act(async () => { for (const apply of landing) apply(); });
+        await browserSignIn();
+      })).toEqual({});
+
+      const signedIn = spyOn(apiClient, "isSignedIn").mockReturnValue(true);
+      try {
+        expect(await countsFor(async () => {
+          await showSetup("research");
+          await connect();
+          await tui.waitForFrameToContain("Signed in to Gloom Cloud");
+        })).toEqual({});
+      } finally {
+        signedIn.mockRestore();
+      }
+    } finally {
+      setSharedRegistryForTests(registryBefore);
+      rmSync(dataDir, { recursive: true, force: true });
     }
   });
 });

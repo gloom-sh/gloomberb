@@ -74,6 +74,7 @@ import { isoDateToday } from "../../../../../utils/calendar-date";
 import type { PriceWindow } from "../../../../../utils/price-window";
 import { showPeriodPnl } from "./period-report";
 import { sectionWatchlistItems, UNGROUPED_LABEL, watchlistGroups } from "../../../../../portfolio/watchlist-groups";
+import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import { DIVIDEND_READ_DEADLINE_MS, incomeGapNote, loadHoldingDividends, portfolioIncome, projectDrip, showsIncomeColumns, type DripYear, type HoldingDividend } from "../income";
 import {
   type CollectionMatch,
@@ -111,7 +112,7 @@ import {
   holdsFutures,
 } from "./valuation-basis";
 import { valueWatchlistRows, marketCapNotes } from "./watchlist-rows";
-import { formulaChangeCell, formulaExportRow, formulaValueText, listFormulaLegs, valueFormulas } from "./formula-quotes";
+import { formulaChangeCell, formulaExportRow, formulaValueText, listedWatchlistRows, listFormulaLegs, valueFormulas } from "./formula-quotes";
 import { legKey } from "../../../../../portfolio/formula-rows/spec";
 import { lastTradeDate } from "../../../../../tickers/listing-fate";
 
@@ -284,16 +285,17 @@ async function showCollectionWithMarketData(
   const id = collection.id;
   const displayName = collection.name;
   const structured = ctx.cliOptions?.format != null && ctx.cliOptions.format !== "text";
-  const filtered = tickers.filter((ticker) =>
+  const watchlist = isPortfolio ? undefined : config.watchlists.find((entry) => entry.id === id);
+  // As PF lists them: a watchlist in the order the user put it in, anything else by symbol.
+  const filtered = orderWatchlistItems(watchlist, tickers.filter((ticker) =>
     isPortfolio ? ticker.metadata.portfolios.includes(id) : ticker.metadata.watchlists.includes(id)
-  ).map(portfolioDisplayTicker);
+  ).map(portfolioDisplayTicker), (ticker) => ticker.metadata.ticker);
   // A portfolio reports in its own currency, as its pane totals; a watchlist in the base currency.
   const currency = resolvePortfolioTotalsCurrency(matchedPortfolio, config.baseCurrency);
   const toBase = createBaseConverter(dataProvider, currency);
   const account = matchedPortfolio ? findCachedPortfolioAccount(config, matchedPortfolio, persistence?.resources) : null;
   const hasCash = !!resolvePortfolioCash(matchedPortfolio, account) || hasTargetWeights(matchedPortfolio);
 
-  const watchlist = isPortfolio ? undefined : config.watchlists.find((entry) => entry.id === id);
   const legs = listFormulaLegs(watchlist, tickers, filtered);
   const formulaCount = Object.keys(legs.formulas).length;
 
@@ -812,13 +814,9 @@ async function showCollectionWithMarketData(
       if (unprojected.length > 0) console.log(cliStyles.muted(`Not projected: ${unprojected.join("; ")}.`));
     }
   } else {
-    // A list with groups runs group by group, as PF shows it, and each row names its group. A formula sits among the tickers by its text.
+    // A list with groups runs group by group, as PF shows it, and each row names its group. A formula sits among the tickers.
     const formulas = new Map((await valueFormulas(legs, quotes, dataProvider)).map((entry) => [entry.key, entry] as const));
-    const items: Array<{ key: string; label: string; ticker: TickerRecord | null }> = filtered.map((ticker) => ({ key: ticker.metadata.ticker, label: ticker.metadata.ticker, ticker }));
-    if (formulas.size > 0) {
-      items.push(...[...formulas.values()].map(({ key, formula }) => ({ key, label: formula.expression, ticker: null })));
-      items.sort((left, right) => left.label.localeCompare(right.label));
-    }
+    const items = listedWatchlistRows(watchlist, filtered);
     const sections = sectionWatchlistItems(watchlistGroups(watchlist), items, (item) => item.key);
     const groupOf = new Map(sections?.flatMap((section) => section.items.map((item) => [item.key, section.name] as const)));
     const ordered = sections ? sections.flatMap((section) => section.items) : items;

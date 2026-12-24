@@ -45,9 +45,13 @@ export interface PeriodEndRow {
 }
 export const PERIOD_END_ROW: PeriodEndRow = { kind: "period-end", id: PERIOD_END_ROW_ID };
 
-/** The period-end row's name, in the metric column: under the column's own header, as its second line. */
-export function periodEndNameCell(): DataTableCell {
-  return { text: financialText("Period end"), value: "Period end", reportText: "Period end", color: colors.textMuted };
+/**
+ * The period-end row's name, in the metric column: under the column's own header, as its second line, with what
+ * the growth in every column is against (`Period end · YoY`).
+ */
+export function periodEndNameCell(growthBasis?: FinancialGrowthBasis | null): DataTableCell {
+  const name = financialText("Period end");
+  return { text: growthBasis ? `${name} · ${financialText(growthBasis)}` : name, value: "Period end", reportText: "Period end", color: colors.textMuted };
 }
 
 /** A statement's period-end cell: the day, centred in the cells the header over it is centred in. */

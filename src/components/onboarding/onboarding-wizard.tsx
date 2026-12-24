@@ -187,14 +187,15 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   });
   const {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
-    persistProgress, saveProgressInBackground,
+    automatedRef, persistProgress, saveProgressInBackground,
   } = useOnboardingProgress({
     stateRef, dispatch,
   });
 
   // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed (e.g. HN launch mode or Cloud plugin disabled).
   const account = useOnboardingAccount({
-    shown: stage === "account",
+    shown: stage === "account" && cloudPrompts,
+    automatedRef,
     nextStep: () => {
       if (!rerun) recordResearchActivity("onboarding_signed_in");
       saveProgressInBackground({

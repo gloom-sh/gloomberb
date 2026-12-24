@@ -27,6 +27,7 @@ import { stripLegacyNewsSnapshots } from "../../news-pane-snapshots";
 import { isRecord } from "../../../utils/guards";
 import { normalizeWatchlistFormulas } from "../../../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../../../portfolio/watchlist-groups";
+import { normalizeWatchlistOrder } from "../../../portfolio/watchlist-order";
 import { mergeDuplicateCollections } from "../../../portfolio/duplicate-collections";
 import { readExcludedAccounts } from "../../../brokers/account-choice";
 import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portfolio/cash-balances";
@@ -456,11 +457,17 @@ function sanitizeWatchlistEntries(value: unknown, fallback: Watchlist[]): Watchl
       && typeof (entry as Watchlist).id === "string"
       && typeof (entry as Watchlist).name === "string",
     )
-    .map(({ groups, formulas, ...entry }) => {
-      // Malformed groups and formula rows are dropped, and a list left with none has no `groups` or `formulas` at all.
-      const kept = normalizeWatchlistGroups(groups);
-      const rows = normalizeWatchlistFormulas(formulas);
-      return { ...entry, ...(kept ? { groups: kept } : {}), ...(rows ? { formulas: rows } : {}) };
+    .map(({ groups, order, formulas, ...entry }) => {
+      // Malformed groups, places and formula rows are dropped, and a list left with none has no such field at all.
+      const keptGroups = normalizeWatchlistGroups(groups);
+      const keptOrder = normalizeWatchlistOrder(order);
+      const keptFormulas = normalizeWatchlistFormulas(formulas);
+      return {
+        ...entry,
+        ...(keptGroups ? { groups: keptGroups } : {}),
+        ...(keptOrder ? { order: keptOrder } : {}),
+        ...(keptFormulas ? { formulas: keptFormulas } : {}),
+      };
     });
 }
 

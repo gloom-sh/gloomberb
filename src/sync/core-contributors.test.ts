@@ -615,43 +615,92 @@ describe("core sync contributors", () => {
     expect(removed?.watchlists).toEqual([{ id: "growth", name: "Growth stocks" }, { id: "plain", name: "Plain" }]);
   });
 
+  test("a watchlist's order merges whole, tickers one side added or removed do not undo the other's order or reset, and a payload that says nothing of it keeps it", () => {
+    const { collectCoreConfigPayload, collectCoreCollectionsPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-order");
+    // An id that reads as a secret's name is still a list's.
+    const groups = [{ name: "Big", symbols: ["B", "A"] }];
+    const withOrder = (order?: string[], id = "tokens") => ({ ...base, watchlists: [{ id, name: "Tokens", groups, ...(order ? { order } : {}) }] });
+    const payloadOf = (order?: string[]) => collectCoreConfigPayload(withOrder(order)) as Record<string, unknown>;
+    const merged = (mine: string[] | undefined, pulled: string[] | undefined, synced: string[] | undefined) => {
+      const local = withOrder(mine);
+      const next = mergeConfigPayload(local, payloadOf(pulled), local, payloadOf(synced))!.watchlists;
+      expect(next).toEqual([{ id: "tokens", name: "Tokens", groups, ...(next[0]!.order ? { order: next[0]!.order } : {}) }]);
+      return next[0]!.order;
+    };
+    const synced = ["A", "B", "C"];
+    expect(merged(synced, ["C", "A", "B"], synced)).toEqual(["C", "A", "B"]);
+    expect(merged(synced, undefined, synced)).toBeUndefined();
+    expect(merged(undefined, ["B", "A"], undefined)).toEqual(["B", "A"]);
+    // Both rearranged: this device's, which its push carries on. A reset gives way to an order made since.
+    expect(merged(["B", "C", "A"], ["C", "A", "B"], synced)).toEqual(["B", "C", "A"]);
+    expect(merged(undefined, ["C", "A", "B"], synced)).toEqual(["C", "A", "B"]);
+    // Adding or removing a ticker arranges nothing.
+    expect(merged(["A", "C", "D"], ["C", "B", "A", "E"], synced)).toEqual(["C", "A", "E", "D"]);
+    expect(merged(["C", "B", "A"], ["A", "B", "C", "D"], synced)).toEqual(["C", "B", "A"]);
+    expect(merged([...synced, "D"], undefined, synced)).toBeUndefined();
+    expect(merged(undefined, [...synced, "D"], synced)).toBeUndefined();
+
+    // A build before orders sends its lists marked for groups alone.
+    const local = withOrder(["C", "A", "B"]);
+    const older = payloadOf();
+    delete older.watchlistOrders;
+    expect(mergeConfigPayload(local, older, local, payloadOf(["C", "A", "B"]))?.watchlists).toEqual(local.watchlists);
+    // A list deleted here stays deleted: that its order is missing there is no edit of the list.
+    const without = { ...base, watchlists: [] };
+    expect(mergeConfigPayload(without, older, without, payloadOf(synced))?.watchlists).toEqual([]);
+
+    const sent = { watchlistOrders: [{ id: "tokens", order: ["C", "A", "B"] }] };
+    expect(payloadOf(["C", "A", "B"])).toMatchObject(sent);
+    expect(collectCoreCollectionsPayload(local, new Map(), new Map(), new Map(), {})).toMatchObject(sent);
+    // On the lists themselves an older build would strip it, and push the difference back on every pull.
+    expect((payloadOf(["C", "A", "B"]).watchlists as object[])[0]).not.toHaveProperty("order");
+  });
+
   test("a watchlist's ratios and spreads outlive a push from a build without them, join from two devices, and stay removed", () => {
     const { collectCoreConfigPayload, collectCoreCollectionsPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
     const ratio = (over: string, under: string) => ({ expression: `${over}/${under}`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: under, exchange: "ARCA" }] });
-    const [rsp, hyg, iwm] = ["RSP:ARCA/SPY:ARCA", "HYG:ARCA/LQD:ARCA", "IWM:ARCA/SPY:ARCA"] as const;
+    // UiPath's symbol reads as a secret's name; its row travels like any other.
+    const [path, hyg, iwm] = ["PATH:ARCA/SPY:ARCA", "HYG:ARCA/LQD:ARCA", "IWM:ARCA/SPY:ARCA"] as const;
     const empty = createDefaultConfig("/tmp/gloomberb-sync-formulas");
-    empty.watchlists = [{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: [rsp, "SPY"] }] }];
-    const synced = addWatchlistFormulas(empty, "macro", { [rsp]: ratio("RSP", "SPY") });
+    empty.watchlists = [{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: [path, "SPY"] }] }];
+    const synced = addWatchlistFormulas(empty, "macro", { [path]: ratio("PATH", "SPY") }, []);
     const lastSynced = collectCoreConfigPayload(synced) as Record<string, unknown>;
     const pull = (here: AppConfig, payload: unknown) => mergeConfigPayload(here, payload, here, lastSynced)!;
     const [macro] = synced.watchlists;
 
-    // An older build pulled the list, renamed it and put AAPL in its group. It pushes what it knows of a list, with no marker.
-    const { formulas: _unknown, ...known } = macro!;
-    const older: Record<string, unknown> = { ...lastSynced, watchlists: [{ ...known, name: "Macro ideas", groups: [{ name: "Breadth", symbols: [rsp, "SPY", "AAPL"] }] }] };
-    delete older.watchlistsCarryFormulas;
-    const kept = pull(synced, older);
-    expect(kept.watchlists).toEqual([{ ...macro!, name: "Macro ideas", groups: [{ name: "Breadth", symbols: [rsp, "SPY", "AAPL"] }] }]);
-    const pushedBack = collectCoreConfigPayload(kept) as Record<string, unknown>;
-    expect(pushedBack).toMatchObject({ watchlistsCarryFormulas: true, watchlists: [{ formulas: macro!.formulas }] });
-    expect(collectCoreCollectionsPayload(kept, new Map(), new Map(), new Map(), {})).toMatchObject({ watchlistsCarryFormulas: true, watchlists: pushedBack.watchlists });
+    const sent = { watchlistFormulas: [{ id: "macro", formulas: [{ key: path, ...ratio("PATH", "SPY") }] }] };
+    expect(lastSynced).toMatchObject(sent);
+    expect(collectCoreCollectionsPayload(synced, new Map(), new Map(), new Map(), {})).toMatchObject(sent);
+    // On the lists themselves an older build would strip them, and push the difference back on every pull.
+    expect((lastSynced.watchlists as object[])[0]).not.toHaveProperty("formulas");
+
+    // An older build renamed the list and put AAPL in its group. It pushes what it knows, which says nothing of the rows.
+    const older: Record<string, unknown> = { ...lastSynced, watchlists: [{ id: "macro", name: "Macro ideas", groups: [{ name: "Breadth", symbols: [path, "SPY", "AAPL"] }] }] };
+    delete older.watchlistFormulas;
+    expect(pull(synced, older).watchlists).toEqual([{ ...macro!, name: "Macro ideas", groups: [{ name: "Breadth", symbols: [path, "SPY", "AAPL"] }] }]);
+    // A list deleted here stays deleted: that its rows are missing there is no edit of it. One added there since is.
+    const deleted = { ...synced, watchlists: [] };
+    expect(pull(deleted, { ...older, watchlists: lastSynced.watchlists }).watchlists).toEqual([]);
 
     // A row added on each of two devices: both have both, however the pulls fall.
-    const here = addWatchlistFormulas(synced, "macro", { [hyg]: ratio("HYG", "LQD") });
-    const there = addWatchlistFormulas(synced, "macro", { [iwm]: ratio("IWM", "SPY") });
-    const all = { [rsp]: ratio("RSP", "SPY"), [hyg]: ratio("HYG", "LQD"), [iwm]: ratio("IWM", "SPY") };
+    const here = addWatchlistFormulas(synced, "macro", { [hyg]: ratio("HYG", "LQD") }, []);
+    const there = addWatchlistFormulas(synced, "macro", { [iwm]: ratio("IWM", "SPY") }, []);
+    expect(pull(deleted, collectCoreConfigPayload(there)).watchlists).toEqual(there.watchlists);
+    const all = { [path]: ratio("PATH", "SPY"), [hyg]: ratio("HYG", "LQD"), [iwm]: ratio("IWM", "SPY") };
     expect(pull(here, collectCoreConfigPayload(there)).watchlists[0]!.formulas).toEqual(all);
     expect(pull(there, collectCoreConfigPayload(here)).watchlists[0]!.formulas).toEqual(all);
 
     // Removed on one, it is not brought back by the other's edit, and goes from the group too. The last one leaves none.
-    const removed = removeWatchlistFormulas(synced, "macro", [rsp]);
-    expect(pull(here, collectCoreConfigPayload(removed)).watchlists).toEqual([{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: ["SPY"] }], formulas: { [hyg]: ratio("HYG", "LQD") } }]);
+    const removed = removeWatchlistFormulas(synced, "macro", [path]);
+    const ungrouped = { id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: ["SPY"] }] };
+    expect(pull(here, collectCoreConfigPayload(removed)).watchlists).toEqual([{ ...ungrouped, formulas: { [hyg]: ratio("HYG", "LQD") } }]);
     expect(pull(removed, collectCoreConfigPayload(there)).watchlists[0]!.formulas).toEqual({ [iwm]: ratio("IWM", "SPY") });
-    expect(pull(synced, collectCoreConfigPayload(removed)).watchlists).toEqual([{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: ["SPY"] }] }]);
+    expect(pull(synced, collectCoreConfigPayload(removed)).watchlists).toEqual([ungrouped]);
 
     // A team's list lives on the server, which keeps listings only.
     const team = { ...synced, watchlists: [{ id: "team:org-1:macro", name: "Desk", teamId: "org-1" }] };
-    expect(() => addWatchlistFormulas(team, "team:org-1:macro", { [rsp]: ratio("RSP", "SPY") })).toThrow("team watchlist");
+    expect(() => addWatchlistFormulas(team, "team:org-1:macro", { [path]: ratio("PATH", "SPY") }, [])).toThrow("team watchlist");
   });
 
   test("cash in several currencies reaches the account's other devices, and a balance cleared on one is cleared on the others", async () => {

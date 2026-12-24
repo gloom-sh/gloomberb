@@ -493,7 +493,10 @@ function QuickAddField(props: (CollectionQuickAddProps | {
           if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
         }
         formulas = found;
-        if (Object.keys(found).length > 0) applyConfig(getState(), dispatch, addWatchlistFormulas(getState().config, collectionId, found));
+        if (Object.keys(found).length > 0) {
+          const current = getState();
+          applyConfig(current, dispatch, addWatchlistFormulas(current.config, collectionId, found, current.tickers.values()));
+        }
       },
     });
     const added = rows.filter((row) => row.status === "added");
@@ -514,8 +517,8 @@ function QuickAddField(props: (CollectionQuickAddProps | {
   const submitFormula = useCallback(({ found, listed }: Extract<QuickAddValidation, { status: "formula" }>) => {
     if (collectionKind === "pane") return;
     const { key, formula, notes } = found;
-    const { config } = getState();
-    const next = listed ? config : addWatchlistFormulas(config, collectionId, { [key]: formula });
+    const { config, tickers: loaded } = getState();
+    const next = listed ? config : addWatchlistFormulas(config, collectionId, { [key]: formula }, loaded.values());
     const named = { symbol: formula.expression, collection: collectionName };
     if (next === config) notify({ type: "info", body: tf("{symbol} is already in {collection}.", named) });
     else {

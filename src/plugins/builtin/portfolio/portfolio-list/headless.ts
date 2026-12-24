@@ -54,7 +54,7 @@ import {
   loadCollectionQuotes,
   type CollectionMatch,
 } from "./cli/collection-quotes";
-import { listFormulaLegs, valueFormulas, type ValuedFormula } from "./cli/formula-quotes";
+import { listedWatchlistRows, listFormulaLegs, valueFormulas, type ValuedFormula } from "./cli/formula-quotes";
 import { formulaName } from "../../../../portfolio/formula-rows/add";
 import { formulaCurrency, formulaDigits } from "../../../../portfolio/formula-rows/cells";
 import {
@@ -798,26 +798,21 @@ async function watchlistHoldings(
 ): Promise<HeadlessRowsResult> {
   const members = await ctx.resolveWatchlist?.(target.id);
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
+  const watchlist = ctx.config.watchlists.find((entry) => entry.id === target.id);
   const tickers = members.map(portfolioDisplayTicker).sort(bySymbol);
-  const legs = listFormulaLegs(ctx.config.watchlists.find((entry) => entry.id === target.id), tickers, tickers);
-  // A ratio or a spread sits among the tickers by its text, as the pane lists them.
-  const listed: Array<{ label: string; ticker: TickerRecord } | { label: string; formula: string }> = tickers.map((ticker) => ({ label: ticker.metadata.ticker, ticker }));
-  const formulas = Object.entries(legs.formulas);
-  if (formulas.length > 0) {
-    listed.push(...formulas.map(([key, { expression }]) => ({ label: expression, formula: key })));
-    listed.sort((left, right) => left.label.localeCompare(right.label));
-  }
+  const legs = listFormulaLegs(watchlist, tickers, tickers);
+  const listed = listedWatchlistRows(watchlist, tickers);
+  const formulas = listed.length - tickers.length;
   const visible = listed.slice(0, limit);
-  const visibleKeys = new Set(visible.flatMap((entry) => "formula" in entry ? [entry.formula] : []));
-  const quotes = await loadCollectionQuotes([...visible.flatMap((entry) => "ticker" in entry ? [entry.ticker] : []), ...visibleKeys.size > 0 ? legs.extra : []],
+  const visibleKeys = new Set(visible.flatMap(({ key, ticker }) => ticker ? [] : [key]));
+  const quotes = await loadCollectionQuotes([...visible.flatMap(({ ticker }) => ticker ?? []), ...visibleKeys.size > 0 ? legs.extra : []],
     target, ctx.marketData, { datesChangeBasis: visibleKeys.size > 0 });
   ctx.signal.throwIfAborted();
-  const valued = new Map((await valueFormulas({ ...legs, formulas: Object.fromEntries(formulas.filter(([key]) => visibleKeys.has(key))) }, quotes, ctx.marketData))
+  const valued = new Map((await valueFormulas({ ...legs, formulas: Object.fromEntries(Object.entries(legs.formulas).filter(([key]) => visibleKeys.has(key))) }, quotes, ctx.marketData))
     .map((entry) => [entry.key, entry] as const));
   ctx.signal.throwIfAborted();
-  const shown = visible.map((entry) => {
-    if ("formula" in entry) return formulaHoldingRow(valued.get(entry.formula)!);
-    const { ticker } = entry;
+  const shown = visible.map(({ key, ticker }) => {
+    if (!ticker) return formulaHoldingRow(valued.get(key)!);
     const quote = quotes.get(ticker.metadata.ticker);
     // As the watchlist pane shows it: the regular session, then any extended print from its close.
     const { headline, extended } = collectionQuoteHeadline(quote);
@@ -840,7 +835,7 @@ async function watchlistHoldings(
   const hidden = listed.length - shown.length;
   const notices = [
     ...[...valued.values()].flatMap(({ formula, value }) => value.note ? [`${formula.expression}: ${value.note}`] : []),
-    ...hidden > 0 ? [`${hidden} more ${formulas.length > 0 ? "row" : "ticker"}${hidden === 1 ? "" : "s"} not shown.`] : [],
+    ...hidden > 0 ? [`${hidden} more ${formulas > 0 ? "row" : "ticker"}${hidden === 1 ? "" : "s"} not shown.`] : [],
   ];
   return {
     freshness: { source: bookSource("Local watchlist", quotes.values(), brokerNameOf(ctx)), datesEachVenue: true },
@@ -851,7 +846,7 @@ async function watchlistHoldings(
     metadata: {
       collection: { kind: "watchlist", id: target.id, name: target.name },
       tickers: tickers.length,
-      ...(formulas.length > 0 ? { formulas: formulas.length } : {}),
+      ...(formulas > 0 ? { formulas } : {}),
       ...(notices.length > 0 ? { notices } : {}),
     },
   };

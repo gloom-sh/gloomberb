@@ -34,6 +34,7 @@ import { notATickerWords } from "../company-name-hint";
 import type { MarketContext } from "../types";
 import { shellWord } from "../../utils/shell-word";
 import { readWatchlistArgument, watchlistMemberSymbol } from "../../portfolio/collection-name";
+import { orderWatchlistItems } from "../../portfolio/watchlist-order";
 import {
   buildPaneFunctionLookup,
   buildTemplateContext,
@@ -500,7 +501,8 @@ async function watchlistArgument(
     ? ticker.metadata.watchlists.includes(watchlist.id)
     : ticker.metadata.portfolios.includes(portfolio!.id)
       || ticker.metadata.positions.some((position) => position.portfolio === portfolio!.id && position.shares !== 0));
-  const symbols = [...new Set(members.map((ticker) => watchlistMemberSymbol(ticker.metadata)))];
+  const ordered = orderWatchlistItems(watchlist, members, (ticker) => ticker.metadata.ticker);
+  const symbols = [...new Set(ordered.map((ticker) => watchlistMemberSymbol(ticker.metadata)))];
   const kind = watchlist ? "watchlist" : "portfolio";
   if (symbols.length === 0) {
     if (!/\s/.test(arg.trim())) return null;

@@ -146,7 +146,7 @@ import {
 import { allocationSummaryRows, CASH_ROW_KEY } from "../allocation-rows";
 import { useTargetWeightActions, type TargetRow } from "./target-weights";
 import { groupIdOfRowKey, groupRowKey } from "../../../../../components/ticker/list-table-view";
-import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
+import { withoutWatchlistSymbols } from "../../../../../portfolio/watchlist-groups";
 import { applyConfig } from "../../../../../state/app/apply-config";
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
 import { formulaChangeText } from "../../../../../portfolio/formula-rows/cells";
@@ -156,6 +156,7 @@ import { PRICE_SPARKLINE_COLUMN_ID } from "../../../../../components/price-spark
 import { CHART_COMPOSER_TEMPLATE_ID } from "../../../equities/chart-composer/catalog-inventory";
 import { formulaStreamOrder, listedWarmup, useFormulaBars, useFormulaRecords, useFormulaRows, type ListedFormula } from "./formula-rows";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
+import { useWatchlistRowOrder } from "./row-order";
 import { useCollectionEarningsMenu } from "./earnings-calendar";
 import { TableExample } from "../../../../../components/ui/table-example";
 
@@ -536,7 +537,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => candidateSort.tickers.map((ticker) => ticker.metadata.ticker),
     [candidateSort],
   );
-  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? objectVersion(collectionName) : 0}`;
+  // A row the reader moved shows in its new place at once.
+  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? objectVersion(collectionName) : 0}|${currentWatchlist?.order?.join(" ") ?? ""}`;
   // Rows getting their first figure (the quotes landing after the rows) take their place at once.
   const orderedSymbols = useThrottledTickerOrder(candidateSymbols, orderResetKey, { valuedSymbols: candidateSort.valued });
   // Keyed on the records, not the re-sorted candidates, so the rows keep their
@@ -946,7 +948,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       // Out of its group too: added back later, it starts in none.
       if (collection.kind === "watchlist") {
         const config = appStateRef.current.config;
-        const next = withoutWatchlistGroupSymbols(config, collection.id, [symbol]);
+        const next = withoutWatchlistSymbols(config, collection.id, [symbol]);
         if (next !== config) {
           dispatch({ type: "SET_CONFIG", config: next });
           scheduleConfigSave(next);
@@ -1081,22 +1083,34 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     enabled: focused && viewMode === "table" && !quickAddFocused,
     onMoved: showMovedRow,
   });
+  const clearSort = useCallback(() => setSortPreference({ columnId: null, direction: "asc" }), [setSortPreference]);
+  const rowSections = useMemo(() => tableGroups?.map((group) => group.tickers) ?? [sortedTickers], [sortedTickers, tableGroups]);
+  const { rowMove, rowMenuItems: orderRowMenuItems } = useWatchlistRowOrder({
+    watchlist: currentWatchlist,
+    sections: rowSections,
+    // A sort by a column the table no longer has orders nothing.
+    sorted: columns.some((column) => column.id === activeSort.columnId),
+    onClearSort: clearSort,
+  });
+  const watchlistRowMenuItems = useMemo(() => groupRowMenuItems && orderRowMenuItems
+    ? (ticker: TickerRecord) => [...groupRowMenuItems(ticker), ...orderRowMenuItems(ticker)]
+    : undefined, [groupRowMenuItems, orderRowMenuItems]);
   // A formula's row menu is all its own: none of what is offered for a listing means anything for it.
   const { copyText } = useRendererHost();
-  const rowMenuItems = useMemo(() => listedFormulas.size === 0 ? groupRowMenuItems : (row: TickerRecord): ContextMenuItem[] => {
+  const rowMenuItems = useMemo(() => listedFormulas.size === 0 ? watchlistRowMenuItems : (row: TickerRecord): ContextMenuItem[] => {
     const listed = listedFormulas.get(row.metadata.ticker);
-    const groupItems = groupRowMenuItems?.(row) ?? [];
-    if (!listed) return groupItems;
+    const listItems = watchlistRowMenuItems?.(row) ?? [];
+    if (!listed) return listItems;
     return [
       { id: "formula:open", label: tf("Open {symbol} Chart", { symbol: listed.formula.expression }), accelerator: "Enter", onSelect: () => openFormulaChart(listed) },
       { id: "formula:copy", label: t("Copy Formula"), onSelect: () => copyText(listed.formula.expression) },
       { type: "divider", id: "formula:list-divider" },
-      ...groupItems,
+      ...listItems,
       ...removalCollection
         ? [{ id: "formula:remove", label: tf("Remove from {collection}", { collection: removalCollection.name }), accelerator: "d", onSelect: () => startFormulaRemoval(listed) }]
         : [],
     ];
-  }, [copyText, groupRowMenuItems, language, listedFormulas, openFormulaChart, removalCollection, startFormulaRemoval]);
+  }, [copyText, language, listedFormulas, openFormulaChart, removalCollection, startFormulaRemoval, watchlistRowMenuItems]);
 
   usePaneFooter("portfolio-list", () => ({
     info: [
@@ -1287,6 +1301,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           columnReorder={columnReorder}
           groups={tableGroups}
           onToggleGroup={toggleGroup}
+          rowMove={rowMove}
+          onClearSort={rowMove && clearSort}
           rowMenuItems={rowMenuItems}
           rowSummary={rowSummary}
         />

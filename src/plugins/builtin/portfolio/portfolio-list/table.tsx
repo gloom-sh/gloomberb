@@ -7,7 +7,7 @@ import {
 import { followLiveSparklinePrice } from "../../../../components/price-sparkline/model";
 import { PRICE_SPARKLINE_COLUMN_ID } from "../../../../components/price-sparkline/view";
 import type { QuoteFlashDirection } from "../../../../components/quote-flash";
-import type { TickerTableCell, TickerTableGroup, TickerTableSummaryRow } from "../../../../components/ticker/list-table-view";
+import type { TickerRowMove, TickerTableCell, TickerTableGroup, TickerTableSummaryRow } from "../../../../components/ticker/list-table-view";
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import { createRowValueCache } from "../../../../components/ui/row-value-cache";
 import type { DataTableColumnReorder } from "../../../../components/ui";
@@ -243,6 +243,8 @@ export function PortfolioTickerTable({
   exportName,
   allocationRows,
   columnReorder,
+  rowMove,
+  onClearSort,
   groups,
   onToggleGroup,
   rowMenuItems,
@@ -288,6 +290,10 @@ export function PortfolioTickerTable({
   allocationRows?: readonly TickerTableSummaryRow[];
   /** Header drags rewrite the pane's Columns setting (`DataTableProps.columnReorder`). */
   columnReorder?: DataTableColumnReorder;
+  /** A personal watchlist's rows move to an order of the reader's own. */
+  rowMove?: TickerRowMove;
+  /** Offers Clear Sort in the pane menu while a column is sorted. */
+  onClearSort?: () => void;
   /** A watchlist's groups, each holding its share of `sortedTickers` in their order. */
   groups?: readonly TickerTableGroup[];
   onToggleGroup?: (id: string) => void;
@@ -463,6 +469,8 @@ export function PortfolioTickerTable({
       exportName={exportName}
       exportAsOf={exportAsOf}
       columnReorder={columnReorder}
+      rowMove={rowMove}
+      onClearSort={onClearSort}
       columnDropOrder={book ? NARROW_BOOK_COLUMN_DROP_ORDER : undefined}
       groups={groups}
       onToggleGroup={onToggleGroup}

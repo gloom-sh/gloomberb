@@ -17,7 +17,7 @@ import {
   type ConnectionHealthRegistry,
 } from "../core/connection-health";
 import { SESSION_COOKIE_NAMES } from "./session-cookie";
-import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
+import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure, markUnanswered } from "../utils/network-failure";
 import { listedFuturesSymbol } from "../market-data/futures-board";
 import { kindFromListingSyntax } from "../tickers/instrument-kind";
 import { BAR_INTERVAL_UNIT_MS, parseBarInterval } from "../time-series/resolution";
@@ -747,7 +747,7 @@ export class CloudApiRequestTransport {
     const endpoint = path.split("?")[0]!;
     const failed = (message: string) => {
       requestLog.warn(message, { endpoint });
-      return new OperationTimeoutError(message);
+      return markUnanswered(new OperationTimeoutError(message));
     };
     const timedOut = (ms: number) => failed(`${what} timed out after ${ms}ms`);
     const timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -811,7 +811,7 @@ export class CloudApiRequestTransport {
       if (signal?.aborted) throw error;
       const failure = asDataServiceFailure(error);
       if (failure instanceof DataServiceUnreachableError && !background) this.recordNoAnswer(generation, false, epoch);
-      throw failure;
+      throw markUnanswered(failure);
     }
     this.recordAnswer(epoch);
     return response;
@@ -1029,7 +1029,8 @@ export class CloudApiRequestTransport {
       const ownsCredential = canApplySession() && this.sessionToken === sessionTokenAtRequestStart;
       if (ownsCredential) this.extractSessionCookie(res);
       const sessionTokenAfterHeaders = this.sessionToken;
-      const text = await body;
+      // An answer cut off on its way is none.
+      const text = await body.catch((error: unknown) => { throw markUnanswered(error); });
       throwIfRequestAborted(options?.signal);
 
       if (!res.ok) {

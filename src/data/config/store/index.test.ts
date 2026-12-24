@@ -167,7 +167,7 @@ test("a portfolio's cash, target weights and 13F import source survive a save an
   expect(bad).toEqual({ id: "bad", name: "Bad", currency: "USD" });
 });
 
-test("copies of one list heal on load into one tab each, keeping every group, balance, target and list made on purpose", async () => {
+test("copies of one list heal on load into one tab each, keeping every group, row order, balance, target and list made on purpose", async () => {
   const dataDir = await createTempConfigDir();
   const team = "team:org_1:5847f6ae";
   // As a profile synced through builds that dropped a team list's team: the list once per sync,
@@ -178,13 +178,13 @@ test("copies of one list heal on load into one tab each, keeping every group, ba
     watchlists: [
       { id: "watchlist", name: "Watchlist" },
       copy, copy, copy,
-      { id: "tech", name: "Tech", groups: [{ name: "Chips", symbols: ["NVDA"] }], formulas: { "RSP:ARCA/SPY:ARCA": ratio("RSP", "SPY") } },
+      { id: "tech", name: "Tech", order: ["NVDA", "RSP:ARCA/SPY:ARCA", "AMD"], groups: [{ name: "Chips", symbols: ["NVDA"] }], formulas: { "RSP:ARCA/SPY:ARCA": ratio("RSP", "SPY") } },
       copy, copy, copy, copy,
-      { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }],
+      { id: "tech", name: "Tech", order: ["NET", 7, "NVDA", " "], description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }],
         // A row short of a listing would compute something else: it goes, and the others stay.
         formulas: { "HYG:ARCA/LQD:ARCA": ratio("HYG", "LQD"), "QQQ:NASDAQ/": { expression: "QQQ/", legs: [{ symbol: "QQQ" }, { exchange: "ARCA" }] }, odd: "QQQ/SPY" } },
-      { id: "following", name: "Following", formulas: {} },
-      { id: "ideas", name: "Ideas" },
+      { id: "following", name: "Following", order: "AAPL", formulas: {} },
+      { id: "ideas", name: "Ideas", order: [] },
       { id: "ideas-2", name: "Ideas" },
     ],
     portfolios: [
@@ -203,7 +203,7 @@ test("copies of one list heal on load into one tab each, keeping every group, ba
   const healed = [
     { id: "watchlist", name: "Watchlist" },
     { id: team, name: "Listed GPs", teamId: "org_1" },
-    { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }],
+    { id: "tech", name: "Tech", description: "AI names", order: ["NVDA", "RSP:ARCA/SPY:ARCA", "AMD", "NET"], groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }],
       formulas: { "RSP:ARCA/SPY:ARCA": ratio("RSP", "SPY"), "HYG:ARCA/LQD:ARCA": ratio("HYG", "LQD") } },
     { id: "following", name: "Following" },
     { id: "ideas", name: "Ideas" },

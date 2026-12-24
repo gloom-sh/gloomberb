@@ -15,7 +15,7 @@ import { getDockedPaneIds } from "../../layout/pane-manager";
 import { debugLog } from "../../utils/debug-log";
 import { measurePerf, measurePerfAsync } from "../../utils/perf-marks";
 import { mergeSavedSuffixedListings } from "../../portfolio/suffixed-listings";
-import { withoutStaleWatchlistGroupSymbols } from "../../portfolio/watchlist-groups";
+import { withoutStaleWatchlistSymbols } from "../../portfolio/watchlist-groups";
 import { saveConfigImmediately } from "../config-save-scheduler";
 import { errorMessage } from "../../utils/errors";
 
@@ -279,7 +279,7 @@ export async function initializeAppState({
   }
 
   // A ticker that left a list some other way than its own remove leaves the list's groups too.
-  const ungrouped = withoutStaleWatchlistGroupSymbols(config, tickers);
+  const ungrouped = withoutStaleWatchlistSymbols(config, tickers);
   if (ungrouped !== config) {
     config = ungrouped;
     dispatch({ type: "SET_CONFIG", config });

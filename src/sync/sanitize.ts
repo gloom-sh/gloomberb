@@ -1,8 +1,9 @@
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
-import type { Portfolio, TickerPosition, Watchlist } from "../types/ticker";
+import type { Portfolio, TickerPosition, Watchlist, WatchlistFormula } from "../types/ticker";
 import { isRecord } from "../utils/guards";
 import { normalizeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
+import { normalizeWatchlistOrder } from "../portfolio/watchlist-order";
 import { portfolioCashBalances, withKeptOtherCash } from "../portfolio/cash-balances";
 
 const SENSITIVE_KEY_PATTERN = /(token|secret|password|credential|private|api[_-]?key|access[_-]?key|refresh[_-]?key|session|cookie|dataDir|path|directory|localPath|^askProfile$)/i;
@@ -95,33 +96,77 @@ export function withLocalOtherCash(pulled: unknown[], local: readonly Portfolio[
 /** Set on every payload this build pushes with watchlists: its lists carry their groups, so one without `groups` has none. */
 export const WATCHLISTS_CARRY_GROUPS = "watchlistsCarryGroups";
 
-/** Set on every payload this build pushes with watchlists: its lists carry their formula rows, so one without `formulas` has none. */
-export const WATCHLISTS_CARRY_FORMULAS = "watchlistsCarryFormulas";
+/**
+ * The rows' saved order of each watchlist that has one, sent beside the lists on every payload this build pushes
+ * with them: a payload that has it vouches for every list's order, so a list it does not name has none. Not on the
+ * lists themselves: a build before orders strips what it does not know from a list it pulled, takes the difference
+ * for an edit of its own and pushes, on every pull, for as long as both builds are open.
+ */
+export const WATCHLIST_ORDERS = "watchlistOrders";
 
-/** Older builds may know about groups but still omit a list's formula rows or the origin of its name. */
-export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Watchlist[], payload: Record<string, unknown>): Watchlist[] {
-  const carriesGroups = payload[WATCHLISTS_CARRY_GROUPS] === true;
-  const carriesFormulas = payload[WATCHLISTS_CARRY_FORMULAS] === true;
+export function collectWatchlistOrders(watchlists: readonly Watchlist[]): Array<{ id: string; order: string[] }> {
+  return watchlists.flatMap(({ id, order }) => {
+    const kept = normalizeWatchlistOrder(order);
+    return kept ? [{ id, order: kept }] : [];
+  });
+}
+
+/** The formula rows of each watchlist that has any (`Watchlist.formulas`), beside the lists as their orders are, and for the same reason. */
+export const WATCHLIST_FORMULAS = "watchlistFormulas";
+
+export function collectWatchlistFormulas(watchlists: readonly Watchlist[]): Array<{ id: string; formulas: Array<{ key: string } & WatchlistFormula> }> {
+  return watchlists.flatMap(({ id, formulas }) => {
+    // A row's key is a value here: as a field's name, one that reads as a secret's (PATH:NYSE/SPY:ARCA) is kept off the wire.
+    const rows = Object.entries(normalizeWatchlistFormulas(formulas) ?? {}).map(([key, formula]) => ({ key, ...formula }));
+    return rows.length > 0 ? [{ id, formulas: rows }] : [];
+  });
+}
+
+/** One list's formula rows as they were sent, or as they are saved here. */
+function readWatchlistFormulas(value: unknown): Watchlist["formulas"] {
+  return normalizeWatchlistFormulas(Array.isArray(value)
+    ? Object.fromEntries(value.flatMap((row) => (isRecord(row) && typeof row.key === "string" ? [[row.key, row] as const] : [])))
+    : value);
+}
+
+/** A config payload's lists with their orders and formula rows on them, as they are saved here: `kept`'s where the payload does not say. */
+export function withWatchlistRows<T extends Record<string, unknown>>(payload: T, kept: readonly Watchlist[] = []): T {
+  const { watchlists, [WATCHLIST_ORDERS]: sentOrders, [WATCHLIST_FORMULAS]: sentFormulas } = payload;
+  if (!Array.isArray(watchlists)) return payload;
+  const orders = new Map((Array.isArray(sentOrders) ? sentOrders.filter(isRecord) : kept).map((entry) => [entry.id, normalizeWatchlistOrder(entry.order)]));
+  const rows = new Map((Array.isArray(sentFormulas) ? sentFormulas.filter(isRecord) : kept).map((entry) => [entry.id, readWatchlistFormulas(entry.formulas)]));
+  return {
+    ...payload,
+    watchlists: watchlists.map((entry: unknown) => {
+      if (!isRecord(entry)) return entry;
+      const { order: _order, formulas: _formulas, ...list } = entry;
+      const order = orders.get(entry.id as string);
+      const formulas = rows.get(entry.id as string);
+      return { ...list, ...(order ? { order } : {}), ...(formulas ? { formulas } : {}) };
+    }),
+  };
+}
+
+/** Older builds may know about groups but still omit the origin of a list's name. */
+export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Watchlist[], carriesGroups: boolean): Watchlist[] {
   const localById = new Map(local.map((list) => [list.id, list]));
   return pulled.map((entry) => {
     const source = localById.get(entry.id);
     if (!source) return entry;
     const groups = !carriesGroups && entry.groups === undefined ? source.groups : undefined;
-    const formulas = !carriesFormulas && entry.formulas === undefined ? source.formulas : undefined;
     const nameIsDefault = entry.nameIsDefault === undefined && entry.name === source.name ? source.nameIsDefault : undefined;
     return {
       ...entry,
       ...(groups ? { groups } : {}),
-      ...(formulas ? { formulas } : {}),
       ...(nameIsDefault !== undefined ? { nameIsDefault } : {}),
     };
   });
 }
 
+/** A list as it is sent; its rows' order and its formula rows go beside it (`WATCHLIST_ORDERS`, `WATCHLIST_FORMULAS`). */
 export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
   // The user's own sections: a pulled list without them would erase them on this device.
   const groups = normalizeWatchlistGroups(watchlist.groups);
-  const formulas = normalizeWatchlistFormulas(watchlist.formulas);
   return {
     id: watchlist.id,
     name: watchlist.name,
@@ -130,7 +175,6 @@ export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
     // A team's list says so: without it a pull reads the copy as personal and the team's refresh adds the list again, once per sync.
     ...(watchlist.teamId ? { teamId: watchlist.teamId } : {}),
     ...(groups ? { groups } : {}),
-    ...(formulas ? { formulas } : {}),
   };
 }
 

@@ -40,6 +40,44 @@ import { formulaCell, formulaSortValue } from "./formula-rows/cells";
 import { formulaRowRecord } from "./formula-rows/row";
 import { formulaRowValue, legsNeedingCloses, type FormulaLegData } from "./formula-rows/value";
 import type { Quote } from "../types/financials";
+import { addWatchlistFormulas, removeWatchlistFormulas } from "./watchlist-formulas";
+import { moveWatchlistSymbols, setWatchlistGroup, withoutStaleWatchlistSymbols } from "./watchlist-groups";
+import { normalizeWatchlistOrder, placeWatchlistRows, setWatchlistOrder } from "./watchlist-order";
+
+test("a watchlist's order keeps keys as they are, moves one row at a time and follows renames and tickers that left", () => {
+  expect(normalizeWatchlistOrder([" NVDA ", 4, "", "RSP/SPY", null, "NVDA", "AAPL"])).toEqual(["NVDA", "RSP/SPY", "AAPL"]);
+  expect([normalizeWatchlistOrder([]), normalizeWatchlistOrder("AAPL"), normalizeWatchlistOrder([" "])]).toEqual([undefined, undefined, undefined]);
+
+  const base = createDefaultConfig("/tmp/gloomberb-order");
+  const listId = base.watchlists[0]!.id;
+  const rows = ["TSLA", "AAPL", "MSFT", "GARAN.IS"].map((symbol) => createTestTicker(symbol, symbol, { watchlists: [listId] }));
+  const orderOf = (config: typeof base) => config.watchlists[0]!.order;
+  // The first move writes every row's place down; one that changes nothing leaves the list alphabetical.
+  expect(placeWatchlistRows(base, listId, rows, ["AAPL"], { anchor: "GARAN.IS", side: "before" })).toBe(base);
+  const first = placeWatchlistRows(base, listId, rows, ["TSLA"], { anchor: "GARAN.IS", side: "before" });
+  expect(orderOf(first)).toEqual(["AAPL", "TSLA", "GARAN.IS", "MSFT"]);
+  // A key with no loaded row (a pair, a ticker a pull has not written yet) keeps its place among the others.
+  const pair = setWatchlistOrder(first, listId, ["AAPL", "RSP/SPY", "TSLA", "GARAN.IS", "MSFT"]);
+  expect(orderOf(placeWatchlistRows(pair, listId, rows, ["MSFT", "TSLA"], "first"))).toEqual(["MSFT", "TSLA", "AAPL", "RSP/SPY", "GARAN.IS"]);
+
+  expect(orderOf(moveWatchlistSymbols(pair, new Map([["GARAN.IS", "GARAN:BIST"]])))).toEqual(["AAPL", "RSP/SPY", "TSLA", "GARAN:BIST", "MSFT"]);
+  const left = rows.map((row) => (row.metadata.ticker === "TSLA" ? createTestTicker("TSLA") : row));
+  expect(orderOf(withoutStaleWatchlistSymbols(pair, left))).toEqual(["AAPL", "RSP/SPY", "GARAN.IS", "MSFT"]);
+  // Rows moved to another group come after the ones there, in the order they had; a list without an order gets none.
+  expect(orderOf(setWatchlistGroup(pair, listId, ["TSLA", "AAPL"], "Big").config)).toEqual(["RSP/SPY", "GARAN.IS", "MSFT", "AAPL", "TSLA"]);
+  expect(orderOf(setWatchlistGroup(base, listId, ["TSLA"], "Big").config)).toBeUndefined();
+  expect(setWatchlistOrder(pair, listId, null).watchlists).toEqual(base.watchlists);
+
+  // A ratio is a row like the others: it takes a place among the tickers, one added later goes to the end, and one removed gives its place up.
+  const ratio = (over: string) => ({ [`${over}:ARCA/SPY:ARCA`]: { expression: `${over}/SPY`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: "SPY", exchange: "ARCA" }] } });
+  const held = addWatchlistFormulas(base, listId, ratio("RSP"), rows);
+  expect(orderOf(held)).toBeUndefined();
+  const placed = placeWatchlistRows(held, listId, rows, ["RSP:ARCA/SPY:ARCA"], { anchor: "GARAN.IS", side: "before" });
+  expect(orderOf(placed)).toEqual(["AAPL", "RSP:ARCA/SPY:ARCA", "GARAN.IS", "MSFT", "TSLA"]);
+  const joined = addWatchlistFormulas(placed, listId, ratio("HYG"), rows);
+  expect(orderOf(joined)).toEqual([...orderOf(placed)!, "HYG:ARCA/SPY:ARCA"]);
+  expect(orderOf(removeWatchlistFormulas(joined, listId, ["RSP:ARCA/SPY:ARCA"]))).toEqual(["AAPL", "GARAN.IS", "MSFT", "TSLA", "HYG:ARCA/SPY:ARCA"]);
+});
 
 const makeTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
 

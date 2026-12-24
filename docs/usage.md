@@ -46,6 +46,7 @@ The same edit keys work in `QQ`, `RIPL`, `CORR`, `CSP`, multi-ticker `INS`, and 
 ## Watchlists, portfolios, and brokers
 
 - Add tickers to a watchlist (`AW AAPL` or press `a` in a watchlist pane; paste comma- or newline-separated lists directly).
+- Put a watchlist in your own order: drag a row, press `Shift+K` / `Shift+J`, or use **Move Up** / **Move Down** in its menu. Clicking a header still sorts; clearing the sort brings your order back, and **Reset to Alphabetical** drops it. On the command line, `gloom watchlist move Core NVDA --first`.
 - Pasted lists skip prices and dates, and aliases of the same listing add only one row. Use `SYMBOL:EXCHANGE` to choose a specific listing.
 - A watchlist also takes a ratio or a spread of listings as its own row: `AW RSP/SPY`, `AW CL=F - BZ=F` (a minus needs a space on both sides, since `BTC-USD` is a symbol), a longer formula such as `(2*42*RB=F + 42*HO=F - 3*CL=F)/3`, or **Add to Watchlist...** in the menu (`.`) of a `G` chart of two listings. From the shell: `gloom watchlist add Macro RSP/SPY`.
   - **Last** is the formula at the listings' prices, in the unit `G` charts it in, and the change is measured from the formula at their previous closes. A spread whose previous value was zero or below shows its change with no percent.

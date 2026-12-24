@@ -14,6 +14,7 @@ import { DialogActions } from "../components/ui/dialog-actions";
 import { FORM_DIALOG_WIDTH, DialogFrame } from "../components/ui/frame";
 import { SignInCodePanel } from "../components/sign-in-code-panel";
 import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../ui/dialog";
+import { countAccountFormOpening } from "../telemetry/usage-counts";
 import { clickOutsideWhileClean } from "../ui/dialog-stack";
 import { isPlainKey, type KeyboardModifierEventLike } from "../utils/keyboard";
 import { logFailure } from "../utils/log-failure";
@@ -171,9 +172,11 @@ function DeviceSignInDialog({ resolve, dismiss, onCleanChange, onApproved }: Pro
 
 /**
  * Gloom's device sign-in as a full dialog, closing on a click outside while no code is out. Resolves with
- * nobody when it was cancelled; closing it once it was approved is no cancel.
+ * nobody when it was cancelled; closing it once it was approved is no cancel. Over the account form, it is
+ * counted with that form's opening.
  */
-export async function promptDeviceSignIn(dialog: DialogApi): Promise<AuthUser | undefined> {
+export async function promptDeviceSignIn(dialog: DialogApi, countStep = countAccountFormOpening()): Promise<AuthUser | undefined> {
+  countStep("browser");
   const { closeOnClickOutside, setClean } = clickOutsideWhileClean();
   let approved: AuthUser | undefined;
   const onApproved = (user: AuthUser) => { approved = user; };

@@ -1,7 +1,8 @@
 import type { AppConfig } from "../types/config";
-import type { Watchlist, WatchlistFormula, WatchlistFormulaLeg } from "../types/ticker";
+import type { TickerRecord, Watchlist, WatchlistFormula, WatchlistFormulaLeg } from "../types/ticker";
 import { isRecord } from "../utils/guards";
-import { watchlistTakesGroups, withoutWatchlistGroupSymbols } from "./watchlist-groups";
+import { watchlistTakesGroups, withoutWatchlistSymbols } from "./watchlist-groups";
+import { withJoinedWatchlistRows } from "./watchlist-order";
 
 /** A list's formula rows as they are kept: a row missing its expression or a leg's symbol is dropped, none leaves no field at all. */
 export function normalizeWatchlistFormulas(value: unknown): Record<string, WatchlistFormula> | undefined {
@@ -40,22 +41,29 @@ function withFormulas(config: AppConfig, watchlistId: string, formulas: Record<s
   };
 }
 
-/** Adds formula rows to a personal list; the config comes back as it was when it held them all. */
-export function addWatchlistFormulas(config: AppConfig, watchlistId: string, rows: Readonly<Record<string, WatchlistFormula>>): AppConfig {
+/**
+ * Adds formula rows to a personal list, at the end of one the user put in order as a ticker joins it (`tickers` are the
+ * loaded ones); the config comes back as it was when it held them all.
+ */
+export function addWatchlistFormulas(
+  config: AppConfig, watchlistId: string, rows: Readonly<Record<string, WatchlistFormula>>, tickers: Iterable<TickerRecord>,
+): AppConfig {
   const watchlist = config.watchlists.find((entry) => entry.id === watchlistId);
   if (!watchlist) throw new Error("Watchlist not found.");
   if (!watchlistTakesFormulas(watchlist)) throw new Error(teamListRefusal(watchlist.name));
   const held = watchlistFormulas(watchlist);
   // A row already there keeps the listings it was added on.
-  return Object.keys(rows).every((key) => held[key]) ? config : withFormulas(config, watchlistId, { ...rows, ...held });
+  const joined = Object.keys(rows).filter((key) => !held[key]);
+  if (joined.length === 0) return config;
+  return withJoinedWatchlistRows(withFormulas(config, watchlistId, { ...rows, ...held }), watchlistId, tickers, joined);
 }
 
-/** Removes formula rows from a list and its groups. */
+/** Removes formula rows from a list, its groups and its order. */
 export function removeWatchlistFormulas(config: AppConfig, watchlistId: string, keys: readonly string[]): AppConfig {
   const held = watchlistFormulas(config.watchlists.find((entry) => entry.id === watchlistId));
   const kept = Object.fromEntries(Object.entries(held).filter(([key]) => !keys.includes(key)));
   if (Object.keys(kept).length === Object.keys(held).length) return config;
-  return withoutWatchlistGroupSymbols(withFormulas(config, watchlistId, kept), watchlistId, keys);
+  return withoutWatchlistSymbols(withFormulas(config, watchlistId, kept), watchlistId, keys);
 }
 
 /** Why a team's list refuses a formula: its rows live on the server, which keeps listings only. */

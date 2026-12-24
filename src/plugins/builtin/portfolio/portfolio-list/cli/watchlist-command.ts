@@ -4,7 +4,7 @@ import { withConfigData } from "../../../../../cli/scoped-context";
 import { withCollectionConfigData, withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
 import { countWatchlistRows, findWatchlist } from "../../../../../cli/helpers";
 import { windowTextRows } from "../../../../../cli/row-window";
-import { takeFlagOption, takeOption } from "../../../../../cli/commands/command-utils";
+import { takeFlag, takeFlagOption, takeOption } from "../../../../../cli/commands/command-utils";
 import { EXCHANGE_OPTION, loadSavedListingOf, requireSavedListing, savedListingCandidates, savedListingName } from "../../../../../cli/listing-arg";
 import {
   cliStyles,
@@ -25,10 +25,12 @@ import {
 import {
   parseWatchlistGroupName,
   setWatchlistGroup,
+  watchlistGroupOf,
   watchlistGroups,
   watchlistTakesGroups,
-  withoutWatchlistGroupSymbols,
+  withoutWatchlistSymbols,
 } from "../../../../../portfolio/watchlist-groups";
+import { placeWatchlistRows, setWatchlistOrder, withJoinedWatchlistRows, type WatchlistRowPlace } from "../../../../../portfolio/watchlist-order";
 import { collectionAddCommand, showCollection } from "./render";
 import { listingFields, misplacedSymbolList, refuseDryRun, takeCollectionName } from "./shared";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
@@ -41,7 +43,8 @@ import { errorMessage } from "../../../../../utils/errors";
 
 const ADD_USAGE = "Usage: gloom watchlist add <watchlist> <symbols...> [--file <path>] [--group <name>]";
 const REMOVE_USAGE = "Usage: gloom watchlist remove <watchlist> <symbols...> [--file <path>]";
-const MOVE_USAGE = "Usage: gloom watchlist move <watchlist> <symbols...> --group <name>";
+const MOVE_USAGE = "Usage: gloom watchlist move <watchlist> <symbols...> --group <name> | --before <symbol> | --after <symbol> | --first | --last";
+const RESET_ORDER_USAGE = "Usage: gloom watchlist reset-order <watchlist>";
 const UNGROUP_USAGE = "Usage: gloom watchlist ungroup <watchlist> <symbols...> | --group <name>";
 
 const GROUPS_HELP = {
@@ -52,20 +55,34 @@ const GROUPS_HELP = {
   ],
 };
 
+const ORDER_HELP = {
+  title: "Order",
+  lines: [
+    "A watchlist's tickers are alphabetical until you move one: move --before, --after, --first and --last put symbols where you want them, as dragging a row does in PF, and watchlist show then lists them in that order. A symbol added later goes to the end. In a list with groups a symbol moves inside its own group. One moved to another group goes to the end of it. reset-order makes the list alphabetical again.",
+  ],
+};
+
 const GROUP_OPTION = {
   flags: "--group <name>",
   description: "add, move: put the symbols in this group of the watchlist, made when new; ungroup: take every symbol out of it",
 };
 
+const PLACE_OPTIONS = [
+  { flags: "--before <symbol>", description: "move: put the symbols just before this one of the watchlist" },
+  { flags: "--after <symbol>", description: "move: put the symbols just after this one of the watchlist" },
+  { flags: "--first", description: "move: put the symbols at the top of the watchlist, or of their group" },
+  { flags: "--last", description: "move: put the symbols at the end of the watchlist, or of their group" },
+];
+
 /** Actions that change a watchlist without a preview, so --dry-run would change it anyway. add previews. */
-const MUTATING_ACTIONS = new Set(["create", "delete", "rm", "remove", "move", "ungroup"]);
+const MUTATING_ACTIONS = new Set(["create", "delete", "rm", "remove", "move", "ungroup", "reset-order"]);
 
 /** The watchlist the leading arguments name and the symbols after it; fails naming the watchlists there are. */
 function requireWatchlistArgs(
   config: AppConfig,
   args: readonly string[],
   file: string | undefined,
-  verb: "add" | "remove" | "move" | "ungroup",
+  verb: "add" | "remove" | "move" | "ungroup" | "reset-order",
   usage: string,
   ctx: CliCommandContext,
 ): { watchlist: Watchlist; rest: string[] } {
@@ -136,13 +153,16 @@ function requireGroupName(watchlist: Watchlist, group: string | undefined, usage
   }
 }
 
-/** Puts the rows an add stored or found in the list into its group, and says so on standard error beside the add's own lines. */
-async function groupAdded(ctx: CliCommandContext, config: AppConfig, watchlist: Watchlist, keys: readonly string[], group: string | null) {
-  if (group == null || keys.length === 0 || ctx.cliOptions.dryRun) return;
-  const result = setWatchlistGroup(config, watchlist.id, keys, group);
-  if (result.moved.length === 0) return;
-  await saveConfig(result.config);
-  if (!ctx.cliOptions.quiet) {
+/**
+ * Puts the rows an add stored or found in the list at the end of one the user put in order, and into its group, and
+ * says the group on standard error beside the add's own lines.
+ */
+async function placeAdded(ctx: CliCommandContext, { config, store }: ConfigContext, watchlist: Watchlist, keys: readonly string[], group: string | null) {
+  if (keys.length === 0 || ctx.cliOptions.dryRun) return;
+  const ordered = watchlist.order ? withJoinedWatchlistRows(config, watchlist.id, await store.loadAllTickers(), keys) : config;
+  const result = group == null ? { config: ordered, moved: [], group } : setWatchlistGroup(ordered, watchlist.id, keys, group);
+  if (result.config !== config) await saveConfig(result.config);
+  if (result.moved.length > 0 && !ctx.cliOptions.quiet) {
     console.error(cliStyles.muted(`Put ${result.moved.length === 1 ? result.moved[0] : `${result.moved.length} tickers`} in group "${result.group}".`));
   }
 }
@@ -166,7 +186,7 @@ async function addTickerToWatchlistCommand(
     },
     member: (ticker) => ticker.metadata.watchlists.includes(watchlist.id),
   });
-  await groupAdded(ctx, market.config, watchlist, added, group);
+  await placeAdded(ctx, market, watchlist, added, group);
 }
 
 /** Adds the symbols; true when a lookup that gave up is still waiting for room in the signed-out allowance. */
@@ -179,7 +199,7 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
     const formula = file == null ? typedFormula(rest) : null;
     const addedFormula = formula ? await addOneFormula(ctx, market, lookups, watchlist, formula, exchange) : null;
     if (addedFormula) {
-      await groupAdded(ctx, addedFormula.config, watchlist, [addedFormula.key], group);
+      await placeAdded(ctx, { ...market, config: addedFormula.config }, watchlist, [addedFormula.key], group);
       return lookupsStillWaiting(lookups);
     }
     const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, keepingFormulas((entries) => readNameEntryGroups(entries, lookups)));
@@ -211,10 +231,15 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
       },
       member: (ticker) => ticker.metadata.watchlists.includes(watchlist.id),
     });
-    const config = Object.keys(formulas.rows).length > 0 ? addWatchlistFormulas(market.config, watchlist.id, formulas.rows) : market.config;
-    if (config !== market.config && !dryRun) await saveConfig(config);
+    let { config } = market;
+    if (Object.keys(formulas.rows).length > 0 && !dryRun) {
+      // In a list the user put in order the tickers join its end as typed, then the formulas.
+      const tickers = await market.store.loadAllTickers();
+      config = addWatchlistFormulas(withJoinedWatchlistRows(config, watchlist.id, tickers, added), watchlist.id, formulas.rows, tickers);
+      await saveConfig(config);
+    }
     printSymbolRows(ctx, rows, { verb: "add", collection: { kind: "watchlist", name: watchlist.name }, repeated: list.repeated, notes: list.notes, retry, dryRun });
-    await groupAdded(ctx, config, watchlist, [...added, ...formulas.keys], group);
+    await placeAdded(ctx, { ...market, config }, watchlist, [...added, ...formulas.keys], group);
     return lookupsStillWaiting(lookups);
   });
 }
@@ -250,6 +275,15 @@ async function requireListedKeys(
   return keys;
 }
 
+/** The rows the arguments after a list's name are, one formula or any number of symbols and formulas (`requireListedKeys`). */
+async function requireTypedKeys(
+  args: string[], exchange: string | undefined, store: ConfigContext["store"], watchlist: Watchlist, usage: string, ctx: CliCommandContext,
+): Promise<string[]> {
+  const formula = typedFormula(args);
+  const symbols = formula ? [formula] : (await requireSymbolList(ctx, args, undefined, usage, keepingFormulas())).symbols;
+  return requireListedKeys(symbols, exchange, store, watchlist, usage, ctx);
+}
+
 /**
  * `watchlist move <list> <symbols...> --group <name>` puts the symbols in the
  * group; `watchlist ungroup <list> <symbols...>` takes them out of theirs, and
@@ -261,7 +295,7 @@ async function groupWatchlistSymbols(
   const usage = action === "move" ? MOVE_USAGE : UNGROUP_USAGE;
   await withCollectionConfigData(ctx, async ({ config, store }) => {
     const { watchlist, rest } = requireWatchlistArgs(config, args, undefined, action, usage, ctx);
-    if (action === "move" && rawGroup == null) ctx.fail("watchlist move needs --group <name>: the group to put the symbols in.", usage);
+    if (action === "move" && rawGroup == null) ctx.fail("watchlist move needs where to: --group <name>, --before <symbol>, --after <symbol>, --first or --last.", usage);
     const group = requireGroupName(watchlist, rawGroup, usage, ctx);
     let keys: string[];
     if (rest.length === 0) {
@@ -273,9 +307,7 @@ async function groupWatchlistSymbols(
       if (!named) ctx.fail(usage);
       keys = [...named.symbols];
     } else {
-      const formula = typedFormula(rest);
-      const symbols = formula ? [formula] : (await requireSymbolList(ctx, rest, undefined, usage, keepingFormulas())).symbols;
-      keys = await requireListedKeys(symbols, exchange, store, watchlist, usage, ctx);
+      keys = await requireTypedKeys(rest, exchange, store, watchlist, usage, ctx);
     }
     const result = setWatchlistGroup(config, watchlist.id, keys, action === "move" ? group : null);
     if (result.moved.length > 0) await saveConfig(result.config);
@@ -293,9 +325,66 @@ async function groupWatchlistSymbols(
   });
 }
 
-/** Rows that left the list leave its groups too: added back later, they start in none. */
-async function withoutGroups(config: AppConfig, watchlist: Watchlist, keys: readonly string[]) {
-  const next = withoutWatchlistGroupSymbols(config, watchlist.id, keys);
+/** Where `move` was told to put the symbols, its anchor as typed. */
+type TypedPlace = { side: "before" | "after"; symbol: string } | "first" | "last";
+
+/**
+ * `watchlist move <list> <symbols...> --before <symbol>` (or `--after`, `--first`, `--last`) puts the symbols there, in
+ * the order typed, as dragging a row does in PF: inside the group they are in.
+ */
+async function orderWatchlistSymbols(
+  args: string[], exchange: string | undefined, to: TypedPlace, ctx: CliCommandContext,
+) {
+  await withCollectionConfigData(ctx, async ({ config, store }) => {
+    const { watchlist, rest } = requireWatchlistArgs(config, args, undefined, "move", MOVE_USAGE, ctx);
+    if (!watchlistTakesGroups(watchlist)) ctx.fail(`"${watchlist.name}" is a team watchlist; only your own watchlists can be put in order.`);
+    if (rest.length === 0 || (typeof to === "object" && !to.symbol.trim())) ctx.fail(MOVE_USAGE);
+    const keys = await requireTypedKeys(rest, exchange, store, watchlist, MOVE_USAGE, ctx);
+    let place: WatchlistRowPlace;
+    let where: string;
+    if (typeof to === "object") {
+      const [anchor] = await requireListedKeys([to.symbol], undefined, store, watchlist, MOVE_USAGE, ctx);
+      if (keys.includes(anchor!)) ctx.fail(`${anchor} cannot be moved ${to.side} itself.`, MOVE_USAGE);
+      const group = watchlistGroupOf(watchlist, anchor!);
+      const apart = keys.filter((key) => watchlistGroupOf(watchlist, key) !== group);
+      if (apart.length > 0) {
+        ctx.fail(`${apart.join(", ")} and ${anchor} are in different groups of "${watchlist.name}".`, "Put them in one group first: gloom watchlist move <watchlist> <symbols...> --group <name>");
+      }
+      place = { anchor: anchor!, side: to.side };
+      where = `${to.side} ${anchor} in "${watchlist.name}"`;
+    } else {
+      place = to;
+      const within = !watchlist.groups ? "" : keys.length === 1 ? "its group in " : "their groups in ";
+      where = `to the ${to === "first" ? "top" : "end"} of ${within}"${watchlist.name}"`;
+    }
+    const next = placeWatchlistRows(config, watchlist.id, await store.loadAllTickers(), keys, place);
+    if (next !== config) await saveConfig(next);
+    const order = next.watchlists.find((entry) => entry.id === watchlist.id)?.order ?? [];
+    ctx.printResult({ data: { watchlist: watchlist.name, symbols: keys, changed: next !== config, order } }, {
+      text: () => next === config
+        ? cliStyles.warning(`${keys.join(", ")} ${keys.length === 1 ? "is" : "are"} already there in "${watchlist.name}".`)
+        : cliStyles.success(`Moved ${keys.join(", ")} ${where}.`),
+    });
+  });
+}
+
+/** `watchlist reset-order <list>`: alphabetical again, as before any row was moved. */
+async function resetWatchlistOrder(args: string[], ctx: CliCommandContext) {
+  await withCollectionConfigData(ctx, async ({ config }) => {
+    const { watchlist, rest } = requireWatchlistArgs(config, args, undefined, "reset-order", RESET_ORDER_USAGE, ctx);
+    if (rest.length > 0) ctx.fail(RESET_ORDER_USAGE);
+    if (watchlist.order) await saveConfig(setWatchlistOrder(config, watchlist.id, null));
+    ctx.printResult({ data: { watchlist: watchlist.name, changed: !!watchlist.order } }, {
+      text: () => watchlist.order
+        ? cliStyles.success(`"${watchlist.name}" is alphabetical again.`)
+        : cliStyles.warning(`"${watchlist.name}" is already alphabetical.`),
+    });
+  });
+}
+
+/** Rows that left the list leave its groups and order too: added back later, they start in no group, at the end. */
+async function withoutPlaces(config: AppConfig, watchlist: Watchlist, keys: readonly string[]) {
+  const next = withoutWatchlistSymbols(config, watchlist.id, keys);
   if (next !== config) await saveConfig(next);
 }
 
@@ -311,7 +400,7 @@ async function removeTickerFromWatchlist(
   if (!result.changed) ctx.fail(`${saved.key} is not in "${watchlist.name}".`);
 
   await store.saveTicker(result.ticker);
-  await withoutGroups(config, watchlist, [ticker.metadata.ticker]);
+  await withoutPlaces(config, watchlist, [ticker.metadata.ticker]);
   ctx.printResult({ data: { changed: true, ...listingFields(saved), watchlist: watchlist.name }, ...notes.length > 0 ? { warnings: [...notes] } : {} }, {
     text: () => cliStyles.success(`Removed ${saved.label} from "${watchlist.name}".`),
   });
@@ -343,7 +432,7 @@ async function removeFromWatchlistCommand(args: string[], file: string | undefin
     });
     const config = removeWatchlistFormulas(context.config, watchlist.id, formulas);
     if (config !== context.config) await saveConfig(config);
-    await withoutGroups(config, watchlist, removed);
+    await withoutPlaces(config, watchlist, removed);
     printSymbolRows(ctx, rows, { verb: "remove", collection: { kind: "watchlist", name: watchlist.name }, repeated: list.repeated, notes: list.notes });
   });
 }
@@ -398,7 +487,7 @@ async function listWatchlists(ctx: CliCommandContext) {
 export const watchlistCliCommand: CliCommandDef = {
   name: "watchlist",
   aliases: ["watchlists"],
-  description: "Show watchlist quotes, add or remove symbols, ratios and spreads, and group them",
+  description: "Show watchlist quotes, add or remove symbols, ratios and spreads, group them and put them in order",
   help: {
     group: CLI_COMMAND_GROUPS.portfolios,
     usage: [
@@ -409,10 +498,12 @@ export const watchlistCliCommand: CliCommandDef = {
       "watchlist add <watchlist> <symbols...> [--file <path>] [--group <name>]",
       "watchlist remove <watchlist> <symbols...> [--file <path>]",
       "watchlist move <watchlist> <symbols...> --group <name>",
+      "watchlist move <watchlist> <symbols...> --before <symbol> | --after <symbol> | --first | --last",
+      "watchlist reset-order <watchlist>",
       "watchlist ungroup <watchlist> <symbols...>",
       "watchlist ungroup <watchlist> --group <name>",
     ],
-    options: [EXCHANGE_OPTION, FILE_OPTION, GROUP_OPTION],
+    options: [EXCHANGE_OPTION, FILE_OPTION, GROUP_OPTION, ...PLACE_OPTIONS],
     examples: [
       "watchlist show Growth",
       "watchlist create Growth",
@@ -428,8 +519,10 @@ export const watchlistCliCommand: CliCommandDef = {
       "watchlist add Funds VTSAX FXAIX --group \"Index funds\"",
       "watchlist move Growth XOM CVX --group Energy",
       "watchlist ungroup Growth XOM",
+      "watchlist move Growth NVDA --first",
+      "watchlist move Growth AMD --after NVDA",
     ],
-    sections: [SYMBOL_LIST_HELP, FORMULA_HELP, GROUPS_HELP],
+    sections: [SYMBOL_LIST_HELP, FORMULA_HELP, GROUPS_HELP, ORDER_HELP],
   },
   execute: async (rawArgs, ctx) => {
     const args = [...rawArgs];
@@ -438,7 +531,15 @@ export const watchlistCliCommand: CliCommandDef = {
     const file = fileFlag.given ? fileFlag.value ?? "" : undefined;
     const groupFlag = takeFlagOption(args, "--group");
     const group = groupFlag.given ? groupFlag.value ?? "" : undefined;
+    const places = (["before", "after", "first", "last"] as const).flatMap((name): TypedPlace[] => {
+      if (name === "first" || name === "last") return takeFlag(args, `--${name}`) ? [name] : [];
+      const flag = takeFlagOption(args, `--${name}`);
+      return flag.given ? [{ side: name, symbol: flag.value ?? "" }] : [];
+    });
     const action = args[0];
+    if (places.length > 0 && (places.length > 1 || group != null || action !== "move")) {
+      ctx.fail("watchlist move takes one of --group, --before, --after, --first and --last; no other action takes the last four.", MOVE_USAGE);
+    }
     if (group != null && action !== "add" && action !== "move" && action !== "ungroup") {
       ctx.fail(`--group is an option of watchlist add, move and ungroup, not watchlist ${action ?? "list"}.`, MOVE_USAGE);
     }
@@ -474,6 +575,16 @@ export const watchlistCliCommand: CliCommandDef = {
     if (action === "add") {
       // A lookup that gave up may still be waiting for the allowance; the report is out, so it exits without it.
       if (await addToWatchlistCommand(args.slice(1), file, exchange, group, ctx)) exitLeavingReadsBehind();
+      return;
+    }
+
+    if (action === "move" && places[0]) {
+      await orderWatchlistSymbols(args.slice(1), exchange, places[0], ctx);
+      return;
+    }
+
+    if (action === "reset-order") {
+      await resetWatchlistOrder(args.slice(1), ctx);
       return;
     }
 

@@ -69,7 +69,7 @@ export async function runFormulaCommand(options: FormulaCommandOptions): Promise
   const { key, formula, notes } = found;
   const symbol = formula.expression;
   if (inPortfolio) return refuse(portfolioRefusal(symbol));
-  const { config } = deps.getState();
+  const { config, tickers } = deps.getState();
   const named = config.watchlists.find((list) => list.id === (options.explicitTargetId ?? options.activeCollectionId));
   if (named && !watchlistTakesFormulas(named)) return refuse(teamListRefusal(named.name));
   // The command's row named this list, so the formula goes to no other.
@@ -86,7 +86,7 @@ export async function runFormulaCommand(options: FormulaCommandOptions): Promise
   }
   const list = chosenList(options, takers) ?? (takers.length === 1 ? takers[0]! : null);
   if (!list) return pickList(options, takers, symbol);
-  applyConfig(deps.getState(), deps.dispatch, addWatchlistFormulas(config, list.id, { [key]: formula }));
+  applyConfig(deps.getState(), deps.dispatch, addWatchlistFormulas(config, list.id, { [key]: formula }, tickers.values()));
   notify([tf("Added {symbol} to {collection}.", { symbol, collection: listName(deps, list) }), ...notes].join("\n"), { type: "success" });
   options.closeAll({ revertThemePreview: false });
   return true;

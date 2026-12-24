@@ -153,6 +153,8 @@ export interface Watchlist {
   teamId?: string;
   /** Sections the user put the list's tickers in, in the order they show; a ticker in none shows under Ungrouped. */
   groups?: WatchlistGroup[];
+  /** The rows' keys in the order the user put them in; a row it does not name shows after them, and a list without one is alphabetical. */
+  order?: string[];
   /** Rows computed from listings, by the key that names each in `groups` too; never a ticker record, which quotes and brokers would read as a listing. */
   formulas?: Record<string, WatchlistFormula>;
 }

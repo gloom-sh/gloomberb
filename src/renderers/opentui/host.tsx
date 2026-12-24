@@ -272,6 +272,7 @@ export async function createOpenTuiHost(): Promise<OpenTuiHost> {
     registerLifecyclePass: (renderable) => renderer.registerLifecyclePass(renderable as any),
     unregisterLifecyclePass: (renderable) => renderer.unregisterLifecyclePass(renderable as any),
     getSelection: () => renderer.getSelection(),
+    clearSelection: () => renderer.clearSelection(),
     getCursorState: () => renderer.getCursorState(),
     setCursorPosition: (x, y, visible = true) => renderer.setCursorPosition(x, y, visible),
     addPostProcessFn: (processFn) => renderer.addPostProcessFn(processFn as any),

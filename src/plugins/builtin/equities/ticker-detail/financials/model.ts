@@ -466,6 +466,20 @@ export function financialGrowthBasis(statement: FinancialTableStatement, previou
   return days >= 300 ? "YoY" : "QoQ";
 }
 
+/**
+ * Where a table says what its growth is against: once, on the Period end row's name (`shared`), when every
+ * column that has a growth agrees, else beside each day (`columns`). Beside the day it widens every column by
+ * six cells, and a period fewer fits.
+ */
+export function financialGrowthHeading(bases: readonly (FinancialGrowthBasis | null)[]): {
+  shared: FinancialGrowthBasis | null;
+  columns: readonly (FinancialGrowthBasis | null)[];
+} {
+  const stated = new Set(bases.filter((basis) => basis !== null));
+  if (stated.size !== 1) return { shared: null, columns: bases };
+  return { shared: [...stated][0]!, columns: bases.map(() => null) };
+}
+
 export function financialPeriodEndLabel(end: string, growthBasis?: FinancialGrowthBasis | null): string {
   const date = formatDay(end);
   return growthBasis ? `${date} · ${growthBasis}` : date;

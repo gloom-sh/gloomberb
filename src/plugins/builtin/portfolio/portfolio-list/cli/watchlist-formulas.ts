@@ -41,7 +41,7 @@ export async function addOneFormula(
   if (found.kind === "refused") return ctx.fail(`Could not add ${text} to "${watchlist.name}": ${found.message.replace(/\.$/, "")}.`);
   if (!watchlistTakesFormulas(watchlist)) return ctx.fail(teamListRefusal(watchlist.name));
   const { key, formula, notes } = found;
-  const next = addWatchlistFormulas(config, watchlist.id, { [key]: formula });
+  const next = addWatchlistFormulas(config, watchlist.id, { [key]: formula }, await store.loadAllTickers());
   const changed = next !== config;
   const dryRun = ctx.cliOptions.dryRun;
   if (changed && !dryRun) await saveConfig(next);

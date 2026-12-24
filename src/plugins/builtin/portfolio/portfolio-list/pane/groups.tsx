@@ -14,15 +14,14 @@ import {
   watchlistTakesGroups,
 } from "../../../../../portfolio/watchlist-groups";
 import { listedRowLabel, listedRowSymbol } from "../../../../../portfolio/formula-rows/row";
-import { applyConfig } from "../../../../../state/app/apply-config";
-import { useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
-import type { AppConfig } from "../../../../../types/config";
+import { useAppStateRef } from "../../../../../state/app/context";
 import type { ContextMenuItem } from "../../../../../types/context-menu";
 import type { TickerRecord, Watchlist } from "../../../../../types/ticker";
 import { useDialog } from "../../../../../ui/dialog";
 import { logFailure } from "../../../../../utils/log-failure";
 import { usePluginAppActions } from "../../../../runtime";
 import { errorMessage } from "../../../../../utils/errors";
+import { useSaveConfig } from "./save-config";
 
 /** `g` moves the cursor row to a group: the row menu shows it beside Move to Group…. */
 const MOVE_TO_GROUP_KEY = "g";
@@ -82,7 +81,6 @@ export function useWatchlistGroupActions({
   onMoved: (row: TickerRecord, group: string | null) => void;
 }): ((ticker: TickerRecord) => ContextMenuItem[]) | undefined {
   const dialog = useDialog();
-  const dispatch = useAppDispatch();
   const stateRef = useAppStateRef();
   const { notify } = usePluginAppActions();
   const busyRef = useRef(false);
@@ -91,7 +89,7 @@ export function useWatchlistGroupActions({
   const onMovedRef = useRef(onMoved);
   onMovedRef.current = onMoved;
 
-  const save = useCallback((config: AppConfig) => applyConfig(stateRef.current, dispatch, config), [dispatch, stateRef]);
+  const save = useSaveConfig();
 
   // The list as it is now, in case a sync changed it while a dialog was open.
   const currentList = useCallback(() => (listId ? stateRef.current.config.watchlists.find((entry) => entry.id === listId) ?? null : null), [listId, stateRef]);

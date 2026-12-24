@@ -4,11 +4,13 @@ import { stableStringify } from "../utils/hash";
 import { portfolioCashBalances, withPortfolioCashBalances } from "./cash-balances";
 import { normalizeWatchlistFormulas } from "./watchlist-formulas";
 import { normalizeWatchlistGroups } from "./watchlist-groups";
+import { normalizeWatchlistOrder } from "./watchlist-order";
 
 interface CollectionEntry {
   id: string;
   teamId?: string;
   groups?: WatchlistGroup[];
+  order?: string[];
   formulas?: Record<string, WatchlistFormula>;
   cash?: PortfolioCash;
   otherCash?: PortfolioCash[];
@@ -16,7 +18,7 @@ interface CollectionEntry {
 }
 
 /** Fields two copies combine part by part, rather than having to agree on as a whole. */
-const PART_FIELDS = new Set(["groups", "formulas", "cash", "otherCash", "targetWeights"]);
+const PART_FIELDS = new Set(["groups", "order", "formulas", "cash", "otherCash", "targetWeights"]);
 
 /**
  * A team list keeps its team: a copy synced by a build that dropped `teamId` gets it back from its
@@ -32,7 +34,7 @@ function withTeamFromId<T extends CollectionEntry>(entry: T): T {
  * Watchlists or portfolios with one entry per id, where each id first appears. Entries that share an
  * id are one list shown twice: tickers name their lists by id, so the copies always hold the same
  * symbols. Copies fold into one when nothing they hold disagrees: a field only one copy sets is kept,
- * a watchlist keeps the groups and formula rows of every copy, and a portfolio the cash of every currency and the
+ * a watchlist keeps the groups and formula rows of every copy and the first's row order, and a portfolio the cash of every currency and the
  * target of every symbol. Copies that disagree (two names, two USD balances, two targets for one
  * symbol) stay as they are, so nothing either holds is lost. Lists with different ids are never
  * merged, whatever their names: one made on purpose stays. Returns `entries` itself when nothing changed.
@@ -73,6 +75,10 @@ function mergeCopy<T extends CollectionEntry>(kept: T, copy: T): T | null {
     const { groups: _groups, ...rest } = merged;
     const groups = normalizeWatchlistGroups([...kept.groups ?? [], ...copy.groups ?? []]);
     merged = groups ? { ...rest, groups } : rest;
+  }
+  if (kept.order || copy.order) {
+    // The first copy's order, then the rows only the later one places.
+    merged = { ...merged, order: normalizeWatchlistOrder([...kept.order ?? [], ...copy.order ?? []]) };
   }
   if (kept.formulas || copy.formulas) {
     const { formulas: _formulas, ...rest } = merged;

@@ -467,7 +467,7 @@ export async function addPastedListToWatchlist(options: {
         if (!previous) deps.pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
       }
       const current = deps.getState();
-      applyConfig(current, deps.dispatch, addWatchlistFormulas(current.config, targetId, formulas));
+      applyConfig(current, deps.dispatch, addWatchlistFormulas(current.config, targetId, formulas, current.tickers.values()));
     },
   });
 

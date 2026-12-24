@@ -6,6 +6,7 @@ import { formulaLegData, formulaLegRecords } from "../../../../../portfolio/form
 import { legKey } from "../../../../../portfolio/formula-rows/spec";
 import { formulaRowValue, legsNeedingCloses, type FormulaRowValue } from "../../../../../portfolio/formula-rows/value";
 import { watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import { orderWatchlistItems } from "../../../../../portfolio/watchlist-order";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { PricePoint } from "../../../../../types/financials";
 import type { TickerRecord, Watchlist, WatchlistFormula } from "../../../../../types/ticker";
@@ -30,6 +31,17 @@ export function listFormulaLegs(watchlist: Watchlist | undefined, saved: readonl
   const records = formulaLegRecords(Object.values(formulas), new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker])));
   const listed = new Set(rows.map((ticker) => ticker.metadata.ticker));
   return { formulas, records, extra: [...new Map([...records.values()].map((ticker) => [ticker.metadata.ticker, ticker])).values()].filter((ticker) => !listed.has(ticker.metadata.ticker)) };
+}
+
+/** A list's rows, its tickers' and its formulas' (no ticker), as PF shows them unsorted: in the user's own order, else by key. */
+export function listedWatchlistRows(watchlist: Watchlist | undefined, tickers: readonly TickerRecord[]): Array<{ key: string; ticker: TickerRecord | null }> {
+  const rows: Array<{ key: string; ticker: TickerRecord | null }> = tickers.map((ticker) => ({ key: ticker.metadata.ticker, ticker }));
+  const formulas = Object.keys(watchlistFormulas(watchlist));
+  if (formulas.length > 0) {
+    rows.push(...formulas.map((key) => ({ key, ticker: null })));
+    rows.sort((left, right) => left.key.localeCompare(right.key));
+  }
+  return orderWatchlistItems(watchlist, rows, ({ key }) => key);
 }
 
 export interface ValuedFormula {

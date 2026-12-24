@@ -44,6 +44,10 @@ All items below share the single `telemetry.usage` off switch (and `DO_NOT_TRACK
 - Third-party (non-official) plugin functions are anonymized as `plugin`.
 - Counts are never tied to your account.
 
+### Account form
+- The desktop and terminal apps also count, in the same report and under the same install id, that the account form was shown for sign-up (`ACCOUNT-SIGNUP`) or for log-in (`ACCOUNT-LOGIN`), that a sign-up was sent (`ACCOUNT-SUBMIT`), and that sign-in through the browser was opened (`ACCOUNT-BROWSER`).
+- Each is counted at most once each time the form opens. What you type, any error, and where in the app you opened it from are never sent. The browser app does not send these counts.
+
 ### Also covered by `telemetry.usage`
 - **Command bar searches (signed-in only):** finished searches (text, suggestions, chosen row; never keystrokes) are saved with your account to improve search and deleted with your account. Never sent when signed out.
 - **Product milestones (signed-in, or web/desktop sessions with an attribution id):** sent at most once per session for coarse product events (workspace opened, ticker-research tab id, onboarding desk picks, sign-in/upgrade placement id; never prompt copy, tickers, or workspace contents). Third-party tab ids are anonymized as `plugin`.

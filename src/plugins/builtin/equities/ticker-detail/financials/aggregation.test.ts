@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../../i18n";
-import { financialLineLabel } from "./display";
+import { displayedPeriodEnd, financialLineLabel } from "./display";
 import type { CorporateActionsData, FinancialStatement, Quote, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
 import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
@@ -10,7 +10,7 @@ import { salesGrowth } from "../overview/sales-growth";
 import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
-import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialGrowthHeading, financialLabelWidth, financialPeriodWidth, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../../components/ui";
 import { renderedRowTables } from "../../../../../cli/pane-functions/dom";
@@ -101,6 +101,18 @@ test("growth labels follow the comparison when quarterly data contains half year
     ["2026-09-30", "QoQ", 0.1], ["2026-06-30", null, undefined], ["2026-03-31", "YoY", 0.25],
     ["2025-12-31", null, undefined], ["2025-03-31", null, undefined],
   ]);
+});
+
+test("growth every column shares is named once, so a phone still fits two periods", () => {
+  const ends = ["2026-10-25", "2026-01-25", "2025-01-26", "2024-01-28"];
+  const heading = financialGrowthHeading([null, "YoY", "YoY", null]);
+  expect(heading).toEqual({ shared: "YoY", columns: [null, null, null, null] });
+  const periodWidth = financialPeriodWidth(["361.8", "215.9"], ["TTM Q3 FY27", "FY2026"], ends.map((end, index) => displayedPeriodEnd(end, heading.columns[index])));
+  const phone = 54;
+  expect(Math.floor((phone - 5 - financialLabelWidth(phone, periodWidth, ends.length, true)) / (periodWidth + 1))).toBe(2);
+  // A half beside quarters is against another period than they are: each column says its own.
+  expect(financialGrowthHeading(["QoQ", null, "YoY"])).toEqual({ shared: null, columns: ["QoQ", null, "YoY"] });
+  expect(financialGrowthHeading([null, null])).toEqual({ shared: null, columns: [null, null] });
 });
 
 test("an uncontradicted reporting currency supports known zero and loss comparisons without quote currency", () => {
