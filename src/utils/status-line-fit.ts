@@ -8,6 +8,9 @@ import { displayWidth } from "./format";
 const WEEKDAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
 const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
 const CLOCK = "\\d{1,2}:\\d{2}(?:[–-]\\d{1,2}:\\d{2})?(?: UTC)?";
+/** A Chinese day as `datetime-format.ts` writes it, its weekday aside: `2026年12月18日`, `25年3月3日`, `12月18日`. */
+const ZH_WEEKDAY = "[周週][日一二三四五六]";
+const ZH_DAY = "(?:(?:\\d{2})?\\d{2}年)?\\d{1,2}月\\d{1,2}日";
 /** How many rows a qualifier counts: `2 ` of `2 stale`, `1 of 22 ` of `1 of 22 stale`. */
 const COUNT = "\\b\\d+(?: of \\d+)? ";
 /** The rest of a clause, up to the next segment or aside: `21:49 UTC` of `saved copy from 21:49 UTC`. */
@@ -35,6 +38,8 @@ const KEPT = new RegExp([
   `${MONTH} \\d{1,2}(?:, \\d{4})?`,
   `\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?Z?(?: UTC)?)?`,
   `${MONTH} \\d{4}`,
+  `(?:${ZH_WEEKDAY} )?${ZH_DAY}(?:,? ${CLOCK})?`,
+  `\\d{4}年\\d{1,2}月`,
   `Q[1-4] \\d{4}`,
   `${CLOCK.replace("(?: UTC)?", " UTC")}`,
   QUALIFIER,
@@ -78,8 +83,8 @@ function withoutDateLabel(segment: string): string {
   return first && first[0] > 0 && DATE_LABEL.test(segment.slice(0, first[0])) ? segment.slice(first[0]) : segment;
 }
 
-const withoutWeekday = (segment: string) => segment.replace(new RegExp(`\\b${WEEKDAY},? (?=\\d{1,2} ${MONTH})`, "g"), "");
-const withoutClock = (segment: string) => segment.replace(new RegExp(`(\\d{4}),? ${CLOCK}`, "g"), "$1");
+const withoutWeekday = (segment: string) => segment.replace(new RegExp(`\\b${WEEKDAY},? (?=\\d{1,2} ${MONTH})|${ZH_WEEKDAY} (?=${ZH_DAY})`, "g"), "");
+const withoutClock = (segment: string) => segment.replace(new RegExp(`(\\d{4}|${ZH_DAY}),? ${CLOCK}`, "g"), "$1");
 /** A segment without its asides that only say what the data is (`(daily data)`); one that qualifies it (`(15 min delayed)`) stays. */
 const withoutAside = (segment: string) => segment.replace(/\s*\(([^()]*)\)/g, (aside, inner: string) => qualifies(inner) ? aside : "");
 
