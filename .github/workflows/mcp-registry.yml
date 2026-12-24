@@ -33,11 +33,11 @@ concurrency:
 env:
   REGISTRY_URL: https://registry.modelcontextprotocol.io
   SERVER_NAME: io.github.gloom-sh/gloom
-  SERVER_VERSION: 1.2.1
-  PREVIOUS_VERSION: 1.2.0
+  SERVER_VERSION: 2.1.0
+  PREVIOUS_VERSION: 1.2.1
   SERVER_URL: https://api.gloom.sh/mcp
-  SNAPSHOT: .github/mcp-registry/server-1.2.1.json
-  SNAPSHOT_SHA256: 8dd8a5ddf6b0dbfa5fd2be90e63618ff335ccfa7b78d658f843eea99735feea8
+  SNAPSHOT: .github/mcp-registry/server-2.1.0.json
+  SNAPSHOT_SHA256: b10a23625b52093fce567461121bc0035d603ca95edd93e46c6b7670663565ee
   MCP_PUBLISHER_VERSION: v1.8.17
   MCP_PUBLISHER_SHA256: 4fbfe8236becd291a7a37b3e2cd7d5a6171ecf25c62a47f4fe92ef9b92007f9b
 
