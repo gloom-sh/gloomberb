@@ -13,11 +13,13 @@ import type {
   ManualLotConflictScope,
 } from "../sync/manual-lot-conflicts";
 import type { TickerPosition } from "../types/ticker";
+import { formatShortDate } from "../utils/datetime-format";
 import { wrapTextLines } from "../utils/text-wrap";
 import { logFailure } from "../utils/log-failure";
-import { Button } from "./ui/button";
+import { Button, terminalButtonColumns } from "./ui/button";
 import { DialogActions } from "./ui/dialog-actions";
 import { DialogFrame, fitDialogWidth } from "./ui/frame";
+import { lotReviewKey } from "./sync-conflict-keys";
 
 const DIALOG_WIDTH = 74;
 const MAX_SHOWN_LOTS = 6;
@@ -27,36 +29,36 @@ type DialogOutcome =
   | { kind: "dismiss" }
   | { kind: "superseded" };
 
-function formatLotLine(lot: TickerPosition): string {
-  const parts: string[] = [];
-  if (lot.side === "short") parts.push(t("short"));
-  parts.push(tf("{shares} sh", { shares: lot.shares }));
-  if (lot.avgCost !== undefined) {
-    parts.push(`@ ${lot.avgCost}${lot.currency ? ` ${lot.currency}` : ""}`);
-  } else if (lot.currency) {
-    parts.push(`(${lot.currency})`);
-  }
-  if (lot.priceBasis) {
-    const basis = {
-      "per-unit": t("per unit"), "percent-of-par": t("% of par"),
-      points: t("points"), "thirty-seconds": t("32nds"),
-    };
-    parts.push(`[${basis[lot.priceBasis]}]`);
-  }
-  if (lot.dateAcquired) parts.push(lot.dateAcquired);
-  if (lot.costFxRate != null && lot.costFxCurrency) {
-    parts.push(`FX ${lot.costFxRate} ${lot.costFxCurrency}`);
-    if (lot.costFxSource) parts.push(lot.costFxSource);
-    if (lot.costFxDate) parts.push(lot.costFxDate);
-  }
-  return parts.join(" ");
+const exact = new Intl.NumberFormat("en-US", { maximumFractionDigits: 12 });
+
+/** A lot with everything that can tell it from another, its figures unrounded. */
+function lotLine(lot: TickerPosition): string {
+  const { avgCost, currency = "", dateAcquired, costFxRate, costFxCurrency, costFxSource, costFxDate } = lot;
+  const shares = exact.format(lot.shares);
+  const price = avgCost === undefined ? "" : exact.format(avgCost);
+  const cost = !price ? ""
+    : lot.priceBasis === "percent-of-par" ? `${price}% par`
+      : lot.priceBasis === "per-unit" ? tf("{price} per unit", { price })
+        : lot.priceBasis === "points" ? tf("{price} points", { price })
+          : lot.priceBasis === "thirty-seconds" ? tf("{price} in 32nds", { price }) : price;
+  const day = (value: string) => formatShortDate(value, { utc: true, fallback: value });
+  const source = costFxSource === "manual" ? t("by hand")
+    : costFxSource === "blended" ? t("blended")
+      : costFxDate ? tf("{date} close", { date: day(costFxDate) }) : "";
+  return [
+    [lot.side === "short" ? tf("short {shares}", { shares }) : shares, cost && `@ ${cost}`, currency].filter(Boolean).join(" "),
+    ...dateAcquired ? [day(dateAcquired)] : [],
+    ...costFxRate != null && costFxCurrency
+      ? [tf("FX {rate} {into} per {from}", { rate: exact.format(costFxRate), into: costFxCurrency, from: currency }) + (source && ` (${source})`)]
+      : [],
+  ].join(" · ");
 }
 
-function scopeExplanation(scope: ManualLotConflictScope): string {
-  if (scope.kind === "removed-portfolio") return t("This portfolio was removed on another device.");
-  if (scope.kind === "untracked-diverged") return t("These lots differ and have no shared sync history.");
-  return t("Both devices changed these lots since the last sync.");
-}
+const EXPLANATIONS: Record<ManualLotConflictScope["kind"], string> = {
+  "concurrent-edit": "Both devices changed these lots since the last sync.",
+  "untracked-diverged": "This device and the cloud hold different lots and have not synced before.",
+  "removed-portfolio": "This portfolio was deleted on another device. Keep this device keeps it with these lots.",
+};
 
 interface ManualLotConflictDialogProps extends PromptContext<DialogOutcome> {
   conflict: ManualLotConflict;
@@ -68,6 +70,7 @@ function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogP
   const viewport = useViewport();
   const terminalWidth = Math.max(1, Math.min(DIALOG_WIDTH, viewport.width - 8));
   const scroll = useRef<ScrollBoxRenderable>(null);
+  const openedAt = useRef(Date.now());
   const [expanded, setExpanded] = useState(false);
   const liveConflict = useManualLotConflict();
   const [step, setStep] = useState(0);
@@ -110,61 +113,61 @@ function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogP
 
   useDialogKeyboard((event) => {
     event.stopPropagation();
+    const key = lotReviewKey(event, Date.now() - openedAt.current);
+    if (key === null) return;
     event.preventDefault();
-    const key = event.name?.toLowerCase();
-    if (key === "escape") {
-      dismiss();
-    } else if (key === "k") {
-      choose("keep-local");
-    } else if (key === "c") {
-      choose("use-cloud");
-    } else if (key === "b" && combined) {
-      choose("keep-both");
-    } else if (key === "e" && expandable) {
-      toggle();
-    } else if (scroll.current) {
+    if (key === "later") dismiss();
+    else if (key === "show-all") {
+      if (expandable) toggle();
+    } else if (typeof key === "object") {
       const box = scroll.current;
-      const page = Math.max(1, (box.viewport?.height ?? 2) - 1);
-      const delta = key === "up" ? -1 : key === "down" ? 1 : key === "pageup" ? -page : key === "pagedown" ? page : 0;
-      if (delta) box.scrollTo(Math.max(0, box.scrollTop + delta));
-    }
+      const lines = key.pages ? Math.max(1, (box?.viewport?.height ?? 2) - 1) : 1;
+      box?.scrollTo(Math.max(0, box.scrollTop + key.scroll * lines));
+    } else if (key !== "ignored") choose(key);
   });
 
-  const portfolioLabel = scope.portfolioName !== scope.portfolioId
-    ? `${scope.portfolioName} (${scope.portfolioId})`
-    : scope.portfolioName;
   const title = conflict.scopes.length > 1
-    ? tf("Sync Conflict ({current}/{total})", { current: step + 1, total: conflict.scopes.length })
-    : t("Sync Conflict");
-  const heading = `${scope.ticker} · ${portfolioLabel}`;
-  const explanation = scopeExplanation(scope);
-  const note = scope.kind === "removed-portfolio"
-    ? t("Choose Keep this device to retain these lots in a standalone portfolio.") : null;
+    ? tf("Sync conflict ({current} of {total})", { current: step + 1, total: conflict.scopes.length })
+    : t("Sync conflict");
+  const heading = `${scope.ticker} · ${scope.portfolioName}`;
+  const explanation = t(EXPLANATIONS[scope.kind]);
   const sections = lists.map(({ label, lots }) => ({
-    label: tf("{label} ({count})", { label, count: lots.length }),
-    lines: lots.length ? (expanded ? lots : lots.slice(0, MAX_SHOWN_LOTS)).map(formatLotLine) : [t("No lots")],
+    label: `${label} (${lots.length})`,
+    lines: lots.length ? (expanded ? lots : lots.slice(0, MAX_SHOWN_LOTS)).map(lotLine) : [t("No lots")],
   }));
   const rows = (line: string) => wrapTextLines(line, Math.max(1, terminalWidth - 2)).length;
-  const contentRows = desktop ? 0 : rows(heading) + rows(explanation) + (note ? rows(note) : 0)
+  const contentRows = desktop ? 0 : rows(heading) + rows(explanation)
     + sections.reduce((total, section) => total + 2 + section.lines.reduce((n, line) => n + rows(line), 0), 0);
-  const availableRows = Math.max(1, viewport.height - 10 - (expandable ? 1 : 0) - (terminalWidth < 70 ? 2 : 0));
+  const actions = [
+    { label: "Keep this device", shortcut: "K", onPress: () => choose("keep-local") },
+    { label: "Use cloud", shortcut: "C", onPress: () => choose("use-cloud") },
+    ...(combined ? [{ label: "Keep both", shortcut: "B", onPress: () => choose("keep-both") }] : []),
+    { label: "Review later", shortcut: "Esc", onPress: dismiss },
+  ];
+  // A row of buttons that wraps leaves a blank row over its next one.
+  let [actionRows, column] = [1, 0];
+  for (const action of actions) {
+    const columns = terminalButtonColumns(action);
+    if (column > 0 && column + 1 + columns > terminalWidth) [actionRows, column] = [actionRows + 2, 0];
+    column += (column > 0 ? 1 : 0) + columns;
+  }
+  const availableRows = Math.max(1, viewport.height - 9 - actionRows - (expandable ? 1 : 0));
 
   return (
     <Box flexDirection="column" {...(desktop
       ? { style: { width: fitDialogWidth(DIALOG_WIDTH), maxHeight: "calc(100vh - 64px)" } }
       : { width: terminalWidth })}>
-      <DialogFrame title={title} onClose={dismiss} shrinkable>
+      <DialogFrame title={title} onClose={desktop ? dismiss : undefined} shrinkable>
         <ScrollBox ref={scroll} scrollY focusable={false}
           {...(desktop ? { style: { overflowX: "hidden" } } : { height: Math.min(contentRows, availableRows) })}>
           <Box flexDirection="column" flexShrink={0}>
             <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText>{heading}</Text>
-            <Text fg={colors.textMuted} wrapText>{explanation}</Text>
-            {note && <Text fg={colors.textMuted} wrapText>{note}</Text>}
+            <Text fg={colors.text} wrapText>{explanation}</Text>
             {sections.map(({ label, lines }) => (
               <Box key={label} flexDirection="column" marginTop={1} flexShrink={0}>
-                <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{label}</Text>
+                <Text fg={colors.textDim}>{label}</Text>
                 {lines.map((line, index) => (
-                  <Text key={index} fg={colors.text} wrapText>{line}</Text>
+                  <Text key={index} fg={colors.text} wrapText selectable>{line}</Text>
                 ))}
               </Box>
             ))}
@@ -173,37 +176,14 @@ function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogP
         <Box height={1} flexShrink={0} />
         {expandable && (
           <Box flexDirection="row" flexShrink={0}>
-            <Button label={expanded ? t("Show fewer lots") : t("Show all lots")} shortcut="E"
+            <Button label={expanded ? "Show fewer lots" : "Show all lots"} shortcut="E"
               expanded={expanded} variant="plain" compact onPress={toggle} />
           </Box>
         )}
         <DialogActions wrap>
-          <Button
-            label={t("Keep this device")}
-            variant="primary"
-            shortcut="K"
-            onPress={() => choose("keep-local")}
-          />
-          <Button
-            label={t("Use cloud")}
-            variant="secondary"
-            shortcut="C"
-            onPress={() => choose("use-cloud")}
-          />
-          {combined && (
-            <Button
-              label={t("Keep both")}
-              variant="secondary"
-              shortcut="B"
-              onPress={() => choose("keep-both")}
-            />
-          )}
-          <Button
-            label={t("Review later")}
-            variant="secondary"
-            shortcut="Esc"
-            onPress={dismiss}
-          />
+          {actions.map((action, index) => (
+            <Button key={action.shortcut} {...action} variant={index === 0 ? "primary" : "secondary"} />
+          ))}
         </DialogActions>
       </DialogFrame>
     </Box>
@@ -240,14 +220,12 @@ export function ManualLotConflictDialogHost() {
         toast.success(t("Sync conflict resolved."));
         return;
       }
-      if (result.reason === "stale") {
-        toast.info(t("Holdings changed before applying your choice. Review the updated state."));
+      if (result.reason === "stale" || result.reason === "invalid-choice") {
+        toast.info(t("These lots changed before your choice was applied. Choose again."));
       } else if (result.reason === "unavailable") {
-        toast.error(t("Sync is unavailable. Reconnect and review the conflict again."));
-      } else if (result.reason === "invalid-choice") {
-        toast.error(t("That choice is unavailable. Review the conflict and choose again."));
+        toast.error(t("Sync is unavailable. Reconnect, then choose again from the status bar."));
       } else if (result.reason === "sync-failed") {
-        toast.error(t("Could not finish syncing the conflict choice. Your holdings were kept."));
+        toast.error(t("Sync did not finish. If the status bar still shows the conflict, choose again."));
       }
     }).catch((error) => {
       if (openConflictIdRef.current === conflictId) openConflictIdRef.current = null;

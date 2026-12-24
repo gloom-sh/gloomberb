@@ -85,17 +85,11 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
     id: "sync-review-conflict",
     label: "Review Sync Conflict",
-    description: "Review and resolve a paused portfolio manual-lot sync conflict",
+    description: "Sync is paused. Choose which lots to keep.",
     keywords: ["sync", "conflict", "portfolio", "lot", "review", "cloud"],
     category: "config",
     hidden: () => cloudSyncController.getManualLotConflict() === null,
-    execute: () => {
-      if (!cloudSyncController.getManualLotConflict()) {
-        ctx.notify({ body: "No sync conflict is pending.", type: "info" });
-        return;
-      }
-      cloudSyncController.reopenManualLotConflict();
-    },
+    execute: () => cloudSyncController.reopenManualLotConflict(),
   });
 
   ctx.registerCommand({

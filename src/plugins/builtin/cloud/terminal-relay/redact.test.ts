@@ -9,7 +9,8 @@ import type { TerminalRelayEngine } from "./engine";
 import { TerminalRelayGrants } from "./grants";
 import { clearRelayActivity, getRelayActivity, recordRelayActivity } from "./indicator";
 import { FieldEdits, operationPolicy, patchPolicy, planUiCall, UiCallRefusal } from "./policy";
-import { APPROVAL_KEYS, CONFIRMATION_KEYS, KEY_GRACE_MS, relayPromptKeyAnswer } from "./prompt-keys";
+import { KEY_GRACE_MS } from "../../../../utils/keyboard";
+import { APPROVAL_KEYS, CONFIRMATION_KEYS, relayPromptKeyAnswer } from "./prompt-keys";
 import { REDACTED, redactRelayResult } from "./redact";
 
 const field = (id: string, label: string, fieldId: string, value: string) => ({

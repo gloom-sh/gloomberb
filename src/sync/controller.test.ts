@@ -7180,6 +7180,7 @@ test.each(["keep-local", "use-cloud", "keep-both"] as const)("concurrent manual-
     // Dismiss and re-poll: inputs and cloud remain untouched; reopen restores prompt.
     a.controller.dismissManualLotConflict(conflict!.id);
     await a.sync();
+    await a.controller.flush();
     expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
     expect(env.revision).toBe(revBefore);
     a.controller.reopenManualLotConflict();

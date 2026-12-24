@@ -10,7 +10,8 @@ import { type DialogApi, type PromptContext, useDialogKeyboard } from "../../../
 import type { AssistantDecision } from "./grants";
 import { CONFIRM_WINDOW_MS, type ApprovalAnswer, type ConfirmationAnswer, type RelayCaller, type RelayPrompts } from "./engine";
 import { RELAY_PROMPT_SCOPE } from "./policy";
-import { APPROVAL_KEYS, CONFIRMATION_KEYS, KEY_GRACE_MS, relayPromptKeyAnswer } from "./prompt-keys";
+import { KEY_GRACE_MS } from "../../../../utils/keyboard";
+import { APPROVAL_KEYS, CONFIRMATION_KEYS, relayPromptKeyAnswer } from "./prompt-keys";
 import type { CallSummary } from "./summary";
 import { logFailure } from "../../../../utils/log-failure";
 

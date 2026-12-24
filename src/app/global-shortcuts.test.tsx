@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { act } from "react";
 import type { PluginRegistry } from "../plugins/registry";
 import { TestDialogProvider, createOpenTuiTestHarness, type TestKeyEvent } from "../renderers/opentui/test-utils";
@@ -8,6 +8,10 @@ import type { ReleaseInfo } from "../updater";
 import { useAppGlobalShortcuts } from "./global-shortcuts";
 import { resolveKeybindings } from "./keybindings";
 import { ONE_SHOT_COOLDOWN_MS } from "../utils/one-shot";
+import { KEY_GRACE_MS } from "../utils/keyboard";
+import { ManualLotConflictDialogHost } from "../components/sync-conflict-dialog";
+import { cloudSyncController } from "../sync/controller";
+import type { ManualLotConflict } from "../sync/manual-lot-conflicts";
 
 const tui = createOpenTuiTestHarness({ width: 40, height: 8 });
 
@@ -585,4 +589,44 @@ describe("useAppGlobalShortcuts with a key held down", () => {
     expect(second.defaultPrevented).toBe(false);
     expect(second.propagationStopped).toBe(false);
   });
+});
+
+test("the lot review is answered by its plain keys alone, and leaves copying, Tab and Enter to the window", async () => {
+  const lots = [1, 2, 3].map((shares) => ({ portfolio: "main", broker: "manual", shares, avgCost: 10, currency: "USD" }));
+  const [localLots, cloudLots] = [[lots[0]!, lots[1]!], [lots[0]!, lots[2]!]];
+  const review = {
+    id: "review", dismissed: false,
+    scopes: [{
+      id: "scope", kind: "concurrent-edit", portfolioId: "main", portfolioName: "Main", ticker: "AAPL", localLots, cloudLots,
+      resultLots: { "keep-local": localLots, "use-cloud": cloudLots, "keep-both": lots }, choices: ["keep-local", "use-cloud", "keep-both"],
+    }],
+  } as unknown as ManualLotConflict;
+  const shown = spyOn(cloudSyncController, "getManualLotConflict").mockReturnValue(review);
+  const resolved = spyOn(cloudSyncController, "resolveManualLotConflict").mockResolvedValue({ ok: true, status: "applied" });
+  const deferred = spyOn(cloudSyncController, "dismissManualLotConflict").mockImplementation(() => {});
+  const opened = Date.now();
+  try {
+    for (const [name, choice] of [["k", "keep-local"], ["c", "use-cloud"], ["b", "keep-both"]] as const) {
+      setSystemTime(opened);
+      resolved.mockClear();
+      await tui.render(<ManualLotConflictDialogHost key={name} />, { width: 100, height: 30, exitOnCtrlC: false });
+      await tui.waitForFrameToContain("Keep both");
+      // It opens on its own: what was being typed is no answer.
+      await emitKeypress({ name });
+      setSystemTime(opened + KEY_GRACE_MS);
+      for (const event of [
+        { name: "c", meta: true }, { name: "c", ctrl: true }, { name: "k", ctrl: true }, { name: "k", super: true },
+        { name: "b", meta: true }, { name: "k", alt: true }, { name: "tab" }, { name: "tab", shift: true }, { name: "return" },
+      ]) {
+        const sent = await emitKeypress(event);
+        expect([event, sent.defaultPrevented, sent.propagationStopped]).toEqual([event, false, true]);
+      }
+      expect([resolved.mock.calls, deferred.mock.calls]).toEqual([[], []]);
+      expect((await emitKeypress({ name })).defaultPrevented).toBe(true);
+      expect(resolved.mock.calls).toEqual([["review", { scope: choice }]]);
+    }
+  } finally {
+    setSystemTime();
+    for (const spy of [shown, resolved, deferred]) spy.mockRestore();
+  }
 });
