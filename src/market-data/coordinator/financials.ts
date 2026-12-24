@@ -92,17 +92,7 @@ function storeFinancialsSnapshot(
   const entry = stores.snapshotStore.update(snapshotKey, (current) =>
     readyEntry(current, normalized, source, attempts, { keepLastGoodOnEmpty: true })
   );
-  if (normalized.quote) {
-    const quoteKey = buildQuoteKey(instrument);
-    const currentQuoteEntry = stores.quoteStore.get(quoteKey);
-    // A tick streamed while the snapshot was in flight is newer than its quote.
-    if (!heldQuoteSupersedes(currentQuoteEntry, normalized.quote) && !repeatsHeldSavedCopy(currentQuoteEntry, normalized.quote)) {
-      stores.quoteStore.set(
-        quoteKey,
-        readyEntry(currentQuoteEntry, normalized.quote, normalized.quote.providerId ?? source, attempts),
-      );
-    }
-  }
+  if (normalized.quote) storeSnapshotQuote(stores, instrument, normalized.quote, source, attempts);
   if ((normalized.priceHistory ?? []).length > 0) {
     const chartRequest: ChartRequest = createBaselineChartRequest(instrument);
     stores.chartStore.set(
@@ -111,6 +101,20 @@ function storeFinancialsSnapshot(
     );
   }
   return entry;
+}
+
+function storeSnapshotQuote(
+  stores: FinancialCacheStores,
+  instrument: InstrumentRef,
+  quote: Quote,
+  source: string,
+  attempts: ProviderAttempt[],
+): void {
+  const key = buildQuoteKey(instrument);
+  const current = stores.quoteStore.get(key);
+  // A tick streamed while the snapshot was in flight is newer than its quote.
+  if (heldQuoteSupersedes(current, quote) || repeatsHeldSavedCopy(current, quote)) return;
+  stores.quoteStore.set(key, readyEntry(current, quote, quote.providerId ?? source, attempts));
 }
 
 function repeatsHeldSavedCopy(current: QueryEntry<Quote>, incoming: Quote): boolean {
@@ -150,6 +154,8 @@ interface LoadFinancialsSnapshotEntryOptions extends SnapshotLoadPolicy {
   options?: CoordinatorLoadOptions;
   runSingleFlight: CoordinatorSingleFlight;
   stores: FinancialCacheStores;
+  /** What a batch read already holds of the listing: its answer when this read brings none. */
+  batched?: TickerFinancials;
 }
 
 export async function loadFinancialsSnapshotEntry({
@@ -159,6 +165,7 @@ export async function loadFinancialsSnapshotEntry({
   runSingleFlight,
   stores,
   failuresBefore,
+  batched,
 }: LoadFinancialsSnapshotEntryOptions): Promise<QueryEntry<TickerFinancials>> {
   const key = buildSnapshotKey(instrument);
   const current = stores.snapshotStore.get(key);
@@ -191,6 +198,10 @@ export async function loadFinancialsSnapshotEntry({
       return entry;
     } catch (error) {
       traceMarketData("snapshot:error", { key, symbol: instrument.symbol, ...classifyError(error) });
+      if (batched) {
+        const source = batched.quote?.providerId ?? dataProvider.id;
+        return storeFinancialsSnapshot(stores, instrument, batched, source, [createAttempt(source, startedAt, "success")]);
+      }
       return storeFinancialsFailure(stores, key, dataProvider.id, startedAt, error);
     }
   });
@@ -214,6 +225,7 @@ export async function loadFinancialsSnapshotBatch({
 }: LoadFinancialsSnapshotBatchOptions): Promise<QueryEntry<TickerFinancials>[]> {
   const uniqueInstruments = [...new Map(instruments.map((instrument) => [buildSnapshotKey(instrument), instrument] as const)).values()];
   const results = new Map<string, QueryEntry<TickerFinancials>>();
+  const incomplete = new Map<string, TickerFinancials>();
   const misses: InstrumentRef[] = [];
 
   for (const instrument of uniqueInstruments) {
@@ -230,7 +242,7 @@ export async function loadFinancialsSnapshotBatch({
     const startedAt = Date.now();
     const batchResults = await dataProvider.getTickerFinancialsBatch(
       misses.map((instrument) => cachedFinancialsTargetFromInstrument(instrument)),
-      { forceRefresh: options.forceRefresh },
+      { forceRefresh: options.forceRefresh, deferFollowUps: true },
     );
     batchResults.forEach((item, index) => {
       const instrument = misses[index];
@@ -245,6 +257,12 @@ export async function loadFinancialsSnapshotBatch({
       }
       const source = item.financials.quote?.providerId ?? dataProvider.id;
       const attempts = [createAttempt(source, Date.now(), "success")];
+      if (item.followUp) {
+        // Its price shows now, with every other row's; its own read below brings what else it lacks.
+        incomplete.set(key, item.financials);
+        if (item.financials.quote) storeSnapshotQuote(stores, instrument, item.financials.quote, source, attempts);
+        return;
+      }
       results.set(key, storeFinancialsSnapshot(stores, instrument, item.financials, source, attempts));
     });
   }
@@ -259,6 +277,7 @@ export async function loadFinancialsSnapshotBatch({
       runSingleFlight,
       stores,
       failuresBefore,
+      batched: incomplete.get(key),
     }));
   }));
 
