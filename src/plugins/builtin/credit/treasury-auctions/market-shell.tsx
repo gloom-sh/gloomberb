@@ -6,7 +6,6 @@ import {
   PaneStatusBody,
   QueryBar,
   usePaneMenuItems,
-  usePaneTabs,
   useQueryBarSearch,
   type DataTableCell,
   type DataTableColumn,
@@ -14,6 +13,7 @@ import {
   type QueryBarSelectFilter,
 } from "../../../../components";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
+import { usePaneViewNavigation } from "../../../../components/layout/pane/view-keys";
 import { useSearchUpRootKeyDown } from "../../../../components/input-search-bar";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { Box } from "../../../../ui";
@@ -29,7 +29,7 @@ import {
   type AuctionFilter,
 } from "./model";
 
-const FILTER_TABS = AUCTION_FILTERS.map((entry) => ({ label: entry.label, value: entry.value }));
+const FILTER_OPTIONS = AUCTION_FILTERS.map((entry) => ({ label: entry.label, value: entry.value }));
 
 export function useAuctionMarketShell<TRow>({
   focused,
@@ -130,16 +130,9 @@ export function useAuctionMarketShell<TRow>({
     { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
   ], [bindings, cycleSort, detailOpen, totalCount]);
 
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: FILTER_TABS,
-    activeValue: filter,
-    onSelect: (value) => selectFilter(value as AuctionFilter),
-    focused: focused && !detailOpen && !searchFocused,
-    compact: true,
-    variant: "bare",
-    navigationLabel: "Maturity",
-  });
-  const tabs = tabStrip && <Box height={1} flexShrink={0} overflow="hidden">{tabStrip}</Box>;
+  usePaneViewNavigation({
+    value: filter, options: FILTER_OPTIONS, onChange: (value) => selectFilter(value as AuctionFilter), label: "Maturity",
+  }, "tabs", { focused: focused && !detailOpen && !searchFocused, picker: true });
   const queryBar = (
     <QueryBar
       width={width}
@@ -150,7 +143,11 @@ export function useAuctionMarketShell<TRow>({
         focused: focused && !detailOpen,
         ...searchProps,
       }}
-      filters={[marketFilter]}
+      filters={[
+        { id: "type", label: "Type", value: filter, defaultValue: "all", options: FILTER_OPTIONS, inline: true,
+          onChange: (value) => selectFilter(value as AuctionFilter) },
+        marketFilter,
+      ]}
       view={viewControl}
     />
   );
@@ -168,9 +165,8 @@ export function useAuctionMarketShell<TRow>({
     nextSortKey: navigationKeyLabel(bindings, "next-item"),
     handlePaneKey,
     handleRootKeyDown,
-    tabs,
     queryBar,
-    rootHeight: Math.max(1, height - tabRows),
+    rootHeight: Math.max(1, height),
   };
 }
 
@@ -224,7 +220,6 @@ export function AuctionMarketView<TRow, TCol extends DataTableColumn>({
   if (loading && totalCount === 0) {
     return (
       <Box flexDirection="column" width={width} height={height}>
-        {shell.tabs}
         {shell.queryBar}
         <PaneStatusBody loading align="center" loadingLabel={loadingLabel} />
       </Box>
@@ -233,7 +228,6 @@ export function AuctionMarketView<TRow, TCol extends DataTableColumn>({
   if (error && totalCount === 0) {
     return (
       <Box flexDirection="column" width={width} height={height}>
-        {shell.tabs}
         {shell.queryBar}
         <Box padding={1}>
           <EmptyState status="error" title={unavailableTitle} message={error} />
@@ -243,7 +237,6 @@ export function AuctionMarketView<TRow, TCol extends DataTableColumn>({
   }
   return (
     <Box flexDirection="column" width={width} height={height}>
-      {shell.tabs}
       <DataTableStackView<TRow, TCol>
         focused={focused && !shell.searchFocused}
         detailOpen={shell.detailOpen && !!shell.selected}

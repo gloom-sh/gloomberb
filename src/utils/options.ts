@@ -2,17 +2,25 @@ import type { OptionsRequest } from "../market-data/request-types";
 import { isCoinWithoutOptions } from "../market-data/options-alternatives";
 import type { BrokerContractRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
+import { dayNeedsNoYear } from "./datetime-format";
 import { parsePublicTickerKey } from "./exchanges";
 import { listingAbroadVenue } from "./sec";
 
 const MONTH_ABBREV = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** Chain timestamps encode an expiry calendar date in UTC, not a local instant. */
-export function formatExpDate(ts: number): string {
+/**
+ * An expiry's day, `18 Dec 2026`, or `18 Dec` without its year. Chain timestamps encode an expiry calendar
+ * date in UTC, not a local instant.
+ */
+export function formatExpDate(ts: number, { year = true }: { year?: boolean } = {}): string {
   const d = new Date(ts * 1000);
   const month = MONTH_ABBREV[d.getUTCMonth()] || String(d.getUTCMonth() + 1);
-  const yy = String(d.getUTCFullYear()).slice(2);
-  return `${d.getUTCDate()} ${month} '${yy}`;
+  return `${d.getUTCDate()} ${month}${year ? ` ${d.getUTCFullYear()}` : ""}`;
+}
+
+/** An expiry among others to pick or read down: `18 Dec`, `15 Jan`, with its year once it is about a year away (`17 Dec 2027`). */
+export function formatExpDay(ts: number, now = Date.now()): string {
+  return formatExpDate(ts, { year: !dayNeedsNoYear((ts * 1000 - now) / 86_400_000) });
 }
 
 /**

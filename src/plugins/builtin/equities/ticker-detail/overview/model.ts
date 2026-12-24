@@ -448,7 +448,7 @@ export function buildOverviewStats({
   if (today && nextEarnings && ISO_DATE.test(nextEarnings.date) && nextEarnings.date >= today) {
     const timing = nextEarnings.timing?.toUpperCase();
     const status = "dateStatus" in nextEarnings ? reportDateLabel(nextEarnings)
-      : nextEarnings.timingSource === "company" ? "confirmed · calendar" : "est · calendar";
+      : nextEarnings.timingSource === "company" ? "confirmed" : "estimated";
     stats.push({
       label: "Earnings",
       value: calendarDate(nextEarnings.date, today),

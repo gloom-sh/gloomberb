@@ -76,7 +76,7 @@ type CallColumn = DataTableColumn;
 const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 function callListColumns(width: number, showTicker: boolean): CallColumn[] {
   const tickerWidth = showTicker ? 8 : 0;
-  const dateWidth = 10;
+  const dateWidth = 11;
   const periodWidth = 8;
   const lengthWidth = 7;
   // Wide enough for a state such as "in progress" on calls not yet produced.

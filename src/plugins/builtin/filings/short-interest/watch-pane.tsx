@@ -49,7 +49,7 @@ const SYMBOLS_DEBOUNCE_MS = 700;
 type WatchColumn = DataTableColumn & { id: ShortWatchSortId };
 const COLUMNS: WatchColumn[] = [
   { id: "symbol", label: "Symbol", width: 8, align: "left" },
-  { id: "setup", label: "Setup", width: 16, align: "left" },
+  { id: "setup", label: "Setup", width: 16, align: "left", omitWhenEmpty: true },
   { id: "percentFloat", label: "% Float", width: 8, align: "right" },
   { id: "daysToCover", label: "Days", width: 6, align: "right" },
   { id: "changePercent", label: "SI Chg%", width: 8, align: "right" },
@@ -172,6 +172,8 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
         freezeFirstColumn
         getItemKey={rowKey}
         {...sortProps}
+        // With no setup to rank by, the names stand by their share of the float, and that header says so.
+        sortColumnId={sort.columnId === "setup" && rows.length > 0 && !rows.some(rowSetup) ? "percentFloat" : sortProps.sortColumnId}
         selection={{ kind: "id", selectedId: selectedSymbol ?? "",
           getId: rowKey, onChange: (id) => setSelected(id) }}
         onActivate={(row) => createPaneFromTemplate("short-interest-pane", { symbol: row.symbol })}

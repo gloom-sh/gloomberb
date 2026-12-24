@@ -6,7 +6,18 @@ export type BalanceRow = PsdBalanceRow;
 /** A season-average farm price forecast. */
 export type PriceForecast = PsdPriceForecast;
 
-export type BalanceColumnId = "crop" | "country" | "attribute" | "value" | "unit" | "year";
+/** A country's balance in one crop: every attribute the board has of it, side by side. */
+export interface CountryBalance {
+  id: string;
+  crop: string;
+  country: string;
+  unit: string;
+  year: string;
+  values: Readonly<Record<string, number>>;
+}
+
+/** One column per attribute, named by it, beside the country's own. */
+export type BalanceColumnId = "crop" | "country" | "unit" | "year" | `value:${string}`;
 export type PriceColumnId = "crop" | "forecast" | "unit" | "season";
 
 export const BALANCE_SORT: SortPreference<BalanceColumnId> = { columnId: null, direction: "asc" };
@@ -47,20 +58,20 @@ export function formatForecast(value: number): string {
   return value.toFixed(Math.abs(value) >= 1 ? 2 : 3);
 }
 
-function balanceSortValue(row: BalanceRow, columnId: BalanceColumnId): string | number {
+export const balanceValueColumn = (attribute: string): BalanceColumnId => `value:${attribute}`;
+
+function balanceSortValue(row: CountryBalance, columnId: BalanceColumnId): string | number | null {
   switch (columnId) {
     case "crop":
       return row.crop;
     case "country":
       return row.country;
-    case "attribute":
-      return row.attribute;
-    case "value":
-      return row.value;
     case "unit":
       return row.unit;
     case "year":
       return row.year;
+    default:
+      return row.values[columnId.slice("value:".length)] ?? null;
   }
 }
 
@@ -77,19 +88,39 @@ function priceSortValue(row: PriceForecast, columnId: PriceColumnId): string | n
   }
 }
 
-export function sortBalanceRows(
-  rows: readonly BalanceRow[],
-  sort: SortPreference<BalanceColumnId>,
-): BalanceRow[] {
-  const sorted = rows.slice();
-  const columnId = sort.columnId;
-  sorted.sort((left, right) => {
-    const ranked = columnId == null
-      ? 0
-      : compareSortValues(balanceSortValue(left, columnId), balanceSortValue(right, columnId), sort.direction);
-    return ranked || left.cropOrder - right.cropOrder || left.countryOrder - right.countryOrder || left.attributeOrder - right.attributeOrder;
+/** The attributes the board has, in its order. */
+export function balanceAttributes(rows: readonly BalanceRow[]): string[] {
+  const order = new Map<string, number>();
+  for (const row of rows) order.set(row.attribute, Math.min(order.get(row.attribute) ?? Infinity, row.attributeOrder));
+  return [...order].sort((left, right) => left[1] - right[1]).map(([attribute]) => attribute);
+}
+
+/**
+ * The board as it is read, a crop at a time: a country to a row, its figures side by side. A sort orders the
+ * countries within each crop, whose units differ, and the crops keep the board's order.
+ */
+export function balancesByCrop(rows: readonly BalanceRow[], sort: SortPreference<BalanceColumnId>): Array<{ crop: string; unit: string; countries: CountryBalance[] }> {
+  const ordered = rows.toSorted((left, right) => left.cropOrder - right.cropOrder || left.countryOrder - right.countryOrder);
+  const crops = new Map<string, Map<string, CountryBalance & { values: Record<string, number> }>>();
+  for (const row of ordered) {
+    const countries = crops.get(row.crop) ?? new Map<string, CountryBalance & { values: Record<string, number> }>();
+    crops.set(row.crop, countries);
+    // A crop's figures are one market year's; a country behind on it is a row of its own year.
+    const key = `${row.crop}:${row.country}:${row.year}`;
+    const balance = countries.get(key) ?? { id: key, crop: row.crop, country: row.country, unit: row.unit, year: row.year, values: {} };
+    countries.set(key, balance);
+    balance.values[row.attribute] = row.value;
+  }
+  return [...crops].map(([crop, balances]) => {
+    const countries = [...balances.values()];
+    const { columnId, direction } = sort;
+    return {
+      crop,
+      unit: countries[0]!.unit,
+      countries: columnId == null ? countries
+        : countries.sort((left, right) => compareSortValues(balanceSortValue(left, columnId), balanceSortValue(right, columnId), direction)),
+    };
   });
-  return sorted;
 }
 
 export function sortPriceRows(

@@ -41,7 +41,7 @@ import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box, Text } from "../../../../ui";
 import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
-import { formatStrikeLabel } from "../../../../utils/options";
+import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
@@ -67,6 +67,7 @@ import {
   ALL_EXPIRIES,
   axisRatioOfDate,
   chartWindow,
+  dateSeconds,
   expiryAxis,
   expiryLabel,
   expiryWithTimeLabel,
@@ -110,7 +111,7 @@ type Sort = { columnId: string; direction: SortDirection };
 const strikeKey = (row: { strike: number }) => String(row.strike);
 const expiryKey = (row: ExpiryOpenInterest) => row.date;
 /** Sep 29: the OI session is days old, so the footer leaves out its year. */
-const shortDate = (date: string) => expiryLabel(date).replace(/ '\d\d$/, "");
+const shortDate = (date: string) => formatExpDate(dateSeconds(date), { year: false });
 const expirySize = (row: { callOI: number; putOI: number }) => row.callOI + row.putOI;
 const reportedOpenInterest = (row: { callOI: number | null; putOI: number | null }) =>
   (row.callOI == null ? 0 : row.callOI) + (row.putOI == null ? 0 : row.putOI);

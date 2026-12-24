@@ -22,6 +22,7 @@ import {
   paneHintTitle,
   terminalHintMetrics,
   totalHintsWidth,
+  withWarningWords,
   type CombinedPaneFooter,
   type PaneFooterPart,
   type PaneFooterSegment,
@@ -55,6 +56,9 @@ export {
 
 /** Terminal: blank cells between a framed footer's last hint and the frame's end. */
 const FOOTER_FRAME_GAP = 1;
+
+/** Cells an icon button takes in the row of the desktop and the web. */
+const NATIVE_ICON_CELLS = 3;
 
 function footerToneColor(part: PaneFooterPart): string {
   if (part.color) return part.color;
@@ -90,7 +94,7 @@ function terminalSegmentKey(segment: PaneFooterSegment, focused: boolean): strin
 /** Columns an icon segment keeps when hints crowd the footer: in the terminal, what it draws (`◷15m`, `⚠[!]`). */
 function iconSegmentReserve(segment: PaneFooterSegment, focused: boolean, nativePaneChrome: boolean): number {
   if (!segment.icon) return 0;
-  if (nativePaneChrome) return 3;
+  if (nativePaneChrome) return NATIVE_ICON_CELLS;
   return Math.max(3, paneFooterInfoWidth([segment]) + terminalSegmentKey(segment, focused).length);
 }
 
@@ -303,7 +307,10 @@ function FooterContent({
   const infoWidth = availableWidth !== null && hasInfo
     ? (row?.infoWidth ?? Math.max(0, availableWidth - hintsWidth))
     : undefined;
-  const info = infoWidth != null ? fitPaneFooterInfo(footer.info, infoWidth - keysWidth, { besideHints: hasHints, terminal: !nativePaneChrome }) : footer.info;
+  const info = withWarningWords(
+    infoWidth != null ? fitPaneFooterInfo(footer.info, infoWidth - keysWidth, { besideHints: hasHints, terminal: !nativePaneChrome }) : footer.info,
+    infoWidth != null ? infoWidth - keysWidth - (nativePaneChrome ? NATIVE_ICON_CELLS - 1 : 0) : undefined,
+  );
   const lastTextIndex = info.findLastIndex((segment) => !segment.icon);
 
   if (!hasInfo && !hasHints) {

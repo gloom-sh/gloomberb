@@ -18,7 +18,9 @@ export const NEWS_TIME_WIDTH = 10;
 export const NEWS_CLOCK_WIDTH = 5;
 /** Publishers and X handles: "GlobeNewswire", "@unusual_whales". */
 export const NEWS_SOURCE_WIDTH = 15;
-/** Below this the headline takes room back from the other columns. */
+/** Most headlines read whole at this width: below it the columns that say least on a row give the headline their room. */
+export const WHOLE_HEADLINE_WIDTH = 66;
+/** Below this the headline takes room back from every other column. */
 export const MIN_HEADLINE_WIDTH = 40;
 
 export interface NewsRowCell {

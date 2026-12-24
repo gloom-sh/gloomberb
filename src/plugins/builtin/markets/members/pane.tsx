@@ -199,10 +199,13 @@ function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" 
   const resource = useAsyncResource(loadFunds, { initialData: cachedFunds });
   const [selected, setSelected] = useState<string | null>(null);
   usePaneRefreshKey(() => resource.reload(), { focused });
-  usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale });
+  const days = [...new Set(resource.data?.payload.funds.map((fund) => fund.asOf?.slice(0, 10) ?? "") ?? [])];
+  usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale,
+    // One day for every fund is said once, here; funds of several days bring their column back.
+    info: days.length === 1 && days[0] ? [{ id: "holdings-date", asOf: true, parts: [{ text: `holdings as of ${formatDay(days[0])}`, tone: "muted" as const }] }] : [] });
   return <PaneStatusBody subject="covered funds" loading={!resource.data && resource.loading} error={!resource.data ? resource.error : null}>
     {resource.data && <DataTableView items={resource.data.payload.funds} emptyStateTitle="No covered funds." rootWidth={width} rootHeight={height} focused={focused}
-      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }],
+      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16, omitWhenSame: true }],
         tickerCells(resource.data.payload.funds.map((fund) => fund.ticker)), width)}
       getItemKey={(row) => row.ticker} selection={{ kind: "id", selectedId: selected, getId: (row) => row.ticker, onChange: (id) => setSelected(String(id)) }}
       onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => col.id === "asOf" ? dayCell(row.asOf) : ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}

@@ -656,7 +656,9 @@ describe("serializeCliResult", () => {
       expect(newsTimeCell(story("2026-11-30T09:00:00Z"), now).text).toBe("01:00");
       expect(newsTimeCell(story("2026-11-30T07:00:00Z"), now).text).toBe("Sun 23:00");
       expect(newsTimeCell(story("2026-11-20T12:00:00Z"), now).text).toBe("20 Nov");
-      expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("20 Nov '25");
+      // Last December's reads without its year in January; about a year back, the day gives way to the year.
+      expect(newsTimeCell(story("2026-12-20T12:00:00Z"), Date.parse("2027-01-05T15:40:00Z")).text).toBe("20 Dec");
+      expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("Nov '25");
       // A reader who set UTC reads UTC.
       setReaderClockZone("UTC");
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 19:01", "Sat 12:00", "UTC"]);

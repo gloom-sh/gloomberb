@@ -1,5 +1,5 @@
 import { buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
-import { withResearchWorkspace } from "../layout/research-workspace";
+import { oldResearchLayout, withResearchWorkspace } from "../layout/research-workspace";
 import { starterFingerprint } from "../layout/starter-layout";
 import { createDefaultConfig, type SavedLayout } from "../types/config";
 import { fnv1aHex, stableStringify } from "../utils/hash";
@@ -56,6 +56,7 @@ export function untouchedStarter(tab: SavedLayout, layout = tab.layout): boolean
   if (chart?.binding?.kind !== "fixed") return false;
   const symbol = chart.binding.symbol;
   if (chart.instanceId === "ticker-detail:main") {
+    if (fingerprint === starterFingerprint(oldResearchLayout(symbol))) return true;
     return [undefined, narrow].some(screen =>
       matches(withResearchWorkspace(defaults, screen, { symbol, tab: "overview" }).layouts[0]!));
   }

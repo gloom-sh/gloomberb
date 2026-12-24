@@ -1462,7 +1462,7 @@ test("volSurfaceHeadless falls back to latest stored close surface when live quo
     });
     const atmFigure = figures.find((item) => item.id === "atm-iv")!;
     expect([atmFigure.value, atmFigure.detail, atmFigure.detailVariants]).toEqual(["6.8%", "close surface 15 Dec", undefined]);
-    const expiryItem = { id: "expiry", label: "Expiry", value: "18 Dec '26", detail: "(2d)" };
+    const expiryItem = { id: "expiry", label: "Expiry", value: "18 Dec 2026", detail: "(2d)" };
     const placements = [40, 64, 80, 100, 125, 160, 220].map((width) => {
       const statWidth = width - 2;
       const band = optionsStatBand({ figures, expiryItem, width, statWidth });

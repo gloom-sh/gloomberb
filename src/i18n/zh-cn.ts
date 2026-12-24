@@ -912,7 +912,7 @@ export const zhCN: Record<string, string> = {
   "earningsno est": "无预期",
   "earningsreported": "已公布",
   "earningsprojected": "预计",
-  "earningsest": "预计",
+  "earningsestimated": "预计",
   "earningsconfirmed": "已确认",
   "earningscalendar": "财报日历",
   "earningsissuer calendar": "公司日历",
@@ -1878,7 +1878,6 @@ export const zhCN: Record<string, string> = {
   // Ticker research
   "{minutes}m delay": "延迟 {minutes} 分钟",
   "Watch {symbol}": "将 {symbol} 加入自选",
-  "+ Watch {symbol}": "+ 自选 {symbol}",
   "+ Watch": "+ 自选",
   "Watching": "已加入自选",
   "Stop watching {symbol}": "取消自选 {symbol}",

@@ -25,7 +25,7 @@ async function draw(width: number): Promise<{ rows: number; lines: string[] }> {
       currency: "USD",
       ivRank: { stats: { rank: 18, percentile: 1, date: "2026-12-23" } as never },
     }),
-    expiryItem: { id: "expiry", label: "Expiry", value: "24 Dec '26", detail: "(0d · Greeks ~1d)" },
+    expiryItem: { id: "expiry", label: "Expiry", value: "24 Dec 2026", detail: "(0d · Greeks ~1d)" },
     width, statWidth,
   });
   await act(async () => { await tui.render(<StatGrid items={band.items} width={statWidth} columns={band.columns} />, { width, height: 12 }); });
@@ -37,11 +37,11 @@ async function draw(width: number): Promise<{ rows: number; lines: string[] }> {
 test("the expiry and the slope share rows with the other figures, so the chain starts two rows higher", async () => {
   const { rows, lines } = await draw(71);
   expect(lines).toEqual([
-    "Expiry 24 Dec '26 (0d · Greeks ~1d) Spot 342.43",
+    "Expiry 24 Dec 2026 (0d · Greeks ~1d) Spot 342.43",
     "ATM IV 16.3% HV30 20.5% IV/HV 0.80",
     "IV30 Rank 18 pctl 1 Straddle $2.26 1σ fit $2.82",
     "Skew P-C -0.88 pp Volume 127.9k P/C vol 0.55",
-    "P/C OI 1.18 Slope -3.35 pp to 28 Dec '26",
+    "P/C OI 1.18 Slope -3.35 pp to 28 Dec 2026",
   ]);
   expect(rows).toBe(lines.length);
 });

@@ -144,7 +144,8 @@ const STATUS_COLORS: Record<MarketplaceStatusKind, string> = {
   failed: colors.negative,
   duplicate: colors.warning,
   "needs-restart": colors.warning,
-  unsupported: colors.warning,
+  // Nothing to act on here: the section says it, the word only where else it runs.
+  unsupported: colors.textMuted,
   "needs-setup": colors.warning,
   update: colors.textBright,
   "needs-gloomberb": colors.warning,

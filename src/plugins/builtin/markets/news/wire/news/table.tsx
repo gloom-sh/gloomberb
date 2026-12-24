@@ -36,6 +36,7 @@ import {
   NEWS_CLOCK_WIDTH,
   NEWS_SOURCE_WIDTH,
   NEWS_TIME_WIDTH,
+  WHOLE_HEADLINE_WIDTH,
   newsClockCell,
   newsHeadlineCell,
   newsSourceCell,
@@ -207,17 +208,19 @@ const columnAlign = (id: NewsColumnId): "left" | "right" =>
 
 /**
  * What a narrowing pane gives up, in order, to keep the headline readable: a
- * step with a width shrinks that column, one without drops it. Time and rank
- * are never given up.
+ * step with a width shrinks that column, one without drops it, once the
+ * headline is under `below`. A category and a publisher go for a headline that
+ * reads whole; the tickers and the feed's marks stay until it hardly reads.
+ * Time and rank are never given up.
  */
-const NARROW_STEPS: { id: Exclude<NewsColumnId, "title">; width?: number }[] = [
-  { id: "categories" },
+const NARROW_STEPS: { id: Exclude<NewsColumnId, "title">; width?: number; below: number }[] = [
+  { id: "categories", below: WHOLE_HEADLINE_WIDTH },
+  { id: "source", below: WHOLE_HEADLINE_WIDTH },
   // Room for one badge and its change.
-  { id: "tickers", width: 10 },
-  { id: "source" },
-  { id: "tickers" },
-  { id: "sentiment" },
-  { id: "importance" },
+  { id: "tickers", width: 10, below: WHOLE_HEADLINE_WIDTH },
+  { id: "tickers", below: MIN_HEADLINE_WIDTH },
+  { id: "sentiment", below: MIN_HEADLINE_WIDTH },
+  { id: "importance", below: MIN_HEADLINE_WIDTH },
 ];
 
 /**
@@ -263,7 +266,7 @@ export function buildNewsColumns(
 
   if (columnIds.includes("title")) {
     for (const step of NARROW_STEPS) {
-      if (headlineWidth() >= MIN_HEADLINE_WIDTH) break;
+      if (headlineWidth() >= step.below) continue;
       if (!columnIds.includes(step.id)) continue;
       if (step.width === undefined) {
         columnIds = columnIds.filter((id) => id !== step.id);
@@ -443,6 +446,8 @@ export function NewsArticleStackView({
         return newsHeadlineCell(item, { read: readArticleIds?.has(item.id), title: titleForArticle?.(item) });
       case "tickers": {
         const tickers = fitTickerSymbols(collectNewsDisplayTickers(item.tickers), column.width);
+        // Nothing drawn, so the headline reads on over it.
+        if (tickers.length === 0) return EMPTY_TABLE_CELL;
         return {
           text: tickers.join(" "),
           content: (

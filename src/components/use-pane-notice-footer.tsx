@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
-import { t } from "../i18n";
+import { t, tf } from "../i18n";
 import { useShortcut, useViewport } from "../react/input";
 import { Box, ScrollBox, type ScrollBoxRenderable } from "../ui";
 import { useDialog, useDialogKeyboard, useDialogState, type AlertContext } from "../ui/dialog";
@@ -77,6 +77,14 @@ function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
   );
 }
 
+const TOOLTIP_NOTICES = 3;
+
+/** What the ⚠ says under the pointer: the warnings themselves, never just that there are some. */
+function noticeTooltip(notices: readonly string[]): string {
+  const more = notices.length - TOOLTIP_NOTICES;
+  return [...notices.slice(0, TOOLTIP_NOTICES), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
+}
+
 /**
  * Active data limitations live in one footer disclosure, never a standing body banner.
  * The ⚠ is warning yellow until the user has opened these warnings, then muted;
@@ -151,7 +159,7 @@ export function usePaneNoticeFooter({
       icon: "warning",
       notes: capturedNotes ?? currentNotices,
       label: title,
-      title: `${title} (!)`,
+      title: noticeTooltip(currentNotices),
       shortcut: "!",
       parts: [{ text: "⚠", tone: seen ? "muted" : "warning" }],
       onPress: open,

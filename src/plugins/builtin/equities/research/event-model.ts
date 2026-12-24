@@ -798,7 +798,8 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
       ? { amount: report.epsEstimate, currency: report.epsCurrency, analysts: report.epsAnalysts, growth: null }
       : { amount: quarter?.qEps, currency: quarter?.epsCurrency, analysts: quarterEps?.analysts, growth: yearOnYear(quarterEps) };
     if (amount != null) {
-      const basis = (report?.epsEstimate != null ? report.epsEstimateBasis : quarter?.epsEstimateBasis) ?? "unknown";
+      const stated = report?.epsEstimate != null ? report.epsEstimateBasis : quarter?.epsEstimateBasis;
+      const basis = stated && stated !== "unknown" ? stated : null;
       figures.push({ id: "eps-estimate", label: "EPS est", value: money(amount, currency, "eps"),
         ...detailForms([basis, analysts ? `${analysts} ${analysts === 1 ? "analyst" : "analysts"}` : null, growth], [basis]) });
     }
