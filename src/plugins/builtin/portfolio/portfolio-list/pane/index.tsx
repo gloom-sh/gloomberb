@@ -1011,7 +1011,6 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     // A sort by a column the table no longer has orders nothing.
     sorted: columns.some((column) => column.id === activeSort.columnId),
     onClearSort: clearSort,
-    enabled: focused && !quickAddFocused,
   });
   const watchlistRowMenuItems = useMemo(() => groupRowMenuItems && orderRowMenuItems
     ? (ticker: TickerRecord) => [...groupRowMenuItems(ticker), ...orderRowMenuItems(ticker)]
@@ -1197,6 +1196,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           groups={tableGroups}
           onToggleGroup={toggleGroup}
           rowMove={rowMove}
+          onClearSort={rowMove && clearSort}
           rowMenuItems={watchlistRowMenuItems}
           rowSummary={rowSummary}
         />

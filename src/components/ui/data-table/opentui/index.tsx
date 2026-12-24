@@ -789,7 +789,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
         : undefined,
     });
 
-  const { drag: rowDrag, pressRow, bodyHandlers: rowDragHandlers } = useRowDrag({ scrollRef, items, getItemKey, rowReorder, onActivate });
+  const { drag: rowDrag, pressRow, followScroll, bodyHandlers: rowDragHandlers } = useRowDrag({ scrollRef, items, getItemKey, rowReorder, onActivate });
   // A row that moves is selected on the press and opened on the release: the press may be the start of a drag.
   const handleMovableRowMouseDown = useCallback((targetKey: string, target: DataTableRowPointerTarget<T>, event?: { detail?: number }) => {
     if (pressRow(targetKey, target.index, event ?? {})) onSelect(target.item, target.index);
@@ -810,9 +810,10 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     lastScrollTopRef.current = body?.scrollTop ?? 0;
     if (source === "user" && placedScrollRef.current) placedScrollRef.current.released = true;
     onBodyScrollActivity(source);
+    followScroll();
     emitVisibleRange();
     nativeRenderer.requestRender();
-  }, [emitVisibleRange, nativeRenderer, onBodyScrollActivity, scrollRef, virtualize]);
+  }, [emitVisibleRange, followScroll, nativeRenderer, onBodyScrollActivity, scrollRef, virtualize]);
   const syncHorizontalScroll = useCallback(() => {
     syncHeaderScroll();
     setScrollLeft(scrollRef.current?.scrollLeft ?? 0);

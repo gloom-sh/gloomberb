@@ -181,6 +181,8 @@ export interface TickerListTableViewProps {
   sortColumnId?: string | null;
   sortDirection?: "asc" | "desc";
   onHeaderClick?: (columnId: string) => void;
+  /** Offers Clear Sort in the pane menu while a column is sorted. */
+  onClearSort?: () => void;
   onRowActivate?: (ticker: TickerRecord) => void;
   /** The pane's own keys for row menu actions, by item id, shown beside them in the pane menu. */
   rowMenuAccelerators?: Readonly<Record<string, string>>;
@@ -354,6 +356,7 @@ export function TickerListTableView({
   sortColumnId,
   sortDirection = "asc",
   onHeaderClick,
+  onClearSort,
   onRowActivate,
   rowMenuAccelerators,
   emptyTitle = t("No tickers."),
@@ -608,6 +611,7 @@ export function TickerListTableView({
       sortColumnId={sortColumnId ?? null}
       sortDirection={sortDirection}
       onHeaderClick={onHeaderClick}
+      onClearSort={onClearSort}
       getItemKey={getTickerKey}
       selection={selection}
       onCursorChange={onCursorChange}

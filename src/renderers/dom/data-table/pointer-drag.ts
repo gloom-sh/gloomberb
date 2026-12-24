@@ -41,9 +41,12 @@ export function trackPointerDrag(
     if (!body || (axis === "x" ? body.scrollWidth <= body.clientWidth : body.scrollHeight <= body.clientHeight)) return;
     const bounds = body.getBoundingClientRect();
     const [first, last] = axis === "x" ? [bounds.left, bounds.right] : [bounds.top + startInsetPx, bounds.bottom];
-    const step = pointer < first + AUTO_SCROLL_EDGE_PX ? -AUTO_SCROLL_STEP_PX
-      : pointer > last - AUTO_SCROLL_EDGE_PX ? AUTO_SCROLL_STEP_PX : 0;
-    if (step === 0 || scrollsOn?.(step) === false) return;
+    const past = Math.max(first + AUTO_SCROLL_EDGE_PX - pointer, pointer - last + AUTO_SCROLL_EDGE_PX);
+    if (past <= 0) return;
+    // Rows scroll the slower the farther from the edge, which leaves time to drop on the first or last one in view.
+    const speed = axis === "x" ? AUTO_SCROLL_STEP_PX : Math.ceil(AUTO_SCROLL_STEP_PX * Math.min(1, past / AUTO_SCROLL_EDGE_PX));
+    const step = pointer < first + AUTO_SCROLL_EDGE_PX ? -speed : speed;
+    if (scrollsOn?.(step) === false) return;
     const side = axis === "x" ? "scrollLeft" : "scrollTop";
     const before = body[side];
     body[side] = before + step;

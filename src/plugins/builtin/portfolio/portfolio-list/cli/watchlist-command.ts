@@ -323,7 +323,8 @@ async function orderWatchlistSymbols(
       where = `${to.side} ${anchor} in "${watchlist.name}"`;
     } else {
       place = to;
-      where = to === "first" ? `to the top of "${watchlist.name}"` : `to the end of "${watchlist.name}"`;
+      const within = !watchlist.groups ? "" : keys.length === 1 ? "its group in " : "their groups in ";
+      where = `to the ${to === "first" ? "top" : "end"} of ${within}"${watchlist.name}"`;
     }
     const next = placeWatchlistRows(config, watchlist.id, await store.loadAllTickers(), keys, place);
     if (next !== config) await saveConfig(next);

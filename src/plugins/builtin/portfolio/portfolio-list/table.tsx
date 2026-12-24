@@ -238,6 +238,7 @@ export function PortfolioTickerTable({
   allocationRows,
   columnReorder,
   rowMove,
+  onClearSort,
   groups,
   onToggleGroup,
   rowMenuItems,
@@ -285,6 +286,8 @@ export function PortfolioTickerTable({
   columnReorder?: DataTableColumnReorder;
   /** A personal watchlist's rows move to an order of the reader's own. */
   rowMove?: TickerRowMove;
+  /** Offers Clear Sort in the pane menu while a column is sorted. */
+  onClearSort?: () => void;
   /** A watchlist's groups, each holding its share of `sortedTickers` in their order. */
   groups?: readonly TickerTableGroup[];
   onToggleGroup?: (id: string) => void;
@@ -458,6 +461,7 @@ export function PortfolioTickerTable({
       exportAsOf={exportAsOf}
       columnReorder={columnReorder}
       rowMove={rowMove}
+      onClearSort={onClearSort}
       columnDropOrder={book ? NARROW_BOOK_COLUMN_DROP_ORDER : undefined}
       groups={groups}
       onToggleGroup={onToggleGroup}

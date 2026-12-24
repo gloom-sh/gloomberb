@@ -7,8 +7,9 @@ import { COLUMN_DRAG_THRESHOLD_CELLS } from "../column-order";
 import { ROW_CLICK_WOBBLE_MS, rowDropBoundary, rowMove, rowSectionAt } from "../row-order";
 import type { DataTableRowReorder } from "../types";
 
-/** How often a row held at the body's first or last line scrolls it by one. */
+/** How often a row held at the body's first or last line scrolls it by one, once held there for a few of these: dropped sooner, it lands on that line. */
 const AUTO_SCROLL_MS = 60;
+const AUTO_SCROLL_AFTER_TICKS = 4;
 
 /** A row being dragged, by its key: rows may move under it. `boundary` is the gap it would drop into, null where it would stay. */
 interface RowDrag {
@@ -178,6 +179,7 @@ export function useRowDrag<T>({ scrollRef, items, getItemKey, rowReorder, onActi
   // Held on the first or last line, or past it, the row scrolls the rows under it.
   useEffect(() => {
     if (!dragging) return;
+    let held = 0;
     const timer = setInterval(() => {
       const press = pressRef.current;
       const body = scrollRef.current;
@@ -189,12 +191,12 @@ export function useRowDrag<T>({ scrollRef, items, getItemKey, rowReorder, onActi
       // No further than shows the end of its section, the drop line with it.
       const step = !section ? 0 : line <= 0 && before > section.start ? -1
         : line >= height - 1 && before + height < section.end + 1 ? 1 : 0;
-      if (step !== 0) body.scrollTo(before + step);
-      if (body.scrollTop !== before) show();
+      held = step === 0 ? 0 : held + 1;
+      if (held > AUTO_SCROLL_AFTER_TICKS) body.scrollTo(before + step);
     }, AUTO_SCROLL_MS);
     return () => clearInterval(timer);
-  }, [dragging, placeOf, scrollRef, show]);
+  }, [dragging, placeOf, scrollRef]);
   useEffect(() => end, [end]);
 
-  return { drag, pressRow, bodyHandlers: { onMouseDrag, onMouseUp, onMouseDragEnd: onMouseUp, onMouseMove } };
+  return { drag, pressRow, followScroll: show, bodyHandlers: { onMouseDrag, onMouseUp, onMouseDragEnd: onMouseUp, onMouseMove } };
 }

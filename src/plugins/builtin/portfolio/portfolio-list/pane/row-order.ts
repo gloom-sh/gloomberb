@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { rowMoveKey, useKeybindings } from "../../../../../app/keybindings";
-import { usePaneMenuItems } from "../../../../../components";
 import type { TickerRowMove } from "../../../../../components/ticker/list-table-view";
 import { t } from "../../../../../i18n";
 import { watchlistTakesGroups } from "../../../../../portfolio/watchlist-groups";
@@ -19,14 +18,13 @@ const NOTICE_KEY = "watchlist-row-order";
  * menu change it, each within the row's group, and Reset to Alphabetical drops it. Sorted by a column the rows stay
  * put, and a move says what allows it.
  */
-export function useWatchlistRowOrder({ watchlist, sections, sorted, onClearSort, enabled }: {
+export function useWatchlistRowOrder({ watchlist, sections, sorted, onClearSort }: {
   watchlist: Watchlist | null;
   /** The rows as shown, by group; one section for a list without groups. */
   sections: readonly (readonly TickerRecord[])[];
   /** Whether the rows follow a column's sort. */
   sorted: boolean;
   onClearSort: () => void;
-  enabled: boolean;
 }): { rowMove?: TickerRowMove; rowMenuItems?: (ticker: TickerRecord) => ContextMenuItem[] } {
   const stateRef = useAppStateRef();
   const save = useSaveConfig();
@@ -57,7 +55,7 @@ export function useWatchlistRowOrder({ watchlist, sections, sorted, onClearSort,
     notify({
       type: "success",
       key: NOTICE_KEY,
-      body: t("Rows are back in alphabetical order."),
+      body: t("Rows are alphabetical again."),
       action: { label: t("Undo"), onClick: () => save(setWatchlistOrder(stateRef.current.config, listId, order)) },
     });
   }, [listId, notify, save, stateRef]);
@@ -85,10 +83,6 @@ export function useWatchlistRowOrder({ watchlist, sections, sorted, onClearSort,
       ...hasOrder ? [{ id: "watchlist:reset-order", label: t("Reset to Alphabetical"), onSelect: reset }] : [],
     ];
   } : undefined, [explainSort, hasOrder, keybindings, listId, move, reset, sections, sorted]);
-
-  usePaneMenuItems("portfolio-list-clear-sort", () => enabled && listId && sorted
-    ? [{ id: "clear-sort", label: t("Clear Sort"), onSelect: onClearSort }]
-    : null, [enabled, listId, onClearSort, sorted]);
 
   return { rowMove, rowMenuItems };
 }

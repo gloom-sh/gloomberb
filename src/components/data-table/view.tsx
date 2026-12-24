@@ -191,6 +191,8 @@ export interface DataTableViewProps<
   isColumnSortable?: (column: C) => boolean;
   /** Sets the sort outright. */
   onSortChange?: (columnId: string, direction: "asc" | "desc") => void;
+  /** Offers Clear Sort beside "Sort by…" while a column is sorted. */
+  onClearSort?: () => void;
   onRootKeyDown?: (
     event: DataTableKeyEvent,
     context: DataTableRootKeyContext,
@@ -228,6 +230,7 @@ export function DataTableView<
   sortable,
   isColumnSortable,
   onSortChange,
+  onClearSort,
   onRootKeyDown,
   resetScrollKey,
   revealColumnId,
@@ -263,6 +266,7 @@ export function DataTableView<
     sortDirection: tableProps.sortDirection ?? "asc",
     onHeaderClick: onHeaderClick ?? ignoreHeaderClick,
     onSortChange,
+    onClearSort,
     columnItems,
   });
   const {
@@ -331,9 +335,15 @@ export function DataTableView<
         : tableProps.items.length > 0
           ? 0
           : -1;
+  // The row a key just moved, where it goes and the rows in that order, until the pane gives them so. Then the cursor
+  // is on it at once, not first on the row now where it was.
+  const movedRowRef = useRef<{ key: string; to: number; rows: readonly T[] } | null>(null);
+  const movedRow = movedRowRef.current;
+  const rowMovedTo = movedRow ? tableProps.items[movedRow.to] : undefined;
+  const movedIndex = movedRow && rowMovedTo !== undefined && tableProps.getItemKey(rowMovedTo, movedRow.to) === movedRow.key ? movedRow.to : -1;
   const effectiveSelectedIndex = selection.kind === "none"
     ? -1
-    : isValidCursorIndex(cursorIndex)
+    : movedIndex >= 0 ? movedIndex : isValidCursorIndex(cursorIndex)
       ? cursorIndex!
       : defaultCursorIndex;
   const effectiveSelectedIndexRef = useRef(effectiveSelectedIndex);
@@ -618,6 +628,7 @@ export function DataTableView<
       return;
     }
     effectiveSelectedIndexRef.current = index;
+    movedRowRef.current = null;
     keyboardCursorIndexRef.current = options.commit === "deferred" ? index : null;
     setCursorIndex(index);
     onCursorChange?.(item, index, reason);
@@ -726,37 +737,34 @@ export function DataTableView<
     return true;
   };
 
-  // The rows as moved by keys since the pane last gave them, so a burst of steps goes on from its own last one; and the
-  // row to keep in view once the pane gives them in their new order.
   const rowReorder = tableProps.rowReorder;
-  const movedRowsRef = useRef<{ from: readonly T[]; rows: readonly T[]; key: string } | null>(null);
   const moveSelectedRow = (step: -1 | 1) => {
     if (!rowReorder) return;
     if (rowReorder.onBlocked) {
       rowReorder.onBlocked();
       return;
     }
-    const keyOf = tableProps.getItemKey;
-    const selected = effectiveSelectedIndexRef.current;
-    const item = tableProps.items[selected];
-    if (item === undefined) return;
-    const key = keyOf(item, selected);
-    const rows = movedRowsRef.current?.from === tableProps.items ? movedRowsRef.current.rows : tableProps.items;
-    const at = rows.findIndex((row, index) => keyOf(row, index) === key);
+    const { getItemKey: keyOf, items } = tableProps;
+    // A burst of steps goes on from its own last one.
+    const moved = movedRowRef.current?.rows.length === items.length ? movedRowRef.current : null;
+    const rows = moved?.rows ?? items;
+    const at = moved?.to ?? effectiveSelectedIndexRef.current;
     const section = rowSectionAt(rows, at, rowReorder.sectionOf);
     const to = at + step;
     if (!section || to < section.start || to >= section.end) return;
     const move = rowMove(rows, at, to, keyOf);
     if (!move) return;
-    movedRowsRef.current = { from: tableProps.items, rows: withRowMoved(rows, at, to), key };
+    movedRowRef.current = { key: move[0], to, rows: withRowMoved(rows, at, to) };
     rowReorder.onMove(...move);
   };
+  useEffect(() => { movedRowRef.current = null; }, [selectionKey]);
+  // The row is kept in view where it went, and the cursor is on it from here on.
   useEffect(() => {
-    const moved = movedRowsRef.current;
-    if (!moved || moved.from === tableProps.items) return;
-    movedRowsRef.current = null;
-    requestSelectionScroll(tableProps.items.findIndex((item, index) => tableProps.getItemKey(item, index) === moved.key));
-  }, [requestSelectionScroll, tableProps.getItemKey, tableProps.items]);
+    if (movedIndex < 0) return;
+    requestSelectionScroll(movedIndex);
+    // Not one moved again since these rows were drawn.
+    if (cursorIndex === movedIndex && movedRowRef.current === movedRow) movedRowRef.current = null;
+  }, [cursorIndex, movedIndex, movedRow, requestSelectionScroll]);
 
   const activateSelection = useCallback(() => {
     if (!navigableIndices) {

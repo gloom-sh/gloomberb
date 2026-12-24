@@ -20,6 +20,7 @@ export function useDataTableSortMenu({
   sortDirection,
   onHeaderClick,
   onSortChange,
+  onClearSort,
   columnItems = NO_ITEMS,
 }: {
   enabled: boolean;
@@ -29,6 +30,8 @@ export function useDataTableSortMenu({
   onHeaderClick: (columnId: string) => void;
   /** Sets a direction outright, for a header click that cycles through "unsorted". */
   onSortChange?: (columnId: string, direction: "asc" | "desc") => void;
+  /** Offers Clear Sort, for a table whose own order the reader made and goes back to. */
+  onClearSort?: () => void;
   /** The table's column entries (Move Column…, Reset Columns), listed with its sort. */
   columnItems?: readonly ContextMenuItem[];
 }) {
@@ -72,7 +75,10 @@ export function useDataTableSortMenu({
       ...(sortColumnId
         ? [{ id: "sort-reverse", label: "Reverse Sort", onSelect: reverse }]
         : []),
+      ...(sortColumnId && onClearSort
+        ? [{ id: "sort-clear", label: t("Clear Sort"), onSelect: onClearSort }]
+        : []),
       ...columnItems,
     ];
-  }, [columnItems, dialog, enabled, sortColumnId, sortableColumns.length]);
+  }, [columnItems, dialog, enabled, onClearSort, sortColumnId, sortableColumns.length]);
 }
