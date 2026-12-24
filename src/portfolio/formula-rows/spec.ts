@@ -85,8 +85,8 @@ export function readFormula(text: string): FormulaReading | null {
   try {
     spec = buildCustomChartPreset(typed);
   } catch (error) {
-    // `Alphabet Inc - Class A` is no formula either: only an operator no name has makes the parser's error the answer.
-    return FORMULA_OPERATOR.test(typed) ? { kind: "refused", message: errorMessage(error) } : null;
+    // `Alphabet Inc - Class A` is no formula either: only what no name or symbol has (an operator, `SAN:EPA/`) makes the parser's error the answer.
+    return FORMULA_OPERATOR.test(typed) || pair?.[0].includes(":") ? { kind: "refused", message: errorMessage(error) } : null;
   }
   const study = formulaStudy(spec);
   if (!study) return null;

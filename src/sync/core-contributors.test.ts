@@ -16,6 +16,7 @@ import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
 import { clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
+import { addWatchlistFormulas, removeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { portfolioCashBalances } from "../portfolio/cash-balances";
 import {
   __syncContributorInternalsForTests,
@@ -612,6 +613,45 @@ describe("core sync contributors", () => {
     // A build that sends groups and sends none: the list's last group was removed there.
     const removed = mergeConfigPayload(config, { ...older, watchlistsCarryGroups: true }, config, lastSynced);
     expect(removed?.watchlists).toEqual([{ id: "growth", name: "Growth stocks" }, { id: "plain", name: "Plain" }]);
+  });
+
+  test("a watchlist's ratios and spreads outlive a push from a build without them, join from two devices, and stay removed", () => {
+    const { collectCoreConfigPayload, collectCoreCollectionsPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const ratio = (over: string, under: string) => ({ expression: `${over}/${under}`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: under, exchange: "ARCA" }] });
+    const [rsp, hyg, iwm] = ["RSP:ARCA/SPY:ARCA", "HYG:ARCA/LQD:ARCA", "IWM:ARCA/SPY:ARCA"] as const;
+    const empty = createDefaultConfig("/tmp/gloomberb-sync-formulas");
+    empty.watchlists = [{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: [rsp, "SPY"] }] }];
+    const synced = addWatchlistFormulas(empty, "macro", { [rsp]: ratio("RSP", "SPY") });
+    const lastSynced = collectCoreConfigPayload(synced) as Record<string, unknown>;
+    const pull = (here: AppConfig, payload: unknown) => mergeConfigPayload(here, payload, here, lastSynced)!;
+    const [macro] = synced.watchlists;
+
+    // An older build pulled the list, renamed it and put AAPL in its group. It pushes what it knows of a list, with no marker.
+    const { formulas: _unknown, ...known } = macro!;
+    const older: Record<string, unknown> = { ...lastSynced, watchlists: [{ ...known, name: "Macro ideas", groups: [{ name: "Breadth", symbols: [rsp, "SPY", "AAPL"] }] }] };
+    delete older.watchlistsCarryFormulas;
+    const kept = pull(synced, older);
+    expect(kept.watchlists).toEqual([{ ...macro!, name: "Macro ideas", groups: [{ name: "Breadth", symbols: [rsp, "SPY", "AAPL"] }] }]);
+    const pushedBack = collectCoreConfigPayload(kept) as Record<string, unknown>;
+    expect(pushedBack).toMatchObject({ watchlistsCarryFormulas: true, watchlists: [{ formulas: macro!.formulas }] });
+    expect(collectCoreCollectionsPayload(kept, new Map(), new Map(), new Map(), {})).toMatchObject({ watchlistsCarryFormulas: true, watchlists: pushedBack.watchlists });
+
+    // A row added on each of two devices: both have both, however the pulls fall.
+    const here = addWatchlistFormulas(synced, "macro", { [hyg]: ratio("HYG", "LQD") });
+    const there = addWatchlistFormulas(synced, "macro", { [iwm]: ratio("IWM", "SPY") });
+    const all = { [rsp]: ratio("RSP", "SPY"), [hyg]: ratio("HYG", "LQD"), [iwm]: ratio("IWM", "SPY") };
+    expect(pull(here, collectCoreConfigPayload(there)).watchlists[0]!.formulas).toEqual(all);
+    expect(pull(there, collectCoreConfigPayload(here)).watchlists[0]!.formulas).toEqual(all);
+
+    // Removed on one, it is not brought back by the other's edit, and goes from the group too. The last one leaves none.
+    const removed = removeWatchlistFormulas(synced, "macro", [rsp]);
+    expect(pull(here, collectCoreConfigPayload(removed)).watchlists).toEqual([{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: ["SPY"] }], formulas: { [hyg]: ratio("HYG", "LQD") } }]);
+    expect(pull(removed, collectCoreConfigPayload(there)).watchlists[0]!.formulas).toEqual({ [iwm]: ratio("IWM", "SPY") });
+    expect(pull(synced, collectCoreConfigPayload(removed)).watchlists).toEqual([{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: ["SPY"] }] }]);
+
+    // A team's list lives on the server, which keeps listings only.
+    const team = { ...synced, watchlists: [{ id: "team:org-1:macro", name: "Desk", teamId: "org-1" }] };
+    expect(() => addWatchlistFormulas(team, "team:org-1:macro", { [rsp]: ratio("RSP", "SPY") })).toThrow("team watchlist");
   });
 
   test("cash in several currencies reaches the account's other devices, and a balance cleared on one is cleared on the others", async () => {

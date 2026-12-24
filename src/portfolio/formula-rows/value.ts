@@ -9,6 +9,7 @@ import { DAY_MS } from "../../time-series/chart-bounds";
 import type { ChartSpec, ResolvedSeries, TimeSeriesPoint } from "../../time-series/types";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import type { WatchlistFormula } from "../../types/ticker";
+import { canonicalExchange } from "../../utils/exchanges";
 import { isFiniteNumber } from "../../utils/guards";
 import { dailyBarDate } from "../../utils/price-history";
 import { formulaChartSpec, legKey } from "./spec";
@@ -162,8 +163,9 @@ export function formulaRowValue(
   const priced = prices as LegPrice[];
   const live = (leg: LegPrice) => quoteDotMarketState(leg.quote, now) === "REGULAR" && !isQuoteStaleForDisplay(leg.quote, now);
   const dated = datingLeg(priced, live);
-  const sessions = new Set(priced.map((leg) => leg.session));
-  const together = sessions.size === 1 && !sessions.has(null) && new Set(priced.map((leg) => leg.rolling)).size === 1;
+  // Two listings of one venue whose quotes do not date their session (a broker's futures) are of the same one.
+  const sessions = new Set(priced.map(({ session, quote }) => session ?? (canonicalExchange(quote.listingExchangeName || quote.exchangeName) || quote.symbol)));
+  const together = sessions.size === 1 && new Set(priced.map((leg) => leg.rolling)).size === 1;
   const stale = priced.filter((leg) => isQuoteStaleForDisplay(leg.quote, now)).length;
   const apart = !together || priced.some(live) !== priced.every(live) || (stale > 0 && stale < priced.length);
 

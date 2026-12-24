@@ -35,6 +35,11 @@ import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { MISSING_VALUE } from "../utils/format";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
+import { createTestFinancials, createTestQuote } from "../test-support/data-provider";
+import { formulaCell, formulaSortValue } from "./formula-rows/cells";
+import { formulaRowRecord } from "./formula-rows/row";
+import { formulaRowValue, legsNeedingCloses, type FormulaLegData } from "./formula-rows/value";
+import type { Quote } from "../types/financials";
 
 const makeTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
 
@@ -638,5 +643,101 @@ describe("portfolio-list mutations", () => {
     } finally {
       setLanguage(previous);
     }
+  });
+});
+
+describe("a watchlist's ratios and spreads", () => {
+  // Wednesday 23 December 2026, 14:00 in New York.
+  const now = Date.parse("2026-12-23T19:00:00Z");
+  const formula = (expression: string, ...legs: Array<[symbol: string, exchange: string]>) => (
+    { expression, legs: legs.map(([symbol, exchange]) => ({ symbol, exchange })) }
+  );
+  const leg = (symbol: string, price: number, change: number, quote: Partial<Quote> = {}, more: Partial<FormulaLegData> = {}): FormulaLegData => ({
+    financials: createTestFinancials({ quote: createTestQuote({
+      symbol, price, change, changePercent: (change / (price - change)) * 100, previousClose: price - change, instrumentType: "ETF",
+      marketState: "REGULAR", exchangeName: "ARCA", listingExchangeName: "ARCA", lastUpdated: now - 60_000, ...quote,
+    }) }),
+    ...more,
+  });
+  const future = (symbol: string, price: number, change: number) => leg(symbol, price, change,
+    { instrumentType: "FUTURE", exchangeName: "NYM", listingExchangeName: "NYM" }, { priceUnit: "USD / barrel" });
+  const rspOverSpy = formula("RSP/SPY", ["RSP", "ARCA"], ["SPY", "ARCA"]);
+  const wtiLessBrent = formula("CL=F - BZ=F", ["CL=F", "NYM"], ["BZ=F", "NYM"]);
+  const valueOf = (row: ReturnType<typeof formula>, legs: FormulaLegData[], at = now) => formulaRowValue(row, legs, { now: at });
+
+  test("the day's change is the formula now less the formula at the previous closes, never the listings' percents compared", () => {
+    const ratio = valueOf(rspOverSpy, [leg("RSP", 216.06, 1.54), leg("SPY", 734.44, 5.74)]);
+    const previous = 214.52 / 728.7;
+    expect(ratio.value).toBeCloseTo(216.06 / 734.44, 12);
+    expect(ratio.change).toBeCloseTo(216.06 / 734.44 - previous, 12);
+    // +0.7179% over +0.7877% is a difference of -0.0698 points; the ratio itself fell 0.0693%.
+    expect(ratio.changePercent).toBeCloseTo((216.06 / 734.44 / previous - 1) * 100, 10);
+    expect(ratio.changePercent).toBeCloseTo(-0.0693, 4);
+    expect(ratio).toMatchObject({ apart: false, note: null, asOf: now - 60_000 });
+  });
+
+  test("a spread at or below zero yesterday moves by an amount and has no percent, and one above zero has both", () => {
+    const negative = valueOf(wtiLessBrent, [future("CL=F", 81.27, 1.1), future("BZ=F", 90.41, 0.88)]);
+    expect(negative.value).toBeCloseTo(-9.14, 10);
+    expect(negative.change).toBeCloseTo(0.22, 10);
+    expect(negative.changePercent).toBeNull();
+    const fromZero = valueOf(wtiLessBrent, [future("CL=F", 81.27, 1.27), future("BZ=F", 80, 0)]);
+    expect([fromZero.change?.toFixed(2), fromZero.changePercent]).toEqual(["1.27", null]);
+    const positive = valueOf(wtiLessBrent, [future("CL=F", 90, 2), future("BZ=F", 80, 0)]);
+    expect(positive.changePercent).toBeCloseTo(25, 10);
+    // The chart draws no spread of two currencies, and neither does the row.
+    const mixed = valueOf(formula("SPY - 7203:JPX", ["SPY", "ARCA"], ["7203", "JPX"]), [leg("SPY", 734.44, 5.74), leg("7203", 3600, 20, { currency: "JPY" })]);
+    expect(mixed.value).toBeNull();
+    expect(mixed.note).toContain("a spread does not convert currencies");
+  });
+
+  test("a listing with no price blanks the row, and one that is stale or closed dates it and leaves no move", () => {
+    const rsp = leg("RSP", 216.06, 1.54);
+    for (const missing of [{ financials: undefined }, leg("SPY", Number.NaN, 0), leg("SPY", 734.44, 5.74, { delisting: { date: "2026-12-01" } } as Partial<Quote>)]) {
+      expect(valueOf(rspOverSpy, [rsp, missing])).toMatchObject({ value: null, change: null, changePercent: null, note: "No price for SPY:ARCA." });
+    }
+    // SPY's last price is Tuesday's close: so is RSP's then, not Wednesday's over Tuesday's.
+    const tuesday = Date.parse("2026-12-22T21:00:00Z");
+    const behind = valueOf(rspOverSpy, [rsp, leg("SPY", 728.7, 3, { marketState: "CLOSED", lastUpdated: tuesday })]);
+    expect(behind.value).toBeCloseTo(214.52 / 728.7, 12);
+    expect(behind).toMatchObject({ change: null, changePercent: null, apart: true, asOf: tuesday });
+    // Same session, but SPY has said nothing for two hours: the price stands with SPY's age and no move.
+    const quiet = valueOf(rspOverSpy, [rsp, leg("SPY", 734.44, 5.74, { lastUpdated: now - 2 * 3_600_000, stale: true })]);
+    expect(quiet.value).toBeCloseTo(216.06 / 734.44, 12);
+    expect(quiet).toMatchObject({ change: null, changePercent: null, apart: true, asOf: now - 2 * 3_600_000 });
+  });
+
+  test("listings of different sessions are valued at the last one they share, from a daily close where no quote has it", () => {
+    const row = formula("7203:JPX/SPY", ["7203", "JPX"], ["SPY", "ARCA"]);
+    const spy = leg("SPY", 734.44, 5.74, { marketState: "CLOSED", lastUpdated: Date.parse("2026-12-23T21:00:00Z") });
+    const tokyo = (day: string, closes?: FormulaLegData["closes"]) => leg("7203", 3600, 20, {
+      currency: "JPY", instrumentType: "EQUITY", exchangeName: "JPX", listingExchangeName: "JPX", marketState: "CLOSED", lastUpdated: Date.parse(`${day}T06:30:00Z`),
+    }, { closes });
+    // Tokyo closed Thursday before New York opened: Wednesday's closes, Tokyo's being its quote's previous one.
+    const at = Date.parse("2026-12-24T07:00:00Z");
+    expect(legsNeedingCloses([tokyo("2026-12-24"), spy])).toEqual([]);
+    const wednesday = valueOf(row, [tokyo("2026-12-24"), spy], at);
+    expect(wednesday.value).toBeCloseTo(3580 / 734.44, 12);
+    expect(wednesday).toMatchObject({ change: null, apart: true, series: { unit: "JPY/USD" } });
+    // A session further on, no quote has Tokyo's Wednesday: its daily bars do, and without them the row is blank.
+    expect(legsNeedingCloses([tokyo("2026-12-25"), spy])).toEqual([0]);
+    const bars = [{ date: new Date("2026-12-23T00:00:00Z"), close: 3550 }, { date: new Date("2026-12-24T00:00:00Z"), close: 3580 }];
+    expect(valueOf(row, [tokyo("2026-12-25", bars), spy], at).value).toBeCloseTo(3550 / 734.44, 12);
+    expect(valueOf(row, [tokyo("2026-12-25"), spy], at)).toMatchObject({ value: null, note: expect.stringContaining("not of one session") });
+  });
+
+  test("columns about one company are blank and sort last, and the others sort by the exact figure", () => {
+    const row = { key: "RSP:ARCA/SPY:ARCA", formula: rspOverSpy, value: valueOf(rspOverSpy, [leg("RSP", 216.06, 1.54), leg("SPY", 734.44, 5.74)]), history: [] };
+    const record = formulaRowRecord(row.key, row.formula);
+    const ctx: ColumnContext = { now, activeTab: undefined, baseCurrency: "USD", exchangeRates: new Map([["USD", 1]]) };
+    const column = (id: string): ColumnConfig => ({ id, label: id, width: 10, align: "right" });
+    for (const id of ["market_cap", "pe", "forward_pe", "volume", "bid", "ask", "sector", "next_earnings", "shares", "mkt_value", "pnl"]) {
+      expect([id, formulaCell(column(id), record, row, ctx).text, formulaSortValue(column(id), record, row, ctx)]).toEqual([id, "", null]);
+    }
+    expect(formulaCell(column("price"), record, row, ctx).text).toBe("0.2942");
+    expect(formulaCell(column("change_pct"), record, row, ctx).text).toBe("-0.07%");
+    expect(formulaSortValue(column("price"), record, row, ctx)).toBe(row.value.value);
+    // No symbol a source, a follower or a plugin would take for a listing.
+    expect(record.metadata.ticker.startsWith("\u0000")).toBe(true);
   });
 });
