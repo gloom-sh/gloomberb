@@ -56,3 +56,34 @@ test("at every width the drawn rows are the rows the chain is sized by, and the 
     expect(text).toContain("P/C OI 1.18");
   }
 });
+
+test("the Simplified Chinese summary band keeps every label, detail template and compact unit localized", () => {
+  const band = optionsStatBand({
+    figures: optionsSummaryItems({
+      spot: { id: "spot", label: "标的价", value: "342.43", detail: "盘前 342.00" },
+      summary: {
+        atmImpliedVolatility: 0.163, historicalVolatility30d: 0.205, impliedHistoricalRatio: 0.8, atmStrike: 342.5,
+        expirationVolume: 1_234_567, putCallVolumeRatio: 0.55, putCallOpenInterestRatio: 1.18, uncounted: { volume: 0, openInterest: 0 },
+      } as unknown as OptionsSummary,
+      enrichment: {
+        expiration: EXPIRATION, neighbourExpiration: EXPIRATION + 4 * 86_400, skew25: -0.0088, termSlope: -0.0335,
+        termSlopeAnnualized: false,
+        expectedMove: { strike: 342.5, straddle: 2.26, straddlePercent: 0.66, sigma: 2.82, sigmaPercent: 0.82 },
+      } as unknown as OptionsEnrichmentSnapshot,
+      currency: "USD",
+      ivRank: { stats: { rank: 18, percentile: 1, date: "2026-12-23" } as never },
+      language: "zh-CN",
+    }),
+    expiryItem: { id: "expiry", label: "到期日", value: "2026年12月24日", detail: "（23天 · 希腊值 ~1天）" },
+    width: 110,
+    statWidth: 108,
+    language: "zh-CN",
+  });
+  const text = band.items.flatMap((item) => [item.label, item.value, item.detail ?? ""]).join(" ");
+  expect(text).toContain("平值 IV");
+  expect(text).toContain("偏斜");
+  expect(text).toContain("25d 认沽-认购");
+  expect(text).toContain("123.5万");
+  expect(text).toContain("至 2026年12月28日");
+  expect(text).not.toMatch(/options:|Skew|Straddle|HV30|Spot|Stocks|Share/);
+});

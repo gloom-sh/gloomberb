@@ -10,6 +10,7 @@ import {
   type DataTableColumn,
 } from "../../../../components";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
+import { useAppLanguage } from "../../../../i18n/react";
 import type { PaneProps } from "../../../../types/plugin";
 import { colors } from "../../../../theme/colors";
 import { nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
@@ -44,6 +45,7 @@ import {
 import { useCatalogUniverse, useRegisteredSeries } from "./use-series-catalog";
 import { buildRegisteredSeriesChart } from "./presets";
 import { currencyCodeLabel } from "../../../../utils/currency-units";
+import { seriesDisplayName } from "./series-display";
 
 type CatalogColumnId = "series" | "group" | "unit" | "frequency" | "publisher" | "expression";
 type CatalogColumn = DataTableColumn & { id: CatalogColumnId };
@@ -109,6 +111,7 @@ function buildColumns(width: number, showGroup: boolean): CatalogColumn[] {
 }
 
 export function DataCatalogPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const { createPaneFromTemplate, notify } = usePluginAppActions();
   const dialog = useDialog();
   const [seedQuery] = usePaneSettingValue("query", "");
@@ -218,7 +221,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
   ): DataTableCell => {
     switch (column.id) {
       case "series":
-        return { text: row.label, color: colors.textBright };
+        return { text: seriesDisplayName(row.label, language), color: colors.textBright };
       case "group":
         return { text: row.group, color: colors.textDim };
       case "unit":
@@ -230,7 +233,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
       case "expression":
         return { text: row.expression, color: colors.text };
     }
-  }, []);
+  }, [language]);
 
 
   usePaneStatusLinkFooter({

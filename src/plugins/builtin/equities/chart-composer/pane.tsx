@@ -77,6 +77,7 @@ import { periodDayText } from "../../../../market-data/market/period-return";
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { companyLegendLabels } from "./legend-names";
+import { seriesDisplayName } from "./series-display";
 import { seriesMessageName, studyMessageName } from "../../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../../types/config";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -562,15 +563,16 @@ function ChartComposerSurface({
       const currency = legCurrencies.get(entry.id);
       return currency && !entry.statedUnit ? { ...entry, statedUnit: `in ${currency}` } : entry;
     });
-    const resolvedIds = new Set(captioned.map((entry) => entry.id));
+    const localized = captioned.map((entry) => ({ ...entry, label: seriesDisplayName(entry.label, language) }));
+    const resolvedIds = new Set(localized.map((entry) => entry.id));
     const missing = spec.series.filter((entry) => !resolvedIds.has(entry.id));
-    if (missing.length === 0) return seriesColours(captioned);
+    if (missing.length === 0) return seriesColours(localized);
     const bySpecOrder = new Map(spec.series.map((entry, index) => [entry.id, index] as const));
     return seriesColours([
-      ...captioned,
+      ...localized,
       ...missing.map((entry): ResolvedSeries => ({
         id: entry.id,
-        label: chartSeriesLabel(entry),
+        label: seriesDisplayName(chartSeriesLabel(entry), language),
         legendContext: entry.label?.trim() || entry.source.kind !== "security" ? undefined
           : getTimeSeriesField(entry.source.fieldId)?.seriesLabel ?? getTimeSeriesField(entry.source.fieldId)?.shortLabel,
         color: entry.color ?? colors.textDim,

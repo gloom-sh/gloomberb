@@ -691,7 +691,7 @@ function ResolvedOverviewTab({
   const futuresFields = fitFuturesContractLines(contractLines, contractColumns * contractRowBudget(height)).map(contractField);
   // An option contract states its own terms, and the chain's open interest and IV, where a stock has a profile.
   const optionTarget = resolveOptionsTarget(ticker);
-  const optionFields = optionTarget?.isOptionTicker ? optionContractFields(optionTarget, optionRow, quoteCurrency) : [];
+  const optionFields = optionTarget?.isOptionTicker ? optionContractFields(optionTarget, optionRow, quoteCurrency, Date.now(), language) : [];
   const contractFields = futuresFields.length > 0 ? futuresFields : optionFields;
   const contractGridColumns = futuresFields.length > 0 ? contractColumns : textGridColumns(optionFields, contentWidth);
   const depositaryPair = listingDepositaryPair(financials);

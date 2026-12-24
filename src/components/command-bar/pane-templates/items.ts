@@ -208,6 +208,7 @@ export function buildPaneTemplateItem(options: {
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const displayLabel = getPaneTemplateDisplayLabel(options.template);
   const translated = t(displayLabel);
+  const description = options.template.description ? t(options.template.description) : "";
   const shortcutLabel = options.template.shortcut
     ? [options.template.shortcut.prefix, options.template.shortcut.argPlaceholder && `<${options.template.shortcut.argPlaceholder}>`]
       .filter(Boolean)
@@ -261,7 +262,7 @@ export function buildPaneTemplateItem(options: {
   return {
     id: `pane-template:${options.template.id}:${arg || ""}`,
     label: displayLabel,
-    detail: [options.template.description, shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
+    detail: [description, shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
     category: options.category ?? (pluginName ? `${pluginName} Panes` : "Panes"),
     kind: "action",
     right: options.showShortcut ? options.template.shortcut?.prefix : undefined,

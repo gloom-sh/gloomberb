@@ -38,7 +38,58 @@ import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
-import { setLanguage, t, tc, tf } from ".";
+import { getLanguage, setLanguage, t, tc, tf } from ".";
+import { createDataTableCsv } from "../components/data-table/export";
+import {
+  buildIssuerColumns,
+  buildTradeColumns,
+  type CdsSpreadLevel,
+} from "../plugins/builtin/credit/cds/model";
+import {
+  cdsDisplayNotional,
+  cdsDisplayUpfront,
+  cdsFooterLine,
+  cdsNoLevelMessage,
+  cdsNoTradesMessage,
+  cdsObservationLabel,
+  cdsSpreadFigures,
+  cdsText,
+  localizeCdsColumns,
+} from "../plugins/builtin/credit/cds/display";
+import { cdsModule } from "../plugins/builtin/credit/cds";
+import { SINGLE_NAME_CDS_SERIES } from "../plugins/builtin/credit/cds/series";
+import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/model";
+import {
+  localizeOptionColumns,
+  optionFieldLabel,
+  optionDaysToExpiry,
+  optionExpiryDate,
+  optionExpiryDay,
+  optionHiddenFieldsText,
+  optionModelSpotStampText,
+  optionOpenInterestAsOfLabel,
+  optionOiShortText,
+  optionPositionText,
+  optionStrikeFallbackNotice,
+  optionStrikeShortLabel,
+  optionVolumeSessionLabel,
+  optionVolumeShortText,
+  optionsMissingExpiryText,
+  optionsTemplate,
+  optionsText,
+  optionsUiMessage,
+} from "../plugins/builtin/derivatives/options/display";
+import { analyticsAsOfRows } from "../plugins/builtin/derivatives/options/analytics-as-of";
+import { optionsSummaryItems } from "../plugins/builtin/derivatives/options/summary-band";
+import { createOptionColumns, OPTION_FIELD_DEFS } from "../plugins/builtin/derivatives/options/table";
+import { STRIKE_WINDOW_PRESETS } from "../plugins/builtin/derivatives/options/strike-window";
+import { optionsModule } from "../plugins/builtin/derivatives/options";
+import { optionContractFields } from "../plugins/builtin/equities/ticker-detail/overview/option-contract";
+import { buildOverviewCds } from "../plugins/builtin/equities/ticker-detail/overview/model";
+import { seriesDisplayName } from "../plugins/builtin/equities/chart-composer/series-display";
+import { signalText } from "../plugins/builtin/shared/signals/signal-display";
+import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
+import { signalGraphic } from "../plugins/builtin/shared/signals/signal-graphic";
 
 /** What the exchange statement, dividend, disclosure and SEC panes look up: the call, its English, its zh-CN. */
 const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: string]> = [
@@ -394,4 +445,382 @@ test("the notice a report prints over fallback stories stays English", () => {
   setLanguage("zh-CN");
   expect(newsFallbackNotice("GC=F", "cocoa")).toBe("No stories are filed under GC=F; these mention cocoa.");
   expect(tf(NEWS_FALLBACK_NOTICE, { ticker: "GC=F", searchedFor: "cocoa" })).toBe("GC=F 暂无相关新闻；以下为提及 cocoa 的报道。");
+});
+
+test("options and CDS domain labels stay scoped and switch language at runtime", () => {
+  const conflictTerms = ["Coverage", "Trades", "Last", "Spread", "Recovery", "Upfront", "Tenor", "Curve"] as const;
+  for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    const optionColumns = localizeOptionColumns(
+      createOptionColumns(["bid", "ask", "spread", "last", "iv", "volume", "openInterest", "extrinsicPerYear", "costOfSpot"]),
+      language,
+    );
+    const issuerColumns = localizeCdsColumns(buildIssuerColumns(), language);
+    const tradeColumns = localizeCdsColumns(buildTradeColumns(120, true, "USD"), language);
+    const values = [
+      ...optionColumns.map((column) => column.displayLabel ?? column.label),
+      ...issuerColumns.map((column) => column.displayLabel ?? column.label),
+      ...tradeColumns.map((column) => column.displayLabel ?? column.label),
+      ...conflictTerms.map((term) => cdsText(term, language)),
+      optionsText("Call", language),
+      optionsText("Put", language),
+      optionsTemplate("Selected {strike} {side} unavailable", { strike: "300", side: "call" }, language),
+    ];
+    for (const value of values) expect(value, `${language}: ${value}`).not.toMatch(/(?:options:|cds:|signal:)/);
+
+    // Raw definitions stay English, so changing language never rewrites exports, reports or templates.
+    expect(createOptionColumns(["bid"]).find((column) => column.field === "bid")?.label).toBe("C BID");
+    expect(buildIssuerColumns().find((column) => column.id === "trades")?.label).toBe("TRADES");
+    expect(buildTradeColumns(120).find((column) => column.id === "upfront")?.label).toBe("ABS UPFRONT");
+    expect(SINGLE_NAME_CDS_SERIES[0]!.name).toBe("5Y CDS spread");
+
+    if (language === "zh-CN") {
+      expect(optionColumns.find((column) => column.field === "bid" && column.side === "call")?.displayLabel).toBe("认购买价");
+      expect(optionColumns.find((column) => column.field === "openInterest" && column.side === "put")?.displayLabel).toBe("认沽未平仓量");
+      expect(optionColumns.find((column) => column.field === "strike")?.displayLabel).toBe("行权价");
+      expect(issuerColumns.find((column) => column.id === "trades")?.displayLabel).toBe("交易笔数");
+      expect(issuerColumns.find((column) => column.id === "last")?.displayLabel).toBe("最近成交");
+      expect(tradeColumns.find((column) => column.id === "spread")?.displayLabel).toBe("利差");
+      expect(tradeColumns.find((column) => column.id === "upfront")?.displayLabel).toBe("期初点数绝对值 USD");
+      expect(Object.fromEntries(conflictTerms.map((term) => [term, cdsText(term, language)]))).toEqual({
+        Coverage: "覆盖范围", Trades: "交易笔数", Last: "最近成交", Spread: "利差",
+        Recovery: "回收率", Upfront: "期初点数", Tenor: "期限", Curve: "曲线",
+      });
+      // The existing global meanings stay intact for their own panes.
+      expect(t("Coverage")).toBe("机构评级");
+      expect(t("Trades")).toBe("交易品种");
+      expect(t("Last")).toBe("最后");
+      expect(t("Spread")).toBe("价差");
+      expect(optionsText("Treasury", language)).toBe("国债收益率");
+      expect(optionsText("Call", language)).toBe("认购");
+      expect(optionsText("Put", language)).toBe("认沽");
+      expect(optionsTemplate("Selected {strike} {side} unavailable", { strike: "300", side: "认购" }, language))
+        .toBe("所选 300 认购 不可用");
+    } else {
+      expect(optionColumns.every((column) => column.displayLabel === undefined)).toBe(true);
+      expect(issuerColumns.every((column) => column.displayLabel === undefined)).toBe(true);
+      expect(tradeColumns.every((column) => column.displayLabel === undefined)).toBe(true);
+      expect(conflictTerms.map((term) => cdsText(term, language))).toEqual([...conflictTerms]);
+      expect(optionsText("Call", language)).toBe("Call");
+      expect(optionsText("Put", language)).toBe("Put");
+    }
+  }
+
+  // The table draws `displayLabel` but CSV keeps the original English header.
+  setLanguage("zh-CN");
+  const localized = localizeOptionColumns(createOptionColumns(["bid", "ask", "strike"]), "zh-CN");
+  const csv = createDataTableCsv({
+    columns: localized,
+    items: [1],
+    renderCell: (_row, column) => ({ text: column.id }),
+  });
+  expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)[0]).toBe("C BID,C ASK,STRIKE,P ASK,P BID");
+  expect(OPTION_FIELD_DEFS.find((field) => field.id === "last")?.label).toBe("Last");
+  expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
+});
+
+test("options and CDS display helpers isolate Simplified Chinese from English and zh-TW", () => {
+  const expiry = Date.UTC(2026, 11, 18) / 1000;
+  const before = Date.UTC(2026, 11, 1);
+  setLanguage("zh-CN");
+  expect(optionExpiryDate(expiry, "zh-CN")).toBe("2026年12月18日");
+  expect(optionExpiryDay(expiry, "zh-CN", before)).toBe("12月18日");
+  expect(optionDaysToExpiry(expiry, before, undefined, "zh-CN")).toBe("17天");
+  expect(optionOpenInterestAsOfLabel({ date: "2026-12-22" }, "zh-CN")).toBe("未平仓量截至 2026年12月22日");
+  expect(optionOiShortText("2026-12-22", "zh-CN")).toBe("未平仓量 12月22日");
+  expect(optionVolumeSessionLabel("2026-12-22", "zh-CN")).toBe("2026年12月22日 成交量");
+  expect(optionVolumeShortText("2026-12-22", "zh-CN")).toBe("成交量 12月22日");
+  expect(optionStrikeShortLabel({ kind: "all" }, "zh-CN")).toBe("全部");
+  expect(optionStrikeShortLabel({ kind: "delta", min: 0.7, max: 0.9 }, "zh-CN")).toBe("Δ .70-.90");
+  expect(optionStrikeFallbackNotice("no-delta", "zh-CN")).toBe("Delta 窗口需要当前标的报价，现显示全部行权价。");
+  expect(optionPositionText(100, "call", 770, true, "zh-CN")).toBe("持仓：100 份认购合约（空头） @ $770");
+  expect(optionHiddenFieldsText(3, "zh-CN")).toBe("已隐藏 3 个字段");
+  expect(optionFieldLabel({ label: "Last" }, "zh-CN")).toBe("最新价");
+  expect(optionModelSpotStampText({
+    price: 342.43, observedAt: Date.UTC(2026, 11, 22, 17), valuationTime: Date.UTC(2026, 11, 22, 17), basis: "close", session: null,
+  }, "zh-CN")).toBe("收盘 2026年12月22日");
+
+  expect(optionsUiMessage("Expiry 2027-01-15 unavailable", "zh-CN")).toBe("到期日 2027-01-15 不可用");
+  expect(optionsUiMessage("Underlying quote stale: Greeks and calculator unavailable", "zh-CN")).toBe("标的报价已过期，希腊值和计算器不可用");
+  expect(optionsUiMessage("Treasury: Underlying quote unavailable", "zh-CN")).toBe("国债收益率：标的报价不可用");
+  expect(optionsUiMessage("No paired two-sided quotes after cleaning: 187 zero open interest, 74 zero bid or ask", "zh-CN"))
+    .toBe("清理后没有双侧配对报价：187 零未平仓量，74 零买卖报价");
+  expect(optionsUiMessage("Provider says: upstream timeout", "zh-CN")).toBe("Provider says: upstream timeout");
+  expect(optionsMissingExpiryText(expiry, [Date.UTC(2027, 0, 15) / 1000], "zh-CN"))
+    .toContain("没有到期日 2026-12-18；可选：2027-01-15");
+  expect(optionsMissingExpiryText(expiry, [1, 2, 3, 4, 5, 6].map((month) => Date.UTC(2027, month, 15) / 1000), "zh-CN"))
+    .toContain("另有");
+
+  const enrichment = {
+    asOf: "2026-12-22T10:00:00Z", neighbourAsOf: null, rateAsOf: [], spot: 342.43, spotAsOf: null,
+  } as never;
+  expect(analyticsAsOfRows(enrichment, "zh-CN")).toEqual([
+    { label: "已选到期日", value: "2026-12-22T10:00:00Z" },
+    { label: "相邻到期日", value: "不可用" },
+    { label: "国债收益率", value: "不可用" },
+    { label: "标的标记", value: "342.43，截至 时间不可用" },
+  ]);
+
+  const summary = optionsSummaryItems({
+    spot: { id: "spot", label: "标的价", value: "342.43", detail: "盘前 342.00" },
+    summary: {
+      atmImpliedVolatility: 0.163, historicalVolatility30d: 0.205, impliedHistoricalRatio: 0.8,
+      atmStrike: 342.5, expirationVolume: 1_234_567, putCallVolumeRatio: 0.55, putCallOpenInterestRatio: 1.18,
+      uncounted: { volume: 0, openInterest: 0 },
+    } as never,
+    enrichment: {
+      expiration: expiry, neighbourExpiration: expiry + 4 * 86_400, skew25: -0.0088, termSlope: -0.0335,
+      termSlopeAnnualized: false,
+      expectedMove: { strike: 342.5, straddle: 2.26, straddlePercent: 0.66, sigma: 2.82, sigmaPercent: 0.82 },
+    } as never,
+    currency: "USD",
+    ivRank: { stats: { rank: 18, percentile: 1, date: "2026-12-23" } as never },
+    language: "zh-CN",
+  });
+  expect(summary.find((item) => item.id === "atm-iv")?.label).toBe("平值 IV");
+  expect(summary.find((item) => item.id === "volume")?.value).toBe("123.5万");
+  expect(summary.find((item) => item.id === "skew")?.detail).toBe("25d 认沽-认购");
+  expect(summary.find((item) => item.id === "slope")?.detail).toBe("至 2026年12月22日");
+
+  expect(cdsNoTradesMessage("No single-name CDS trades in the last 5 days.", "zh-CN")).toBe("最近 5 天无单一实体 CDS 成交。");
+  expect(cdsNoTradesMessage("No CDS trades for Foo Inc in the last 5 days.", "zh-CN")).toBe("Foo Inc 最近 5 天无 CDS 成交。");
+  expect(cdsNoTradesMessage("No CDS issuer matches FOO. Closest covered issuers: Foo Inc.", "zh-CN"))
+    .toBe("没有与 FOO 匹配的 CDS 发行人。最接近的覆盖发行人：Foo Inc。");
+  expect(cdsNoLevelMessage("upfront-side-unknown", "2026-12-01", "zh-CN"))
+    .toBe("2026-12-01 之后无法推导 5 年期水平：DTCC 成交包含期初点数但缺少支付方向");
+  expect(cdsObservationLabel("last trade", "zh-CN")).toBe("最近成交");
+  expect(cdsObservationLabel("settlement", "zh-CN")).toBe("结算价");
+  expect(cdsObservationLabel("5Y level", "zh-CN")).toBe("5年期水平");
+  expect(cdsFooterLine("DTCC · last trade 2026-12-22 · lag 2 days", "zh-CN")).toBe("DTCC · last trade 2026-12-22 · 滞后 2 天");
+  expect(cdsDisplayNotional({ notional: 5_000_000, notionalCapped: true }, "zh-CN")).toBe("500万+");
+  expect(cdsDisplayUpfront({ upfront: 895_000, upfrontCurrency: "USD" }, "USD", "zh-CN")).toBe("89.5万");
+
+  const level: CdsSpreadLevel = {
+    spreadBp: 160, date: "2026-12-22", change1wBp: 42.3, change1mBp: null,
+    quote: "spread", upfrontPts: null, change1wPts: null, change1mPts: null, couponBp: null,
+  };
+  expect(buildOverviewCds({ issuer: "ACME", level }, "zh-CN")?.detail)
+    .toEqual(["+42.3bp（1周） · 12月22日", "+42.3bp（1周）", "12月22日"]);
+  expect(buildOverviewCds({ issuer: "ACME", level }, "en")?.detail)
+    .toEqual(["+42.3bp 1W · 22 Dec", "+42.3bp 1W", "22 Dec"]);
+  const figures = cdsSpreadFigures({
+    issuer: "ACME", points: [{ date: "2026-12-22", maturity: "2031-06-20", spreadBp: 239 }],
+    change1W: 42.3, change1M: null, quote: "spread", couponBp: 500,
+    upfrontPts: null, change1WPts: null, change1MPts: null, noLevelReason: null,
+  } as never, [], "zh-CN");
+  expect(figures.find((item) => item.id === "spread")?.label).toBe("5年期利差");
+  expect(figures.find((item) => item.id === "1w")?.label).toBe("1周");
+  expect(cdsText("Coupon", "zh-CN")).toBe("票息");
+
+  for (const language of ["en", "zh-TW"] as const) {
+    setLanguage(language);
+    expect(optionDaysToExpiry(expiry, before, undefined, language)).toBe("17d");
+    expect(buildOverviewCds({ issuer: "ACME", level }, language)?.detail?.[1]).toContain("1W");
+    expect(cdsObservationLabel("last trade", language)).toBe("last trade");
+    expect(cdsDisplayNotional({ notional: 5_000_000, notionalCapped: true }, language)).toBe("5M+");
+    expect(cdsDisplayUpfront({ upfront: 895_000, upfrontCurrency: "USD" }, "USD", language)).toBe("895.0k");
+    expect(optionStrikeShortLabel({ kind: "all" }, language)).toBe("All");
+    expect(optionStrikeFallbackNotice("no-price", language)).toBe("No price to centre the strike window on; showing every strike.");
+  }
+});
+
+test("PR-4C known option analytics and warning messages localize while provider text stays verbatim", () => {
+  const known = [
+    "Options enrichment was cancelled",
+    "Options chain unavailable",
+    "Options chain does not match underlying AAPL",
+    "Options chain is stale",
+    "Options chain does not match the selected expiration",
+    "Options chain observation date unavailable",
+    "Selected expiration unavailable",
+    "Underlying quote unavailable",
+    "Underlying quote observation date unavailable",
+    "Treasury: Underlying quote unavailable",
+    "Adjacent expiry: Options chain is stale",
+    "Treasury rate unavailable",
+    "Term slope uses option observations from different dates",
+    "ATM straddle move unavailable from cleaned quotes",
+    "Modeled expected move unavailable",
+    "25-delta skew unavailable within observed strikes",
+    "Adjacent-expiry term slope unavailable",
+    "Underlying quote stale: Greeks and calculator unavailable",
+    "Selected 300 call unavailable",
+    "HV30 unavailable: invalid history date",
+    "HV30 unavailable: contradictory prices in the history",
+    "HV30 unavailable: missing or nonpositive close",
+    "Daily history unavailable: intraday observations returned",
+    "Daily history unavailable: observed cadence is weekly or slower",
+    "Realized volatility unavailable: invalid history date",
+    "Treasury 10Y rate held outside the published tenor range",
+    "Treasury observation date unavailable",
+    "Treasury interpolation uses different source dates",
+    "Treasury source is stale",
+    "No contracts listed yet",
+    "Expiration has no remaining time value",
+    "No usable quotes near the forward",
+    "Quotes near the forward are crossed",
+    "Quotes near the forward crossed after the close",
+    "No paired two-sided quotes after cleaning: 187 zero open interest, 74 zero bid or ask",
+    "Fewer than two cleaned OTM strikes are available",
+    "3 butterfly arbitrage warnings",
+    "1 butterfly arbitrage warning",
+    "SVI needs at least five distinct observations",
+    "SVI iteration limit reached",
+    "SVI residual exceeds the fit tolerance",
+    "SVI did not converge to valid parameters",
+    "No paired two-sided quotes for put-call parity",
+    "Invalid parity inputs",
+    "Parity discount factor exceeds model precision",
+    "Implied carry exceeds model precision",
+    "Parity forwards are inconsistent with spot",
+    "Parity strikes do not bracket spot",
+    "Parity forward quote intervals disagree",
+    "zero bid or ask",
+    "wide spread",
+    "zero open interest",
+    "crossed",
+    "stale duplicate",
+    "invalid contract",
+    "Options chain unavailable.",
+    "Expiry 2027-01-15 unavailable",
+    "Failed to load options",
+    "Selected expiration unavailable.",
+    "Loading strikes...",
+    "No strikes in this window.",
+    "No strikes available.",
+    "No options available for AAPL.",
+    "Options are not available for SOL-USD.",
+    "Options on spot FX pairs (EURUSD=X) are not served.",
+    "OTC FX volatility is not covered for EURUSD=X.",
+    "Options on CME euro futures (6E=F) are not served.",
+    "Options on HKEX listings (0700:HKEX) are not served.",
+    "Options data covers US listings only, and 0700:HKEX is listed on HKEX.",
+    "Options data covers US listings only, so 0700:HKEX has no current IV.",
+    "Gloom serves options on US listings, BTC and ETH.",
+    "OSA builds strategy payoffs on a listed underlying.",
+    "Nearest listed alternative: GLD (SPDR Gold Shares).",
+    "Currency funds with listed options: FXE, FXY.",
+    "Listed crypto options cover BTC-USD and ETH-USD; bitcoin-linked US funds such as IBIT list their own.",
+  ];
+  for (const message of known) {
+    const shown = optionsUiMessage(message, "zh-CN");
+    expect(shown, message).not.toBe(message);
+    expect(shown, message).toMatch(/\p{Script=Han}/u);
+    expect(shown, message).not.toMatch(/^(?:options:|cds:)/);
+  }
+  expect(optionsUiMessage("Provider says: upstream timeout", "zh-CN")).toBe("Provider says: upstream timeout");
+});
+
+test("CDS signal summaries parse English evidence in every language and localize only zh-CN display", () => {
+  const card = {
+    id: "cds-card", symbol: "CCO", exchange: "NYSE", day: "2026-12-01", direction: "down", relation: "direct",
+    line: "5Y CDS spread tightened 8.8bp in 4 weeks to 53bp from 61.8bp, the largest tightening in the 1.9 years on record. Shares were down 17% over 1 month to 07 Dec.",
+    research: {
+      family: "Credit", action: { plan: "free", kind: "cds", label: "Inspect 5Y CDS spread", params: { issuer: "CCO" } },
+      evidence: [
+        { label: "5Y CDS spread", value: "tightened 8.8bp in 4 weeks to 53bp from 61.8bp" },
+        { label: "History", value: "the largest tightening in the 1.9 years on record" },
+        { label: "Share price · 1 month to 2026-12-07", value: "down 17%" },
+      ],
+      source: "DTCC", observed: "2026-12-01",
+    },
+  } as never;
+  const english = {
+    topic: "5Y CDS spread · 4 weeks", figure: "−8.8bp",
+    comparison: "to 53bp. Shares down 17% over 1 month to 07 Dec",
+  };
+
+  setLanguage("zh-CN");
+  // Default summaries stay English for protocol and machine callers.
+  expect(signalSummary(card)).toEqual(english);
+  const summary = signalSummary(card, "zh-CN");
+  expect(summary?.topic).toBe("5年期 CDS 利差 · 4周");
+  expect(summary?.comparison).toContain("股价 1个月下跌 17%（至 12月7日）");
+  expect(summary && "comparison" in summary ? summary.comparison : "").not.toContain("Shares");
+  const graphic = signalGraphic(card, summary, "zh-CN");
+  expect(graphic).toMatchObject({
+    kind: "bars", caption: "股价 1个月下跌 17%（至 12月7日）",
+    prior: { label: "前值", value: "61.8bp" }, latest: { label: "最新值", value: "53bp" },
+  });
+  expect(signalPreviewLine(card)).toContain("5年期 CDS 利差");
+  expect(signalPreviewLine(card)).not.toMatch(/(?:signal:|Shares|largest)/);
+  expect(signalText("Evidence", "zh-CN")).toBe("证据");
+  expect(t("Evidence")).toBe("Evidence");
+
+  setLanguage("en");
+  expect(signalSummary(card, "en")).toEqual(english);
+  expect(signalGraphic(card, signalSummary(card, "en"), "en")).toMatchObject({
+    caption: "Shares down 17% over 1 month to 07 Dec",
+    prior: { label: "Prior" }, latest: { label: "Latest" },
+  });
+  setLanguage("zh-TW");
+  const traditional = signalSummary(card, "zh-TW");
+  expect(traditional?.topic).toBe("5Y CDS spread · 4 weeks");
+  expect(traditional && "comparison" in traditional ? traditional.comparison : "").not.toMatch(/(?:signal:|Shares were)/);
+  for (const language of ["en", "zh-TW", "es", "ja", "ko"] as const) {
+    expect(signalText("Evidence", language)).toBe("Evidence");
+    expect(signalText("Hide evidence", language)).toBe("Hide evidence");
+  }
+});
+
+test("PR-4C templates, settings, series and contract fields preserve machine values", () => {
+  setLanguage("zh-CN");
+  const contract = optionContractFields(
+    { effectiveTicker: "AAPL", parsedOption: { expTs: Date.UTC(2026, 11, 18) / 1000, strike: 300, side: "C" } } as never,
+    { openInterest: 1_230_000, volume: 5_000_000, impliedVolatility: 0.25 } as never,
+    "USD",
+    Date.UTC(2026, 11, 1),
+    "zh-CN",
+  );
+  expect(contract.map((field) => [field.label, field.value])).toEqual([
+    ["标的", "AAPL"], ["类型", "认购"], ["行权价", "$300"], ["到期日", "2026-12-18"],
+    ["未平仓量", "123万"], ["隐含波动率", "25.0%"], ["成交量", "500万"],
+  ]);
+  expect(contract.find((field) => field.label === "到期日")?.detail).toBe("17天");
+  expect(optionContractFields(
+    { effectiveTicker: "AAPL", parsedOption: { expTs: Date.UTC(2026, 11, 18) / 1000, strike: 300, side: "P" } } as never,
+    null, "USD", Date.UTC(2026, 11, 1), "en",
+  ).slice(0, 2).map((field) => [field.label, field.value])).toEqual([["Underlying", "AAPL"], ["Type", "Put"]]);
+
+  const optionsPane = optionsModule.panes!.find((pane) => pane.id === "options")!;
+  const optionsSettings = (typeof optionsPane.settings === "function"
+    ? optionsPane.settings({ settings: {} } as never) : optionsPane.settings)!;
+  expect(optionsSettings.title).toBe("期权设置");
+  const strikeField = optionsSettings.fields.find((field) => field.key === "strikes") as unknown as {
+    options?: Array<{ value: string; label: string }>;
+  };
+  const columnField = optionsSettings.fields.find((field) => field.key === "optionColumnIds") as unknown as {
+    options?: Array<{ value: string; label: string }>;
+  };
+  const refreshField = optionsSettings.fields.find((field) => field.key === "chainRefreshMinutes") as unknown as {
+    options?: Array<{ value: string; label: string }>;
+  };
+  expect(strikeField.options?.find((option) => option.value === "all")?.label).toBe("全部行权价");
+  expect(columnField.options?.find((option) => option.value === "last")?.label).toBe("最新价");
+  expect(refreshField.options?.map((option) => option.label)).toEqual(["每分钟", "每 5 分钟", "每 10 分钟", "每 30 分钟"]);
+
+  const optionTemplate = optionsModule.paneTemplates?.find((template) => template.id === "options-pane");
+  const cdsTemplate = cdsModule.paneTemplates?.find((template) => template.id === "cds-pane");
+  expect(optionTemplate?.description).toContain("Options chain for the selected ticker.");
+  expect(t(optionTemplate!.description!)).toBe("所选标的的期权链。调整合约请运行 gloom options TICKER --adjusted。");
+  expect(cdsTemplate?.description).toContain("Single-name corporate CDS from DTCC");
+  expect(t(cdsTemplate!.description!)).toContain("来自 DTCC 公开披露的单一实体企业信用违约互换");
+  expect(t("Ticker Research Settings")).toBe("股票研究设置");
+  expect(t("Options chain refresh")).toBe("期权链刷新");
+  expect([t("Every minute"), t("Every 5 minutes"), t("Every 10 minutes"), t("Every 30 minutes")])
+    .toEqual(["每分钟", "每 5 分钟", "每 10 分钟", "每 30 分钟"]);
+  expect(FIXED_INCOME_SECTIONS.map((section) => t(section.label))).toEqual(["信用", "发行人债务", "债券", "美国国债"]);
+  expect(t("Single-name CDS")).toBe("单一实体 CDS");
+  expect(seriesDisplayName("5Y CDS spread", "zh-CN")).toBe("5年期 CDS 利差");
+  expect(seriesDisplayName("AAPL · 5Y CDS spread", "zh-CN")).toBe("AAPL · 5年期 CDS 利差");
+  expect(seriesDisplayName("5Y CDS spread", "en")).toBe("5Y CDS spread");
+  expect(SINGLE_NAME_CDS_SERIES[0]!).toMatchObject({ id: "cds:single-name-5y", name: "5Y CDS spread", unit: "bp", frequency: "daily", group: "Credit" });
+
+  // A language switch does not freeze the domain display helpers: they read the live language.
+  setLanguage("en");
+  expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
+  setLanguage("zh-CN");
+  expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("认购买价");
+  setLanguage("en");
+  expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
 });

@@ -21,6 +21,7 @@ import type { ChartSpec } from "../../../../time-series/types";
 import { getSharedRegistry } from "../../../registry";
 import { MAX_CHART_COMPOSER_SERIES } from "./chart-spec";
 import { appendCatalogSuggestion } from "./presets";
+import { seriesDisplayName } from "./series-display";
 import type { SeriesCatalogInstrument, SeriesCatalogSuggestion } from "./series-catalog";
 import { useSeriesCatalogSuggestions } from "./use-series-catalog";
 import { clampIndex } from "../../../../utils/math";
@@ -391,9 +392,9 @@ export function ChartSeriesQuickAdd({
   const items = useMemo<ListViewItem[]>(() => [
     ...(searchError ? [{ id: RETRY_SEARCH_ID, label: searchError, detail: "Retry", color: colors.negative }] : []),
     ...suggestions.map((suggestion) => ({
-      id: suggestion.id, label: suggestion.label, description: suggestion.description, detail: suggestion.detail,
+      id: suggestion.id, label: seriesDisplayName(suggestion.label, language), description: suggestion.description, detail: suggestion.detail,
     })),
-  ], [searchError, suggestions]);
+  ], [language, searchError, suggestions]);
   const selectedItemIndex = selectedIndex + (searchError ? 1 : 0);
   const activateItem = (id: string) => {
     if (id === RETRY_SEARCH_ID) retrySearch();

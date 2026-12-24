@@ -2,6 +2,7 @@ import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { Icon, type IconName, RatioBar } from "../../../../components";
 import { currentThemeColorSet, SERIES_COLORS } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
+import { useAppLanguage } from "../../../../i18n/react";
 import { Box, Span, Text, TextAttributes } from "../../../../ui";
 import { formatDay } from "../../../../utils/day-format";
 import { feedCardLine, type AskFeedCard } from "./signal-feed";
@@ -143,10 +144,11 @@ function CallExcerpt({ quote, topic, ink, featured }: { quote: string; topic: st
 
 export function SignalPreview({ card, width, compact, featured }: { card: AskFeedCard; width: number; compact?: boolean; featured?: boolean }) {
   const colors = useThemeColors();
-  const summary = signalSummary(card);
+  const language = useAppLanguage();
+  const summary = signalSummary(card, language);
   const kind = card.research?.action?.kind ?? "";
   const ink = signalInk(kind, colors.textBright);
-  const chart = signalGraphic(card, summary);
+  const chart = signalGraphic(card, summary, language);
   const record = chart?.kind === "record";
   const bars = chart?.kind === "bars";
   return <Box flexDirection="column" justifyContent="center" style={{

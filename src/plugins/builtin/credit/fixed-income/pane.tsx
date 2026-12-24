@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useAppLanguage } from "../../../../i18n/react";
 import { NestedPaneTabs, PaneFooterScope, usePaneTabs } from "../../../../components";
 import { withPluginStateNamespace } from "../../../runtime/context";
 import { Box } from "../../../../ui";
@@ -74,6 +75,7 @@ const SECTION_VIEWS: Record<FixedIncomeSection, { defaultView: string; views: Vi
 };
 
 function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: FixedIncomeSection }) {
+  useAppLanguage();
   const definition = SECTION_VIEWS[section];
   const [view, setView] = useCommandValue(
     FIXED_INCOME_PANE_ID,
@@ -126,6 +128,7 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
 }
 
 export function FixedIncomePane(props: PaneProps) {
+  useAppLanguage();
   const [section, setSection] = useCommandTab(
     FIXED_INCOME_PANE_ID,
     "fixed-income:section",
