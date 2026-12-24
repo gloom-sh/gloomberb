@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { rowMoveKey, useKeybindings } from "../../../../../app/keybindings";
 import type { TickerRowMove } from "../../../../../components/ticker/list-table-view";
 import { t } from "../../../../../i18n";
+import { formulaKeyOfRow } from "../../../../../portfolio/formula-rows/row";
 import { watchlistTakesGroups } from "../../../../../portfolio/watchlist-groups";
 import { placeWatchlistRows, setWatchlistOrder } from "../../../../../portfolio/watchlist-order";
 import { useAppStateRef } from "../../../../../state/app/context";
@@ -33,8 +34,9 @@ export function useWatchlistRowOrder({ watchlist, sections, sorted, onClearSort 
   const listId = watchlist && watchlistTakesGroups(watchlist) ? watchlist.id : null;
   const hasOrder = !!watchlist?.order;
 
-  const move = useCallback((symbol: string, anchor: string, side: "before" | "after") => {
+  const move = useCallback((row: string, beside: string, side: "before" | "after") => {
     if (!listId) return;
+    const [symbol, anchor] = [formulaKeyOfRow(row) ?? row, formulaKeyOfRow(beside) ?? beside];
     const { config, tickers } = stateRef.current;
     const next = placeWatchlistRows(config, listId, tickers.values(), [symbol], { anchor, side });
     if (next !== config) save(next);

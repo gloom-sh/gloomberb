@@ -479,6 +479,7 @@ export function buildPortfolioFooterSegments({
   isPortfolioTab,
   refreshingSize,
   sortedTickers,
+  quotesFormulas = false,
   totals,
 }: {
   accountState: PortfolioSummaryAccountState | null;
@@ -493,6 +494,8 @@ export function buildPortfolioFooterSegments({
   isPortfolioTab: boolean;
   refreshingSize: number;
   sortedTickers: TickerRecord[];
+  /** The watchlist holds ratios or spreads, whose listings are quoted though no total counts them. */
+  quotesFormulas?: boolean;
   totals: PortfolioSummaryTotals;
 }): PaneFooterSegment[] {
   const source: PaneFooterSegment[] = accountState ? [{ id: "source", parts: [{ text: accountState.sourceLabel, tone: "muted" }] }] : [];
@@ -506,7 +509,7 @@ export function buildPortfolioFooterSegments({
   // Offline, the quotes listed are copies saved when they last refreshed: the footer says when, in place of the quote time.
   const savedAt = refreshingSize > 0 ? null : oldestSavedCopyAt(quotes);
   if (savedAt != null) return [...accountStatus, savedCopyFooterSegment("refresh", savedAt)];
-  if (isPortfolioTab ? !totals.hasPositions && !accountStatusText : totals.watchlistCount === 0) return [];
+  if (isPortfolioTab ? !totals.hasPositions && !accountStatusText : totals.watchlistCount === 0 && !quotesFormulas) return [];
 
   if (refreshingSize > 0) return [...accountStatus, { id: "refresh", progress: true, parts: [{ text: "Refreshing...", tone: "muted" }] }];
   const quoted = quoteSourceFooterSegment(quotes, { id: "refresh", dated: false });

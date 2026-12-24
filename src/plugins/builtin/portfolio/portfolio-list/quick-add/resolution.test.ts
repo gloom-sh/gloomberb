@@ -5,6 +5,7 @@ import { createTestDataProvider, createTestQuote } from "../../../../../test-sup
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import { AppPersistence } from "../../../../../data/app-persistence";
 import { TickerRepository } from "../../../../../data/ticker-repository";
+import { createDefaultConfig } from "../../../../../types/config";
 import { joinPastedLines } from "../../../../../utils/pasted-lines";
 import {
   checkQuickAddList,
@@ -239,7 +240,7 @@ test.each(["watchlist", "portfolio"] as const)("a %s paste of a sheet's column i
   const tickerRepository = new TickerRepository(persistence.tickers);
   try {
     const checked = await checkQuickAddList({
-      value, collectionId: "hy-300", collectionKind, dataProvider, tickerRepository, getTickers: () => new Map(),
+      value, collectionId: "hy-300", collectionKind, config: createDefaultConfig(":memory:"), dataProvider, tickerRepository, getTickers: () => new Map(),
     });
     if ("entry" in checked) throw new Error("read as one entry");
     expect(checked.rows.map((entry) => [entry.input, entry.status])).toEqual([

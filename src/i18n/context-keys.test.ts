@@ -818,3 +818,13 @@ test("options templates, settings, series and contract fields preserve machine v
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
 });
+
+test("the full browser storage notice is translated in every language", async () => {
+  const notice = "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.";
+  // The English sentence is the lookup key: rewording it at the call would silently fall back to English.
+  expect(await Bun.file(new URL("../sync/react.ts", import.meta.url)).text()).toContain(`t("${notice}")`);
+  for (const language of ["es", "ja", "ko", "zh-CN", "zh-TW"] as const) {
+    setLanguage(language);
+    expect(t(notice)).not.toBe(notice);
+  }
+});

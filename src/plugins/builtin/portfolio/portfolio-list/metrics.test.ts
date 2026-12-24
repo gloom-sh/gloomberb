@@ -1589,6 +1589,26 @@ test("US portfolio exports preserve provider names, separate lots and original d
   }
 });
 
+test("a watchlist report cut short by its limit still quotes every listing of the ratios it shows, each once", async () => {
+  const leg = (symbol: string) => ({ symbol, exchange: "ARCA" });
+  const watchlist = { id: "macro", name: "Macro", order: ["SPY", "RSP:ARCA/SPY:ARCA", "RSP", "IWM:ARCA/HYG:ARCA"], formulas: {
+    "RSP:ARCA/SPY:ARCA": { expression: "RSP/SPY", legs: [leg("RSP"), leg("SPY")] },
+    "IWM:ARCA/HYG:ARCA": { expression: "IWM/HYG", legs: [leg("IWM"), leg("HYG")] },
+  } };
+  const tickers = ["RSP", "SPY"].map((symbol) => createTestTicker(symbol, symbol, { exchange: "ARCA", watchlists: ["macro"] }));
+  const quoted: string[] = [];
+  const result = await collectionHoldingsHeadless.load({ rawArgument: "macro", argument: "macro", symbols: [], options: { limit: 2 } }, {
+    config: { ...createDefaultConfig("/unused-list"), watchlists: [watchlist] }, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+    resolveWatchlist: async () => tickers,
+    marketData: createTestDataProvider({ getQuote: async (symbol) => {
+      quoted.push(symbol);
+      return createTestQuote({ symbol, price: symbol === "SPY" ? 800 : 200, exchangeName: "ARCA", listingExchangeName: "ARCA" });
+    } }),
+  });
+  expect(result.rows.map(({ symbol, price }) => [symbol, price])).toEqual([["SPY", 800], ["RSP/SPY", 0.25]]);
+  expect(quoted.sort()).toEqual(["RSP", "SPY"]);
+});
+
 test("headless net and gross values add fractional longs and shorts in holding order", async () => {
   const portfolio = { id: "main", name: "Main", currency: "USD" };
   const config = { ...createDefaultConfig("/unused-book"), portfolios: [portfolio] };

@@ -335,7 +335,10 @@ export async function removeSymbols({
   reject,
   holds,
   remove,
+  other,
 }: BulkSymbolsOptions & {
+  /** Removes an entry that is no one listing (a watchlist's `RSP/SPY`) and gives its row; null for one that is a symbol. */
+  other?: (input: string) => SymbolRow | null;
   reject?: (input: string) => Error | null;
   /** Whether the list being changed holds the row: of two a symbol may be saved as (GARAN:BIST and GARAN.IS), the one it holds. */
   holds?: (ticker: TickerRecord) => boolean;
@@ -344,6 +347,11 @@ export async function removeSymbols({
   const staged = new StagedTickerRepository(store);
   const rows: SymbolRow[] = [];
   for (const input of symbols) {
+    const settledRow = other?.(input);
+    if (settledRow) {
+      rows.push(settledRow);
+      continue;
+    }
     const refusal = notASymbolError(input) ?? reject?.(input);
     if (refusal) {
       rows.push(failedRow(input, refusal));

@@ -1489,6 +1489,7 @@ export const zhTW: Record<string, string> = {
   "Open the Gloom app on your phone and approve this workspace.": "在手機上開啟 Gloom 應用程式並確認此工作區。",
   "Approve the code from a phone that is already signed in.": "在已登入的手機上確認這組代碼。",
   "Layouts, watchlists and portfolios sync to your account.": "版面、自選清單與投資組合會同步到你的帳號。",
+  "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.": "瀏覽器儲存空間已滿。除非同步到你的帳戶，否則在此所做的變更會在關閉或重新整理此分頁後遺失。",
   "Use email instead": "改用電子郵件",
   "Scan with the Gloom app to sign in": "用 Gloom 應用程式掃碼登入",
   "Waiting for approval...": "等待確認...",

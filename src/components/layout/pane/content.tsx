@@ -1,4 +1,4 @@
-import { memo, Profiler, Suspense, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { memo, Profiler, Suspense, useCallback, useEffect, useMemo, useReducer, useSyncExternalStore, type ReactNode } from "react";
 import { useAppLanguage } from "../../../i18n/react";
 import { isPerfTraceEnabled, recordPerfSample } from "../../../utils/perf-marks";
 import { PaneFocusedProvider, PaneInViewProvider } from "../../../state/app/activity";
@@ -54,6 +54,27 @@ function PaneSessionGate({ children }: { children: ReactNode }) {
   return useSyncExternalStore(subscribeSession, sessionPending, sessionPending) ? <PaneStatusBody loading /> : children;
 }
 
+const SUSPENDED_PANE_RETRY_MS = 500;
+
+/**
+ * A plugin's own `React.lazy` pane suspends here; built-in panes draw their own loading body
+ * (`lazyBuiltinComponent`). Once the module arrives React draws the pane in a retry lane, which every
+ * ordinary update interrupts and which never expires, so on a busy screen it may never appear. While
+ * the fallback shows, an ordinary update of the boundary tries the pane again in a lane React finishes.
+ */
+function PaneSuspense({ children }: { children: ReactNode }) {
+  const [, retry] = useReducer((count: number) => count + 1, 0);
+  return <Suspense fallback={<SuspendedPaneBody retry={retry} />}>{children}</Suspense>;
+}
+
+function SuspendedPaneBody({ retry }: { retry: () => void }) {
+  useEffect(() => {
+    const timer = setInterval(retry, SUSPENDED_PANE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [retry]);
+  return <PaneStatusBody loading />;
+}
+
 export const PaneContent = memo(function PaneContent({
   component: Component,
   paneId,
@@ -80,7 +101,7 @@ export const PaneContent = memo(function PaneContent({
     <PaneErrorBoundary paneType={paneType} title={title} onClose={closePane ? closeFailedPane : undefined}>
       <PaneRenderTrace paneId={paneId} paneType={paneType}>
         <PaneTickerFateGate paneId={paneId}>
-          <Suspense fallback={<PaneStatusBody loading />}>
+          <PaneSuspense>
             <Component
               paneId={paneId}
               paneType={paneType}
@@ -89,7 +110,7 @@ export const PaneContent = memo(function PaneContent({
               height={height}
               close={onClose ? close : undefined}
             />
-          </Suspense>
+          </PaneSuspense>
         </PaneTickerFateGate>
       </PaneRenderTrace>
     </PaneErrorBoundary>

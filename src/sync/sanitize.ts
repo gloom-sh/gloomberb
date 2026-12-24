@@ -1,6 +1,7 @@
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
-import type { Portfolio, TickerPosition, Watchlist } from "../types/ticker";
+import type { Portfolio, TickerPosition, Watchlist, WatchlistFormula } from "../types/ticker";
 import { isRecord } from "../utils/guards";
+import { normalizeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
 import { normalizeWatchlistOrder } from "../portfolio/watchlist-order";
 import { portfolioCashBalances, withKeptOtherCash } from "../portfolio/cash-balances";
@@ -110,18 +111,39 @@ export function collectWatchlistOrders(watchlists: readonly Watchlist[]): Array<
   });
 }
 
-/** A config payload's lists with their orders on them, as they are saved here: `kept`'s where the payload does not say. */
-export function withWatchlistOrders<T extends Record<string, unknown>>(payload: T, kept: readonly Watchlist[] = []): T {
-  const { watchlists, [WATCHLIST_ORDERS]: sent } = payload;
+/** The formula rows of each watchlist that has any (`Watchlist.formulas`), beside the lists as their orders are, and for the same reason. */
+export const WATCHLIST_FORMULAS = "watchlistFormulas";
+
+export function collectWatchlistFormulas(watchlists: readonly Watchlist[]): Array<{ id: string; formulas: Array<{ key: string } & WatchlistFormula> }> {
+  return watchlists.flatMap(({ id, formulas }) => {
+    // A row's key is a value here: as a field's name, one that reads as a secret's (PATH:NYSE/SPY:ARCA) is kept off the wire.
+    // In one order whatever the device's own: two that hold the same rows must send the same list, or each takes the other's for an edit.
+    const rows = Object.entries(normalizeWatchlistFormulas(formulas) ?? {}).map(([key, formula]) => ({ key, ...formula })).sort((left, right) => (left.key < right.key ? -1 : 1));
+    return rows.length > 0 ? [{ id, formulas: rows }] : [];
+  });
+}
+
+/** One list's formula rows as they were sent, or as they are saved here. */
+function readWatchlistFormulas(value: unknown): Watchlist["formulas"] {
+  return normalizeWatchlistFormulas(Array.isArray(value)
+    ? Object.fromEntries(value.flatMap((row) => (isRecord(row) && typeof row.key === "string" ? [[row.key, row] as const] : [])))
+    : value);
+}
+
+/** A config payload's lists with their orders and formula rows on them, as they are saved here: `kept`'s where the payload does not say. */
+export function withWatchlistRows<T extends Record<string, unknown>>(payload: T, kept: readonly Watchlist[] = []): T {
+  const { watchlists, [WATCHLIST_ORDERS]: sentOrders, [WATCHLIST_FORMULAS]: sentFormulas } = payload;
   if (!Array.isArray(watchlists)) return payload;
-  const orders = new Map((Array.isArray(sent) ? sent.filter(isRecord) : kept).map((entry) => [entry.id, normalizeWatchlistOrder(entry.order)]));
+  const orders = new Map((Array.isArray(sentOrders) ? sentOrders.filter(isRecord) : kept).map((entry) => [entry.id, normalizeWatchlistOrder(entry.order)]));
+  const rows = new Map((Array.isArray(sentFormulas) ? sentFormulas.filter(isRecord) : kept).map((entry) => [entry.id, readWatchlistFormulas(entry.formulas)]));
   return {
     ...payload,
     watchlists: watchlists.map((entry: unknown) => {
       if (!isRecord(entry)) return entry;
-      const { order: _order, ...list } = entry;
+      const { order: _order, formulas: _formulas, ...list } = entry;
       const order = orders.get(entry.id as string);
-      return order ? { ...list, order } : list;
+      const formulas = rows.get(entry.id as string);
+      return { ...list, ...(order ? { order } : {}), ...(formulas ? { formulas } : {}) };
     }),
   };
 }
@@ -142,7 +164,7 @@ export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Wa
   });
 }
 
-/** A list as it is sent; its rows' order goes beside it (`WATCHLIST_ORDERS`). */
+/** A list as it is sent; its rows' order and its formula rows go beside it (`WATCHLIST_ORDERS`, `WATCHLIST_FORMULAS`). */
 export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
   // The user's own sections: a pulled list without them would erase them on this device.
   const groups = normalizeWatchlistGroups(watchlist.groups);

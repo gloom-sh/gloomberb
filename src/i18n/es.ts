@@ -1492,6 +1492,7 @@ export const es: Record<string, string> = {
   "Open the Gloom app on your phone and approve this workspace.": "Abre la app Gloom en tu teléfono y aprueba este espacio de trabajo.",
   "Approve the code from a phone that is already signed in.": "Aprueba el código desde un teléfono que ya tenga la sesión iniciada.",
   "Layouts, watchlists and portfolios sync to your account.": "Los diseños, las listas de seguimiento y las carteras se sincronizan con tu cuenta.",
+  "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.": "El almacenamiento del navegador está lleno. Los cambios hechos aquí se perderán al cerrar o recargar esta pestaña, salvo que se sincronicen con tu cuenta.",
   "Use email instead": "Usar el correo",
   "Scan with the Gloom app to sign in": "Escanea con la app Gloom para iniciar sesión",
   "Waiting for approval...": "Esperando aprobación...",

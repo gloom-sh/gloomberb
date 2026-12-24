@@ -4,7 +4,7 @@ import { capturePointerDrag, releasePointerDrag } from "../../../../ui/pointer-d
 import { useShortcut } from "../../../../react/input";
 import { useDoubleClickActivation } from "../../../use-double-click-activation";
 import { COLUMN_DRAG_THRESHOLD_CELLS } from "../column-order";
-import { ROW_CLICK_WOBBLE_MS, rowDropBoundary, rowMove, rowSectionAt } from "../row-order";
+import { rowDropBoundary, rowMove, rowPressMoves, rowSectionAt } from "../row-order";
 import type { DataTableRowReorder } from "../types";
 
 /** How often a row held at the body's first or last line scrolls it by one, once held there for a few of these: dropped sooner, it lands on that line. */
@@ -141,8 +141,7 @@ export function useRowDrag<T>({ scrollRef, items, getItemKey, rowReorder, onActi
   const onMouseUp = useCallback((event: RowPointerEvent) => {
     const press = pressRef.current;
     if (!press) return;
-    const moved = press.farthest >= COLUMN_DRAG_THRESHOLD_CELLS
-      || (press.farthest > 0 && performance.now() - press.startedAt >= ROW_CLICK_WOBBLE_MS);
+    const moved = rowPressMoves(press.farthest, performance.now() - press.startedAt);
     if (typeof event.y === "number") press.pointerY = event.y;
     const place = moved && press.state === "dragging" ? placeOf(press) : null;
     end();

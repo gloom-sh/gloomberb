@@ -23,7 +23,9 @@ import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../.
 import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { createCommandBarCollectionWorkflowActions } from "./collection-actions";
+import { captureConfigSaves } from "../../../test-support/config-store";
 import { createTestTicker } from "../../../test-support/ticker";
+import { flushPendingPersistence } from "../../../state/persist-scheduler";
 import {
   buildAddToPortfolioWorkflow,
   buildSetPortfolioPositionWorkflow,
@@ -132,6 +134,72 @@ test("submitting the displayed layout name unchanged keeps its canonical name", 
 });
 
 describe("command-bar collection workflow actions", () => {
+  const configSaves = captureConfigSaves();
+
+  test("AW and RW put a ratio in the watchlist itself, never among the saved tickers, and AP and a team's list refuse it", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const config = createDefaultConfig(":memory:");
+      config.watchlists = [{ id: "macro", name: "Macro" }, { id: "other", name: "Other" }, { id: "team:org-1:desk", name: "Desk", teamId: "org-1" }];
+      let state = createInitialState(config);
+      const tickerRepository = new TickerRepository(persistence.tickers);
+      const deps = {
+        getState: () => state,
+        dispatch: (action: AppAction) => { state = appReducer(state, action); },
+        pluginRegistry: { events: new EventBus() } as PluginRegistry,
+        tickerRepository,
+        dataProvider: createTestDataProvider({
+          search: async (query) => ["RSP", "SPY", "AAPL"].filter((symbol) => symbol === query.toUpperCase())
+            .map((symbol) => ({ providerId: "test", symbol, name: `${symbol} Fund`, exchange: "ARCA", currency: "USD", type: "ETF" })),
+          getQuote: async (symbol) => {
+            if (symbol === "ZZZZ") throw new Error("No quote for ZZZZ");
+            return createTestQuote({ symbol, exchangeName: "ARCA", listingExchangeName: "ARCA", instrumentType: "ETF" });
+          },
+        }),
+      };
+      const notices: string[] = [];
+      const routes: CommandBarRoute[] = [];
+      const run = (commandId: "add-watchlist" | "remove-watchlist" | "add-portfolio", rawInput: string, active: string | null, explicitTargetId?: string) => executeCollectionCommandAction({
+        commandId, rawInput, explicitTargetId, activeCollectionId: active, activeTickerSymbol: null,
+        getState: deps.getState, buildWorkflowDeps: () => deps, openModeRoute: () => {}, openAddToPortfolioWorkflow: () => {}, closeAll: () => {},
+        notify: (body) => { notices.push(body); }, pushRoute: (route) => { routes.push(route); },
+      });
+      const key = "RSP:ARCA/SPY:ARCA";
+      const row = { expression: "RSP/SPY", legs: [{ symbol: "RSP", exchange: "ARCA" }, { symbol: "SPY", exchange: "ARCA" }] };
+
+      await run("add-watchlist", "rsp/spy", "macro");
+      expect(state.config.watchlists[0]).toEqual({ id: "macro", name: "Macro", formulas: { [key]: row } });
+      expect(await tickerRepository.loadAllTickers()).toEqual([]);
+      expect(state.tickers.size).toBe(0);
+      // With no list on screen it asks, offering only the lists that can take it; the choice runs the same command.
+      await run("add-watchlist", "RSP/SPY", null);
+      expect(state.config.watchlists[1]!.formulas).toEqual({ [key]: row });
+      await run("remove-watchlist", "RSP/SPY", null);
+      expect(routes.map((route) => route.kind === "picker" && [route.payload?.symbol, route.options.map(({ id }) => id)])).toEqual([["RSP/SPY", ["macro", "other"]]]);
+      await run("remove-watchlist", "RSP/SPY", null, "macro");
+      expect(state.config.watchlists[0]).toEqual({ id: "macro", name: "Macro" });
+
+      // A pasted list holds both, each kept where it belongs.
+      await run("add-watchlist", "AAPL, RSP/SPY", "macro");
+      expect(state.config.watchlists[0]!.formulas).toEqual({ [key]: row });
+      expect((await tickerRepository.loadAllTickers()).map(({ metadata }) => [metadata.ticker, metadata.watchlists])).toEqual([["AAPL", ["macro"]]]);
+
+      const before = state.config;
+      notices.length = 0;
+      await run("add-watchlist", "RSP/SPY", "team:org-1:desk");
+      await run("add-portfolio", "RSP/SPY", "main");
+      await run("add-watchlist", "RSP/ZZZZ", "other");
+      expect(notices).toEqual([
+        expect.stringContaining('"Desk" is a team watchlist'), expect.stringContaining("a portfolio cannot hold it"), expect.stringContaining("ZZZZ"),
+      ]);
+      expect(state.config).toBe(before);
+      await flushPendingPersistence();
+      expect(configSaves.at(-1)?.watchlists).toEqual(before.watchlists);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("AW and AP keep the target through listing selection and discard cancelled or invalid quotes", async () => {
     const { state, pluginRegistry, actions } = createHarness(ticker("AAPL"));
     state.config.watchlists.push({ id: "other", name: "Other" });

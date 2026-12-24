@@ -11,7 +11,7 @@ import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, listsHoldingTickers, mergeConfigPayload, valuesEqual } from "./config-merge";
-import { collectWatchlistOrders, WATCHLIST_ORDERS } from "./sanitize";
+import { collectWatchlistFormulas, collectWatchlistOrders, WATCHLIST_FORMULAS, WATCHLIST_ORDERS } from "./sanitize";
 import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
 import {
   collectLayoutPayload,
@@ -52,7 +52,7 @@ const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) =>
 );
 
 // Merged one by one: a pull of them is merged for good once it is on disk, like the plugin settings.
-const LISTS = ["watchlists", "portfolios", WATCHLIST_ORDERS];
+const LISTS = ["watchlists", "portfolios", WATCHLIST_ORDERS, WATCHLIST_FORMULAS];
 const listsOf = (payload: Record<string, unknown>) => withFieldsFrom({}, payload, LISTS.filter((key) => Array.isArray(payload[key])));
 const bringsEntry = (pulled: unknown, synced: unknown) => (
   Array.isArray(pulled) && Array.isArray(synced) && [...idsOf(pulled)].some((id) => !idsOf(synced).has(id))
@@ -83,10 +83,19 @@ export const watchlistOrdersSyncContributor: SyncContributor = {
   collect: async ({ state }) => ({ [WATCHLIST_ORDERS]: collectWatchlistOrders(state.config.watchlists) }),
 };
 
-/** A pulled config with the row orders an older build left out of it, where the snapshot still carries them. */
-function withCarriedOrders(payload: unknown, snapshot: SyncSnapshot | undefined): unknown {
-  const carried = snapshot?.contributors[watchlistOrdersSyncContributor.id]?.payload;
-  return isRecord(payload) && isRecord(carried) ? { ...withFieldsFrom({}, carried, [WATCHLIST_ORDERS]), ...payload } : payload;
+/** The lists' formula rows again, on their own, as their orders are: a ratio or a spread outlives the push of a build that knows none. */
+export const watchlistFormulasSyncContributor: SyncContributor = {
+  id: "core.watchlist-formulas",
+  schemaVersion: 1,
+  collect: async ({ state }) => ({ [WATCHLIST_FORMULAS]: collectWatchlistFormulas(state.config.watchlists) }),
+};
+
+/** A pulled config with the row orders and formula rows an older build left out of it, where the snapshot still carries them. */
+function withCarriedRows(payload: unknown, snapshot: SyncSnapshot | undefined): unknown {
+  const carried = (id: string, field: string) => withFieldsFrom({}, recordOrNull(snapshot?.contributors[id]?.payload) ?? {}, [field]);
+  return isRecord(payload)
+    ? { ...carried(watchlistOrdersSyncContributor.id, WATCHLIST_ORDERS), ...carried(watchlistFormulasSyncContributor.id, WATCHLIST_FORMULAS), ...payload }
+    : payload;
 }
 
 export const coreConfigSyncContributor: SyncContributor = {
@@ -140,7 +149,7 @@ export const coreConfigSyncContributor: SyncContributor = {
   apply: async (payload, {
     attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo, manualLotPlan,
   }) => {
-    payload = withCarriedOrders(payload, snapshot);
+    payload = withCarriedRows(payload, snapshot);
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
     const detachedPortfolios = manualLotPlan?.detachedPortfolios;
@@ -285,7 +294,7 @@ export const coreConfigSyncContributor: SyncContributor = {
         const merged = withPulledPluginConfig(syncedPayload, payload);
         if (merged !== syncedPayload || !valuesEqual(lists, withFieldsFrom({}, syncedPayload, Object.keys(lists)))) commitApplied?.({ ...merged, ...lists });
       }
-      const sent = { [WATCHLIST_ORDERS]: [], ...listsOf(payload) };
+      const sent = { [WATCHLIST_ORDERS]: [], [WATCHLIST_FORMULAS]: [], ...listsOf(payload) };
       if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(sent, listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();
     }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);

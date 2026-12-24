@@ -5,6 +5,7 @@ import type {
   QuoteBatchOptions,
   QuoteBatchResult,
   QuoteSubscriptionTarget,
+  TickerFinancialsBatchOptions,
   TickerFinancialsBatchResult,
 } from "../../types/data-provider";
 import type { Quote, TickerFinancials } from "../../types/financials";
@@ -159,7 +160,7 @@ export class ProviderRouterBatchRoutes {
 
   async getTickerFinancialsBatch(
     targets: CachedFinancialsTarget[],
-    options: { forceRefresh?: boolean } = {},
+    options: Omit<TickerFinancialsBatchOptions, "datesChangeBasis"> = {},
   ): Promise<TickerFinancialsBatchResult[]> {
     const forceRefresh = options.forceRefresh === true;
     const results = new Array<TickerFinancialsBatchResult | null>(targets.length).fill(null);
@@ -187,7 +188,7 @@ export class ProviderRouterBatchRoutes {
     const providerMisses = misses.filter(({ target }) => target.statementHistory !== "extended" && !this.deps.hasCachedTargetBrokerContext(target));
     if (batchProvider && providerMisses.length > 0) {
       const { buckets: providerIndexes, uniqueTargets } = this.groupBatchMisses(providerMisses);
-      const batchResults = await batchProvider.getTickerFinancialsBatch!(uniqueTargets, options).catch(logFailure("sources.provider-router.batches", "Loading batch financials failed", []));
+      const batchResults = await batchProvider.getTickerFinancialsBatch!(uniqueTargets, { forceRefresh: options.forceRefresh }).catch(logFailure("sources.provider-router.batches", "Loading batch financials failed", []));
       for (const item of batchResults) {
         if (!item.financials) continue;
         if (!item.target.instrument && !providerFinancialsMatchTarget(item.financials, item.target.symbol, item.target.exchange)) continue;
@@ -208,6 +209,11 @@ export class ProviderRouterBatchRoutes {
       }
     }
 
+    if (options.deferFollowUps) {
+      for (const { index, target } of misses) {
+        results[index] ??= { target, financials: batchFallbacks[index] ?? null, followUp: forceRefresh ? "refresh" : "default" };
+      }
+    }
     await Promise.all(misses.map(async ({ index, target }) => {
       if (results[index]) return;
       try {

@@ -1,4 +1,5 @@
 import { portfolioCashBalances, withPortfolioCashBalances } from "../portfolio/cash-balances";
+import { watchlistFormulas } from "../portfolio/watchlist-formulas";
 import { watchlistGroups } from "../portfolio/watchlist-groups";
 import { createDefaultConfig } from "../types/config";
 import type { Portfolio, Watchlist } from "../types/ticker";
@@ -46,32 +47,36 @@ function mergeOrder(ours: string[] | undefined, theirs: string[] | undefined, be
   return [...theirs.filter((key) => ours.includes(key) || !before.includes(key)), ...joined];
 }
 
-/** Whether an entry is as it was at the last sync, but for a watchlist's rows that joined or left its order. */
+/** Whether an entry is as it was at the last sync, but for a watchlist's rows that joined or left its order, or formula rows that left it. */
 function unchangedSince(entry: Entry, before: Entry): boolean {
-  const [{ order, ...fields }, { order: orderBefore, ...fieldsBefore }] = [intent(entry), intent(before)];
-  return same(fields, fieldsBefore) && (!order || (orderBefore !== undefined && !rearranged(order, orderBefore)));
+  const [{ order, formulas, ...fields }, { order: orderBefore, formulas: formulasBefore, ...fieldsBefore }] = [intent(entry), intent(before)];
+  return same(fields, fieldsBefore) && (!order || (orderBefore !== undefined && !rearranged(order, orderBefore)))
+    && Object.keys(formulas ?? {}).every((key) => formulasBefore?.[key] !== undefined);
 }
 
-/** An entry as the parts that change one by one: each field, each currency's cash, each symbol's target and group. */
+/** An entry as the parts that change one by one: each field, each currency's cash, each symbol's target and group, each formula row. */
 function partsOf(entry: Entry | undefined): Map<string, unknown> {
-  const { cash: _cash, otherCash: _otherCash, targetWeights, groups: _groups, ...fields } = entry ?? {} as Entry;
+  const { cash: _cash, otherCash: _otherCash, targetWeights, groups: _groups, formulas: _formulas, ...fields } = entry ?? {} as Entry;
   return new Map<string, unknown>([
     ...Object.entries(fields).filter(([, value]) => value !== undefined).map(([key, value]) => [`field ${key}`, value] as const),
     ...portfolioCashBalances(entry).map(({ currency, amount }) => [`cash ${currency}`, amount] as const),
     ...Object.entries(targetWeights ?? {}).map(([symbol, weight]) => [`target ${symbol}`, weight] as const),
     ...watchlistGroups(entry as Watchlist).flatMap(({ name, symbols }) => symbols.map((symbol) => [`group ${symbol}`, name] as const)),
+    ...Object.entries(watchlistFormulas(entry as Watchlist)).map(([key, formula]) => [`formula ${key}`, formula] as const),
   ]);
 }
 
 function entryOf(parts: ReadonlyMap<string, unknown>): Entry {
   const kind = (prefix: string) => [...parts].flatMap(([key, value]) => (key.startsWith(`${prefix} `) ? [[key.slice(prefix.length + 1), value] as const] : []));
   const targets = kind("target");
+  const formulas = kind("formula");
   const groups = new Map<string, string[]>();
   for (const [symbol, name] of kind("group")) groups.set(name as string, [...groups.get(name as string) ?? [], symbol]);
   return {
     ...withPortfolioCashBalances(Object.fromEntries(kind("field")), kind("cash").map(([currency, amount]) => ({ currency, amount: amount as number }))),
     ...(targets.length > 0 ? { targetWeights: Object.fromEntries(targets) as Record<string, number> } : {}),
     ...(groups.size > 0 ? { groups: [...groups].map(([name, symbols]) => ({ name, symbols })) } : {}),
+    ...(formulas.length > 0 ? { formulas: Object.fromEntries(formulas) as Watchlist["formulas"] } : {}),
   } as Entry;
 }
 

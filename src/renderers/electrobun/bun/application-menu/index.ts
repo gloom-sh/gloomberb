@@ -4,7 +4,8 @@ import type { KeybindingsConfig } from "../../../../types/config";
 import { menuAcceleratorFor } from "../../../../app/keybindings/labels";
 import { resolveKeybindings, type ResolvedKeybindings } from "../../../../app/keybindings/resolve";
 
-export const ELECTROBUN_APPLICATION_MENU_ACTION = "gloom.application-menu.select";
+/** An item's action is this and its command, which `applicationMenuCommand` reads back from a click. */
+export const APPLICATION_MENU_ACTION_PREFIX = "gloom.application-menu.select:";
 const GITHUB_ISSUE_URL = "https://github.com/gloom-sh/gloomberb/issues/new/choose";
 
 export type ElectrobunApplicationMenuCommand =
@@ -12,6 +13,11 @@ export type ElectrobunApplicationMenuCommand =
   | { type: "open-devtools" }
   | { type: "new-window" };
 
+/**
+ * The command travels in the action itself. Electrobun offers a `data` field
+ * for it, but forgets an item's data at its first click, and the menu bar's
+ * items stay: each would run once and then do nothing until a restart.
+ */
 function commandItem(
   label: string,
   command: ElectrobunApplicationMenuCommand,
@@ -19,8 +25,7 @@ function commandItem(
 ): ApplicationMenuItemConfig {
   return {
     label,
-    action: ELECTROBUN_APPLICATION_MENU_ACTION,
-    data: command,
+    action: APPLICATION_MENU_ACTION_PREFIX + encodeURIComponent(JSON.stringify(command)),
     ...(options.accelerator ? { accelerator: options.accelerator } : {}),
   };
 }

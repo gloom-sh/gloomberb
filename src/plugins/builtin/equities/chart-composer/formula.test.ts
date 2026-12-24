@@ -5,10 +5,58 @@ import { getSelectedPairStudies } from "./studies";
 import { buildSeriesCatalogSuggestions } from "./series-catalog";
 import { seriesCatalogEntry } from "../../../../series/registry";
 import { FUTURES_SERIES } from "../../commodities/futures/series";
+import { chartFormulaText, formulaChartSpec, formulaKey, matchingFormulas, readFormula } from "../../../../portfolio/formula-rows/spec";
+import type { WatchlistFormula } from "../../../../types/ticker";
 
 const legs = (expression: string) => parseFormulaExpression(expression)?.legs
   .map(({ text, weight, perBarrel }) => ({ text, weight, perBarrel }));
 const factors = (expression: string) => parseFormulaExpression(expression)?.factors.map(({ text, power }) => ({ text, power }));
+
+describe("formulas a watchlist holds as rows", () => {
+  const read = (text: string) => {
+    const reading = readFormula(text);
+    return reading?.kind === "formula" ? [reading.formula.expression, ...reading.formula.legs] : reading && reading.message;
+  };
+  const row = (text: string, exchange = ""): WatchlistFormula => {
+    const reading = readFormula(text);
+    if (reading?.kind !== "formula") throw new Error(`${text} is no formula`);
+    return { expression: reading.formula.expression, legs: reading.formula.legs.map((symbol) => ({ symbol, exchange })) };
+  };
+
+  test("a formula of listings is read, and a symbol, a pair or a company's name with a dash or a slash is not", () => {
+    expect(read("rsp / spy")).toEqual(["RSP/SPY", "RSP", "SPY"]);
+    expect(read("cl=f - bz=f")).toEqual(["CL=F - BZ=F", "CL=F", "BZ=F"]);
+    expect(read("BTC-USD/ETH-USD")).toEqual(["BTC-USD/ETH-USD", "BTC-USD", "ETH-USD"]);
+    expect(read("(2*42*RB=F + 42*HO=F - 3*CL=F)/3")).toEqual(["(2*42*RB=F + 42*HO=F - 3*CL=F)/3", "RB=F", "HO=F", "CL=F"]);
+    for (const text of ["BTC-USD", "BRK-B", "BRK/B", "EUR/USD", "BTC/USD", "N/A", "Coca-Cola", "Alphabet Inc - Class A", "RSP/SPY, QQQ"]) {
+      expect([text, read(text)]).toEqual([text, null]);
+    }
+    // The chart's own words for what it cannot draw, and a formula it draws from something no quote is of.
+    expect(read("SPY*QQQ")).toContain("multiplies two series");
+    expect(read("SPY/FRED:GDP")).toContain("FRED:GDP is not a listing's price");
+    // One listing may be written so: it is asked for before the ratio.
+    expect(readFormula("BAC/PL")).toMatchObject({ formula: { listingFirst: true } });
+  });
+
+  test("a row's key is the same however it was typed, and its chart keeps each listing's venue", () => {
+    expect(formulaKey(row("RSP/SPY", "ARCA"))).toBe("RSP:ARCA/SPY:ARCA");
+    expect(formulaKey(row("rsp / spy", "ARCA"))).toBe("RSP:ARCA/SPY:ARCA");
+    expect(formulaKey(row("CL=F - BZ=F", "NYM"))).toBe("CL=F:NYM - BZ=F:NYM");
+    const spec = formulaChartSpec(row("RSP/SPY", "ARCA"))!;
+    expect(spec.series.map(({ source }) => source.kind === "security" && source.instrument)).toEqual([
+      { symbol: "RSP", exchange: "ARCA" }, { symbol: "SPY", exchange: "ARCA" },
+    ]);
+    expect(chartFormulaText(spec)).toBe("RSP/SPY");
+    expect(chartFormulaText(buildCustomChartPreset("(2*42*RB=F + 42*HO=F - 3*CL=F)/3"))).toBeNull();
+    // Saved by a newer version in words this one cannot read: no chart, and no crash.
+    expect(formulaChartSpec({ expression: "ZSCORE(RSP, SPY)", legs: row("RSP/SPY").legs })).toBeNull();
+
+    const rows = Object.fromEntries([row("RSP/SPY", "ARCA"), row("SPY/RSP", "ARCA"), row("RSP - SPY", "ARCA")].map((entry) => [formulaKey(entry), entry]));
+    expect(matchingFormulas(rows, "rsp/spy")).toEqual(["RSP:ARCA/SPY:ARCA"]);
+    expect(matchingFormulas(rows, "RSP:ARCA - SPY")).toEqual(["RSP:ARCA - SPY:ARCA"]);
+    expect(matchingFormulas(rows, "RSP:LSE/SPY")).toEqual([]);
+  });
+});
 
 describe("series formulas", () => {
   test("a number multiplies the series beside it on either side, before the terms add up", () => {

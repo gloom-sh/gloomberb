@@ -9,6 +9,7 @@ import {
   EmptyState,
   QueryBar,
   usePaneFooter,
+  usePaneMenuItems,
   usePaneNoticeFooter,
   type PaneFooterPressEvent,
 } from "../../../../components";
@@ -159,6 +160,7 @@ import {
   type RuntimeChartViewportState,
 } from "./viewport-key";
 import { intradaySessionTimeZone } from "./session-history";
+import { chartFormulaText } from "../../../../portfolio/formula-rows/spec";
 import { ChartSeriesQuickAdd } from "./quick-add";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
@@ -614,7 +616,11 @@ function ChartComposerSurface({
       : viewport,
     [openingStart, viewport],
   );
-  const { notify } = usePluginAppActions();
+  const { notify, openCommandBar } = usePluginAppActions();
+  const formulaText = useMemo(() => chartFormulaText(spec), [spec]);
+  usePaneMenuItems("chart-composer:watchlist", () => (
+    formulaText ? [{ id: "add-watchlist", label: t("Add to Watchlist..."), onSelect: () => openCommandBar(`AW ${formulaText}`) }] : null
+  ), [formulaText, language, openCommandBar]);
   const { runtime } = usePluginRenderContext();
   const [levelStore, setLevelStore] = usePluginConfigState<unknown>(PRICE_LEVELS_KEY, null);
   const alertsJson = useAppSelector((state) => state.config.pluginConfig[PRICE_ALERTS_STORE.pluginId]?.[PRICE_ALERTS_STORE.key]);

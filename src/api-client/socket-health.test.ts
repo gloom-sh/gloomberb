@@ -192,6 +192,20 @@ describe("CloudApiSocket queued quote subscriptions", () => {
     }
   });
 
+  test("a server restart is followed by a reconnect at once, once; a server that keeps refusing is not", () => {
+    const { socket, sockets, first } = queueSecondSubscription();
+    try {
+      first.closeWith({ code: 1012, reason: "Server restarting" });
+      jest.advanceTimersByTime(150);
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.closeWith({ code: 1012, reason: "Server restarting" });
+      jest.advanceTimersByTime(150);
+      expect(sockets).toHaveLength(2);
+    } finally {
+      socket.dispose();
+    }
+  });
+
   test("a flush after close is safe without the WebSocket global and reconnect replays both subscriptions", () => {
     const { socket, sockets, first } = queueSecondSubscription();
     try {
