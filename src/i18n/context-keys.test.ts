@@ -395,3 +395,13 @@ test("the notice a report prints over fallback stories stays English", () => {
   expect(newsFallbackNotice("GC=F", "cocoa")).toBe("No stories are filed under GC=F; these mention cocoa.");
   expect(tf(NEWS_FALLBACK_NOTICE, { ticker: "GC=F", searchedFor: "cocoa" })).toBe("GC=F 暂无相关新闻；以下为提及 cocoa 的报道。");
 });
+
+test("the full browser storage notice is translated in every language", async () => {
+  const notice = "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.";
+  // The English sentence is the lookup key: rewording it at the call would silently fall back to English.
+  expect(await Bun.file(new URL("../sync/react.ts", import.meta.url)).text()).toContain(`t("${notice}")`);
+  for (const language of ["es", "ja", "ko", "zh-CN", "zh-TW"] as const) {
+    setLanguage(language);
+    expect(t(notice)).not.toBe(notice);
+  }
+});

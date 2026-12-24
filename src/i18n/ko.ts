@@ -1480,6 +1480,7 @@ export const ko: Record<string, string> = {
   "Open the Gloom app on your phone and approve this workspace.": "휴대폰에서 Gloom 앱을 열고 이 워크스페이스를 승인하세요.",
   "Approve the code from a phone that is already signed in.": "이미 로그인한 휴대폰에서 코드를 승인하세요.",
   "Layouts, watchlists and portfolios sync to your account.": "레이아웃, 관심 목록, 포트폴리오가 계정에 동기화됩니다.",
+  "Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account.": "브라우저 저장 공간이 가득 찼습니다. 여기에서 변경한 내용은 계정에 동기화되지 않으면 이 탭을 닫거나 새로고침할 때 사라집니다.",
   "Use email instead": "이메일 사용",
   "Scan with the Gloom app to sign in": "Gloom 앱으로 스캔하여 로그인",
   "Waiting for approval...": "승인을 기다리는 중...",
