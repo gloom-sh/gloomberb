@@ -9,6 +9,7 @@ import { colors } from "../../../../theme/colors";
 import { truncateWithEllipsis } from "../../../../utils/text-wrap";
 import { t } from "../../../../i18n";
 import { MIN_ACCOUNT_PASSWORD_LENGTH } from "../../../../account/auth-model";
+import { accountFailureText } from "../../../../account/failure-text";
 import { ClippedText } from "../../../../components/ui/display";
 
 type PasswordDialogField = "current" | "new" | "confirm";
@@ -36,7 +37,7 @@ export function DeleteAccountPasswordDialog({
       await onDelete(password);
       dismiss();
     } catch (errorValue) {
-      setError(errorValue instanceof Error ? errorValue.message : t("Failed to delete account."));
+      setError(accountFailureText(errorValue, t("Failed to delete account.")));
     } finally {
       setSubmitting(false);
     }
@@ -118,7 +119,7 @@ export function PasswordChangeDialog({
       await onChangePassword(currentPassword, newPassword);
       dismiss();
     } catch (errorValue) {
-      setError(errorValue instanceof Error ? errorValue.message : t("Failed to change password."));
+      setError(accountFailureText(errorValue, t("Failed to change password.")));
     } finally {
       setSubmitting(false);
     }

@@ -3,6 +3,7 @@ import { apiClient } from "../../../api-client";
 import { chatController } from "./chat/controller";
 import { requestAuthDialog } from "../../../account/auth-dialog";
 import { requestDeviceSignInDialog } from "../../../account/device-signin-dialog";
+import { accountFailureText } from "../../../account/failure-text";
 
 export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
@@ -71,7 +72,11 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       return !apiClient.isSignedIn() || !user || user.emailVerified;
     },
     execute: async () => {
-      await apiClient.sendVerification();
+      try {
+        await apiClient.sendVerification();
+      } catch (error) {
+        throw new Error(accountFailureText(error, "Couldn't send the email. Try again."), { cause: error });
+      }
       ctx.notify({ body: "Verification email sent.", type: "success" });
     },
   });

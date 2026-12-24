@@ -6,7 +6,6 @@ import {
   type HeardFromAnswer,
   heardFromAsksForNote,
 } from "../api-client/heard-from";
-import { useKeybindings } from "../app/keybindings";
 import {
   OnboardingActions,
   OnboardingButton,
@@ -14,15 +13,12 @@ import {
   OnboardingModal,
   OnboardingTitle,
 } from "../components/onboarding/onboarding-frame";
-import { keyReachesPastOnboardingModal } from "../components/onboarding/onboarding-keyboard";
-import { setupCardOpen, subscribeSetupCards } from "../components/onboarding/setup-cards";
+import { useQuestionCardKeyboard } from "../components/onboarding/onboarding-keyboard";
+import { useSetupCardMustWait } from "../components/onboarding/setup-cards";
 import { TextField } from "../components/ui/fields";
 import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
-import { useShortcut } from "../react/input";
 import { Box, useUiCapabilities, type InputRenderable } from "../ui";
-import { useDialogState } from "../ui/dialog";
-import { useOptionalAppSelector } from "../state/app/context";
 import { isPlainKey } from "../utils/keyboard";
 import {
   type HeardFromChoice,
@@ -61,7 +57,6 @@ function HeardFromCard({ onShown, onPicked, onDone }: {
 }) {
   useAppLanguage();
   const desktop = useUiCapabilities().nativePaneChrome === true;
-  const keybindings = useKeybindings();
   const [cursor, setCursor] = useState(0);
   const [noteOpen, setNoteOpen] = useState(false);
   const [kept, setKept] = useState<HeardFromAnswer | null>(null);
@@ -132,28 +127,19 @@ function HeardFromCard({ onShown, onPicked, onDone }: {
     return () => clearTimeout(timer);
   }, [fieldOpen]);
 
-  useShortcut((event) => {
-    const handled = ((): boolean => {
-      if (fieldOpen) {
-        if (isPlainKey(event, "enter", "return")) { sendNote(); return true; }
-        if (isPlainKey(event, "escape")) { back(); return true; }
-        return false;
-      }
-      const last = HEARD_FROM_ANSWERS.length - 1;
-      if (isPlainKey(event, "down")) { moveCursor(Math.min(last, cursorRef.current + 1)); return true; }
-      if (isPlainKey(event, "up")) { moveCursor(Math.max(0, cursorRef.current - 1)); return true; }
-      if (isPlainKey(event, "enter", "return")) { choose(cursorRef.current); return true; }
-      if (isPlainKey(event, "escape")) { done(null); return true; }
+  useQuestionCardKeyboard((event) => {
+    if (fieldOpen) {
+      if (isPlainKey(event, "enter", "return")) { sendNote(); return true; }
+      if (isPlainKey(event, "escape")) { back(); return true; }
       return false;
-    })();
-    if (handled) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
     }
-    if (keyReachesPastOnboardingModal(event, keybindings)) return;
-    event.stopPropagation();
-  }, { phase: "before", allowEditable: true, scope: "heard-from" });
+    const last = HEARD_FROM_ANSWERS.length - 1;
+    if (isPlainKey(event, "down")) { moveCursor(Math.min(last, cursorRef.current + 1)); return true; }
+    if (isPlainKey(event, "up")) { moveCursor(Math.max(0, cursorRef.current - 1)); return true; }
+    if (isPlainKey(event, "enter", "return")) { choose(cursorRef.current); return true; }
+    if (isPlainKey(event, "escape")) { done(null); return true; }
+    return false;
+  }, "heard-from", noteRef);
 
   const items = HEARD_FROM_ANSWERS.map((answer) => ({ id: answer, label: choiceLabel(answer) }));
   const selectedIndex = kept ? HEARD_FROM_ANSWERS.indexOf(kept) : noteOpen ? OTHER_INDEX : cursor;
@@ -215,9 +201,7 @@ function currentAccountId(): string | null {
  * card ("Which companies do you follow?" goes first) and no open command bar, whose typing the card would take.
  */
 export function HeardFromQuestionHost() {
-  const dialogOpen = useDialogState((state) => state.isOpen);
-  const commandBarOpen = useOptionalAppSelector((state) => state.commandBarOpen, false);
-  const cardOpen = useSyncExternalStore(subscribeSetupCards, setupCardOpen, setupCardOpen);
+  const blocked = useSetupCardMustWait();
   const due = useSyncExternalStore(subscribeHeardFromDue, heardFromDueAccount, heardFromDueAccount);
   const account = useSyncExternalStore(
     (onChange) => apiClient.subscribeCurrentUser(onChange),
@@ -225,7 +209,6 @@ export function HeardFromQuestionHost() {
     currentAccountId,
   );
   if (!account) return null;
-  const blocked = dialogOpen || cardOpen || commandBarOpen;
   return <AccountQuestion key={account} account={account} due={due} blocked={blocked} />;
 }
 

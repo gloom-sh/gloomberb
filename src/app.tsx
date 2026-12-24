@@ -24,6 +24,7 @@ import { OnboardingWizard } from "./components/onboarding/onboarding-wizard";
 import { getOnboardingProgress } from "./components/onboarding/wizard-model";
 import { HeardFromQuestionHost } from "./account/heard-from-question";
 import { useRunSetupAgain } from "./components/onboarding/run-setup-again";
+import { useSetupCardOpen } from "./components/onboarding/setup-cards";
 import { CompanyPickerHost } from "./plugins/builtin/cloud/company-picker";
 import { TerminalRelayHost } from "./plugins/builtin/cloud/terminal-relay/host";
 import { SignInGate } from "./components/sign-in-gate";
@@ -240,7 +241,8 @@ function AppInner({
   // Not while setup is already showing.
   const runSetupAgain = useRunSetupAgain(onboardingActive ? undefined : onRunSetupAgain);
   // A setup card holds the keyboard over the whole window.
-  const setupCardShown = onboardingActive && getOnboardingProgress(config).stage !== "research";
+  const questionCardShown = useSetupCardOpen();
+  const setupCardShown = questionCardShown || (onboardingActive && getOnboardingProgress(config).stage !== "research");
   const detachedPaneId = isDetachedWindow ? desktopWindowBridge.paneId ?? null : null;
   const focusDetachedPane = useMemo(() => {
     const focus = desktopWindowBridge?.kind === "main" ? desktopWindowBridge.focusDetachedPane : undefined;

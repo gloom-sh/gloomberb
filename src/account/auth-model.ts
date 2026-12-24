@@ -7,6 +7,7 @@ import { apiClient, type AuthUser } from "../api-client";
 import { identifyResearchUser } from "../api-client/research-activity";
 import { t } from "../i18n";
 import { wasUnanswered } from "../utils/network-failure";
+import { accountFailureText } from "./failure-text";
 import { accountSession as chatController } from "./session";
 
 /** `signup` is the one email form that serves new and returning accounts (a duplicate email falls through to login). */
@@ -101,10 +102,8 @@ export function forgotPasswordPlacement({ mode, roomy, reviewingPlan }: {
  * so it routes the user into the login form instead.
  */
 export function classifyAccountError(error: unknown, mode: AccountMode): AccountSubmitError {
-  // Asked before the words are read: they are the connection's, for a log and not for a person.
-  if (wasUnanswered(error)) {
-    return { message: t("Gloom did not answer. Check your connection and try again."), kind: "retry" };
-  }
+  // Asked before the words are read: they are the connection's.
+  if (wasUnanswered(error)) return { message: accountFailureText(error, ""), kind: "retry" };
   const message = errorMessage(error);
 
   if (mode === "signup" && /already/i.test(message) && /(user|email|account)/i.test(message)) {

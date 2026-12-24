@@ -9,12 +9,19 @@ import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
 import { OnboardingWizard } from "../components/onboarding/onboarding-wizard";
+import { deleteAccountConfirmingSession } from "../plugins/builtin/cloud/account-management/delete-account";
+import { registerCloudAuthCommands } from "../plugins/builtin/cloud/auth-commands";
+import { CompanyPickerHost } from "../plugins/builtin/cloud/company-picker";
 import { getSharedRegistry, PluginRegistry, setSharedRegistryForTests } from "../plugins/registry";
+import { useShortcut } from "../react/input";
 import { createOpenTuiTestHarness, settleFrame, TestDialogProvider } from "../renderers/opentui/test-utils";
 import { type AppAction, AppContext, appReducer, createInitialState } from "../state/app/context";
 import { SignInGate } from "../components/sign-in-gate";
 import { flushUsageCounts, installUsageCounter, runAutomated, usageCountsEnabled } from "../telemetry/usage-counts";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
+import type { CommandDef, GloomPluginContext } from "../types/plugin";
+import { Text } from "../ui";
+import { useDialog } from "../ui/dialog";
 import { createDefaultConfig } from "../types/config";
 import { VERSION } from "../version";
 import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
@@ -31,6 +38,12 @@ import {
 } from "./auth-model";
 import { useEmailAuthAttempt } from "./email-auth-attempt";
 import { setCloudApiFetchTransport } from "../api-client/request";
+
+/** Past the minute after which a confirmation link that went out in another test can be asked for again. */
+function pastResendCooldown() {
+  const now = Date.now;
+  return spyOn(Date, "now").mockImplementation(() => now() + 120_000);
+}
 
 describe("deriveUsernameFromEmail", () => {
   test("builds a server-legal username from the email local part", () => {
@@ -469,6 +482,102 @@ describe("the signup question after account dialogs", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  test("a sign-up's dialog and the two questions after it come one at a time, each with its own keys", async () => {
+    const config = createDefaultConfig("");
+    config.onboardingComplete = true;
+    let state = createInitialState(config);
+    const listeners = new Set<() => void>();
+    const store = {
+      getState: () => state,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      dispatch: (action: AppAction) => { state = appReducer(state, action); for (const listener of listeners) listener(); },
+    };
+    const later = pastResendCooldown();
+    const fresh = { ...unverified, createdAt: new Date().toISOString() };
+    const signup = spyOn(apiClient, "signUp").mockImplementation(async () => {
+      apiClient.setSessionToken("fixture-a");
+      apiClient.restoreCachedUser(fresh);
+      return fresh;
+    });
+    const getSession = spyOn(apiClient, "getSession").mockImplementation(async () => fresh);
+    const send = spyOn(apiClient, "sendVerification").mockRejectedValue(new Error("Not now"));
+    const read = spyOn(apiClient, "getHeardFrom").mockResolvedValue({ ask: true, settled: false });
+    const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+    const session = installAccountSession();
+    const registryBefore = getSharedRegistry();
+    let behind = 0;
+    let openAnother = () => {};
+    function Behind() {
+      const dialog = useDialog();
+      openAnother = () => { void dialog.alert({ content: () => createElement(Text, null, "Another dialog") }); };
+      useShortcut((event) => { if (event.name === "escape") behind += 1; }, { allowEditable: true });
+      return null;
+    }
+    const { setup, root } = await tui.createRoot({ width: 110, height: 40 });
+    const press = (name: string) => tui.emitKeypress({ name, ...name === "space" ? { sequence: " " } : {} }, { trackPropagation: true });
+    try {
+      await act(async () => {
+        root.render(createElement(AppContext.Provider, { value: store }, createElement(TestDialogProvider, null,
+          createElement(Behind), createElement(AuthDialogHost),
+          createElement(CompanyPickerHost, { pluginRegistry: new PluginRegistry() }), createElement(HeardFromQuestionHost))));
+      });
+      await act(async () => { requestAuthDialog({ mode: "signup", placement: "command-bar" }); });
+      await tui.waitForFrameToContain("Create Account");
+      await act(async () => { await setup.mockInput.typeText(fresh.email); });
+      await tui.emitKeypress({ name: "tab" });
+      await act(async () => { await setup.mockInput.typeText("fixture-password"); });
+      await tui.clickFrameText("Create Account");
+      // The dialog's own step first, with its keys.
+      expect(await tui.waitForFrameToContain(`Confirm ${fresh.email}`)).not.toContain("Which companies");
+      await tui.renderFrames();
+      expect(tui.frame()).not.toContain("Which companies");
+      const sent = send.mock.calls.length;
+      await act(async () => { openAnother(); });
+      await tui.waitForFrameToContain("Another dialog");
+      await press("r");
+      expect(send).toHaveBeenCalledTimes(sent);
+      await press("escape");
+      expect(isAuthDialogOpen()).toBe(true);
+      await press("r");
+      expect(send).toHaveBeenCalledTimes(sent + 1);
+      await press("c");
+      expect(isAuthDialogOpen()).toBe(false);
+      expect(await tui.waitForFrameToContain("Which companies do you follow?")).not.toContain("Where did you hear");
+
+      // A dialog opened over the question, or the command bar, has the keys until it closes.
+      await act(async () => { requestEmailConfirmation(); });
+      await tui.waitForFrameToContain(`Confirm ${fresh.email}`);
+      await press("c");
+      expect(isAuthDialogOpen()).toBe(false);
+      behind = 0;
+      await act(async () => { store.dispatch({ type: "SET_COMMAND_BAR", open: true }); });
+      await press("escape");
+      expect(behind).toBe(1);
+      // The bar had the keyboard: the card's search takes it back.
+      await act(async () => {
+        setup.renderer.currentFocusedRenderable?.blur();
+        store.dispatch({ type: "SET_COMMAND_BAR", open: false });
+      });
+      for (let wait = 0; wait < 40 && !setup.renderer.currentFocusedRenderable; wait += 1) await settleFrame(setup);
+      await act(async () => { await setup.mockInput.typeText("zq"); });
+      await tui.waitForFrameToContain("zq");
+      await press("escape");
+      expect(behind).toBe(1);
+
+      for (const key of ["right", "space", "right", "space"]) await press(key);
+      await tui.waitForFrameToContain("Follow 2 companies");
+      await press("enter");
+      expect(await tui.waitForFrameToContain("Where did you hear")).not.toContain("Which companies");
+    } finally {
+      await tui.destroy();
+      takeHeardFromDue(fresh.id);
+      apiClient.setSessionToken(null);
+      session.restore();
+      setSharedRegistryForTests(registryBefore);
+      for (const spy of [shown, read, send, getSession, signup, later]) spy.mockRestore();
+    }
+  });
+
   test("a standalone confirmation makes the verified account due only after the dialog", async () => {
     const pending = { ...verified, emailVerified: false };
     const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(pending);
@@ -617,7 +726,7 @@ describe("an account request nobody answered", () => {
     const sent: string[] = [];
     setCloudApiFetchTransport(async (url) => {
       const path = new URL(url).pathname;
-      if (!path.includes("/auth/sign-")) return json(404, { message: "Not here" });
+      if (!/\/auth\/(sign-|send-verification)|\/account$/.test(path)) return json(404, { message: "Not here" });
       sent.push(path.split("/").slice(-2).join("/"));
       const result = answer(path);
       if (result instanceof Error) throw result;
@@ -654,6 +763,53 @@ describe("an account request nobody answered", () => {
       expect(await tui.waitForFrameToContain(NO_ANSWER)).not.toContain("incorrect");
     } finally {
       setCloudApiFetchTransport(null);
+      await tui.destroy();
+    }
+  });
+
+  test("is said the same way for the confirmation link, wherever it is asked for, and for the account itself", async () => {
+    let answer: () => Response | Error = dropped;
+    const sent = serve(() => answer());
+    const user = { id: "no-answer", email: "fixture@example.invalid", emailVerified: false, username: "fixture" } as AuthUser;
+    apiClient.setSessionToken("fixture-session");
+    apiClient.restoreCachedUser(user);
+    const getSession = spyOn(apiClient, "getSession").mockResolvedValue(user);
+    const later = pastResendCooldown();
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => { expect(requestEmailConfirmation()).toBe(true); });
+      expect(await tui.waitForFrameToContain(NO_ANSWER)).not.toContain("socket");
+      expect(sent).toEqual(["auth/send-verification"]);
+      answer = () => json(429, { message: "Too many emails. Try again in an hour." });
+      await tui.emitKeypress({ name: "r" });
+      expect(await tui.waitForFrameToContain("Too many emails.")).not.toContain(NO_ANSWER);
+      expect(sent).toHaveLength(2);
+
+      const commands: CommandDef[] = [];
+      registerCloudAuthCommands({ registerCommand: (command: CommandDef) => { commands.push(command); } } as unknown as GloomPluginContext);
+      const resend = async () => { await commands.find((command) => command.id === "auth-resend-verification")!.execute(); };
+      await expect(resend()).rejects.toThrow("Too many emails.");
+      answer = dropped;
+      await expect(resend()).rejects.toThrow(NO_ANSWER);
+
+      const said: Array<string | undefined> = [];
+      const remove = () => deleteAccountConfirmingSession({
+        remove: (password) => apiClient.deleteAccount(password),
+        askPassword: () => {},
+        deleted: async () => {},
+        setBusy: () => {},
+        setMessage: (message) => { if (message?.tone === "error") said.push(message.text); },
+      });
+      await remove();
+      answer = () => json(409, { message: "Cancel your plan first." });
+      await remove();
+      expect(said).toEqual([expect.stringContaining(NO_ANSWER), "Cancel your plan first."]);
+    } finally {
+      later.mockRestore();
+      getSession.mockRestore();
+      setCloudApiFetchTransport(null);
+      apiClient.setSessionToken(null);
       await tui.destroy();
     }
   });
