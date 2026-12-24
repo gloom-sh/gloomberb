@@ -209,6 +209,9 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const nextAdoption = manualLotPlan ? buildManualLotAdoptionCheckpoint(manualLotPlan, nextTickers) : null;
     let batch: string | undefined;
     let committedMemo: Record<string, unknown> | undefined;
+    // The rows a stopped pull reached are part of the memo written next: nothing reads their record after it.
+    const stopped = recordOrNull(recordOrNull(rawMemo)?.pendingAdoption)?.batch;
+    const discardStopped = () => { if (typeof stopped === "string") manualLotPlan?.progress?.discard?.(stopped); };
     if (memo) {
       const nextMemo = serializeCollectionsMemo(
         priorNativeLots,
@@ -228,6 +231,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
           batch = crypto.randomUUID();
           memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, changed, batch));
           if (!isCurrent()) return;
+          discardStopped();
           if (manualLotPlan.progress) await manualLotPlan.progress.save(batch, 0);
           while (hasPendingTickerWrites(tickerRepository)) await settleTickerWrites(tickerRepository);
           committedMemo = nextMemo;
@@ -237,6 +241,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }
     }
     if (!isCurrent()) return;
+    discardStopped();
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
     let saved = 0;
@@ -257,8 +262,6 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         memo?.set(committedMemo);
         if (batch) manualLotPlan?.progress?.discard?.(batch);
       }
-      const previous = recordOrNull(recordOrNull(rawMemo)?.pendingAdoption);
-      if (typeof previous?.batch === "string" && isCurrent()) manualLotPlan?.progress?.discard?.(previous.batch);
     } catch (error) {
       // Keep acknowledged rows and any intervening edits. Leaving unsaved rows in
       // the view would let a retry skip their writes and confirm a false baseline.

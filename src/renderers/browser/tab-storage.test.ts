@@ -1213,6 +1213,40 @@ describe("two tabs of one browser", () => {
     }
   });
 
+  test("pulls that stop again and again leave no record of rows but the last one's", async () => {
+    const browser = new Browser();
+    const page = await browser.open();
+    const peer = await new Browser().open();
+    peer.edit(portfolio("Manual"));
+    const cloud = createSharedCloud();
+    const remote = peer.connect(cloud, true);
+    const local = page.connect(cloud, true);
+    const update = async (shares: number) => {
+      for (const symbol of ["AAPL", "MSFT"]) {
+        peer.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { portfolios: ["Manual"], positions: [lot("Manual", shares)] }) });
+      }
+      await remote.poll();
+    };
+    const records = () => new Set([...browser.values.values()].join().match(/adoption-progress:[\w-]+/g)).size;
+    await update(1);
+    await local.poll();
+    const save = page.tickers.saveTicker.bind(page.tickers);
+    const stops = spyOn(page.tickers, "saveTicker").mockImplementation((ticker) => (
+      ticker.metadata.ticker === "MSFT" ? Promise.reject(new Error("interrupted")) : save(ticker)
+    ));
+    for (const shares of [2, 3, 4]) {
+      await update(shares);
+      await local.poll();
+      expect(local.controller.getStatus().phase).toBe("error");
+      expect(records()).toBe(1);
+    }
+    stops.mockRestore();
+    await local.poll();
+    expect(local.controller.getStatus().phase).toBe("synced");
+    expect(records()).toBe(0);
+    for (const symbol of ["AAPL", "MSFT"]) expect(page.state.tickers.get(symbol)?.metadata.positions[0]?.shares).toBe(4);
+  });
+
   test("what is saved while a hidden tab waits for its turn to switch goes with the old account", async () => {
     const { browser, first, second } = await signedIn("a");
     const page = globalThis.document;
