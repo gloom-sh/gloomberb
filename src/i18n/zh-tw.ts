@@ -2128,7 +2128,7 @@ export const zhTW: Record<string, string> = {
   "Keep real-time quotes and news on Plus for {price}.": "改用 Plus，以 {price} 保留即時報價和新聞。",
   "Plus drops the research functions. The days left on Pro are credited to your next invoices.": "Plus 不含研究功能。Pro 剩餘天數的費用會折抵之後的帳單。",
   "Pro adds the research functions: earnings calls, options flow, alerts on research searches, every MCP tool and the REST API.": "Pro 增加研究功能：法說會、選擇權流向、研究搜尋提醒、全部 MCP 工具和 REST API。",
-  "The MCP server comes with Gloom Plus and Pro.": "MCP 伺服器包含在 Gloom Plus 和 Pro 中。",
+  "A key needs Gloom Plus or Pro. Signing in through the browser is free.": "使用金鑰需要 Gloom Plus 或 Pro。透過瀏覽器登入則免費。",
   "The difference for the days left on Plus is charged to your card now.": "Plus 剩餘天數的差額會立即從你的卡片扣款。",
   "Your trial runs on as it is, then Pro's price.": "試用照常繼續，之後依 Pro 的價格計費。",
   "Your trial runs on as it is, then {price}.": "試用照常繼續，之後 {price}。",

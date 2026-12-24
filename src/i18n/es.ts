@@ -2120,7 +2120,7 @@ export const es: Record<string, string> = {
   "Keep real-time quotes and news on Plus for {price}.": "Conserva las cotizaciones y noticias en tiempo real con Plus por {price}.",
   "Plus drops the research functions. The days left on Pro are credited to your next invoices.": "Plus no incluye las funciones de investigación. Los días que te quedan de Pro se abonan en tus próximas facturas.",
   "Pro adds the research functions: earnings calls, options flow, alerts on research searches, every MCP tool and the REST API.": "Pro añade las funciones de investigación: llamadas de resultados, flujo de opciones, alertas sobre búsquedas de investigación, todas las herramientas MCP y la API REST.",
-  "The MCP server comes with Gloom Plus and Pro.": "El servidor MCP viene con Gloom Plus y Pro.",
+  "A key needs Gloom Plus or Pro. Signing in through the browser is free.": "Una clave requiere Gloom Plus o Pro. Iniciar sesión con el navegador es gratis.",
   "The difference for the days left on Plus is charged to your card now.": "La diferencia por los días que te quedan de Plus se carga ahora en tu tarjeta.",
   "Your trial runs on as it is, then Pro's price.": "Tu prueba sigue como está; después, el precio de Pro.",
   "Your trial runs on as it is, then {price}.": "Tu prueba sigue como está; después, {price}.",
