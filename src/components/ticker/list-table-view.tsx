@@ -539,27 +539,17 @@ export function TickerListTableView({
     ticker: TickerRecord,
     event: TableMouseEvent,
   ) => {
-    if (isFormulaRow(ticker)) {
-      void showContextMenu(formulaMenuContext(ticker), rowMenuItemsRef.current?.(ticker) ?? [], event);
-      return;
-    }
-    const financials = financialsRef.current.get(ticker.metadata.ticker);
-    const registry = getSharedRegistry() ?? null;
-    void showContextMenu(
-      {
-        kind: "ticker",
-        symbol: ticker.metadata.ticker,
-        ticker,
-        financials: financials ?? null,
-      },
-      withPaneRowItems(tickerContextMenuItems({
-        ticker,
-        financials: financials ?? null,
-        registry,
-        copyText: renderer.copyText.bind(renderer),
-      }), rowMenuItemsRef.current?.(ticker)),
-      event,
-    );
+    const paneItems = rowMenuItemsRef.current?.(ticker);
+    const financials = financialsRef.current.get(ticker.metadata.ticker) ?? null;
+    const [context, items]: [ContextMenuContext, ContextMenuItem[]] = isFormulaRow(ticker)
+      ? [formulaMenuContext(ticker), [...paneItems ?? []]]
+      : [
+        { kind: "ticker", symbol: ticker.metadata.ticker, ticker, financials },
+        withPaneRowItems(tickerContextMenuItems({
+          ticker, financials, registry: getSharedRegistry() ?? null, copyText: renderer.copyText.bind(renderer),
+        }), paneItems),
+      ];
+    void showContextMenu(context, items, event);
   }, [renderer, showContextMenu]);
 
   const handleRowMouseDown = useCallback((ticker: TickerRecord, _index: number, event: TableMouseEvent) => {

@@ -51,7 +51,7 @@ The same edit keys work in `QQ`, `RIPL`, `CORR`, `CSP`, multi-ticker `INS`, and 
 - A watchlist also takes a ratio or a spread of listings as its own row: `AW RSP/SPY`, `AW CL=F - BZ=F` (a minus needs a space on both sides, since `BTC-USD` is a symbol), a longer formula such as `(2*42*RB=F + 42*HO=F - 3*CL=F)/3`, or **Add to Watchlist...** in the menu (`.`) of a `G` chart of two listings. From the shell: `gloom watchlist add Macro RSP/SPY`.
   - **Last** is the formula at the listings' prices, in the unit `G` charts it in, and the change is measured from the formula at their previous closes. A spread whose previous value was zero or below shows its change with no percent.
   - When one market is closed while another trades, the row is dimmed and dated by the older price. When the listings' prices are of different sessions, it shows the last session they share, with no change.
-  - Enter opens the chart. The row sorts, groups and syncs as any other and is left out of the list's averages. Columns that describe one company (market cap, P/E, volume) stay blank. Portfolios and team watchlists hold listings only.
+  - Enter opens the chart. The row sorts, moves, groups and syncs as any other and is left out of the list's averages. Columns that describe one company (market cap, P/E, volume) stay blank. Portfolios and team watchlists hold listings only.
 - A watchlist's **As of** column dates each price separately, even when markets close at different times.
 - Track holdings in manual portfolios (`PF`) or connect brokerages in `BR` (SnapTrade, Interactive Brokers, Public, Robinhood, SimpleFIN, and external broker plugins).
 - Import positions from broker CSV exports or 13F filings via the portfolio pane menu.
