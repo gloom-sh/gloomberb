@@ -1627,6 +1627,8 @@ async function generatedOrder(h: History, sequence: number, damage: Damage): Pro
   const errors: string[] = [];
   const traders = new Set<Device>();
   let unanswered = false;
+  /** The cloud's revision as a push failed: to its device it may have landed, which the next revision still disproves. */
+  const failedAt = new Map<Device, number>();
   const damaged = new Map<Device, string | null>();
 
   await h.agree(h.shared);
@@ -1646,7 +1648,8 @@ async function generatedOrder(h: History, sequence: number, damage: Damage): Pro
   const answer = async (device: Device): Promise<void> => {
     const review = device.controller.getManualLotConflict();
     if (!review) return;
-    if (traders.size < 2 && !unanswered && damage === "none") errors.push("asked about lots only one device traded");
+    const isProvable = !unanswered && h.cloud.version <= (failedAt.get(device) ?? Infinity) + 1;
+    if (traders.size < 2 && isProvable && damage === "none") errors.push("asked about lots only one device traded");
     const choices: Record<string, ManualLotConflictChoice> = {};
     const byHand: Array<[symbol: string, lots: Trade[]]> = [];
     for (const scope of review.scopes) {
@@ -1679,7 +1682,11 @@ async function generatedOrder(h: History, sequence: number, damage: Damage): Pro
     }
   };
   const fail = (device: Device, phase: "before" | "after") => {
-    device.boundary = (name, at) => { if (name === "push" && at === phase) throw new Error("connection lost"); };
+    device.boundary = (name, at) => {
+      if (name !== "push" || at !== phase) return;
+      failedAt.set(device, h.cloud.version);
+      throw new Error("connection lost");
+    };
   };
   const repair = async (device: Device) => {
     const text = damaged.get(device);
@@ -1703,6 +1710,7 @@ async function generatedOrder(h: History, sequence: number, damage: Damage): Pro
       await device.sync();
       device.boundary = undefined;
       device.afterSave = undefined;
+      if (device.controller.getStatus().phase === "synced") failedAt.delete(device);
       if (how < 0.6) await answer(device);
     };
     if (what < 0.14 && !blind) {
