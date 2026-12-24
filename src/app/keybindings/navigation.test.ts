@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { itemNavigationStep, matchesNavigationKey, navigationKeyLabel, navigationPairLabel } from "./navigation";
+import { itemNavigationStep, matchesNavigationKey, navigationKeyLabel, navigationPairLabel, rowMoveKey, rowMoveStep } from "./navigation";
 import { coreActionOnChord, matchKeybinding, resolveKeybindings } from "./resolve";
 import { advertisedChord } from "./labels";
 import { legacyTerminalSends } from "./terminal-keys";
@@ -26,6 +26,33 @@ test("navigation overrides replace defaults, stay local and preserve explicit ar
   expect(matchesNavigationKey(resolveKeybindings({ actions: { "navigate-left": null } }), "left", { name: "left" })).toBe(false);
   expect(directionFromWindowEditKey({ name: "c", shift: true }, bindings)).toBe("left");
   expect(directionFromWindowEditKey({ name: "h" }, bindings)).toBeNull();
+});
+
+test("the move-row keys move a row, the letters alone move the cursor, and neither acts in a field", async () => {
+  const { parseKeypress } = await import("@opentui/core");
+  const { toKeyEventLike } = await import("../../renderers/opentui/host");
+  const { toKeyEventLike: toDesktopKeyEvent } = await import("../../renderers/dom/input-host");
+  const defaults = resolveKeybindings(undefined);
+  // Shift+K as a legacy terminal, the kitty protocol and the desktop's web view send it; held, it repeats.
+  const shiftK = [
+    toKeyEventLike(parseKeypress("K", { useKittyKeyboard: false })!),
+    toKeyEventLike(parseKeypress("\x1b[107:75;2u", { useKittyKeyboard: true })!),
+    toDesktopKeyEvent({ key: "K", code: "KeyK", shiftKey: true, repeat: true } as KeyboardEvent),
+  ];
+  for (const event of shiftK) {
+    expect(rowMoveStep(defaults, event)).toBe(-1);
+    expect(matchesNavigationKey(defaults, "up", event)).toBe(false);
+    expect(rowMoveStep(defaults, { ...event, targetEditable: true })).toBe(0);
+  }
+  expect(rowMoveStep(defaults, { name: "j", shift: true })).toBe(1);
+  expect(rowMoveStep(defaults, { name: "k" })).toBe(0);
+  expect(matchesNavigationKey(defaults, "up", { name: "k" })).toBe(true);
+
+  const rebound = resolveKeybindings({ actions: { "move-row-up": "Alt+U", "move-row-down": null } });
+  expect([rowMoveKey(rebound, "up"), rowMoveKey(rebound, "down")]).toEqual(["Alt+U", undefined]);
+  expect(rowMoveStep(rebound, { name: "u", alt: true })).toBe(-1);
+  expect(rowMoveStep(rebound, { name: "u", alt: true, targetEditable: true })).toBe(0);
+  expect([rowMoveStep(rebound, { name: "k", shift: true }), rowMoveStep(rebound, { name: "j", shift: true })]).toEqual([0, 0]);
 });
 
 test("list navigation honours non-US letters and leaves text and editing in a field", () => {
