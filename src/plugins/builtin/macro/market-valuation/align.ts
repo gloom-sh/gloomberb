@@ -29,11 +29,11 @@ function parseDateMs(date: string): number {
   return Date.parse(date);
 }
 
-/** "2026Q1" style label for the low-frequency leg behind a faster-moving value. */
+/** "Q1 2026" style label for the low-frequency leg behind a faster-moving value. */
 export function vintageLabel(prefix: string, vintageDate: string): string {
   const d = new Date(parseDateMs(vintageDate));
   const quarter = Math.floor(d.getUTCMonth() / 3) + 1;
-  return `${prefix} as of ${d.getUTCFullYear()}Q${quarter}`;
+  return `${prefix} as of Q${quarter} ${d.getUTCFullYear()}`;
 }
 
 /**

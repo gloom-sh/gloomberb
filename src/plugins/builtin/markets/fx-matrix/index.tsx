@@ -283,7 +283,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const columns: DataTableColumn[] = [
       { id: "base", label: "", width: flagged ? FLAGGED_BASE_COLUMN_WIDTH : BASE_COLUMN_WIDTH, align: "left" },
       ...amount ? [{ id: "amount", label: "Amount", width: amountWidth, align: "right" as const }] : [],
-      { id: "move", label: "1D in USD", width: MOVE_COLUMN_WIDTH, align: "right",
+      { id: "move", label: "1D in USD", width: MOVE_COLUMN_WIDTH, align: "right", omitWhenEmpty: true,
         title: "Each currency's value in US dollars, its move since its dollar pair's previous daily close: JPY -0.51% is the yen 0.51% weaker against the dollar" },
       ...currencies.map((currency) => ({
         id: currency,

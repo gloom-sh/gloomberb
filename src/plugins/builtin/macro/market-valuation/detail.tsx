@@ -13,7 +13,7 @@ function formatTrillions(billions: number): string {
 }
 
 /** Zone words, the bar, and its ticks. */
-const ZONE_SCALE_ROWS = 3;
+export const ZONE_SCALE_ROWS = 3;
 
 /**
  * The selected indicator: its levels and range figures, the zone scale, and a
@@ -42,8 +42,9 @@ export function IndicatorDetail({
           id: "denominator",
           label: levels.denominatorLabel,
           value: formatTrillions(view.current.denominatorBillions),
-          // "GDP as of 2026Q2" sits on the GDP cell, so the label is not said twice.
+          // "GDP as of Q2 2026" sits on the GDP cell, so the label is not said twice.
           detail: view.vintageLabel?.replace(`${levels.denominatorLabel} `, "") || undefined,
+          detailVariants: view.vintageLabel ? [view.vintageLabel.replace(`${levels.denominatorLabel} as of `, "")] : undefined,
         },
       ]
       : []),

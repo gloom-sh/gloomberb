@@ -142,7 +142,8 @@ const screenTabs = () => [
   { value: "saved", label: screenText("Saved") },
   { value: "ideas", label: screenText("Ideas") },
 ];
-const criterionText = (criterion: ScreenCriterion) => formatCriterion(criterion, screenText);
+/** A criterion as the pane draws it; what it exports and the CLI prints keep the `>=` a shell can type. */
+const criterionText = (criterion: ScreenCriterion) => formatCriterion(criterion, screenText).replace(" >= ", " ≥ ").replace(" <= ", " ≤ ");
 function criteriaCell(criteria: readonly ScreenCriterion[]) {
   return { text: criteria.map(criterionText).join("; "), value: criteria.map(reportCriterion).join("; ") };
 }

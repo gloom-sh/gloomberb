@@ -192,8 +192,8 @@ export function buildCbbcChartModel(
       staticSeries(combinedPoints, {
         id: "cbbc-street",
         label: summary.isIndex
-          ? "Bull (+) / Bear (-) Street (fut)"
-          : "Bull (+) / Bear (-) Street (sh)",
+          ? "Street futures: bulls up, bears down"
+          : "Street shares: bulls up, bears down",
         color: colors.bull,
         negativeColor: colors.bear,
         style: "columns",

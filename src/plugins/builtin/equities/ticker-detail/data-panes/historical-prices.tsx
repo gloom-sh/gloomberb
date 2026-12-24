@@ -439,7 +439,8 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
   const barInfo = useMemo<PaneFooterSegment[]>(() => {
     const bars = historyText(historyBarSizeText(size));
     const info: PaneFooterSegment[] = [];
-    if (rows.length) {
+    // A list of days is plain from its dates.
+    if (rows.length && (size !== "1d" || allStart)) {
       const text = allStart ? tf("{bars} from {start}", { bars, start: chinese ? allStart : formatDaysInText(allStart) }) : bars;
       info.push({ id: "bars", parts: [{ text, tone: "muted" }] });
     }

@@ -145,8 +145,8 @@ describe("published figures in their own unit and scale", () => {
     expect(formatCompositeSeriesValue(2.712, gasoline)).toBe("2.712");
     const perGallon = axis(2.1, 3.4, "USD/gallon", "economic:usd/gallon", 3);
     expect(formatCompositeCursorValue(2.712, perGallon)).toBe("$2.712");
-    // An axis too short for round ticks labels its edges to the cent, never 2.75 as a rounded $2.8.
-    expect(compositeAxisTicks(perGallon).map((tick) => tick.label)).toEqual(["$3.40", "$2.75", "$2.10"]);
+    // An axis no step of 1, 2 or 5 suits takes quarters, to the cent: never 2.75 as a rounded $2.8.
+    expect(compositeAxisTicks(perGallon).map((tick) => tick.label)).toEqual(["$3.25", "$3.00", "$2.75", "$2.50", "$2.25"]);
   });
 
   test("figures keep their source's scale in Chinese, where other axes take 万 and 亿", () => {

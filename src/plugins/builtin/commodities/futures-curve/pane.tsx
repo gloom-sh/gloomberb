@@ -28,7 +28,7 @@ import { useQuoteBoard } from "../../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
-import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveLastTrade, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, isRealtimeCurveRoot, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, withLiveCurveQuotes, type CurveContractChanges, type CurveSpot, type LiveCurveQuote } from "./model";
+import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveLastTrade, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, isRealtimeCurveRoot, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, withLiveCurveQuotes, type CurveContractChanges, type CurveSpot, type LiveCurveQuote } from "./model";
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
@@ -238,12 +238,12 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   const spotPremium = useMemo(() => data && indexSymbol && spotCloses.data ? curveSpotPremium(data, spotCloses.data) : null,
     [data, indexSymbol, spotCloses.data]);
   const statItems: StatItem[] = data ? [
-    { id: "roll", label: "Ann. roll yield", value: signedPercent(data.slope.annualizedRollYield),
+    ...data.slope.annualizedRollYield == null && data.slope.value == null && !thin ? [] : [{ id: "roll", label: "Ann. roll yield", value: signedPercent(data.slope.annualizedRollYield),
       ...thin ? { tone: "warning" as const } : { detail: curveRank(data.slope.rollPercentile, data.slope.samples) } },
     // Named by the contracts it subtracts: the front is the first month the market trades, not always the first row.
     { id: "spread", label: curveSpreadLabel(data.slope), value: data.slope.value == null ? MISSING_VALUE : curvePrice(data.slope.value, root),
       ...thin ? { tone: "warning" as const } : {},
-      detail: [data.slope.state, spreadBasis, spreadRank, slopeDate].filter(Boolean).join(" · ") },
+      detail: [data.slope.state, spreadBasis, spreadRank, slopeDate].filter(Boolean).join(" · ") }],
     ...spotPremium ? [
       { id: "spot", label: spotPremium.label, value: spotPremium.close == null ? MISSING_VALUE : spotPremium.close.toFixed(2),
         detail: spotPremium.date ? `${formatDay(spotPremium.date)} close` : undefined },
@@ -393,7 +393,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     }
     if (column.id === "percentile") return { text: row.samples < 2 || row.percentile == null ? MISSING_VALUE : row.percentile.toFixed(0) };
     if (column.id === "oi") return { text: integer(row.openInterest) };
-    if (column.id === "oiDate") return { ...dayCell(curveInterestDate(row), "no-year"), color: colors.textMuted };
+    if (column.id === "oiDate") return { ...dayCell(row.openInterest == null ? null : row.openInterestAsOf, "no-year"), color: colors.textMuted };
     if (column.id === "volume") return { text: integer(row.volume) };
     const settled = data && !requestedDate ? curveSettleShown(row, data) : null;
     if (settled) return { text: `settle ${settled}`, color: colors.textMuted };

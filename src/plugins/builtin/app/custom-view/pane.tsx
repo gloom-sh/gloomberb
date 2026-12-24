@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { tf } from "../../../../i18n";
 import { apiClient, TeamRevisionConflictError } from "../../../../api-client";
 import { DataTableView } from "../../../../components/data-table/view";
 import { choiceDialog, textPromptDialog } from "../../../../components/ui";
@@ -39,7 +38,6 @@ import { loadViewSource } from "./loader";
 import { sizeViewColumns, viewCellColumns, viewCellExportValue, viewCellText, type ViewTableColumn } from "./table";
 import {
   applyViewProjection,
-  EXAMPLE_VIEW_SPEC,
   growViewColumnDecimals,
   parseViewSpecOr,
   type ViewRow,
@@ -340,9 +338,7 @@ export function CustomViewPane({ focused, width, height }: PaneProps) {
       : <PaneStatusBody
           empty
           emptyTitle="This view is empty."
-          emptyMessage={tf('Ask Gloom: "make a view of the top S&P movers", or open one from a spec: VIEW {spec}', {
-            spec: EXAMPLE_VIEW_SPEC,
-          })}
+          emptyMessage={'Ask Gloom for one, for example "make a view of the top S&P movers".'}
         />;
   }
 

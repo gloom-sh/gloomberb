@@ -25,6 +25,23 @@ export interface SpeedometerGaugeProps {
 export const DEFAULT_MIN_WIDTH = 34;
 export const DEFAULT_MAX_WIDTH = 50;
 
+export const DESKTOP_VIEWBOX_WIDTH = 520;
+export const DESKTOP_MAX_WIDTH_PX = 420;
+
+export function desktopViewBoxHeight(compact: boolean): number {
+  return compact ? 214 : 232;
+}
+
+export function gaugeCells(width: number, minWidth = DEFAULT_MIN_WIDTH, maxWidth = DEFAULT_MAX_WIDTH): number {
+  return Math.min(Math.max(width - 2, minWidth), maxWidth);
+}
+
+/** The rows the drawn dial fills at this width, so no blank ones stand above and below it. */
+export function desktopGaugeRows(cells: number, compact: boolean, cellWidthPx = 8, cellHeightPx = 18): number {
+  const drawnPx = Math.min(cells * cellWidthPx, DESKTOP_MAX_WIDTH_PX) * desktopViewBoxHeight(compact) / DESKTOP_VIEWBOX_WIDTH;
+  return Math.min(compact ? 9 : 12, Math.ceil(drawnPx / cellHeightPx));
+}
+
 export function normalizeValue(value: number, min: number, max: number): number {
   if (max <= min) return 0;
   return clamp((value - min) / (max - min), 0, 1);

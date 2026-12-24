@@ -421,7 +421,7 @@ export function returnTotalsBasis(
   const bars = toBars(points);
   const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
   const base = first < 0 ? undefined : returnBaseBar(bars, first);
-  return base ? `from the close of the ${formatReaderTime(base.timestamp)} bar` : null;
+  return base ? `from the ${formatReaderTime(base.timestamp)} close` : null;
 }
 
 /**

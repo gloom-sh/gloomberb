@@ -52,7 +52,6 @@ import {
   disclosureHeadline,
   disclosureTitle,
   disclosureScopeParams,
-  disclosureSourceLabel,
   disclosureTimeCell,
   formatDisclosureFullLocalTime,
   PAN_ASIA_VALUE,
@@ -445,6 +444,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         id: "disc-des",
         key: "d",
         label: translatedHintLabel("Security Description", "es"),
+        words: "overview",
         title: tf("Open {ticker}", { ticker: selectedDisclosure.listingKey }),
         onPress: () =>
           openDescription(
@@ -646,7 +646,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
 
       return {
         id: String(item.id),
-        eyebrow: disclosureSourceLabel(item),
+        eyebrow: item.listingKey,
         eyebrowColor: toneColor(
           disclosureCategoryTone(item.category, item.priceSensitive),
           colors,

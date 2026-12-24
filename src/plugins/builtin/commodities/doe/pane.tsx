@@ -30,7 +30,6 @@ import {
   DOE_TABS,
   DOE_UNIT_LABEL,
   doeAxisFormatter,
-  doeComparisonBasis,
   doeCoverageNote,
   doeHeaderLine,
   doeReport,
@@ -38,6 +37,7 @@ import {
   doeSeasonalSeries,
   doeSeasonalStrip,
   doeTab,
+  doeTabGaps,
   doeWeekDate,
   doeWeekTicks,
   formatDoeChange,
@@ -155,16 +155,11 @@ export function DoePane({ width, height, focused }: PaneProps) {
   // A refresh that failed shows the board an earlier read saved, and says when that copy is from.
   const savedAt = resource.data?.savedAt ?? null;
   usePaneNoticeFooter({ registrationId: "doe:notices", focused,
-    notices: [...(coverage && !covering ? [coverage] : []), ...(data?.gaps ?? []), ...(resource.data?.refreshError && savedAt == null ? [resource.data.refreshError] : [])] });
-  // What Vs 1Y and Vs 5Y are measured against on this tab: the EIA's published figures for gas storage.
-  const basis = useMemo(() => data ? doeComparisonBasis(doeRows(data, tab)) : null, [data, tab]);
+    notices: [...(coverage && !covering ? [coverage] : []), ...(data ? doeTabGaps(data, tab) : []), ...(resource.data?.refreshError && savedAt == null ? [resource.data.refreshError] : [])] });
   const info = useMemo(() => {
-    const segments: PaneFooterSegment[] = [
-      ...(basis ? [{ id: "basis", parts: [{ text: basis, tone: "muted" as const }] }] : []),
-      ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : []),
-    ];
+    const segments: PaneFooterSegment[] = savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [];
     return segments.length ? segments : undefined;
-  }, [basis, savedAt]);
+  }, [savedAt]);
   usePaneStatusFooter({ registrationId: "doe", loading: resource.loading, error: notAvailable ? null : resource.error,
     stale: !!data && !!resource.data?.stale && savedAt == null, info });
   return (

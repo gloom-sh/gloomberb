@@ -3,10 +3,10 @@ import { t } from "../../i18n";
 import type { ThemeColors } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../ui";
-import { clipToDisplayWidth, displayWidth, padTo } from "../../utils/format";
+import { MISSING_VALUE, clipToDisplayWidth, displayWidth, padTo } from "../../utils/format";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { SplitBar, type SplitBarPart } from "./split-bar";
-import { formatDaysInText } from "../../utils/day-format";
+import { formatDaysInText, withoutPaddedDays } from "../../utils/day-format";
 
 export type StatTone = "neutral" | "positive" | "negative" | "warning" | "accent" | "muted";
 
@@ -487,10 +487,16 @@ export function statCellLine(
   return { ...cellLabel(t(item.label), labelWidth, labels, nativePaneChrome), labelWidth, labelYields, value, bar, detail: shown ? oneLineDetail(shown, room) : "" };
 }
 
+/** A rank nobody could work out ("— pctl 1Y") says nothing beside the figure. */
+const UNKNOWN_RANK = new RegExp(`^${MISSING_VALUE} pctl\\b`);
+const withoutUnknownRank = (detail: string) => detail.includes(`${MISSING_VALUE} pctl`)
+  ? detail.split(" · ").filter((part) => !UNKNOWN_RANK.test(part)).join(" · ") || undefined
+  : detail;
+
 /** An ISO day in a figure's words is written day first, as every date in a pane. */
 function writtenDays(item: StatItem): StatItem {
-  const value = formatDaysInText(item.value);
-  const detail = item.detail && formatDaysInText(item.detail);
+  const value = withoutPaddedDays(formatDaysInText(item.value));
+  const detail = item.detail && withoutUnknownRank(withoutPaddedDays(formatDaysInText(item.detail)));
   return value === item.value && detail === item.detail ? item : { ...item, value, detail };
 }
 

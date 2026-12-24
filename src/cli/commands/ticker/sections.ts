@@ -33,6 +33,7 @@ import type { MarketContext } from "../../types";
 import { formatPriceRange, formatBidAsk, formatSignedCurrency, formatTimestamp } from "../../helpers";
 import { getFormDescription } from "../../../plugins/builtin/filings/sec/model";
 import { rowSummaryTarget, ownerNames, rowSummary } from "../../../plugins/builtin/filings/sec/row-summaries";
+import { formatInsiderName } from "../../../plugins/builtin/filings/insider/display";
 import { isKnownNonUsListing } from "../../../utils/sec";
 import { type HiddenFilings, loadLatestFilings, currentReportItemsLabel, form4TradeText } from "../../../utils/sec-filings";
 import { liveFiftyTwoWeekRange } from "../../../market-data/quotes/live-valuation";
@@ -339,7 +340,7 @@ export async function withFilingSummaries(
   // A Form 144 names its seller freely; the insider forms read beside it say which way round.
   const knownOwners = filings.flatMap((filing, index) => ownerNames(filing.form, contents[index]));
   return filings.map((filing, index) => {
-    const summary = rowSummary(filing.form, contents[index], knownOwners)?.title ?? form4TradeText(filing);
+    const summary = rowSummary(filing.form, contents[index], knownOwners)?.title ?? form4TradeText(filing, formatInsiderName);
     return summary ? { ...filing, summary } : filing;
   });
 }

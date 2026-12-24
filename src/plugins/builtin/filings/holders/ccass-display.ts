@@ -6,6 +6,7 @@ import { ccassParticipantSuffix, type HkCcassBigChangeRow } from "../../../../ap
 import { dayCell } from "../../../../components/ui/day-cell";
 import { getLanguage, tc } from "../../../../i18n";
 import { formatShortDate } from "../../../../utils/datetime-format";
+import { registeredName } from "../../../../tickers/company-name";
 
 export const ccassText = (text: string) => tc("ccass", text);
 
@@ -23,6 +24,7 @@ export function ccassStockCell(row: Pick<HkCcassBigChangeRow, "stockName" | "sto
 export function ccassParticipantCell(name: string, id: string | null): DataTableCell {
   // The two clearing links share a name. Keep their suffix visible even when the name is clipped.
   const suffix = ccassParticipantSuffix(id);
+  name = registeredName(name);
   if (!suffix) return { text: name };
   const keepEnd = ccassText(suffix);
   return { ...ccassCell(name + suffix, name + keepEnd), keepEnd };

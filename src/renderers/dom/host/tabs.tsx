@@ -13,6 +13,7 @@ import { WebIcon, WebIconButton } from "../desktop/icons";
 import { WebMenu } from "../desktop/menu";
 import { WebPopover } from "../desktop/popover";
 import { useHorizontalOverflow } from "./overflow-fade";
+import { useTightTabs } from "./tab-density";
 import { FADE_PX } from "./overflow-fade-px";
 import { isLiveResizing, onLiveResizeEnd } from "../../../ui/live-resize";
 import { useTopSurfaceColor } from "./top-surface";
@@ -79,8 +80,9 @@ export function WebTabs({
 
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
+  const tight = useTightTabs(tabListRef, header || dense || compact, `${closeMode}|${tabs.map((tab) => tab.label).join("|")}`);
   // A strip wider than its pane scrolls sideways; fade the edge hiding tabs.
-  const overflow = useHorizontalOverflow(tabListRef, [tabs]);
+  const overflow = useHorizontalOverflow(tabListRef, [tabs, tight]);
   // The fade is set exactly while some tab is out of view.
   const overflowing = overflow.maskStyle.maskImage !== undefined;
 
@@ -238,9 +240,9 @@ export function WebTabs({
         gap: 0,
         width: "100%",
         height: listHeight,
-        // A body strip's first label sits on the pane's inset: dense tabs pad
+        // A body strip's first label sits on the pane's inset: tight tabs pad
         // half as much, so the strip makes up the rest.
-        paddingInlineStart: !header && (dense || compact) ? "var(--gloom-space-xs)" : undefined,
+        paddingInlineStart: !header && tight ? "var(--gloom-space-xs)" : undefined,
         minInlineSize: 0,
         flexShrink: header ? 1 : 0,
         overflowX: "auto",
@@ -289,7 +291,7 @@ export function WebTabs({
             ref={active ? activeTabRef : undefined}
             data-gloom-role="tab-button"
             data-active={active ? "true" : undefined}
-            data-dense={dense || compact ? "true" : undefined}
+            data-dense={tight ? "true" : undefined}
             data-reorderable={reorderable ? "true" : undefined}
             data-drag-target={dragTarget ? "true" : undefined}
             data-tab-value={tab.value}
@@ -370,7 +372,7 @@ export function WebTabs({
         <button
           // A plus is the icon button (styles.css, as a tab's close); a worded add is a tab of its own.
           data-gloom-role={addLabel === "+" ? "tab-add" : "tab-button"}
-          data-dense={dense || compact ? "true" : undefined}
+          data-dense={tight ? "true" : undefined}
           type="button"
           style={{ flex: "0 0 auto", margin: 0, cursor: "pointer", ...(addLabel === "+" ? { alignSelf: "center" } : {}) }}
           aria-label={addLabel === "+" ? t("Add tab") : undefined}

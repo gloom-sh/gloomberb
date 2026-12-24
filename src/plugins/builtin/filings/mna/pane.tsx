@@ -66,7 +66,7 @@ import {
   type MnaTermsView,
 } from "./model";
 import type { ThemeColors } from "../../../../theme/colors";
-import { formatReaderStamp } from "../../../../utils/utc-time";
+import { formatReaderStamp, readerZoneLabel } from "../../../../utils/utc-time";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { logFailure } from "../../../../utils/log-failure";
 
@@ -137,6 +137,8 @@ function mnaColumns(status: ColumnSet, width: number, targetWidth = COLUMNS.targ
     ...COLUMNS[id],
     width: widthOf(id),
     ...(id === "close" && ended ? { label: "CLOSED" } : {}),
+    // The zone once, in the header, as PERP's OBSERVED has it.
+    ...(id === "basis" ? { label: `AS OF ${readerZoneLabel(Date.now())}` } : {}),
     ...(id === "terms" && status === "unpriced" ? { label: "CONSIDERATION" } : {}),
   }));
 }
@@ -186,7 +188,9 @@ function mnaDealCell(
       if (!spread) return { text: MISSING, color: muted, mayBeBlank: !expectsSpread };
       // Trades too far apart to be one moment's take the warning tone every stale mark has.
       const apart = legsApart(spread.basis);
-      return { text: spreadBasisLabel(spread.basis, (at) => formatReaderStamp(at, now), now, { timed: false, dated: true }), color: apart && !selected ? colors.warning : muted };
+      const stamp = spreadBasisLabel(spread.basis, (at) => formatReaderStamp(at, now), now, { timed: false, dated: true });
+      const zone = ` ${readerZoneLabel(Date.now())}`;
+      return { text: stamp.endsWith(zone) ? stamp.slice(0, -zone.length) : stamp, value: stamp, reportText: stamp, color: apart && !selected ? colors.warning : muted };
     }
     case "close": {
       const ended = deal.status === "completed" || deal.status === "terminated";

@@ -303,12 +303,22 @@ export function cotClass(family: CotFamily, value: unknown): CotClass {
 /**
  * CFTC names every market "COMMODITY - EXCHANGE" ("JAPANESE YEN - CHICAGO
  * MERCANTILE EXCHANGE"). The exchange repeats down the board; the market is
- * the part a reader scans for. CFTC spelling is kept, since title-casing would
- * mangle its abbreviations (UST, WTI, SOFR, ULSD).
+ * the part a reader scans for, as the CFTC spells it (`cotMarketTitle` for the pane).
  */
 export function cotMarketName(name: string): string {
   const cut = name.lastIndexOf(" - ");
   return cut > 0 ? name.slice(0, cut).trim() : name.trim();
+}
+/** Plain words among the capitals of the CFTC's market names. What is no such word (UST, WTI, ULSD, a power hub's code) stays as it is. */
+const PLAIN_MARKET_WORDS = new Set(`AFRICAN AUSTRALIAN AVERAGE BITCOIN BOND BRAZILIAN BRENT BRITISH BUTTER CANADIAN CASH CATTLE CHEESE CLASS COCOA
+COFFEE COMMODITY COPPER CORN COTTON CRUDE DAY DOLLAR DRY ETHER EURO FED FEEDER FINANCIAL FRANC FUNDS FUTURES GAS GASOLINE GOLD HARBOR HENRY HOGS
+HUB INDEX JAPANESE JUICE LAST LEAN LIGHT LIVE LUMBER MEAL MEXICAN MICRO MILK MINI NANO NASDAQ NAT NIKKEI NO NOTE OIL ORANGE PALLADIUM PESO PHYSICAL
+PLATINUM POUND RAND RATE REAL RICE ROUGH RUSSELL SETTLED SHORT SILVER SOLANA SOYBEAN SOYBEANS STEEL STOCK SUGAR SWEET SWISS TERM ULTRA WHEAT YEN`.split(/\s+/));
+
+/** A market's name for the pane: "BRITISH POUND" is "British Pound", "UST 10Y NOTE" "UST 10Y Note". */
+export function cotMarketTitle(name: string): string {
+  // The CFTC writes "COPPER- #1".
+  return cotMarketName(name).replace(/- (?=#)/, " ").replace(/[A-Z]{2,}/g, (word) => PLAIN_MARKET_WORDS.has(word) ? `${word[0]}${word.slice(1).toLowerCase()}` : word);
 }
 /** Units the CFTC spells in capitals that read as plain words: "100 TROY OUNCES" is "100 troy ounces". */
 const PLAIN_UNITS = /^[\d,.]+ (?:TROY OUNCES|BUSHELS|BARRELS|POUNDS|GALLONS|METRIC TONS|SHORT TONS|TONS|BOARD FEET)$/;

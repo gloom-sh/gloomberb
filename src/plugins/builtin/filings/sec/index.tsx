@@ -10,6 +10,7 @@ import { useAsyncResource } from "../../../../public/react";
 import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT, showsAllFilings } from "./exchange-filings";
 import { useNoQuoteEnding, useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../../tickers/listing-fate";
+import { registeredName } from "../../../../tickers/company-name";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -761,7 +762,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     open: () => openDescription(ticker.metadata.ticker, ticker.metadata.exchange || undefined),
   } : null), [openDescription, paneType, ticker]);
   const hints = useMemo<PaneHint[]>(() => (issuerTicker
-    ? [{ id: "sec-description", key: "d", label: "es", title: tf("Open {ticker}", { ticker: issuerTicker.symbol }), onPress: issuerTicker.open }]
+    ? [{ id: "sec-description", key: "d", label: "es", words: "overview", title: tf("Open {ticker}", { ticker: issuerTicker.symbol }), onPress: issuerTicker.open }]
     : []), [issuerTicker, language]);
   // An open filing links to itself; otherwise the fund view cites who published its facts.
   usePaneStatusLinkFooter({
@@ -812,7 +813,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       label: "Filer",
       value: issuerCik,
       defaultValue: ALL_FORMS,
-      options: [{ value: ALL_FORMS, label: t("All filers") }, ...issuers.map((issuer) => ({ value: issuer.cik, label: issuer.companyName || `CIK ${issuer.cik}` }))],
+      options: [{ value: ALL_FORMS, label: t("All filers") }, ...issuers.map((issuer) => ({ value: issuer.cik, label: issuer.companyName ? registeredName(issuer.companyName) : `CIK ${issuer.cik}` }))],
       onChange: (value: string) => { setIssuer(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     }] : []),
     ...(supplementCount > 0 ? [{
@@ -826,7 +827,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     }] : []),
   ], [formGroup, forms, groups, issuerCik, issuers, language, localForms, localKind, setFormGroup, setIssuer, setOpenItemId, setSelectedIdx, setShowSupplements, showSupplements, supplementCount]);
   // The ticker and the filer once, beside the filters: every row is their filing.
-  const issuerMeta = !localKind && issuers.length === 1 ? secIssuerLabel(issuers[0]!).replace(/CIK 0+/, "CIK ") : undefined;
+  const issuerMeta = !localKind && issuers.length === 1 ? secIssuerLabel(issuers[0]!) : undefined;
   const queryBar = (
     <QueryBar
       width={width}

@@ -47,7 +47,7 @@ export interface TabsProps {
   activeValue: string | null;
   onSelect: (value: string) => void;
   compact?: boolean;
-  /** A tighter strip on the desktop and the web. */
+  /** On the desktop and the web, tabs that do not fit with the usual space between them are drawn closer. */
   dense?: boolean;
   /** `header` is the desktop title-bar strip drawn by the pane chrome (see usePaneHeaderTabs). */
   variant?: "underline" | "pill" | "bare" | "header";

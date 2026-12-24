@@ -353,7 +353,7 @@ test("QueryBar expands terminal search width into unused row space so placeholde
     );
   });
   await settleFrame(tui.setup(), 4);
-  expect(tui.frame()).toContain("fund, ticker, CIK, or latest");
+  expect(tui.frame()).toContain("Fund, ticker, CIK, or latest");
 });
 
 for (const { width, height, expectDescription } of [

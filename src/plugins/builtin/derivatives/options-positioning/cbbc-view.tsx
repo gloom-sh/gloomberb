@@ -185,7 +185,7 @@ export function CbbcPositioningView({
         id: "turnover",
         label: "Turnover",
         value: fmtHkd(summary.totalTurnoverHkd),
-        detail: `${summary.contractsCount} cts · ${summary.mceCount} MCE`,
+        detail: `${summary.contractsCount.toLocaleString("en-US")} contracts · ${summary.mceCount} called`,
       },
     ];
   }, [summary, spot]);

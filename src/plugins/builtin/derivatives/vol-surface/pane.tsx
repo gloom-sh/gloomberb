@@ -492,12 +492,12 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       CLOUD_QUOTE_DELAY_MINUTES, coin ? undefined : sessionInstrument) : null;
   useRemoteUiNode(liveFeed ? { role: "report-freshness", label: "Surface freshness", getMetadata: () => ({ ...liveFeed }) } : null);
   // The cell under the cursor on the views that have one: the quoted contract it came from, or the fitted value.
-  const selectionStatus = !snapshot || !["surface", "table", "smile"].includes(activeTab) ? null
+  const selectionStatus = !snapshot?.expiries.length || !["surface", "table", "smile"].includes(activeTab) ? null
     : selectedCell?.point
       ? `nearest ${selectedCell.point.contract.contractSymbol} · mid ${formatPrice(selectedCell.point.mid)} · spread ${formatPrice(selectedCell.point.spread)} · OI ${selectedCell.point.openInterest ?? MISSING_VALUE} · residual ${formatIv(selectedCell.fitResidual)}`
       : selectedCell?.volatility != null
         ? `${formatDay(selectedRow?.label)} · K ${selectedCell.strike == null ? MISSING_VALUE : formatStrikeLabel(selectedCell.strike)} · fitted IV ${formatIv(selectedCell.volatility)}`
-        : "no clean quote at this cell";
+        : "no usable quote here";
   usePaneNoticeFooter({ registrationId: "ovdv-notices", notices: [...new Set(notices)], focused });
   const savedAts = [snapshot && !snapshot.stored ? snapshot.savedAt : undefined, ivStats.length && coin ? dvol.data?.savedAt : undefined]
     .filter((at): at is number => at != null);
@@ -524,7 +524,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       ...(snapshot ? [{ id: "chain", key: "c", label: "hain", onPress: openChain }] : []),
       ...(selectedCell?.volatility ? [{ id: "pricer", key: "p", label: "rice", onPress: openPricer }] : []),
       ...(canLoadMore ? [{ id: "more", key: "m", label: "ore expiries", onPress: loadMore }] : []),
-      ...(activeTab === "surface" && bitmapAvailable ? [
+      ...(activeTab === "surface" && bitmapAvailable && snapshot?.expiries.length ? [
         // The readout beside the selected point follows the pointer; the pane menu lists the Shift+arrow steps.
         { id: "point", key: "Shift+←→", label: " or hover/click: values", title: "Point Values" },
         { id: "axis", key: "d", label: deltaSurface ? "moneyness axis" : "delta axis", title: deltaSurface ? "Moneyness Axis" : "Delta Axis", onPress: () => setSurfaceAxis(deltaSurface ? "moneyness" : "delta") },

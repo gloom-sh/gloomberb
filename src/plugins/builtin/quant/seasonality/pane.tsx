@@ -15,7 +15,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
-import { formatWeekdayDay } from "../../../../utils/datetime-format";
+import { formatMonthYear, formatWeekdayDay } from "../../../../utils/datetime-format";
 import { cachedSeasonalityHistory, loadSeasonalityHistory } from "./client";
 import { averagePathLabel, type DailyReturnStat, MONTH_LABELS, OVERLAY_YEAR, projectSeasonality, projectWeekdays, type SeasonalityModel,
   TURN_OF_MONTH_LABELS, type WeekdayModel } from "./model";
@@ -182,7 +182,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
     notices: [...new Set([identityError, history.error, history.data?.error].filter((value): value is string => !!value))] });
   const rolls = history.data?.rollNote ? ` · ${history.data.rollNote}` : "";
   // From the first month on record when the lookback reaches before it, to the session the newest month runs to, as Weekdays names its last.
-  const closes = model?.asOf ? `monthly closes ${model.historyStart ? `${model.historyStart} ` : ""}to ${model.closeDay ?? model.asOf.toISOString().slice(0, 7)}${rolls}`
+  const closes = model?.asOf ? `monthly closes ${model.historyStart ? `${formatMonthYear(model.historyStart)} ` : ""}to ${model.closeDay ?? formatMonthYear(model.asOf.toISOString())}${rolls}`
     : weekdayModel?.start ? `daily closes ${weekdayModel.start} to ${weekdayModel.asOf}${rolls}` : null;
   usePaneFooter("seasonality", () => ({ info: [
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
