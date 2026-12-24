@@ -4,45 +4,89 @@ name: Rerun a release that got no machine
 # of Apple silicon Macs for hours: on 23 December 2026 one release took ten
 # attempts over three hours, each started by hand. This starts the next attempt
 # by itself. Only the jobs that did not pass run again, exactly as with
-# `gh run rerun --failed`. A run that failed for any other reason is left alone.
+# `gh run rerun --failed`.
+#
+# It does so only when missing machines are all that went wrong. A real
+# failure, a run somebody cancelled and one a newer run replaced stay as they
+# are, a release is tried again only while its tag exists and it is still a
+# draft, and there is a last attempt. scripts/rerun-release.ts holds these
+# decisions, the job summary says which one was taken and why, and
+# `bun scripts/rerun-release.ts <run id>` shows it for any run without starting
+# anything. To stop a run that is being tried again, cancel it.
+#
+# Each attempt that ends starts this once more, also when this started it. The
+# limit of three workflows chained with workflow_run counts workflows, not the
+# attempts of one run: public runs have gone on this way for ten attempts.
 on:
   workflow_run:
-    workflows: [Release, Nightly]
+    workflows: [Release, Nightly, Verify Desktop Homebrew Package]
     types: [completed]
 
 permissions: {}
 
+# Nothing here comes from the run that ended: no checkout of its commit and no
+# download of its artifacts. A workflow_run job checks out the default branch.
 jobs:
-  rerun:
-    if: ${{ github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 12 && github.event.workflow_run.head_repository.full_name == github.repository }}
+  # GitHub shows a draft release only to a token that may write contents. This
+  # job has that token for one read and nothing else: no checkout, no action,
+  # no other scope. The job below, which can start runs, cannot write contents.
+  draft:
+    if: ${{ github.event.workflow_run.name == 'Release' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RUN: ${{ github.event.workflow_run.id }}
-      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-      WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+      contents: write
+    outputs:
+      state: ${{ steps.release.outputs.state }}
     steps:
-      - name: Start the next attempt
+      - name: Read whether the release is still a draft
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          # A person who cancels a run leaves jobs that waited for less.
-          waited="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
-            .jobs[]
-            | select((.conclusion == "cancelled" or .conclusion == "failure") and .runner_id == 0 and (.steps | length) == 0)
-            | select((.completed_at | fromdate) - (.created_at | fromdate) >= 14 * 60)
-            | .name')"
-          if [ -z "$waited" ]; then
-            echo "Every job got a machine: nothing to start again."
-            exit 0
-          fi
-          newest="$(gh api "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?per_page=1" --jq '.workflow_runs[0].id')"
-          if [ "$newest" != "$RUN" ]; then
-            echo "A newer run of this workflow exists: leaving this one."
-            exit 0
-          fi
-          printf 'Got no machine: %s\n' "$waited"
-          gh run rerun "$RUN" --failed
+          for pause in 5 15 0; do
+            if state="$(gh api graphql -f owner="$OWNER" -f name="$NAME" -f tag="$TAG" \
+              -f query='query($owner:String!,$name:String!,$tag:String!){repository(owner:$owner,name:$name){release(tagName:$tag){isDraft}}}' \
+              --jq '.data.repository.release | if . == null then "missing" elif .isDraft then "draft" else "published" end')"; then
+              echo "The release $TAG: $state"
+              echo "state=$state" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$pause"
+          done
+          exit 1
+
+  rerun:
+    needs: draft
+    # Also when the job above was skipped, for the other two workflows, or
+    # failed: the script then says that it could not read the release.
+    if: ${{ !cancelled() && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Starts the attempt.
+      actions: write
+      # Reads why a job did not run.
+      checks: read
+      # Checks out the default branch, and reads the tag.
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: "false"
+
+      - name: Start the next attempt if only a machine was missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RELEASE_STATE: ${{ needs.draft.outputs.state }}
+        run: bun scripts/rerun-release.ts "$RUN_ID" "$RUN_ATTEMPT" --rerun

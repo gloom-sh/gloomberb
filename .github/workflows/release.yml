@@ -91,8 +91,12 @@ jobs:
       # The upload below publishes the draft, so every file the builds make
       # has to be here first: each terminal binary of the build matrix and the
       # desktop files. A build that uploaded nothing fails this step, by name,
-      # with nothing uploaded and the draft still a draft; `gh run rerun
-      # --failed` builds it again, runs this job again, and that publishes it.
+      # with nothing uploaded and the draft still a draft. When that build only
+      # got no machine from GitHub, rerun-release.yml starts the next attempt by
+      # itself: it builds the missing files, runs this job again, and that
+      # publishes the release. It knows this step by its name. After any other
+      # failure, `gh run rerun <run> --failed` does the same once a person has
+      # looked at it.
       - name: Check every release file was built
         run: bun scripts/release-assets.ts check dist
 
