@@ -1,4 +1,4 @@
-# Installs the gloom command on Windows from the latest release:
+# Installs the Gloom terminal command on Windows from the latest release:
 #
 #   irm https://gloom.sh/install.ps1 | iex
 #
