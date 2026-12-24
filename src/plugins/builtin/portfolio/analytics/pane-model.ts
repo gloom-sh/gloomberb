@@ -2,11 +2,11 @@ import { formatShortDate, formatRelativeAge } from "../../../../utils/datetime-f
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";
 import { spanDigits } from "../../../../components/chart-table";
-import { colors, priceColor } from "../../../../theme/colors";
+import { colors, shownPriceColor } from "../../../../theme/colors";
 import type { TickerFinancials, PricePoint } from "../../../../types/financials";
 import type { BrokerAccount, BrokerPortfolioPerformance } from "../../../../types/trading";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
-import { MISSING_VALUE, formatNumber, formatPercentRaw } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, formatPercent, formatPercentRaw } from "../../../../utils/format";
 import type { PriceHistoryIntegrity } from "../../../../utils/price-history-integrity";
 import { instrumentFromTicker, type ChartRequest, type TickerInstrumentOptions } from "../../../../market-data/request-types";
 import { buildChartKey } from "../../../../market-data/selectors";
@@ -18,9 +18,8 @@ import {
 } from "../portfolio-list/account-metrics";
 import type { ColumnContext, PortfolioSummaryTotals } from "../portfolio-list/metrics";
 import type { ResolvedPortfolioAccountState } from "../portfolio-list/summary";
-import { formatPortfolioAmount } from "../portfolio-list/summary/totals";
+import { formatPortfolioAmount, formatPortfolioPnl } from "../portfolio-list/summary/totals";
 import { buildPerformanceChartPoints, resolvePerformanceMetric } from "./broker-performance";
-import { formatReturn } from "./display";
 import {
   resolveDatedReturns,
   alignedAssetReturns,
@@ -223,7 +222,11 @@ export function buildAnalyticsSummaryRows({
   baseCurrency?: string;
 }): AnalyticsMetricRow[] {
   const rows: AnalyticsMetricRow[] = [];
-  const money = (value: number | undefined, signed = false) => formatPortfolioAmount(value, currency, { signed, baseCurrency });
+  const money = (value: number | undefined) => formatPortfolioAmount(value, currency, { baseCurrency });
+  const pnl = (amount: number) => {
+    const { text, color } = formatPortfolioPnl(amount, currency, { baseCurrency });
+    return { value: text, color };
+  };
   const account = accountState?.account;
   // The same live carry-forward as the portfolio header, so both show one figure.
   const basis = accountState?.snapshotBasis;
@@ -286,26 +289,23 @@ export function buildAnalyticsSummaryRows({
     rows.push({
       id: "day-pnl",
       label: "Day",
-      value: money(accountMetrics.dailyPnl, true),
+      ...pnl(accountMetrics.dailyPnl),
       detail: `(${formatPercentRaw(dailyPnlPct)})`,
-      color: priceColor(accountMetrics.dailyPnl),
     });
   }
   if (portfolioStats.hasPositions || isFiniteNumber(account?.unrealizedPnl)) {
     rows.push({
       id: "pnl",
       label: "P&L",
-      value: money(accountMetrics.unrealizedPnl, true),
+      ...pnl(accountMetrics.unrealizedPnl),
       detail: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)})`,
-      color: priceColor(accountMetrics.unrealizedPnl),
     });
   }
   if (accountMetrics.realizedPnl != null) {
     rows.push({
       id: "realized-pnl",
       label: "Realized",
-      value: money(accountMetrics.realizedPnl, true),
-      color: priceColor(accountMetrics.realizedPnl),
+      ...pnl(accountMetrics.realizedPnl),
     });
   }
 
@@ -316,9 +316,9 @@ export function buildAnalyticsSummaryRows({
     rows.push({
       id: "historical-return",
       label: "Broker return",
-      value: formatReturn(latestPerformancePoint.cumulativeReturn),
+      value: formatPercent(latestPerformancePoint.cumulativeReturn),
       detail: brokerPerformance?.period,
-      color: priceColor(latestPerformancePoint.cumulativeReturn),
+      color: shownPriceColor(latestPerformancePoint.cumulativeReturn * 100, 2),
     });
   }
 

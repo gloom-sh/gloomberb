@@ -1,4 +1,4 @@
-import { formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
+import { formatClockTime, formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
 import { MISSING_VALUE } from "./format";
 import { readerClockZone } from "./utc-time";
 
@@ -43,16 +43,21 @@ export function formatDaysInText(text: string, form: DayCellForm = "full"): stri
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const CHINESE_DAY = /^(\d{4})年(1[0-2]|[1-9])月(\d{1,2})日$/;
 const DAY_TEXT = /^(\d{2}) ([A-Z][a-z]{2}) (\d{4})$/;
 
 /** The ISO day `formatDay` wrote (`21 Aug 2026` is `2026-08-21`), so an export of a drawn day keeps the day. */
 export function dayFromText(text: string): string | null {
-  const match = DAY_TEXT.exec(text.trim());
-  const month = match ? MONTHS.indexOf(match[2]!) : -1;
-  if (!match || month < 0) return null;
-  const day = Number(match[1]);
-  if (new Date(Date.UTC(Number(match[3]), month, day)).getUTCDate() !== day) return null;
-  return `${match[3]}-${String(month + 1).padStart(2, "0")}-${match[1]}`;
+  const trimmed = text.trim();
+  const chinese = CHINESE_DAY.exec(trimmed);
+  if (chinese) return checkedDay(chinese[1]!, Number(chinese[2]), Number(chinese[3]));
+  const match = DAY_TEXT.exec(trimmed);
+  return match ? checkedDay(match[3]!, MONTHS.indexOf(match[2]!) + 1, Number(match[1])) : null;
+}
+
+function checkedDay(year: string, month: number, day: number): string | null {
+  if (!month || new Date(Date.UTC(Number(year), month - 1, day)).getUTCDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 const DAYS_IN_TEXT = /\b(\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4})\b/g;
@@ -66,10 +71,10 @@ export function isoDaysInText(text: string): string {
   return text.replace(DAYS_IN_TEXT, (day) => dayFromText(day) ?? day);
 }
 
-const DAY_TIME_TEXT = /^(\d{2} [A-Z][a-z]{2} \d{4}) ([01]\d|2[0-3]):([0-5]\d)( UTC)?$/;
+const DAY_TIME_TEXT = /^(.+) ([01]\d|2[0-3]):([0-5]\d)( UTC)?$/;
 
 /**
- * A day or instant a table drew day first, as an export writes it: `21 Aug
+ * A complete day or instant drawn in English or Chinese, as an export writes it: `21 Aug
  * 2026` is `2026-08-21`, `09 Oct 2026 13:21` is `2026-10-09 13:21`, and a
  * zone it names stays (`09 Oct 2026 13:21 UTC` is `2026-10-09 13:21 UTC`).
  * Null for any other text: a day without its year (`21 Aug`), or words or a
@@ -83,8 +88,6 @@ export function isoFromDayText(text: string): string | null {
   return day ? `${day} ${timed[2]}:${timed[3]}${timed[4] ?? ""}` : null;
 }
 
-const dayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-
 /**
  * An instant as a table writes it beside its day: `09 Oct 2026 21:21`, the day
  * first as every table's dates, on the reader's clock unless a zone is given;
@@ -94,11 +97,5 @@ const dayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 export function formatDayTime(value: DisplayDateValue, timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return MISSING_VALUE;
-  let formatter = dayTimeFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
-    dayTimeFormatters.set(timeZone, formatter);
-  }
-  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year} ${parts.hour}:${parts.minute}`;
+  return `${formatShortDate(date, { day: "2-digit", year: "numeric", timeZone })} ${formatClockTime(date, MISSING_VALUE, timeZone)}`;
 }

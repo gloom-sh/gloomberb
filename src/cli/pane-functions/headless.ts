@@ -4,6 +4,7 @@ import { getSharedRegistry } from "../../plugins/registry";
 import { seriesExpression, seriesNamedBy } from "../../series/registry";
 import { findCachedPortfolioAccount } from "../../plugins/builtin/portfolio/portfolio-list/cached-account";
 import { findNamedCollection } from "../../portfolio/collection-name";
+import { orderWatchlistItems } from "../../portfolio/watchlist-order";
 import { readBareListing } from "../listing-arg";
 import { apiClient } from "../../api-client";
 import { resolveSavedInstrument } from "../../tickers/saved-instrument";
@@ -50,6 +51,7 @@ import { splitSymbolWords } from "../symbol-args";
 import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderClockLabel, formatReaderSpan, formatReaderTime, hasClockText, parseCellInstant, parseInstant, readerColumnZoneLabel, readerDate, readerZoneLabel, withCellZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatFixed, formatSignificant, signedFixed } from "../../utils/format";
+import { getLanguage } from "../../i18n";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../utils/network-failure";
 import { accessGateStatus, errorsAccessGate, isProLock, reportGateText } from "./access-gate";
@@ -237,7 +239,8 @@ export function createHeadlessPaneContext(
     async resolveWatchlist(id) {
       const watchlist = findNamedCollection(context.config.watchlists, id, { prefix: true });
       if (!watchlist) return null;
-      return (await context.store.loadAllTickers()).filter(row => row.metadata.watchlists.includes(watchlist.id));
+      const rows = (await context.store.loadAllTickers()).filter(row => row.metadata.watchlists.includes(watchlist.id));
+      return orderWatchlistItems(watchlist, rows, (row) => row.metadata.ticker);
     },
     resolveInstrument: (key) => resolveSavedInstrument(key, (saved) => context.store.loadTicker(saved)),
     readDeviceState: <T,>(pluginId: string, key: string) =>
@@ -608,7 +611,7 @@ function seriesValue(series: HeadlessSeries, value: number | null): string {
   if (value == null) return MISSING_VALUE;
   if (!Number.isFinite(value)) return displayNumber(value);
   if (series.textDecimals != null) return formatFixed(value, series.textDecimals);
-  if (series.textCompact) return formatCompact(value);
+  if (series.textCompact) return formatCompact(value, { locale: getLanguage() });
   const unit = series.unit?.trim().toLowerCase();
   if (unit === "%" || unit === "pp") return formatFixed(value, 2);
   if (series.unitGroup?.toLowerCase() === "ratio" || unit === "ratio") return formatSignificant(value);

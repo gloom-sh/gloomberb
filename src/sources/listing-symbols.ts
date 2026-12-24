@@ -49,9 +49,16 @@ const GENERIC_SUFFIX_FALLBACKS = [
   ".BK", ".KL", ".NZ", ".JO", ".TA", ".WA", ".VI",
 ];
 
+// Alternate venue suffixes that resolve to an existing canonical venue without replacing its primary suffix
+// (for example .IL for London International Order Book depositary receipts on LSE).
+const ALIAS_SUFFIX_ENTRIES: ReadonlyArray<readonly [string, string]> = [
+  ["LSE", ".IL"],
+];
+
 const KNOWN_SUFFIXES = new Set(
   Object.values(EXCHANGE_SUFFIX_MAP).filter(Boolean)
-    .concat(GENERIC_SUFFIX_FALLBACKS.filter(Boolean)),
+    .concat(GENERIC_SUFFIX_FALLBACKS.filter(Boolean))
+    .concat(ALIAS_SUFFIX_ENTRIES.map(([, suffix]) => suffix)),
 );
 
 // The legacy PSE suffix entry means the Philippines; the host's PSE means Prague (.PR).
@@ -59,8 +66,10 @@ const isLegacyPhilippinesEntry = ([venue, suffix]: readonly [string, string]) =>
 const LISTING_SUFFIXES: Record<string, string> = Object.fromEntries(
   Object.entries(EXCHANGE_SUFFIX_MAP).filter((entry) => !isLegacyPhilippinesEntry(entry)),
 );
-const HOST_SUFFIX_ENTRIES = Object.entries(LISTING_SUFFIXES)
-  .map(([venue, suffix]) => [canonicalExchange(venue), suffix] as const);
+const HOST_SUFFIX_ENTRIES = [
+  ...Object.entries(LISTING_SUFFIXES).map(([venue, suffix]) => [canonicalExchange(venue), suffix] as const),
+  ...ALIAS_SUFFIX_ENTRIES,
+];
 const KNOWN_HOST_VENUES = new Set(Object.values(CANONICAL_EXCHANGE_ALIASES));
 /** A venue's suffix by its canonical code, for a code the table spells another way (B3 for BVMF's .SA, PSE for PRA's .PR). */
 const CANONICAL_SUFFIXES = new Map<string, string>();
@@ -95,7 +104,7 @@ export function getListingSymbolsToTry(
     : undefined;
   if (options.exactExchange && exactSuffix === undefined) return [];
   if (tickerHasListingSuffix(ticker)) {
-    if (options.exactExchange && (!exactSuffix || !ticker.endsWith(exactSuffix))) return [];
+    if (options.exactExchange && !HOST_SUFFIX_ENTRIES.some(([venue, suffix]) => venue === canonical && suffix && ticker.endsWith(suffix))) return [];
     return [ticker];
   }
 
@@ -138,6 +147,15 @@ export function tickerHasListingSuffix(ticker: string): boolean {
   return KNOWN_SUFFIXES.has(ticker.slice(dot));
 }
 
+/** Positive venue evidence for a stored listing, including suffixes shared by several venues. */
+export function listingSuffixMatchesExchange(ticker: string, exchange: string): boolean {
+  const dot = ticker.lastIndexOf(".");
+  if (dot < 0) return false;
+  const suffix = ticker.slice(dot);
+  const canonical = canonicalExchange(exchange);
+  return HOST_SUFFIX_ENTRIES.some(([venue, entry]) => venue === canonical && entry === suffix);
+}
+
 /** Unknown venue mappings cannot establish a suffix conflict. */
 export function listingSuffixConflictsWithExchange(ticker: string, exchange: string): boolean {
   if (!tickerHasListingSuffix(ticker)) return false;
@@ -168,7 +186,8 @@ export function listingSuffixCandidate(ticker: string): { symbol: string; exchan
 /** Identity of a resolved listing, independent of venue and share-class spelling. */
 export function resolvedListingKey(key: string, exchange?: string): string {
   const parsed = parsePublicTickerKey(key);
-  const venue = parsed.exchange || canonicalExchange(exchange);
+  const rawVenue = parsed.exchange || canonicalExchange(exchange);
+  const venue = rawVenue === "IOB" ? "LSE" : rawVenue;
   const suffix = listingSuffixCandidate(parsed.symbol);
   const matchedSuffix = suffix && (!venue || canonicalExchange(suffix.exchange) === venue) ? suffix : null;
   const market = venue || canonicalExchange(matchedSuffix?.exchange);
@@ -180,19 +199,20 @@ export function resolvedListingKey(key: string, exchange?: string): string {
 }
 
 /**
- * The listing a vendor's suffixed symbol stands for, when that is settled:
- * GARAN.IS is GARAN on BIST, VOD.L on LSE is VOD there. A venue the table
- * knows settles it, either way: its own suffix maps, another's (MKC.V on NYSE,
- * McCormick's voting class) does not. With no venue, or one the table does not
- * know (IST, JNB), the suffix's own venue is read for a suffix of two letters
- * or more; a one-letter suffix is also a US class letter (MKC.V, BRK.B), so it
- * maps only when a venue agrees. Null when it does not map.
+ * The listing a suffixed symbol stands for, when that is settled:
+ * GARAN.IS is GARAN on BIST, VOD.L and SMSN.IL on LSE are VOD and SMSN there.
+ * A venue the table knows settles it, either way: its own suffix maps, another's
+ * (MKC.V on NYSE, McCormick's voting class) does not. With no venue, or one the
+ * table does not know (IST, JNB, IOB), the suffix's own venue is read for a suffix
+ * of two letters or more; a one-letter suffix is also a US class letter (MKC.V,
+ * BRK.B), so it maps only when a venue agrees. Null when it does not map.
  */
 export function listingSuffixVenue(ticker: string, exchange?: string): { symbol: string; exchange: string } | null {
   const candidate = listingSuffixCandidate(ticker);
   if (!candidate) return null;
   const suffix = ticker.slice(ticker.lastIndexOf("."));
-  const given = canonicalExchange(exchange);
+  const rawGiven = canonicalExchange(exchange);
+  const given = rawGiven === "IOB" ? "LSE" : rawGiven;
   // SMART routes for a broker; it names no venue.
   const suffixes = given && given !== "SMART" ? HOST_SUFFIX_ENTRIES.filter(([venue]) => venue === given).map(([, entry]) => entry) : [];
   if (suffixes.length > 0) return suffixes.includes(suffix) ? { symbol: candidate.symbol, exchange: given } : null;
@@ -223,6 +243,23 @@ export function hongKongListingCode(ticker: string, exchange: string): string {
 export function hongKongWorkingCode(ticker: string, exchange = "HKEX"): string | null {
   if (!isHongKongExchange(exchange) || !/^\d{1,5}$/.test(ticker) || !Number(ticker)) return null;
   return String(Number(ticker)).padStart(4, "0");
+}
+
+/**
+ * Qualifies a bare numeric code (`3317`, `700`) onto an exchange-specific
+ * function's home market (`3317:HKEX`, `0700:HKEX`). Non-numeric symbols
+ * (`BABA`, `HSI`), already-qualified keys (`3317:JPX`, `3317.HK`), and zero
+ * codes return null.
+ */
+export function qualifyBareNumericForExchange(raw: string, defaultExchange?: string): string | null {
+  if (!defaultExchange) return null;
+  const trimmed = raw.trim();
+  if (!/^\d{1,5}$/.test(trimmed)) return null;
+  if (isHongKongExchange(defaultExchange)) {
+    const code = hongKongWorkingCode(trimmed, defaultExchange);
+    return code ? `${code}:HKEX` : null;
+  }
+  return null;
 }
 
 function normalizeListingTicker(ticker: string, exchange: string): string {

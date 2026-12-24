@@ -24,7 +24,7 @@ const TRADES: DataTableColumn[] = [
   { id: "size", label: "SHARES", width: 12, align: "right" },
   { id: "venue", label: "VENUE", width: 9, align: "left" },
   { id: "conditions", label: "CONDITIONS", width: 12, align: "left", flexGrow: 1 },
-  { id: "tape", label: "TAPE", width: 4, align: "left" },
+  { id: "tape", label: "TAPE", width: 4, align: "left", omitWhenSame: true },
 ];
 const QUOTES: DataTableColumn[] = [
   { id: "time", label: "TIME ET", width: 13, align: "left" },
@@ -144,7 +144,7 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
         : column.id === "conditions" ? tapeConditionWords(trade.conditions) : trade.tape,
         // Price by tick, as on a tape; a block print lights the rest of its row.
         color: column.id === "price" ? tick === "up" ? colors.positive : tick === "down" ? colors.negative : colors.text
-          : trade.size >= 10_000 ? colors.warning : colors.textMuted };
+          : trade.size >= 10_000 ? colors.textBright : colors.textMuted };
     }
     const quote = row.quote!, spread = quoteSpread(quote);
     return { text: column.id === "time" ? tapeClockNewYork(quote.timestamp) : column.id === "bid" ? tapePrice(quote.bid, quoteDigits) : column.id === "ask" ? tapePrice(quote.ask, quoteDigits)

@@ -3,6 +3,7 @@ import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppPluginStateStorePort, AppTickerRepositoryPort } from "../core/app-service-ports";
 import { apiClient } from "../api-client";
 import type { PluginRegistry } from "../plugins/registry";
+import { t } from "../i18n";
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
@@ -88,6 +89,11 @@ export function useCloudSyncRuntime({
         // A broker whose plugin is off may still have its quotes about from before; they stay here too.
         return getState().config.brokerInstances.some((instance) => instance.brokerType === providerId);
       },
+      onWorkspaceNotStored: () => pluginRegistry.notify({
+        type: "error",
+        persistent: true,
+        body: t("Browser storage is full. Changes made here are lost when this tab closes or reloads, unless they sync to your account."),
+      }),
     });
   }, [baselineStore, dispatch, getState, pluginRegistry, primary, tickerRepository, workspaceStore]);
 

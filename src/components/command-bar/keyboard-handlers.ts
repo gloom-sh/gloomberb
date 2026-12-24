@@ -134,6 +134,11 @@ export function handleThemePickerShortcut({
     themePickerRef.current?.move(listStep);
     return true;
   }
+  const sideways = event.ctrl || event.meta || event.alt || event.shift ? 0 : event.name === "left" ? -1 : event.name === "right" ? 1 : 0;
+  if (sideways && themePickerRef.current?.step(sideways)) {
+    consumeShortcutEvent(event);
+    return true;
+  }
   if (isCommitShortcut(event)) {
     consumeShortcutEvent(event);
     themePickerRef.current?.commit();

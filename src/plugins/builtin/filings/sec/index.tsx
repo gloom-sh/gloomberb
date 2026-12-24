@@ -19,7 +19,8 @@ import { useDebouncedPluginPaneState, usePluginAppActions, usePluginPaneState } 
 import { usePaneSettingValue } from "../../../../state/app/context";
 import { Box, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { FILL_REST } from "../../../../components/ui/fill";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { EmptyState, ExternalLinkText, FeedDataTableStackView, PaneLinkMenu, QueryBar, Spinner, TickerBadgeList, usePaneNoticeFooter, useTableLoadMore, type FeedDataTableItem, type FeedDataTableTimeColumn, type PaneHint, type QueryBarFilter } from "../../../../components";
 import { useCompanyDataFooter, usePaneStatusLinkFooter } from "../../../../components/layout/pane/status-footer";
 import { displayWidth } from "../../../../utils/format";
@@ -102,7 +103,7 @@ function buildDetailBody(filing: SecFilingItem): string {
   const items = secFilingItemCodes(filing.items);
   const sections = [
     getMeaningfulPrimaryDescription(filing),
-    items ? `Items: ${items}` : undefined,
+    items ? `${t("Items")}: ${items}` : undefined,
     filing.primaryDocument ? `Primary document: ${filing.primaryDocument}` : undefined,
   ].filter((value): value is string => !!value && value.trim().length > 0);
 
@@ -129,13 +130,13 @@ function buildDetailBodyWithDocuments({
   primaryContent: string;
 }): string {
   const lines: string[] = [];
-  lines.push("Documents");
+  lines.push(tc("sec:", "Documents"));
   if (documentsError && documents.length === 0) {
-    lines.push(`Filing documents unavailable: ${documentsError}`);
+    lines.push(`${t("Filing documents unavailable")}: ${documentsError}`);
   } else if (documentsLoading && documents.length === 0) {
-    lines.push("Loading filing documents...");
+    lines.push(t("Loading filing documents..."));
   } else if (documents.length === 0) {
-    lines.push("No filing documents were listed for this filing.");
+    lines.push(t("No filing documents were listed for this filing."));
   } else {
     const visibleDocuments = documents.filter(isDefaultVisibleFilingDocument);
     lines.push(...visibleDocuments.map(formatCompactDocumentLabel));
@@ -145,20 +146,20 @@ function buildDetailBodyWithDocuments({
 
   const exhibits = documents.filter(isInlineExhibitDocument);
   if (exhibits.length > 0) {
-    lines.push("", "Inline Exhibits");
+    lines.push("", t("Inline Exhibits"));
     for (const document of exhibits) {
       const key = documentContentKey(filing, document);
       const hasContent = previews.has(key);
       const content = previews.get(key);
       lines.push("", documentHeading(document));
       lines.push(contentErrors.has(key) && !content
-        ? `Exhibit content unavailable: ${contentErrors.get(key)}`
-        : hasContent ? content || "Readable document content was not available for this exhibit."
-        : "Loading exhibit content...");
+        ? `${t("Exhibit content unavailable")}: ${contentErrors.get(key)}`
+        : hasContent ? content || t("Readable document content was not available for this exhibit.")
+        : t("Loading exhibit content..."));
     }
   }
 
-  lines.push("", "Primary Filing Content", primaryContent);
+  lines.push("", t("Primary Filing Content"), primaryContent);
   return lines.join("\n");
 }
 
@@ -208,7 +209,7 @@ function toFeedItems(
     const isOwnership = OWNERSHIP_FORMS.has(filing.form.trim());
     const preview = previews.get(filing.accessionNumber);
     const fallbackBody = hasFetchedContent && !loadingContent && !preview
-      ? `${buildDetailBody(filing)}\n\nReadable filing content was not available for this document.`
+      ? `${buildDetailBody(filing)}\n\n${t("Readable filing content was not available for this document.")}`
       : buildDetailBody(filing);
 
     // An insider form read once says who traded and how, a fund's 24F-2NT its
@@ -245,7 +246,7 @@ function toFeedItems(
     const items = secFilingItemCodes(filing.items);
     const facts: DetailFact[] = [
       { label: "Issuer", value: filing.companyName || "Name unavailable" },
-      ...(issuerTicker ? [{ label: "Ticker", value: issuerTicker.symbol, link: { label: `Open ${issuerTicker.symbol}`, onOpen: issuerTicker.open } }] : []),
+      ...(issuerTicker ? [{ label: "Ticker", value: issuerTicker.symbol, link: { label: tf("Open {ticker}", { ticker: issuerTicker.symbol }), onOpen: issuerTicker.open } }] : []),
       { label: "CIK", value: filing.cik },
       { label: "Form", value: formDesc ? `${filing.form} · ${formDesc}` : filing.form, color: toneColor(filingTone(filing, direction), colors) },
       { label: "Filed", value: formatFiledAt(filing) },
@@ -276,10 +277,10 @@ function toFeedItems(
       detailFacts: facts,
       detailMeta: [
         secIssuerLabel(filing),
-        `Filed ${formatFiledAt(filing)}`,
-        ...(acceptedAt ? [`SEC-reported acceptance ${acceptedAt}`] : []),
-        `Accession ${filing.accessionNumber}`,
-        ...(secFilingItemCodes(filing.items) ? [`Items ${secFilingItemCodes(filing.items)}`] : []),
+        `${t("Filed")} ${formatFiledAt(filing)}`,
+        ...(acceptedAt ? [`${t("SEC-reported acceptance")} ${acceptedAt}`] : []),
+        `${t("Accession")} ${filing.accessionNumber}`,
+        ...(secFilingItemCodes(filing.items) ? [`${t("Items")} ${secFilingItemCodes(filing.items)}`] : []),
         ...(selected && filingPreviewTruncated(filing, selectedDocuments, previews)
           ? ["Preview truncated. Open the SEC filing for the complete documents and terms."] : []),
       ],
@@ -291,6 +292,7 @@ function toFeedItems(
 /** `paneType` is set for the standalone pane and absent in the DES tab, whose header already names the security. */
 function SecView({ width, height, focused, paneType }: { width: number; height: number; focused: boolean; paneType?: string }) {
   const { ticker } = usePaneTickerIdentity();
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
   const openDescription = useOpenDescription();
@@ -759,8 +761,8 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     open: () => openDescription(ticker.metadata.ticker, ticker.metadata.exchange || undefined),
   } : null), [openDescription, paneType, ticker]);
   const hints = useMemo<PaneHint[]>(() => (issuerTicker
-    ? [{ id: "sec-description", key: "d", label: "es", title: `Open ${issuerTicker.symbol}`, onPress: issuerTicker.open }]
-    : []), [issuerTicker]);
+    ? [{ id: "sec-description", key: "d", label: "es", title: tf("Open {ticker}", { ticker: issuerTicker.symbol }), onPress: issuerTicker.open }]
+    : []), [issuerTicker, language]);
   // An open filing links to itself; otherwise the fund view cites who published its facts.
   usePaneStatusLinkFooter({
     registrationId: "sec",
@@ -799,7 +801,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       value: formGroup,
       defaultValue: ALL_FORMS,
       options: [
-        { value: ALL_FORMS, label: forms ? "All fund forms" : localVenue && !showSecFormGroups ? "All filings" : "All forms" },
+        { value: ALL_FORMS, label: forms ? t("All fund forms") : localVenue && !showSecFormGroups ? t("All filings") : t("All forms") },
         ...localForms.map(({ value, label }) => ({ value, label })),
         ...(showSecFormGroups ? groups.map((group) => ({ value: group.value, label: group.label })) : []),
       ],
@@ -810,7 +812,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       label: "Filer",
       value: issuerCik,
       defaultValue: ALL_FORMS,
-      options: [{ value: ALL_FORMS, label: "All filers" }, ...issuers.map((issuer) => ({ value: issuer.cik, label: issuer.companyName || `CIK ${issuer.cik}` }))],
+      options: [{ value: ALL_FORMS, label: t("All filers") }, ...issuers.map((issuer) => ({ value: issuer.cik, label: issuer.companyName || `CIK ${issuer.cik}` }))],
       onChange: (value: string) => { setIssuer(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     }] : []),
     ...(supplementCount > 0 ? [{
@@ -822,7 +824,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       defaultValue: false,
       onChange: (value: boolean) => { setShowSupplements(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     }] : []),
-  ], [formGroup, forms, groups, issuerCik, issuers, localForms, localKind, setFormGroup, setIssuer, setOpenItemId, setSelectedIdx, setShowSupplements, showSupplements, supplementCount]);
+  ], [formGroup, forms, groups, issuerCik, issuers, language, localForms, localKind, setFormGroup, setIssuer, setOpenItemId, setSelectedIdx, setShowSupplements, showSupplements, supplementCount]);
   // The ticker and the filer once, beside the filters: every row is their filing.
   const issuerMeta = !localKind && issuers.length === 1 ? secIssuerLabel(issuers[0]!).replace(/CIK 0+/, "CIK ") : undefined;
   const queryBar = (
@@ -885,7 +887,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       const listing = { symbol: parsePublicTickerKey(ticker.metadata.ticker).symbol, exchange: equityAbroad, name: ticker.metadata.name ?? null };
       return <NoSecReportsNotice notice={noSecReportsNotice(listing)} announcements={announcements} />;
     }
-    return renderFilingNotice(`No recent SEC filings for ${displayTickerKey(ticker.metadata.ticker)}.`);
+    return renderFilingNotice(tf("No recent SEC filings for {symbol}.", { symbol: displayTickerKey(ticker.metadata.ticker) }));
   }
   const symbol = ticker.metadata.ticker;
   const fundEmptyTitle = error ? t("SEC filings unavailable.") : tf("No fund filings for {symbol}.", { symbol: displayTickerKey(symbol) });
@@ -946,7 +948,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, timestampDisplay: { text: releaseLabel, value: row.releasedAt }, eyebrow: row.source,
         detailTitle: displayTitle,
         detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Released", value: releaseLabel },
-          { label: "Document", value: row.source, link: { label: "Open filing", onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
+          { label: "Document", value: row.source, link: { label: tc("sec:", "Open filing"), onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
         detailMeta: [row.form, releaseLabel],
         detailBody,
         detailBodyFormat: "markdown",

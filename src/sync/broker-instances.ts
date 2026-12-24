@@ -2,6 +2,7 @@ import type { AppConfig, BrokerExcludedAccount, BrokerInstanceConfig } from "../
 import type { Portfolio, TickerRecord } from "../types/ticker";
 import { isRecord } from "../utils/guards";
 import { readExcludedAccounts, sameExcludedAccounts } from "../brokers/account-choice";
+import { withoutBrokerIdentity } from "../brokers/broker-portfolio-sync";
 
 function withExcludedAccounts(excludedAccounts: BrokerExcludedAccount[] | undefined): Pick<BrokerInstanceConfig, "excludedAccounts"> {
   return excludedAccounts ? { excludedAccounts } : {};
@@ -32,7 +33,10 @@ export function idsOf(entries: unknown[]): Set<string> {
   return new Set(entries.flatMap((entry) => (isRecord(entry) && typeof entry.id === "string" ? [entry.id] : [])));
 }
 
-/** Takes the pulled profiles when this device has not changed its own since it last synced. */
+/**
+ * Takes the pulled profiles when this device has not changed its own since it last synced. One that never synced
+ * (`synced` null) keeps every profile of both sides: nothing says any was removed.
+ */
 export function mergeBrokerInstances(
   local: BrokerInstanceConfig[],
   incoming: Array<Partial<BrokerInstanceConfig>>,
@@ -55,7 +59,11 @@ export function mergeBrokerInstances(
       config: current?.config ?? {},
     };
   };
-  if (localUnchanged) return incoming.map(fromIncoming);
+  const incomingIds = idsOf(incoming);
+  if (localUnchanged) {
+    const pulled = incoming.map(fromIncoming);
+    return synced ? pulled : [...pulled, ...local.filter((instance) => !incomingIds.has(instance.id))];
+  }
 
   const pulledById = new Map(incoming.flatMap((instance) => (
     typeof instance.id === "string" ? [[instance.id, instance] as const] : []
@@ -77,10 +85,7 @@ export function mergeBrokerInstances(
     return { ...instance, ...withExcludedAccounts(excludedAccounts) };
   });
   const current = choiceMerged ? merged : local;
-  if (!synced) return current;
-
-  const incomingIds = idsOf(incoming);
-  const kept = removalsCount
+  const kept = removalsCount && synced
     ? current.filter((instance) => incomingIds.has(instance.id) || !syncedById.has(instance.id))
     : current;
   const added = incoming.filter((instance) => (
@@ -114,6 +119,7 @@ export function withoutRemovedBrokerPortfolios(
 interface RemovedBrokerHoldings {
   instanceIds: ReadonlySet<string>;
   portfolioIds: ReadonlySet<string>;
+  keptPortfolioIds: ReadonlySet<string>;
 }
 
 /** The profiles a pull removed, and the portfolios that went with them. */
@@ -129,25 +135,28 @@ export function removedBrokerHoldings(before: AppConfig, after: AppConfig): Remo
       ? [portfolio.id]
       : []
   )));
-  return { instanceIds, portfolioIds };
+  return { instanceIds, portfolioIds, keptPortfolioIds: keptPortfolios };
 }
 
 /**
- * The ticker as the removal on the other device left it: without the removed profiles' positions and
- * contracts, or its place in their portfolios.
+ * The ticker as the removal on the other device left it: without the removed profiles' contracts, or anything in
+ * the portfolios that went with them. In one it handed to another profile, their positions stay without a profile,
+ * for the pulled tickers to say what it holds.
  */
 export function withoutRemovedBrokerHoldings(ticker: TickerRecord, removed: RemovedBrokerHoldings): TickerRecord | null {
   const { metadata } = ticker;
-  const positions = metadata.positions.filter((position) => (
-    !(position.brokerInstanceId && removed.instanceIds.has(position.brokerInstanceId))
-    && !removed.portfolioIds.has(position.portfolio)
-  ));
+  const positions = metadata.positions.flatMap((position) => {
+    if (removed.portfolioIds.has(position.portfolio)) return [];
+    if (!position.brokerInstanceId || !removed.instanceIds.has(position.brokerInstanceId)) return [position];
+    return removed.keptPortfolioIds.has(position.portfolio) ? [withoutBrokerIdentity(position)] : [];
+  });
   const portfolios = metadata.portfolios.filter((portfolioId) => !removed.portfolioIds.has(portfolioId));
   const contracts = (metadata.broker_contracts ?? []).filter((contract) => (
     !(contract.brokerInstanceId && removed.instanceIds.has(contract.brokerInstanceId))
   ));
   if (
-    positions.length === metadata.positions.length
+    positions.every((position, index) => position === metadata.positions[index])
+    && positions.length === metadata.positions.length
     && portfolios.length === metadata.portfolios.length
     && contracts.length === (metadata.broker_contracts ?? []).length
   ) {

@@ -80,6 +80,7 @@ import { COMMODITIES_ENERGY_PANE_ID } from "../commodities-energy/view-state";
 const FUTURES_PANE_ID = "futures";
 
 const FUTURES_SYMBOLS = FUTURES_BOARD_ROWS.map((contract) => contract.symbol);
+const FUTURES_CODES = new Map(FUTURES_BOARD_ROWS.map((contract) => [contract.symbol, contract.generic ? contract.symbol : contract.code]));
 
 const alwaysNavigable = () => true;
 /** How long the cursor rests on a row before the workspace's Curve tab follows it. */
@@ -332,7 +333,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
     getMetadata: () => futuresNoMatchFailure(searchQuery),
   } : null);
 
-  const status = quoteBoardStatus(listedQuotes);
+  const status = quoteBoardStatus(listedQuotes, (symbol) => FUTURES_CODES.get(symbol));
   const errorMessage = boardErrorMessage(listedQuotes);
   // Every load came back empty: a board of dashes reads as broken, so the
   // body says so once and offers a retry. One quote is enough to keep rows.

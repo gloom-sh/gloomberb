@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { apiClient } from "../../api-client";
+import { countAccountFormOpening } from "../../telemetry/usage-counts";
 import { debugLog } from "../../utils/debug-log";
 import {
   type AccountMode,
@@ -17,6 +18,8 @@ export interface OnboardingAccountState {
   accountEmail: string;
   accountPassword: string;
   accountFieldIdx: number;
+  /** Goes up when a press leaves the keyboard to a field, which may be the current one already. */
+  accountFieldRequest: number;
   accountSubmitting: boolean;
   accountSubmitError: AccountSubmitError | null;
   accountValidationError: string | null;
@@ -35,9 +38,15 @@ export interface OnboardingAccountState {
 
 /** Owns the account step's sub-state machine; the email attempt itself is the one the cloud auth form runs. */
 export function useOnboardingAccount({
+  shown,
+  automatedRef,
   nextStep,
   setEditingField,
 }: {
+  /** The account step is on screen: a refusal that arrives after it was left takes no keyboard. */
+  shown: boolean;
+  /** Whether automation, not the user, asked for the step on screen. */
+  automatedRef: RefObject<boolean>;
   nextStep: () => void;
   setEditingField: (editing: boolean) => void;
 }): OnboardingAccountState {
@@ -49,7 +58,23 @@ export function useOnboardingAccount({
   const [accountEmail, setAccountEmailValue] = useState("");
   const [accountPassword, setAccountPasswordValue] = useState("");
   const [accountFieldIdx, setAccountFieldIdx] = useState(0);
+  const [accountFieldRequest, setAccountFieldRequest] = useState(0);
   const [accountOutcome, setAccountOutcome] = useState<AccountOutcome | null>(null);
+
+  /** Counts this showing of the step; null while it is off screen, and for someone already signed in, who gets no form. */
+  const countStepRef = useRef<ReturnType<typeof countAccountFormOpening> | null>(null);
+  const showSub = useCallback((sub: AccountMode | "qr") => {
+    setAccountSub(sub);
+    countStepRef.current?.(sub === "qr" ? "browser" : sub);
+  }, []);
+  useEffect(() => {
+    if (!shown) {
+      countStepRef.current = null;
+    } else if (!countStepRef.current && accountSub !== "signed-in" && !apiClient.isSignedIn()) {
+      countStepRef.current = countAccountFormOpening(automatedRef.current);
+      countStepRef.current(accountSub === "qr" ? "browser" : accountSub);
+    }
+  }, [shown]);
 
   const auth = useEmailAuthAttempt({
     mode: accountSub === "login" ? "login" : "signup",
@@ -59,10 +84,14 @@ export function useOnboardingAccount({
     loginOnDuplicateEmail: true,
     onFocusField: (field) => {
       setAccountFieldIdx(field === "email" ? 0 : 1);
+      setAccountFieldRequest((count) => count + 1);
       setEditingField(true);
     },
     onSwitchToLogin: () => switchToAccountLogin(),
-    onAttemptStart: () => setEditingField(false),
+    onAttemptStart: () => {
+      setEditingField(false);
+      if (accountSub === "signup") countStepRef.current?.("submit");
+    },
     onSignedIn: (user, outcome) => {
       onboardingLog.info("Onboarding account step completed", { mode: outcome.mode });
       // Asked where it heard about Gloom once setup closes, never inside it.
@@ -72,8 +101,9 @@ export function useOnboardingAccount({
       setAccountSub("signed-in");
       nextStep();
     },
-    onFailed: (error, mode) => {
-      onboardingLog.error("Onboarding account step failed", { mode, error: error.message });
+    onFailed: (error, mode, cause) => {
+      onboardingLog.error("Onboarding account step failed", { mode, error: cause instanceof Error ? cause.message : error.message });
+      if (shown) setEditingField(true);
     },
   });
   const { cancel, clearErrors, submitField } = auth;
@@ -100,9 +130,9 @@ export function useOnboardingAccount({
   const beginAccountMode = useCallback((mode: AccountMode) => {
     cancel();
     setAccountFieldIdx(0);
-    setAccountSub(mode);
+    showSub(mode);
     setEditingField(true);
-  }, [cancel, setEditingField]);
+  }, [cancel, setEditingField, showSub]);
 
   const focusAccountField = useCallback((index: 0 | 1) => {
     clearErrors();
@@ -112,9 +142,9 @@ export function useOnboardingAccount({
 
   const beginQrSignIn = useCallback(() => {
     cancel();
-    setAccountSub("qr");
+    showSub("qr");
     setEditingField(false);
-  }, [cancel, setEditingField]);
+  }, [cancel, setEditingField, showSub]);
 
   // The QR panel owns the network flow; this only records the outcome and
   // advances once the mobile app has approved the session.
@@ -133,17 +163,17 @@ export function useOnboardingAccount({
   const returnToAccountForm = useCallback(() => {
     cancel();
     setAccountFieldIdx(0);
-    setAccountSub("signup");
+    showSub("signup");
     setEditingField(true);
-  }, [cancel, setEditingField]);
+  }, [cancel, setEditingField, showSub]);
 
   const switchToAccountLogin = useCallback(() => {
     cancel();
     resetAccountPassword();
     setAccountFieldIdx(1);
-    setAccountSub("login");
+    showSub("login");
     setEditingField(true);
-  }, [cancel, resetAccountPassword, setEditingField]);
+  }, [cancel, resetAccountPassword, setEditingField, showSub]);
 
   const submitAccountField = useCallback(() => {
     if (accountSub !== "signup" && accountSub !== "login") return;
@@ -165,6 +195,7 @@ export function useOnboardingAccount({
     accountEmail,
     accountPassword,
     accountFieldIdx,
+    accountFieldRequest,
     accountSubmitting: auth.submitting,
     accountSubmitError: auth.submitError,
     accountValidationError: auth.validationError,

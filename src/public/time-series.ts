@@ -20,6 +20,8 @@ export type {
   ChartBarSize, ChartResolutionSupport, ManualChartResolution,
 } from "../time-series/resolution";
 // Bars of a size the source does not serve, built from its shorter ones the way the chart builds them.
+// The chart studies' own formulas.
+export { ema, rsi, sma } from "../time-series/studies/indicators";
 export { aggregatePriceBars } from "../time-series/bar-aggregation";
 export type { AggregatedPricePoint, BarAggregationListing } from "../time-series/bar-aggregation";
 

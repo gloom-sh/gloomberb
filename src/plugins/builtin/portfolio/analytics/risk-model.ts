@@ -652,6 +652,11 @@ export function riskCoverageNotices(coverage: RiskCoverage | undefined): string[
   );
 }
 /** What an empty portfolio's pane says after "No holdings in this portfolio.": where holdings come from. */
+/** What the risk of a book reads like, under the empty one (TableExample). */
+export const RISK_EXAMPLE = {
+  columns: [{ label: "Risk", width: 24 }, { label: "Value", width: 10, align: "right" as const }],
+  rows: [["Volatility 1Y", "18.2%"], ["Beta to S&P 500", "1.12"], ["Worst day 1Y", "-4.1%"], ["Loss, 1 day in 20", "-1.9%"]],
+};
 export const NO_HOLDINGS_HINT = "Add holdings from the Portfolio pane (PF), or connect a broker in BR to sync them.";
 /** Why the basket views show no estimate, when too little of the holdings qualifies. */
 export function riskCoverageShortfall(

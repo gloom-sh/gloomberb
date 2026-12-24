@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
-import { groupTickerResearchTabs, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
+import { buildVisibleTickerResearchTabs } from "./settings";
+import { cdsModule } from "../../credit/cds";
+import { creditDocumentsModule } from "../../credit/credit-documents";
+import { debtMaturitiesModule } from "../../credit/debt-maturities";
+import type { TickerResearchTabDef } from "../../../../types/plugin";
 import { rangeEndpointWidth } from "./overview/components";
 import { matchOptionChoice } from "../../../../utils/option-choice";
 
@@ -47,6 +52,28 @@ test("--tab is checked against every view, group and former name, in any languag
   // A fund's Events view is named Corporate Actions; the name it has for a company still opens it.
   const fund = researchTabChoices([{ id: "corporate-actions", name: "Corporate Actions", otherNames: ["Earnings"] }]);
   expect(["Corporate Actions", "earnings"].map((typed) => matchOptionChoice(fund, typed)?.value)).toEqual(["corporate-actions", "corporate-actions"]);
+});
+
+test("Credit follows Options with CDS first, for a covered equity only, and opens by group, view and function name", () => {
+  const registered: TickerResearchTabDef[] = [];
+  for (const module of [cdsModule, creditDocumentsModule, debtMaturitiesModule]) {
+    module.setup!({ registerTickerResearchTab: (entry: TickerResearchTabDef) => registered.push(entry) } as never);
+  }
+  const visible = (hasCdsCoverage: boolean | undefined, assetCategory = "STK") => buildVisibleTickerResearchTabs(registered,
+    { metadata: { ticker: "F", exchange: "NYSE", assetCategory } } as never, null, { config: {} as never, hasOptionsChain: true, hasCdsCoverage });
+  const groups = groupTickerResearchTabs([tab("corporate-actions", "Earnings", 40), tab("options", "Options", 35), ...visible(true)]);
+  expect(groups.map((group) => group.id)).toEqual(["options", "credit", "events"]);
+  expect(groups[1]!.views.map((view) => view.name)).toEqual(["CDS", "Debt Maturities", "Credit Documents"]);
+  expect(tickerResearchGroupView(groups[1]!, undefined, false)).toBe("cds");
+  expect([visible(false), visible(undefined), visible(true, "ETF"), visible(true, "IND")]).toEqual([[], [], [], []]);
+
+  const choices = researchTabChoices(registered);
+  for (const [typed, value] of [["credit", "credit"], ["cds", "cds"], ["ddis", "debt-maturities"], ["debt maturities", "debt-maturities"],
+    ["crdoc", "credit-documents"], ["Credit Documents", "credit-documents"], ["信用", "credit"], ["Crédito", "credit"]]) {
+    expect(matchOptionChoice(choices, typed!)?.value, typed).toBe(value!);
+    expect(isCreditTab(value)).toBe(true);
+  }
+  expect([undefined, "options", "overview"].some(isCreditTab)).toBe(false);
 });
 
 test("equities without statements keep Statements visible instead of falling to Diagnostic sign-in, and 5-digit range highs keep commas", () => {

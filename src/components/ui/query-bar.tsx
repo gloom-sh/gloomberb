@@ -15,9 +15,10 @@ import { SegmentedControl } from "./toggle";
 import { Tabs } from "./tabs";
 import { queryBarFilterSummary, useQueryBarKeys } from "./query-bar-keys";
 import { useCaptureDatesData } from "../layout/pane/capture-status";
-import { usePaneViewNavigation } from "../layout/pane/view-keys";
+import { usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
 import { useChartViewReset } from "../chart/core/view-reset";
 import { displayWidth } from "../../utils/format";
+import { formatDaysInText } from "../../utils/day-format";
 
 export interface QueryBarSearch {
   value: string;
@@ -48,8 +49,8 @@ interface QueryBarFilterBase {
 
 export interface QueryBarSelectFilter<T extends string = string> extends QueryBarFilterBase {
   kind?: "select";
-  /** False when another strip registers this same choice. */
-  navigation?: false;
+  /** See `QueryBarView.navigation`. */
+  navigation?: false | "view" | "subview";
   value: T;
   /**
    * The value the pane starts with. Any other value marks the filter as changed
@@ -122,8 +123,12 @@ export interface QueryBarView<T extends string = string> {
   value: T;
   options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
-  /** False when another strip registers this same choice. */
-  navigation?: false;
+  /**
+   * Who steps the choice with the view keys, when the bar does not: false when another strip registers this
+   * same choice, or the pair (`view` for `{` `}`, `subview` for `(` `)`) that the pane binds to it itself, as a
+   * chart does for its bars and range. The bar then only marks the choice with that pair in the terminal.
+   */
+  navigation?: false | "view" | "subview";
   /**
    * What the choice is ("Interval", "Sort"): its name for a screen reader, and its menu's on the desktop
    * when a bar short of room folds it.
@@ -300,12 +305,14 @@ function TerminalChoiceStrip({
   options,
   value,
   onChange,
+  marker,
   focused,
   shortcutScope,
 }: {
   options: { value: string; label: string; hint?: string; disabled?: boolean }[];
   value: string;
   onChange: (value: string) => void;
+  marker: StripMarker;
   focused?: boolean;
   shortcutScope?: string;
 }) {
@@ -325,6 +332,7 @@ function TerminalChoiceStrip({
           compact
           dense
           variant="bare"
+          marker={marker}
           focused={focused}
           keyboardNavigation={false}
         />
@@ -336,6 +344,7 @@ function TerminalChoiceStrip({
       options={labelled}
       value={value}
       onChange={onChange}
+      marker={marker}
       focused={focused}
       shortcutScope={shortcutScope}
     />
@@ -419,7 +428,7 @@ export function useQueryBarSearch(): QueryBarSearchFocus {
  * same everywhere. The desktop draws soft chips with menus; the terminal keeps
  * text controls and the choice dialogs.
  */
-export function QueryBar({ width, search, filters: rawFilters = [], view: rawView, meta, asOf: given, leading }: QueryBarProps) {
+export function QueryBar({ width, search, filters: rawFilters = [], view: rawView, meta: givenMeta, asOf: givenAsOf, leading }: QueryBarProps) {
   const language = useAppLanguage();
   // Measure and render the same captions. Option labels can be symbols or user names.
   const filters = useMemo(() => rawFilters.map((filter) => ({
@@ -427,17 +436,22 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
     label: t(filter.label),
   })), [rawFilters, language]);
   const view = rawView && { ...rawView, label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")) };
-  usePaneViewNavigation(rawView && rawView.navigation !== false ? rawView : null, "view");
+  const viewClaim = usePaneViewNavigation(rawView && rawView.navigation === undefined ? rawView : null, "view");
+  const viewMarker = useStripMarker(rawView?.navigation || viewClaim);
   const selector = filters.find((filter): filter is QueryBarSelectFilter => (
     (filter.kind === undefined || filter.kind === "select")
-    && filter.navigation !== false
+    && filter.navigation === undefined
     && (filter.heading === true || filter.chartRange === true || (!!filter.inline && filter.defaultValue === undefined))
     && filter.options.filter((option) => !option.disabled).length > 1
   ));
-  usePaneViewNavigation(selector ?? null, "selector");
+  const selectorMarker = useStripMarker(usePaneViewNavigation(selector ?? null, "selector"));
+  // One the pane steps itself.
+  const stepped = filters.find((filter): filter is QueryBarSelectFilter => "navigation" in filter && !!filter.navigation);
+  const steppedMarker = useStripMarker(stepped?.navigation || null);
   const ui = useUiHost();
   const captureDatesData = useCaptureDatesData();
-  const asOf = captureDatesData ? undefined : given;
+  const asOf = captureDatesData || !givenAsOf ? undefined : formatDaysInText(givenAsOf);
+  const meta = givenMeta && formatDaysInText(givenMeta);
   const colors = useThemeColors();
   const HostQueryBar = ui.QueryBar as ComponentType<HostQueryBarProps> | undefined;
   const localInputRef = useRef<InputRenderable | null>(null);
@@ -658,7 +672,6 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
       onReset: () => { if (filter.defaultValue !== undefined) filter.onChange(filter.defaultValue); },
     };
     // textNodes is rebuilt from `filters` each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [filters]);
 
   // Pane shortcuts open a filter through its SelectControl ref on every host.
@@ -710,6 +723,7 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
         options={view.options.map((option) => ({ value: option.value, label: option.label, hint: option.hint, disabled: option.disabled }))}
         value={view.value}
         onChange={(value) => choose(view, value)}
+        marker={viewMarker}
         focused={view.focused}
         shortcutScope={view.shortcutScope}
       />
@@ -778,6 +792,7 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
                 options={filter.options.map((option) => ({ value: option.value, label: option.short ?? option.label, hint: option.hint, disabled: option.disabled }))}
                 value={filter.value}
                 onChange={(value) => choose(filter, value)}
+                marker={filter === selector ? selectorMarker : filter === stepped ? steppedMarker : "[]"}
               />
             </Box>
           );

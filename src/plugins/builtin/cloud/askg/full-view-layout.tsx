@@ -1,15 +1,15 @@
-import { t, tc, tf } from "../../../../i18n";
+import { t, tf } from "../../../../i18n";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { formatChordForHost, parseKeyChord, primaryModifierFor } from "../../../../app/keybindings";
 import type { ASKGConversationSummary } from "../../../../api-client/askg";
-import { Button, Icon, IconButton, InputSearchBar } from "../../../../components";
+import { Icon, IconButton, InputSearchBar, PaneSidebar } from "../../../../components";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { DESKTOP_LINE_HEIGHT, READER_COLUMN_FONT } from "../../../../components/reader/reader-text";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, ScrollBox, Text, TextAttributes, type InputRenderable } from "../../../../ui";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { parseInstant, readerDate } from "../../../../utils/utc-time";
-import { askgConversationLabel } from "./conversation-store";
+import { askgConversationLabel, askgConversationListStore } from "./conversation-store";
 import type { ASKGConversationListItem } from "./live-runs";
 import { runStatusDisplay } from "./sidebar";
 
@@ -38,10 +38,23 @@ export function useAskFullView(): boolean {
 
 /** The column's width in cells, which is what a chart, a table or a pane in it is laid out in. */
 export const ASK_COLUMN_CELLS = 104;
-/** The rail's width in cells. */
-export const ASK_RAIL_CELLS = 30;
-/** The window width, in cells, under which the rail would leave the column less than half its width: there it stays folded. */
-export const ASK_RAIL_MIN_VIEW_CELLS = ASK_RAIL_CELLS + ASK_COLUMN_CELLS / 2;
+/** The rail's width in cells until someone drags it, and the least it is drawn at. */
+const ASK_RAIL_CELLS = 30;
+const ASK_RAIL_MIN_CELLS = 22;
+/** The rail always leaves the column half its width; a window too narrow for both keeps it folded. */
+const ASK_COLUMN_MIN_CELLS = ASK_COLUMN_CELLS / 2;
+export const ASK_RAIL_MIN_VIEW_CELLS = ASK_RAIL_MIN_CELLS + ASK_COLUMN_MIN_CELLS;
+
+/** How far the rail may be dragged in a window `viewCells` wide. */
+function askRailRange(viewCells: number): { min: number; max: number } {
+  return { min: ASK_RAIL_MIN_CELLS, max: Math.max(ASK_RAIL_MIN_CELLS, Math.min(Math.floor(viewCells / 2), viewCells - ASK_COLUMN_MIN_CELLS)) };
+}
+
+/** The rail's width in this window: as it was dragged, within what the window can spare. */
+export function askRailWidth(viewCells: number, dragged: number | null): number {
+  const { min, max } = askRailRange(viewCells);
+  return Math.min(max, Math.max(min, Math.round(dragged ?? ASK_RAIL_CELLS)));
+}
 
 /** The centred column: the conversation, a prompt over the field and the field are all this wide. */
 const COLUMN_STYLE = {
@@ -54,7 +67,7 @@ const COLUMN_STYLE = {
 } as const;
 
 /** The reading face, for the tab's words. */
-const ASK_READING_FACE = { fontFamily: "var(--gloom-font-reading)" } as const;
+export const ASK_READING_FACE = { fontFamily: "var(--gloom-font-reading)" } as const;
 /** The app's face, for what is data inside the tab: labels, figures, panes. */
 export const ASK_DATA_FACE = { fontFamily: "var(--gloom-font-mono)" } as const;
 
@@ -140,11 +153,21 @@ export const ASK_CARD_STYLE = {
 } as const;
 
 const RAIL_STYLE = {
-  background: "var(--gloom-panel)",
-  borderRight: "1px solid var(--gloom-hairline)",
+  ...ASK_READING_FACE,
   padding: "var(--gloom-space-sm)",
-  gap: "var(--gloom-space-sm)",
+  gap: "var(--gloom-space-xs)",
   boxSizing: "border-box",
+} as const;
+/** The search and the new conversation, on one line. */
+const RAIL_HEAD_STYLE = { gap: "var(--gloom-space-xs)" } as const;
+const RAIL_SEARCH_STYLE = {
+  flex: "1 1 auto",
+  minWidth: 0,
+  gap: "var(--gloom-space-xs)",
+  padding: "var(--gloom-space-xs) var(--gloom-space-sm)",
+  borderRadius: "var(--gloom-radius-md)",
+  boxSizing: "border-box",
+  cursor: "text",
 } as const;
 const RAIL_ROW_STYLE = {
   borderRadius: "var(--gloom-radius-md)",
@@ -198,6 +221,8 @@ const RAIL_REST_MS = 60;
  * under the pointer; while the list has the keyboard, `cursorId` is the row it is on.
  */
 export function AskRail({
+  width,
+  viewWidth,
   conversations,
   openId,
   cursorId,
@@ -217,7 +242,11 @@ export function AskRail({
   onRest,
   onDelete,
   onPress,
+  onResized,
 }: {
+  /** In cells: the rail's own (`askRailWidth`), and the window's it is dragged in. */
+  width: number;
+  viewWidth: number;
   conversations: readonly ASKGConversationListItem[];
   openId: string | null;
   cursorId: string | null;
@@ -241,6 +270,8 @@ export function AskRail({
   onDelete: (conversationId: string) => void;
   /** A press anywhere on the rail, before what it lands on acts. */
   onPress: () => void;
+  /** A drag of its edge settled. */
+  onResized: () => void;
 }) {
   const colors = useThemeColors();
   useReaderClockZone();
@@ -257,31 +288,59 @@ export function AskRail({
     if (restTimer.current) clearTimeout(restTimer.current);
   }, []);
   return (
+    <PaneSidebar
+      width={width}
+      height={1}
+      focused={false}
+      resize={{
+        ...askRailRange(viewWidth),
+        onResize: (next) => askgConversationListStore.setRailWidth(next),
+        onResizeEnd: (next) => {
+          askgConversationListStore.setRailWidth(next, true);
+          onResized();
+        },
+      }}
+    >
     <Box
       flexDirection="column"
-      flexShrink={0}
-      width={ASK_RAIL_CELLS}
+      width="100%"
       height="100%"
       data-gloom-role="askg-rail"
       style={RAIL_STYLE}
       onMouseDown={onPress}
     >
-      <Button label="New conversation" shortcut={newConversationKey} variant="secondary" height={1.5} onPress={onNew} />
-      <InputSearchBar
-        value={searchQuery}
-        focused={focused}
-        active={searchFocused}
-        width="100%"
-        focusToken={searchFocusToken}
-        inputRef={searchInputRef}
-        placeholder={[t("Search conversations…"), t("Search…")]}
-        debounceMs={0}
-        onFocus={onSearchFocus}
-        onBlur={onSearchBlur}
-        onQueryChange={onSearchChange}
-        onNavigateDown={onSearchNavigateDown}
-        onSubmit={onSearchNavigateDown}
-      />
+      <Box flexDirection="row" alignItems="center" flexShrink={0} style={RAIL_HEAD_STYLE}>
+        <Box
+          flexDirection="row"
+          alignItems="center"
+          data-gloom-role="askg-rail-search"
+          style={{
+            ...RAIL_SEARCH_STYLE,
+            background: searchFocused ? "var(--gloom-surface-raised)" : "var(--gloom-hover-fill)",
+            boxShadow: searchFocused ? "inset 0 0 0 1px var(--gloom-control-border)" : undefined,
+          }}
+          onMouseDown={onSearchFocus}
+        >
+          <Icon name="search" size={12} color={searchFocused ? colors.text : colors.textMuted} />
+          <InputSearchBar
+            appearance="plain"
+            value={searchQuery}
+            focused={focused}
+            active={searchFocused}
+            width="100%"
+            focusToken={searchFocusToken}
+            inputRef={searchInputRef}
+            placeholder={t("Search")}
+            debounceMs={0}
+            onFocus={onSearchFocus}
+            onBlur={onSearchBlur}
+            onQueryChange={onSearchChange}
+            onNavigateDown={onSearchNavigateDown}
+            onSubmit={onSearchNavigateDown}
+          />
+        </Box>
+        <IconButton icon="edit" size={14} label="New conversation" shortcut={newConversationKey} onPress={onNew} />
+      </Box>
       <ScrollBox flexGrow={1} minHeight={0} scrollY focusable={false}>
         {conversations.map((conversation) => {
           const group = askRailGroup(conversation, now);
@@ -354,6 +413,7 @@ export function AskRail({
         </Text>
       </Box>
     </Box>
+    </PaneSidebar>
   );
 }
 
@@ -415,12 +475,13 @@ export function AskSendControl({
   const ink = live ? colors.bg : colors.textMuted;
   return (
     <Box
-      flexDirection="row"
       alignItems="center"
+      justifyContent="center"
       flexShrink={0}
       data-gloom-role="askg-send"
       data-gloom-interactive={live ? "true" : undefined}
       aria-label={t(running ? "Stop answer" : "Send")}
+      title={t(running ? "Stop answer" : "Send")}
       aria-disabled={live ? undefined : "true"}
       style={{ ...SEND_STYLE, background: live ? "var(--gloom-text-bright)" : "var(--gloom-hover-fill)", cursor: live ? "pointer" : "default" }}
       onMouseDown={(event: { stopPropagation?: () => void; preventDefault?: () => void }) => {
@@ -431,15 +492,14 @@ export function AskSendControl({
         else if (ready) onSend();
       }}
     >
-      <Text fg={ink} attributes={TextAttributes.BOLD} selectable={false}>{running ? t("Stop") : tc("research", "Ask")}</Text>
-      <Icon name={running ? "stop" : "send"} color={ink} size={12} />
+      <Icon name={running ? "stop" : "send"} color={ink} size={14} />
     </Box>
   );
 }
+/** As tall as the field's line and its room allow, and square: the arrow says what it does. */
 const SEND_STYLE = {
-  ...ASK_READING_FACE,
-  gap: "var(--gloom-space-xs)",
-  padding: "var(--gloom-space-xs) var(--gloom-space-md)",
+  width: "calc(28px * var(--gloom-font-scale))",
+  height: "calc(28px * var(--gloom-font-scale))",
   borderRadius: "var(--gloom-radius-md)",
   boxSizing: "border-box",
 } as const;
@@ -482,7 +542,7 @@ function fieldStyle(focused: boolean, firstLook: boolean) {
     fontSize: "var(--gloom-field-type)",
     background: "var(--gloom-surface-raised)",
     // Drawn inside the box, so the field keeps its size as the ring changes colour.
-    boxShadow: `inset 0 0 0 1px ${focused ? "var(--gloom-accent)" : "var(--gloom-control-border)"}`,
+    boxShadow: `inset 0 0 0 1px ${focused ? "color-mix(in srgb, var(--gloom-accent) 45%, var(--gloom-control-border))" : "var(--gloom-control-border)"}`,
     borderRadius: "var(--gloom-radius-lg)",
     overflow: "hidden",
   } as const;

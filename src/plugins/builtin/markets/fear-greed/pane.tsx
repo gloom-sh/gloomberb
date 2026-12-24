@@ -20,6 +20,7 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box, ScrollBox, useUiHost } from "../../../../ui";
 import { useAutoRefresh, useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { fearGreedHeadless, fearGreedReport } from "./headless";
 import { getCachedFearGreedData, loadFearGreed, type FearGreedLoadResult } from "./cache";
@@ -75,6 +76,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   usePaneRefreshKey(refresh, { focused });
 
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   const loaded = resource.data;
   const footerInfo = useMemo(() => [
     ...(data ? [{
@@ -89,7 +91,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
       ...(loaded?.data ? reportFooterInfo(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false })) : []),
       ...(stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ]),
-  ], [data, loaded, savedAt, stale, utcDay, palette]);
+  ], [data, language, loaded, savedAt, stale, utcDay, palette]);
   usePaneStatusFooter({ registrationId: paneId, loading, error, info: footerInfo });
 
   const previousScores = useMemo(() => (data ? previousScoreItems(data, palette) : []), [data, palette]);

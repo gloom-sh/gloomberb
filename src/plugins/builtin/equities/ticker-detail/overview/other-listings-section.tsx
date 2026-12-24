@@ -19,12 +19,14 @@ export function OtherListingsSection({
   currentKey,
   width,
   onOpenListing,
+  hideTitle,
 }: {
   items: readonly OtherListingItem[];
   /** Resets the expanded fold when the pane moves to another listing. */
   currentKey: string;
   width: number;
   onOpenListing?: (ticker: string) => void;
+  hideTitle?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -40,7 +42,7 @@ export function OtherListingsSection({
 
   return (
     <Box flexDirection="column">
-      <SectionHeading title={t("Other Listings")} />
+      {!hideTitle && <SectionHeading title={t("Other Listings")} />}
       <PaneLinkMenu>
         <FundamentalsGrid fields={fields} width={width} columnGap={4} onOpenListing={onOpenListing} />
         {foldable && (

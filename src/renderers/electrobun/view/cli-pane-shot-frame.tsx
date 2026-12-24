@@ -187,7 +187,7 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
       width,
       height,
       nativePaneChrome: true,
-      footerVisible: hasPaneFooterContent(footer),
+      footerVisible: hasPaneFooterContent(footer, true),
       reserveFooter: false,
       chromeSupplementPx: warnings.length ? noteHeight : 0,
     });

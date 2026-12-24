@@ -1,6 +1,8 @@
 import { sourceDidNotAnswer } from "../../../../api-client/errors";
 import { apiClient } from "../../../../api-client";
-import type { GpuBoardPayload, GpuEventsPayload, GpuHistoryPayload, GpuHistoryQuery, GpuObservation, GpuSettle } from "../../../../api-client/gpu";
+import type {
+  GpuBoardPayload, GpuEvent, GpuEventsPayload, GpuHistoryPayload, GpuHistoryQuery, GpuIndexLatest, GpuIndexPayload, GpuIndexPoint, GpuIndexQuery, GpuObservation, GpuSettle,
+} from "../../../../api-client/gpu";
 import { createPluginCache } from "../../../../data/plugin-cache";
 import { markSavedCopy, oldestSavedCopyAt } from "../../../../data/saved-copies";
 import type { DataProvider } from "../../../../types/data-provider";
@@ -9,10 +11,12 @@ import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailab
 import { equityFiveDayReturn, GPU_EQUITIES, gpuPreviewRows, type GpuPreviewRow } from "./model";
 
 export const GPU_NOT_AVAILABLE = "GPU rental prices are not available yet.";
-const cacheOptions = { source: "gloom-cloud", schemaVersion: 4, policy: { staleMs: 5 * 60_000, expireMs: 7 * 86_400_000 } };
+const GPU_INDEX_NOT_AVAILABLE = "The GPU index is not available yet.";
+const cacheOptions = { source: "gloom-cloud", schemaVersion: 5, policy: { staleMs: 5 * 60_000, expireMs: 7 * 86_400_000 } };
 export const gpuBoardCache = createPluginCache<GpuBoardPayload>({ ...cacheOptions, kind: "gpu-board", encode: boardForDisplay });
 export const gpuHistoryCache = createPluginCache<GpuHistoryPayload>({ ...cacheOptions, kind: "gpu-history", encode: historyForDisplay });
 export const gpuEventsCache = createPluginCache<GpuEventsPayload>({ ...cacheOptions, kind: "gpu-events", encode: eventsForDisplay });
+export const gpuIndexCache = createPluginCache<GpuIndexPayload>({ ...cacheOptions, kind: "gpu-index", encode: indexForDisplay });
 
 function publicEvidenceUrl(value: string | null | undefined) {
   if (value == null) return value;
@@ -28,7 +32,7 @@ function evidenceForDisplay(value: Pick<GpuObservation, "provenance" | "provenan
 function observationForDisplay(value: GpuObservation): GpuObservation {
   return {
     ...pickKeys(value, ["source", "skuKey", "provider", "providerClass", "region", "gpuModel", "gpuCount", "formFactor", "memoryGb",
-      "basis", "pricePerGpuHr", "priceNodeHr", "currency", "availability", "observedAt", "effectiveAt"]),
+      "basis", "term", "pricePerGpuHr", "priceNodeHr", "currency", "availability", "observedAt", "effectiveAt"]),
     ...evidenceForDisplay(value),
     ...(value.stats && { stats: pickKeys(value.stats, ["n", "min", "max", "p25", "p75", "constituents", "rawMedian", "chainFactor", "constituentPrices"]) }),
   };
@@ -59,6 +63,14 @@ function eventsForDisplay(value: GpuEventsPayload): GpuEventsPayload {
   })) };
 }
 
+const INDEX_POINT_KEYS = ["seriesId", "date", "pricePerGpuHr", "level", "providers", "reconstructed", "calculatedAt"] as const;
+function indexForDisplay(value: GpuIndexPayload): GpuIndexPayload {
+  return { generatedAt: value.generatedAt, access: displayAccess(value.access),
+    latest: value.latest.map((row) => pickKeys(row, [...INDEX_POINT_KEYS, "kind", "gpuModel", "formFactor", "memoryGb", "market", "label", "historyStart",
+      "low", "high", "change1d", "change7d", "change30d", "change90d", "change1y", "trail"])),
+    points: value.points.map((point) => pickKeys(point, INDEX_POINT_KEYS)) };
+}
+
 const record = isRecord as (value: unknown) => value is Record<string, any>;
 const basis = (value: unknown) => ["list", "spot", "ask", "reserved", "index", "reference"].includes(String(value));
 const provenance = (value: unknown) => value === undefined || ["archive", "official-history", "live", "reference"].includes(String(value));
@@ -84,7 +96,7 @@ function validObservation(row: unknown): row is GpuObservation {
     && ["hyperscaler", "neocloud", "marketplace", "aggregate"].includes(row.providerClass)
     && Number.isInteger(row.gpuCount) && row.gpuCount > 0 && isNullableString(row.formFactor)
     && (row.memoryGb === null || isPositiveNumber(row.memoryGb))
-    && basis(row.basis) && isPositiveNumber(row.pricePerGpuHr)
+    && basis(row.basis) && isOptionalString(row.term) && isPositiveNumber(row.pricePerGpuHr)
     && (row.priceNodeHr === null || isPositiveNumber(row.priceNodeHr))
     && row.currency === "USD" && isNullableString(row.availability) && isIsoInstant(row.observedAt) && isNullableIsoInstant(row.effectiveAt)
     && (stats === undefined || record(stats) && isNonNegativeInt(stats.n)
@@ -137,7 +149,28 @@ function validateEvents(payload: GpuEventsPayload): GpuEventsPayload {
   return payload;
 }
 
-type GpuApi = Pick<typeof apiClient, "getCloudGpuBoard" | "getCloudGpuHistory" | "getCloudGpuEvents">;
+const indexDay = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const validIndexPoint = (row: unknown): row is GpuIndexPoint => record(row) && typeof row.seriesId === "string" && row.seriesId.length > 0
+  && indexDay(row.date) && (row.pricePerGpuHr === null || isPositiveNumber(row.pricePerGpuHr)) && isPositiveNumber(row.level)
+  && isNonNegativeInt(row.providers) && typeof row.reconstructed === "boolean" && isIsoInstant(row.calculatedAt);
+
+function validIndexLatest(value: unknown): value is GpuIndexLatest {
+  if (!validIndexPoint(value)) return false;
+  const row = value as Record<string, any>;
+  return (row.kind === "gpu" ? typeof row.gpuModel === "string" && isPositiveNumber(row.pricePerGpuHr) : row.kind === "composite" && row.gpuModel === null)
+    && isNullableString(row.formFactor) && (row.memoryGb === null || isPositiveNumber(row.memoryGb))
+    && ["on-demand", "spot"].includes(row.market) && typeof row.label === "string" && indexDay(row.historyStart)
+    && [row.low, row.high, row.change1d, row.change7d, row.change30d, row.change90d, row.change1y].every(isNullableFinite)
+    && Array.isArray(row.trail) && row.trail.every(isPositiveNumber);
+}
+
+function validateIndex(payload: GpuIndexPayload): GpuIndexPayload {
+  if (!record(payload) || !validAccess(payload.access) || !isIsoInstant(payload.generatedAt) || !Array.isArray(payload.latest) || !payload.latest.every(validIndexLatest)
+    || !Array.isArray(payload.points) || !payload.points.every(validIndexPoint)) throw new Error("The server returned an invalid GPU index.");
+  return payload;
+}
+
+type GpuApi = Pick<typeof apiClient, "getCloudGpuBoard" | "getCloudGpuHistory" | "getCloudGpuEvents" | "getCloudGpuIndex">;
 
 export async function fetchGpuBoard(client: Pick<GpuApi, "getCloudGpuBoard"> = apiClient): Promise<GpuBoardPayload> {
   let payload: GpuBoardPayload;
@@ -158,19 +191,53 @@ export async function fetchGpuHistory(query: GpuHistoryQuery, client: Pick<GpuAp
   return payload;
 }
 
-export async function fetchGpuEvents(gpuModel?: string, client: Pick<GpuApi, "getCloudGpuEvents"> = apiClient) {
-  return validateEvents(await client.getCloudGpuEvents(gpuModel));
+export async function fetchGpuEvents(gpuModel?: string, client: Pick<GpuApi, "getCloudGpuEvents"> = apiClient, kind?: GpuEvent["kind"]) {
+  const payload = validateEvents(await client.getCloudGpuEvents({ ...(gpuModel ? { gpuModel } : {}), ...(kind ? { kind } : {}) }));
+  // A server that does not read the kind yet sends every one.
+  return kind ? { ...payload, events: payload.events.filter((event) => event.kind === kind) } : payload;
 }
 
+export async function fetchGpuIndex(query: GpuIndexQuery = {}, client: Pick<GpuApi, "getCloudGpuIndex"> = apiClient): Promise<GpuIndexPayload> {
+  let payload: GpuIndexPayload;
+  try { payload = await client.getCloudGpuIndex(query); }
+  catch (error) { throw unavailableOnServer(error, GPU_INDEX_NOT_AVAILABLE, [404, 503]); }
+  const index = validateIndex(payload);
+  if (query.seriesId && [...index.latest, ...index.points].some((row) => row.seriesId !== query.seriesId))
+    throw new Error("The server returned a different GPU index series.");
+  return index;
+}
+
+/** Every day of the longest series, with room for years more. */
+const INDEX_HISTORY_LIMIT = 20_000;
+export const getCachedGpuIndex = () => readGpuResource(gpuIndexCache, "latest", validateIndex);
+export const loadGpuIndex = (force = false) => loadGpuResource(gpuIndexCache, "latest", () => fetchGpuIndex(), force, validateIndex);
+const getCachedGpuIndexSeries = (seriesId: string) => readGpuResource(gpuIndexCache, `series:${seriesId}`, validateIndex);
+export const loadGpuIndexSeries = (seriesId: string, force = false) => loadGpuResource(gpuIndexCache, `series:${seriesId}`,
+  () => fetchGpuIndex({ seriesId, limit: INDEX_HISTORY_LIMIT }), force, validateIndex);
+export async function loadGpuIndexHistory(ids: readonly string[], force = false) {
+  const histories = await Promise.all(ids.map((id) => loadGpuIndexSeries(id, force)));
+  return combineGpuResources(histories, { histories });
+}
+export function getCachedGpuIndexHistory(ids: readonly string[]) {
+  const histories = ids.map(getCachedGpuIndexSeries);
+  return histories.every((history) => history !== null) ? combineGpuResources(histories, { histories }) : null;
+}
 export const getCachedGpuBoard = () => readGpuResource(gpuBoardCache, "board", validateBoard);
-const getCachedGpuHistory = (seriesId: string) => readGpuResource(gpuHistoryCache, `series:${seriesId}`, validateHistory);
+/**
+ * A series is read a day at a time (its last reading of the day) for a line beside another and for a trend. The series
+ * opened in History, and the hourly availability study, read every observation.
+ */
+export interface GpuHistoryRead { id: string; daily: boolean }
+const historyKey = ({ id, daily }: GpuHistoryRead) => `series:${id}${daily ? ":day" : ""}`;
+const getCachedGpuHistory = (read: GpuHistoryRead) => readGpuResource(gpuHistoryCache, historyKey(read), validateHistory);
 export const getCachedGpuReferences = () => readGpuResource(gpuHistoryCache, "reference-catalog", validateHistory);
-export const getCachedGpuEvents = (gpuModel?: string) => readGpuResource(gpuEventsCache, gpuModel ?? "all", validateEvents);
+const eventsKey = (gpuModel?: string, kind?: GpuEvent["kind"]) => `${gpuModel ?? "all"}${kind ? `:${kind}` : ""}`;
+export const getCachedGpuEvents = (gpuModel?: string, kind?: GpuEvent["kind"]) => readGpuResource(gpuEventsCache, eventsKey(gpuModel, kind), validateEvents);
 export const loadGpuBoard = (force = false) => loadGpuResource(gpuBoardCache, "board", () => fetchGpuBoard(), force, validateBoard);
-export const loadGpuHistory = (seriesId: string, force = false) => loadGpuResource(gpuHistoryCache, `series:${seriesId}`,
-  () => fetchGpuHistory({ seriesId, limit: 10_000 }), force, validateHistory);
+export const loadGpuHistory = (read: GpuHistoryRead, force = false) => loadGpuResource(gpuHistoryCache, historyKey(read),
+  () => fetchGpuHistory({ seriesId: read.id, limit: 10_000, ...(read.daily ? { interval: "day" as const } : {}) }), force, validateHistory);
 export const loadGpuReferences = (force = false) => loadGpuResource(gpuHistoryCache, "reference-catalog",
-  () => fetchGpuHistory({ basis: "reference", limit: 10_000 }), force, validateHistory);
+  () => fetchGpuHistory({ basis: "reference", interval: "day", limit: 10_000 }), force, validateHistory);
 /**
  * The free board is three rows of one GPU. The rows it leaves out for the
  * GPUs a reader asks about come from each GPU's own free preview, the latest
@@ -203,17 +270,17 @@ export const loadGpuModelPreviews = async (models: readonly string[], force = fa
     () => fetchGpuHistory({ gpuModel, limit: 10 }), force, validateHistory)));
   return previewRows(previews);
 };
-export async function loadGpuHistoryGroup(ids: readonly string[], force: boolean) {
-  const histories = await Promise.all(ids.map((id) => loadGpuHistory(id, force)));
+export async function loadGpuHistoryGroup(reads: readonly GpuHistoryRead[], force: boolean) {
+  const histories = await Promise.all(reads.map((read) => loadGpuHistory(read, force)));
   return combineGpuResources(histories, { histories });
 }
 
-export function getCachedGpuHistoryGroup(ids: readonly string[]) {
-  const histories = ids.map(getCachedGpuHistory);
+export function getCachedGpuHistoryGroup(reads: readonly GpuHistoryRead[]) {
+  const histories = reads.map(getCachedGpuHistory);
   return histories.every((history) => history !== null) ? combineGpuResources(histories, { histories }) : null;
 }
-export const loadGpuEvents = (gpuModel?: string, force = false) => loadGpuResource(gpuEventsCache, gpuModel ?? "all",
-  () => fetchGpuEvents(gpuModel), force, validateEvents);
+export const loadGpuEvents = (gpuModel?: string, force = false, kind?: GpuEvent["kind"]) => loadGpuResource(gpuEventsCache, eventsKey(gpuModel, kind),
+  () => fetchGpuEvents(gpuModel, undefined, kind), force, validateEvents);
 
 /** Six daily closes, independently dated from the current quote, and the month they come from. Missing data stays unavailable. */
 export async function loadGpuEquityHistory(provider: Pick<DataProvider, "getPriceHistory">) {

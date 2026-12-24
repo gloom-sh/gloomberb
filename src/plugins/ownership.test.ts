@@ -145,7 +145,7 @@ describe("retired plugins in disabledPlugins", () => {
 
   test("a saved workspace from before the splits loads as it was", () => {
     const paneIds = [
-      "ticker-research", "options", "holders", "sec", "credit-documents", "earnings-ripple", "supply-chain", "backtest",
+      "ticker-research", "options", "holders", "sec", "credit-documents", "earnings-ripple", "supply-chain", "seasonality",
       "econ-calendar", "cds", "earnings-calendar", "world-venue-map", "correlation", "attention",
     ];
     const instances = paneIds.map((paneId) => createPaneInstance(paneId, {

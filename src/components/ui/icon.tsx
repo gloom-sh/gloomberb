@@ -6,6 +6,7 @@ import { useFocusOwningPane } from "../../state/app/context";
 import { t } from "../../i18n";
 
 export type IconName =
+  | "open"
   | "more"
   | "help"
   | "info"
@@ -55,6 +56,7 @@ export type IconName =
 
 /** Terminal glyph for each icon; the desktop host draws SVG. */
 export const ICON_GLYPHS: Record<IconName, string> = {
+  open: "↗",
   more: "...",
   help: "?",
   // What a thing does with your data, said in full on a press.
@@ -241,7 +243,7 @@ export function IconButton({
     >
       {/* Pressed takes the colour the desktop and the terminal pane header give an active toggle, and the
           brackets a chosen tab takes in the blanks' cells, so a plain copy of the screen says it too. */}
-      <Text fg={disabled ? colors.textMuted : color ?? (pressed ? colors.warning : colors.textDim)} selectable={false}>
+      <Text fg={disabled ? colors.textMuted : color ?? (pressed ? colors.borderFocused : colors.textDim)} selectable={false}>
         {pressed ? `[${ICON_GLYPHS[icon]}]` : ` ${ICON_GLYPHS[icon]} `}
       </Text>
     </Box>

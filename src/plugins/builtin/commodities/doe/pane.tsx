@@ -17,6 +17,7 @@ import {
 } from "../../../../components";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { savedCopyFooterSegment } from "../../../../components/layout/pane/footer";
+import { unitInHeader } from "../../../../components/ui/table-layout";
 import { usePluginPaneState } from "../../../../public/react";
 import { usePaneInstance } from "../../../../state/app/context";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -107,9 +108,10 @@ function DoeBoard({ payload, tab, initialSeries, width, height, focused }: {
     minRows: CHART_ROWS_ABOVE_READ + Math.max(1, readRows),
     strip: doeSeasonalStrip(selected, colors.positive),
   } : null;
+  const columns = useMemo(() => unitInHeader(COLUMNS, rows.map((row) => DOE_UNIT_LABEL[row.unit]), ["level"]), [rows]);
   return (
-    <DataTableView<DoeSeriesRow> columns={COLUMNS} items={rows} focused={focused} rootWidth={width} rootHeight={height}
-      rootBefore={<ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={COLUMNS}
+    <DataTableView<DoeSeriesRow> columns={columns} items={rows} focused={focused} rootWidth={width} rootHeight={height}
+      rootBefore={<ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={columns.filter((column) => !column.omitWhenSame)}
         query={meta ? <QueryBar width={width} meta={meta} /> : undefined} chart={chart} />}
       selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (row) => row.id, onChange: setSelectedId }}
       onActivate={(row) => setSelectedId(row.id)} getItemKey={(row) => row.id} sortColumnId={null} sortDirection="asc"

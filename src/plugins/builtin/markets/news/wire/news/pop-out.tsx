@@ -10,7 +10,7 @@ import { usePluginAppActions } from "../../../../../runtime";
 import { usePersistedStory } from "../persisted-articles";
 import { storyIdMatches } from "../../../../../../news/story-id";
 import { useRemoteUiNode } from "../../../../../../remote/semantic-tree";
-import { NewsDetailView } from "./detail-view";
+import { NewsDetailView, STORY_DETAIL_UNAVAILABLE } from "./detail-view";
 import { useNewsArticleFooter } from "./footer";
 import { storyPageExtras } from "./story-evidence";
 
@@ -108,13 +108,13 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
         if (story) {
           setLoaded((current) => (current?.id === story.id ? mergeNewsArticle(current, story) : story));
         } else {
-          setError(newsLabel("Story detail unavailable."));
+          setError(STORY_DETAIL_UNAVAILABLE);
         }
         setLoading(false);
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : newsLabel("Story detail unavailable."));
+        setError(cause instanceof Error ? cause.message : STORY_DETAIL_UNAVAILABLE);
         setLoading(false);
       });
     return () => {

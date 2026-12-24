@@ -35,6 +35,9 @@ import { ProWall, SignInWall } from "../../../cloud-ui";
 import { cachedUpcomingCalls, calendarAway, loadUpcomingCalls, statusOf, upcomingCutNotice, type UpcomingCallsResult } from "./data";
 import { callPeriod, callPeriodMayBeBlank } from "./format";
 import { CALLS_LOCK } from "./lock-note";
+
+/** What the calendar holds, said on the wall with and without an account. */
+const CALENDAR_SUMMARY = "Every company's earnings calls this week with their start times, then each call's full transcript with speaker attribution, analyst Q&A, and extracted guidance, risks and tone.";
 import {
   calendarDays,
   calendarSections,
@@ -251,7 +254,8 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
     return (
       <SignInWall
         placement="calls-signin" width={width} height={height} symbol={null}
-        action="browse earnings call transcripts" needsVerification={verificationRequired} lock={CALLS_LOCK} pro
+        action="browse earnings call transcripts" message={CALENDAR_SUMMARY}
+        needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
   }
@@ -260,7 +264,7 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
       <ProWall
         placement="calls-wall" width={width} height={height} symbol={null} lock={CALLS_LOCK}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
-        message="Every company's earnings calls this week with their start times, then each call's full transcript with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."
+        message={CALENDAR_SUMMARY}
       />
     );
   }

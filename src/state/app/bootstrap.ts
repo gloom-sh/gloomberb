@@ -15,7 +15,7 @@ import { getDockedPaneIds } from "../../layout/pane-manager";
 import { debugLog } from "../../utils/debug-log";
 import { measurePerf, measurePerfAsync } from "../../utils/perf-marks";
 import { mergeSavedSuffixedListings } from "../../portfolio/suffixed-listings";
-import { withoutStaleWatchlistGroupSymbols } from "../../portfolio/watchlist-groups";
+import { withoutStaleWatchlistSymbols } from "../../portfolio/watchlist-groups";
 import { saveConfigImmediately } from "../config-save-scheduler";
 import { errorMessage } from "../../utils/errors";
 
@@ -279,7 +279,7 @@ export async function initializeAppState({
   }
 
   // A ticker that left a list some other way than its own remove leaves the list's groups too.
-  const ungrouped = withoutStaleWatchlistGroupSymbols(config, tickers);
+  const ungrouped = withoutStaleWatchlistSymbols(config, tickers);
   if (ungrouped !== config) {
     config = ungrouped;
     dispatch({ type: "SET_CONFIG", config });
@@ -288,9 +288,9 @@ export async function initializeAppState({
     });
   }
 
-  // Seed default watchlist tickers on first run
-  if (tickers.length === 0) {
-    const defaultWatchlistId = config.watchlists[0]?.id ?? "watchlist";
+  // Seed default watchlist tickers on first run. An account's workspace with nothing in it yet has no list for them.
+  const defaultWatchlistId = config.watchlists[0]?.id;
+  if (tickers.length === 0 && defaultWatchlistId) {
     await measurePerfAsync("startup.seed-default-tickers", async () => {
       for (const entry of DEFAULT_WATCHLIST_TICKERS) {
         await tickerRepository.createTicker({

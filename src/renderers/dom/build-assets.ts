@@ -167,9 +167,12 @@ export function pageBootFrameScript(bootFrame: PageBootFrame & { build: string }
   return bootFrameScript({ ...bootFrame, shellStyle });
 }
 
-/** The DOM renderer's stylesheet, sized for the titlebar, which a view page inlines. */
+/** The DOM renderer's stylesheet, sized for the titlebar and with its fonts in it, which a view page inlines. */
 export async function readViewStylesheet(): Promise<string> {
-  return withTitlebarOverlayHeight(await readFile(join(DOM_RENDERER_DIR, "styles.css"), "utf8"));
+  const css = await readFile(join(DOM_RENDERER_DIR, "styles.css"), "utf8");
+  const files = [...new Set([...css.matchAll(/url\("(\.\/fonts\/[^"]+)"\)/g)].map((match) => match[1]!))];
+  const fonts = await Promise.all(files.map(async (file) => [file, (await readFile(join(DOM_RENDERER_DIR, file))).toString("base64")] as const));
+  return withTitlebarOverlayHeight(fonts.reduce((sheet, [file, data]) => sheet.replaceAll(`"${file}"`, `"data:font/woff2;base64,${data}"`), css));
 }
 
 /**

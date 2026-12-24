@@ -38,7 +38,9 @@ import {
   actionMenuWidth,
   menuForPane,
   paneFooterMenuItems,
+  MENU_BACK_ID,
   menuItemsForFallback,
+  type PaneMenuEntry,
 } from "./menu";
 import { tickerLinkMenuItems } from "./ticker-link-menu";
 import { resolveTickerRetargetPane } from "../../../layout/ticker-retarget";
@@ -52,7 +54,7 @@ import { useShellWindowMode } from "./window-mode";
 import { ShellNativeSurfaceSync } from "./native/surfaces";
 import { ShellWindowModeOverlays } from "./window-mode/overlays";
 import { ShellPaneLayers } from "./pane/layers";
-import { paneMenuButtonAnchor, ShellActionMenuOverlay, type ActionMenuState } from "./action-menu-overlay";
+import { menuPageAfter, paneMenuButtonAnchor, ShellActionMenuOverlay, type ActionMenuState } from "./action-menu-overlay";
 import { Button } from "../../ui/button";
 import { ShellDragOverlays } from "./drag/overlays";
 import {
@@ -187,6 +189,25 @@ export function Shell({
     setMenuState(null);
     setHoveredMenuItemId(null);
   }, []);
+  const showMenuPage = useCallback((menu: ActionMenuState, entryId?: string) => {
+    const firstId = entryId ?? menu.items.find((item) => !item.divider && item.id !== MENU_BACK_ID)?.id ?? null;
+    // Keys that arrive in the same burst as the one that opened it go to the menu.
+    menuStateRef.current = menu;
+    hoveredMenuItemIdRef.current = firstId;
+    setHoveredMenuItemId(firstId);
+    setMenuState(menu);
+  }, []);
+  const chooseMenuEntry = useCallback((entry: PaneMenuEntry) => {
+    const page = menuStateRef.current && menuPageAfter(menuStateRef.current, entry);
+    if (page) {
+      // A page of its own takes its own width, from the same right edge.
+      const menuWidth = nativePaneChrome ? page.menu.width : actionMenuWidth(page.menu.items, width);
+      showMenuPage({ ...page.menu, width: menuWidth, x: Math.max(0, page.menu.x + page.menu.width - menuWidth) }, page.entryId);
+      return;
+    }
+    closePaneMenu();
+    entry.action();
+  }, [closePaneMenu, nativePaneChrome, showMenuPage, width]);
   const overlayOpen = commandBarOpen || dialogOpen || !!menuState;
   useLayoutEffect(() => {
     if (commandBarOpen && menuStateRef.current) closePaneMenu();
@@ -340,6 +361,14 @@ export function Shell({
     shellRef,
   });
 
+  const titleState = useMemo(
+    () => ({ config, paneState }) as Parameters<typeof resolveTickerForPane>[0],
+    [config, paneState],
+  );
+  const getPaneTitle = useCallback(
+    (pane: ResolvedPane): string => getPaneDisplayTitle(titleState, pane.instance, pane.def, pluginRegistry.panes),
+    [pluginRegistry.panes, titleState],
+  );
   const {
     canExportPaneCsv,
     closeAllFloatingPanes,
@@ -351,7 +380,7 @@ export function Shell({
     exportFocusedPaneCsv,
     exportPaneCsv,
     gridlockVisiblePanes,
-    handleFloatingClose,
+    closePane,
     openFocusedPaneSettings,
     openPaneSettings,
     popOutFocusedPane,
@@ -363,6 +392,7 @@ export function Shell({
     desktopWindowBridge,
     focusedPaneId,
     focusPane,
+    getPaneTitle,
     nativePaneChrome,
     paneMap,
     persistLayout,
@@ -550,20 +580,12 @@ export function Shell({
     [bounds, desktopDockPreview],
   );
 
-  const titleState = useMemo(
-    () => ({ config, paneState }) as Parameters<typeof resolveTickerForPane>[0],
-    [config, paneState],
-  );
-  const getPaneTitle = useCallback(
-    (pane: ResolvedPane): string => getPaneDisplayTitle(titleState, pane.instance, pane.def, pluginRegistry.panes),
-    [pluginRegistry.panes, titleState],
-  );
-  // The ticker a single-ticker pane shows, which ticker search changes from it: a control in its
-  // title on the desktop and the web, a key in its footer in the terminal, and in its menu.
+  // The ticker a single-ticker pane shows ("" while it shows none), which ticker search changes from
+  // it: a control in its title on the desktop and the web, a key in its footer in the terminal, and in its menu.
   const getPaneTicker = useCallback(
     (pane: ResolvedPane): string | null => (
       resolveTickerRetargetPane(config.layout, pane.instance.instanceId, pluginRegistry.panes)
-        ? resolveTickerForPane(titleState, pane.instance.instanceId)
+        ? resolveTickerForPane(titleState, pane.instance.instanceId) ?? ""
         : null
     ),
     [config.layout, pluginRegistry.panes, titleState],
@@ -714,7 +736,7 @@ export function Shell({
       nativePaneChrome && rendererHost.copyPngImage ? copyPaneScreenshot : undefined,
       () => sharePane(paneId),
       [
-        ...(getPaneTicker(pane)
+        ...(getPaneTicker(pane) !== null
           ? [{ id: "change-ticker", label: "Change Ticker...", accelerator: paneAccelerators.tickerSearch, onSelect: () => openPaneTickerSearch(paneId) }]
           : []),
         ...tickerLinkMenuItems({
@@ -747,6 +769,7 @@ export function Shell({
       nextStackTab && previousStackTab
         ? { next: () => focusPane(nextStackTab), previous: () => focusPane(previousStackTab) }
         : undefined,
+      () => closePane(paneId),
     );
     const showKitMenu = () => {
       const fallbackSourceItems = withPluginContextMenuItems(context, items, pluginRegistry);
@@ -762,8 +785,7 @@ export function Shell({
         width: menuWidth,
         height: Math.min(fallbackItems.length, Math.max(1, contentHeight - menuY - 2)) + 2,
       };
-      const firstId = fallbackItems.find((item) => !item.divider)?.id ?? null;
-      const nextMenu: ActionMenuState = {
+      showMenuPage({
         paneId,
         x: menuX,
         y: menuY,
@@ -773,12 +795,7 @@ export function Shell({
         anchor: nativePaneChrome
           ? (options.keyboard ? paneMenuButtonAnchor(paneId) : paneMenuAnchor(event))
           : undefined,
-      };
-      // Keys that arrive in the same burst as the one that opened it go to the menu.
-      menuStateRef.current = nextMenu;
-      hoveredMenuItemIdRef.current = firstId;
-      setHoveredMenuItemId(firstId);
-      setMenuState(nextMenu);
+      });
     };
     // A native menu opens at the pointer, which is nowhere near the pane when
     // the keyboard asked for it; the kit menu opens under the pane's button.
@@ -789,7 +806,7 @@ export function Shell({
     void showContextMenu(context, items, event).then((shown) => {
       if (!shown) showKitMenu();
     });
-  }, [askAboutPane, canAsk, canExportPaneCsv, closePaneMenu, contentHeight, copyPaneScreenshot, desktopWindowBridge, exportPaneCsv, focusPane, getPaneTicker, getPaneTitle, handlePaneQuickSetting, nativePaneChrome, nativeRenderer, togglePaneFullscreen, openPaneDocs, openPaneSettings, openPaneTickerSearch, paneAccelerators, paneLayoutMoveMenu, paneMap, persistLayout, pluginRegistry, rendererHost.copyPngImage, sharePane, shortcutDisplayMode, showContextMenu, titleState, visibleLayout, width]);
+  }, [askAboutPane, canAsk, canExportPaneCsv, closePane, closePaneMenu, contentHeight, copyPaneScreenshot, desktopWindowBridge, exportPaneCsv, focusPane, getPaneTicker, getPaneTitle, handlePaneQuickSetting, nativePaneChrome, nativeRenderer, togglePaneFullscreen, openPaneDocs, openPaneSettings, openPaneTickerSearch, paneAccelerators, paneLayoutMoveMenu, paneMap, persistLayout, pluginRegistry, rendererHost.copyPngImage, sharePane, shortcutDisplayMode, showContextMenu, showMenuPage, titleState, visibleLayout, width]);
   openPaneMenuRef.current = openPaneMenu;
 
 
@@ -803,6 +820,11 @@ export function Shell({
     const name = event.name;
     if (name === "escape") {
       closePaneMenu();
+      return;
+    }
+    // Left goes back to the menu a submenu came from, and Right opens one.
+    if (name === "left" && menu.parent) {
+      showMenuPage(menu.parent.menu, menu.parent.entryId);
       return;
     }
     const choices = menu.items.filter((item) => !item.divider);
@@ -819,11 +841,8 @@ export function Shell({
       setHoveredMenuItemId(id);
       return;
     }
-    if (name === "return" || name === "enter" || name === "space") {
-      const item = choices[index];
-      closePaneMenu();
-      item?.action();
-    }
+    const item = choices[index];
+    if (item && (name === "return" || name === "enter" || name === "space" || (name === "right" && item.submenu))) chooseMenuEntry(item);
   }, { phase: "capture", scope: "pane-menu", allowEditable: true });
 
   // A menu whose pane went away (closed from inside it, a layout switch) closes too.
@@ -856,7 +875,7 @@ export function Shell({
     dragRuntime,
     focusPane,
     focusedPaneId,
-    handleFloatingClose,
+    handleFloatingClose: closePane,
     magnetDistances,
     dropZoneMetrics,
     restoreFullscreen: exitTransientFocusLayout,
@@ -969,7 +988,7 @@ export function Shell({
         getPaneTitle={getPaneTitle}
         getPaneTicker={getPaneTicker}
         getPaneQuickSettings={getPaneQuickSettings}
-        handleFloatingClose={handleFloatingClose}
+        handleFloatingClose={closePane}
         handleFloatingCloseMouseDown={handleFloatingCloseMouseDown}
         handleRestoreFullscreen={(event) => {
           event?.preventDefault?.();
@@ -1045,6 +1064,7 @@ export function Shell({
         menuState={menuState}
         hoveredMenuItemId={hoveredMenuItemId}
         onClose={closePaneMenu}
+        onChoose={chooseMenuEntry}
         onHoverItem={setHoveredMenuItemId}
       />
     </Box>

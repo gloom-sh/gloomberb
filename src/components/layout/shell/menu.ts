@@ -36,8 +36,13 @@ export interface PaneMenuEntry {
   divider?: boolean;
   /** See ContextMenuActionItem.remoteScope. */
   remoteScope?: string;
+  /** Choosing it shows these in the menu's place, with a way back. */
+  submenu?: PaneMenuEntry[];
   action: () => void;
 }
+
+/** The first row of a submenu, which goes back to the menu it came from. */
+export const MENU_BACK_ID = "menu:back";
 
 /** A pane's header toggle (a quick setting), repeated in its menu so the keyboard reaches it. */
 export interface PaneMenuQuickSetting {
@@ -119,88 +124,38 @@ export function menuForPane(
   reportBug?: () => void,
   /** The pane is a tab of a stack: show the next or the previous tab. */
   stackTabs?: { next: () => void; previous: () => void },
+  /** Closes the pane; the shell's own also offers the way back. */
+  closePane: () => void = () => persistLayout(removePane(layout, pane.instance.instanceId)),
 ): ContextMenuItem[] {
-  const baseActions: ContextMenuItem[] = [...paneItems];
-  if (baseActions.length > 0) baseActions.push(contextMenuDivider("pane:own-actions-divider"));
-  for (const setting of quickSettings) {
-    baseActions.push({
-      id: `quick-setting:${setting.key}`,
-      label: setting.label,
-      checked: setting.active,
-      onSelect: setting.toggle,
-    });
-  }
-  if (quickSettings.length > 0) baseActions.push(contextMenuDivider("pane:quick-settings-divider"));
-  if (pluginRegistry.hasPaneSettings(pane.instance.instanceId)) {
-    baseActions.push({
-      id: "settings",
-      label: "Settings",
-      accelerator: accelerators.settings,
-      onSelect: () => openPaneSettings(pane.instance.instanceId),
-    });
-  }
-  if (openDocs) {
-    baseActions.push({ id: "pane-docs", label: "Docs", onSelect: openDocs });
-  }
-  if (askGloom) {
-    baseActions.push({ id: "ask-gloom", label: "Ask Gloom", accelerator: accelerators.ask, onSelect: askGloom });
-  }
-  if (sharePane) {
-    baseActions.push({
-      id: "share-pane",
-      label: "Share",
-      accelerator: accelerators.share,
-      onSelect: sharePane,
-    });
-  }
-  if (reportBug) {
-    baseActions.push({ id: "report-bug", label: REPORT_BUG_MENU_LABEL, onSelect: reportBug });
-  }
+  const paneId = pane.instance.instanceId;
+  // Popped-out panes belong to the main window; elsewhere a pane moves to a window instead.
+  const windows = getDesktopWindows();
+  const popOut = desktopWindowBridge?.kind === "main" && (!windows || windows.windowId === "main") ? desktopWindowBridge.popOutPane : undefined;
+  const locked = isPaneLocked(pane.instance);
+
+  const share: ContextMenuItem[] = [];
+  if (sharePane) share.push({ id: "share-pane", label: "Share Link", accelerator: accelerators.share, onSelect: sharePane });
   if (copyPaneScreenshot) {
-    baseActions.push({
-      id: "copy-screenshot",
-      label: "Copy Screenshot",
-      accelerator: accelerators.copyScreenshot,
-      onSelect: () => copyPaneScreenshot(pane.instance.instanceId),
-    });
+    share.push({ id: "copy-screenshot", label: "Copy Screenshot", accelerator: accelerators.copyScreenshot, onSelect: () => copyPaneScreenshot(paneId) });
   }
   if (exportPaneCsv) {
-    baseActions.push({
-      id: "export-csv",
-      label: "Export CSV",
-      accelerator: accelerators.exportCsv,
-      onSelect: () => exportPaneCsv(pane.instance.instanceId),
-    });
+    share.push({ id: "export-csv", label: "Export CSV", accelerator: accelerators.exportCsv, onSelect: () => exportPaneCsv(paneId) });
   }
-  // Plugin actions sit with sharing and exporting.
-  baseActions.push(pluginContextMenuSlot("pane"));
+  if (reportBug) share.push(contextMenuDivider("pane:report-divider"), { id: "report-bug", label: REPORT_BUG_MENU_LABEL, onSelect: reportBug });
 
+  const arrange: ContextMenuItem[] = [];
   if (stackTabs) {
-    baseActions.push(
+    arrange.push(
       { id: "stack-next-tab", label: "Next Tab", accelerator: accelerators.nextTab, onSelect: stackTabs.next },
       { id: "stack-prev-tab", label: "Previous Tab", accelerator: accelerators.prevTab, onSelect: stackTabs.previous },
+      contextMenuDivider("pane:stack-divider"),
     );
   }
-
-  if (fullscreen) {
-    baseActions.push({
-      id: "toggle-fullscreen",
-      label: fullscreen.active ? "Exit Fullscreen" : "Fullscreen",
-      accelerator: accelerators.fullscreen,
-      onSelect: fullscreen.toggle,
-    });
-  }
-
   if (layoutMove.moveToNewLayout) {
-    baseActions.push({
-      id: "move-to-new-layout",
-      label: "Move to New Layout",
-      accelerator: accelerators.newLayout,
-      onSelect: layoutMove.moveToNewLayout,
-    });
+    arrange.push({ id: "move-to-new-layout", label: "Move to New Layout", accelerator: accelerators.newLayout, onSelect: layoutMove.moveToNewLayout });
   }
   if (layoutMove.moveBack) {
-    baseActions.push({
+    arrange.push({
       id: "move-back",
       label: tf("Move Back to {layout}", { layout: layoutMove.moveBack.layoutName }),
       // The shortcut moves a pane back only when it is alone, where Move to New Layout is not offered.
@@ -208,89 +163,92 @@ export function menuForPane(
       onSelect: layoutMove.moveBack.onSelect,
     });
   }
+  if (windows) {
+    for (const move of windowMoveTargets(windows, { prefix: "pane" })) {
+      arrange.push({
+        id: `move-to-window:${move.key}`,
+        label: move.label,
+        onSelect: () => { fireAndForget(windows.movePane(paneId, move.target), "desktop.movePaneToWindow"); },
+      });
+    }
+  }
+  arrange.push(
+    { id: "window-move-mode", label: "Move Window...", accelerator: accelerators.windowMode, onSelect: () => pluginRegistry.openWindowMode(paneId, "move") },
+    { id: "window-resize-mode", label: "Resize Window...", accelerator: accelerators.windowResizeMode, onSelect: () => pluginRegistry.openWindowMode(paneId, "resize") },
+    contextMenuDivider("pane:lock-divider"),
+    // The label carries the state: the terminal menu has no checkmark column.
+    { id: "toggle-pane-lock", label: locked ? "Unlock Pane" : "Lock Pane", onSelect: () => persistLayout(setPaneLocked(layout, paneId, !locked)) },
+  );
 
-  if (pane.floating) {
-    baseActions.push({
+  // The callers drop the dividers of a section that came out empty.
+  // What the pane does, then what it is about, then what the app does with it: help, sharing, its place, and closing it last.
+  const items: ContextMenuItem[] = [
+    ...paneItems,
+    contextMenuDivider("pane:own-actions-divider"),
+    ...quickSettings.map((setting): ContextMenuItem => ({
+      id: `quick-setting:${setting.key}`,
+      label: setting.label,
+      checked: setting.active,
+      onSelect: setting.toggle,
+    })),
+    contextMenuDivider("pane:quick-settings-divider"),
+    ...linkItems,
+    contextMenuDivider("pane:link-divider"),
+  ];
+  if (pluginRegistry.hasPaneSettings(paneId)) {
+    items.push({ id: "settings", label: "Settings", accelerator: accelerators.settings, onSelect: () => openPaneSettings(paneId) });
+  }
+  if (openDocs) items.push({ id: "pane-docs", label: "Docs", onSelect: openDocs });
+  if (askGloom) items.push({ id: "ask-gloom", label: "Ask Gloom", accelerator: accelerators.ask, onSelect: askGloom });
+  items.push(contextMenuDivider("pane:share-divider"));
+  if (share.length > 0) items.push({ id: "share-menu", label: "Share", submenu: share });
+  // Plugin actions sit with sharing and exporting.
+  items.push(pluginContextMenuSlot("pane"), contextMenuDivider("pane:layout-divider"));
+  if (fullscreen) {
+    items.push({
+      id: "toggle-fullscreen",
+      label: fullscreen.active ? "Exit Fullscreen" : "Fullscreen",
+      accelerator: accelerators.fullscreen,
+      onSelect: fullscreen.toggle,
+    });
+  }
+  items.push(pane.floating
+    ? {
       id: "dock",
       label: "Return to Layout",
       accelerator: accelerators.toggleFloating,
       onSelect: () => {
-        persistLayout(applyDrop(layout, pane.instance.instanceId, { kind: "frame", edge: "right" }));
-        focusPane(pane.instance.instanceId);
+        persistLayout(applyDrop(layout, paneId, { kind: "frame", edge: "right" }));
+        focusPane(paneId);
       },
-    });
-  } else {
-    baseActions.push({
+    }
+    : {
       id: "float",
       label: "Float Pane",
       accelerator: accelerators.toggleFloating,
       onSelect: () => {
-        persistLayout(floatPane(layout, pane.instance.instanceId, width, contentHeight, pane.def));
-        focusPane(pane.instance.instanceId);
+        persistLayout(floatPane(layout, paneId, width, contentHeight, pane.def));
+        focusPane(paneId);
       },
     });
+  if (popOut) {
+    items.push({ id: "pop-out", label: "Pop Out", accelerator: accelerators.popOut, onSelect: () => { fireAndForget(popOut(paneId), "desktop.popOutPane"); } });
   }
-
-  // Popped-out panes belong to the main window; elsewhere a pane moves to a window instead.
-  const windows = getDesktopWindows();
-  if (desktopWindowBridge?.kind === "main" && desktopWindowBridge.popOutPane && (!windows || windows.windowId === "main")) {
-    baseActions.push({
-      id: "pop-out",
-      label: "Pop Out",
-      accelerator: accelerators.popOut,
-      onSelect: () => {
-        fireAndForget(desktopWindowBridge.popOutPane?.(pane.instance.instanceId), "desktop.popOutPane");
-      },
-    });
-  }
-  if (windows) {
-    for (const move of windowMoveTargets(windows, { prefix: "pane" })) {
-      baseActions.push({
-        id: `move-to-window:${move.key}`,
-        label: move.label,
-        onSelect: () => {
-          fireAndForget(windows.movePane(pane.instance.instanceId, move.target), "desktop.movePaneToWindow");
-        },
-      });
-    }
-  }
-
-  const locked = isPaneLocked(pane.instance);
-  baseActions.push({
-    id: "toggle-pane-lock",
-    // The label carries the state: the terminal menu has no checkmark column.
-    label: locked ? "Unlock Pane" : "Lock Pane",
-    onSelect: () => persistLayout(setPaneLocked(layout, pane.instance.instanceId, !locked)),
-  });
-
-  baseActions.push({
-    id: "close-pane",
-    label: "Close Pane",
-    accelerator: accelerators.close,
-    onSelect: () => persistLayout(removePane(layout, pane.instance.instanceId)),
-  });
-
-  if (linkItems.length > 0) {
-    baseActions.push(contextMenuDivider("pane:link-divider"), ...linkItems);
-  }
-
-  baseActions.push(
-    contextMenuDivider("pane:layout-divider"),
-    {
-      id: "window-move-mode",
-      label: "Move Window...",
-      accelerator: accelerators.windowMode,
-      onSelect: () => pluginRegistry.openWindowMode(pane.instance.instanceId, "move"),
-    },
-    {
-      id: "window-resize-mode",
-      label: "Resize Window...",
-      accelerator: accelerators.windowResizeMode,
-      onSelect: () => pluginRegistry.openWindowMode(pane.instance.instanceId, "resize"),
-    },
+  items.push(
+    { id: "arrange-menu", label: "Arrange", submenu: arrange },
+    contextMenuDivider("pane:close-divider"),
+    { id: "close-pane", label: "Close Pane", accelerator: accelerators.close, onSelect: closePane },
   );
+  return items;
+}
 
-  return baseActions;
+/** A submenu as a page in its menu's place: its own name leads back. */
+function menuPage(label: string, items: PaneMenuEntry[]): PaneMenuEntry[] {
+  return [
+    { id: MENU_BACK_ID, label: `\u2039 ${t(label)}`, action: () => {} },
+    { id: "menu:back-divider", label: "", divider: true, action: () => {} },
+    ...items,
+  ];
 }
 
 export function menuItemsForFallback(
@@ -300,14 +258,16 @@ export function menuItemsForFallback(
   return items.flatMap((item, index): PaneMenuEntry[] => {
     if (item.type === "divider") return [{ id: item.id ?? `divider:${index}`, label: "", divider: true, action: () => {} }];
     if (item.type === "role" || item.enabled === false || item.hidden === true) return [];
-    if (!item.onSelect) return [];
+    const submenu = item.submenu ? menuItemsForFallback(item.submenu, shortcutDisplayMode) : [];
+    if (!item.onSelect && submenu.length === 0) return [];
     return [{
       id: item.id,
       label: item.label,
       checked: item.checked,
-      accelerator: item.accelerator
+      accelerator: submenu.length > 0 ? "\u203a" : item.accelerator
         ? formatShortcutForHost(item.accelerator, shortcutDisplayMode)
         : undefined,
+      ...(submenu.length > 0 ? { submenu: menuPage(item.label, submenu) } : {}),
       ...(item.remoteScope ? { remoteScope: item.remoteScope } : {}),
       action: () => { void item.onSelect?.(); },
     }];

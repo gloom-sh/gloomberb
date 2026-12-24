@@ -412,7 +412,6 @@ describe("Ticker Research's successors", () => {
       "supply-chain": pane("supply-chain"),
       "jobs tab": tab("jobs"),
       attention: pane("attention"),
-      backtest: pane("backtest"),
       seasonality: pane("seasonality"),
       correlation: pane("correlation"),
       "ticker-research": pane("ticker-research"),
@@ -427,7 +426,6 @@ describe("Ticker Research's successors", () => {
       "supply-chain": "ticker-research",
       "jobs tab": "ticker-research",
       attention: "market-overview",
-      backtest: "ticker-research",
       seasonality: "ticker-research",
       correlation: "market-overview",
       "ticker-research": "ticker-research",
@@ -440,7 +438,7 @@ describe("Ticker Research's successors", () => {
   test("hide only their own panes, and name themselves where something of theirs would open hidden", async () => {
     const registry = createRegistry();
     for (const plugin of successors) await registry.register(plugin);
-    const paneIds = ["ticker-research", "options", "holders", "fixed-income", "earnings-ripple", "supply-chain", "backtest", "econ-calendar", "world-indices"];
+    const paneIds = ["ticker-research", "options", "holders", "fixed-income", "earnings-ripple", "supply-chain", "seasonality", "econ-calendar", "world-indices"];
     const instances = paneIds.map((paneId) => createPaneInstance(paneId, { instanceId: `${paneId}:main`, binding: { kind: "fixed", symbol: "AAPL" } }));
     const layout = {
       dockRoot: null,

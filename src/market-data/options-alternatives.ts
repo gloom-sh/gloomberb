@@ -34,6 +34,7 @@ const FUTURES_ALTERNATIVES: Readonly<Record<string, ListedOptionsAlternative>> =
   RTY: { symbol: "IWM", name: "iShares Russell 2000 ETF" },
   ZB: { symbol: "TLT", name: "iShares 20+ Year Treasury Bond ETF" },
   ZN: { symbol: "IEF", name: "iShares 7-10 Year Treasury Bond ETF" },
+  TN: { symbol: "IEF", name: "iShares 7-10 Year Treasury Bond ETF" },
   "6E": { symbol: "FXE", name: "Invesco CurrencyShares Euro Trust" },
   "6J": { symbol: "FXY", name: "Invesco CurrencyShares Japanese Yen Trust" },
   "6B": { symbol: "FXB", name: "Invesco CurrencyShares British Pound Sterling Trust" },

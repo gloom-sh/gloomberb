@@ -41,7 +41,7 @@ import { isManagedBot } from "./ghost-user";
 import { ChatBotIcon } from "./message/person-icons";
 import { CHAT_PERSON_ICON_WIDTH } from "./people";
 
-type UnreadController = Pick<ChatController, "getSnapshot" | "listUnreadInbox" | "subscribe" | "markAllChannelsRead">;
+type UnreadController = Pick<ChatController, "getSnapshot" | "listUnreadInbox" | "subscribe" | "trackUnreadPeople" | "markAllChannelsRead">;
 
 interface UnreadInboxPaneProps extends PaneProps {
   controller?: UnreadController;
@@ -167,6 +167,8 @@ export function UnreadInboxPane({
     setInbox(readInbox(controller));
     return controller.subscribe(() => setInbox(readInbox(controller)));
   }, [controller]);
+  // What a muted DM or group holds for you; the status bar and the badge keep it too, when they are there.
+  useEffect(() => controller.trackUnreadPeople(), [controller]);
 
   const rows = useMemo(() => buildUnreadListRows(inbox.items, notices), [inbox.items, notices]);
   const anyUnread = inbox.items.length > 0 || notices.some((notice) => !notice.read);

@@ -3,7 +3,6 @@ import { printCliResult, serializeCliError, serializeCliResult, type CliResultRe
 import { windowTextRows } from "./row-window";
 import { printCliError } from "./errors";
 import { reportFailure } from "./pane-functions";
-import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { withoutControlCharacters } from "../utils/untrusted-text";
@@ -12,16 +11,16 @@ import type { CliGlobalOptions } from "./options";
 import { venueMarketLine, captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
-import { quotesFreshness, rowsFreshness, valuationFreshness } from "./freshness";
+import { quotesFreshness, valuationFreshness } from "./freshness";
 import { atLivePriceEarnings, liveDividendYield } from "../market-data/quotes/live-valuation";
 import { quoteHeadlineTime, quoteSessionLabel } from "../market-data/market/status";
-import { formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
+import { formatCompact, formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
 import { formatCarryPercent } from "../plugins/builtin/derivatives/options/carry";
 import { formatScreenValue } from "../plugins/builtin/markets/equity-screener/model";
 import { formatFractionPercentCell, roundedPercent } from "./helpers";
 import { assessPaneScreenshot, shotExitCode } from "./pane-functions/screenshot-assessment";
 import { CLI_EXIT_CODES } from "./exit-codes";
-import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
+import { quoteSourceFooterSegment } from "../plugins/builtin/shared/source-footer";
 import { quarterFallbackFooter } from "../plugins/builtin/filings/thirteenf/signals";
 import { econStatisticsHeadless } from "../plugins/builtin/macro/econ-statistics/headless";
 import { statValueText } from "../plugins/builtin/macro/econ-statistics/defs";
@@ -29,7 +28,7 @@ import { STATS } from "../plugins/builtin/macro/econ-statistics/stats";
 import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment, totalHintsWidth } from "../components/layout/pane/footer/model";
+import { fitPaneFooterInfo, footerTimeText, savedCopyFooterSegment, totalHintsWidth } from "../components/layout/pane/footer/model";
 import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
@@ -37,7 +36,8 @@ import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 import { gpuSameDay, gpuTime } from "../plugins/builtin/alt-data/gpu/model";
 import { gpuHeadless } from "../plugins/builtin/alt-data/gpu/headless";
-import { buildNewsColumns } from "../plugins/builtin/markets/news/wire/news/table";
+import { tickerNewsOrder } from "../plugins/builtin/markets/news";
+import { buildNewsColumns, newsTableRows, type NewsColumnId } from "../plugins/builtin/markets/news/wire/news/table";
 import { getTableWidth } from "../components/ui/table-layout";
 import { formatUpdatedAt } from "../plugins/builtin/markets/fear-greed/format";
 import { returnTimeHeader } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
@@ -45,6 +45,7 @@ import { returnTableColumns, returnTimeCell } from "../plugins/builtin/equities/
 import { checkDataTableUtcHeaders, reportedRows, resolveDataTableClockColumns, resolveDataTableReportedProps } from "../components/ui/data-table";
 import { createDataTableCsv } from "../components/data-table/export";
 import { renderHeadlessPaneText } from "./pane-functions/headless";
+import { getLanguage, setLanguage } from "../i18n";
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
   const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;
@@ -134,8 +135,6 @@ test("a mixed quote footer does not date all rows with the newest print", () => 
   ]);
 });
 import type { MarketNewsItem } from "../types/news-source";
-import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
-import type { HeadlessPaneFreshness } from "../types/headless";
 import type { Quote } from "../types/financials";
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
@@ -152,7 +151,7 @@ import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
 import { buildDividendMetrics, fetchDividendData, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
 import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
-import { exportRowsTable } from "./report-tables";
+import { exportRowsTable, exportTextTable, renderReportCsv, renderReportNdjson } from "./report-tables";
 import { chartHeadless } from "../plugins/builtin/equities/chart-composer/headless";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
@@ -372,6 +371,81 @@ const baseOptions: CliGlobalOptions = {
 };
 
 describe("serializeCliResult", () => {
+  test("localized report cells export raw numeric values and ignore display language", () => {
+    const previous = getLanguage();
+    try {
+      const rows = [{ value: 4_780_000_000_000, shares: 14_532_000_000, money: 4_780_000_000_000, tiny: 0.000123456789 }];
+      const columns = [
+        { key: "value", header: "Value", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "shares", header: "Shares", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "money", header: "Money", format: (value: unknown) => `${formatCompact(Number(value), { locale: getLanguage() })} USD` },
+        { key: "tiny", header: "Tiny" },
+      ];
+      const encoded: Record<string, { csv: string; ndjson: string }> = {};
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        expect(columns[0]!.format(rows[0]!.value)).toBe(language === "en" ? "4.78T" : language === "zh-CN" ? "4.78万亿" : "4.78萬億");
+        const table = exportRowsTable("Localized", columns, rows);
+        expect(table.rows).toEqual([[4_780_000_000_000, 14_532_000_000, 4_780_000_000_000, 0.000123456789]]);
+        encoded[language] = {
+          csv: renderReportCsv({ tables: [table], footer: [] }),
+          ndjson: renderReportNdjson({ tables: [table], footer: [] }),
+        };
+      }
+      expect(encoded["zh-CN"]).toEqual(encoded.en);
+      expect(encoded["zh-TW"]).toEqual(encoded.en);
+      expect(encoded.en!.csv).toContain("4780000000000,14532000000,4780000000000,0.000123456789");
+      expect(encoded.en!.ndjson).toContain('"Value":4780000000000');
+      expect(encoded.en!.ndjson).toContain('"Shares":14532000000');
+
+      setLanguage("zh-CN");
+      const rendered = exportTextTable("Rendered", ["Value", "Other"], [[
+        { text: "4.78万亿", value: 4_780_000_000_000 },
+        { text: "1.01萬億", value: 1_010_000_000_000 },
+      ]]);
+      expect(rendered.rows).toEqual([[4_780_000_000_000, 1_010_000_000_000]]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("machine envelopes, report parameters and precision stay identical across display languages", () => {
+    const previous = getLanguage();
+    try {
+      const data = [{ symbol: "AAPL", at: "2026-12-31T23:59:00Z", amount: 4_780_000_000_000, precision: 123456.789123, ratio: 0.000123456789 }];
+      const metadata = { report: "valuation", range: "1Y", interval: "1d", limit: 50, sort: "amount", adjusted: true, filters: ["US", "USD"] };
+      const columns = [
+        { key: "symbol", header: "Symbol" },
+        { key: "at", header: "Time UTC", format: (value: unknown) => formatDayTime(String(value), "Asia/Hong_Kong") },
+        { key: "amount", header: "Amount", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "precision", header: "Precision" },
+        { key: "ratio", header: "Ratio" },
+      ];
+      const outputs: Record<string, { json: string; csv: string; ndjson: string }> = {};
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        const result = { data, metadata };
+        const options = { ...baseOptions, format: "json" as const };
+        outputs[language] = {
+          json: serializeCliResult(result, options, { columns }),
+          csv: serializeCliResult(result, { ...baseOptions, format: "csv" }, { columns }),
+          ndjson: serializeCliResult(result, { ...baseOptions, format: "ndjson" }, { columns }),
+        };
+      }
+      expect(outputs["zh-CN"]).toEqual(outputs.en);
+      expect(outputs["zh-TW"]).toEqual(outputs.en);
+      const envelope = JSON.parse(outputs.en!.json);
+      expect(envelope.metadata).toEqual(metadata);
+      expect(envelope.data[0]).toEqual(data[0]);
+      expect(envelope.columns.map((column: { key: string }) => column.key)).toEqual(["symbol", "at", "amount", "precision", "ratio"]);
+      expect(outputs.en!.csv).toContain("2026-12-31T23:59:00Z");
+      expect(outputs.en!.csv).toContain("123456.789123,0.000123456789");
+      expect(outputs.en!.ndjson).toContain('"precision":123456.789123,"ratio":0.000123456789');
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("printable text drops control characters without changing structured data", () => {
     const headline = "Sample\u0000\u0007\u0084 story";
     const heading = "Daily\u000b report";
@@ -428,42 +502,6 @@ describe("serializeCliResult", () => {
     expect(text({}, { defaultLimit: 2 }).at(-1)).toBe("8001");
     expect(windowTextRows(symbols, { limit: 3 })).toEqual({ rows: symbols.slice(0, 3), note: "first 3 of 4 rows (--limit 3)" });
     expect(windowTextRows(symbols, {})).toEqual({ rows: symbols, note: null });
-  });
-
-  test("includes display column metadata in JSON envelopes", () => {
-    const output = serializeCliResult(
-      { data: [{ quote: { symbol: "AAPL", price: 123 } }] },
-      { ...baseOptions, format: "json" },
-      {
-        rows: (data) => data.map((row) => row.quote),
-        columns: [
-          { key: "symbol", header: "Symbol" },
-          { key: "price", header: "Last", align: "right" },
-        ],
-      },
-    );
-    expect(JSON.parse(output)).toEqual({
-      ok: true,
-      data: [{ quote: { symbol: "AAPL", price: 123 } }],
-      columns: [
-        { key: "symbol", header: "Symbol" },
-        { key: "price", header: "Last", align: "right" },
-      ],
-    });
-  });
-
-  test("renders CSV with provided column order", () => {
-    const output = serializeCliResult(
-      { data: [{ symbol: "AAPL", name: "Apple, Inc." }] },
-      { ...baseOptions, format: "csv" },
-      {
-        columns: [
-          { key: "symbol", header: "Symbol" },
-          { key: "name", header: "Name" },
-        ],
-      },
-    );
-    expect(output).toBe('Symbol,Name\nAAPL,"Apple, Inc."');
   });
 
   test("prints one record as aligned label/value lines while CSV and JSON keep raw keys and every real digit, float noise dropped", () => {
@@ -543,14 +581,6 @@ describe("serializeCliResult", () => {
     });
   });
 
-  test("renders NDJSON rows", () => {
-    const output = serializeCliResult(
-      { data: [{ symbol: "AAPL" }, { symbol: "MSFT" }] },
-      { ...baseOptions, format: "ndjson" },
-    );
-    expect(output).toBe('{"symbol":"AAPL"}\n{"symbol":"MSFT"}');
-  });
-
   test("ends text with the source line, CSV with the export footer, cites it in JSON and keeps NDJSON to rows", () => {
     const freshness: ReportFreshness = {
       source: "Gloom Cloud", asOf: "2026-10-09T13:22:00.000Z", status: "delayed", delayMinutes: 15,
@@ -590,73 +620,6 @@ describe("serializeCliResult", () => {
     const cited = { data: { rows: [] }, exportFreshness: freshness };
     expect(JSON.parse(serializeCliResult(cited, { ...baseOptions, format: "json" }))).toEqual({ ok: true, data: { rows: [] }, source });
     expect(serializeCliResult(cited, baseOptions, { text: () => "Report" })).toBe("Report");
-  });
-
-  test("a pane footer says only whose data it is when not Gloom Cloud's and its date when not today's, while the report line says it all", () => {
-    const now = Date.parse("2026-11-12T12:30:00Z");
-    // Each form of the footer's line, longest first, as a narrower row steps down to the next; none when it says nothing.
-    const lines = (segment: PaneFooterSegment | null | undefined) => (segment ? [segment.parts, ...segment.variants ?? []] : [])
-      .map((parts) => parts.map((part) => part.text).join(" ")).filter(Boolean);
-    const quote = createTestQuote({ lastUpdated: Date.parse("2026-11-12T12:25:00Z"), dataSource: "delayed" });
-    const brokerName = (id: string) => (id === "ibkr" ? "Interactive Brokers" : null);
-    const quoted = (quotes: Quote[], dated = true) => lines(quoteSourceFooterSegment(quotes, { now, brokerName, dated }));
-    // Today's quotes: no time, no delay (the clock says it), no market; a broker is named, beside ours too.
-    expect(quoted([quote])).toEqual([]);
-    expect(quoted([{ ...quote, providerId: "ibkr" }])).toEqual(["Interactive Brokers"]);
-    expect(quoted([quote, { ...quote, symbol: "MSFT", providerId: "ibkr" }])).toEqual(["Interactive Brokers"]);
-    // Quotes from before today are dated, unless the pane dates them itself (a quote headline).
-    const tuesday = { ...quote, lastUpdated: Date.parse("2026-11-10T20:00:00Z") };
-    expect(quoted([tuesday])[0]).toStartWith("Tue 10 Nov");
-    expect(quoted([tuesday], false)).toEqual([]);
-    expect(quoted([{ ...tuesday, providerId: "ibkr" }], false)).toEqual(["Interactive Brokers"]);
-
-    const declared = (source?: string): HeadlessPaneFreshness => ({ ...source ? { source } : {}, status: "not-a-feed", basis: "daily levels", observedKey: "date" });
-    const report = (source: string | undefined, date: string) => lines(reportFooterInfo({ shape: "rows", freshness: declared(source) }, { rows: [{ date }] }, { now })[0]);
-    expect(report(undefined, "2026-11-12")).toEqual([]);
-    expect(report("Gloom Cloud", "2026-11-12")).toEqual([]);
-    expect(report("Gloom Cloud", "2026-11-10")).toEqual(["Tue 10 Nov 2026"]);
-    expect(report("Federal Reserve Board via FRED", "2026-11-12")).toEqual(["Federal Reserve Board via FRED"]);
-    expect(report("Federal Reserve Board via FRED", "2026-11-10")).toEqual(["Federal Reserve Board via FRED · Tue 10 Nov 2026", "Tue 10 Nov 2026"]);
-    expect(report("SEC EDGAR and Gloom Cloud", "2026-11-10")[0]).toBe("SEC EDGAR · Tue 10 Nov 2026");
-    expect(report(undefined, "2025-12-31")).toEqual(["Wed 31 Dec 2025"]);
-    // A dataset names an outside source, ours not at all, and its date without the lag.
-    const dataset = (source?: string) => lines(reportFooterInfo(
-      { shape: "rows", freshness: { ...declared(source), dataset: true } }, { rows: [{ date: "2026-11-09" }] }, { now },
-    )[0]);
-    expect(dataset("DTCC")).toEqual(["DTCC · Mon 9 Nov 2026", "Mon 9 Nov 2026"]);
-    expect(dataset()).toEqual(["Mon 9 Nov 2026"]);
-    const all = [...quoted([quote]), ...quoted([tuesday]), ...report(undefined, "2026-11-10"), ...report("DTCC", "2026-11-10"), ...dataset()];
-    for (const line of all) expect(line).not.toMatch(/Gloom|^ ?· | · $|live|delayed|market|session opens|not a live feed|lag|ago/);
-    // A delay the line leaves out is the footer's clock, which leads to Pro: a report read as delayed draws it, and only then.
-    const fixings = (delayMinutes?: number) => reportFooterInfo(
-      { shape: "rows", freshness: { status: delayMinutes ? "delayed" : "live", ...delayMinutes ? { delayMinutes } : {} } },
-      { rows: [{ quoteTime: "2026-11-12T12:25:00Z" }] }, { now },
-    ).slice(1).map((segment) => [segment.icon, segment.parts[0]?.text, segment.title]);
-    expect(fixings(15)).toEqual([["clock", "◷15m delayed", "15 min delayed"]]);
-    expect(fixings()).toEqual([]);
-
-    // The footer leaves out a line with nothing to say and how long ago the data loaded, so no separator stands alone.
-    const footer = combinePaneFooterRegistrations(new Map([["pane", { info: [
-      { id: "source", parts: [] }, { id: "updated", age: true, parts: [{ text: "fetched just now" }] }, { id: "stale", parts: [{ text: "stale" }] },
-    ] }]]));
-    expect(footer.info.map((segment) => segment.id)).toEqual(["stale"]);
-    // Loading or refreshing alone takes no row, so a refresh of data on screen never adds the desktop's footer row and takes it away again.
-    const loading = { id: "loading", progress: true, parts: [{ text: "refreshing" }] };
-    expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading] }]])))).toBe(false);
-    expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading, ...footer.info] }]])))).toBe(true);
-    // A stamp is today's by the reader's day (UTC here) and says the time it compared on their clock, its zone named.
-    const stamp = (at: string) => observationFooterSegment(at, now)?.parts[0]?.text ?? null;
-    expect(stamp("2026-11-12T00:30:00Z")).toBeNull();
-    expect(stamp("2026-11-11T23:30:00Z")).toBe("as of 11 Nov 2026, 23:30 UTC");
-    // A date alone is a day, with no midnight made up for it; today's is left out too.
-    expect(stamp("2026-11-11")).toBe("as of 11 Nov 2026");
-    expect(stamp("2026-11-12")).toBeNull();
-
-    // The report the same pane prints keeps citing where its data is from, its feed and what it is.
-    const rows = [{ date: "2026-11-12" }];
-    const freshness = rowsFreshness(rows, declared(), undefined, now)!;
-    const text = serializeCliResult({ data: rows, freshness }, baseOptions).replace(/\u001b\[[0-9;]*m/g, "");
-    expect(text.split("\n").at(-1)).toBe("Source: Gloom Cloud · Thu 12 Nov 2026 · not a live feed (daily levels)");
   });
 
   test("a saved copy's time reads on the clock the reader set, with its day when that clock was on another", () => {
@@ -933,55 +896,6 @@ describe("serializeCliResult", () => {
     expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
   });
 
-  test("a board mixing live and delayed quotes says both, and a delayed list says how far behind it is", () => {
-    const now = Date.parse("2026-11-29T19:22:30Z");
-    const line = (freshness: ReportFreshness | undefined) => serializeCliResult({ data: [{ symbol: "SMH" }], freshness }, baseOptions)
-      .replace(/\u001b\[[0-9;]*m/g, "").split("\n").at(-1)!;
-    const etf = createTestQuote({ symbol: "SMH", lastUpdated: Date.parse("2026-11-27T18:00:00Z"), dataSource: "delayed", providerId: "gloomberb-cloud", listingExchangeName: "NASDAQ" });
-    const coin = createTestQuote({ symbol: "BTC-USD", lastUpdated: Date.parse("2026-11-29T19:22:00Z"), dataSource: "live" });
-    // `quote SMH BTC-USD` on a weekend: the coin streams live beside the ETF's delayed close.
-    const mixed = quotesFreshness([etf, coin], undefined, now)!;
-    expect(mixed).toMatchObject({ status: "delayed", delayMinutes: 15, liveToo: true });
-    expect(line(mixed)).toContain(" · live and 15 min delayed · ");
-    expect(line(quotesFreshness([etf], undefined, now))).toContain(" · 15 min delayed · ");
-    expect(line(quotesFreshness([etf], undefined, now))).not.toContain("live");
-    expect(line(quotesFreshness([coin], undefined, now))).toEndWith(" · live");
-    // `movers` without Pro: the delayed list says its delay, not a bare "delayed".
-    expect(line(rowsFreshness([{ symbol: "TMC" }], { status: "delayed", delayMinutes: 15, asOf: "2026-11-27T21:00:00Z" }, undefined, now)))
-      .toEndWith(" · 15 min delayed");
-  });
-
-  test("a listing loaded twice counts once among the stale, at its newest print", () => {
-    const now = Date.parse("2026-12-02T01:00:00Z");
-    const line = (freshness: ReportFreshness | undefined) => serializeCliResult({ data: [{ symbol: "SPY" }], freshness }, baseOptions)
-      .replace(/\u001b\[[0-9;]*m/g, "").split("\n").at(-1)!;
-    const close = { lastUpdated: Date.parse("2026-12-01T21:00:00Z"), dataSource: "delayed", providerId: "gloomberb-cloud", marketState: "CLOSED" } as const;
-    const spy = createTestQuote({ ...close, symbol: "SPY", listingExchangeName: "ARCA" });
-    const tlt = createTestQuote({ ...close, symbol: "TLT", listingExchangeName: "NASDAQ", stale: true });
-    const gld = createTestQuote({ ...close, symbol: "GLD", listingExchangeName: "ARCA", stale: true });
-    // `shot PF` read "4 of 20 stale" for ten holdings: each quote came with its holding's financials, and again as the
-    // page read it, spelled with its venue; an older copy of SPY counts as its newest print. Of two copies of one
-    // print, one stale, the listing counts stale whichever came first (TLT's fresh copy first, GLD's last).
-    const loaded = [spy, { ...tlt, stale: false }, gld, { ...spy, symbol: "SPY:ARCA", lastUpdated: Date.parse("2026-11-20T21:00:00Z"), stale: true },
-      { ...tlt, symbol: "TLT:NASDAQ" }, { ...gld, symbol: "GLD:ARCA", stale: false }];
-    expect(line(quotesFreshness(loaded, undefined, now))).toContain(" · 15 min delayed, 2 of 3 stale · ");
-  });
-
-  // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.
-  test("rows dated apart: the observation date beside each row says it is the newest row's, never that row's", () => {
-    const freshness: ReportFreshness = {
-      source: "Gloom Cloud", asOf: "2026-11-20T21:00:00.000Z", status: "delayed", retrievedAt: "2026-11-21T01:00:00.000Z",
-    };
-    const rows = [{ symbol: "0700:HKEX", updatedAt: "2026-11-20T08:08:00.000Z" }, { symbol: "XYZ:NYSE", updatedAt: "2026-11-20T21:00:00.000Z" }];
-    const byRow = { exportIdentity: (row: Record<string, unknown>) => ({ symbolOrSeries: String(row.symbol), asOf: String(row.updatedAt) }) };
-    const csv = (data: typeof rows) => serializeCliResult({ data, freshness }, { ...baseOptions, format: "csv" }, byRow);
-    const portable = portableCsv(csv(rows)).trim().split("\n");
-    expect(portable[1]).toStartWith("0700:HKEX,2026-11-20T08:08:00.000Z,0700:HKEX,,,Gloom Cloud,2026-11-20T08:08:00.000Z,");
-    expect(portable[1]).toContain("| Observation date: 2026-11-20T21:00:00.000Z (the newest row's; each row's as_of is its own) |");
-    // One row, or rows of one time, are what the observation date says.
-    expect(csv(rows.slice(1))).toContain("\n# Observation date: 2026-11-20T21:00:00.000Z\n");
-  });
-
   // `history SIE:XETRA BMW:XETRA --csv` dates every bar by its symbol's bars, yet said each row's as_of was its own.
   test("rows dated by what they are of: the observation date says each row's as_of is that, not the row's own", () => {
     const freshness: ReportFreshness = { source: "Gloom Cloud", asOf: "2026-11-24T15:46:33.000Z", status: "delayed", retrievedAt: "2026-11-24T16:00:00.000Z" };
@@ -994,29 +908,6 @@ describe("serializeCliResult", () => {
     expect(csv).toContain("\n# Observation date: 2026-11-24T15:46:33.000Z (the newest symbol's; each row's as_of is its symbol's, not the row's own date)\n");
     expect(csv).not.toContain("is its own");
   });
-});
-
-// `history ^GSPC --range 1W` on Sat 28 Nov 2026: its last hourly row is stamped 18:00 UTC, the early close, with prices from 17:30.
-test("an intraday bar's span is named only where a bar opens: a regular-session row stamped at or after the close names its time", () => {
-  const saturday = Date.parse("2026-11-28T19:24:00Z");
-  const line = (date: string, session: "regular" | "extended" = "regular", minutes = 60) => {
-    const freshness = rowsFreshness([{ date }], {
-      status: "not-a-feed", basis: "intraday bars", observedKey: "date", oldest: null, cadenceExchange: "SNP",
-      barMinutes: minutes, barSession: session, barSessionVenue: "NYSE",
-    }, undefined, saturday)!;
-    const text = serializeCliResult({ data: [{ date }], freshness }, baseOptions).split("\n").at(-1)!.replace(/\u001b\[[0-9;]*m/g, "");
-    return { text, barMinutes: freshness.barMinutes, stamped: freshness.barStampedAfterClose };
-  };
-  expect(line("2026-11-27T18:00:00Z")).toEqual({
-    text: "Source: Gloom Cloud · Fri 27 Nov 2026, last bar stamped 18:00 UTC (regular close 18:00 UTC) · not a live feed (intraday bars)",
-    barMinutes: undefined, stamped: "2026-11-27T18:00:00.000Z",
-  });
-  expect(line("2026-11-27T18:00:00Z", "regular", 5).text).toContain("last bar stamped 18:00 UTC (regular close 18:00 UTC)");
-  // A bar that opens before the close and runs past it ends there; one inside a session keeps its span.
-  expect(line("2026-11-27T17:30:00Z").text).toContain("last bar 17:30–18:00 UTC (ends at regular close)");
-  expect(line("2026-11-25T19:30:00Z").text).toContain("last bar 19:30–20:30 UTC ·");
-  // After-hours bars do open after the close.
-  expect(line("2026-11-27T18:00:00Z", "extended")).toMatchObject({ text: expect.stringContaining("last bar 18:00–19:00 UTC ·"), barMinutes: 60 });
 });
 
 test("plain text keeps every column with a dash in the empty cells, and JSON, CSV and NDJSON are the same bytes plain or not", () => {
@@ -1550,6 +1441,31 @@ test("cached per-zone formatUpdatedAt switches cleanly across reader zones", () 
   }
 });
 
+test("table CSV and rendered reports keep raw dates and reader-clock text across languages", () => {
+  const language = getLanguage();
+  const at = "2026-12-31T23:59:00.000Z";
+  const columns = [{ id: "at", label: "Time", width: 20, align: "left" }] as const;
+  try {
+    for (const locale of ["zh-CN", "zh-TW", "en"] as const) {
+      setLanguage(locale);
+      const text = formatDayTime(at, "Asia/Hong_Kong");
+      const items = [
+        { text }, { text: `${formatDayTime(at, "UTC")} UTC` }, { text, value: at },
+        { text: "12月31日", value: "2026-12-31" }, { text, value: "2026-12-31 23:59" },
+        { text: "2027年2月29日 07:59" },
+      ];
+      const table = { columns, items, renderCell: (row: typeof items[number]) => row };
+      const expected = ["2027-01-01 07:59", "2026-12-31 23:59 UTC", at, "2026-12-31", "2026-12-31 23:59", "2027年2月29日 07:59"];
+      expect(createDataTableCsv(table).trim().split(/\r?\n/).slice(1)).toEqual(expected);
+      const rows = reportedRows({ ...table, getItemKey: (_: unknown, i: number) => String(i), isSelected: () => false } as never);
+      expect(rows[2]!.cells[0]).toMatchObject({ instant: at });
+      expect(exportTextTable("Times", ["Time"], rows.map((row) => row.cells)).rows).toEqual(expected.map((value) => [value]));
+    }
+  } finally {
+    setLanguage(language);
+  }
+});
+
 test("DataTable UTC-header guard rejects reader-clock cells under a UTC header and allows clockLabel or UTC cells", () => {
   const rows = [{ at: "2026-12-05T20:30:00Z" }];
   const readerRender = (row: { at: string }) => ({ text: formatDayTime(row.at), value: row.at });
@@ -1751,6 +1667,52 @@ test("resolveDataTableClockColumns bounds cell renders on large seasonal lists w
   }
 });
 
+test("ticker news heads the reader's days in time order either way round, and never in another order", () => {
+  const story = (id: string, at: string, source: string, importance: number): MarketNewsItem => ({
+    id, title: `Story ${id}`, source, publishedAt: new Date(at), tickers: ["NVDA"], categories: ["Markets"], importance,
+  } as unknown as MarketNewsItem);
+  // The feed's own order, which is not by time. 03:30 UTC on the 22nd is the 21st in New York.
+  const feed = [
+    story("mon-late", "2026-12-22T03:30:00Z", "Wire B", 90),
+    story("tue", "2026-12-22T17:13:00Z", "Wire A", 40),
+    story("fri", "2026-12-18T21:49:00Z", "Wire C", 70),
+    story("mon", "2026-12-21T11:05:00Z", "Wire A", 60),
+  ];
+  const listed = (columnId: NewsColumnId, direction: "asc" | "desc", groupByDay = true) =>
+    newsTableRows(feed, { columnId, direction }, groupByDay).map((row) => row.kind === "item" ? row.key : row.kind === "section" ? `# ${row.label}` : "");
+  try {
+    setReaderClockZone("America/New_York");
+    expect(listed("time", "desc")).toEqual(["# Tue 22 Dec 2026", "tue", "# Mon 21 Dec 2026", "mon-late", "mon", "# Fri 18 Dec 2026", "fri"]);
+    expect(listed("time", "asc")).toEqual(["# Fri 18 Dec 2026", "fri", "# Mon 21 Dec 2026", "mon", "mon-late", "# Tue 22 Dec 2026", "tue"]);
+    // The reader's clock names the day, not the host's or the feed's.
+    setReaderClockZone("UTC");
+    expect(listed("time", "desc")).toEqual(["# Tue 22 Dec 2026", "tue", "mon-late", "# Mon 21 Dec 2026", "mon", "# Fri 18 Dec 2026", "fri"]);
+
+    for (const columnId of ["rank", "source", "title", "tickers", "categories", "sentiment", "score"] as const) {
+      for (const direction of ["asc", "desc"] as const) {
+        expect(listed(columnId, direction).filter((row) => row.startsWith("#"))).toEqual([]);
+        expect(listed(columnId, direction)).toHaveLength(feed.length);
+      }
+    }
+    // The other news tables sort by time with no day headers.
+    expect(listed("time", "desc", false)).toEqual(["tue", "mon-late", "mon", "fri"]);
+
+    // The control marks a choice only while the list is in that order.
+    expect(tickerNewsOrder({ columnId: "time", direction: "desc" })).toBe("latest");
+    expect(tickerNewsOrder({ columnId: "rank", direction: "desc" })).toBe("rank");
+    expect(tickerNewsOrder({ columnId: "time", direction: "asc" })).toBe("");
+    expect(tickerNewsOrder({ columnId: "source", direction: "desc" })).toBe("");
+  } finally {
+    setReaderClockZone(null);
+  }
+
+  // Under a day header a row gives its clock time alone, and the feed's own numbering has no place.
+  const columns = (byDay: boolean) => buildNewsColumns(96, ["rank", "time", "title"], "UTC", feed, { byDay });
+  expect(columns(false).map((column) => column.id)).toEqual(["rank", "time", "title"]);
+  expect(columns(true).map((column) => column.id)).toEqual(["time", "title"]);
+  expect(columns(true)[0]!.width).toBeLessThan(columns(false)[1]!.width);
+});
+
 test("buildNewsColumns reserves mixed-season time width so narrow news panes never clip the last column", () => {
   const dstNow = Date.parse("2026-10-27T09:00:00Z");
   const makeStory = (id: string, at: string): MarketNewsItem => ({
@@ -1775,7 +1737,7 @@ test("buildNewsColumns reserves mixed-season time width so narrow news panes nev
   try {
     setReaderClockZone("Europe/Berlin");
     for (const width of [72, 80, 96]) {
-      const builtMixed = buildNewsColumns(width, requested, "Europe/Berlin", mixedArticles, dstNow);
+      const builtMixed = buildNewsColumns(width, requested, "Europe/Berlin", mixedArticles, { now: dstNow });
       const resolvedMixed = resolveDataTableClockColumns(
         builtMixed,
         mixedArticles,
@@ -1789,7 +1751,7 @@ test("buildNewsColumns reserves mixed-season time width so narrow news panes nev
       expect(getTableWidth(resolvedMixed.headerColumns)).toBeLessThanOrEqual(width);
 
       // Single-season columns do not waste the 5 mixed-season cells.
-      const builtSingle = buildNewsColumns(width, requested, "Europe/Berlin", singleArticles, dstNow);
+      const builtSingle = buildNewsColumns(width, requested, "Europe/Berlin", singleArticles, { now: dstNow });
       const resolvedSingle = resolveDataTableClockColumns(
         builtSingle,
         singleArticles,

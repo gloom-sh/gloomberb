@@ -1,10 +1,15 @@
 import type { TickerMetadata, TickerRecord } from "../../../../types/ticker";
 import { backendRequest } from "../backend-rpc";
-import { runTickerWrite } from "../../../../data/ticker-writes";
+import { checkListingTarget, type ListingState } from "../../../../tickers/collection-ownership";
+import { listingEditConflict, readTickerSnapshot, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
-  async loadAllTickers(): Promise<TickerRecord[]> {
-    return backendRequest("ticker.loadAll");
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
+    // A view write can still be waiting to send its RPC. The backend waits
+    // separately for any acknowledged writes still queued in SQLite.
+    return mode === "snapshot"
+      ? readTickerSnapshot(this, () => backendRequest("ticker.loadAll", keys ? { keys } : mode))
+      : backendRequest("ticker.loadAll", null);
   }
 
   /** Changes when another program (a `gloom` command, the terminal app) commits to the profile's database. */
@@ -21,9 +26,16 @@ export class RemoteTickerRepository {
     return backendRequest("ticker.load", { symbol });
   }
 
-  saveTicker(ticker: TickerRecord): Promise<void> {
+  saveTicker(ticker: TickerRecord): Promise<void>;
+  saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {
     return runTickerWrite(this, ticker.metadata.ticker, async () => {
-      await backendRequest("ticker.save", { ticker });
+      if (snapshot) checkListingTarget(snapshot, getState!);
+      const saved = await backendRequest("ticker.save", { ticker, snapshot });
+      if (snapshot && "base" in snapshot) {
+        if (!saved) throw listingEditConflict(ticker.metadata.ticker);
+        return saved;
+      }
     });
   }
 

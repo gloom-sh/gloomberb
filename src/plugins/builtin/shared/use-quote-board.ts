@@ -592,7 +592,8 @@ export interface QuoteBoardStatus {
   savedAt: number | null;
 }
 
-export function quoteBoardStatus(quotes: BoardQuoteMap): QuoteBoardStatus {
+/** `nameOf` is what the board calls a row where that is not its feed's symbol: DXY, not DX-Y.NYB. */
+export function quoteBoardStatus(quotes: BoardQuoteMap, nameOf?: (symbol: string) => string | undefined): QuoteBoardStatus {
   let loading = 0;
   let stale = 0;
   let staleSymbol: string | null = null;
@@ -604,7 +605,7 @@ export function quoteBoardStatus(quotes: BoardQuoteMap): QuoteBoardStatus {
     // picture taken before every read answers counts stale rows as the board's report does.
     if (state.stale && !state.loading) {
       stale += 1;
-      staleSymbol = stale === 1 ? state.quote?.symbol ?? symbol : null;
+      staleSymbol = stale === 1 ? nameOf?.(symbol) ?? state.quote?.symbol ?? symbol : null;
     }
     else if (!state.quote && !state.loading) unavailable += 1;
     latestTs = Math.max(latestTs, state.quote?.lastUpdated ?? 0);

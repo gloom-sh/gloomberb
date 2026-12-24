@@ -209,6 +209,7 @@ export function buildVisibleTickerResearchTabs(
     config: AppConfig;
     hasOptionsChain: boolean;
     hasCrossListing?: boolean;
+    hasCdsCoverage?: boolean;
   },
 ): TickerResearchTabSummary[] {
   const tabs: TickerResearchTabSummary[] = [];
@@ -222,6 +223,7 @@ export function buildVisibleTickerResearchTabs(
       financials,
       hasOptionsChain: options.hasOptionsChain,
       hasCrossListing: options.hasCrossListing,
+      hasCdsCoverage: options.hasCdsCoverage,
       instrumentKind,
     })) continue;
     // Named for the instrument where it reads differently (a fund's Corporate Actions); its other names still open it.

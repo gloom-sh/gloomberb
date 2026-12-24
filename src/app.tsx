@@ -116,6 +116,7 @@ interface AppInnerProps {
 
 function ThemedAppRoot({ children }: { children: ReactNode }) {
   const themeColors = useThemeColors();
+  const { TickerHoverCards } = useUiHost();
   return (
     <Box
       flexDirection="column"
@@ -128,6 +129,7 @@ function ThemedAppRoot({ children }: { children: ReactNode }) {
       backgroundColor={themeColors.bg}
     >
       {children}
+      {TickerHoverCards && <TickerHoverCards />}
     </Box>
   );
 }
@@ -263,6 +265,7 @@ function AppInner({
         title: notification.title,
         subtitle: notification.subtitle,
         duration: notification.persistent ? 0 : notification.duration,
+        key: notification.key,
         action: notification.action
           ? {
             label: notification.action.label,

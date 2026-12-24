@@ -7,8 +7,10 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
-import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
+import { isMigratableSuffixedAlias, lotFingerprint, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
+import { moveWatchlistSymbols } from "../portfolio/watchlist-groups";
+import { tickerHasListingSuffix } from "../sources/listing-symbols";
+import { parsePublicTickerKey } from "../utils/exchanges";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
   localOnlyScope,
@@ -24,13 +26,27 @@ import {
 } from "./analytics-payload";
 import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
-import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
+  collectWatchlistOrders,
+  PORTFOLIOS_CARRY_OTHER_CASH,
+  sanitizePortfolio,
+  sanitizeWatchlist,
+  WATCHLIST_ORDERS,
+  WATCHLISTS_CARRY_GROUPS,
+} from "./sanitize";
+import {
+  applyPreservedReceipts,
+  baselineNativeLotsFromPayload,
+  collectionsBaselineDigest,
+  commitCollectionsBaseline,
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
   mergePulledTicker,
+  readCollectionsMemo,
   sameAsStored,
+  serializeCollectionsMemo,
   withoutUnpulledHoldings,
+  type MergedLots,
   type PulledTickersMerge,
 } from "./ticker-merge";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
@@ -60,6 +76,7 @@ export function collectCoreCollectionsPayload(
     watchlists: config.watchlists.map(sanitizeWatchlist),
     // The lists carry their groups, as the config payload's do: a reader can tell a list without them from an older build's.
     [WATCHLISTS_CARRY_GROUPS]: true,
+    [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
     accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts),
     tickers: records,
@@ -84,7 +101,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       publicMarketData(state.financials, isLocalMarketData),
     );
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -108,10 +125,52 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }),
       localOnly: scope,
     };
+    if (!merge.lastSyncedTickers && Array.isArray(pulledPortfolios)) {
+      const pulledIds = new Set(idEntries(pulledPortfolios).map(({ id }) => id));
+      const here = state.config.portfolios.flatMap(({ id }) => (pulledIds.has(id) ? [] : [id]));
+      merge.localOnly = { instanceIds: scope?.instanceIds ?? new Set(), portfolioIds: new Set([...scope?.portfolioIds ?? [], ...here]) };
+    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.
     const watchlistIds = new Set(state.config.watchlists.map((watchlist) => watchlist.id));
+
+    // Pre-merge suffixed alias rows so listing merges know which live alias lots are actually
+    // supplied in this pull (distinguishing pre-migration snapshots from legacy edits on the listing).
+    const premergedAliases = new Map<string, TickerRecord>();
+    const pulledAliasLots = new Map<string, Map<string, number>>();
+    for (const rawTicker of pulledTickers ?? []) {
+      if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
+      if (!tickerHasListingSuffix(parsePublicTickerKey(rawTicker.ticker).symbol)) continue;
+      const current = state.tickers.get(rawTicker.ticker);
+      const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
+      premergedAliases.set(rawTicker.ticker, record);
+      if (!isMigratableSuffixedAlias(record.metadata) || record.metadata.positions.length === 0) continue;
+      const counts = new Map<string, number>();
+      for (const lot of record.metadata.positions) {
+        const fingerprint = lotFingerprint(lot);
+        counts.set(fingerprint, (counts.get(fingerprint) ?? 0) + 1);
+      }
+      pulledAliasLots.set(record.metadata.ticker, counts);
+    }
+    const rawMemo = memo?.get() ?? null;
+    const currentBaselineDigest = collectionsBaselineDigest(baselinePayload);
+    const priorBaselineNativeLots = baselineNativeLotsFromPayload(baselinePayload);
+    const {
+      nativeLots: priorNativeLots,
+      unpushedAliasLots: priorUnpushedAliasLots,
+    } = readCollectionsMemo(rawMemo, currentBaselineDigest);
+    const hasBaseline = merge.lastSyncedTickers !== null;
+    const preservedReceipts = new Map<string, MergedLots>();
+    const nextNativeLots = new Map<string, Map<string, number>>();
+    const listingMerge: PulledTickersMerge = {
+      ...merge,
+      ...(pulledAliasLots.size > 0 ? { pulledAliasLots, preservedReceipts } : {}),
+      ...(priorNativeLots.size > 0 ? { priorNativeLots } : {}),
+      ...(hasBaseline && priorBaselineNativeLots.size > 0 ? { priorBaselineNativeLots } : {}),
+      ...(!hasBaseline && priorUnpushedAliasLots.size > 0 ? { priorUnpushedAliasLots } : {}),
+      nextNativeLots,
+    };
 
     // Merged and handed to the app in one go, with no wait in between, so a
     // broker sync committing meanwhile is not overwritten with an older row.
@@ -122,7 +181,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
       pulledSymbols.add(rawTicker.ticker);
       const current = state.tickers.get(rawTicker.ticker);
-      const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
+      const record = premergedAliases.get(rawTicker.ticker)
+        ?? withoutMissingWatchlists(mergePulledTicker(current, rawTicker, listingMerge), watchlistIds);
       if (current ? sameAsStored(record.metadata, hydrateTickerMetadata({ ...current.metadata })) : !isSyncableTicker(record.metadata)) continue;
       nextTickers.set(record.metadata.ticker, record);
       changed.push(record);
@@ -136,6 +196,24 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       changed.push(next);
     }
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
+    restorePreservedReceipts(nextTickers, changed, preservedReceipts);
+    if (memo) {
+      const nextMemo = serializeCollectionsMemo(
+        priorNativeLots,
+        priorBaselineNativeLots,
+        priorUnpushedAliasLots,
+        state.tickers,
+        nextTickers,
+        nextNativeLots,
+        merge.lastSyncedTickers,
+        currentBaselineDigest,
+      );
+      const hasNext = Object.keys(nextMemo).length > 0;
+      const hadPrior = isRecord(rawMemo) && Object.keys(rawMemo).length > 0;
+      if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
+        memo.set(nextMemo);
+      }
+    }
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
@@ -148,6 +226,9 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       await tickerRepository.saveTicker(record);
     }
   },
+  commitBaseline: (payload, { previousBaselinePayload, memo }) => (
+    commitCollectionsBaseline(payload, previousBaselinePayload, memo)
+  ),
 };
 
 /**
@@ -168,6 +249,27 @@ function mergePulledSuffixedListings(
     else changed.push(row);
   }
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
-  const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
+  const next = moveWatchlistSymbols(moveTargetWeights(config, merged.moved), merged.moved);
   return { config: next === config ? null : next };
+}
+
+function restorePreservedReceipts(
+  tickers: Map<string, TickerRecord>,
+  changed: TickerRecord[],
+  preservedReceipts: ReadonlyMap<string, MergedLots>,
+) {
+  for (const [tickerKey, preserved] of preservedReceipts) {
+    const existing = tickers.get(tickerKey);
+    if (!existing) continue;
+    const nextMergedLots = applyPreservedReceipts(existing.metadata.mergedLots, preserved);
+    if (!nextMergedLots) continue;
+    const updated: TickerRecord = {
+      ...existing,
+      metadata: { ...existing.metadata, mergedLots: nextMergedLots },
+    };
+    tickers.set(tickerKey, updated);
+    const at = changed.findIndex((record) => record.metadata.ticker === tickerKey);
+    if (at >= 0) changed[at] = updated;
+    else changed.push(updated);
+  }
 }

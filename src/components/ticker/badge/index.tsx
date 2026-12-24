@@ -94,6 +94,7 @@ export function TickerBadge({
         role="button"
         aria-label={symbol}
         data-gloom-context-menu-surface="true"
+        data-gloom-ticker={key}
         onMouseOver={() => {
           onHoverStart?.();
         }}

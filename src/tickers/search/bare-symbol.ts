@@ -2,6 +2,7 @@ import type { TickerRecord } from "../../types/ticker";
 import { tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { listingAbroadVenue } from "../../utils/sec";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 import { tickerChangeSymbol } from "../ticker-changes";
 
 /**
@@ -20,7 +21,9 @@ export function savedAbroadForBareSymbol(symbol: string, ticker: TickerRecord): 
 }
 
 function savedVenue(ticker: TickerRecord): string {
-  return canonicalExchange(ticker.metadata.exchange || parsePublicTickerKey(ticker.metadata.ticker).exchange);
+  const savedExchange = portfolioExchange(ticker.metadata);
+  if (savedExchange === null) return "";
+  return canonicalExchange(savedExchange || parsePublicTickerKey(ticker.metadata.ticker).exchange);
 }
 
 /** The saved row of a bare symbol's US listing, under any key (SHEL:NYSE beside SHEL on LSE); null when none is saved. */

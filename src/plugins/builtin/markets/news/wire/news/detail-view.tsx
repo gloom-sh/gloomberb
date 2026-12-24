@@ -21,7 +21,7 @@ import { formatDetailDate, formatDetailTime, formatShortDate, readerClockZone } 
 import { zonedDateKey } from "../../../../../../utils/zoned-date-time";
 import { mergeNewsArticle, newsArticleRevision } from "../../../../../../news/news-model";
 import { usePluginAppActions, usePluginPaneState } from "../../../../../runtime";
-import { newsCategories, newsLabel } from "../news-labels";
+import { newsCategories } from "../news-labels";
 import { shareItemExcerpt } from "../../../../../../shares/item";
 import { usePaneShareItem } from "../../../../../../shares/pane-item";
 import type { NewsInsiderFiling } from "../../../../../../news/types";
@@ -36,6 +36,8 @@ import {
 
 /** INS opens on one insider's lines of a company: the rows a story's filings are. */
 const INSIDER_TEMPLATE_ID = "insider-pane";
+/** Said in English: the empty state and the footer that show it translate it. */
+export const STORY_DETAIL_UNAVAILABLE = "Story detail unavailable.";
 
 function hasStoryItems(article: MarketNewsItem | null): boolean {
   return (article?.items?.length ?? 0) > 0;
@@ -112,7 +114,7 @@ export function useNewsArticleDetail(
       })
       .catch((error: unknown) => {
         if (standaloneRequestId.current !== id) return;
-        setStandalone({ id, article: null, loading: false, error: error instanceof Error ? error.message : newsLabel("Story detail unavailable.") });
+        setStandalone({ id, article: null, loading: false, error: error instanceof Error ? error.message : STORY_DETAIL_UNAVAILABLE });
       });
   }, [currentStandalone, detailArticleId, listedDetailArticle, loadArticleDetail, setDetailArticleId]);
 
@@ -136,7 +138,7 @@ export function useNewsArticleDetail(
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setRequest({ base: baseDetailArticle, loading: false, error: error instanceof Error ? error.message : newsLabel("Story detail unavailable.") });
+        setRequest({ base: baseDetailArticle, loading: false, error: error instanceof Error ? error.message : STORY_DETAIL_UNAVAILABLE });
       });
     return () => { active = false; };
   }, [baseDetailArticle, currentStandalone?.article, loadArticleDetail]);
@@ -270,8 +272,7 @@ function NewsStoryTimelineItemView({
  * and what its lines add up to.
  */
 function StoryFilingView({ filing, width, nativePaneChrome }: { filing: NewsInsiderFiling; width: number; nativePaneChrome: boolean }) {
-  const filed = tf("filed {date}", { date: getLanguage() === "zh-CN" ? filing.filedOn
-    : formatShortDate(filing.filedOn + "T00:00:00Z", { utc: true }) });
+  const filed = tf("filed {date}", { date: formatShortDate(`${filing.filedOn}T00:00:00Z`, { utc: true }) });
   const label = `Form ${filing.form} ${filing.accession}`;
   const openFilingLink = useOpenFilingLink();
   return (
@@ -337,6 +338,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   const timelineItems = useMemo(() => rankStoryCoverage(item.items, item), [item]);
   const filingGroups = useMemo(() => groupInsiderFilings(item.insiderFilings ?? []), [item.insiderFilings]);
   const language = useAppLanguage();
+  const filingsLabel = tc("news:", "Filings");
   const categoryLabels = useMemo(
     () => newsCategories(item.categories).join(" \u00b7 "),
     [item.categories, language],
@@ -389,7 +391,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
     }
     if (!dialog || openableGroups.length === 0) return;
     void choiceDialog(dialog, {
-      title: t("Filings"),
+      title: filingsLabel,
       choices: openableGroups.map((group, index) => ({
         id: String(index),
         label: insiderGroupHeading(group),
@@ -401,7 +403,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       const group = choice ? openableGroups[Number(choice)] : undefined;
       if (group) openFilingRows(group);
     });
-  }, [dialog, language, openFilingRows, openableGroups]);
+  }, [dialog, filingsLabel, openFilingRows, openableGroups]);
   usePaneFooter("news-detail:story", () => ({
     order: -1,
     hints: [
@@ -412,10 +414,10 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
         ? [{ id: "sources", key: "s", label: translatedHintLabel("News Sources", "ources"), onPress: chooseSource }]
         : []),
       ...(openableGroups.length > 0
-        ? [{ id: "filings", key: "f", label: translatedHintLabel("Filings", "ilings"), title: t("Open Filing Rows"), onPress: chooseFilings }]
+        ? [{ id: "filings", key: "f", label: filingsLabel === "Filings" ? "ilings" : ` ${filingsLabel}`, title: t("Open Filing Rows"), onPress: chooseFilings }]
         : []),
     ],
-  }), [chooseFilings, chooseSource, dialog, hasOtherCoverage, language, openTickerChoice, openableGroups.length, openableTickers]);
+  }), [chooseFilings, chooseSource, dialog, filingsLabel, hasOtherCoverage, language, openTickerChoice, openableGroups.length, openableTickers]);
 
   // Show Coverage whenever more than one outlet reported it, or when the wire's
   // own headline or publisher label (e.g. Gloom Wire) differs from the cited item.
@@ -439,7 +441,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       width={width}
       height={0}
       sections={filingGroups.length > 0 ? [{
-        label: "Filings",
+        label: filingsLabel,
         content: (
           <StoryFilingsView
             groups={filingGroups}

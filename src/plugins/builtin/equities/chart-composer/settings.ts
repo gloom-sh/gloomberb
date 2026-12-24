@@ -147,10 +147,11 @@ const CHART_SETTING_KEYS = {
  */
 export const CHART_CANDLE_COLOURS_SETTING_KEY = "chartCandleColours";
 
-export type ChartCandleColours = "series" | "change";
+/** `auto` draws one instrument in the theme's gain and loss colours and compared ones in their own (chartSeriesColours). */
+export type ChartCandleColours = "auto" | "series" | "change";
 
 export function chartCandleColours(value: unknown): ChartCandleColours {
-  return value === "change" ? "change" : "series";
+  return value === "change" || value === "series" ? value : "auto";
 }
 
 function fallbackSpec(symbol: string | null | undefined): ChartSpec {
@@ -515,9 +516,10 @@ export function buildChartComposerPaneSettingsDef(
         ? [{
           key: CHART_CANDLE_COLOURS_SETTING_KEY,
           label: "Candle Colours",
-          description: "Draw rising candles in their series' colour, or in the theme's gain colour against its loss colour.",
+          description: "Automatic draws one instrument in the theme's gain and loss colours, and compared ones each in its own.",
           type: "select" as const,
           options: [
+            { value: "auto", label: "Automatic" },
             { value: "series", label: "Series colour" },
             { value: "change", label: "Gains & losses" },
           ],

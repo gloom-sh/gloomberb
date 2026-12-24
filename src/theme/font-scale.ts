@@ -7,11 +7,14 @@ const MAX_FONT_SIZE_PX = 20;
 
 const BASE_CELL_WIDTH_PX = 8;
 const BASE_CELL_HEIGHT_PX = 18;
+/** A cell of roomy rows: the same text with more air around it. */
+const ROOMY_CELL_HEIGHT_PX = 22;
 
 export let WEB_CELL_WIDTH: number = BASE_CELL_WIDTH_PX;
 export let WEB_CELL_HEIGHT: number = BASE_CELL_HEIGHT_PX;
 
 let appliedFontSizePx = BASE_FONT_SIZE_PX;
+let appliedRoomyRows = false;
 let appliedToDocument = false;
 let cellGrid = 0;
 const cellGridListeners = createListenerSet();
@@ -33,15 +36,21 @@ function roundToHundredth(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Applies a font size to the document grid. */
-export function syncFontScale(fontSizePx: unknown): boolean {
+/** The size desktop body text is set in now, in px. */
+export function bodyFontPx(): number {
+  return appliedFontSizePx;
+}
+
+/** Applies a font size and row height to the document grid. */
+export function syncFontScale(fontSizePx: unknown, roomyRows = false): boolean {
   const size = clampFontSize(fontSizePx);
-  if (size === appliedFontSizePx && appliedToDocument) return false;
+  if (size === appliedFontSizePx && roomyRows === appliedRoomyRows && appliedToDocument) return false;
 
   const scale = size / BASE_FONT_SIZE_PX;
   appliedFontSizePx = size;
+  appliedRoomyRows = roomyRows;
   const width = roundToHundredth(BASE_CELL_WIDTH_PX * scale);
-  const height = roundToHundredth(BASE_CELL_HEIGHT_PX * scale);
+  const height = roundToHundredth((roomyRows ? ROOMY_CELL_HEIGHT_PX : BASE_CELL_HEIGHT_PX) * scale);
   const gridChanged = width !== WEB_CELL_WIDTH || height !== WEB_CELL_HEIGHT;
   WEB_CELL_WIDTH = width;
   WEB_CELL_HEIGHT = height;

@@ -1,14 +1,12 @@
 import type { HolderData, HolderRecord } from "../../../../types/financials";
 import { formatCompact, MISSING_VALUE } from "../../../../utils/format";
 import type { HolderRow } from "./types";
+import { formatCompactMoney } from "../../../../market-data/market/format";
 
-/** A compact amount: dollars as "$3.31M", any other currency by its code. */
+/** A compact amount as every pane writes one ("$3.31M", "£2.10B"), or by its code where a column mixes currencies. */
 export function formatMoneyCompact(value: number | undefined, currency = "USD", { code = false }: { code?: boolean } = {}): string {
   if (value == null) return MISSING_VALUE;
-  if (currency === "USD" && !code) {
-    const sign = value < 0 ? "-" : "";
-    return `${sign}$${formatCompact(Math.abs(value))}`;
-  }
+  if (!code) return formatCompactMoney(value, currency);
   return `${formatCompact(value)} ${currency}`;
 }
 

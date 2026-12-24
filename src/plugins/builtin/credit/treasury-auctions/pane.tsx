@@ -12,6 +12,7 @@ import { formatShortDate } from "../../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { useCommandValue } from "../../shared/command-tab";
@@ -103,13 +104,13 @@ function secTypeColor(secType: string, selected: boolean): string {
   switch (secType.toLowerCase()) {
     case "bill":
     case "cmb":
-      return colors.positive;
+      return colors.textDim;
     case "note":
     case "frn":
-      return colors.textBright;
+      return colors.text;
     case "bond":
     case "tips":
-      return colors.warning;
+      return colors.textBright;
     default:
       return colors.text;
   }
@@ -403,6 +404,7 @@ function UsAuctionsView({
   ) => renderAuctionCell(auction, column, rowState, showYear, after?.get(auction.id)), [after, showYear]);
 
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   usePaneFooter(TREASURY_AUCTIONS_PANE_ID, () => {
     const info = loadingErrorFooterInfo(loading, error);
     if (yieldsError) info.push({ id: "yields", parts: [{ text: "Treasury yields unavailable", tone: "warning" as const }] });
@@ -439,6 +441,7 @@ function UsAuctionsView({
     rows,
     savedAt,
     stale,
+    language,
     utcDay,
   ]);
 

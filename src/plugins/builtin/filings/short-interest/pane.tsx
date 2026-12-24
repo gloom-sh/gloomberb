@@ -87,7 +87,7 @@ function ShortInterestView({ width, height, focused }: { width: number; height: 
     [...records]
       .sort((left, right) => left.settlementDate.getTime() - right.settlementDate.getTime())
       .map((record) => scalarPoint(record.settlementDate, record.sharesShort)),
-    { id: "shares-short", label: "Shares short", color: colors.warning, calendarSpaced: true },
+    { id: "shares-short", label: "Shares short", color: colors.borderFocused, calendarSpaced: true },
   )], [records]);
   const link = useChartTableSelection({
     rows: sortedRows, getId: rowKey, getDate: rowDate, selectedId: effectiveKey, onSelect: setSelectedKey, focused,

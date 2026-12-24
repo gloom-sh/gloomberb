@@ -1,7 +1,8 @@
-import { PageStackView } from "../../../../components";
+import { DetailScrollBody, PageStackView } from "../../../../components";
 import { feedRequestBody } from "../../shared/signals/signal-feed";
-import { useSignalPage } from "../../shared/signals/signal-research";
+import { SignalPanel, useSignalPage } from "../../shared/signals/signal-research";
 import { OverviewSignals, SignalList } from "./overview/signals";
+import type { NewsPreview } from "../../markets/news/overview-headlines";
 import { CompanyInsight } from "./overview/company-insight";
 import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
@@ -12,15 +13,23 @@ import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
 import { useFundFacts } from "../../filings/sec/fund-facts-view";
 import { resolveTickerInstrumentKind, instrumentTypeLabel } from "../../../../tickers/instrument-kind";
 import { WatchCompany } from "./overview/company-actions";
+import { useEuropePrice } from "./overview/use-europe-price";
+import { CompanyQuote } from "./overview/company-quote";
+import { quoteText } from "./overview/quote-labels";
+import { CompanyFigures } from "./overview/company-figures";
+import { figureLabel, figureShortLabel, overviewText } from "./overview/figure-labels";
+import { OverviewLink } from "./overview/links";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { EmptyState, ExternalLinkText, PaneLinkMenu, PaneStatusBody, SectionHeading, unavailableText, usePaneMenuItems, usePaneNoticeFooter } from "../../../../components";
 import { CompositeChart, createPriceSeriesResolver } from "../../../../components/chart/composite";
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../../components/ui/figure";
+import { usePriceTick } from "../../../../components/quote-flash";
 import { PriceReturnStrip } from "../../../../components/price-performance";
 import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../../tickers/listing-fate";
 import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../../../market-data/market/format";
@@ -28,16 +37,20 @@ import { priceSeriesUnit } from "../../../../market-data/market/index-level";
 import {
   exchangeShortName,
   extendedSessionLineLabel,
+  extendedPrintTime,
   getExtendedSessionDisplay,
   getRegularSessionDisplay,
   headlineCloseDate,
+  quoteHeadlineTime,
   quoteSessionColor,
   quoteSessionLabel,
 } from "../../../../market-data/market/status";
-import { buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow } from "../../../../market-data/performance";
+import { type PriceReturnField, PRICE_RETURN_HORIZONS, buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow } from "../../../../market-data/performance";
 import type { ChartRequest } from "../../../../market-data/request-types";
 import { buildChartKey } from "../../../../market-data/selectors";
 import { changeBasisLabel, changeBasisNote, changeBasisSessionDate, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText, sessionDay } from "../../../../market-data/market/change-basis";
+import { readerDate } from "../../../../utils/utc-time";
+import { venueSessionNow } from "../../../../market-data/market/venue-session";
 import { formatExtendedPrintAsOf } from "../../../../market-data/quotes/time";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { quoteObservation } from "../../shared/report-freshness";
@@ -45,6 +58,7 @@ import {
   fitFuturesContractLines, futuresContractLines, futuresRollLines, futuresTickOption, isFuturesInstrument, futuresPricePer, usdPerMmbtu, usdPerMmbtuText,
   type FuturesContractLine,
 } from "../../../../market-data/futures-contract";
+import { calendarMonthsBefore } from "../../../../utils/calendar-date";
 import { useViewport } from "../../../../react/input";
 import { useAppSelector } from "../../../../state/app/context";
 import { colors, priceColor } from "../../../../theme/colors";
@@ -101,7 +115,9 @@ import { burnsCash, cashRunway, runwayOfferingNote } from "../../../../utils/cas
 import { useRunwayOfferings } from "./financials/offerings";
 import { taxEquivalentFields, useOverviewTaxEquivalent } from "./overview/tax-equivalent";
 import { distributionBasis, type TaxRates } from "../../../../market-data/tax-equivalent";
-import { currentListingName } from "../../../../tickers/listing-name";
+import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
+import { logFailure } from "../../../../utils/log-failure";
+import { listingIdentity } from "./overview/listing-identity";
 import { isYieldIndexSymbol } from "../../../../tickers/index-roots";
 import { formatBasisPoints } from "../../../../utils/basis-points";
 import { coinPriceVenueText, quoteStatsBasisText } from "../../../../market-data/quotes/export-identity";
@@ -135,9 +151,9 @@ interface OverviewTabProps {
   /** A perpetual contract's own funding and premium, right under its price, given the width of the overview's content. */
   perpetuals?: ReactNode | ((contentWidth: number) => ReactNode);
   /** The perpetual markets on a stock or a coin, one row per venue, given the width of the overview's content. */
-  perpetualMarkets?: ReactNode | ((contentWidth: number) => ReactNode);
+  perpetualMarkets?: (contentWidth: number, render?: (markets: ReactNode) => ReactNode) => ReactNode;
   /** The company's latest news, given the width of the overview's content; it draws nothing while there is none. */
-  news?: ReactNode | ((contentWidth: number) => ReactNode);
+  news?: (contentWidth: number, preview?: (news: NewsPreview) => ReactNode) => ReactNode;
   width?: number;
   /** The tab's height; a short one keeps fewer futures contract terms. */
   height?: number;
@@ -147,6 +163,8 @@ interface OverviewTabProps {
   financials: TickerFinancials | null;
   nextReport?: CalendarReport | null;
   beta?: StatField | null;
+  /** The company's 5Y CDS level, where the tape covers it. */
+  cds?: StatField | null;
   /** A click on the price chart opens the full chart. */
   onOpenChart?: () => void;
   /** A click on a figure opens its research function (beta to GR, holders to HDS). */
@@ -199,9 +217,10 @@ export function OverviewTab(props: OverviewTabProps) {
 
 /** Where a fund's facts open: the ETF function, its facts over its filings. */
 const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
+type ListingNameResolver = NonNullable<Awaited<ReturnType<typeof collectionNames>>>;
 
 function ResolvedOverviewTab({
-  width, height, focused = false, linkedChart = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
+  width, height, focused = false, linkedChart = false, ticker, financials, beta, cds, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
   chartScale: chartScaleChoice = "auto", onChartScaleChange, nextReport,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
@@ -227,16 +246,29 @@ function ResolvedOverviewTab({
   const { width: termWidth } = useViewport();
   const { fractionalViewport = false, nativePaneChrome, cellWidthPx = 8, cellHeightPx = 18, pixelRatio = 1 } = useUiCapabilities();
   const figureCells = useFigureCells();
+  const language = useAppLanguage();
+  const chinese = language === "zh-CN" || language === "zh-TW";
+  const { shares: needsShares, exchange: needsExchange } = useMemo(
+    () => chinese ? nameDirectories([ticker]) : { shares: false, exchange: false },
+    [chinese, ticker],
+  );
+  const [directoryNames, setDirectoryNames] = useState<{
+    language: string;
+    shares: boolean;
+    exchange: boolean;
+    resolve: ListingNameResolver;
+  }>();
+  useEffect(() => {
+    if (!needsShares && !needsExchange) return;
+    let active = true;
+    void collectionNames(language, needsShares, needsExchange).then((resolve) => {
+      if (active && resolve) setDirectoryNames({ language, shares: needsShares, exchange: needsExchange, resolve });
+    }).catch(logFailure("ticker-detail.overview", "Could not load listing name directory"));
+    return () => { active = false; };
+  }, [language, needsShares, needsExchange]);
 
   const quote = financials?.quote;
   const quoteDelayMinutes = useDelayedMarkMinutes(quote);
-  // `fn DES` and a capture are dated by the quote the header shows, as `quote` dates it: its last print,
-  // its delay and its session, the time it was read after them.
-  useRemoteUiNode(quote ? {
-    role: "report-freshness",
-    label: "Quote freshness",
-    getMetadata: () => ({ observations: [quoteObservation(quote, Date.now())] }),
-  } : null);
   const fundamentals = financials?.fundamentals;
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals });
   const profile = financials?.profile;
@@ -326,15 +358,26 @@ function ResolvedOverviewTab({
     ? fundFactOverviewFields(fundFacts).map(({ warn, ...field }) => ({ ...field, ...(warn ? { valueColor: colors.warning } : {}), link: FUND_FACTS_LINK }))
     : [];
 
-  const contentWidth = Math.max((width || Math.floor(termWidth * 0.5)) - (fractionalViewport ? 2 : 4), 20);
-  const showResearch = onOpenFunction && instrumentKind === "equity" && !quote?.delisting && !perpetuals;
+  const showResearch = !!onOpenFunction && instrumentKind === "equity" && !quote?.delisting && !perpetuals;
+  const europe = useEuropePrice(ticker.metadata.ticker, ticker.metadata.exchange ?? "", showResearch ? quote : undefined);
+  // Only the visible Overview follows this price. History, valuations and trading keep their original inputs.
+  const headline = europe.minute ?? quote;
+  // `fn DES` and a capture are dated by the quote the header shows, as `quote` dates it: its last print,
+  // its delay and its session, the time it was read after them.
+  useRemoteUiNode(headline ? {
+    role: "report-freshness",
+    label: "Quote freshness",
+    getMetadata: () => ({ observations: [quoteObservation(headline, Date.now())] }),
+  } : null);
+  const roomy = nativePaneChrome && showResearch && (width ?? 0) >= 92;
+  const contentWidth = Math.max(Math.floor(width || termWidth * 0.5) - (roomy ? 5 : fractionalViewport ? 2 : 4), 20);
   const chartWidth = contentWidth;
   const yieldIndex = isYieldIndexSymbol(quote?.symbol ?? ticker.metadata.ticker);
   const hasHistory = (!linkedChart || !!trade) && (financials?.priceHistory?.length ?? 0) > 2;
   const unknownHistoryBasis = hasUnknownBondHistoryBasis(quote, ticker.metadata.assetCategory, financials?.quoteMetadata?.instrumentType);
-  const historyQuote = unknownHistoryBasis ? undefined : quote;
-  const chartHistory = appendLiveQuotePoint(financials?.priceHistory ?? [], historyQuote);
-  // Five years of daily closes, which the Price Return strip measures each horizon on: the chart's bars are weekly.
+  const historyQuote = unknownHistoryBasis ? undefined : headline;
+
+  // Five years of daily closes supply both the return horizons and the compact equity chart.
   const returnInstrument = useMemo(() => instrumentFromTicker(ticker), [ticker]);
   const returnWindowDay = new Date().toISOString().slice(0, 10);
   const dailyReturnsRequest = useMemo<ChartRequest | null>(() => {
@@ -344,6 +387,18 @@ function ResolvedOverviewTab({
   }, [returnInstrument, returnWindowDay, unknownHistoryBasis, yieldIndex]);
   const dailyReturnEntries = useChartQueries(dailyReturnsRequest ? [dailyReturnsRequest] : []);
   const dailyReturnBars = useResolvedEntryValue(dailyReturnsRequest ? dailyReturnEntries.get(buildChartKey(dailyReturnsRequest)) ?? null : null);
+  const history = financials?.priceHistory ?? [];
+  const daily = dailyReturnBars?.length ? dailyReturnBars : history;
+  // The compact chart shows the last year. The full history is one click away in Chart.
+  const compactChart = showResearch && !!onOpenChart;
+  const bars = useMemo(() => {
+    const lastDay = daily.at(-1)?.date;
+    if (!compactChart || !lastDay) return history;
+    const since = calendarMonthsBefore(new Date(lastDay), 12);
+    const year = daily.filter((bar) => new Date(bar.date) >= since);
+    return year.length > 2 ? year : history;
+  }, [compactChart, daily, history]);
+  const chartHistory = appendLiveQuotePoint(bars, historyQuote);
   const chartDelta = (chartHistory.at(-1)?.close ?? 0) - (chartHistory[0]?.close ?? 0);
   const chartTimeZone = resolveExchangeTimeZone(
     ticker.metadata.exchange || quote?.listingExchangeName || quote?.exchangeName,
@@ -363,14 +418,14 @@ function ResolvedOverviewTab({
     ...(yieldIndex || unknownHistoryBasis ? {} : { priceListingTickTable: quoteFormatOptions(quote).listingTickTable }),
   });
   // Each horizon runs from the daily close on its start date to the headline's close, as CMP and `history` measure
-  // it; the chart's weekly bars stand in until the daily ones are in. Bars and the quote are dated on the listing's clock.
+  // it. Weekly history stands in until daily bars arrive. Bars and the quote use the listing's clock.
   const returnVenue = ticker.metadata.exchange || quote?.listingExchangeName || quote?.exchangeName || undefined;
   const connectListing = stockConnectListing(ticker.metadata.ticker, returnVenue);
   const dormantStale = isDormantStaleQuote(quote);
   const performanceFields = yieldIndex || dormantStale ? [] : buildPriceReturnFields(
-    dailyReturnBars?.length ? dailyReturnBars : financials?.priceHistory ?? [],
+    daily,
     returnVenue,
-    undefined,
+    showResearch ? [...PRICE_RETURN_HORIZONS, { id: "YTD", label: "YTD", unit: "year", amount: 1 }] : undefined,
     historyQuote ? headlinePriceReturnEnd(historyQuote, returnVenue) : null,
   );
   // Years of history from a few dollars to hundreds read on a log axis, the Chart tab's own, so the early ones do not lie flat.
@@ -414,15 +469,9 @@ function ResolvedOverviewTab({
   // A listing that no longer trades has no book: its quote is its last session's close.
   const delisted = !!quote?.delisting;
   const hasBidAsk = !delisted && (quote?.bid != null || quote?.ask != null);
-  const [detailed, setDetailed] = useState(false);
-  const toggleQuote = useCallback(() => setDetailed((value) => !value), []);
   const headlineDelay = useFreeQuoteDelay(quote);
-  const companyHeader = !!showResearch && contentWidth >= 38 && !!quote;
-  const concise = companyHeader && !detailed;
-  usePaneMenuItems("overview:quote-detail", () => companyHeader
-    ? [{ id: "quote-details", label: detailed ? "Compact quote" : "Show quote times and details", onSelect: toggleQuote }] : [],
-    [companyHeader, detailed, toggleQuote]);
-  const quoteBookInline = hasBidAsk && !concise && contentWidth >= 68;
+  const companyHeader = !!showResearch && !!quote;
+  const quoteBookInline = hasBidAsk && !companyHeader && contentWidth >= 68;
   const quoteBookWidth = quoteBookInline ? Math.min(32, Math.max(24, Math.floor(contentWidth * 0.3))) : Math.min(contentWidth, 32);
   const quoteSummaryWidth = quoteBookInline ? Math.max(20, contentWidth - quoteBookWidth - 2) : contentWidth;
   // Price, change and ranges keep the instrument's decimals on every streamed tick.
@@ -433,8 +482,9 @@ function ResolvedOverviewTab({
   };
   // The headline is the regular session, which stops at the close; extended trading is the line below it.
   // A future's move that nothing confirms is measured from its last confirmed settlement, as `quote` reads it.
-  const movedQuote = futuresQuoteFromSettle(quote, contractTerms);
+  const movedQuote = futuresQuoteFromSettle(headline, contractTerms);
   const sessionQuote = getRegularSessionDisplay(movedQuote);
+  const priceTick = usePriceTick(ticker.metadata.ticker, sessionQuote?.price);
   const extendedQuote = yieldIndex ? null : getExtendedSessionDisplay(quote);
   // A price in cents says what it is per (314.95¢/lb), and the move what it is measured from (vs Fri 16 Oct close).
   const quotePriceText = sessionQuote
@@ -459,14 +509,19 @@ function ResolvedOverviewTab({
   // The days the venue was closed since that close, under the move: "HKEX closed Mon 19 Oct, holiday".
   const changeBasisNoteText = changeBasisNote(changeBasis);
   // The pane title already names the ticker, so the line leads with the company and drops a name that only repeats it.
-  // The listing's own quote names it first: BA on LSE is BAE Systems, whatever name a search gave the row it was saved from.
-  const companyName = currentListingName(ticker, quote) ?? "";
+  // A verified directory name leads in Chinese; the listing's own quote or saved name stays as the original.
   // A coin's price says where it is from and when, where a listing names its venue: the crypto venue's own code
   // would tell a reader nothing about whose price it is.
   const coinVenue = instrumentKind === "crypto" ? coinPriceVenueText(quote) : "";
   const shownVenue = coinVenue || listingVenue;
-  const venueText = shownVenue ? (companyName ? ` (${shownVenue})` : shownVenue) : "";
-  const sessionLabel = quoteSessionLabel(quote);
+  const directoryName = chinese && directoryNames?.language === language
+    && directoryNames.shares === needsShares && directoryNames.exchange === needsExchange
+    ? directoryNames.resolve(ticker, quote) : undefined;
+  const identity = listingIdentity(ticker, quote, { directoryName, venue: shownVenue });
+  const companyName = identity.name;
+  const venueLabel = chinese ? [shownVenue, identity.currency].filter(Boolean).join(" · ") : shownVenue;
+  const venueText = venueLabel ? (companyName ? ` (${venueLabel})` : venueLabel) : "";
+  const sessionLabel = quoteSessionLabel(headline);
   const marketStateText = sessionLabel ? t(sessionLabel) : "";
   // Signed out or free, the headline price is the delayed one. The status bar says so for the
   // app; where it is hidden, or in a capture of the pane alone, the mark says so after the session.
@@ -487,7 +542,7 @@ function ResolvedOverviewTab({
   const logoBottomPx = Math.round(((hasIdentityLine ? cellHeightPx : 0) + priceInk.baseline) * pixelRatio) / pixelRatio;
   const logoPx = quote ? logoBottomPx - logoTopPx : cellHeightPx * 2;
   const logoCells = hasLogo ? Math.ceil((logoPx + LOGO_GAP_PX) / cellWidthPx) : 0;
-  const quoteTextWidth = Math.max(1, quoteSummaryWidth - logoCells - (concise ? (contentWidth >= 51 ? 18 : 11) : 0));
+  const quoteTextWidth = Math.max(1, quoteSummaryWidth - logoCells);
   // The exchange settlement, dated by its session: a futures price is its latest trade.
   const settleLabel = t("Settle");
   const settleText = contractTerms ? quoteSettleText(movedQuote, contractTerms) : "";
@@ -541,29 +596,23 @@ function ResolvedOverviewTab({
   const identityVenue = delistedRoom !== null && delistedRoom - displayWidth(venueText) < 8 ? "" : venueText;
   const identityNameWidth = delistedRoom !== null ? delistedRoom - displayWidth(identityVenue) : companyNameWidth;
   const identityName = identityNameWidth >= 4 ? companyName : "";
-  // The compact quote's session line, packed from the left as the lines above it: what the headline is (its close's
-  // date, or the session it trades in), its delay, then the extended print, "11 Dec close · Pre-Market $690.65 +0.48%".
-  // A print that is the headline itself (overnight after a weekend) is not repeated, so the session is named once.
-  // The print takes the next line when the whole does not fit.
-  const extendedApart = extendedQuote && extendedQuote.price !== sessionQuote?.price ? extendedQuote : null;
-  const sessionLead = closeDay
+  // A delayed book can include a last price after the exchange's late session without
+  // identifying an overnight trade. Do not assign a venue to that price from its time alone.
+  const observed = extendedQuote && extendedPrintTime(quote);
+  const extendedLabel = companyHeader && extendedQuote?.session === "POST" && quote.postMarketPrice == null
+    && quote.marketState !== "POST" && observed && venueSessionNow(returnVenue, observed)?.phase !== "after-hours"
+    ? t("Extended") : extendedLabelText;
+  const extendedApart = extendedQuote && (extendedQuote.price !== sessionQuote?.price ||
+    extendedQuote.session === "OVERNIGHT" && !!closeDay || quote?.extendedSessionPrint === true) ? extendedQuote : null;
+  const sessionNotice = sessionLabel === "STALE" || sessionLabel === "NO TRADES" || sessionLabel === "DAILY CLOSE" || sessionLabel === "LUNCH";
+  // The exact observations live with the price. Keep an older day or an exceptional session visible.
+  const headlineAt = companyHeader ? quoteHeadlineTime(quote) : 0;
+  const olderClose = closeDay && Number.isFinite(headlineAt) && headlineAt > 0 && readerDate(headlineAt) !== readerDate(Date.now());
+  const sessionLead = sessionNotice ? marketStateText : olderClose
     ? tf("{date} close", { date: closeDay.replace(/^\w{3} /, "") })
-    : extendedApart ? "" : marketStateText;
-  const sessionGroups: Array<Array<{ text: string; fg: string }>> = [
-    sessionLead ? [{ text: sessionLead, fg: closeDate ? colors.textDim : quoteSessionColor(quote) }] : [],
-    headlineDelay ? [{ text: tf("{minutes}m delay", { minutes: headlineDelay }), fg: colors.textDim }] : [],
-    extendedApart ? [
-      { text: extendedLabelText, fg: colors.textDim },
-      { text: `${extendedPriceText} ${extendedMoves.at(-1)}`, fg: priceColor(extendedApart.change ?? 0) },
-    ] : [],
-  ].filter((group) => group.length > 0);
-  const sessionSegments = (groups: typeof sessionGroups) =>
-    groups.flatMap((group, index) => index ? [{ text: "·", fg: colors.textDim }, ...group] : group);
-  const segmentCells = (segments: ReturnType<typeof sessionSegments>) =>
-    segments.reduce((sum, segment, index) => sum + (index ? 1 : 0) + displayWidth(segment.text), 0);
-  const sessionLines = sessionGroups.length > 1 && extendedApart && segmentCells(sessionSegments(sessionGroups)) > contentWidth
-    ? [sessionSegments(sessionGroups.slice(0, -1)), sessionSegments(sessionGroups.slice(-1))]
-    : sessionGroups.length > 0 ? [sessionSegments(sessionGroups)] : [];
+    : closeDay || extendedApart || sessionLabel === "OPEN" ? "" : marketStateText;
+  const sessionInfo = headlineDelay ? tf("{minutes}m delay", { minutes: headlineDelay }) : "";
+  const referenceLabel = changeBasis?.kind === "session reference" || changeBasis?.kind === "ex-dividend reference" ? quoteText("Reference") : quoteText("Prev close");
   const hasDayRange = quote?.low != null && quote?.high != null && quote.high > quote.low;
   const yearRange = liveFiftyTwoWeekRange(quote);
   // A listing that no longer trades: its range is its last session's, years ago perhaps, never today's.
@@ -571,8 +620,8 @@ function ResolvedOverviewTab({
   const rangeDay = nseRange ? quote.dayRangeSessionDate : null;
   const sessionRange = nseRange && quote.dayRangeBasis === "daily-bar";
   const rangeBasis = sessionRange ? t("Session Range") : rangeDay ? t("Quote Range") : null;
-  const dayRangeLabel = delisted ? t("Last Session") : rangeBasis ?? t("Day Range");
-  const yearRangeLabel = t("52W Range");
+  const dayRangeLabel = delisted ? t("Last Session") : rangeBasis ?? (companyHeader ? t("Day") : t("Day Range"));
+  const yearRangeLabel = companyHeader ? t("52W") : t("52W Range");
   const rangeLabelWidth = Math.max(
     hasDayRange ? displayWidth(dayRangeLabel) : 0,
     yearRange ? displayWidth(yearRangeLabel) : 0,
@@ -583,15 +632,57 @@ function ResolvedOverviewTab({
     ...(yearRange ? [[yearRange.low, yearRange.high] as [number, number]] : []),
   ];
   const rangePriceCells = rangeEndpointWidth(rangeValues, quoteCurrency, moneyOptions);
-  const rangeHalfWidth = Math.floor((contentWidth - RANGE_PAIR_GAP) / 2);
-  const rangeInline = hasDayRange && yearRange != null
-    && rangeHalfWidth - rangeRowChrome(rangeLabelWidth, rangePriceCells) >= RANGE_INLINE_MIN_TRACK;
-  const rangeWidth = rangeInline ? rangeHalfWidth : contentWidth;
-  // A pane too narrow for both priced ends beside a track writes them compact, both ranges alike.
-  const rangeShortLabelWidth = Math.max(hasDayRange ? displayWidth(delisted ? t("Last") : t("Day")) : 0, yearRange ? displayWidth(t("52W")) : 0);
-  const rangeEndpoints = rangeEndpointStyle(rangeWidth, rangeShortLabelWidth, rangePriceCells);
-  const rangeEndpointCells = rangeEndpoints === "price" ? rangePriceCells
-    : rangeEndpointWidth(rangeValues, quoteCurrency, moneyOptions, rangeEndpoints);
+  const renderRanges = quote && (hasDayRange || yearRange) ? (available: number, paired: boolean) => {
+    const rangeHalfWidth = Math.floor((available - RANGE_PAIR_GAP) / 2);
+    const rangeInline = paired && hasDayRange && yearRange != null
+      && rangeHalfWidth - rangeRowChrome(rangeLabelWidth, rangePriceCells) >= RANGE_INLINE_MIN_TRACK;
+    const rangeWidth = rangeInline ? rangeHalfWidth : available;
+    // A pane too narrow for both priced ends beside a track writes them compact, both ranges alike.
+    const rangeShortLabelWidth = Math.max(hasDayRange ? displayWidth(delisted ? t("Last") : t("Day")) : 0, yearRange ? displayWidth(t("52W")) : 0);
+    const rangeEndpoints = rangeEndpointStyle(rangeWidth, rangeShortLabelWidth, rangePriceCells);
+    const rangeEndpointCells = rangeEndpoints === "price" ? rangePriceCells
+      : rangeEndpointWidth(rangeValues, quoteCurrency, moneyOptions, rangeEndpoints);
+    return (
+      <Box flexDirection={rangeInline ? "row" : "column"} gap={rangeInline ? RANGE_PAIR_GAP : 0} width={nativePaneChrome ? undefined : available}
+        style={nativePaneChrome && companyHeader && !rangeInline ? { gap: "var(--gloom-space-xs)" } : undefined}>
+        {hasDayRange && (
+          <CompactRangeBar
+            current={sessionQuote?.price ?? quote.price}
+            low={quote.low!}
+            high={quote.high!}
+            label={dayRangeLabel}
+            note={rangeDay ?? (quoteStatsBasisText(quote) || undefined)}
+            shortLabel={delisted ? t("Last") : sessionRange ? t("Session") : rangeDay ? t("Quote") : t("Day")}
+            labelWidth={rangeLabelWidth}
+            endpointWidth={rangeEndpointCells}
+            width={rangeWidth}
+            grow={rangeInline}
+            currency={quoteCurrency}
+            priceOptions={moneyOptions}
+            endpoints={rangeEndpoints}
+          />
+        )}
+        {yearRange && (
+          <CompactRangeBar
+            current={sessionQuote?.price ?? quote.price}
+            low={yearRange.low}
+            high={yearRange.high}
+            label={yearRangeLabel}
+            shortLabel={t("52W")}
+            // A range the service read from the stored daily bars, the source's being no year's, says so.
+            note={quote.yearRangeBasis === "daily-bars" ? t("daily bars") : undefined}
+            labelWidth={rangeLabelWidth}
+            endpointWidth={rangeEndpointCells}
+            width={rangeWidth}
+            grow={rangeInline}
+            currency={quoteCurrency}
+            priceOptions={moneyOptions}
+            endpoints={rangeEndpoints}
+          />
+        )}
+      </Box>
+    );
+  } : undefined;
   const baseContractLines = contractTerms ? futuresContractLines(contractTerms, futuresSymbol) : [];
   const rollLines = contractTerms ? futuresRollLines(contractTerms) : [];
   const rollInsertAt = baseContractLines[0]?.key === "contract" ? 1 : 0;
@@ -647,10 +738,10 @@ function ResolvedOverviewTab({
     trailingEpsYear: financials ? trailingEpsFiscalYear(financials) : undefined,
     notMeaningful: servedRatesNotMeaningful(shownFundamentals, financials),
   });
-  const gridFields = beta ? [...stats, beta] : stats;
+  const gridFields = [...stats, ...(beta ? [beta] : []), ...(cds ? [cds] : [])];
   // The rate a base-currency figure was converted at is said where the grid has room to show one.
   const fundamentalsColumns = fundamentalsCurrencyGridColumns(gridFields, contentWidth, nativePaneChrome === true);
-  const conversions = shownFundamentalsConversions(gridFields, contentWidth, nativePaneChrome === true, fundamentalsColumns);
+  const conversions = showResearch ? [] : shownFundamentalsConversions(gridFields, contentWidth, nativePaneChrome === true, fundamentalsColumns);
   const rateNotes = [...new Set(conversions.map(({ nativeCurrency, currency }) => baseCurrencyFiguresNote(nativeCurrency, currency, fxObservations)))].filter((note) => note != null);
   useRemoteUiNode(conversions.length ? {
     role: "report-currency-conversions",
@@ -681,6 +772,15 @@ function ResolvedOverviewTab({
     profile,
     isin: ticker.metadata.isin,
   });
+  // A fund or other non-equity overview has no About disclosure: keep its original identity visible in Profile.
+  if (!companyHeader && identity.localized && identity.originalName && identity.originalName !== identity.name) {
+    profileFields.unshift(
+      { label: "Code", value: identity.code },
+      ...(identity.exchange ? [{ label: "Exchange", value: identity.exchange }] : []),
+      ...(identity.currency ? [{ label: "Quote currency", value: identity.currency }] : []),
+      { label: "Original name", value: identity.originalName },
+    );
+  }
   if (note) {
     profileFields.push({ label: "Structure", value: "Unsecured note", link: FUND_FACTS_LINK },
       { label: "Issuer", value: note.issuer, link: FUND_FACTS_LINK });
@@ -702,9 +802,13 @@ function ResolvedOverviewTab({
 
   const signalRequest = !quote?.delisting && !optionTarget?.isOptionTicker && onOpenFunction ? feedRequestBody([ticker]) : null;
   const { cards } = useSignalPage(signalRequest);
-  const [listRequest, setListRequest] = useState<string | null>(null);
-  const hasDirect = cards.some((card) => !card.about);
-  const listing = !!signalRequest && listRequest === signalRequest && hasDirect;
+  const [listRequest, setListRequest] = useState<{ request: string | null; id?: string } | null>(null);
+  const volume = stats.find((field) => field.label === "Volume");
+  const direct = cards.find((card) => !card.about);
+  const hasDirect = !!direct;
+  const featured = companyHeader ? direct : undefined;
+  const selectedSignal = cards.find((card) => card.id === listRequest?.id && !card.about);
+  const listing = !!signalRequest && listRequest?.request === signalRequest && hasDirect && (!listRequest.id || !!selectedSignal);
   const overview = (
     <ScrollBox flexGrow={1} flexBasis={0} scrollY focusable={false}>
       <Box
@@ -715,10 +819,36 @@ function ResolvedOverviewTab({
         // On the desktop the header keeps half a row clear of the tab bar's edge.
         style={nativePaneChrome ? {
           paddingTop: Math.round(cellHeightPx / 2),
-          ...(showResearch ? { gap: "var(--gloom-space-sm)", paddingInline: "var(--gloom-inset)" } : {}),
+          ...(showResearch ? { gap: "var(--gloom-space-lg)", paddingInline: roomy ? "var(--gloom-space-lg)" : "var(--gloom-inset)" } : {}),
         } : undefined}
       >
-        <Box
+        {companyHeader ? (
+          <CompanyQuote key={`quote:${publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}`} ticker={ticker} width={contentWidth}
+            name={companyName} originalName={identity.originalName} listingCode={identity.code} venue={shownVenue}
+            quoteCurrency={chinese ? identity.currency : ""}
+            quote={quote} europe={europe} options={moneyOptions} close={!!closeDate}
+            referenceLabel={referenceLabel} volume={volume} feature={featured} openSignals={() => setListRequest({ request: signalRequest })}
+            profile={profileFields} description={description} source={descriptionSource}
+            changeBasis={changeBasis ? changeBasisLabel(changeBasis) : ""} metadata={metadataParts}
+            extended={extendedQuote ? { label: extendedLabel,
+              value: [extendedTime, !extendedApart && extendedPriceText, extendedMoves[0]].filter(Boolean).join(" · ") } : undefined}
+            session={(breakdown, minuteTime) => <Box flexDirection="column" width="100%" alignItems="flex-end">
+              {extendedApart && <Box flexDirection="row" gap={1} justifyContent="flex-end" flexWrap="wrap">
+                <Text fg={colors.textDim} title={extendedTime ?? undefined}>{extendedLabel}</Text>
+                <Text fg={priceColor(extendedApart.change ?? 0)}>{[extendedMoves.at(-1), extendedPriceText].filter(Boolean).join(" ")}</Text>
+              </Box>}
+              <Box flexDirection="row" width="100%" gap={1} alignItems="flex-start">
+                {breakdown}
+                <Box flexDirection="row" flexGrow={1} flexBasis={0} minWidth={0} flexWrap="wrap" justifyContent="flex-end" columnGap={1}>
+                  {sessionLead && <Text fg={sessionNotice ? quoteSessionColor(quote) : colors.textDim}>{sessionLead}</Text>}
+                  {minuteTime && <Text fg={colors.textDim}>{minuteTime}</Text>}
+                  {sessionInfo && <Text fg={colors.textDim} title={extendedTime ?? undefined}>{sessionInfo}</Text>}
+                </Box>
+              </Box>
+              {changeBasisNoteText && <Text fg={colors.textDim} wrapText>{changeBasisNoteText}</Text>}
+            </Box>}
+          />
+        ) : <Box
           flexDirection={quoteBookInline ? "row" : "column"}
           gap={quoteBookInline && !nativePaneChrome ? 2 : 0}
           width={nativePaneChrome ? undefined : contentWidth}
@@ -744,9 +874,7 @@ function ResolvedOverviewTab({
               style={{ marginTop: logoTopPx, marginRight: LOGO_GAP_PX }}
             />
             <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-            {concise ? (
-              <ClippedText fg={colors.text} text={[companyName, shownVenue].filter(Boolean).join(" · ")} width={quoteTextWidth} />
-            ) : hasIdentityLine && (
+            {hasIdentityLine && (
               <Box flexDirection="row" alignItems="center" minWidth={0} overflow="hidden">
                 {identityName && (
                   <ClippedText fg={colors.textDim} text={identityName} width={identityNameWidth} />
@@ -771,18 +899,18 @@ function ResolvedOverviewTab({
                 gap={stackQuoteSummary ? 0 : 2}
                 alignItems={stackQuoteSummary ? undefined : "baseline"}
               >
-                <FigureText>{quotePriceText}</FigureText>
+                <FigureText tick={priceTick}>{quotePriceText}</FigureText>
                 {!delisted && (
                   <Box flexDirection={stackQuoteChange ? "column" : "row"} gap={stackQuoteChange ? 0 : 1}
                     alignItems={changeBasisInline ? "baseline" : undefined}>
                     <FigureText part="sub" change={sessionQuote.change}>{quoteChangeText}</FigureText>
                     {quotePercentText && <FigureText part="sub" change={sessionQuote.change}>{quotePercentText}</FigureText>}
-                    {!concise && changeBasisInline ? <Text flexShrink={0} fg={colors.textDim}>{changeBasisText}</Text> : null}
+                    {changeBasisInline ? <Text flexShrink={0} fg={colors.textDim}>{changeBasisText}</Text> : null}
                   </Box>
                 )}
               </Box>
             )}
-            {!concise && sessionQuote && changeBasisText && !changeBasisInline ? (
+            {sessionQuote && changeBasisText && !changeBasisInline ? (
               <Box minWidth={0} overflow="hidden">
                 <ClippedText fg={colors.textDim} text={changeBasisText} width={quoteTextWidth} />
               </Box>
@@ -792,7 +920,7 @@ function ResolvedOverviewTab({
                 <ClippedText fg={colors.textDim} text={changeBasisNoteText} width={quoteTextWidth} />
               </Box>
             ) : null}
-            {!concise && extendedQuote && (
+            {extendedQuote && (
               <Box flexDirection="row" gap={2} minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={colors.textDim}>{extendedLabelText}</Text>
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText}</Text>
@@ -800,12 +928,12 @@ function ResolvedOverviewTab({
                 {extendedTime && extendedTimeInline ? <Text flexShrink={0} fg={colors.textDim}>{extendedTime}</Text> : null}
               </Box>
             )}
-            {!concise && extendedQuote && extendedMoveWrapped && (
+            {extendedQuote && extendedMoveWrapped && (
               <Box flexDirection="row" minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text>
               </Box>
             )}
-            {!concise && extendedQuote && extendedTime && !extendedTimeInline ? (
+            {extendedQuote && extendedTime && !extendedTimeInline ? (
               <Box minWidth={0} overflow="hidden">
                 <ClippedText fg={colors.textDim} text={extendedTime} width={quoteTextWidth} />
               </Box>
@@ -826,82 +954,29 @@ function ResolvedOverviewTab({
               <Text fg={colors.textDim}>{metadataParts.join(" | ")}</Text>
             )}
             </Box>
-            {concise && <WatchCompany key={`watch:${ticker.metadata.ticker}`} ticker={ticker} width={contentWidth} />}
           </Box>
-          {concise && sessionLines.length > 0 && (
-            <Box flexDirection="column" style={nativePaneChrome ? { marginTop: "var(--gloom-space-xs)" } : undefined}>
-              {sessionLines.map((segments, line) => (
-                <Box key={line} flexDirection="row" gap={1}>
-                  {segments.map((segment, index) => <Text key={index} flexShrink={0} fg={segment.fg}>{segment.text}</Text>)}
-                </Box>
-              ))}
-            </Box>
-          )}
           {quote && hasBidAsk && (
             <QuoteBook
               quote={quote}
               assetCategory={moneyOptions.assetCategory}
               width={quoteBookWidth}
               belowWidth={quoteBookInline ? undefined : contentWidth}
-              sharedTime={extendedTime} concise={concise}
+              sharedTime={extendedTime}
               // The terminal's 30% of the width between 24 and 32 cells, in characters.
               desktopWidth={quoteBookInline ? "clamp(24ch, 30%, 32ch)" : "min(100%, 32ch)"}
             />
           )}
-        </Box>
-
-        {showResearch && !concise && <Box flexDirection="row">
-          <WatchCompany key={`watch:${ticker.metadata.ticker}`} ticker={ticker} width={contentWidth} />
         </Box>}
-        {hasDirect && <OverviewSignals key={signalRequest} width={contentWidth} cards={cards} openAll={() => setListRequest(signalRequest)} />}
-        {showResearch && onOpenFunction && (
-          <CompanyInsight key={`insight:${ticker.metadata.ticker}`} ticker={ticker} name={companyName}
-            statements={financials?.annualStatements} onOpen={onOpenFunction} width={contentWidth} />
+        {showResearch && !quote && (
+          <Box flexDirection="row"><WatchCompany ticker={ticker} width={contentWidth} /></Box>
         )}
+        {!showResearch && hasDirect && <OverviewSignals key={signalRequest} width={contentWidth} cards={cards} openAll={() => setListRequest({ request: signalRequest })} />}
 
         {connectListing && <StockConnectSection {...connectListing} width={contentWidth} />}
 
         {perpetuals && <PaneLinkMenu>{typeof perpetuals === "function" ? perpetuals(contentWidth) : perpetuals}</PaneLinkMenu>}
 
-        {(hasDayRange || yearRange) && quote && (
-          <Box flexDirection={rangeInline ? "row" : "column"} gap={rangeInline ? RANGE_PAIR_GAP : 0} width={nativePaneChrome ? undefined : contentWidth}>
-            {hasDayRange && (
-              <CompactRangeBar
-                current={sessionQuote?.price ?? quote.price}
-                low={quote.low!}
-                high={quote.high!}
-                label={dayRangeLabel}
-                note={rangeDay ?? (quoteStatsBasisText(quote) || undefined)}
-                shortLabel={delisted ? t("Last") : sessionRange ? t("Session") : rangeDay ? t("Quote") : t("Day")}
-                labelWidth={rangeLabelWidth}
-                endpointWidth={rangeEndpointCells}
-                width={rangeWidth}
-                grow={rangeInline}
-                currency={quoteCurrency}
-                priceOptions={moneyOptions}
-                endpoints={rangeEndpoints}
-              />
-            )}
-            {yearRange && (
-              <CompactRangeBar
-                current={sessionQuote?.price ?? quote.price}
-                low={yearRange.low}
-                high={yearRange.high}
-                label={yearRangeLabel}
-                shortLabel={t("52W")}
-                // A range the service read from the stored daily bars, the source's being no year's, says so.
-                note={quote.yearRangeBasis === "daily-bars" ? t("daily bars") : undefined}
-                labelWidth={rangeLabelWidth}
-                endpointWidth={rangeEndpointCells}
-                width={rangeWidth}
-                grow={rangeInline}
-                currency={quoteCurrency}
-                priceOptions={moneyOptions}
-                endpoints={rangeEndpoints}
-              />
-            )}
-          </Box>
-        )}
+        {!companyHeader && renderRanges?.(contentWidth, true)}
 
         {contractFields.length > 0 && (
           <Box flexDirection="column">
@@ -925,7 +1000,7 @@ function ResolvedOverviewTab({
           >
             <CompositeChart
               width={chartWidth}
-              height={10}
+              height={companyHeader ? contentWidth >= 76 ? 8 : 6 : 10}
               focused={false}
               interactive={false}
               series={[priceSeries]}
@@ -936,11 +1011,28 @@ function ResolvedOverviewTab({
           </Box>
         )}
 
-        {hasPerformance && (
+        {companyHeader && (hasPerformance || onOpenChart && hasHistory) ? (
+          <PaneLinkMenu>
+            <Box flexDirection="row" alignItems="flex-start" gap={1} justifyContent="space-between"
+              style={nativePaneChrome && hasHistory ? { marginTop: "calc(-1 * var(--gloom-space-md))" } : undefined}>
+              <Box flexGrow={1} flexBasis={0} minWidth={0}>
+                {hasPerformance && <CompanyReturns key={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
+                  fields={performanceFields} width={contentWidth - (onOpenChart ? contentWidth >= 55 ? 9 : contentWidth >= 45 ? 7 : 3 : 0)} />}
+              </Box>
+              {onOpenChart && <OverviewLink label={t("Chart")} onPress={onOpenChart} plain={contentWidth >= 45 && contentWidth < 55} iconOnly={contentWidth < 45} />}
+            </Box>
+          </PaneLinkMenu>
+        ) : hasPerformance && (
           <Box flexDirection="column">
             <SectionHeading title={continuousFuturesRoot(ticker.metadata.ticker)
               ? t("Price Return (continuous futures; includes rolls)") : t("Price Return")} />
             <PriceReturnStrip fields={performanceFields} width={contentWidth} />
+          </Box>
+        )}
+
+        {companyHeader && renderRanges && (
+          <Box style={nativePaneChrome ? { marginTop: "calc(-1 * var(--gloom-space-sm))" } : undefined}>
+            {renderRanges(contentWidth, true)}
           </Box>
         )}
 
@@ -953,12 +1045,23 @@ function ResolvedOverviewTab({
           </Box>
         )}
 
-        {(stats.length > 0 || beta) && (
+        {showResearch && onOpenFunction ? (
+          <CompanyInsight key={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
+            ticker={ticker} name={companyName} statements={financials?.annualStatements} onOpen={onOpenFunction}
+            width={contentWidth} news={news} cards={cards} featured={featured} openSignals={(id) => setListRequest({ request: signalRequest, id })}>
+            {(driver) => <CompanyFigures driver={driver} kind={instrumentKind}
+              fields={companyHeader ? gridFields.filter((field) => field.label !== "Volume") : gridFields}
+              ticker={ticker} name={companyName} width={contentWidth} trailingEnd={shownFundamentals?.trailingPeriodEnd}
+              statements={hasStatementFinancials(financials)} onOpen={onOpenFunction} onOpenListing={onOpenListing}
+              otherListings={otherListings} rates={fxObservations} markets={perpetualMarkets} />}
+          </CompanyInsight>
+        ) : gridFields.length > 0 && (
           <Box flexDirection="column">
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
               {/* Beta is a cell of the grid, after the figures it joins once its history loads, never a row across the pane. */}
-              <FundamentalsGrid fields={gridFields} width={contentWidth} columns={fundamentalsColumns} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
+              <FundamentalsGrid fields={gridFields} width={contentWidth} columns={fundamentalsColumns} onOpenLink={onOpenFunction} onOpenListing={onOpenListing}
+                labelText={(label) => figureLabel(label, instrumentKind)} shortLabelText={figureShortLabel} />
               {rateNotes.map((note) => <Text key={note} fg={colors.textMuted} width={nativePaneChrome ? undefined : contentWidth} wrapMode="word" wrapText>{note}</Text>)}
               {/* The statements behind the figures, for a company that has them. */}
               {onOpenFunction && hasStatementFinancials(financials) ? <FunctionLinkRow link={FINANCIALS} onOpen={onOpenFunction} /> : null}
@@ -973,9 +1076,9 @@ function ResolvedOverviewTab({
           </Box>
         )}
 
-        {perpetualMarkets && <PaneLinkMenu>{typeof perpetualMarkets === "function" ? perpetualMarkets(contentWidth) : perpetualMarkets}</PaneLinkMenu>}
+        {!showResearch && perpetualMarkets && <PaneLinkMenu>{perpetualMarkets(contentWidth)}</PaneLinkMenu>}
 
-        {otherListings.length > 0 && (
+        {!showResearch && otherListings.length > 0 && (
           <OtherListingsSection
             items={otherListings}
             currentKey={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
@@ -993,9 +1096,9 @@ function ResolvedOverviewTab({
 
         {trade?.orders?.(contentWidth)}
 
-        {typeof news === "function" ? news(contentWidth) : news}
+        {!showResearch && news?.(contentWidth)}
 
-        {profileFields.length > 0 && (
+        {!companyHeader && profileFields.length > 0 && (
           <Box flexDirection="column">
             <SectionHeading title={t("Profile")} />
             <PaneLinkMenu>
@@ -1007,7 +1110,7 @@ function ResolvedOverviewTab({
         <TrendingSummary symbol={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)} onOpen={onOpenFunction ? () => onOpenFunction({ name: "Research attention", templateId: "attention-pane" }) : undefined} />
 
         {/* Description — last, collapsed */}
-        {description && (
+        {!companyHeader && description && (
           <Box flexDirection="column" width={nativePaneChrome ? undefined : contentWidth}>
             <SectionHeading title={t("Description")} />
             {/* The desktop wraps it at the pane's own width, so it follows a resize to the pixel. */}
@@ -1025,6 +1128,29 @@ function ResolvedOverviewTab({
       </Box>
     </ScrollBox>
   );
-  return <PageStackView focused={focused} detailOpen={listing} onBack={() => setListRequest(null)} detailTitle="All signals"
-    rootContent={overview} detailContent={listing ? <SignalList cards={cards} request={signalRequest} width={contentWidth} focused={focused} /> : null} />;
+  const closeSignals = () => setListRequest(null);
+  if (listing && !selectedSignal) {
+    return <SignalList cards={cards} request={signalRequest} width={contentWidth} focused={focused} onClose={closeSignals} />;
+  }
+  return <PageStackView focused={focused} detailOpen={listing} onBack={closeSignals}
+    detailTitle={overviewText("Evidence")} rootContent={overview}
+    detailContent={selectedSignal && <DetailScrollBody resetScrollKey={selectedSignal.id}>
+      <SignalPanel detail surface="ticker" card={selectedSignal} width={contentWidth} />
+    </DetailScrollBody>} />;
+}
+
+
+/** Expand the returns where they appear, keeping their start dates with the chart. */
+function CompanyReturns({ fields, width }: { fields: PriceReturnField[]; width: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const periods = width >= 66 ? ["1M", "3M", "6M", "YTD", "1Y"]
+    : width >= 53 ? ["1M", "3M", "YTD", "1Y"] : width >= 36 ? ["1M", "3M", "1Y"] : ["1M", "1Y"];
+  const available = fields.filter((field) => field.value != null);
+  const summary = periods.flatMap((id) => available.filter((field) => field.id === id));
+  return <Box flexDirection="row" gap={1} minWidth={0} alignItems="flex-start">
+    <Box minWidth={0} flexShrink={1}>
+      <PriceReturnStrip compact={!expanded} fields={expanded || !summary.length ? available : summary} width={width - 3} />
+    </Box>
+    <OverviewLink iconOnly muted label={t("All returns")} expanded={expanded} onPress={() => setExpanded(!expanded)} />
+  </Box>;
 }

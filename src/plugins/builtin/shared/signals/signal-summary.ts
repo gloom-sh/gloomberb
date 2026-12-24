@@ -9,9 +9,10 @@ function shareMove(card: AskFeedCard) {
   const period = row && /^Share price · (\d+ months?) to (\d{4}-\d{2}-\d{2})$/.exec(row.label);
   if (!row || !period || !/^(?:up|down) [\d,.]+%$/.test(row.value)) return;
   const day = formatDay(period[2], "no-year");
-  const words = `Shares were ${row.value} over ${period[1]} to ${day}.`;
-  if (!card.line.endsWith(". " + words)) return;
-  return words.replace("were ", "").slice(0, -1);
+  const words = `Shares were ${row.value} over ${period[1]} to `;
+  // The published line writes a day under ten without its zero.
+  if (![day, day.replace(/^0/, "")].some((text) => card.line.endsWith(". " + words + text + "."))) return;
+  return words.replace("were ", "") + day;
 }
 
 /**
@@ -21,8 +22,14 @@ function shareMove(card: AskFeedCard) {
  * A new format, an indirect story or an incomplete fact keeps its own line.
  */
 export function signalSummary(card: AskFeedCard): Summary | undefined {
+  if (card.about || card.relation !== "direct") return;
+  return signalObservation(card);
+}
+
+/** For a row that already identifies the subject and its relationship. */
+export function signalObservation(card: AskFeedCard): Summary | undefined {
   const { research, line } = card;
-  if (!research || card.locked || card.about || card.relation !== "direct") return;
+  if (!research || card.locked) return;
   const kind = research.action?.kind;
   const [first, second] = research.evidence;
   // The issuer's sales and its stock can move in opposite directions.
@@ -46,6 +53,22 @@ export function signalSummary(card: AskFeedCard): Summary | undefined {
     const move = shareMove(card);
     if (trade[4] && !move) return;
     return { topic: `${first.label} ${trade[2]} · 90 days`, figure: trade[3]!, comparison: move ?? "in shares" };
+  }
+  if (kind === "cds" && first && second) {
+    const fact = `5Y CDS spread ${first.value}, ${second.value}.`;
+    const move = shareMove(card);
+    if (line !== fact && !(move && line.startsWith(fact + " Shares were "))) return;
+    // Wider or tighter, against a day or against the whole record.
+    const rarity = /^the (?:largest (widening|tightening)|(widest|tightest)) (since \d{1,2} [A-Z][a-z]{2} \d{4}|in the [\d.]+ (?:months?|years?) on record)$/.exec(second.value);
+    if (!rarity) return;
+    const change = /^(widened|tightened) ([\d.]+bp) in (\d+ weeks?) to ([\d.]+bp) from [\d.]+bp$/.exec(first.value);
+    if (change && rarity[1] === (change[1] === "widened" ? "widening" : "tightening")) return {
+      topic: "5Y CDS spread · " + change[3], figure: (change[1] === "widened" ? "+" : "−") + change[2],
+      comparison: `to ${change[4]}` + (move ? ". " + move : `, largest ${rarity[1]} ${rarity[3]}`),
+    };
+    const level = /^stands at ([\d.]+bp)$/.exec(first.value);
+    if (level && rarity[2]) return { topic: "5Y CDS spread", figure: level[1]!, comparison: `at its ${rarity[2]} ${rarity[3]}` + (move ? ". " + move : "") };
+    return;
   }
   if (kind === "calls" && first && line.endsWith(`“${first.value}”`)) {
     return { topic: first.label, quote: `“${first.value}”` };

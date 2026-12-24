@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { usePaneMenuItems } from "../../../../../components";
 import { Button } from "../../../../../components/ui";
 import { t, tc, tf } from "../../../../../i18n";
+import { getLanguage } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useAppSelector } from "../../../../../state/app/context";
 import { blendHex } from "../../../../../theme/colors";
@@ -12,18 +13,20 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { displayWidth, formatCompact, truncateToDisplayWidth } from "../../../../../utils/format";
-import { mayBeUsEquityOrFundTicker } from "../../../../../utils/sec";
+import { formatDay } from "../../../../../utils/day-format";
 import { getSharedRegistry } from "../../../../registry";
 import { usePluginAppActions } from "../../../../runtime";
 import { useOpenFilingLink } from "../../../shared/open-filing";
-import { CompanyQuestions } from "./company-questions";
+import type { NewsPreview } from "../../../markets/news/overview-headlines";
+import type { AskFeedCard } from "../../../shared/signals/signal-feed";
+import { WhatChanged } from "./changes";
+import { overviewText } from "./figure-labels";
 import { FINANCIALS } from "./model";
 import type { OverviewFunctionLink } from "./types";
 import { useSales } from "./use-sales";
 
 const ASK = "askg-pane";
 const reading = { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.4 } as const;
-const title = { ...reading, fontSize: "var(--gloom-type-heading)", fontWeight: "var(--gloom-weight-bold)", lineHeight: 1.3 } as const;
 
 type Growth = NonNullable<ReturnType<typeof useSales>["growth"]>;
 
@@ -54,7 +57,12 @@ function SalesBar({ growth, width, down }: { growth: Growth; width: number; down
   );
 }
 
-export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
+export function CompanyInsight({ ticker, statements, name, onOpen, width, news, cards, featured, openSignals, children }: {
+  news?: (width: number, preview?: (news: NewsPreview) => ReactNode) => ReactNode;
+  cards: AskFeedCard[];
+  featured?: AskFeedCard;
+  openSignals: (id?: string) => void;
+  children: (driver?: { term: string; year: number }) => ReactNode;
   ticker: TickerRecord;
   statements?: FinancialStatement[];
   name: string;
@@ -67,6 +75,7 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
   const colors = useThemeColors();
   const { move, growth, source } = useSales(ticker, statements);
   const [expanded, setExpanded] = useState(false);
+  const [showSales, setShowSales] = useState(false);
   const symbol = displayTickerKey(ticker.metadata.ticker);
   const short = shortCompanyName(name);
   const company = short && displayWidth(short) <= 21 ? short : symbol;
@@ -89,7 +98,7 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
     arg: move ? `What drove ${symbol}’s ${primary ? primary.label + " " : ""}revenue ${change} between the years ending ${move.from} and ${move.to}? Cite the filings.`
       : `What changed for ${symbol} since its last earnings report? Cite the sources.`,
   }), [createPaneFromTemplate, move, symbol, primary, change]);
-  const toggle = useCallback(() => setExpanded((value) => !value), []);
+  const toggle = useCallback(() => { setShowSales(true); setExpanded((value) => !value); }, []);
   const mathLabel = t(expanded ? "Hide math" : "See the math");
   const report = source ? `${company} ${source.form}` : t("Statements");
   usePaneMenuItems("overview:insight", () => [
@@ -99,10 +108,13 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
   ], [ask, askLabel, canAsk, mathLabel, move, readSource, report, toggle]);
   const money = (value: number, exact = false) => {
     const number = Math.abs(value);
+    const locale = getLanguage();
+    const localized = locale === "zh-CN" || locale === "zh-TW";
     const scale = [[1e12, "T"], [1e9, "B"], [1e6, "M"]] as const;
     const unit = scale.find(([divisor]) => number >= divisor);
     const formatted = exact ? number.toLocaleString("en-US", { maximumFractionDigits: 2 })
-      : unit ? (number / unit[0]).toFixed(1) + unit[1] : formatCompact(number);
+      : localized ? formatCompact(number, { locale })
+        : unit ? (number / unit[0]).toFixed(1) + unit[1] : formatCompact(number, { locale });
     return move?.currency === "USD" ? "$" + formatted : formatted + " " + move?.currency;
   };
   const total = move ? move.current - move.prior : 0;
@@ -136,27 +148,30 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
   const period = growth ? tf("FY {to} vs FY {from}", { to: growth.year, from: growth.year - 1 })
     : move ? tf("{to} vs {from}", { to: move.to.slice(0, 7), from: move.from.slice(0, 7) }) : "";
   const sourceLabel = displayWidth(period + report) + 4 <= width ? report : source?.form ?? "FA";
-  return (
-    <Box flexDirection="column" flexShrink={0} data-gloom-role="company-insight"
-      style={native ? { borderTop: "1px solid var(--gloom-hairline)", paddingTop: "var(--gloom-space-md)", gap: "var(--gloom-space-sm)" } : undefined}>
-      {move && <>
-        <Box flexDirection={width < displayWidth(period + sourceLabel) + 4 ? "column" : "row"} justifyContent="space-between" alignItems="center">
-          <Text fg={colors.textDim}>{period}</Text>
-          <Button compact flush variant="plain" stopPropagation label={report} onPress={readSource}>
-            <Text fg={colors.text} attributes={TextAttributes.UNDERLINE}>{sourceLabel} ↗</Text>
-          </Button>
-        </Box>
-        <Text wrapText fg={colors.textBright} attributes={TextAttributes.BOLD} style={native ? title : undefined}>{headline}</Text>
-        <Text wrapText fg={colors.text} style={native ? reading : undefined}>{summary}</Text>
-        {growth && <SalesBar growth={growth} width={width} down={down} />}
-      </>}
+  const changes = (preview?: NewsPreview) => <WhatChanged width={width} news={preview} cards={cards} featured={featured} ask={canAsk && !showSales ? ask : undefined} openSignals={openSignals}
+    revenue={move ? {
+      id: "sales", when: growth ? "FY " + growth.year : formatDay(move.to), source: source?.form ?? t("Annual"), text: headline,
+      action: growth ? t("Revenue mix") : overviewText("Revenue"), expanded: showSales, open: () => setShowSales(!showSales),
+    } : undefined} />;
+  return <>
+    {news ? news(width, changes) : changes()}
+    {move && showSales && <Box flexDirection="column" flexShrink={0} data-gloom-role="company-insight"
+      style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>
+      <Box flexDirection={width < displayWidth(period + sourceLabel) + 4 ? "column" : "row"} justifyContent="space-between" alignItems="center">
+        <Text fg={colors.textDim}>{period}</Text>
+        <Button compact flush variant="plain" stopPropagation label={report} onPress={readSource}>
+          <Text fg={colors.text} attributes={TextAttributes.UNDERLINE}>{sourceLabel} ↗</Text>
+        </Button>
+      </Box>
+      <Text wrapText fg={colors.text} style={native ? reading : undefined}>{summary}</Text>
+      {growth && <SalesBar growth={growth} width={width} down={down} />}
       <Box flexDirection={width < 32 ? "column" : "row"} gap={1} alignItems="stretch">
         {canAsk && <Box flexGrow={1} flexShrink={1} minWidth={0}>
           <Button variant="secondary" height={native ? 1.75 : 1} label={askLabel} displayLabel={askText} title={askLabel} stopPropagation onPress={ask} />
         </Box>}
-        {move && <Button variant="secondary" height={native ? 1.75 : 1} label={mathLabel} expanded={expanded} stopPropagation onPress={toggle} />}
+        <Button variant="secondary" height={native ? 1.75 : 1} label={mathLabel} expanded={expanded} stopPropagation onPress={toggle} />
       </Box>
-      {move && expanded && (
+      {expanded && (
         <Box flexDirection="column" gap={0}>
           <Text wrapText fg={colors.textDim}>{tf("Annual revenue · {to} vs {from}", { to: move.to, from: move.from })}</Text>
           <Text wrapText fg={colors.text}>{`${money(move.current, true)} − ${money(move.prior, true)} = ${down ? "−" : ""}${money(total, true)}`}</Text>
@@ -170,8 +185,7 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
           <Button variant="plain" flush compact stopPropagation label={t("View annual statements")} onPress={() => onOpen(FINANCIALS)} />
         </Box>
       )}
-      <CompanyQuestions name={name} onOpen={onOpen} symbol={symbol} us={mayBeUsEquityOrFundTicker(ticker)}
-        width={width} driver={primary && growth ? { term: primary.label, year: growth.year } : undefined} />
-    </Box>
-  );
+    </Box>}
+    {children(primary && growth ? { term: primary.label, year: growth.year } : undefined)}
+  </>;
 }

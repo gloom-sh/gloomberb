@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ActionRow, ColumnGrid, ColumnGridPair, RangeTrack, usePaneLinkMenuEntry, type ColumnGridCell, type ColumnGridColumn } from "../../../../../components";
-import { t, tf } from "../../../../../i18n";
+import { getLanguage, t, tf } from "../../../../../i18n";
 import { formatMarketPrice, formatMarketPriceRange, formatMarketPriceWithCurrency, liveQuoteFormatOptions, type MarketFormatOptions } from "../../../../../market-data/market/format";
 import { colors, hoverBg, priceColor } from "../../../../../theme/colors";
 import type { Quote } from "../../../../../types/financials";
@@ -223,21 +223,8 @@ function quoteBookTimeLines(parts: readonly string[], shortParts: readonly strin
   return { clockLines, contextLines };
 }
 
-export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime, concise }: {
-  concise?: boolean;
-  sharedTime?: string | null;
-  /** When the book is below the quote, both sides can share the full row. */
-  belowWidth?: number;
-  quote: Quote;
-  assetCategory?: string;
-  /** Cells on the terminal. */
-  width: number;
-  /** The desktop's width for the book, in CSS. */
-  desktopWidth?: string;
-}) {
-  const { nativePaneChrome } = useUiCapabilities();
+export function quoteBookPrices(quote: Quote, priceOptions: MarketFormatOptions) {
   // Bid, ask and spread keep the instrument's decimals on every tick ($224.58 / $224.60 / $0.02).
-  const priceOptions = liveQuoteFormatOptions(quote, quote.currency, assetCategory);
   const bidPrice = quote.bid != null ? formatMarketPriceWithCurrency(quote.bid, quote.currency, priceOptions) : MISSING_VALUE;
   const askPrice = quote.ask != null ? formatMarketPriceWithCurrency(quote.ask, quote.currency, priceOptions) : MISSING_VALUE;
   let spreadText = MISSING_VALUE;
@@ -249,11 +236,26 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
     spreadText = `${formatMarketPriceWithCurrency(spread, quote.currency, priceOptions)}${spreadPercent}`;
   }
 
+  return { bidPrice, askPrice, spreadText };
+}
+
+export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime }: {
+  sharedTime?: string | null;
+  /** When the book is below the quote, both sides can share the full row. */
+  belowWidth?: number;
+  quote: Quote;
+  assetCategory?: string;
+  /** Cells on the terminal. */
+  width: number;
+  /** The desktop's width for the book, in CSS. */
+  desktopWidth?: string;
+}) {
+  const { nativePaneChrome } = useUiCapabilities();
+  const { bidPrice, askPrice, spreadText } = quoteBookPrices(quote, liveQuoteFormatOptions(quote, quote.currency, assetCategory));
+
   // The book's own time, or that its source sent none: never the trade's time in the header beside it.
-  // The compact quote has none, at any width.
   const parts = quoteBookTimeParts(quote).map(undatedInWords);
-  const { clockLines, contextLines } = concise ? { clockLines: [], contextLines: [] }
-    : sharedTime && parts[0] === sharedTime
+  const { clockLines, contextLines } = sharedTime && parts[0] === sharedTime
       ? { clockLines: [], contextLines: [parts.slice(1).join(" · ")].filter(Boolean) }
       : quoteBookTimeLines(parts, quoteBookTimeParts(quote, undefined, { weekday: false }).map(undatedInWords), width);
   const row = (label: string, value: string, color: string): ColumnGridCell[] => [{ text: label, color: colors.textDim }, { text: value, color }];
@@ -270,28 +272,6 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
       { width: displayWidth(combined), gapBefore: 1 },
     ]);
     const spread = `${t("Spread")} ${spreadText}`;
-    if (concise) {
-      // Packed from the left as the quote above it is, each label beside its value: Bid 2 × $690.62   Ask 3 × $690.68
-      // Spread $0.06. Narrower, the spread takes the line under the bid. The compact quote leaves out the spread's
-      // percent and the book's time; the pane menu's quote details show them.
-      const pairs: Array<[string, string, string]> = [
-        [bid.label, bid.combined, colors.textBright],
-        [ask.label, ask.combined, colors.textBright],
-        [t("Spread"), spreadText.split(" (")[0]!, colors.textDim],
-      ];
-      const cells = (shown: typeof pairs) => shown.reduce((sum, [label, value], index) => sum + (index ? 3 : 0) + displayWidth(label) + 1 + displayWidth(value), 0);
-      const line = (shown: typeof pairs, key: string) => (
-        <ColumnGrid key={key} role="quote-book" width={cells(shown)}
-          columns={shown.flatMap(([label, value], index) => [
-            { width: displayWidth(label), gapBefore: index ? 3 : 0 },
-            { width: displayWidth(value), gapBefore: 1 },
-          ])}
-          rows={[shown.flatMap(([label, value, color]) => row(label, value, color))]} />
-      );
-      const lines = cells(pairs) <= belowWidth ? [pairs]
-        : Math.max(cells(pairs.slice(0, 2)), cells(pairs.slice(2))) <= belowWidth ? [pairs.slice(0, 2), pairs.slice(2)] : null;
-      if (lines) return <Box flexDirection="column" flexShrink={0}>{lines.map((shown, index) => line(shown, String(index)))}</Box>;
-    }
     const context = [...clockLines, ...contextLines].join(" · ");
     const secondary = [spread, context].filter(Boolean).join("  ·  ");
     if (columns.reduce((sum, column) => sum + column.width + column.gapBefore, 0) <= belowWidth
@@ -309,7 +289,7 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
   const bookRows = ({ label, price, size, quantity, combined }: ReturnType<typeof side>): ColumnGridCell[][] => {
     const room = Math.max(1, width - BOOK_LABEL_WIDTH);
     if (displayWidth(combined) <= room) return [row(label, combined, colors.textBright)];
-    const compact = quantity ? `${formatTradeSize(size, { compact: true })} × ${price}` : null;
+    const compact = quantity ? `${formatTradeSize(size, { compact: true, locale: getLanguage() })} × ${price}` : null;
     if (compact && displayWidth(compact) <= room) return [row(label, compact, colors.textBright)];
     return [
       ...wrapTextLines(price, room).map((line, index) => row(index === 0 ? label : "", line, colors.textBright)),
@@ -480,12 +460,20 @@ export function FundamentalsGrid({
   fields,
   width,
   columns,
+  expandedLabels = false,
   columnGap = STAT_COLUMN_GAP,
+  labelText = t,
+  shortLabelText,
   onOpenLink,
   onOpenListing,
 }: {
   fields: StatField[];
   width: number;
+  expandedLabels?: boolean;
+  /** A label in the app's language; the overview words some by the listing's kind (figureLabel). */
+  labelText?: (label: string) => string;
+  /** A whole shorter label for a cell too narrow for the label, where there is one (figureShortLabel). */
+  shortLabelText?: (label: string) => string | undefined;
   /** Fixed column count; by default as many as keep each value near its label. */
   columns?: number;
   /** Gap between columns in cells/characters (defaults to STAT_COLUMN_GAP). */
@@ -512,12 +500,14 @@ export function FundamentalsGrid({
       const field = fields[i + offset];
       if (!field) return null;
       const colWidth = colWidths[offset] ?? baseColWidth;
-      const labelWidth = gridLabelWidth(colWidth);
       const detail = shownStatDetail(field, colWidth, nativePaneChrome === true);
+      const labelWidth = expandedLabels
+        ? Math.max(1, Math.min(displayWidth(labelText(field.label)), colWidth - displayWidth(field.value) - (detail ? displayWidth(detail) + 1 : 0) - 1))
+        : gridLabelWidth(colWidth);
       const content = (
         <ColumnGridPair
-          label={t(field.label)}
-          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : undefined}
+          label={labelText(field.label)}
+          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : shortLabelText?.(field.label)}
           labelWidth={labelWidth}
           width={colWidth}
           value={field.value}

@@ -61,8 +61,12 @@ export async function handleDesktopBackendRequest(
       if (paneIdFromDetachedRpcKey(backend.rpcs.getRpcWindowKey(rpc))) return null;
       void desktopUpdater.apply((progress) => sendUpdateProgress(rpc, progress));
       return null;
-    case "ticker.loadAll":
-      return backend.requireServices().tickerRepository.loadAllTickers();
+    case "ticker.loadAll": {
+      const { tickerRepository } = backend.requireServices();
+      return request.payload && typeof request.payload === "object"
+        ? tickerRepository.loadAllTickers("snapshot", request.payload.keys)
+        : tickerRepository.loadAllTickers(request.payload ?? undefined);
+    }
     case "ticker.changesElsewhere":
       return backend.requireServices().tickerRepository.changesElsewhere?.() ?? null;
     case "ticker.takeDeletedElsewhere":
@@ -73,8 +77,15 @@ export async function handleDesktopBackendRequest(
     case "ticker.delete": {
       if (!backend.rpcs.getRpcWindowKey(rpc)) throw new Error("This window is no longer open.");
       const { tickerRepository } = backend.requireServices();
-      if (request.method === "ticker.save") await tickerRepository.saveTicker(request.payload.ticker);
-      else await tickerRepository.deleteTicker(request.payload.symbol);
+      if (request.method === "ticker.save") {
+        const { ticker, snapshot } = request.payload;
+        if (snapshot) {
+          return await tickerRepository.saveTicker(ticker, snapshot, () => ({ config: backend.requireConfig() })) ?? null;
+        }
+        await tickerRepository.saveTicker(ticker);
+        return null;
+      }
+      await tickerRepository.deleteTicker(request.payload.symbol);
       return null;
     }
     case "config.save": {

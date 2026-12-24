@@ -1,7 +1,7 @@
 import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { apiClient } from "../../../../api-client";
 import type { CreditDocumentsPayload, CreditFact, CreditInstrument, CreditScreenPayload, CreditScreenQuery } from "../../../../api-client/credit-documents";
-import { hasUniqueIds, isCalendarDay, isCurrencyCode, isFiniteNumber, isFraction, isHttpUrl, isNonEmptyText, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableFinite, isStringArray } from "../../../../utils/guards";
+import { hasUniqueIds, isCalendarDay, looksLikeCurrencyCode, isFiniteNumber, isFraction, isHttpUrl, isNonEmptyText, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableFinite, isStringArray } from "../../../../utils/guards";
 import { createCloudEndpoint } from "../../shared/cloud-resource";
 
 /** SEC issuer symbols omit US listing qualifiers; foreign venue identity stays intact. */
@@ -12,7 +12,7 @@ export const creditIssuerSymbol = (symbol: string) => {
 export const CREDIT_UNAVAILABLE = "Credit documents are not available for this issuer yet.";
 const text = (value: unknown): value is string => typeof value === "string";
 const amount = (value: unknown) => value === null || isNonNegative(value);
-const currency = (value: unknown) => value === null || isCurrencyCode(value);
+const currency = (value: unknown) => value === null || looksLikeCurrencyCode(value);
 function fact(row: CreditFact): boolean {
   return !!row && [row.id, row.instrumentId, row.documentId, row.field, row.instrumentName, row.factKey, row.form, row.language].every(text)
     && row.value !== undefined && isCalendarDay(row.asOf) && isCalendarDay(row.filedAt) && isNullableCalendarDay(row.periodEnd)
@@ -53,7 +53,7 @@ export function validateCreditDocuments(data: CreditDocumentsPayload, symbol?: s
       || (["uncomputable", "stale", "conditional"].includes(row.status) && row.headroomPercent !== null)) return invalid();
   }
   for (const row of data.maturities) if (!row || !Number.isInteger(row.year) || row.year < 1900 || row.year > 2300
-    || !isCurrencyCode(row.currency) || !isNonNegative(row.principal)
+    || !looksLikeCurrencyCode(row.currency) || !isNonNegative(row.principal)
     || !Array.isArray(row.instruments) || row.instruments.some((entry) => !entry || !text(entry.id) || !text(entry.name) || !isNonNegative(entry.principal) || !supported(entry.evidenceIds, entry.id))) return invalid();
   for (const row of data.changeOfControl) if (!row || !text(row.instrumentId) || !text(row.instrumentName) || !currency(row.currency)
     || !amount(row.principal) || !text(row.trigger) || !amount(row.putPercent) || !supported(row.evidenceIds, row.instrumentId)) return invalid();

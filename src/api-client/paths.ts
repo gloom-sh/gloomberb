@@ -65,6 +65,7 @@ export type CloudNewsParams = {
   topics?: string[];
   categories?: string[];
   sectors?: string[];
+  regions?: string[];
   sources?: string[];
   excludeSources?: string[];
   sentiment?: "positive" | "neutral" | "negative";

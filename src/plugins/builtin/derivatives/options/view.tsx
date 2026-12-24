@@ -7,6 +7,7 @@ import { colors, priceColor } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
+import { formatDay } from "../../../../utils/day-format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
 import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
 import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
@@ -195,17 +196,29 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const [expirationTargetKey] = usePaneSettingValue<string | null>("expirationTargetKey", null);
   const updatePaneSettings = useUpdatePaneSettings();
   const [calcSide, setCalcSide] = useState<OptionSide | null>(null);
-  const [strikeIdx, setStrikeIdx] = useState(0);
+  // The strike under the cursor while no contract is picked: the money's (or the held contract's), kept by its price
+  // so strikes listed or dropped above it never move the cursor to another one.
+  const [cursorStrike, setCursorStrike] = useState<number | null>(null);
   const [contractSelection, setContractSelection] = useState<{
     context: string; strike: number; side: OptionSide; contractSymbol: string;
   } | null>(null);
-  const [autoScrollVersion, setAutoScrollVersion] = useState(0);
-  const [scrollToIndexAlign, setScrollToIndexAlign] = useState<"nearest" | "center">("nearest");
+  // The strike the chain keeps on its middle row, until the reader scrolls or picks one.
+  const [centered, setCentered] = useState<{ strike: number; version: number } | null>(null);
   const [visibleStrikeViewport, setVisibleStrikeViewport] = useState<{
     key: string;
     range: DataTableVisibleRange;
   } | null>(null);
-  const userSelectedStrikeRef = useRef(false);
+  const centerVersionRef = useRef(0);
+  const centerStrike = useCallback((strike: number) => {
+    centerVersionRef.current += 1;
+    setCentered({ strike, version: centerVersionRef.current });
+  }, []);
+  // Whether the chain still opens on the money, and moves with it: until the reader scrolls or picks a strike.
+  const followsMoneyRef = useRef(true);
+  const leaveMoney = useCallback(() => {
+    followsMoneyRef.current = false;
+    setCentered(null);
+  }, []);
   const target = resolveOptionsTarget(ticker);
   const isOpt = target?.isOptionTicker ?? false;
   const parsed = target?.parsedOption ?? null;
@@ -402,9 +415,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   }, [expirationDates, selectExpiration, selectedExpiration]);
 
   useEffect(() => {
-    userSelectedStrikeRef.current = false;
-    setScrollToIndexAlign("nearest");
-    setStrikeIdx(0);
+    followsMoneyRef.current = true;
+    setCentered(null);
+    setCursorStrike(null);
     setCalcSide(null);
     setContractSelection(null);
   }, [selectionTargetKey]);
@@ -419,7 +432,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   }, [expirationTargetKey, initialChain, savedTicker, selectExpiration, selectedExpiration, selectionTargetKey, target?.cacheKey]);
 
   useEffect(() => {
-    userSelectedStrikeRef.current = false;
+    followsMoneyRef.current = true;
   }, [selectedExpiration, strikeWindowText]);
 
   const isVixOptions = isVixOptionUnderlying(effectiveTicker);
@@ -511,7 +524,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       },
     }),
   } : null);
-  const selectedStrikeIdx = selectedContract ? strikes.indexOf(selectedContract.strike) : strikeIdx;
+  const selectedStrikeIdx = selectedContract ? strikes.indexOf(selectedContract.strike)
+    : cursorStrike == null ? 0 : findNearestStrikeIndex(strikes, cursorStrike);
   // The snapshot's contracts decide which symbols stream; they do not change
   // with the stream itself, so the subscription is stable between refreshes.
   const quoteRows = useMemo<OptionTableRow[]>(() => {
@@ -702,7 +716,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // volume is the last session's, which is not the day the counts are read on.
   const volumeSession = strikeChain ? optionQuoteSession(strikeChain, effectiveExchange || undefined) : null;
   const volumeSessionText = volumeSession ? volumeSessionLabel(volumeSession) : "";
-  const volumeSessionShortText = volumeSession ? `Vol ${volumeSession.slice(5)}` : "";
+  const volumeSessionShortText = volumeSession ? `Vol ${formatDay(volumeSession, "no-year")}` : "";
   useRemoteUiNode(volumeSessionText ? {
     role: "report-notice",
     label: "Volume session",
@@ -731,7 +745,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // stays, before the spot and the contract under the cursor give way, and a picture of the pane keeps it.
   const openInterestShown = shownFieldIds.includes("openInterest");
   const openInterestDateText = strikeChain && !listedOpenInterest.loading ? openInterestAsOfLabel(openInterestAsOf) : "";
-  const openInterestShortText = openInterestAsOf?.date ? `OI ${openInterestAsOf.date.slice(5)}` : "OI undated";
+  const openInterestShortText = openInterestAsOf?.date ? `OI ${formatDay(openInterestAsOf.date, "no-year")}` : "OI undated";
   // How IV was solved is said while the chain shows a figure that was not: a strike with no two-sided
   // out-of-the-money quote has its IV read off the neighbouring strikes, and its cell leads with "~".
   const ivFilledShown = shownFieldIds.includes("iv") && rows.some((row) => row.impliedVolatilityFilled && row.impliedVolatility != null);
@@ -964,10 +978,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
         currency: ticker.metadata.currency, type: ticker.metadata.assetCategory ?? "STK" },
       values: { expiration: String(selectedExpiration) } });
   }, [createPaneFromTemplate, ticker, instrument, selectedExpiration]);
-  const selectContract = useCallback((row: OptionTableRow, index: number, side?: OptionSide, preservePointer = false) => {
-    userSelectedStrikeRef.current = true;
-    setScrollToIndexAlign("nearest");
-    setStrikeIdx(index);
+  const selectContract = useCallback((row: OptionTableRow, side?: OptionSide, preservePointer = false) => {
+    leaveMoney();
+    setCursorStrike(row.strike);
     const chosenSide = resolveCalcSide(side ?? calcSide, parsed?.side, row);
     const contract = chosenSide === "put" ? row.put : chosenSide === "call" ? row.call : undefined;
     if (contract && chosenSide) {
@@ -975,7 +988,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
         ? current : { context: strikeSelectionKey, strike: row.strike,
           side: chosenSide, contractSymbol: contract.contractSymbol });
     }
-  }, [calcSide, parsed?.side, strikeSelectionKey]);
+  }, [calcSide, leaveMoney, parsed?.side, strikeSelectionKey]);
 
   // [x] is the keyboard's click on the other half of the cursor row: it picks
   // that contract for [c]alc, [a]dd and the status bar, and later rows keep it.
@@ -984,9 +997,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       : selectedRow.put ? "put" : null;
   const switchSide = useCallback(() => {
     if (!selectedRow || !sideTarget) return;
-    selectContract(selectedRow, selectedStrikeIdx, sideTarget);
+    selectContract(selectedRow, sideTarget);
     setCalcSide(sideTarget);
-  }, [selectContract, selectedRow, selectedStrikeIdx, sideTarget]);
+  }, [selectContract, selectedRow, sideTarget]);
 
   // With a broker that trades the contract, [t]rade opens its ticket on Buy, and Sell is chosen there.
   const footerHints = useMemo(() => [
@@ -1005,10 +1018,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const goToDefaultStrike = useCallback(() => {
     const row = rows[defaultStrikeIndex];
     if (!row) return;
-    selectContract(row, defaultStrikeIndex);
-    setScrollToIndexAlign("center");
-    setAutoScrollVersion((version) => version + 1);
-  }, [defaultStrikeIndex, rows, selectContract]);
+    selectContract(row);
+    centerStrike(row.strike);
+  }, [centerStrike, defaultStrikeIndex, rows, selectContract]);
 
   usePaneMenuItems("options-chain", () => [
     { id: "expiry-previous", label: "Previous Expiry", accelerator: previousExpiryKey,
@@ -1044,7 +1056,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     return {
       ...cell,
       onMouseDown: () => {
-        selectContract(row, index, side);
+        selectContract(row, side);
         setCalcSide(side);
       },
     };
@@ -1070,20 +1082,14 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   });
 
   useEffect(() => {
-    setStrikeIdx((index) => {
-      if (strikes.length === 0) return 0;
-      return Math.min(index, strikes.length - 1);
-    });
-  }, [strikes.length]);
-
-  useEffect(() => {
-    if (strikes.length === 0 || userSelectedStrikeRef.current) return;
+    if (strikes.length === 0 || !followsMoneyRef.current) return;
     const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? spot);
     if (targetStrike == null) return;
-    setScrollToIndexAlign("center");
-    setStrikeIdx(findNearestStrikeIndex(strikes, targetStrike));
-    setAutoScrollVersion((version) => version + 1);
-  }, [selectedExpiration, parsed?.strike, greeksSpot, spot, strikes]);
+    const strike = strikes[findNearestStrikeIndex(strikes, targetStrike)]!;
+    setCursorStrike(strike);
+    // Another strike window keeps the contract picked in this expiry, on the middle row where the window lists it.
+    centerStrike(selectedContract && strikes.includes(selectedContract.strike) ? selectedContract.strike : strike);
+  }, [centerStrike, selectedContract, selectedExpiration, parsed?.strike, greeksSpot, spot, strikes]);
 
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.targetEditable) return;
@@ -1210,16 +1216,13 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
           kind: "id",
           selectedId: selectedContract ? String(selectedContract.strike) : selectedRow ? String(selectedRow.strike) : null,
           getId: (row) => String(row.strike),
-          onChange: (_id, row, index, reason) => {
+          onChange: (_id, row, _index, reason) => {
             // A side-cell handler owns its precise contract choice. A later
             // row pointer callback must not replace it with the prior side.
-            selectContract(row, index, undefined, reason === "pointer");
+            selectContract(row, undefined, reason === "pointer");
           },
         }}
-        onCursorChange={() => {
-          userSelectedStrikeRef.current = true;
-          setScrollToIndexAlign("nearest");
-        }}
+        onCursorChange={leaveMoney}
         headerScrollId="options-table-header-scroll"
         bodyScrollId="options-table-body-scroll"
         columns={optionColumns}
@@ -1237,7 +1240,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
         sortColumnId={null}
         sortDirection="asc"
         onBodyScrollActivity={(source) => {
-          if (source !== "programmatic") userSelectedStrikeRef.current = true;
+          if (source !== "programmatic") leaveMoney();
         }}
         visibleRangeKey={viewportKey}
         onVisibleRangeChange={handleVisibleStrikeRangeChange}
@@ -1252,9 +1255,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
         rootWidth={Math.max(1, width - 2 + inset * 2)}
         rootHeight={tableHeight}
         horizontalPadding={inset}
-        scrollToIndex={selectedStrikeIdx >= 0 ? selectedStrikeIdx : undefined}
-        scrollToIndexAlign={scrollToIndexAlign}
-        scrollToIndexVersion={autoScrollVersion}
+        scrollToIndex={centered && strikes.length > 0 ? findNearestStrikeIndex(strikes, centered.strike) : undefined}
+        scrollToIndexAlign={centered ? "center" : "nearest"}
+        scrollToIndexVersion={centered?.version ?? 0}
       />
     </Box>
   );

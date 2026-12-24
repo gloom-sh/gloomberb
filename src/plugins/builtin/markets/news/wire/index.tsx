@@ -6,10 +6,10 @@ import {
   setupBreakingNewsNotifications,
 } from "./breaking/notifications";
 import {
-  BREAKING_MUTED_SECTOR_OPTIONS,
   BREAKING_NEWS_MUTED_SECTORS_KEY,
   BREAKING_NEWS_SCOPE_KEY,
   BREAKING_SCOPE_OPTIONS,
+  breakingMutedSectorOptions,
 } from "./breaking/filters";
 import {
   addUserNewsFeed,
@@ -28,6 +28,7 @@ import { createLoadedStorySearchProvider } from "./news/command-bar-search";
 import { NEWS_INDUSTRY_CODES, NEWS_QUERY_PRESETS, parseNewsIndustryCode } from "../../../../../news/query-presets";
 import { createRssNewsCapability } from "./rss/source";
 import { rssCliCommand } from "./rss/cli";
+import { t, tf } from "../../../../../i18n";
 import { newsFeedHeadless } from "../headless";
 import type { AppNotificationRequest, PaneDef } from "../../../../../types/plugin";
 import { logFailure } from "../../../../../utils/log-failure";
@@ -148,7 +149,8 @@ function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["pane
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 85, height: 20 },
-      settings: {
+      // A function, so the sector names follow a language switch; the dialog translates every other label as it draws it.
+      settings: () => ({
         title: "Breaking News Settings",
         fields: [
           {
@@ -172,10 +174,10 @@ function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["pane
             description: "Never notify about stories confined to these sectors.",
             type: "multi-select",
             storage: "plugin",
-            options: BREAKING_MUTED_SECTOR_OPTIONS,
+            options: breakingMutedSectorOptions(),
           },
         ],
-      },
+      }),
     },
   ];
 }
@@ -266,7 +268,13 @@ export const newsWireModule: PluginModule = {
       wizard: [
         { key: "url", label: "Feed URL", type: "text", placeholder: "https://example.com/rss" },
         { key: "name", label: "Feed Name", type: "text", placeholder: "My Feed" },
-        { key: "category", label: "Category", type: "select", options: [...NEWS_FEED_CATEGORIES] },
+        {
+          key: "category",
+          label: "Category",
+          type: "select",
+          // Read when the form opens, so the names follow the language without registering the command again.
+          options: NEWS_FEED_CATEGORIES.map(({ value, label }) => ({ value, get label() { return newsLabel(label); } })),
+        },
       ],
       async execute(values) {
         const url = values?.url?.trim();
@@ -276,7 +284,7 @@ export const newsWireModule: PluginModule = {
 
         const feed = await addUserNewsFeed(ctx.configState, { url, name, category });
         getSharedNewsService()?.reloadFeed("latest");
-        ctx.notify({ body: `Added news feed: ${feed.name}`, type: "success" });
+        ctx.notify({ body: tf("Added news feed: {name}", { name: feed.name }), type: "success" });
       },
     });
 
@@ -290,7 +298,7 @@ export const newsWireModule: PluginModule = {
       confirm: () => null,
       execute() {
         if (!requestManageNewsFeedsDialog({ configState: ctx.configState, notify: ctx.notify })) {
-          ctx.notify({ body: "News feed settings are not available right now.", type: "error" });
+          ctx.notify({ body: t("News feed settings are not available right now."), type: "error" });
         }
       },
     });

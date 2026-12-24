@@ -2,6 +2,7 @@ import type { AppConfig } from "../types/config";
 import type { Watchlist, WatchlistGroup } from "../types/ticker";
 import { parseCollectionRef } from "../team/collections";
 import { isRecord } from "../utils/guards";
+import { normalizeWatchlistOrder, setWatchlistOrder } from "./watchlist-order";
 
 /** The longest name a group takes, so its header and the CLI's Group column stay readable. */
 const MAX_GROUP_NAME_LENGTH = 40;
@@ -48,7 +49,7 @@ export function watchlistGroupOf(watchlist: Pick<Watchlist, "groups"> | null | u
   return watchlistGroups(watchlist).find((group) => group.symbols.includes(symbol))?.name ?? null;
 }
 
-/** Whether the list takes groups: a personal one. */
+/** Whether the list takes groups and an order of its own: a personal one. */
 export function watchlistTakesGroups(watchlist: Pick<Watchlist, "id" | "teamId">): boolean {
   return !watchlist.teamId && parseCollectionRef(watchlist.id).scope !== "team";
 }
@@ -77,7 +78,8 @@ function withGroups(config: AppConfig, watchlistId: string, groups: readonly Wat
 /**
  * Puts `symbols` (tickers' keys) in the list's group `group` names, matched in
  * any case, taking each out of any other group of the list; a new group goes
- * last. `null` takes them out of their group. `moved` names the symbols whose
+ * last. `null` takes them out of their group. In a list the user put in order
+ * they come after the rows already there. `moved` names the symbols whose
  * group changed, and `group` is the name they are under now; the config comes
  * back as it was when none moved.
  */
@@ -99,38 +101,44 @@ export function setWatchlistGroup(
     if (existing) existing.symbols.push(...moving);
     else next.push({ name: target, symbols: [...moving] });
   }
-  return { config: withGroups(config, watchlistId, next), group: target, moved: moving };
+  const { order } = watchlist;
+  const placed = order ? setWatchlistOrder(config, watchlistId, [...order.filter((key) => !moving.includes(key)), ...order.filter((key) => moving.includes(key))]) : config;
+  return { config: withGroups(placed, watchlistId, next), group: target, moved: moving };
 }
 
-/** The list's groups without `symbols`, tickers that left the list: one added back later starts in no group. */
-export function withoutWatchlistGroupSymbols(config: AppConfig, watchlistId: string, symbols: readonly string[]): AppConfig {
+/** The list's groups and order without `symbols`, tickers that left the list: one added back later starts in no group, at the end. */
+export function withoutWatchlistSymbols(config: AppConfig, watchlistId: string, symbols: readonly string[]): AppConfig {
   const watchlist = config.watchlists.find((entry) => entry.id === watchlistId);
+  if (watchlist?.order?.some((key) => symbols.includes(key))) {
+    return withoutWatchlistSymbols(setWatchlistOrder(config, watchlistId, watchlist.order.filter((key) => !symbols.includes(key))), watchlistId, symbols);
+  }
   const groups = watchlistGroups(watchlist);
   if (!groups.some((group) => group.symbols.some((symbol) => symbols.includes(symbol)))) return config;
   return withGroups(config, watchlistId, groups.map((group) => ({ ...group, symbols: group.symbols.filter((symbol) => !symbols.includes(symbol)) })));
 }
 
 /**
- * The config without group symbols whose ticker is loaded and no longer on
- * the list: taken off it some other way (the command bar, another device, an
- * older build), so one added back later starts in no group. A symbol with no
- * loaded row is kept: a pull may not have written it yet, or its row did not
- * read, and a symbol with no row shows nowhere anyway.
+ * The config without group and order symbols whose ticker is loaded and no
+ * longer on the list: taken off it some other way (the command bar, another
+ * device, an older build), so one added back later starts in no group. A
+ * symbol with no loaded row is kept: a pull may not have written it yet, or
+ * its row did not read, and a symbol with no row shows nowhere anyway.
  */
-export function withoutStaleWatchlistGroupSymbols(
+export function withoutStaleWatchlistSymbols(
   config: AppConfig,
   tickers: Iterable<{ metadata: { ticker: string; watchlists: readonly string[] } }>,
 ): AppConfig {
-  if (!config.watchlists.some((watchlist) => watchlist.groups)) return config;
+  if (!config.watchlists.some((watchlist) => watchlist.groups || watchlist.order)) return config;
   const listsOf = new Map<string, readonly string[]>();
   for (const ticker of tickers) listsOf.set(ticker.metadata.ticker, ticker.metadata.watchlists);
   let next = config;
   for (const watchlist of config.watchlists) {
-    const stale = watchlistGroups(watchlist).flatMap((group) => group.symbols.filter((symbol) => {
+    const placed = [...watchlistGroups(watchlist).flatMap((group) => group.symbols), ...watchlist.order ?? []];
+    const stale = placed.filter((symbol) => {
       const lists = listsOf.get(symbol);
       return lists != null && !lists.includes(watchlist.id);
-    }));
-    if (stale.length > 0) next = withoutWatchlistGroupSymbols(next, watchlist.id, stale);
+    });
+    if (stale.length > 0) next = withoutWatchlistSymbols(next, watchlist.id, stale);
   }
   return next;
 }
@@ -148,26 +156,25 @@ export function renameWatchlistGroup(config: AppConfig, watchlistId: string, fro
 }
 
 /**
- * Group symbols saved under an old key moved to their listing's key
+ * Group and order symbols saved under an old key moved to their listing's key
  * (`mergeSuffixedListings`: GARAN.IS into GARAN:BIST), as target weights are.
- * A listing already in a group keeps that group.
+ * A listing already in a group, or already in the order, keeps its place.
  */
-export function moveWatchlistGroupSymbols(config: AppConfig, moved: ReadonlyMap<string, string>): AppConfig {
+export function moveWatchlistSymbols(config: AppConfig, moved: ReadonlyMap<string, string>): AppConfig {
   let changed = false;
+  const follow = (symbols: readonly string[], placed: ReadonlySet<string>) => symbols.flatMap((symbol) => {
+    const to = moved.get(symbol);
+    return to == null ? [symbol] : placed.has(to) ? [] : [to];
+  });
   const watchlists = config.watchlists.map((watchlist) => {
     const groups = watchlistGroups(watchlist);
-    if (!groups.some((group) => group.symbols.some((symbol) => moved.has(symbol)))) return watchlist;
+    const { groups: _groups, order, ...rest } = watchlist;
+    if (![...groups.flatMap((group) => group.symbols), ...order ?? []].some((symbol) => moved.has(symbol))) return watchlist;
     changed = true;
     const grouped = new Set(groups.flatMap((group) => group.symbols));
-    const next = normalizeWatchlistGroups(groups.map((group) => ({
-      ...group,
-      symbols: group.symbols.flatMap((symbol) => {
-        const to = moved.get(symbol);
-        return to == null ? [symbol] : grouped.has(to) ? [] : [to];
-      }),
-    })));
-    const { groups: _groups, ...rest } = watchlist;
-    return next ? { ...rest, groups: next } : rest;
+    const nextGroups = normalizeWatchlistGroups(groups.map((group) => ({ ...group, symbols: follow(group.symbols, grouped) })));
+    const nextOrder = normalizeWatchlistOrder(follow(order ?? [], new Set(order)));
+    return { ...rest, ...(nextGroups ? { groups: nextGroups } : {}), ...(nextOrder ? { order: nextOrder } : {}) };
   });
   return changed ? { ...config, watchlists } : config;
 }

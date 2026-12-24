@@ -8,6 +8,7 @@ import {
   formatPercentRaw,
   formatTradeSize,
 } from "../utils/format";
+import { getLanguage } from "../i18n";
 import { formatMarketChangeWithCurrency, formatMarketPriceRange, formatMarketPriceWithCurrency, type MarketFormatOptions } from "../market-data/market/format";
 import { changeBasisLabel, changeBasisNote, printPredatesChangeBasis, quoteChangeBasis } from "../market-data/market/change-basis";
 import type { FuturesContractTermsPayload } from "../api-client/futures-curve";
@@ -83,7 +84,7 @@ export function formatCountCell(value: unknown): string {
 
 /** A large amount in compact form: 4.96T, 128.9B. */
 export function formatCompactCell(value: unknown): string {
-  return isFiniteNumber(value) ? formatCompact(value) : "";
+  return isFiniteNumber(value) ? formatCompact(value, { locale: getLanguage() }) : "";
 }
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];

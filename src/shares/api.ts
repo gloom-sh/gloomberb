@@ -1,4 +1,5 @@
 import { getCloudApiBaseUrl } from "../api-client/base-url";
+import { assertCloudOn, CloudOffError } from "../api-client/cloud-switch";
 import { ApiRequestError } from "../api-client/errors";
 import { DataServiceUnreachableError } from "../utils/network-failure";
 import { parseSharePayload, type SharePayload } from "./payload";
@@ -96,7 +97,7 @@ export async function createShare(payload: SharePayload, fetchImpl?: ShareFetch,
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 401) throw new Error("Sign in to Gloom Cloud to share.");
       if (error instanceof ApiRequestError && error.status === 403) throw new Error("Verify your Gloom Cloud email to share.");
-      if (error instanceof ApiRequestError) throw error;
+      if (error instanceof ApiRequestError || error instanceof CloudOffError) throw error;
       if (isNetworkFailure(error)) throw new Error("Couldn't reach Gloom Cloud. Check your connection and try again.", { cause: error });
       throw shareFailed(error);
     }
@@ -116,6 +117,7 @@ export async function getShare(
   options?: { trackView?: boolean },
 ): Promise<ShareRecord | null> {
   if (!SHARE_ID.test(id)) return null;
+  assertCloudOn();
   const purpose = options?.trackView === false ? "?purpose=open" : "";
   const response = await fetchImpl(`${SHARE_API_ORIGIN}/shares/${encodeURIComponent(id)}${purpose}`, {
     credentials: "include",

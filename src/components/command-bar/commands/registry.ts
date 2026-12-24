@@ -294,6 +294,13 @@ export const commands: Command[] = [
     category: "Config",
   },
   {
+    id: "toggle-row-height",
+    prefix: "",
+    label: "Row Height",
+    description: "Give every row more room at the same text size",
+    category: "Config",
+  },
+  {
     id: "font-size-increase",
     prefix: "FONT+",
     label: "Increase Font Size",

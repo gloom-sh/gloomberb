@@ -182,6 +182,7 @@ export function PortfolioGrid({
   width,
   height,
   emptyActions,
+  emptyExample,
 }: {
   sortedTickers: TickerRecord[];
   financialsMap: Map<string, TickerFinancials>;
@@ -196,6 +197,7 @@ export function PortfolioGrid({
   height: number;
   /** Buttons under the empty grid's title, as the empty table shows them. */
   emptyActions?: ReactNode;
+  emptyExample?: ReactNode;
 }) {
   const { cellWidthPx = 8, cellHeightPx = 18, nativePaneChrome } = useUiCapabilities();
   const chartWidth = Math.max(1, width - 2);
@@ -260,7 +262,7 @@ export function PortfolioGrid({
   const emptyTitle = isPortfolioTab ? "No portfolio positions" : "No watchlist tickers";
   // An empty map with something to offer is a pane's empty state, its actions under the title.
   if (sortedTickers.length === 0 && emptyActions) {
-    return <PaneStatusBody empty emptyTitle={emptyTitle} actions={emptyActions} width={width} height={height} />;
+    return <PaneStatusBody empty emptyTitle={emptyTitle} actions={emptyActions} example={emptyExample} width={width} height={height} />;
   }
 
   return (

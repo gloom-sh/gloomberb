@@ -6,7 +6,8 @@ import {
 } from "../../../layout/pane-manager";
 import { paneMoveBackTarget, paneNewLayoutBlock } from "../../../layout/pane-layout-move";
 import { resolveTickerForPane } from "../../../state/app/context";
-import { findPaneInstance } from "../../../types/config";
+import { findPaneInstance, type LayoutConfig } from "../../../types/config";
+import { closedPaneNotice } from "../../layout/pane/closed-notice";
 import { tf } from "../../../i18n";
 import type { ResultItem } from "../list/model";
 import { WINDOW_MODE_COMMAND_OPTIONS } from "./window-mode";
@@ -58,6 +59,10 @@ export function buildFocusedPaneLayoutItems({
       action: () => {},
     }];
   }
+  const closeFocused = (layout: LayoutConfig) => {
+    persistLayoutChange(removePane(layout, focusedPane.instanceId));
+    pluginRegistry.notify(closedPaneNotice(focusedPane.title || focusedPaneDef.name || focusedPane.instanceId, () => persistLayoutChange(layout)));
+  };
 
   const dockedPaneIds = getDockedPaneIds(currentLayout);
   const focusedFloating = currentLayout.floating.find((entry) => entry.instanceId === focusedPane.instanceId);
@@ -204,12 +209,12 @@ export function buildFocusedPaneLayoutItems({
             cancelLabel: "Back",
             tone: "danger",
             onConfirm: () => {
-              persistLayoutChange(removePane(getState().config.layout, focusedPane.instanceId));
+              closeFocused(getState().config.layout);
             },
           });
         }
         : () => {
-          persistLayoutChange(removePane(currentLayout, focusedPane.instanceId));
+          closeFocused(currentLayout);
           closeAll({ revertThemePreview: false });
         },
     },

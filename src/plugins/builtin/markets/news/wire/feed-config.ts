@@ -383,13 +383,3 @@ export async function setNewsFeedEnabled(
   });
   return { id: feedId, kind: "user", enabled };
 }
-
-export async function toggleNewsFeedEnabled(
-  configState: PluginConfigState,
-  feedId: string,
-): Promise<{ id: string; kind: "user" | "default"; enabled: boolean }> {
-  const settings = requireReadableSettings(configState);
-  const current = listManagedNewsFeeds(settings).find((entry) => entry.id === feedId);
-  if (!current) throw new Error(MISSING_FEED);
-  return setNewsFeedEnabled(configState, feedId, !current.enabled);
-}

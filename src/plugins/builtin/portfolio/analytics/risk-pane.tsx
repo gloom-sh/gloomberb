@@ -63,6 +63,7 @@ import {
   HOLDINGS_SUMMARY_ROW_IDS,
   isShockRow,
   NO_HOLDINGS_HINT,
+  RISK_EXAMPLE,
   portfolioRiskRequests,
   portfolioRiskTickers,
   riskCoverageParts,
@@ -94,6 +95,7 @@ import { getTableWidth } from "../../../../components/ui/table-layout";
 import { apiClient } from "../../../../api-client";
 import { portfolioSectorReport } from "./risk-sectors";
 import type { HeadlessPaneRow } from "../../../../types/headless";
+import { TableExample } from "../../../../components/ui/table-example";
 
 const titles = {
   risk: "Risk",
@@ -1078,6 +1080,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
               emptyTitle={basketBody.title}
               emptyMessage={basketBody.message || undefined}
               actions={basketBody.noHoldings ? <Button label="Open Portfolio" compact onPress={() => showPane("portfolio-list")} /> : undefined}
+              example={basketBody.noHoldings ? <TableExample {...RISK_EXAMPLE} /> : undefined}
             />
           ) : evidenceLoading ? (
             <PaneStatusBody loading loadingLabel="Loading account history" />

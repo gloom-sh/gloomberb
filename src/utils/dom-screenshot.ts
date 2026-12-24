@@ -325,10 +325,12 @@ function applyClip(
 }
 
 function fontFor(style: CSSStyleDeclaration): string {
+  // Empty where a longhand has no place in the shorthand (the app turns ligatures off), and a canvas ignores a
+  // font it cannot parse.
   if (style.font) return style.font;
   return [
     style.fontStyle || "normal",
-    style.fontVariant || "normal",
+    style.fontVariantCaps === "small-caps" ? "small-caps" : "normal",
     style.fontWeight || "400",
     `${style.fontSize || "14px"}/${style.lineHeight || "normal"}`,
     style.fontFamily || "monospace",

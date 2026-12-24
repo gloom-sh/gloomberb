@@ -55,6 +55,9 @@ import { isPermanentClientError } from "../../../../api-client/errors";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { callLengthMayBeBlank, callPeriod, callPeriodMayBeBlank, callTitle, eventLabelOf, formatCallDate, formatDuration, formatSentiment, noCallsText, searchingCallsTitle } from "./format";
 import { CALLS_LOCK } from "./lock-note";
+
+/** What the transcripts hold, said on the wall with and without an account. */
+const CALLS_SUMMARY = "Full transcripts of each earnings call with speaker attribution, analyst Q&A, and extracted guidance, risks and tone.";
 import { findCallForQuarter, findInLines, MIN_FIND_LENGTH, originalIsMachineTranscript, translatedFrom, turnParagraphs } from "./model";
 import { READER_TABS, TranscriptView, type ReaderTab, type TranscriptPlayback } from "./transcript-view";
 import { PLAYBACK_RATES, SEEK_STEP_SECONDS, useCallPlayback } from "./use-call-playback";
@@ -101,7 +104,7 @@ function callListColumns(width: number, showTicker: boolean): CallColumn[] {
 function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: number): DataTableCell {
   switch (column.id) {
     case "ticker":
-      return { text: call.ticker };
+      return { text: call.ticker, listing: call.ticker };
     case "company":
       return { text: call.companyName ?? call.ticker, color: colors.textDim };
     case "date":
@@ -709,7 +712,6 @@ function CallsListView({
       setProducing(false);
     };
     // The call's identity is what matters; list refreshes must not restart this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailOpen, selectedCallId, selectedUpcoming, ticker, shelfTicker, access.emailVerified, access.hasProAccess]);
 
   const scrollTranscriptBy = useCallback((delta: number) => {
@@ -984,7 +986,7 @@ function CallsListView({
       <SignInWall
         placement={detailOpen ? "calls-transcript-signin" : "calls-signin"}
         width={width} height={height} symbol={listing.symbol} exchange={listing.exchange}
-        action="browse earnings call transcripts"
+        action="browse earnings call transcripts" message={CALLS_SUMMARY}
         needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
@@ -996,7 +998,7 @@ function CallsListView({
         placement="calls-wall" lock={CALLS_LOCK}
         width={width} height={height} symbol={symbol} exchange={exchange}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
-        message="Full transcripts of each earnings call with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."
+        message={CALLS_SUMMARY}
       />
     );
   }

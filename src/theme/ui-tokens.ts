@@ -1,4 +1,4 @@
-import { blendForContrast, blendHex, contrastRatio, higherContrast } from "./color-utils";
+import { blendForContrast, blendHex, contrastRatio, higherContrast, relativeLuminance } from "./color-utils";
 import { SUBTLE_TEXT_MIN, type Theme } from "./themes";
 
 type Palette = Readonly<Omit<Theme, "name" | "description">>;
@@ -155,7 +155,10 @@ const PALETTE_VARIABLES: Array<[PaletteColour, string]> = [
 export function themeCssVariables(palette: Palette): Array<[string, string]> {
   return [
     ...PALETTE_VARIABLES.map(([key, name]): [string, string] => [name, palette[key]]),
+    ["--gloom-color-scheme", relativeLuminance(palette.bg) > relativeLuminance(palette.text) ? "light" : "dark"],
     ["--gloom-hover-bg", hoverColour(palette)],
+    ["--gloom-selected-quiet", inactiveSelectionColour(palette)],
+    ["--gloom-selected-quiet-text", inactiveSelectionTextColour(palette.text, palette)],
     ...roleColours(palette),
   ];
 }

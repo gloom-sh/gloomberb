@@ -6,6 +6,7 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../ui";
 import { clipToDisplayWidth, displayWidth, padTo } from "../../utils/format";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { SplitBar, type SplitBarPart } from "./split-bar";
+import { formatDaysInText } from "../../utils/day-format";
 
 export type StatTone = "neutral" | "positive" | "negative" | "warning" | "accent" | "muted";
 
@@ -468,6 +469,13 @@ export function statCellLine(
   return { ...cellLabel(t(item.label), labelWidth, labels, nativePaneChrome), labelWidth, labelYields, value, bar, detail: shown ? oneLineDetail(shown, room) : "" };
 }
 
+/** An ISO day in a figure's words is written day first, as every date in a pane. */
+function writtenDays(item: StatItem): StatItem {
+  const value = formatDaysInText(item.value);
+  const detail = item.detail && formatDaysInText(item.detail);
+  return value === item.value && detail === item.detail ? item : { ...item, value, detail };
+}
+
 /**
  * The figures that summarise a pane (a spread, a percentile, a range) as one
  * aligned sheet under the query bar: label, value and muted context per cell.
@@ -475,9 +483,10 @@ export function statCellLine(
  * hairline-split cells, so the top of the pane reads as one piece of chrome;
  * the terminal draws aligned text columns.
  */
-export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatGridProps) {
+export function StatGrid({ items: given, width, columns: columnsProp, maxLines }: StatGridProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  const items = given.map(writtenDays);
   if (items.length === 0) return null;
   const columns = Math.max(1, columnsProp ?? statGridColumns(items, width));
   const { rows, wrapped: wrapping, lines: lineCount } = planStatGrid(items, width, columns, maxLines, !!nativePaneChrome);

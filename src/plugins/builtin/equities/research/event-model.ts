@@ -31,7 +31,10 @@ import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { declaredDividendCash, declaredDividends, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { fiscalPeriodText, fiscalQuarterInYear, fiscalQuarterText, fiscalYearText } from "../earnings/fiscal-quarter";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
+import { getLanguage } from "../../../../i18n";
 import { isReasonCode, readableStatus } from "../../../../utils/reason-codes";
+import { formatCompactMoney, withCurrencySign } from "../../../../market-data/market/format";
+import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { fundamentalsEpsCurrency, SERVED_TRAILING_EPS } from "../../../../utils/fundamentals";
 import { isNotMeaningful, NOT_MEANINGFUL, NOT_MEANINGFUL_TEXT, NOT_MEANINGFUL_TONE, type Rate } from "../../../../utils/growth";
 import {
@@ -109,6 +112,7 @@ export interface EventRow extends FilingEpsDetails {
   annualRevenue?: number;
   /** A dividend row's: declared and not yet paid, kept apart from the paid history. */
   declared?: true;
+  shortEstimate?: string;
   scheduled?: true;
   recordDate?: string;
   /** A dividend row's: a one-off beside the regular payments (the issuer's own forms say so of a paid one). */
@@ -589,6 +593,7 @@ export function buildEventRows(
       // A one-off beside the regular payments says so: "Declared special, payable 2026-11-25".
       detail: `Declared${dividend.special ? " special" : ""}${cash.estimate ? `, ${cash.estimate}` : ""}${dividend.payDate ? `, payable ${dividend.payDate}` : ""}`,
       declared: true,
+      ...(cash.shortEstimate ? { shortEstimate: cash.shortEstimate } : {}),
       ...(dividend.special ? { special: true as const } : {}),
       ...(dividend.payDate ? { payDate: dividend.payDate } : {}),
       value: cash.amount,
@@ -755,6 +760,8 @@ export interface NextUpOptions {
   fund: boolean;
   /** The ex-date the listing's figures state (fundamentals' exDividendDate), which can be the next one before its amount is declared. */
   statedExDate?: string;
+  /** How an amount names its currency: a report by its code, a pane by its sign (`eventMoney`). */
+  money?: typeof formatEventMetric;
   /** The company's next dated catalyst (a regulatory decision, a court date), when one is on record. */
   catalyst?: NextCatalyst | null;
 }
@@ -773,7 +780,7 @@ function yearOnYear(estimate: AnalystEstimateRecord | undefined): string | null 
  * next catalyst. A fund has its ex-dates only.
  */
 export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): EventSummaryFigure[] {
-  const { today } = options;
+  const { today, money = formatEventMetric } = options;
   const figures: EventSummaryFigure[] = [];
   const date = (day: string) => formatFilingDate(day, day);
   if (!options.fund) {
@@ -792,13 +799,13 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
       : { amount: quarter?.qEps, currency: quarter?.epsCurrency, analysts: quarterEps?.analysts, growth: yearOnYear(quarterEps) };
     if (amount != null) {
       const basis = (report?.epsEstimate != null ? report.epsEstimateBasis : quarter?.epsEstimateBasis) ?? "unknown";
-      figures.push({ id: "eps-estimate", label: "EPS est", value: formatEventMetric(amount, currency, "eps"),
+      figures.push({ id: "eps-estimate", label: "EPS est", value: money(amount, currency, "eps"),
         ...detailForms([basis, analysts ? `${analysts} ${analysts === 1 ? "analyst" : "analysts"}` : null, growth], [basis]) });
     }
     if (quarter?.qRevenue != null) {
       const analysts = quarter.estimateInputs?.revenue?.analysts;
       const growth = yearOnYear(quarter.estimateInputs?.revenue);
-      figures.push({ id: "revenue-estimate", label: "Revenue est", value: formatEventMetric(quarter.qRevenue, quarter.revenueCurrency, "revenue"),
+      figures.push({ id: "revenue-estimate", label: "Revenue est", value: money(quarter.qRevenue, quarter.revenueCurrency, "revenue"),
         ...detailForms([analysts ? `${analysts} ${analysts === 1 ? "analyst" : "analysts"}` : null, growth], [growth]) });
     }
   }
@@ -813,7 +820,11 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
     if (scheduled.payDate) figures.push({ id: "next-pay", label: "Next pay", value: date(scheduled.payDate), detail: SCHEDULED_DIVIDEND });
   } else if (declared) {
     figures.push({ id: "next-ex", label: "Next ex", value: date(declared.date),
-      ...detailForms([declared.value, declared.special ? "special" : null, daysAhead(today, declared.date)], [declared.value, daysAhead(today, declared.date)], [declared.value]) });
+      ...detailForms(
+        [declared.value, declared.shortEstimate ?? null, declared.special ? "special" : null, daysAhead(today, declared.date)],
+        [declared.value, declared.shortEstimate ?? null, daysAhead(today, declared.date)],
+        [declared.value],
+      ) });
   } else if (stated && stated >= today && (!latestPaid || stated > latestPaid.date)) {
     figures.push({ id: "next-ex", label: "Next ex", value: date(stated),
       ...detailForms([daysAhead(today, stated), latestPaid ? `last paid ${paidValue(latestPaid)}` : null], [daysAhead(today, stated)]) });
@@ -860,18 +871,19 @@ const CORPORATE_ACTIONS: ReadonlySet<EventStatus> = new Set(["Dividend", "Split"
  * `ticker` prints (the TTM row's), named so. No ex-dates or catalysts, which
  * are EVT's. A fund has none of it.
  */
-export function buildEarningsHeader(rows: readonly EventRow[], options: { today: string; fund: boolean }): EventSummaryFigure[] {
+export function buildEarningsHeader(rows: readonly EventRow[], options: { today: string; fund: boolean; money?: typeof formatEventMetric }): EventSummaryFigure[] {
   if (options.fund) return [];
-  const figures = buildNextUp(rows.filter((row) => !CORPORATE_ACTIONS.has(row.status)), { today: options.today, fund: false });
+  const money = options.money ?? formatEventMetric;
+  const figures = buildNextUp(rows.filter((row) => !CORPORATE_ACTIONS.has(row.status)), { today: options.today, fund: false, money });
   const ttm = rows.find((row) => row.status === "TTM");
   if (!ttm) return figures;
   const through = ttm.date ? `4 qtrs to ${formatFilingDate(ttm.date, ttm.date)}` : "4 qtrs";
   if (ttm.annualEps != null) {
-    figures.push({ id: "ttm-eps", label: "EPS TTM", value: formatEventMetric(ttm.annualEps, ttm.epsCurrency, "eps"),
+    figures.push({ id: "ttm-eps", label: "EPS TTM", value: money(ttm.annualEps, ttm.epsCurrency, "eps"),
       ...detailForms([ttm.detail, through], [ttm.detail]) });
   }
   if (ttm.annualRevenue != null) {
-    figures.push({ id: "ttm-revenue", label: "Revenue TTM", value: formatEventMetric(ttm.annualRevenue, ttm.revenueCurrency, "revenue"), detail: through });
+    figures.push({ id: "ttm-revenue", label: "Revenue TTM", value: money(ttm.annualRevenue, ttm.revenueCurrency, "revenue"), detail: through });
   }
   return figures;
 }
@@ -957,8 +969,17 @@ function hasAnalystEstimates(data: AnalystResearchData): boolean {
 }
 
 
+/** The same figure as a pane writes money, its currency's sign first: `$2.87`, `$130.27B`. */
+export function eventMoney(value: number | undefined, currency: string | undefined, kind: "eps" | "revenue"): string {
+  if (!currency || resolveCurrencyUnit(currency).divisor !== 1) return formatEventMetric(value, currency, kind);
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  if (kind === "revenue") return formatCompactMoney(value, currency, { locale: getLanguage() });
+  return withCurrencySign(value, currency, formatNumber(Math.abs(value), 2));
+}
+
+/** An estimate or a result with its currency's code after it, as reports and exports write one. */
 export function formatEventMetric(value: number | undefined, currency: string | undefined, kind: "eps" | "revenue"): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const formatted = kind === "eps" ? formatNumber(value, 2) : formatCompact(value);
+  const formatted = kind === "eps" ? formatNumber(value, 2) : formatCompact(value, { locale: getLanguage() });
   return currency ? `${formatted} ${currency}` : formatted;
 }

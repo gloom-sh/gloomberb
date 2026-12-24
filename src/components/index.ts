@@ -112,7 +112,7 @@ export type { PaneTabs, PaneTabsOptions } from "./layout/pane/pane-tabs";
 // The common footer shapes on top of `usePaneFooter`: a status segment that
 // changes with loading/error state, and one that also carries a link.
 export { useCompanyDataFooter, usePaneStatusFooter, usePaneStatusLinkFooter } from "./layout/pane/status-footer";
-export { timestampFooterSegment } from "./layout/pane/footer/freshness";
+export { observationFooterSegment, timestampFooterSegment } from "./layout/pane/footer/freshness";
 export { useSavedCopyFooter } from "./layout/pane/footer/registration";
 export { usePaneNoticeFooter, type UsePaneNoticeFooterOptions } from "./use-pane-notice-footer";
 export { handleRefreshKey, loadingErrorFooterInfo, usePaneRefreshKey } from "./data-table/table-pane";
@@ -123,7 +123,7 @@ export { cardSurfaceStyle } from "./ui/card";
 export { statGridWithin } from "./ui/stat-grid";
 export { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns, unfittedTableColumns } from "./ui/table-layout";
 export type { PaneFooterPressEvent, PaneFooterSegment, PaneHint } from "./layout/pane/footer";
-// Data a source delivers late: the footer's yellow clock, its detail on hover.
+// Data a source delivers late: the pane's yellow clock, its detail on hover.
 export { DELAYED_SEGMENT, delayedFooterSegment, splitDelayedStatus } from "./layout/pane/footer";
 export {
   getPaneSidebarWidth,

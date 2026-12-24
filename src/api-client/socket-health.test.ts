@@ -5,7 +5,9 @@ import {
   type ConnectionHealthStatus,
 } from "../core/connection-health";
 import { CloudApiSocket, SOCKET_CONNECT_TIMEOUT_MS, SOCKET_FIRST_RECONNECT_MAX_MS, SOCKET_PING_ANSWER_MS, SOCKET_QUIET_PING_MS } from "./socket";
+import { QUOTE_SUBSCRIPTION_FLUSH_MS } from "./socket-quotes";
 import { followDataServiceHealth, QUOTE_STREAM_DOWN_GRACE_MS } from "../market-data/connection-follow";
+import { applyCloudSwitch, GLOOM_CLOUD_PLUGIN_ID } from "./cloud-switch";
 import { createTestSocketDeps, TestWebSocket } from "../test-support/cloud-api";
 
 const originalWebSocket = globalThis.WebSocket;
@@ -158,6 +160,80 @@ describe("CloudApiSocket connection health", () => {
       socket.dispose();
     }
   });
+});
+
+describe("CloudApiSocket queued quote subscriptions", () => {
+  const apple = { symbol: "AAPL", exchange: "NASDAQ" };
+  const microsoft = { symbol: "MSFT", exchange: "NASDAQ" };
+
+  function queueSecondSubscription() {
+    jest.useFakeTimers();
+    const sockets = installStrictWebSocket();
+    const socket = new CloudApiSocket(createTestSocketDeps(), healthWithSocketSource());
+    socket.subscribeQuotes([apple], () => {});
+    const first = sockets[0]!;
+    first.open();
+    socket.subscribeQuotes([microsoft], () => {});
+    return { socket, sockets, first };
+  }
+
+  test("an open socket sends a queued subscription and a ping without the WebSocket global", () => {
+    const { socket, first } = queueSecondSubscription();
+    try {
+      expect(first.sent).toEqual([{ type: "market.subscribe", symbols: [apple] }]);
+      expect(Reflect.deleteProperty(globalThis, "WebSocket")).toBe(true);
+      jest.advanceTimersByTime(QUOTE_SUBSCRIPTION_FLUSH_MS);
+      expect(first.sent.at(-1)).toEqual({ type: "market.subscribe", symbols: [microsoft] });
+
+      jest.advanceTimersByTime(SOCKET_QUIET_PING_MS);
+      expect(first.sent.at(-1)).toEqual({ type: "ping" });
+    } finally {
+      socket.dispose();
+    }
+  });
+
+  test("a flush after close is safe without the WebSocket global and reconnect replays both subscriptions", () => {
+    const { socket, sockets, first } = queueSecondSubscription();
+    try {
+      first.closeWith({ code: 1006, reason: "" });
+      const testWebSocket = globalThis.WebSocket;
+      expect(Reflect.deleteProperty(globalThis, "WebSocket")).toBe(true);
+      jest.advanceTimersByTime(QUOTE_SUBSCRIPTION_FLUSH_MS);
+      expect(first.sent).toEqual([{ type: "market.subscribe", symbols: [apple] }]);
+
+      globalThis.WebSocket = testWebSocket;
+      jest.advanceTimersByTime(SOCKET_FIRST_RECONNECT_MAX_MS);
+      const next = sockets[1]!;
+      next.open();
+      expect(next.sent).toEqual([{ type: "market.subscribe", symbols: [apple, microsoft] }]);
+    } finally {
+      socket.dispose();
+    }
+  });
+});
+
+test("turning the Gloom Cloud plugin off closes the connection and keeps it closed; turning it on brings it back", () => {
+  jest.useFakeTimers();
+  const sockets = installStrictWebSocket();
+  const socket = new CloudApiSocket(createTestSocketDeps(), healthWithSocketSource());
+  try {
+    socket.subscribeQuotes([{ symbol: "AAPL" }], () => {});
+    sockets[0]!.open();
+    applyCloudSwitch({ disabledPlugins: [GLOOM_CLOUD_PLUGIN_ID] });
+    socket.syncAuthState();
+    expect(sockets[0]!.closeCalls).toBe(1);
+
+    socket.subscribeQuotes([{ symbol: "MSFT" }], () => {});
+    socket.subscribeScanner("flow", () => {});
+    jest.advanceTimersByTime(10 * 60_000);
+    expect(sockets).toHaveLength(1);
+
+    applyCloudSwitch({ disabledPlugins: [] });
+    socket.syncAuthState();
+    expect(sockets).toHaveLength(2);
+  } finally {
+    socket.dispose();
+  }
 });
 
 // A half-open link (a laptop that slept, a network that changed) left prices

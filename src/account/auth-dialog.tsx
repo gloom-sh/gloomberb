@@ -16,7 +16,12 @@ import { planPitch } from "./upgrade-pitch";
 import { AuthForm, authFormTitle } from "./auth-form";
 import type { AccountMode } from "./auth-model";
 import { CloudVerificationPanel } from "./verification-panel";
+import { ProviderSignIn, offersProviderSignIn, takeLogInDue } from "./provider-sign-in";
 import { markHeardFromDue } from "./heard-from";
+import { promptDeviceSignIn } from "./device-signin-dialog";
+import { getCurrentPluginTarget } from "../plugins/current-target";
+import { countAccountFormOpening } from "../telemetry/usage-counts";
+import { logFailure } from "../utils/log-failure";
 
 interface PlanPreview {
   plan: PaidCloudPlan;
@@ -37,12 +42,15 @@ function AuthDialog({
   onModeChange,
   onSubmit,
   onRefused,
+  onBrowserSignIn,
 }: PromptContext<AuthUser | undefined> & {
   initialMode: AccountMode;
   reason?: string;
   offer?: PlanPreview;
   /** Opens on the confirmation step for this signed-in account, with a fresh link on its way. */
   confirm?: AuthUser;
+  /** Opens the sign-in that goes through the browser, where the app has one. */
+  onBrowserSignIn?: () => Promise<AuthUser | undefined>;
   onCleanChange: (clean: boolean) => void;
   /** The account the form signed in or up, before its email is confirmed too. */
   onAccount: (user: AuthUser) => void;
@@ -73,7 +81,12 @@ function AuthDialog({
 
   // The close button always closes it, so a mouse is never trapped in it.
   if (verifyingUser) return <DialogFrame title={`Confirm ${verifyingUser.email}`} onClose={dismiss}>
-    <CloudVerificationPanel onVerified={resolve} onContinueFree={() => offer ? dismiss() : resolve(verifyingUser)} sendOnOpen={!!confirm} />
+    <CloudVerificationPanel
+      accountId={verifyingUser.id}
+      onVerified={resolve}
+      onContinueFree={() => offer || apiClient.getCurrentUser()?.id !== verifyingUser.id ? dismiss() : resolve(verifyingUser)}
+      sendOnOpen={!!confirm}
+    />
   </DialogFrame>;
 
   const plan = offer?.plan === "plus" && pricing && !pricing.plus ? "pro" : offer?.plan;
@@ -112,6 +125,11 @@ function AuthDialog({
       )}
       <AuthForm
         reviewingPlan={plan}
+        header={offersProviderSignIn(plan) ? <ProviderSignIn mode={mode} /> : undefined}
+        onBrowserSignIn={onBrowserSignIn && (async () => {
+          const user = await onBrowserSignIn();
+          if (user) resolve(user);
+        })}
         initialMode={initialMode}
         onModeChange={(nextMode) => { setMode(nextMode); onModeChange(nextMode); }}
         onSubmit={onSubmit}
@@ -134,9 +152,8 @@ export interface AuthDialogRequest {
   /** What asked for it, under the title: the delayed mark says what is delayed and by how much. */
   reason?: string;
   offer?: PlanPreview;
-  onSignedIn?: (user: AuthUser) => void;
-  /** The sign-in goes on to a checkout: nothing else is asked before it. */
-  checkout?: boolean;
+  /** Return any follow-up work that should finish before the optional signup question. */
+  onSignedIn?: (user: AuthUser) => void | Promise<void>;
   /** Set by `requestEmailConfirmation`: the dialog opens on this account's confirmation step. */
   confirm?: AuthUser;
 }
@@ -169,6 +186,14 @@ export function isAuthDialogOpen(): boolean {
   return openAuthDialogs > 0;
 }
 
+/**
+ * Whether the form offers the sign-in that goes through the browser (a link or a QR code, approved on a
+ * page that also takes Google and GitHub). The browser app has those two buttons on the form itself.
+ */
+export function offersBrowserSignIn(target = getCurrentPluginTarget()): boolean {
+  return target !== "web";
+}
+
 export function AuthDialogHost() {
   const dialog = useDialog();
   const openRef = useRef(false);
@@ -183,7 +208,11 @@ export function AuthDialogHost() {
       let mode = initialMode;
       let opened = false;
       let submitted = false;
+      let signedIn = false;
       const record = request.confirm ? undefined : createAuthDialogActivity(request.placement);
+      // The confirmation step alone is no opening of the form.
+      const countStep = request.confirm ? undefined : countAccountFormOpening();
+      countStep?.(initialMode);
       const onOpen = () => {
         if (opened) return;
         opened = true;
@@ -201,11 +230,17 @@ export function AuthDialogHost() {
               reason={request.reason}
               offer={request.offer}
               confirm={request.confirm}
+              // Over the form, as the same request: cancelled, the form is still there.
+              onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => promptDeviceSignIn(dialog, countStep)}
               onCleanChange={setClean}
               onOpen={onOpen}
-              onModeChange={(nextMode) => { mode = nextMode; }}
+              onModeChange={(nextMode) => {
+                mode = nextMode;
+                countStep?.(nextMode);
+              }}
               onSubmit={(attemptedMode) => {
                 submitted = true;
+                if (attemptedMode === "signup") countStep?.("submit");
                 record?.("auth_dialog_submitted", attemptedMode);
               }}
               onRefused={(attemptedMode, error) => record?.("auth_dialog_refused", attemptedMode, error)}
@@ -216,19 +251,29 @@ export function AuthDialogHost() {
           ),
         })
         .then((user) => {
-          if (user) request.onSignedIn?.(user);
-          // Where it heard about Gloom, once the dialog and what follows it have closed.
-          // An account that only came back to confirm its email was asked when it signed up.
-          const signedIn = user ?? account;
-          if (signedIn && !request.checkout && !request.confirm) markHeardFromDue(signedIn.id);
+          signedIn = !!user;
+          return user;
         })
         .finally(() => {
           openRef.current = false;
           openAuthDialogs -= 1;
-          if (opened && !submitted) record?.("auth_dialog_closed_without_submit", mode);
-        });
+          if (opened && !submitted && !signedIn) record?.("auth_dialog_closed_without_submit", mode);
+        })
+        .then(async (user) => {
+          try {
+            if (user) await request.onSignedIn?.(user);
+          } finally {
+            // The follow-up can open a plan picker or start a browser handoff.
+            // The question host also waits for any remaining dialog to close.
+            const entered = user ?? account;
+            if (entered && apiClient.getCurrentUser()?.id === entered.id) markHeardFromDue(entered.id);
+          }
+        })
+        .catch(logFailure("auth-dialog", "Account dialog failed"));
     };
     authDialogListeners.add(listener);
+    // Back from Google or GitHub with nobody signed in: the form the press was made in, on Log in.
+    if (takeLogInDue() && !apiClient.isSignedIn()) listener({ mode: "login", placement: "provider-return" });
     return () => {
       authDialogListeners.delete(listener);
     };

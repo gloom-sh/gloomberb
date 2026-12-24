@@ -8,8 +8,10 @@ export interface ChatStatusPreviewItem {
   channelId: string;
   messageId: string;
   senderName: string;
-  /** It came in a DM or group chat; otherwise it mentions or replies to you. */
+  /** It came in a DM or group chat you have not muted; otherwise it mentions or replies to you. */
   direct: boolean;
+  /** It mentions or replies to you, wherever it came. */
+  mentionsYou: boolean;
   /** The message on one line. */
   text: string;
   /** When it was sent, in ms. */

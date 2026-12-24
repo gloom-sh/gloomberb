@@ -34,6 +34,7 @@ import type { PluginModule } from "../../plugin-module";
 import { fxRateObservations } from "../../shared/fx-rate-freshness";
 import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { useAutoRefresh, useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { fxBoardMoveDay, fxLegMoveReference, fxLegQuoteKey, fxLegReferenceRate, fxLegSavedAt, fxLegTargets, fxLegs, fxLegsBehind, liveFxLegEntry } from "./live-legs";
@@ -357,6 +358,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
 
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
 
   usePaneFooter(FX_MATRIX_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
@@ -376,7 +378,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const control = controlledSpotRate(currencies);
     if (control) info.push({ id: "rate-kind", parts: [{ text: `${control.currency}: ${control.kind}`, tone: "muted" }] });
     return { info };
-  }, [amountError, currencies, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
+  }, [amountError, currencies, language, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
 
   const queryBar = (
     <QueryBar

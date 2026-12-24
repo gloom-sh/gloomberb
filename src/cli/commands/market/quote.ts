@@ -371,7 +371,7 @@ function rowChangeBasis(result: Pick<QuoteCliRecord, "quote" | "futuresContract"
 
 function basisLabel(result: Pick<QuoteCliRecord, "quote" | "futuresContract" | "twseExDividendDate">, now: number): string {
   const basis = rowChangeBasis(result);
-  return basis ? changeBasisLabel(basis, now) : "";
+  return basis ? changeBasisLabel(basis, now, "en") : "";
 }
 
 /**
@@ -379,7 +379,7 @@ function basisLabel(result: Pick<QuoteCliRecord, "quote" | "futuresContract" | "
  * the close its move is from ("HKEX closed Mon 19 Oct, holiday"), once each.
  */
 function changeBasisNotes(results: QuoteCliRecord[], now = Date.now()): string[] {
-  return [...new Set(results.flatMap((result) => changeBasisNote(rowChangeBasis(result), now) ?? []))];
+  return [...new Set(results.flatMap((result) => changeBasisNote(rowChangeBasis(result), now, "en") ?? []))];
 }
 
 /** How long `quote --json` waits for the share counts its market caps are put on; a row without one keeps its source's cap. */
@@ -437,7 +437,7 @@ async function compareExDividendDate(quote: Quote | null, provider: MarketContex
   const actions = await settleWithin(provider.getCorporateActions(quote.symbol, "TWSE"), 600);
   if (!actions || canonicalExchange(actions.exchange) !== "TWSE" ||
     sameListingKey(actions.symbol, actions.exchange) !== sameListingKey(quote.symbol, "TWSE")) return undefined;
-  return [...actions.dividends, ...actions.declaredDividends ?? []].some(row => row.exDate === date && row.amount > 0) ? date : undefined;
+  return [...actions.dividends, ...actions.declaredDividends ?? []].some(row => row.exDate === date && typeof row.amount === "number" && row.amount > 0) ? date : undefined;
 }
 
 /** An explicit missing comparison wins over any leftover numeric move in a CLI quote. */
@@ -554,7 +554,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       error: result.error ?? "",
       // Last, so a row read by position keeps every field where it was.
       changeBasis: predates ? "" : basisLabel(result, now),
-      changeBasisNote: changeBasisNote(rowChangeBasis(result), now) ?? "",
+      changeBasisNote: changeBasisNote(rowChangeBasis(result), now, "en") ?? "",
       // When the extended print was observed, which Updated (Last's time) is not beside a close.
       extendedUpdatedAt: extendedAt != null ? new Date(extendedAt).toISOString() : "",
       // A price nothing traded at names the venue session it is the nominal close of; the quote keeps its last trade.
@@ -563,7 +563,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       ...quote?.dailyClose ? { nominalLabel: dailyCloseSessionLabel(quote) ?? undefined } : {},
       // Last as a completed session's close: Updated names the close's day (Fri 4 Dec close), whether or not an
       // extended print sits beside it, so closed US names share one Updated basis. JSON keeps updatedAt as it was.
-      ...closeDate ? { nominalLabel: closeDayLabel(closeDate, now) } : {},
+      ...closeDate ? { nominalLabel: closeDayLabel(closeDate, now, "en") } : {},
       ...closeBesidePrint ? { extendedAt: formatDatedReaderClock(Math.min(closeBesidePrint.printedAt, now)) } : {},
     };
   });

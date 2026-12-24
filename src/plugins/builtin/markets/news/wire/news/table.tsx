@@ -5,12 +5,16 @@ import { MISSING_VALUE } from "../../../../../../utils/format";
 import { useCallback, useEffect, useMemo, type ReactNode, type RefObject } from "react";
 import type { ScrollBoxRenderable } from "../../../../../../ui";
 import {
+  buildSectionedRows,
   DataTableStackView,
+  EMPTY_TABLE_CELL,
+  isSectionedItemRow,
   TickerBadgeList,
   sortStackItems,
   usePaneFooter,
   type DataTableCell,
   type DataTableColumn,
+  type SectionedRow,
   type StackSortPreference,
 } from "../../../../../../components";
 import { getTableWidth, tableColumnWidth } from "../../../../../../components/ui/table-layout";
@@ -20,13 +24,23 @@ import { collectNewsDisplayTickers } from "../../../../../../news/ticker-symbols
 import { useLoadNewsStory } from "../../../../../../news/hooks";
 import { logFailure } from "../../../../../../utils/log-failure";
 import { nextHeaderSort } from "../../../../../../utils/sort-values";
+import { formatWeekdayDay } from "../../../../../../utils/datetime-format";
 import { hasClockText, readerClockZone, zoneColumnLabelBounded, type ColumnZoneLabel } from "../../../../../../utils/utc-time";
 import { maxTimeZoneLabelLength, timeZoneLabel } from "../../../../../../utils/zoned-date-time";
 import { formatNewsCategoryForColumn } from "../categories";
 import { useOpenTickerChoice } from "../../../../shared/ticker-choice";
 import { usePinnedList } from "../../../../../../components/use-pinned-moment";
 import { useReaderClockZone } from "../../../../../../components/use-reader-clock-zone";
-import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell } from "./row";
+import {
+  MIN_HEADLINE_WIDTH,
+  NEWS_CLOCK_WIDTH,
+  NEWS_SOURCE_WIDTH,
+  NEWS_TIME_WIDTH,
+  newsClockCell,
+  newsHeadlineCell,
+  newsSourceCell,
+  newsTimeCell,
+} from "./row";
 
 export type NewsColumnId =
   | "rank"
@@ -80,7 +94,10 @@ interface NewsArticleStackBaseProps {
   onBodyScrollActivity?: () => void;
 }
 
+type NewsRow = SectionedRow<MarketNewsItem>;
+
 const articleId = (article: MarketNewsItem) => article.id;
+const rowKey = (row: NewsRow) => row.key;
 const articleMoment = (article: MarketNewsItem) => article.publishedAt.getTime();
 
 function compareText(a: string, b: string): number {
@@ -125,6 +142,30 @@ function sortNewsArticles(
     (a, b) => b.publishedAt.getTime() - a.publishedAt.getTime(),
   );
 }
+
+/** Day headers sit only over a list in time order, either way round: in any other the days are mixed. */
+function newsListedByDay(groupByDay: boolean, preference: NewsSortPreference): boolean {
+  return groupByDay && preference.columnId === "time";
+}
+
+/**
+ * The stories in their order, each of the reader's days under its header when listed by day. The header
+ * has no count: older stories load as the list scrolls, so a day's would be of what has loaded.
+ */
+export function newsTableRows(articles: MarketNewsItem[], preference: NewsSortPreference, groupByDay = false): NewsRow[] {
+  const sorted = sortNewsArticles(articles, preference);
+  if (!newsListedByDay(groupByDay, preference)) return sorted.map((item) => ({ kind: "item", key: item.id, item }));
+  const days = new Map<string, MarketNewsItem[]>();
+  for (const article of sorted) {
+    const label = formatWeekdayDay(article.publishedAt, { year: true });
+    const day = days.get(label);
+    if (day) day.push(article);
+    else days.set(label, [article]);
+  }
+  return buildSectionedRows([...days].map(([label, items]) => ({ label, items })), articleId);
+}
+
+const renderDayHeader = (row: NewsRow) => (row.kind === "section" ? { text: row.label } : null);
 
 const FIXED_COLUMN_WIDTHS: Record<Exclude<NewsColumnId, "title">, number> = {
   rank: 4,
@@ -189,16 +230,17 @@ export function buildNewsColumns(
   requestedIds: NewsColumnId[],
   timeZone: string = readerClockZone(),
   articles: readonly MarketNewsItem[] = [],
-  now?: number,
+  { now, byDay = false }: { now?: number; byDay?: boolean } = {},
 ): NewsTableColumn[] {
-  const widths = { ...FIXED_COLUMN_WIDTHS };
-  let columnIds = requestedIds;
+  const widths = { ...FIXED_COLUMN_WIDTHS, ...(byDay ? { time: NEWS_CLOCK_WIDTH } : {}) };
+  // The rank numbers the feed's own order, which a list by day is not in.
+  let columnIds = byDay ? requestedIds.filter((id) => id !== "rank") : requestedIds;
   const timeZoneState = zoneColumnLabelBounded(
     timeZone,
     articles.length,
     (index) => {
       const article = articles[index]!;
-      return hasClockText(newsTimeCell(article, now).text) ? article.publishedAt.getTime() : Number.NaN;
+      return byDay || hasClockText(newsTimeCell(article, now).text) ? article.publishedAt.getTime() : Number.NaN;
     },
   );
   // DataTable adds `maxTimeZoneLabelLength(timeZone) + 1` to `clockLabel` columns when mixed;
@@ -255,6 +297,8 @@ export function buildNewsColumns(
 }
 
 interface NewsArticleStackViewProps extends NewsArticleStackBaseProps {
+  /** In time order, heads each of the reader's days, and its rows give the time alone. */
+  groupByDay?: boolean;
   /**
    * The category the feed is chosen by (M&A for NI MNA): a story of it shows
    * no category, since the topic says it, and a list of only such stories has
@@ -279,6 +323,7 @@ interface NewsArticleStackViewProps extends NewsArticleStackBaseProps {
 
 export function NewsArticleStackView({
   articles,
+  groupByDay = false,
   focused,
   width,
   readArticleIds,
@@ -310,20 +355,22 @@ export function NewsArticleStackView({
   const ranks = useMemo(() => columnIds.includes("rank")
     ? new Map(articles.map((item, index) => [item.id, index + 1]))
     : null, [articles, columnIds]);
-  const sortedArticles = useMemo(
-    () => sortNewsArticles(articles, sortPreference),
-    [articles, sortPreference],
-  );
-  const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
   // The TIME header names the zone the rows' times are on, which `config set timezone` can change while the pane is open.
   const clockZone = useReaderClockZone();
   const language = useAppLanguage();
-  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => ({
+  const byDay = newsListedByDay(groupByDay, sortPreference);
+  const rows = useMemo(
+    () => newsTableRows(articles, sortPreference, groupByDay),
+    [articles, clockZone, groupByDay, language, sortPreference],
+  );
+  const sortedArticles = useMemo(() => rows.filter(isSectionedItemRow).map((row) => row.item), [rows]);
+  const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
+  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles, { byDay }).map((column) => ({
     ...column,
     displayLabel: newsLabel(column.clockLabel ?? column.label),
     title: column.title ? newsLabel(column.title) : undefined,
     ...(impliedCategory && column.id === "categories" ? { omitWhenEmpty: true } : {}),
-  })), [clockZone, columnIds, impliedCategory, language, sortedArticles, width]);
+  })), [byDay, clockZone, columnIds, impliedCategory, language, sortedArticles, width]);
 
   const openArticle = useCallback((article: MarketNewsItem) => {
     onArticleRead?.(article.id);
@@ -351,6 +398,7 @@ export function NewsArticleStackView({
     selectedId: selectedArticleId,
     select: setSelectedArticleId,
   });
+  const isRowMuted = useCallback((row: NewsRow) => isSectionedItemRow(row) && isAfterPin(row.item), [isAfterPin]);
   const fallbackArticleId = pinnedRow?.id ?? sortedArticles[0]?.id ?? null;
 
   useEffect(() => {
@@ -375,16 +423,18 @@ export function NewsArticleStackView({
   } : null), [language, openTickerChoice, rowTickersKey]);
 
   const renderCell = useCallback((
-    item: MarketNewsItem,
+    row: NewsRow,
     column: NewsTableColumn,
     index: number,
     rowState: { selected: boolean },
   ): DataTableCell => {
+    if (!isSectionedItemRow(row)) return EMPTY_TABLE_CELL;
+    const { item } = row;
     switch (column.id) {
       case "rank":
         return { text: String(ranks?.get(item.id) ?? index + 1), color: colors.textDim };
       case "time":
-        return { ...newsTimeCell(item), value: item.publishedAt };
+        return { ...(byDay ? newsClockCell(item) : newsTimeCell(item)), value: item.publishedAt };
       case "source":
         return newsSourceCell(item);
       case "title":
@@ -418,11 +468,14 @@ export function NewsArticleStackView({
       }
       case "sentiment": {
         const sentiment = item.sentiment;
+        // Most stories are neither: only the ones that lean are marked, and an export keeps the word.
         const raw = sentiment ? sentiment.slice(0, 3) : MISSING_VALUE;
-        const text = sentiment && language === "zh-CN" ? newsLabel(sentiment) : raw;
+        const text = sentiment === "positive" ? "▲" : sentiment === "negative" ? "▼" : "";
         return {
           text,
-          ...(text !== raw ? { value: raw, reportText: raw } : {}),
+          ...(text ? {} : { mayBeBlank: true }),
+          value: raw,
+          reportText: raw,
           color: sentiment === "positive"
             ? colors.positive
             : sentiment === "negative"
@@ -436,10 +489,10 @@ export function NewsArticleStackView({
           color: item.importance >= 80 ? colors.positive : colors.textDim,
         };
     }
-  }, [impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
+  }, [byDay, impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
 
   return (
-    <DataTableStackView<MarketNewsItem, NewsTableColumn>
+    <DataTableStackView<NewsRow, NewsTableColumn>
       focused={focused}
       detailOpen={detailOpen}
       onBack={onBack}
@@ -448,24 +501,27 @@ export function NewsArticleStackView({
       selection={{
         kind: "id",
         selectedId: selectedArticleId,
-        getId: (article) => article.id,
+        getId: rowKey,
         onChange: (id) => setSelectedArticleId(id),
       }}
-      onActivate={openArticle}
-      prefetchDetail={prefetchStory}
+      isNavigable={isSectionedItemRow}
+      renderSectionHeader={byDay ? renderDayHeader : undefined}
+      onActivate={(row) => { if (isSectionedItemRow(row)) openArticle(row.item); }}
+      prefetchDetail={(row) => { if (isSectionedItemRow(row)) prefetchStory(row.item); }}
+      prefetchOnHover
       rootBefore={rootBefore}
       rootHeight={rootHeight}
       onRootKeyDown={onRootKeyDown}
       columns={columns}
-      items={sortedArticles}
+      items={rows}
       sortColumnId={sortPreference.columnId}
       sortDirection={sortPreference.direction}
       onHeaderClick={(columnId) => setSortPreference(nextHeaderSort(sortPreference, columnId as NewsColumnId, {
         firstDirection: columnId === "title" || columnId === "source" || columnId === "categories" ? "asc" : "desc",
       }))}
-      getItemKey={(item) => item.id}
+      getItemKey={rowKey}
       renderCell={renderCell}
-      isRowMuted={isAfterPin}
+      isRowMuted={isRowMuted}
       selectedTextOverridesCellColor
       emptyContent={emptyContent}
       emptyStateTitle={emptyStateTitle}

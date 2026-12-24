@@ -1,6 +1,7 @@
 import type { TickerFinancials } from "../../types/financials";
 import { apiClient } from "../../api-client";
-import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult } from "../desktop-pane-shot";
+import { getLanguage } from "../../i18n";
+import type { DesktopPaneShotPayload } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
 import { createValuationCurrencyContext, loadValuationFx } from "../../time-series/valuation-currency";
 import {
@@ -20,6 +21,7 @@ import {
   type RatioTabDef,
   type RatioTableModel,
 } from "../../plugins/builtin/equities/ticker-detail/financials/ratios";
+import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 export interface PaneScreenshotFinancialRatioEvidence {
   kind: "financial-ratios";
@@ -80,7 +82,7 @@ function ratioShot(resolved: ResolvedPaneFunction, payload: DesktopPaneShotPaylo
     ? financials.priceHistory : null;
   const fx = new Map(payload.valuationFx?.map((series) => [series.currency, { ...series, closes: new Map(series.closes) }]));
   const currencies = createValuationCurrencyContext(financials, fx);
-  const model = ratioTableForFinancials(financials, tab, period, history, undefined, currencies);
+  const model = ratioTableForFinancials(financials, tab, period, history, undefined, currencies, getLanguage());
   const columnIds = model.periods.map(({ statement }) => `statement:${statement.date}:${model.sourceStatements.indexOf(statement)}`);
   return { symbol, tab, period, currencies, model, columnIds };
 }
@@ -165,7 +167,7 @@ export function financialRatioRenderMismatches(
         mismatches.push(`${tab.name} column ${header} is not a captured period`);
         continue;
       }
-      const expected = ratioCellText(row, model.cells.get(row.def.id)![index]!);
+      const expected = ratioCellText(row, model.cells.get(row.def.id)![index]!, getLanguage());
       compared += 1;
       if (cell.text.trim() !== expected.trim()) {
         mismatches.push(`${tab.name} ${row.label} ${header} reads "${cell.text.trim()}", the captured data gives "${expected.trim()}"`);

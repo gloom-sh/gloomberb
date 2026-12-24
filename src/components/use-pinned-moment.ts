@@ -4,15 +4,17 @@ import { usePinnedTabMoment, usePinnedTabMomentReader, useUnpinTab, type PinnedM
 import { findPaneInstance } from "../types/config";
 import { formatDetailDate, formatZonedMoment } from "../utils/datetime-format";
 import { usePaneFooter, type PaneFooterSegment } from "./layout/pane/footer";
+import { t, tf } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 
 /** The footer's one form for a list that follows the tab's pinned crosshair: `pinned 20 Nov 14:30 HKT`. */
-function pinnedMomentFooterSegment(at: number, now = Date.now(), timeZone?: string): PaneFooterSegment {
+export function pinnedMomentFooterSegment(at: number, now = Date.now(), timeZone?: string): PaneFooterSegment {
   return {
     id: "pinned-moment",
     capture: true,
-    title: `Crosshair pinned at ${formatDetailDate(at, "", timeZone)}`,
-    parts: [{ text: `pinned ${formatZonedMoment(at, now, timeZone)}`, tone: "muted" }],
-    variants: [[{ text: "pinned", tone: "muted" }]],
+    title: tf("Crosshair pinned at {date}", { date: formatDetailDate(at, "", timeZone) }),
+    parts: [{ text: tf("pinned {time}", { time: formatZonedMoment(at, now, timeZone) }), tone: "muted" }],
+    variants: [[{ text: t("pinned"), tone: "muted" }]],
   };
 }
 
@@ -33,6 +35,7 @@ function usePinnedMoment(
     follows?: boolean;
   } = {},
 ): PinnedMoment | null {
+  const language = useAppLanguage();
   const tabPin = usePinnedTabMoment();
   const pinned = follows ? tabPin : null;
   const unpin = useUnpinTab();
@@ -42,8 +45,8 @@ function usePinnedMoment(
   usePaneFooter(registrationId, () => at === null ? null : {
     order: 1,
     info: [pinnedMomentFooterSegment(at)],
-    hints: offered ? [{ id: "unpin", key: "Esc", label: "unpin", title: "Unpin Crosshair", onPress: unpin }] : [],
-  }, [at, offered, unpin]);
+    hints: offered ? [{ id: "unpin", key: "Esc", label: t("unpin"), title: t("Unpin Crosshair"), onPress: unpin }] : [],
+  }, [at, language, offered, unpin]);
   return pinned;
 }
 

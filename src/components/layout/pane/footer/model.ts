@@ -7,8 +7,10 @@ import { readerStampParts } from "../../../../utils/datetime-format";
 import { readerZoneLabel } from "../../../../utils/utc-time";
 import { readableStatus } from "../../../../utils/reason-codes";
 import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
+import { localizedUiError } from "../../../../utils/ui-error-text";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
+import { formatDaysInText } from "../../../../utils/day-format";
 
 export interface PaneFooterRegistration {
   order?: number;
@@ -18,6 +20,8 @@ export interface PaneFooterRegistration {
   menu?: ContextMenuItem[];
   /** Keys bound while focused but omitted from the footer (e.g. shown on an empty-state button). */
   keys?: PaneHint[];
+  /** What the pane's body already says of a failure: the footer does not say it again. */
+  said?: string[];
 }
 
 export interface PaneFooterSegment {
@@ -52,7 +56,7 @@ export interface PaneFooterSegment {
 
 const DELAYED_FOOTER_GLYPH = "◷";
 
-/** Delayed-data footer segment: yellow clock + tooltip on desktop/web, `◷<delay> delayed` in terminal. */
+/** Delayed-data segment: a yellow clock with a tooltip beside the pane's title on desktop/web (paneDelayClock), `◷<delay> delayed` in the terminal's footer. */
 export function delayedFooterSegment({
   id,
   detail,
@@ -528,10 +532,25 @@ export function paneHintTitle(hint: Pick<PaneHint, "key" | "label" | "title" | "
   return keyHintTitle(hint);
 }
 
-/** True when the footer has an enabled hint or non-progress info segment (progress alone never adds a row). */
-export function hasPaneFooterContent(footer?: CombinedPaneFooter | null): boolean {
+/**
+ * The footer as its row draws it. On the desktop and the web the delay clock sits in the pane's title bar
+ * (`paneDelayClock`), so the row holds what is left; the terminal, whose title bar has no icons, keeps it.
+ */
+export function paneFooterRow<T extends CombinedPaneFooter>(footer: T, nativePaneChrome: boolean | undefined): T {
+  if (!nativePaneChrome || !footer.info.some((segment) => segment.icon === "clock")) return footer;
+  return { ...footer, info: footer.info.filter((segment) => segment.icon !== "clock") };
+}
+
+/** Desktop and web: the delay clock of a pane's title bar, the one a press upgrades where a pane has several. */
+export function paneDelayClock(footer: CombinedPaneFooter | null | undefined): PaneFooterSegment | null {
+  const clocks = footer?.info.filter((segment) => segment.icon === "clock") ?? [];
+  return clocks.find((segment) => segment.onPress && !segment.disabled) ?? clocks[0] ?? null;
+}
+
+/** True when the footer's row has an enabled hint or non-progress info segment (progress alone never adds a row). */
+export function hasPaneFooterContent(footer: CombinedPaneFooter | null | undefined, nativePaneChrome: boolean | undefined): boolean {
   if (!footer) return false;
-  return footer.info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
+  return paneFooterRow(footer, nativePaneChrome).info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
 }
 
 export function combinePaneFooterRegistrations(registrations: Map<string, PaneFooterRegistration>): CombinedPaneFooter {
@@ -566,12 +585,32 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
       if (!hint.disabled && onPress) menu.push({ id: `pane-hint:${hint.id}`, label: paneHintTitle(hint), onSelect: () => onPress() });
     }
   }
+  const said = new Set(ordered.flatMap(([, registration]) => (registration.said ?? []).map(statusWords)));
+  const told = said.size > 0 ? info.filter((segment) => !said.has(statusWords(segment.parts.map((part) => part.text).join(" ")))) : info;
   const kept = yielded.length > 0 ? hints.filter((hint) => !yielded.includes(hint)) : hints;
   const shown = kept.some((hint) => !hint.besideOthers && !hint.disabled) ? kept : kept.filter((hint) => !hint.besideOthers);
 
-  if (info.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
-  return { info: savedCopyFirst(info.map(readableFailure)), hints: shown, menu, keys };
+  if (told.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
+  return { info: distinctSegments(savedCopyFirst(told.map(readableFailure))), hints: shown, menu, keys };
 }
+
+/**
+ * Two parts of a pane can say the same thing under the same id. The row is keyed by id, and a repeated key leaves
+ * the second `loading` on screen after both have loaded: progress is said once, anything else keeps an id of its own.
+ */
+function distinctSegments(info: PaneFooterSegment[]): PaneFooterSegment[] {
+  const seen = new Map<string, number>();
+  const next = info.flatMap((segment) => {
+    const count = seen.get(segment.id) ?? 0;
+    seen.set(segment.id, count + 1);
+    if (!count) return [segment];
+    return segment.progress ? [] : [{ ...segment, id: `${segment.id}:${count + 1}` }];
+  });
+  return seen.size === info.length ? info : next;
+}
+
+/** A failure's words alone, so a body's sentence and a footer's clause of the same one read as equal, whichever of them is already in Chinese. */
+const statusWords = (text: string) => localizedUiError(readableStatus(text).trim()).replace(/[.。]$/, "").toLowerCase();
 
 /** Skips `age` segments and blank text-only segments so empty separators are never drawn. */
 function drawn(segment: PaneFooterSegment): boolean {
@@ -580,13 +619,13 @@ function drawn(segment: PaneFooterSegment): boolean {
 
 const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
 
-/** Expands raw error reason codes in warning/negative parts only (leaves data values untouched). */
+/** Expands raw error reason codes in warning/negative parts only, and writes any ISO day day first, as every date in a pane. */
 function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   const read = (parts: PaneFooterPart[]) => {
     let changed = false;
     const next = parts.map((part) => {
       const readable = failureTone(part) ? readableStatus(part.text) : part.text;
-      const text = segment.id === "error" || segment.progress ? t(readable) : readable;
+      const text = formatDaysInText(segment.id === "error" || segment.progress ? t(readable) : readable);
       if (text === part.text) return part;
       changed = true;
       return { ...part, text };
@@ -647,6 +686,7 @@ export function samePaneFooterRegistration(
   const leftKeys = left.keys ?? [];
   const rightKeys = right.keys ?? [];
   return (left.order ?? 0) === (right.order ?? 0)
+    && (left.said ?? []).join("\n") === (right.said ?? []).join("\n")
     && sameMenuItems(left.menu ?? [], right.menu ?? [])
     && leftKeys.length === rightKeys.length
     && leftKeys.every((key, index) => key.id === rightKeys[index]!.id && key.key === rightKeys[index]!.key && key.disabled === rightKeys[index]!.disabled && key.navigationAction === rightKeys[index]!.navigationAction)

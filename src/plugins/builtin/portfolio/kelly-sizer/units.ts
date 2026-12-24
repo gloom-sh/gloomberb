@@ -1,13 +1,13 @@
 import type { FuturesContractTermsPayload } from "../../../../api-client/futures-curve";
 import { isFuturesInstrument, loadFuturesContractTermsCached } from "../../../../market-data/futures-contract";
-import { resolveAssetDisplayKind } from "../../../../market-data/market/format";
+import { formatMarketPriceWithCurrency, resolveAssetDisplayKind } from "../../../../market-data/market/format";
 import { getCompletedRegularSessionDisplay, getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { regularSessionValuationPrice, regularSessionValuationTime } from "../../../../market-data/quotes/regular-session-valuation";
 import { futuresContractSize } from "../../../../portfolio/futures-positions";
 import { defaultOptionContractMultiplier, isOptionTicker } from "../../../../portfolio/position-metrics";
 import type { Quote } from "../../../../types/financials";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
-import { formatCurrencyCode, formatNumber } from "../../../../utils/format";
+import { formatNumber } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
 import { formatReaderTime } from "../../../../utils/utc-time";
 
@@ -38,7 +38,7 @@ export function kellySizingPrice(quote: Quote | null | undefined, count: KellyCo
 }
 
 export function formatKellySizingPrice(price: NonNullable<ReturnType<typeof kellySizingPrice>>) {
-  const amount = price.currency ? formatCurrencyCode(price.value, price.currency) : formatNumber(price.value, 4);
+  const amount = price.currency ? formatMarketPriceWithCurrency(price.value, price.currency) : formatNumber(price.value, 4);
   return [amount, price.session, price.asOf == null ? null : formatReaderTime(price.asOf)].filter(Boolean).join(" · ");
 }
 

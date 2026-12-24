@@ -1,5 +1,5 @@
 import { isKnownExchangeCode } from "../../utils/exchanges";
-import type { PositionsColumn } from "./parse";
+import type { PositionsColumn } from "./columns";
 
 export type BrokerLayoutId = "ibkr" | "moomoo" | "tiger" | "longbridge" | "webull" | "saxo" | "bea";
 
@@ -76,7 +76,7 @@ export function brokerLayoutFor(has: (name: string) => boolean, ibkrSection: boo
 const HK_VENUE = /^(?:HK|HKG|HKEX|SEHK|XHKG|HONG KONG(?: STOCK EXCHANGE)?)$/;
 const SG_VENUE = /^(?:SG|SI|SGX|XSES|SINGAPORE(?: EXCHANGE)?)$/;
 
-function asiaVenue(text: string): "HKG" | "SGX" | null {
+export function asiaVenue(text: string): "HKG" | "SGX" | null {
   const upper = text.toUpperCase();
   return HK_VENUE.test(upper) ? "HKG" : SG_VENUE.test(upper) ? "SGX" : null;
 }

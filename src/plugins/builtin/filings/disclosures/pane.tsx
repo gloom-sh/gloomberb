@@ -1,3 +1,6 @@
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
+import { t, tc, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../../api-client";
 import type {
@@ -47,10 +50,11 @@ import {
   disclosureCategoryTone,
   disclosureDetailBody,
   disclosureHeadline,
+  disclosureTitle,
   disclosureScopeParams,
   disclosureSourceLabel,
+  disclosureTimeCell,
   formatDisclosureFullLocalTime,
-  formatDisclosureLocalTime,
   PAN_ASIA_VALUE,
   parseDisclosuresArg,
   symbolsForScope,
@@ -69,6 +73,7 @@ type CachedSummaryState = DisclosureReaderSummaryState;
 type CachedDocumentState = DisclosureReaderDocumentState;
 
 export function DisclosuresPane({ width, height, focused }: PaneProps) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const openFilingLink = useOpenFilingLink();
   const openDescription = useOpenDescription();
@@ -126,7 +131,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         config.portfolios,
         parsedArg.customSymbols,
       ),
-    [config.watchlists, config.portfolios, parsedArg.customSymbols],
+    [config.watchlists, config.portfolios, parsedArg.customSymbols, language],
   );
 
   const scopedSymbols = useMemo(
@@ -138,7 +143,6 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const latestIdRef = useRef<number | null>(null);
 
   const [summaries, setSummaries] = useState<
@@ -183,7 +187,6 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         const res = await apiClient.getCloudDisclosures(buildRequest());
         setRows(res.items);
         latestIdRef.current = res.latestId;
-        setLastUpdatedAt(res.retrievedAt);
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Failed to load disclosures";
@@ -205,7 +208,6 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
     }
     try {
       const res = await apiClient.getCloudDisclosures(buildRequest(afterId));
-      setLastUpdatedAt(res.retrievedAt);
       if (res.items.length > 0) {
         const incoming = [...res.items].reverse();
         const maxId = Math.max(afterId, ...res.items.map((item) => item.id));
@@ -442,8 +444,8 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       out.push({
         id: "disc-des",
         key: "d",
-        label: "es",
-        title: `Open ${selectedDisclosure.listingKey}`,
+        label: translatedHintLabel("Security Description", "es"),
+        title: tf("Open {ticker}", { ticker: selectedDisclosure.listingKey }),
         onPress: () =>
           openDescription(
             selectedDisclosure.symbol,
@@ -454,7 +456,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       });
     }
     return out;
-  }, [selectedDisclosure, openDescription]);
+  }, [selectedDisclosure, openDescription, language]);
 
   const authWall = isCloudSessionRequired(error) && rows.length === 0;
 
@@ -465,12 +467,8 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
     registrationId: "disclosures",
     focused,
     url: openDisclosure?.url ?? selectedDisclosure?.url ?? null,
-    source: openDisclosure
-      ? `${openDisclosure.publisher} · Live`
-      : lastUpdatedAt
-        ? "Live disclosures"
-        : null,
-    label: "filing",
+    source: selectedDisclosure?.publisher,
+    label: t("filing"),
     // A US filing opens in the SEC pane; another exchange's announcement in the browser.
     onOpen: (url) => {
       const item = openDisclosure ?? selectedDisclosure;
@@ -501,7 +499,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         label: "Market",
         value: market,
         defaultValue: scope.startsWith("tickers:") ? ALL_VALUE : PAN_ASIA_VALUE,
-        options: DISCLOSURE_MARKET_OPTIONS,
+        options: DISCLOSURE_MARKET_OPTIONS.map(({ value, label }) => ({ value, label: t(label) })),
         onChange: (value: string) => {
           setMarket(value);
           setSelectedIdx(0, { immediate: true });
@@ -513,7 +511,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         label: "Category",
         value: category,
         defaultValue: ALL_VALUE,
-        options: DISCLOSURE_CATEGORY_OPTIONS,
+        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: label === "Results" ? tc("disclosure:", "Results") : t(label) })),
         onChange: (value: string) => {
           setCategory(value);
           setSelectedIdx(0, { immediate: true });
@@ -524,7 +522,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         id: "routine",
         kind: "toggle",
         label: "Show routine",
-        short: "Routine",
+        short: t("Routine"),
         value: includeRoutine,
         defaultValue: false,
         onChange: (value: boolean) => {
@@ -535,6 +533,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       },
     ],
     [
+      language,
       scope,
       scopeOptions,
       market,
@@ -559,7 +558,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           setSearchQuery(value);
           setSelectedIdx(0, { immediate: true });
         },
-        placeholder: "Filter ticker, company or headline",
+        placeholder: t("Filter ticker, company or headline"),
         focused,
         active: searchActive,
         onActiveChange: setSearchActive,
@@ -571,21 +570,17 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const timeColumn = useMemo<FeedDataTableTimeColumn>(
     () => ({
       label: "Local Time",
-      width: 13,
+      width: language === "zh-TW" ? 14 : 13,
       instant: true,
-      format: (ts) => {
-        const matched = rows.find((item) => item.publishedAt === String(ts));
-        if (matched) return formatDisclosureLocalTime(matched);
-        return String(ts).slice(5, 16).replace("T", " ");
-      },
+      format: (ts) => String(ts).slice(5, 16).replace("T", " "),
     }),
-    [rows],
+    [language],
   );
 
   const feedItems = useMemo<FeedDataTableItem[]>(() => {
     return rows.map((item) => {
       const catLabel =
-        DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate";
+        item.category === "results" ? tc("disclosure:", "Results") : t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
       const summaryState: CachedSummaryState =
         summaries[item.id] ?? {
           loading: false,
@@ -602,7 +597,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           label: "Company",
           value: `${item.companyName} (${item.listingKey})`,
           link: {
-            label: `Open ${item.listingKey}`,
+            label: tf("Open {ticker}", { ticker: item.listingKey }),
             onOpen: () =>
               openDescription(
                 item.symbol,
@@ -616,7 +611,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         },
         {
           label: "Released",
-          value: formatDisclosureFullLocalTime(item),
+          value: formatDisclosureFullLocalTime(item, language),
         },
         {
           label: "Category",
@@ -632,7 +627,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           ? [
               {
                 label: "Flag",
-                value: "Price Sensitive",
+                value: t("Price Sensitive"),
                 color: toneColor("accent", colors),
               },
             ]
@@ -643,7 +638,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
             ? `${item.publisher} (${item.fileSize})`
             : item.publisher,
           link: {
-            label: "Open filing",
+            label: t("Open filing"),
             onOpen: () => openFilingLink(item.url, filingTarget(item)),
           },
         },
@@ -656,20 +651,22 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           disclosureCategoryTone(item.category, item.priceSensitive),
           colors,
         ),
-        title: disclosureHeadline(item),
+        title: disclosureHeadline(item, language),
         timestamp: item.publishedAt,
-        detailTitle: item.titleEn?.trim() || item.title,
+        // Read at render time so a timed release can age past exchange midnight between feed updates.
+        get timestampDisplay() { return disclosureTimeCell(item, language); },
+        detailTitle: disclosureTitle(item, language),
         detailFacts: facts,
         detailMeta: [
           `${item.companyName} (${item.listingKey})`,
           `${item.publisher} · ${catLabel}`,
-          formatDisclosureFullLocalTime(item),
+          formatDisclosureFullLocalTime(item, language),
         ],
-        detailBody: disclosureDetailBody(item, summaryState, documentState),
+        detailBody: disclosureDetailBody(item, summaryState, documentState, language),
         detailBodyFormat: "markdown",
       };
     });
-  }, [rows, summaries, documents, colors, openFilingLink, openDescription]);
+  }, [rows, summaries, documents, language, colors, openFilingLink, openDescription]);
 
   if (authWall) {
     return (

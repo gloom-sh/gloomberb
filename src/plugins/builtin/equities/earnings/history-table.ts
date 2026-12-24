@@ -1,5 +1,5 @@
 import { earningsBasisCell, earningsCell, earningsColumn, earningsDate } from "./display";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { dropColumnsToFit, TABLE_COLUMN_GAP, tableColumnWidth } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
@@ -7,7 +7,7 @@ import { TextAttributes } from "../../../../ui";
 import { datedYear, epsText, impliedText, moneyText, TIMING_LABEL, type Surprise } from "./format";
 import { signedSurpriseCell } from "./board-table";
 import { ACTUAL_PENDING, actualPending, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS_SHORT } from "../../shared/earnings-report";
-import { periodText, type HistoryRow } from "./history-model";
+import { displayPeriodText, periodText, type HistoryRow } from "./history-model";
 
 type HistoryColumnId =
   | "date" | "when" | "period" | "epsEstimate" | "analysts" | "epsActual" | "basis" | "epsSurprise"
@@ -85,9 +85,11 @@ export function historyColumns(width: number, rows: readonly HistoryRow[], optio
     if (labelled && AMOUNT_COLUMNS.has(column.id)) return { ...column, width: column.width + CURRENCY_WIDTH };
     if (revenueActualLabelled && column.id === "revenueActual") return { ...column, width: column.width + CURRENCY_WIDTH };
     if (revenueEstimateLabelled && column.id === "revenueEstimate") return { ...column, width: column.width + CURRENCY_WIDTH };
-    // A half or a year is no quarter: the column names what it holds.
-    if (periods && column.id === "period") {
-      return { ...column, label: "PERIOD", width: Math.max(column.width, "PERIOD".length, ...rows.map((row) => periodText(row).length)) };
+    if (column.id === "period") {
+      // A Chinese month (2026年12月) is wider than a quarter's name.
+      const width = Math.max(column.width, ...rows.map((row) => displayWidth(displayPeriodText(row))));
+      // A half or a year is no quarter: the column names what it holds.
+      return periods ? { ...column, label: "PERIOD", width: Math.max(width, "PERIOD".length) } : { ...column, width };
     }
     return column;
   }).map(earningsColumn);
@@ -109,8 +111,11 @@ export function renderHistoryCell(row: HistoryRow, column: HistoryColumn, liveMo
       return { ...earningsCell(datedYear(row.date), earningsDate(row.date, true)), color: row.upcoming ? colors.textBright : colors.text, attributes: row.upcoming ? TextAttributes.BOLD : undefined };
     case "when":
       return { ...earningsCell(row.timing ? TIMING_LABEL[row.timing] : MISSING_VALUE), color: row.expectedTiming ? colors.textMuted : dim };
-    case "period":
-      return { text: periodText(row), color: dim };
+    case "period": {
+      const text = displayPeriodText(row);
+      const original = periodText(row);
+      return text === original ? { text, color: dim } : { text, value: original, reportText: original, color: dim };
+    }
     case "epsEstimate":
       // A reported quarter with no consensus on record says so; its surprise stays blank.
       if (lacksConsensus(row)) return { ...earningsCell(NO_CONSENSUS_SHORT), color: dim };

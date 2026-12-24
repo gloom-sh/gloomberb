@@ -7,6 +7,7 @@ import type { QueryEntry } from "../../../../../market-data/result-types";
 import { resolveEntryData } from "../../../../../market-data/selectors";
 import { useDoubleClickActivation } from "../../../../../components/use-double-click-activation";
 import { FigureText } from "../../../../../components/ui/figure";
+import { tickTextProps, type PriceTick } from "../../../../../components/ui/tick";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { displayWidth, formatPercentRaw } from "../../../../../utils/format";
 import { formatBasisPoints } from "../../../../../utils/basis-points";
@@ -92,12 +93,12 @@ const DESKTOP_META_LINE_STYLE = {
 function ExtendedSessionLine({
   parts,
   color,
-  dim,
+  tick,
   desktopStyle,
 }: {
   parts: { label: string; figures: string; dated: boolean };
   color: string;
-  dim: boolean;
+  tick?: PriceTick;
   /** Placement on the desktop card's grid; the terminal gives the line one row. */
   desktopStyle?: Record<string, string | number | undefined>;
 }) {
@@ -105,7 +106,7 @@ function ExtendedSessionLine({
   return (
     <Box flexDirection="row" gap={1} height={desktopStyle ? undefined : 1} overflow="hidden" style={desktopStyle}>
       <Text fg={colors.textDim} style={textStyle}>{parts.label}</Text>
-      <Text fg={color} attributes={dim ? TextAttributes.DIM : TextAttributes.NONE} style={textStyle}>{parts.figures}</Text>
+      <Text fg={color} {...tickTextProps(tick, desktopStyle !== undefined, colors, textStyle)}>{parts.figures}</Text>
     </Box>
   );
 }
@@ -207,7 +208,7 @@ export function QuoteMonitorCard({
   const sessionAsOf = quoteStatus.ended ? null : formatQuoteSessionAsOf(quote)
     ?? (quoteStatus.stale && quote ? formatQuoteObservationClock(quoteHeadlineTime(quote)) : null);
   const changeColor = quoteFailed ? colors.textDim : priceColor(display?.change ?? 0);
-  const flashing = !!flashDirection && !headlineHolds;
+  const headlineTick = headlineHolds ? undefined : flashDirection;
   const currency = quote?.currency || ticker?.metadata.currency || "USD";
   const stacked = width < 31;
   const compactQuoteFailure = quoteFailed && stacked && height <= 3;
@@ -273,7 +274,7 @@ export function QuoteMonitorCard({
   // A desktop card says a listing no longer trades on a row of its own.
   const endedRow = nativePaneChrome && quoteFailed && !!quoteStatus.ended && !extendedParts;
   const extendedColor = quoteFailed ? colors.textDim : priceColor(extended?.change ?? 0);
-  const extendedDim = !!flashDirection && headlineHolds;
+  const extendedTick = headlineHolds ? flashDirection : undefined;
   // Figures sit over the sparkline, so the desktop rings them in the card colour.
   const figureHalo = { textShadow: `0 1px 2px ${colors.bg}` };
   // The card's title: a heading over the app's 12px name, under the 20px price.
@@ -294,10 +295,10 @@ export function QuoteMonitorCard({
   const symbolBg = selected && !nativePaneChrome ? selectionFill.bg : undefined;
   const renderPriceBlock = (headline: string, alignEnd: boolean) => (
     <>
-      <FigureText fg={changeColor} dim={flashing} style={figureHalo}>{headline}</FigureText>
+      <FigureText fg={changeColor} tick={headlineTick} style={figureHalo}>{headline}</FigureText>
       <Box flexDirection="row" gap={1} justifyContent={alignEnd ? "flex-end" : undefined}>
-        <FigureText part="sub" fg={changeColor} dim={flashing} style={figureHalo}>{changePercentText}</FigureText>
-        <FigureText part="sub" fg={changeColor} dim={flashing} style={figureHalo}>{changeValueText}</FigureText>
+        <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changePercentText}</FigureText>
+        <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changeValueText}</FigureText>
       </Box>
     </>
   );
@@ -454,7 +455,7 @@ export function QuoteMonitorCard({
             <ExtendedSessionLine
               parts={extendedParts}
               color={extendedColor}
-              dim={extendedDim}
+              tick={extendedTick}
               desktopStyle={{
                 gridColumn: "1 / -1",
                 gridRow: "3",
@@ -506,7 +507,7 @@ export function QuoteMonitorCard({
                   {label}
                 </Text>
                 {compactNavAsOf && <Text fg={colors.textDim}>{navAsOf}</Text>}
-                {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} dim={extendedDim} />}
+                {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} tick={extendedTick} />}
               </Box>
               <Box flexDirection="column">
                 {renderPriceBlock(compactQuoteFailure ? `${priceText} · ${quoteStatus.ended ?? (quoteStatus.stale ? "STALE" : "ERROR")}` : priceText, false)}
@@ -523,7 +524,7 @@ export function QuoteMonitorCard({
                 <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={desktopSymbolStyle}>
                   {label}
                 </Text>
-                {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} dim={extendedDim} />}
+                {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} tick={extendedTick} />}
                 {nativePaneChrome && ticker?.metadata.name && width >= 36 && (
                   <Text
                     fg={colors.textDim}
@@ -555,7 +556,7 @@ export function QuoteMonitorCard({
           {showTerminalSessionAsOf && (
             <Box height={1} overflow="hidden"><ClippedText text={sessionAsOfLine!} width={Math.max(1, width - 2)} fg={colors.textDim} /></Box>
           )}
-          {extendedRowParts && <ExtendedSessionLine parts={extendedRowParts} color={extendedColor} dim={extendedDim} />}
+          {extendedRowParts && <ExtendedSessionLine parts={extendedRowParts} color={extendedColor} tick={extendedTick} />}
           {perpetuals}
           {showTerminalSparkline && <Box height={terminalSparklineHeight} flexDirection="row" alignItems="center" gap={1}>
             <PriceSparkline

@@ -69,7 +69,7 @@ import { colors } from "../../../../theme/colors";
 import { isUsListingExchange, parsePublicTickerKey, publicTickerKey, canonicalExchange, usIndexPublisherMarket } from "../../../../utils/exchanges";
 import { barPeriodToDate } from "../../../../market-data/market/bar-period";
 import { getTimeSeriesField, isMarketFieldId } from "../../../../time-series/field-catalog";
-import { isDatasetChart, isOhlcSeriesStyle } from "../../../../time-series/spec";
+import { isDatasetChart } from "../../../../time-series/spec";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
 import { mixedDailyReadings } from "../../../../time-series/market";
@@ -136,6 +136,7 @@ import {
   chartStudySettingLabel,
   withChartBarSize,
 } from "./settings";
+import { chartSeriesColours } from "./series-colours";
 import { resolveChartComposerShortcut } from "./shortcuts";
 import {
   adjacentChartRange,
@@ -390,13 +391,10 @@ function ChartComposerSurface({
   // pin; the chart it opens on is what shows and keeps it.
   const [pinnedMoment, setPinnedMoment] = usePaneSettingValue<unknown>(CHART_PINNED_MOMENT_SETTING_KEY, null);
   const [candleColoursSetting] = usePaneSettingValue<unknown>(CHART_CANDLE_COLOURS_SETTING_KEY, null);
-  const gainColour = useThemeColors().positive;
-  // Rising candles in the gain colour; falling ones already take the loss colour.
-  const candleColour = useCallback((list: ResolvedSeries[]) => (
-    chartCandleColours(candleColoursSetting) === "change"
-      ? list.map((entry) => isOhlcSeriesStyle(entry.style) ? { ...entry, color: gainColour } : entry)
-      : list
-  ), [candleColoursSetting, gainColour]);
+  const { positive, borderFocused } = useThemeColors();
+  const seriesColours = useCallback((list: ResolvedSeries[]) => (
+    chartSeriesColours(list, spec, chartCandleColours(candleColoursSetting), { positive, borderFocused })
+  ), [borderFocused, candleColoursSetting, positive, spec]);
   const momentLink = useTabCursorLink(paneId ? `${paneId}:moment` : null, { viewer: false });
   useEffect(() => {
     if (pinnedMoment == null || !momentLink?.pin) return;
@@ -566,9 +564,9 @@ function ChartComposerSurface({
     });
     const resolvedIds = new Set(captioned.map((entry) => entry.id));
     const missing = spec.series.filter((entry) => !resolvedIds.has(entry.id));
-    if (missing.length === 0) return candleColour(captioned);
+    if (missing.length === 0) return seriesColours(captioned);
     const bySpecOrder = new Map(spec.series.map((entry, index) => [entry.id, index] as const));
-    return candleColour([
+    return seriesColours([
       ...captioned,
       ...missing.map((entry): ResolvedSeries => ({
         id: entry.id,
@@ -589,14 +587,14 @@ function ChartComposerSurface({
         points: [],
       })),
     ].sort((a, b) => (bySpecOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (bySpecOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)));
-  }, [candleColour, language, listings.names, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
+  }, [seriesColours, language, listings.names, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
   const plottedSeries = useMemo(
-    () => candleColour(projectVisibleChartSeries(
+    () => seriesColours(projectVisibleChartSeries(
       spec,
       resolution.bufferedSeries ?? resolution.series,
       resolution.legendSeries,
     )),
-    [candleColour, resolution.bufferedSeries, resolution.legendSeries, resolution.series, spec],
+    [seriesColours, resolution.bufferedSeries, resolution.legendSeries, resolution.series, spec],
   );
   // An untouched 1D chart opens on its session's newest hours for 1H and 4H, and on candles wide
   // enough to read: the rest of the session stays loaded for a pan or a zoom out (`0` comes back here).
@@ -1492,8 +1490,8 @@ function ChartComposerSurface({
       <QueryBar
         width={width}
         filters={[
-          // The chart's own keys step the range and the bars (CHART_STEP_KEYS), so the bar registers neither.
-          { id: "range", label: t("Range"), inline: true, chartRange: rangeReselects, navigation: false,
+          // The chart's own keys step the range and the bars (CHART_STEP_KEYS), so the bar only names each one's pair.
+          { id: "range", label: t("Range"), inline: true, chartRange: rangeReselects, navigation: "subview",
             value: spec.viewport.dateWindow ? "" : shownRange,
             options: rangeOptions(rangeChoices),
             onChange: (value: string) => setRange(value as ChartRangeChoice) },
@@ -1503,7 +1501,7 @@ function ChartComposerSurface({
         ]}
         view={resolutionOptions.length > 1 ? {
           label: t("Interval"),
-          navigation: false,
+          navigation: stepSizes.length > 0 ? "view" : false,
           value: spec.viewport.resolution,
           options: resolutionOptions,
           onChange: (value: string) => setResolution(value as ChartResolution),

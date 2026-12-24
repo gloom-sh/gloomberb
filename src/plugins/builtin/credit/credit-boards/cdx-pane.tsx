@@ -10,6 +10,7 @@ import { usePluginPaneState } from "../../../runtime";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../../shared/command-tab";
 import { reportFooterInfo } from "../../shared/source-footer";
+import { useAppLanguage } from "../../../../i18n/react";
 import { CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
 import { getCachedCdxBoard, loadCdxBoard } from "./client";
 import { cdxHeadless } from "./headless";
@@ -79,10 +80,11 @@ export function CdxPane({ focused, width, height }: PaneProps) {
   );
   const [openId, setOpenId] = usePluginPaneState<string | null>("cdx:open", null);
 
+  const language = useAppLanguage();
   // Its source and the newest day the rows carry, not when the response was put together, as `fn CDX` ends.
   const sourceLine = useMemo(() => payload
     ? reportFooterInfo(cdxHeadless, { sections: [{ title: "", columns: [], rows: payload.indexes.map((index) => ({ date: index.date })) }] })
-    : [], [payload]);
+    : [], [language, payload]);
   // PCTL 1Y ranks spreads; the rows quoted in price (HY, EM) rank their spread equivalent, which a picture keeps.
   const spreadEqRanked = useMemo(() => rows.filter((row) => row.rank.basis === "spread-eq")
     .map((row) => row.index.name.replace(/^CDX\s+/i, "")).join(", "), [rows]);

@@ -309,6 +309,7 @@ export function FeedDataTableStackView({
       case "time":
         return {
           ...(row.item.timestampDisplay ?? {
+            value: row.item.timestamp,
             text: row.item.timestamp ? (timeColumn ? timeColumn.format(row.item.timestamp) : formatTimeAgo(row.item.timestamp)) : "",
           }),
           color: colors.textDim,

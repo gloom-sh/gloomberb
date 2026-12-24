@@ -1,8 +1,10 @@
 import { RGBA, StyledText as OpenTuiStyledText, SyntaxStyle, TextAttributes as OpenTuiTextAttributes, type InputRenderable } from "@opentui/core";
-import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { UiHost, TextProps } from "../../ui/host";
 import { renderAsciiText } from "../../ui/ascii-font";
 import { scrollBoxScrollsVertically } from "../../ui/scroll-box-axis";
+import { blendHex } from "../../theme/colors";
+import { useThemeColors } from "../../theme/theme-context";
 import { OpenTuiImageSurface } from "./image/surface";
 import { OpenTuiChartSurface } from "./chart-surface";
 import { joinPastedLines } from "../../utils/pasted-lines";
@@ -109,10 +111,17 @@ function stripTextProps({ bold, underline, inverse, dim, italic, strikethrough, 
 
 const OpenTuiBox = createOpenTuiPrimitive("box");
 const OpenTuiScrollBoxPrimitive = createOpenTuiPrimitive("scrollbox");
+/** How far a scrollbar's thumb stands out from the page: there when looked for, quieter than any text. */
+const SCROLLBAR_THUMB_STRENGTH = 0.28;
 // The native box scrolls vertically unless scrollY is false; the shared rule
 // also keeps the one-row horizontal strips from scrolling on that axis.
 const OpenTuiScrollBox = forwardRef<unknown, OpenTuiPrimitiveProps>(function OpenTuiScrollBox(props, ref) {
-  return createElement(OpenTuiScrollBoxPrimitive, { ...props, scrollY: scrollBoxScrollsVertically(props), ref });
+  const colors = useThemeColors();
+  // The core draws every scrollbar in one light grey on a dark strip, whatever the theme.
+  const scrollbarOptions = useMemo(() => ({
+    trackOptions: { foregroundColor: blendHex(colors.bg, colors.text, SCROLLBAR_THUMB_STRENGTH), backgroundColor: colors.bg },
+  }), [colors.bg, colors.text]);
+  return createElement(OpenTuiScrollBoxPrimitive, { scrollbarOptions, ...props, scrollY: scrollBoxScrollsVertically(props), ref });
 });
 const OpenTuiInputPrimitive = createOpenTuiPrimitive("input");
 

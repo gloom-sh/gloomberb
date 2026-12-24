@@ -1,13 +1,14 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { usePaneSettingValue } from "../../../../public/react";
+import { usePaneSettingValue, usePluginAppActions } from "../../../../public/react";
 import { PortfolioRiskPane } from "./risk-pane";
 import { portfolioRiskHeadless } from "./risk-headless";
-import { NO_HOLDINGS_HINT } from "./risk-model";
+import { NO_HOLDINGS_HINT, RISK_EXAMPLE } from "./risk-model";
 import { portfolioRiskCache } from "./risk-client";
 import { riskEpisodeCache } from "./risk-episodes";
 import { Box, Text } from "../../../../ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Button,
   chartTableChromeRows,
   ChartTableHeader,
   EmptyState,
@@ -22,7 +23,8 @@ import {
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { colors } from "../../../../theme/colors";
-import { convertCurrency, formatCompactAmount } from "../../../../utils/format";
+import { convertCurrency, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import {
   getFocusedCollectionId,
@@ -67,11 +69,13 @@ import {
   riskFigureNotices,
   SectorAllocationTable,
 } from "./view";
+import { TableExample } from "../../../../components/ui/table-example";
 
 const ANALYTICS_STATS_SAMPLE_MS = 5_000;
 const unavailableHistory = "Account history unavailable.";
 
 function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
+  const { showPane } = usePluginAppActions();
   const focusedCollectionId = useAppSelector((state) => getFocusedCollectionId(state));
   const portfolios = useAppSelector((state) => state.config.portfolios);
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
@@ -303,8 +307,8 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
     return {
       series,
       formatValue: returns
-        ? (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}%`
-        : (value: number) => formatCompactAmount(value),
+        ? formatPercentRaw
+        : (value: number) => formatCompactAmount(value, { locale: getLanguage() }),
       formatAxisValue: returns ? formatPercentAxis : formatHistoryValueAxis,
       ...(performance?.stale ? { legendAccessory: <Text fg={colors.textDim}>cached</Text>, legendAccessoryWidth: 6 } : {}),
       remoteKind: "portfolio-account-history",
@@ -339,6 +343,8 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
                 hint={accountsError
                   ? "Reconnect the broker in the Brokers pane (BR), then refresh."
                   : NO_HOLDINGS_HINT}
+                actions={accountsError ? undefined : <Button label="Open Portfolio" compact onPress={() => showPane("portfolio-list")} />}
+                example={accountsError ? undefined : <TableExample {...RISK_EXAMPLE} />}
               />
             </Box>
           ) : historyOnly ? (

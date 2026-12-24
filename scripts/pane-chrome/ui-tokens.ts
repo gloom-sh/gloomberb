@@ -136,7 +136,7 @@ export function violationsOf(result: ResultLine): TokenViolation[] {
     if (fitted(run)) continue;
     if (!near(run.fontSize, TOKEN_FONT_SIZES)) add("font size", run.fontSize, run.component, run.chain, run.sample);
     if (!near(run.fontWeight, TOKEN_WEIGHTS)) add("font weight", run.fontWeight, run.component, run.chain, run.sample);
-    if (result.kind === "pane" && run.region === "pane-body" && !outsideInset(run) && run.left < PANE_INSET - TOLERANCE) {
+    if (result.kind === "pane" && run.region === "pane-body" && !run.scrolledOff && !outsideInset(run) && run.left < PANE_INSET - TOLERANCE) {
       add("inset", Math.round(run.left * 10) / 10, run.component, run.chain, run.sample);
     }
   }
