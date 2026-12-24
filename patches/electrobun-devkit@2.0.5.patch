@@ -370,7 +370,7 @@ index 807fd20e2..9f8bc899e 100644
  	type?: "normal";
  	label?: string;
 diff --git a/api/sdks/main/proc/native.ts b/api/sdks/main/proc/native.ts
-index 449853c5b..47a5f3961 100644
+index 449853c5b..7640dd7e1 100644
 --- a/api/sdks/main/proc/native.ts
 +++ b/api/sdks/main/proc/native.ts
 @@ -74,9 +74,11 @@ import {
@@ -425,12 +425,18 @@ index 449853c5b..47a5f3961 100644
  		size: number,
  		scale: number,
  		width: Pointer,
-@@ -2349,8 +2364,11 @@ const _ffiImpl = {
+@@ -2344,13 +2359,16 @@ const _ffiImpl = {
+ 
+ 			core_.symbols.setApplicationMenu(
+ 				toCString(menuConfig),
+-				applicationMenuHandler,
++				menuClickHandlers.application,
+ 			);
  		},
  		showContextMenu: (params: { menuConfig: string }): void => {
  			const { menuConfig } = params;
 +			const handler = contextMenuHandler.ptr as unknown as number | null;
-+			const showHere = () => core_.symbols.showContextMenu(toCString(menuConfig), contextMenuHandler);
++			const showHere = () => core_.symbols.showContextMenu(toCString(menuConfig), menuClickHandlers.context);
 +			if (contextMenuRunner && handler && contextMenuRunner(menuConfig, handler, showHere)) return;
  
 -			core_.symbols.showContextMenu(toCString(menuConfig), contextMenuHandler);
@@ -494,7 +500,7 @@ index 449853c5b..47a5f3961 100644
  	},
  	{
  		args: [FFIType.u32],
-@@ -3032,18 +3063,87 @@ if (native) native_.symbols.setJSUtils(getMimeType, getHTMLForWebviewSync);
+@@ -3032,18 +3063,90 @@ if (native) native_.symbols.setJSUtils(getMimeType, getHTMLForWebviewSync);
  // Skipped when running without FFI (carrot mode).
  const globalShortcutHandlers = new Map<string, () => void>();
  
@@ -549,7 +555,7 @@ index 449853c5b..47a5f3961 100644
 +		urlOpenRelay = loadURLOpenRelay();
 +	} catch (error) {
 +		console.error(
-+			`[electrobun] ${URL_OPEN_RELAY_LIBRARY} did not load, so a link that starts the app may arrive unreadable:`,
++			`[electrobun] ${URL_OPEN_RELAY_LIBRARY} did not load, so a link that starts the app or a click in a menu may arrive unreadable:`,
 +			error instanceof Error ? error.message : String(error),
 +		);
 +	}
@@ -581,6 +587,9 @@ index 449853c5b..47a5f3961 100644
 +	return tryDlopenCandidates(URL_OPEN_RELAY_LIBRARY, {
 +		url_open_relay_set_target: { args: [FFIType.function], returns: FFIType.void },
 +		url_open_relay_handler_address: { args: [], returns: FFIType.ptr },
++		menu_click_relay_set_targets: { args: [FFIType.function, FFIType.function], returns: FFIType.void },
++		application_menu_relay_handler_address: { args: [], returns: FFIType.ptr },
++		context_menu_relay_handler_address: { args: [], returns: FFIType.ptr },
 +		url_open_relay_free: { args: [FFIType.ptr], returns: FFIType.void },
 +	});
 +}
@@ -592,7 +601,62 @@ index 449853c5b..47a5f3961 100644
  	}
  
  	const appReopenCallback = new JSCallback(
-@@ -3707,23 +3807,6 @@ const contextMenuHandler = new JSCallback(
+@@ -3663,9 +3766,23 @@ const trayItemHandler = new JSCallback(
+ 	},
+ );
+ 
++/**
++ * The action of a clicked menu item. Electrobun's native menus free it soon
++ * after their handler returns, and a threadsafe callback runs only once the
++ * JavaScript thread is free, which can be after that: it may be waiting on
++ * the thread an open context menu holds. On macOS the action is therefore a
++ * copy the relay made first, and is freed here.
++ */
++function takeMenuAction(action: Pointer | null): string {
++	if (!action) return "";
++	const text = new CString(action).toString();
++	urlOpenRelay?.symbols.url_open_relay_free(action);
++	return text;
++}
++
+ const applicationMenuHandler = new JSCallback(
+ 	(id, action) => {
+-		const actionString = ffiCStringToString(action);
++		const actionString = takeMenuAction(action);
+ 
+ 		// Use shared deserialization method
+ 		const { action: actualAction, data } = deserializeMenuAction(actionString);
+@@ -3676,11 +3793,11 @@ const applicationMenuHandler = new JSCallback(
+ 			data, // Always include data property (undefined if no data)
+ 		});
+ 
+-		// global event
++		// A global event: the menu bar belongs to no window.
+ 		electrobunEventEmitter.emitEvent(event);
+ 	},
+ 	{
+-		args: [FFIType.u32, FFIType.cstring],
++		args: [FFIType.u32, FFIType.ptr],
+ 		returns: FFIType.void,
+ 		threadsafe: true,
+ 	},
+@@ -3688,7 +3805,7 @@ const applicationMenuHandler = new JSCallback(
+ 
+ const contextMenuHandler = new JSCallback(
+ 	(_id, action) => {
+-		const actionString = ffiCStringToString(action);
++		const actionString = takeMenuAction(action);
+ 
+ 		// Use shared deserialization method
+ 		const { action: actualAction, data } = deserializeMenuAction(actionString);
+@@ -3701,28 +3818,22 @@ const contextMenuHandler = new JSCallback(
+ 		electrobunEventEmitter.emitEvent(event);
+ 	},
+ 	{
+-		args: [FFIType.u32, FFIType.cstring],
++		args: [FFIType.u32, FFIType.ptr],
+ 		returns: FFIType.void,
+ 		threadsafe: true,
  	},
  );
  
@@ -611,11 +675,19 @@ index 449853c5b..47a5f3961 100644
 -
 -	// @ts-ignore - This is valid in Bun
 -	return ptr(buff);
--}
--
++/** What the menus' native calls get as their handlers: the relay's functions where it loaded. */
++function relayMenuClicks() {
++	const relay = urlOpenRelay?.symbols;
++	relay?.menu_click_relay_set_targets(applicationMenuHandler, contextMenuHandler);
++	return {
++		application: relay?.application_menu_relay_handler_address() ?? applicationMenuHandler,
++		context: relay?.context_menu_relay_handler_address() ?? contextMenuHandler,
++	};
+ }
++const menuClickHandlers = relayMenuClicks();
+ 
  type WebviewTagInitParams = {
  	url: string | null;
- 	html: string | null;
 diff --git a/api/sdks/main/proc/ffiCString.ts b/api/sdks/main/proc/ffiCString.ts
 index 9498dc7df..ebcbf9ab6 100644
 --- a/api/sdks/main/proc/ffiCString.ts
