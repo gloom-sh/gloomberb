@@ -1,14 +1,16 @@
+import { followLiveSparklinePrice } from "../../components/price-sparkline/model";
 import { headlineQuoteDisplay } from "../column-values";
 import { changeBasisSessionDate, quoteChangeBasis } from "../../market-data/market/change-basis";
 import { getActiveQuoteDisplay, quoteDotMarketState, quoteHeadlineTime } from "../../market-data/market/status";
 import { isQuoteStaleForDisplay } from "../../market-data/quotes/freshness";
 import { baseSecuritySeries } from "../../time-series/base-series";
 import { resolveStudies } from "../../time-series/studies/resolve";
+import { DAY_MS } from "../../time-series/chart-bounds";
 import type { ChartSpec, ResolvedSeries, TimeSeriesPoint } from "../../time-series/types";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import type { WatchlistFormula } from "../../types/ticker";
-import { DAY_MS } from "../../utils/duration";
 import { isFiniteNumber } from "../../utils/guards";
+import { dailyBarDate } from "../../utils/price-history";
 import { formulaChartSpec, legKey } from "./spec";
 
 /** What a leg's listing has loaded, and for a future what its price counts (`USD / barrel`). */
@@ -101,13 +103,14 @@ function previousCloseDate(quote: Quote): string | null {
   return basis && "date" in basis ? basis.date ?? null : null;
 }
 
-const barDay = (bar: PricePoint) => new Date(bar.date).toISOString().slice(0, 10);
+/** The exchange's date of a daily bar. */
+const barDay = (bar: PricePoint, exchange: string) => dailyBarDate(new Date(bar.date).getTime(), exchange);
 
 /** A leg's price for another leg's session: its own when it is of it, else the close it had by then. */
-function priceOfSession(leg: LegPrice, session: string, history: readonly PricePoint[] | undefined): number | null {
+function priceOfSession(leg: LegPrice, session: string, history: readonly PricePoint[] | undefined, exchange: string): number | null {
   if (leg.session === session) return leg.price;
   if (leg.previous != null && previousCloseDate(leg.quote) === session) return leg.previous;
-  const bar = history?.findLast((entry) => barDay(entry) === session);
+  const bar = history?.findLast((entry) => barDay(entry, exchange) === session);
   return isFiniteNumber(bar?.close) ? bar.close : null;
 }
 
@@ -156,7 +159,7 @@ export function formulaRowValue(
     const known = priced.every((leg) => leg.session != null) && priced.every((leg) => !leg.rolling);
     const oldest = known ? priced.reduce((older, leg) => (leg.session! < older.session! ? leg : older)) : null;
     if (!oldest) return { ...noValue("Its listings' prices are not of one session.", dated), apart: true };
-    current = priced.map((leg, index) => priceOfSession(leg, oldest.session!, legs[index]!.financials?.priceHistory));
+    current = priced.map((leg, index) => priceOfSession(leg, oldest.session!, legs[index]!.financials?.priceHistory, formula.legs[index]!.exchange));
     previous = priced.map(() => null);
     asOf = quoteHeadlineTime(oldest.quote);
     if (current.some((price) => price == null)) {
@@ -189,12 +192,15 @@ function finish(spec: ChartSpec, legs: readonly FormulaLegData[], current: reado
   };
 }
 
-/** The formula over the legs' daily closes, on the dates every leg has: what the row's sparkline draws. */
-export function formulaHistory(spec: ChartSpec, legs: readonly FormulaLegData[]): PricePoint[] {
-  const points = legs.map(({ financials }) => (financials?.priceHistory ?? []).flatMap((bar) => {
-    const date = new Date(`${barDay(bar)}T00:00:00Z`);
-    return isFiniteNumber(bar.close) ? [point(date, bar.close)] : [];
-  }));
+/** The formula over the legs' daily closes and live prices, on the dates every leg has: what the row's sparkline draws. */
+export function formulaHistory(formula: WatchlistFormula, legs: readonly FormulaLegData[], spec = formulaChartSpec(formula)): PricePoint[] {
+  if (!spec) return [];
+  const points = legs.map(({ financials }, index) => {
+    // Each leg ends at its live price, as its own row's sparkline does.
+    const history = followLiveSparklinePrice(financials?.priceHistory ?? [], financials?.quote, { assetCategory: financials?.quote?.instrumentType });
+    const byDay = new Map(history.flatMap((bar) => (isFiniteNumber(bar.close) ? [[barDay(bar, formula.legs[index]!.exchange), bar.close] as const] : [])));
+    return [...byDay].sort(([left], [right]) => left.localeCompare(right)).map(([day, close]) => point(new Date(`${day}T00:00:00Z`), close));
+  });
   if (points.some((leg) => leg.length === 0)) return [];
   return computeFormula(spec, legs, points).points.flatMap(({ date, value }) => (isFiniteNumber(value) ? [{ date, close: value }] : []));
 }

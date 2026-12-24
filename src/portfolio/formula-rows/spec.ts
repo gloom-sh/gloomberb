@@ -5,10 +5,12 @@ import type { ChartSpec, ChartStudySpec } from "../../time-series/types";
 import type { WatchlistFormula, WatchlistFormulaLeg } from "../../types/ticker";
 import { errorMessage } from "../../utils/errors";
 import { isSpotCommodityOrCurrencyPair } from "../../utils/crypto-pair";
-import { parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey } from "../../utils/exchanges";
 
 /** Longer than any formula of a chart's eight series needs. */
 const MAX_EXPRESSION_LENGTH = 240;
+
+const listingKey = (symbol: string, exchange?: string) => displayTickerKey(canonicalTickerKey(symbol, exchange || undefined));
 
 type FormulaKind = "ratio" | "spread" | "formula";
 
@@ -94,7 +96,7 @@ export function readFormula(text: string): FormulaReading | null {
   }
   return { kind: "formula", formula: {
     expression: tidyExpression(typed, spec, study.kind),
-    legs: spec.series.flatMap(({ source }) => (source.kind === "security" ? [publicTickerKey(source.instrument.symbol, source.instrument.exchange)] : [])),
+    legs: spec.series.flatMap(({ source }) => (source.kind === "security" ? [listingKey(source.instrument.symbol, source.instrument.exchange)] : [])),
     // Two letters after the slash may be a share's class, as exchanges print BAC/PL.
     listingFirst: !!pair && !venued && pair[1].length <= 2,
   } };
@@ -127,11 +129,12 @@ export function formulaKind(formula: WatchlistFormula): FormulaKind {
   return (spec && formulaStudy(spec)?.kind) ?? "formula";
 }
 
-export const legKey = (leg: WatchlistFormulaLeg): string => publicTickerKey(leg.symbol, leg.exchange || undefined);
+/** A leg as every list names a listing, with its venue: `SPY:ARCA`, `SAN:EPA`. */
+export const legKey = (leg: WatchlistFormulaLeg): string => listingKey(leg.symbol, leg.exchange);
 
 /**
  * The key a formula is stored under, the same on every device it is added on: a ratio's or a spread's listings with their
- * venues (`RSP:ARCX/SPY:ARCX`), however it was spaced, and a longer formula's text with them after it.
+ * venues (`RSP:ARCA/SPY:ARCA`), however it was spaced, and a longer formula's text with them after it.
  */
 export function formulaKey(formula: WatchlistFormula): string {
   const kind = formulaKind(formula);
@@ -150,7 +153,7 @@ function formulaShape(expression: string): string | null {
   }
 }
 
-/** The rows of a list a typed formula names: `RSP/SPY` whatever its venues, `RSP:ARCX/SPY` only on that one. */
+/** The rows of a list a typed formula names: `RSP/SPY` whatever its venues, `RSP:ARCA/SPY` only on that one. */
 export function matchingFormulas(rows: Readonly<Record<string, WatchlistFormula>>, typed: string): string[] {
   const text = typed.trim().toUpperCase();
   const exact = Object.keys(rows).filter((key) => key.toUpperCase() === text);
