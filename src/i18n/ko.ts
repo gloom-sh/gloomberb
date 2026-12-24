@@ -2112,7 +2112,7 @@ export const ko: Record<string, string> = {
   "Keep real-time quotes and news on Plus for {price}.": "Plus로 {price}에 실시간 시세와 뉴스를 계속 이용하세요.",
   "Plus drops the research functions. The days left on Pro are credited to your next invoices.": "Plus에는 리서치 기능이 없습니다. Pro의 남은 기간은 다음 청구서에서 차감됩니다.",
   "Pro adds the research functions: earnings calls, options flow, alerts on research searches, every MCP tool and the REST API.": "Pro에는 리서치 기능이 추가됩니다: 실적 발표, 옵션 플로우, 리서치 검색 알림, 모든 MCP 도구, REST API.",
-  "The MCP server comes with Gloom Plus and Pro.": "MCP 서버는 Gloom Plus와 Pro에 포함됩니다.",
+  "A key needs Gloom Plus or Pro. Signing in through the browser is free.": "키에는 Gloom Plus 또는 Pro가 필요합니다. 브라우저로 로그인하면 무료입니다.",
   "The difference for the days left on Plus is charged to your card now.": "Plus의 남은 기간에 대한 차액은 지금 카드로 결제됩니다.",
   "Your trial runs on as it is, then Pro's price.": "체험은 그대로 이어지고, 이후 Pro 요금이 적용됩니다.",
   "Your trial runs on as it is, then {price}.": "체험은 그대로 이어지고, 이후 {price}입니다.",

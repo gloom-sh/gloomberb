@@ -2112,7 +2112,7 @@ export const ja: Record<string, string> = {
   "Keep real-time quotes and news on Plus for {price}.": "Plus なら {price} でリアルタイムの株価とニュースを使い続けられます。",
   "Plus drops the research functions. The days left on Pro are credited to your next invoices.": "Plus にはリサーチ機能が含まれません。Pro の残り日数分は今後の請求から差し引かれます。",
   "Pro adds the research functions: earnings calls, options flow, alerts on research searches, every MCP tool and the REST API.": "Pro ではリサーチ機能が加わります：決算説明会、オプションフロー、リサーチ検索のアラート、すべての MCP ツール、REST API。",
-  "The MCP server comes with Gloom Plus and Pro.": "MCP サーバーは Gloom Plus と Pro に含まれます。",
+  "A key needs Gloom Plus or Pro. Signing in through the browser is free.": "キーには Gloom Plus または Pro が必要です。ブラウザーでのサインインは無料です。",
   "The difference for the days left on Plus is charged to your card now.": "Plus の残り日数分の差額は、今すぐカードに請求されます。",
   "Your trial runs on as it is, then Pro's price.": "トライアルはそのまま続き、終了後は Pro の料金になります。",
   "Your trial runs on as it is, then {price}.": "トライアルはそのまま続き、終了後は {price} になります。",

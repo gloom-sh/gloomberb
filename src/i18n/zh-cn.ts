@@ -6996,7 +6996,7 @@ export const zhCN: Record<string, string> = {
   "Keep real-time quotes and news on Plus for {price}.": "改用 Plus，以 {price} 保留实时行情和新闻。",
   "Plus drops the research functions. The days left on Pro are credited to your next invoices.": "Plus 不含研究功能。Pro 剩余天数的费用会抵扣之后的账单。",
   "Pro adds the research functions: earnings calls, options flow, alerts on research searches, every MCP tool and the REST API.": "Pro 增加研究功能：财报电话会议、期权流、研究搜索提醒、全部 MCP 工具和 REST API。",
-  "The MCP server comes with Gloom Plus and Pro.": "MCP 服务器包含在 Gloom Plus 和 Pro 中。",
+  "A key needs Gloom Plus or Pro. Signing in through the browser is free.": "使用密钥需要 Gloom Plus 或 Pro。通过浏览器登录则免费。",
   "The difference for the days left on Plus is charged to your card now.": "Plus 剩余天数的差价会立即从你的卡中扣除。",
   "Your trial runs on as it is, then Pro's price.": "试用照常继续，之后按 Pro 的价格计费。",
   "Your trial runs on as it is, then {price}.": "试用照常继续，之后 {price}。",
