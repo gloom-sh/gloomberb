@@ -35,10 +35,14 @@ export function optionsTemplate(
   return formatTemplate(optionsText(template, language), params);
 }
 
-/** A chain header: the side's letter stays (`C 买价`, as `P/C` in the band above), the field is translated. */
+/**
+ * A chain header: the side keeps its letter, as in the band's `P/C`, and sits against the translated field
+ * (`C买价`), so a pane fits the same fields as in English.
+ */
 export function optionColumnLabel(label: string, language: AppLanguage = getLanguage()): string {
-  const [, side = "", field = label] = /^([CP] )(.+)$/.exec(label) ?? [];
-  return `${side}${optionsText(field, language)}`;
+  const [, side = "", field = label] = /^([CP]) (.+)$/.exec(label) ?? [];
+  const text = optionsText(field, language);
+  return text === field ? label : `${side}${text}`;
 }
 
 /** Localize headers for display; raw labels stay available to reports and CSV. */

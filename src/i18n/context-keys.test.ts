@@ -469,8 +469,8 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
     expect(SINGLE_NAME_CDS_SERIES[0]!.name).toBe("5Y CDS spread");
 
     if (language === "zh-CN") {
-      expect(optionColumns.find((column) => column.field === "bid" && column.side === "call")?.displayLabel).toBe("C 买价");
-      expect(optionColumns.find((column) => column.field === "openInterest" && column.side === "put")?.displayLabel).toBe("P 未平仓量");
+      expect(optionColumns.find((column) => column.field === "bid" && column.side === "call")?.displayLabel).toBe("C买价");
+      expect(optionColumns.find((column) => column.field === "openInterest" && column.side === "put")?.displayLabel).toBe("P未平仓");
       expect(optionColumns.find((column) => column.field === "strike")?.displayLabel).toBe("行权价");
       expect(issuerColumns.find((column) => column.id === "trades")?.displayLabel).toBe("成交笔数");
       expect(issuerColumns.find((column) => column.id === "last")?.displayLabel).toBe("最近成交");
@@ -814,7 +814,7 @@ test("options templates, settings, series and contract fields preserve machine v
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
   setLanguage("zh-CN");
-  expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("C 买价");
+  expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("C买价");
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
 });

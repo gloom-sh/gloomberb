@@ -801,9 +801,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     const dated = (volume: string, openInterest: string) => [{ text: [volume, openInterest].filter(Boolean).join(" · "), tone: "muted" as const }];
     return { order: -1, info: openInterestDateText ? [{
       id: "oi-as-of", capture: openInterestShown, holdsPlace: openInterestShown, parts: dated(volumeSessionDisplayText, openInterestDateText),
-      variants: [dated(volumeSessionShortText, openInterestShortText), ...(openInterestShown ? [] : [[]])],
+      // Chinese words run wider: the volume's day gives way there before the open interest's is cut.
+      variants: [dated(volumeSessionShortText, openInterestShortText), ...(language === "zh-CN" ? [dated("", openInterestShortText)] : []),
+        ...(openInterestShown ? [] : [[]])],
     }] : [] };
-  }, [openInterestDateText, openInterestShortText, openInterestShown, volumeSessionDisplayText, volumeSessionShortText]);
+  }, [language, openInterestDateText, openInterestShortText, openInterestShown, volumeSessionDisplayText, volumeSessionShortText]);
   // A chain whose out-of-the-money side nobody bids (SHY's, a point between strikes) has no IV to solve: its blank
   // IV and delta columns say why, in the footer and in a report of the pane.
   const ivUnsolvedShown = shownFieldIds.includes("iv") && !marked && !!volatilities && greeksSpot != null
