@@ -184,7 +184,7 @@ To add one there, open a pull request that puts it in that list and in `devDepen
 
 ## Publish it
 
-Put the plugin in a public GitHub repository and give it the topic `gloomberb-plugin`. It then appears at [gloom.sh/plugins](https://gloom.sh/plugins) and in the Plugins pane (`PL`). Anyone can also install it by name:
+Put the plugin in a public GitHub repository and give it the topic `gloom-plugin`. It then appears at [gloom.sh/plugins](https://gloom.sh/plugins) and in the Plugins pane (`PL`). Anyone can also install it by name:
 
 ```bash
 gloom install your-name/your-plugin

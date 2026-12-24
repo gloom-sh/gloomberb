@@ -15,11 +15,11 @@ Plain words work too: type `yield curve` if you don't know the code. `DOCS OMON`
 
 ## Keys
 
-On a Mac, the desktop app uses `Cmd` where this table says `Ctrl`.
+On a Mac, the desktop app uses `Cmd` where this table says `Ctrl`. Only `Ctrl+P` stays the same.
 
 | Key | Does |
 |---|---|
-| `Ctrl+P` | Command bar |
+| `Ctrl+P` or `Ctrl+K` | Command bar |
 | `` ` `` | Change the ticker of the focused pane |
 | `Tab`, `Shift+Tab` | Next or previous pane |
 | `Ctrl+1` to `Ctrl+9` | Switch layout |
