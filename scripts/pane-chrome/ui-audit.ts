@@ -13,7 +13,7 @@ import { REACH_MEASURE, type ReachMeasure } from "./reach-measure";
 import { writeAuditReport } from "./ui-audit-report";
 import {
   createReplay, discover, fallbackInstance, key, loadLayout, readCatalog, routeDirectReads,
-  runCommand, serveWebApp, settle, shardOf, shot, type CatalogEntry, type SeedOptions,
+  runCommand, serveWebApp, settle, shardOf, shot, slowestFirst, type CatalogEntry, type SeedOptions,
 } from "./web-app";
 
 /**
@@ -455,7 +455,7 @@ async function main(): Promise<void> {
   try {
     const pendingShells = shells.filter((shell) => !done.has(shell.id));
     let shellCursor = 0;
-    const pendingEntries = entries.filter((entry) => !done.has(entry.token));
+    const pendingEntries = slowestFirst(entries.filter((entry) => !done.has(entry.token)), "web");
     let entryCursor = 0;
 
     await Promise.all(

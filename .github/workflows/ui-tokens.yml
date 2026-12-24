@@ -196,9 +196,10 @@ jobs:
             bun run check:ui-tokens --shard "$SHARD" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
-      # Five apps at once on a fifth of the shard each. Which functions share an app decides
-      # whether SPLC still has a row to open on Enter: with five it does. Recording, it reads
-      # live and keeps the terminal's reads in the snapshot beside the web's.
+      # Five apps at once, each dealt functions that together take about a fifth of the time.
+      # Which functions share an app, always the same ones, decides whether SPLC still has a row
+      # to open on Enter. Recording, it reads live and keeps the terminal's reads in the snapshot
+      # beside the web's.
       - name: Hold terminal views to their reach
         if: ${{ !cancelled() && matrix.job.terminal && steps.keys.outcome == 'success' }}
         env:
