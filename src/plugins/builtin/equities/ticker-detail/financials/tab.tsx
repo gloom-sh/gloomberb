@@ -43,6 +43,7 @@ import {
   financialColumnMonths,
   financialColumnPeriod,
   financialGrowthBasis,
+  financialGrowthHeading,
   financialTableRows,
   financialPeriodEnd,
   financialPeriodFiling,
@@ -411,6 +412,7 @@ export function ResolvedFinancialsTab({
   const previousStatementMap = selected.previousStatementMap;
   const growthBases = useMemo(() => displayStatements.map((statement) => financialGrowthBasis(statement, previousStatementMap.get(statement.date))),
     [displayStatements, previousStatementMap]);
+  const growthHeading = useMemo(() => financialGrowthHeading(growthBases), [growthBases]);
   const growthBasis = [...new Set(growthBases.filter(Boolean))].join(" / ");
   useRemoteUiNode(!showExchange && !ratioTab && growthBasis ? {
     role: "report-notice",
@@ -453,8 +455,8 @@ export function ResolvedFinancialsTab({
     const values = [...everyRow, ...rows].flatMap((row) => displayStatements.map((statement) => (
       financialValueText(formatFinancialCellValue(row, statement, language))
     )));
-    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && displayedPeriodEnd(end, growthBases[index])));
-  }, [language, displayStatements, growthBases, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
+    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && displayedPeriodEnd(end, growthHeading.columns[index])));
+  }, [language, displayStatements, growthHeading, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
   const tableRows = useMemo<StatementTableRow[]>(() => datedPeriods ? [PERIOD_END_ROW, ...rows] : rows, [datedPeriods, rows]);
   // Newest first, or oldest first with the newest on the right (`newestPeriod`): each column keeps its place among
   // the periods newest first (`index`), which its growth, period end and filing are read at.
@@ -551,8 +553,8 @@ export function ResolvedFinancialsTab({
       return { text, value: typeof growth === "number" && Number.isFinite(growth) ? growth * 100 : null, reportValueUnit: "%" };
     }
     if (row.kind === "period-end") {
-      if (column.kind === "metric") return periodEndNameCell();
-      return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl, growthBases[column.index]);
+      if (column.kind === "metric") return periodEndNameCell(growthHeading.shared);
+      return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl, growthHeading.columns[column.index]);
     }
     if (column.kind === "metric") {
       if (row.kind === "group") {
@@ -624,7 +626,7 @@ export function ResolvedFinancialsTab({
         </Box>
       ),
     };
-  }, [language, comparisonCurrency, filedEntries, growthBases, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
+  }, [language, comparisonCurrency, filedEntries, growthHeading, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
   useEffect(() => {
     if (rows.length === 0) {
       if (selectedRowId !== null) setSelectedRowId(null);
