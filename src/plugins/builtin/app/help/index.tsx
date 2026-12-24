@@ -310,6 +310,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
       label: "Navigation",
       items: [
         entry("rows", [...actionBadges("navigate-up"), ...actionBadges("navigate-down")], "Move through focused table and list rows."),
+        entry("move-row", [...actionBadges("move-row-up"), ...actionBadges("move-row-down")], "Move a watchlist row up or down, as dragging it does. The list keeps your order."),
         keyEntry("activate", ["Enter"], "Open or activate the selected row."),
         entry("tabs", [...actionBadges("navigate-left"), ...actionBadges("navigate-right")], "Switch tabs when a tab bar is focused."),
         entry("views", pairBadges("view"), "Switch the focused pane's nested view."),

@@ -46,6 +46,7 @@ The same edit keys work in `QQ`, `RIPL`, `CORR`, `CSP`, multi-ticker `INS`, and 
 ## Watchlists, portfolios, and brokers
 
 - Add tickers to a watchlist (`AW AAPL` or press `a` in a watchlist pane; paste comma- or newline-separated lists directly).
+- Put a watchlist in your own order: drag a row, press `Shift+K` / `Shift+J`, or use **Move Up** / **Move Down** in its menu. Clicking a header still sorts; clearing the sort brings your order back, and **Reset to Alphabetical** drops it. On the command line, `gloom watchlist move Core NVDA --first`.
 - Pasted lists skip prices and dates, and aliases of the same listing add only one row. Use `SYMBOL:EXCHANGE` to choose a specific listing.
 - A watchlist's **As of** column dates each price separately, even when markets close at different times.
 - Track holdings in manual portfolios (`PF`) or connect brokerages in `BR` (SnapTrade, Interactive Brokers, Public, Robinhood, SimpleFIN, and external broker plugins).
