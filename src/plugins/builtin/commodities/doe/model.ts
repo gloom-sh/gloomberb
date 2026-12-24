@@ -154,6 +154,12 @@ export function doeReport(payload: DoeBoardPayload, tab: DoeTab): DoeReportStatu
   return payload.reports.find((report) => report.id === doeReportOf(tab)) ?? null;
 }
 
+/** The service's notes on what is missing, without a late report's that the open tab does not read from. */
+export function doeTabGaps(payload: DoeBoardPayload, tab: DoeTab): string[] {
+  const other = doeReportOf(tab) === "gas" ? /^The petroleum report\b/i : /^The (?:natural )?gas (?:storage )?report\b/i;
+  return payload.gaps.filter((gap) => !other.test(gap));
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "25 Sep" from a calendar date. */

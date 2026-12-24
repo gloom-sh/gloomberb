@@ -29,8 +29,8 @@ export function useTickerJumpHints() {
     if (!symbol) return [];
     const target = options.exchange ? publicTickerKey(symbol, options.exchange) : symbol;
     return [
-      { id: options.ids?.des ?? "description", key: "d", label: "es", onPress: () => openDescription(symbol, options.exchange) },
-      { id: options.ids?.fa ?? "financials", key: "f", label: "a", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
+      { id: options.ids?.des ?? "description", key: "d", label: "es", words: "overview", onPress: () => openDescription(symbol, options.exchange) },
+      { id: options.ids?.fa ?? "financials", key: "f", label: "a", words: "financials", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
       { id: options.ids?.graph ?? "chart", key: "g", label: "raph", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },
     ];
   }, [createPaneFromTemplate, openDescription]);

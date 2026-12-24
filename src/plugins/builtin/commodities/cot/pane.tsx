@@ -18,7 +18,7 @@ import { compareSortValues, type SortPreference } from "../../../../utils/sort-v
 import { rankTickerMatches } from "../../../../utils/ticker-match-order";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { cachedCotBoard, loadCotBoard, loadCotDetail, loadCotPriceUnit } from "./client";
-import { COT_CLASSES, COT_FAMILIES, COT_MAJOR_CODES, COT_POSITIONS, COT_SCOPES, cotChartSeries, cotClass, cotContractUnitText, cotFamily, cotInteger, cotLegendValue, cotMarketName, cotPositions, cotPositionsText, cotScope, type CotScope } from "./model";
+import { COT_CLASSES, COT_FAMILIES, COT_MAJOR_CODES, COT_POSITIONS, COT_SCOPES, cotChartSeries, cotClass, cotContractUnitText, cotFamily, cotInteger, cotLegendValue, cotMarketTitle, cotPositions, cotPositionsText, cotScope, type CotScope } from "./model";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
 
 const BOARD_COLUMNS: DataTableColumn[] = [
@@ -51,7 +51,7 @@ const rank = (value: number | null | undefined) => value == null ? MISSING_VALUE
 /** A class's rank in a percentile column: 1Y, 3Y, or against every stored report (`all`). */
 const columnRank = (row: CotClassSummary, column: string) =>
   (column === "one" ? row.percentile1Y : column === "three" ? row.percentile3Y : row.percentileAll)?.value ?? null;
-const cotDetailTitle = (name: string | undefined, code: string | null) => name ? cotMarketName(name) : code ?? undefined;
+const cotDetailTitle = (name: string | undefined, code: string | null) => name ? cotMarketTitle(name) : code ?? undefined;
 
 export function CotPane(props: PaneProps) {
   const pane = usePaneInstance();
@@ -95,7 +95,7 @@ function CotBoard({ width, height, focused, family, initialCode }: PaneProps & {
     const needle = query.trim().toLowerCase();
     const result = (data?.rows ?? []).filter((row) => needle ? `${row.marketName} ${row.contractCode}`.toLowerCase().includes(needle)
       : scope === "all" || COT_MAJOR_CODES.has(row.contractCode));
-    const value = (row: CotBoardRow) => ({ name: cotMarketName(row.marketName), code: row.contractCode, net: row.position.net, change: row.position.weeklyChange,
+    const value = (row: CotBoardRow) => ({ name: cotMarketTitle(row.marketName), code: row.contractCode, net: row.position.net, change: row.position.weeklyChange,
       one: row.position.percentile1Y.value, three: row.position.percentile3Y.value, all: row.position.percentileAll?.value ?? null,
       asOf: row.reportDate })[sort.columnId as "name"];
     if (sort.columnId) result.sort((a, b) => compareSortValues(value(a), value(b), sort.direction));
@@ -129,7 +129,7 @@ function CotBoard({ width, height, focused, family, initialCode }: PaneProps & {
     getItemKey={(row) => row.contractCode} onActivate={(row) => setOpen(row.contractCode)} freezeFirstColumn
     sortable {...sortProps}
     renderCell={(row, column) => {
-      if (column.id === "name") return { text: cotMarketName(row.marketName) };
+      if (column.id === "name") return { text: cotMarketTitle(row.marketName) };
       if (column.id === "code") return { text: row.contractCode, color: colors.textMuted };
       if (column.id === "net") return { text: cotInteger(row.position.net, true) };
       if (column.id === "change") return { text: cotInteger(row.position.weeklyChange, true) };

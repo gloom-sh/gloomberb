@@ -1,4 +1,4 @@
-import type { SecFilingItem } from "../types/data-provider";
+import type { SecFilingItem, SecForm4Trade } from "../types/data-provider";
 import { formatCompact } from "./format";
 import { getLanguage } from "../i18n";
 import { secFilingItemCodes } from "./sec";
@@ -282,6 +282,16 @@ function formatForm4Price(price: number): string {
   return `$${price.toPrecision(3)}`;
 }
 
+/** What each transaction on a form is, for a row that only lists the kinds ("3 transactions: exercise, sale"). */
+const FORM4_KINDS: Record<string, string> = {
+  P: "purchase", S: "sale", A: "award", D: "disposal", G: "gift", F: "tax withholding", M: "exercise", X: "exercise", O: "exercise",
+  C: "conversion", E: "expiry", H: "cancellation", K: "swap", U: "tender", W: "inheritance", Z: "trust transfer",
+};
+
+export function form4KindText(code: string): string {
+  return FORM4_KINDS[code] ?? "other";
+}
+
 /**
  * The unit label for a Form 4 trade from its reported security title: common
  * stock reads as "shares", a share class ("Class A Common Stock", including
@@ -289,9 +299,9 @@ function formatForm4Price(price: number): string {
  * options read as "options", and any other derivative title keeps its own name.
  */
 function form4SecurityUnit(trade: { derivative?: boolean; securityTitle?: string | null }): string {
-  const title = trade.securityTitle?.trim().replace(/\s+/g, " ");
+  const title = trade.securityTitle?.trim().replace(/\s+/g, " ").replace(/,?\s*(?:\$?[\d.]+\s+)?par value.*$/i, "");
   if (title) {
-    if (/^(?:common|ordinary|capital)\s+(?:stock|shares?)$/i.test(title)) return "shares";
+    if (/^(?:common|(?:common|ordinary|capital)\s+(?:stock|shares?))$/i.test(title)) return "shares";
     const classShare = /^(Class\s+[A-Z0-9]+)(?:\s+(?:common|ordinary|capital|voting|non-voting))*\s+(?:stock|shares?)$/i.exec(title)
       ?? /^(?:common|ordinary|capital)\s+(?:stock|shares?),?\s+(Class\s+[A-Z0-9]+)$/i.exec(title)
       ?? /^(Class\s+[A-Z0-9]+)$/i.exec(title);
@@ -307,17 +317,24 @@ function form4SecurityUnit(trade: { derivative?: boolean; securityTitle?: string
  * at $21.48 (SIRIUS XM HOLDINGS INC.)" for one the company filed as an owner
  * of another company's shares, whose issuer only the form names, and "COOK
  * TIMOTHY D: Sold 120k shares at $231.50" for an insider of its own. Null
- * without the service's summary.
+ * without the service's summary. `person` writes an insider's name for a
+ * reader ("Timothy D. Cook"); without it the name stays as filed.
  */
-export function form4TradeText(filing: Pick<SecFilingItem, "cik" | "form4">): string | null {
+export function form4TradeText(filing: Pick<SecFilingItem, "cik" | "form4">, person: (name: string) => string = (name) => name): string | null {
   const trade = filing.form4;
   if (!trade) return null;
+  if (isOtherIssuerForm4(filing)) return `${form4TradeWords(trade, trade.issuerTicker)} (${trade.issuerName})`;
+  return `${trade.ownerName ? `${person(trade.ownerName)}: ` : ""}${form4TradeWords(trade)}`;
+}
+
+/** One transaction in words: "Sold 120k shares at $231.50". A grant priced at zero names no price. */
+export function form4TradeWords(
+  trade: Pick<SecForm4Trade, "code" | "side" | "price" | "derivative" | "securityTitle"> & { shares: number | null },
+  issuerTicker?: string | null,
+): string {
   const verb = FORM4_VERBS[trade.code] ?? (trade.side === "disposed" || trade.side === "sell" ? "Disposed of" : "Acquired");
-  const price = trade.price == null ? "" : ` at ${formatForm4Price(trade.price)}`;
-  const unit = form4SecurityUnit(trade);
-  if (isOtherIssuerForm4(filing)) {
-    const subject = trade.issuerTicker ? `${trade.issuerTicker} ${unit}` : unit;
-    return `${verb} ${formatCompact(trade.shares, { locale: getLanguage() })} ${subject}${price} (${trade.issuerName})`;
-  }
-  return `${trade.ownerName ? `${trade.ownerName}: ` : ""}${verb} ${formatCompact(trade.shares, { locale: getLanguage() })} ${unit}${price}`;
+  const shares = trade.shares == null ? "" : `${formatCompact(trade.shares, { locale: getLanguage() })} `;
+  const issuer = issuerTicker ? `${issuerTicker} ` : "";
+  const price = trade.price ? ` at ${formatForm4Price(trade.price)}` : "";
+  return `${verb} ${shares}${issuer}${form4SecurityUnit(trade)}${price}`;
 }

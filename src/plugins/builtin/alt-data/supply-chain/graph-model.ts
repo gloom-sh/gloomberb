@@ -3,6 +3,7 @@ import type { SupplyEntity } from "../../../../api-client/supply-chain";
 import type { GraphPath, GraphPayload } from "../../../../api-client/supply-chain-graph";
 import { hongKongListingCode, listingSuffixVenue } from "../../../../sources/listing-symbols";
 import { canonicalExchange, canonicalTickerKey, isUsListingExchange, publicTickerKey } from "../../../../utils/exchanges";
+import { registeredName } from "../../../../tickers/company-name";
 
 export const entityKey = (entity: SupplyEntity) => entity.ticker ? publicTickerKey(entity.ticker, entity.exchange ?? undefined) : `id:${entity.id}`;
 /**
@@ -19,7 +20,7 @@ export const entityTicker = (entity: Pick<SupplyEntity, "ticker" | "exchange">):
   const exchange = suffixed?.exchange ?? entity.exchange;
   return exchange && !isUsListingExchange(exchange) ? canonicalTickerKey(hongKongListingCode(symbol, canonicalExchange(exchange)), exchange) : symbol;
 };
-export const supplyDisplayName = (name: string) => name.replace(/\s+/gu, " ").trim();
+export const supplyDisplayName = (name: string) => registeredName(name.replace(/\s+/gu, " ").trim());
 export const entityLabel = (entity: SupplyEntity) => entityTicker(entity) ?? supplyDisplayName(entity.name);
 
 export function graphDisclosureDates(links: readonly GraphPayload["links"][number][]) {

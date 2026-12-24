@@ -223,6 +223,7 @@ function ThemedCompositeChart({
   allowHistoricalBackfill = false,
   axisWidth = 9,
   showLegend = true,
+  plainLines = false,
   showLatestChangePercent = false,
   legendAccessory,
   legendAccessoryWidth,
@@ -326,14 +327,14 @@ function ThemedCompositeChart({
   // Assigned over the legend's list, hidden lines included, so toggling one
   // never restyles the rest.
   const cueSource = legendSeries ?? stableSeries;
-  const cueKey = cueSource.map((entry) => `${entry.id}\u0000${entry.style}\u0000${entry.profile ? 1 : 0}`).join("\u0001");
+  const cueKey = cueSource.map((entry) => `${entry.id}\u0000${entry.style}\u0000${entry.profile ? 1 : 0}\u0000${entry.label}\u0000${entry.color}`).join("\u0001");
   const cueSourceRef = useRef(cueSource);
   cueSourceRef.current = cueSource;
   // Keyed by ids and styles: a live tick hands over new series objects.
   const lineCues = useMemo(() => {
     void cueKey;
-    return assignSeriesLineCues(cueSourceRef.current);
-  }, [cueKey]);
+    return assignSeriesLineCues(plainLines ? [] : cueSourceRef.current);
+  }, [cueKey, plainLines]);
   const {
     navigationFrame, activeUserViewport, effectiveViewport, authoredViewportChanged, authoredGeneration,
     panViewport, panViewportByRatio, zoomViewport, setViewportRange, resetViewport,
@@ -1291,6 +1292,7 @@ function ThemedCompositeChart({
           cursorColor={resolvedColors.crosshair}
           cursorBackgroundColor={resolvedColors.background}
           extraMarkers={timeAxisMarkers}
+          endInset={isDesktopWeb && rightPadding === 0 ? 1 : 0}
         />,
         {
           style: isDesktopWeb ? timeAxisGestures ? TIME_AXIS_ROW : DESKTOP_FULL_ROW : undefined,

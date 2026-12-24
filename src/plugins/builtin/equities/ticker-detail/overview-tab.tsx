@@ -123,6 +123,7 @@ import { hiddenOnLogScale, logScaleHiddenWarning } from "../../../../time-series
 import type { AhPairState } from "./adr-pair/ah";
 import type { OtherListingItem } from "./overview/other-listings";
 import { OtherListingsSection } from "./overview/other-listings-section";
+import { formatDay } from "../../../../utils/day-format";
 import {
   autoOverviewChartScale, resolveOverviewChartScale, toggledOverviewChartScale, type OverviewChartScaleChoice,
 } from "./overview/chart-scale";
@@ -615,7 +616,7 @@ function ResolvedOverviewTab({
   const nseRange = !delisted && quote && canonicalExchange(returnVenue) === "NSE";
   const rangeDay = nseRange ? quote.dayRangeSessionDate : null;
   const sessionRange = nseRange && quote.dayRangeBasis === "daily-bar";
-  const rangeBasis = sessionRange ? t("Session Range") : rangeDay ? t("Quote Range") : null;
+  const rangeBasis = sessionRange ? t("Session Range") : null;
   const dayRangeLabel = delisted ? t("Last Session") : rangeBasis ?? (companyHeader ? t("Day") : t("Day Range"));
   const yearRangeLabel = companyHeader ? t("52W") : t("52W Range");
   const rangeLabelWidth = Math.max(
@@ -647,8 +648,8 @@ function ResolvedOverviewTab({
             low={quote.low!}
             high={quote.high!}
             label={dayRangeLabel}
-            note={rangeDay ?? (quoteStatsBasisText(quote) || undefined)}
-            shortLabel={delisted ? t("Last") : sessionRange ? t("Session") : rangeDay ? t("Quote") : t("Day")}
+            note={rangeDay ? formatDay(rangeDay, "no-year") : quoteStatsBasisText(quote) || undefined}
+            shortLabel={delisted ? t("Last") : sessionRange ? t("Session") : t("Day")}
             labelWidth={rangeLabelWidth}
             endpointWidth={rangeEndpointCells}
             width={rangeWidth}
@@ -872,7 +873,8 @@ function ResolvedOverviewTab({
             {hasIdentityLine && (
               <Box flexDirection="row" alignItems="center" minWidth={0} overflow="hidden">
                 {identityName && (
-                  <ClippedText fg={colors.textDim} text={identityName} width={identityNameWidth} />
+                  // With no price under it the name is what the page is about.
+                  <ClippedText fg={quote ? colors.textDim : colors.textBright} text={identityName} width={identityNameWidth} />
                 )}
                 {identityVenue && <Text flexShrink={0} fg={colors.textDim}>{identityVenue}</Text>}
                 {marketStateText && (

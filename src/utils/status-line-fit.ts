@@ -83,6 +83,8 @@ function withoutDateLabel(segment: string): string {
   return first && first[0] > 0 && DATE_LABEL.test(segment.slice(0, first[0])) ? segment.slice(first[0]) : segment;
 }
 
+/** The word before a date that makes it a limit, not the day of the data. */
+const LIMIT_WORD = /\b(?:through|until|since|after|before) $/;
 const withoutWeekday = (segment: string) => segment.replace(new RegExp(`\\b${WEEKDAY},? (?=\\d{1,2} ${MONTH})|${ZH_WEEKDAY} (?=${ZH_DAY})`, "g"), "");
 const withoutClock = (segment: string) => segment.replace(new RegExp(`(\\d{4}|${ZH_DAY}),? ${CLOCK}`, "g"), "$1");
 /** A segment without its asides that only say what the data is (`(daily data)`); one that qualifies it (`(15 min delayed)`) stays. */
@@ -126,7 +128,9 @@ export function statusLineCuts(text: string): string[] {
   const first = dated();
   const span = first >= 0 ? dateSpan(segments[first]!) : undefined;
   if (span) {
-    segments = segments.map((segment, index) => index === first ? segment.slice(span[0], span[1]) : segment);
+    // `releases through 6 Jan` keeps its `through`: `6 Jan` alone would date the data.
+    const from = span[0] - (LIMIT_WORD.exec(segments[first]!.slice(0, span[0]))?.[0].length ?? 0);
+    segments = segments.map((segment, index) => index === first ? segment.slice(from, span[1]) : segment);
     add();
   }
   return out;

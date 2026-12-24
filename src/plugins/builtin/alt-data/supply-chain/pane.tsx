@@ -300,10 +300,10 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
     ...(current ? [{ id: "source", key: "o", label: "pen source", onPress: () => openSource(current.filingUrl, current) }] : []),
     ...(!openRow && selected ? [{ id: "evidence", key: "e", label: "vidence", onPress: evidence }] : []),
     ...(selected?.counterparty.ticker ? [
-      { id: "description", key: "d", label: "es", onPress: () => openDescription(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) },
-      { id: "financials", key: "f", label: "a", onPress: () => navigate(selected, "financial-analysis-pane") },
+      { id: "description", key: "d", label: "es", words: "overview", onPress: () => openDescription(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) },
+      { id: "financials", key: "f", label: "a", words: "financials", onPress: () => navigate(selected, "financial-analysis-pane") },
       { id: "chart", key: "g", label: "raph", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: publicTickerKey(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) }) },
-      ...(getSharedRegistry()?.paneTemplates.has("buildout-pane") ? [{ id: "buildout", key: "t", label: "bo", onPress: () => createPaneFromTemplate("buildout-pane") }] : []),
+      ...(getSharedRegistry()?.paneTemplates.has("buildout-pane") ? [{ id: "buildout", key: "t", label: "bo", words: "buildout", onPress: () => createPaneFromTemplate("buildout-pane") }] : []),
     ] : []),
     ...proUpgradeHints(data?.truncated, openUpgrade),
   ];

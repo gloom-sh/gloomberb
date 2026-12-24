@@ -17,7 +17,7 @@ import { usePaneStatusFooter } from "../../../../components/layout/pane/status-f
 import { SeriesListDetail, useSeriesList } from "../../shared/series-list-detail";
 import { getCachedValuationBundle, loadValuationBundle } from "./client";
 import { indicatorSeries, indicatorUnavailableReason, shortZoneLabel, type IndicatorDef, type ValuationRangeId } from "./defs";
-import { IndicatorDetail } from "./detail";
+import { IndicatorDetail, ZONE_SCALE_ROWS } from "./detail";
 import { INDICATORS } from "./indicators";
 import { RANGE_OPTIONS, VALUATION_DEFAULTS } from "./settings";
 import { formatSigma } from "../../shared/trend";
@@ -202,6 +202,7 @@ export function MarketValuationPane({ focused, width, height }: PaneProps) {
       focused={focused}
       listWidth={LIST_WIDTH}
       searchPlaceholder="filter indicators"
+      extraDetailRows={ZONE_SCALE_ROWS}
       columns={buildColumns}
       rows={list.visible}
       getRowId={indicatorKey}

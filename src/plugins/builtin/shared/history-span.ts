@@ -28,10 +28,10 @@ export function historySpan(
 
 /**
  * The label of a figure taken over the whole history whatever the range, so
- * a shorter range does not read as having changed it: "Mean (since 1947)".
+ * a shorter range does not read as having changed it: "Mean since 1947".
  */
 export function sinceLabel(label: string, historyStart: string | null): string {
-  return historyStart ? `${label} (since ${historyStart.slice(0, 4)})` : label;
+  return historyStart ? `${label} since ${historyStart.slice(0, 4)}` : label;
 }
 
 /**

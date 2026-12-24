@@ -76,6 +76,7 @@ import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
 import { displayedHolderQuarter, indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
 import { useSampledValue, useTickerQuoteStream } from "../../../../state/hooks/live-ticker-financials";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { registeredName } from "../../../../tickers/company-name";
 
 const HOLDER_MARKET_CAP_SAMPLE_MS = 5_000;
 /** Rows past the end of the table that a scroll loads the next page within, as `useTableLoadMore` does. */
@@ -402,7 +403,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     switch (column.id) {
       case "holder": {
         const color = rowState.selected ? colors.selectedText : colors.textBright;
-        return holderNameCell(row.name, { receipts: holderShareBasisMarker(row), fund: !everyFund && fundMatches.has(row.id) }, color, column.width);
+        return holderNameCell(registeredName(row.name), { receipts: holderShareBasisMarker(row), fund: !everyFund && fundMatches.has(row.id) }, color, column.width);
       }
       case "value":
         return { text: formatMoneyCompact(row.value, currency, { code: currencyCode }), color: colors.text };

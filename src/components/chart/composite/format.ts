@@ -275,9 +275,23 @@ function computeAxisTickValues(domain: CompositeAxisDomain): number[] {
     }
     step = adjacentNiceStep(step, 1);
   }
-  // Round labels win only where they are at least as many as the exact ones.
+  // Round labels win only where they are at least as many as the exact ones; off a terminal's whole rows a
+  // short axis tries quarters first (`7.5% 5.0% 2.5%`, not `9.7% 3.5% -2.8%`), then takes the two it has.
   const edges = edgeTickValues(domain);
-  return best.length >= Math.max(2, edges.length) ? best : edges;
+  if (best.length >= Math.max(2, edges.length)) return best;
+  if (domain.tickRows !== undefined) return edges;
+  const quarters = domain.scale === "log" ? [] : quarterTickValues(domain, span, maxTicks);
+  return quarters.length >= Math.max(2, edges.length) ? quarters : best.length >= 2 ? best : edges;
+}
+
+/** Steps of 2.5 times a power of ten, as many as the axis holds, while a label's own digits can say each one. */
+function quarterTickValues(domain: CompositeAxisDomain, span: number, maxTicks: number): number[] {
+  const power = 10 ** Math.floor(Math.log10(span / (maxTicks - 1)));
+  const resolution = compactResolution(Math.max(Math.abs(domain.min), Math.abs(domain.max)));
+  const reads = (value: number) => Math.abs(value / resolution - Math.round(value / resolution)) < 1e-6;
+  return [0.25, 2.5, 25]
+    .map((factor) => stepMultiples(domain.min, domain.max, Number((factor * power).toPrecision(12))))
+    .find((values) => values.length <= maxTicks + 1 && values.every(reads)) ?? [];
 }
 
 /**
@@ -712,13 +726,19 @@ export function formatCompositeAxisValue(value: number, domain: CompositeAxisDom
     const resolved = formatAxisPriceValue(value, domain, {
       fixedFractionDigits: Math.max(0, Math.ceil(-Math.log10(gap))),
     });
-    if (resolved) return resolved;
+    if (resolved) return withCents(resolved, prefix);
     // No currency to format with, such as a price whose quote has not
     // arrived: the same digits still keep the ticks apart.
     const precise = preciseCompactNumber(value, gap, locale, plan);
     return prefix && precise.startsWith("-") ? `-${prefix}${precise.slice(1)}` : `${prefix}${precise}`;
   }
-  return prefix && compact.startsWith("-") ? `-${prefix}${compact.slice(1)}` : `${prefix}${compact}`;
+  const label = prefix && compact.startsWith("-") ? `-${prefix}${compact.slice(1)}` : `${prefix}${compact}`;
+  return labelsLogLadder(domain) ? label : withCents(label, prefix);
+}
+
+/** Money is never written to one decimal: ticks half a dollar apart read $198.50 and $198.00. */
+function withCents(label: string, prefix: string): string {
+  return prefix && /^\D*[\d,]+\.\d$/.test(label) ? `${label}0` : label;
 }
 
 export function formatCompositeCursorValue(value: number, domain: CompositeAxisDomain): string {

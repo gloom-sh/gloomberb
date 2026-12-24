@@ -660,6 +660,7 @@ export function PaneHeader({
                 // Focus changes the colour, never the weight: a bold title would
                 // change width as the pane takes and loses focus.
                 fontWeight: 700,
+                flexShrink: 1,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -730,7 +731,7 @@ export function PaneHeader({
             />
           </Box>
         ))}
-        <Box flexGrow={1} minWidth={0} />
+        <Box data-gloom-role="pane-header-space" flexGrow={1} minWidth={0} />
         {locked && (
           <Box data-gloom-role="pane-lock">
             <IconButton icon="lock" label="Locked: the close shortcut leaves this pane open" color={colors.textMuted} />

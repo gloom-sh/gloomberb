@@ -144,6 +144,12 @@ function formatMaybePrice(value: number | null, decimals: number, width: number)
   return formatPriceObservation(Number(value.toFixed(Math.min(20, decimals))), { minimumFractionDigits: decimals, maxWidth: width });
 }
 
+/** A change in price with its sign, as the percent beside it has. */
+function formatMaybeChange(value: number | null, decimals: number, width: number): string {
+  const text = formatMaybePrice(value, decimals, width - 1);
+  return value !== null && Number(value.toFixed(Math.min(20, decimals))) > 0 ? `+${text}` : text;
+}
+
 function exportPrice(value: number | null, decimals: number): number | null {
   return value === null || !Number.isFinite(value) ? null : Number(value.toFixed(Math.min(20, decimals)));
 }
@@ -356,11 +362,11 @@ export function ReturnsPane(props: PaneProps | TickerResearchTabProps) {
       case "price":
         return { text: formatMaybePrice(row.price, priceDecimals, column.width), value: exportPrice(row.price, priceDecimals), color: colors.textBright, attributes: TextAttributes.BOLD };
       case "intervalChange":
-        return { text: formatMaybePrice(row.intervalChange, priceDecimals, column.width), value: exportPrice(row.intervalChange, priceDecimals), color: shownPriceColor(row.intervalChange ?? 0, priceDecimals) };
+        return { text: formatMaybeChange(row.intervalChange, priceDecimals, column.width), value: exportPrice(row.intervalChange, priceDecimals), color: shownPriceColor(row.intervalChange ?? 0, priceDecimals) };
       case "intervalPercent":
         return { text: formatMaybePercent(row.intervalPercent), value: row.intervalPercent === null ? null : row.intervalPercent * 100, color: shownPriceColor((row.intervalPercent ?? 0) * 100, 2) };
       case "cumulativeChange":
-        return { text: formatMaybePrice(row.cumulativeChange, priceDecimals, column.width), value: exportPrice(row.cumulativeChange, priceDecimals), color: shownPriceColor(row.cumulativeChange ?? 0, priceDecimals) };
+        return { text: formatMaybeChange(row.cumulativeChange, priceDecimals, column.width), value: exportPrice(row.cumulativeChange, priceDecimals), color: shownPriceColor(row.cumulativeChange ?? 0, priceDecimals) };
       case "cumulativePercent":
         return { text: formatMaybePercent(row.cumulativePercent), value: row.cumulativePercent === null ? null : row.cumulativePercent * 100, color: shownPriceColor((row.cumulativePercent ?? 0) * 100, 2) };
     }

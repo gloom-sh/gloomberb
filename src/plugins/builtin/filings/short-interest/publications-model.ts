@@ -27,7 +27,7 @@ const FTD_COLUMNS: PublicationColumn[] = [
   { id: "date", label: "SETTLEMENT", detailLabel: "Settlement date", width: 12, align: "left", format: day },
   { id: "quantity", label: "FAIL SHARES", detailLabel: "Outstanding fail shares", width: 14, align: "right", format: shares },
   { id: "cusip", label: "CUSIP", detailLabel: "CUSIP", width: 11, align: "left" },
-  { id: "price", label: "PRICE (USD)", detailLabel: "Reported price (USD)", width: 13, align: "right", format: price },
+  { id: "price", label: "PRICE", detailLabel: "Reported price (USD)", width: 10, align: "right", format: price },
   { id: "description", label: "SECURITY", detailLabel: "Security", width: 20, flexGrow: 1, align: "left" },
 ];
 const ATS_COLUMNS: PublicationColumn[] = [

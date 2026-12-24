@@ -42,23 +42,23 @@ export const FLOW_FILTER_OPTIONS = {
     { value: "puts", label: "Puts only", short: "P" },
   ],
   kind: [
-    { value: "all", label: "All prints", short: "all" },
-    { value: "sweeps", label: "Sweeps only", short: "swp" },
-    { value: "blocks", label: "Blocks only", short: "blk" },
+    { value: "all", label: "All prints", short: "All" },
+    { value: "sweeps", label: "Sweeps only", short: "Sweeps" },
+    { value: "blocks", label: "Blocks only", short: "Blocks" },
   ],
   volOi: [
-    { value: "off", label: "No floor", short: "any" },
+    { value: "off", label: "No floor", short: "Any" },
     { value: "1", label: "1x and up", short: "1x" },
     { value: "5", label: "5x and up", short: "5x" },
   ],
   expiry: [
-    { value: "all", label: "Any expiry", short: "any" },
+    { value: "all", label: "Any expiry", short: "Any" },
     { value: "7", label: "7 days or less", short: "7d" },
     { value: "30", label: "30 days or less", short: "30d" },
   ],
   universe: [
-    { value: "active", label: "Active names", short: "active" },
-    { value: "watchlist", label: "My tickers only", short: "mine" },
+    { value: "active", label: "Active names", short: "Active" },
+    { value: "watchlist", label: "My tickers only", short: "Mine" },
   ],
 } as const satisfies {
   [K in keyof FlowFilters]: readonly { value: FlowFilters[K]; label: string; short: string }[]

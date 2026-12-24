@@ -22,6 +22,7 @@ import { netFundChange, appendTickerHoldings, holdersTicker, loadCrowding, loadT
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { SEC_FILINGS } from "../../shared/report-freshness";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
+import { registeredName } from "../../../../tickers/company-name";
 
 export function ThirteenFTickerPane({ focused, width, height }: Pick<PaneProps, "focused" | "width" | "height">) {
   const { ticker } = usePaneTickerIdentity();
@@ -115,7 +116,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
     rootBefore={header}
     columns={columns} items={rows} getItemKey={row => row.id}
     selection={{ kind: "id", selectedId, getId: row => row.id, onChange: setSelectedId }}
-    onActivate={row => setFund({ cik: row.cik, name: row.fund })}
+    onActivate={row => setFund({ cik: row.cik, name: registeredName(row.fund) })}
     sortColumnId={sort.id} sortDirection={sort.desc ? "desc" : "asc"}
     onHeaderClick={id => setSort(current => ({ id, desc: current.id === id ? !current.desc : id !== "fund" }))}
     renderCell={(row, column, _index, state) => {
@@ -139,6 +140,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
  */
 function fundPositionCell(fund: string, type: string): { text: string; keepEnd?: string } {
   const marked = fundPositionType(type);
+  fund = registeredName(fund);
   return marked ? { text: `${fund} ${marked}`, keepEnd: ` ${marked}` } : { text: fund };
 }
 

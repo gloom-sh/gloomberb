@@ -87,6 +87,10 @@ Only what the reader needs and cannot see elsewhere.
 
 Mark a loading message with `progress: true` so the footer does not jump.
 
+The kit writes the row as a reader takes it in: it opens with a capital, a day within a year of today loses its year, and what an empty or failed body already says is not said again. Keep the pane's own words plain (`as of 2026-10-16`), since a capture and the CLI print them as they are.
+
+A hint spells its function code in the terminal (`[d]es`). Give it `words` and the desktop says it whole (`overview`).
+
 Data warnings go through `usePaneNoticeFooter`. Write each one as a sentence that stands alone: a warning with nothing beside it is read out in the footer, and its tooltip says every one.
 
 ## Lists, tables, charts and tabs
@@ -98,7 +102,9 @@ Data warnings go through `usePaneNoticeFooter`. Write each one as a sentence tha
 - **Listings:** set a cell's `listing` (`listingCell`) and the desktop shows its price card on hover.
 - **Moving prices:** give the cell a `tick` from `useQuoteFlashMap`. Animate nothing else.
 - **Forms:** `FieldRow`, `Input`, `Select`, `Button`. While a field has focus, letters belong to it (`useAppInputCapture`).
-- **Tooltips:** give a control a `title`.
+- **Tooltips:** give a control a `title`, and a column whose short header needs one (`30-90`: `IV30 minus IV90`) rather than a line of definitions under the table.
+- **Company names:** `cleanListingName`, or `registeredName` for a name as a regulator files it (`BANK OF AMERICA CORP /DE/`).
+- **Lines that are one drawing**, such as a trail made of edges: `plainLines`, or each gets a dash of its own.
 - **Empty panes:** one line on what is missing, the one action that fills it, and a dimmed `example` where the pane's purpose is not obvious.
 - **Names:** write what the row shows (`DXY stale`), never the feed's symbol (`DX-Y.NYB`).
 - **Boards with a default list** open on it when no ticker is typed (`argOptional`).

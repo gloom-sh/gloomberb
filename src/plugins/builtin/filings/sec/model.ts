@@ -2,6 +2,8 @@ import { formatDay } from "../../../../utils/day-format";
 import { escapeRegExp } from "../../../../utils/format";
 import type { SecFilingItem } from "../../../../types/data-provider";
 import { secFilingItemCodes } from "../../../../utils/sec";
+import { formatInsiderName } from "../insider/display";
+import { registeredName } from "../../../../tickers/company-name";
 import { currentReportItemNames, form4TradeText, isCurrentReportForm as isCurrentReport } from "../../../../utils/sec-filings";
 
 function getDisplayFormLabel(form: string): string {
@@ -69,7 +71,7 @@ function periodicReportPeriod(filing: Pick<SecFilingItem, "form" | "primaryDocum
  */
 export function getFilingColumnText(filing: SecFilingItem, day: (iso: string) => string = formatDay): string {
   // A Form 4 Gloom Cloud read says its trade, and whose shares when they are another company's.
-  const trade = form4TradeText(filing);
+  const trade = form4TradeText(filing, formatInsiderName);
   if (trade) return trade;
   const description = getMeaningfulPrimaryDescription(filing);
   const meaning = getFormDescription(filing.form);
@@ -251,7 +253,7 @@ export function secFilingIssuers(filings: readonly SecFilingItem[]) {
 }
 
 export function secIssuerLabel(issuer: { cik: string; companyName?: string | null }): string {
-  return `${issuer.companyName || "Issuer name unavailable"} · CIK ${issuer.cik}`;
+  return `${issuer.companyName ? registeredName(issuer.companyName) : "Issuer name unavailable"} · CIK ${issuer.cik.replace(/^0+/, "")}`;
 }
 
 /** Persistence may return timestamps as strings even when the network model uses Date. */

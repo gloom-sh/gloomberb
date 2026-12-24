@@ -2,7 +2,7 @@ import { useCustomTickerList } from "../../shared/pane-ticker-list";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo, useState } from "react";
-import { DataTableView, PaneStatusBody, Prose, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
+import { DataTableView, PaneStatusBody, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { usePaneResource } from "../../shared/pane-resource";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -31,21 +31,23 @@ const HV_WINDOW = 20;
 const FOOTER_MARGIN = 6;
 const VCA_COLUMNS: DataTableColumn[] = [
   { id: "symbol", label: "Symbol", width: 8, align: "left" },
-  { id: "iv30", label: "IV30", width: 7, align: "right" },
-  { id: "date", label: "As of", width: 12, align: "right" },
+  { id: "iv30", label: "IV30", width: 7, align: "right",
+    title: "30-day at-the-money implied volatility. VIX usually reads higher: it takes the whole SPX strike strip, skew included." },
+  { id: "date", label: "As of", width: 12, align: "left" },
   { id: "spot", label: "Spot", width: 9, align: "right" },
-  { id: "rank", label: "IVR", width: 5, align: "right" },
-  { id: "percentile", label: "IVP", width: 5, align: "right" },
+  { id: "rank", label: "IVR", width: 5, align: "right", title: "IV30 between its lowest and highest of the past 52 weeks" },
+  { id: "percentile", label: "IVP", width: 5, align: "right", title: "Share of the past 52 weeks with a lower IV30" },
   { id: "verdict", label: "Rich/Cheap", width: 11, align: "left" },
   { id: "iv1y", label: "IV1Y", width: 7, align: "right" },
   { id: "iv1yPercentile", label: "IVP1Y", width: 6, align: "right" },
-  { id: "termSlope", label: "30-90", width: 7, align: "right" },
-  { id: "riskReversal", label: "25D RR", width: 9, align: "right" },
+  { id: "termSlope", label: "30-90", width: 7, align: "right", title: "IV30 minus IV90" },
+  { id: "riskReversal", label: "25D RR", width: 9, align: "right",
+    title: "30-day 25-delta call IV minus 25-delta put IV, in vol points. Positive: calls are richer." },
   { id: "riskReversalPercentile", label: "RR pctl", width: 8, align: "right" },
   { id: "skewDate", label: "RR as of", width: 12, align: "right" },
   { id: "hv", label: `HV${HV_WINDOW}`, width: 7, align: "right" },
   { id: "hvDate", label: "HV as of", width: 9, align: "right" },
-  { id: "ivHv", label: "IV/HV", width: 6, align: "right" },
+  { id: "ivHv", label: "IV/HV", width: 6, align: "right", title: `IV30 over the HV${HV_WINDOW} of the same date` },
 ];
 /**
  * What a narrow desktop pane gives up first. The verdict rests on IV30 against
@@ -206,7 +208,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
       case "riskReversal": return { text: formatPoints(row.riskReversal) };
       case "riskReversalPercentile": return { text: formatRank(row.riskReversalPercentile) };
       case "skewDate": return { text: row.skewDate ? readingLabel(row.skewDate, row.skewMethod, true) : MISSING_VALUE, ...(row.skewDate ? { value: readingValue(row.skewDate, row.skewMethod, true) } : {}), color: colors.textDim };
-      case "hv": return { text: hv.has(row.symbol) ? formatVol(row.hv) : "...", color: colors.positive };
+      case "hv": return { text: hv.has(row.symbol) ? formatVol(row.hv) : "..." };
       case "hvDate": return { text: row.hvDate ? shortDate(row.hvDate) : MISSING_VALUE, ...(row.hvDate ? { value: row.hvDate } : {}), color: colors.textDim };
       case "ivHv": return { text: row.ivHv == null ? MISSING_VALUE : row.ivHv.toFixed(2) };
       default: return { text: "" };
@@ -219,9 +221,9 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
     symbols: named, maximum: VCA_LIMIT,
     selected: named.find((entry) => parsePublicTickerKey(entry).symbol === selectedSymbol),
   } : null);
-  // The skew's sign and VIX beside IV30 are units of the figures above them, so they stay under the table.
-  const definitionLines = useMemo(() => vcaDefinitions({ skew: hasSkew }), [hasSkew]);
-  const definitions = useMemo(() => definitionLines.flatMap((line) => wrapTextLines(line, Math.max(1, width - 2))), [definitionLines, width]);
+  // What the figures are: each header says it on the desktop and the web; the terminal has no hover, so it stays under the table.
+  const definitions = useMemo(() => nativePaneChrome ? []
+    : vcaDefinitions({ skew: hasSkew }).flatMap((line) => wrapTextLines(line, Math.max(1, width - 2))), [hasSkew, nativePaneChrome, width]);
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     <QueryBar width={width} filters={[
       { id: "universe", label: "Universe", value: VCA_SCOPE_OPTIONS.some((option) => option.value === scope) ? scope : "etfs",
@@ -241,16 +243,11 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
         getExportMetadata={() => [["universe", universe.label], ["as of", fullDatesText || undefined],
           ["IV", "30-day ATM, annualized"], ["IV1Y", "one-year ATM, annualized"], ["rank window", "prior 52 weeks of trade-close readings"], ["HV", `${HV_WINDOW}-session close-to-close`]]}
         renderCell={(row, column) => cell(row, column.id)} />
-      {nativePaneChrome ? (
-        // The desktop and the web wrap each definition at the pane's width, under a table that fills the rest.
-        <Box flexDirection="column" paddingX={1} flexShrink={0}>
-          {definitionLines.map((line) => <Prose key={line} text={line} width={Math.max(1, width - 2)} color={colors.textDim} figures={false} />)}
-        </Box>
-      ) : (
+      {definitions.length > 0 ? (
         <Box flexDirection="column" paddingX={1} height={definitions.length} flexShrink={0}>
           {definitions.map((line, index) => <Text key={index} fg={colors.textDim}>{line}</Text>)}
         </Box>
-      )}
+      ) : null}
     </PaneStatusBody>}
   </Box>;
 }

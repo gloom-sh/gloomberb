@@ -817,7 +817,7 @@ function HeaderMarketSummary({ nativePaneChrome, width }: { nativePaneChrome: bo
   return (
     <Box paddingRight={1} flexShrink={0} data-gloom-role="header-market">
       <Button variant="plain" compact flush label="Choose Header Market" title={t("Choose the market the header shows")} onPress={openPicker} stopPropagation>
-        <Box flexDirection="row" alignItems="center" gap={1}>
+        <Box flexDirection="row" alignItems="center" gap={nativePaneChrome ? 2 : 1}>
           {fit.state ? (
             <Box flexDirection="row" flexShrink={0}>
               <Text fg={summary.marketColor} {...(nativePaneChrome ? { attributes: TextAttributes.BOLD } : {})}>

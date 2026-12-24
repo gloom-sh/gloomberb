@@ -133,6 +133,8 @@ function axisLabelWidth(
   const labels = ticks.map((tick) => tick.label);
   if (includeCursor) {
     const cursorFormat = compositeAxisTagFormatter(format);
+    // The ends of the axis can be longer than any tick on it: -172k below ticks of 0 and 200k.
+    labels.push(cursorFormat(domain.min, domain), cursorFormat(domain.max, domain));
     for (const { value } of ticks) {
       labels.push(cursorFormat(value, domain));
       // Totals use two decimals at their compact scale; prices can use four

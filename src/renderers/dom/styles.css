@@ -11,6 +11,7 @@
   @keyframes gloom-tick { from, to { background-color: var(--gloom-tick); } }
 }
 @keyframes gloom-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { @keyframes gloom-spin { from, to { transform: none; } } }
 html, body, #root { width: 100%; height: 100%; min-height: 100%; overflow: hidden; background: var(--gloom-bg, #272a34); }
 #root:focus { outline: none; }
 body {
@@ -77,6 +78,7 @@ input, textarea { cursor: text; }
    field on a surface of its own, such as the command bar's prompt, sets
    --gloom-placeholder to the same role lifted for that surface. */
 input::placeholder, textarea::placeholder { color: var(--gloom-placeholder); opacity: 1; }
+input:placeholder-shown { text-overflow: ellipsis; }
 /* Selectable text: what a person may want to copy by hand. A host Text takes
    the selectable prop; a block of text (a reader, markdown, a chat message, a
    log) carries this attribute on its container, and everything inside it that
@@ -726,6 +728,17 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
 }
 /* The line between two chart panels: drawn while the pointer is on it or
    drags it, in the accent a pane sidebar's divider takes. */
+/* The folded drawing tools lie on the plot, so they wait for the pointer or the keyboard to come to the chart. A tool in hand stays in sight. */
+[data-gloom-role="composite-chart-toolbar"] {
+  transition: opacity 120ms ease-out;
+}
+
+@media (hover: hover) {
+  [data-gloom-role="composite-chart"]:not(:hover, :focus-within) [data-gloom-role="composite-chart-toolbar"][data-folded="true"]:not([data-armed="true"]) {
+    opacity: 0;
+  }
+}
+
 [data-gloom-role="composite-chart-panel-divider"] {
   cursor: row-resize;
 }
@@ -1150,9 +1163,15 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
   background: transparent;
   color: var(--gloom-text);
   white-space: nowrap;
-  box-shadow: inset -1px 0 0 var(--qb-hairline);
+  box-shadow: var(--qb-rule);
   transition: background-color 120ms ease, color 120ms ease;
 }
+/* A hairline stands between two controls. The last one before free space or the
+   bar's context has nothing to be set apart from, and a line there reads as the
+   side of an empty box. */
+.gloom-qb { --qb-rule: inset -1px 0 0 var(--qb-hairline); }
+.gloom-qb-scroll > .gloom-qb-search:not(:has(+ .gloom-qb-filters)),
+.gloom-qb-filters > :last-child { --qb-rule: inset 0 0 0 transparent; }
 .gloom-qb-search {
   flex: 0 1 260px;
   min-width: 150px;
@@ -1170,7 +1189,7 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 .gloom-qb-search[data-active="true"] {
   background: var(--qb-fill);
   color: var(--gloom-text);
-  box-shadow: inset -1px 0 0 var(--qb-hairline), inset 0 -2px 0 var(--gloom-border-focused);
+  box-shadow: var(--qb-rule), inset 0 -2px 0 var(--gloom-border-focused);
 }
 .gloom-qb-search-icon { width: 11px; height: 11px; flex: none; }
 .gloom-qb-search[data-active="true"] .gloom-qb-search-icon { color: var(--gloom-border-focused); }
@@ -1229,7 +1248,7 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 .gloom-qb-chip[data-narrowing="true"],
 .gloom-qb-chip[data-narrowing="true"]:hover {
   background: var(--qb-accent-fill);
-  box-shadow: inset -1px 0 0 var(--qb-hairline), inset 0 -2px 0 var(--gloom-border-focused);
+  box-shadow: var(--qb-rule), inset 0 -2px 0 var(--gloom-border-focused);
 }
 .gloom-qb-chip[data-narrowing="true"] .gloom-qb-label { color: color-mix(in srgb, var(--gloom-border-focused) 80%, var(--gloom-text)); }
 .gloom-qb-chip[data-narrowing="true"] .gloom-qb-value { color: var(--gloom-text-bright); font-weight: var(--gloom-weight-bold); }
@@ -1325,12 +1344,6 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
   color: var(--gloom-text-muted);
 }
 .gloom-qb-meta + .gloom-qb-view { margin-left: 0; }
-/* The control before it already ends in a hairline: a second one across the free
-   space draws an empty box between them. */
-.gloom-qb-search + .gloom-qb-view:not([data-placement="start"]),
-.gloom-qb-search + .gloom-qb-fold,
-.gloom-qb-filters:not(:has(> .gloom-qb-clear)) + .gloom-qb-view:not([data-placement="start"]),
-.gloom-qb-filters:not(:has(> .gloom-qb-clear)) + .gloom-qb-fold { box-shadow: none; }
 /* Cut to a sliver of a word, it is not drawn (query-bar.tsx); its box stays. */
 .gloom-qb-meta[data-sliver] { visibility: hidden; }
 /* The as-of keeps its width: inline filters collapse to menus first (query-bar.tsx),
@@ -1676,7 +1689,9 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
   box-sizing: border-box;
   box-shadow: inset -1px 0 0 var(--sg-hairline);
 }
-[data-gloom-role="stat-grid-cell"][data-wide="true"] { grid-column: 1 / -1; box-shadow: none; }
+[data-gloom-role="stat-grid-cell"][data-wide="true"] { grid-column: 1 / -1; }
+/* The last cell ends at the pane's own edge: a second line beside that one reads as a doubled frame. */
+[data-gloom-role="stat-grid-cell"]:last-child { box-shadow: none; }
 /* A whole-row cell too narrow for its value and detail on one line: the label
    stays on the first line, the value and the detail run down beside it. */
 [data-gloom-role="stat-grid-cell"][data-wrapped="true"] { align-items: flex-start; }
@@ -1795,13 +1810,12 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 [data-gloom-role="inline-quick-add"][data-band="true"] [data-gloom-role="inline-quick-add-field"] {
   gap: var(--gloom-space-xs);
   padding: 0 var(--gloom-space-sm) 0 var(--gloom-inset);
-  box-shadow: inset -1px 0 0 var(--qb-hairline);
   transition: background-color 120ms ease;
 }
 [data-gloom-role="inline-quick-add"][data-band="true"]:hover [data-gloom-role="inline-quick-add-field"] { background: var(--qb-fill); }
 [data-gloom-role="inline-quick-add"][data-band="true"][data-active="true"] [data-gloom-role="inline-quick-add-field"] {
   background: var(--qb-fill);
-  box-shadow: inset -1px 0 0 var(--qb-hairline), inset 0 -2px 0 var(--gloom-border-focused);
+  box-shadow: inset 0 -2px 0 var(--gloom-border-focused);
 }
 [data-gloom-role="inline-quick-add"][data-band="true"] [data-gloom-role="inline-quick-add-preview"] { padding: 0 var(--gloom-space-sm); }
 

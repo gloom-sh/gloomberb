@@ -3,6 +3,7 @@ import { Box, Input, Text, useUiCapabilities, type InputRenderable } from "../ui
 import { placeInputCaret } from "../ui/host";
 import { colors, placeholderText } from "../theme/colors";
 import { displayWidth } from "../utils/format";
+import { sentenceStart } from "./ui/header-case";
 import { Icon } from "./ui/icon";
 import { useAppInputCapture } from "../state/app/input-capture";
 import { useFocusOwningPane } from "../state/app/context";
@@ -219,8 +220,8 @@ export function InputSearchBar({
 
 /** The first placeholder that fits `room` cells (all of them when the field has no fixed width), else the last. */
 function fittedPlaceholder(placeholder: string | readonly string[], room: number | null): string {
-  if (typeof placeholder === "string") return placeholder;
-  return placeholder.find((text) => room === null || displayWidth(text) <= room) ?? placeholder.at(-1) ?? "";
+  if (typeof placeholder === "string") return sentenceStart(placeholder);
+  return sentenceStart(placeholder.find((text) => room === null || displayWidth(text) <= room) ?? placeholder.at(-1) ?? "");
 }
 
 const SEARCH_ICON_STYLE = { marginRight: "var(--gloom-space-xs)" } as const;
