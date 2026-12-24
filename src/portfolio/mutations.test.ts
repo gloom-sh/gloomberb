@@ -809,7 +809,7 @@ describe("a watchlist's ratios and spreads", () => {
     // Until the coin's Thursday ends, the chart's bar of that day holds its price now: dated by the share, and said.
     const evening = at("2026-12-24T22:00:00Z");
     expect(values([share(evening, closed), coin(evening)], evening)).toMatchObject({
-      value: 65.9 / 48_420, apart: true, asOf: closed.lastUpdated, note: "Moves with BTC-USD after the MSTR close.",
+      value: 65.9 / 48_420, apart: true, asOf: closed.lastUpdated, note: "MSTR closed, BTC-USD trading.",
     });
   });
 

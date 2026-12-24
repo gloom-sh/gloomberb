@@ -5581,7 +5581,7 @@ export const zhCN: Record<string, string> = {
   "Its listings and other lists stay.": "公式中的标的和其他列表不受影响。",
   "This version cannot chart {formula}. Update Gloomberb.": "此版本无法绘制 {formula} 的图表，请更新 Gloomberb。",
   "{change} (no % at or below zero)": "{change}（前值为零或负数，无百分比）",
-  "Moves with {trading} after the {closed} close.": "{closed} 收盘后，数值随 {trading} 变动。",
+  "{closed} closed, {trading} trading.": "{closed} 已收盘，{trading} 仍在交易。",
   "{symbol} is not in any watchlist.": "{symbol} 不在任何自选列表中。",
   "{symbol} is not in any portfolio.": "{symbol} 不在任何投资组合中。",
   "{symbol} is several rows; name one with its exchanges: {rows}.": "{symbol} 对应多行，请注明交易所：{rows}。",

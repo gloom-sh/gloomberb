@@ -207,8 +207,8 @@ export function formulaRowValue(
   const apart = quiet || (trading.length > 0 && resting.length > 0);
   return {
     ...valued, dated: dated.quote, asOf: Math.min(...priced.map((leg) => quoteHeadlineTime(leg.quote))), apart,
-    // Its price is of the close, the other's of now, on one day: the chart's bar of that day, and not what the ratio was at the close.
-    note: valued.note ?? (apart && !quiet ? tf("Moves with {trading} after the {closed} close.", { trading: trading.join(", "), closed: resting.join(", ") }) : null),
+    // On one day, a price of its close beside one of now: what the chart's bar of that day holds, and not what it was at the close.
+    note: valued.note ?? (apart && !quiet ? tf("{closed} closed, {trading} trading.", { trading: trading.join(", "), closed: resting.join(", ") }) : null),
   };
 }
 
