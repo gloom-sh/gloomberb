@@ -14,6 +14,7 @@ import { errorMessage } from "../../../../utils/errors";
 import { useAppLanguage } from "../../../../i18n/react";
 import {
   fixedIncomeBondError,
+  fixedIncomeError,
   fixedIncomeHint,
   fixedIncomeNotice,
   fixedIncomeTemplate,
@@ -119,7 +120,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
     ? [{ id: "settlement", parts: [{ text: fixedIncomeTemplate("settlement {date}", { date: result.terms.settlement }, language), tone: "muted" as const }] }] : undefined,
   [language, result, tab]);
   usePaneStatusFooter({ registrationId: "bond-calculator", loading,
-    error: error ? (language === "zh-CN" ? `国债收益率：${error}` : `Treasury: ${error}`) : null,
+    error: error ? (language === "zh-CN" ? `国债收益率：${fixedIncomeError(error, language)}` : `Treasury: ${error}`) : null,
     info: settlementInfo,
     hints: [
       { id: "edit", key: "e", label: fixedIncomeHint("Edit", "dit", language), onPress: () => { setTab("valuation"); setActiveField("settlement"); } },

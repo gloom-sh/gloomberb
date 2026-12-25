@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createDataTableCsv } from "../../../../components/data-table/export";
+import { sortableColumnLabel } from "../../../../components/data-table/sort-menu";
 import { getBasePaneDisplayTitle } from "../../../../components/layout/pane/title";
 import type { DataTableColumn } from "../../../../components";
 import { setLanguage, t, type AppLanguage } from "../../../../i18n";
@@ -7,6 +8,10 @@ import { createPaneInstance, type PaneInstanceConfig } from "../../../../types/c
 import type { PaneDef } from "../../../../types/plugin";
 import { displayWidth } from "../../../../utils/format";
 import { cdsText } from "../cds/display";
+import { loadBondBenchmark } from "../bond-calculator/client";
+import { bandScaleText } from "../debt-maturities/model";
+import { buildBondColumns } from "../trace-bonds/model";
+import { buildAuctionColumns } from "../treasury-auctions/model";
 import { chartFormulaLabel } from "../../equities/chart-composer/chart-display";
 import {
   fixedIncomeAuctionEmpty,
@@ -15,6 +20,7 @@ import {
   fixedIncomeColumnLabel,
   fixedIncomeCountOfTotal,
   fixedIncomeDate,
+  fixedIncomeDebtBandScale,
   fixedIncomeError,
   fixedIncomeHKDate,
   fixedIncomeNotice,
@@ -197,6 +203,85 @@ test("keeps currency and acronym suffixes when localizing known Fixed Income lab
   expect(fixedIncomeColumnLabel("VS AVG/MED", "zh-CN")).toBe("较均值/中位");
   expect(fixedIncomeColumnLabel("CUSIP", "zh-CN")).toBe("CUSIP");
   expect(fixedIncomeColumnLabel("PRINCIPAL USD", "en")).toBe("PRINCIPAL USD");
+});
+
+test("preserves standard column labels when no context translation exists", () => {
+  const columns: DataTableColumn[] = [
+    { id: "cusip", label: "CUSIP", width: 9, align: "left" },
+    { id: "internalRef", label: "Custom Header", width: 13, align: "left" },
+  ];
+  const localized = localizeFixedIncomeColumns(columns, "zh-CN");
+  expect(localized.map((column) => column.displayLabel)).toEqual([undefined, undefined]);
+  expect(localized.map((column) => column.label)).toEqual(["CUSIP", "Custom Header"]);
+  expect(localized.map((column) => sortableColumnLabel(column))).toEqual(["CUSIP", "Custom Header"]);
+  expect(localized.map((column) => column.id)).toEqual(["cusip", "internalRef"]);
+});
+
+test("keeps CUSIP display names aligned across auctions, bond tape, and Sort by", () => {
+  const rawColumns: DataTableColumn[][] = [
+    buildAuctionColumns({ view: "results" }),
+    buildAuctionColumns({ view: "after" }),
+    buildBondColumns(260),
+  ];
+  for (const columns of rawColumns) {
+    const rawCusip = columns.find((column) => column.id === "cusip");
+    expect(rawCusip?.label).toBe("CUSIP");
+    expect(rawCusip?.displayLabel).toBeUndefined();
+    const localized = localizeFixedIncomeColumns(columns, "zh-CN");
+    const cusip = localized.find((column) => column.id === "cusip")!;
+    expect(cusip.label).toBe("CUSIP");
+    expect(cusip.displayLabel ?? cusip.label).toBe("CUSIP");
+    expect(sortableColumnLabel(cusip)).toBe("CUSIP");
+    expect(localized.map((column) => column.id)).toEqual(columns.map((column) => column.id));
+  }
+});
+
+test("localizes Debt Maturities band scales with stated and unstated scale", () => {
+  for (const [scale, unit] of [[1e9, "十亿"], [1e6, "百万"], [1e3, "千"]] as const) {
+    for (const stated of [true, false]) {
+      const raw = bandScaleText("USD", scale, stated);
+      const expected = `USD ${unit}${stated ? "" : "，未注明单位量级"}`;
+      expect(fixedIncomeDebtBandScale(raw, "zh-CN")).toBe(expected);
+      for (const language of ["en", "zh-TW", "es", "ja", "ko"] as AppLanguage[]) {
+        expect(fixedIncomeDebtBandScale(raw, language)).toBe(raw);
+      }
+    }
+  }
+  expect(fixedIncomeDebtBandScale("HKD millions, scale not stated", "zh-CN"))
+    .toBe("HKD 百万，未注明单位量级");
+  expect(fixedIncomeDebtBandScale("USD, scale not stated", "zh-CN"))
+    .toBe("USD，未注明单位量级");
+});
+
+test("localizes Bond Calculator benchmark errors and notices at the UI boundary", async () => {
+  const benchmark = await loadBondBenchmark(async () => [
+    { maturityYears: 0, yield: 1 },
+    { maturityYears: 1, yield: 4, asOf: "not-a-date", stale: true, error: true },
+  ]);
+  expect(benchmark.notices).toEqual([
+    "Some Treasury points have an invalid response shape.",
+    "Treasury curve includes cached observations after a source failure.",
+    "Some Treasury observations are unavailable.",
+    "Some Treasury observation dates are missing or invalid.",
+  ]);
+  await expect(loadBondBenchmark(async () => ({}))).rejects.toThrow("Treasury curve response is unavailable");
+  const expected = new Map([
+    ["Treasury curve response is unavailable", "美国国债收益率曲线响应不可用"],
+    ["Some Treasury points have an invalid response shape.", "部分美国国债收益率数据点的响应结构无效。"],
+    ["Treasury curve includes cached observations after a source failure.", "数据源失败后，美国国债收益率曲线包含缓存观测值。"],
+    ["Some Treasury observations are unavailable.", "部分美国国债收益率观测数据不可用。"],
+    ["Some Treasury observation dates are missing or invalid.", "部分美国国债收益率观测日期缺失或无效。"],
+  ]);
+  for (const [message, translation] of expected) {
+    expect(fixedIncomeNotice(message, "zh-CN")).toBe(translation);
+    for (const language of ["en", "zh-TW", "es", "ja", "ko"] as AppLanguage[]) {
+      expect(fixedIncomeNotice(message, language)).toBe(message);
+    }
+  }
+  expect(fixedIncomeError("Treasury curve response is unavailable", "zh-CN"))
+    .toBe("美国国债收益率曲线响应不可用");
+  expect(fixedIncomeError("Treasury curve response is unavailable", "en"))
+    .toBe("Treasury curve response is unavailable");
 });
 
 test("localizes Fixed Income column tooltips without rewriting raw export columns", () => {

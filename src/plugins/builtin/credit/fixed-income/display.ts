@@ -55,7 +55,10 @@ export function localizeFixedIncomeColumns<C extends DataTableColumn>(
     const byId = column.id
       ? tcStrictInLanguage(language, "fixed-income:col:", column.id)
       : "";
-    const displayLabel = existing || (byLabel !== column.label ? byLabel : "") || byId || column.label;
+    const displayLabel = existing
+      || (byLabel !== column.label ? byLabel : "")
+      || (byId !== column.id ? byId : "")
+      || column.label;
     const title = fixedIncomeColumnTitle(column.title, language);
     const labelChanged = displayLabel !== column.label || !!existing;
     const titleChanged = title !== column.title;
@@ -215,6 +218,11 @@ export function fixedIncomeNotice(message: string, language: AppLanguage = getLa
     "Screen results reached the result limit; narrow the thresholds.": "筛选结果达到上限；请收紧阈值。",
     "Treasury spread needs matching dated tenors bracketing remaining maturity. Older servers may lack observation dates.":
       "国债利差需要与剩余期限匹配且有日期的相邻期限；旧版服务器可能缺少观测日期。",
+    "Treasury curve response is unavailable": "美国国债收益率曲线响应不可用",
+    "Some Treasury points have an invalid response shape.": "部分美国国债收益率数据点的响应结构无效。",
+    "Treasury curve includes cached observations after a source failure.": "数据源失败后，美国国债收益率曲线包含缓存观测值。",
+    "Some Treasury observations are unavailable.": "部分美国国债收益率观测数据不可用。",
+    "Some Treasury observation dates are missing or invalid.": "部分美国国债收益率观测日期缺失或无效。",
   };
   if (exact[message]) return exact[message]!;
   const coverage = /^FRED coverage: (.+) to (.+)\. Earlier dates are unavailable from this source\.(.*)$/.exec(message);
@@ -427,13 +435,12 @@ export function fixedIncomeDebtMetricCaption(raw: string, language: AppLanguage 
 
 export function fixedIncomeDebtBandScale(raw: string, language: AppLanguage = getLanguage()): string {
   if (language !== "zh-CN") return raw;
-  let next = raw
-    .replace(/ billions$/, " 十亿")
-    .replace(/ millions$/, " 百万")
-    .replace(/ thousands$/, " 千")
-    .replace(/, scale not stated$/, "，未注明单位量级");
-  next = next.replace(/^(.+?) (十亿|百万|千)，未注明单位量级$/, "$1 $2，未注明单位量级");
-  return next;
+  const match = /^(.+) (billions|millions|thousands)(, scale not stated)?$/.exec(raw);
+  if (match) {
+    const units: Record<string, string> = { billions: "十亿", millions: "百万", thousands: "千" };
+    return `${match[1]} ${units[match[2]!]!}${match[3] ? "，未注明单位量级" : ""}`;
+  }
+  return raw.replace(/, scale not stated$/, "，未注明单位量级");
 }
 
 export function fixedIncomeDebtCostText(raw: string | null | undefined, language: AppLanguage = getLanguage()): string | undefined {

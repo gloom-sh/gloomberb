@@ -35,6 +35,7 @@ import {
 import { parseFormulaExpression } from "./formula";
 import { buildPriceChartPreset } from "./presets";
 import { parseChartExpression } from "./series-expression";
+import { CHART_SPEC_SETTING_KEY } from "./chart-spec";
 import {
   buildChartComposerPaneSettingsDef,
   chartFormulaOptions,
@@ -210,6 +211,42 @@ test("builds language-aware Chart Settings while preserving option values and sp
   expect(chartStudySettingLabel("anchored-vwap", null, "zh-CN")).toBe("锚定 VWAP");
   expect(chartStudyOptionsFor(spec, "zh-CN").find((option) => option.value === "rsi14")?.label)
     .toBe("相对强弱指标（RSI 14）");
+});
+
+test("accepts the displayed zh-CN date examples through Chart Settings applyValue", async () => {
+  const spec = buildPriceChartPreset("AAPL");
+  const zh = buildChartComposerPaneSettingsDef({ chartSpec: spec }, "AAPL", "zh-CN");
+  const zhDate = zh.fields.find((field) => field.key === "chartDateWindow");
+  expect(zhDate?.type).toBe("text");
+  if (zhDate?.type === "text") {
+    expect(zhDate.placeholder).toBe("2025-01-01 至 2026-01-01");
+    expect(zhDate.description).toContain("2026-10-01 至 2026-10-20");
+    const cases = [
+      [zhDate.placeholder!, "2025-01-01", "2026-01-01"],
+      ["2026-10-01 至 2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01至2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01 to 2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01 through 2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01..2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01 – 2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01 — 2026-10-20", "2026-10-01", "2026-10-20"],
+      ["2026-10-01, 2026-10-20", "2026-10-01", "2026-10-20"],
+    ] as const;
+    for (const [value, start, end] of cases) {
+      const next = await zh.applyValue!({ chartSpec: spec }, zhDate, value, {} as never);
+      expect((next[CHART_SPEC_SETTING_KEY] as ChartSpec).viewport.dateWindow).toEqual({ start, end });
+    }
+  }
+
+  const en = buildChartComposerPaneSettingsDef({ chartSpec: spec }, "AAPL", "en");
+  const enDate = en.fields.find((field) => field.key === "chartDateWindow");
+  expect(enDate?.type).toBe("text");
+  if (enDate?.type === "text") {
+    expect(enDate.placeholder).toBe("2025-01-01 to 2026-01-01");
+    const next = await en.applyValue!({ chartSpec: spec }, enDate, enDate.placeholder!, {} as never);
+    expect((next[CHART_SPEC_SETTING_KEY] as ChartSpec).viewport.dateWindow)
+      .toEqual({ start: "2025-01-01", end: "2026-01-01" });
+  }
 });
 
 test("localizes validation errors raised through Chart Settings applyValue", () => {
