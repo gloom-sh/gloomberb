@@ -52,7 +52,11 @@ export interface UpdateProgress {
 export type UpdateAction =
   | { kind: "self" }
   | { kind: "desktop" }
-  | { kind: "manual"; command: string }
+  /**
+   * A package install, updated by hand. With `remove` (Windows), `command` is for PowerShell and installs the
+   * standalone build, and `remove` then takes away the package, whose `gloom` may come first on PATH.
+   */
+  | { kind: "manual"; command: string; remove?: string }
   /**
    * A standalone binary this process cannot overwrite: a Nix store path, a distro package under
    * /usr/bin, anything installed by root.
@@ -247,9 +251,23 @@ export function describeUnwritableInstall(execPath: string): string | null {
   }
 }
 
+/**
+ * The package's command needs `sh` on Windows, which a PC may not have, so a package install moves to the standalone
+ * build there. Two steps, never one line: PowerShell would go on to the removal after a download that failed.
+ */
+function windowsPackageUpdate(entrypoint: string): UpdateAction {
+  const remove = entrypoint.includes("/install/global/")
+    ? "bun remove"
+    : /\/\.pnpm(-store)?\/|\/pnpm\/(global|store)\//.test(entrypoint)
+      ? "pnpm remove"
+      : "npm uninstall";
+  return { kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: `${remove} -g ${PACKAGE_NAME}` };
+}
+
 export function detectUpdateAction(
   execPath = getRuntimeProcess()?.execPath ?? "",
   argv = getRuntimeProcess()?.argv ?? [],
+  platform = getRuntimeProcess()?.platform,
 ): UpdateAction | null {
   if (isMacAppBundleExecutable(execPath)) return null;
   if (isBundledDesktopTuiRuntime(execPath, argv)) return null;
@@ -265,6 +283,8 @@ export function detectUpdateAction(
   }
 
   if (!entrypoint || isSourceEntrypoint(entrypoint)) return null;
+
+  if (platform === "win32") return windowsPackageUpdate(entrypoint);
 
   if (
     execBase === "bun"
@@ -501,7 +521,9 @@ export async function performUpdate(
     onProgress({
       phase: "error",
       error: action.kind === "manual"
-        ? `Run ${action.command}`
+        ? action.remove
+          ? `In PowerShell run ${action.command}, then quit Gloom and run ${action.remove}`
+          : `Run ${action.command}`
         : action.kind === "managed"
           ? `Update through the package manager that installed Gloom: ${action.reason}.`
           : "This update type is unavailable in the current runtime.",

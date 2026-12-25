@@ -33,6 +33,7 @@ import { useAppDispatch, useAppSelector, type AppState } from "../../state/app/c
 import { useViewport } from "../../react/input";
 import { canRetryUpdate } from "../../updater";
 import { updateFailureReason } from "../../updater/failure";
+import { packageSwitchText } from "../../updater/package-switch";
 import { t, tf } from "../../i18n";
 import { ariaKeyShortcut } from "../../app/keybindings/chord";
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
@@ -426,6 +427,18 @@ function resolveUpdateStatusView({
     return { kind: "busy", text, parts: [{ text, cut: true }] };
   }
   if (updateAvailable) {
+    const switchText = packageSwitchText(updateAvailable);
+    if (switchText) {
+      // Too long for most terminals; the command bar's row has it in full.
+      return {
+        kind: "text",
+        text: switchText,
+        compact: tf("v{version} available, see {command}", {
+          version: updateAvailable.version,
+          command: t("Check for Updates"),
+        }),
+      };
+    }
     if (updateAvailable.updateAction.kind === "manual") {
       return {
         kind: "text",

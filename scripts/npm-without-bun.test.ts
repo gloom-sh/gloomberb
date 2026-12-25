@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { detectUpdateAction } from "../src/updater";
+import { PACKAGE_NAME } from "../src/version";
 import { testAppEnv, writeProjectBunSettings } from "./test-app-env";
 
 const root = join(import.meta.dir, "..");
@@ -13,6 +15,7 @@ const withoutBun = createRequire(import.meta.url)(join(binDir, "without-bun.cjs"
 const windows = process.platform === "win32";
 const node = Bun.which("node");
 const npm = Bun.which("npm");
+const STUB_NAME = "@gloom-sh/terminal";
 
 function scratch(): string {
   const parent = join(homedir(), ".cache", "gloom-smoke");
@@ -22,12 +25,14 @@ function scratch(): string {
 
 /** In place of the app: says what it was started with, and exits 7. */
 const ENTRY = `
+import { homedir } from "node:os";
 console.log(JSON.stringify({
   pid: process.pid,
   args: process.argv.slice(2),
   cwd: process.cwd(),
   launcher: process.argv[1],
   pwd: process.env.PWD,
+  home: process.env.HOME || homedir(),
   env: Object.fromEntries(["FROM_DOTENV", "EXPORTED", "GLOOMBERB_CALLER_CWD"].map((name) => [name, process.env[name]])),
 }));
 process.exit(7);
@@ -41,7 +46,7 @@ function writePackage(dir: string): string {
   chmodSync(join(dir, "bin", "gloom"), 0o755);
   writeFileSync(join(dir, "src", "cli", "entry.ts"), ENTRY);
   const { bin, scripts: { preinstall } } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@gloom-sh/terminal", version: "1.0.0", type: "module", bin, scripts: { preinstall } }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: STUB_NAME, version: "1.0.0", type: "module", bin, scripts: { preinstall } }));
   return join(dir, "bin", "gloom");
 }
 
@@ -80,23 +85,40 @@ describe("the package's command", () => {
       const project = join(dir, "a project");
       mkdirSync(project);
       writeProjectBunSettings(project, { FROM_DOTENV: "yes", EXPORTED: "from the .env" });
-      const starts: Array<{ name: string; command: string[]; execs?: boolean }> = [
-        { name: "bun install -g", command: [join(bunInstall, "bin", windows ? "gloom.exe" : "gloom")], execs: !windows },
-        { name: "npm install -g", command: [windows ? join(prefix, "gloomberb.cmd") : join(prefix, "bin", "gloomberb")], execs: !windows },
+      // Windows has no HOME, and a work PC's HOMEDRIVE and HOMEPATH can name a network drive, which sh there reads.
+      const homeEnv = windows ? { HOME: undefined, HOMEDRIVE: dir.slice(0, 2), HOMEPATH: join(dir, "network home").slice(2) } : {};
+      const starts: Array<{ name: string; command: string[]; execs?: boolean; remover?: string; remove?: string[] }> = [
+        {
+          name: "bun install -g", command: [join(bunInstall, "bin", windows ? "gloom.exe" : "gloom")], execs: !windows,
+          remover: "bun remove -g", remove: [process.execPath, "remove", "-g", STUB_NAME],
+        },
+        {
+          name: "npm install -g", command: [windows ? join(prefix, "gloomberb.cmd") : join(prefix, "bin", "gloomberb")], execs: !windows,
+          remover: "npm uninstall -g", remove: [npm!, "uninstall", "-g", STUB_NAME],
+        },
         { name: "Node", command: [node!, launcher] },
       ];
       // cmd reads its own characters again in what a .cmd shim is given.
       const args = ["shot", "--output", "chart 1.png", "/ES", "", ...(windows ? [] : ["*", "$HOME", "it's \"quoted\""])];
-      for (const { name, command, execs } of starts) {
-        const started = run([...command, ...args], project, { EXPORTED: "by the user" });
+      for (const { name, command, execs, remover, remove } of starts) {
+        const started = run([...command, ...args], project, { EXPORTED: "by the user", ...homeEnv });
         expect(started.exitCode, `${name}: ${started.stderr}`).toBe(7);
         const seen = JSON.parse(started.stdout);
         expect({ name, args: seen.args, cwd: seen.cwd, env: seen.env }).toEqual({ name, args, cwd: project, env: { EXPORTED: "by the user" } });
         if (!windows) expect(seen.pwd ?? project, name).toBe(project);
+        // Gloom's data folder is in it.
+        expect(seen.home, name).toBe(windows ? process.env.USERPROFILE! : process.env.HOME!);
         // The updater tells how Gloom was installed from this path.
         expect(seen.launcher.replaceAll("\\", "/"), name).toEndWith("/bin/gloom");
         // Bun replaces the launcher's process, so signals and the exit status are its own.
         if (execs) expect(seen.pid, name).toBe(started.pid);
+        if (!remove) continue;
+        // On Windows the updater says to remove the package this way, which has to take the command away.
+        expect(detectUpdateAction(process.execPath, [process.execPath, seen.launcher], "win32"), name)
+          .toMatchObject({ remove: `${remover} ${PACKAGE_NAME}` });
+        const removed = run(remove, dir, { BUN_INSTALL: bunInstall, npm_config_prefix: prefix, npm_config_cache: join(dir, "npm cache"), npm_config_update_notifier: "false" });
+        expect(removed.exitCode, `${name}: ${removed.stderr}`).toBe(0);
+        expect(existsSync(command[0]!), name).toBe(false);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

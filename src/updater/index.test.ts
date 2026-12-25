@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, test } from "bun:test";
+import { afterEach, describe, expect, it, spyOn, test } from "bun:test";
 import { createHash } from "crypto";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -106,14 +106,23 @@ describe("detectUpdateAction", () => {
     });
   });
 
-  test("uses manual bun updates for Windows bun-managed installs", () => {
-    expect(detectUpdateAction(
-      "C:\\Program Files\\Bun\\bun.exe",
-      ["C:\\Program Files\\Bun\\bun.exe", "C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloomberb"],
-    )).toEqual({
-      kind: "manual",
-      command: "bun install -g gloomberb@latest",
-    });
+  // The package's command needs `sh` there: installing it again could leave no command that starts.
+  test("moves package installs on Windows to the standalone build, removing the package with what installed it", () => {
+    const local = "C:\\Users\\ada\\AppData\\Local";
+    const installs: Array<[string, string]> = [
+      ["C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloom", "bun remove -g gloomberb"],
+      ["C:\\Users\\ada\\AppData\\Roaming\\npm\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "npm uninstall -g gloomberb"],
+      // Node from pnpm, the package from its npm.
+      [`${local}\\pnpm\\nodejs\\22.12.0\\node_modules\\gloomberb\\bin\\gloom`, "npm uninstall -g gloomberb"],
+      [`${local}\\pnpm\\global\\5\\.pnpm\\gloomberb@0.21.7\\node_modules\\gloomberb\\bin\\gloom`, "pnpm remove -g gloomberb"],
+      [`${local}\\pnpm\\store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom`, "pnpm remove -g gloomberb"],
+      ["D:\\.pnpm-store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "pnpm remove -g gloomberb"],
+    ];
+    for (const [entrypoint, remove] of installs) {
+      const execPath = "C:\\Users\\ada\\.bun\\bin\\bun.exe";
+      expect(detectUpdateAction(execPath, [execPath, entrypoint], "win32"), entrypoint)
+        .toEqual({ kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove });
+    }
   });
 
   test("uses manual npm updates for node-managed installs", () => {
@@ -161,6 +170,7 @@ describe("detectUpdateAction", () => {
         "C:\\Users\\ada\\AppData\\Local\\Programs\\Gloomberb\\bin\\bun.exe",
         "C:\\Users\\ada\\AppData\\Local\\Programs\\Gloomberb\\Resources\\gloomberb-tui\\tui-entry.js",
       ],
+      "win32",
     )).toBeNull();
   });
 });
@@ -485,6 +495,30 @@ describe("performUpdate", () => {
         error: "Run bun install -g gloomberb@latest",
       },
     ]);
+  });
+
+  it("only says how a Windows package install moves to the standalone build", async () => {
+    const progress: UpdateProgress[] = [];
+    const spawn = spyOn(Bun, "spawn");
+    let fetched = false;
+    globalThis.fetch = (async () => { fetched = true; throw new Error("should not download"); }) as unknown as typeof fetch;
+    try {
+      await performUpdate({
+        version: "9.9.9",
+        tagName: "v9.9.9",
+        downloadUrl: "https://example.com/gloom-windows-x64.exe.gz",
+        publishedAt: "2026-04-01T00:00:00Z",
+        updateAction: { kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: "bun remove -g gloomberb" },
+      }, (entry) => { progress.push(entry); });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+    }
+    expect(fetched).toBe(false);
+    expect(progress).toEqual([{
+      phase: "error",
+      error: "In PowerShell run irm https://gloom.sh/install.ps1 | iex, then quit Gloom and run bun remove -g gloomberb",
+    }]);
   });
 
   it("names the package manager instead of downloading into a read-only install", async () => {
