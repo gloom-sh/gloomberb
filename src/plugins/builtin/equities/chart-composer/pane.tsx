@@ -75,12 +75,12 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
 import { mixedDailyReadings } from "../../../../time-series/market";
 import { periodDayText } from "../../../../market-data/market/period-return";
-import { t, tf, type AppLanguage } from "../../../../i18n";
+import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { companyLegendLabels } from "./legend-names";
 import { chartHint, chartTemplate, chartText } from "../../../../components/chart/chart-text";
 import { formatDay } from "../../../../utils/day-format";
-import { chartLabel, chartMessage, seriesDisplayName } from "./series-display";
+import { chartLabel, chartMessage, localizeChartOptions, seriesDisplayName } from "./series-display";
 import { seriesMessageName, studyMessageName } from "../../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../../types/config";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -305,13 +305,6 @@ const GENERIC_ADJUST_OPTIONS = [
 const COMPARISON_GAP = "Daily endpoint incomplete · try 1h";
 /** What a compared day is missing, after its ticker and time, and what to do about it (time-series/price-comparison.ts). */
 const COMPARISON_GAP_WORDS = /daily (?:close incomplete|close unavailable|comparison unavailable)\.|Try 1h bars \(--chart-resolution 1h\)\./g;
-
-/** The choices as Simplified Chinese draws them; the saved values stay. */
-function localizeOptions<T extends { label: string; description?: string }>(options: readonly T[], language: AppLanguage): T[] {
-  return language === "zh-CN"
-    ? options.map((option) => ({ ...option, label: chartLabel(option.label), ...(option.description ? { description: chartText(option.description) } : {}) }))
-    : [...options];
-}
 
 function footerAnchorPoint(event?: PaneFooterPressEvent): { x: number; y: number } | undefined {
   const x = event?.pixelX;
@@ -761,8 +754,8 @@ function ChartComposerSurface({
   // through this ref keeps a toggle from undoing a period edit made meanwhile.
   const specRef = useRef(spec);
   specRef.current = spec;
-  const studyOptions = useMemo(() => localizeOptions(chartStudyOptionsFor(spec), language), [language, spec]);
-  const formulaOptions = useMemo(() => localizeOptions(CHART_FORMULA_OPTIONS, language), [language]);
+  const studyOptions = useMemo(() => localizeChartOptions(chartStudyOptionsFor(spec), language), [language, spec]);
+  const formulaOptions = useMemo(() => localizeChartOptions(CHART_FORMULA_OPTIONS, language), [language]);
   const updateSpec = useCallback((nextSpec: ChartSpec) => {
     specRef.current = nextSpec;
     setSpec(nextSpec);
@@ -1375,7 +1368,7 @@ function ChartComposerSurface({
       // The pairs only name their keys: each direction is its own entry in the menu below.
       ...(rangeKeys ? [{ id: "range-step", key: rangeKeys, label: chartHint("range", " range"), title: "Shorter or Longer Range" }] : []),
       { id: "resolution", key: "b", label: chartHint("Bar Size", "ars"), title: "Bar Size", onPress: footerResolution },
-      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: chartHint("Bar Size", " bar size"), title: "Finer or Coarser Bars" }] : []),
+      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: chartHint("bar size", " bar size"), title: "Finer or Coarser Bars" }] : []),
       ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: chartHint("Anchor VWAP", "wap anchor"), title: "Anchor VWAP", onPress: footerAnchor }] : []),
     ],
     menu: [
@@ -1426,12 +1419,12 @@ function ChartComposerSurface({
     if (!rollOptions.some((option) => option.value === roll)) rollOptions.push({ value: roll, label: futuresGenericRollLabel(generic) });
     const update = (change: Parameters<typeof setChartFuturesGeneric>[1]) => updateSpec(setChartFuturesGeneric(specRef.current, change));
     return [
-      { id: "roll", label: "Roll", value: roll, options: localizeOptions(rollOptions, language), title: chartText("Roll rule"),
+      { id: "roll", label: "Roll", value: roll, options: localizeChartOptions(rollOptions, language), title: chartText("Roll rule"),
         onChange: (value: string) => {
           const next = futuresGenericRollFromValue(value, generic.root);
           if (next) update({ roll: next });
         } },
-      { id: "adjust", label: "Adjust", value: generic.adjust, options: localizeOptions(GENERIC_ADJUST_OPTIONS, language), title: chartText("Adjustment"),
+      { id: "adjust", label: "Adjust", value: generic.adjust, options: localizeChartOptions(GENERIC_ADJUST_OPTIONS, language), title: chartText("Adjustment"),
         onChange: (value: string) => update({ adjust: value as FuturesGenericAdjust }) },
     ];
   }, [generic, language, updateSpec]);

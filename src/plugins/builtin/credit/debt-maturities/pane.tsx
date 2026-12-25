@@ -85,7 +85,9 @@ import {
 } from "./model";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { WALL_CAP_RESERVE, WallBar } from "./wall-bar";
+import { sentenceReader } from "../../../../i18n/sentences";
 import {
+  fixedIncomeCell,
   fixedIncomeLabel,
   fixedIncomeRank,
   fixedIncomeSentence,
@@ -120,6 +122,13 @@ const rangeText = (start: string, end: string) => fixedIncomeTemplate("{start} t
 /** A notice, its bracketed reasons read as the sentences they are. */
 const noticeText = (notice: string) => fixedIncomeSentence(notice.startsWith("Cost proxy %")
   ? notice.replace(/\(([^()]+)\)/g, (_match, reason: string) => `(${fixedIncomeSentence(reason)})`) : notice);
+
+/** The service names each maturity: a year of the schedule, or a band the filing itself reports. */
+const readMaturity = sentenceReader([
+  "Year {year}", "Within {to} year", "Within {to} years", "Within {to} months",
+  "{from} to {to} years", "{from} to {to} months", "After {from} year", "After {from} years", "After {from} months",
+]);
+const maturityText = (label: string) => fixedIncomeSentence(label, readMaturity);
 
 function MetricRow({ label, metric }: { label: string; metric: DebtMetric }) {
   return (
@@ -686,12 +695,9 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
       />
     ),
   } : ({
-    text:
-      column.id === "label"
-        ? row.label
-        : column.id === "value"
-          ? debtAmount(row.value)
-          : debtPercent(row.share),
+    ...(column.id === "label"
+      ? fixedIncomeCell(row.label, maturityText(row.label))
+      : { text: column.id === "value" ? debtAmount(row.value) : debtPercent(row.share) }),
     color: state.selected
       ? colors.selectedText
       : row.value === null
@@ -870,7 +876,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
                 onActivate={(row) => setOpenBucket(bucketKey(row))}
                 detailOpen={!!openBucketRow}
                 onBack={() => setOpenBucket(null)}
-                detailTitle={openBucketRow?.label}
+                detailTitle={openBucketRow && maturityText(openBucketRow.label)}
                 detailContent={
                   openBucketRow?.band ? (
                     <BandDetail

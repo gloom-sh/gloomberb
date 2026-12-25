@@ -188,7 +188,7 @@ export function ChoiceDialog({
       <Box flexDirection="column" {...(desktop ? { style: { width: fitDialogWidth(width) } } : { width: "100%" })}>
         {searchable ? (
           <Box marginBottom={1}>
-            <TextField inputRef={filterRef} value={filter} placeholder="Filter" focused onChange={changeFilter} />
+            <TextField inputRef={filterRef} value={filter} placeholder={getLanguage() === "zh-CN" ? t("Filter") : "Filter"} focused onChange={changeFilter} />
           </Box>
         ) : null}
         {/* Held at the whole list's height, so the dialog does not jump as the filter narrows it, "No matches" too. */}

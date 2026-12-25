@@ -13,7 +13,7 @@ import { Button, DialogFrame, MultiSelectDialogContent, TextField } from "../ui"
 import { listCursorMove } from "../ui/list-view";
 import { DesktopDialogSurface, desktopText } from "./desktop";
 import { TuiDialogList, useTuiDialogListRows } from "./tui";
-import { coerceSelectedPaneSettingValues, isSpaceKey, seriesSettingText } from "./value";
+import { coerceSelectedPaneSettingValues, isSpaceKey, seriesSettingText, settingOptions } from "./value";
 import { logFailure } from "../../utils/log-failure";
 import { localizedUiError } from "../../utils/ui-error-text";
 
@@ -238,7 +238,7 @@ export function MultiSelectFieldDialog({
       dismiss={dismiss}
       dialogId={dialogId}
       title={field.label}
-      options={field.options}
+      options={settingOptions(field)}
       selectedValues={coerceSelectedPaneSettingValues(currentValue)}
       onChange={onApply}
       ordered={field.type === "ordered-multi-select"}

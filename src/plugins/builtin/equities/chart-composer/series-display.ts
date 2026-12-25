@@ -57,6 +57,13 @@ export function chartLabel(label: string): string {
   return chartTemplate(read.template, Object.fromEntries(Object.entries(read.params).map(([name, value]) => [name, chartLabel(value)])));
 }
 
+/** The choices as Simplified Chinese draws them; the saved values stay. */
+export function localizeChartOptions<T extends { label: string; description?: string }>(options: readonly T[], language: AppLanguage = getLanguage()): T[] {
+  return language === "zh-CN"
+    ? options.map((option) => ({ ...option, label: chartLabel(option.label), ...(option.description ? { description: chartText(option.description) } : {}) }))
+    : [...options];
+}
+
 /** What the chart says about its series and studies, which it names first; `rest` is a sentence of its own. */
 const readSeriesMessage = sentenceReader([
   "Volume unit unknown: {series}.",
