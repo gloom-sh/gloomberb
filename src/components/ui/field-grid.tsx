@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Box, Text, useUiCapabilities, type InputRenderable } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 import { parseTypedNumber } from "../../utils/decimal-comma";
-import { formatNumber } from "../../utils/format";
+import { displayWidth, formatNumber, padTo } from "../../utils/format";
 import { isPlainKey } from "../../utils/keyboard";
 import { useShortcut } from "../../react/input";
 import { Button } from "./button";
@@ -105,7 +105,7 @@ export function FieldGrid({
   const rows = layoutRows(fields, columns);
   // Desktop: every label column is as wide as the longest label, so values line
   // up down each column.
-  const labelChars = Math.min(14, Math.max(4, ...fields.map((field) => field.label.length)));
+  const labelChars = Math.min(14, Math.max(4, ...fields.map((field) => displayWidth(field.label))));
   return (
     <Box
       flexDirection="column"
@@ -340,9 +340,9 @@ export function GridFieldView({
     <Text
       fg={active && !nativePaneChrome ? colors.selectedText : colors.textDim}
       data-gloom-role="field-grid-label"
-      style={nativePaneChrome && field.label.length > labelChars ? NATIVE_CLIP_STYLE : undefined}
+      style={nativePaneChrome && displayWidth(field.label) > labelChars ? NATIVE_CLIP_STYLE : undefined}
     >
-      {nativePaneChrome ? field.label : truncate(field.label, labelWidth - 1).padEnd(labelWidth)}
+      {nativePaneChrome ? field.label : padTo(truncate(field.label, labelWidth - 1), labelWidth)}
     </Text>
   );
   const cellProps = {

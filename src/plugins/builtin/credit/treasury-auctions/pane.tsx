@@ -2,6 +2,7 @@ import { KeyValueRow, usePaneFooter, type DataTableCell, type QueryBarSelectFilt
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
 import { dropColumnsToFit } from "../../../../components/ui/table-layout";
 import { usePaneInstance } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
@@ -13,22 +14,13 @@ import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-valu
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { useAppLanguage } from "../../../../i18n/react";
-import type { AppLanguage } from "../../../../i18n";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { useCommandValue } from "../../shared/command-tab";
-import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import {
-  fixedIncomeAuctionPercentileLabel,
-  fixedIncomeAuctionRateLabel,
-  fixedIncomeAuctionSearchPlaceholder,
-  fixedIncomeAuctionViewLabel,
-  fixedIncomeAuctionYieldMoveLabel,
-  fixedIncomeError,
-  fixedIncomeHint,
-  fixedIncomeText,
-  localizeFixedIncomeColumns,
+  fixedIncomeCell, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions,
 } from "../fixed-income/display";
+import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
 import {
   afterLoadWindow, afterWindowStart, AUCTION_VIEWS, loadAuctionCurves, projectAuctionAfter, widerAfterWindow, type AuctionAfter, type AuctionView,
@@ -152,7 +144,6 @@ function renderAuctionCell(
   rowState: { selected: boolean },
   showYear: boolean,
   after: AuctionAfter | undefined,
-  language: AppLanguage,
 ): DataTableCell {
   const selected = rowState.selected ? colors.selectedText : undefined;
   const dimmed = selected ?? colors.textDim;
@@ -176,7 +167,7 @@ function renderAuctionCell(
     case "rate":
       // An announced auction says its results are pending, as its detail does; other metric cells stay "—".
       return isPendingAuction(auction)
-        ? { text: fixedIncomeText("Pending result", language), value: RESULTS_PENDING, reportText: RESULTS_PENDING, color: dimmed }
+        ? { ...fixedIncomeCell(RESULTS_PENDING), color: dimmed }
         : { text: formatAuctionRate(auction, rateValue(auction), MISSING_VALUE), color: selected ?? colors.textBright };
     case "stopOut":
       return { text: formatBp(stopOutVsAvgBp(auction)), color: selected ?? colors.text };
@@ -211,7 +202,6 @@ function renderAuctionCell(
 
 
 function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuction; width: number; after?: AuctionAfter }) {
-  const language = useAppLanguage();
   const share = (value: number | null, total: number | null): string => (
     value == null || !total ? formatMoney(value) : `${formatMoney(value)} (${((value / total) * 100).toFixed(1)}%)`
   );
@@ -221,48 +211,48 @@ function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuc
       <Box flexDirection="column" paddingX={1} width={width}>
         <Box flexDirection="row" height={1} gap={2}>
           <Text fg={colors.textDim}>{formatShortDate(auction.auctionDate, { utc: true, fallback: MISSING_VALUE })}</Text>
-          {isPendingAuction(auction) && <Text fg={colors.textDim}>{fixedIncomeText("results pending", language)}</Text>}
+          {isPendingAuction(auction) && <Text fg={colors.textDim}>{fixedIncomeText("results pending")}</Text>}
           {auction.cusip && <Text fg={colors.textDim}>{auction.cusip}</Text>}
         </Box>
         <Box height={1} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeAuctionRateLabel(rateLabel(auction), language)} value={formatAuctionRate(auction, rateValue(auction), MISSING_VALUE)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText(rateLabel(auction))} value={formatAuctionRate(auction, rateValue(auction), MISSING_VALUE)} />
         {isBill(auction) && auction.highDiscountRate != null && (
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("High discount rate", language)} value={formatRate(auction.highDiscountRate)} />
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="High discount rate" value={formatRate(auction.highDiscountRate)} />
         )}
         {isBill(auction) && auction.avgMedDiscountRate != null && (
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeAuctionRateLabel(middleRateLabel(auction, "discount rate"), language)} value={formatRate(auction.avgMedDiscountRate)} />
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={middleRateLabel(auction, "discount rate")} value={formatRate(auction.avgMedDiscountRate)} />
         )}
         {auction.avgMedYield != null && (
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeAuctionRateLabel(middleRateLabel(auction, "yield"), language)} value={formatRate(auction.avgMedYield)} />
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={middleRateLabel(auction, "yield")} value={formatRate(auction.avgMedYield)} />
         )}
         {stopOutVsAvgBp(auction) != null && (
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeAuctionRateLabel(stopOutLabel(auction), language)} value={formatBp(stopOutVsAvgBp(auction))} />
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={stopOutLabel(auction)} value={formatBp(stopOutVsAvgBp(auction))} />
         )}
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Bid-to-cover", language)} value={formatRatio(auction.bidToCoverRatio)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Bid-to-cover" value={formatRatio(auction.bidToCoverRatio)} />
         <Box height={1} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("High price", language)} value={auction.highPrice?.toFixed(4) ?? MISSING_VALUE} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText(publishesMedian(auction) ? "Median price" : "Average price", language)} value={auction.avgMedPrice?.toFixed(4) ?? MISSING_VALUE} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Low price", language)} value={auction.lowPrice?.toFixed(4) ?? MISSING_VALUE} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="High price" value={auction.highPrice?.toFixed(4) ?? MISSING_VALUE} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={publishesMedian(auction) ? "Median price" : "Average price"} value={auction.avgMedPrice?.toFixed(4) ?? MISSING_VALUE} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Low price" value={auction.lowPrice?.toFixed(4) ?? MISSING_VALUE} />
         <Box height={1} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Offering", language)} value={formatMoney(auction.offeringAmount)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Total accepted", language)} value={formatMoney(auction.totalAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Competitive", language)} value={share(auction.competitiveAccepted, auction.totalAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Indirect", language)} value={share(auction.indirectAccepted, auction.competitiveAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Direct", language)} value={share(auction.directAccepted, auction.competitiveAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Primary dealer", language)} value={share(auction.primaryDealerAccepted, auction.competitiveAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Offering")} value={formatMoney(auction.offeringAmount)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Total accepted" value={formatMoney(auction.totalAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Competitive")} value={share(auction.competitiveAccepted, auction.totalAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Indirect")} value={share(auction.indirectAccepted, auction.competitiveAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Direct")} value={share(auction.directAccepted, auction.competitiveAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Primary dealer" value={share(auction.primaryDealerAccepted, auction.competitiveAccepted)} />
         {after && <>
           <Box height={1} />
           {stopOutVsAvgBp(auction) != null && (
-            <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeAuctionPercentileLabel(stopOutLabel(auction), language)}
+            <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeTemplate("{label} pctl", { label: fixedIncomeText(stopOutLabel(auction)) })}
               value={after.stopOutPercentile == null ? MISSING_VALUE : String(after.stopOutPercentile)} />
           )}
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("B/C percentile", language)} value={after.btcPercentile == null ? MISSING_VALUE : String(after.btcPercentile)} />
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Indirect percentile", language)} value={after.indirectPercentile == null ? MISSING_VALUE : String(after.indirectPercentile)} />
-          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Dealer percentile", language)} value={after.dealerPercentile == null ? MISSING_VALUE : String(after.dealerPercentile)} />
-          {after.cmt && (([[1, after.after1d], [5, after.after5d], [20, after.after20d]] as const).map(([sessions, value]) => (
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="B/C percentile" value={after.btcPercentile == null ? MISSING_VALUE : String(after.btcPercentile)} />
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Indirect percentile" value={after.indirectPercentile == null ? MISSING_VALUE : String(after.indirectPercentile)} />
+          <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Dealer percentile" value={after.dealerPercentile == null ? MISSING_VALUE : String(after.dealerPercentile)} />
+          {after.cmt && ([[1, after.after1d], [5, after.after5d], [20, after.after20d]] as const).map(([sessions, value]) => (
             <KeyValueRow key={sessions} labelWidth={22} width={Math.max(1, width - 2)} emphasis={false}
-              label={fixedIncomeAuctionYieldMoveLabel(after.cmt!, sessions, language)} value={value == null ? MISSING_VALUE : `${formatMove(value)}bp`} />
-          )))}
+              label={fixedIncomeTemplate("{tenor} yield +{sessions}d", { tenor: after.cmt!, sessions })} value={value == null ? MISSING_VALUE : `${formatMove(value)}bp`} />
+          ))}
         </>}
       </Box>
     </ScrollBox>
@@ -298,7 +288,6 @@ const auctionParam = (key: string) => (params: Readonly<Record<string, string>>)
  * group, search, sort and window carry across.
  */
 export function TreasuryAuctionsPane({ focused, width, height }: PaneProps) {
-  const language = useAppLanguage();
   const historyDays = auctionHistoryWindow(usePaneInstance()?.settings);
   const [marketChoice, setMarket] = useCommandValue<string>(FIXED_INCOME_PANE_ID, "market", auctionParam("auctionMarket"), "us");
   const market: AuctionMarket = isAuctionMarket(marketChoice) ? marketChoice : "us";
@@ -312,13 +301,10 @@ export function TreasuryAuctionsPane({ focused, width, height }: PaneProps) {
     (params) => params.view === "auctions" ? params.search ?? "" : null,
     "",
   );
-  const marketOptions = useMemo(
-    () => AUCTION_MARKETS.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) })),
-    [language],
-  );
+  const markets = useFixedIncomeOptions(AUCTION_MARKETS);
   const marketFilter = useMemo<QueryBarSelectFilter<string>>(() => ({
-    id: "market", label: fixedIncomeText("Market", language), value: market, options: marketOptions, onChange: setMarket, inline: true,
-  }), [language, market, marketOptions, setMarket]);
+    id: "market", label: "Market", value: market, options: markets, onChange: setMarket, inline: true,
+  }), [market, markets, setMarket]);
   const shared = { focused, width, height, historyDays, filter, setFilter, searchQuery, setSearchQuery, sortValue, setSortValue, marketFilter };
   return market === "hk" ? <HkTendersView {...shared} /> : <UsAuctionsView {...shared} />;
 }
@@ -326,8 +312,8 @@ export function TreasuryAuctionsPane({ focused, width, height }: PaneProps) {
 function UsAuctionsView({
   focused, width, height, historyDays, filter, setFilter, searchQuery, setSearchQuery, sortValue, setSortValue, marketFilter,
 }: Parameters<typeof HkTendersView>[0]) {
-  const language = useAppLanguage();
   const [viewChoice, setView] = useCommandValue<string>(FIXED_INCOME_PANE_ID, "view", auctionParam("auctionView"), "results");
+  const views = useFixedIncomeOptions(VIEW_OPTIONS);
   const upcoming = viewChoice === "upcoming";
   const [upcomingSort, setUpcomingSort] = useState(UPCOMING_SORT);
   const resultSort = useMemo(() => readSort(sortValue) ?? DEFAULT_AUCTION_SORT, [sortValue]);
@@ -339,10 +325,6 @@ function UsAuctionsView({
   // A sort by an after column shows the after view, as `fn AUCT --sort btc-pctl` does.
   const view: AuctionView = !upcoming && (viewChoice === "after" || isAfterColumn(resultSort.columnId)) ? "after" : "results";
   const shownView: PaneAuctionView = upcoming ? "upcoming" : view;
-  const viewOptions = useMemo(
-    () => VIEW_OPTIONS.map((entry) => ({ ...entry, label: fixedIncomeAuctionViewLabel(entry.value, language) })),
-    [language],
-  );
   // The after view reads more than it lists, until each listed tenor has its 24 before the oldest row
   // (widerAfterWindow); the widening holds for one list, and a new search, group or window starts over.
   const listKey = `${historyDays}|${filter}|${searchQuery}`;
@@ -426,9 +408,9 @@ function UsAuctionsView({
     setFilter,
     searchQuery,
     setSearchQuery,
-    searchPlaceholder: fixedIncomeAuctionSearchPlaceholder("us", language),
+    searchPlaceholder: fixedIncomeText("type, 10Y, CUSIP, or date"),
     marketFilter,
-    viewControl: { value: shownView, options: viewOptions, onChange: (value) => selectView(value as PaneAuctionView) },
+    viewControl: { value: shownView, options: views, onChange: (value) => selectView(value as PaneAuctionView) },
     reload: () => resource.reload(),
     autoLoad: resource.load,
     cycleSort,
@@ -436,27 +418,23 @@ function UsAuctionsView({
 
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((auction) => auction.auctionDate)), [rows]);
   // A table that scrolls down keeps a cell for its scrollbar.
+  const language = useAppLanguage();
   const columns = useMemo(() => localizeFixedIncomeColumns(upcoming
     ? dropColumnsToFit(buildAuctionColumns({ showYear, rows }).filter((column) => UPCOMING_COLUMNS.includes(column.id)), width - 1, ["cusip"])
-    : buildAuctionColumns({ showYear, view, rows, width: width - 1 }), language),
-  [language, rows, showYear, upcoming, view, width]);
+    : buildAuctionColumns({ showYear, view, rows, width: width - 1 }), language), [language, rows, showYear, upcoming, view, width]);
   const renderAuctionRow = useCallback((
     auction: TreasuryAuction,
     column: AuctionColumn,
     _index: number,
     rowState: { selected: boolean },
-  ) => renderAuctionCell(auction, column, rowState, showYear, after?.get(auction.id), language), [after, language, showYear]);
+  ) => renderAuctionCell(auction, column, rowState, showYear, after?.get(auction.id)), [after, language, showYear]);
 
   const utcDay = useUtcDay();
   usePaneFooter(TREASURY_AUCTIONS_PANE_ID, () => {
-    const displayError = error ? fixedIncomeError(error, language) : null;
-    const info = loadingErrorFooterInfo(loading, displayError);
-    if (yieldsError) info.push({ id: "yields", parts: [{ text: fixedIncomeText("Treasury yields unavailable", language), tone: "warning" as const }] });
+    const info = loadingErrorFooterInfo(loading, error);
+    if (yieldsError) info.push({ id: "yields", parts: [{ text: fixedIncomeText("Treasury yields unavailable"), tone: "warning" as const }] });
     if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt]));
-    else if (stale) info.push({
-      id: "stale",
-      parts: [{ text: language === "zh-CN" ? fixedIncomeText("STALE", language) : "stale", tone: "warning" as const }],
-    });
+    else if (stale) info.push(staleFooterSegment());
     // Its source and the newest auction listed when it is not today's, as `fn AUCT` ends.
     if (fetchedAt && savedAt == null && rows.length) {
       info.push(...reportFooterInfo(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
@@ -466,9 +444,9 @@ function UsAuctionsView({
       hints: shell.detailOpen || auctions.length === 0
         ? []
         : [
-          { id: "search", key: "/", label: fixedIncomeHint("Search", "search", language), onPress: shell.focusSearch },
-          { id: "filter", key: "f", label: fixedIncomeHint("Filter", "ilter", language), onPress: shell.cycleFilter },
-          ...auctionViewHints({ view: shownView, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort, language }),
+          { id: "search", key: "/", label: fixedIncomeHint("Search", "search"), onPress: shell.focusSearch },
+          { id: "filter", key: "f", label: fixedIncomeHint("Filter", "ilter"), onPress: shell.cycleFilter },
+          ...auctionViewHints({ view: shownView, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
         ],
     };
   }, [
@@ -498,10 +476,10 @@ function UsAuctionsView({
       height={height}
       focused={focused}
       loading={loading}
-      error={error ? fixedIncomeError(error, language) : null}
+      error={error}
       totalCount={auctions.length}
-      loadingLabel={fixedIncomeText("Loading Treasury auctions...", language)}
-      unavailableTitle={fixedIncomeText("Treasury auctions unavailable.", language)}
+      loadingLabel="Loading Treasury auctions..."
+      unavailableTitle="Treasury auctions unavailable."
       shell={shell}
       columns={columns}
       rows={rows}

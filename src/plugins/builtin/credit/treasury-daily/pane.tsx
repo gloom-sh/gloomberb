@@ -15,8 +15,9 @@ import { spanAxisFormatter } from "../../../../components/chart-table";
 import { useChartViewReset } from "../../../../components/chart/core/view-reset";
 import { scalarPoint, staticSeries } from "../../../../components/chart/static/series";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
-import { useAppLanguage } from "../../../../i18n/react";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
 import { useAutoRefresh, usePluginPaneState } from "../../../../public/react";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
@@ -42,14 +43,7 @@ import {
 } from "./model";
 import { footerDate, timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 import { dayCell } from "../../../../components/ui/day-cell";
-import {
-  fixedIncomeCashLineLabel,
-  fixedIncomeError,
-  fixedIncomeSourceNotice,
-  fixedIncomeTemplate,
-  fixedIncomeText,
-  localizeFixedIncomeColumns,
-} from "../fixed-income/display";
+import { fixedIncomeCell, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions } from "../fixed-income/display";
 
 const EMPTY_CASH: CashAccount[] = [];
 const EMPTY_DEBT: DebtDay[] = [];
@@ -66,6 +60,9 @@ function scaledCell(value: number | null, text: string, muted: string): DataTabl
 export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
   const language = useAppLanguage();
+  const rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
+  const cashColumns = useMemo(() => localizeFixedIncomeColumns(CASH_COLUMNS, language), [language]);
+  const debtColumns = useMemo(() => localizeFixedIncomeColumns(DEBT_COLUMNS, language), [language]);
   const { cash, debt, history } = useTreasuryDailyResources();
   const [storedTab, setTab] = usePluginPaneState<string>("tab", "cash");
   const tab: TreasuryTab = storedTab === "debt" ? "debt" : "cash";
@@ -79,15 +76,8 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const resetChartView = useChartViewReset();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const resolvedId = activeRows.some((row) => row.id === selectedId) ? selectedId : activeRows[0]?.id ?? null;
-  const tabs = useMemo(() => TREASURY_TABS.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) })), [language]);
-  const rangeOptions = useMemo(
-    () => RANGE_OPTIONS.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) })),
-    [language],
-  );
-  const cashColumns = useMemo(() => localizeFixedIncomeColumns(CASH_COLUMNS, language), [language]);
-  const debtColumns = useMemo(() => localizeFixedIncomeColumns(DEBT_COLUMNS, language), [language]);
   const { strip, rows: tabRows } = usePaneTabs({
-    tabs,
+    tabs: TREASURY_TABS,
     activeValue: tab,
     onSelect: setTab,
     focused,
@@ -103,9 +93,8 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   }, [cash.reload, debt.reload, history.reload]);
   useAutoRefresh(lastUpdated, refresh);
   usePaneRefreshKey(refresh, { focused });
-  const subject = fixedIncomeText(tab === "cash" ? "Treasury cash" : "Treasury debt", language);
+  const subject = tab === "cash" ? "Treasury cash" : "Treasury debt";
   const activeError = active.data ? null : active.error;
-  const displayError = activeError ? fixedIncomeError(activeError, language) : null;
   const activeLoading = !active.data && active.loading;
   const historyDate = tab === "cash" && history.savedAt !== null ? history.data?.at(-1)?.date : undefined;
   const partial = resources.some((section) => section.error) && resources.some((section) => section.data);
@@ -113,14 +102,14 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const info = useMemo(() => [
     // The statement's date when it is not today's, written as every footer writes a date.
     ...[timestampFooterSegment("record-date", "", recordDate)].flatMap((segment) => segment ? [{ ...segment, capture: partial || stale }] : []),
-    ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("stale", language), tone: "warning" as const }], capture: true }] : []),
-    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: fixedIncomeTemplate("History stale · {date}", { date: footerDate(historyDate)?.day ?? historyDate }, language), tone: "warning" as const }] }] : []),
-    ...(partial ? [{ id: "partial", capture: true, parts: [{ text: fixedIncomeText("partial", language), tone: "warning" as const }] }] : []),
+    ...(stale ? [{ ...staleFooterSegment(), capture: true }] : []),
+    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: fixedIncomeTemplate("History stale · {date}", { date: footerDate(historyDate)?.day ?? historyDate }), tone: "warning" as const }] }] : []),
+    ...(partial ? [{ id: "partial", capture: true, parts: [{ text: fixedIncomeText("partial"), tone: "warning" as const }] }] : []),
   ], [historyDate, language, partial, recordDate, stale]);
   usePaneStatusFooter({
     registrationId: TREASURY_DAILY_PANE_ID,
     loading: active.loading,
-    error: displayError,
+    error: activeError,
     info,
   });
   usePaneNoticeFooter({
@@ -131,8 +120,9 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
       { label: "Debt", section: debt, bodyError: tab === "debt" && activeError },
       { label: "Closing balance history", section: history, bodyError: false },
     ].flatMap(({ label, section, bodyError }) => section.error && !bodyError
-      ? [fixedIncomeSourceNotice(label, !!section.data, String(section.error), language)]
+      ? [`${label} ${section.data ? "refresh failed; showing saved data" : "unavailable"}: ${section.error}`]
       : []),
+    displayNotice: fixedIncomeSentence,
   });
 
   // The closing balance the table's last line states for the day, drawn over the range chosen.
@@ -140,7 +130,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
     const closes = tgaClosesInRange(history.data ?? [], range);
     return closes.length < 2 ? [] : [staticSeries(
       closes.map((close) => scalarPoint(new Date(`${close.date}T00:00:00Z`), close.millions / 1_000)),
-      { id: "tga-closing-balance", label: fixedIncomeText(TGA_SERIES_LABEL, language), color: colors.positive, calendarSpaced: true },
+      { id: "tga-closing-balance", label: fixedIncomeText(TGA_SERIES_LABEL), color: colors.positive, calendarSpaced: true },
     )];
   }, [colors.positive, history.data, language, range]);
   const chart: ChartTableChart | null = !history.data ? null : {
@@ -148,7 +138,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
     formatValue: formatBillionsLevel,
     formatAxisValue: formatBillionsAxis,
     remoteKind: "treasury-general-account",
-    empty: fixedIncomeText("No closing balance history.", language),
+    empty: fixedIncomeText("No closing balance history."),
   };
   // The number keys pick the range, as the bar's hints say; picking the one showing sends the chart back to it.
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => {
@@ -164,12 +154,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
 
   const bodyHeight = Math.max(1, height - tabRows);
   const renderCash = useCallback((row: CashAccount, column: CashColumn): DataTableCell => {
-    if (column.id === "account") {
-      const text = fixedIncomeCashLineLabel(row.account, language);
-      return text === row.account
-        ? { text: row.account }
-        : { text, value: row.account, reportText: row.account };
-    }
+    if (column.id === "account") return fixedIncomeCell(row.account);
     const value = column.id === "today" ? row.today : row.month;
     return scaledCell(value, formatBillions(value), colors.textMuted);
   }, [colors.textMuted, language]);
@@ -190,7 +175,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
         focused={focused}
         rootWidth={width}
         rootHeight={bodyHeight}
-        status={{ loading: activeLoading, error: displayError, subject }}
+        status={{ loading: activeLoading, error: activeError, subject }}
         rootBefore={chart ? (
           <ChartTableHeader
             width={width}
@@ -202,7 +187,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
                 width={width}
                 filters={[{
                   id: "range",
-                  label: fixedIncomeText("Range", language),
+                  label: "Range",
                   inline: true,
                   chartRange: true,
                   value: range,
@@ -228,7 +213,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
         }}
         selectedTextOverridesCellColor
         renderCell={renderCash}
-        emptyStateTitle={fixedIncomeText("No cash balance for this day.", language)}
+        emptyStateTitle="No cash balance for this day."
       />
     );
   } else {
@@ -237,7 +222,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
         focused={focused}
         rootWidth={width}
         rootHeight={bodyHeight}
-        status={{ error: displayError, subject }}
+        status={{ error: activeError, subject }}
         columns={debtColumns}
         items={debtRows}
         sortColumnId={null}
@@ -251,7 +236,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
         }}
         selectedTextOverridesCellColor
         renderCell={renderDebt}
-        emptyStateTitle={fixedIncomeText("No debt figures for recent business days.", language)}
+        emptyStateTitle="No debt figures for recent business days."
       />
     );
   }

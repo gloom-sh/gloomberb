@@ -14,6 +14,7 @@ import { logFailure } from "../utils/log-failure";
 import { markPaneNoticesSeen, usePaneNoticesSeen } from "./pane-notice-seen";
 import { withoutCryptoVenueCode } from "../utils/crypto-pair";
 import { readableStatus } from "../utils/reason-codes";
+import { localizedUiError } from "../utils/ui-error-text";
 import { useRemoteUiNode } from "../remote/semantic-tree";
 
 export interface UsePaneNoticeFooterOptions {
@@ -27,6 +28,8 @@ export interface UsePaneNoticeFooterOptions {
    * footer already says some of them in other words (what its numbers leave out, as segments a capture keeps), the rest.
    */
   captureNotes?: readonly string[];
+  /** What a notice reads as on screen; a report of the pane keeps the notice as it is given. */
+  displayNotice?: (notice: string) => string;
 }
 
 function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
@@ -80,9 +83,9 @@ function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
 const TOOLTIP_NOTICES = 3;
 
 /** What the ⚠ says under the pointer: the warnings themselves, never just that there are some. */
-function noticeTooltip(notices: readonly string[]): string {
+function noticeTooltip(notices: readonly string[], displayNotice: (notice: string) => string): string {
   const more = notices.length - TOOLTIP_NOTICES;
-  return [...notices.slice(0, TOOLTIP_NOTICES), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
+  return [...notices.slice(0, TOOLTIP_NOTICES).map(displayNotice), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
 }
 
 /**
@@ -97,6 +100,7 @@ export function usePaneNoticeFooter({
   title: rawTitle = "Data warnings",
   enabled = true,
   captureNotes,
+  displayNotice = localizedUiError,
 }: UsePaneNoticeFooterOptions): void {
   const dialog = useDialog();
   const dialogOpen = useDialogState((state) => state.isOpen);
@@ -129,13 +133,13 @@ export function usePaneNoticeFooter({
       closeOnClickOutside: true,
       content: (context: AlertContext) => {
         dismissRef.current = context.dismiss;
-        return <NoticeDialog {...context} title={title} notices={currentNotices} />;
+        return <NoticeDialog {...context} title={title} notices={currentNotices.map(displayNotice)} />;
       },
     }).catch(logFailure("pane-notice-footer", "Open data warnings dialog failed")).finally(() => {
       openingRef.current = false;
       dismissRef.current = undefined;
     });
-  }, [active, currentNotices, dialog, dialogOpen, title]);
+  }, [active, currentNotices, dialog, dialogOpen, displayNotice, title]);
 
   useShortcut((event) => {
     if (event.ctrl || event.alt || event.meta || event.super) return;
@@ -157,12 +161,12 @@ export function usePaneNoticeFooter({
     info: [{
       id: "data-warnings",
       icon: "warning",
-      notes: capturedNotes ?? currentNotices,
+      notes: (capturedNotes ?? currentNotices).map(displayNotice),
       label: title,
-      title: noticeTooltip(currentNotices),
+      title: noticeTooltip(currentNotices, displayNotice),
       shortcut: "!",
       parts: [{ text: "⚠", tone: seen ? "muted" : "warning" }],
       onPress: open,
     }],
-  } : null, [active, open, seen, title, currentNotices, capturedNotes]);
+  } : null, [active, open, seen, title, currentNotices, capturedNotes, displayNotice]);
 }

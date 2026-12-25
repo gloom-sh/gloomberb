@@ -40,14 +40,7 @@ import {
 } from "./model";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 import { useAppLanguage } from "../../../../i18n/react";
-import {
-  fixedIncomeDealerHistoryUnavailable,
-  fixedIncomeDealerRowLabel,
-  fixedIncomeError,
-  fixedIncomeHistoryEmpty,
-  fixedIncomeText,
-  localizeFixedIncomeColumns,
-} from "../fixed-income/display";
+import { fixedIncomeCell, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions } from "../fixed-income/display";
 
 const TABS = [
   { label: "Positions", value: "positions" },
@@ -84,6 +77,7 @@ function useChartRow(rows: readonly DealerRow[], selected: DealerRow | null, kno
 
 export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
   const language = useAppLanguage();
+  const rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
   const request = useCallback(() => fetchPrimaryDealers(), []);
   const { data, loading, error, load } = useAsyncResource(request);
   const [storedTab, setTab] = usePluginPaneState<string>("tab", "positions");
@@ -106,13 +100,8 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
     return best;
   }, [rows]);
   const columns = useMemo(() => localizeFixedIncomeColumns(buildDealerColumns(width), language), [language, width]);
-  const localizedTabs = useMemo(() => TABS.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) })), [language]);
-  const rangeOptions = useMemo(
-    () => RANGE_OPTIONS.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) })),
-    [language],
-  );
   const footerInfo = useMemo(
-    () => [timestampFooterSegment("as-of", language === "zh-CN" ? fixedIncomeText("AS OF", language) : "as of", asOf)].filter((segment) => segment !== null),
+    () => [timestampFooterSegment("as-of", fixedIncomeText("as of"), asOf)].filter((segment) => segment !== null),
     [asOf, language],
   );
 
@@ -133,7 +122,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
   const series = useMemo(() => history && historyRow
     ? [staticSeries(
       pointsInRange(history.points, range).map((point) => scalarPoint(new Date(`${point.asOf}T00:00:00Z`), point.value)),
-      { id: historyRow.id, label: `${fixedIncomeDealerRowLabel(historyRow.label, language)} ${fixedIncomeText("$mn", language)}`, color: colors.positive, calendarSpaced: true },
+      { id: historyRow.id, label: `${fixedIncomeSentence(historyRow.label)} ${fixedIncomeText("$mn")}`, color: colors.positive, calendarSpaced: true },
     )]
     : [], [history, historyRow, language, range]);
   const historyFailed = history?.rowId !== chartRow?.id && !!historyResource.error;
@@ -143,7 +132,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
     formatAxisValue: formatLevelAxis,
     remoteKind: "primary-dealer-history",
     loading: !historyRow,
-    empty: fixedIncomeHistoryEmpty(fixedIncomeDealerRowLabel(selected.label, language), language),
+    empty: fixedIncomeTemplate("No history for {label}", { label: fixedIncomeSentence(selected.label) }),
   } : null;
 
   const { reload: reloadHistory } = historyResource;
@@ -168,7 +157,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
   }, [range, refresh, resetChartView, selectRange]);
 
   const { strip: tabs, rows: tabRows } = usePaneTabs({
-    tabs: localizedTabs,
+    tabs: TABS,
     activeValue: tab,
     onSelect: selectTab,
     focused,
@@ -176,19 +165,17 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
     dense: true,
   });
 
-  const displayError = error ? fixedIncomeError(error, language) : null;
   usePaneStatusFooter({
     registrationId: PRIMARY_DEALERS_PANE_ID,
     loading: loading && !data,
-    error: displayError,
+    error,
     info: footerInfo,
   });
   usePaneNoticeFooter({
     registrationId: `${PRIMARY_DEALERS_PANE_ID}:history`,
     focused,
-    notices: historyFailed && selected
-      ? [fixedIncomeDealerHistoryUnavailable(selected.label, String(historyResource.error), language)]
-      : [],
+    notices: historyFailed && selected ? [`History for ${selected.label} is unavailable: ${historyResource.error}`] : [],
+    displayNotice: fixedIncomeSentence,
   });
 
   const renderCell = useCallback((
@@ -200,9 +187,8 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
       case "position":
         // A breakdown reads under its total, in plain weight.
         return {
-          text: dealerRowLabel({ label: fixedIncomeDealerRowLabel(row.label, language), depth: row.depth }),
+          ...fixedIncomeCell(dealerRowLabel(row), dealerRowLabel({ ...row, label: fixedIncomeSentence(row.label) })),
           value: row.label,
-          reportText: row.label,
           color: row.depth === 0 ? colors.textBright : colors.text,
           attributes: row.depth === 0 ? TextAttributes.BOLD : undefined,
         };
@@ -230,7 +216,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
     return (
       <Box flexDirection="column" width={width} height={height}>
         {tabs}
-        <PaneStatusBody error={displayError} errorTitle={fixedIncomeText("Positions unavailable.", language)} />
+        <PaneStatusBody error={error} errorTitle="Positions unavailable." />
       </Box>
     );
   }
@@ -254,7 +240,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
                 width={width}
                 filters={[{
                   id: "range",
-                  label: fixedIncomeText("Range", language),
+                  label: "Range",
                   inline: true,
                   chartRange: true,
                   value: range,
@@ -281,7 +267,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
         renderCell={renderCell}
         selectedTextOverridesCellColor
         resetScrollKey={tab}
-        emptyStateTitle={fixedIncomeText(tab === "fails" ? "No fails in this release." : "No positions in this release.", language)}
+        emptyStateTitle={tab === "fails" ? "No fails in this release." : "No positions in this release."}
       />
     </Box>
   );

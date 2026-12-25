@@ -1,6 +1,4 @@
 import type { PaneSettingsDef } from "../../../../types/plugin";
-import { getLanguage, type AppLanguage } from "../../../../i18n";
-import { fixedIncomeText } from "../fixed-income/display";
 import type { PluginModule } from "../../plugin-module";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
 import {
@@ -18,20 +16,16 @@ import { attachHkTendersPersistence, resetHkTendersPersistence } from "./hk";
 
 let disposeConnections: Array<() => void> = [];
 
-export function treasuryAuctionsSettings(language: AppLanguage = getLanguage()): PaneSettingsDef {
-  const text = (value: string) => fixedIncomeText(value, language);
+export function treasuryAuctionsSettings(): PaneSettingsDef {
   return {
-    title: text("Treasury Auctions Settings"),
+    title: "Treasury Auctions Settings",
     fields: [
       {
         key: "historyDays",
-        label: text("History window"),
-        description: text("How far back auction results are requested."),
+        label: "History window",
+        description: "How far back auction results are requested.",
         type: "select",
-        options: AUCTION_HISTORY_WINDOWS.map((days) => ({
-          value: String(days),
-          label: text(auctionHistoryLabel(days)),
-        })),
+        options: AUCTION_HISTORY_WINDOWS.map((days) => ({ value: String(days), label: auctionHistoryLabel(days) })),
         defaultValue: String(AUCTION_HISTORY_DAYS),
       },
     ],

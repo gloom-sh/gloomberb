@@ -17,6 +17,7 @@ import { apiClient } from "../../../../api-client";
 import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneInstance } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -25,7 +26,10 @@ import { useSearchUpRootKeyDown } from "../../../../components/input-search-bar"
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { useAssetData, usePluginPaneState } from "../../../runtime";
 import {
+  TRUNCATED_TEXT,
   fetchBondTape,
+  issuerFallbackText,
+  noPrintsText,
   parseBondQuery,
   quotedCompanyName,
   quotedIssuerListing,
@@ -49,18 +53,7 @@ import {
   type BondSort,
 } from "./model";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
-import { useAppLanguage } from "../../../../i18n/react";
-import {
-  fixedIncomeError,
-  fixedIncomeNotice,
-  fixedIncomeTraceHistoryRefusal,
-  fixedIncomeTraceIssuerFallback,
-  fixedIncomeTraceNoPrints,
-  fixedIncomeTraceSearchPlaceholder,
-  fixedIncomeTraceTruncated,
-  fixedIncomeText,
-  localizeFixedIncomeColumns,
-} from "../fixed-income/display";
+import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../fixed-income/display";
 
 const NO_BONDS: CorporateBond[] = [];
 /** The tape is asked again for what was typed, once typing pauses. */
@@ -118,14 +111,12 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
   const rows = useMemo(() => sortBonds(bonds, shownSort), [bonds, shownSort]);
   const tradeDate = answered ? data.tradeDate : null;
   const footerInfo = useMemo(
-    () => [timestampFooterSegment("trade-date", language === "zh-CN" ? fixedIncomeText("AS OF", language) : "as of", tradeDate)].filter((segment) => segment !== null),
+    () => [timestampFooterSegment("trade-date", fixedIncomeText("as of"), tradeDate)].filter((segment) => segment !== null),
     [language, tradeDate],
   );
-  const notices = answered
-    ? [...(data.truncated ? [fixedIncomeTraceTruncated(language)] : []), ...data.failures.map((notice) => fixedIncomeNotice(notice, language))]
-    : [];
+  const notices = answered ? [...(data.truncated ? [TRUNCATED_TEXT] : []), ...data.failures] : [];
   const fallback = answered && data.query && data.issuer && bonds.length > 0
-    ? fixedIncomeTraceIssuerFallback(data.query, data.issuer, language)
+    ? fixedIncomeSentence(issuerFallbackText(data.query, data.issuer))
     : null;
 
   useEffect(() => {
@@ -162,12 +153,8 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
     savedCopy: pro && scope !== null ? { key: ["trace-history", scope, detailCusip] } : null,
   });
   // Without Pro, refused or failed: the detail says why in place of the prints.
-  const historyRefusal = !pro ? fixedIncomeTraceHistoryRefusal(PRO_HISTORY_TEXT, language)
-    : history.data?.refusal
-      ? fixedIncomeTraceHistoryRefusal(history.data.refusal, language)
-      : history.error && !history.data
-        ? (language === "zh-CN" ? "保留价格历史不可用。" : unavailableText("Kept price history"))
-        : null;
+  const historyRefusal = !pro ? PRO_HISTORY_TEXT
+    : history.data?.refusal ?? (history.error && !history.data ? unavailableText("Kept price history") : null);
   usePaneRefreshKey(() => {
     reload();
     if (detailCusip && pro) history.load();
@@ -216,11 +203,10 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
   }, []);
 
   // A failure or a load for another query is the table's own message; the footer keeps the answered query's status.
-  const displayError = error ? fixedIncomeError(error, language) : null;
   usePaneStatusFooter({
     registrationId: TRACE_BONDS_PANE_ID,
     loading: (loading && answered) || (!!detailCusip && history.loading && !history.data),
-    error: answered ? displayError : null,
+    error: answered ? error : null,
     info: footerInfo,
   });
   usePaneNoticeFooter({
@@ -259,7 +245,7 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
             search={{
               value: query,
               onChange: setQuery,
-              placeholder: fixedIncomeTraceSearchPlaceholder(language),
+              placeholder: fixedIncomeText("issuer, symbol or CUSIP"),
               focused,
               debounceMs: SEARCH_DEBOUNCE_MS,
               normalizeValue: (value) => value.trim(),
@@ -290,9 +276,8 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
       selectedTextOverridesCellColor
       emptyStateTitle={error && !answered ? unavailableText("Bond tape")
         : !answered ? loadingText("bond sales")
-          : data.query ? fixedIncomeTraceNoPrints(data.query, data.tradeDate, data.issuer, language)
-            : fixedIncomeText("No recent sales.", language)}
-      emptyStateHint={error && !answered ? displayError ?? undefined : undefined}
+          : data.query ? fixedIncomeSentence(noPrintsText(data.query, data.tradeDate, data.issuer)) : "No recent sales."}
+      emptyStateHint={error && !answered ? error : undefined}
     />
   );
 }

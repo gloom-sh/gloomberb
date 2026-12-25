@@ -9,16 +9,17 @@ import {
 } from "../../../../components";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { getLanguage } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
-import type { AppLanguage } from "../../../../i18n";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { hkTendersReport } from "./hk-headless";
 import { colors } from "../../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes } from "../../../../ui";
-import { formatShortDate } from "../../../../utils/datetime-format";
+import { formatMonthYear, formatShortDate } from "../../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
 import type { AuctionHistoryWindow } from "./client";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
@@ -55,14 +56,7 @@ import {
 import { TREASURY_AUCTIONS_PANE_ID } from "./types";
 import { auctionViewHints } from "./keys";
 import {
-  fixedIncomeAuctionHKIssued,
-  fixedIncomeAuctionHKReopening,
-  fixedIncomeAuctionSearchPlaceholder,
-  fixedIncomeError,
-  fixedIncomeHint,
-  fixedIncomeHKDate,
-  fixedIncomeText,
-  localizeFixedIncomeColumns,
+  fixedIncomeCell, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns,
 } from "../fixed-income/display";
 
 const NO_TENDERS: HkTender[] = [];
@@ -82,11 +76,13 @@ function typeColor(tender: HkTender, selected: boolean): string {
   return tender.paper === "efb" ? colors.textDim : tender.paper === "efn" ? colors.text : colors.textBright;
 }
 
-function renderTenderCell(tender: HkTender, column: HkColumn, rowState: { selected: boolean }, showYear: boolean, language: AppLanguage): DataTableCell {
+function renderTenderCell(tender: HkTender, column: HkColumn, rowState: { selected: boolean }, showYear: boolean): DataTableCell {
   const selected = rowState.selected ? colors.selectedText : undefined;
   switch (column.id) {
-    case "date":
-      return { text: hkTableDate(tender.date, showYear, language), color: selected ?? colors.textDim };
+    case "date": {
+      const date = hkTableDate(tender.date, showYear);
+      return { ...fixedIncomeCell(date, hkMonth(tender.date, date)), color: selected ?? colors.textDim };
+    }
     case "type":
       return { text: hkTenderType(tender), color: typeColor(tender, rowState.selected), attributes: TextAttributes.BOLD };
     case "term":
@@ -103,32 +99,33 @@ function renderTenderCell(tender: HkTender, column: HkColumn, rowState: { select
 }
 
 /** A column of days, short ("28 Oct") or with the year ("28 Oct 2026"); a bond's issue month as "May" or "May 2026". */
-function hkTableDate(date: string, showYear: boolean, language: AppLanguage): string {
-  if (language === "zh-CN") return fixedIncomeHKDate(date, language, showYear);
+function hkTableDate(date: string, showYear: boolean): string {
   if (showYear) return hkDateText(date);
   if (date.length === 7) return hkDateText(date).replace(/ \d{4}$/, "");
   return formatShortDate(date, { year: false, utc: true, fallback: MISSING_VALUE });
 }
 
-function hkDetailDate(date: string, language: AppLanguage): string {
-  return language === "zh-CN" ? fixedIncomeHKDate(date, language, true) : hkDateText(date);
+/** A bond's issue month in Chinese ("2026年5月", "5月"); a whole day comes from the date helpers in Chinese already. */
+function hkMonth(date: string, english: string): string {
+  if (date.length !== 7 || getLanguage() !== "zh-CN") return english;
+  const month = formatMonthYear(date);
+  return /\d{4}$/.test(english) ? month : month.slice("2026年".length);
 }
 
 const percent = (value: number | null) => value == null ? MISSING_VALUE : `${value.toFixed(3)}%`;
 const times = (value: number | null) => value == null ? MISSING_VALUE : value.toFixed(2);
 
 function HkTenderDetail({ tender, width }: { tender: HkTender; width: number }) {
-  const language = useAppLanguage();
   const row = (label: string, value: string) => (
-    <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText(label, language)} value={value} />
+    <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={label} value={value} />
   );
   return (
     <ScrollBox flexGrow={1} scrollY>
       <Box flexDirection="column" paddingX={1} width={width}>
         <Box flexDirection="row" height={1} gap={2}>
-          <Text fg={colors.textDim}>{fixedIncomeAuctionHKIssued(hkDetailDate(tender.date, language), language)}</Text>
+          <Text fg={colors.textDim}>{fixedIncomeTemplate("issued {date}", { date: hkMonth(tender.date, hkDateText(tender.date)) })}</Text>
           {tender.issue && <Text fg={colors.textDim}>{tender.issue}</Text>}
-          {tender.reopening && <Text fg={colors.textDim}>{fixedIncomeAuctionHKReopening(tender.term, language)}</Text>}
+          {tender.reopening && <Text fg={colors.textDim}>{fixedIncomeTemplate("re-opening of a {term} issue", { term: tender.term })}</Text>}
         </Box>
         <Box height={1} />
         {isSpread(tender)
@@ -143,9 +140,9 @@ function HkTenderDetail({ tender, width }: { tender: HkTender; width: number }) 
         {tender.allotted != null && row("Allotted", formatHkAmount(tender, tender.allotted))}
         {tender.offered != null && row("Offered (worked out)", formatHkAmount(tender, tender.offered, MISSING_VALUE, true))}
         {tender.coupon != null && row("Coupon", percent(tender.coupon))}
-        {tender.maturity && row("Maturity", hkDetailDate(tender.maturity, language))}
+        {tender.maturity && row("Maturity", hkDateText(tender.maturity))}
         <Box height={1} />
-        <Text fg={colors.textDim}>{fixedIncomeText("Source: HKMA", language)}</Text>
+        <Text fg={colors.textDim}>{fixedIncomeText("Source: HKMA")}</Text>
       </Box>
     </ScrollBox>
   );
@@ -170,7 +167,6 @@ interface HkTendersViewProps {
 export function HkTendersView({
   focused, width, height, historyDays, filter, setFilter, searchQuery, setSearchQuery, sortValue, setSortValue, marketFilter,
 }: HkTendersViewProps) {
-  const language = useAppLanguage();
   const sort = useMemo(() => readHkSort(sortValue), [sortValue]);
   const loadTenders = useCallback((force: boolean) => loadHkTenders(force, historyDays), [historyDays]);
   const resource = useAsyncResource(loadTenders, {
@@ -210,7 +206,7 @@ export function HkTendersView({
     setFilter,
     searchQuery,
     setSearchQuery,
-    searchPlaceholder: fixedIncomeAuctionSearchPlaceholder("hk", language),
+    searchPlaceholder: [fixedIncomeText("paper, 10Y, issue, or date"), fixedIncomeText("search")],
     marketFilter,
     reload: () => resource.reload(),
     autoLoad: resource.load,
@@ -218,16 +214,16 @@ export function HkTendersView({
   });
 
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((tender) => tender.date)), [rows]);
+  const language = useAppLanguage();
   const columns = useMemo(() => localizeFixedIncomeColumns(buildHkColumns({ showYear, rows, width: width - 1 }), language), [language, rows, showYear, width]);
   const renderRow = useCallback((tender: HkTender, column: HkColumn, _index: number, rowState: { selected: boolean }) => (
-    renderTenderCell(tender, column, rowState, showYear, language)
+    renderTenderCell(tender, column, rowState, showYear)
   ), [language, showYear]);
 
   const utcDay = useUtcDay();
   const board = resource.data;
-  const displayError = error ? fixedIncomeError(error, language) : null;
   const info = useMemo(() => {
-    const segments = loadingErrorFooterInfo(loading, displayError);
+    const segments = loadingErrorFooterInfo(loading, error);
     // HKMA's terms ask for the credit; its figures lag the tenders, so the footer dates the newest listed,
     // as `fn AUCT HK` ends.
     if (board && tenders.length) {
@@ -235,18 +231,15 @@ export function HkTendersView({
         hkTendersReport(board, { search: searchQuery, filter, window: historyDays, view: "results", sort: null })));
     }
     if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt]));
-    else if (stale) segments.push({
-      id: "stale",
-      parts: [{ text: language === "zh-CN" ? fixedIncomeText("STALE", language) : "stale", tone: "warning" as const }],
-    });
+    else if (stale) segments.push(staleFooterSegment());
     return segments;
-  }, [board, displayError, fetchedAt, filter, historyDays, language, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
+  }, [board, error, fetchedAt, filter, historyDays, language, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
   const toggleMarket = useCallback(() => marketFilter.onChange("us"), [marketFilter]);
   const hints = useMemo(() => shell.detailOpen || tenders.length === 0 ? [] : [
-    { id: "search", key: "/", label: fixedIncomeHint("Search", "search", language), onPress: shell.focusSearch },
-    { id: "filter", key: "f", label: fixedIncomeHint("Filter", "ilter", language), onPress: shell.cycleFilter },
-    ...auctionViewHints({ market: "hk", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort, language }),
-  ], [cycleSort, language, shell.cycleFilter, shell.detailOpen, shell.focusSearch, shell.nextSortKey, tenders.length, toggleMarket]);
+    { id: "search", key: "/", label: fixedIncomeHint("Search", "search"), onPress: shell.focusSearch },
+    { id: "filter", key: "f", label: fixedIncomeHint("Filter", "ilter"), onPress: shell.cycleFilter },
+    ...auctionViewHints({ market: "hk", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
+  ], [language, shell.cycleFilter, cycleSort, shell.detailOpen, shell.focusSearch, shell.nextSortKey, tenders.length, toggleMarket]);
   // `o` opens HKMA's page for the dataset the selected tender came from.
   useExternalLinkFooter({
     registrationId: TREASURY_AUCTIONS_PANE_ID, focused: focused && !shell.searchFocused, url: shell.selected ? hkDatasetPage(shell.selected) : undefined, info, hints,
@@ -258,10 +251,10 @@ export function HkTendersView({
       height={height}
       focused={focused}
       loading={loading}
-      error={displayError}
+      error={error}
       totalCount={tenders.length}
-      loadingLabel={fixedIncomeText("Loading Hong Kong tenders...", language)}
-      unavailableTitle={fixedIncomeText("Hong Kong tenders unavailable.", language)}
+      loadingLabel="Loading Hong Kong tenders..."
+      unavailableTitle="Hong Kong tenders unavailable."
       shell={shell}
       columns={columns}
       rows={rows}
