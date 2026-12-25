@@ -1,9 +1,10 @@
 import type { SecFilingItem } from "../../../../types/data-provider";
 import { formatCompact, formatCurrencyCode } from "../../../../utils/format";
-import { parseForm4Xml, parseForm4Disclosure, transactionTypeLabel, type InsiderTransaction, type InsiderFilingDisclosure, type InsiderReportingOwner } from "./insider-data";
+import { parseForm4Filing, parseForm4Disclosure, transactionTypeLabel, type InsiderTransaction, type InsiderFilingDisclosure, type InsiderReportingOwner } from "./insider-data";
 import { affectingInsiderAmendments, buildInsiderAmendmentScopes, isAmendedInsiderFiling } from "./amendments";
 import { formatInsiderName, isOpenMarketTrade, shortInsiderRole } from "./display";
 import { isOtherIssuerFiling } from "./issuer";
+import { FORM4_CURRENCY, insiderCurrency } from "./price-basis";
 
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -17,7 +18,7 @@ export interface ParsedInsiderFiling {
 /** The rows of one filing; none for a Form 4 the company filed as an owner of another issuer. */
 export function parseInsiderFiling(filing: SecFilingItem, content: string | null, isLoading = false): ParsedInsiderFiling[] {
   if (isOtherIssuerFiling(filing, content)) return [];
-  const transactions = content ? parseForm4Xml(content) : [];
+  const transactions = content ? parseForm4Filing(filing, content) : [];
   const disclosure = content ? parseForm4Disclosure(content) : null;
   return transactions.length
     ? transactions.map((transaction) => ({ filing, transaction, isLoading: false, disclosure }))
@@ -125,6 +126,8 @@ interface InsiderSideTotal {
   side: "P" | "S";
   shares: number;
   value: number;
+  /** The currency of `value`. */
+  currency: string;
   knownValue: boolean;
   unreconciled: boolean;
 }
@@ -186,10 +189,12 @@ export function buildInsiderSummaryFigures(parsed: readonly ParsedInsiderFiling[
     latestTrade = Math.max(latestTrade, date);
     const security = transaction.securityTitle;
     const key = `${securityClassKey(security)}:${transaction.transactionType}`;
-    const total = totals.get(key) ?? { security, side: transaction.transactionType, shares: 0, value: 0, knownValue: true, unreconciled: false };
+    const currency = insiderCurrency(transaction);
+    const total = totals.get(key) ?? { security, side: transaction.transactionType, shares: 0, value: 0, currency: currency ?? FORM4_CURRENCY, knownValue: true, unreconciled: false };
     total.unreconciled ||= affectingInsiderAmendments(entry, amendments).length > 0;
     total.shares += transaction.shares;
-    total.knownValue &&= transaction.totalValue != null;
+    // Dollars and another currency are not one sum.
+    total.knownValue &&= transaction.totalValue != null && currency === total.currency;
     total.value += transaction.totalValue ?? 0;
     totals.set(key, total);
     const filed = spellings.get(key) ?? new Map<string, number>();
@@ -234,7 +239,7 @@ export function buildInsiderSummary(parsed: ParsedInsiderFiling[], now = Date.no
   if (figures.totals.length === 0) return `${prefix}no parsed non-derivative buys/sales.${coverage}`;
   return prefix + figures.totals.map((total) => total.unreconciled
     ? `${total.security}: ${total.side === "P" ? "Buy" : "Sale"} total unavailable (unreconciled amendment)`
-    : `${total.security}: ${total.side === "P" ? "Bought" : "Sold"} ${formatCompact(total.shares)} shares (${total.knownValue ? formatCurrencyCode(total.value, "USD") : "value unavailable"})`).join(" | ") + coverage;
+    : `${total.security}: ${total.side === "P" ? "Bought" : "Sold"} ${formatCompact(total.shares)} shares (${total.knownValue ? formatCurrencyCode(total.value, total.currency) : "value unavailable"})`).join(" | ") + coverage;
 }
 
 export function buildInsiderRows(parsed: readonly ParsedInsiderFiling[], context: readonly ParsedInsiderFiling[] = parsed) {
@@ -260,7 +265,9 @@ export function buildInsiderRows(parsed: readonly ParsedInsiderFiling[], context
       ownershipNature: transaction?.ownershipNature ?? null,
       shares: transaction?.shares ?? null,
       pricePerShare: transaction?.pricePerShare ?? null,
+      currency: insiderCurrency(transaction),
       totalValue: transaction?.totalValue ?? null,
+      ...(transaction?.valueNote ? { valueNote: transaction.valueNote } : {}),
       rule10b51: transaction?.rule10b51 ?? null,
       sharesOwnedAfter: transaction?.sharesOwned ?? null,
       form: filing.form,

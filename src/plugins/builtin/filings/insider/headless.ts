@@ -6,10 +6,11 @@ import type {
   HeadlessPaneRow,
   HeadlessRowsResult,
 } from "../../../../types/plugin";
-import { MISSING_VALUE, formatCompact, formatCurrency } from "../../../../utils/format";
+import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { INSIDER_REPORT_FILINGS, loadParsedInsiderFilings, type InsiderFilingsLoad } from "./client";
 import { insiderEmptyNotice, loadHomeInsiderReportsNote } from "./issuer";
-import { FORM4_CURRENCY, withDayBaseValues, withInsiderBaseValues } from "./base-values";
+import { insiderPriceCell, insiderValueCell, withDayBaseValues, withInsiderBaseValues } from "./base-values";
+import { FORM4_CURRENCY } from "./price-basis";
 import {
   buildInsiderRows,
   buildInsiderSummary,
@@ -84,9 +85,9 @@ const INSIDER_COLUMNS: HeadlessPaneColumn[] = [
       : row.status === "disclosure" ? "DISCLOSURE" : MISSING_VALUE,
   },
   numCol("shares", "Shares", (value) => value == null ? MISSING_VALUE : formatCompact(Number(value))),
-  numCol("pricePerShare", "Price", (value) => value == null ? MISSING_VALUE : formatCurrency(Number(value))),
-  numCol("totalValue", "Value", (value) => value == null ? MISSING_VALUE : `$${formatCompact(Number(value))}`),
-  // An amendment's original date, remarks and footnotes, under the amendment's own row.
+  numCol("pricePerShare", "Price", insiderPriceCell),
+  numCol("totalValue", "Value", insiderValueCell),
+  // An amendment's original date, remarks and footnotes, under the amendment's own row, and why a line has no value.
   underRowCol("note", "Note", textCell("")),
 ];
 
@@ -360,9 +361,10 @@ async function noSecReportsEmpty(ctx: HeadlessPaneContext, key: string): Promise
 }
 
 /**
- * What INS says for a company with no Form 4 of its own: why there is none,
- * and for a company from abroad, that its home market's insider reports are
- * not covered either ("Canadian insider reports (SEDI) not covered.").
+ * What INS says for a company with no Form 4 of its own: for a foreign
+ * private issuer, why there may be none (`insiderEmptyNotice`), and for a
+ * company from abroad, that its home market's insider reports are not covered
+ * either ("Canadian insider reports (SEDI) not covered.").
  */
 async function insiderEmpty(ctx: HeadlessPaneContext, key: string, foreignPrivateIssuer: boolean, noFilings: boolean): Promise<string> {
   const [noReports, { exchange }] = await Promise.all([
@@ -414,8 +416,12 @@ async function readTickerTrades(
   // A filing's lines sit together, so its note goes once, under the last of them.
   const built: HeadlessPaneRow[] = buildInsiderRows(filtered, parsed).map((row, index) => {
     const entry = filtered[index]!;
-    const last = filtered[index + 1]?.filing.accessionNumber !== entry.filing.accessionNumber;
-    return isAmendedInsiderFiling(entry) && last ? { ...row, note: amendmentNote(entry) || null } : row;
+    const accession = entry.filing.accessionNumber;
+    if (filtered[index + 1]?.filing.accessionNumber === accession) return row;
+    const amended = isAmendedInsiderFiling(entry);
+    const valueNote = filtered.find(({ filing, transaction }) => filing.accessionNumber === accession && transaction?.valueNote)?.transaction?.valueNote;
+    if (!amended && !valueNote) return row;
+    return { ...row, note: [valueNote, amended ? amendmentNote(entry) : ""].filter(Boolean).join("\n") || null };
   });
   const rows = await withFilingStories(built, ctx, dependencies);
   return {

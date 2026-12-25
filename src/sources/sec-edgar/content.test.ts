@@ -172,8 +172,12 @@ test("form4TradeText uses securityTitle for derivative-table share classes and f
     },
   })).toBe("COOK TIMOTHY D: Sold 120k shares at $231.50");
   const plain = { ownerName: "KRESS COLETTE", issuerName: "NVIDIA CORP", issuerTicker: "NVDA", issuerCik: "0001045810", code: "A", side: "acquired" as const, shares: 90000, price: null, derivative: false };
-  for (const securityTitle of ["Common", "Common Stock, $0.001 par value", "Ordinary Shares, no par value per share"]) {
+  for (const securityTitle of ["Common", "Common Stock, $0.001 par value"]) {
     expect(form4TradeText({ cik: "0001045810", form4: { ...plain, securityTitle } }, () => "Colette Kress")).toBe("Colette Kress: Awarded 90k shares");
+  }
+  // Not the depositary receipts a foreign company's price is of.
+  for (const [securityTitle, unit] of [["Ordinary Shares, no par value per share", "ordinary shares"], ["Class A ordinary shares", "Class A ordinary shares"]] as const) {
+    expect(form4TradeText({ cik: "0001045810", form4: { ...plain, securityTitle } }, () => "Colette Kress")).toBe(`Colette Kress: Awarded 90k ${unit}`);
   }
 });
 

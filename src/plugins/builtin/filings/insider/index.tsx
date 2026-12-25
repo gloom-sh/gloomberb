@@ -60,9 +60,9 @@ import {
 } from "./model";
 import { formatInsiderName } from "./display";
 import { insiderHeadless } from "./headless";
-import { FORM4_CURRENCY } from "./base-values";
 import { isInsiderForm } from "./insider-data";
 import { filesAsForeignPrivateIssuer, insiderEmptyNotice } from "./issuer";
+import { FORM4_CURRENCY } from "./price-basis";
 import { relevantInsiderAmendments } from "./amendments";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import {
@@ -138,10 +138,9 @@ function windowDay(day: string, now = Date.now()): string {
  * the figures, the 90 days staying in the labels. A side with no trades shows
  * 0 shares, muted. Buys read in the gain colour and sales in the loss colour,
  * as in the table; when the Type filter hides open-market trades the figures
- * dim and say so. With `currency` the dollars read with its code (1.2M USD),
- * as the table's CCY column names them.
+ * dim and say so.
  */
-function summaryItems(figures: InsiderSummaryFigures, typeFilter: InsiderTypeFilter, currency?: string, plans: readonly PlanFigure[] = []): StatItem[] {
+function summaryItems(figures: InsiderSummaryFigures, typeFilter: InsiderTypeFilter, plans: readonly PlanFigure[] = []): StatItem[] {
   const securities = new Set(figures.totals.map((total) => total.security));
   const hidden = typeFilter === "other";
   const since = windowDay(figures.window.from);
@@ -157,7 +156,7 @@ function summaryItems(figures: InsiderSummaryFigures, typeFilter: InsiderTypeFil
         value: total.unreconciled ? "Unavailable" : `${formatCompact(total.shares)} shares`,
         detail: [
           total.unreconciled ? "amended" : !total.knownValue ? "value unavailable"
-            : formatCompactMoney(total.value, currency || "USD"),
+            : formatCompactMoney(total.value, total.currency),
           securities.size > 1 ? total.security : null,
           hidden ? "not in this view" : null,
         ].filter(Boolean).join(" · "),
@@ -380,7 +379,8 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
     () => parsed.filter((entry) => matchesInsiderTypeFilter(entry, typeFilter)),
     [parsed, typeFilter],
   );
-  const rows = useMemo(() => buildInsiderTableRows(shown), [shown]);
+  const foreignPrivateIssuer = useMemo(() => filesAsForeignPrivateIssuer(allFilings), [allFilings]);
+  const rows = useMemo(() => buildInsiderTableRows(shown, foreignPrivateIssuer), [foreignPrivateIssuer, shown]);
   const sortedRows = useMemo(() => sortStackItems(rows, sort, compareInsiderRows), [rows, sort]);
   const openedAccession = useRef("");
   useEffect(() => {
@@ -393,8 +393,8 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   }, [accession, setOpenItemId, setSelectedId, sortedRows]);
   // Form 4 amounts are dollars: a reader whose base currency is another one gets them named, as PF names a holding's.
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
-  const amountCurrency = baseCurrency.trim().toUpperCase() === FORM4_CURRENCY ? undefined : FORM4_CURRENCY;
-  const columns = useMemo(() => buildInsiderColumns(width, rows, amountCurrency), [amountCurrency, rows, width]);
+  const namesCurrency = baseCurrency.trim().toUpperCase() !== FORM4_CURRENCY;
+  const columns = useMemo(() => buildInsiderColumns(width, rows, namesCurrency), [namesCurrency, rows, width]);
 
   // A narrowed list that cannot scroll cannot ask for older filings, so they
   // load here until it fills a page, back to a year at most.
@@ -424,7 +424,7 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
       return plan > 0 ? [{ side, shares: plan, total }] : [];
     });
   }, [parsed]);
-  const statItems = useMemo(() => shownSummary ? summaryItems(shownSummary, typeFilter, amountCurrency, plans) : [], [amountCurrency, plans, shownSummary, typeFilter]);
+  const statItems = useMemo(() => shownSummary ? summaryItems(shownSummary, typeFilter, plans) : [], [plans, shownSummary, typeFilter]);
   // The totals miss window filings only when the window passes the cap.
   const windowPartial = shownCount < windowCount;
   const insiderOptions = useMemo(() => {
@@ -598,7 +598,6 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   if (error && allFilings.length === 0) return underBar(<EmptyState title="Insider filings unavailable." message={error} />);
   if (noOwnFilings) {
     // A company from abroad also says its home market's insider reports are not covered (RY:TSX: SEDI).
-    const foreignPrivateIssuer = filesAsForeignPrivateIssuer(allFilings);
     const home = homeInsiderReportsNote({ exchange: abroadVenue, foreignPrivateIssuer });
     return underBar(renderFilingNotice(abroadVenue && allFilings.length === 0
       ? [noSecReportsNotice({ symbol: parsePublicTickerKey(ticker.metadata.ticker).symbol, exchange: abroadVenue, name: ticker.metadata.name ?? null }), home].filter(Boolean).join(" ")
