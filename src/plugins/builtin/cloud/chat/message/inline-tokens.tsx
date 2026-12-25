@@ -6,10 +6,12 @@ import type { InlineTickerCatalogEntry } from "../../../../../state/hooks/inline
 import { blendHex, colors } from "../../../../../theme/colors";
 import type { ChatUserSummary } from "../../../../../api-client";
 import { parseMarkdownLines, type MarkdownLine } from "../../../../../utils/markdown";
+import { splitChatEmotes } from "../emotes";
 import { chatBadgeTextWidth, type ChatBodyLine } from "../layout";
 import { chatInlineTokens, type ChatInlineToken, type ChatTextStyle } from "../markdown";
 import { resolveChatCommand, useChatFunctions } from "../pane-links/commands";
 import type { ChatMessagePaneLink } from "../pane-links/model";
+import { ChatEmotePicture } from "./emotes";
 import { DesktopChatPaneChip } from "./pane-chip";
 import type { ChatUserAnchor, ChatUserContextMenuEvent } from "./types";
 
@@ -146,7 +148,13 @@ function ChatTokens({
           const fg = styleColor(token.style, textColor, mutedColor);
           const attributes = styleAttributes(token.style) || undefined;
           return inline
-            ? <Span key={key} fg={fg} attributes={attributes} style={INLINE_TEXT_STYLE}>{token.value}</Span>
+            ? (
+              <Span key={key} fg={fg} attributes={attributes} style={INLINE_TEXT_STYLE}>
+                {token.style?.code ? token.value : splitChatEmotes(token.value).map((part, at) => (
+                  part.emote ? <ChatEmotePicture key={at} emote={part.emote} named /> : part.text
+                ))}
+              </Span>
+            )
             : <Text key={key} fg={fg} attributes={attributes}>{token.value}</Text>;
         }
 

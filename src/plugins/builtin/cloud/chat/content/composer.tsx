@@ -14,6 +14,7 @@ import type { ChatDraftAttachment } from "../controller/attachments";
 import { DesktopChatAttachButton, DesktopChatAttachmentStrip } from "../attachments/desktop";
 import { TerminalChatAttachmentRows } from "../attachments/terminal";
 import type { TransferFile } from "../attachments/transfer";
+import { DesktopComposerEmojiButton } from "../message/emotes";
 import { DesktopComposerPaneChips, TerminalComposerPaneChips } from "../message/pane-chip";
 import type { ComposerShareLink } from "../pane-links/composer";
 import type { ChatMessagePaneLink } from "../pane-links/model";
@@ -53,11 +54,13 @@ interface ChatComposerAreaProps {
   replyPreview: string;
   replyTo: ChatMessage | null;
   sendMessage: () => void;
-  /** People after @, or functions after a backtick: one list at a time. */
+  /** People after @, functions after a backtick, or emotes after a colon: one list at a time. */
   suggestions: ChatComposerSuggestion[];
   mentionSelectedIndex: number;
   onMentionCursorChange: () => void;
   onMentionSelect: (index?: number) => boolean;
+  /** Desktop and web: an emoji or emote picked from the composer's button. */
+  onInsertEmoji: (emoji: string) => void;
   user: { id: string; username: string; emailVerified: boolean } | null;
   /** Images waiting for the next message. */
   draftAttachments: ChatDraftAttachment[];
@@ -75,11 +78,12 @@ interface ChatComposerAreaProps {
   attachPickerRef: { current: (() => void) | null };
 }
 
-/** A row of the list over the composer: a handle, or a function's code with its name at the end. */
+/** A row of the list over the composer: a handle, a function's code with its name at the end, or an emote with its picture. */
 interface ChatComposerSuggestion {
   id: string;
   label: string;
   detail?: string;
+  leading?: ReactNode;
 }
 
 function ChatMentionSuggestions({
@@ -135,6 +139,7 @@ export function ChatComposerArea({
   mentionSelectedIndex,
   onMentionCursorChange,
   onMentionSelect,
+  onInsertEmoji,
   user,
   draftAttachments,
   canAttach,
@@ -255,11 +260,16 @@ export function ChatComposerArea({
           sendMessage();
         }}
         wrapText
-        accessory={nativePaneChrome && canAttach ? (
-          <DesktopChatAttachButton
-            onFiles={onAttachFiles}
-            pickerRef={attachPickerRef}
-          />
+        accessory={nativePaneChrome ? (
+          <>
+            <DesktopComposerEmojiButton onPick={onInsertEmoji} />
+            {canAttach && (
+              <DesktopChatAttachButton
+                onFiles={onAttachFiles}
+                pickerRef={attachPickerRef}
+              />
+            )}
+          </>
         ) : undefined}
       />
     </>
