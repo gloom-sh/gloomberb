@@ -2,6 +2,7 @@ import { brokerMethodLabel, brokerMethodTradeoff, type BrokerDirectoryEntry, typ
 import { brokerDirectoryLogo, type BrokerPluginLogo } from "../../brokers/logos";
 import type { SignedInBroker } from "../../brokers/signed-in/client";
 import { t } from "../../i18n";
+import { isDeskKey, type DeskKey } from "../../layout/desks";
 import type { BrokerAdapter, BrokerPosition } from "../../types/broker";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import type { Quote } from "../../types/financials";
@@ -22,6 +23,8 @@ const LEGACY_STAGES: Partial<Record<OnboardingStage, OnboardingStage>> = {
 
 export function getOnboardingProgress(config: AppConfig): OnboardingProgress {
   const saved = config.onboardingProgress ?? { version: 1, stage: "portfolio" };
+  // Saved on a retired step after the desks, before anything was built: the desks are not left yet.
+  if (saved.stage === "tickers") return { ...saved, stage: "desks", desks: undefined };
   const legacy = LEGACY_STAGES[saved.stage];
   const progress = legacy ? { ...saved, stage: legacy } : saved;
   // Older builds sent Back from Gloom Cloud to the portfolio after the
@@ -29,12 +32,20 @@ export function getOnboardingProgress(config: AppConfig): OnboardingProgress {
   return isOnboardingStageFinished(progress, progress.stage) ? { ...progress, stage: "research" } : progress;
 }
 
+/**
+ * The desks picked by a profile saved on the retired step after them (`tickers`), whose workspace is
+ * still to be built; null for every other profile.
+ */
+export function unbuiltDesks(config: AppConfig): DeskKey[] | null {
+  const saved = config.onboardingProgress;
+  return saved?.stage === "tickers" ? (saved.desks ?? []).filter(isDeskKey) : null;
+}
+
 /** Stages the wizard reaches only once the workspace is built. */
 const WORKSPACE_STAGES: ReadonlySet<OnboardingStage> = new Set(["plugins", "research", "account", "upgrade", "ready"]);
 
 /** Whether the workspace is built around a holding: the portfolio and desk steps are finished. */
 export function isOnboardingWorkspaceBuilt(progress: OnboardingProgress): boolean {
-  if (progress.stage === "tickers") return false;
   return !!progress.tickerSymbol && (Array.isArray(progress.desks) || WORKSPACE_STAGES.has(progress.stage));
 }
 

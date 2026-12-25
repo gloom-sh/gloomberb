@@ -1701,9 +1701,6 @@ export const ja: Record<string, string> = {
   "Pick up to 3; each adds a ready-made tab.": "最大3つまで選べます。それぞれ用意済みのタブを追加します。",
   "Everything else is one search away.": "その他はすべて検索ひとつで開けます。",
   "DESKS": "デスク",
-  "TICKERS": "銘柄",
-  "Which tickers do you follow?": "どの銘柄をフォローしていますか？",
-  "Pick up to 3 for your watchlist.": "ウォッチリストに入れる銘柄を最大3つ選べます。",
   // "Where did you hear about Gloom?", once, after an account signs up
   "Where did you hear about Gloom?": "Gloom をどこで知りましたか？",
   "AI assistant": "AI アシスタント",

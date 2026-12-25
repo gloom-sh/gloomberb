@@ -73,8 +73,6 @@ export type {
   CrashReportSurface,
   CrashReportsPayload,
   FunctionUsageCount,
-  InstallExperimentAnswer,
-  InstallExperimentReport,
   UpdateFailureReport,
   UsageCountsPayload,
   UsageCountsSurface,

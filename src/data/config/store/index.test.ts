@@ -5,6 +5,7 @@ import { tmpdir } from "os";
 import { claimReleaseNotes, exportConfig, importConfig, initDataDir, loadConfig, sanitizeLayout, saveConfig } from "./index";
 import { fitResearchGrid } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
+import { getOnboardingProgress, isOnboardingWorkspaceBuilt, unbuiltDesks } from "../../../components/onboarding/wizard-model";
 import { normalizeLoadedConfig } from "./normalize";
 import {
   CURRENT_CONFIG_VERSION,
@@ -1044,6 +1045,32 @@ describe("loadConfig", () => {
     expect(pluginsConfig.onboardingComplete).toBe(false);
     expect(pluginsConfig.onboardingProgress?.stage).toBe("plugins");
     expect(pluginsConfig.onboardingProgress?.desks).toEqual(["equities"]);
+  });
+
+  test("goes on from the desks, without restarting setup, for a profile saved on the retired step after them", async () => {
+    const dataDir = await createTempConfigDir();
+    await writeConfigJson(dataDir, createSavedConfig({
+      onboardingComplete: false,
+      onboardingProgress: {
+        version: 1,
+        stage: "tickers",
+        path: "manual",
+        portfolioId: "main",
+        tickerSymbol: "SPY",
+        positionsImported: 0,
+        desks: ["options"],
+        asksTickers: true,
+      },
+    }));
+
+    const config = await loadConfig(dataDir);
+    expect(config.onboardingComplete).toBe(false);
+    expect(config.onboardingProgress).not.toHaveProperty("asksTickers");
+    expect(unbuiltDesks(config)).toEqual(["options"]);
+    const progress = getOnboardingProgress(config);
+    expect(progress).toMatchObject({ stage: "desks", tickerSymbol: "SPY", portfolioId: "main" });
+    // The desks were saved before anything was built: counting them as built would skip the workspace.
+    expect(isOnboardingWorkspaceBuilt(progress)).toBe(false);
   });
 
   test("keeps keybinding overrides, including ones that do not parse, and drops junk shapes", async () => {
