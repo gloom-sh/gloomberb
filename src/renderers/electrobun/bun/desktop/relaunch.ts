@@ -1,6 +1,6 @@
 import { rm } from "fs/promises";
 import { tmpdir } from "os";
-import { dirname, win32 } from "path";
+import { dirname, join, win32 } from "path";
 import { psString, runScriptAfterExit, writePowerShellScript } from "./windows-script";
 
 /**
@@ -57,10 +57,10 @@ function currentProcess(): RelaunchContext {
 }
 
 /** What opens the app again once `context.pid` has exited, on a Mac or Linux. */
-function desktopRelaunchCommand(context: RelaunchContext, bundle?: string): RelaunchCommand {
+function desktopRelaunchCommand(context: RelaunchContext, app?: string): RelaunchCommand {
   const pathEnv = context.pathEnv ? `${context.pathEnv}:${SYSTEM_PATH}` : SYSTEM_PATH;
   const waitForExit = `while kill -0 ${context.pid} 2>/dev/null; do sleep 0.25; done`;
-  const macAppBundle = context.platform === "darwin" ? bundle ?? findMacAppBundle(context.execPath) : null;
+  const macAppBundle = context.platform === "darwin" ? app ?? findMacAppBundle(context.execPath) : null;
 
   if (macAppBundle) {
     return {
@@ -69,6 +69,9 @@ function desktopRelaunchCommand(context: RelaunchContext, bundle?: string): Rela
       pathEnv,
     };
   }
+
+  // As the app's shortcut does: what this process was started with is its own version's.
+  if (app) return { cmd: ["/bin/sh", "-c", `${waitForExit}; cd ${shellQuote(join(app, "bin"))} && exec ./launcher`], cwd: "/", pathEnv };
 
   const args = context.args.map(shellQuote).join(" ");
   return {
@@ -165,16 +168,19 @@ async function scheduleWindowsRelaunch(context: RelaunchContext): Promise<void> 
 }
 
 /**
- * Opens the app again once this process has exited. On a Mac, `bundle` opens
- * that bundle instead of the one this process runs from: the app's own, under
- * the name it was just given. Resolves once this process may exit.
+ * Opens the app again once this process has exited. On a Mac or Linux, `app`
+ * opens what is in that bundle or folder by then, and not what this process
+ * runs from: the app under the name it was just given, or an update that takes
+ * its place meanwhile. Without it a Mac opens the bundle this process is in, and
+ * Linux runs the same command again, as a development run needs. Resolves once
+ * this process may exit.
  */
-export async function scheduleDesktopRelaunch(bundle?: string, context: RelaunchContext = currentProcess()): Promise<void> {
+export async function scheduleDesktopRelaunch(app?: string, context: RelaunchContext = currentProcess()): Promise<void> {
   if (context.platform === "win32") {
     await scheduleWindowsRelaunch(context);
     return;
   }
-  const { cmd, cwd, pathEnv } = desktopRelaunchCommand(context, bundle);
+  const { cmd, cwd, pathEnv } = desktopRelaunchCommand(context, app);
   const child = Bun.spawn(cmd, {
     ...(cwd ? { cwd } : {}),
     ...(pathEnv ? { env: { ...process.env, PATH: pathEnv } } : {}),

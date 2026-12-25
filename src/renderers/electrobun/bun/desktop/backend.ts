@@ -26,9 +26,10 @@ import { createStallClocks } from "../../../../telemetry/stall-clocks";
 import { readWindowsTimeoutClock } from "../../../../telemetry/windows-time";
 import { installStallReporter, parseStallEvent, recordStall } from "../../../../telemetry/stall-reports";
 import { createNodeStallReporterHost } from "../../../../telemetry/stall-reports-node";
-import { installUpdateFailureReporter, reviewLastUpdateAttempt } from "../../../../telemetry/update-failures";
+import { forgetStagedUpdate, installUpdateFailureReporter, reviewLastUpdateAttempt } from "../../../../telemetry/update-failures";
 import { createNodeUpdateFailureHost } from "../../../../telemetry/update-failures-node";
-import type { AppConfig } from "../../../../types/config";
+import type { AppConfig, UpdateChannel } from "../../../../types/config";
+import { logFailure } from "../../../../utils/log-failure";
 import { linkDesktopCommands } from "../../../../updater/command-names";
 import { debugLog } from "../../../../utils/debug-log";
 import { setStallClocks, setStallSink, startMainThreadStallMonitor } from "../../../../utils/main-thread-stall";
@@ -69,6 +70,7 @@ import type { OpenWindowSpec } from "../../../desktop/window-host";
 import { desktopScreenSetupStore } from "./screen-setup-file";
 import { handleDesktopBackendRequest } from "./backend-requests";
 import { detectDesktopInstallKind, removeUpdateAsides } from "./update";
+import { findDesktopInstall, updateInstaller } from "./update-install";
 import { removeLegacyMacApp } from "./app-name";
 import { DesktopCapabilityBridge } from "./capability-bridge";
 import { createDeepLinkInbox } from "./deep-link-inbox";
@@ -210,9 +212,19 @@ export class DesktopBackend {
       this.rpcs.getWindowRpc(event.id)?.send["desktop.windowVisibility"]({ visible: event.visible });
     });
     // A quit from outside the app (the Dock, logging out) does not come through `quit`: where the windows are is written here.
+    // Every quit ends here, so a downloaded update is installed last, once all there is to save is saved.
     Electrobun.events.on("before-quit", () => {
       stopInstallCommands();
       if (!this.quitting) this.windowController?.flush();
+      if (!this.config) return;
+      try {
+        // On Windows a program installs it once this process is gone, which is when a restart opens the app again.
+        if (!this.restartInProgress || process.platform !== "win32") updateInstaller.installAtQuit(this.updateChannel());
+        // The app was closed, and not cut off: the next launch tells of the installs that were tried, if any was due.
+        forgetStagedUpdate();
+      } catch (error) {
+        logFailure("desktop-update", "Could not install the update at quit")(error);
+      }
     });
     // The launch restores plugins that moved into their own repositories in this process, after the services are up.
     subscribePluginSeed(() => {
@@ -428,6 +440,10 @@ export class DesktopBackend {
     return this.config;
   }
 
+  updateChannel(): UpdateChannel {
+    return this.config?.updates?.channel ?? "stable";
+  }
+
   requireServices(): AppServices {
     if (!this.services) throw new Error("Backend services have not been initialized.");
     return this.services;
@@ -456,8 +472,8 @@ export class DesktopBackend {
         installKind: detectDesktopInstallKind(),
         getDataDir: () => this.config?.dataDir ?? null,
       }));
-      reviewLastUpdateAttempt();
-      void removeUpdateAsides();
+      reviewLastUpdateAttempt(updateInstaller.takeInstalls());
+      removeUpdateAsides().catch(logFailure("desktop-update", "Could not remove old copies of the app"));
       // Desktop has no Debug Log: freezes of this process and of its windows go to the stall log in the data folder.
       installStallReporter(createNodeStallReporterHost({ getDataDir: () => this.config?.dataDir ?? null }));
       setStallSink((event) => recordStall("app", event));
@@ -715,7 +731,8 @@ export class DesktopBackend {
       execPath: process.execPath,
       argv: process.argv,
     });
-    scheduleDesktopRelaunch().then(
+    // An update that waits goes in as the app quits, so an installed app opens as what is in its place by then.
+    scheduleDesktopRelaunch(findDesktopInstall()?.app).then(
       // As a quit does: an app whose windows are gone ends at once on Windows.
       () => this.quit(),
       (error: unknown) => {

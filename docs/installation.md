@@ -78,7 +78,7 @@ bun install -g @gloom-sh/terminal
 
 | Installed with | Updates |
 |---|---|
-| Script, installer or disk image | Downloads by itself. The desktop app installs when you press **Restart**, the terminal at its next start. |
+| Script, installer or disk image | Downloads by itself. The desktop app installs when you close it or press **Restart**, the terminal at its next start. |
 | Homebrew | `brew upgrade --cask gloom` |
 | Bun or npm | Run the install command again |
 
