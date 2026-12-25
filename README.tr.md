@@ -45,7 +45,7 @@ Windows, PowerShell içinde:
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-Her işletim sisteminde, [Bun](https://bun.sh) ile:
+macOS veya Linux'ta, [Bun](https://bun.sh) ile:
 
 ```bash
 bun install -g @gloom-sh/terminal
