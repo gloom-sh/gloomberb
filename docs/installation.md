@@ -66,10 +66,10 @@ Open a new terminal afterwards so it finds `gloom`.
 
 **`error: interpreter executable "sh" not found in %PATH%`** when you run `gloom`, or `'"sh"' is not recognized as an internal or external command`: this is the Bun, npm or pnpm package, which needs `sh`. To fix it:
 
-1. Remove the package with what installed it: `bun remove -g @gloom-sh/terminal`, `npm uninstall -g @gloom-sh/terminal` or `pnpm remove -g @gloom-sh/terminal`. If you installed it as `gloomberb`, use that name.
+1. Remove the package with what installed it: `bun remove -g @gloom-sh/terminal`, `npm uninstall -g @gloom-sh/terminal` or `pnpm remove -g @gloom-sh/terminal` (Yarn: `yarn global remove @gloom-sh/terminal`). If you installed it as `gloomberb`, use that name.
 2. Run the PowerShell script above, then open a new terminal.
 
-Your settings and data stay: both installs keep them in `%USERPROFILE%\.gloomberb`.
+Your settings and data stay: both installs keep them in `%USERPROFILE%\.gloomberb`, or in `.gloomberb` in your `HOME` if you have set that variable.
 
 ## Bun or npm
 

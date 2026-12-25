@@ -33,7 +33,7 @@ console.log(JSON.stringify({
   launcher: process.argv[1],
   pwd: process.env.PWD,
   home: process.env.HOME || homedir(),
-  env: Object.fromEntries(["FROM_DOTENV", "EXPORTED", "GLOOMBERB_CALLER_CWD"].map((name) => [name, process.env[name]])),
+  env: Object.fromEntries(["FROM_DOTENV", "EXPORTED", "GLOOMBERB_CALLER_CWD", "GLOOMBERB_SH_HOME"].map((name) => [name, process.env[name]])),
 }));
 process.exit(7);
 `;
@@ -126,6 +126,48 @@ describe("the package's command", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  // Gloom's data is under HOME when the user has set it, else in the user's profile. sh sets a HOME of its own when
+  // there is none, which must not move the data, and Node none, so there HOME is always the user's.
+  test.skipIf(!windows || !node)("keeps the data folder on Windows whichever sh or Node starts it", () => {
+    const dir = scratch();
+    try {
+      const launcher = writePackage(join(dir, "source"));
+      const shells = ["Program Files\\Git\\bin", "Program Files\\Git\\usr\\bin", "msys64\\usr\\bin", "cygwin64\\bin"]
+        .map((folder) => `C:\\${folder}\\sh.exe`).filter((sh) => existsSync(sh));
+      expect(shells.length).toBeGreaterThan(0);
+      const cases = [
+        { name: "no HOME", data: [], sh: "profile", node: "profile" },
+        { name: "no HOME, data in the profile and on the drive", data: ["profile", "drive"], sh: "profile", node: "profile" },
+        { name: "HOME on the drive, with the data", home: "drive", data: ["drive"], sh: "drive", node: "drive" },
+        // sh could have set this one.
+        { name: "HOME on the drive, no data", home: "drive", data: [], sh: "profile", node: "drive" },
+        { name: "HOME in a folder sh never sets", home: "own", data: ["profile", "own"], sh: "own", node: "own" },
+      ];
+      cases.forEach(({ name, home, data, sh: withSh, node: withNode }, index) => {
+        const folder = (which: string) => join(dir, `case ${index}`, which);
+        for (const which of ["profile", "drive", "own"]) mkdirSync(folder(which), { recursive: true });
+        for (const which of data) mkdirSync(join(folder(which), ".gloomberb"));
+        const env = {
+          HOME: home && folder(home), USERPROFILE: folder("profile"), HOMEDRIVE: dir.slice(0, 2), HOMEPATH: folder("drive").slice(2),
+        };
+        for (const [starter, expected] of [...shells.map((sh) => [sh, withSh] as const), [node!, withNode] as const]) {
+          if (!home && starter !== node) {
+            // Without a HOME of sh's own this case would pass whatever the launcher does.
+            const made = run([starter, "-c", '"$1" -p process.env.HOME', "sh", process.execPath], dir, env).stdout.trim();
+            if (index === 0) console.log(`${starter} sets HOME to ${made}`);
+            expect(made, starter).not.toBe(folder("profile"));
+          }
+          const started = run([starter, launcher], dir, env);
+          expect(started.exitCode, `${name}, ${starter}: ${started.stderr}`).toBe(7);
+          const seen = JSON.parse(started.stdout);
+          expect({ name, starter, home: seen.home, env: seen.env }).toEqual({ name, starter, home: folder(expected), env: {} });
+        }
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   test("is started by Node when npm installs it on Windows, and left as shipped otherwise", () => {
     const dir = scratch();

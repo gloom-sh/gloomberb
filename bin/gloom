@@ -12,7 +12,11 @@
 case $0 in
   /*) self=$0 ;;
   # Windows hands sh a C:\ path, and sh there would turn an argument like /ES into another.
-  ?:[\\/]*) self=$0 MSYS2_ARG_CONV_EXCL='*'; export MSYS2_ARG_CONV_EXCL ;;
+  # It also sets HOME when there is none (dropHomeSetBySh): MSYS2 and Cygwin to a /home of their own.
+  ?:[\\/]*)
+    self=$0 MSYS2_ARG_CONV_EXCL='*' GLOOMBERB_SH_HOME=1
+    case $HOME in /home/*) GLOOMBERB_SH_HOME=own ;; esac
+    export MSYS2_ARG_CONV_EXCL GLOOMBERB_SH_HOME ;;
   *) self=$PWD/$0 ;;
 esac
 GLOOMBERB_CALLER_CWD=$PWD
@@ -36,18 +40,9 @@ if (!process.versions.bun) {
   process.exit(await startBun(fileURLToPath(import.meta.url), process.argv.slice(2)));
 }
 
-const { returnToCallerFolder } = await import("../src/cli/caller-folder.ts");
+const { dropHomeSetBySh, returnToCallerFolder } = await import("../src/cli/caller-folder.ts");
 returnToCallerFolder();
-
-// Windows has no HOME, so Git's sh sets one from HOMEDRIVE and HOMEPATH, on some
-// work PCs a network drive. Gloom keeps its data under HOME, so that one goes
-// again and the data stays in the user's profile, where every install has it.
-if (process.platform === "win32") {
-  const { resolve } = await import("node:path");
-  const { HOME, HOMEDRIVE, HOMEPATH } = process.env;
-  const same = (one, other) => resolve(one).toLowerCase() === resolve(other).toLowerCase();
-  if (HOME && HOMEDRIVE && HOMEPATH && same(HOME, HOMEDRIVE + HOMEPATH)) delete process.env.HOME;
-}
+dropHomeSetBySh();
 
 // Bun applies patchedDependencies only to the root project, so a global
 // `bun install -g` runs react-reconciler without

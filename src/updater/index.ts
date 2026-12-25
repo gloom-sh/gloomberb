@@ -257,11 +257,13 @@ export function describeUnwritableInstall(execPath: string): string | null {
  */
 function windowsPackageUpdate(entrypoint: string): UpdateAction {
   const remove = entrypoint.includes("/install/global/")
-    ? "bun remove"
+    ? "bun remove -g"
     : /\/\.pnpm(-store)?\/|\/pnpm\/(global|store)\//.test(entrypoint)
-      ? "pnpm remove"
-      : "npm uninstall";
-  return { kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: `${remove} -g ${PACKAGE_NAME}` };
+      ? "pnpm remove -g"
+      : entrypoint.includes("/yarn/data/global/")
+        ? "yarn global remove"
+        : "npm uninstall -g";
+  return { kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: `${remove} ${PACKAGE_NAME}` };
 }
 
 export function detectUpdateAction(

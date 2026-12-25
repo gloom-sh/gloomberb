@@ -113,6 +113,7 @@ describe("detectUpdateAction", () => {
     const installs: Array<[string, string]> = [
       ["C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloom", "bun remove -g gloomberb"],
       ["C:\\Users\\ada\\AppData\\Roaming\\npm\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "npm uninstall -g gloomberb"],
+      [`${local}\\Yarn\\Data\\global\\node_modules\\gloomberb\\bin\\gloom`, "yarn global remove gloomberb"],
       // Node from pnpm, the package from its npm.
       [`${local}\\pnpm\\nodejs\\22.12.0\\node_modules\\gloomberb\\bin\\gloom`, "npm uninstall -g gloomberb"],
       [`${local}\\pnpm\\global\\5\\.pnpm\\gloomberb@0.21.7\\node_modules\\gloomberb\\bin\\gloom`, "pnpm remove -g gloomberb"],
