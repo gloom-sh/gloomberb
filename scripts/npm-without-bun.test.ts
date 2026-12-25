@@ -86,7 +86,9 @@ describe("the package's command", () => {
       mkdirSync(project);
       writeProjectBunSettings(project, { FROM_DOTENV: "yes", EXPORTED: "from the .env" });
       // Windows has no HOME, and a work PC's HOMEDRIVE and HOMEPATH can name a network drive, which sh there reads.
-      const homeEnv = windows ? { HOME: undefined, HOMEDRIVE: dir.slice(0, 2), HOMEPATH: join(dir, "network home").slice(2) } : {};
+      const networkHome = join(dir, "network home");
+      mkdirSync(networkHome);
+      const homeEnv = windows ? { HOME: undefined, HOMEDRIVE: networkHome.slice(0, 2), HOMEPATH: networkHome.slice(2) } : {};
       const starts: Array<{ name: string; command: string[]; execs?: boolean; remover?: string; remove?: string[] }> = [
         {
           name: "bun install -g", command: [join(bunInstall, "bin", windows ? "gloom.exe" : "gloom")], execs: !windows,

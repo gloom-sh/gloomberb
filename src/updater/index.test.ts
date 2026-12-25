@@ -100,6 +100,7 @@ describe("detectUpdateAction", () => {
     expect(detectUpdateAction(
       "/opt/homebrew/bin/bun",
       ["/opt/homebrew/bin/bun", "/Users/ada/.bun/install/global/node_modules/gloomberb/bin/gloomberb"],
+      "darwin",
     )).toEqual({
       kind: "manual",
       command: "bun install -g gloomberb@latest",
@@ -129,6 +130,7 @@ describe("detectUpdateAction", () => {
     expect(detectUpdateAction(
       "/opt/homebrew/bin/node",
       ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
+      "linux",
     )).toEqual({
       kind: "manual",
       command: "npm install -g gloomberb@latest",
