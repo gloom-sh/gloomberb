@@ -823,6 +823,7 @@ export const ko: Record<string, string> = {
   "c copy link · Esc close": "c 링크 복사 · Esc 닫기",
   "Esc close": "Esc 닫기",
   "You were signed out. Your lists and layouts are saved.": "로그아웃되었습니다. 목록과 레이아웃은 저장되어 있습니다.",
+  "This email has a password. Log in with it, or reset it below.": "이 이메일에는 비밀번호가 있습니다. 비밀번호로 로그인하거나 아래에서 재설정하세요.",
   "Your calendar link is kept with your account.": "캘린더 링크는 계정에 저장됩니다.",
   "Creating...": "만드는 중...",
   "Status": "상태",

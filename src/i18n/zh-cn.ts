@@ -4913,6 +4913,7 @@ export const zhCN: Record<string, string> = {
   "c copy link · Esc close": "c 复制链接 · Esc 关闭",
   "Esc close": "Esc 关闭",
   "You were signed out. Your lists and layouts are saved.": "你的登录已失效。你的列表和布局都已保存。",
+  "This email has a password. Log in with it, or reset it below.": "此邮箱已设置密码。请用密码登录，或在下方重置。",
   "Your calendar link is kept with your account.": "日历链接保存在你的账户中。",
   "Creating...": "正在创建...",
   "Status": "状态",
