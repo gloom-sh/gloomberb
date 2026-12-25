@@ -895,6 +895,8 @@ export function evaluateManualLotPreflight({
 
     const rawLocalPositions = normalizeStoredPositions(localMeta?.positions);
     const rawBaselinePositions = normalizeStoredPositions(baselineRow?.positions);
+    const startMeta = baselineState.tickers.get(ticker)?.metadata;
+    const rawStartPositions = normalizeStoredPositions(startMeta?.positions);
     const pulledHasRow = pulledRow !== undefined;
     const pulledHasPositions = pulledHasRow && Array.isArray(pulledRow.positions);
     const rawPulledPositions = pulledHasPositions ? normalizeStoredPositions(pulledRow.positions) : [];
@@ -982,7 +984,12 @@ export function evaluateManualLotPreflight({
 
       // Both sides last agreed on what a push from here left in the cloud, where the pull proves it did. Where another
       // device wrote since, it may have: then only what holds either way needs no question.
-      const known: LotBase = { local: adoptedScope?.local ?? baselineLots, cloud: adoptedScope?.remote ?? baselineLots };
+      // On a first pull nothing is known, but for what this device held as it went out: found in the cloud too, that is
+      // what they agree on, and an edit or a sale made since is this device's alone.
+      const began = !adoptedScope?.remote && !baselineLots && hasRemoteInfo && provenSameListing(startMeta, pulledRow, ticker)
+        ? manualLotsOf(rawStartPositions, portfolioId) : [];
+      const agreed = began.length > 0 && !sameLots(began, local) && sameLots(restore(remote, began), restore(began, remote)) ? remote : null;
+      const known: LotBase = { local: agreed ?? adoptedScope?.local ?? baselineLots, cloud: agreed ?? adoptedScope?.remote ?? baselineLots };
       const sent = adoptedScope?.sent ?? [];
       const landed = sent.filter(({ onRevision, lots }) => (
         onRevision === null || revision === null || revision > onRevision + 1
@@ -1021,7 +1028,7 @@ export function evaluateManualLotPreflight({
         const changed = verdicts.some(({ take }) => take === "local");
         if (answered || changed || (adoptedScope && (localLots.length || cloudLots.length))) setOverride(ticker, portfolioId, {
           mode: "local",
-          ...(answered ? { recordAdoption: true, adoptionLocal: cloudLots, adoptionRemote: cloudLots }
+          ...(answered || agreed ? { recordAdoption: true, adoptionLocal: cloudLots, adoptionRemote: cloudLots }
             : !known.cloud && cloudLots.length ? { recordAdoption: true, adoptionRemote: cloudLots } : {}),
         });
         continue;
