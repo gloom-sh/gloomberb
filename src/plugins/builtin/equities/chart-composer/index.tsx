@@ -50,7 +50,6 @@ import {
   withLiveStreamingSetting,
 } from "../../../../state/hooks/live-streaming";
 import { isRecord } from "../../../../utils/guards";
-import { getLanguage } from "../../../../i18n";
 
 function normalizedSymbol(value: string | null | undefined): string | null {
   const symbol = value?.trim().toUpperCase() ?? "";
@@ -496,7 +495,6 @@ export const chartComposerModule: PluginModule = {
       buildChartComposerPaneSettingsDef(
         context.settings,
         context.activeTicker,
-        getLanguage(),
       ),
       context.settings,
     ),

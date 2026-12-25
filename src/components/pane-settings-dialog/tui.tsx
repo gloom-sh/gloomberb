@@ -5,7 +5,7 @@ import { colors } from "../../theme/colors";
 import { useViewport } from "../../react/input";
 import { DialogFrame, ListView } from "../ui";
 import type { ListViewProps } from "../ui/list-view";
-import { isPaneSettingDisabled, noteColor, paneSettingValue, summarizePaneSettingValue } from "./value";
+import { isPaneSettingDisabled, noteColor, paneSettingValue, seriesSettingText, summarizePaneSettingValue } from "./value";
 
 /** Terminal rows a settings dialog spends around its list: edge, frame, title, description. */
 const TUI_DIALOG_LIST_CHROME_ROWS = 11;
@@ -78,8 +78,8 @@ export function TuiPaneSettingsDialogBody({
       <TuiDialogList
         items={fields.map((field, index) => ({
           id: field.key,
-          label: t(field.label),
-          description: notes[index]?.text ?? (field.description ? t(field.description) : field.description),
+          label: t(seriesSettingText(field.label)),
+          description: notes[index]?.text ?? (field.description ? t(seriesSettingText(field.description)) : field.description),
           detail: notes[index]?.status ?? summarizePaneSettingValue(field, paneSettingValue(field, settings)),
           disabled: isPaneSettingDisabled(field),
         }))}

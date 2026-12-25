@@ -1,9 +1,8 @@
 import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types";
-import { getLanguage, type AppLanguage } from "../../../i18n";
+import { chartText } from "../chart-text";
 import { formatCompositeSeriesValue } from "./format";
 import type { CompositeViewportRange } from "./interactions";
 import type { CompositeChartLevel, CompositeChartLevels } from "./levels";
-import { chartUiText } from "./display";
 
 /** Population statistics of the finite observations actually in the window. */
 export function compositeRangeStatistics(points: readonly TimeSeriesPoint[], viewport: CompositeViewportRange) {
@@ -35,14 +34,13 @@ export function compositeRangeStatisticsLevels(
   viewport: CompositeViewportRange | null,
   color: string,
   formatValue: (value: number, series: ResolvedSeries) => string = formatCompositeSeriesValue,
-  language: AppLanguage = getLanguage(),
 ): CompositeChartLevels | null {
   if (!series || series.hidden || !viewport) return null;
   const statistics = compositeRangeStatistics(series.points, viewport);
   if (!statistics || statistics.count < 20) return null;
   const { mean, standardDeviation } = statistics;
   const guides = [
-    { id: "mean", label: chartUiText("Avg", language), value: mean, dashed: false },
+    { id: "mean", label: chartText("Avg"), value: mean, dashed: false },
     { id: "upper", label: "+1σ", value: mean + standardDeviation, dashed: true },
     { id: "lower", label: "−1σ", value: mean - standardDeviation, dashed: true },
   ];

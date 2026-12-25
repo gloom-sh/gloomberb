@@ -1,9 +1,8 @@
 import { memo } from "react";
 import { Box, Text } from "../../../ui";
-import { useAppLanguage } from "../../../i18n/react";
 import { clamp } from "../../../utils/math";
+import { chartText } from "../chart-text";
 import type { SeriesAxisTag } from "./panel-labels";
-import { chartUiText } from "./display";
 
 /** Keep every tag. */
 export function placeSeriesAxisTags(tags: readonly SeriesAxisTag[], pixelHeight: number, labelHeight: number) {
@@ -31,7 +30,6 @@ export const SeriesAxisTags = memo(function SeriesAxisTags({ placed, pixelHeight
   lanes: number;
   background: string;
 }) {
-  const language = useAppLanguage();
   const percent = (y: number) => `${100 * y / Math.max(pixelHeight, 1)}%`;
   return placed.map((tag) => {
     const left = tag.side === "left";
@@ -52,7 +50,7 @@ export const SeriesAxisTags = memo(function SeriesAxisTags({ placed, pixelHeight
         data-side={tag.side}
         data-value={tag.value}
         data-carried={tag.carried ? "true" : undefined}
-        aria-label={`${tag.seriesLabel}: ${tag.label}${tag.carried ? chartUiText(" (carried)", language) : ""}`}
+        aria-label={`${tag.seriesLabel}: ${tag.label}${tag.carried ? ` (${chartText("carried")})` : ""}`}
         style={{
           // A pixel clear of the panel's own rules, which would draw over the box's edge.
           position: "absolute", [edge]: inset, top: `clamp(.75em + 1px, ${percent(tag.centerY)}, 100% - .75em - 1px)`, transform: "translateY(-50%)",

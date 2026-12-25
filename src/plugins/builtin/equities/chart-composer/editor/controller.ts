@@ -20,7 +20,7 @@ import {
   MAX_CHART_COMPOSER_SERIES,
   parseChartSpecOr,
 } from "../chart-spec";
-import { formatSeriesExpression, parseSeriesExpression } from "../series-expression";
+import { chartSeriesLabel, formatSeriesExpression, parseSeriesExpression } from "../series-expression";
 import {
   applySeriesStyle,
   applySeriesTimestampMode,
@@ -35,15 +35,7 @@ import {
   setPairStudies,
 } from "../studies";
 import { appendCatalogSuggestion, buildEmptyChartPreset } from "../presets";
-import {
-  chartAxisLabel,
-  chartPanelLabel,
-  chartSeriesSpecDisplayLabel,
-  chartStyleLabel,
-  chartSuggestionDisplay,
-  chartTimingLabel,
-  chartTransformLabel,
-} from "../chart-display";
+import { chartLabel, chartMessage, chartWords, seriesDisplayName } from "../series-display";
 import type { SeriesCatalogInstrument, SeriesCatalogSuggestion } from "../series-catalog";
 import { useSeriesCatalogSuggestions } from "../use-series-catalog";
 import type {
@@ -65,12 +57,9 @@ function seriesFieldId(series: ChartSeriesSpec): string {
   return series.source.kind === "security" ? series.source.fieldId : series.source.seriesId;
 }
 
-function timingDescription(series: ChartSeriesSpec, language: ReturnType<typeof useAppLanguage>): string | null {
+function timingDescription(series: ChartSeriesSpec): string | null {
   if (!supportsSeriesTimestampMode(series)) return null;
-  const mode = getSeriesTimestampMode(series);
-  return language === "zh-CN"
-    ? chartTimingLabel(mode, language)
-    : mode === "available-at" ? "Available date" : "Period end";
+  return getSeriesTimestampMode(series) === "available-at" ? "Available date" : "Period end";
 }
 
 function pruneSpec(spec: ChartSpec): ChartSpec {
@@ -474,7 +463,7 @@ export function useSeriesEditorController({
     const next = pruneSpec(draft);
     const validation = validateChartSpec(next);
     if (!validation.valid) {
-      setError(validation.errors.map((issue) => issue.message).join(" "));
+      setError(validation.errors.map((issue) => chartMessage(issue.message)).join(" "));
       return;
     }
     resolve(next);
@@ -589,28 +578,26 @@ export function useSeriesEditorController({
     }
   }, { scope: dialogId, allowEditable: true });
 
-  const items = useMemo<ListViewItem[]>(() => draft.series.map((series) => {
-    const panel = draft.panels.find((entry) => entry.id === series.panelId) ?? { id: series.panelId };
-    return {
-      id: series.id,
-      label: chartSeriesSpecDisplayLabel(series, language),
-      description: [
-        language === "zh-CN" ? chartStyleLabel(series.style, language) : titleCaseSeriesEditorValue(series.style),
-        timingDescription(series, language),
-        language === "zh-CN" ? chartTransformLabel(series.transform, language) : titleCaseSeriesEditorValue(series.transform),
-        language === "zh-CN" ? chartAxisLabel(series.axis, language) : `${titleCaseSeriesEditorValue(series.axis)} axis`,
-        language === "zh-CN" ? chartPanelLabel(panel, language) : series.panelId,
-      ].filter(Boolean).join(" · "),
-    };
-  }), [draft.panels, draft.series, language]);
+  const items = useMemo<ListViewItem[]>(() => draft.series.map((series) => ({
+    id: series.id,
+    label: seriesDisplayName(chartSeriesLabel(series), language),
+    description: [
+      titleCaseSeriesEditorValue(series.style),
+      timingDescription(series),
+      titleCaseSeriesEditorValue(series.transform),
+      `${titleCaseSeriesEditorValue(series.axis)} axis`,
+      series.panelId,
+    ].flatMap((part) => part ? [chartLabel(part)] : []).join(" · "),
+  })), [draft.series, language]);
   const quickAddItems = useMemo<ListViewItem[]>(() => quickAddSuggestions.map((suggestion) => ({
     id: suggestion.id,
-    ...chartSuggestionDisplay(suggestion, language),
+    label: seriesDisplayName(suggestion.label, language),
+    description: chartWords(suggestion.description),
+    detail: chartWords(suggestion.detail),
   })), [language, quickAddSuggestions]);
   const fields = buildSeriesEditorFields({
     draft,
     selected,
-    language,
     handlers: {
       setStyle: setSelectedStyle,
       setColor: (color) => updateSelected((series) => withSeriesColor(series, color)),
@@ -626,6 +613,10 @@ export function useSeriesEditorController({
       }) : series),
       setTimestampMode: setSelectedTimestampMode,
     },
+  }).map((field) => language !== "zh-CN" ? field : {
+    ...field,
+    label: chartLabel(field.label),
+    options: field.options.map((option) => ({ ...option, label: chartLabel(option.label) })),
   });
   const actions = buildSeriesEditorActions({
     draft,
@@ -633,7 +624,6 @@ export function useSeriesEditorController({
     selectedIndex,
     moveUpKey: navigationKeyLabel(bindings, "prev-item"),
     moveDownKey: navigationKeyLabel(bindings, "next-item"),
-    language,
     handlers: {
       add: () => beginQuickAdd(true),
       remove: removeSeries,

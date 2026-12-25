@@ -7,12 +7,7 @@ import { ChartColorSwatch } from "./color-choice";
 import { CHART_PALETTE, chartPaletteColorName } from "../../../theme/chart-palette";
 import { CHART_TOOLS } from "./tool-catalog";
 import { clipToDisplayWidth } from "../../../utils/format";
-import { useAppLanguage } from "../../../i18n/react";
-import {
-  chartPaletteDisplayName,
-  chartUiTemplate,
-  chartUiText,
-} from "./display";
+import { chartTemplate, chartText } from "../chart-text";
 
 /** The bar's tools, a gap, and the handle that opens it. */
 export const CHART_TOOLBAR_WIDTH = CHART_TOOLS.length * 3 + (CHART_TOOLS.length - 1) + 4;
@@ -143,11 +138,7 @@ type ChartToolEntry = { label: string; glyph: string; icon: string; shortcut?: s
 /** A tool's name with its key: "Trend line (T)". */
 function useToolName(): (tool: ChartToolEntry) => string {
   const keyLabel = useShortcutLabel();
-  const language = useAppLanguage();
-  return (tool) => {
-    const label = chartUiText(tool.label, language);
-    return tool.shortcut ? `${label} (${keyLabel(tool.shortcut)})` : label;
-  };
+  return (tool) => tool.shortcut ? `${chartText(tool.label)} (${keyLabel(tool.shortcut)})` : chartText(tool.label);
 }
 
 function ChartToolButton({
@@ -163,9 +154,8 @@ function ChartToolButton({
   onPress: () => void;
   onHover?: () => void;
 }) {
-  const language = useAppLanguage();
   const named = useToolName()(tool);
-  const label = tool.hint ? `${named}. ${chartUiText(tool.hint, language)}` : named;
+  const label = tool.hint ? `${named}. ${chartText(tool.hint)}` : named;
   const color = active ? themeColors.text : themeColors.textDim;
   return (
     <ChartIconButton label={label} active={active} pressed={active} isDesktopWeb={isDesktopWeb} onPress={onPress} onHover={onHover}>
@@ -197,11 +187,10 @@ function ChartToolbarHandle({
   onPress: () => void;
 }) {
   const keyLabel = useShortcutLabel();
-  const language = useAppLanguage();
   const keys = keyLabel(SHORTCUT);
   const label = expanded
-    ? pinned ? chartUiTemplate("Hide drawing tools ({keys})", { keys }, language) : chartUiTemplate("Keep drawing tools open ({keys})", { keys }, language)
-    : chartUiTemplate("{tool}. Show drawing tools ({keys})", { tool: chartUiText(tool.label, language), keys }, language);
+    ? chartTemplate(pinned ? "Hide drawing tools ({keys})" : "Keep drawing tools open ({keys})", { keys })
+    : chartTemplate("{tool}. Show drawing tools ({keys})", { tool: chartText(tool.label), keys });
   const color = armed ? themeColors.text : themeColors.textDim;
   const chevron = pinned ? FOLD_CHEVRON : OPEN_CHEVRON;
   return (
@@ -269,7 +258,6 @@ export function ChartToolbar({
   maxWidth?: number;
 }) {
   const barRef = useRef<BoxRenderable | null>(null);
-  const language = useAppLanguage();
   const { open, onHover, onLeave, onFocus, onBlur, fold } = useToolbarOpening(barRef);
   const expanded = pinned || open;
   const tool = CHART_TOOLS.find((entry) => entry.kind === armedTool) ?? CHART_TOOLS[0]!;
@@ -349,9 +337,7 @@ export function ChartToolbar({
           color={color}
           active={color === drawColor}
           isDesktopWeb={isDesktopWeb}
-          label={chartUiTemplate("Drawing colour: {color}", {
-            color: chartPaletteDisplayName(chartPaletteColorName(color), language),
-          }, language)}
+          label={chartTemplate("Drawing colour: {color}", { color: chartText(chartPaletteColorName(color)) })}
           onPress={() => onPickColor(color)}
         />
       )) : null}

@@ -16,20 +16,6 @@ import {
   getCompatibleSeriesStyles,
   getCompatibleSeriesTransforms,
 } from "../chart-spec-edit";
-import { getLanguage, type AppLanguage } from "../../../../../i18n";
-import {
-  chartAxisLabel,
-  chartPaletteDisplayName,
-  chartPanelLabel,
-  chartPeriodLabel,
-  chartScaleLabel,
-  chartStyleLabel,
-  chartTemplate,
-  chartText,
-  chartTimingLabel,
-  chartTransformLabel,
-  chartVisibilityLabel,
-} from "../chart-display";
 
 export type SeriesEditorFieldId =
   | "style"
@@ -144,12 +130,10 @@ export function buildSeriesEditorFields({
   draft,
   selected,
   handlers,
-  language = getLanguage(),
 }: {
   draft: ChartSpec;
   selected: ChartSeriesSpec | null;
   handlers: SeriesEditorFieldHandlers;
-  language?: AppLanguage;
 }): SeriesEditorFieldModel[] {
   if (!selected) return [];
   const fieldId = seriesFieldId(selected);
@@ -157,55 +141,55 @@ export function buildSeriesEditorFields({
   const fields: SeriesEditorFieldModel[] = [
     {
       id: "style",
-      label: chartText("Style", language),
+      label: "Style",
       kind: "select",
       value: selected.style,
       options: getCompatibleSeriesStyles(fieldId).map((value) => ({
         value,
-        label: chartStyleLabel(value, language),
+        label: titleCaseSeriesEditorValue(value),
       })),
       onChange: (value) => handlers.setStyle(value as SeriesStyle),
     },
     {
       id: "color",
-      label: chartText("Colour", language),
+      label: "Colour",
       kind: "color",
       value: selected.color ?? SERIES_EDITOR_AUTO_COLOR,
       options: [
-        { value: SERIES_EDITOR_AUTO_COLOR, label: chartText("Auto", language) },
-        ...CHART_PALETTE.map((value) => ({ value, label: chartPaletteDisplayName(chartPaletteColorName(value), language) })),
+        { value: SERIES_EDITOR_AUTO_COLOR, label: "Auto" },
+        ...CHART_PALETTE.map((value) => ({ value, label: chartPaletteColorName(value) })),
       ],
       onChange: (value) => handlers.setColor(value === SERIES_EDITOR_AUTO_COLOR ? undefined : value),
     },
     {
       id: "transform",
-      label: chartText("Transform", language),
+      label: "Transform",
       kind: "select",
       value: selected.transform,
       options: getCompatibleSeriesTransforms(fieldId).map((value) => ({
         value,
-        label: chartTransformLabel(value, language),
+        label: value === "index100" ? "Index 100" : value.toUpperCase(),
       })),
       onChange: (value) => handlers.setTransform(value as SeriesTransform),
     },
     {
       id: "axis",
-      label: chartText("Axis", language),
+      label: "Axis",
       kind: "select",
       value: selected.axis,
-      options: AXES.map((value) => ({ value, label: chartAxisLabel(value, language) })),
+      options: AXES.map((value) => ({ value, label: titleCaseSeriesEditorValue(value) })),
       onChange: (value) => handlers.setAxis(value as SeriesAxis),
     },
     {
       id: "visibility",
-      label: chartText("Visibility", language),
+      label: "Visibility",
       kind: "visibility",
       value: selected.visible === false ? "hidden" : "shown",
       options: [
-        { value: "shown", label: chartVisibilityLabel("shown", language) },
+        { value: "shown", label: "Shown" },
         {
           value: "hidden",
-          label: chartVisibilityLabel("hidden", language),
+          label: "Hidden",
           disabled: selected.visible !== false && !canToggleChartSeries(draft, selected.id),
         },
       ],
@@ -213,46 +197,44 @@ export function buildSeriesEditorFields({
     },
     {
       id: "panel",
-      label: chartText("Panel", language),
+      label: "Panel",
       kind: "panel",
       value: selected.panelId,
       options: draft.panels.map((panel) => ({
         value: panel.id,
-        label: language === "zh-CN" ? chartPanelLabel(panel, language) : panel.label ?? titleCaseSeriesEditorValue(panel.id),
+        label: panel.label ?? titleCaseSeriesEditorValue(panel.id),
       })),
       onChange: handlers.setPanel,
       onAddPanel: handlers.addPanel,
     },
     {
       id: "scale",
-      label: chartTemplate("Scale ({panel})", {
-        panel: chartPanelLabel(selectedPanel ?? { id: selected.panelId }, language),
-      }, language),
+      label: `Scale (${selectedPanel?.label ?? selected.panelId})`,
       kind: "select",
       value: selectedPanel?.scale ?? "linear",
       options: [
-        { value: "linear", label: chartScaleLabel("linear", language) },
-        { value: "log", label: chartScaleLabel("log", language) },
+        { value: "linear", label: "Linear" },
+        { value: "log", label: "Log" },
       ],
       onChange: (value) => handlers.setScale(value as PanelScale),
     },
     ...(selected.source.kind === "security" ? [{
       id: "period" as const,
-      label: chartText("Period", language),
+      label: "Period",
       kind: "select" as const,
       value: selected.source.period ?? "auto",
       options: compatiblePeriods(selected).map((value) => ({
         value,
-        label: chartPeriodLabel(value, language),
+        label: value === "ttm" ? "TTM" : titleCaseSeriesEditorValue(value),
       })),
       onChange: (value: string) => handlers.setPeriod(value as SeriesPeriod),
     }] : []),
     ...(supportsSeriesTimestampMode(selected) ? [{
       id: "timing" as const,
-      label: chartText("Timing", language),
+      label: "Timing",
       kind: "select" as const,
       value: getSeriesTimestampMode(selected),
-      options: TIMING_OPTIONS.map((option) => ({ ...option, label: chartTimingLabel(option.value, language) })),
+      options: TIMING_OPTIONS,
       onChange: (value: string) => handlers.setTimestampMode(value as SeriesTimestampMode),
     }] : []),
   ];
@@ -276,7 +258,6 @@ export function buildSeriesEditorActions({
   moveUpKey,
   moveDownKey,
   handlers,
-  language = getLanguage(),
 }: {
   draft: ChartSpec;
   selected: ChartSeriesSpec | null;
@@ -284,12 +265,11 @@ export function buildSeriesEditorActions({
   moveUpKey?: string;
   moveDownKey?: string;
   handlers: SeriesEditorActionHandlers;
-  language?: AppLanguage;
 }): SeriesEditorActionModel[] {
   return [
     {
       id: "add",
-      label: chartText("Add Series", language),
+      label: "Add Series",
       group: "series",
       shortcut: "A",
       disabled: draft.series.length >= MAX_CHART_COMPOSER_SERIES,
@@ -297,7 +277,7 @@ export function buildSeriesEditorActions({
     },
     {
       id: "remove",
-      label: chartText("Remove", language),
+      label: "Remove",
       group: "series",
       variant: "danger",
       shortcut: "D",
@@ -306,7 +286,7 @@ export function buildSeriesEditorActions({
     },
     {
       id: "move-up",
-      label: chartText("Move Up", language),
+      label: "Move Up",
       group: "series",
       shortcut: moveUpKey,
       disabled: selectedIndex <= 0,
@@ -314,7 +294,7 @@ export function buildSeriesEditorActions({
     },
     {
       id: "move-down",
-      label: chartText("Move Down", language),
+      label: "Move Down",
       group: "series",
       shortcut: moveDownKey,
       disabled: selectedIndex < 0 || selectedIndex >= draft.series.length - 1,
@@ -322,14 +302,14 @@ export function buildSeriesEditorActions({
     },
     {
       id: "cancel",
-      label: chartText("Cancel", language),
+      label: "Cancel",
       group: "confirm",
       variant: "ghost",
       onPress: handlers.cancel,
     },
     {
       id: "save",
-      label: chartText("Save", language),
+      label: "Save",
       group: "confirm",
       variant: "primary",
       shortcut: "Enter",

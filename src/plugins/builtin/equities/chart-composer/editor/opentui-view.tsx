@@ -4,8 +4,6 @@ import { SegmentedControl } from "../../../../../components";
 import { Button } from "../../../../../components/ui";
 import { colors } from "../../../../../theme/colors";
 import { ChartColorChoice } from "../../../../../components/chart/composite/color-choice";
-import { useAppLanguage } from "../../../../../i18n/react";
-import { chartText } from "../chart-display";
 import {
   SERIES_EDITOR_AUTO_COLOR,
   type SeriesEditorActionModel,
@@ -50,7 +48,6 @@ export function OpenTuiSeriesEditorFields({
   dialogId?: string;
   onFocus: (focus: SeriesEditorFocus) => void;
 }) {
-  const language = useAppLanguage();
   return (
     <>
       {fields.map((field) => {
@@ -86,7 +83,7 @@ export function OpenTuiSeriesEditorFields({
             ) : field.kind === "panel" ? (
               <Box flexDirection="row" width="100%" minWidth={0} gap={1} overflow="hidden">
                 <Box flexGrow={1} minWidth={0} overflow="hidden">{segmented}</Box>
-                <Button label={chartText("New Panel", language)} shortcut="N" onPress={field.onAddPanel} />
+                <Button label="New Panel" shortcut="N" onPress={field.onAddPanel} />
               </Box>
             ) : segmented}
           </TuiEditorField>

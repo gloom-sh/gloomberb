@@ -13,8 +13,9 @@ import { Button, DialogFrame, MultiSelectDialogContent, TextField } from "../ui"
 import { listCursorMove } from "../ui/list-view";
 import { DesktopDialogSurface, desktopText } from "./desktop";
 import { TuiDialogList, useTuiDialogListRows } from "./tui";
-import { coerceSelectedPaneSettingValues, isSpaceKey } from "./value";
+import { coerceSelectedPaneSettingValues, isSpaceKey, seriesSettingText } from "./value";
 import { logFailure } from "../../utils/log-failure";
+import { localizedUiError } from "../../utils/ui-error-text";
 
 type SelectPaneSettingField = Extract<PaneSettingField, { type: "select" }>;
 type MultiSelectPaneSettingField = Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>;
@@ -67,7 +68,7 @@ export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
 
   return (
     <DialogFrame
-      title={field.label}
+      title={seriesSettingText(field.label)}
     >
       <TuiDialogList
         items={field.options.map((option) => ({
@@ -112,7 +113,7 @@ function useTextFieldDialogController({
       await onApply(value);
       dismiss();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not save this value."));
+      setError(err instanceof Error ? localizedUiError(err.message) : t("Could not save this value."));
     }
   };
 

@@ -1,5 +1,7 @@
 import type { PaneSettingField, PaneSettingRowNote } from "../../types/plugin";
-import { t } from "../../i18n";
+import { getLanguage, t, tf } from "../../i18n";
+import { sentenceReader } from "../../i18n/sentences";
+import { seriesDisplayName } from "../../plugins/builtin/equities/chart-composer/series-display";
 import { colors } from "../../theme/colors";
 
 export function isSpaceKey(event: { name?: string; sequence?: string }): boolean {
@@ -9,6 +11,14 @@ export function isSpaceKey(event: { name?: string; sequence?: string }): boolean
 /** An action row that cannot run now: the mouse ignores it and the cursor steps over it. */
 export function isPaneSettingDisabled(field: PaneSettingField): boolean {
   return field.type === "action" && field.disabled === true;
+}
+
+const readSeriesSetting = sentenceReader(["Style ({series})", "Choose how {series} is drawn."]);
+
+/** A chart setting that names its series, in Simplified Chinese; any other label or description as it is. */
+export function seriesSettingText(text: string): string {
+  const setting = getLanguage() === "zh-CN" ? readSeriesSetting(text) : null;
+  return setting ? tf(setting.template, { series: seriesDisplayName(setting.params.series!) }) : text;
 }
 
 /** A row note's tone, for its state and its reason. */

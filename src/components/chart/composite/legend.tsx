@@ -3,11 +3,11 @@ import { Box, ScrollBox, Span, Text, useShortcutLabel, useUiCapabilities, type S
 import { colors as themeColors, hoverBg } from "../../../theme/colors";
 import { CANONICAL_EXCHANGE_ALIASES } from "../../../utils/exchanges";
 import { MISSING_VALUE, displayWidth, formatPercentRaw, formatCompact } from "../../../utils/format";
-import type { AppLanguage } from "../../../i18n";
-import { useAppLanguage } from "../../../i18n/react";
+import { getLanguage } from "../../../i18n";
 import { formatBasisPoints } from "../../../utils/basis-points";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
+import { chartTemplate, chartText } from "../chart-text";
 import {
   formatCompositeCarriedStamp,
   formatCompositeDatasetDate,
@@ -21,15 +21,11 @@ import { DIRECTION_MARKER, seriesColorsDirection, seriesCueCssBackground, type S
 import { DisclosureMarker as KitDisclosureMarker } from "../../ui/disclosure-marker";
 import { usePaneCapture } from "../../layout/pane/capture-status";
 import { fitLegendLine } from "./chart-layout";
-import { timeSeriesFieldTextDisplay } from "../../../time-series/field-display";
-import { chartUiTemplate, chartUiText } from "./display";
 
 const LEGEND_WHEEL_DELTA_PER_CELL = 8;
 const NO_LINE_CUES: ReadonlyMap<string, SeriesLineCue> = new Map();
 /** The dot every legend entry had before lines carried cues, and still has where they do not. */
 const DOT_MARKER = "● ";
-/** What a series read against the right axis says after its value, where others in its panel read against the left. */
-const RIGHT_AXIS_NOTE = " (right axis)";
 /** Cells the desktop and web marker takes: an 8px dot, or a 16px line sample, plus its margin. */
 const DOM_DOT_CELLS = 2;
 const DOM_LINE_CELLS = 3;
@@ -110,15 +106,10 @@ function nameWords(label: string): string[] {
   return label.split(" ").filter(Boolean);
 }
 
-function sharedLegendContext(series: readonly ResolvedSeries[], language: AppLanguage): string | null {
+function sharedLegendContext(series: readonly ResolvedSeries[]): string | null {
   const context = series[0]?.legendContext;
-  if (!context || series.length <= 1) return null;
-  const shown = timeSeriesFieldTextDisplay(context, language);
-  return series.every((entry) => {
-    if (entry.legendContext !== context) return false;
-    const head = entry.label.split(" · ")[0]!;
-    return head.endsWith(` ${context}`) || head.endsWith(` ${shown}`);
-  }) ? context : null;
+  return context && series.length > 1 && series.every((entry) => entry.legendContext === context
+    && entry.label.split(" · ")[0]!.endsWith(` ${context}`)) ? context : null;
 }
 
 /** The shortest a legend name reads on one line: its first word whole, with one `…` for the rest ("Bab…"). */
@@ -342,8 +333,6 @@ export function CompositeLegend({
   intradayBars?: boolean;
 }) {
   const accessory = usePaneCapture() ? null : liveAccessory;
-  const language = useAppLanguage();
-  const rightAxisNote = chartUiText(RIGHT_AXIS_NOTE, language);
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const foldKey = useShortcutLabel()("Shift+L");
   // Folded, the legend keeps its first series; the rest wait behind a count.
@@ -360,6 +349,8 @@ export function CompositeLegend({
   // A series read against the right axis while others in its panel read against the left says which is its scale.
   const leftPanels = new Set(allSeries.filter((entry) => entry.axis === "left" && !entry.hidden).map((entry) => entry.panelId));
   let context: string | null = null;
+  // What a series read against the right axis says after its value, where others in its panel read against the left.
+  const rightAxisNote = ` (${chartText("right axis")})`;
   const buildEntries = (withFiscalPeriods: boolean, withAxisNotes = true, withChange = true) => series.map((entry) => {
     const cue = lineCues.get(entry.id) ?? null;
     const downColor = !cue && directionDownColor && seriesColorsDirection(entry) ? directionDownColor : null;
@@ -384,11 +375,11 @@ export function CompositeLegend({
     const statementEnd = native ? cursorValue?.point?.observedAt.toISOString().slice(0, 10) : undefined;
     const fiscalPeriod = withFiscalPeriods && cursorValue?.value != null ? cursorValue.point?.fiscalPeriod : undefined;
     const readDate = statementEnd ?? ownDate;
-    const valueTail = `${readDate ? ` ${readDate}` : ""}${fiscalPeriod && !statementEnd ? ` ${fiscalPeriod}` : ""}${native && withFiscalPeriods ? ` (${formatCompact(native.value, { locale: language })} ${native.currency})` : ""}${changeText}`;
+    const valueTail = `${readDate ? ` ${readDate}` : ""}${fiscalPeriod && !statementEnd ? ` ${fiscalPeriod}` : ""}${native && withFiscalPeriods ? ` (${formatCompact(native.value, { locale: getLanguage() })} ${native.currency})` : ""}${changeText}`;
     const readsRight = entry.points.length > 0 && entry.axis === "right" && leftPanels.has(entry.panelId);
     const axisNote = readsRight && withAxisNotes ? rightAxisNote : "";
     const valueText = entry.points.length === 0
-      ? entry.hidden ? "" : chartUiText("no data", language)
+      ? entry.hidden ? "" : chartText("no data")
       : `${formatLegendSeriesValue(
         entry,
         legendValue,
@@ -401,25 +392,12 @@ export function CompositeLegend({
     const details = formatCompositePointDetails(cursorValue?.point);
     const exactTotal = entry.unitGroup.split(":")[0] === "currency-total"
       && cursorValue?.value != null && Number.isFinite(cursorValue.value)
-      ? chartUiTemplate("Value {value} {unit}", { value: cursorValue.value, unit: entry.unit }, language) : "";
+      ? chartTemplate("Value {value} {unit}", { value: cursorValue.value, unit: entry.unit }) : "";
     const tooltip = [fullText, exactTotal, details].filter(Boolean).join(" · ");
+    const metric = entry.legendContext && entry.label.split(" · ")[0]!.endsWith(` ${entry.legendContext}`) ? entry.legendContext : null;
     const shortLabel = withoutListingExchange(entry.compactLabel ?? entry.label);
-    const contextText = context ? timeSeriesFieldTextDisplay(context, language) : null;
-    const labelHead = entry.label.split(" · ")[0]!;
-    const entryContextText = entry.legendContext ? timeSeriesFieldTextDisplay(entry.legendContext, language) : null;
-    const metric = entry.legendContext && entryContextText
-      && (labelHead.endsWith(` ${entry.legendContext}`) || labelHead.endsWith(` ${entryContextText}`))
-      ? entryContextText : null;
     const compact = !context && metric && !shortLabel.endsWith(` ${metric}`) ? `${shortLabel} ${metric}` : shortLabel;
-    let compactLabel = compact;
-    if (context) {
-      for (const suffix of new Set([context, contextText].filter((value): value is string => !!value))) {
-        if (compactLabel.endsWith(` ${suffix}`)) {
-          compactLabel = compactLabel.slice(0, -suffix.length - 1);
-          break;
-        }
-      }
-    }
+    const compactLabel = context && compact.endsWith(` ${context}`) ? compact.slice(0, -context.length - 1) : compact;
     const label = context ? compactLabel : entry.label;
     const labelWidth = displayWidth(label);
     const text = [label, valueText].filter(Boolean).join(" ");
@@ -473,11 +451,10 @@ export function CompositeLegend({
   const inset = width > 1 ? 1 : 0;
   const leadWidth = lead ? displayWidth(lead) + 1 : 0;
   if (measureSeriesWidth() > width - inset - leadWidth - (accessory ? accessoryWidth ?? 14 : 0)) {
-    context = sharedLegendContext(series, language);
+    context = sharedLegendContext(series);
     if (context) entries = buildEntries(true);
   }
-  const contextLabel = context ? timeSeriesFieldTextDisplay(context, language) : null;
-  const contextWidth = contextLabel ? displayWidth(contextLabel) + 1 : 0;
+  const contextWidth = context ? displayWidth(context) + 1 : 0;
   const innerWidth = Math.max(0, width - inset - leadWidth - contextWidth);
   const resolvedAccessoryWidth = accessory
     ? Math.max(1, Math.min(innerWidth, Math.floor(accessoryWidth ?? 14)))
@@ -724,7 +701,7 @@ export function CompositeLegend({
         data-gloom-interactive={toggleable ? "true" : undefined}
         data-gloom-role="composite-chart-legend-series"
         data-gloom-label={`${toggleable
-          ? `${chartUiText(entryVisible ? "Hide" : "Show", language)} `
+          ? `${entryVisible ? "Hide" : "Show"} `
           : ""}${tooltip}`}
         data-visible={entryVisible ? "true" : "false"}
         data-carried={carried ? "true" : undefined}
@@ -796,8 +773,8 @@ export function CompositeLegend({
   };
   const lineCount = lines?.length ?? 1;
   const foldLabel = foldedCount > 0
-    ? chartUiTemplate("Show {count} more series ({key})", { count: foldedCount, key: foldKey }, language)
-    : chartUiTemplate("Collapse the legend to its first series ({key})", { key: foldKey }, language);
+    ? chartTemplate("Show {count} more series ({key})", { count: foldedCount, key: foldKey })
+    : chartTemplate("Collapse the legend to its first series ({key})", { key: foldKey });
   const pressFold = (event: ChartMouseEvent) => {
     consumeChartMouseEvent(event);
     onToggleCollapsed?.();
@@ -849,9 +826,9 @@ export function CompositeLegend({
           <Text fg={themeColors.textMuted}>{lead}</Text>
         </Box>
       ) : null}
-      {contextLabel ? (
+      {context ? (
         <Box width={contextWidth} height={1} flexShrink={0} data-gloom-role="composite-chart-legend-context">
-          <Text fg={themeColors.textMuted}>{contextLabel}</Text>
+          <Text fg={themeColors.textMuted}>{context}</Text>
         </Box>
       ) : null}
       {seriesWidth > 0 && lines ? (
