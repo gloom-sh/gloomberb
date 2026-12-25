@@ -80,7 +80,7 @@ function SpreadDetail({ row, width, height, focused }: { row: CreditConditionRow
       detail: `${fixedIncomeRank(formatPercentileRank(row.percentile1Y, "1Y"))} · ${row.date}` },
     { id: "change", label: "1D", value: formatBp(row.dailyChangeBp, true) },
     { id: "range", label: "1Y range", value: fixedIncomeTemplate("{low} to {high}", { low: formatBp(row.rangeLowBp), high: formatBp(row.rangeHighBp) }) },
-    { id: "series", label: "FRED", value: row.seriesId, detail: row.frequency },
+    { id: "series", label: "FRED", value: row.seriesId, detail: fixedIncomeText(row.frequency) },
   ];
   return (
     <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={row.history.length < 2}
