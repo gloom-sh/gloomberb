@@ -1,5 +1,5 @@
 /**
- *   bun scripts/desktop-measure/update-in-place.ts --app <installed app> --release <artifacts> --out <dir>
+ *   bun scripts/desktop-measure/update-in-place.ts --app <installed app> --release <artifacts> --out <dir> [--setup <installer>]
  *
  * An installed desktop app updated in the app the way a user updates it, from
  * a copy of the release served on this machine:
@@ -12,13 +12,18 @@
  * 2. This build updates the same way to a newer one (the same build under
  *    another hash and the next patch version, with a file of its own).
  * 3. A newer one is ready and the app is closed instead: it is installed, and
- *    the app stays closed until it is opened, as the new version.
+ *    the app stays closed until it is opened, as the new version. macOS closes
+ *    it with the quit the Dock and a log out send. There an app this user may
+ *    not write is updated too: one its owner locked, whose old copy goes, and
+ *    one that is root's, whose old copy stays and is the only one ever to.
  * 4. Closed while a terminal session runs from its folder, the app keeps its
  *    version. Windows then installs the update as the app opens, before its
  *    window; elsewhere the next quit does.
  * 5. The install is cut off partway: on Windows between its two moves, with
  *    what puts the old app back at the next sign-in, and elsewhere while the
  *    update is unpacked. The app opens again on the version it had.
+ * 6. On Windows, with --setup: the app is closed with an update ready and the
+ *    setup run at once, so both replace the app's files. A whole app is left.
  *
  * `--app` is the installed app: `/Applications/Gloom.app` on macOS, elsewhere
  * the `app` folder Electrobun's updater keeps it in, under
@@ -31,7 +36,7 @@
 import { existsSync, mkdirSync, readdirSync, readlinkSync, rmdirSync } from "fs";
 import { cp, mkdir, readFile, rm, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { join, resolve } from "path";
+import { basename, dirname, join, resolve } from "path";
 
 const args = process.argv.slice(2);
 function option(name: string): string | undefined {
@@ -208,8 +213,8 @@ async function askForRestart(): Promise<void> {
 }
 
 /** The update this build has unpacked and waiting. An earlier release leaves only its archive. */
-async function waitingUpdate(): Promise<{ hash?: string } | null> {
-  return readJson<{ hash?: string }>(join(updates, "gloom-update.json"));
+async function waitingUpdate(): Promise<{ hash?: string; folder?: string } | null> {
+  return readJson<{ hash?: string; folder?: string }>(join(updates, "gloom-update.json"));
 }
 
 async function waitForUpdate(hash: string, label: string): Promise<void> {
@@ -353,15 +358,31 @@ function runningApp(): { pid: number } {
 }
 
 /**
- * Closes the app as a user does, and waits for it to end: with its window's
- * close button on Windows and Linux, and on macOS, where a runner may not
- * send it the Dock's quit, with the signal that ends in the same quit.
+ * Sends the Mac app the quit event the Dock and a log out send, the way one app
+ * may ask another to quit: `osascript` telling it to would take a permission a
+ * runner cannot give.
  */
-async function close(label: string, what = "close"): Promise<void> {
+function sendQuitEvent(): void {
+  const pids = JSON.stringify(appProcesses().map(({ pid }) => pid));
+  const script = `ObjC.import("AppKit");
+    const apps = ${pids}.map((pid) => $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid)).filter((app) => !app.isNil() && Number(app.activationPolicy) === 0);
+    apps.length === 1 ? String(apps[0].terminate) : apps.length + " apps to quit";`;
+  const answer = run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script]).trim();
+  if (answer !== "true") throw new Error(`The app did not take the quit event: ${answer}`);
+}
+
+/**
+ * Closes the app as a user does, and waits for it to end: with its window's
+ * close button on Windows and Linux, and on macOS with a signal, which ends in
+ * the same quit as the event `sendQuitEvent` sends (`how` "event").
+ */
+async function close(label: string, what = "close", how: "signal" | "event" = "signal"): Promise<void> {
   const app = runningApp();
   let from = Date.now();
   if (windows) {
     from = Number(powershell(`$App = Get-Process -Id ${app.pid}; $At = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); if (-not $App.CloseMainWindow()) { throw 'no window to close' }; $At`).trim());
+  } else if (mac && how === "event") {
+    sendQuitEvent();
   } else if (mac) {
     process.kill(app.pid, "SIGTERM");
   } else {
@@ -405,6 +426,76 @@ function terminalSession(): { stop(): Promise<void> } {
   return { stop: async () => { session.kill(); await session.exited; } };
 }
 
+/** What an update unpacked beside the Mac app leaves there: the old version, until it is deleted. */
+const besideTheApp = (): string[] => readdirSync(dirname(resolve(appPath!))).filter((name) => name.startsWith(`.${basename(appPath!)}.update-`));
+
+/** Closes the app into an update that has to be unpacked beside it, and counts the old copies that leaves. */
+async function updateBesideTheApp(hash: string, label: string, leaves: number): Promise<void> {
+  await writeRelease(hash);
+  await open(`${label}-start`);
+  await waitForUpdate(hash, label);
+  const folder = (await waitingUpdate())?.folder ?? "";
+  if (dirname(folder) !== dirname(resolve(appPath!))) throw new Error(`${label}: the update should be unpacked beside the app, not in ${folder}`);
+  await sleep(3_000);
+  await close(label, "close that installs");
+  await installedWhileClosed(hash, `${label}-closed`);
+  await open(`${label}-opened`, "open after an install");
+  await runsUpdated(hash, `${label}-opened`);
+  if (!await waitUntil(30, () => besideTheApp().length === leaves)) throw new Error(`${label}: ${leaves} old copies should be left beside the app, not ${besideTheApp().join(", ") || "none"}`);
+}
+
+/** An app this user may not write: locked by its owner, then root's as an administrator or device management leaves it. */
+async function updateAppsThatTakeNoChanges(): Promise<void> {
+  const app = resolve(appPath!);
+  await close("opened");
+  run(["/bin/chmod", "-R", "a-w", app]);
+  await updateBesideTheApp("verifylocked1", "locked", 0);
+
+  await close("locked-opened");
+  run(["sudo", "chown", "-R", "root:wheel", app]);
+  await updateBesideTheApp("verifyrooted1", "rooted", 1);
+
+  // Put back as root's each time: another update would leave another copy, so there is none.
+  await close("rooted-opened");
+  run(["sudo", "chown", "-R", "root:wheel", app]);
+  await writeRelease("verifyrooted2");
+  await open("rooted-again");
+  const refused = async () => Object.keys((await readJson<{ sent?: Record<string, number> }>(join(work, "data", "update-reports.json")))?.sent ?? {}).some((key) => key.startsWith("apply|permission_denied|"));
+  if (!await waitUntil(300, refused)) throw new Error("rooted-again: the app should refuse the update for want of permission");
+  await step("rooted-again", { beside: besideTheApp() });
+  if (await waitingUpdate() || besideTheApp().length !== 1) throw new Error(`rooted-again: nothing should wait, with one old copy left, not ${besideTheApp().join(", ")}`);
+  await close("rooted-again");
+  if ((await installedBuild()).hash !== "verifyrooted1") throw new Error("rooted-again: the app changed");
+  run(["sudo", "chown", "-R", `${process.getuid!()}:${process.getgid!()}`, app]);
+  run(["sudo", "rm", "-rf", join(dirname(app), besideTheApp()[0]!)]);
+  await rm(served, { recursive: true, force: true });
+  await open("rooted-done");
+}
+
+/**
+ * Runs the setup `delay` ms after the app was closed with an update ready, while
+ * the helper puts that in. The setup copies into the folder the helper moves.
+ */
+async function setupAsTheUpdateGoesIn(setup: string, hash: string, delay: number): Promise<void> {
+  const label = `setup-${delay}`;
+  await writeRelease(hash);
+  await setUpdateSource(join(resources, "version.json"), baseUrl);
+  await open(`${label}-start`);
+  await waitForUpdate(hash, label);
+  await sleep(3_000);
+  await close(label, "close that installs");
+  await sleep(delay);
+  const from = Date.now();
+  run([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", `/LOG=${join(outDir, `${label}.log`)}`]);
+  log(`${label}: the setup took ${Date.now() - from} ms`);
+  // The files that came last, and what the earlier build does not have.
+  const whole = [launcher, runtime, join(bin, "gloom-url.exe"), join(resources, "main.js"), join(resources, "version.json")];
+  const missing = whole.filter((path) => !existsSync(path));
+  await step(label, { helper: await helperLog() });
+  if (missing.length) throw new Error(`${label}: the setup and the update left half an app, without ${missing.join(", ")}; ${await helperLog()}`);
+  if (existsSync(join(resources, "verify-added-by-update.txt"))) throw new Error(`${label}: the setup's files are mixed with the update's`);
+}
+
 const RUN_ONCE = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
 
 /**
@@ -431,10 +522,12 @@ async function cutOffBetweenMoves(): Promise<void> {
   rmdirSync(appPath!);
   const command = powershell(`(Get-ItemProperty '${RUN_ONCE}').GloomUpdate`).trim();
   log(`cut-off: stopped between the moves with no app in place; the next sign-in runs ${command}`);
-  const program = /^"(.+)" --recover$/.exec(command)?.[1];
-  if (!program) throw new Error("cut-off: nothing would put the app back");
+  const [, program, aside] = /^"(.+)" --recover (previous-\S+)$/.exec(command) ?? [];
+  if (!program || !aside) throw new Error("cut-off: nothing would put the app back");
   powershell(`Remove-ItemProperty '${RUN_ONCE}' GloomUpdate`);
-  run([program, "--recover"]);
+  // What a clean-up that was stopped leaves, and newer than the app that has to come back.
+  mkdirSync(join(updates, "previous-zz-zz", "bin"), { recursive: true });
+  run([program, "--recover", aside]);
 }
 
 /** Ends everything the app started while it unpacks an update. */
@@ -502,10 +595,12 @@ try {
   await open("quit-start");
   await waitForUpdate("verifyupdate3", "quit");
   await sleep(5_000);
-  await close("quit", "close that installs");
+  await close("quit", "close that installs", "event");
   await installedWhileClosed("verifyupdate3", "closed");
   await open("quit-opened", "open after an install");
   await runsUpdated("verifyupdate3", "opened");
+  if (mac) await updateAppsThatTakeNoChanges();
+  const before = (await installedBuild()).hash;
 
   // 4. A terminal session runs from the app's folder while it closes.
   await close("opened");
@@ -519,7 +614,7 @@ try {
   await step("terminal-open");
   const kept = (await installedBuild()).hash;
   await session.stop();
-  if (kept !== "verifyupdate3") throw new Error(`The app's folder was replaced under a terminal session; it is ${kept}`);
+  if (kept !== before) throw new Error(`The app's folder was replaced under a terminal session; it is ${kept}`);
   if (windows) {
     await open("launch-install", "open that installs");
   } else {
@@ -546,6 +641,18 @@ try {
   await rm(served, { recursive: true, force: true });
   await open("cut-off-opened", "open after a cut off install");
   await step("cut-off-opened");
+
+  // 6. A setup and an update at the same time.
+  const setup = option("--setup");
+  if (windows && setup) {
+    await close("cut-off-opened");
+    await setupAsTheUpdateGoesIn(resolve(setup), "verifyupdate6", 0);
+    await setupAsTheUpdateGoesIn(resolve(setup), "verifyupdate7", 1_000);
+    await rm(served, { recursive: true, force: true });
+    await setUpdateSource(join(resources, "version.json"), baseUrl);
+    await open("setup-opened");
+    if (!await waitUntil(60, () => !readdirSync(updates).some((name) => /^(?:update|previous)-/.test(name)))) throw new Error(`setup-opened: a copy of the app was left behind; ${await helperLog()}`);
+  }
   log("updated in place, at Restart and at quit");
 } catch (error) {
   failure = error instanceof Error ? error.message : String(error);

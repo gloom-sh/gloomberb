@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { UpdateFailureReport } from "../../../../api-client";
-import { installUpdateFailureReporter, noteUpdateStaged, reviewLastUpdateAttempt, type UpdateReportState } from "../../../../telemetry/update-failures";
-import { createUpdateInstaller, decideInstall, findDesktopInstall, removeOrphanedCopies, type InstallHost, type StagedUpdate, type UpdateInstaller } from "./update-install";
-import { exchangeFolders, othersRunFrom, windowsSwapTask, type WindowsSwapRequest } from "./update-swap";
+import { updateFailureReason } from "../../../../updater/failure";
+import { forgetStagedUpdate, installUpdateFailureReporter, noteUpdateStaged, reviewLastUpdateAttempt, type UpdateReportState } from "../../../../telemetry/update-failures";
+import { createUpdateInstaller, decideInstall, findDesktopInstall, installWaitingUpdate, removeOrphanedCopies, type InstallHost, type StagedUpdate, type UpdateInstaller } from "./update-install";
+import { createElectrobunDesktopUpdater, type ElectrobunUpdaterApi } from "./update";
+import { assertReplaceable, exchangeFolders, othersRunFrom, windowsSwapTask, type WindowsSwapRequest } from "./update-swap";
 
 let work: string;
 let archive: string;
@@ -39,6 +41,8 @@ function start(platform: "linux" | "win32", host: Partial<InstallHost> = {}): Up
     unpack: async (_archive, folder) => writeApp(folder, NEW.version, NEW.hash),
     checkApp: async () => {},
     sameDisk: () => true,
+    assertReplaceable: () => {},
+    bundleAccess: () => ({ writable: true, own: true }),
     exchange: (left, right) => {
       renameSync(left, `${left}.x`);
       renameSync(right, left);
@@ -50,6 +54,11 @@ function start(platform: "linux" | "win32", host: Partial<InstallHost> = {}): Up
     removeWindowsSwapTask: () => {},
     ...host,
   });
+}
+
+async function waitFor(condition: () => boolean): Promise<boolean> {
+  for (let look = 0; look < 200 && !condition(); look += 1) await Bun.sleep(5);
+  return condition();
 }
 
 const installedHash = () => (JSON.parse(readFileSync(join(work, "app", "Resources", "version.json"), "utf8")) as { hash: string }).hash;
@@ -171,6 +180,42 @@ describe("a downloaded update when the app closes", () => {
     expect(replaced).toEqual([join(work, "app")]);
   });
 
+  test("a full disk, where nothing can be written down, still takes the update and clears up after it", async () => {
+    const app = start("linux");
+    await app.prepare(archive, NEW);
+    // In the way of every save.
+    mkdirSync(`${recordPath()}.partial`);
+    app.installAtQuit("stable");
+    expect(installedHash()).toBe("new");
+    expect(outcomes(start("linux"))).toEqual([]);
+    expect(existsSync(recordPath())).toBe(false);
+  });
+
+  test("how it went is told once it can be written that it was, and reading it never stops a launch", async () => {
+    const app = start("linux", { exchange: () => { throw systemError("EACCES"); } });
+    await app.prepare(archive, NEW);
+    app.installAtQuit("stable");
+    mkdirSync(`${recordPath()}.partial`);
+    expect(outcomes(start("linux"))).toEqual([]);
+    rmSync(`${recordPath()}.partial`, { recursive: true });
+    expect(outcomes(start("linux"))).toEqual(["quit:permission_denied"]);
+  });
+
+  test("a Restart that came back on the old version is said once, a quit that did is not", async () => {
+    const failing = { exchange: () => { throw systemError("EACCES"); } };
+    const app = start("linux", failing);
+    await app.prepare(archive, NEW);
+    app.installAtQuit("stable");
+    const next = start("linux", failing);
+    outcomes(next);
+    expect(next.takeFailedRestart()).toBeNull();
+    await next.beginRestart("stable", async () => {});
+    next.installAtQuit("stable");
+    const back = start("linux");
+    outcomes(back);
+    expect([back.takeFailedRestart(), back.takeFailedRestart()]).toEqual(["permission_denied", null]);
+  });
+
   test("a machine that stopped during the install says so, on either version", async () => {
     const app = start("linux", { exchange: () => { throw systemError("EIO"); } });
     await app.prepare(archive, NEW);
@@ -215,6 +260,78 @@ describe("getting a downloaded update ready", () => {
   });
 });
 
+/** The rules of the real system, for an app another user owns or one its owner may not write. */
+describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an app bundle this user cannot write", () => {
+  const app = () => join(work, "app");
+  const beside = () => readdirSync(work).filter((name) => name.startsWith(".app.update-"));
+  const access = (own: boolean) => ({ assertReplaceable, exchange: exchangeFolders, bundleAccess: () => ({ writable: false, own }) });
+
+  test("cannot change places with a folder elsewhere, so its update is unpacked beside it and goes in", async () => {
+    chmodSync(join(app(), "bin"), 0o555);
+    chmodSync(app(), 0o555);
+    const elsewhere = join(work, "self-extraction", "elsewhere");
+    writeApp(elsewhere, NEW.version, NEW.hash);
+    expect(() => exchangeFolders(app(), elsewhere)).toThrow("EACCES");
+
+    const first = start("linux", access(true));
+    await first.prepare(archive, NEW);
+    expect(readRecord().folder).toStartWith(join(work, ".app.update-"));
+    first.installAtQuit("stable");
+    expect(installedHash()).toBe("new");
+    // The old copy goes, though its folders may not be written.
+    expect(outcomes(start("linux"))).toEqual(["quit:installed"]);
+    expect(await waitFor(() => beside().length === 0)).toBe(true);
+  });
+
+  test("one unpacked elsewhere before is not offered, and Restart says so while the app is open", async () => {
+    await start("linux").prepare(archive, NEW);
+    const locked = start("linux", access(true));
+    expect(locked.isPrepared("new")).toBe(false);
+    const opened: string[] = [];
+    await expect(locked.beginRestart("stable", async (path) => { opened.push(path); })).rejects.toMatchObject({ code: "permission_denied" });
+    expect(opened).toEqual([]);
+    await locked.prepare(archive, NEW);
+    expect(locked.isPrepared("new")).toBe(true);
+  });
+
+  test("another user's leaves one copy only an administrator can delete, and never a second", async () => {
+    const old = join(work, `.app.update-abc-${DEAD_PID.toString(36)}`);
+    mkdirSync(join(old, "bin"), { recursive: true });
+    // Its own folder takes no changes, as another user's does not.
+    const install = start("linux", access(false));
+    await install.prepare(archive, NEW);
+    expect(existsSync(old)).toBe(false);
+    install.discard();
+    expect(await waitFor(() => beside().length === 0)).toBe(true);
+
+    mkdirSync(old);
+    // Held as one at work is: this cannot be deleted.
+    renameSync(old, join(work, `.app.update-abc-${process.pid.toString(36)}`));
+    await expect(start("linux", access(false)).prepare(archive, NEW)).rejects.toMatchObject({ code: "permission_denied" });
+    expect(beside()).toHaveLength(1);
+  });
+
+  test("a folder that takes no changes refuses the update before it is offered", async () => {
+    chmodSync(work, 0o555);
+    try {
+      await expect(start("linux", { assertReplaceable }).prepare(archive, NEW)).rejects.toMatchObject({ code: "EACCES" });
+    } finally {
+      chmodSync(work, 0o755);
+    }
+    expect(existsSync(recordPath())).toBe(false);
+  });
+
+  test.skipIf(process.platform !== "darwin")("so does an app locked in Finder", () => {
+    Bun.spawnSync(["/usr/bin/chflags", "uchg", app()]);
+    try {
+      expect(() => assertReplaceable(app())).toThrow("EPERM");
+    } finally {
+      Bun.spawnSync(["/usr/bin/chflags", "nouchg", app()]);
+    }
+    expect(() => assertReplaceable(app())).not.toThrow();
+  });
+});
+
 describe("the Windows helper", () => {
   /** A helper that answers with `lines`, `ID` standing for the install's own. */
   function helper(lines: string[]) {
@@ -242,6 +359,8 @@ describe("the Windows helper", () => {
       // Its helper still waits for the app that was opened again meanwhile.
       [[`started ${process.pid}`], "quit:app_in_use"],
     ] as const) {
+      // Another update: the same one keeps count of its tries, also when it is unpacked again.
+      rmSync(recordPath(), { force: true });
       await prepared();
       const { requests, startWindowsSwap } = helper([...lines]);
       start("win32", { startWindowsSwap }).installAtQuit("stable");
@@ -284,7 +403,30 @@ describe("the Windows helper", () => {
     let now = 1_000_000;
     const { requests, startWindowsSwap } = helper([]);
     expect(await start("win32", { startWindowsSwap, now: () => (now += 5_000) }).installAtLaunch("stable")).toBe(false);
-    expect(readRecord().calledOff).toBe(requests[0]!.id);
+    // Settled, which is what the helper looks for. No later load and save loses it.
+    const settled = [{ id: requests[0]!.id, outcome: "helper_not_started" }];
+    expect(readRecord().runs).toMatchObject(settled);
+    expect(start("win32").isPrepared("new")).toBe(true);
+    expect(readRecord().runs).toMatchObject(settled);
+    expect(outcomes(start("win32"))).toEqual(["launch:helper_not_started"]);
+  });
+
+  test("nothing that goes wrong with a waiting update stops the launch", async () => {
+    await prepared();
+    const app = start("win32", helper([`started ${DEAD_PID}`]));
+    expect(await installWaitingUpdate(app, () => Promise.reject(new SyntaxError("config.json")), () => true)).toBe(false);
+    expect(await installWaitingUpdate(app, async () => "stable", () => { throw new Error("no quit"); })).toBe(false);
+    expect(await installWaitingUpdate(start("win32"), async () => "stable", () => true)).toBe(false);
+  });
+
+  test("clearing up takes only what the helper moved, from the update folder", async () => {
+    const theirs = join(work, "previous-photos");
+    const kept = join(work, "self-extraction", "previous-photos");
+    const moved = join(work, "self-extraction", "previous-6g8-my2iug0y");
+    const outside = join(work, "previous-6g8-my2iug0y");
+    for (const path of [theirs, kept, moved, outside]) mkdirSync(path);
+    await removeOrphanedCopies(findDesktopInstall(join(work, "app", "bin", "bun"), "win32"));
+    expect([theirs, kept, moved, outside].map((path) => existsSync(path))).toEqual([true, true, false, true]);
   });
 
   test("Restart keeps the app open when it cannot be installed, with the step in the error", async () => {
@@ -324,6 +466,37 @@ describe("the swap", () => {
   });
 });
 
+describe("what the header shows after a Restart that came back on the old version", () => {
+  test("that it failed and why, once, and the update again at the retry", async () => {
+    await start("linux").prepare(archive, NEW);
+    const restarted = start("linux", { exchange: () => { throw systemError("EACCES"); } });
+    await restarted.beginRestart("stable", async () => {});
+    restarted.installAtQuit("stable");
+
+    const installer = start("linux");
+    outcomes(installer);
+    const found = { version: NEW.version, hash: NEW.hash, updateAvailable: true, updateReady: false, error: "" };
+    const electrobun = {
+      checkForUpdate: async () => found,
+      downloadUpdate: async () => { throw new Error("It is unpacked already."); },
+      updateInfo: () => found,
+      clearStatusHistory: () => {},
+      getStatusHistory: () => [],
+      onStatusChange: () => {},
+      setUpdateSource: () => {},
+      localInfo: { channel: async () => "stable", baseUrl: async () => "https://example.com" },
+    } as unknown as ElectrobunUpdaterApi;
+    const updater = createElectrobunDesktopUpdater(electrobun, { installer, runningVersion: "1.0.0" });
+    const seen: string[] = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await updater.download({}, (progress) => {
+        if (progress.phase === "error" || progress.phase === "ready") seen.push(progress.failure ? updateFailureReason(progress.failure) : progress.phase);
+      });
+    }
+    expect(seen).toEqual(["no permission to replace the app", "ready"]);
+  });
+});
+
 describe("what the next launch reports", () => {
   function reporter(appVersion: string, state: UpdateReportState = { sent: {} }) {
     const sent: string[] = [];
@@ -347,8 +520,13 @@ describe("what the next launch reports", () => {
     uninstall();
   });
 
-  test("not_restarted only when no install was tried, and nothing once the new version runs", () => {
+  test("not_restarted only when the app was cut off, and nothing once the new version runs", () => {
     const old = reporter("1.0.0");
+    noteUpdateStaged("1.1.0", "stable");
+    // A quit that left it waiting: its tries were spent, or the app was only being opened again.
+    forgetStagedUpdate();
+    reviewLastUpdateAttempt([]);
+    expect(old.sent).toEqual([]);
     noteUpdateStaged("1.1.0", "stable");
     reviewLastUpdateAttempt([]);
     reviewLastUpdateAttempt([]);

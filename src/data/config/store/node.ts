@@ -6,6 +6,7 @@ import { expandUserHome, getGloomberbDirs } from "../home";
 import type { AppConfig, UpdateChannel } from "../../../types/config";
 import { createDefaultConfig } from "../../../types/config";
 import { debugLog } from "../../../utils/debug-log";
+import { isRecord } from "../../../utils/guards";
 import { findAbsorbedCheckout, isDirectoryOrLink, isPluginDirectory } from "../../../plugins/loader";
 import { EXTRACTED_PLUGINS } from "../../../plugins/extracted-plugins";
 import { makePrivateDir, writePrivateFile } from "../../../utils/private-files";
@@ -131,9 +132,13 @@ async function writeConfigFile(configPath: string, contents: string): Promise<vo
 export async function readSavedUpdateChannel(): Promise<UpdateChannel> {
   const dataDir = await getDataDir();
   if (!dataDir) return "stable";
-  const config = await readFile(configFileFor(dataDir), "utf-8")
-    .then((text) => JSON.parse(text) as { updates?: unknown }, logFailure("data.config.store.node", "Reading the saved update channel failed", {} as { updates?: unknown }));
-  return sanitizeUpdatesConfig(config.updates)?.channel ?? "stable";
+  try {
+    const config: unknown = JSON.parse(await readFile(configFileFor(dataDir), "utf-8"));
+    return (isRecord(config) ? sanitizeUpdatesConfig(config.updates)?.channel : undefined) ?? "stable";
+  } catch (error) {
+    logFailure("data.config.store.node", "Reading the saved update channel failed")(error);
+    return "stable";
+  }
 }
 
 /**

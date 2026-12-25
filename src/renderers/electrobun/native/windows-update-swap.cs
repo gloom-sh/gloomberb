@@ -3,6 +3,8 @@
 // (bun/desktop/update-install.ts starts it, from a scheduled task). Windows has
 // no way to swap two folders in one step, so this moves both, and until the
 // second move is done a RunOnce entry puts the old app back at the next sign-in.
+// The setup and the uninstaller wait for this program, and it does nothing while
+// one of them is at work (windows-installer.iss, uninstall-url.ps1).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,6 +12,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -41,12 +44,23 @@ public static class GloomUpdateSwap
 
     static string id, log, record;
 
-    // The app stopped waiting, or an uninstall or a setup took the update back.
+    // A setup or an uninstall, which replace the app's files themselves.
+    static bool SetupRuns()
+    {
+        Mutex setup;
+        if (!Mutex.TryOpenExisting("GloomSetup", out setup)) return false;
+        setup.Dispose();
+        return true;
+    }
+
+    // The app stopped waiting and wrote down an outcome, or a setup or an
+    // uninstall took the update back.
     static bool CalledOff()
     {
+        if (SetupRuns()) return true;
         try {
-            string text = File.ReadAllText(record);
-            return !text.Contains("\"id\":\"" + id + "\"") || text.Contains("\"calledOff\":\"" + id + "\"");
+            Match run = Regex.Match(File.ReadAllText(record), "\"id\":\"" + Regex.Escape(id) + "\"[^}]*}");
+            return !run.Success || run.Value.Contains("\"outcome\"");
         } catch (FileNotFoundException) { return true; }
           catch (DirectoryNotFoundException) { return true; }
           catch (IOException) { return false; }
@@ -84,7 +98,8 @@ public static class GloomUpdateSwap
     }
 
     // The programs that run from the app's folder, without those of `except`:
-    // the launcher that started it, and everything started from there.
+    // the launcher that started it, and everything started from there. Null once
+    // `except` has ended, when nothing tells which of those left are its own.
     static List<string> RunningFrom(string app, uint except)
     {
         var all = Processes();
@@ -92,6 +107,7 @@ public static class GloomUpdateSwap
         Func<string, bool> isInside = path => path.StartsWith(inside, StringComparison.OrdinalIgnoreCase);
         var own = new HashSet<uint>();
         if (except != 0) {
+            if (!all.Any(process => process.Key == except)) return null;
             own.Add(except);
             foreach (var process in all)
                 if (process.Key == except && all.Any(parent => parent.Key == process.Value.Key && isInside(parent.Value.Value))) own.Add(process.Value.Key);
@@ -114,12 +130,14 @@ public static class GloomUpdateSwap
     }
 
     // A virus scanner or the indexer holds a new folder for a moment, so a move
-    // that is refused is tried again.
-    static Exception Move(string from, string to, int milliseconds)
+    // that is refused is tried again, until `stop` says there is no use.
+    static Exception Move(string from, string to, int milliseconds, Func<bool> stop = null)
     {
         Exception failure = null;
-        bool moved = WaitUntil(milliseconds, () => {
-            try { Directory.Move(from, to); return true; }
+        bool moved = false;
+        WaitUntil(milliseconds, () => {
+            if (stop != null && stop()) { failure = failure ?? new OperationCanceledException(); return true; }
+            try { Directory.Move(from, to); moved = true; return true; }
             catch (IOException error) { failure = error; }
             catch (UnauthorizedAccessException error) { failure = error; }
             return false;
@@ -140,7 +158,9 @@ public static class GloomUpdateSwap
         if (CalledOff()) return;
         if (!Directory.Exists(folder)) { Write("failed staged_missing"); return; }
         // A second copy or a terminal session: their version's files stay where they are.
-        if (!restart && RunningFrom(app, pid).Count > 0) { Write("failed app_in_use"); return; }
+        // Once the app has ended its launcher may still be ending, which the wait below sees through.
+        List<string> others = RunningFrom(app, pid);
+        if (!restart && others != null && others.Count > 0) { Write("failed app_in_use"); return; }
         Write("started " + Process.GetCurrentProcess().Id);
 
         Process old = null;
@@ -159,17 +179,18 @@ public static class GloomUpdateSwap
 
         // Nothing may still hold the new folder once the old one is out of the way.
         string moving = folder + "-old";
-        Exception held = Move(folder, moving, 20000);
+        Exception held = Move(folder, moving, 20000, CalledOff);
+        if (CalledOff()) { if (held == null) Move(moving, folder, 20000); return; }
         if (held != null) { Write("failed " + Step(held)); return; }
         held = Move(moving, folder, 20000);
         if (held != null) { Write("failed " + Step(held)); return; }
         if (CalledOff()) return;
 
         string aside = Path.Combine(Path.GetDirectoryName(folder), "previous-" + id);
-        SetRecovery(true);
+        SetRecovery(Path.GetFileName(aside));
         try {
-            held = Move(app, aside, 30000);
-            if (held != null) { Write("failed " + Step(held)); return; }
+            held = Move(app, aside, 30000, CalledOff);
+            if (held != null) { if (!CalledOff()) Write("failed " + Step(held)); return; }
             Write("moving");
             held = Move(folder, app, 10000);
             if (held != null) {
@@ -180,29 +201,33 @@ public static class GloomUpdateSwap
             }
             Write("installed");
         } finally {
-            if (Directory.Exists(app)) SetRecovery(false);
+            if (Directory.Exists(app)) SetRecovery(null);
         }
         RefreshRegistration(app);
     }
 
     // Until this is taken back, the next sign-in puts the old app in place again.
-    static void SetRecovery(bool wanted)
+    // It names the folder this install moves it to, the one copy sure to be whole:
+    // what is left of an earlier one may be half deleted.
+    static void SetRecovery(string aside)
     {
         using (var key = Registry.CurrentUser.CreateSubKey(RunOnceKey)) {
-            if (wanted) key.SetValue(RunOnceName, "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" --recover");
+            if (aside != null) key.SetValue(RunOnceName, "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" --recover " + aside);
             else key.DeleteValue(RunOnceName, false);
             key.Flush();
         }
     }
 
     // This program sits in the update folder, beside the app's.
-    static void Recover()
+    static int Recover(string aside)
     {
         string updates = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-        string app = Path.Combine(Path.GetDirectoryName(updates), "app");
-        if (Directory.Exists(app)) return;
-        var asides = new DirectoryInfo(updates).GetDirectories("previous-*").OrderByDescending(aside => aside.LastWriteTimeUtc).ToList();
-        if (asides.Count > 0) Move(asides[0].FullName, app, 60000);
+        string app = Path.Combine(Path.GetDirectoryName(updates), "app"), whole = Path.Combine(updates, aside);
+        if (Directory.Exists(app)) return 0;
+        if (!Regex.IsMatch(aside, "^previous-[0-9a-z]+-[0-9a-z]+$")) return 2;
+        foreach (string file in new[] { @"bin\launcher.exe", @"bin\bun.exe", @"Resources\version.json", @"Resources\main.js" })
+            if (!File.Exists(Path.Combine(whole, file))) return 1;
+        return Move(whole, app, 60000) == null ? 0 : 1;
     }
 
     // Apps & features shows the version Electrobun's manager records there.
@@ -215,7 +240,7 @@ public static class GloomUpdateSwap
             }
         } catch (System.ComponentModel.Win32Exception) { /* Recorded below instead. */ }
         // It refuses once the Desktop folder moved, as OneDrive's backup does.
-        string version = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(app, "Resources", "version.json")), "\"version\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+        string version = Regex.Match(File.ReadAllText(Path.Combine(app, "Resources", "version.json")), "\"version\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
         using (var entry = Registry.CurrentUser.OpenSubKey(UninstallKey, true))
             if (entry != null && version != "") entry.SetValue("DisplayVersion", version);
     }
@@ -233,7 +258,7 @@ public static class GloomUpdateSwap
 
     public static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--recover") { Recover(); return 0; }
+        if (args.Length == 2 && args[0] == "--recover") return Recover(args[1]);
         if (args.Length < 1 || args[0] != "--install") return 2;
         var options = new Dictionary<string, string>();
         for (int index = 1; index + 1 < args.Length; index += 2) options[args[index]] = args[index + 1];
@@ -249,7 +274,7 @@ public static class GloomUpdateSwap
         Directory.SetCurrentDirectory(Path.GetPathRoot(app));
         try {
             // One at a time: a second one finds the app busy.
-            using (var mutex = new Mutex(false, @"Local\GloomUpdateSwap")) {
+            using (var mutex = new Mutex(false, "GloomUpdateSwap")) {
                 bool mine;
                 try { mine = mutex.WaitOne(1000); } catch (AbandonedMutexException) { mine = true; }
                 if (!mine) { Write("failed app_in_use"); return 1; }
@@ -261,7 +286,7 @@ public static class GloomUpdateSwap
             Write("failed " + (error is UnauthorizedAccessException ? "permission_denied" : "unknown"));
         } finally {
             // The app asked to come back, on whichever version is in place now.
-            try { if (trigger != "quit" && HasExited(pid)) Open(app, home); }
+            try { if (trigger != "quit" && HasExited(pid) && !SetupRuns()) Open(app, home); }
             catch (System.ComponentModel.Win32Exception) { Write("could not open the app"); }
             try {
                 Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), "/delete /tn GloomUpdate-" + id + " /f") { UseShellExecute = false, CreateNoWindow = true });

@@ -220,7 +220,7 @@ export function noteUpdateStaged(to: string, channel: UpdateChannel): void {
   saveState(current, state);
 }
 
-/** The waiting update was taken back (a channel switch); closing without it is no longer news. */
+/** The waiting update was taken back (a channel switch), or the app closed with its say on it: the old version at the next launch is no news. */
 export function forgetStagedUpdate(): void {
   const current = host;
   if (!current) return;
@@ -238,8 +238,8 @@ export function forgetStagedUpdate(): void {
  *   After a quit it opens whenever the user does.
  * - Still the old version after installs: none took. Each is named, by what
  *   started it and where it stopped.
- * - Still the old version with a download waiting and no install tried: the app
- *   went away without a quit that could.
+ * - Still the old version with a download waiting and no quit since: the app was
+ *   cut off. A quit that left the update waiting, its tries spent, is no news.
  */
 export function reviewLastUpdateAttempt(installs: InstallAttempt[]): void {
   const current = host;

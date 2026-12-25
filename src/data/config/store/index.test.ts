@@ -5,6 +5,7 @@ import { tmpdir } from "os";
 import { claimReleaseNotes, exportConfig, importConfig, initDataDir, loadConfig, sanitizeLayout, saveConfig } from "./index";
 import { fitResearchGrid } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
+import { readSavedUpdateChannel } from "./node";
 import { normalizeLoadedConfig } from "./normalize";
 import {
   CURRENT_CONFIG_VERSION,
@@ -108,6 +109,21 @@ test("a failed save rejects its caller, leaves no temp file and does not block t
   await saveConfig({ ...loaded, theme: "kept" });
   expect((await loadConfig(dataDir)).theme).toBe("kept");
   expect(await readdir(dataDir)).toEqual(["config.json"]);
+});
+
+test("the update channel read before the app opens falls back to stable on a config that does not read", async () => {
+  const home = await createTempConfigDir();
+  const dataDir = await createTempConfigDir();
+  process.env.GLOOMBERB_HOME = home;
+  await writeConfigJson(home, { dataDir });
+  for (const [saved, channel] of [
+    ["{\"layout\": ", "stable"],
+    ["null", "stable"],
+    ["{\"updates\":{\"channel\":\"nightly\"}}", "nightly"],
+  ] as const) {
+    await writeFile(join(dataDir, "config.json"), saved, "utf-8");
+    expect(await readSavedUpdateChannel()).toBe(channel);
+  }
 });
 
 test("a config kept in memory (:memory:) is never written to disk", async () => {

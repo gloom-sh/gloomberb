@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "fs";
-import { copyFile, open, readdir, rm, stat } from "fs/promises";
+import { chmod, copyFile, open, readdir, rm, stat } from "fs/promises";
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
 import type { UpdateChannel } from "../../../../types/config";
@@ -10,7 +10,7 @@ import { isRecord } from "../../../../utils/guards";
 import { logFailure } from "../../../../utils/log-failure";
 import { measurePerfAsync } from "../../../../utils/perf-marks";
 import { compareSemver } from "../../../../utils/semver";
-import { appInUseElsewhere, exchangeFolders, removeWindowsSwapTask, replaceFolder, startWindowsSwap, windowsTool, type WindowsSwapRequest } from "./update-swap";
+import { appInUseElsewhere, assertReplaceable, exchangeFolders, removeWindowsSwapTask, replaceFolder, startWindowsSwap, windowsTool, type WindowsSwapRequest } from "./update-swap";
 
 /**
  * Installs a downloaded desktop update. The download is unpacked in the app's
@@ -19,7 +19,9 @@ import { appInUseElsewhere, exchangeFolders, removeWindowsSwapTask, replaceFolde
  *
  * - macOS and Linux swap the two in one step as the last thing a quit does
  *   (under a millisecond), which leaves the old app or the new one and never
- *   neither, whatever stops the machine.
+ *   neither, whatever stops the machine. An app this user may not write, such
+ *   as one an administrator installed, can change places only within its own
+ *   folder, so its update is unpacked there.
  * - Windows cannot move a folder a program runs from, nor swap two. A small
  *   program (native/windows-update-swap.cs) waits for the app to exit and moves
  *   both, and puts the old one back when the second move fails or the machine
@@ -45,9 +47,8 @@ const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
 const RECORD_FILE = "gloom-update.json";
 const LOG_FILE = "gloom-update.log";
 const WINDOWS_HELPER = "gloom-swap.exe";
-/** What an unpacked update is named, and what the Windows helper moves the old app to: neither ends in `.app`, which macOS would take for an app to open. */
+/** What an unpacked update is named: nothing that ends in `.app`, which macOS would take for an app to open. */
 const STAGED_PREFIX = "update-";
-const WINDOWS_ASIDE_PREFIX = "previous-";
 
 /** What a bundle's version.json says it is. */
 interface BundleIdentity {
@@ -72,7 +73,7 @@ interface InstallRun {
   trigger: InstallTrigger;
   from: string;
   at: number;
-  /** Missing on Windows, where the helper's log has it, and after an interruption. */
+  /** Missing on Windows until the helper's log is read, and after an interruption. A helper that starts and finds one leaves the app alone. */
   outcome?: "installed" | InstallStep;
 }
 
@@ -89,8 +90,6 @@ export interface StagedUpdate {
   tries: { quit: number; launch: number };
   /** The installs no launch has read the outcome of yet, oldest first. */
   runs: InstallRun[];
-  /** The install the app stopped waiting for: a helper that starts late leaves it. */
-  calledOff?: string;
 }
 
 /** A step of getting an update ready that failed for a reason known where it was thrown. */
@@ -142,7 +141,7 @@ export function findDesktopInstall(
   return { ...identity, platform, app, updates: join(root, "self-extraction") };
 }
 
-/** Hidden beside a Mac app on another disk than the update folder: what takes the app's place has to come from its own disk. */
+/** What an update is unpacked as beside the app, hidden, when it cannot change places with the app from the update folder. */
 function besidePrefix(app: string): string {
   return `.${basename(app)}.${STAGED_PREFIX}`;
 }
@@ -238,6 +237,10 @@ export interface InstallHost {
   /** Rejects when the app in `folder` could not run in the installed one's place. */
   checkApp(folder: string, install: DesktopInstall): Promise<void>;
   sameDisk(left: string, right: string): boolean;
+  /** Throws, with the system error, when this user cannot replace the app at all. */
+  assertReplaceable(app: string): void;
+  /** Whether this user may write the app's bundle, and whether it is theirs. */
+  bundleAccess(app: string): { writable: boolean; own: boolean };
   exchange(left: string, right: string): void;
   replace(app: string, folder: string): void;
   inUseElsewhere(app: string): boolean;
@@ -287,11 +290,24 @@ async function checkUnpackedApp(folder: string, install: DesktopInstall): Promis
   if (signed.code !== 0) throw new UpdateInstallError("The downloaded app's signature does not match.", "corrupt");
 }
 
+function bundleAccess(app: string): { writable: boolean; own: boolean } {
+  const own = statSync(app).uid === process.getuid?.();
+  try {
+    accessSync(app, constants.W_OK);
+    return { writable: true, own };
+  } catch {
+    // Intentional ignore: not writable, the answer asked for.
+    return { writable: false, own };
+  }
+}
+
 const systemHost: InstallHost = {
   now: () => Date.now(),
   unpack: unpackArchive,
   checkApp: checkUnpackedApp,
   sameDisk: (left, right) => statSync(left).dev === statSync(right).dev,
+  assertReplaceable,
+  bundleAccess,
   exchange: exchangeFolders,
   replace: replaceFolder,
   inUseElsewhere: appInUseElsewhere,
@@ -313,6 +329,23 @@ async function flushFolder(folder: string, platform: string): Promise<void> {
     } finally {
       await file.close();
     }
+  }
+}
+
+/** Makes the folders under `path` writable, which emptying them takes. Throws where they are another user's. */
+async function openFolders(path: string): Promise<void> {
+  await chmod(path, 0o700);
+  for (const entry of await readdir(path, { withFileTypes: true })) if (entry.isDirectory()) await openFolders(join(path, entry.name));
+}
+
+/** Removes a copy of the app, also one whose folders its owner may not write. */
+async function removeCopy(path: string): Promise<void> {
+  try {
+    await rm(path, { recursive: true, force: true });
+  } catch (error) {
+    if (classifyUpdateError(error) !== "permission_denied") throw error;
+    await openFolders(path);
+    await rm(path, { recursive: true, force: true });
   }
 }
 
@@ -342,8 +375,10 @@ export interface UpdateInstaller {
   mayInstallAtLaunch(): boolean;
   /** Windows, before any window opens: true when the update is being installed, and the process has to exit for it. */
   installAtLaunch(channel: UpdateChannel): Promise<boolean>;
-  /** How the installs since the last call went, oldest first. After one that took, removes what it left. */
+  /** How the installs since the last call went, oldest first. After one that took, removes what it left. Never throws. */
   takeInstalls(): InstallAttempt[];
+  /** Once after `takeInstalls`: the step the user's last Restart stopped at, when the old version came back from it. */
+  takeFailedRestart(): InstallStep | null;
 }
 
 export function createUpdateInstaller(install: DesktopInstall | null, host: InstallHost = systemHost): UpdateInstaller {
@@ -353,6 +388,7 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
   let restarting = false;
   /** An install began, or the helper has it: nothing starts another. */
   let handedOver = false;
+  let failedRestart: InstallStep | null = null;
 
   const load = (): StagedUpdate | null => install ? readStaged(recordPath) : null;
 
@@ -363,11 +399,49 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
     renameSync(partial, recordPath);
   }
 
+  /** `save` where the install goes on without it: on a full disk it still can, and only its outcome is not told. */
+  function note(staged: StagedUpdate): void {
+    try {
+      save(staged);
+    } catch (error) {
+      logFailure("desktop-update", "Could not write down how an install went")(error);
+    }
+  }
+
   function forget(staged: StagedUpdate): void {
     rmSync(recordPath, { force: true });
     for (const path of [staged.folder, logPath]) {
-      rm(path, { recursive: true, force: true }).catch(logFailure("desktop-update", "Could not remove what an update left"));
+      removeCopy(path).catch(logFailure("desktop-update", "Could not remove what an update left"));
     }
+  }
+
+  /**
+   * What the path of an unpacked update starts with. Throws when the app cannot
+   * be replaced. Moving a folder to another one takes write permission on that
+   * folder itself, and its own disk; beside the app neither matters. The Windows
+   * helper only takes one from the update folder.
+   */
+  function stagingPrefix(): string {
+    const { app, updates, platform } = install!;
+    host.assertReplaceable(app);
+    const beside = platform !== "win32" && !(host.sameDisk(dirname(app), updates) && host.bundleAccess(app).writable);
+    return beside ? join(dirname(app), besidePrefix(app)) : join(updates, STAGED_PREFIX);
+  }
+
+  /**
+   * An app that is another user's stays behind as a copy only an administrator
+   * can delete. The version that takes its place is this user's, so there is
+   * one at most, unless someone puts theirs back each time: then the app keeps
+   * its version instead of leaving another.
+   */
+  async function assertLeavesNoSecondCopy(): Promise<void> {
+    const { app, platform } = install!;
+    const { writable, own } = platform === "win32" ? { writable: true, own: true } : host.bundleAccess(app);
+    if (writable || own) return;
+    await removeOrphanedCopies(install);
+    const waiting = load()?.folder;
+    const left = (await readdir(dirname(app))).some((entry) => entry.startsWith(besidePrefix(app)) && join(dirname(app), entry) !== waiting);
+    if (left) throw new UpdateInstallError("The app is another user's, and so is a copy an earlier update left beside it.", "permission_denied");
   }
 
   const readLog = (): string => existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
@@ -407,11 +481,12 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
     return { ...staged, runs: staged.runs.map((run) => (run.id === id ? { ...run, outcome } : run)) };
   }
 
-  /** Starts the Windows helper on `staged`; the install's id, or null when Windows would not start it. */
+  /** Starts the Windows helper on `staged`; the install's id, or null when it could not be started. */
   function startHelper(waiting: StagedUpdate, trigger: InstallTrigger): string | null {
     const { staged, id } = withRun(waiting, trigger);
-    save(staged);
     try {
+      // The helper looks itself up in here.
+      save(staged);
       host.startWindowsSwap({
         helper: join(install!.updates, WINDOWS_HELPER),
         id,
@@ -426,7 +501,7 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
       return id;
     } catch (error) {
       logFailure("desktop-update", "Could not start the update helper")(error);
-      save(withOutcome(staged, id, "helper_not_started"));
+      note(withOutcome(staged, id, "helper_not_started"));
       return null;
     }
   }
@@ -442,7 +517,15 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
       await Bun.sleep(50);
     }
     const staged = load();
-    if (staged) save({ ...staged, calledOff: id });
+    try {
+      if (staged) save(withOutcome(staged, id, "helper_not_started"));
+    } catch (error) {
+      // Without a record it stays away as well.
+      rmSync(recordPath, { force: true });
+      throw error;
+    } finally {
+      host.removeWindowsSwapTask(id);
+    }
     return "helper_not_started";
   }
 
@@ -461,18 +544,22 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
     isPrepared(hash) {
       const staged = hash ? load() : null;
       if (!install || !staged || staged.hash !== hash || staged.app !== install.app || !holdsUpdate(install.platform, staged)) return false;
-      if (staged.pid !== process.pid) save({ ...staged, pid: process.pid });
+      try {
+        // Unpacked where it can no longer change places with the app: it is unpacked again, or refused with the reason.
+        if (!staged.folder.startsWith(stagingPrefix())) return false;
+      } catch (error) {
+        logFailure("desktop-update", "The app cannot be replaced any more")(error);
+        return false;
+      }
+      if (staged.pid !== process.pid) note({ ...staged, pid: process.pid });
       return true;
     },
 
     async prepare(archive, update) {
       if (!install) throw new UpdateInstallError("This build cannot update itself.", "no_build");
-      const parent = dirname(install.app);
-      const name = `${host.now().toString(36)}-${process.pid.toString(36)}`;
-      const folder = host.sameDisk(parent, install.updates) ? join(install.updates, `${STAGED_PREFIX}${name}`) : join(parent, `${besidePrefix(install.app)}${name}`);
+      const folder = `${stagingPrefix()}${host.now().toString(36)}-${process.pid.toString(36)}`;
+      await assertLeavesNoSecondCopy();
       try {
-        // The app's own place has to take the new folder, which a disk image or another user's folder does not.
-        accessSync(parent, constants.W_OK);
         const { bavail, bsize } = statfsSync(dirname(folder));
         // Unpacking to a full disk would take the space other programs still save to.
         if (bavail * bsize < (await stat(archive)).size) throw new UpdateInstallError("There is not enough disk space for the update.", "disk_full");
@@ -488,12 +575,14 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
         // The helper runs from beside the app, whose folder it moves.
         if (install.platform === "win32") await placeHelper(install);
       } catch (error) {
-        await rm(folder, { recursive: true, force: true }).catch(logFailure("desktop-update", "Could not remove a partly unpacked update"));
+        await removeCopy(folder).catch(logFailure("desktop-update", "Could not remove a partly unpacked update"));
         throw error;
       }
       const previous = load();
-      save({ ...update, app: install.app, folder, pid: process.pid, tries: { quit: 0, launch: 0 }, runs: [] });
-      if (previous && previous.folder !== folder) await rm(previous.folder, { recursive: true, force: true }).catch(logFailure("desktop-update", "Could not remove an earlier unpacked update"));
+      // The same update unpacked once more has the tries it has left.
+      const tries = previous?.hash === update.hash && previous.app === install.app ? previous.tries : { quit: 0, launch: 0 };
+      save({ ...update, app: install.app, folder, pid: process.pid, tries, runs: [] });
+      if (previous && previous.folder !== folder) await removeCopy(previous.folder).catch(logFailure("desktop-update", "Could not remove an earlier unpacked update"));
     },
 
     discard() {
@@ -505,6 +594,8 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
       const staged = install ? installable(channel, "restart") : null;
       if (!install || !staged) throw new UpdateInstallError("The downloaded update is no longer available.", "staged_missing");
       if (install.platform !== "win32") {
+        // Asked once more while the app is still open to say so: it may have been unpacked days ago.
+        if (!staged.folder.startsWith(stagingPrefix())) throw new UpdateInstallError("The app can no longer be replaced from where the update is.", "permission_denied");
         await openAgain(install.app);
         restarting = true;
         return;
@@ -528,11 +619,11 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
       const { staged, id } = withRun(waiting, trigger);
       // A terminal session that runs from the app's folder still has files of its version to load.
       if (trigger === "quit" && host.inUseElsewhere(install.app)) {
-        save({ ...withOutcome(staged, id, "app_in_use"), tries: waiting.tries });
+        note({ ...withOutcome(staged, id, "app_in_use"), tries: waiting.tries });
         return;
       }
       // Saved first: found again without an outcome, the install was cut off.
-      save(staged);
+      note(staged);
       try {
         try {
           host.exchange(install.app, staged.folder);
@@ -541,12 +632,12 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
           if (trigger !== "restart" || installStep(error) !== "no_exchange") throw error;
           host.replace(install.app, staged.folder);
         }
-        save(withOutcome(staged, id, "installed"));
+        note(withOutcome(staged, id, "installed"));
       } catch (error) {
         const step = installStep(error);
         // The same disk answers the same next time.
         const tries = step === "no_exchange" ? { ...staged.tries, quit: MAX_QUIT_TRIES } : staged.tries;
-        save({ ...withOutcome(staged, id, step), tries });
+        note({ ...withOutcome(staged, id, step), tries });
       }
     },
 
@@ -566,22 +657,56 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
     },
 
     takeInstalls() {
-      const found = load();
-      if (!install || !found?.runs.length) return [];
-      const staged = settled(found);
-      const installs = staged.runs.map(({ trigger, from, at, outcome = "interrupted" }): InstallAttempt => ({
-        trigger, from, at, outcome, to: staged.version, channel: staged.channel,
-      }));
-      if (staged.hash === install.hash) {
-        // This is the new version, and the folder it was unpacked in holds the old one.
-        forget(staged);
-        removeOldArchives(install.updates, staged.hash).catch(logFailure("desktop-update", "Could not remove old update archives"));
+      try {
+        const found = load();
+        if (!install || !found) return [];
+        const updated = found.hash === install.hash;
+        if (!updated && !found.runs.length) return [];
+        const staged = settled(found);
+        const installs = staged.runs.map(({ trigger, from, at, outcome = "interrupted" }): InstallAttempt => ({
+          trigger, from, at, to: staged.version, channel: staged.channel,
+          outcome: outcome === "installed" && !updated ? (staged.app === install.app ? "unknown" : "other_copy") : outcome,
+        }));
+        if (updated) {
+          // This is the new version, and the folder it was unpacked in holds the old one.
+          forget(staged);
+          removeOldArchives(install.updates, staged.hash).catch(logFailure("desktop-update", "Could not remove old update archives"));
+          return installs;
+        }
+        // Told only once it is written down that they were, or a full disk would repeat them at every start.
+        save({ ...staged, runs: [] });
+        const restart = installs.findLast(({ trigger }) => trigger === "restart")?.outcome;
+        failedRestart = restart && restart !== "installed" ? restart : null;
         return installs;
+      } catch (error) {
+        logFailure("desktop-update", "Could not read how the last installs went")(error);
+        return [];
       }
-      save({ ...staged, runs: [] });
-      return installs.map((last) => (last.outcome === "installed" ? { ...last, outcome: staged.app === install.app ? "unknown" : "other_copy" } : last));
+    },
+
+    takeFailedRestart() {
+      const step = failedRestart;
+      failedRestart = null;
+      return step;
     },
   };
+}
+
+/**
+ * Windows, before any window: installs an update that is still waiting. True
+ * when this process quits for it. Whatever goes wrong here, the app opens.
+ */
+export async function installWaitingUpdate(
+  installer: UpdateInstaller,
+  savedChannel: () => Promise<UpdateChannel>,
+  quit: () => boolean,
+): Promise<boolean> {
+  try {
+    return installer.mayInstallAtLaunch() && await installer.installAtLaunch(await savedChannel()) && quit();
+  } catch (error) {
+    logFailure("desktop-update", "Could not install the waiting update")(error);
+    return false;
+  }
 }
 
 /** Puts the helper outside the app's folder, which it moves. One that still runs there from an earlier install does as well. */
@@ -627,11 +752,12 @@ export async function removeOrphanedCopies(install: DesktopInstall | null = find
     for (const entry of existsSync(folder) ? await readdir(folder) : []) {
       const path = join(folder, entry);
       if (path === waiting) continue;
-      if (!(install.platform === "win32" && entry.startsWith(WINDOWS_ASIDE_PREFIX))) {
-        const owner = entry.startsWith(prefix) ? /^[0-9a-z]+-([0-9a-z]+)(?:-old)?$/.exec(entry.slice(prefix.length))?.[1] : undefined;
-        if (!owner || isRunning(Number.parseInt(owner, 36)) && now - (await stat(path)).ctimeMs < ORPHAN_AGE_MS) continue;
-      }
-      await rm(path, { recursive: true, force: true }).catch(logFailure("desktop-update", "Could not remove an old copy of the app"));
+      // The helper names what it moved after the install, which has ended: the app runs.
+      const aside = install.platform === "win32" && folder === install.updates && /^previous-[0-9a-z]+-[0-9a-z]+$/.test(entry);
+      const owner = entry.startsWith(prefix) ? /^[0-9a-z]+-([0-9a-z]+)(?:-old)?$/.exec(entry.slice(prefix.length))?.[1] : undefined;
+      if (!aside && (!owner || isRunning(Number.parseInt(owner, 36)) && now - (await stat(path)).ctimeMs < ORPHAN_AGE_MS)) continue;
+      // Another user's stays, and is tried again at the next start.
+      await removeCopy(path).catch(logFailure("desktop-update", "Could not remove an old copy of the app"));
     }
   }
 }

@@ -6,6 +6,8 @@ name: Desktop shell check
 #   Linux), then this build to newer ones, at the user's Restart and as the app
 #   closes, one of them cut off partway, from a copy of the release served on
 #   the runner (never the live update channel);
+# - runs the program that installs an update on Windows by itself, also for a
+#   user who is no administrator;
 # - measures the startup and memory of both with scripts/desktop-measure;
 # - on macOS and Linux, drags the window of both far past its minimum size
 #   (Windows does in the Windows desktop check).
@@ -216,6 +218,35 @@ jobs:
             sizes.md
             artifacts/*.json
 
+  # The program that installs an update on Windows, by itself on a stand-in for
+  # the app: what no install of the real one can be timed to do.
+  windows-update-helper:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: "false"
+
+      - run: bun scripts/desktop-measure/windows-update-helper.ts --out windows-update-helper
+
+      # For one run: the same cases against the helper as it was, most of which should fail.
+      - if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin 45b2d0e6847a5070e4b07cbda6ee9c957918267d
+          git show FETCH_HEAD:src/renderers/electrobun/native/windows-update-swap.cs > earlier.cs
+          bun scripts/desktop-measure/windows-update-helper.ts --source earlier.cs --out windows-update-helper/earlier
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: windows-update-helper
+          path: windows-update-helper
+
   windows:
     name: windows ${{ matrix.machine }} ${{ matrix.renderer }}
     runs-on: ${{ matrix.runner }}
@@ -312,7 +343,9 @@ jobs:
         shell: pwsh
         env:
           FOLDER: ${{ steps.head.outputs.folder }}
-        run: bun scripts/desktop-measure/update-in-place.ts --app $env:FOLDER --release artifacts --out update-in-place
+        run: |
+          $Installer = (Get-ChildItem artifacts -Filter "stable-win-*-GloomSetup.exe" | Select-Object -First 1).FullName
+          bun scripts/desktop-measure/update-in-place.ts --app $env:FOLDER --release artifacts --out update-in-place --setup $Installer
 
       - name: Sizes
         if: always()

@@ -70,7 +70,7 @@ function desktopRelaunchCommand(context: RelaunchContext, app?: string): Relaunc
     };
   }
 
-  // Another version starts as the app's shortcut does: what this process was started with is its own.
+  // As the app's shortcut does: what this process was started with is its own version's.
   if (app) return { cmd: ["/bin/sh", "-c", `${waitForExit}; cd ${shellQuote(join(app, "bin"))} && exec ./launcher`], cwd: "/", pathEnv };
 
   const args = context.args.map(shellQuote).join(" ");
@@ -171,7 +171,9 @@ async function scheduleWindowsRelaunch(context: RelaunchContext): Promise<void> 
  * Opens the app again once this process has exited. On a Mac or Linux, `app`
  * opens what is in that bundle or folder by then, and not what this process
  * runs from: the app under the name it was just given, or an update that takes
- * its place meanwhile. Resolves once this process may exit.
+ * its place meanwhile. Without it a Mac opens the bundle this process is in, and
+ * Linux runs the same command again, as a development run needs. Resolves once
+ * this process may exit.
  */
 export async function scheduleDesktopRelaunch(app?: string, context: RelaunchContext = currentProcess()): Promise<void> {
   if (context.platform === "win32") {

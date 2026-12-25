@@ -36,7 +36,7 @@ const UPDATE_FAILURE_CODES = [
   "file_in_use",
   /** The update downloaded earlier is no longer where the install expects it. */
   "staged_missing",
-  /** The app went away with a downloaded update waiting, without a quit that could install it, and was opened again on the old version. */
+  /** The app went away without a quit (it was stopped, or Windows shut down) with a downloaded update waiting, and was opened again on the old version. */
   "not_restarted",
   /** The install finished but the app did not come back by itself. */
   "relaunch_missed",
@@ -203,10 +203,22 @@ const CODE_REASONS: Partial<Record<UpdateFailureCode, string>> = {
   staged_missing: "downloaded update missing",
 };
 
+/** The steps of an install that say why it stopped; after any other the header says it could not install. */
+const STEP_REASONS: Partial<Record<InstallStep, string>> = {
+  permission_denied: CODE_REASONS.permission_denied,
+  read_only: CODE_REASONS.read_only,
+  disk_full: CODE_REASONS.disk_full,
+  cross_device: CODE_REASONS.cross_device,
+  file_in_use: CODE_REASONS.file_in_use,
+  app_in_use: CODE_REASONS.file_in_use,
+  staged_missing: CODE_REASONS.staged_missing,
+};
+
 /**
  * The reason in a few words, in English (the caller translates it), sized
  * for the header: "download interrupted", "no permission to replace the app".
  */
 export function updateFailureReason(failure: UpdateFailure): string {
-  return CODE_REASONS[failure.code] ?? PHASE_REASONS[failure.phase];
+  const step = /^(?:quit_|launch_)?not_applied_(.+)$/.exec(failure.code)?.[1];
+  return CODE_REASONS[failure.code] ?? (isInstallStep(step) ? STEP_REASONS[step] : undefined) ?? PHASE_REASONS[failure.phase];
 }

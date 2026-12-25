@@ -1,7 +1,7 @@
 import { dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
-import { readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "fs";
+import { accessSync, constants, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join, win32 } from "path";
+import { dirname, join, win32 } from "path";
 import type { InstallTrigger } from "../../../../updater/failure";
 
 /** The system calls and programs an update install needs: one folder exchanged for another, and who still runs from the old one. */
@@ -16,9 +16,28 @@ const ERRNO_NAMES: Record<string, Record<number, string>> = {
   linux: { 38: "ENOSYS", 95: "ENOTSUP" },
 };
 
-function systemError(errno: number): Error & { code: string } {
+function systemError(what: string, errno: number): Error & { code: string } {
   const code = ERRNO_NAMES[process.platform]?.[errno] ?? ERRNO_NAMES.common![errno] ?? `errno ${errno}`;
-  return Object.assign(new Error(`could not exchange the folders: ${code}`), { code });
+  return Object.assign(new Error(`${what}: ${code}`), { code });
+}
+
+/** macOS's `access` mode for "may this be moved away or deleted" (`_DELETE_OK`). */
+const DELETE_OK = 1 << 12;
+
+/**
+ * Throws, with the system error's `code`, when this user cannot put another
+ * folder in `app`'s place whatever they do: its folder takes no changes (a disk
+ * image, another user's folder), or macOS protects the app itself (locked in
+ * Finder, or a rule against deleting it).
+ */
+export function assertReplaceable(app: string): void {
+  accessSync(dirname(app), constants.W_OK);
+  if (process.platform !== "darwin") return;
+  const { symbols } = dlopen("libSystem.B.dylib", {
+    access: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+    __error: { args: [], returns: FFIType.ptr },
+  });
+  if (symbols.access(ptr(Buffer.from(`${app}\0`)), DELETE_OK) !== 0) throw systemError("the app may not be replaced", read.i32(symbols.__error() as Pointer));
 }
 
 function openExchange(): (left: Buffer, right: Buffer) => number {
@@ -51,7 +70,7 @@ export function exchangeFolders(left: string, right: string): void {
     throw Object.assign(new Error("this system cannot exchange two folders", { cause: error }), { code: "ENOSYS" });
   }
   const errno = exchange(Buffer.from(`${left}\0`), Buffer.from(`${right}\0`));
-  if (errno !== 0) throw systemError(errno);
+  if (errno !== 0) throw systemError("could not exchange the folders", errno);
 }
 
 /** Puts `folder` in `app`'s place in two moves, taking the first back when the second fails. */
@@ -127,7 +146,7 @@ export interface WindowsSwapRequest {
   folder: string;
   /** Where it writes each step, a line starting with `id`. */
   log: string;
-  /** The update's record. Without this `id` in it, or with it called off, the helper leaves the app as it is. */
+  /** The update's record. Without the install `id` in it, or with that one's outcome settled, the helper leaves the app as it is. */
   record: string;
   /** GLOOMBERB_HOME for the app it opens; a task has the user's environment, not the app's. */
   home?: string;

@@ -20,6 +20,7 @@ import { stagedUpdateFitsChannel } from "../../../../updater/channel";
 import {
   classifyUpdateError,
   httpStatusFailureCode,
+  notAppliedCode,
   type UpdateFailure,
   type UpdateFailureCode,
 } from "../../../../updater/failure";
@@ -618,6 +619,14 @@ export function createElectrobunDesktopUpdater(
         return;
       }
       target = result.release;
+
+      // The user pressed Restart, and the old version came back from it. Said once: a retry goes on below.
+      const stoppedAt = installer.takeFailedRestart();
+      if (stoppedAt) {
+        // The launch has reported it already (`reviewLastUpdateAttempt`).
+        onProgress({ phase: "error", error: "The restart did not install the update.", failure: { phase: "apply", code: notAppliedCode("restart", stoppedAt) } });
+        return;
+      }
 
       const ready = (release: ReleaseInfo) => {
         readyRelease = release;

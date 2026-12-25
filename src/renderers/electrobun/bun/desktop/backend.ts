@@ -26,7 +26,7 @@ import { createStallClocks } from "../../../../telemetry/stall-clocks";
 import { readWindowsTimeoutClock } from "../../../../telemetry/windows-time";
 import { installStallReporter, parseStallEvent, recordStall } from "../../../../telemetry/stall-reports";
 import { createNodeStallReporterHost } from "../../../../telemetry/stall-reports-node";
-import { installUpdateFailureReporter, reviewLastUpdateAttempt } from "../../../../telemetry/update-failures";
+import { forgetStagedUpdate, installUpdateFailureReporter, reviewLastUpdateAttempt } from "../../../../telemetry/update-failures";
 import { createNodeUpdateFailureHost } from "../../../../telemetry/update-failures-node";
 import type { AppConfig, UpdateChannel } from "../../../../types/config";
 import { logFailure } from "../../../../utils/log-failure";
@@ -70,7 +70,7 @@ import type { OpenWindowSpec } from "../../../desktop/window-host";
 import { desktopScreenSetupStore } from "./screen-setup-file";
 import { handleDesktopBackendRequest } from "./backend-requests";
 import { detectDesktopInstallKind, removeUpdateAsides } from "./update";
-import { updateInstaller } from "./update-install";
+import { findDesktopInstall, updateInstaller } from "./update-install";
 import { removeLegacyMacApp } from "./app-name";
 import { DesktopCapabilityBridge } from "./capability-bridge";
 import { createDeepLinkInbox } from "./deep-link-inbox";
@@ -216,10 +216,12 @@ export class DesktopBackend {
     Electrobun.events.on("before-quit", () => {
       stopInstallCommands();
       if (!this.quitting) this.windowController?.flush();
-      // On Windows a program installs it once this process is gone, which is when a restart opens the app again.
-      if (!this.config || (this.restartInProgress && process.platform === "win32")) return;
+      if (!this.config) return;
       try {
-        updateInstaller.installAtQuit(this.updateChannel());
+        // On Windows a program installs it once this process is gone, which is when a restart opens the app again.
+        if (!this.restartInProgress || process.platform !== "win32") updateInstaller.installAtQuit(this.updateChannel());
+        // The app was closed, and not cut off: the next launch tells of the installs that were tried, if any was due.
+        forgetStagedUpdate();
       } catch (error) {
         logFailure("desktop-update", "Could not install the update at quit")(error);
       }
@@ -729,7 +731,8 @@ export class DesktopBackend {
       execPath: process.execPath,
       argv: process.argv,
     });
-    scheduleDesktopRelaunch().then(
+    // An update that waits goes in as the app quits, so an installed app opens as what is in its place by then.
+    scheduleDesktopRelaunch(findDesktopInstall()?.app).then(
       // As a quit does: an app whose windows are gone ends at once on Windows.
       () => this.quit(),
       (error: unknown) => {

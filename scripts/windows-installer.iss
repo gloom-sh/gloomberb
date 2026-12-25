@@ -233,9 +233,23 @@ var
   Kept: Boolean;
 begin
   Result := '';
-  // An update that waits for the open app to quit would replace this setup's
-  // files as they are copied. The app looks for it again once it runs.
+  // An update that goes in as the app quits moves the folder this setup copies
+  // into (native/windows-update-swap.cs). With this mutex, or without its record,
+  // none begins; one at work is done in a moment. The app looks for the update
+  // again once it runs.
+  CreateMutex('GloomSetup');
   DeleteFile(ExpandConstant('{app}\..\self-extraction\gloom-update.json'));
+  Attempt := 0;
+  while CheckForMutexes('GloomUpdateSwap') and (Attempt < 360) do
+  begin
+    Sleep(250);
+    Attempt := Attempt + 1;
+  end;
+  if CheckForMutexes('GloomUpdateSwap') then
+  begin
+    Result := 'Gloom is still installing an update. Run this setup again in a minute.';
+    Exit;
+  end;
   if not RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', PreviousDir) then
     Exit;
   HasUninstaller := False;
