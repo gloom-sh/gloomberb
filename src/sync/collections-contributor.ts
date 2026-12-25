@@ -3,7 +3,7 @@ import type { AppConfig } from "../types/config";
 import type { TickerFinancials } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
-import { hydrateTickerMetadata } from "../tickers/metadata";
+import { hydrateTickerMetadata, normalizeStoredPositions } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import type { UnreadRows } from "./unread-rows";
 import { isRecord, recordOrNull } from "../utils/guards";
@@ -64,6 +64,8 @@ export function collectCoreCollectionsPayload(
   brokerAccounts: Record<string, BrokerAccount[]>,
   /** The financials whose quotes may be uploaded: without those a source that keeps its market data local supplied. */
   quoted: Map<string, TickerFinancials> = financials,
+  /** The account values in the cloud's copy. */
+  pulledAccounts?: unknown,
 ) {
   const records = [...tickers.values()]
     .map((ticker) => sanitizeTickerMetadata(ticker.metadata, quoted.get(ticker.metadata.ticker)))
@@ -84,14 +86,46 @@ export function collectCoreCollectionsPayload(
     [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     [WATCHLIST_FORMULAS]: collectWatchlistFormulas(config.watchlists),
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
-    accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts),
+    accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts, pulledAccounts),
     tickers: records,
+  };
+}
+
+const sortedBy = <T,>(list: readonly T[], key: (entry: T) => string): T[] => [...list].sort((left, right) => {
+  const [a, b] = [key(left), key(right)];
+  return a < b ? -1 : a > b ? 1 : 0;
+});
+
+/**
+ * A sent row as two copies of it are compared: as a device that pulls it reads it, without its quote, which moves with the
+ * market and goes along with the next write. The lists and portfolios a symbol is in stand in the order each device filed
+ * it, which says nothing; the order of its lots within a portfolio does.
+ */
+function comparedRow(row: Record<string, unknown>) {
+  const { quote: _quote, ...metadata } = sanitizeTickerMetadata(hydrateTickerMetadata({ ...row, positions: normalizeStoredPositions(row.positions) }));
+  return {
+    ...metadata,
+    portfolios: sortedBy(metadata.portfolios, String),
+    watchlists: sortedBy(metadata.watchlists, String),
+    positions: sortedBy(metadata.positions, ({ portfolio }) => portfolio),
   };
 }
 
 export const coreCollectionsSyncContributor: SyncContributor = {
   id: "core.collections",
   schemaVersion: 1,
+  // Each store reads its tickers back in an order of its own; a list's rows have theirs in `WATCHLIST_ORDERS`.
+  compared: (payload) => (isRecord(payload) && Array.isArray(payload.tickers)
+    ? { ...payload, tickers: sortedBy(payload.tickers.filter(isRecord).map(comparedRow), ({ ticker }) => ticker) } : payload),
+  // The lists and portfolios are the config's, where an edit of one shows, and account values come and go with who reads them.
+  edits: (payload) => {
+    if (!isRecord(payload)) return payload;
+    const {
+      watchlists: _watchlists, portfolios: _portfolios, [WATCHLIST_ORDERS]: _orders, [WATCHLIST_FORMULAS]: _formulas,
+      accountsByPortfolio: _accounts, ...edits
+    } = payload;
+    return edits;
+  },
   collect: async ({ state, isLocalMarketData, attempt, baselinePayload }) => {
     // Connections the user keeps on this device stay here, with their portfolios, account values and
     // positions; so do the quotes and bars of a source that keeps its market data local.
@@ -108,6 +142,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       await loadHoldingExchangeRates(config, tickers, state.financials),
       state.brokerAccounts,
       publicMarketData(state.financials, isLocalMarketData),
+      recordOrNull(attempt?.pulledPayload)?.accountsByPortfolio,
     );
     return kept?.size ? { ...payload, tickers: payload.tickers.map((row) => kept.get(row.ticker)?.row ?? row) } : payload;
   },

@@ -8,9 +8,11 @@ import { SyncRevisionConflictError, type SyncSnapshot, type SyncTransport } from
 export function createSharedCloud() {
   let snapshot: SyncSnapshot | null = null;
   let revision = 0;
+  const payload = (id: string) => snapshot?.contributors[id]?.payload;
   return {
     revision: () => revision,
-    config: () => snapshot?.contributors["core.config"]?.payload as AppState["config"] | undefined,
+    payload,
+    config: () => payload("core.config") as AppState["config"] | undefined,
     updateConfig: (update: (config: AppState["config"]) => AppState["config"]) => {
       const contributor = snapshot!.contributors["core.config"]!;
       snapshot = { ...snapshot!, contributors: { ...snapshot!.contributors, "core.config": {

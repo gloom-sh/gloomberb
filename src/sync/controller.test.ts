@@ -47,6 +47,7 @@ import { addWatchlistFormulas, removeWatchlistFormulas } from "../portfolio/watc
 import { setWatchlistOrder } from "../portfolio/watchlist-order";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { baselineNativeLotsFromPayload, collectionsBaselineDigest } from "./ticker-merge";
+import { configPayloadEdits } from "./plugin-config-merge";
 import type { collectWatchlistFormulas } from "./sanitize";
 import { sanitizeTickerMetadata } from "./ticker-payload";
 import { defaultWatchlistTickers } from "../tickers/starter-symbols";
@@ -1789,6 +1790,7 @@ function contributorWithoutRows(): SyncContributor {
   };
   return {
     ...coreConfigSyncContributor,
+    edits: configPayloadEdits,
     collect: async (context) => without(await coreConfigSyncContributor.collect(context)),
     apply: (payload, context) => coreConfigSyncContributor.apply!(without(payload), { ...context, snapshot: undefined }),
   };
@@ -3176,6 +3178,145 @@ describe("lists and portfolios two devices changed apart", () => {
       expect(device.ids("portfolios")).toEqual(["growth", "main"]);
       expect(device.filed("AAPL")).toEqual(["growth:10", "main:3", "mine", "tech"]);
     }
+  });
+
+  /** Two devices with the same lists, portfolios, broker holding and alert, one keeping its tickers as the browser does and one as SQLite, on an `older` build if given. */
+  async function openPair(older?: SyncContributor) {
+    const cloud = createSharedCloud();
+    const [web, terminal] = [collectionsDevice(cloud, "web"), collectionsDevice(cloud, "terminal")];
+    if (older) terminal.contributor = older;
+    for (const device of [web, terminal]) {
+      if (device === web || !older) device.moreContributors = [watchlistOrdersSyncContributor, watchlistFormulasSyncContributor];
+      device.restart();
+    }
+    web.change("watchlists", (rows) => [...rows, { id: "tech", name: "Tech", order: ["NVDA"] }]);
+    web.change("portfolios", (rows) => [
+      ...rows, { id: "growth", name: "Growth", currency: "USD" }, { id: "broker:x:U1", name: "Broker", currency: "USD", brokerId: "ibkr", lastSyncedAt: 100 },
+    ]);
+    for (const symbol of ["NVDA", "GOOGL", "AAPL"]) web.watch(symbol, "watchlist");
+    web.watch("NVDA", "tech");
+    web.buy("NVDA", "main", 1);
+    web.buy("NVDA", "growth", 2);
+    const hold = (device: typeof web, symbol: string, markPrice: number) => {
+      const ticker = device.state.tickers.get(symbol) ?? createTestTicker(symbol);
+      device.dispatch({ type: "UPDATE_TICKER", ticker: { metadata: { ...ticker.metadata,
+        portfolios: ["broker:x:U1"], positions: [{ portfolio: "broker:x:U1", broker: "ibkr", shares: 4, avgCost: 90, currency: "USD", markPrice }],
+      } } });
+    };
+    hold(web, "IBM", 100);
+    await web.sync("startup");
+    await terminal.sync("startup");
+    // The terminal opens again: its store reads the tickers back by symbol, where the browser keeps them as they came. The
+    // lists and portfolios of one stand in the order they were filed on each.
+    const persistence = new AppPersistence(":memory:");
+    stores.push(persistence);
+    for (const { metadata } of terminal.state.tickers.values()) {
+      persistence.tickers.save(metadata.ticker, { ...metadata, portfolios: metadata.portfolios.toReversed(), watchlists: metadata.watchlists.toReversed() });
+    }
+    const stored = await new TickerRepository(persistence.tickers).loadAllTickers();
+    terminal.restart();
+    terminal.dispatch({ type: "SET_TICKERS", tickers: new Map(stored.map((ticker) => [ticker.metadata.ticker, ticker])) });
+    expect([web, terminal].map(({ state }) => [...state.tickers.keys()])).toEqual([["NVDA", "GOOGL", "AAPL", "IBM"], ["AAPL", "GOOGL", "IBM", "NVDA"]]);
+
+    let price = 250;
+    /** Both check an alert and poll a few times over; returns how often either wrote. A write that only holds a check waits minutes. */
+    const leftOpen = async () => {
+      const poll = async () => {
+        for (const device of [web, terminal]) {
+          price += 1;
+          device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, pluginConfig: { ...device.state.config.pluginConfig, alerts: { alerts: JSON.stringify([
+            { id: "a", symbol: "NVDA", condition: "above", targetPrice: 900, createdAt: 1, status: "active", lastCheckedPrice: price, lastCheckedAt: Date.now() },
+          ]) } } } });
+          await device.sync("poll");
+        }
+      };
+      for (let round = 0; round < 3; round += 1) await poll();
+      const revision = cloud.revision();
+      for (let round = 0; round < 3; round += 1) await poll();
+      return cloud.revision() - revision;
+    };
+    return { cloud, web, terminal, hold, leftOpen };
+  }
+
+  test("two apps that hold the same symbols in different orders leave the cloud's copy alone, and an edit still goes out at once", async () => {
+    const { cloud, web, terminal, leftOpen } = await openPair();
+    expect(await leftOpen()).toBe(0);
+    const edits = [() => web.watch("AMZN", "tech"), () => terminal.unwatch("NVDA", "tech"), () => web.buy("GOOGL", "main", 3), () => terminal.buy("NVDA", "main", 5)];
+    for (const [index, edit] of edits.entries()) {
+      const [from, to] = index % 2 ? [terminal, web] : [web, terminal];
+      const revision = cloud.revision();
+      edit();
+      await from.sync("state-change");
+      expect(cloud.revision()).toBe(revision + 1);
+      await to.sync("poll");
+    }
+    for (const device of [web, terminal]) {
+      expect(["AMZN", "GOOGL", "NVDA"].map(device.filed)).toEqual([["tech"], ["main:3", "watchlist"], ["growth:2", "main:1", "main:5", "watchlist"]]);
+    }
+    expect(await leftOpen()).toBe(0);
+  });
+
+  test("a list put in the user's own order on one of them reaches the other at once, and stays", async () => {
+    const { cloud, web, terminal, leftOpen } = await openPair();
+    const arrange = (device: typeof web, order: string[]) => device.dispatch({ type: "SET_CONFIG", config: setWatchlistOrder(device.state.config, "watchlist", order) });
+    const orders = () => [web, terminal].map(({ state }) => state.config.watchlists[0]!.order);
+    await leftOpen();
+    for (const [from, to, order] of [[web, terminal, ["GOOGL", "NVDA", "AAPL"]], [terminal, web, ["AAPL", "GOOGL", "NVDA"]]] as const) {
+      const revision = cloud.revision();
+      arrange(from, [...order]);
+      await from.sync("state-change");
+      expect(cloud.revision()).toBe(revision + 1);
+      await to.sync("poll");
+      expect(orders()).toEqual([[...order], [...order]]);
+      expect(await leftOpen()).toBe(0);
+    }
+  });
+
+  test("an older app that leaves the lists' orders out of each copy it pushes is not answered each time", async () => {
+    const { cloud, web, terminal, leftOpen } = await openPair(contributorWithoutRows());
+    expect(await leftOpen()).toBe(0);
+    terminal.watch("AAPL", "tech");
+    await terminal.sync("state-change");
+    expect(cloud.config()).not.toHaveProperty("watchlistOrders");
+    expect(await leftOpen()).toBe(0);
+    expect(web.state.config.watchlists[1]!.order).toContain("NVDA");
+    expect(web.filed("AAPL")).toEqual(["tech", "watchlist"]);
+  });
+
+  test("what each app reads for itself is no reason to write over the other's: a quote, an account value, one broker sync's figures", async () => {
+    const { cloud, web, terminal, hold, leftOpen } = await openPair();
+    const quote = (device: typeof web, price: number) => device.dispatch({
+      type: "MERGE_QUOTE", symbol: "AAPL", quote: { symbol: "AAPL", price, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.now() },
+    });
+    quote(web, 200);
+    quote(terminal, 201);
+    // The same broker sync, told apart by a save that stopped halfway: other figures on one, no row at all on the other.
+    hold(web, "IBM", 101);
+    hold(terminal, "ORCL", 50);
+    // Only the terminal has the connection that reads the account.
+    const { config } = terminal.state;
+    terminal.dispatch({ type: "SET_CONFIG", config: {
+      ...config, brokerInstances: [{ id: "x", brokerType: "ibkr", label: "Broker", config: {}, enabled: true }],
+      portfolios: config.portfolios.map((row) => (row.id === "broker:x:U1" ? { ...row, brokerInstanceId: "x", brokerAccountId: "U1" } : row)),
+    } });
+    const read = (netLiquidation: number, updatedAt: number) => terminal.dispatch({
+      type: "SET_BROKER_ACCOUNTS", instanceId: "x", accounts: [{ accountId: "U1", name: "U1", currency: "USD", netLiquidation, updatedAt }],
+    });
+    read(1_000, 100);
+    expect(await leftOpen()).toBe(0);
+    const accounts = () => (cloud.payload("core.collections") as { accountsByPortfolio: unknown }).accountsByPortfolio;
+    for (const device of [web, terminal]) expect(["IBM", "ORCL"].map(device.filed)).toEqual([["broker:x:U1:4"], ["broker:x:U1:4"]]);
+    // A write by the app that reads no account leaves the value the other sent, and a later reading replaces it.
+    terminal.watch("AAPL", "tech");
+    await terminal.sync("state-change");
+    web.watch("GOOGL", "tech");
+    await web.sync("state-change");
+    expect(accounts()).toEqual({ "broker:x:U1": { currency: "USD", netLiquidation: 1_000, updatedAt: 100 } });
+    read(1_100, 200);
+    terminal.watch("IBM", "tech");
+    await terminal.sync("state-change");
+    expect(accounts()).toEqual({ "broker:x:U1": { currency: "USD", netLiquidation: 1_100, updatedAt: 200 } });
+    expect(await leftOpen()).toBe(0);
   });
 });
 

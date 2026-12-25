@@ -137,7 +137,10 @@ export const coreConfigSyncContributor: SyncContributor = {
     const own = withWorkspaceFrom(isRecord(local) ? local : {}, shared);
     return config && isRecord(local) && isRecord(shared) ? withValuesShown(own, shared, collectedPayload(config), WORKSPACE_FIELDS) : own;
   },
-  edits: configPayloadEdits,
+  // A build before the list parts pushes without them each time: putting them back is no edit. One the user makes shows in
+  // the contributor each part has to itself, which that build passes on as it came.
+  edits: (payload) => (isRecord(payload)
+    ? configPayloadEdits(Object.fromEntries(Object.entries(payload).filter(([key]) => !LIST_PARTS.includes(key)))) : payload),
   flush: (payload, { state, baselinePayload }) => isRecord(payload)
     ? withRuleLedger(withPluginConfigFrom(payload, collectedPayload(state.config)), baselinePayload, payload)
     : payload,

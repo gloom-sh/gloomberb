@@ -19,7 +19,8 @@ import {
   getSyncedProfileAnalytics,
   setSyncedProfileAnalytics,
 } from "./profile-analytics";
-import { isRecord } from "../utils/guards";
+import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
+import { isManualPortfolio } from "../portfolio/mutations";
 import { positionContractMultiplier } from "../portfolio/position-metrics";
 import { logFailure } from "../utils/log-failure";
 import { historyMemo, pricePointTimeOrNull } from "./history-memo";
@@ -129,23 +130,35 @@ export function collectAnalyticsByPortfolio(
   return output;
 }
 
+/**
+ * Each broker portfolio's account value: the later of the reading here and the one in the cloud's copy, `pulled`. A
+ * device that has read none, or an older one, would otherwise take the later one out of the cloud at each write.
+ */
 export function collectAccountsByPortfolio(
   config: AppConfig,
   brokerAccounts: Record<string, BrokerAccount[]>,
+  pulled?: unknown,
 ) {
-  const output: Record<string, Record<string, string | number>> = {};
+  const output: Record<string, unknown> = {};
   for (const portfolio of config.portfolios) {
+    const held = isManualPortfolio(portfolio) ? null : recordOrNull(recordOrNull(pulled)?.[portfolio.id]);
+    // One without a time cannot be told from one long out of date.
+    const heldAt = isFiniteNumber(held?.updatedAt) ? held.updatedAt : null;
+    if (heldAt !== null) output[portfolio.id] = held;
     if (!portfolio.brokerInstanceId || !portfolio.brokerAccountId) continue;
     const account = brokerAccounts[portfolio.brokerInstanceId]?.find(
       (entry) => entry.accountId === portfolio.brokerAccountId,
     );
     if (!account || !Number.isFinite(account.netLiquidation)) continue;
+    // A broker that dates no reading gave it with the last sync.
+    const updatedAt = isFiniteNumber(account.updatedAt) ? account.updatedAt : portfolio.lastSyncedAt;
+    if (heldAt !== null && !(isFiniteNumber(updatedAt) && updatedAt > heldAt)) continue;
     output[portfolio.id] = {
       currency: account.currency ?? portfolio.currency ?? config.baseCurrency,
       netLiquidation: account.netLiquidation!,
       ...(Number.isFinite(account.dailyPnl) ? { dailyPnl: account.dailyPnl! } : {}),
       ...(Number.isFinite(account.unrealizedPnl) ? { unrealizedPnl: account.unrealizedPnl! } : {}),
-      ...(Number.isFinite(account.updatedAt) ? { updatedAt: account.updatedAt! } : {}),
+      ...(isFiniteNumber(updatedAt) ? { updatedAt } : {}),
     };
   }
   return output;

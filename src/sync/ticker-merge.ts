@@ -1495,6 +1495,8 @@ function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPo
   return merged;
 }
 
+type BrokerSyncSide = "local" | "pulled" | "same";
+
 export interface PulledTickersMerge {
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
   /**
@@ -1502,8 +1504,8 @@ export interface PulledTickersMerge {
    * device's own edit. Lots and their receipts have their own account of it (`manualLotOverrides`).
    */
   lastPulledTickers?: Map<string, Record<string, unknown>> | null;
-  /** This device's live broker portfolios, each with the side holding its latest broker sync. */
-  brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
+  /** This device's live broker portfolios, each with the side holding its latest broker sync, or that both hold the same one. */
+  brokerPortfolios: ReadonlyMap<string, BrokerSyncSide>;
   known: KnownBrokerHoldings;
   /** Connections kept on this device: their portfolios' holdings here outlast any pull. */
   localOnly: LocalOnlyScope | null;
@@ -1532,14 +1534,14 @@ export function latestBrokerPortfolioSyncs(
   atPullStart: AppConfig,
   live: AppConfig,
   pulledPortfolios: unknown,
-): Map<string, "local" | "pulled"> {
+): Map<string, BrokerSyncSide> {
   const pulledSyncedAt = new Map<string, number>();
   for (const portfolio of Array.isArray(pulledPortfolios) ? pulledPortfolios : []) {
     if (isRecord(portfolio) && typeof portfolio.id === "string" && isFiniteNumber(portfolio.lastSyncedAt)) {
       pulledSyncedAt.set(portfolio.id, portfolio.lastSyncedAt);
     }
   }
-  const sides = new Map<string, "local" | "pulled">();
+  const sides = new Map<string, BrokerSyncSide>();
   for (const portfolio of live.portfolios) {
     // A pulled portfolio names its broker but no profile, and one another device handed to a profile it
     // kept may name a profile that is gone: their stamps tell the later sync all the same.
@@ -1549,10 +1551,10 @@ export function latestBrokerPortfolioSyncs(
     if (!isFiniteNumber(localSyncedAt)) continue;
     const pulled = pulledSyncedAt.get(portfolio.id);
     // Later than this device's copy, and than a sync here that ended while the pull was out.
-    const pulledIsLater = pulled !== undefined
-      && pulled > localSyncedAt
+    const isCurrent = pulled !== undefined
+      && pulled >= localSyncedAt
       && pulled >= (isFiniteNumber(portfolio.lastSyncedAt) ? portfolio.lastSyncedAt : 0);
-    sides.set(portfolio.id, pulledIsLater ? "pulled" : "local");
+    sides.set(portfolio.id, !isCurrent ? "local" : pulled > localSyncedAt ? "pulled" : "same");
   }
   return sides;
 }
@@ -1560,6 +1562,8 @@ export function latestBrokerPortfolioSyncs(
 /**
  * A pulled ticker merged with this device's, portfolio by portfolio: this device's part in a portfolio
  * stays when it changed it since it last synced, a live broker portfolio goes to the side with its latest sync, and the rest comes from the pull.
+ * Two copies of one broker sync can differ too, after a save that stopped halfway. With each side keeping its own, both
+ * would write theirs back for ever: a side without the holding takes it, and one that changed nothing takes the pull's.
  */
 export function mergePulledTicker(
   current: TickerRecord | undefined,
@@ -1630,10 +1634,6 @@ export function mergePulledTicker(
     const override = !isLocalOnly ? planned : undefined;
     const isDetached = merge.detachedPortfolioIds?.has(portfolioId) === true;
     const brokerSide = isDetached ? undefined : merge.brokerPortfolios.get(portfolioId);
-    const takePulled = isLocalOnly ? false : brokerSide
-      ? brokerSide === "pulled"
-      : !comparable || seenHoldings.some(({ positions: held, links }) => sameHoldingIn(localPositions, localLinks, held, links, portfolioId));
-    const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
     const manualIn = (entries: readonly TickerPosition[]) => entries.filter((position) => (
       position.portfolio === portfolioId && position.broker === "manual"
     ));
@@ -1642,6 +1642,11 @@ export function mergePulledTicker(
         position.portfolio === portfolioId && position.broker !== "manual"
       ))
     );
+    const isUnedited = () => !comparable || seenHoldings.some(({ positions: held, links }) => sameHoldingIn(localPositions, localLinks, held, links, portfolioId));
+    const takePulled = isLocalOnly ? false
+      : brokerSide === "same" ? nonManualIn(pulledPositions).length > 0 && (nonManualIn(localPositions).length === 0 || isUnedited())
+      : brokerSide ? brokerSide === "pulled" : isUnedited();
+    const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
     if (override) {
       const localManual = manualIn(localPositions);
       const pulledManual = manualIn(pulledPositions);

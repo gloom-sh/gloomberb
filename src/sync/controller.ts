@@ -172,24 +172,19 @@ function resolveClientId(store?: SyncBaselineStore): string {
 /**
  * The content of a snapshot as it reads once stored, so one assembled here
  * (with fields left undefined) compares equal to the same one pulled back.
+ * With `editsOnly`, without what its contributors say changes by itself.
  */
-function snapshotContentSignature(snapshot: Pick<SyncSnapshot, "contributors">): string {
-  return stableStringify(JSON.parse(JSON.stringify(Object.fromEntries(
-    Object.entries(snapshot.contributors).map(([id, contributor]) => [
-      id,
-      { schemaVersion: contributor.schemaVersion, payload: contributor.payload },
-    ]),
-  ))));
-}
-
-/** The signature of the edits a copy holds, without what its contributors say changes by itself. */
-function snapshotEditsSignature(snapshot: Pick<SyncSnapshot, "contributors">, registered: RegisteredSyncContributor[]): string {
-  const contributors = { ...snapshot.contributors };
+function snapshotSignature(
+  snapshot: Pick<SyncSnapshot, "contributors">, registered: RegisteredSyncContributor[], editsOnly = false,
+): string {
+  const payloads = Object.fromEntries(Object.entries(snapshot.contributors).map(([id, { schemaVersion, payload }]) => [id, { schemaVersion, payload }]));
   for (const { contributor } of registered) {
-    const entry = contributors[contributor.id];
-    if (entry && contributor.edits) contributors[contributor.id] = { ...entry, payload: contributor.edits(entry.payload) };
+    const entry = payloads[contributor.id];
+    if (!entry) continue;
+    if (contributor.compared) entry.payload = contributor.compared(entry.payload);
+    if (editsOnly && contributor.edits) entry.payload = contributor.edits(entry.payload);
   }
-  return snapshotContentSignature({ contributors });
+  return stableStringify(JSON.parse(JSON.stringify(payloads)));
 }
 
 // Shared JSON storage keeps object identity until another page saves.
@@ -731,7 +726,7 @@ export class CloudSyncController {
         payload: contributor.flush(entry.payload, { state: runtime.getState(), baselinePayload: this.baseline?.[contributor.id] ?? null }),
       };
     }
-    const signature = snapshotContentSignature({ contributors });
+    const signature = snapshotSignature({ contributors }, runtime.getContributors());
     if (signature === copy.signature) return;
     const startedAt = Date.now();
     const result = await this.push(transport, this.snapshotOf(runtime, contributors, nowIso()), { baseRevision: copy.revision, keepalive: true });
@@ -850,7 +845,7 @@ export class CloudSyncController {
         this.lastSignature = null;
         this.setStatus({ phase: "error", error: retry.message });
       }
-      const signature = snapshotContentSignature(snapshot);
+      const signature = snapshotSignature(snapshot, runtime.getContributors());
       if (!options.force && signature === this.lastSignature) {
         if (signature === pulled.signature) this.shareBaseline(runtime, pulled.revision);
         return;
@@ -866,8 +861,8 @@ export class CloudSyncController {
         return;
       }
       if (!options.force && !retry && this.checkWrites.mayWait(signature, pulled.signature, () => (
-        snapshotEditsSignature(snapshot, runtime.getContributors())
-          === snapshotEditsSignature({ contributors: this.pulledContributors }, runtime.getContributors())
+        snapshotSignature(snapshot, runtime.getContributors(), true)
+          === snapshotSignature({ contributors: this.pulledContributors }, runtime.getContributors(), true)
       ))) {
         // Every edit is in the cloud's copy, so it is what the next one compares with, as if this had been pushed.
         if (this.baselineSignature === pulled.signature) this.shareBaseline(runtime, pulled.revision);
@@ -1216,7 +1211,7 @@ export class CloudSyncController {
       });
       const copy = {
         revision: response.snapshot ? response.revision : 0,
-        signature: response.snapshot ? this.pulledSignature(transport, response.revision, response.snapshot) : null,
+        signature: response.snapshot ? this.pulledSignature(runtime, transport, response.revision, response.snapshot) : null,
       };
       this.cloudCopy = this.appliedRevision === null ? null : { ...copy, session: sessionIdentity };
       return copy;
@@ -1643,13 +1638,13 @@ export class CloudSyncController {
       && workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) !== false;
   }
 
-  private pulledSignature(transport: SyncTransport, revision: number | null, snapshot: SyncSnapshot): string {
+  private pulledSignature(runtime: SyncRuntime, transport: SyncTransport, revision: number | null, snapshot: SyncSnapshot): string {
     const kept = this.cloudSignature;
     if (revision != null && kept && kept.transportId === transport.id && kept.revision === revision
       && kept.clientId === snapshot.clientId && kept.createdAt === snapshot.createdAt) {
       return kept.signature;
     }
-    const signature = snapshotContentSignature(snapshot);
+    const signature = snapshotSignature(snapshot, runtime.getContributors());
     this.cloudSignature = revision == null
       ? null
       : { transportId: transport.id, revision, clientId: snapshot.clientId, createdAt: snapshot.createdAt, signature };

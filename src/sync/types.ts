@@ -112,6 +112,11 @@ export interface SyncContributor {
   /** Which parts of another browser page's baseline this page can adopt. `config` is what it shows, where that baseline is the later one. */
   browserBaseline?(local: unknown, shared: unknown, config?: AppState["config"]): unknown;
   /**
+   * `payload` as two copies of it are compared: lists in no order of the user's sorted, and without what is never
+   * worth a write of its own. What is sent and saved stays as `collect` gave it.
+   */
+  compared?(payload: unknown): unknown;
+  /**
    * `payload` without what changes by itself while the app runs, such as when an alert was last checked. Copies
    * that differ only there hold the same edits, and are written now and then instead of at every change.
    */
