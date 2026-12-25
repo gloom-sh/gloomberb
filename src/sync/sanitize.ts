@@ -1,12 +1,15 @@
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Portfolio, TickerPosition, Watchlist, WatchlistFormula } from "../types/ticker";
-import { isRecord } from "../utils/guards";
+import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
 import { normalizeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
 import { normalizeWatchlistOrder } from "../portfolio/watchlist-order";
 import { portfolioCashBalances, withKeptOtherCash } from "../portfolio/cash-balances";
 
 const SENSITIVE_KEY_PATTERN = /(token|secret|password|credential|private|api[_-]?key|access[_-]?key|refresh[_-]?key|session|cookie|dataDir|path|directory|localPath|^askProfile$)/i;
+
+/** Whether a key is named like a secret. A symbol can be: PATH is UiPath's. */
+export const readsAsSecret = (key: string): boolean => SENSITIVE_KEY_PATTERN.test(key);
 
 export function sanitizeUnknown(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -16,7 +19,7 @@ export function sanitizeUnknown(value: unknown): unknown {
 
   const output: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
-    if (SENSITIVE_KEY_PATTERN.test(key)) continue;
+    if (readsAsSecret(key)) continue;
     const sanitized = sanitizeUnknown(child);
     if (sanitized !== undefined) output[key] = sanitized;
   }
@@ -30,7 +33,7 @@ function withLocalSensitiveValues(
 ): Record<string, unknown> {
   const output: Record<string, unknown> = { ...pulled };
   for (const [key, localChild] of Object.entries(local)) {
-    if (SENSITIVE_KEY_PATTERN.test(key)) {
+    if (readsAsSecret(key)) {
       output[key] = localChild;
     } else if (isRecord(output[key]) && isRecord(localChild)) {
       output[key] = withLocalSensitiveValues(output[key] as Record<string, unknown>, localChild);
@@ -131,7 +134,7 @@ function readWatchlistFormulas(value: unknown): Watchlist["formulas"] {
 }
 
 /** A config payload's lists with their orders and formula rows on them, as they are saved here: `kept`'s where the payload does not say. */
-export function withWatchlistRows<T extends Record<string, unknown>>(payload: T, kept: readonly Watchlist[] = []): T {
+function withWatchlistRows<T extends Record<string, unknown>>(payload: T, kept: readonly Watchlist[] = []): T {
   const { watchlists, [WATCHLIST_ORDERS]: sentOrders, [WATCHLIST_FORMULAS]: sentFormulas } = payload;
   if (!Array.isArray(watchlists)) return payload;
   const orders = new Map((Array.isArray(sentOrders) ? sentOrders.filter(isRecord) : kept).map((entry) => [entry.id, normalizeWatchlistOrder(entry.order)]));
@@ -146,6 +149,69 @@ export function withWatchlistRows<T extends Record<string, unknown>>(payload: T,
       return { ...list, ...(order ? { order } : {}), ...(formulas ? { formulas } : {}) };
     }),
   };
+}
+
+/**
+ * The weights of a portfolio's targets, and of the 13F it was imported from, whose symbol reads as a secret's name
+ * (PATH): as a field's name there it is kept off the wire. Beside the portfolios, as a list's order is and for the same reason.
+ */
+export const PORTFOLIO_SYMBOL_WEIGHTS = "portfolioSymbolWeights";
+
+interface SymbolWeight { symbol: string; weight: number }
+
+/** Numbers only, so nothing filed under a secret's name by mistake goes out with them. */
+function secretlyNamed(weights: Record<string, number> | undefined): SymbolWeight[] {
+  return Object.entries(weights ?? {}).flatMap(([symbol, weight]) => (readsAsSecret(symbol) && isFiniteNumber(weight) ? [{ symbol, weight }] : []))
+    .sort((left, right) => (left.symbol < right.symbol ? -1 : 1));
+}
+
+export function collectPortfolioSymbolWeights(portfolios: readonly Portfolio[]) {
+  return portfolios.flatMap(({ id, targetWeights, importedFrom }) => {
+    const [targets, imported] = [secretlyNamed(targetWeights), secretlyNamed(importedFrom?.weights)];
+    return targets.length + imported.length === 0 ? [] : [{
+      id, targets, ...(importedFrom && imported.length > 0 ? { filing: { cik: importedFrom.cik, period: importedFrom.period, weights: imported } } : {}),
+    }];
+  });
+}
+
+/** A config payload with those weights, but for a config without any: an app from before them then finds nothing it would leave out. */
+export function withSymbolWeights<T extends Record<string, unknown>>(payload: T, portfolios: readonly Portfolio[]): T {
+  const { [PORTFOLIO_SYMBOL_WEIGHTS]: _previous, ...rest } = payload;
+  const weights = collectPortfolioSymbolWeights(portfolios);
+  return { ...rest, ...(weights.length > 0 ? { [PORTFOLIO_SYMBOL_WEIGHTS]: weights } : {}) } as unknown as T;
+}
+
+/** A config payload's portfolios with those weights on them, as they are saved here: `kept`'s where the payload does not say. */
+function withPortfolioSymbolWeights<T extends Record<string, unknown>>(payload: T, kept: readonly Portfolio[] = []): T {
+  const { portfolios, [PORTFOLIO_SYMBOL_WEIGHTS]: sent } = payload;
+  if (!Array.isArray(portfolios)) return payload;
+  const byId = new Map((Array.isArray(sent) ? sent.filter(isRecord) : collectPortfolioSymbolWeights(kept)).map((entry) => [entry.id, entry]));
+  if (byId.size === 0) return payload;
+  const joined = (weights: unknown, named: unknown) => ({
+    ...recordOrNull(weights),
+    ...Object.fromEntries((Array.isArray(named) ? named : []).flatMap((entry) => (
+      isRecord(entry) && typeof entry.symbol === "string" && isFiniteNumber(entry.weight) ? [[entry.symbol, entry.weight] as const] : []
+    ))),
+  });
+  return {
+    ...payload,
+    portfolios: portfolios.map((entry: unknown) => {
+      const own = isRecord(entry) ? byId.get(entry.id as string) : undefined;
+      if (!own || !isRecord(entry)) return entry;
+      const [targetWeights, filing, source] = [joined(entry.targetWeights, own.targets), recordOrNull(own.filing), recordOrNull(entry.importedFrom)];
+      const isSameFiling = filing && source && filing.cik === source.cik && filing.period === source.period;
+      return {
+        ...entry,
+        ...(Object.keys(targetWeights).length > 0 ? { targetWeights } : {}),
+        ...(isSameFiling ? { importedFrom: { ...source, weights: joined(source.weights, filing.weights) } } : {}),
+      };
+    }),
+  };
+}
+
+/** A config payload with what goes beside its lists and portfolios put on them (`withWatchlistRows`, `withPortfolioSymbolWeights`). */
+export function withListParts<T extends Record<string, unknown>>(payload: T, kept?: { watchlists: readonly Watchlist[]; portfolios: readonly Portfolio[] }): T {
+  return withPortfolioSymbolWeights(withWatchlistRows(payload, kept?.watchlists), kept?.portfolios);
 }
 
 /** Older builds may know about groups but still omit the origin of a list's name. */

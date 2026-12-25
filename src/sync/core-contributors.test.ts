@@ -22,6 +22,7 @@ import {
   __syncContributorInternalsForTests,
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
+  portfolioSymbolWeightsSyncContributor,
 } from "./core-contributors";
 import { localOnlyScope, publicTickers } from "./local-only";
 import { setSyncedProfileAnalytics } from "./profile-analytics";
@@ -68,7 +69,13 @@ describe("core sync contributors", () => {
         token: "secret-token",
         downloadPath: "/Users/ada/private-downloads",
       },
+      // UiPath's symbol reads as a secret's name too. What is kept by symbol goes out for it, and nothing else does.
+      "ticker-research": {
+        apiKey: "secret-research-key",
+        priceLevels: { "PATH:NYSE": [{ id: "level", price: 12, color: "#f5a524", token: "secret-level-token" }], privateKey: "secret-level" },
+      },
     };
+    config.portfolios = [{ id: "main", name: "Main", currency: "USD", targetWeights: { PATH: 5, password: "secret-weight" as unknown as number } }];
 
     const state = createInitialState(config);
     const payload = await coreConfigSyncContributor.collect({ state });
@@ -76,10 +83,12 @@ describe("core sync contributors", () => {
 
     expect(serialized).not.toContain("/Users/ada/private-data");
     expect(serialized).not.toContain("/Users/ada/private-downloads");
-    expect(serialized).not.toContain("secret-api-key");
-    expect(serialized).not.toContain("secret-password");
-    expect(serialized).not.toContain("secret-token");
+    expect(serialized).not.toContain("secret-");
     expect(serialized).toContain("Demo Broker");
+    expect(payload).toMatchObject({
+      portfolioSymbolWeights: [{ id: "main", targets: [{ symbol: "PATH", weight: 5 }] }],
+      pluginConfig: { "ticker-research": { priceLevelsByListing: [{ listing: "PATH:NYSE", levels: [{ id: "level", price: 12, color: "#f5a524" }] }] } },
+    });
   });
 
   // The pushed payload drops every token, so applying a pull as-is deleted
@@ -2106,12 +2115,15 @@ describe("core sync contributors", () => {
 
   test("a connection the user keeps on this device stays off the push: its profile, accounts and positions", async () => {
     const { state } = ariesState(true);
+    state.config.portfolios = state.config.portfolios.map((entry) => ({ ...entry, targetWeights: { PATH: 5 } }));
     const config = await coreConfigSyncContributor.collect({ state }) as any;
+    const weights = await portfolioSymbolWeightsSyncContributor.collect({ state }) as any;
     const collections = await coreCollectionsSyncContributor.collect({ state, isLocalMarketData }) as any;
 
     expect(config.brokerInstances.map((instance: { id: string }) => instance.id)).toEqual(["ibkr-main"]);
     expect(config.portfolios.map((portfolio: { id: string }) => portfolio.id)).toEqual(["main", "broker:ibkr-main:U1"]);
-    expect(JSON.stringify([config, collections])).not.toMatch(/aries|SIM1|217\.74/);
+    expect(JSON.stringify([config, collections, weights])).not.toMatch(/aries|SIM1|217\.74/);
+    expect(weights.portfolioSymbolWeights.map((entry: { id: string }) => entry.id)).toEqual(["main", "broker:ibkr-main:U1"]);
     expect(collections.portfolios.map((portfolio: { id: string }) => portfolio.id)).toEqual(["main", "broker:ibkr-main:U1"]);
     expect(Object.keys(collections.accountsByPortfolio)).toEqual(["broker:ibkr-main:U1"]);
     // SPY was only ever held there; NVDA stays for its watchlist.

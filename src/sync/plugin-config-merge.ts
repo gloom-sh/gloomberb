@@ -1,10 +1,11 @@
 import { ALERTS_PLUGIN_ID, CATALYST_POLL_STATUS_KEY } from "../plugins/builtin/app/alerts/constants";
+import { parsePriceLevels, PRICE_LEVELS_KEY } from "../plugins/builtin/equities/chart-composer/price-levels";
 import { normalizeBuiltinPluginStateMap } from "../plugins/ownership";
 import type { AppConfig } from "../types/config";
-import { isRecord } from "../utils/guards";
+import { isRecord, recordOrNull } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 import { mergeRuleList, RULE_LEDGER_KEY, ruleLedgerOf, ruleListEdits, writeRuleLedger } from "./alert-rules";
-import { sanitizeUnknown, withLocalPluginSecrets } from "./sanitize";
+import { readsAsSecret, sanitizeUnknown, withLocalPluginSecrets } from "./sanitize";
 
 type PluginConfig = AppConfig["pluginConfig"];
 
@@ -24,8 +25,37 @@ function payloadPluginConfig(payload: unknown): PluginConfig | null {
     : null;
 }
 
+/** The chart's price levels are a setting of this plugin, by listing. */
+const LEVELS_PLUGIN_ID = "ticker-research";
+/** Where the levels of a listing whose key reads as a secret's name (PATH:NYSE) go out: an app from before it carries the setting along unread. */
+const LISTED_LEVELS_KEY = "priceLevelsByListing";
+
+const listedLevels = (value: unknown) => parsePriceLevels(Object.fromEntries((Array.isArray(value) ? value : []).flatMap((entry) => (
+  isRecord(entry) && typeof entry.listing === "string" ? [[entry.listing, entry.levels] as const] : []
+))));
+
+/** Plugin settings with the levels of such listings in a list beside the others, where the listing is no field's name. */
+export function withListedLevels(config: PluginConfig): PluginConfig {
+  const { [PRICE_LEVELS_KEY]: levels, [LISTED_LEVELS_KEY]: listed, ...settings } = config[LEVELS_PLUGIN_ID] ?? {};
+  const stored = Object.entries(recordOrNull(levels) ?? {});
+  const named = parsePriceLevels(Object.fromEntries(stored.filter(([listing]) => readsAsSecret(listing))));
+  const rows = Object.entries({ ...listedLevels(listed), ...named }).map(([listing, entries]) => ({ listing, levels: entries }))
+    .sort((left, right) => (left.listing < right.listing ? -1 : 1));
+  if (rows.length === 0) return config;
+  const others = isRecord(levels) ? Object.fromEntries(stored.filter(([listing]) => !(listing in named))) : levels;
+  return { ...config, [LEVELS_PLUGIN_ID]: { ...settings, ...(others === undefined ? {} : { [PRICE_LEVELS_KEY]: others }), [LISTED_LEVELS_KEY]: rows } };
+}
+
+/** Those levels back with the others, as the chart keeps them. */
+function withLevelsInPlace(config: PluginConfig): PluginConfig {
+  const { [LISTED_LEVELS_KEY]: listed, ...settings } = config[LEVELS_PLUGIN_ID] ?? {};
+  return listed === undefined ? config : {
+    ...config, [LEVELS_PLUGIN_ID]: { ...settings, [PRICE_LEVELS_KEY]: { ...recordOrNull(settings[PRICE_LEVELS_KEY]), ...listedLevels(listed) } },
+  };
+}
+
 /** Plugin settings as they are synced: without this device's secrets. */
-const onTheWire = (config: PluginConfig) => sanitizeUnknown(normalizeBuiltinPluginStateMap(config)) as PluginConfig;
+const onTheWire = (config: PluginConfig) => sanitizeUnknown(withListedLevels(normalizeBuiltinPluginStateMap(config))) as PluginConfig;
 
 /** The union of both maps' keys, own ones first. */
 const keysOf = (...maps: Array<object | undefined>) => new Set(maps.flatMap((map) => Object.keys(map ?? {})));
@@ -49,7 +79,7 @@ export function mergePluginConfig(
   const synced = lastSynced !== null;
   const base = lastSynced ?? onTheWire(started);
   const removesKeys = payload[PLUGIN_CONFIG_MERGED_BY_KEY] === true;
-  const raw = normalizeBuiltinPluginStateMap(local);
+  const raw = withListedLevels(normalizeBuiltinPluginStateMap(local));
   const mine = onTheWire(local);
   const theirLedger = ruleLedgerOf(pulled[ALERTS_PLUGIN_ID]);
   const baseLedger = ruleLedgerOf(synced ? base[ALERTS_PLUGIN_ID] : undefined);
@@ -79,7 +109,7 @@ export function mergePluginConfig(
     }
     if (Object.keys(state).length > 0 || pluginId in pulled || !(pluginId in base)) merged[pluginId] = state;
   }
-  const next = withLocalPluginSecrets(merged, raw);
+  const next = withLevelsInPlace(withLocalPluginSecrets(merged, raw));
   return same(next, local) ? local : next;
 }
 

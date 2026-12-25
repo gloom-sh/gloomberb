@@ -26,6 +26,7 @@ import {
   __syncContributorInternalsForTests,
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
+  portfolioSymbolWeightsSyncContributor,
   watchlistFormulasSyncContributor,
   watchlistOrdersSyncContributor,
 } from "./core-contributors";
@@ -1780,10 +1781,10 @@ function legacyConfigContributor(): SyncContributor {
   };
 }
 
-/** v0.21.7's `core.config`: it neither reads nor sends the rows' order of a watchlist, or its formula rows. */
+/** v0.21.7's `core.config`: it neither reads nor sends the rows' order of a watchlist, its formula rows, or a portfolio's weight of PATH. */
 function contributorWithoutRows(): SyncContributor {
   const without = (payload: unknown) => {
-    const { watchlistOrders: _orders, watchlistFormulas: _formulas, ...rest } = payload as Record<string, unknown>;
+    const { watchlistOrders: _orders, watchlistFormulas: _formulas, portfolioSymbolWeights: _weights, ...rest } = payload as Record<string, unknown>;
     return rest;
   };
   return {
@@ -1893,6 +1894,54 @@ test("a watchlist's ratios outlive an older app's pushes without being pushed ba
   rename(old, "Size");
   await poll(old, laptop, desk);
   const left = { name: "Size", formulas: { ...ratio("IWM"), ...ratio("MDY") }, order: ["MDY:ARCA/SPY:ARCA", "IWM:ARCA/SPY:ARCA"] };
+  expect([seen(desk), seen(laptop)]).toEqual([left, left]);
+});
+
+test("a weight and a price level of PATH, whose name reads as a secret's, reach the other devices, outlive an older app's pushes and stay removed", async () => {
+  const cloud = createSharedCloud();
+  const [desk, laptop, old] = [createDevice(cloud, "desk"), createDevice(cloud, "laptop"), createDevice(cloud, "old")];
+  for (const current of [desk, laptop]) current.moreContributors = [portfolioSymbolWeightsSyncContributor];
+  old.contributor = contributorWithoutRows();
+  for (const entry of [desk, laptop, old]) entry.restart();
+  const editBook = (entry: Device, patch: Partial<AppConfig["portfolios"][number]>) => entry.dispatch({ type: "SET_CONFIG", config: {
+    ...entry.state.config, portfolios: entry.state.config.portfolios.map((book) => ({ ...book, ...patch })),
+  } });
+  const level = (id: string) => ({ id, price: 12, color: "#f5a524" });
+  const setLevels = (entry: Device, priceLevels: Record<string, unknown>) => entry.dispatch({ type: "SET_CONFIG", config: {
+    ...entry.state.config, pluginConfig: { ...entry.state.config.pluginConfig, "ticker-research": { apiToken: "s3cret", priceLevels } },
+  } });
+  const seen = ({ state: { config } }: Device) => {
+    const { name, targetWeights, importedFrom } = config.portfolios[0]!;
+    return { name, targetWeights, weights: importedFrom?.weights, levels: config.pluginConfig["ticker-research"]?.priceLevels };
+  };
+  const poll = async (...devices: Device[]) => { for (const entry of devices) await entry.sync("poll"); };
+  const filing = { kind: "13f" as const, cik: "1", name: "Fund", period: "2026-09-30", filed: "2026-11-14" };
+
+  editBook(desk, { targetWeights: { AAPL: 10, PATH: 5 }, importedFrom: { ...filing, weights: { IBM: 0.4, PATH: 0.6 } } });
+  setLevels(desk, { AAPL: [level("a")], "PATH:NYSE": [level("p")] });
+  await poll(desk, old, laptop, desk);
+  const all = { name: "Main Portfolio", targetWeights: { AAPL: 10, PATH: 5 }, weights: { IBM: 0.4, PATH: 0.6 }, levels: { AAPL: [level("a")], "PATH:NYSE": [level("p")] } };
+  expect([seen(desk), seen(laptop)]).toEqual([all, all]);
+  expect(JSON.stringify(cloud.config())).not.toMatch(/s3cret|"PATH[^"]*":/);
+  // On the portfolio itself an older app would strip it, and push the difference back on every pull.
+  const settled = cloud.revision();
+  await poll(old, laptop, desk, old, laptop, desk);
+  expect(cloud.revision()).toBe(settled);
+
+  // The older app writes its copy of the portfolio over the settings, while one of the others changes the weight.
+  editBook(old, { name: "Core" });
+  editBook(laptop, { targetWeights: { AAPL: 10, PATH: 7 } });
+  await poll(old, desk, laptop, desk);
+  const renamed = { ...all, name: "Core", targetWeights: { AAPL: 10, PATH: 7 } };
+  expect([seen(desk), seen(laptop)]).toEqual([renamed, renamed]);
+
+  // Removed here, then written over by the older app, while the laptop is away.
+  editBook(desk, { targetWeights: { AAPL: 10 } });
+  setLevels(desk, { AAPL: [level("a")] });
+  await poll(desk, old);
+  editBook(old, { name: "Growth" });
+  await poll(old, laptop, desk);
+  const left = { ...renamed, name: "Growth", targetWeights: { AAPL: 10 }, levels: { AAPL: [level("a")] } };
   expect([seen(desk), seen(laptop)]).toEqual([left, left]);
 });
 
