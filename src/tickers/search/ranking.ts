@@ -268,6 +268,9 @@ export function getForexQuoteCurrency(symbol: string): string | undefined {
   return currencyPairCode(normalizeTickerSymbol(symbol))?.slice(3);
 }
 
+/** A preferred share without a series is listed with or without a last dot: TY.PR. and TY.PR are one line. */
+const withoutPreferredDot = (symbol: string) => symbol.replace(/\.PR\.$/, ".PR");
+
 /** Venue and market syntax must survive exact matching. Only explicit FX forms are equivalent. */
 function matchesQualifiedTicker(
   item: Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>,
@@ -300,7 +303,7 @@ function matchesQualifiedTicker(
     // Another spelling of the row's own symbol (SHIB-USD for SHIB/USD) is no other code.
     const renamed = !isCryptoInstrumentType(item.instrumentType) && !!item.searchAliases?.some((alias) =>
       normalizeTickerSymbol(alias) === requested.symbol && compactSearchText(alias) !== compactSearchText(candidate.symbol));
-    return candidate.symbol === requested.symbol || suffixed || renamed || (pair != null && currencyPairCode(candidate.symbol) === pair);
+    return withoutPreferredDot(candidate.symbol) === withoutPreferredDot(requested.symbol) || suffixed || renamed || (pair != null && currencyPairCode(candidate.symbol) === pair);
   }
   if (isExplicitMarketSymbol(requested.symbol)) {
     const pair = currencyPairCode(requested.symbol);
