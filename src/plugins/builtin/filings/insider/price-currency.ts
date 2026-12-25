@@ -355,7 +355,7 @@ function tellsTheTrade(text: string): boolean {
 const OF_ANOTHER =
   /\b(?:proceeds|aggregate|costs?|basis|tax(?:es|ation)?|dividends?(?! reinvest)|commission|fee|loans?|salary|bonus|principal|debentures?|vest\w*|grant\w*|award\w*|hurdle|target|tender|prior|previous\w*|earlier|subsequent\w*|future|YEARS_AGO|accounting|statements?|results|fund\w*|cash)\b/i;
 /** A swap's own price: "from an initial price per Brazilian Depositary Receipt of BRL 126.33". */
-const OF_THE_SWAP = /\bswap\b.*\binitial\s+price\s+per\s+[\w\s]+?\s+(?:of|was|is)\s+$/i;
+const OF_THE_SWAP = /\binitial price per (?:\w+ ){1,8}(?:of|was|is) $/i;
 const OF_AN_OPTION = /\b(?:exercis\w*|strike|options?|warrants?|convertible)\b/i;
 
 /**
@@ -496,7 +496,7 @@ function readNote(text: string): Reading {
       const currency = currencyOf(one.currency);
       if (
         !rated &&
-        rateAt <= one.start &&
+        rateAt < one.end &&
         !RATE_END.test(sentence.slice(rateAt, one.start)) &&
         !PER_UNIT_AFTER.test(sentence.slice(one.end)) &&
         (one.value === 1 || !currency || (currency in RATE_RANGES && [one.value, 1 / one.value].some((rate) => traded(rate, currency))))
@@ -528,7 +528,7 @@ function readNote(text: string): Reading {
       )
         continue;
       const codes = [one.currency, last.currency].filter((code) => code);
-      const ofTheSwap = OF_THE_SWAP.test(before);
+      const ofTheSwap = /\bswap\b/i.test(sentence) && OF_THE_SWAP.test(before);
       amounts.push({
         currency: codes.find((code) => code !== "$") ?? codes[0] ?? (here.length === 1 ? here[0]! : null),
         low: Math.min(one.value, last.value),
@@ -601,7 +601,7 @@ const THIS_FORM = String.raw`this\s+(?:_|form|report|filing|statement)\b(?:\s+fi
 const PURPOSES = String.raw`for\s+(?:the\s+)?purposes?\s+of\s+(?:reporting\s+on\s+)?${THIS_FORM}`;
 const TO_CONVERT = String.raw`to\s+(?:convert|calculate|compute|determine)\s+`;
 const FOR_THIS = String.raw`(?:here(?:in)?\b|(?:in|for|on)\s+${THIS_FORM}|${PURPOSES}|${TO_CONVERT}(?:the\s+)?(?:reported\s+)?prices?\b)`;
-const RATE_USED = String.raw`(?:\brate\b.*?\b(?:used|utilized|applied)\b|\bused\s+(?:the|an?)\s+(?:\w+\s+){0,5}?rate\b)`;
+const RATE_USED = String.raw`(?:\brate\b.{0,300}?\b(?:used|utilized|applied)\b|\bused\s+(?:the|an?)\s+(?:\w+\s+){0,5}?rate\b)`;
 /**
  * Words that the price was converted at a rate, in a sentence that names
  * dollars and a rate: on a Form 4, only to dollars where it names nothing else.
@@ -611,7 +611,7 @@ const CONVERTED_AT_RATE = [
   String.raw`\b(?:converted|translated)\b(?!(?:(?!\b(?:at|using|based|by)\b).)*\b(?:in)?to\b)`,
   String.raw`\bprices?\b.*?\b(?:calculated|computed|determined)\s+(?:using|at|by\s+applying)\s+(?:the|an?)\s+(?:\w+\s+){0,5}?rate\b`,
   // "For purposes of this Form 4, a conversion rate of BRL 5.08 for each USD 1 was used", "the exchange rate used here is".
-  String.raw`\b${PURPOSES}.*?${RATE_USED}`,
+  String.raw`\b${PURPOSES}.{0,300}?${RATE_USED}`,
   String.raw`${RATE_USED}\s+${FOR_THIS}`,
   // "The conversion price reflects the approximate conversion rate of ZAR 16.0548 per USD".
   String.raw`\bprices?\s+(?:\w+\s+)?reflects?\s+(?:the|an?)\s+(?:\w+\s+){0,3}rate\b`,
