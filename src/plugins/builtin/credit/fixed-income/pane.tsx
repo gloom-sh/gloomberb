@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { t, tc } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { NestedPaneTabs, PaneFooterScope, usePaneTabs } from "../../../../components";
 import { withPluginStateNamespace } from "../../../runtime/context";
@@ -25,6 +24,7 @@ import {
   type FixedIncomeSection,
 } from "./model";
 import { RemoteUiShownScope } from "../../../../remote/semantic-tree";
+import { fixedIncomeText } from "./display";
 
 const FixedIncomeCdsPane = withPluginStateNamespace(FIXED_INCOME_VIEW_STATE.cds, CdsPane);
 const FixedIncomeCdxPane = withPluginStateNamespace(FIXED_INCOME_VIEW_STATE.creditBoards, CdxPane);
@@ -90,7 +90,7 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
   }, [view]);
 
   // The desktop and the web draw this strip as a query bar, which leaves its options as they are given.
-  const tabs = useMemo(() => definition.views.map(({ value, label }) => ({ value, label: t(label) })), [definition, language]);
+  const tabs = useMemo(() => definition.views.map(({ value, label }) => ({ value, label: fixedIncomeText(label, language) })), [definition, language]);
   const { strip, rows } = usePaneTabs({
     tabs,
     activeValue: view,
@@ -143,7 +143,7 @@ export function FixedIncomePane(props: PaneProps) {
   }, [section]);
 
   // Scoped: elsewhere "Bonds" is a long Treasury bond and "Treasury" a company's own shares.
-  const tabs = useMemo(() => FIXED_INCOME_SECTIONS.map(({ value, label }) => ({ value, label: tc("fixed-income:", label) })), [language]);
+  const tabs = useMemo(() => FIXED_INCOME_SECTIONS.map(({ value, label }) => ({ value, label: fixedIncomeText(label, language) })), [language]);
   const { strip, rows } = usePaneTabs({
     tabs,
     activeValue: section,

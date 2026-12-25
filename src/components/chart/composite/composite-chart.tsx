@@ -53,7 +53,10 @@ import { useChartViewResetListener } from "../core/view-reset";
 import { useShowChartTextFallback } from "../native/use-chart-text-fallback";
 import { EventCaptions, StaticXAxisLabels, StaticXMarkerLabels, StaticXMarkerOverlay } from "./axis-overlays";
 import { layoutEventCaptions } from "./event-captions";
+import { useAppLanguage } from "../../../i18n/react";
+import { chartUiText } from "./display";
 import { formatCompositeCursorAxisDate } from "./format";
+import { displayWidth } from "../../../utils/format";
 import {
   createCompositeCursorSource,
   createValueStore,
@@ -246,6 +249,10 @@ function ThemedCompositeChart({
   chartLayout,
   onChartLayoutChange,
 }: CompositeChartProps & { chartLayout: ChartLayoutPrefs; onChartLayoutChange: ChartLayoutUpdate }) {
+  const language = useAppLanguage();
+  const displayEmptyMessage = emptyMessage === "No chart data" ? chartUiText("No chart data", language) : emptyMessage;
+  const restorePanelsLabel = chartUiText(RESTORE_PANELS_LABEL, language);
+  const restorePanelsWidth = displayWidth(restorePanelsLabel);
   const activeThemeColors = useThemeColors();
   const keysDirection = themeKeysDirection(useThemeId());
   const { cellWidthPx = 8, cellHeightPx = 18, pixelRatio = 1, fractionalViewport = false } = useUiCapabilities();
@@ -397,8 +404,9 @@ function ThemedCompositeChart({
       effectiveViewport,
       resolvedColors.textDim,
       formatValue,
+      language,
     );
-  }, [effectiveViewport, formatValue, lastTickKey, panelSeries, rangeStatisticsSeriesId, resolvedColors.textDim]);
+  }, [effectiveViewport, formatValue, language, lastTickKey, panelSeries, rangeStatisticsSeriesId, resolvedColors.textDim]);
   const displayedLevels = useMemo(() => (
     levels && rangeStatisticsLevels && levels.seriesId === rangeStatisticsLevels.seriesId
       ? { ...levels, items: [...levels.items, ...rangeStatisticsLevels.items] }
@@ -1041,18 +1049,18 @@ function ThemedCompositeChart({
             data-gloom-interactive={interactive && navigable && navigationFrame ? "true" : undefined}
             data-gloom-role="composite-chart-empty"
             data-gloom-status={/loading/i.test(emptyMessage) ? "loading" : "empty"}
-            data-gloom-label={emptyMessage}
+            data-gloom-label={displayEmptyMessage}
           >
             {emptyDetail ? (
               // The kit's empty state: the message dim, what to do about it muted under it.
               <Box flexDirection="column" alignItems="center">
-                <Text fg={resolvedColors.textDim}>{emptyMessage}</Text>
+                <Text fg={resolvedColors.textDim}>{displayEmptyMessage}</Text>
                 {centeredLines(emptyDetail, plotWidth - 2).map((line, index) => (
                   <Text key={index} fg={activeThemeColors.textMuted}>{line}</Text>
                 ))}
               </Box>
             ) : (
-              <Text fg={resolvedColors.textDim}>{emptyMessage}</Text>
+              <Text fg={resolvedColors.textDim}>{displayEmptyMessage}</Text>
             )}
           </ChartSurface>,
           { height: emptyPlotHeight, style: isDesktopWeb ? { width: "100%", flex: "1 1 0px", height: "auto", minHeight: 0 } : undefined },
@@ -1183,9 +1191,9 @@ function ThemedCompositeChart({
         // scaled by hand does at its foot, and that is the way back.
         <Box
           position="absolute"
-          left={leftPadding + Math.max(0, plotWidth - RESTORE_PANELS_LABEL.length - 1)}
+          left={leftPadding + Math.max(0, plotWidth - restorePanelsWidth - 1)}
           top={legendRows}
-          width={RESTORE_PANELS_LABEL.length}
+          width={restorePanelsWidth}
           height={1}
           zIndex={30}
           style={isDesktopWeb
@@ -1200,9 +1208,9 @@ function ThemedCompositeChart({
           data-gloom-role="composite-chart-panels-restore"
         >
           <Button
-            label="Show All Panels"
-            displayLabel={RESTORE_PANELS_LABEL}
-            title="One panel has the chart. Show every panel again (or double-click the plot)."
+            label={chartUiText("Show All Panels", language)}
+            displayLabel={restorePanelsLabel}
+            title={chartUiText("One panel has the chart. Show every panel again (or double-click the plot).", language)}
             variant="secondary"
             compact
             stopPropagation

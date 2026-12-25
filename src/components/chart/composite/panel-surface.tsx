@@ -28,6 +28,8 @@ import { useValueAxisGestures } from "./panel-surface/value-axis-gestures";
 import { DESKTOP_PLOT_PICK_STYLE, DESKTOP_PLOT_STYLE, PanelPlotSurface, PanelValueAxis } from "./panel-surface/panel-cursor";
 import { PanelLevelLabels } from "./panel-surface/level-labels";
 import { compositeAxisLabelColor } from "./panel-labels";
+import { useAppLanguage } from "../../../i18n/react";
+import { chartUiText } from "./display";
 
 /** The grab strip over the line between two panels: the line and a few pixels either side of it. */
 const PANEL_DIVIDER_STYLE = {
@@ -94,6 +96,7 @@ export function CompositePanelSurface({
   dividerAbove = null,
   onToggleMaximized,
 }: CompositePanelSurfaceProps) {
+  const language = useAppLanguage();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const { cellHeightPx = 18, cellWidthPx = 8, fractionalViewport = false } = useUiCapabilities();
   const renderer = useNativeRenderer();
@@ -165,7 +168,7 @@ export function CompositePanelSurface({
     : panel.axes.right?.manual && rightAxisWidth > 0 ? "right"
       : panel.axes.left?.manual && leftAxisWidth > 0 ? "left"
         : rightAxisWidth > 0 ? "right" : leftAxisWidth > 0 ? "left" : null;
-  const manualLabel = (manualSide === "left" ? leftAxisWidth : rightAxisWidth) >= 4 ? "Auto" : "A";
+  const manualLabel = (manualSide === "left" ? leftAxisWidth : rightAxisWidth) >= 4 ? chartUiText("Auto", language) : "A";
   // Every axis past the chart's first is labelled in its lines' colour.
   const leftAxisColor = compositeAxisLabelColor(scene, panel, "left", colors.textDim);
   const rightAxisColor = compositeAxisLabelColor(scene, panel, "right", colors.textDim);
@@ -203,7 +206,7 @@ export function CompositePanelSurface({
           zIndex={29}
           style={PANEL_DIVIDER_STYLE}
           {...dividerAbove.gestures}
-          title="Drag to resize the panels, double-click for the default split"
+          title={chartUiText("Drag to resize the panels, double-click for the default split", language)}
           data-gloom-interactive="true"
           data-gloom-role="composite-chart-panel-divider"
           data-active={dividerAbove.active ? "true" : undefined}
@@ -351,9 +354,9 @@ export function CompositePanelSurface({
           data-gloom-role="composite-chart-value-scale"
         >
           <Button
-            label="Auto Scale"
+            label={chartUiText("Auto Scale", language)}
             displayLabel={manualLabel}
-            title="Values scaled by hand. Fit them to the data again (or double-click the axis)."
+            title={chartUiText("Values scaled by hand. Fit them to the data again (or double-click the axis).", language)}
             variant="secondary"
             compact
             stopPropagation

@@ -25,6 +25,8 @@ import { useAssetData, usePluginTickerActions } from "../../../runtime";
 import type { PluginModule } from "../../plugin-module";
 import { FUTURES_SERIES } from "./series";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
+import { tcStrictInLanguage } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { quoteObservation } from "../../shared/report-freshness";
 import { useQuoteDelayFooter } from "../../../cloud-ui";
 import {
@@ -92,6 +94,7 @@ const LIVE_SORT_COLUMNS = new Set<string>([
 ]);
 
 export function FuturesPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const { pinTicker } = usePluginTickerActions();
   const dataProvider = useAssetData();
   const paneInstance = usePaneInstance();
@@ -268,9 +271,9 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
   }, [visibleColumnIds]);
   const bindings = useKeybindings();
   usePaneMenuItems(`${FUTURES_PANE_ID}:sort-keys`, () => [
-    { id: "sort-next", label: "Next Sort", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
-    { id: "sort-previous", label: "Previous Sort", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
-  ], [bindings, cycleSort]);
+    { id: "sort-next", label: tcStrictInLanguage(language, "futures:", "Next Sort"), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
+    { id: "sort-previous", label: tcStrictInLanguage(language, "futures:", "Previous Sort"), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
+  ], [bindings, cycleSort, language]);
 
   useEffect(() => {
     if (rows.length === 0) {

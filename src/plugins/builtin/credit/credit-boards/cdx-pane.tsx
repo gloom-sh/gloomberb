@@ -11,6 +11,21 @@ import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../../shared/command-tab";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useAppLanguage } from "../../../../i18n/react";
+import {
+  fixedIncomeContractMonth,
+  fixedIncomeCreditBoardThrough,
+  fixedIncomeDate,
+  fixedIncomeError,
+  fixedIncomePartialDay,
+  fixedIncomeRange,
+  fixedIncomeRecovery,
+  fixedIncomeSpreadEquivalentPercentile,
+  fixedIncomeSpreadEquivalentPercentileDetail,
+  fixedIncomeSpreadRank,
+  fixedIncomeTemplate,
+  fixedIncomeText,
+  localizeFixedIncomeColumn,
+} from "../fixed-income/display";
 import { CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
 import { getCachedCdxBoard, loadCdxBoard } from "./client";
 import { cdxHeadless } from "./headless";
@@ -21,7 +36,6 @@ import {
   formatContract,
   formatLevel,
   formatMove,
-  formatSpreadRank,
   partialDayText,
   SETTLEMENT_TEXT,
   type CdxRow,
@@ -34,33 +48,34 @@ const historyTarget = (row: CdxRow): CreditHistoryTarget => ({
 });
 
 function IndexDetail({ row, width, height, focused }: { row: CdxRow; width: number; height: number; focused: boolean }) {
+  const language = useAppLanguage();
   const { index, year, day, rank } = row;
   // While today trades the moves are intraday so far; if an older server dates them to an earlier day, name it.
-  const through = day.partial
-    ? day.changeDate && day.changeDate !== index.date ? `to ${day.changeDate}` : "so far"
-    : undefined;
+  const through = fixedIncomeCreditBoardThrough(day.partial, day.changeDate, index.date, language);
   // The rank sits beside what it ranks: HY and EM's spread equivalent, not their price.
   const rankOnSpreadEq = rank.basis === "spread-eq";
-  const spreadDetail = [...(rankOnSpreadEq ? [formatSpreadRank(rank)] : []),
-    ...(index.recovery != null ? [`${Math.round(index.recovery * 100)}% recovery`] : [])].join(" · ");
+  const rankText = fixedIncomeSpreadRank(rank.percentile, rank.basis === "price-inverted", language);
+  const spreadDetail = [...(rankOnSpreadEq ? [rankText] : []),
+    ...(index.recovery != null ? [fixedIncomeRecovery(Math.round(index.recovery * 100), language)] : [])].join(" · ");
   const items: StatItem[] = [
-    { id: "level", label: index.quote === "spread" ? "5Y spread" : "5Y price", value: formatLevel(index.quote, index.level),
-      detail: [...(rankOnSpreadEq ? [] : [formatSpreadRank(rank)]), index.date ?? MISSING_VALUE, ...(index.kind === "settlement" ? [SETTLEMENT_TEXT] : [])].join(" · ") },
-    ...(index.quote === "price" && index.spreadBp !== undefined ? [{ id: "spread", label: "Spread eq", value: formatLevel("spread", index.spreadBp ?? null),
+    { id: "level", label: fixedIncomeText(index.quote === "spread" ? "5Y spread" : "5Y price", language), value: formatLevel(index.quote, index.level),
+      detail: [...(rankOnSpreadEq ? [] : [rankText]), index.date ? fixedIncomeDate(index.date, language) : MISSING_VALUE, ...(index.kind === "settlement" ? [fixedIncomeText(SETTLEMENT_TEXT, language)] : [])].join(" · ") },
+    ...(index.quote === "price" && index.spreadBp !== undefined ? [{ id: "spread", label: fixedIncomeText("Spread eq", language), value: formatLevel("spread", index.spreadBp ?? null),
       ...(spreadDetail ? { detail: spreadDetail } : {}) }] : []),
-    { id: "1d", label: "1D", value: formatMove(index.quote, day.change1D), ...(through ? { detail: through } : {}) },
-    { id: "1w", label: "1W", value: formatMove(index.quote, day.change1W) },
-    { id: "1m", label: "1M", value: formatMove(index.quote, day.change1M) },
-    { id: "range", label: "1Y range", value: `${formatLevel(index.quote, year.low)} to ${formatLevel(index.quote, year.high)}` },
-    { id: "contract", label: "Contract", value: formatContract(index.maturity), detail: `${index.couponBp}bp coupon` },
-    { id: "prints", label: "Prints", value: index.prints == null ? MISSING_VALUE : String(index.prints),
+    { id: "1d", label: fixedIncomeText("1D", language), value: formatMove(index.quote, day.change1D), ...(through ? { detail: through } : {}) },
+    { id: "1w", label: fixedIncomeText("1W", language), value: formatMove(index.quote, day.change1W) },
+    { id: "1m", label: fixedIncomeText("1M", language), value: formatMove(index.quote, day.change1M) },
+    { id: "range", label: fixedIncomeText("1Y range", language), value: fixedIncomeRange(formatLevel(index.quote, year.low), formatLevel(index.quote, year.high), language) },
+    { id: "contract", label: fixedIncomeText("Contract", language), value: fixedIncomeContractMonth(index.maturity, formatContract(index.maturity), language),
+      detail: fixedIncomeTemplate("{bp}bp coupon", { bp: index.couponBp }, language) },
+    { id: "prints", label: fixedIncomeText("Prints", language), value: index.prints == null ? MISSING_VALUE : String(index.prints),
       // The value is the count already: the detail says only that the day is still trading, and its last print.
-      ...(day.partial ? { detail: partialDayText(null, day.lastPrintAt) } : {}) },
+      ...(day.partial ? { detail: fixedIncomePartialDay(null, partialDayText(null, day.lastPrintAt), language) } : {}) },
   ];
   const target = useMemo(() => historyTarget(row), [row]);
   return (
     <StatChartDetail items={items} width={width} height={height} empty={index.points.length < 3}
-      emptySubject="index history" emptyTitle="No history available."
+      emptySubject={fixedIncomeText("index history", language)} emptyTitle={fixedIncomeText("No history available.", language)}
       renderChart={(chartHeight) => <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
   );
 }
@@ -90,13 +105,14 @@ export function CdxPane({ focused, width, height }: PaneProps) {
     .map((row) => row.index.name.replace(/^CDX\s+/i, "")).join(", "), [rows]);
   const info = useMemo(() => creditFooterInfo(sourceLine, !!payload, resource.data?.stale, spreadEqRanked ? [{
     id: "rank-basis", capture: true,
-    parts: [{ text: `${spreadEqRanked} pctl on spread eq`, tone: "muted" as const }],
-    variants: [[{ text: "pctl on spread eq", tone: "muted" as const }]],
-  }] : []), [payload, sourceLine, resource.data?.stale, spreadEqRanked]);
+    parts: [{ text: fixedIncomeSpreadEquivalentPercentile(spreadEqRanked, language), tone: "muted" as const }],
+    variants: [[{ text: fixedIncomeSpreadEquivalentPercentileDetail(language), tone: "muted" as const }]],
+  }] : [], language), [language, payload, sourceLine, resource.data?.stale, spreadEqRanked]);
+  const rawError = resource.error ?? resource.data?.refreshError ?? null;
   usePaneStatusFooter({
     registrationId: "cdx",
     loading,
-    error: resource.error ?? resource.data?.refreshError ?? null,
+    error: rawError ? fixedIncomeError(rawError, language) : null,
     info,
   });
 
@@ -104,7 +120,7 @@ export function CdxPane({ focused, width, height }: PaneProps) {
   const spreads = rows.some((row) => row.index.spreadBp !== undefined);
   const extraColumns = useMemo(() => [
     {
-      column: { id: "week", label: "1W", width: 10, align: "right" as const },
+      column: localizeFixedIncomeColumn({ id: "week", label: "1W", width: 10, align: "right" as const }, language),
       sortValue: (row: CdxRow) => row.week,
       renderCell: (row: CdxRow) => ({
         text: formatMove(row.index.quote, row.day.change1W),
@@ -112,7 +128,7 @@ export function CdxPane({ focused, width, height }: PaneProps) {
       }),
     },
     {
-      column: { id: "month", label: "1M", width: 10, align: "right" as const },
+      column: localizeFixedIncomeColumn({ id: "month", label: "1M", width: 10, align: "right" as const }, language),
       sortValue: (row: CdxRow) => row.month,
       renderCell: (row: CdxRow) => ({
         text: formatMove(row.index.quote, row.day.change1M),
@@ -121,7 +137,7 @@ export function CdxPane({ focused, width, height }: PaneProps) {
     },
     // A server that predates the spread equivalent sends none: no column of blanks.
     ...(spreads ? [{
-      column: { id: "spread", label: "SPREAD EQ", width: 9, align: "right" as const },
+      column: localizeFixedIncomeColumn({ id: "spread", label: "SPREAD EQ", width: 9, align: "right" as const }, language),
       sortValue: (row: CdxRow) => row.index.quote === "price" ? row.index.spreadBp ?? null : null,
       renderCell: (row: CdxRow) => ({
         text: row.index.quote === "price" ? formatLevel("spread", row.index.spreadBp ?? null) : MISSING_VALUE,
@@ -129,23 +145,25 @@ export function CdxPane({ focused, width, height }: PaneProps) {
       }),
     }] : []),
     {
-      column: { id: "prints", label: "PRINTS", width: 7, align: "right" as const },
+      column: localizeFixedIncomeColumn({ id: "prints", label: "PRINTS", width: 7, align: "right" as const }, language),
       sortValue: (row: CdxRow) => row.index.prints,
       renderCell: (row: CdxRow) => ({
         text: row.index.prints == null ? MISSING_VALUE : String(row.index.prints),
         color: theme.textMuted,
       }),
     },
-  ], [theme, spreads]);
+  ], [language, theme, spreads]);
 
   // The selected index's history sits above the board; the legend names it. What a command named (`HY`, `itraxx
   // main`) is read like `fn` reads it, and one the board does not have leaves the board on its first.
   const named = selectedId ? findIndex(payload?.indexes ?? [], selectedId) : null;
   return (
     <CreditBoardView rows={rows} width={width} height={height} focused={focused} loading={loading} error={resource.error}
-      loadingLabel="Loading index CDS..." subject="Index CDS"
+      loadingLabel={fixedIncomeText("Loading index CDS...", language)} subject={fixedIncomeText("Index CDS", language)}
       selectedId={selectedId} namedId={named?.id} onSelectedIdChange={setSelectedId} openId={openId} onOpenIdChange={setOpenId}
-      labelHeader="INDEX" labelWidth={16} valueLabel="5Y" valueWidth={9} extraColumns={extraColumns} historyTarget={historyTarget}
+      labelHeader={fixedIncomeText("INDEX", language)} labelWidth={16}
+      valueLabel={fixedIncomeText("5Y", language)} valueWidth={9}
+      changeLabel={fixedIncomeText("1D", language)} extraColumns={extraColumns} historyTarget={historyTarget}
       renderDetail={(row, detailHeight) => <IndexDetail row={row} width={width} height={detailHeight} focused={focused} />} />
   );
 }

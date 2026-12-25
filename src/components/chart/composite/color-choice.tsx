@@ -8,6 +8,8 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { isPlainKey } from "../../../utils/keyboard";
 import { Button } from "../../ui/button";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
+import { useAppLanguage } from "../../../i18n/react";
+import { chartPaletteDisplayName, chartUiText } from "./display";
 
 interface PressEventLike {
   key?: string;
@@ -119,6 +121,8 @@ export function ChartColorChoice({
   shortcutScope?: string;
 }) {
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
+  const language = useAppLanguage();
+  const autoLabel = chartUiText("Auto", language);
   const colors = useThemeColors();
   const bindings = useKeybindings();
   const choices: Array<string | undefined> = [undefined, ...CHART_PALETTE];
@@ -136,7 +140,10 @@ export function ChartColorChoice({
     },
     metadata: {
       value: value ?? "auto",
-      options: choices.map((color) => ({ value: color ?? "auto", label: color ? chartPaletteColorName(color) : "Auto" })),
+      options: choices.map((color) => ({
+        value: color ?? "auto",
+        label: color ? chartPaletteDisplayName(chartPaletteColorName(color), language) : autoLabel,
+      })),
     },
   });
   useShortcut((event) => {
@@ -169,7 +176,7 @@ export function ChartColorChoice({
       style={isDesktopWeb ? { gap: "var(--gloom-space-xs)" } : undefined}
     >
       {isDesktopWeb ? (
-        <Button label="Auto" variant="quiet" active={auto} disabled={disabled} onPress={() => onChange(undefined)} />
+        <Button label={autoLabel} variant="quiet" active={auto} disabled={disabled} onPress={() => onChange(undefined)} />
       ) : (
         <Box
           backgroundColor={auto ? colors.selected : colors.panel}
@@ -184,7 +191,7 @@ export function ChartColorChoice({
             attributes={auto ? TextAttributes.BOLD : 0}
           >
             {/* Chosen, between brackets in the blanks' cells, as a segmented control writes its choice. */}
-            {auto ? "[Auto]" : " Auto "}
+            {auto ? `[${autoLabel}]` : ` ${autoLabel} `}
           </Text>
         </Box>
       )}
@@ -196,7 +203,7 @@ export function ChartColorChoice({
           disabled={disabled}
           segment={!isDesktopWeb}
           isDesktopWeb={isDesktopWeb}
-          label={`${label}: ${chartPaletteColorName(color)}`}
+          label={`${label}: ${chartPaletteDisplayName(chartPaletteColorName(color), language)}`}
           onPress={() => onChange(color)}
         />
       ))}

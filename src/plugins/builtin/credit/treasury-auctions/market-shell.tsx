@@ -21,6 +21,11 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import { stopSearchFocusNavigation } from "../../../../utils/search-focus-navigation";
 import { usePluginPaneState } from "../../../runtime";
 import type { AuctionHistoryWindow } from "./client";
+import { useAppLanguage } from "../../../../i18n/react";
+import {
+  fixedIncomeAuctionEmpty,
+  fixedIncomeText,
+} from "../fixed-income/display";
 import {
   AUCTION_FILTERS,
   auctionHistoryPhrase,
@@ -76,6 +81,7 @@ export function useAuctionMarketShell<TRow>({
   autoLoad: () => void;
   cycleSort: (step: 1 | -1) => void;
 }) {
+  const language = useAppLanguage();
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>(selectedStateKey, null);
   const [detailOpen, setDetailOpen] = usePluginPaneState<boolean>(detailStateKey, false);
   const { active: searchFocused, focus: focusSearch, blur: blurSearch, searchProps } = useQueryBarSearch();
@@ -126,12 +132,13 @@ export function useAuctionMarketShell<TRow>({
   const handleRootKeyDown = useSearchUpRootKeyDown(focusSearch, handlePaneKey);
 
   usePaneMenuItems("treasury-auctions:sort-keys", () => detailOpen || totalCount === 0 ? null : [
-    { id: "sort-previous", label: "Previous Sort Column", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
-    { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
-  ], [bindings, cycleSort, detailOpen, totalCount]);
+    { id: "sort-previous", label: fixedIncomeText("Previous Sort Column", language), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
+    { id: "sort-next", label: fixedIncomeText("Next Sort Column", language), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
+  ], [bindings, cycleSort, detailOpen, language, totalCount]);
 
+  const filterOptions = FILTER_OPTIONS.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) }));
   usePaneViewNavigation({
-    value: filter, options: FILTER_OPTIONS, onChange: (value) => selectFilter(value as AuctionFilter), label: "Maturity",
+    value: filter, options: filterOptions, onChange: (value) => selectFilter(value as AuctionFilter), label: fixedIncomeText("Maturity", language),
   }, "tabs", { focused: focused && !detailOpen && !searchFocused, picker: true });
   const queryBar = (
     <QueryBar
@@ -144,7 +151,7 @@ export function useAuctionMarketShell<TRow>({
         ...searchProps,
       }}
       filters={[
-        { id: "type", label: "Type", value: filter, defaultValue: "all", options: FILTER_OPTIONS, inline: true,
+        { id: "type", label: fixedIncomeText("Type", language), value: filter, defaultValue: "all", options: filterOptions, inline: true,
           onChange: (value) => selectFilter(value as AuctionFilter) },
         marketFilter,
       ]}
@@ -217,6 +224,16 @@ export function AuctionMarketView<TRow, TCol extends DataTableColumn>({
   itemPlural: string;
   searchFields: string;
 }) {
+  const language = useAppLanguage();
+  const emptyCopy = fixedIncomeAuctionEmpty(
+    itemPlural === "tenders" ? "hk" : "us",
+    Boolean(searchQuery.trim()),
+    auctionHistoryPhrase(historyDays),
+    Boolean(nextAuctionHistoryWindow(historyDays)),
+    language,
+    itemPlural,
+    searchFields,
+  );
   if (loading && totalCount === 0) {
     return (
       <Box flexDirection="column" width={width} height={height}>
@@ -265,9 +282,8 @@ export function AuctionMarketView<TRow, TCol extends DataTableColumn>({
         onHeaderClick={onHeaderClick}
         getItemKey={getId}
         renderCell={renderCell}
-        emptyStateTitle={searchQuery.trim() ? `No matching ${itemPlural}.` : `No recent ${itemPlural}.`}
-        emptyStateHint={`${searchQuery.trim() ? "Searched" : "Showing"} ${auctionHistoryPhrase(historyDays)}`
-          + `${nextAuctionHistoryWindow(historyDays) ? `; older ${itemPlural} are in the History window setting` : ""}. Search by ${searchFields}.`}
+        emptyStateTitle={emptyCopy.title}
+        emptyStateHint={emptyCopy.hint}
       />
     </Box>
   );

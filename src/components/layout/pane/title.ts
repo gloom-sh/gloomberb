@@ -1,6 +1,6 @@
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../../../state/app/context";
-import { t, tf } from "../../../i18n";
+import { getLanguage, t, tcStrict, tf } from "../../../i18n";
 import {
   findPaneInstance,
   TICKER_RESEARCH_PANE_ID,
@@ -50,6 +50,54 @@ function findTitleWord(title: string, symbol: string): { start: number; end: num
  * the rest counted ("0700:XHKG · XYZ:XNYS", "AAPL · MSFT +3").
  */
 const KEY_LIST_TITLE = /^[^\s·]+(?: · [^\s·]+)*(?: \+\d+)?$/;
+const CHART_TITLE_PREFIXES = new Set(["G", "GP", "GIP", "CMP", "GF", "GE"]);
+
+/** A registered series' name inside a generated chart title; every other part stays as written. */
+function chartTitlePart(label: string): string {
+  if (getLanguage() !== "zh-CN") return label;
+  const direct = tcStrict("series:", label);
+  if (direct !== label) return direct;
+  for (const separator of [" · ", " "]) {
+    for (let index = label.indexOf(separator); index >= 0; index = label.indexOf(separator, index + 1)) {
+      const end = index + separator.length;
+      const tail = label.slice(end);
+      const translated = tcStrict("series:", tail);
+      if (translated !== tail) return `${label.slice(0, end)}${translated}`;
+    }
+  }
+  return label;
+}
+
+/**
+ * Titles the app generated for panes that persist an explicit English title.
+ * Custom titles (a free-form name or a headline) do not match and stay verbatim.
+ */
+function displayGeneratedTitle(paneId: string, title: string): string | null {
+  if (getLanguage() !== "zh-CN") return null;
+  if (paneId === "fixed-income") {
+    if (title === "Fixed Income") return t("Fixed Income");
+    if (!title.startsWith("Fixed Income ")) return null;
+    const symbol = title.slice("Fixed Income ".length).trim();
+    return symbol && TITLE_TICKER.test(symbol) ? `${t("Fixed Income")} ${titleTickerKey(symbol)}` : null;
+  }
+  if (paneId === "data-catalog") {
+    if (title === "Data Catalog") return t("Data Catalog");
+    const catalog = /^Catalog · (.+)$/.exec(title);
+    return catalog ? `${t("Catalog")} · ${catalog[1]}` : null;
+  }
+  if (paneId === "chart-composer") {
+    if (title === "Custom Chart") return t("Custom Chart");
+    const prefix = paneTitleMnemonic(title);
+    if (!prefix || !CHART_TITLE_PREFIXES.has(prefix)) return null;
+    const rest = title.slice(prefix.length).trim();
+    const count = / \+\d+$/.exec(rest)?.[0] ?? "";
+    const named = count ? rest.slice(0, -count.length) : rest;
+    if (!named) return null;
+    const translated = named.split(" · ").map(chartTitlePart).join(" · ");
+    return translated === named ? null : `${prefix} ${translated}${count}`;
+  }
+  return null;
+}
 
 /**
  * A title a template wrote, its command and the ticker keys it opened on ("FA 9992:XHKG", "RV
@@ -107,7 +155,7 @@ export function getBasePaneDisplayTitle(
   // ERN, EVTS, NI and a story opened by id store the default name as an explicit title, including in saved layouts.
   if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry" || instance.paneId === "news-story")
     && instance.title === paneDef.name) return t(paneDef.name);
-  if (instance.title) return displayStoredTitle(instance.title);
+  if (instance.title) return displayGeneratedTitle(instance.paneId, instance.title) ?? displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {
     const collectionId = resolveCollectionForPane(state as AppState, instance.instanceId);

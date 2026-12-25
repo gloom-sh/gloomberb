@@ -10,7 +10,6 @@ import {
 import { InlineQuickAddRow, ListView, MenuPopover, type ListViewItem } from "../../../../components/ui";
 import { usePaneMenuItems } from "../../../../components";
 import { getRenderableCellRect } from "../../../../components/chart/native/surface/visibility";
-import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -21,7 +20,11 @@ import type { ChartSpec } from "../../../../time-series/types";
 import { getSharedRegistry } from "../../../registry";
 import { MAX_CHART_COMPOSER_SERIES } from "./chart-spec";
 import { appendCatalogSuggestion } from "./presets";
-import { seriesDisplayName } from "./series-display";
+import {
+  chartErrorMessage,
+  chartSuggestionDisplay,
+  chartText,
+} from "./chart-display";
 import type { SeriesCatalogInstrument, SeriesCatalogSuggestion } from "./series-catalog";
 import { useSeriesCatalogSuggestions } from "./use-series-catalog";
 import { clampIndex } from "../../../../utils/math";
@@ -127,11 +130,13 @@ export function ChartSeriesQuickAdd({
   const controlWidth = active
     ? Math.max(8, Math.min(ACTIVE_QUICK_ADD_WIDTH, width))
     : Math.max(8, Math.min(IDLE_QUICK_ADD_WIDTH, width));
-  const drawerStatus = error
+  const displayError = error ? chartErrorMessage(error, language) : null;
+  const searchErrorText = searchError ? chartErrorMessage(searchError, language) : null;
+  const drawerStatus = displayError
     ?? (loading && suggestions.length === 0
-      ? t("Searching instruments...")
+      ? chartText("Searching instruments...", language)
       : active && !searchError && query.trim().length > 0 && suggestions.length === 0
-          ? t("No matching security or metric.")
+          ? chartText("No matching security or metric.", language)
           : null);
   const maximumDrawerHeight = Math.max(
     0,
@@ -141,7 +146,7 @@ export function ChartSeriesQuickAdd({
     ),
   );
   const drawerHeight = active
-    ? Math.min(maximumDrawerHeight, drawerStatus ? 1 : suggestions.length + (searchError ? 1 : 0))
+    ? Math.min(maximumDrawerHeight, drawerStatus ? 1 : suggestions.length + (searchErrorText ? 1 : 0))
     : 0;
   const nativeSurfaceManager = nativeRenderer.nativeSurfaceManager;
   useAppInputCapture(inputFocused && focused);
@@ -268,7 +273,7 @@ export function ChartSeriesQuickAdd({
     if (!suggestion || commitLockRef.current) return;
     cancelPendingBlur();
     if (spec.series.length >= MAX_CHART_COMPOSER_SERIES) {
-      setError(tf("Charts support up to {count} base series.", { count: MAX_CHART_COMPOSER_SERIES }));
+      setError(`Charts support up to ${MAX_CHART_COMPOSER_SERIES} base series.`);
       return;
     }
     let next: ChartSpec;
@@ -344,7 +349,7 @@ export function ChartSeriesQuickAdd({
   // The legend row shows only its placeholder, so the pane menu is where `n` shows.
   usePaneMenuItems(`chart-series-quick-add:${quickAddId}`, () => (
     shortcutEnabled && !active
-      ? [{ id: "add-series", label: t("Add Series"), accelerator: "n", onSelect: focusInput }]
+      ? [{ id: "add-series", label: chartText("Add Series", language), accelerator: "n", onSelect: focusInput }]
       : null
   ), [active, focusInput, language, shortcutEnabled]);
 
@@ -356,7 +361,7 @@ export function ChartSeriesQuickAdd({
         paneFocused={focused}
         width={controlWidth}
         rowWidth={controlWidth}
-        placeholder={t("add series")}
+        placeholder={chartText("add series", language)}
         inputRef={inputRef}
         minInputWidth={Math.max(4, controlWidth - 4)}
         maxInputWidth={Math.max(4, controlWidth - 4)}
@@ -390,11 +395,12 @@ export function ChartSeriesQuickAdd({
   );
 
   const items = useMemo<ListViewItem[]>(() => [
-    ...(searchError ? [{ id: RETRY_SEARCH_ID, label: searchError, detail: "Retry", color: colors.negative }] : []),
+    ...(searchErrorText ? [{ id: RETRY_SEARCH_ID, label: searchErrorText, detail: chartText("Retry", language), color: colors.negative }] : []),
     ...suggestions.map((suggestion) => ({
-      id: suggestion.id, label: seriesDisplayName(suggestion.label, language), description: suggestion.description, detail: suggestion.detail,
+      id: suggestion.id,
+      ...chartSuggestionDisplay(suggestion, language),
     })),
-  ], [language, searchError, suggestions]);
+  ], [language, searchErrorText, suggestions]);
   const selectedItemIndex = selectedIndex + (searchError ? 1 : 0);
   const activateItem = (id: string) => {
     if (id === RETRY_SEARCH_ID) retrySearch();
@@ -422,7 +428,7 @@ export function ChartSeriesQuickAdd({
           onOpenChange={(open) => { if (!open) cancel(); }}
           trigger={quickAddRow}
           focusOnOpen={false}
-          label={t("Chart series suggestions")}
+          label={chartText("Chart series suggestions", language)}
           minWidth={controlWidth * 8}
           closeOnSelect={false}
           highlightedId={items[selectedItemIndex]?.id ?? null}
@@ -482,7 +488,7 @@ export function ChartSeriesQuickAdd({
               selectOnHover
               onSelect={(index) => setSelectedIndex(index - (searchError ? 1 : 0))}
               onActivate={(item) => activateItem(item.id)}
-              remoteLabel="Chart series suggestions"
+              remoteLabel={chartText("Chart series suggestions", language)}
             />
           )}
         </Box>

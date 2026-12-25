@@ -5,14 +5,17 @@ import type { WizardStep } from "../types/plugin";
 import { colors } from "../theme/colors";
 import { DialogFrame, TextField } from "./ui";
 import { t, tf } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 
 export function PaneTemplateInputStep({
   resolve,
   dismiss,
   step,
 }: PromptContext<string> & { step: WizardStep }) {
+  const language = useAppLanguage();
   const inputRef = useRef<InputRenderable>(null);
   const [value, setValue] = useState(step.defaultValue ?? "");
+  const zh = language === "zh-CN";
 
   useEffect(() => {
     inputRef.current?.focus?.();
@@ -23,16 +26,16 @@ export function PaneTemplateInputStep({
       title={step.label}
       onClose={dismiss}
       footer={step.defaultValue
-        ? `Press Enter to use ${step.defaultValue}`
+        ? zh ? tf("Press Enter to use {value}", { value: step.defaultValue }) : `Press Enter to use ${step.defaultValue}`
         : step.required === false
-          ? "Enter to keep the default"
-          : "Enter to continue"}
+          ? zh ? t("Enter to keep the default") : "Enter to keep the default"
+          : zh ? t("Enter to continue") : "Enter to continue"}
       desktopFooter={{
         keys: [{
           key: "Enter",
           label: step.defaultValue
-            ? tf("use {value}", { value: step.defaultValue })
-            : step.required === false ? "keep the default" : "continue",
+            ? zh ? tf("use {value}", { value: step.defaultValue }) : `use ${step.defaultValue}`
+            : step.required === false ? zh ? t("keep the default") : "keep the default" : zh ? t("continue") : "continue",
         }],
       }}
     >

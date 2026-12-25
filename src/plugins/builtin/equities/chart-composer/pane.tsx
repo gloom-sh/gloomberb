@@ -74,11 +74,9 @@ import { isDatasetChart } from "../../../../time-series/spec";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
 import { mixedDailyReadings } from "../../../../time-series/market";
-import { periodDayText } from "../../../../market-data/market/period-return";
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { companyLegendLabels } from "./legend-names";
-import { seriesDisplayName } from "./series-display";
 import { seriesMessageName, studyMessageName } from "../../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../../types/config";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -96,7 +94,6 @@ import {
   standardFuturesGenericRoll,
   type FuturesGenericAdjust,
 } from "../../../../utils/futures-generic";
-import { chartSeriesLabel } from "./series-expression";
 import {
   bindResearchChartInstrument,
   chartFuturesGeneric,
@@ -127,17 +124,28 @@ import {
 } from "./studies";
 import { buildEmptyChartPreset, buildPriceChartPreset } from "./presets";
 import {
-  CHART_FORMULA_OPTIONS,
   CHART_BAR_SIZE_PRESETS,
   CHART_RANGES as RANGES,
   CHART_RESOLUTIONS,
   CHART_CANDLE_COLOURS_SETTING_KEY,
   chartCandleColours,
+  chartFormulaOptions,
   chartStudyOptionsFor,
   chartStudyPeriodTitle,
   chartStudySettingLabel,
   withChartBarSize,
 } from "./settings";
+import {
+  chartAutoResolutionLabel,
+  chartErrorMessage,
+  chartFieldLabel,
+  chartHint,
+  chartPeriodNoun,
+  chartSeriesDisplayLabel,
+  chartSeriesSpecDisplayLabel,
+  chartTemplate,
+  chartText,
+} from "./chart-display";
 import { chartSeriesColours } from "./series-colours";
 import { resolveChartComposerShortcut } from "./shortcuts";
 import {
@@ -152,7 +160,12 @@ import {
   withoutShortRange,
   type ChartRangeChoice,
 } from "./chart-range";
-import { describeChartResolution, formatChartDateWindow, formatChartResolution } from "./viewport-labels";
+import {
+  describeChartResolution,
+  formatChartComparisonAsOf,
+  formatChartDateWindow,
+  formatChartResolution,
+} from "./viewport-labels";
 import {
   chartAuthoredViewportKey,
   runtimeViewportFromSetting,
@@ -506,7 +519,7 @@ function ChartComposerSurface({
   const resolutionOptions = useMemo(
     () => availableResolutions.map((value) => ({
       label: value === "auto" && autoBars
-        ? tf("Auto ({interval})", { interval: formatChartResolution(autoBars) })
+        ? chartAutoResolutionLabel(formatChartResolution(autoBars), language)
         : value === "auto" ? t("Auto") : formatChartResolution(value),
       value,
     })),
@@ -541,8 +554,11 @@ function ChartComposerSurface({
       const authored = spec.series.find((series) => series.id === entry.id);
       if (authored?.source.kind === "security" && authored.source.fieldId.startsWith("valuation.")) {
         const field = getTimeSeriesField(authored.source.fieldId);
+        const metric = field
+          ? language === "zh-CN" ? chartFieldLabel(field, language, true) : field.shortLabel ?? "Multiple"
+          : language === "zh-CN" ? chartText("Multiple", language) : "Multiple";
         return { ...entry, label: authored.label?.trim()
-          || `${authored.source.instrument.symbol} ${field?.shortLabel ?? "Multiple"}`,
+          || `${authored.source.instrument.symbol} ${metric}`,
           legendContext: authored.label?.trim() ? undefined : field?.shortLabel ?? "Multiple" };
       }
       // Only translate generated legend labels. Keep user labels and the saved chart spec intact.
@@ -565,7 +581,7 @@ function ChartComposerSurface({
       const currency = legCurrencies.get(entry.id);
       return currency && !entry.statedUnit ? { ...entry, statedUnit: `in ${currency}` } : entry;
     });
-    const localized = captioned.map((entry) => ({ ...entry, label: seriesDisplayName(entry.label, language) }));
+    const localized = captioned.map((entry) => ({ ...entry, label: chartSeriesDisplayLabel(entry.label, language) }));
     const resolvedIds = new Set(localized.map((entry) => entry.id));
     const missing = spec.series.filter((entry) => !resolvedIds.has(entry.id));
     if (missing.length === 0) return seriesColours(localized);
@@ -574,7 +590,7 @@ function ChartComposerSurface({
       ...localized,
       ...missing.map((entry): ResolvedSeries => ({
         id: entry.id,
-        label: seriesDisplayName(chartSeriesLabel(entry), language),
+        label: chartSeriesSpecDisplayLabel(entry, language),
         legendContext: entry.label?.trim() || entry.source.kind !== "security" ? undefined
           : getTimeSeriesField(entry.source.fieldId)?.seriesLabel ?? getTimeSeriesField(entry.source.fieldId)?.shortLabel,
         color: entry.color ?? colors.textDim,
@@ -656,7 +672,7 @@ function ChartComposerSurface({
     const current = listingRef.current;
     if (!current) return;
     if (current.convertedFrom) {
-      notify({ body: `Set the alert in ${current.convertedFrom}, the listing's quote currency.`, type: "error" });
+      notify({ body: chartTemplate("Set the alert in {currency}, the listing's quote currency.", { currency: current.convertedFrom }, language), type: "error" });
       return;
     }
     const quote = resolveEntryData(getSharedMarketDataCoordinator()?.getQuoteEntry(current.instrument));
@@ -669,7 +685,7 @@ function ChartComposerSurface({
       currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
     );
     if ("error" in result) {
-      notify({ body: `Saved alerts could not be read: ${result.error}`, type: "error" });
+      notify({ body: chartTemplate("Saved alerts could not be read: {error}", { error: result.error }, language), type: "error" });
       return;
     }
     if (result.created) {
@@ -677,10 +693,10 @@ function ChartComposerSurface({
       syncAlertQuoteStream();
     }
     notify({
-      body: `${result.created ? "Alert set" : "Alert already set"}: ${formatAlertDescription(result.alert)}`,
+      body: `${chartText(result.created ? "Alert set" : "Alert already set", language)}: ${formatAlertDescription(result.alert)}`,
       type: "success",
     });
-  }, [notify, runtime]);
+  }, [language, notify, runtime]);
   const chartLevels = useMemo<CompositeChartLevels | null>(() => {
     if (!listing) return null;
     const stored = parsePriceLevels(levelStore)[listing.key] ?? [];
@@ -709,9 +725,9 @@ function ChartComposerSurface({
         })),
       ],
       onEdit: editLevels,
-      ...(alertsOn ? { action: { label: "alert", title: "Alert at Level", run: (level) => { void alertAtLevel(level.value); } } } : {}),
+      ...(alertsOn ? { action: { label: chartText("alert", language), title: chartText("Alert at Level", language), run: (level) => { void alertAtLevel(level.value); } } } : {}),
     };
-  }, [alertAtLevel, alertsJson, alertsOn, editLevels, levelStore, listing, trade?.levels, trade?.contract]);
+  }, [alertAtLevel, alertsJson, alertsOn, editLevels, language, levelStore, listing, trade?.levels, trade?.contract]);
   // A yen pair's chart marks Japan's interventions in it, from the Ministry of Finance's releases.
   const [interventions, setInterventions] = useState<FxInterventionsPayload | null>(null);
   const wantsInterventions = chartInterventionPair(spec) !== null;
@@ -732,10 +748,10 @@ function ChartComposerSurface({
   const chartEvents = useMemo(() => {
     const rolls = formulaRollEvents(chartSeries);
     if (rolls.length === 0) return interventionMarks;
-    const merge = (events: readonly CompositeChartEvent[]) => events.every(isRollEvent) ? ["Rolls"]
+    const merge = (events: readonly CompositeChartEvent[]) => events.every(isRollEvent) ? [chartText("Rolls", language)]
       : events.some(isRollEvent) ? [] : interventionMarks?.merge(events) ?? [];
     return { events: [...interventionMarks?.events ?? [], ...rolls], merge };
-  }, [chartSeries, interventionMarks]);
+  }, [chartSeries, interventionMarks, language]);
   const [interactionCaptured, setInteractionCapturedState] = useState(false);
   // Typing in quick-add must not freeze the plot: it only takes the keyboard.
   const [modalCaptured, setModalCaptured] = useState(false);
@@ -747,7 +763,8 @@ function ChartComposerSurface({
   // through this ref keeps a toggle from undoing a period edit made meanwhile.
   const specRef = useRef(spec);
   specRef.current = spec;
-  const studyOptions = useMemo(() => chartStudyOptionsFor(spec), [spec]);
+  const studyOptions = useMemo(() => chartStudyOptionsFor(spec, language), [language, spec]);
+  const formulaOptions = useMemo(() => chartFormulaOptions(language), [language]);
   const updateSpec = useCallback((nextSpec: ChartSpec) => {
     specRef.current = nextSpec;
     setSpec(nextSpec);
@@ -762,13 +779,18 @@ function ChartComposerSurface({
     const anchors = builtinVwapAnchors(specRef.current);
     const labels = new Map((resolution.legendSeries ?? []).map((entry) => [entry.id, entry.label] as const));
     const choice = await choiceDialog(dialog, {
-      title: "VWAP anchors",
+      title: chartText("VWAP anchors", language),
       choices: [
-        { id: "pick", label: "Pick a bar on the chart" },
-        { id: "date", label: "Enter a date" },
+        { id: "pick", label: chartText("Pick a bar on the chart", language) },
+        { id: "date", label: chartText("Enter a date", language) },
         ...anchors.map((anchor) => {
           const avwap = [...labels].find(([id]) => id.endsWith(`:${anchor}`))?.[1];
-          return { id: `remove:${anchor}`, label: `Remove ${avwap ?? new Date(anchor).toISOString().slice(0, 16).replace("T", " ")}` };
+          return {
+            id: `remove:${anchor}`,
+            label: chartTemplate("Remove {anchor}", {
+              anchor: avwap ?? new Date(anchor).toISOString().slice(0, 16).replace("T", " "),
+            }, language),
+          };
         }),
       ],
       logSource: "chart-composer.pane",
@@ -782,13 +804,13 @@ function ChartComposerSurface({
       const anchor = Number(choice.slice("remove:".length));
       const nextSpec = setBuiltinVwapAnchors(specRef.current, anchors.filter((entry) => entry !== anchor));
       updateSpec(nextSpec);
-      return chartStudySettingLabel("anchored-vwap", nextSpec);
+      return chartStudySettingLabel("anchored-vwap", nextSpec, language);
     }
     if (choice !== "date") return;
     const text = await textPromptDialog(dialog, {
-      title: "Anchor VWAP at",
-      placeholder: "2026-09-30 or 2026-09-30 10:00",
-      confirmLabel: "Anchor",
+      title: chartText("Anchor VWAP at", language),
+      placeholder: chartText("2026-09-30 or 2026-09-30 10:00", language),
+      confirmLabel: chartText("Anchor", language),
       width: 44,
       logSource: "chart-composer.pane",
       logMessage: "Open VWAP date prompt failed",
@@ -796,17 +818,17 @@ function ChartComposerSurface({
     if (!text) return;
     const anchor = parseVwapAnchor(text, anchorInputRef.current);
     if (anchor === null) {
-      notify({ body: `No bar at ${text}. Use a date like 2026-09-30 or 2026-09-30 10:00.`, type: "error" });
+      notify({ body: chartTemplate("No bar at {text}. Use a date like 2026-09-30 or 2026-09-30 10:00.", { text }, language), type: "error" });
       return;
     }
     const nextSpec = setBuiltinVwapAnchors(specRef.current, [...builtinVwapAnchors(specRef.current), anchor]);
     updateSpec(nextSpec);
-    return chartStudySettingLabel("anchored-vwap", nextSpec);
-  }, [dialog, notify, resolution.legendSeries, updateSpec]);
+    return chartStudySettingLabel("anchored-vwap", nextSpec, language);
+  }, [dialog, language, notify, resolution.legendSeries, updateSpec]);
   const studySettingsAction = useMemo<MultiSelectRowAction>(() => ({
-    label: "Period",
+    label: chartText("Period", language),
     shortcut: "p",
-    labelFor: (value) => value === "anchored-vwap" ? "Anchors" : value === "vwap" ? "Bands" : value === "volume-profile" ? "Rows" : "Period",
+    labelFor: (value) => chartText(value === "anchored-vwap" ? "Anchors" : value === "vwap" ? "Bands" : value === "volume-profile" ? "Rows" : "Period", language),
     shortcutFor: (value) => value === "anchored-vwap" ? "a" : value === "vwap" ? "b" : value === "volume-profile" ? "n" : "p",
     appliesTo: (value, selected) => selected && (isPeriodStudy(value) || isNumberSettingStudy(value) || value === "anchored-vwap"),
     run: async (value) => {
@@ -820,7 +842,7 @@ function ChartComposerSurface({
               initialValue={initialValue}
               min={min}
               max={max}
-              invalidMessage={`Whole number from ${min} to ${max}`}
+              invalidMessage={chartTemplate("Whole number from {min} to {max}", { min, max }, language)}
             />
           ),
         })
@@ -828,25 +850,27 @@ function ChartComposerSurface({
       if (isNumberSettingStudy(value)) {
         const { min, max } = STUDY_NUMBER_SETTINGS[value];
         const current = builtinStudySetting(specRef.current, value);
-        const title = value === "vwap" ? "VWAP bands (standard deviations, 0 for none)" : "Volume profile rows";
+        const title = value === "vwap"
+          ? chartText("VWAP bands (standard deviations, 0 for none)", language)
+          : chartText("Volume profile rows", language);
         const next = await promptNumber(title, current, min, max);
         if (next === undefined || next === current) return;
         const nextSpec = setBuiltinStudySetting(specRef.current, value, next);
         updateSpec(nextSpec);
-        return chartStudySettingLabel(value, nextSpec);
+        return chartStudySettingLabel(value, nextSpec, language);
       }
       if (!isPeriodStudy(value)) return;
       const current = builtinStudyPeriod(specRef.current, value) ?? STUDY_PERIOD_MIN;
-      const next = await promptNumber(chartStudyPeriodTitle(value), current, STUDY_PERIOD_MIN, STUDY_PERIOD_MAX);
+      const next = await promptNumber(chartStudyPeriodTitle(value, language), current, STUDY_PERIOD_MIN, STUDY_PERIOD_MAX);
       if (next === undefined || next === current) return;
       const nextSpec = setBuiltinStudyPeriod(specRef.current, value, next);
       updateSpec(nextSpec);
-      return chartStudySettingLabel(value, nextSpec);
+      return chartStudySettingLabel(value, nextSpec, language);
     },
-  }), [dialog, editVwapAnchors, updateSpec]);
+  }), [dialog, editVwapAnchors, language, updateSpec]);
   // Each selected study's colour, on a line under the list: Auto is the theme's, which follows the theme.
   const studyColorChoice = useMemo<MultiSelectRowChoice>(() => ({
-    label: "Colour",
+    label: chartText("Colour", language),
     shortcut: "c",
     appliesTo: (_value, selected) => selected,
     valueFor: (value) => builtinStudyColor(specRef.current, value as BuiltinStudySelection) ?? AUTO_COLOR,
@@ -856,26 +880,28 @@ function ChartComposerSurface({
     },
     render: ({ value, choice, disabled, onPick }) => (
       <ChartColorChoice
-        label={`${chartStudySettingLabel(value as BuiltinStudySelection, specRef.current)} colour`}
+        label={chartTemplate("{study} colour", {
+          study: chartStudySettingLabel(value as BuiltinStudySelection, specRef.current, language),
+        }, language)}
         value={choice === AUTO_COLOR ? undefined : choice}
         disabled={disabled}
         onChange={(color) => onPick(color ?? AUTO_COLOR)}
       />
     ),
-  }), [updateSpec]);
+  }), [language, updateSpec]);
   const timePick = useMemo(() => pickingAnchor ? {
-    label: "anchor here",
+    label: chartText("anchor here", language),
     onPick: (date: Date) => {
       setPickingAnchor(false);
       updateSpec(setBuiltinVwapAnchors(specRef.current, [...builtinVwapAnchors(specRef.current), date.getTime()]));
     },
     onCancel: () => setPickingAnchor(false),
-  } : null, [pickingAnchor, updateSpec]);
+  } : null, [language, pickingAnchor, updateSpec]);
   // The ticket beside the chart asks for a price: a press on the plot, or Enter at the cursor, sets it.
   const tradeOnChart = !!trade && !!listing && researchTradeMatches(trade, { ...listing.instrument, exchange: listing.target.exchange });
   const pricePick = useMemo(() => tradeOnChart && trade?.picking && trade.finishPick && trade.cancelPick ? {
-    label: `set ${trade.picking.label}`, onPick: trade.finishPick, onCancel: trade.cancelPick,
-  } : null, [tradeOnChart, trade?.picking, trade?.finishPick, trade?.cancelPick]);
+    label: chartTemplate("set {label}", { label: trade.picking.label }, language), onPick: trade.finishPick, onCancel: trade.cancelPick,
+  } : null, [language, tradeOnChart, trade?.picking, trade?.finishPick, trade?.cancelPick]);
   const formulasDialogRef = useRef<MultiSelectDialogButtonHandle | null>(null);
   const indicatorsDisabled = !isPriceStudyTarget(spec);
   const formulasDisabled = spec.series.filter((series) => series.visible !== false).length < 2;
@@ -1020,11 +1046,11 @@ function ChartComposerSurface({
   });
 
   const barsNotice = describeBars ? chartBarsNotice(spec, resolution.series) : null;
-  useRemoteUiNode(barsNotice ? { role: "report-notice", label: "Chart bars", getMetadata: () => ({ text: barsNotice }) } : null);
+  useRemoteUiNode(barsNotice ? { role: "report-notice", label: chartText("Chart bars", language), getMetadata: () => ({ text: barsNotice }) } : null);
 
   useRemoteUiNode({
     role: "chart-data",
-    label: "Rendered chart composer data",
+    label: chartText("Rendered chart composer data", language),
     metadata: chartComposerSemanticMetadata(
       spec,
       resolution,
@@ -1105,15 +1131,19 @@ function ChartComposerSurface({
   }, [availableResolutions, setResolution, spec.viewport.resolution]);
   const openResolutionPicker = useCallback(() => withPromptCapture(async () => {
     const next = await choiceDialog(dialog, {
-      title: "Bar Size",
+      title: chartText("Bar Size", language),
       selectedChoiceId: spec.viewport.resolution,
       choices: [
         ...dialogResolutions.map((value) => ({
           id: value,
-          label: formatChartResolution(value),
-          description: describeChartResolution(value),
+          label: value === "auto" ? chartText("Auto", language) : formatChartResolution(value),
+          description: describeChartResolution(value, language),
         })),
-        ...(hasMarketSeries ? [{ id: CUSTOM_BAR_SIZE_CHOICE, label: "Custom…", description: "Type any number of minutes, hours, days, weeks or months." }] : []),
+        ...(hasMarketSeries ? [{
+          id: CUSTOM_BAR_SIZE_CHOICE,
+          label: chartText("Custom…", language),
+          description: chartText("Type any number of minutes, hours, days, weeks or months.", language),
+        }] : []),
       ],
       logSource: "chart-composer.pane",
       logMessage: "Open chart bar size choices failed",
@@ -1123,9 +1153,9 @@ function ChartComposerSurface({
       // click has placed the focus, or the desktop leaves it on the dialog.
       await new Promise((resolve) => setTimeout(resolve, 0));
       const typed = await textPromptDialog(dialog, {
-        title: "Custom Bar Size",
+        title: chartText("Custom Bar Size", language),
         placeholder: "10m, 90m, 4h, 2D, 3W, 6mo",
-        confirmLabel: "Chart",
+        confirmLabel: chartText("Chart", language),
         width: 44,
         logSource: "chart-composer.pane",
         logMessage: "Open custom chart bar size prompt failed",
@@ -1136,14 +1166,14 @@ function ChartComposerSurface({
       if (!size) {
         notify({
           body: count
-            ? `Write ${count}m for ${count} minutes or ${count}mo for ${count} months.`
-            : `${typed} is not a bar size. Use a number and a unit: 10m, 4h, 2D, 3W, 6mo; up to a day of minutes or hours, a year of days or weeks, or 12 months.`,
+            ? chartTemplate("Write {count}m for {count} minutes or {count}mo for {count} months.", { count }, language)
+            : chartTemplate("{input} is not a bar size. Use a number and a unit: 10m, 4h, 2D, 3W, 6mo; up to a day of minutes or hours, a year of days or weeks, or 12 months.", { input: typed }, language),
           type: "error",
         });
         return;
       }
       if (!availableOf(withChartBarSize([], size)).includes(size)) {
-        notify({ body: `${formatChartResolution(size)} bars are unavailable for this range.`, type: "error" });
+        notify({ body: chartTemplate("{size} bars are unavailable for this range.", { size: formatChartResolution(size) }, language), type: "error" });
         return;
       }
       setResolution(size);
@@ -1155,6 +1185,7 @@ function ChartComposerSurface({
     dialog,
     dialogResolutions,
     hasMarketSeries,
+    language,
     notify,
     setResolution,
     spec.viewport.resolution,
@@ -1204,7 +1235,7 @@ function ChartComposerSurface({
   const comparisonHasNoWindow = resolution.priceComparison?.start === null;
   // A partial history seed cannot establish that the requested comparison failed.
   const comparisonUnavailable = comparisonHasNoWindow && !resolution.loading
-    ? "Comparison unavailable: need two shared dates and a nonzero baseline."
+    ? chartText("Comparison unavailable: need two shared dates and a nonzero baseline.", language)
     : null;
   const loading = resolution.loading || listings.pending;
   // A bare code several companies list asks which, as `quote` does, before anything else is said.
@@ -1245,13 +1276,19 @@ function ChartComposerSurface({
     ))
   ));
   const statusComparisonNotice = comparisonUnavailable ?? comparisonNotice;
-  const statusNotices = [...new Set([...(statusErrorNotice ? [statusErrorNotice] : []), ...listings.errors, ...listings.notices,
-    ...(statusComparisonNotice ? [statusComparisonNotice] : []), ...statusWarnings])];
+  const displayStatusErrorNotice = statusErrorNotice ? chartErrorMessage(statusErrorNotice, language) : null;
+  const statusNotices = [...new Set([
+    ...(displayStatusErrorNotice ? [displayStatusErrorNotice] : []),
+    ...listings.errors.map((notice) => chartErrorMessage(notice, language)),
+    ...listings.notices.map((notice) => chartErrorMessage(notice, language)),
+    ...(statusComparisonNotice ? [chartErrorMessage(statusComparisonNotice, language)] : []),
+    ...statusWarnings.map((warning) => chartErrorMessage(warning, language)),
+  ])];
   usePaneNoticeFooter({
     registrationId: `${footerId}:notices`,
     notices: statusNotices,
     focused: shortcutActive,
-    title: "Chart data",
+    title: chartText("Chart data", language),
   });
 
   // Footer registrations compare presentation, so their callbacks must read current actions.
@@ -1327,7 +1364,7 @@ function ChartComposerSurface({
   const dailyReadingText = dailyReadings.map(({ text }) => text).join(" · ");
   const dailyReadingShort = dailyReadings.map(({ short }) => short).join(" · ");
   const comparisonGap = resolution.priceComparison?.incompleteSessions;
-  useRemoteUiNode(dailyReadingText ? { role: "own-status", label: "Separate daily sessions" } : null);
+  useRemoteUiNode(dailyReadingText ? { role: "own-status", label: chartText("Separate daily sessions", language) } : null);
   usePaneFooter(footerId, () => ({
     info: [
       ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
@@ -1335,15 +1372,15 @@ function ChartComposerSurface({
       ...(seriesPublishers ? [{ id: "publishers", parts: [{ text: seriesPublishers, tone: "muted" as const }] }] : []),
       ...(venueStatusText ? [{ id: "bar-venue", asOf: true, parts: [{ text: venueStatusText, tone: "muted" as const }] }] : []),
       ...(loading
-        ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
+        ? [{ id: "loading", progress: true, parts: [{ text: chartText("loading", language), tone: "muted" as const }] }]
         : pickingAnchor
-          ? [{ id: "anchor", parts: [{ text: "pick a bar to anchor VWAP", tone: "muted" as const }] }]
+          ? [{ id: "anchor", parts: [{ text: chartText("pick a bar to anchor VWAP", language), tone: "muted" as const }] }]
           : newestBeyondView
-            ? [{ id: "newest", asOf: true, parts: [{ text: `newest ${newestBeyondView}`, tone: "muted" as const }] }]
+            ? [{ id: "newest", asOf: true, parts: [{ text: chartTemplate("newest {date}", { date: newestBeyondView }, language), tone: "muted" as const }] }]
             : []),
       ...(comparisonGap ? [{ id: "daily-comparison-gap", capture: true, holdsPlace: true,
         parts: [{ text: comparisonGap, tone: "warning" as const }],
-        variants: [[{ text: "Daily endpoint incomplete · try 1h", tone: "warning" as const }]],
+        variants: [[{ text: chartText("Daily endpoint incomplete · try 1h", language), tone: "warning" as const }]],
       }] : []),
       ...(dailyReadingText ? [{ id: "daily-readings", capture: true, holdsPlace: true,
         parts: [{ text: dailyReadingText, tone: "muted" as const }],
@@ -1352,29 +1389,29 @@ function ChartComposerSurface({
     ],
     hints: [
       // One key opens the ticket, which chooses Buy or Sell; [s]eries keeps its key with trading on.
-      ...(trade?.available ? [{ id: "trade", key: "t", label: "rade", title: "Open the trade panel", onPress: () => trade.open(), disabled: trade.busy }] : []),
-      { id: "series", key: "s", label: "eries", onPress: footerSeries },
-      { id: "indicators", key: "i", label: "ndicators", onPress: openIndicators, disabled: indicatorsDisabled },
-      { id: "formulas", key: "f", label: "ormulas", onPress: openFormulas, disabled: formulasDisabled },
+      ...(trade?.available ? [{ id: "trade", key: "t", label: chartHint("Open the trade panel", "rade", language), title: chartText("Open the trade panel", language), onPress: () => trade.open(), disabled: trade.busy }] : []),
+      { id: "series", key: "s", label: chartHint("Series", "eries", language), onPress: footerSeries },
+      { id: "indicators", key: "i", label: chartHint("Indicators", "ndicators", language), onPress: openIndicators, disabled: indicatorsDisabled },
+      { id: "formulas", key: "f", label: chartHint("Formulas", "ormulas", language), onPress: openFormulas, disabled: formulasDisabled },
       // The pairs only name their keys: each direction is its own entry in the menu below.
-      ...(rangeKeys ? [{ id: "range-step", key: rangeKeys, label: " range", title: "Shorter or Longer Range" }] : []),
-      { id: "resolution", key: "b", label: "ars", title: "Bar Size", onPress: footerResolution },
-      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: " bar size", title: "Finer or Coarser Bars" }] : []),
-      ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: "wap anchor", title: "Anchor VWAP", onPress: footerAnchor }] : []),
+      ...(rangeKeys ? [{ id: "range-step", key: rangeKeys, label: chartHint("Shorter or Longer Range", " range", language), title: chartText("Shorter or Longer Range", language) }] : []),
+      { id: "resolution", key: "b", label: chartHint("Bar Size", "ars", language), title: chartText("Bar Size", language), onPress: footerResolution },
+      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: chartHint("Finer or Coarser Bars", " bar size", language), title: chartText("Finer or Coarser Bars", language) }] : []),
+      ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: chartHint("Anchor VWAP", "wap anchor", language), title: chartText("Anchor VWAP", language), onPress: footerAnchor }] : []),
     ],
     menu: [
-      { id: "range-shorter", label: "Shorter Range", accelerator: navigationKeyLabel(bindings, "prev-subview"), enabled: !!shorterRange,
+      { id: "range-shorter", label: chartText("Shorter Range", language), accelerator: navigationKeyLabel(bindings, "prev-subview"), enabled: !!shorterRange,
         onSelect: () => currentActionsRef.current.stepRange(-1) },
-      { id: "range-longer", label: "Longer Range", accelerator: navigationKeyLabel(bindings, "next-subview"), enabled: !!longerRange,
+      { id: "range-longer", label: chartText("Longer Range", language), accelerator: navigationKeyLabel(bindings, "next-subview"), enabled: !!longerRange,
         onSelect: () => currentActionsRef.current.stepRange(1) },
       ...(stepSizes.length > 0 ? [
-        { id: "bars-finer", label: "Finer Bars", accelerator: navigationKeyLabel(bindings, "prev-view"), enabled: !!finerBars,
+        { id: "bars-finer", label: chartText("Finer Bars", language), accelerator: navigationKeyLabel(bindings, "prev-view"), enabled: !!finerBars,
           onSelect: () => currentActionsRef.current.stepBars(-1) },
-        { id: "bars-coarser", label: "Coarser Bars", accelerator: navigationKeyLabel(bindings, "next-view"), enabled: !!coarserBars,
+        { id: "bars-coarser", label: chartText("Coarser Bars", language), accelerator: navigationKeyLabel(bindings, "next-view"), enabled: !!coarserBars,
           onSelect: () => currentActionsRef.current.stepBars(1) },
       ] : []),
     ],
-  }), [delistingKey, savedAt, seriesPublishers, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade,
+  }), [delistingKey, savedAt, seriesPublishers, venueStatusText, language, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade,
     bindings, rangeKeys, barKeys, stepSizes.length, shorterRange, longerRange, finerBars, coarserBars]);
 
   // A fixed window (a GIP session) highlights no range, so the bar names it.
@@ -1388,10 +1425,10 @@ function ChartComposerSurface({
     const end = window.endAtLatestObservation && viewport?.end
       ? /^\d{4}-\d{2}-\d{2}$/.test(window.end) ? viewport.end.toISOString().slice(0, 10) : viewport.end.toISOString()
       : window.end;
-    return formatChartDateWindow({ ...window, end }, timeZone);
-  }, [spec.series, spec.viewport.dateWindow, viewport?.end]);
+    return formatChartDateWindow({ ...window, end }, timeZone, new Date(), language);
+  }, [language, spec.series, spec.viewport.dateWindow, viewport?.end]);
   const comparisonEnd = resolution.resolution === "1d" ? Object.values(resolution.priceComparison?.legs ?? {})[0] : undefined;
-  const comparisonAsOf = comparisonEnd && `${periodDayText(comparisonEnd.endDay, new Date().getUTCFullYear())} ${comparisonEnd.intraday ? "partial" : "close"}`;
+  const comparisonAsOf = comparisonEnd && formatChartComparisonAsOf(comparisonEnd.endDay, new Date().getUTCFullYear(), comparisonEnd.intraday, language);
   const captureDatesData = useCaptureDatesData();
 
   // A generic future (CL1) is a rolling series: its roll rule and adjustment are chart controls.
@@ -1401,22 +1438,45 @@ function ChartComposerSurface({
     const roll = futuresGenericRollValue(generic.roll);
     const notice = futuresGenericNotice(generic.root) === "first notice" ? "notice" : "last trade";
     const standard = standardFuturesGenericRoll(generic.root);
-    const rollOptions = GENERIC_ROLL_OPTIONS.map((option) => option.value === "f5" ? { ...option, label: `5d before ${notice}` }
-      : option.value === "standard" && standard.rule === "first-notice"
-        ? { ...option, label: standard.days === 0 ? `Standard, after ${notice}` : `Standard, ${standard.days}d before ${notice}` }
-        : option);
-    if (!rollOptions.some((option) => option.value === roll)) rollOptions.push({ value: roll, label: futuresGenericRollLabel(generic) });
+    const noticeLabel = language === "zh-CN"
+      ? chartText(notice === "notice" ? "first notice" : "last trade", language)
+      : notice;
+    const rollOptions = GENERIC_ROLL_OPTIONS.map((option) => {
+      if (option.value === "f5") {
+        return { ...option, label: language === "zh-CN" ? chartText("5d before notice", language) : `5d before ${notice}` };
+      }
+      if (option.value === "standard" && standard.rule === "first-notice") {
+        return {
+          ...option,
+          label: language === "zh-CN"
+            ? standard.days === 0
+              ? chartTemplate("Standard, after {notice}", { notice: noticeLabel }, language)
+              : chartTemplate("Standard, {days}d before {notice}", { days: standard.days, notice: noticeLabel }, language)
+            : standard.days === 0 ? `Standard, after ${notice}` : `Standard, ${standard.days}d before ${notice}`,
+        };
+      }
+      return {
+        ...option,
+        label: language === "zh-CN" ? chartText(option.label, language) : option.label,
+      };
+    });
+    if (!rollOptions.some((option) => option.value === roll)) {
+      const raw = futuresGenericRollLabel(generic);
+      rollOptions.push({ value: roll, label: language === "zh-CN" ? chartText(raw, language) : raw });
+    }
     const update = (change: Parameters<typeof setChartFuturesGeneric>[1]) => updateSpec(setChartFuturesGeneric(specRef.current, change));
     return [
-      { id: "roll", label: "Roll", value: roll, options: rollOptions, title: "Roll rule",
+      { id: "roll", label: chartText("Roll", language), value: roll, options: rollOptions, title: chartText("Roll rule", language),
         onChange: (value: string) => {
           const next = futuresGenericRollFromValue(value, generic.root);
           if (next) update({ roll: next });
         } },
-      { id: "adjust", label: "Adjust", value: generic.adjust, options: GENERIC_ADJUST_OPTIONS, title: "Adjustment",
+      { id: "adjust", label: chartText("Adjust", language), value: generic.adjust,
+        options: language === "zh-CN" ? GENERIC_ADJUST_OPTIONS.map((option) => ({ ...option, label: chartText(option.label, language) })) : GENERIC_ADJUST_OPTIONS,
+        title: chartText("Adjustment", language),
         onChange: (value: string) => update({ adjust: value as FuturesGenericAdjust }) },
     ];
-  }, [generic, updateSpec]);
+  }, [generic, language, updateSpec]);
 
   const viewportToggleFilter = (
     show: boolean,
@@ -1451,8 +1511,8 @@ function ChartComposerSurface({
   const extendedHoursFilters = viewportToggleFilter(
     extendedHoursOn || extendedHoursShownRef.current,
     "extended-hours",
-    "Extended hours",
-    "Ext hours",
+    chartText("Extended hours", language),
+    chartText("Ext hours", language),
     "extendedHours",
     extendedHoursOn,
   );
@@ -1462,8 +1522,8 @@ function ChartComposerSurface({
   const totalReturnFilters = viewportToggleFilter(
     totalReturnOn || priceComparisonSeriesIds(spec) !== null,
     "total-return",
-    "Total return",
-    "Total ret",
+    chartText("Total return", language),
+    chartText("Total ret", language),
     "totalReturn",
     totalReturnOn,
   );
@@ -1474,20 +1534,25 @@ function ChartComposerSurface({
     ? t("Add a series to start the chart")
     : loading
       ? t("Loading chart data")
-      : statusErrorNotice ?? comparisonUnavailable
-        ?? (unreported ? `${unreported.label} has no ${unreported.unreportedPeriod} figures. Set Period to Annual in Series.` : t("No observations in this range"));
+      : displayStatusErrorNotice ?? comparisonUnavailable
+        ?? (unreported
+          ? chartTemplate("{label} has no {period} figures. Set Period to Annual in Series.", {
+            label: chartSeriesDisplayLabel(unreported.label, language),
+            period: chartPeriodNoun(unreported.unreportedPeriod ?? "quarterly", language),
+          }, language)
+          : t("No observations in this range"));
   // A chart whose configured series resolved without error but returned no bars in the selected range
   // (e.g. an exchange with only recent daily quotes on a 5Y weekly chart) reports its empty state cleanly.
   const confirmedEmptyChart = !loading && spec.series.length > 0 && !statusError && !comparisonUnavailable
     && plottedSeries.length > 0 && plottedSeries.every((entry) => entry.points.length === 0);
   useRemoteUiNode(confirmedEmptyChart
-    ? { role: "report-empty-answer", label: "Chart", getMetadata: () => ({ text: emptyMessage }) }
+    ? { role: "report-empty-answer", label: chartText("Chart", language), getMetadata: () => ({ text: emptyMessage }) }
     : null);
   useRemoteUiNode(confirmedEmptyChart
-    ? { role: "pane-empty-result", label: "Chart" }
+    ? { role: "pane-empty-result", label: chartText("Chart", language) }
     : null);
   // Under "Choose an exchange for BDI.", the listings it asks between.
-  const emptyDetail = !loading && spec.series.length > 0 && emptyMessage === statusErrorNotice && statusError
+  const emptyDetail = !loading && spec.series.length > 0 && emptyMessage === displayStatusErrorNotice && statusError
     ? listings.choices.get(statusError)
     : undefined;
 
@@ -1545,9 +1610,9 @@ function ChartComposerSurface({
       />
       <MultiSelectDialogButton
         ref={formulasDialogRef}
-        label="Formulas"
-        title="Pair Formulas"
-        options={CHART_FORMULA_OPTIONS}
+        label={chartText("Formulas", language)}
+        title={chartText("Pair Formulas", language)}
+        options={formulaOptions}
         selectedValues={selectedPairStudies}
         onChange={(values) => setSpec(setPairStudies(spec, values as PairStudySelection[]))}
         disabled={formulasDisabled}

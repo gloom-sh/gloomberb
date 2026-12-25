@@ -4,6 +4,8 @@ import { Button, Checkbox } from "../../../../../components/ui";
 import { SelectField } from "../../../../../components/ui/select-field";
 import { colors } from "../../../../../theme/colors";
 import { ChartColorChoice } from "../../../../../components/chart/composite/color-choice";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { chartText } from "../chart-display";
 import {
   SERIES_EDITOR_AUTO_COLOR,
   type SeriesEditorActionModel,
@@ -51,6 +53,7 @@ const NON_SECURITY_FIELD_ORDER: SeriesEditorFieldId[] = [
 ];
 
 export function DesktopSeriesEditorFields({ fields }: { fields: SeriesEditorFieldModel[] }) {
+  const language = useAppLanguage();
   const fieldById = new Map(fields.map((field) => [field.id, field]));
   const isSecurity = fieldById.has("period");
   const orderedFields = (isSecurity ? SECURITY_FIELD_ORDER : NON_SECURITY_FIELD_ORDER)
@@ -83,7 +86,7 @@ export function DesktopSeriesEditorFields({ fields }: { fields: SeriesEditorFiel
             {field.kind === "visibility" ? (
               <Box height="28px" justifyContent="center">
                 <Checkbox
-                  label="Show series"
+                  label={chartText("Show series", language)}
                   checked={field.value === "shown"}
                   variant="desktop"
                   onChange={(checked) => field.onChange(checked ? "shown" : "hidden")}
@@ -98,7 +101,7 @@ export function DesktopSeriesEditorFields({ fields }: { fields: SeriesEditorFiel
             ) : field.kind === "panel" ? (
               <Box flexDirection="row" width="100%" style={{ gap: 6 }}>
                 <Box flexGrow={1} minWidth={0}>{select}</Box>
-                <Button label="New Panel" shortcut="N" onPress={field.onAddPanel} />
+                <Button label={chartText("New Panel", language)} shortcut="N" onPress={field.onAddPanel} />
               </Box>
             ) : select}
           </DesktopEditorField>

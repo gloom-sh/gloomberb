@@ -10,7 +10,7 @@ import { historyStatistics } from "../../../../components/chart/curve/model";
 import type { MarketBoardRow } from "../../../../components/market-board";
 import type { PricePoint } from "../../../../types/financials";
 import type { HeadlessPaneColumn } from "../../../../types/plugin";
-import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
+import { MISSING_VALUE } from "../../../../utils/format";
 import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 
 const YEAR_DAYS = 365;
@@ -288,7 +288,7 @@ const MIN_SPREAD_RANK_POINTS = 20;
  */
 type SpreadRankBasis = "spread" | "spread-eq" | "price-inverted";
 
-export interface SpreadRank {
+interface SpreadRank {
   percentile: number | null;
   basis: SpreadRankBasis;
 }
@@ -311,12 +311,6 @@ function spreadRank(index: Pick<CdxBoardIndex, "quote" | "points" | "level" | "d
   }
   const price = yearStatistics(index.points, index.level, index.date).percentile;
   return { percentile: price == null ? null : 100 - price, basis: "price-inverted" };
-}
-
-/** A spread rank as a detail line says it: `89 pctl 1Y`, and for a price ranked upside down, says so. */
-export function formatSpreadRank(rank: SpreadRank): string {
-  const text = formatPercentileRank(rank.percentile, "1Y");
-  return rank.basis === "price-inverted" && rank.percentile != null ? `${text}, price inverted` : text;
 }
 
 function daysBetween(from: string, to: string): number {

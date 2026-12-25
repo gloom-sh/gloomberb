@@ -1,4 +1,5 @@
-import { t } from "../../../i18n";
+import { t, tf } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
 import { displayWidth } from "../../../utils/format";
 import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
@@ -195,8 +196,10 @@ function DesktopMultiSelectMenu({
   onChange,
   emptyLabel,
 }: Pick<MultiSelectDialogContentProps, "title" | "options" | "selectedValues" | "onChange" | "emptyLabel">) {
+  useAppLanguage();
   const [selectedValues, setSelectedValues] = useState(() => normalizeMultiSelectValues(options, selectedValuesProp));
   const [error, setError] = useState<string | null>(null);
+  const displayError = error === "Could not update selection." ? t(error) : error;
 
   useEffect(() => {
     setSelectedValues(normalizeMultiSelectValues(options, selectedValuesProp));
@@ -231,7 +234,7 @@ function DesktopMultiSelectMenu({
             disabled: option.disabled,
             checked: selectedValues.includes(option.value),
           })),
-          ...(error ? [{ id: "\u0000error", kind: "heading" as const, label: error }] : []),
+          ...(displayError ? [{ id: "\u0000error", kind: "heading" as const, label: displayError }] : []),
         ]}
       onSelect={(value) => {
         const option = options.find((entry) => entry.value === value);
@@ -264,6 +267,7 @@ export function MultiSelectDialogContent({
   rowChoice,
   searchable = false,
 }: MultiSelectDialogContentProps) {
+  useAppLanguage();
   const navigation = useKeybindings();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const optionByValue = useMemo(() => new Map(options.map((option) => [option.value, option])), [options]);
@@ -333,7 +337,7 @@ export function MultiSelectDialogContent({
   const toggleItems = visibleOptions.map((option) => {
     const order = knownSelectedValues.indexOf(option.value);
     const orderDescription = ordered && order >= 0
-      ? `Order ${order + 1} of ${knownSelectedValues.length}.`
+      ? tf("Order {order} of {total}.", { order: order + 1, total: knownSelectedValues.length })
       : null;
 
     return {

@@ -35,7 +35,7 @@ import { formatCompactAxis } from "../../../../components/chart-table";
 import { staticSeries } from "../../../../components/chart/static/series";
 import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
 import { useInResearchTab } from "../../equities/ticker-detail/research-tab-keys";
-import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
+import { MISSING_VALUE } from "../../../../utils/format";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { usePaneResource } from "../../shared/pane-resource";
 import { SignInWall } from "../../../cloud-ui";
@@ -48,6 +48,21 @@ import { debtMaturitiesHeadless, debtReportFreshness } from "./headless";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { useAppLanguage } from "../../../../i18n/react";
+import {
+  fixedIncomeDebtBandScale,
+  fixedIncomeDebtCostText,
+  fixedIncomeDebtFiled,
+  fixedIncomeDebtMetricCaption,
+  fixedIncomeDebtPercentShare,
+  fixedIncomeDebtPeriod,
+  fixedIncomeDebtStandard,
+  fixedIncomeError,
+  fixedIncomeNotice,
+  fixedIncomePercentile,
+  fixedIncomeTemplate,
+  fixedIncomeText,
+  localizeFixedIncomeColumns,
+} from "../fixed-income/display";
 import {
   HISTORY_COLUMNS,
   bandScaleText,
@@ -106,12 +121,13 @@ const tableChrome = (columns: readonly { width: number }[], width: number) =>
   chartTableChromeRows(columns, width);
 
 function MetricRow({ label, metric }: { label: string; metric: DebtMetric }) {
+  const language = useAppLanguage();
   return (
     <KeyValueRow
       labelWidth={20}
-      label={label}
+      label={fixedIncomeText(label, language)}
       value={debtMetricValue(metric)}
-      detail={debtMetricCaption(metric)}
+      detail={fixedIncomeDebtMetricCaption(debtMetricCaption(metric), language)}
     />
   );
 }
@@ -141,39 +157,41 @@ function FactDetail({
   width: number;
   height: number;
 }) {
+  const language = useAppLanguage();
   if (!fact)
     return (
       <EmptyState
-        title="Principal not reported."
-        message="No unambiguous matching fact in this filing."
+        title={fixedIncomeText("Principal not reported.", language)}
+        message={fixedIncomeText("No unambiguous matching fact in this filing.", language)}
       />
     );
   return (
     <DetailScroll width={width} height={height}>
       <KeyValueRow
         labelWidth={20}
-        label="Principal"
+        label={fixedIncomeText("Principal", language)}
         value={`${fact.value.toLocaleString("en-US")} ${fact.unit}`}
         detail={fact.end}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Filed"
+        label={fixedIncomeText("Filed", language)}
         value={formatDay(fact.filed)}
         detail={fact.form}
       />
-      <KeyValueRow labelWidth={20} label="Accession" value={fact.accession} />
-      <KeyValueRow labelWidth={20} label="SEC concept" value={fact.tag} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Accession", language)} value={fact.accession} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("SEC concept", language)} value={fact.tag} />
     </DetailScroll>
   );
 }
 /** A 10-Q amount with the concept it was filed under. */
 function QuarterFactRow({ label, fact }: { label: string; fact: DebtFact | null }) {
+  const language = useAppLanguage();
   return (
     <KeyValueRow
       labelWidth={20}
-      label={label}
-      value={fact ? `${fact.value.toLocaleString("en-US")} ${fact.unit}` : "Not reported"}
+      label={fixedIncomeText(label, language)}
+      value={fact ? `${fact.value.toLocaleString("en-US")} ${fact.unit}` : fixedIncomeText("Not reported", language)}
       detail={fact?.tag}
     />
   );
@@ -190,26 +208,27 @@ function BandDetail({
   width: number;
   height: number;
 }) {
+  const language = useAppLanguage();
   return (
     <DetailScroll width={width} height={height}>
       <KeyValueRow
         labelWidth={20}
-        label={debtBasis(latest).amount}
+        label={fixedIncomeText(debtBasis(latest).amount, language)}
         value={`${band.value.toLocaleString("en-US")} ${latest.currency}`}
         detail={formatDay(latest.asOf)}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Filed"
+        label={fixedIncomeText("Filed", language)}
         value={formatDay(latest.filed)}
         detail={latest.form}
       />
-      <KeyValueRow labelWidth={20} label="Accession" value={latest.accession} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Accession", language)} value={latest.accession} />
       {band.members.length ? (
-        <KeyValueRow labelWidth={20} label="Read from" value={band.members.join(" + ")} />
+        <KeyValueRow labelWidth={20} label={fixedIncomeText("Read from", language)} value={band.members.join(" + ")} />
       ) : null}
       {latest.source ? (
-        <KeyValueRow labelWidth={20} label="Table" value={latest.source.concept} />
+        <KeyValueRow labelWidth={20} label={fixedIncomeText("Table", language)} value={latest.source.concept} />
       ) : null}
     </DetailScroll>
   );
@@ -229,6 +248,7 @@ function BandFilingDetail({
   width: number;
   height: number;
 }) {
+  const language = useAppLanguage();
   const basis = debtBasis(latest);
   const expense = latest.interestExpenseFact,
     source = latest.source,
@@ -237,56 +257,58 @@ function BandFilingDetail({
     <DetailScroll width={width} height={height}>
       <KeyValueRow
         labelWidth={20}
-        label="As of"
+        label={fixedIncomeText("As of", language)}
         value={formatDay(latest.asOf)}
         detail={latest.currency}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Filed"
+        label={fixedIncomeText("Filed", language)}
         value={formatDay(latest.filed)}
         detail={latest.form}
       />
-      <KeyValueRow labelWidth={20} label="Accession" value={latest.accession} />
-      <KeyValueRow labelWidth={20} label="Standard" value={debtStandard(latest.taxonomy) ?? "Not stated"} />
-      <KeyValueRow labelWidth={20} label="Basis" value={basis.words} detail={basis.detail} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Accession", language)} value={latest.accession} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Standard", language)}
+        value={fixedIncomeDebtStandard(debtStandard(latest.taxonomy) ?? "Not stated", language) ?? fixedIncomeText("Not stated", language)} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Basis", language)}
+        value={fixedIncomeText(basis.words, language)} detail={basis.detail ? fixedIncomeText(basis.detail, language) : undefined} />
       <KeyValueRow
         labelWidth={20}
-        label={basis.total}
+        label={fixedIncomeText(basis.total, language)}
         value={debtMoney(bandTotal(bands), latest.currency)}
       />
       {source ? (
         <>
           <KeyValueRow
             labelWidth={20}
-            label="Reported in"
-            value={bandScaleText(latest.currency, source.scale, source.scaleStated)}
+            label={fixedIncomeText("Reported in", language)}
+            value={fixedIncomeDebtBandScale(bandScaleText(latest.currency, source.scale, source.scaleStated), language)}
           />
-          <KeyValueRow labelWidth={20} label="Table" value={source.concept} />
+          <KeyValueRow labelWidth={20} label={fixedIncomeText("Table", language)} value={source.concept} />
         </>
       ) : null}
       {check ? (
         <KeyValueRow
           labelWidth={20}
-          label="Checked against"
+          label={fixedIncomeText("Checked against", language)}
           value={check.concept}
           detail={`${check.ratio.toFixed(2)}x`}
         />
       ) : null}
       {latest.includesLeases ? (
-        <KeyValueRow labelWidth={20} label="Lease liabilities" value="Included" />
+        <KeyValueRow labelWidth={20} label={fixedIncomeText("Lease liabilities", language)} value={fixedIncomeText("Included", language)} />
       ) : null}
       <KeyValueRow
         labelWidth={20}
-        label="Annual interest"
-        value={expense ? debtMoney(expense.value, expense.unit) : "Not reported"}
+        label={fixedIncomeText("Annual interest", language)}
+        value={expense ? debtMoney(expense.value, expense.unit) : fixedIncomeText("Not reported", language)}
         detail={expense?.tag}
       />
       {expense?.start ? (
         <KeyValueRow
           labelWidth={20}
-          label="Expense period"
-          value={`${formatDay(expense.start)} to ${formatDay(expense.end)}`}
+          label={fixedIncomeText("Expense period", language)}
+          value={fixedIncomeDebtPeriod(formatDay(expense.start), formatDay(expense.end), language)}
         />
       ) : null}
     </DetailScroll>
@@ -305,6 +327,7 @@ function FilingDetail({
   width: number;
   height: number;
 }) {
+  const language = useAppLanguage();
   const expense = latest.interestExpenseFact,
     evidence = latest.borrowingCostEvidence;
   // No debt-only proxy in the filing: interest over the year's average scheduled principal, or why there is none.
@@ -314,76 +337,80 @@ function FilingDetail({
     <DetailScroll width={width} height={height}>
       <KeyValueRow
         labelWidth={20}
-        label="As of"
+        label={fixedIncomeText("As of", language)}
         value={formatDay(latest.asOf)}
         detail={latest.currency}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Filed"
+        label={fixedIncomeText("Filed", language)}
         value={formatDay(latest.filed)}
         detail={latest.form}
       />
-      <KeyValueRow labelWidth={20} label="Accession" value={latest.accession} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Accession", language)} value={latest.accession} />
       <MetricRow label="Principal total" metric={latest.totalPrincipal} />
       <MetricRow label="Annual interest" metric={latest.interestExpense} />
       <KeyValueRow
         labelWidth={20}
-        label="Interest concept"
-        value={expense?.tag ?? "Not reported"}
+        label={fixedIncomeText("Interest concept", language)}
+        value={expense?.tag ?? fixedIncomeText("Not reported", language)}
       />
       {expense?.start ? (
         <KeyValueRow
           labelWidth={20}
-          label="Expense period"
-          value={`${formatDay(expense.start)} to ${formatDay(expense.end)}`}
+          label={fixedIncomeText("Expense period", language)}
+          value={fixedIncomeDebtPeriod(formatDay(expense.start), formatDay(expense.end), language)}
         />
       ) : null}
       {cost ? (
         <KeyValueRow
           labelWidth={20}
-          label="Debt cost proxy"
+          label={fixedIncomeText("Debt cost proxy", language)}
           value={debtPercent(cost.value)}
-          detail={cost.basis ?? cost.reason ?? undefined}
+          detail={fixedIncomeDebtCostText(cost.basis ?? cost.reason, language)}
         />
       ) : (
         <MetricRow label="Debt cost proxy" metric={latest.borrowingCostPercent} />
       )}
       <KeyValueRow
         labelWidth={20}
-        label="Debt concepts"
+        label={fixedIncomeText("Debt concepts", language)}
         value={
           evidence?.closing.map((fact) => fact.tag).join(" + ") ??
-          "Not established"
+          fixedIncomeText("Not established", language)
         }
       />
       {evidence ? (
         <KeyValueRow
           labelWidth={20}
-          label="Cost period"
-          value={`${formatDay(evidence.periodStart)} to ${formatDay(evidence.periodEnd)}`}
+          label={fixedIncomeText("Cost period", language)}
+          value={fixedIncomeDebtPeriod(formatDay(evidence.periodStart), formatDay(evidence.periodEnd), language)}
         />
       ) : null}
       <KeyValueRow
         labelWidth={20}
-        label="Rank window"
-        value={`${formatDay(latest.totalPrincipal.percentile.windowStart)} to ${formatDay(latest.asOf)}`}
+        label={fixedIncomeText("Rank window", language)}
+        value={fixedIncomeDebtPeriod(formatDay(latest.totalPrincipal.percentile.windowStart), formatDay(latest.asOf), language)}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Comparable filings"
+        label={fixedIncomeText("Comparable filings", language)}
         value={String(latest.totalPrincipal.percentile.sampleCount)}
-        detail={`${formatDay(latest.totalPrincipal.percentile.historyStart ?? MISSING_VALUE)} to ${formatDay(latest.totalPrincipal.percentile.historyEnd ?? MISSING_VALUE)}`}
+        detail={fixedIncomeDebtPeriod(
+          formatDay(latest.totalPrincipal.percentile.historyStart ?? MISSING_VALUE),
+          formatDay(latest.totalPrincipal.percentile.historyEnd ?? MISSING_VALUE),
+          language,
+        )}
       />
       {quarter ? (
         <>
           <KeyValueRow
             labelWidth={20}
-            label="Latest 10-Q"
+            label={fixedIncomeText("Latest 10-Q", language)}
             value={formatDay(quarter.asOf)}
-            detail={`filed ${formatDay(quarter.filed)}`}
+            detail={fixedIncomeDebtFiled(formatDay(quarter.filed), language)}
           />
-          <KeyValueRow labelWidth={20} label="10-Q accession" value={quarter.accession} />
+          <KeyValueRow labelWidth={20} label={fixedIncomeText("10-Q accession", language)} value={quarter.accession} />
           <QuarterFactRow label="Current debt" fact={quarter.current} />
           <QuarterFactRow label="Non-current debt" fact={quarter.noncurrent} />
         </>
@@ -402,49 +429,50 @@ function HistoryDetail({
   width: number;
   height: number;
 }) {
+  const language = useAppLanguage();
   const cost = debtCostProxy(history, point);
   return (
     <DetailScroll width={width} height={height}>
       <KeyValueRow
         labelWidth={20}
-        label="Currency"
+        label={fixedIncomeText("Currency", language)}
         value={point.currency}
         detail={
           point.complete
-            ? "Complete principal schedule"
-            : "Partial principal schedule"
+            ? fixedIncomeText("Complete principal schedule", language)
+            : fixedIncomeText("Partial principal schedule", language)
         }
       />
-      <KeyValueRow labelWidth={20} label="Filed" value={formatDay(point.filed)} />
-      <KeyValueRow labelWidth={20} label="Accession" value={point.accession} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Filed", language)} value={formatDay(point.filed)} />
+      <KeyValueRow labelWidth={20} label={fixedIncomeText("Accession", language)} value={point.accession} />
       <KeyValueRow
         labelWidth={20}
-        label="Principal total"
+        label={fixedIncomeText("Principal total", language)}
         value={debtAmount(point.totalPrincipal)}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Next 12 months"
+        label={fixedIncomeText("Next 12 months", language)}
         value={debtAmount(point.next12Months)}
-        detail={`${debtPercent(point.next12MonthsShare)} of total`}
+        detail={fixedIncomeDebtPercentShare(debtPercent(point.next12MonthsShare), language)}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Next 3 years"
+        label={fixedIncomeText("Next 3 years", language)}
         value={debtAmount(point.next3Years)}
-        detail={`${debtPercent(point.next3YearsShare)} of total`}
+        detail={fixedIncomeDebtPercentShare(debtPercent(point.next3YearsShare), language)}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Annual interest"
+        label={fixedIncomeText("Annual interest", language)}
         value={debtAmount(point.interestExpense)}
         detail={point.interestExpenseTag ?? undefined}
       />
       <KeyValueRow
         labelWidth={20}
-        label="Debt cost proxy"
+        label={fixedIncomeText("Debt cost proxy", language)}
         value={debtPercent(cost.value)}
-        detail={cost.basis ?? cost.reason ?? undefined}
+        detail={fixedIncomeDebtCostText(cost.basis ?? cost.reason, language)}
       />
     </DetailScroll>
   );
@@ -452,6 +480,7 @@ function HistoryDetail({
 
 export function DebtMaturitiesPane({ width, height, focused }: PaneProps | TickerResearchTabProps) {
   const { ticker } = usePaneTickerIdentity();
+  const language = useAppLanguage();
   const symbol = listingIdentity(ticker?.metadata.ticker)?.symbol ?? null;
   const listing = useIssuerListing(ticker);
   const openFilingLink = useOpenFilingLink();
@@ -494,7 +523,8 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   const free = data ? debtFreeFiling(data) : null;
   // A schedule in its filing's own bands: its bands as reported, no history.
   const bands = debtBands(latest);
-  const tabs = bands ? BAND_TABS : free ? DEBT_FREE_TABS : TABS;
+  const rawTabs = bands ? BAND_TABS : free ? DEBT_FREE_TABS : TABS;
+  const tabs = useMemo(() => rawTabs.map((entry) => ({ ...entry, label: fixedIncomeText(entry.label, language) })), [language, rawTabs]);
   const tab = tabs.some((entry) => entry.value === savedTab)
     ? savedTab
     : "maturities";
@@ -526,12 +556,14 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
     () => [
       staticSeries(historyChartPoints(bars), {
         id: "debt-history",
-        label: `Principal total (${latest?.currency ?? ""})`,
+        label: language === "zh-CN"
+          ? fixedIncomeTemplate("Principal total ({currency})", { currency: latest?.currency ?? "" }, language)
+          : `Principal total (${latest?.currency ?? ""})`,
         color: colors.borderFocused,
         style: "columns",
       }),
     ],
-    [bars, latest?.currency],
+    [bars, language, latest?.currency],
   );
   const barAxis = useMemo(() => historyAxis(bars), [bars]);
   // The table shows where the wall stands now; the chart shows how its near
@@ -540,12 +572,12 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   // lines run edge to edge, so the idle legend reads the newest filing.
   const nearTermSeries = useMemo(() => bars.length < 2 ? [] : [
     staticSeries(historyChartPoints(bars, (row) => row.next12MonthsShare, LINE_SLOTS), {
-      id: "due-12m", label: "Due next 12 months", color: colors.warning,
+      id: "due-12m", label: fixedIncomeText("Due next 12 months", language), color: colors.warning,
     }),
     staticSeries(historyChartPoints(bars, (row) => row.next3YearsShare, LINE_SLOTS), {
-      id: "due-3y", label: "Due next 3 years", color: colors.borderFocused,
+      id: "due-3y", label: fixedIncomeText("Due next 3 years", language), color: colors.borderFocused,
     }),
-  ], [bars]);
+  ], [bars, language]);
   const nearTermAxis = useMemo(() => historyAxis(bars, LINE_SLOTS), [bars]);
   const historyLink = useChartTableSelection({
     rows: history,
@@ -560,7 +592,8 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   // A bucket past the dated scale keeps room at the end for its value.
   const wallReserve = buckets.some((row) => bucketBar(row, wallScale)?.capped) ? WALL_CAP_RESERVE : 0;
   const amountColumn = bands && latest ? debtBasis(latest).column : undefined;
-  const bucketColumnList = useMemo(() => bucketColumns(width, amountColumn), [width, amountColumn]);
+  const bucketColumnList = useMemo(() => localizeFixedIncomeColumns(bucketColumns(width, amountColumn), language), [language, width, amountColumn]);
+  const historyColumns = useMemo(() => localizeFixedIncomeColumns(HISTORY_COLUMNS, language), [language]);
   // An open bucket or filing covers its tab; the tab keys wait until it closes.
   const detailOpen =
     tab === "maturities" ? !!openBucketRow : tab === "history" && !!openHistoryRow;
@@ -582,49 +615,49 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   // Most important first: a short pane keeps the leading figures.
   const statItems = useMemo<StatItem[]>(() => {
     if (!latest && free) return [
-      { id: "principal", label: "Principal total", value: debtMoney(0, free.currency), detail: "No debt reported" },
-      { id: "as-of", label: "As of", value: formatDay(free.asOf) },
-      { id: "filed", label: free.form, value: `filed ${formatDay(free.filed)}`, wide: true },
+      { id: "principal", label: fixedIncomeText("Principal total", language), value: debtMoney(0, free.currency), detail: fixedIncomeText("No debt reported", language) },
+      { id: "as-of", label: fixedIncomeText("As of", language), value: formatDay(free.asOf) },
+      { id: "filed", label: free.form, value: fixedIncomeDebtFiled(formatDay(free.filed), language), wide: true },
     ];
     if (!latest) return [];
     if (bands) {
       // The bands' own total and standard; a share of it only where the bands end exactly at that horizon.
       const shares = ([["next12", "Due next 12 months", 12], ["next3", "Due next 3 years", 36]] as const).flatMap(([id, label, months]) => {
         const share = bandsDueWithin(bands, months);
-        return share === null ? [] : [{ id, label, value: debtPercent(share) }];
+        return share === null ? [] : [{ id, label: fixedIncomeText(label, language), value: debtPercent(share) }];
       });
       return [
-        { id: "total", label: debtBasis(latest).total, value: debtMoney(bandTotal(bands), latest.currency),
-          detail: debtStandard(latest.taxonomy) ?? undefined },
+        { id: "total", label: fixedIncomeText(debtBasis(latest).total, language), value: debtMoney(bandTotal(bands), latest.currency),
+          detail: fixedIncomeDebtStandard(debtStandard(latest.taxonomy), language) },
         ...shares,
-        { id: "as-of", label: "As of", value: formatDay(latest.asOf) },
+        { id: "as-of", label: fixedIncomeText("As of", language), value: formatDay(latest.asOf) },
       ];
     }
     const metric = (id: string, label: string, value: DebtMetric): StatItem => ({
-      id, label, value: debtMetricValue(value),
-      detail: `${formatPercentileRank(value.percentile.value, "10Y")}${value.asOf === latest.asOf ? "" : ` · ${formatDay(value.asOf)}`}`,
+      id, label: fixedIncomeText(label, language), value: debtMetricValue(value),
+      detail: `${fixedIncomePercentile(value.percentile.value, "10Y", language)}${value.asOf === latest.asOf ? "" : ` · ${formatDay(value.asOf)}`}`,
     });
     return [
       metric("principal", "Principal total", latest.totalPrincipal),
       metric("next12", "Due next 12 months", latest.next12MonthsShare),
       metric("next3", "Due next 3 years", latest.next3YearsShare),
-      { id: "as-of", label: "As of", value: formatDay(latest.asOf) },
+      { id: "as-of", label: fixedIncomeText("As of", language), value: formatDay(latest.asOf) },
       // A 10-Q filed since: its own row, named by its period, so it never reads as the schedule's.
       ...(quarter ? [{
-        id: "latest-10q", label: `10-Q ${formatDay(quarter.asOf)}`, value: quarterDebtText(quarter),
-        detail: `filed ${formatDay(quarter.filed)}`, detailVariants: [""], wide: true,
+        id: "latest-10q", label: `10-Q ${formatDay(quarter.asOf)}`,
+        value: language === "zh-CN" ? quarterDebtText(quarter).replace(/^Current /, "流动债务 ").replace(/ · Non-current /, " · 非流动债务 ") : quarterDebtText(quarter),
+        detail: fixedIncomeDebtFiled(formatDay(quarter.filed), language), detailVariants: [""], wide: true,
       }] : []),
     ];
-  }, [latest, bands, quarter, free]);
+  }, [free, language, latest, bands, quarter]);
   const historyStrip = useMemo(() => {
     const values = bars.flatMap((row) => row.totalPrincipal === null ? [] : [row.totalPrincipal]);
     const last = values.at(-1);
     return last == null || values.length < 2 ? null : {
-      label: "Principal total", values, value: debtAmount(last), color: colors.borderFocused,
+      label: fixedIncomeText("Principal total", language), values, value: debtAmount(last), color: colors.borderFocused,
     };
-  }, [bars]);
+  }, [bars, language]);
   const utcDay = useUtcDay();
-  const language = useAppLanguage();
   // Its source and which filing dates it, as `fn DDIS` ends.
   const filingFooter = useMemo(() => data ? [
     ...reportFooterInfo(debtMaturitiesHeadless, { sections: [], freshness: debtReportFreshness(data) }),
@@ -633,15 +666,15 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
     registrationId: "debt-maturities:notices",
     focused,
     notices: [
-      ...(data ? debtNotices(data) : []),
-      ...(resource.data?.refreshError ? [resource.data.refreshError] : []),
+      ...(data ? debtNotices(data).map((notice) => fixedIncomeNotice(notice, language)) : []),
+      ...(resource.data?.refreshError ? [fixedIncomeError(resource.data.refreshError, language)] : []),
     ],
   });
   usePaneStatusLinkFooter({
     registrationId: "debt-maturities",
     focused,
     loading: resource.loading,
-    error: resource.error,
+    error: resource.error ? fixedIncomeError(resource.error, language) : null,
     url:
       tab === "history" && selectedHistoryRow && data?.cik
         ? debtFilingUrl(data.cik, selectedHistoryRow.accession)
@@ -703,8 +736,8 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   if (!symbol)
     return (
       <EmptyState
-        title="No ticker selected."
-        message="Select a ticker to view debt maturities."
+        title={fixedIncomeText("No ticker selected.", language)}
+        message={fixedIncomeText("Select a ticker to view debt maturities.", language)}
       />
     );
   if (signInWall)
@@ -718,7 +751,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   // The filings' history: a schedule's, or the schedules a debt-free 10-K superseded.
   const historyTable = (
     <DataTableStackView<DebtHistoryPoint, HistoryColumn>
-      emptyStateTitle="No comparable filing history."
+      emptyStateTitle={fixedIncomeText("No comparable filing history.", language)}
       focused={focused}
       rootWidth={width}
       rootHeight={bodyHeight}
@@ -727,7 +760,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
           width={width}
           height={bodyHeight}
           tableRows={history.length}
-          tableChromeRows={tableChrome(HISTORY_COLUMNS, width)}
+          tableChromeRows={tableChrome(historyColumns, width)}
           chart={bars.length ? {
             // A custom chart only so each filing's year sits under its own bar.
             render: (size) => (
@@ -752,7 +785,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
           } : null}
         />
       }
-      columns={HISTORY_COLUMNS}
+      columns={historyColumns}
       items={history}
       getItemKey={historyKey}
       renderCell={renderHistory}
@@ -797,11 +830,11 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
       {tabStrip}
       <PaneStatusBody
         loading={resource.loading && !data}
-        error={!data ? resource.error : null}
-        subject="debt maturities"
+        error={!data && resource.error ? fixedIncomeError(resource.error, language) : null}
+        subject={fixedIncomeText("debt maturities", language)}
         empty={!!data && !latest && !free}
-        emptyTitle="No supported principal maturity schedule."
-        emptyMessage={data?.warnings[0]}
+        emptyTitle={fixedIncomeText("No supported principal maturity schedule.", language)}
+        emptyMessage={data?.warnings[0] ? fixedIncomeNotice(data.warnings[0], language) : undefined}
       >
         {latest ? (
           <>
@@ -813,7 +846,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
               )
             ) : tab === "maturities" ? (
               <DataTableStackView<MaturityRow, BucketColumn>
-                emptyStateTitle="No maturity buckets available."
+                emptyStateTitle={fixedIncomeText("No maturity buckets available.", language)}
                 focused={focused}
                 rootWidth={width}
                 rootHeight={bodyHeight}

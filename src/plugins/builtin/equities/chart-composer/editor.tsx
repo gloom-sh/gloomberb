@@ -13,12 +13,16 @@ import {
   OpenTuiSeriesEditorFields,
 } from "./editor/opentui-view";
 import type { SeriesEditorFocus } from "./editor/model";
+import { useAppLanguage } from "../../../../i18n/react";
+import { chartErrorMessage, chartTemplate, chartText } from "./chart-display";
+import { displayWidth } from "../../../../utils/format";
 
 export interface SeriesEditorDialogProps extends PromptContext<ChartSpec | null> {
   initialSpec: ChartSpec;
 }
 
 export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEditorDialogProps) {
+  const language = useAppLanguage();
   const isDesktop = useUiCapabilities().nativePaneChrome === true;
   const nativeRenderer = useNativeRenderer();
   const c = useSeriesEditorController({
@@ -36,21 +40,33 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
     c.keyboardFocus === field ? `› ${label}` : label
   );
   // The keys with no button of their own; the buttons show theirs.
-  const seriesKeys = c.selected ? ["E source", "P panel", "L log scale"] : [];
+  const seriesKeys = c.selected
+    ? [
+      language === "zh-CN" ? `E ${chartText("source", language)}` : "E source",
+      language === "zh-CN" ? `P ${chartText("panel", language)}` : "P panel",
+      language === "zh-CN" ? `L ${chartText("log scale", language)}` : "L log scale",
+    ]
+    : [];
   // A narrow terminal drops the navigation keys first: nothing else shows the action keys.
-  const navigationKeys = ["Tab field", "←→ change", "↑↓ series"];
-  while (navigationKeys.length > 0 && [...navigationKeys, ...seriesKeys].join(" · ").length > tuiContentWidth) {
+  const navigationKeys = language === "zh-CN"
+    ? ["Tab 切换字段", "←→ 更改", "↑↓ 切换序列"]
+    : ["Tab field", "←→ change", "↑↓ series"];
+  while (navigationKeys.length > 0 && displayWidth([...navigationKeys, ...seriesKeys].join(" · ")) > tuiContentWidth) {
     navigationKeys.pop();
   }
 
   return (
     <DialogFrame
-      title="Chart Series"
+      title={chartText("Chart Series", language)}
       onClose={() => resolve(null)}
       footer={[...navigationKeys, ...seriesKeys].join(" · ")}
       // The desktop's fields take the pointer and arrows like any form.
       desktopFooter={c.selected
-        ? { keys: [{ key: "E", label: "source" }, { key: "P", label: "panel" }, { key: "L", label: "log scale" }] }
+        ? { keys: [
+          { key: "E", label: chartText("source", language) },
+          { key: "P", label: chartText("panel", language) },
+          { key: "L", label: chartText("log scale", language) },
+        ] }
         : null}
     >
       <Box
@@ -61,10 +77,10 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
         style={isDesktop ? { gap: 10 } : undefined}
       >
         <TextField
-          label={isDesktop ? "Add a series" : fieldLabel("add", "Add a series")}
+          label={isDesktop ? chartText("Add a series", language) : fieldLabel("add", chartText("Add a series", language))}
           value={c.quickAddQuery}
-          placeholder={`Search ${c.defaultInstrument.symbol} metrics or type “MSFT revenue”`}
-          hint={isDesktop ? "Search by ticker or company and metric. Exact FRED IDs also work." : undefined}
+          placeholder={chartTemplate("Search {symbol} metrics or type “MSFT revenue”", { symbol: c.defaultInstrument.symbol }, language)}
+          hint={isDesktop ? chartText("Search by ticker or company and metric. Exact FRED IDs also work.", language) : undefined}
           focused={c.quickAddActive}
           width={isDesktop ? undefined : tuiContentWidth}
           inputRef={c.quickAddRef}
@@ -104,12 +120,12 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
             </Box>
           ) : !c.quickAddError ? (
             <Text fg={colors.textMuted}>
-              {c.quickAddLoading ? "Searching instruments…" : "No matching security or metric."}
+              {c.quickAddLoading ? chartText("Searching instruments…", language) : chartText("No matching security or metric.", language)}
             </Text>
           ) : null
         )}
         {c.quickAddQuery.trim() && c.quickAddError && (
-          <EmptyState title={c.quickAddError} status="error" retry={{ onRetry: () => { c.beginQuickAdd(); return c.retryQuickAdd(); } }} />
+          <EmptyState title={chartErrorMessage(c.quickAddError, language)} status="error" retry={{ onRetry: () => { c.beginQuickAdd(); return c.retryQuickAdd(); } }} />
         )}
 
         {c.items.length > 0 ? (
@@ -135,7 +151,7 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
           </Box>
         ) : (
           <Box height={2} justifyContent="center" alignItems="center">
-            <Text fg={colors.textMuted}>No series yet. Add one to start the chart.</Text>
+            <Text fg={colors.textMuted}>{chartText("No series yet. Add one to start the chart.", language)}</Text>
           </Box>
         )}
 
@@ -143,12 +159,12 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
           <Box flexDirection="column" width="100%" overflow="hidden" gap={1}>
             <TextField
               label={isDesktop
-                ? "Exact source (advanced)"
-                : fieldLabel("source", "Exact source (advanced)")}
+                ? chartText("Exact source (advanced)", language)
+                : fieldLabel("source", chartText("Exact source (advanced)", language))}
               value={c.expression}
               placeholder="AAPL:revenue or FRED:CPIAUCSL"
               hint={isDesktop
-                ? "Changes this series in place; use an exact symbol, field, or FRED ID."
+                ? chartText("Changes this series in place; use an exact symbol, field, or FRED ID.", language)
                 : undefined}
               focused={c.editingExpression}
               width={isDesktop ? undefined : tuiContentWidth}
@@ -202,7 +218,7 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
           </Box>
         )}
 
-        {c.error && <Text fg={colors.negative} wrapText>{c.error}</Text>}
+        {c.error && <Text fg={colors.negative} wrapText>{chartErrorMessage(c.error, language)}</Text>}
 
         {isDesktop ? (
           <DesktopSeriesEditorActions actions={c.actions} />

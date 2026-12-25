@@ -1,7 +1,32 @@
 import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { treasuryAuctionsSettings } from "../treasury-auctions";
+import { getLanguage, type AppLanguage } from "../../../../i18n";
+import type { PaneSettingsDef } from "../../../../types/plugin";
 import { FIXED_INCOME_PANE_ID } from "./model";
+import { fixedIncomeText } from "./display";
+
+export function fixedIncomeSettings(language: AppLanguage = getLanguage()): PaneSettingsDef {
+  const text = (value: string) => fixedIncomeText(value, language);
+  return {
+    title: text("Fixed Income Settings"),
+    fields: [
+      {
+        key: "region",
+        label: text("Credit spread region"),
+        type: "select",
+        options: [
+          { value: "all", label: text("All") },
+          { value: "us", label: text("US") },
+          { value: "euro", label: text("Euro") },
+          { value: "em", label: text("Emerging markets") },
+          { value: "asia", label: text("Asia") },
+        ],
+      },
+      ...treasuryAuctionsSettings(language).fields,
+    ],
+  };
+}
 
 export const fixedIncomeModule: PluginModule = {
   panes: [{
@@ -15,24 +40,7 @@ export const fixedIncomeModule: PluginModule = {
     shareItem: { ticker: true },
     tickerFollower: true,
     tableExport: true,
-    settings: {
-      title: "Fixed Income Settings",
-      fields: [
-        {
-          key: "region",
-          label: "Credit spread region",
-          type: "select",
-          options: [
-            { value: "all", label: "All" },
-            { value: "us", label: "US" },
-            { value: "euro", label: "Euro" },
-            { value: "em", label: "Emerging markets" },
-            { value: "asia", label: "Asia" },
-          ],
-        },
-        ...treasuryAuctionsSettings().fields,
-      ],
-    },
+    settings: () => fixedIncomeSettings(),
   }],
   paneTemplates: [{
     id: "fixed-income-pane",

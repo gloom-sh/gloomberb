@@ -11,6 +11,7 @@ import {
 } from "../../../../components";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useAppLanguage } from "../../../../i18n/react";
+import { errorMessage } from "../../../../utils/errors";
 import type { PaneProps } from "../../../../types/plugin";
 import { colors } from "../../../../theme/colors";
 import { nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
@@ -45,7 +46,18 @@ import {
 import { useCatalogUniverse, useRegisteredSeries } from "./use-series-catalog";
 import { buildRegisteredSeriesChart } from "./presets";
 import { currencyCodeLabel } from "../../../../utils/currency-units";
-import { seriesNameCell } from "./series-display";
+import {
+  chartCatalogEmptyCopy,
+  chartCatalogFrequencyLabel,
+  chartCatalogGroupLabel,
+  chartErrorMessage,
+  chartHint,
+  chartSeriesDisplayLabel,
+  chartSeriesNameCell,
+  chartTemplate,
+  chartText,
+  localizeChartCatalogColumns,
+} from "./chart-display";
 
 type CatalogColumnId = "series" | "group" | "unit" | "frequency" | "publisher" | "expression";
 type CatalogColumn = DataTableColumn & { id: CatalogColumnId };
@@ -130,7 +142,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
     tickerQuery ? searchQuery : "",
   );
   const loading = catalogLoading || (tickerQuery && universeLoading);
-  const emptyCopy = catalogEmptyCopy(loading, searchQuery);
+  const emptyCopy = chartCatalogEmptyCopy(catalogEmptyCopy(loading, searchQuery), language);
 
   const listedCrypto = useMemo(
     () => catalogRowsForListedCrypto(catalogRows, instruments),
@@ -159,7 +171,10 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
   );
   const selectedUrl = selectedRow?.url ?? null;
 
-  const columns = useMemo(() => buildColumns(width, filter === "all"), [filter, width]);
+  const columns = useMemo(
+    () => localizeChartCatalogColumns(buildColumns(width, filter === "all"), language),
+    [filter, language, width],
+  );
 
   // A series that says where it is drawn, or draws several lines, opens as the chart it builds.
   const chartPlacedSeries = useCallback((row: CatalogSeriesRow, ticker?: string): boolean => {
@@ -170,15 +185,17 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
     try {
       chartSpec = buildRegisteredSeriesChart(series, series.symbol);
     } catch (error) {
-      notify({ body: error instanceof Error ? error.message : `${series.name} cannot be charted.`, type: "error" });
+      notify({ body: error instanceof Error ? chartErrorMessage(errorMessage(error), language)
+        : chartTemplate("{series} cannot be charted.", { series: chartSeriesDisplayLabel(series.name, language) }, language), type: "error" });
       return true;
     }
     createPaneFromTemplate(CHART_COMPOSER_TEMPLATE_ID, { shareData: { chartSpec } });
     return true;
-  }, [createPaneFromTemplate, notify]);
+  }, [createPaneFromTemplate, language, notify]);
 
   const chartSelected = useCallback(async (row: CatalogSeriesRow | null) => {
     if (!row) return;
+    const shownLabel = chartSeriesDisplayLabel(row.label, language);
     if (row.input) {
       const option = row.input === "option";
       const crypto = row.input === "crypto";
@@ -189,14 +206,14 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
             {...context}
             step={{
               key: "ticker",
-              label: `Chart ${row.label}`,
+              label: chartTemplate("Chart {series}", { series: shownLabel }, language),
               placeholder: option ? "AAPL 260618C00200000" : crypto ? "BTC-USD" : "AAPL",
               type: "text",
               body: [option
-                ? `Enter an option symbol to chart ${row.label}.`
+                ? chartTemplate("Enter an option symbol to chart {series}.", { series: shownLabel }, language)
                 : crypto
-                  ? `Enter a crypto pair to chart ${row.label}.`
-                  : `Enter a ticker to chart ${row.label}.`],
+                  ? chartTemplate("Enter a crypto pair to chart {series}.", { series: shownLabel }, language)
+                  : chartTemplate("Enter a ticker to chart {series}.", { series: shownLabel }, language)],
             }}
           />
         ),
@@ -209,7 +226,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
     }
     if (chartPlacedSeries(row)) return;
     createPaneFromTemplate(CHART_COMPOSER_TEMPLATE_ID, { arg: row.template });
-  }, [chartPlacedSeries, createPaneFromTemplate, dialog]);
+  }, [chartPlacedSeries, createPaneFromTemplate, dialog, language]);
 
   // `/` and `g` are footer hints, which bind their own keys; the table only
   // hands the cursor up into the search from its first row.
@@ -221,13 +238,26 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
   ): DataTableCell => {
     switch (column.id) {
       case "series":
-        return { ...seriesNameCell(row.label, language), color: colors.textBright };
-      case "group":
-        return { text: row.group, color: colors.textDim };
+        return { ...chartSeriesNameCell(row.label, language), color: colors.textBright };
+      case "group": {
+        const group = chartCatalogGroupLabel(row.group, language);
+        return {
+          text: group,
+          ...(group !== row.group ? { value: row.group, reportText: row.group } : {}),
+          color: colors.textDim,
+        };
+      }
       case "unit":
         return { text: currencyCodeLabel(row.unit), color: colors.textDim };
-      case "frequency":
-        return { text: FREQUENCY_LABELS[row.frequency], color: colors.textDim };
+      case "frequency": {
+        const raw = FREQUENCY_LABELS[row.frequency];
+        const frequency = chartCatalogFrequencyLabel(raw, language);
+        return {
+          text: frequency,
+          ...(frequency !== raw ? { value: raw, reportText: raw } : {}),
+          color: colors.textDim,
+        };
+      }
       case "publisher":
         return { text: row.publisher, color: colors.textMuted };
       case "expression":
@@ -241,19 +271,19 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
     focused,
     url: selectedUrl,
     source: selectedUrl ? selectedRow?.publisher : null,
-    label: "source",
+    label: chartText("source", language),
     loading,
-    error: catalogError,
+    error: catalogError ? chartErrorMessage(errorMessage(catalogError), language) : null,
     hints: [
-      { id: "graph", key: "g", label: "raph", onPress: () => chartSelected(selectedRow), disabled: !selectedRow },
-      { id: "search", key: "/", label: "search", onPress: focusSearch },
+      { id: "graph", key: "g", label: chartHint("Graph", "raph", language), title: chartText("Graph", language), onPress: () => chartSelected(selectedRow), disabled: !selectedRow },
+      { id: "search", key: "/", label: chartHint("Search", "search", language), title: chartText("Search", language), onPress: focusSearch },
     ],
     showOpenHint: !!selectedUrl,
   });
 
   const tabs = useMemo(
-    () => catalogTabs(catalogRows).map((entry) => ({ label: entry.label, value: entry.id })),
-    [catalogRows],
+    () => catalogTabs(catalogRows).map((entry) => ({ label: chartCatalogGroupLabel(entry.label, language), value: entry.id })),
+    [catalogRows, language],
   );
   const selectFilter = useCallback((value: string) => setFilter(value), [setFilter]);
   const { strip: tabStrip } = usePaneTabs({
@@ -276,7 +306,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
             search={{
               value: searchQuery,
               onChange: setSearchQuery,
-              placeholder: "series or expression",
+              placeholder: chartText("series or expression", language),
               focused,
               ...searchProps,
               debounceMs: 80,
@@ -303,7 +333,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
       onActivate={chartSelected}
       renderCell={renderCell}
       // A series' limitation is its row's, under the table while it is selected; the footer is the catalog's.
-      rowNote={(row) => row.limitation ? `${row.label}: ${row.limitation}` : null}
+      rowNote={(row) => row.limitation ? `${chartSeriesDisplayLabel(row.label, language)}: ${row.limitation}` : null}
       selectedTextOverridesCellColor
       emptyStateTitle={emptyCopy.title}
       emptyStateHint={emptyCopy.hint}

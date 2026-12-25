@@ -4,6 +4,7 @@ import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { useShortcut } from "../../../react/input";
 import { translatedHintLabel } from "../../ui/key-hint-words";
+import { chartKeyboardToolHint, chartUiHint, chartUiText } from "./display";
 import {
   usePaneArrowHold,
   usePaneArrowsClaimed,
@@ -740,9 +741,9 @@ export function useCompositeChartKeyboard({
   // behind More; on the strip there is nothing to say.
   const leaveHint = keyboardActive && inside;
   usePaneFooter(`${keyboardId}:leave`, () => leaveHint
-    ? { order: -2, hints: [{ id: "chart-leave", key: "Esc", label: "tabs", title: "Back to Tabs", onPress: () => chartActionsRef.current.leave() }] }
-    : null, [leaveHint]);
-  const armedHints = armedTool ? KEYBOARD_TOOL_HINTS[armedTool] : null;
+    ? { order: -2, hints: [{ id: "chart-leave", key: "Esc", label: chartUiHint("Back to Tabs", "tabs", language), title: chartUiText("Back to Tabs", language), onPress: () => chartActionsRef.current.leave() }] }
+    : null, [language, leaveHint]);
+  const armedHints = armedTool ? chartKeyboardToolHint(KEYBOARD_TOOL_HINTS[armedTool], language) : null;
   const placing = !!keyboardPlacement;
   const legendEntryVisible = !!legendEntry && visibleSeriesIds.has(legendEntry.id);
   const resettable = !!activeUserViewport || scaledByHand;
@@ -795,8 +796,8 @@ export function useCompositeChartKeyboard({
       hints.push({
         id: "chart-series",
         key: "Space",
-        label: legendEntryVisible ? "hide" : "show",
-        title: legendEntryVisible ? "Hide Series" : "Show Series",
+        label: chartUiText(legendEntryVisible ? "hide" : "show", language),
+        title: chartUiText(legendEntryVisible ? "Hide Series" : "Show Series", language),
         onPress: () => chartActionsRef.current.toggleLegend(),
       });
     }
@@ -805,7 +806,7 @@ export function useCompositeChartKeyboard({
       for (const tool of CHART_TOOL_MENU.filter((entry) => entry.kind !== "level" || levelsEditable)) {
         menu.push({
           id: `chart-tool-${tool.kind}`,
-          label: tool.label,
+          label: chartUiText(tool.label, language),
           accelerator: tool.accelerator,
           checked: armedTool === tool.kind,
           onSelect: () => chartActionsRef.current.arm(tool.kind),
@@ -813,59 +814,59 @@ export function useCompositeChartKeyboard({
       }
       if (drawingKeysActive) {
         menu.push(
-          { id: "chart-drawing-previous", label: "Previous Drawing", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepDrawing(-1) },
-          { id: "chart-drawing-next", label: "Next Drawing", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepDrawing(1) },
+          { id: "chart-drawing-previous", label: chartUiText("Previous Drawing", language), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepDrawing(-1) },
+          { id: "chart-drawing-next", label: chartUiText("Next Drawing", language), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepDrawing(1) },
         );
       }
       if (canDeleteDrawing) {
-        menu.push({ id: "chart-drawing-delete", label: "Delete Drawing", accelerator: "Backspace", onSelect: () => chartActionsRef.current.removeDrawing() });
+        menu.push({ id: "chart-drawing-delete", label: chartUiText("Delete Drawing", language), accelerator: "Backspace", onSelect: () => chartActionsRef.current.removeDrawing() });
       }
       if (levelToolKeys && levelItems.length > 0) {
         menu.push(
-          { id: "chart-level-previous", label: "Previous Level", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepLevel(-1) },
-          { id: "chart-level-next", label: "Next Level", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLevel(1) },
+          { id: "chart-level-previous", label: chartUiText("Previous Level", language), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepLevel(-1) },
+          { id: "chart-level-next", label: chartUiText("Next Level", language), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLevel(1) },
         );
       }
       if (canDeleteLevel) {
-        menu.push({ id: "chart-level-delete", label: "Delete Level", accelerator: "Backspace", onSelect: () => chartActionsRef.current.removeLevel() });
+        menu.push({ id: "chart-level-delete", label: chartUiText("Delete Level", language), accelerator: "Backspace", onSelect: () => chartActionsRef.current.removeLevel() });
       }
       if (isDrawingTool(armedTool) || selectedDrawingId) {
         menu.push({
           id: "chart-drawing-colour",
-          label: "Drawing Colour",
+          label: chartUiText("Drawing Colour", language),
           accelerator: "c",
           onSelect: () => chartActionsRef.current.cycleColour(),
         });
       }
-      if (resettable) menu.push({ id: "chart-reset", label: "Reset Zoom", accelerator: "0", onSelect: () => chartActionsRef.current.reset() });
+      if (resettable) menu.push({ id: "chart-reset", label: chartUiText("Reset Zoom", language), accelerator: "0", onSelect: () => chartActionsRef.current.reset() });
       menu.push({
         id: "chart-toolbar",
-        label: toolbarPinned ? "Hide Drawing Tools" : "Show Drawing Tools",
+        label: chartUiText(toolbarPinned ? "Hide Drawing Tools" : "Show Drawing Tools", language),
         accelerator: "Shift+T",
         onSelect: () => chartActionsRef.current.layout.toggleToolbar(),
       });
       if (panelsResizable) {
-        menu.push({ id: "chart-panel-taller", label: "Taller Top Panel", accelerator: "Shift+Up", onSelect: () => chartActionsRef.current.layout.stepTopPanel(1) });
-        menu.push({ id: "chart-panel-shorter", label: "Shorter Top Panel", accelerator: "Shift+Down", onSelect: () => chartActionsRef.current.layout.stepTopPanel(-1) });
+        menu.push({ id: "chart-panel-taller", label: chartUiText("Taller Top Panel", language), accelerator: "Shift+Up", onSelect: () => chartActionsRef.current.layout.stepTopPanel(1) });
+        menu.push({ id: "chart-panel-shorter", label: chartUiText("Shorter Top Panel", language), accelerator: "Shift+Down", onSelect: () => chartActionsRef.current.layout.stepTopPanel(-1) });
       }
       if (panelMaximized) {
-        menu.push({ id: "chart-panels-restore", label: "Show All Panels", onSelect: () => chartActionsRef.current.layout.restorePanels() });
+        menu.push({ id: "chart-panels-restore", label: chartUiText("Show All Panels", language), onSelect: () => chartActionsRef.current.layout.restorePanels() });
       } else if (panelHeightsSet) {
-        menu.push({ id: "chart-panels-reset", label: "Reset Panel Heights", onSelect: () => chartActionsRef.current.layout.resetPanelHeights() });
+        menu.push({ id: "chart-panels-reset", label: chartUiText("Reset Panel Heights", language), onSelect: () => chartActionsRef.current.layout.resetPanelHeights() });
       }
     }
     if (legendKeysActive && legendCollapsible) {
       menu.push({
         id: "chart-legend",
-        label: legendCollapsed ? "Expand Legend" : "Collapse Legend",
+        label: chartUiText(legendCollapsed ? "Expand Legend" : "Collapse Legend", language),
         accelerator: "Shift+L",
         onSelect: () => chartActionsRef.current.layout.toggleLegend(),
       });
     }
     if (legendKeysActive && anyLegendToggleable && !drawingKeysActive && !(levelToolKeys && levelItems.length > 0)) {
       menu.push(
-        { id: "chart-series-previous", label: "Previous Series", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepLegend(-1) },
-        { id: "chart-series-next", label: "Next Series", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLegend(1) },
+        { id: "chart-series-previous", label: chartUiText("Previous Series", language), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepLegend(-1) },
+        { id: "chart-series-next", label: chartUiText("Next Series", language), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLegend(1) },
       );
     }
     return { order: 10, hints, menu };

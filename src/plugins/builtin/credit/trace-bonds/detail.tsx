@@ -16,8 +16,17 @@ import { colors } from "../../../../theme/colors";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { compareSortValues, nextHeaderSort, type SortPreference } from "../../../../utils/sort-values";
 import type { CorporateBond } from "./client";
+import { useAppLanguage } from "../../../../i18n/react";
+import type { AppLanguage } from "../../../../i18n";
 import { bondPricePoints, formatPrintSide, formatPrintSize, standingPrints } from "./history";
 import { formatBondDecimal } from "./model";
+import {
+  fixedIncomeTraceNoHistory,
+  fixedIncomeTraceNoKeptPrints,
+  fixedIncomeTraceSide,
+  fixedIncomeText,
+  localizeFixedIncomeColumns,
+} from "../fixed-income/display";
 
 type PrintColumnId = "date" | "time" | "price" | "yield" | "size" | "side";
 type PrintColumn = DataTableColumn & { id: PrintColumnId };
@@ -77,7 +86,7 @@ const printId = (row: PrintRow) => row.id;
 /** Prices on the chart's axis: `52.5`, `101.25`. */
 const formatPriceAxis = spanAxisFormatter((value, digits) => value.toFixed(digits), 3);
 
-function renderPrintCell(row: PrintRow, column: PrintColumn): DataTableCell {
+function renderPrintCell(row: PrintRow, column: PrintColumn, language: AppLanguage): DataTableCell {
   switch (column.id) {
     case "date":
       return { text: row.date, value: row.date, color: colors.textMuted };
@@ -90,7 +99,9 @@ function renderPrintCell(row: PrintRow, column: PrintColumn): DataTableCell {
     case "size":
       return { text: formatPrintSize(row), value: row.quantity, color: colors.text };
     case "side":
-      return { text: formatPrintSide(row.side), color: colors.textDim };
+      return language === "zh-CN"
+        ? { text: fixedIncomeTraceSide(row.side, language), value: formatPrintSide(row.side), reportText: formatPrintSide(row.side), color: colors.textDim }
+        : { text: formatPrintSide(row.side), color: colors.textDim };
   }
 }
 
@@ -118,6 +129,7 @@ export function BondHistoryDetail({
   width: number;
   height: number;
 }) {
+  const language = useAppLanguage();
   const [sort, setSort] = useState<PrintSort>(DEFAULT_PRINT_SORT);
   const listed = useMemo<PrintRow[]>(
     () => (history ? standingPrints(history.trades).map((print, index) => ({ ...print, id: `${print.date}_${print.time ?? ""}_${index}` })) : NO_ROWS),
@@ -131,24 +143,27 @@ export function BondHistoryDetail({
   // A server from before daily closes were served answers none.
   const series = useMemo(() => [staticSeries(
     bondPricePoints(history?.days ?? []),
-    { id: "bond-price", label: "Price", color: colors.positive, calendarSpaced: true },
-  )], [history]);
+    { id: "bond-price", label: fixedIncomeText("Price", language), color: colors.positive, calendarSpaced: true },
+  )], [history, language]);
   const charted = series[0]!.points.filter((point) => point.value != null).length;
   const figures: StatItem[] = [
-    { id: "price", label: "Last", value: formatBondDecimal(bond.lastSalePrice, 3), ...(bond.lastTradeDate ? { detail: bond.lastTradeDate } : {}) },
-    { id: "yield", label: "Yield", value: formatBondDecimal(bond.lastSaleYield, 3) },
+    { id: "price", label: fixedIncomeText("Last", language), value: formatBondDecimal(bond.lastSalePrice, 3), ...(bond.lastTradeDate ? { detail: bond.lastTradeDate } : {}) },
+    { id: "yield", label: fixedIncomeText("Yield", language), value: formatBondDecimal(bond.lastSaleYield, 3) },
     ...(history?.keptSince ? [{
       id: "kept",
-      label: "Kept since",
+      label: fixedIncomeText("Kept since", language),
       value: history.keptSince,
-      ...(history.backfillPending ? { detail: "earlier prints being read", detailVariants: ["reading earlier"] } : {}),
+      ...(history.backfillPending ? {
+        detail: fixedIncomeText("earlier prints being read", language),
+        detailVariants: [language === "zh-CN" ? fixedIncomeText("earlier prints being read", language) : "reading earlier"],
+      } : {}),
     }] : []),
-    ...(bond.cusip ? [{ id: "cusip", label: "CUSIP", value: bond.cusip }] : []),
+    ...(bond.cusip ? [{ id: "cusip", label: fixedIncomeText("CUSIP", language), value: bond.cusip }] : []),
   ];
-  const columns = useMemo(() => fitChartTableColumns(PRINT_COLUMNS, width, PRINT_DROP_ORDER), [width]);
+  const columns = useMemo(() => localizeFixedIncomeColumns(fitChartTableColumns(PRINT_COLUMNS, width, PRINT_DROP_ORDER), language), [language, width]);
   const empty = refusal
-    ?? (history?.backfillPending ? "No kept prints yet; the source's earlier prints are still being read." : null)
-    ?? (history?.keptSince ? `No kept prints since ${history.keptSince}.` : "No kept prints.");
+    ?? fixedIncomeTraceNoHistory(history?.keptSince ?? null, history?.backfillPending ?? false, language)
+    ?? fixedIncomeTraceNoKeptPrints(language);
   const header = (
     <ChartTableHeader
       width={width}
@@ -190,7 +205,7 @@ export function BondHistoryDetail({
       }}
       resetScrollKey={`${sort.columnId ?? ""}:${sort.direction}`}
       getItemKey={printId}
-      renderCell={renderPrintCell}
+      renderCell={(row, column) => renderPrintCell(row, column, language)}
       selectedTextOverridesCellColor
       emptyStateTitle={loading ? loadingText("kept prints") : empty}
     />

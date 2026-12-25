@@ -44,6 +44,19 @@ import {
   CHART_SPEC_SETTING_KEY,
   parseChartSpecOr,
 } from "./chart-spec";
+import { getLanguage, type AppLanguage } from "../../../../i18n";
+import {
+  chartCandleColourLabel,
+  chartErrorMessage,
+  chartFormulaDescription,
+  chartFormulaLabel,
+  chartRvEstimatorLabel,
+  chartSeriesSpecDisplayLabel,
+  chartStyleLabel,
+  chartTemplate,
+  chartText,
+} from "./chart-display";
+import { errorMessage } from "../../../../utils/errors";
 
 export { CHART_RANGES, CHART_RESOLUTIONS };
 
@@ -77,55 +90,75 @@ const CHART_STUDY_NAMES: Record<BuiltinStudySelection, { name: string; short?: s
 };
 
 /** Title of the prompt that edits a study's period: `SMA period`. */
-export function chartStudyPeriodTitle(selection: BuiltinStudySelection): string {
-  return `${CHART_STUDY_NAMES[selection].short ?? CHART_STUDY_NAMES[selection].name} period`;
+export function chartStudyPeriodTitle(selection: BuiltinStudySelection, language: AppLanguage = getLanguage()): string {
+  const info = CHART_STUDY_NAMES[selection];
+  return language === "zh-CN"
+    ? `${chartText(info.name, language)}周期`
+    : `${info.short ?? info.name} period`;
 }
 
 /** `Simple moving average (SMA 50)`: the name, the acronym and the period it runs with. */
-function chartStudyLabel(selection: BuiltinStudySelection, period: number | null): string {
+function chartStudyLabel(selection: BuiltinStudySelection, period: number | null, language: AppLanguage): string {
   const { name, short } = CHART_STUDY_NAMES[selection];
-  if (!short) return name;
-  return isPeriodStudy(selection) && period != null ? `${name} (${short} ${period})` : `${name} (${short})`;
+  const displayName = chartText(name, language);
+  if (!short) return displayName;
+  const inside = isPeriodStudy(selection) && period != null ? `${short} ${period}` : short;
+  return language === "zh-CN" ? `${displayName}（${inside}）` : `${displayName} (${inside})`;
 }
 
 /**
  * The row label with the setting the study runs with on this chart:
  * `Simple moving average (SMA 50)`, `VWAP (±2σ bands)`, `Anchored VWAP (2 anchors)`.
  */
-export function chartStudySettingLabel(selection: BuiltinStudySelection, spec: ChartSpec | null): string {
+export function chartStudySettingLabel(selection: BuiltinStudySelection, spec: ChartSpec | null, language: AppLanguage = getLanguage()): string {
   const { name } = CHART_STUDY_NAMES[selection];
+  const displayName = chartText(name, language);
   if (selection === "anchored-vwap") {
     const count = spec ? builtinVwapAnchors(spec).length : 0;
-    return count > 0 ? `${name} (${count} anchor${count === 1 ? "" : "s"})` : name;
+    return count <= 0 ? displayName
+      : language === "zh-CN" ? `${displayName}（${count} 个锚点）`
+        : `${displayName} (${count} anchor${count === 1 ? "" : "s"})`;
   }
   if (isNumberSettingStudy(selection)) {
     const value = spec ? builtinStudySetting(spec, selection) : null;
-    if (selection === "vwap") return value ? `${name} (±${value}σ bands)` : name;
-    return value ? `${name} (${value} rows)` : name;
+    if (!value) return displayName;
+    if (selection === "vwap") return language === "zh-CN" ? `${displayName}（±${value}σ 带宽）` : `${displayName} (±${value}σ bands)`;
+    return language === "zh-CN" ? `${displayName}（${value} 行）` : `${displayName} (${value} rows)`;
   }
-  return chartStudyLabel(selection, spec ? builtinStudyPeriod(spec, selection) : defaultStudyPeriod(selection));
+  return chartStudyLabel(selection, spec ? builtinStudyPeriod(spec, selection) : defaultStudyPeriod(selection), language);
 }
 
-function chartStudyOptions(spec: ChartSpec | null) {
+function chartStudyOptions(spec: ChartSpec | null, language: AppLanguage = getLanguage()) {
   return (Object.keys(CHART_STUDY_NAMES) as BuiltinStudySelection[]).map((value) => ({
     value,
-    label: chartStudySettingLabel(value, spec),
-    description: CHART_STUDY_NAMES[value].description,
+    label: chartStudySettingLabel(value, spec, language),
+    description: chartText(CHART_STUDY_NAMES[value].description, language),
   }));
 }
 
-const CHART_STUDY_OPTIONS: Array<PaneSettingOption & { value: BuiltinStudySelection }> = chartStudyOptions(null);
+const BUILTIN_STUDY_SELECTIONS = Object.keys(CHART_STUDY_NAMES) as BuiltinStudySelection[];
 
 /** The indicator options with the settings this chart actually uses. */
-export function chartStudyOptionsFor(spec: ChartSpec): Array<PaneSettingOption & { value: BuiltinStudySelection }> {
-  return chartStudyOptions(spec);
+export function chartStudyOptionsFor(
+  spec: ChartSpec,
+  language: AppLanguage = getLanguage(),
+): Array<PaneSettingOption & { value: BuiltinStudySelection }> {
+  return chartStudyOptions(spec, language);
 }
 
-export const CHART_FORMULA_OPTIONS: Array<PaneSettingOption & { value: PairStudySelection }> = [
+const CHART_FORMULA_OPTIONS: Array<PaneSettingOption & { value: PairStudySelection }> = [
   { value: "ratio", label: "Ratio", description: "First series divided by the second series." },
   { value: "spread", label: "Spread", description: "First series minus the second series." },
   { value: "correlation", label: "Correlation 20", description: "20-observation rolling return correlation on shared observation times." },
 ];
+
+export function chartFormulaOptions(language: AppLanguage = getLanguage()): Array<PaneSettingOption & { value: PairStudySelection }> {
+  return CHART_FORMULA_OPTIONS.map((option) => ({
+    ...option,
+    label: chartFormulaLabel(option.value, language),
+    description: chartFormulaDescription(option.value, language),
+  }));
+}
 
 const CHART_SETTING_KEYS = {
   series: "chartSeries",
@@ -334,7 +367,7 @@ function applyChartComposerPaneSetting(
         spec,
         requireSelection(
           value,
-          CHART_STUDY_OPTIONS.map((option) => option.value),
+          BUILTIN_STUDY_SELECTIONS,
           "indicator",
         ),
       );
@@ -418,14 +451,20 @@ function applyChartComposerPaneSetting(
 export function buildChartComposerPaneSettingsDef(
   settings: Record<string, unknown>,
   activeTicker?: string | null,
+  language: AppLanguage = getLanguage(),
 ): PaneSettingsDef {
   const spec = parseChartSpecOr(settings[CHART_SPEC_SETTING_KEY], fallbackSpec(activeTicker));
   const inlineStyleTarget = getChartInlineStyleTarget(spec);
   const modes = getChartInlineStyles(spec);
   const realizedVol = spec.studies.find((study) => study.kind === "realized-vol" && study.id.startsWith("builtin:"));
+  const inlineStyleLabel = inlineStyleTarget
+    ? language === "zh-CN" ? chartSeriesSpecDisplayLabel(inlineStyleTarget, language) : chartSeriesLabel(inlineStyleTarget)
+    : null;
+  const studyOptions = chartStudyOptions(spec, language);
+  const formulaOptions = chartFormulaOptions(language);
 
   return {
-    title: "Chart Settings",
+    title: chartText("Chart Settings", language),
     values: {
       [CHART_SETTING_KEYS.series]: spec.series.map(formatSeriesExpression).join(", "),
       [CHART_SETTING_KEYS.indicators]: getSelectedBuiltinStudies(spec),
@@ -443,89 +482,97 @@ export function buildChartComposerPaneSettingsDef(
     fields: [
       {
         key: CHART_SETTING_KEYS.series,
-        label: "Series",
-        description: "Edit the chart sources. Press S in the pane for guided search and field suggestions.",
+        label: chartText("Series", language),
+        description: chartText("Edit the chart sources. Press S in the pane for guided search and field suggestions.", language),
         type: "text",
         placeholder: "AAPL:price, MSFT:revenue, FRED:CPIAUCSL",
       },
       {
         key: CHART_SETTING_KEYS.indicators,
-        label: "Indicators",
-        description: "Choose price studies and lower-panel indicators.",
+        label: chartText("Indicators", language),
+        description: chartText("Choose price studies and lower-panel indicators.", language),
         type: "multi-select",
-        options: CHART_STUDY_OPTIONS,
+        options: studyOptions,
       },
       {
         key: CHART_SETTING_KEYS.formulas,
-        label: "Formulas",
-        description: "Compare two chart series with a derived formula.",
+        label: chartText("Formulas", language),
+        description: chartText("Compare two chart series with a derived formula.", language),
         type: "multi-select",
-        options: CHART_FORMULA_OPTIONS,
+        options: formulaOptions,
       },
       ...(realizedVol ? [
         {
           key: CHART_SETTING_KEYS.realizedVolWindow,
-          label: "RV Window (sessions)",
+          label: chartText("RV Window (sessions)", language),
           type: "text" as const,
           placeholder: "30",
         },
         {
           key: CHART_SETTING_KEYS.realizedVolEstimator,
-          label: "RV Estimator",
+          label: chartText("RV Estimator", language),
           type: "select" as const,
           options: REALIZED_VOLATILITY_ESTIMATORS.map((estimator) => ({
             value: estimator,
-            label: estimator.split("-").map((word) => word[0]!.toUpperCase() + word.slice(1)).join("-"),
+            label: chartRvEstimatorLabel(estimator, language),
           })),
         },
       ] : []),
       {
         key: CHART_SETTING_KEYS.dateWindow,
-        label: "Date Window",
-        description: "Enter two dates, such as 2026-10-01 to 2026-10-20. Leave blank to use the preset range.",
+        label: chartText("Date Window", language),
+        description: chartText("Enter two dates, such as 2026-10-01 to 2026-10-20. Leave blank to use the preset range.", language),
         type: "text",
-        placeholder: "2025-01-01 to 2026-01-01",
+        placeholder: chartText("2025-01-01 to 2026-01-01", language),
       },
       {
         key: CHART_SETTING_KEYS.range,
-        label: "Range",
-        description: "Set the preset time range and clear any custom date window.",
+        label: chartText("Range", language),
+        description: chartText("Set the preset time range and clear any custom date window.", language),
         type: "select",
         options: chartSettingsRanges(spec).map((range) => ({ value: range, label: range })),
       },
       {
         key: CHART_SETTING_KEYS.resolution,
-        label: "Resolution",
-        description: "Choose the observation interval, or let the chart select it automatically.",
+        label: chartText("Resolution", language),
+        description: chartText("Choose the observation interval, or let the chart select it automatically.", language),
         type: "select",
         options: ["auto" as const, ...withChartBarSize(CHART_BAR_SIZE_PRESETS, spec.viewport.resolution)].map((resolution) => ({
           value: resolution,
-          label: formatChartResolution(resolution),
+          label: resolution === "auto" ? chartText("Auto", language) : formatChartResolution(resolution),
         })),
       },
       ...(inlineStyleTarget
         ? [{
           key: CHART_SETTING_KEYS.mode,
-          label: `Style (${chartSeriesLabel(inlineStyleTarget)})`,
-          description: `Choose how ${chartSeriesLabel(inlineStyleTarget)} is drawn.`,
+          label: chartTemplate("Style ({series})", { series: inlineStyleLabel! }, language),
+          description: chartTemplate("Choose how {series} is drawn.", { series: inlineStyleLabel! }, language),
           type: "select" as const,
-          options: modes.map((mode) => ({ value: mode, label: mode.toUpperCase() })),
+          options: modes.map((mode) => ({ value: mode, label: language === "zh-CN" ? chartStyleLabel(mode, language) : mode.toUpperCase() })),
         }]
         : []),
       ...(spec.series.some((series) => isOhlcSeriesStyle(series.style))
         ? [{
           key: CHART_CANDLE_COLOURS_SETTING_KEY,
-          label: "Candle Colours",
-          description: "Automatic draws one instrument in the theme's gain and loss colours, and compared ones each in its own.",
+          label: chartText("Candle Colours", language),
+          description: chartText("Automatic draws one instrument in the theme's gain and loss colours, and compared ones each in its own.", language),
           type: "select" as const,
           options: [
-            { value: "auto", label: "Automatic" },
-            { value: "series", label: "Series colour" },
-            { value: "change", label: "Gains & losses" },
+            { value: "auto", label: chartCandleColourLabel("auto", language) },
+            { value: "series", label: chartCandleColourLabel("series", language) },
+            { value: "change", label: chartCandleColourLabel("change", language) },
           ],
         }]
         : []),
     ],
-    applyValue: applyChartComposerPaneSetting,
+    applyValue: (settings, field, value, context) => {
+      try {
+        return applyChartComposerPaneSetting(settings, field, value, context);
+      } catch (error) {
+        const message = errorMessage(error);
+        const localized = chartErrorMessage(message, language);
+        throw localized === message ? error : new Error(localized);
+      }
+    },
   };
 }

@@ -20,6 +20,8 @@ import { cycleSortPreference } from "../../../../utils/sort-values";
 import { useConnectionHealth, usePluginPaneState, usePluginTickerActions } from "../../../runtime";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneSettingValue } from "../../../../public/react";
+import { tcStrictInLanguage } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { acquireMarketHaltsHealth, fetchMarketHalts } from "./client";
 import {
   DEFAULT_HALT_SORT,
@@ -57,6 +59,7 @@ const HALT_REFRESH_MS = 60_000;
 const HALT_FILTER_TABS = HALT_FILTERS.map((entry) => ({ label: entry.label, value: entry.value as string }));
 
 export function MarketHaltsPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const { pinTicker } = usePluginTickerActions();
   const connectionHealth = useConnectionHealth();
   const request = useCallback(() => fetchMarketHalts(connectionHealth), [connectionHealth]);
@@ -132,9 +135,9 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
   }, [bindings, cycleFilter, cycleSort, refresh]);
 
   usePaneMenuItems("market-halts:sort-keys", () => [
-    { id: "sort-previous", label: "Previous Sort Column", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
-    { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
-  ], [bindings, cycleSort]);
+    { id: "sort-previous", label: tcStrictInLanguage(language, "market-halts:", "Previous Sort Column"), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
+    { id: "sort-next", label: tcStrictInLanguage(language, "market-halts:", "Next Sort Column"), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
+  ], [bindings, cycleSort, language]);
 
   useShortcut((event) => {
     if (event.targetEditable || event.defaultPrevented || event.propagationStopped) return;
