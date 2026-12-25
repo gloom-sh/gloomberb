@@ -6,8 +6,8 @@
  * Once a note names another currency, only three things make the price US
  * dollars: a dollar amount equal to it, words that it was converted to or is
  * reported in dollars, or the trade's own price converted to it by
- * arithmetic. An exchange rate alone, whatever the note says was done with
- * it, is none of these.
+ * arithmetic. A rate the note says was used for the form is such words; one
+ * it only mentions, or that applied on the day, is not.
  */
 
 /** A Form 4 states its prices and values in US dollars unless its notes say otherwise. */
@@ -68,13 +68,13 @@ const CURRENCIES: Array<[code: string, names: RegExp]> = [
  * sets this code aside for tests.
  */
 const UNREAD = "XTS";
-const COUNTRY_DOLLARS = String.raw`(?!(?:[A-Z]{3}|Whole|WHOLE|EVEN)\b)(?:[A-Z][\w.'\u2019]*\s(?:and\s)?){1,3}(?:[Dd]ollars?|DOLLARS?|[Cc]ents?|CENTS?)\b`;
+const COUNTRY_DOLLARS = String.raw`(?!(?:[A-Z]{3}|Whole|WHOLE|EVEN)\b)(?:(?:St\.|[A-Z][\w'\u2019]*)\s(?:and\s)?){1,3}(?:[Dd]ollars?|DOLLARS?|[Cc]ents?|CENTS?)\b`;
 /** Hundredths of a currency, and the dollars or cents of a country not listed above: "in Trinidad and Tobago dollars". */
 const UNREAD_NAMES = [
-  /\b(?:(?:British )?[Pp]ence|PENCE|GBp|GBX|[Aa]gorot|ZAc)(?![A-Za-z])|(?<=\d)p\b/g,
+  /\b(?:(?:(?:British|Israeli) )?(?:[Pp]ence|PENCE|GBp|GBX|[Aa]gorot)|ZAc)(?![A-Za-z])|(?<=\d)p\b/g,
   /\b(?:(?:South|East) )?\w{3,}(?:ian|ean|can|ese) (?:dollars?|cents?)\b/gi,
   // Not "All dollar amounts are ..." at a sentence's start.
-  new RegExp(String.raw`(?<=\b(?:[Ii]n|IN) |\d )${COUNTRY_DOLLARS}|(?<=[.:;] |^)${COUNTRY_DOLLARS}(?=\.)`, "g"),
+  new RegExp(String.raw`(?<=\b(?:[Ii]n|IN|with|using|for|an?) |[\d(] ?)${COUNTRY_DOLLARS}|(?<=[.:;] |^)${COUNTRY_DOLLARS}(?:(?=\.)|(?<=s)(?= price))`, "g"),
 ];
 const FIGURE_CODES = new Set(["USD", ...CURRENCIES.map(([code]) => code)]);
 /** The names with the code a note can put after one: 'New Israeli Shekels ("ILS")'. */
@@ -118,7 +118,7 @@ const NOT_AMOUNTS = new RegExp(
     // $2.1 billion
     String.raw`(?:\b[A-Z]{1,3}\s?)?\$?\s?\d[\d,]*(?:\.\d+)?\s+(?:thousand|million|billion)\b`,
     // par value CHF 0.05, nominal value of 0.01 euros, shares of 10 pence each
-    String.raw`\b(?:par|nominal)\s+value(?:\s+of)?\s*(?:(?:${CURRENCY_NAMES}|[a-z]{1,3})\s*)?[$\u20ac\u00a3]?\s*\.?\d+(?:[.,]\d+)*(?:\s*(?:${CURRENCY_NAMES}))?`,
+    String.raw`\b(?:par|nominal)\s+value(?:\s+of)?\s*(?:(?:${CURRENCY_NAMES}|[a-z]{1,3})\s*)?[$\u20ac\u00a3]?\s*\.?\d+(?:[.,]\d+)*(?:\s*(?:${CURRENCY_NAMES}|${CURRENCIES.map(([code]) => code).join("|")})\b)?`,
     String.raw`\bshares?\s+of\s+\d+(?:\.\d+)?\s?(?:pence|p|cents?)\b`,
   ].join("|"),
   "gi",
@@ -166,7 +166,7 @@ function isCurrency(code: string, before: string, after: string): boolean {
     .replace(/\(\s*["\u201c]?$/, " ");
   // "CAD." and "Represents CAD." say no more than the currency.
   if (/^\s*(?:represents?\s*)?$/i.test(sentence) && /^\s*(?:[.;]|$)/.test(after)) return true;
-  const company = code === "COP" && !/\bColombia/i.test(before + after);
+  const company = code === "COP" && !/\bColombia|\bUSD\b|\brate\b/i.test(before + after);
   if (
     (NAME_AFTER.test(after) && !PRICE_WORD_AFTER.test(after)) ||
     (HELD_IN.test(sentence) &&
@@ -176,6 +176,8 @@ function isCurrency(code: string, before: string, after: string): boolean {
   )
     return false;
   return (
+    // A fund's "(Non-Cdn) GP LP" is no currency.
+    (FIGURE_CODES.has(code) && !company && !/-$/.test(before)) ||
     (CURRENCY_BEFORE.test(sentence) &&
       // "Sold at $10.50 for COP" is ConocoPhillips.
       !(company && /\bfor\s*$/i.test(sentence))) ||
@@ -240,6 +242,8 @@ function priceText(notes: string): string {
     // "R$ 5,7338 per US$1.00": a decimal comma.
     .replace(/(?<=\b\d{1,2}),(?=\d{4}\b)/g, ".")
     .replace(USD_TEXT, " USD ")
+    // Not where a sentence ends.
+    .replace(/\bU\.\s?S\.\s(?=Federal\b)/g, "")
     .replace(PEOPLE, "_")
     // VTMX's "EXERCISE PRICE REPREESNTS A PER ORDIANRY SHARE SALE PRICE", with no exercise.
     .replace(/\be?xercise price re\w+ a per ord\w+/i, "per ordinary")
@@ -327,7 +331,7 @@ const TRADE_WORDS = new Set(
   `a an the these those this all each every of in on at for from to by and or per with as was were is are has have been being be its their such between it they
   share shares stock common ordinary class voting unit units security securities cdi cdis cpo cpos sdr sdrs bdr bdrs
   sold sell sale sales selling disposed disposal disposition purchased purchase purchases bought buy acquired acquisition executed effected transacted transaction transactions trade trades traded multiple several two three various block blocks lot lots open market reporting person persons
-  price prices average averages weighted volume mean range ranges ranging ranged inclusive approximately about equal equals equivalent represents representing represent reflects reflecting reflect original originally amount amounts presented represented stated shown shows listed given set forth expressed translated updated derived calculated
+  price prices average averages weighted volume mean range ranges ranging ranged inclusive approximate approximately about equal equals equivalent represents representing represent reflects reflecting reflect original originally amount amounts presented represented stated shown shows listed given set forth expressed translated updated derived calculated computed determined published
   denominated currency reported column table note herein here above made converted conversion into used using based upon rate rates purposes usd dollars
   day days date dates respectively exchange tsx tsxv jse nyse`.split(/\s+/),
 );
@@ -350,6 +354,8 @@ function tellsTheTrade(text: string): boolean {
 /** What an amount or a currency beside the trade's is most often of. */
 const OF_ANOTHER =
   /\b(?:proceeds|aggregate|costs?|basis|tax(?:es|ation)?|dividends?(?! reinvest)|commission|fee|loans?|salary|bonus|principal|debentures?|vest\w*|grant\w*|award\w*|hurdle|target|tender|prior|previous\w*|earlier|subsequent\w*|future|YEARS_AGO|accounting|statements?|results|fund\w*|cash)\b/i;
+/** A swap's own price: "from an initial price per Brazilian Depositary Receipt of BRL 126.33". */
+const OF_THE_SWAP = /\bswap\b.*\binitial\s+price\s+per\s+[\w\s]+?\s+(?:of|was|is)\s+$/i;
 const OF_AN_OPTION = /\b(?:exercis\w*|strike|options?|warrants?|convertible)\b/i;
 
 /**
@@ -390,11 +396,15 @@ interface Reading {
   named: boolean;
   /** Those the trade is said to be in so, by sentence. */
   declared: Map<string, number>;
+  /** Whether one is the price's own, "the price is in JPY" or just "Japanese yen", and not only how the trade was done. */
+  own: boolean;
+  /** The sentences that state a rate. */
+  rated: Set<number>;
 }
 
 /** Between two figures, that one is worth the other: "C$1.38 = US$1", "US$1 to NIS 3.1". */
 const WORTH =
-  /^(?:=|:|-|\/|to|into|per|for(?:\s+(?:each|every))?|(?:is|was|were|are)(?:\s+(?:worth|equal\s+to|equivalent\s+to))?|equals?|equal(?:l?ed|\s+to)|equivalent\s+to|buys|bought|and|against|or)$/i;
+  /^(?:=|:|-|\/|to(?:\s+the)?|into|per|for(?:\s+(?:each|every))?|(?:is|was|were|are)(?:\s+(?:worth|equal\s+to|equivalent\s+to))?|equals?|equal(?:l?ed|\s+to)|equivalent\s+to|buys|bought|and|against|or)$/i;
 /** "At that rate, USD 0.67" tells of the price, not of the rate. */
 const RATE_WORD = /\b(?<!\b(?:that|this|such) (?:\w+ )?)(?:rates?|FX)\b|\b[A-Z]{3}\s?\/\s?[A-Z]{3}\b/i;
 /** What ends the figures of a rate: "0.80829 giving a USD price of $77.232". */
@@ -423,7 +433,9 @@ function readNote(text: string): Reading {
   const amounts: Amount[] = [];
   const rates = new Map<string, number[]>();
   const declared = new Map<string, number>();
+  const ratedAt = new Set<number>();
   let named = false;
+  let own = false;
   const addRate = (currency: string | undefined, value: number) => {
     if (!currency) return;
     const known = rates.get(currency) ?? [];
@@ -473,6 +485,7 @@ function readNote(text: string): Reading {
         const ofDollars = unit.currency ? /USD|\$/.test(unit.currency) : worth.currency !== "USD";
         const rate = ofDollars ? Number((1 / worth.value).toPrecision(8)) : worth.value;
         addRate(currency, rate);
+        ratedAt.add(at);
         spans.push([one.start, next.end]);
         from = next.end;
         rated = true;
@@ -489,6 +502,7 @@ function readNote(text: string): Reading {
         (one.value === 1 || !currency || (currency in RATE_RANGES && [one.value, 1 / one.value].some((rate) => traded(rate, currency))))
       ) {
         addRate(currency, one.value === 1 ? 0 : one.value);
+        ratedAt.add(at);
         spans.push([one.start, one.end]);
         from = one.end;
         continue;
@@ -514,12 +528,13 @@ function readNote(text: string): Reading {
       )
         continue;
       const codes = [one.currency, last.currency].filter((code) => code);
+      const ofTheSwap = OF_THE_SWAP.test(before);
       amounts.push({
         currency: codes.find((code) => code !== "$") ?? codes[0] ?? (here.length === 1 ? here[0]! : null),
         low: Math.min(one.value, last.value),
         high: Math.max(one.value, last.value),
-        other: OF_ANOTHER.test(before) || OF_AN_OPTION.test(before),
-        ofTrade,
+        other: !ofTheSwap && (OF_ANOTHER.test(before) || OF_AN_OPTION.test(before)),
+        ofTrade: ofTrade || ofTheSwap,
         at,
       });
       spans.push([one.start, last.end]);
@@ -540,10 +555,21 @@ function readNote(text: string): Reading {
         continue;
       named = true;
       const whole = clause + sentence.slice(index).split(CLAUSE)[0];
-      if (!OF_ANOTHER.test(whole) && !OF_AN_OPTION.test(whole) && !declared.has(code)) declared.set(code, at);
+      if (OF_ANOTHER.test(whole) || OF_AN_OPTION.test(whole)) continue;
+      if (!declared.has(code)) declared.set(code, at);
+      own ||= !DONE_IN.test(sentence) || PRICE_IN.test(whole);
     }
   }
-  return { sentences, foreign, amounts, rates, named, declared };
+  return {
+    sentences,
+    foreign,
+    amounts,
+    rates,
+    named,
+    declared,
+    own,
+    rated: ratedAt,
+  };
 }
 
 /** The code of another currency than dollars. */
@@ -571,13 +597,49 @@ const REPORTED_IN_DOLLARS = [
   String.raw`\b(?:reported|presented|represented|stated|shown)\b${FOR_THIS_FORM}\s+in\s+USD\b`,
   String.raw`\b(?:prices?|amounts?)\b(?:\s+(?!(?:not|from|to|into)\b)[\w-]+){0,6}?\s+in\s+USD\b`,
 ].map((source) => new RegExp(source, "g"));
+const THIS_FORM = String.raw`this\s+(?:_|form|report|filing|statement)\b(?:\s+filing\b)?`;
+const PURPOSES = String.raw`for\s+(?:the\s+)?purposes?\s+of\s+(?:reporting\s+on\s+)?${THIS_FORM}`;
+const TO_CONVERT = String.raw`to\s+(?:convert|calculate|compute|determine)\s+`;
+const FOR_THIS = String.raw`(?:here(?:in)?\b|(?:in|for|on)\s+${THIS_FORM}|${PURPOSES}|${TO_CONVERT}(?:the\s+)?(?:reported\s+)?prices?\b)`;
+const RATE_USED = String.raw`(?:\brate\b.*?\b(?:used|utilized|applied)\b|\bused\s+(?:the|an?)\s+(?:\w+\s+){0,5}?rate\b)`;
+/**
+ * Words that the price was converted at a rate, in a sentence that names
+ * dollars and a rate: on a Form 4, only to dollars where it names nothing else.
+ */
+const CONVERTED_AT_RATE = [
+  // "The price was converted using the exchange rate of CAD 1.3363 = USD 1.00".
+  String.raw`\b(?:converted|translated)\b(?!(?:(?!\b(?:at|using|based|by)\b).)*\b(?:in)?to\b)`,
+  String.raw`\bprices?\b.*?\b(?:calculated|computed|determined)\s+(?:using|at|by\s+applying)\s+(?:the|an?)\s+(?:\w+\s+){0,5}?rate\b`,
+  // "For purposes of this Form 4, a conversion rate of BRL 5.08 for each USD 1 was used", "the exchange rate used here is".
+  String.raw`\b${PURPOSES}.*?${RATE_USED}`,
+  String.raw`${RATE_USED}\s+${FOR_THIS}`,
+  // "The conversion price reflects the approximate conversion rate of ZAR 16.0548 per USD".
+  String.raw`\bprices?\s+(?:\w+\s+)?reflects?\s+(?:the|an?)\s+(?:\w+\s+){0,3}rate\b`,
+].map((source) => new RegExp(source));
+/** Which rate it was, and that it was used for the form: words of no other amount. */
+const OF_THE_RATE = new RegExp(
+  [
+    String.raw`\b(?:closing|daily|noon|spot|foreign|prevailing|applicable|official|published)\s+(?=(?:[\w'\u2019]+\s+){0,4}rates?\b)`,
+    String.raw`\b(?:previous|prior|preceding)\s+(?:(?:business|trading)\s+)?day\b|\bclose\s+of\s+business\b|\bsettlement\s+(?=date)`,
+    String.raw`\b(?:${PURPOSES}|(?:in|for|on)\s+${THIS_FORM}|${TO_CONVERT}(?=(?:the\s+)?(?:reported\s+)?price))`,
+    String.raw`\b(?:utilized|applied|applying|been|before|immediately|only|preceding|relevant|solely|oanda)\b`,
+  ].join("|"),
+  "gi",
+);
+/** "At a purchase price of GBP 11.91276, which was converted to USD": the price it says so of. */
+const PRICE_CONVERTED = new RegExp(String.raw`\bprice\s+of\s+(${ANOTHER})\s(\d[\d.,]*),?\s+(?:which|and)\s+(?:was|were|is|has\s+been)\s+$`);
 const FOR_ANOTHER_USE = /\bfor\s+(?:tax|accounting|bookkeeping)\s+purposes\b/i;
 const NOT_CONVERTED =
   /\b(?:not|never|no)\s+(?:\w+\s+){0,3}?(?:converted|conversion|translated|expressed|reported|stated|shown|presented|in\s+USD)\b|\b(?:will|would|may|might|should|could|can)\s+(?:be\s+)?(?:converted|translated|expressed)\b/i;
+const isIn = (more = "") =>
+  String.raw`\b(?:prices?|amounts?|values?)\b(?:\s+(?!(?:not|from|to|into|denominated)\b)[\w-]+){0,8}?\s+(?:is|are)\b(?:\s+(?:all|also|expressed|stated|reported|shown|given|presented|listed|here|herein|above${more}))*\s+(?:in\s+)?${ANOTHER}(?!\s*[\d$])`;
 /** "The price is in CAD", "all prices are expressed in CAD": the reported price itself, after any conversion. */
-const PRICE_IS_IN = new RegExp(
-  String.raw`\b(?:prices?|amounts?|values?)\b(?:\s+(?!(?:not|from|to|into|denominated)\b)[\w-]+){0,8}?\s+(?:is|are)\b(?:\s+(?:all|also|expressed|stated|reported|shown|given|presented|listed|here|herein|above))*\s+(?:in\s+)?${ANOTHER}(?!\s*[\d$])`,
-);
+const PRICE_IS_IN = new RegExp(isIn());
+/** So are "the price is denominated in CAD" and "price in CAD" beside no more than a rate. */
+const PRICE_IN = new RegExp(String.raw`${isIn("|denominated")}|(?<!\bat\s)\b(?:prices?|amounts?)\s+in\s+${ANOTHER}(?!\s*[\d$])`, "i");
+/** "Carried out in MXN", "paid in ILS", "purchased using SEK": how the trade was done, not what its price is reported in. */
+const DONE_IN =
+  /\b(?:sold|sales?|bought|purchas\w*|acquired|dispos\w*|paid|settle(?:d|ment)|executed|effected|carried\s+out|payments?|transact\w*|trad(?:es?|ed))\b/i;
 /** A conversion told of without what was converted, or into what: "a conversion rate of BRL 5.08 for each USD 1 was used". */
 const SOME_CONVERSION = /\b(?:converted|translated)\b|\brate\b.*\bused\b|\bused\b.*\brate\b/;
 /** What begins how, when or by whom something was done. */
@@ -597,7 +659,7 @@ interface Said {
   denied: boolean;
 }
 
-function statements({ sentences, amounts, named, declared }: Reading, price: number | null): Said {
+function statements({ sentences, amounts, named, declared, own, rated }: Reading, price: number | null): Said {
   const said: Said = {
     converted: false,
     dollars: false,
@@ -605,19 +667,25 @@ function statements({ sentences, amounts, named, declared }: Reading, price: num
     denied: false,
   };
   const tradePriced = declared.size > 0 || amounts.some(({ currency, other }) => !other && currency && currency !== "$" && currency !== "USD");
+  const otherDollars = amounts.some(({ currency, low, high, other }) => currency === "USD" && !other && price && !near(price, low, high, 0));
   /**
    * Whether the words up to `end` are of the price; null where that is not
    * clear. Beside another currency named in words, those of dollars can be of
    * anything: only a clause that tells of the trade alone is the price's, to
    * its verb's end ("a table of the prices in USD is available").
    */
-  const ofPrice = (at: number, end: number): boolean | null => {
-    const sentence = sentences[at]!;
-    const clauses = sentence
-      .slice(0, end)
+  const ofPrice = (
+    at: number,
+    end: number,
+    /** They are of a rate: all that is said of its use is to be of the trade. */
+    ofRate = false,
+  ): boolean | null => {
+    const kept = (text: string) => (ofRate ? text.replace(OF_THE_RATE, "") : text);
+    const clauses = kept(sentences[at]!.slice(0, end))
       .split(CLAUSE)
       .filter((clause) => /\w/.test(clause));
-    const rest = sentence.slice(end).split(CLAUSE)[0]!.split(MANNER)[0]!;
+    const goesOn = kept(sentences[at]!.slice(end)).split(CLAUSE)[0]!;
+    const rest = ofRate ? goesOn : goesOn.split(MANNER)[0]!;
     let clause = clauses.pop() ?? "";
     while (clauses.length && !SUBJECT.test(clause)) clause = `${clauses.pop()} ${clause}`;
     if (!SUBJECT.test(clause) && PRONOUN.test(clause)) clause = `${sentences[at - 1] ?? ""} ${clause}`;
@@ -625,9 +693,9 @@ function statements({ sentences, amounts, named, declared }: Reading, price: num
     // An option line's price is its exercise price, where the trade has no other.
     if (!tradePriced) clause = clause.replace(new RegExp(OF_AN_OPTION, "gi"), "");
     if (OF_ANOTHER.test(clause) || OF_AN_OPTION.test(clause)) return false;
-    const plain = tellsTheTrade(clause) && !(named && US_MARKET.test(clause));
-    if (plain || (!named && SUBJECT.test(clause) && tellsTheTrade(rest))) return true;
-    return /\b(?:pric|amount)/i.test(clause) ? null : false;
+    const plain = tellsTheTrade(clause) && (ofRate || !(named && US_MARKET.test(clause)));
+    if (plain || (!named && !ofRate && SUBJECT.test(clause) && tellsTheTrade(rest))) return true;
+    return ofRate || /\b(?:pric|amount)/i.test(clause) ? null : false;
   };
   for (const [at, original] of sentences.entries()) {
     const sentence = original.replace(/[A-Za-z]+/g, (word) => (ISO_CURRENCIES.has(word) ? word : word.toLowerCase()));
@@ -641,12 +709,26 @@ function statements({ sentences, amounts, named, declared }: Reading, price: num
     const says = (patterns: RegExp[]) =>
       patterns.some((pattern) =>
         [...sentence.matchAll(pattern)].some(({ 0: words, index }) => {
-          const its = ofPrice(at, index + words.length);
+          const [, from, figures] = PRICE_CONVERTED.exec(sentence.slice(0, index)) ?? [];
+          const its =
+            ofPrice(at, index + words.length) ??
+            // Whatever else is in the sentence, that price comes to this one.
+            ((from && price && traded(price / figure(figures), from)) || null);
           said.unclear ||= its === null;
           return its;
         }),
       );
     said.converted ||= says(PUT_INTO_DOLLARS);
+    if (!said.converted && (/\bUSD\b/.test(sentence) ? rated.has(at) || RATE_WORD.test(sentence) : rated.has(at) && sentence.includes("$")))
+      for (const pattern of CONVERTED_AT_RATE) {
+        const words = pattern.exec(sentence);
+        if (!words) continue;
+        const its = ofPrice(at, words.index + words[0].length, true);
+        // "The price is in JPY", or comes to other dollars than the reported
+        // ones, and yet a rate was used: it can be in either.
+        if (its && !own && !otherDollars) said.converted = true;
+        else said.unclear ||= its !== false;
+      }
     said.dollars ||= said.converted || says(REPORTED_IN_DOLLARS);
     const some = /\bUSD\b/.test(sentence) && SOME_CONVERSION.exec(sentence);
     said.unclear ||= !said.denied && !!some && ofPrice(at, some.index + some[0].length) !== false;
@@ -669,7 +751,7 @@ const states = ({ low, high }: Pick<Amount, "low" | "high">, price: number) => n
 const APART = 0.1;
 
 /** The currency of a reported price, and what in its note settles it. */
-function settle({ foreign, amounts, rates, declared }: Reading, said: Said, price: number): { currency: string; evidence: PriceEvidence } {
+function settle({ sentences, foreign, amounts, rates, declared }: Reading, said: Said, price: number): { currency: string; evidence: PriceEvidence } {
   const UNSETTLED = { currency: UNREAD, evidence: "unsettled" } as const;
   const USD = (evidence: PriceEvidence) => ({ currency: "USD", evidence });
   const [named] = declared.keys();
@@ -702,6 +784,14 @@ function settle({ foreign, amounts, rates, declared }: Reading, said: Said, pric
       ofTrade: its.every(({ ofTrade }) => ofTrade),
       /** Between several of them, as an average is. */
       among: its.length > 1 && near(price, low, high),
+      /** The one the note says was converted to dollars, at its rate: "the price of CAD 13.90 is converted to USD". */
+      putIntoDollars: amounts.some(
+        (amount) =>
+          own(amount) === currency &&
+          PUT_INTO_DOLLARS.some((words) => sentences[amount.at]!.search(words) >= 0) &&
+          !OF_ANOTHER.test(sentences[amount.at]!) &&
+          known.some((rate) => near(price, amount.low * rate, amount.high * rate, 0)),
+      ),
       /** Them, at a rate the note states. */
       converted: known.some((rate) => from.some(({ low, high }) => near(price, low * rate, high * rate, 0.015))),
       /** Them, at a rate the currency has traded at, where the note states none. */
@@ -720,9 +810,10 @@ function settle({ foreign, amounts, rates, declared }: Reading, said: Said, pric
   if (inOther.length && (inOther.some(exact) || !(said.dollars || converted)))
     return said.dollars ? UNSETTLED : { currency: own(inOther[0]!)!, evidence: "currency" };
   // Among the trade's own prices in the other currency, as their average is;
-  // or its price in dollars is another than the one reported.
-  const average = others.find(({ among }) => among);
-  const against = said.denied || average || (dollars!.priced && !dollars!.among);
+  // or its price in dollars is another than the one reported, and the note's
+  // rate does not make it that.
+  const average = others.find(({ among, putIntoDollars }) => among && !putIntoDollars);
+  const against = said.denied || average || (dollars!.priced && !dollars!.among && !converted?.converted);
   if (said.dollars) return against ? UNSETTLED : USD("said-converted");
   if (converted) return against || [...declared.keys()].some((code) => code !== converted.currency) ? UNSETTLED : USD("price-converted");
   if (average) return average.ofTrade ? { currency: average.currency, evidence: "currency" } : UNSETTLED;

@@ -7,7 +7,7 @@ import { readFiledPrice } from "./price-currency";
  * "?" where the note does not settle it, so that the line gets no dollar value.
  */
 const ROWS: Record<string, Array<[note: string, price: number, currency: string]>> = {
-  "a currency named for the price stands, whatever rate or other amount follows": [
+  "a currency named for the price stands, whatever rate or other amount the note mentions": [
     ["Price in Hong Kong dollars.", 33.4, "HKD"],
     ["The price is denominated in Japanese yen. The exchange rate applied on the transaction date was US$1.00 = JPY 150.", 2330, "JPY"],
     ["Price in Canadian dollars. The exchange rate applied on the transaction date was US$1.00 = C$1.37.", 12.5, "CAD"],
@@ -16,6 +16,7 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Purchased in a private placement in Canadian dollars. Each unit is one share and one warrant exercisable at C$0.75.", 0.55, "CAD"],
     ["Sold in euros. The holder's average cost was EUR 9.80.", 10.5, "EUR"],
     ["Bought in pounds sterling. The award value was converted to U.S. dollars.", 9.63, "GBP"],
+    ["Sold at EUR 9.63 per share. For purposes of this Form 4, a conversion rate of EUR 0.85 = US$1.00 was used for the option exercise price.", 9.63, "EUR"],
     ["Price in New Zealand dollars. Prices on earlier Form 4 filings were reported in U.S. dollars.", 7.07, "NZD"],
   ],
   "so does the currency of the price itself, or of the trades it averages": [
@@ -28,12 +29,62 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Sold in euros and converted to U.S. dollars at the day's rate.", 9.1, "USD"],
     ["The reported price has been converted from Canadian dollars using the exchange rate applied by the Bank of Canada, US$1.00 = C$1.37.", 9.12, "USD"],
   ],
+  "or that it was converted at a rate, or that a rate was used for the form": [
+    ["The price was converted using the Bank of Canada exchange rate for March 3, 2020 of C$1.3363 = US$1.00.", 1.721, "USD"],
+    [
+      "The price reported in column 4 is a weighted average price. The price was converted using the Bank of Canada exchange rate for September 18, 2023 of C$1.3491 = US$1.00.",
+      0.38,
+      "USD",
+    ],
+    [
+      "The reporting person acquired 13 Ordinary Shares as a participant in a UK Share Incentive Plan at a purchase price of GBP11.91276, which was converted to USD for purposes of this report by multiplying the original price in GBP by the closing foreign exchange rate as of the transaction date (March 27, 2026).",
+      15.807,
+      "USD",
+    ],
+    [
+      "For purposes of this Form 4, a conversion rate of USD $0.00622 for each JPY 1.00, being the Wall Street Journal rate on December 1, 2026, was used.",
+      26.92,
+      "USD",
+    ],
+    ["For purposes of this Form 4, a conversion rate of $0.00630 for each JPY 1.00 was used.", 22.61, "USD"],
+    ["For purposes of this Form 4, a conversion rate of BRL 5.0380 for each USD 1.00 was used.", 12.55, "USD"],
+    [
+      "This transaction was carried out in Mexican pesos. For purposes of this Form 4, a conversion rate of MXN 17.3627 for each USD $1.00 was used.",
+      10.7909,
+      "USD",
+    ],
+    [
+      "The price was paid in New Israeli Shekel. For purposes of this Form 4, a conversion rate of NIS 3.142 for each USD $1.00 was used, which was the closing foreign exchange rate on the date immediately preceding the date of the transaction.",
+      887.4,
+      "USD",
+    ],
+    [
+      "The SDRs were purchased using Swedish Krona. For the purposes of this Form 4, a conversion rate of USD 1.00 for each SEK 10.5843 was used for all transactions.",
+      79.4,
+      "USD",
+    ],
+    ["Stock purchased on the Toronto Stock Exchange. The exchange rate used here is CAD $1.3971 to USD $1.00.", 16.95, "USD"],
+    ["The conversion price reflects the approximate conversion rate of Rand 16.0548 per U.S Dollar as of June 14, 2022.", 0.38, "USD"],
+  ],
   "or when the trade's own price converts to it": [
+    [
+      "The reporting person entered into a cash-settled total return swap pursuant to which it will receive any increase in, and pay any decrease in, the price of 372,478 Brazilian Depositary Receipts, from an initial price per Brazilian Depositary Receipt of BRL126.33.",
+      22.7618,
+      "USD",
+    ],
     ["Sold at C$13.70 per share, converted using the exchange rate of US$1.00 = C$1.37.", 10, "USD"],
     ["Sold at prices denominated in Hong Kong dollars ranging from HK$43.68 to HK$44.44, inclusive.", 5.63, "USD"],
     ["Sold at prices denominated in Hong Kong dollars ranging from 110.70 to 112.40, inclusive.", 14.24, "USD"],
+    // At the note's own rate, whatever dollars it gives beside it.
+    [
+      "These shares were sold in multiple transactions ranging from C$6.589 to C$6.660, inclusive. The weighted average price reported above was converted from the Canadian weighted average price of C$6.639 to USD$4.57, using an exchange rate of USD$1.00 = C$0.705.",
+      4.69,
+      "USD",
+    ],
   ],
   "a note that points both ways, or to neither, settles nothing": [
+    ["The price is denominated in Japanese yen. For purposes of this Form 4, a conversion rate of US$1.00 = JPY 150 was used.", 2330, "?"],
+    ["Price in Canadian dollars. For purposes of this Form 4, an exchange rate of C$1.37 for each US$1.00 was used.", 12.5, "?"],
     ["Based on the exchange rate of US$1.00 = 1.37 Canadian dollars, the price is equivalent to US$9.12.", 12.5, "?"],
     ["The price is in yen. It was converted from euros to U.S. dollars.", 9.1, "?"],
     ["The price was paid in Swiss francs. Exchange rate used: CHF 0.80 per US$1.00.", 95, "?"],
