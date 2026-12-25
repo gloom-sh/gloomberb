@@ -28,11 +28,11 @@ import { usePluginPaneState } from "../../../runtime";
 import { SignInWall } from "../../../cloud-ui";
 import { listingCell } from "../../shared/research-cells";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
-import { FORM4_CURRENCY } from "./base-values";
 import { INSIDER_REPORT_FILINGS, loadParsedInsiderFilings } from "./client";
 import { InsiderDetail, insiderDetailTitle } from "./detail";
 import { insiderActivityCell, type InsiderViewControl } from "./insiders";
 import { insiderEmptyNotice } from "./issuer";
+import { FORM4_CURRENCY } from "./price-currency";
 import {
   DEFAULT_INSIDER_TYPE_FILTER,
   isInsiderTypeFilter,
@@ -127,7 +127,7 @@ type TradeColumn = Omit<InsiderColumn, "id"> & { id: TradeColumnId };
 interface TradesAnswer {
   key: string;
   /** Each company's own Form 4 lines, newest first, in the order the tickers were given. */
-  parsed: Array<{ ticker: string; entries: ParsedInsiderFiling[] }>;
+  parsed: Array<{ ticker: string; entries: ParsedInsiderFiling[]; foreignPrivateIssuer: boolean }>;
   /** A company with no Form 4 of its own, or whose filings failed, as a line each. */
   notes: string[];
 }
@@ -156,7 +156,7 @@ function TickersTradesView({ symbols, width, height, focused, viewBar }: Tickers
     if (read.length === 0 && failed[0]) throw failed[0].error;
     return {
       key,
-      parsed: read.map((entry) => ({ ticker: entry.ticker, entries: entry.parsed })),
+      parsed: read.map((entry) => ({ ticker: entry.ticker, entries: entry.parsed, foreignPrivateIssuer: entry.foreignPrivateIssuer })),
       notes: [
         ...read.filter((entry) => entry.parsed.length === 0).map((entry) => `${entry.ticker}: ${insiderEmptyNotice(entry.foreignPrivateIssuer)}`),
         ...failed.map((entry) => `${entry.ticker}: ${entry.error instanceof Error ? entry.error.message : String(entry.error)}`),
@@ -188,8 +188,8 @@ function TickersTradesView({ symbols, width, height, focused, viewBar }: Tickers
     return counts;
   }, [answer]);
   // Each company's lines newest first, by trade day, as INS on a ticker opens.
-  const rows = useMemo<TickerTradeRow[]>(() => (answer?.parsed ?? []).flatMap(({ ticker, entries }) =>
-    sortStackItems(buildInsiderTableRows(entries.filter((entry) => matchesInsiderTypeFilter(entry, typeFilter))), { columnId: "date", direction: "desc" }, compareInsiderRows)
+  const rows = useMemo<TickerTradeRow[]>(() => (answer?.parsed ?? []).flatMap(({ ticker, entries, foreignPrivateIssuer }) =>
+    sortStackItems(buildInsiderTableRows(entries.filter((entry) => matchesInsiderTypeFilter(entry, typeFilter)), foreignPrivateIssuer), { columnId: "date", direction: "desc" }, compareInsiderRows)
       .map((row) => ({ ...row, id: `${ticker}:${row.id}`, ticker }))), [answer, typeFilter]);
   // As given until a header is clicked: each company's lines together, newest first.
   const sortedRows = useMemo(() => !sort ? rows : sortStackItems(rows, sort, (a, b, columnId) => (
@@ -197,14 +197,14 @@ function TickersTradesView({ symbols, width, height, focused, viewBar }: Tickers
   )), [rows, sort]);
   // Form 4 amounts are dollars: a reader whose base currency is another one gets them named, as INS on a ticker does.
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
-  const amountCurrency = baseCurrency.trim().toUpperCase() === FORM4_CURRENCY ? undefined : FORM4_CURRENCY;
+  const namesCurrency = baseCurrency.trim().toUpperCase() !== FORM4_CURRENCY;
   const columns = useMemo<TradeColumn[]>(() => {
     const tickerWidth = Math.max(displayWidth("Ticker") + 2, ...rows.map((row) => displayWidth(row.ticker)));
     return [
       { id: "ticker", label: "Ticker", width: tickerWidth, align: "left" },
-      ...buildInsiderColumns(Math.max(0, width - tickerWidth - COLUMN_GAP), rows, amountCurrency),
+      ...buildInsiderColumns(Math.max(0, width - tickerWidth - COLUMN_GAP), rows, namesCurrency),
     ];
-  }, [amountCurrency, rows, width]);
+  }, [namesCurrency, rows, width]);
   const openRow = openId ? rows.find((row) => row.id === openId) ?? null : null;
 
   useInsiderTickerList(symbols, (sortedRows.find((row) => row.id === selectedId) ?? sortedRows[0])?.ticker, !!openRow);

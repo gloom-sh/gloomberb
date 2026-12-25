@@ -95,10 +95,10 @@ export function renderInsiderCell(
     case "shares":
       return { text: formatInsiderShares(row.shares), value: row.shares, color: figureColor };
     case "price":
-      return { text: formatInsiderPrice(row.price, column.currency), value: row.price, color: figureColor };
+      return { text: formatInsiderPrice(row.price, column.bare), value: row.price, color: figureColor };
     case "value":
-      return { text: formatInsiderValue(row.value, column.currency), value: row.value, color: figureColor };
+      return { text: formatInsiderValue(row.value, column.bare), value: row.value, color: figureColor };
     case "ccy":
-      return { text: insiderCurrencyText(row, column.currency ?? ""), color: colors.textMuted };
+      return { text: insiderCurrencyText(row), color: colors.textMuted };
   }
 }

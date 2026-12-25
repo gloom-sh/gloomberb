@@ -296,16 +296,18 @@ export function form4KindText(code: string): string {
  * The unit label for a Form 4 trade from its reported security title: common
  * stock reads as "shares", a share class ("Class A Common Stock", including
  * convertible classes reported on the derivative table) reads as "Class A shares",
+ * ordinary shares keep that word, as a foreign company's are not its depositary receipts,
  * options read as "options", and any other derivative title keeps its own name.
  */
 function form4SecurityUnit(trade: { derivative?: boolean; securityTitle?: string | null }): string {
   const title = trade.securityTitle?.trim().replace(/\s+/g, " ").replace(/,?\s*(?:(?:no|\$?[\d.]+)\s+)?par value.*$/i, "");
   if (title) {
+    if (/^ordinary\s+shares?$/i.test(title)) return "ordinary shares";
     if (/^(?:common|(?:common|ordinary|capital)\s+(?:stock|shares?))$/i.test(title)) return "shares";
     const classShare = /^(Class\s+[A-Z0-9]+)(?:\s+(?:common|ordinary|capital|voting|non-voting))*\s+(?:stock|shares?)$/i.exec(title)
       ?? /^(?:common|ordinary|capital)\s+(?:stock|shares?),?\s+(Class\s+[A-Z0-9]+)$/i.exec(title)
       ?? /^(Class\s+[A-Z0-9]+)$/i.exec(title);
-    if (classShare) return `${classShare[1]!} shares`;
+    if (classShare) return `${classShare[1]!}${/\bordinary\b/i.test(title) ? " ordinary" : ""} shares`;
     if (/\boptions?\b/i.test(title)) return "options";
     return title;
   }

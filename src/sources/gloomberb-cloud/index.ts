@@ -196,6 +196,7 @@ function readForm4Trade(value: unknown): SecForm4Trade | null {
   if (!issuerName || !side || shares == null) return null;
   const price = typeof raw.price === "number" && Number.isFinite(raw.price) && raw.price > 0 ? raw.price : null;
   const securityTitle = text(raw.securityTitle);
+  const valueNote = text(raw.valueNote);
   return {
     ownerName: text(raw.ownerName) ?? "",
     issuerName,
@@ -207,6 +208,7 @@ function readForm4Trade(value: unknown): SecForm4Trade | null {
     price,
     ...(raw.derivative === true ? { derivative: true } : {}),
     ...(securityTitle ? { securityTitle } : {}),
+    ...(valueNote ? { valueNote } : {}),
   };
 }
 

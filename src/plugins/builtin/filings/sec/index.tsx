@@ -44,7 +44,7 @@ import { formatExchangeReleaseDate, listingAnnouncementsPage, type ExchangeAnnou
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../../utils/sec-filings";
 import { formatInsiderName } from "../insider/display";
 import { filingStorySource, useFilingStories, type FilingStory } from "../insider/filing-stories";
-import { parseForm4Xml } from "../insider/insider-data";
+import { parseForm4Filing } from "../insider/insider-data";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import {
   buildInsiderTransactionDetailBody,
@@ -166,7 +166,7 @@ function buildDetailBodyWithDocuments({
 
 function buildForm4Detail(content: string | null, filing: SecFilingItem): string {
   if (!content) return buildDetailBody(filing);
-  const transactions = parseForm4Xml(content);
+  const transactions = parseForm4Filing(filing, content);
   const tx = transactions[0];
   if (!tx) return buildDetailBody(filing);
 
@@ -176,6 +176,7 @@ function buildForm4Detail(content: string | null, filing: SecFilingItem): string
   for (const [index, transaction] of transactions.entries()) {
     if (transactions.length > 1) lines.push("", `Transaction ${index + 1}`);
     lines.push(buildInsiderTransactionDetailBody(transaction));
+    if (transaction.valueNote) lines.push(transaction.valueNote);
   }
   return lines.join("\n");
 }
