@@ -28,6 +28,7 @@ export function returnToCallerFolder(): void {
  * one before the package's launcher runs: Git's to HOMEDRIVE and HOMEPATH, on some work PCs a network drive, MSYS2's and
  * Cygwin's to a folder of their own. The launcher says in GLOOMBERB_SH_HOME that sh started it (`own` for such a folder),
  * and a HOME sh may have set goes again. The user may have set the same one, so it stays when only it has Gloom's data.
+ * @knipignore bin/gloom calls it, a file knip does not read.
  */
 export function dropHomeSetBySh(): void {
   const startedBySh = process.env.GLOOMBERB_SH_HOME;
