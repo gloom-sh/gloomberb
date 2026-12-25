@@ -42,6 +42,8 @@ export interface SyncAttempt {
   };
   savedConfig?: AppState["config"];
   unread?: UnreadRows;
+  /** Set once this pull is merged: what the next one, `pulled`, is compared with if the push that follows is refused. */
+  retryBaseline?(pulled: unknown): unknown;
 }
 
 interface SyncCollectContext {
@@ -69,6 +71,8 @@ interface SyncApplyContext {
   baselineState: AppState;
   /** The payload this device last pushed for this contributor, or null when it never synced. */
   baselinePayload: unknown;
+  /** What the pull before this one left to compare with (`SyncAttempt.retryBaseline`), where its push was refused. */
+  retryBaseline?: unknown;
   state: AppState;
   getState: () => AppState;
   isCurrent: () => boolean;
@@ -107,11 +111,6 @@ export interface SyncContributor {
   schemaVersion: number;
   /** Which parts of another browser page's baseline this page can adopt. */
   browserBaseline?(local: unknown, shared: unknown): unknown;
-  /**
-   * What a pull that follows a refused push is compared with: `started` is the baseline the sync began with,
-   * `latest` the one the refused attempt's own pull left (`commitApplied`). `started` when absent.
-   */
-  retryBaseline?(started: unknown, latest: unknown): unknown;
   /**
    * `payload` without what changes by itself while the app runs, such as when an alert was last checked. Copies
    * that differ only there hold the same edits, and are written now and then instead of at every change.

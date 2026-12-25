@@ -793,6 +793,7 @@ export class CloudSyncController {
     // conflict still compares against the last completed sync, as before.
     const comparison = this.baseline;
     const epoch = this.historyEpoch;
+    let refused = new Map<string, SyncAttempt>();
     for (let conflicts = 0; ; conflicts += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
@@ -802,8 +803,10 @@ export class CloudSyncController {
       // comparison point for edits made while this page was waiting.
       const start = conflicts === 0 && retryStart?.generation === generation
         ? retryStart : { generation, state: runtime.getState() };
+      if (epoch !== this.historyEpoch) refused.clear();
       const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start,
-        epoch === this.historyEpoch ? comparison : this.baseline);
+        epoch === this.historyEpoch ? comparison : this.baseline, refused);
+      refused = new Map([...refused, ...[...attempts].filter(([, attempt]) => attempt.retryBaseline)]);
       if (pulled === "retry") return start;
       if (!pulled || pulled.blockedByConflict || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
@@ -980,6 +983,8 @@ export class CloudSyncController {
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
     sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, start: PullStart,
     comparison: Record<string, unknown> | null,
+    /** What each contributor made of the pull before this one, where its push was refused. */
+    refused: ReadonlyMap<string, SyncAttempt>,
   ): Promise<PullResult | "retry" | null> {
     const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
@@ -1004,7 +1009,9 @@ export class CloudSyncController {
       if (!this.unread.isWithin(unread)) this.appliedRevision = null;
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
         const contributors = runtime.getContributors();
-        this.assertSnapshotCompatible(response.snapshot, contributors);
+        const { snapshot } = response;
+        this.assertSnapshotCompatible(snapshot, contributors);
+        const retryBaseline = (id: string) => refused.get(id)?.retryBaseline?.(snapshot.contributors[id]?.payload);
 
         // Preflight manual lots BEFORE either core.config or core.collections mutates state, disk, or config.
         const hasConfigContributor = contributors.some((entry) => entry.contributor.id === "core.config" && !!entry.contributor.apply);
@@ -1022,7 +1029,7 @@ export class CloudSyncController {
           runtimeAccountId = runtime.getAccountId?.();
           const liveAccountId = this.liveAccountId(runtime);
           const savedMemos = this.loadMemos(runtime);
-          const baselineConfig = comparison?.["core.config"] ?? null;
+          const baselineConfig = retryBaseline("core.config") ?? comparison?.["core.config"] ?? null;
           const baselineCollections = comparison?.["core.collections"] ?? null;
           const configMemo = savedMemos["core.config"] ?? null;
           const collectionsMemo = savedMemos["core.collections"] ?? null;
@@ -1141,7 +1148,8 @@ export class CloudSyncController {
             attempt,
             snapshot: response.snapshot,
             baselineState: start.state,
-            baselinePayload: this.comparedWith(entry.contributor, comparison),
+            baselinePayload: comparison?.[entry.contributor.id] ?? null,
+            retryBaseline: retryBaseline(entry.contributor.id),
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: core ? checkPlan
@@ -1206,12 +1214,6 @@ export class CloudSyncController {
     } finally {
       if (early && this.earlyPull?.response === early) this.dropEarlyPull();
     }
-  }
-
-  /** What a contributor's part of a pull is compared with: the baseline this sync began with, or on a retry what the contributor makes of it. */
-  private comparedWith({ id, retryBaseline }: SyncContributor, started: Record<string, unknown> | null): unknown {
-    const [before, latest] = [started?.[id] ?? null, this.baseline?.[id] ?? null];
-    return before === latest || !retryBaseline ? before : retryBaseline(before, latest);
   }
 
   /** The early read as this sync's pull when it was made for it, or null to read now. */

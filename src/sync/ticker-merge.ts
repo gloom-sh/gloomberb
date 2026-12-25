@@ -1497,6 +1497,11 @@ function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPo
 
 export interface PulledTickersMerge {
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
+  /**
+   * The rows of the pull before this one, merged here ahead of a push the cloud refused: what differs from them is this
+   * device's own edit. Lots and their receipts have their own account of it (`manualLotOverrides`).
+   */
+  lastPulledTickers?: Map<string, Record<string, unknown>> | null;
   /** This device's live broker portfolios, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
   known: KnownBrokerHoldings;
@@ -1563,12 +1568,14 @@ export function mergePulledTicker(
 ): TickerRecord {
   const local = current?.metadata;
   const baseline = merge.lastSyncedTickers?.get(String(pulled.ticker));
+  const lastPulled = merge.lastPulledTickers?.get(String(pulled.ticker));
   // Nothing to compare with (no copy here, or this device never synced): the pull is taken.
   const comparable = !!local && !!merge.lastSyncedTickers;
   // No copy last synced means this device never uploaded the ticker: filed
   // locally it is unsynced work, unfiled it is not something sync tracks.
-  const ownFieldsEdited = comparable && (baseline
-    ? !sameAsStored(tickerOwnFields(sanitizeTickerMetadata(local)), tickerOwnFields(baseline))
+  const seen = [baseline, lastPulled].filter((row) => row !== undefined);
+  const ownFieldsEdited = comparable && (seen.length > 0
+    ? !seen.some((row) => sameAsStored(tickerOwnFields(sanitizeTickerMetadata(local)), tickerOwnFields(row)))
     : isSyncableTicker(sanitizeTickerMetadata(local)));
 
   const tickerKey = String(pulled.ticker);
@@ -1593,7 +1600,13 @@ export function mergePulledTicker(
   const pulledLinks = Array.isArray(pulled.portfolios)
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
-  const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
+  // A list the last pull took it off is out of what both agree on. One that pull filed it in joins once its push is accepted.
+  const syncedLists = Array.isArray(baseline?.watchlists) && Array.isArray(lastPulled?.watchlists)
+    ? baseline.watchlists.filter((id) => (lastPulled.watchlists as unknown[]).includes(id)) : baseline?.watchlists;
+  const seenHoldings = (lastPulled ? [baseline, lastPulled] : [baseline]).map((row) => ({
+    positions: row === baseline ? baselinePositions : normalizeStoredPositions(row?.positions),
+    links: Array.isArray(row?.portfolios) ? row.portfolios : [],
+  }));
   const localMergedLots = readMergedLots(local?.mergedLots);
   const baselineMergedLots = readMergedLots(baseline?.mergedLots);
   const pulledMergedLots = readMergedLots(pulled.mergedLots);
@@ -1619,7 +1632,7 @@ export function mergePulledTicker(
     const brokerSide = isDetached ? undefined : merge.brokerPortfolios.get(portfolioId);
     const takePulled = isLocalOnly ? false : brokerSide
       ? brokerSide === "pulled"
-      : !comparable || sameHoldingIn(localPositions, localLinks, baselinePositions, baselineLinks, portfolioId);
+      : !comparable || seenHoldings.some(({ positions: held, links }) => sameHoldingIn(localPositions, localLinks, held, links, portfolioId));
     const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
     const manualIn = (entries: readonly TickerPosition[]) => entries.filter((position) => (
       position.portfolio === portfolioId && position.broker === "manual"
@@ -1714,7 +1727,7 @@ export function mergePulledTicker(
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
       currency,
-      ...(local ? { watchlists: mergeMemberships(local.watchlists, pulled.watchlists, baseline?.watchlists) } : {}),
+      ...(local ? { watchlists: mergeMemberships(local.watchlists, pulled.watchlists, syncedLists) } : {}),
       positions,
       portfolios,
       mergedLots,

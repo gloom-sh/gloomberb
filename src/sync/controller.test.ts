@@ -10,6 +10,8 @@ import { runTickerWrite } from "../data/ticker-writes";
 import { BROWSER_STORAGE_KEYS } from "../data/json-storage";
 import { resolveInitialAppConfig } from "../app/app-bootstrap-state";
 import { buildDesk, DESKS } from "../layout/desks";
+import { oldResearchLayout } from "../layout/research-workspace";
+import { retargetTickerPane } from "../layout/ticker-retarget";
 import { applyFirstRunLayout, buildFirstRunLayout, onboardingDeskLayoutId } from "../components/onboarding/first-run-workspace";
 import * as configStore from "../data/config/store";
 import { createBrowserConfigStore } from "../renderers/browser/config-host";
@@ -2383,6 +2385,25 @@ test("customizing Research before sign-in keeps the edit alongside the account's
   await expectConvergence(cloud, [web, phone], [...DEFAULT_LAYOUT_NAMES, "Research"]);
 });
 
+test.each(["picked", "filled in"])("an old Research tab with a company %s is told apart at first sign-in", async (by) => {
+  const { cloud } = await syncedDevices();
+  const expected = arrangements(cloud.config()!);
+  const old = createDevice(cloud, "old");
+  const { config } = old.state;
+  // Setup and a link made the tab around their own company. Choosing one there also titles the pane.
+  let layout = oldResearchLayout(by === "picked" ? "NVDA" : "AAPL");
+  const pane = layout.instances.find(({ paneId }) => paneId === "ticker-research")!;
+  if (by === "picked") layout = retargetTickerPane(layout, pane, "AAPL", { previous: "NVDA" });
+  old.restart({ ...config, layout, layouts: [{ name: "Research", layout, paneState: {} }, ...config.layouts.slice(1)] });
+  await old.sync("startup");
+  if (by === "filled in") expect(arrangements(cloud.config()!)).toEqual(expected);
+  else {
+    expect(cloudLayoutNames(cloud)).toEqual([...DEFAULT_LAYOUT_NAMES, "Research"]);
+    expect(arrangements(cloud.config()!).slice(0, -1)).toEqual(expected);
+    expect(JSON.stringify(old.state.config.layout)).toContain("AAPL");
+  }
+});
+
 test.each([true, false])("setup desks stay local until customized (legacy %s)", async legacy => {
   const { browserBuiltinPlugins } = await import("../plugins/catalog-browser");
   const catalog = {
@@ -2980,7 +3001,7 @@ test("seeded layout edits and interrupted sync converge", async () => {
   const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
   const seeds = process.env.LAYOUT_SYNC_RUNS
     ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
-    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832, 2500771, 8001025, 8005087];
+    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 923, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832, 2500771, 8001025, 8005087];
   for (const seed of seeds) await exerciseLayoutSync(seed);
 }, 600_000);
 
@@ -8434,7 +8455,7 @@ describe("alert rules and plugin settings between two devices", () => {
   /** What v0.21 and earlier do with plugin settings: take the cloud's whole map or refuse it, and push their own. */
   const olderContributor: SyncContributor = {
     ...coreConfigSyncContributor,
-    retryBaseline: undefined, edits: undefined, flush: undefined,
+    edits: undefined, flush: undefined,
     collect: async ({ state }) => {
       const { pluginConfigMergedByKey: _mark, ...payload } = collectCoreConfigPayload(state.config) as Record<string, unknown>;
       return payload;
@@ -8915,6 +8936,64 @@ test("a refused push leaves no record that would ask about a purchase", async ()
     expect(a.controller.getManualLotConflict()).toBeNull();
     await b.sync();
     for (const device of [a, b]) expect(lotsIn(device, "main")).toEqual(["manual 1", "manual 2"]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("a second edit made elsewhere while a push is refused is not taken back", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  type Config = AppState["config"];
+  const edit = (name: string, targets: Record<string, number>, order: string[]) => b.configure((config: Config) => ({
+    ...config,
+    watchlists: config.watchlists.map((list) => ({ ...list, name: `${name} ${list.id}`, order })),
+    portfolios: config.portfolios.map((book) => ({ ...book, name: `${name} ${book.id}`, targetWeights: targets })),
+  }));
+  const book = (id: string) => ({ id, name: id, currency: "USD" });
+  const row = (watchlists: string[], portfolios: string[], tags: string[]) => createTestTicker("LOT", "LOT", { watchlists, portfolios, tags });
+  try {
+    b.configure((config) => ({
+      ...config,
+      watchlists: [...config.watchlists, { id: "old", name: "old" }],
+      portfolios: [...config.portfolios, book("old")],
+    }));
+    await b.saveRow(row(["watchlist", "old"], [], []));
+    await b.sync();
+    await a.sync();
+    b.configure((config) => ({
+      ...config,
+      watchlists: [...config.watchlists, { id: "new", name: "new" }],
+      portfolios: [...config.portfolios, book("new")],
+    }));
+    edit("First", { AAPL: 1 }, ["AAPL", "MSFT"]);
+    await b.saveRow(row(["watchlist", "old"], ["main"], ["first"]));
+    await b.sync();
+    a.configure((config) => ({ ...config, watchlists: [...config.watchlists, { id: "own", name: "own" }] }));
+    a.setBeforePush(async () => {
+      b.configure((config) => ({
+        ...config,
+        watchlists: config.watchlists.filter(({ id }) => id !== "old"),
+        portfolios: config.portfolios.filter(({ id }) => id !== "old"),
+      }));
+      edit("Second", { MSFT: 2 }, ["MSFT", "AAPL"]);
+      await b.saveRow(row(["watchlist"], [], ["second"]));
+      await b.sync();
+    });
+    await a.sync();
+    expect(env.rejected).toBe(1);
+    await b.sync();
+    for (const { state: { config, tickers } } of [a, b]) {
+      expect(Object.fromEntries(config.watchlists.map(({ id, name, order }) => [id, [name, order]]))).toEqual({
+        watchlist: ["Second watchlist", ["MSFT", "AAPL"]], new: ["Second new", ["MSFT", "AAPL"]], own: ["own", undefined],
+      });
+      expect(Object.fromEntries(config.portfolios.map(({ id, name, targetWeights }) => [id, [name, targetWeights]]))).toEqual({
+        main: ["Second main", { MSFT: 2 }], new: ["Second new", { MSFT: 2 }],
+      });
+      expect(tickers.get("LOT")!.metadata).toMatchObject({ watchlists: ["watchlist"], portfolios: [], tags: ["second"] });
+    }
   } finally {
     a.close();
     b.close();

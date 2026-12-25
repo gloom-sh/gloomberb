@@ -9,7 +9,7 @@ import { isRecord, recordOrNull } from "../utils/guards";
 import type { SyncAttempt, SyncContributor, SyncSnapshot } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
-import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
+import { idEntries, idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, listsHoldingTickers, mergeConfigPayload, valuesEqual } from "./config-merge";
 import { collectWatchlistFormulas, collectWatchlistOrders, WATCHLIST_FORMULAS, WATCHLIST_ORDERS } from "./sanitize";
 import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
@@ -54,6 +54,17 @@ const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) =>
 // Merged one by one: a pull of them is merged for good once it is on disk, like the plugin settings.
 const LISTS = ["watchlists", "portfolios", WATCHLIST_ORDERS, WATCHLIST_FORMULAS];
 const listsOf = (payload: Record<string, unknown>) => withFieldsFrom({}, payload, LISTS.filter((key) => Array.isArray(payload[key])));
+/** The lists of a pull merged here ahead of a refused push, for the copy that `next` brings. */
+function listsToRetryWith(lists: Record<string, unknown>, started: unknown, next: unknown): Record<string, unknown> {
+  // One the merged pull was the first to bring stays where the next copy lacks it: an older build pushes its lists
+  // whole, and may never have seen it.
+  const heldIn = (key: string) => new Set([started, next].flatMap((copy) => idEntries(recordOrNull(copy)?.[key]).map(({ id }) => id)));
+  const kept = (key: "watchlists" | "portfolios") => {
+    const [entries, held] = [lists[key], heldIn(key)];
+    return Array.isArray(entries) ? { [key]: entries.filter((entry) => !isRecord(entry) || held.has(String(entry.id))) } : {};
+  };
+  return { ...lists, ...kept("watchlists"), ...kept("portfolios") };
+}
 const bringsEntry = (pulled: unknown, synced: unknown) => (
   Array.isArray(pulled) && Array.isArray(synced) && [...idsOf(pulled)].some((id) => !idsOf(synced).has(id))
 );
@@ -104,9 +115,6 @@ export const coreConfigSyncContributor: SyncContributor = {
   // Only layouts wait for a successful config save. Other fields may
   // have reached a sibling's baseline without ever reaching this page.
   browserBaseline: (local, shared) => withWorkspaceFrom(isRecord(local) ? local : {}, shared),
-  // Each pull's plugin settings are merged for good (see the end of apply). The
-  // other fields still compare with the last completed sync, as they always have.
-  retryBaseline: (started, latest) => isRecord(started) && isRecord(latest) ? withPluginConfigFrom(started, latest) : started,
   edits: configPayloadEdits,
   flush: (payload, { state, baselinePayload }) => isRecord(payload)
     ? withRuleLedger(withPluginConfigFrom(payload, collectedPayload(state.config)), baselinePayload, payload)
@@ -147,9 +155,11 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (edit) memo.set(edit);
   },
   apply: async (payload, {
-    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo, manualLotPlan,
+    attempt, snapshot, baselinePayload, retryBaseline, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo, manualLotPlan,
   }) => {
     payload = withCarriedRows(payload, snapshot);
+    const started = baselinePayload;
+    baselinePayload = retryBaseline ?? baselinePayload;
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
     const detachedPortfolios = manualLotPlan?.detachedPortfolios;
@@ -293,6 +303,8 @@ export const coreConfigSyncContributor: SyncContributor = {
         const lists = listsOf(payload);
         const merged = withPulledPluginConfig(syncedPayload, payload);
         if (merged !== syncedPayload || !valuesEqual(lists, withFieldsFrom({}, syncedPayload, Object.keys(lists)))) commitApplied?.({ ...merged, ...lists });
+        // So is one that follows a refused push. Only layouts keep their own account of what went out.
+        if (attempt) attempt.retryBaseline = (next) => withWorkspaceFrom({ ...merged, ...listsToRetryWith(lists, started, next) }, baselinePayload);
       }
       const sent = { [WATCHLIST_ORDERS]: [], [WATCHLIST_FORMULAS]: [], ...listsOf(payload) };
       if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(sent, listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();

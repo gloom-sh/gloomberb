@@ -111,7 +111,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     );
     return kept?.size ? { ...payload, tickers: payload.tickers.map((row) => kept.get(row.ticker)?.row ?? row) } : payload;
   },
-  apply: async (payload, { attempt, snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo, manualLotPlan }) => {
+  apply: async (payload, { attempt, snapshot, baselinePayload, retryBaseline, baselineState, getState, isCurrent, dispatch, tickerRepository, memo, manualLotPlan }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -131,6 +131,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       : undefined;
     const merge: PulledTickersMerge = {
       lastSyncedTickers: lastSyncedTickersById(baselinePayload),
+      lastPulledTickers: lastSyncedTickersById(retryBaseline),
       brokerPortfolios: pulledTickers
         ? latestBrokerPortfolioSyncs(baselineState.config, state.config, pulledPortfolios)
         : new Map(),
@@ -280,6 +281,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         memo?.set(committedMemo);
         if (batch) manualLotPlan?.progress?.discard?.(batch);
       }
+      if (attempt) attempt.retryBaseline = () => payload;
     } catch (error) {
       // Keep acknowledged rows and any intervening edits. Leaving unsaved rows in
       // the view would let a retry skip their writes and confirm a false baseline.
