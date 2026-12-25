@@ -45,7 +45,7 @@ Windows では PowerShell で：
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-どの OS でも [Bun](https://bun.sh) で：
+macOS と Linux では [Bun](https://bun.sh) でも：
 
 ```bash
 bun install -g @gloom-sh/terminal

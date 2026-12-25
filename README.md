@@ -45,7 +45,7 @@ Windows, in PowerShell:
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-Any of them, with [Bun](https://bun.sh):
+macOS or Linux, with [Bun](https://bun.sh):
 
 ```bash
 bun install -g @gloom-sh/terminal

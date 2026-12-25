@@ -2,7 +2,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "os";
 import { join } from "path";
 import { gzipSync } from "zlib";
-import { testAppEnv } from "./test-app-env";
+import { testAppEnv, writeProjectBunSettings } from "./test-app-env";
 import {
   OPEN_TUI_NATIVE_SMOKE_COMMAND,
   OPEN_TUI_RUNTIME_SMOKE_COMMAND,
@@ -297,8 +297,10 @@ interface SmokeCheck {
   /** The binary by default. */
   command?: string;
   args: string[];
-  /** Added to the environment for this check. */
-  env?: Record<string, string>;
+  /** Added to the environment for this check; undefined leaves one out. */
+  env?: Record<string, string | undefined>;
+  /** Whether what it printed is right; only the exit code counts without it. */
+  accepts?: (stdout: string) => boolean;
   /** Runs this check under another runner than the target's. */
   runner?: string[];
   /** That runner is a container, which gets the environment through `env`. */
@@ -346,6 +348,10 @@ async function smokeTestBinary(outfile: string, target: BuildTarget, preparedIma
   const smokeBinary = join(smokeDir, os === "windows" ? "gloomberb.exe" : "gloomberb");
   copyFileSync(outfile, smokeBinary);
   if (os !== "windows") chmodSync(smokeBinary, 0o755);
+  // Every check starts in this folder, which has a .env and a bunfig.toml. Bun
+  // builds a binary that reads both unless told not to.
+  const dotenvHome = "home-from-dotenv";
+  writeProjectBunSettings(smokeDir, { GLOOMBERB_HOME: join(smokeDir, dotenvHome) });
 
   // Bun writes the render library to its temp folder before loading it. With
   // a folder that cannot take the file, or one mounted noexec, the binary
@@ -378,18 +384,36 @@ async function smokeTestBinary(outfile: string, target: BuildTarget, preparedIma
     const checkEnv = { GLOOMBERB_HOME: defaultHome, ...check.env };
     // A container does not see this process's environment, so it gets the check's through `env`.
     const envInContainer = checkIsContainer
-      ? ["env", ...Object.entries({ ...checkEnv, GLOOMBERB_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" }).map(([name, value]) => `${name}=${value}`)]
+      ? ["env", ...Object.entries({ ...checkEnv, GLOOMBERB_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" }).flatMap(([name, value]) => value === undefined ? [] : [`${name}=${value}`])]
       : [];
+    const stdout = Bun.file(join(smokeDir, `${homeName}.stdout`));
     const code = await runProcess(
       [...checkRunner, ...envInContainer, check.command ?? smokeBinary, ...check.args],
       check.failureMessage,
-      { cwd: smokeDir, stdout: "ignore", env: testAppEnv(checkEnv) },
+      { cwd: smokeDir, stdout: check.accepts ? stdout : "ignore", env: testAppEnv(checkEnv) },
       true,
     );
-    return code === 0 ? undefined : check.failureMessage;
+    if (code !== 0) return check.failureMessage;
+    if (!check.accepts) return undefined;
+    const printed = await stdout.text();
+    return check.accepts(printed) ? undefined : `${check.failureMessage}\nIt printed: ${printed.trim()}`;
   };
 
+  const userHome = inContainer ? "/tmp/gloomberb-smoke-user" : join(smokeDir, "user");
   const parallelChecks: Array<{ name: string; check: SmokeCheck }> = [
+    {
+      name: "caller-folder",
+      check: {
+        args: ["version", "--json"],
+        // It reports the data folder: the .env's, if that was read, or else the platform's default.
+        env: { GLOOMBERB_HOME: undefined, HOME: userHome, USERPROFILE: userHome },
+        accepts: (stdout) => {
+          const { dataDir } = JSON.parse(stdout).data[0];
+          return typeof dataDir === "string" && !dataDir.includes(dotenvHome);
+        },
+        failureMessage: `Packaged binary reads the .env or bunfig.toml of the folder it starts in: ${outfile}`,
+      },
+    },
     {
       name: "native",
       check: {
@@ -596,11 +620,16 @@ async function build(targetConfig: BuildTarget) {
   // `exports` map cannot be resolved from `~/.gloomberb/plugins/*/node_modules`
   // ("Cannot find package 'youtubei.js'" from the TV plugin, for one). The
   // plugin-host smoke below imports such a package so this flag stays.
+  //
+  // It does read the .env and bunfig.toml of the folder it starts in unless
+  // told not to, and Gloom starts in whatever folder the user is in.
+
   // Kick off container image pull/build while Bun compiles so they overlap.
   const preparedImages = skipSmoke ? undefined : prepareSmokeContainer(targetConfig);
   const buildExitCode = await runProcess(
     [
       "bun", "build", "--compile", "--production", "--splitting", "--compile-autoload-package-json",
+      "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
       `--target=${target}`, compileEntry, `--outfile=${outfile}`,
     ],
     `Failed to build ${target}`,

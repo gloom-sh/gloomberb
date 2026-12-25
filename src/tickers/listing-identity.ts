@@ -43,7 +43,7 @@ export function tickerListing(ticker: TickerRecord) {
     || (parsed.exchange && parsed.exchange !== "SMART" && parsed.exchange !== exchange)) return unresolved(true);
   if (!exchange || !isKnownExchangeCode(exchange)) return unresolved(false);
   // Require positive suffix evidence even when the venue has no mapping (BJSE).
-  // MKC.V on NYSE is a share class. Keep it out of alias matching without
+  // ABC.V on NYSE may be a share class. Keep it out of alias matching without
   // treating its class letter as contradictory venue evidence for ordinary adds.
   if (suffixed && !listingSuffixMatchesExchange(parsed.symbol, exchange)) {
     return unresolved(!usShareClassSpellings(parsed.symbol, exchange));

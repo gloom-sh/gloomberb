@@ -47,7 +47,7 @@ Windows，在 PowerShell 中：
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-也可在任一系统上通过 [Bun](https://bun.sh) 安装：
+在 macOS 或 Linux 上，也可通过 [Bun](https://bun.sh) 安装：
 
 ```bash
 bun install -g @gloom-sh/terminal

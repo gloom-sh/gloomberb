@@ -8,6 +8,7 @@ import type { Portfolio } from "../types/ticker";
 import { isRecord, recordOrNull } from "../utils/guards";
 import type { SyncAttempt, SyncContributor, SyncSnapshot } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
+import { withSyncTimesHeldBack } from "./broker-sync-times";
 import { withValuesShown } from "./browser-baseline";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
@@ -137,7 +138,10 @@ export const coreConfigSyncContributor: SyncContributor = {
     const own = withWorkspaceFrom(isRecord(local) ? local : {}, shared);
     return config && isRecord(local) && isRecord(shared) ? withValuesShown(own, shared, collectedPayload(config), WORKSPACE_FIELDS) : own;
   },
-  edits: configPayloadEdits,
+  // A build before the list parts pushes without them each time: putting them back is no edit. One the user makes shows in
+  // the contributor each part has to itself, which that build passes on as it came.
+  edits: (payload) => (isRecord(payload)
+    ? configPayloadEdits(Object.fromEntries(Object.entries(payload).filter(([key]) => !LIST_PARTS.includes(key)))) : payload),
   flush: (payload, { state, baselinePayload }) => isRecord(payload)
     ? withRuleLedger(withPluginConfigFrom(payload, collectedPayload(state.config)), baselinePayload, payload)
     : payload,
@@ -191,8 +195,9 @@ export const coreConfigSyncContributor: SyncContributor = {
       const merged = mergeConfigPayload(
         config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config), filedIn,
       );
-      const kept = merged && detachedPortfolios?.size ? withDetachedPortfolios(merged, detachedPortfolios) : merged;
-      return kept && letGo?.size ? { ...kept, portfolios: kept.portfolios.filter(({ id }) => !letGo.has(id)) } : kept;
+      if (!merged) return null;
+      const kept = withSyncTimesHeldBack(detachedPortfolios?.size ? withDetachedPortfolios(merged, detachedPortfolios) : merged, config, snapshot);
+      return letGo?.size ? { ...kept, portfolios: kept.portfolios.filter(({ id }) => !letGo.has(id)) } : kept;
     };
     let nextConfig = merge(state.config);
     if (!nextConfig) return;

@@ -214,7 +214,7 @@ export async function answerQuote(
  * symbol trades elsewhere and not on the venue the suffix names: the answer
  * `HCI:LSE` gets. Only for London's `.L` and suffixes of two letters or more
  * (`.IS`, `.JO`): another one-letter suffix is as likely a US share class
- * (MKC.V, BRK.B) and keeps its own answer. Null otherwise.
+ * (BRK.B) and keeps its own answer. Null otherwise.
  */
 async function notTradedOnSuffixVenue(listing: CliListing, market: ListingDeps): Promise<string | null> {
   if (listing.exchange) return null;
