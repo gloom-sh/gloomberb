@@ -57,7 +57,7 @@ function start(platform: "linux" | "win32", host: Partial<InstallHost> = {}): Up
 }
 
 async function waitFor(condition: () => boolean): Promise<boolean> {
-  for (let look = 0; look < 200 && !condition(); look += 1) await Bun.sleep(5);
+  for (let look = 0; look < 2_000 && !condition(); look += 1) await Bun.sleep(5);
   return condition();
 }
 
@@ -81,17 +81,22 @@ describe("a downloaded update when the app closes", () => {
 
   test("a second quit request, and a quit during the download or the unpacking, install nothing", async () => {
     let exchanges = 0;
-    let unpacked = () => {};
+    const unpacking = Promise.withResolvers<void>();
+    const unpacked = Promise.withResolvers<void>();
     const app = start("linux", {
       exchange: () => { exchanges += 1; },
-      unpack: (_archive, folder) => new Promise((resolve) => { unpacked = () => { writeApp(folder, NEW.version, NEW.hash); resolve(); }; }),
+      unpack: async (_archive, folder) => {
+        unpacking.resolve();
+        await unpacked.promise;
+        writeApp(folder, NEW.version, NEW.hash);
+      },
     });
     app.installAtQuit("stable");
     const preparing = app.prepare(archive, NEW);
-    await Bun.sleep(1);
+    await unpacking.promise;
     app.installAtQuit("stable");
     expect(exchanges).toBe(0);
-    unpacked();
+    unpacked.resolve();
     await preparing;
     app.installAtQuit("stable");
     app.installAtQuit("stable");
