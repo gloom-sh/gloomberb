@@ -848,6 +848,50 @@ describe("two tabs of one browser", () => {
     }
   });
 
+  test("a page that shows what only its sibling pulled does not send it back over a peer's later change", async () => {
+    const { second, peer, cloud, a, b, c } = await connected();
+    const change = (name: string, target: number) => peer.edit(config => ({
+      ...renameList(name)(config), theme: name === "First" ? "nord" : "green",
+      portfolios: config.portfolios.map(row => ({ ...row, name, targetWeights: { AAPL: target } })),
+    }));
+    change("First", 10);
+    peer.edit(watchlist("Gone"));
+    await c.poll();
+    await a.poll();
+    expect(ids(second.config.watchlists)).toContain("Gone");
+    change("Later", 20);
+    peer.edit(config => ({ watchlists: config.watchlists.filter(({ id }) => id !== "Gone") }));
+    await c.poll();
+    for (const page of [b, a, c]) await page.poll();
+    for (const { theme, watchlists, portfolios } of [cloud.config()!, second.config, peer.config]) {
+      expect(ids(watchlists)).not.toContain("Gone");
+      expect([theme, watchlists[0], portfolios[0]]).toMatchObject(["green", { name: "Later" }, { name: "Later", targetWeights: { AAPL: 20 } }]);
+    }
+  });
+
+  test("a list renamed back after a sibling's late acknowledgement of that name stays renamed", async () => {
+    const { first, second, peer, a, b, c } = await connected();
+    first.edit(renameList("One"));
+    await first.save();
+    const stored = Promise.withResolvers<void>();
+    const acknowledge = Promise.withResolvers<void>();
+    a.hooks.acknowledge = () => { stored.resolve(); return acknowledge.promise; };
+    const push = a.poll();
+    await stored.promise;
+    a.hooks.acknowledge = undefined;
+    await b.poll();
+    await c.poll();
+    peer.edit(renameList("Two"));
+    await c.poll();
+    await b.poll();
+    expect(second.config.watchlists[0]?.name).toBe("Two");
+    acknowledge.resolve();
+    await push;
+    second.edit(renameList("One"));
+    for (const page of [b, a, c]) await page.poll();
+    for (const page of [first, second, peer]) expect(page.config.watchlists[0]?.name).toBe("One");
+  });
+
   test("a tab can delete a layout synced by its neighbour before its own poll", async () => {
     const { browser, cloud, first, second, peer, a, b, c } = await connected();
     first.dispatch({ type: "NEW_LAYOUT", name: "From first" });
@@ -1069,6 +1113,15 @@ describe("two tabs of one browser", () => {
             browser.refuses = () => false;
             await polls[1 - page]!();
             expect(cloud.config()!.watchlists[0]?.name).toBe(list);
+            // Only one page pulls the next name. The other has it from the config they share.
+            peer.edit(renameList("Passing " + i));
+            await c.poll();
+            await polls[page]!();
+            peer.edit(renameList(list += " again"));
+            await c.poll();
+            await polls[1 - page]!();
+            expect(cloud.config()!.watchlists[0]?.name).toBe(list);
+            await polls[page]!();
           }
           const other = pick(3);
           steps.push("poll" + other);

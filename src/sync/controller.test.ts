@@ -8991,7 +8991,7 @@ test("a refused push leaves no record that would ask about a purchase", async ()
   }
 });
 
-test("a second edit made elsewhere while a push is refused is not taken back", async () => {
+test.each(["refused", "lost"])("a second edit made elsewhere while a push is %s is not taken back", async (push) => {
   const env = createManualLotSyncHarness();
   const a = env.makeDevice("a");
   const b = env.makeDevice("b");
@@ -9030,9 +9030,12 @@ test("a second edit made elsewhere while a push is refused is not taken back", a
       edit("Second", { MSFT: 2 }, ["MSFT", "AAPL"]);
       await b.saveRow(row(["watchlist"], [], ["second"]));
       await b.sync();
+      if (push === "lost") throw new Error("offline");
     });
     await a.sync();
-    expect(env.rejected).toBe(1);
+    expect(env.rejected).toBe(push === "refused" ? 1 : 0);
+    // A push that never got there is made up for by the next sync.
+    if (push === "lost") await a.sync();
     await b.sync();
     for (const { state: { config, tickers } } of [a, b]) {
       expect(Object.fromEntries(config.watchlists.map(({ id, name, order }) => [id, [name, order]]))).toEqual({

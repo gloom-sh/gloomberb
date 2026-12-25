@@ -108,6 +108,8 @@ interface CapturedBaselineCommit {
   memoEpoch: number;
   accountId: string | null;
   prevBaseline: Record<string, unknown> | null;
+  /** The baseline this browser's pages shared then. */
+  sharedBaseline: Record<string, unknown> | null;
   memos: Record<string, unknown>;
   contributors: RegisteredSyncContributor[];
 }
@@ -196,6 +198,16 @@ function sameHistory(a: unknown, b: unknown): boolean {
   return a === b || stableStringify(a) === stableStringify(b);
 }
 
+/** The cloud revision a browser page's baseline is of, saved beside its payloads: a sibling page takes only from a later one. */
+const BASELINE_REVISION = "revision";
+const baselineRevision = (baseline: Record<string, unknown> | null | undefined): number => {
+  const revision = baseline?.[BASELINE_REVISION];
+  return typeof revision === "number" ? revision : -1;
+};
+const atRevision = (baseline: Record<string, unknown>, revision: number | null | undefined) => (
+  workspaceHost().isWorkspaceCurrent && revision != null ? { ...baseline, [BASELINE_REVISION]: revision } : baseline
+);
+
 /** Collections evidence belongs to the rows a page actually saw, just like its collections baseline. */
 function withCollectionsFrom(history: Record<string, unknown> | null, source: Record<string, unknown> | null | undefined) {
   const next = { ...history };
@@ -241,6 +253,8 @@ export class CloudSyncController {
   private cloudSignature: { transportId: string; revision: number; clientId: string; createdAt: string; signature: string } | null = null;
   private baseline: Record<string, unknown> | null = null;
   private baselineLoaded = false;
+  /** What each contributor made of a pull merged here whose push has yet to be accepted. */
+  private readonly refused = new Map<string, SyncAttempt>();
   private pulledContributors: SyncSnapshot["contributors"] = {};
   /** The cloud's copy `pulledContributors` holds, once merged here; null while that is not so. `flush` writes onto it. */
   private cloudCopy: (PullResult & { session: object | null | undefined }) | null = null;
@@ -793,7 +807,8 @@ export class CloudSyncController {
     // conflict still compares against the last completed sync, as before.
     const comparison = this.baseline;
     const epoch = this.historyEpoch;
-    let refused = new Map<string, SyncAttempt>();
+    // Settings an earlier sync merged are in the baseline already. Rows are not, until a push is accepted.
+    this.refused.delete("core.config");
     for (let conflicts = 0; ; conflicts += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
@@ -803,10 +818,10 @@ export class CloudSyncController {
       // comparison point for edits made while this page was waiting.
       const start = conflicts === 0 && retryStart?.generation === generation
         ? retryStart : { generation, state: runtime.getState() };
-      if (epoch !== this.historyEpoch) refused.clear();
+      if (epoch !== this.historyEpoch) this.refused.delete("core.config");
       const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start,
-        epoch === this.historyEpoch ? comparison : this.baseline, refused);
-      refused = new Map([...refused, ...[...attempts].filter(([, attempt]) => attempt.retryBaseline)]);
+        epoch === this.historyEpoch ? comparison : this.baseline);
+      for (const [id, attempt] of attempts) if (attempt.retryBaseline) this.refused.set(id, attempt);
       if (pulled === "retry") return start;
       if (!pulled || pulled.blockedByConflict || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
@@ -836,7 +851,10 @@ export class CloudSyncController {
         this.setStatus({ phase: "error", error: retry.message });
       }
       const signature = snapshotContentSignature(snapshot);
-      if (!options.force && signature === this.lastSignature) return;
+      if (!options.force && signature === this.lastSignature) {
+        if (signature === pulled.signature) this.shareBaseline(runtime, pulled.revision);
+        return;
+      }
       if (!options.force && signature === pulled.signature) {
         // The cloud already holds exactly this: pushing it back would only
         // bump the revision under another device's next push.
@@ -852,7 +870,8 @@ export class CloudSyncController {
           === snapshotEditsSignature({ contributors: this.pulledContributors }, runtime.getContributors())
       ))) {
         // Every edit is in the cloud's copy, so it is what the next one compares with, as if this had been pushed.
-        if (this.baselineSignature !== pulled.signature) {
+        if (this.baselineSignature === pulled.signature) this.shareBaseline(runtime, pulled.revision);
+        else {
           this.baselineSignature = pulled.signature;
           if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true, pulled.revision)) {
             this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
@@ -884,7 +903,7 @@ export class CloudSyncController {
           // history it merged with is still in use and no newer session has superseded it, commit using the inputs
           // captured before the push so a cleared runtime never loses accepted provenance.
           if (this.canCommitRetiredBaseline(runtime, sessionIdentity, pushCommit)) {
-            this.saveBaseline(runtime, snapshot, pushCommit, this.runtime === runtime);
+            this.saveBaseline(runtime, snapshot, pushCommit, this.runtime === runtime, result.revision, true);
           }
           return;
         }
@@ -894,7 +913,7 @@ export class CloudSyncController {
         this.cloudCopy = retry ? null : { revision: result.revision, signature, session: sessionIdentity };
         this.baselineSignature = signature;
         this.checkWrites.wrote(startedAt);
-        const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
+        const saved = this.saveBaseline(runtime, snapshot, pushCommit, true, result.revision, true);
         this.setStatus({
           phase: saved && !retry ? "synced" : "error",
           transportId: transport.id,
@@ -983,8 +1002,6 @@ export class CloudSyncController {
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
     sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, start: PullStart,
     comparison: Record<string, unknown> | null,
-    /** What each contributor made of the pull before this one, where its push was refused. */
-    refused: ReadonlyMap<string, SyncAttempt>,
   ): Promise<PullResult | "retry" | null> {
     const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
@@ -1011,7 +1028,7 @@ export class CloudSyncController {
         const contributors = runtime.getContributors();
         const { snapshot } = response;
         this.assertSnapshotCompatible(snapshot, contributors);
-        const retryBaseline = (id: string) => refused.get(id)?.retryBaseline?.(snapshot.contributors[id]?.payload);
+        const retryBaseline = (id: string) => this.refused.get(id)?.retryBaseline?.(snapshot.contributors[id]?.payload);
 
         // Preflight manual lots BEFORE either core.config or core.collections mutates state, disk, or config.
         const hasConfigContributor = contributors.some((entry) => entry.contributor.id === "core.config" && !!entry.contributor.apply);
@@ -1161,7 +1178,7 @@ export class CloudSyncController {
             },
             commitApplied: payload => {
               if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
-              this.baseline = { ...this.baseline, [entry.contributor.id]: payload };
+              this.baseline = atRevision({ ...this.baseline, [entry.contributor.id]: payload }, response.revision);
               const baseline = workspaceHost().isWorkspaceCurrent
                 ? withCollectionsFrom(this.baseline, runtime.baselineStore?.load()) : this.baseline;
               this.writeHistory(runtime, { baseline });
@@ -1178,7 +1195,10 @@ export class CloudSyncController {
         // A legacy writer can reintroduce a receipted alias without changing
         // this device's normalized holdings. Compare against that actual pull.
         if (manualLotPlan?.hasIncomingAliasLots) this.lastSignature = null;
-        if (response.revision != null) this.appliedRevision = [...attempts.values()].some(entry => entry.retry) ? null : response.revision;
+        const isWhole = ![...attempts.values()].some(entry => entry.retry);
+        if (response.revision != null) this.appliedRevision = isWhole ? response.revision : null;
+        // Whatever this copy left as it was, no older one of a sibling page's has a word on it.
+        if (isWhole && this.baseline) this.baseline = atRevision(this.baseline, response.revision);
       } else if (!response.snapshot) {
         this.clearManualLotConflict();
       }
@@ -1389,14 +1409,16 @@ export class CloudSyncController {
     }, OBSERVE_DEBOUNCE_MS);
   }
 
-  private browserBaseline(runtime: SyncRuntime, shared: Record<string, unknown> | null) {
+  /** `config` is what this page shows of the values it can take from a later baseline than its own. */
+  private browserBaseline(runtime: SyncRuntime, shared: Record<string, unknown> | null, config?: AppState["config"]) {
     if (!shared || shared === this.baseline) return this.baseline;
     // A sibling's commit says nothing about which values this page has
     // seen. Keep even an absent baseline unless the contributor opts in.
     const next = { ...this.baseline };
     for (const { contributor } of runtime.getContributors()) {
       if (contributor.browserBaseline && contributor.id in shared) {
-        next[contributor.id] = contributor.browserBaseline(this.baseline?.[contributor.id], shared[contributor.id]);
+        next[contributor.id] = contributor.browserBaseline(this.baseline?.[contributor.id], shared[contributor.id],
+          baselineRevision(shared) > baselineRevision(this.baseline) ? config : undefined);
       }
     }
     return next;
@@ -1411,6 +1433,21 @@ export class CloudSyncController {
     return epoch !== this.historyEpoch || !sameHistory(this.browserBaseline(runtime, store.load()), this.baseline);
   }
 
+  private sharedBaseline(runtime: SyncRuntime): Record<string, unknown> | null {
+    let shared: Record<string, unknown> | null = null;
+    if (workspaceHost().isWorkspaceCurrent && !this.unsaved) this.historyReadable(() => { shared = runtime.baselineStore?.load() ?? null; });
+    return shared;
+  }
+
+  /**
+   * Leaves this browser's other pages the baseline of the copy merged here, where the stored one is of an older copy.
+   * Its rows stay those of the page that stored it: a page that opens reads the rows as they were saved with them.
+   */
+  private shareBaseline(runtime: SyncRuntime, revision: number | null): void {
+    const shared = revision != null && this.sharedBaseline(runtime);
+    if (shared && baselineRevision(shared) < revision!) this.writeHistory(runtime, { baseline: withCollectionsFrom(this.baseline, shared) });
+  }
+
   /** Browser tabs share the file and its history, but each has its own live edits.
    * Take the file changes before their comparison point, even when the storage
    * event is still queued. */
@@ -1420,12 +1457,13 @@ export class CloudSyncController {
     const current = runtime.getState().config;
     const latest = withExternalConfigChanges(current);
     if (latest !== current && runtime.getState().config === current) runtime.dispatch({ type: "SET_CONFIG", config: latest });
-    const baseline = this.browserBaseline(runtime, store.load());
+    const baseline = this.browserBaseline(runtime, store.load(), runtime.getState().config);
     // A sibling may have adopted a row this page has yet to see. Taking
     // its memo here would make our missing row look like a local sale.
     this.memos = withCollectionsFrom(store.loadMemos?.() ?? null, this.memos);
     if (!sameHistory(baseline, this.baseline)) {
-      this.historyEpoch += 1;
+      // Layouts another page committed replace the ones a sync merged with. The other values are the ones shown here either way.
+      if (this.browserCommitChanged(runtime, this.historyEpoch)) this.historyEpoch += 1;
       this.baseline = baseline;
       this.appliedRevision = null;
       this.lastSignature = null;
@@ -1502,6 +1540,7 @@ export class CloudSyncController {
       memoEpoch: this.memoEpoch,
       accountId: this.accountId ?? runtime.getAccountId?.() ?? null,
       prevBaseline: this.baseline ? { ...this.baseline } : null,
+      sharedBaseline: this.sharedBaseline(runtime),
       memos: { ...(this.memos ?? {}) },
       contributors: runtime.getContributors(),
     };
@@ -1536,12 +1575,13 @@ export class CloudSyncController {
     snapshot: SyncSnapshot,
     commit: CapturedBaselineCommit,
     updateMemory: boolean,
-    /** The cloud revision `snapshot` was found to match, where it was not pushed. */
-    matchedRevision?: number | null,
+    /** The cloud revision that holds `snapshot`: found to match, or made by pushing it. */
+    revision: number | null,
+    isPushed = false,
   ): boolean {
-    const payloads = Object.fromEntries(
+    const payloads = atRevision(Object.fromEntries(
       Object.entries(snapshot.contributors).map(([id, contributor]) => [id, contributor.payload]),
-    );
+    ), revision);
     let memoUpdates: Record<string, unknown> | null = null;
     let stored: Record<string, unknown> | null | undefined;
     if (this.unread.size > 0 && !this.unsaved) this.historyReadable(() => { stored = runtime.baselineStore?.load(); });
@@ -1558,7 +1598,7 @@ export class CloudSyncController {
         memo: commit.memos[id] ?? null,
         attempt: commit.attempts.get(id),
         storedBaselinePayload: stored?.[id],
-        matchedRevision,
+        ...(isPushed ? {} : { matchedRevision: revision }),
       });
       if (!committed) continue;
       if (committed.baselinePayload !== undefined) payloads[id] = committed.baselinePayload;
@@ -1575,6 +1615,7 @@ export class CloudSyncController {
     if (updateMemory) {
       this.baseline = payloads;
       this.baselineLoaded = true;
+      this.refused.clear();
       if (nextMemos) {
         this.memos = nextMemos;
         this.memosLoaded = true;
@@ -1586,7 +1627,14 @@ export class CloudSyncController {
       this.refreshBrowserHistory(runtime);
       return true;
     }
-    return this.writeHistory(runtime, { baseline: payloads, ...(nextMemos ? { memos: nextMemos } : {}) });
+    // An answer can come after another page has stored the baseline of a later copy, which stays but for this page's rows.
+    const shared = updateMemory && revision != null ? this.sharedBaseline(runtime) : null;
+    const isLate = baselineRevision(shared) > Math.max(revision ?? 0, baselineRevision(commit.sharedBaseline));
+    const isSaved = this.writeHistory(runtime, {
+      baseline: isLate ? withCollectionsFrom(shared, payloads) : payloads, ...(nextMemos ? { memos: nextMemos } : {}),
+    });
+    if (isLate && isSaved) this.refreshBrowserHistory(runtime);
+    return isSaved;
   }
 
   private isCurrent(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): boolean {
@@ -1641,6 +1689,7 @@ export class CloudSyncController {
     this.appliedRevision = null;
     this.baseline = null;
     this.baselineLoaded = false;
+    this.refused.clear();
     this.pulledContributors = {};
     this.clearManualLotConflict();
     this.pendingResolution = null;
