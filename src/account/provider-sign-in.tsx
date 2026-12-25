@@ -92,28 +92,43 @@ export function takeProviderReturn(now: number = Date.now(), store: MarkStore | 
   }
 }
 
-/** Back from a provider's page with nobody signed in: the form the press was made in opens again, once. */
-let logInDue = false;
+/** Set by the site on the way back when the email has an account with a password, which no provider button opens. */
+const REFUSED_PARAM = "provider_refused";
+
+/** Whether the site brought this page back from such a refusal. Taken off the address with the read. */
+export function takeProviderRefusal(page: Window | undefined = typeof window === "undefined" ? undefined : window): boolean {
+  if (!page) return false;
+  const url = new URL(page.location.href);
+  if (!url.searchParams.has(REFUSED_PARAM)) return false;
+  url.searchParams.delete(REFUSED_PARAM);
+  page.history.replaceState(page.history.state, "", url.href);
+  return true;
+}
+
+/** Why the Log in form opens by itself: a provider's page was left, or refused an email that has a password. */
+export type LogInDue = "returned" | "refused";
+let logInDue: LogInDue | null = null;
 
 /**
  * The app is back from a provider's page: the dialog the press was made in is gone, so what it does once an
  * account is in happens here. Where it heard about Gloom is only ever asked of an account not asked before.
- * Back with nobody signed in (the email already has an account with a password, or the provider's page was
- * left), the form is due again, on Log in: the email and password under the buttons are the way that is left.
+ * Back with nobody signed in, the form is due again, on Log in.
  */
 export function resumeProviderSignIn(
   user: Pick<AuthUser, "id"> | null,
   returned: boolean = takeProviderReturn(),
+  refused: boolean = takeProviderRefusal(),
 ): void {
-  if (!returned) return;
-  if (user) markHeardFromDue(user.id);
-  else logInDue = true;
+  if (user) {
+    if (returned) markHeardFromDue(user.id);
+  } else if (refused) logInDue = "refused";
+  else if (returned) logInDue = "returned";
 }
 
-/** Whether the Log in form is due after a provider's page. The mark goes with the read. */
-export function takeLogInDue(): boolean {
+/** Why the Log in form is due after a provider's page, if it is. The mark goes with the read. */
+export function takeLogInDue(): LogInDue | null {
   const due = logInDue;
-  logInDue = false;
+  logInDue = null;
   return due;
 }
 

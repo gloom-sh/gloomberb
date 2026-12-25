@@ -823,6 +823,7 @@ export const ja: Record<string, string> = {
   "c copy link · Esc close": "c リンクをコピー · Esc 閉じる",
   "Esc close": "Esc 閉じる",
   "You were signed out. Your lists and layouts are saved.": "ログアウトされました。リストとレイアウトは保存されています。",
+  "This email has a password. Log in with it, or reset it below.": "このメールアドレスにはパスワードがあります。パスワードでログインするか、下で再設定してください。",
   "Your calendar link is kept with your account.": "カレンダーリンクはアカウントに保存されます。",
   "Creating...": "作成中...",
   "Status": "ステータス",

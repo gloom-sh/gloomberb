@@ -808,6 +808,7 @@ export const es: Record<string, string> = {
   "c copy link · Esc close": "c copiar enlace · Esc cerrar",
   "Esc close": "Esc cerrar",
   "You were signed out. Your lists and layouts are saved.": "Se cerró tu sesión. Tus listas y diseños están guardados.",
+  "This email has a password. Log in with it, or reset it below.": "Este correo tiene contraseña. Inicia sesión con ella o restablécela abajo.",
   "Your calendar link is kept with your account.": "El enlace del calendario se guarda con tu cuenta.",
   "Creating...": "Creando...",
   "Status": "Estado",

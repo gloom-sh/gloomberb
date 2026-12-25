@@ -824,6 +824,7 @@ export const zhTW: Record<string, string> = {
   "c copy link · Esc close": "c 複製連結 · Esc 關閉",
   "Esc close": "Esc 關閉",
   "You were signed out. Your lists and layouts are saved.": "你的登入已失效。你的清單和版面都已儲存。",
+  "This email has a password. Log in with it, or reset it below.": "此電子郵件已設定密碼。請用密碼登入，或在下方重設。",
   "Your calendar link is kept with your account.": "行事曆連結儲存在你的帳戶中。",
   "Creating...": "建立中...",
   "Status": "狀態",
