@@ -63,6 +63,10 @@ describe("Form 4 prices and values", () => {
       // COP is ConocoPhillips too: a code is a currency beside a figure or where the words say so.
       [10.2, "Executed in multiple trades at prices ranging from $10.00 to $10.50 for COP.", undefined],
       [100, "Phantom units that settle in COP common stock under the COP 2014 Omnibus Stock Plan.", undefined],
+      [100, "Delivered on the terms set forth in the SVC Award.", undefined],
+      [100, "Sold by KMF 2020 LLC and the Zheng Yuan 2019 Trust.", undefined],
+      [2_400, "The price is in Yen.", "JPY"],
+      [18, "Sold in CAD Dollars.", "CAD"],
       [45_000, "Sold at COP 45,000 per share.", "COP"],
       [0.55, "Purchased in CAD at a price of CAD $0.55 per share.", "CAD"],
       // A letter is part of a dollar sign only in capitals and joined to it.

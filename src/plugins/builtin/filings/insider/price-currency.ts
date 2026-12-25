@@ -50,8 +50,10 @@ const DOLLAR_SIGNS: Record<string, string> = {
 /** The other currencies a plain "$" beside their name can stand for. */
 const DOLLAR_SIGNED = new Set([...Object.values(DOLLAR_SIGNS), "MXN", "ARS", "CLP", "COP"]);
 
-/** Every code there is, but ALL and TOP: in a Form 4 those are words. */
-const ISO_CODES = new Set(Intl.supportedValuesOf("currency").filter((code) => code !== "ALL" && code !== "TOP"));
+/** "Zheng Yuan", "An-Yen Hu", "Yuan and Bliss": people, not a currency. */
+const PEOPLE = /(?<=\b(?!(?:Japanese|Chinese|In|Of|The)\b)[A-Z][a-z]+[ -])(?:Yuan|Yen)\b|\b(?<!(?:Japanese|Chinese)\s)(?:Yuan|Yen)(?= and [A-Z][a-z])/g;
+/** Every code there is, but ALL and TOP, words in a Form 4, and XXX, a masked account. */
+const ISO_CODES = new Set(Intl.supportedValuesOf("currency").filter((code) => !["ALL", "TOP", "XXX"].includes(code)));
 /** Codes in use that are not ISO's. */
 const OTHER_CODES: Record<string, string> = { NIS: "ILS", RMB: "CNY", CDN: "CAD" };
 
@@ -84,15 +86,18 @@ const SECURITIES = String.raw`(?:[Ss]hares?|SHARES?|[Ss]tock|AD[RS]s?|[Uu]nits?|
 const COUNT = String.raw`\d[\d,]*(?:\.\d+)?\s+(?:(?!(?:per|each|for|to|and|or|at|in|on|by|from|a|an|the|with|[A-Z]{3})\b)[\w'\u2019-]+\s+){0,5}${SECURITIES}`;
 const COUNTS = new RegExp(String.raw`(?<![\w.,$]|\b[A-Z]{3}\s?\$?\s?)${COUNT}`, "g");
 
-/** "CAD 0.55" and "CAD $0.55", not "COP 2,000 shares" or "the COP 2014 Omnibus Plan". */
-const FIGURE_AFTER = new RegExp(String.raw`^\s?(?:\$\s?\.?\d|(?!${COUNT}|(?:19|20)\d\d\s[A-Z][a-z])\.?\d)`);
+/** "CAD 0.55" and "CAD $0.55", not "COP 2,000 shares", "the COP 2014 Omnibus Plan" or "KMF 2020 LLC". */
+const FIGURE_AFTER = new RegExp(String.raw`^\s?(?:\$\s?\.?\d|(?!${COUNT}|(?:19|20)\d\d\s(?:[A-Z][a-z]|LLC|L\.?P))\.?\d)`);
 /** "COP common stock", "500 COP shares", "COP's dividend". */
 const COMPANY_AFTER = new RegExp(String.raw`^['\u2019]s\b|^\s+(?:(?:[Cc]lass\s+\w+|[Cc]ommon|[Oo]rdinary|[Pp]referred|[Rr]estricted)\s+)*${SECURITIES}`);
+/** "Set forth in the SVC Award": the code is a name's first word, unlike in "CAD Dollars". */
+const NAME_AFTER = /^\s+[A-Z][a-z]/;
+const PRICE_WORD_AFTER = /^\s+(?:dollars?|pesos?|euros?|pounds?|francs?|rupees?|shekels?|reais|currency|equivalent|exchange|conversion|per|to|into|and|or|on|at|for|using|based)\b/i;
 /** "Shares in COP", "an interest in the RMB": of a company, not a currency. */
 const HELD_IN = /\b(?:shares?|stock|interests?|positions?|ownership|holdings?|investments?|stakes?|securities|units?|options?)\s+in\s+(?:the\s+)?$/i;
 const MONEY_WORDS = /\b(?:pric|amount|value|proceeds|currenc|denominat|convert|conversion|translat|exchange\s+rate|quoted|paid)/i;
 /** "Denominated in", "currency is", "price:", "converted from USD to", right before a code. */
-const CURRENCY_BEFORE = /\b(?:in|currency(?:\s+(?:is|was))?|prices?(?:\s+(?:is|are|was|were))?|amounts?(?:\s+(?:is|are|was|were))?)\s*:?\s*(?:the\s+)?$/i;
+const CURRENCY_BEFORE = /\b(?:in|currency(?:\s+(?:is|was))?|prices?(?:\s+(?:is|are|was|were))?|amounts?(?:\s+(?:is|are|was|were))?)\s*:?\s*$/i;
 const CONVERSION_BEFORE = /\b(?:(?:converted|translated|conversion|rate)\s+(?:\w+\s+){0,4}?(?:from|to|into|of|between)|USD\s+(?:to|into|per|for\s+each|and))\s+(?:the\s+)?$/i;
 const CURRENCY_AFTER = /^\s+(?:(?:to|into|per|and)\s+(?:the\s+)?USD\b|(?:(?:exchange|conversion)\s+rate|currency|equivalent)\b)/i;
 
@@ -110,7 +115,7 @@ function isCurrency(before: string, after: string): boolean {
   const sentence = before.split(/[.;](?!\d)/).at(-1)!;
   // "CAD." and "Represents CAD." say no more than the currency.
   if (/^\s*(?:represents?\s*)?$/i.test(sentence) && /^\s*(?:[.;]|$)/.test(after)) return true;
-  if (HELD_IN.test(sentence) && !MONEY_WORDS.test(sentence)) return false;
+  if ((NAME_AFTER.test(after) && !PRICE_WORD_AFTER.test(after)) || (HELD_IN.test(sentence) && !MONEY_WORDS.test(sentence))) return false;
   return CURRENCY_BEFORE.test(sentence)
     // "Converted into COP" can also be a merger's.
     || (CONVERSION_BEFORE.test(sentence) && /\bUSD\b|\b(?:price|amount|exchange\s+rate)/i.test(sentence + after.split(/[.;](?!\d)/)[0]))
@@ -125,6 +130,7 @@ function isCurrency(before: string, after: string): boolean {
 function priceText(note: string): string {
   let text = note
     .replace(DOLLARS, " USD ")
+    .replace(PEOPLE, "_")
     .replace(/\bC(?:dn|DN)\.?\$/g, "CDN$")
     .replace(/\b[A-Za-z]{3}(?=\$)/g, (code) => (CODES.has(code.toUpperCase()) ? code.toUpperCase() : code))
     .replace(NOT_AMOUNTS, " _ ")
@@ -147,7 +153,7 @@ function namedCurrency(text: string): string | null {
   const known = CURRENCIES.find(([code]) => codes.has(code))?.[0];
   if (known) return known;
   for (const code of codes) if (code !== "USD" && ISO_CODES.has(code)) return code;
-  return /\b(?:local|foreign|domestic)\s+currenc(?:y|ies)\b|\b(?:currency|denomination)\s*(?:is|:|=)\s*(?!USD\b)\S+|\bdenominated\s+in\s+(?!USD\b)\S+|\b(?:monetary\s+units?|francs?|rupees?|pesos?|riyals?|dirhams?|rubles?|roubles?|ringgit|baht|rupiah|kroner|krona|kronor|shekels?|zloty|forints?|dong|won)\b/i
+  return /\b(?:local|foreign|domestic)\s+currenc(?:y|ies)\b|\b(?:currency|denomination)\s*(?:is|:|=)\s*(?!USD\b)\S+|\bdenominated\s+in\s+(?!USD\b|(?:\w+\s+)?(?:shares?|units?|common|stock)\b)\S+|\b(?:monetary\s+units?|francs?|rupees?|pesos?|riyals?|dirhams?|rubles?|roubles?|ringgit|baht|rupiah|kroner|krona|kronor|shekels?|zloty|forints?|Vietnamese\s+dong)\b/i
     .test(text) ? "UNKNOWN" : null;
 }
 
