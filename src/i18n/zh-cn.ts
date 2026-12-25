@@ -7662,6 +7662,12 @@ export const zhCN: Record<string, string> = {
   "fixed-income:PARTIAL {shown}/{total}": "部分 {shown}/{total}",
   "fixed-income:No history for {label}": "{label} 暂无历史数据",
 
+  // What the web app says when a publisher these views read does not answer.
+  "The data source could not be reached. Check your connection and try again.": "无法连接数据源。请检查网络连接后重试。",
+  "The data source could not be reached. Try again shortly.": "无法连接数据源。请稍后重试。",
+  "The data source timed out. Try again shortly.": "数据源响应超时。请稍后重试。",
+  "The data source's answer could not be read. Try again shortly.": "无法读取数据源返回的内容。请稍后重试。",
+
   // Treasury auctions and Hong Kong tenders. A stop-out is 中标利率, bid-to-cover 投标倍数. No column header is wider
   // than its English one: a wider one would cut the auction dates in a narrow pane.
   "Treasury auctions unavailable.": "美国国债拍卖数据不可用。",
@@ -8127,6 +8133,7 @@ export const zhCN: Record<string, string> = {
   "fixed-income:Ebitda definition": "EBITDA 定义",
   "fixed-income:Add back cap": "加回上限",
   "fixed-income:Instrument status": "工具状态",
+  "fixed-income:Value": "内容",
   "fixed-income:Trigger": "触发条件",
   "fixed-income:Put percent": "回售价格 %",
   "fixed-income:Put at {percent}%": "按 {percent}% 回售",

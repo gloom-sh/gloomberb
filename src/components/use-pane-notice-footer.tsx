@@ -85,7 +85,7 @@ const TOOLTIP_NOTICES = 3;
 /** What the ⚠ says under the pointer: the warnings themselves, never just that there are some. */
 function noticeTooltip(notices: readonly string[], displayNotice: (notice: string) => string): string {
   const more = notices.length - TOOLTIP_NOTICES;
-  return [...notices.slice(0, TOOLTIP_NOTICES).map(displayNotice), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
+  return [...notices.slice(0, TOOLTIP_NOTICES).map((notice) => displayNotice(notice)), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
 }
 
 /**
@@ -133,7 +133,7 @@ export function usePaneNoticeFooter({
       closeOnClickOutside: true,
       content: (context: AlertContext) => {
         dismissRef.current = context.dismiss;
-        return <NoticeDialog {...context} title={title} notices={currentNotices.map(displayNotice)} />;
+        return <NoticeDialog {...context} title={title} notices={currentNotices.map((notice) => displayNotice(notice))} />;
       },
     }).catch(logFailure("pane-notice-footer", "Open data warnings dialog failed")).finally(() => {
       openingRef.current = false;
@@ -161,7 +161,7 @@ export function usePaneNoticeFooter({
     info: [{
       id: "data-warnings",
       icon: "warning",
-      notes: (capturedNotes ?? currentNotices).map(displayNotice),
+      notes: (capturedNotes ?? currentNotices).map((notice) => displayNotice(notice)),
       label: title,
       title: noticeTooltip(currentNotices, displayNotice),
       shortcut: "!",

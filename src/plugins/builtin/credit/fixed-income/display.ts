@@ -21,7 +21,7 @@ export function fixedIncomeTemplate(
   return formatTemplate(fixedIncomeText(template, language), params);
 }
 
-/** Sentences the models write for reports too, with what they name in place; `rest` and `label` are read on their own. */
+/** Sentences the models write for reports too, with what they name in place; `rest`, `label` and `error` are read on their own. */
 const readSentence = sentenceReader([
   "No prints for {query} or {name} on {date}.",
   "No prints for {query} on {date}.",
@@ -58,11 +58,12 @@ export function fixedIncomeSentence(text: string, read = readSentence): string {
   if (getLanguage() !== "zh-CN") return text;
   const sentence = read(text);
   if (!sentence) return fixedIncomeText(text);
-  const { template, params: { rest, label, ...params } } = sentence;
+  const { template, params: { rest, label, error, ...params } } = sentence;
   return fixedIncomeTemplate(template, {
     ...params,
     ...(rest ? { rest: fixedIncomeSentence(rest) } : {}),
     ...(label ? { label: fixedIncomeSentence(label) } : {}),
+    ...(error ? { error: fixedIncomeText(error) } : {}),
   });
 }
 
@@ -72,6 +73,9 @@ export function fixedIncomeLabel(label: string, language: AppLanguage = getLangu
   const text = fixedIncomeText(label, language);
   return text === label ? fixedIncomeText(words, language) + currency : text;
 }
+
+/** A day without its year in a table: `24 Dec`, `12月24日`. */
+export const fixedIncomeDayWidth = (language: AppLanguage): number => language === "zh-CN" ? 8 : 6;
 
 /** Localize drawn headers without changing the raw labels used by exports and reports. */
 export function localizeFixedIncomeColumns<C extends DataTableColumn>(

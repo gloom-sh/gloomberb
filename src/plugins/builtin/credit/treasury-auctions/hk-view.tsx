@@ -56,7 +56,7 @@ import {
 import { TREASURY_AUCTIONS_PANE_ID } from "./types";
 import { auctionViewHints } from "./keys";
 import {
-  fixedIncomeCell, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns,
+  fixedIncomeCell, fixedIncomeDayWidth, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns,
 } from "../fixed-income/display";
 
 const NO_TENDERS: HkTender[] = [];
@@ -215,7 +215,7 @@ export function HkTendersView({
 
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((tender) => tender.date)), [rows]);
   const language = useAppLanguage();
-  const columns = useMemo(() => localizeFixedIncomeColumns(buildHkColumns({ showYear, rows, width: width - 1 }), language), [language, rows, showYear, width]);
+  const columns = useMemo(() => localizeFixedIncomeColumns(buildHkColumns({ showYear, rows, width: width - 1, dayWidth: fixedIncomeDayWidth(language) }), language), [language, rows, showYear, width]);
   const renderRow = useCallback((tender: HkTender, column: HkColumn, _index: number, rowState: { selected: boolean }) => (
     renderTenderCell(tender, column, rowState, showYear)
   ), [language, showYear]);

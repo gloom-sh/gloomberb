@@ -18,7 +18,7 @@ import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { useCommandValue } from "../../shared/command-tab";
 import {
-  fixedIncomeCell, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions,
+  fixedIncomeCell, fixedIncomeDayWidth, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions,
 } from "../fixed-income/display";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
@@ -419,9 +419,10 @@ function UsAuctionsView({
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((auction) => auction.auctionDate)), [rows]);
   // A table that scrolls down keeps a cell for its scrollbar.
   const language = useAppLanguage();
+  const dayWidth = fixedIncomeDayWidth(language);
   const columns = useMemo(() => localizeFixedIncomeColumns(upcoming
-    ? dropColumnsToFit(buildAuctionColumns({ showYear, rows }).filter((column) => UPCOMING_COLUMNS.includes(column.id)), width - 1, ["cusip"])
-    : buildAuctionColumns({ showYear, view, rows, width: width - 1 }), language), [language, rows, showYear, upcoming, view, width]);
+    ? dropColumnsToFit(buildAuctionColumns({ showYear, rows, dayWidth }).filter((column) => UPCOMING_COLUMNS.includes(column.id)), width - 1, ["cusip"])
+    : buildAuctionColumns({ showYear, view, rows, width: width - 1, dayWidth }), language), [dayWidth, language, rows, showYear, upcoming, view, width]);
   const renderAuctionRow = useCallback((
     auction: TreasuryAuction,
     column: AuctionColumn,
