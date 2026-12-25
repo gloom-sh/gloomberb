@@ -8,10 +8,13 @@ import type { Portfolio } from "../types/ticker";
 import { isRecord, recordOrNull } from "../utils/guards";
 import type { SyncAttempt, SyncContributor, SyncSnapshot } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
+import { withValuesShown } from "./browser-baseline";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, listsHoldingTickers, mergeConfigPayload, valuesEqual } from "./config-merge";
-import { collectWatchlistFormulas, collectWatchlistOrders, WATCHLIST_FORMULAS, WATCHLIST_ORDERS } from "./sanitize";
+import {
+  collectPortfolioSymbolWeights, collectWatchlistFormulas, collectWatchlistOrders, PORTFOLIO_SYMBOL_WEIGHTS, WATCHLIST_FORMULAS, WATCHLIST_ORDERS,
+} from "./sanitize";
 import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
 import {
   collectLayoutPayload,
@@ -47,13 +50,30 @@ function withDetachedPortfolios(config: AppConfig, detached: ReadonlyMap<string,
 
 // A partial sync carries the cloud's tabs through unchanged and leaves the
 // layout baseline at its last successful save. Other fields sync as usual.
-const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) => (
-  withFieldsFrom(payload, source, ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"])
-);
+const WORKSPACE_FIELDS = ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"];
+const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) => withFieldsFrom(payload, source, WORKSPACE_FIELDS);
 
 // Merged one by one: a pull of them is merged for good once it is on disk, like the plugin settings.
-const LISTS = ["watchlists", "portfolios", WATCHLIST_ORDERS, WATCHLIST_FORMULAS];
+const LIST_PARTS = [WATCHLIST_ORDERS, WATCHLIST_FORMULAS, PORTFOLIO_SYMBOL_WEIGHTS];
+const LISTS = ["watchlists", "portfolios", ...LIST_PARTS];
 const listsOf = (payload: Record<string, unknown>) => withFieldsFrom({}, payload, LISTS.filter((key) => Array.isArray(payload[key])));
+/**
+ * The lists of a pull merged here ahead of a refused push, for the copy that `next` brings. One that pull was the first
+ * to bring stays where the next copy lacks it: an older build pushes its lists whole, and may never have seen it. One
+ * that pull removed stays removed: a device that had yet to hear of it may have sent it again.
+ */
+function listsToRetryWith(lists: Record<string, unknown>, started: unknown, next: unknown): Record<string, unknown> {
+  const before = recordOrNull(started) ?? {};
+  const rowsOf = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
+  return Object.fromEntries(Object.keys(lists).map((key) => {
+    const owner = key === "portfolios" || key === PORTFOLIO_SYMBOL_WEIGHTS ? "portfolios" : "watchlists";
+    const [merged, synced, pulled] = [lists, before, recordOrNull(next) ?? {}].map((copy) => idsOf(rowsOf(copy[owner])));
+    return [key, [
+      ...rowsOf(lists[key]).filter(({ id }) => synced!.has(id as string) || pulled!.has(id as string)),
+      ...rowsOf(before[key]).filter(({ id }) => !merged!.has(id as string)),
+    ]];
+  }));
+}
 const bringsEntry = (pulled: unknown, synced: unknown) => (
   Array.isArray(pulled) && Array.isArray(synced) && [...idsOf(pulled)].some((id) => !idsOf(synced).has(id))
 );
@@ -90,23 +110,33 @@ export const watchlistFormulasSyncContributor: SyncContributor = {
   collect: async ({ state }) => ({ [WATCHLIST_FORMULAS]: collectWatchlistFormulas(state.config.watchlists) }),
 };
 
-/** A pulled config with the row orders and formula rows an older build left out of it, where the snapshot still carries them. */
-function withCarriedRows(payload: unknown, snapshot: SyncSnapshot | undefined): unknown {
+/** The portfolios' weights of PATH and the like again, on their own, for the same reason: a build before them strips them from what it pushes. */
+export const portfolioSymbolWeightsSyncContributor: SyncContributor = {
+  id: "core.portfolio-symbol-weights",
+  schemaVersion: 1,
+  collect: async ({ state: { config } }) => ({ [PORTFOLIO_SYMBOL_WEIGHTS]: collectPortfolioSymbolWeights(publicConfig(config, localOnlyScope(config)).portfolios) }),
+};
+
+/** A pulled config with what an older build left out of it for its lists and portfolios, where the snapshot still carries it. */
+function withCarriedParts(payload: unknown, snapshot: SyncSnapshot | undefined): unknown {
   const carried = (id: string, field: string) => withFieldsFrom({}, recordOrNull(snapshot?.contributors[id]?.payload) ?? {}, [field]);
-  return isRecord(payload)
-    ? { ...carried(watchlistOrdersSyncContributor.id, WATCHLIST_ORDERS), ...carried(watchlistFormulasSyncContributor.id, WATCHLIST_FORMULAS), ...payload }
-    : payload;
+  return isRecord(payload) ? {
+    ...carried(watchlistOrdersSyncContributor.id, WATCHLIST_ORDERS),
+    ...carried(watchlistFormulasSyncContributor.id, WATCHLIST_FORMULAS),
+    ...carried(portfolioSymbolWeightsSyncContributor.id, PORTFOLIO_SYMBOL_WEIGHTS),
+    ...payload,
+  } : payload;
 }
 
 export const coreConfigSyncContributor: SyncContributor = {
   id: CORE_CONFIG_CONTRIBUTOR_ID,
   schemaVersion: 1,
-  // Only layouts wait for a successful config save. Other fields may
-  // have reached a sibling's baseline without ever reaching this page.
-  browserBaseline: (local, shared) => withWorkspaceFrom(isRecord(local) ? local : {}, shared),
-  // Each pull's plugin settings are merged for good (see the end of apply). The
-  // other fields still compare with the last completed sync, as they always have.
-  retryBaseline: (started, latest) => isRecord(started) && isRecord(latest) ? withPluginConfigFrom(started, latest) : started,
+  // Only layouts wait for a successful config save. Other fields may have reached a sibling's baseline without ever
+  // reaching this page, so it takes those it shows.
+  browserBaseline: (local, shared, config) => {
+    const own = withWorkspaceFrom(isRecord(local) ? local : {}, shared);
+    return config && isRecord(local) && isRecord(shared) ? withValuesShown(own, shared, collectedPayload(config), WORKSPACE_FIELDS) : own;
+  },
   edits: configPayloadEdits,
   flush: (payload, { state, baselinePayload }) => isRecord(payload)
     ? withRuleLedger(withPluginConfigFrom(payload, collectedPayload(state.config)), baselinePayload, payload)
@@ -147,9 +177,11 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (edit) memo.set(edit);
   },
   apply: async (payload, {
-    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo, manualLotPlan,
+    attempt, snapshot, baselinePayload, retryBaseline, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo, manualLotPlan,
   }) => {
-    payload = withCarriedRows(payload, snapshot);
+    payload = withCarriedParts(payload, snapshot);
+    const started = baselinePayload;
+    baselinePayload = retryBaseline ?? baselinePayload;
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
     const detachedPortfolios = manualLotPlan?.detachedPortfolios;
@@ -293,9 +325,11 @@ export const coreConfigSyncContributor: SyncContributor = {
         const lists = listsOf(payload);
         const merged = withPulledPluginConfig(syncedPayload, payload);
         if (merged !== syncedPayload || !valuesEqual(lists, withFieldsFrom({}, syncedPayload, Object.keys(lists)))) commitApplied?.({ ...merged, ...lists });
+        // So is one that follows a refused push. Only layouts keep their own account of what went out.
+        if (attempt) attempt.retryBaseline = (next) => withWorkspaceFrom({ ...merged, ...listsToRetryWith(lists, started, next) }, baselinePayload);
       }
-      const sent = { [WATCHLIST_ORDERS]: [], [WATCHLIST_FORMULAS]: [], ...listsOf(payload) };
-      if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(sent, listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();
+      const sent = (copy: Record<string, unknown>) => ({ ...Object.fromEntries(LIST_PARTS.map((key) => [key, []])), ...listsOf(copy) });
+      if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(sent(payload), sent(collectedPayload(nextConfig)))) invalidateLastPush?.();
     }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },

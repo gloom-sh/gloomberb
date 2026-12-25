@@ -164,6 +164,7 @@ class Tab {
     const hooks: {
       online: boolean;
       pause?: () => Promise<void>;
+      beforePush?: () => Promise<void>;
       acknowledge?: () => Promise<void>;
     } = { online: true };
     const transport = cloud.transport(hooks);
@@ -585,8 +586,9 @@ describe("two tabs of one browser", () => {
   }
 
   const position = (page: Tab, shares: number) => page.dispatch({
-    type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "Apple", { portfolios: ["Manual"], positions: [lot("Manual", shares)] }),
+    type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "Apple", { portfolios: ["Manual"], positions: shares ? [lot("Manual", shares)] : [] }),
   });
+  const sharesOf = (page: Tab) => page.state.tickers.get("AAPL")?.metadata.positions.map(row => row.shares);
 
   test.each(["unchanged", "edited"])("a late acknowledgement preserves the accepted baseline (%s locally)", async change => {
     const { first, second } = await signedIn("a");
@@ -607,6 +609,8 @@ describe("two tabs of one browser", () => {
       a.hooks.acknowledge = undefined;
       if (edit) second.dispatch({ type: "NEW_LAYOUT", name: "Sibling" });
       await b.poll();
+      const shared = b.baselineStore.load()?.["core.collections"] as { tickers: Array<{ positions: unknown[] }> };
+      expect(shared.tickers.flatMap(row => row.positions)).toMatchObject([{ shares: 1 }]);
       position(peer, 2);
       await c.poll();
       if (edit) position(first, 3);
@@ -631,7 +635,9 @@ describe("two tabs of one browser", () => {
     for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(edit ? 3 : 2);
   });
 
-  async function delayedFirstPush(when: "pull" | "retry") {
+  /** `edited` is what the second page makes of its holding of one share, where the pages have one. */
+  async function delayedFirstPush(when: "pull" | "retry", edited?: number) {
+    const holdings = edited !== undefined;
     const { browser, first, second } = await signedIn("a");
     const cloud = createSharedCloud();
     const peer = await new Browser().open();
@@ -639,9 +645,10 @@ describe("two tabs of one browser", () => {
     first.edit(portfolio("Empty"));
     first.edit(portfolio("Manual"));
     await first.save();
-    const a = first.connect(cloud);
-    const b = second.connect(cloud);
-    const c = peer.connect(cloud);
+    if (holdings) for (const page of [first, second]) position(page, 1);
+    const a = first.connect(cloud, holdings);
+    const b = second.connect(cloud, holdings);
+    const c = peer.connect(cloud, holdings);
     const stored = Promise.withResolvers<void>();
     const acknowledge = Promise.withResolvers<void>();
     a.hooks.acknowledge = () => { stored.resolve(); return acknowledge.promise; };
@@ -652,6 +659,7 @@ describe("two tabs of one browser", () => {
         watchlists: config.watchlists.filter(list => list.id !== "W"),
         portfolios: config.portfolios.filter(portfolio => portfolio.id !== "Empty"),
       }));
+      if (holdings) position(second, edited);
     };
     b.hooks.pause = async () => {
       b.hooks.pause = undefined;
@@ -677,6 +685,49 @@ describe("two tabs of one browser", () => {
       expect(ids(config.watchlists)).not.toContain("W");
       expect(ids(config.portfolios)).not.toContain("Empty");
     }
+  });
+
+  test.each([["pull", 2], ["pull", 0], ["retry", 2]] as const)("a holding edited during a first %s survives a sibling acknowledgement (%d shares left)", async (when, left) => {
+    const { second, peer, b } = await delayedFirstPush(when, left);
+    expect(b.controller.getManualLotConflict()).toBeNull();
+    for (const page of [peer, second]) expect(sharesOf(page) ?? []).toEqual(left ? [left] : []);
+  });
+
+  test("a revision conflict cannot turn a just-pulled holding into a local edit", async () => {
+    const { first, second, peer, a, b, c } = await delayedFirstPush("pull", 2);
+    first.edit(watchlist("New"));
+    a.hooks.pause = async () => {
+      a.hooks.pause = undefined;
+      position(second, 3);
+      await b.poll();
+    };
+    await a.poll();
+    await c.poll();
+    for (const page of [first, peer]) expect(sharesOf(page)).toEqual([3]);
+  });
+
+  test("a holding both devices edited around a refused first push is asked about", async () => {
+    const { first, a, cloud } = await delayedFirstPush("pull", 2);
+    await a.poll();
+    const { first: fresh } = await signedIn("a");
+    const page = fresh.connect(cloud, true);
+    page.hooks.pause = async () => {
+      page.hooks.pause = undefined;
+      fresh.edit(watchlist("New"));
+    };
+    page.hooks.beforePush = async () => {
+      page.hooks.beforePush = undefined;
+      position(fresh, 4);
+      position(first, 5);
+      await a.poll();
+    };
+    await page.poll();
+    expect(page.controller.getManualLotConflict()?.scopes).toMatchObject([{
+      kind: "concurrent-edit", localLots: [{ shares: 4 }], cloudLots: [{ shares: 5 }],
+    }]);
+    expect([sharesOf(fresh), sharesOf(first)]).toEqual([[4], [5]]);
+    expect((await page.resolve("use-cloud")).ok).toBe(true);
+    expect(sharesOf(fresh)).toEqual([5]);
   });
 
   async function overlappingFirstPolls(write: "saved" | "refused", holdings = false) {
@@ -795,6 +846,50 @@ describe("two tabs of one browser", () => {
       expect(second.config.watchlists[0]?.name).toBe(edit ? "C" : "B");
       expect(cloud.config()!.watchlists[0]?.name).toBe(edit ? "C" : "B");
     }
+  });
+
+  test("a page that shows what only its sibling pulled does not send it back over a peer's later change", async () => {
+    const { second, peer, cloud, a, b, c } = await connected();
+    const change = (name: string, target: number) => peer.edit(config => ({
+      ...renameList(name)(config), theme: name === "First" ? "nord" : "green",
+      portfolios: config.portfolios.map(row => ({ ...row, name, targetWeights: { AAPL: target } })),
+    }));
+    change("First", 10);
+    peer.edit(watchlist("Gone"));
+    await c.poll();
+    await a.poll();
+    expect(ids(second.config.watchlists)).toContain("Gone");
+    change("Later", 20);
+    peer.edit(config => ({ watchlists: config.watchlists.filter(({ id }) => id !== "Gone") }));
+    await c.poll();
+    for (const page of [b, a, c]) await page.poll();
+    for (const { theme, watchlists, portfolios } of [cloud.config()!, second.config, peer.config]) {
+      expect(ids(watchlists)).not.toContain("Gone");
+      expect([theme, watchlists[0], portfolios[0]]).toMatchObject(["green", { name: "Later" }, { name: "Later", targetWeights: { AAPL: 20 } }]);
+    }
+  });
+
+  test("a list renamed back after a sibling's late acknowledgement of that name stays renamed", async () => {
+    const { first, second, peer, a, b, c } = await connected();
+    first.edit(renameList("One"));
+    await first.save();
+    const stored = Promise.withResolvers<void>();
+    const acknowledge = Promise.withResolvers<void>();
+    a.hooks.acknowledge = () => { stored.resolve(); return acknowledge.promise; };
+    const push = a.poll();
+    await stored.promise;
+    a.hooks.acknowledge = undefined;
+    await b.poll();
+    await c.poll();
+    peer.edit(renameList("Two"));
+    await c.poll();
+    await b.poll();
+    expect(second.config.watchlists[0]?.name).toBe("Two");
+    acknowledge.resolve();
+    await push;
+    second.edit(renameList("One"));
+    for (const page of [b, a, c]) await page.poll();
+    for (const page of [first, second, peer]) expect(page.config.watchlists[0]?.name).toBe("One");
   });
 
   test("a tab can delete a layout synced by its neighbour before its own poll", async () => {
@@ -1018,6 +1113,15 @@ describe("two tabs of one browser", () => {
             browser.refuses = () => false;
             await polls[1 - page]!();
             expect(cloud.config()!.watchlists[0]?.name).toBe(list);
+            // Only one page pulls the next name. The other has it from the config they share.
+            peer.edit(renameList("Passing " + i));
+            await c.poll();
+            await polls[page]!();
+            peer.edit(renameList(list += " again"));
+            await c.poll();
+            await polls[1 - page]!();
+            expect(cloud.config()!.watchlists[0]?.name).toBe(list);
+            await polls[page]!();
           }
           const other = pick(3);
           steps.push("poll" + other);

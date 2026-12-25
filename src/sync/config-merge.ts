@@ -25,7 +25,7 @@ import {
   mergeLayouts,
   type LayoutMergeContext,
 } from "./layout-merge";
-import { mergePluginConfig, PLUGIN_CONFIG_MERGED_BY_KEY } from "./plugin-config-merge";
+import { mergePluginConfig, PLUGIN_CONFIG_MERGED_BY_KEY, withListedLevels } from "./plugin-config-merge";
 import type { UnreadRows } from "./unread-rows";
 import {
   collectWatchlistFormulas,
@@ -38,9 +38,10 @@ import {
   WATCHLIST_FORMULAS,
   WATCHLIST_ORDERS,
   WATCHLISTS_CARRY_GROUPS,
+  withListParts,
   withLocalOtherCash,
   withLocalWatchlistFields,
-  withWatchlistRows,
+  withSymbolWeights,
 } from "./sanitize";
 
 export function collectCoreConfigPayload(config: AppConfig) {
@@ -55,6 +56,7 @@ export function collectCoreConfigPayload(config: AppConfig) {
     [WATCHLISTS_CARRY_GROUPS]: true,
     [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     [WATCHLIST_FORMULAS]: collectWatchlistFormulas(config.watchlists),
+    ...withSymbolWeights({}, config.portfolios),
     ...collectLayoutPayload(config),
     brokerInstances: config.brokerInstances.map(sanitizeBrokerInstance),
     // This build merges profiles one by one before it pushes, so a profile
@@ -62,7 +64,7 @@ export function collectCoreConfigPayload(config: AppConfig) {
     brokerInstancesMergedById: true,
     disabledPlugins: addLegacyBuiltinDisabledPluginAliases(encodeBuiltinDisabledPluginIds(config.disabledPlugins)),
     disabledSources: config.disabledSources,
-    pluginConfig: addLegacyBuiltinPluginOwnerAliases(config.pluginConfig),
+    pluginConfig: addLegacyBuiltinPluginOwnerAliases(withListedLevels(config.pluginConfig)),
     [PLUGIN_CONFIG_MERGED_BY_KEY]: true,
     theme: config.theme,
     chartPreferences: config.chartPreferences,
@@ -136,8 +138,8 @@ export function mergeConfigPayload(
   }
   const next: AppConfig = { ...config };
   // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
-  const lastSynced = isRecord(lastSyncedPayload) ? withWatchlistRows(lastSyncedPayload) : null;
-  const wirePayload = (source: AppConfig) => withWatchlistRows(collectCoreConfigPayload(source) as Record<string, unknown>);
+  const lastSynced = isRecord(lastSyncedPayload) ? withListParts(lastSyncedPayload) : null;
+  const wirePayload = (source: AppConfig) => withListParts(collectCoreConfigPayload(source) as Record<string, unknown>);
   const localPayload = wirePayload(config);
   const matchesLastSynced = (key: string) => {
     if (!lastSynced || !(key in lastSynced)) return true;
@@ -181,19 +183,21 @@ export function mergeConfigPayload(
     const entries = merged.map((entry) => { const at = own.indexOf(entry as Watchlist); return at < 0 ? entry : config[key][at]!; });
     return entries.length === own.length && entries.every((entry, at) => entry === config[key][at]) ? config[key] : entries;
   };
-  if (Array.isArray(payload.portfolios)) {
-    // An older build pushes its portfolios without their cash in other currencies: they keep what they hold here.
+  // An older build pushes its lists and portfolios without what it does not know of them: they keep what they have here.
+  // To a portfolio deleted here since the last sync goes what it had then, or it would seem edited there.
+  const ownIds = idsOf(config.portfolios);
+  const deleted = (Array.isArray(lastSynced?.portfolios) ? lastSynced.portfolios as Portfolio[] : []).filter(({ id }) => !ownIds.has(id));
+  const { watchlists, portfolios: pulledPortfolios } = withListParts(payload, { watchlists: config.watchlists, portfolios: [...config.portfolios, ...deleted] });
+  if (Array.isArray(pulledPortfolios)) {
     // One entry per id: its copy may also list a team's portfolio once per sync it went through.
     const portfolios = mergeEntries("portfolios", mergeDuplicateCollections(
-      withLocalOtherCash(payload.portfolios, config.portfolios, payload[PORTFOLIOS_CARRY_OTHER_CASH] === true),
+      withLocalOtherCash(pulledPortfolios, config.portfolios, payload[PORTFOLIOS_CARRY_OTHER_CASH] === true),
     )) as Portfolio[];
     if (portfolios !== config.portfolios) {
       next.portfolios = mergeDuplicateCollections(mergeLocalBrokerPortfolioIdentity(config.portfolios, portfolios, next.brokerInstances));
     }
   }
-  const { watchlists } = withWatchlistRows(payload, config.watchlists);
   if (Array.isArray(watchlists)) {
-    // An older build pushes its lists without their groups, order or formula rows: they keep what they have here.
     next.watchlists = mergeEntries("watchlists", withLocalWatchlistFields(
       mergeDuplicateCollections(watchlists), config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true,
     )) as Watchlist[];

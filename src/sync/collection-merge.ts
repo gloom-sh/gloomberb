@@ -144,6 +144,29 @@ export function mergeCollections(
 }
 
 /**
+ * The last synced copy of a page's lists or portfolios (`own`) in the parts it shows as `sibling`, a later synced copy of
+ * another page on the same workspace, has them. The parts it shows otherwise stay, for its own edits to differ from.
+ */
+export function withPartsShown(own: readonly Entry[], sibling: readonly Entry[], shown: readonly Entry[]): readonly Entry[] {
+  const [before, agreed, view] = [own, sibling, shown].map((list) => new Map(list.map((entry) => [entry.id, entry])));
+  if (before!.size !== own.length || agreed!.size !== sibling.length || view!.size !== shown.length) return own;
+  const taken = (id: string): Entry[] => {
+    const [old, theirs, here] = [before!.get(id), agreed!.get(id), view!.get(id)];
+    // One a page does not show may be its own deletion, and one it does not find there its own addition.
+    if (!here || !theirs) return old ? [old] : [];
+    if (same(intent(here), intent(theirs))) return [theirs];
+    const [was, now, seen] = [partsOf(old), partsOf(theirs), partsOf(here)];
+    return [entryOf(new Map([...new Set([...was.keys(), ...now.keys()])].flatMap((key) => {
+      const value = same(seen.get(key), now.get(key)) ? now.get(key) : was.get(key);
+      return value === undefined ? [] : [[key, value] as const];
+    })))];
+  };
+  const inBoth = (list: readonly Entry[], other: ReadonlyMap<string, Entry>) => list.flatMap(({ id }) => (other.has(id) ? [id] : []));
+  const order = same(inBoth(shown, agreed!), inBoth(sibling, view!)) ? [...sibling, ...own] : [...own, ...sibling];
+  return [...new Set(order.map(({ id }) => id))].flatMap(taken);
+}
+
+/**
  * The watchlists a ticker is in: added on either side it is in, taken off on either side it is out. Without a copy
  * both last agreed on (`before`), every list of both. The same array when nothing changes here.
  */
