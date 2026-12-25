@@ -350,7 +350,8 @@ async function smokeTestBinary(outfile: string, target: BuildTarget, preparedIma
   if (os !== "windows") chmodSync(smokeBinary, 0o755);
   // Every check starts in this folder, which has a .env and a bunfig.toml. Bun
   // builds a binary that reads both unless told not to.
-  writeProjectBunSettings(smokeDir, { GLOOMBERB_HOME: join(smokeDir, "home-from-dotenv") });
+  const dotenvHome = "home-from-dotenv";
+  writeProjectBunSettings(smokeDir, { GLOOMBERB_HOME: join(smokeDir, dotenvHome) });
 
   // Bun writes the render library to its temp folder before loading it. With
   // a folder that cannot take the file, or one mounted noexec, the binary
@@ -392,8 +393,10 @@ async function smokeTestBinary(outfile: string, target: BuildTarget, preparedIma
       { cwd: smokeDir, stdout: check.accepts ? stdout : "ignore", env: testAppEnv(checkEnv) },
       true,
     );
-    const passed = code === 0 && (!check.accepts || check.accepts(await stdout.text()));
-    return passed ? undefined : check.failureMessage;
+    if (code !== 0) return check.failureMessage;
+    if (!check.accepts) return undefined;
+    const printed = await stdout.text();
+    return check.accepts(printed) ? undefined : `${check.failureMessage}\nIt printed: ${printed.trim()}`;
   };
 
   const userHome = inContainer ? "/tmp/gloomberb-smoke-user" : join(smokeDir, "user");
@@ -402,9 +405,12 @@ async function smokeTestBinary(outfile: string, target: BuildTarget, preparedIma
       name: "caller-folder",
       check: {
         args: ["version", "--json"],
-        // It reports the data folder: the .env's, if that was read, or else the user's.
+        // It reports the data folder: the .env's, if that was read, or else the platform's default.
         env: { GLOOMBERB_HOME: undefined, HOME: userHome, USERPROFILE: userHome },
-        accepts: (stdout) => JSON.parse(stdout).data[0].dataDir === join(userHome, ".gloomberb"),
+        accepts: (stdout) => {
+          const { dataDir } = JSON.parse(stdout).data[0];
+          return typeof dataDir === "string" && !dataDir.includes(dotenvHome);
+        },
         failureMessage: `Packaged binary reads the .env or bunfig.toml of the folder it starts in: ${outfile}`,
       },
     },
