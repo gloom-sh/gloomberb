@@ -6,7 +6,9 @@ import {
   listingSuffixExchange,
   listingSuffixVenue,
   resolvedListingKey,
+  tickerHasListingSuffix,
 } from "./listing-symbols";
+import { publicListingTarget } from "./listing-target";
 
 describe("Listing symbol aliases", () => {
   test("Hanoi uses the local symbol and the Vietnamese suffix identifies Ho Chi Minh City", () => {
@@ -82,11 +84,41 @@ describe("Listing symbol aliases", () => {
     expect(listingSuffixVenue("GARAN.IS", "IST")).toEqual({ symbol: "GARAN", exchange: "BIST" });
     expect(listingSuffixVenue("NPN.JO", "JNB")).toEqual({ symbol: "NPN", exchange: "JSE" });
     expect(listingSuffixVenue("GARAN.IS", "NYSE")).toBeNull();
-    // McCormick's voting class on NYSE, not a TSX Venture listing; alone, a one-letter suffix waits for a venue.
-    expect(listingSuffixVenue("MKC.V", "NYSE")).toBeNull();
-    expect(listingSuffixVenue("MKC.V")).toBeNull();
+    // A class on NYSE, not a TSX Venture listing; alone, a one-letter suffix waits for a venue.
+    expect(listingSuffixVenue("ABC.V", "NYSE")).toBeNull();
+    expect(listingSuffixVenue("ABC.V")).toBeNull();
     expect(listingSuffixVenue("7203.T")).toBeNull();
     expect(listingSuffixVenue("BRK.B")).toBeNull();
+  });
+
+  test("a US preferred share and McCormick's voting class are their own lines, never a listing on the venue their last letters name", () => {
+    for (const symbol of ["MKC.V", "BAC.PR.L", "MET.PR.F", "PSA.PR.H", "TY.PR", "TY.PR.", "BRK.B", "BAC-PL"]) {
+      expect(tickerHasListingSuffix(symbol), symbol).toBe(false);
+      expect(listingSuffixExchange(symbol), symbol).toBeUndefined();
+      expect(listingSuffixConflictsWithExchange(symbol, "NYSE"), symbol).toBe(false);
+      expect(getListingSymbol(symbol, "NYSE"), symbol).toBe(symbol);
+      expect(resolvedListingKey(symbol), symbol).toBe(symbol);
+      // What a search row, a typed key and a quote's answer each ask for.
+      expect(publicListingTarget(symbol, "NYSE"), symbol).toEqual({ symbol, exchange: "NYSE" });
+      expect(publicListingTarget(`${symbol}:NYSE`), symbol).toEqual({ symbol, exchange: "NYSE" });
+      expect(publicListingTarget(symbol).exchange, symbol).toBeUndefined();
+    }
+    // Sent with the venue itself, the same letters are that venue's listing.
+    expect(listingSuffixVenue("MKC.V", "TSXV")).toEqual({ symbol: "MKC", exchange: "TSXV" });
+    expect(listingSuffixVenue("TY.PR", "PSE")).toEqual({ symbol: "TY", exchange: "PSE" });
+    expect(resolvedListingKey("TY.PR:PSE")).toBe("TY:PSE");
+    expect(publicListingTarget("TY:PSE")).toEqual({ symbol: "TY", exchange: "PSE" });
+    expect(publicListingTarget("MKC:TSXV")).toEqual({ symbol: "MKC", exchange: "TSXV" });
+    // Every other symbol with the suffix still is, and still refuses a venue it does not name.
+    for (const [symbol, exchange] of [["CEZ.PR", "PSE"], ["VOD.L", "LSE"], ["PNG.V", "TSXV"], ["7203.T", "JPX"]] as const) {
+      expect(publicListingTarget(symbol), symbol).toEqual({ symbol, exchange });
+      expect(() => publicListingTarget(`${symbol}:NYSE`), symbol).toThrow("Listing suffix conflicts with exchange NYSE");
+    }
+    // Toronto writes its preferred shares the same way.
+    for (const symbol of ["CPX.PR.A", "BCE.PR.F"]) {
+      expect(publicListingTarget(symbol, "TSX")).toEqual({ symbol, exchange: "TSX" });
+      expect(getListingSymbol(symbol, "TSX")).toBe(`${symbol}.TO`);
+    }
   });
 
   test("resolves London IOB depositary suffixes (.IL / IOB) to LSE while preserving .L for ordinary LSE stocks", () => {
