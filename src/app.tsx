@@ -618,6 +618,7 @@ function AppInner({
           {onboardingActive && onOnboardingComplete ? (
             <OnboardingWizard
               pluginRegistry={pluginRegistry}
+              pluginsReady={pluginsReady}
               importBrokerPositions={importBrokerPositions}
               onComplete={onOnboardingComplete}
               onCoachRowsChange={setOnboardingCoachRows}

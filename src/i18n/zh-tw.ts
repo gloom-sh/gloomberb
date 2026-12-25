@@ -1710,9 +1710,6 @@ export const zhTW: Record<string, string> = {
   "Pick up to 3; each adds a ready-made tab.": "最多選 3 項，每項新增一個現成的分頁。",
   "Everything else is one search away.": "其他內容一搜即得。",
   "DESKS": "交易台",
-  "TICKERS": "標的",
-  "Which tickers do you follow?": "你關注哪些標的？",
-  "Pick up to 3 for your watchlist.": "最多選 3 個加入自選清單。",
   // "Where did you hear about Gloom?", once, after an account signs up
   "Where did you hear about Gloom?": "你是從哪裡知道 Gloom 的？",
   "AI assistant": "AI 助理",
