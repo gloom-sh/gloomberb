@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { DataProvider, SecFilingItem } from "../../../../types/data-provider";
+import type { HeadlessPaneRow } from "../../../../types/headless";
+import { MISSING_VALUE } from "../../../../utils/format";
 import { insiderWeeklyActivity } from "./activity-chart";
+import { withInsiderBaseValues } from "./base-values";
 import { loadParsedInsiderFilings } from "./client";
 import { parseForm4Xml } from "./insider-data";
 import { insiderEmptyNotice } from "./issuer";
+import { readFiledPrice } from "./price-currency";
 import { buildInsiderSummaryFigures, parseInsiderFiling } from "./model";
 import { buildInsiderColumns, buildInsiderTableRows } from "./table-model";
 
@@ -46,7 +50,6 @@ describe("Form 4 prices and values", () => {
       [5.63, "Sold in multiple transactions at prices denominated in Hong Kong dollars ranging from HK$43.68 to HK$44.44, inclusive.", undefined],
       [4.27, "Executed on the Hong Kong Stock Exchange at the price of HK$33.40 per Class A ordinary share, which was converted to U.S. dollars using an exchange rate of 7.83.", undefined],
       [70.14, "Translated from New Taiwan dollars, NT$2,286, at the rate of NT$32.592 to US$1.", undefined],
-      [142.39, "Sold in New Israeli Shekels (ILS). The exchange rate in effect on the transaction date was 3.327 ILS to $1.000.", undefined],
       [2330, "The price is NT$2,330 per share.", "TWD"],
       [33.4, "Price in Hong Kong dollars.", "HKD"],
       // Total proceeds in the price column: neither the euro price nor its dollars.
@@ -81,16 +84,53 @@ describe("Form 4 prices and values", () => {
       // A sentence that declares the currency settles it, whatever rate or other figure follows.
       [2330, "The price is in New Taiwan dollars. Exchange rate: NT$32.5 to US$1.", "TWD"],
       [20, "Represents Canadian dollars. Option exercise price C$18.00.", "CAD"],
+      // A rate alone, or another amount that would convert, does not make a named currency dollars.
+      [142.39, "Sold in New Israeli Shekels (ILS). The exchange rate in effect on the transaction date was 3.327 ILS to $1.000.", "ILS"],
+      [2350, "Shares were sold on the Tokyo Stock Exchange in Japanese yen. The exchange rate on the transaction date was 150 yen per US$1.", "JPY"],
+      [5, "The price is in Canadian dollars per share. The exchange rate was C$1.38 = US$1.", "CAD"],
+      [0.55, "Purchased in a private placement in Canadian dollars. Each unit is one share and one warrant exercisable at C$0.75.", "CAD"],
+      [10.5, "Sold in euros. The holder's average cost was EUR 9.80.", "EUR"],
+      [9.6, "Sold in pounds sterling on the London Stock Exchange. The next tranche vests at GBP 8.00.", "GBP"],
+      [4.6, "Sold in Hong Kong dollars. The placing price in the prior offering was HK$36.00.", "HKD"],
+      [13.8, "Sold on the TSX at C$13.80 per share. The exchange rate was C$1.38 = US$1.", "CAD"],
+      [2330, "The price reported in Column 4 is in New Taiwan dollars. The exchange rate was NT$32.5 to US$1.00.", "TWD"],
+      [2330, "The price is in New Taiwan dollars and the exchange rate is NT$32.5 to US$1.", "TWD"],
+      [2330, "The price is in New Taiwan dollars per share. Exchange rate: NT$32.5 to US$1.", "TWD"],
+      [9.63, "Bought in pounds sterling. The award value was converted to U.S. dollars.", "GBP"],
+      // The price itself does, in dollars or at the rate, and so does a note that says it was converted.
+      [10, "Sold on the TSX at a weighted average price of C$13.80 per share. The exchange rate was C$1.38 = US$1.", undefined],
+      [41.93, "Sold in Australian dollars, for US$41.93 per share.", undefined],
+      [9.1, "Sold in euros and converted to U.S. dollars at the day's rate.", undefined],
+      // Words of dollars that may be another price's settle nothing.
+      [7.07, "Price in New Zealand dollars. Prices on earlier Form 4 filings were reported in U.S. dollars.", null],
+      [45.1, "Sold on the TSX at CA$45.10.", "CAD"],
+      [45.1, "Sold at Can$45.10 per share.", "CAD"],
+      // Stock, cash and plain dollars are no other currency.
+      [12, "Denominated in the Company's common stock.", undefined],
+      [12, "Paid in Class A Common Stock.", undefined],
+      [12, "Denominated in cash.", undefined],
+      [12, "The price is denominated in dollars.", undefined],
     ];
     for (const [price, note, currency] of cases) expect([note, read({ shares: 100, price, note }).priceCurrency]).toEqual([note, currency]);
-    expect(read({ shares: 100, price: 56_340, note: cases[6]![1] }).totalValue).toBeNull();
+    expect(read({ shares: 100, price: 56_340, note: cases[5]![1] }).totalValue).toBeNull();
     expect(read({ shares: 1_247_000, price: 5.63, note: cases[0]![1] }).totalValue).toBe(1_247_000 * 5.63);
+  });
+
+  test("a price in dollars beside another currency rests on what the note says of it", () => {
+    const evidence = (note: string, price: number) => readFiledPrice(note, price).evidence;
+    expect(evidence("Sold in Australian dollars, for US$41.93 per share.", 41.93)).toBe("usd-amount");
+    expect(evidence("Sold in euros and converted to U.S. dollars at the day's rate.", 9.1)).toBe("said-converted");
+    expect(evidence("Sold on the TSX at C$13.80 per share. The exchange rate was C$1.38 = US$1.", 10)).toBe("price-converted");
+    expect(evidence("The price is in Canadian dollars per share. The exchange rate was C$1.38 = US$1.", 5)).toBe("currency");
+    expect(evidence("The price is in yen. It was converted from euros to U.S. dollars.", 9.1)).toBe("unsettled");
+    expect(evidence("Sold at $10.00 per share.", 10)).toBeNull();
   });
 
   test("ordinary shares are not valued at a depositary receipt's price", () => {
     const perReceipt = "The price reported is the price per American Depositary Share (\"ADS\"). Each ADS represents sixty ordinary shares.";
     expect(read({ shares: 74_280, price: 26.76, note: perReceipt })).toMatchObject({ shares: 74_280, pricePerShare: 26.76, totalValue: null });
-    // The receipt's own line, and a note that gives the ordinary share's price too, keep theirs.
+    // So does a count of the shares behind receipts; the receipt's own line, and a note that gives the ordinary share's price too, keep theirs.
+    expect(read({ title: "Ordinary Shares (represented by American Depositary Shares)", shares: 74_280, price: 26.76, note: perReceipt }).totalValue).toBeNull();
     expect(read({ title: "American Depositary Shares", shares: 1_238, price: 26.76, note: perReceipt }).totalValue).toBe(1_238 * 26.76);
     expect(read({ shares: 1_000, price: 0.4112, note: "US$0.4112 per Ordinary Share, or US$2.06 per ADS." }).totalValue).toBe(1_000 * 0.4112);
     // No note says so here, but the list's summary does.
@@ -118,6 +158,20 @@ describe("Form 4 prices and values", () => {
       const columns = buildInsiderColumns(width, buildInsiderTableRows(parsed, true)).map(({ id }) => id);
       expect(columns.includes("security") || !columns.includes("shares")).toBe(true);
     }
+  });
+});
+
+describe("Form 4 values in another base currency", () => {
+  test("only dollars stand under a USD heading", async () => {
+    const client = { getCloudHistory: async () => { throw new Error("no closes"); } } as never;
+    const row = { transactionDate: "2026-12-17", pricePerShare: 5.63, totalValue: 5_600_000 };
+    const cells = async (rows: HeadlessPaneRow[]) => {
+      const read = await withInsiderBaseValues(rows, "CAD", client);
+      return read.columns!.map(({ header, key, format }) => [header, ...read.rows.map((entry) => format!(entry[key], entry))]);
+    };
+    expect(await cells([row])).toEqual([["Price (USD)", "5.63"], ["Value (USD)", "5.6M"]]);
+    expect(await cells([row, { ...row, currency: "HKD" }, { ...row, currency: null, totalValue: null }]))
+      .toEqual([["Price", "$5.63", "HK$5.63", "5.63"], ["Value", "$5.6M", "HK$5.6M", MISSING_VALUE]]);
   });
 });
 

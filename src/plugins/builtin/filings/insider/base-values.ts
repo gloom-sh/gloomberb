@@ -63,9 +63,16 @@ export async function withInsiderBaseValues(
       fxDate: reading?.date ?? null,
     };
   });
+  // Under "Price (USD)" stand dollars alone: beside a price in another currency, or an unsettled one, each cell names its own.
+  const dollars = labelled.every((row) => row.currency === FORM4_CURRENCY || (row.pricePerShare == null && row.totalValue == null));
   const columns: HeadlessPaneColumn[] = [
-    { key: "pricePerShare", header: `Price (${FORM4_CURRENCY})`, align: "right", format: (value, row) => row.currency === FORM4_CURRENCY ? dash(value, (price) => formatNumber(price, 2)) : insiderPriceCell(value, row) },
-    { key: "totalValue", header: `Value (${FORM4_CURRENCY})`, align: "right", format: (value, row) => row.currency === FORM4_CURRENCY ? dash(value, formatCompact) : insiderValueCell(value, row) },
+    ...dollars ? [
+      { key: "pricePerShare", header: `Price (${FORM4_CURRENCY})`, align: "right" as const, format: (value: unknown) => dash(value, (price) => formatNumber(price, 2)) },
+      { key: "totalValue", header: `Value (${FORM4_CURRENCY})`, align: "right" as const, format: (value: unknown) => dash(value, formatCompact) },
+    ] : [
+      { key: "pricePerShare", header: "Price", align: "right" as const, format: insiderPriceCell },
+      { key: "totalValue", header: "Value", align: "right" as const, format: insiderValueCell },
+    ],
     ...closes ? [
       { key: "valueBase", header: `Value (${base})`, align: "right" as const, format: (value: unknown) => dash(value, formatCompact) },
       { key: "fxRate", header: pair, align: "right" as const, stackPriority: 1, format: (value: unknown) => dash(value, (rate) => formatNumber(rate, 4)) },

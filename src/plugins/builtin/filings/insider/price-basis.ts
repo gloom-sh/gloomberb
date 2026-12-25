@@ -11,6 +11,8 @@ const RECEIPT_PRICE_NOTE = "The price is for a depositary receipt and the shares
 const UNKNOWN_CURRENCY_NOTE = "The filing does not settle which currency the price is in, so no value is given.";
 
 const RECEIPT_TITLE = /\bdeposit[ao]ry\b|\bAD[RS]s?\b/i;
+/** "Ordinary Shares (represented by American Depositary Shares)": the shares are what is counted. */
+const SHARES_BEHIND = /^(?:(?!\bdeposit[ao]ry\b|\bAD[RS]s?\b).)*\b(?:shares?|stock)\b\W*(?:(?:which|that)\s+)?(?:(?:are|is)\s+)?(?:represented\s+by|evidenced\s+by|underlying|(?:held\s+)?in\s+the\s+form\s+of|held\s+(?:as|through))\b/i;
 /** "Price per American Depositary Share", not "ten ordinary shares per 1 ADS". */
 const PER_RECEIPT = /\bper\s+(?:AD[RS]s?\b|(?:American|Global)\s+Deposit[ao]ry\b)/i;
 /** "Multiplied by 25, the rate of common shares to one ADR": a share's price put in receipt terms. */
@@ -25,7 +27,7 @@ export function isOrdinaryShareTitle(title: string): boolean {
 
 /** Whether a title names depositary receipts (ADS, ADR). */
 export function isReceiptTitle(title: string): boolean {
-  return RECEIPT_TITLE.test(title);
+  return RECEIPT_TITLE.test(title) && !SHARES_BEHIND.test(title);
 }
 
 /** Whether a note prices a receipt at the reported price, beside a count of ordinary shares. */
