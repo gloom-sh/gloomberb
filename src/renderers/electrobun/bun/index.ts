@@ -15,8 +15,10 @@ import { scheduleDesktopRelaunch } from "./desktop/relaunch";
 import { settleInstallerFolder } from "./desktop/installer-folder";
 import { startWindowsDeepLinks } from "./desktop/windows-deep-links";
 import { ensureInstallRecords } from "./desktop/install-records";
+import { updateInstaller } from "./desktop/update-install";
 import { runWebviewScriptsOffThread } from "./window/webview-script-thread";
 import { errorMessage } from "../../../utils/errors";
+import { logFailure } from "../../../utils/log-failure";
 
 console.log = (...args) => console.error(...args);
 console.info = (...args) => console.error(...args);
@@ -63,6 +65,14 @@ if (appRename?.kind === "renamed") {
   console.error(`[desktop] kept the app's old name: ${appRename.reason}`);
 }
 
+// An update that Windows shut down on, or that a quit could not install, goes in
+// now: the app has no window yet, and opens again as the new version.
+if (updateInstaller.mayInstallAtLaunch()
+  && await updateInstaller.installAtLaunch(await nodeConfigStoreHost.readSavedUpdateChannel()).catch(logFailure("desktop-update", "Could not install the waiting update", false))) {
+  Utils.quit();
+  await new Promise<never>(() => {});
+}
+
 // A Mac app that has not updated yet has no folder for Electrobun's install
 // records, which its launcher otherwise fails to write at every start. The
 // records name the bundle the app runs from, so they are written once it has
@@ -71,6 +81,7 @@ if (appRename?.kind === "renamed") {
 void ensureInstallRecords({
   platform: process.platform,
   execPath: process.execPath,
+  version: () => Updater.localInfo.version(),
   channel: () => Updater.localInfo.channel(),
   channelRoot: () => Updater.appDataFolder(),
 });

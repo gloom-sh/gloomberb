@@ -17,8 +17,9 @@ import { desktopBootFramePath, removeDesktopBootFrame } from "../window/boot-fra
 import { MAIN_WINDOW_RPC_KEY, paneIdFromDetachedRpcKey } from "../window/focus";
 import type { DesktopBackend, DesktopRpc } from "./backend";
 import { createElectrobunDesktopUpdater } from "./update";
+import { updateInstaller } from "./update-install";
 
-const desktopUpdater = createElectrobunDesktopUpdater(Electrobun.Updater);
+const desktopUpdater = createElectrobunDesktopUpdater(Electrobun.Updater, { installer: updateInstaller });
 
 function sendUpdateProgress(rpc: DesktopRpc, progress: UpdateProgress): void {
   try {
@@ -59,7 +60,7 @@ export async function handleDesktopBackendRequest(
     case "update.apply":
       // Only the main window offers Restart; a popped-out window never relaunches the app.
       if (paneIdFromDetachedRpcKey(backend.rpcs.getRpcWindowKey(rpc))) return null;
-      void desktopUpdater.apply((progress) => sendUpdateProgress(rpc, progress));
+      void desktopUpdater.apply((progress) => sendUpdateProgress(rpc, progress), { channel: backend.updateChannel(), quit: () => backend.quit() });
       return null;
     case "ticker.loadAll": {
       const { tickerRepository } = backend.requireServices();

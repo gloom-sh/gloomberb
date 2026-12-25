@@ -36,16 +36,66 @@ const UPDATE_FAILURE_CODES = [
   "file_in_use",
   /** The update downloaded earlier is no longer where the install expects it. */
   "staged_missing",
-  /** A restart into the update came back on the old version. */
-  "not_applied",
-  /** The app quit with a downloaded update waiting and was opened again on the old version. */
+  /** The app went away with a downloaded update waiting, without a quit that could install it, and was opened again on the old version. */
   "not_restarted",
   /** The install finished but the app did not come back by itself. */
   "relaunch_missed",
   "unknown",
 ] as const;
 
-export type UpdateFailureCode = typeof UPDATE_FAILURE_CODES[number];
+/** What started an install: the user's Restart, closing the app, or opening it with an update still waiting. */
+export type InstallTrigger = "restart" | "quit" | "launch";
+
+/** Why an install left the old version in place: the step it stopped at, or what was in its way. */
+const INSTALL_STEPS = [
+  /** The program that replaces the Windows app never ran. */
+  "helper_not_started",
+  /** It began and left no result: the system went down, or something ended it. */
+  "interrupted",
+  /** The app was open again, a second copy was, or a terminal session runs from its folder. */
+  "app_in_use",
+  /** The app that asked for the install did not exit. */
+  "app_still_running",
+  "permission_denied",
+  "read_only",
+  "disk_full",
+  "cross_device",
+  /** Something else holds a file or folder that has to move. */
+  "file_in_use",
+  /** The unpacked update is gone. */
+  "staged_missing",
+  /** The disk cannot exchange two folders in one step, which an install at quit needs. */
+  "no_exchange",
+  /** The new version went in, and the old one runs from another place. */
+  "other_copy",
+  "unknown",
+] as const;
+
+export type InstallStep = typeof INSTALL_STEPS[number];
+
+export function isInstallStep(value: unknown): value is InstallStep {
+  return (INSTALL_STEPS as readonly unknown[]).includes(value);
+}
+
+type NotAppliedPrefix = "not_applied" | "quit_not_applied" | "launch_not_applied";
+
+export type UpdateFailureCode =
+  | typeof UPDATE_FAILURE_CODES[number]
+  /** The app came back on the old version after an install, which the trigger and the step name. */
+  | NotAppliedPrefix
+  | `${NotAppliedPrefix}_${InstallStep}`;
+
+const NOT_APPLIED: Record<InstallTrigger, NotAppliedPrefix> = {
+  restart: "not_applied",
+  quit: "quit_not_applied",
+  launch: "launch_not_applied",
+};
+
+/** The code for an install that did not take: which one it was, and the step it stopped at when that is known. */
+export function notAppliedCode(trigger: InstallTrigger, step?: InstallStep): UpdateFailureCode {
+  const prefix = NOT_APPLIED[trigger];
+  return step ? `${prefix}_${step}` : prefix;
+}
 
 export interface UpdateFailure {
   phase: UpdateFailurePhase;

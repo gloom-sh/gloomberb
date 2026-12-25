@@ -2,9 +2,10 @@ name: Desktop shell check
 
 # Builds the desktop app from this commit on macOS, Windows (x64 and Arm) and
 # Linux, beside the last release built with Electrobun 1, and:
-# - updates an install of that release to this build in place, then this
-#   build to a newer one, from a copy of the release served on the runner
-#   (never the live update channel);
+# - updates an install of that release to this build in place (on macOS and
+#   Linux), then this build to newer ones, at the user's Restart and as the app
+#   closes, one of them cut off partway, from a copy of the release served on
+#   the runner (never the live update channel);
 # - measures the startup and memory of both with scripts/desktop-measure;
 # - on macOS and Linux, drags the window of both far past its minimum size
 #   (Windows does in the Windows desktop check).
@@ -23,8 +24,12 @@ on:
       - "scripts/electrobun-url-open-relay.ts"
       - "scripts/patch-electrobun-devkit.ts"
       - "scripts/desktop-measure/**"
+      - "src/renderers/electrobun/bun/index.ts"
+      - "src/renderers/electrobun/bun/desktop/**"
       - "src/renderers/electrobun/bun/window/**"
       - "src/renderers/electrobun/native/**"
+      - "src/telemetry/update-failures*"
+      - "src/updater/**"
 
 concurrency:
   group: desktop-shell-check-${{ github.ref }}
@@ -303,6 +308,12 @@ jobs:
             --launch "$Folder\bin\launcher.exe" --view-html "$Folder\Resources\app\views\mainview\index.html" `
             --app-root $Folder --out measure/after --skip window
 
+      - name: Update it in place, at Restart and as it closes
+        shell: pwsh
+        env:
+          FOLDER: ${{ steps.head.outputs.folder }}
+        run: bun scripts/desktop-measure/update-in-place.ts --app $env:FOLDER --release artifacts --out update-in-place
+
       - name: Sizes
         if: always()
         shell: pwsh
@@ -316,5 +327,6 @@ jobs:
           name: desktop-shell-windows-${{ matrix.machine }}-${{ matrix.renderer }}
           path: |
             measure
+            update-in-place
             sizes.md
             artifacts/*.json

@@ -233,6 +233,9 @@ var
   Kept: Boolean;
 begin
   Result := '';
+  // An update that waits for the open app to quit would replace this setup's
+  // files as they are copied. The app looks for it again once it runs.
+  DeleteFile(ExpandConstant('{app}\..\self-extraction\gloom-update.json'));
   if not RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', PreviousDir) then
     Exit;
   HasUninstaller := False;

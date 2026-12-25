@@ -25,15 +25,17 @@ import {
 } from "../../../../updater/failure";
 import {
   forgetStagedUpdate,
-  noteUpdateApplying,
   noteUpdateStaged,
   reportUpdateFailure,
   type UpdateInstallKind,
 } from "../../../../telemetry/update-failures";
+import { errorMessage } from "../../../../utils/errors";
 import { logFailure } from "../../../../utils/log-failure";
 import { compareSemver, isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { DESKTOP_APP_NAME, LEGACY_DESKTOP_APP_NAME } from "../../shared/app-name";
+import { scheduleDesktopRelaunch } from "./relaunch";
+import { createUpdateInstaller, findDesktopInstall, removeOrphanedCopies, UpdateInstallError, type DesktopInstall, type UpdateInstaller } from "./update-install";
 
 type ElectrobunUpdater = typeof Electrobun.Updater;
 
@@ -42,7 +44,6 @@ export type ElectrobunUpdaterApi = Pick<
   ElectrobunUpdater,
   | "checkForUpdate"
   | "downloadUpdate"
-  | "applyUpdate"
   | "updateInfo"
   | "clearStatusHistory"
   | "getStatusHistory"
@@ -65,7 +66,7 @@ class DesktopUpdateError extends Error {
   }
 }
 
-/** `<app>.previous` and `<app>.previous-<suffix>`: what an install moves the old app to. */
+/** `<app>.previous` and `<app>.previous-<suffix>`: what Electrobun's own update manager moved the old app to. */
 function isUpdateAside(entry: string, appName: string): boolean {
   if (!entry.startsWith(`${appName}.previous`)) return false;
   const rest = entry.slice(appName.length + ".previous".length);
@@ -73,36 +74,25 @@ function isUpdateAside(entry: string, appName: string): boolean {
 }
 
 /**
- * Removes the copies of the app an install moved aside and could not remove
- * then (the Electrobun patch's `replaceAppBundle`), from beside the app this
- * process runs from: starting from it means the install that left them worked.
- * macOS keeps the app in its bundle, Linux in `<app data>/app` (`bin/bun`
- * inside it); Windows installs through its own script and leaves none.
- * Beside `Gloom.app` it also takes `Gloomberb.app.previous`: the copy the
- * update that brought the new name moved aside, under the old one.
- * Resolves to the paths it removed.
+ * Removes the copies of the app earlier installs left: those this version's
+ * moved out of the way (update-install.ts), and those Electrobun's update
+ * manager, which installed up to 0.21, could not remove from beside the app.
+ * Starting from the app means the install that left them worked. Beside
+ * `Gloom.app` it also takes `Gloomberb.app.previous`: the copy the update that
+ * brought the new name moved aside, under the old one.
  */
-export async function removeUpdateAsides(
-  execPath: string = process.execPath,
-  platform: string = process.platform,
-): Promise<string[]> {
-  const app = platform === "darwin"
-    ? /^(.*?\.app)\/Contents\/MacOS\/[^/]+$/.exec(execPath)?.[1]
-    : platform === "linux" && basename(dirname(execPath)) === "bin" ? dirname(dirname(execPath)) : undefined;
-  if (!app) return [];
-  const folder = dirname(app);
-  const names = platform === "darwin" && basename(app) === `${DESKTOP_APP_NAME}.app`
-    ? [basename(app), `${LEGACY_DESKTOP_APP_NAME}.app`]
-    : [basename(app)];
-  const removed: string[] = [];
-  for (const entry of await readdir(folder).catch(logFailure("desktop-update", "Could not list the app's folder for old copies", [] as string[]))) {
+export async function removeUpdateAsides(install: DesktopInstall | null = findDesktopInstall()): Promise<void> {
+  if (!install) return;
+  const folder = dirname(install.app);
+  const names = install.platform === "darwin" && basename(install.app) === `${DESKTOP_APP_NAME}.app`
+    ? [basename(install.app), `${LEGACY_DESKTOP_APP_NAME}.app`]
+    : [basename(install.app)];
+  for (const entry of await readdir(folder)) {
     if (!names.some((name) => isUpdateAside(entry, name))) continue;
-    const path = join(folder, entry);
     // One that still cannot be removed (another user's) is tried again at the next start.
-    const done = await rm(path, { recursive: true, force: true }).then(() => true, logFailure("desktop-update", "Could not remove an old copy of the app", false));
-    if (done) removed.push(path);
+    await rm(join(folder, entry), { recursive: true, force: true }).catch(logFailure("desktop-update", "Could not remove an old copy of the app"));
   }
-  return removed;
+  await removeOrphanedCopies(install);
 }
 
 const TAR_BLOCK = 512;
@@ -227,7 +217,7 @@ function stagedArchivePath(extractionFolder: string, hash: string | undefined): 
 }
 
 async function removeStagedArchive(path: string): Promise<void> {
-  await rm(path, { force: true }).catch(logFailure("desktop-update", "Could not remove a damaged update archive"));
+  await rm(path, { force: true }).catch(logFailure("desktop-update", "Could not remove an update archive"));
 }
 
 /**
@@ -349,7 +339,7 @@ export interface ElectrobunDesktopUpdater {
    * user's Restart gets here. A repeat request while one is running, or after it
    * succeeded and the app is quitting, does nothing.
    */
-  apply(onProgress: (progress: UpdateProgress) => void): Promise<void>;
+  apply(onProgress: (progress: UpdateProgress) => void, app: { channel: UpdateChannel; quit(): void }): Promise<void>;
 }
 
 function desktopReleasePlatformPrefix(channel: string): string {
@@ -402,15 +392,9 @@ function mapDesktopUpdateStatus(entry: UpdateStatusEntry): UpdateProgress | null
     case "extracting-version":
     case "patch-chain-complete":
     case "decompressing":
-    case "applying":
-    case "extracting":
-    case "replacing-app":
-    case "launching-new-version":
       return { phase: "replacing" };
     // `download-complete` is left out: the download flow reports `ready` itself,
-    // once `updateInfo().updateReady` confirms it.
-    case "complete":
-      return { phase: "done", message: "Update installed, restarting..." };
+    // once the update is unpacked and checked.
     default:
       return null;
   }
@@ -422,20 +406,23 @@ export function createElectrobunDesktopUpdater(
     installKind = detectDesktopInstallKind(),
     listReleases = listGitHubReleases,
     runningVersion = VERSION,
+    installer = createUpdateInstaller(null),
+    openAgain = scheduleDesktopRelaunch,
   }: {
     /** Where the app runs from, which an install that cannot replace it is blamed on. */
     installKind?: UpdateInstallKind;
     listReleases?: ListReleases;
     /** The version of the installed app, which a download checks as. */
     runningVersion?: string;
+    installer?: UpdateInstaller;
+    /** Opens the app again once this process has exited. */
+    openAgain?: (app: string) => Promise<void>;
   } = {},
 ): ElectrobunDesktopUpdater {
   let downloadInProgress = false;
   /**
-   * The release whose download finished and waits for the user's Restart. Kept
-   * here rather than read back from Electrobun: its updater replaces the object
-   * that carries `updateReady` on every update check, so one hourly check would
-   * make a later `applyUpdate()` do nothing.
+   * The release that is unpacked and installs when the app closes, or at the
+   * user's Restart. Until then no check asks for another.
    */
   let readyRelease: ReleaseInfo | null = null;
   /** An apply is under way, or finished and the app is quitting. */
@@ -456,15 +443,11 @@ export function createElectrobunDesktopUpdater(
     return { phase: "error", error, failure };
   }
 
-  /**
-   * Forgets a downloaded update `updateChannel` does not allow: a nightly
-   * build staged before the switch back to stable. Electrobun's own ready
-   * flag goes at the stable check that follows (every check replaces it), so
-   * a restart cannot install it, and its files go with the next download.
-   */
+  /** Forgets a downloaded update `updateChannel` does not allow: a nightly build staged before the switch back to stable. */
   function dropStagedMisfit(updateChannel: UpdateChannel): void {
     if (readyRelease && !applyInProgress && !stagedUpdateFitsChannel(readyRelease, updateChannel)) {
       readyRelease = null;
+      installer.discard();
       forgetStagedUpdate();
     }
   }
@@ -529,9 +512,7 @@ export function createElectrobunDesktopUpdater(
    */
   async function checkQuietly(currentVersion: string, updateChannel: UpdateChannel): Promise<UpdateCheckResult> {
     dropStagedMisfit(updateChannel);
-    // A downloaded update the channel still allows stays the answer until the
-    // user restarts into it, and asking Electrobun again would discard its
-    // ready flag. Its source stays put too: applying reads it again.
+    // A downloaded update the channel still allows stays the answer until it is installed.
     if (readyRelease) return { kind: "available", release: readyRelease };
     try {
       const [channel, baseUrl] = await Promise.all([
@@ -638,6 +619,17 @@ export function createElectrobunDesktopUpdater(
       }
       target = result.release;
 
+      const ready = (release: ReleaseInfo) => {
+        readyRelease = release;
+        noteUpdateStaged(release.version, updateChannel);
+        onProgress({ phase: "ready", canRestart: true });
+      };
+      // Unpacked by an earlier run, which did not get to install it.
+      if (installer.isPrepared(updater.updateInfo()?.hash)) {
+        ready(result.release);
+        return;
+      }
+
       const extraction = await extractionFolder();
       if (extraction) await removeUnusableUpdateArchives(extraction);
       await updater.downloadUpdate();
@@ -646,25 +638,34 @@ export function createElectrobunDesktopUpdater(
         onProgress(failed(downloadFailureCode(updateInfo.error, lastErrorStatus), updateInfo.error, result.release));
         return;
       }
-      if (!updateInfo?.updateReady) {
+      const archive = extraction ? stagedArchivePath(extraction, updateInfo?.hash) : null;
+      if (!updateInfo?.updateReady || !archive) {
         onProgress(failed({ phase: "download", code: "interrupted" }, "Desktop update did not finish downloading.", result.release));
         return;
       }
       // However Electrobun came by it (a patch, the full download), an archive
-      // that is not whole is never offered for a restart. It goes, so the retry
-      // downloads it again.
-      const staged = extraction ? stagedArchivePath(extraction, updateInfo.hash) : null;
-      if (staged && await isDamagedTar(staged)) {
-        await removeStagedArchive(staged);
+      // that is not whole goes, so the retry downloads it again.
+      if (await isDamagedTar(archive)) {
+        await removeStagedArchive(archive);
         onProgress(failed({ phase: "verify", code: "corrupt" }, "The downloaded update is damaged.", result.release));
         return;
       }
 
-      // Downloaded, not installed: applying relaunches the app, and that waits
-      // for the user's explicit request (`apply`).
-      readyRelease = result.release;
-      noteUpdateStaged(result.release.version, updateChannel);
-      onProgress({ phase: "ready", canRestart: true });
+      // Unpacked and checked while the app runs, so that closing it only has to
+      // put the new version in the old one's place, and a problem shows now.
+      onProgress({ phase: "replacing" });
+      try {
+        await installer.prepare(archive, { version: result.release.version, hash: updateInfo.hash, channel: updateChannel });
+      } catch (error) {
+        const code = installFailureCode(error instanceof UpdateInstallError ? error.code : classifyUpdateError(error), installKind);
+        console.error(`[desktop] could not get the update ready: ${code}: ${errorMessage(error)}`);
+        if (code === "corrupt") await removeStagedArchive(archive);
+        onProgress(failed({ phase: "apply", code }, errorMessage(error), result.release));
+        return;
+      }
+      // Only the Mac app is updated with patches, which are made from the archive before.
+      if (process.platform !== "darwin") await removeStagedArchive(archive);
+      ready(result.release);
     } catch (error) {
       const code = classifyUpdateError(error);
       onProgress(failed(
@@ -678,68 +679,19 @@ export function createElectrobunDesktopUpdater(
     }
   }
 
-  async function apply(onProgress: (progress: UpdateProgress) => void): Promise<void> {
+  async function apply(onProgress: (progress: UpdateProgress) => void, app: { channel: UpdateChannel; quit(): void }): Promise<void> {
     if (applyInProgress || downloadInProgress) return;
-    if (!readyRelease || !updater.updateInfo()?.updateReady) {
-      const missing = readyRelease;
-      readyRelease = null;
-      onProgress(failed({ phase: "apply", code: "staged_missing" }, "The downloaded update is no longer available.", missing));
-      return;
-    }
-
-    const target = readyRelease;
-    const stagedHash = updater.updateInfo()?.hash;
     applyInProgress = true;
-    let relaunching = false;
-    let reportedError = false;
-    /** The install failed on the archive itself: it does not unpack. */
-    let damaged = false;
-    const report = (progress: UpdateProgress) => {
-      if (progress.phase === "error") reportedError = true;
-      onProgress(progress);
-    };
-    const installFailed = (error: unknown, message: string) => {
-      // Electrobun names the system error in its message ("Failed to replace app: EACCES: ...").
-      const code = installFailureCode(classifyUpdateError(error), installKind);
-      if (code === "corrupt") damaged = true;
-      report(failed({ phase: relaunching ? "relaunch" : "apply", code }, message, target));
-    };
-    // Kept before Electrobun quits the app, so the next launch can tell whether it took.
-    noteUpdateApplying(target.version, target.channel === "nightly" ? "nightly" : "stable");
-    updater.onStatusChange((entry) => {
-      if (entry.status === "error") {
-        const message = entry.details?.errorMessage || entry.message;
-        installFailed(message, message);
-        return;
-      }
-      if (entry.status === "launching-new-version" || entry.status === "complete") relaunching = true;
-      const progress = mapDesktopUpdateStatus(entry);
-      if (progress) report(progress);
-    });
-
+    onProgress({ phase: "replacing" });
     try {
-      report({ phase: "replacing" });
-      await updater.applyUpdate();
-      // Electrobun returns without a status when it finds nothing to install:
-      // the downloaded files are gone, or hold no app.
-      if (!relaunching && !reportedError) {
-        report(failed({ phase: "apply", code: "staged_missing" }, "Desktop update could not be installed.", target));
-      }
+      await installer.beginRestart(app.channel, openAgain);
+      // The app is quitting now, and its last step installs the update.
+      app.quit();
     } catch (error) {
-      installFailed(error, error instanceof Error ? error.message : "Desktop update failed");
-    } finally {
-      updater.onStatusChange(null);
-    }
-
-    // Past this point the app is quitting, so the guard stays up. A failed apply
-    // drops the staged release: the retry starts from the download again. An
-    // archive that does not unpack goes too, or that download would take it as
-    // done once more and the install would fail on it again.
-    if (!relaunching) {
+      const code = installFailureCode(error instanceof UpdateInstallError ? error.code : classifyUpdateError(error), installKind);
+      onProgress(failed({ phase: "apply", code }, errorMessage(error), readyRelease));
+      // The retry starts from the download again, which takes what is still unpacked.
       readyRelease = null;
-      const extraction = damaged ? await extractionFolder() : null;
-      const staged = extraction ? stagedArchivePath(extraction, stagedHash) : null;
-      if (staged) await removeStagedArchive(staged);
       applyInProgress = false;
     }
   }

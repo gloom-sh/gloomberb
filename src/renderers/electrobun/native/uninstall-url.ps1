@@ -31,6 +31,8 @@ function Close-App {
     Start-Sleep -Milliseconds 500
   }
 }
+# An update that waits for the app to quit would put the app back.
+Remove-Item -LiteralPath (Join-Path (Split-Path -Parent $App) "self-extraction\gloom-update.json") -Force -ErrorAction SilentlyContinue
 Close-App $App
 
 $Arguments = @("--uninstall")

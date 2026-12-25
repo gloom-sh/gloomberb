@@ -3,12 +3,13 @@ import { existsSync, readdirSync, type Dirent } from "fs";
 import { readFile, rm, writeFile } from "fs/promises";
 import { dirname, join, resolve } from "path";
 import { expandUserHome, getGloomberbDirs } from "../home";
-import type { AppConfig } from "../../../types/config";
+import type { AppConfig, UpdateChannel } from "../../../types/config";
 import { createDefaultConfig } from "../../../types/config";
 import { debugLog } from "../../../utils/debug-log";
 import { findAbsorbedCheckout, isDirectoryOrLink, isPluginDirectory } from "../../../plugins/loader";
 import { EXTRACTED_PLUGINS } from "../../../plugins/extracted-plugins";
 import { makePrivateDir, writePrivateFile } from "../../../utils/private-files";
+import { sanitizeUpdatesConfig } from "../../../updater/channel";
 import { renameIntoPlace } from "../../../utils/replace-file";
 import { tightenProfilePermissions } from "../../profile-permissions";
 import type { ExternalConfigChange } from "./index";
@@ -124,6 +125,15 @@ async function writeConfigFile(configPath: string, contents: string): Promise<vo
     await rm(tempPath, { force: true }).catch(() => { /* Intentional ignore: Remove a partial temporary file while preserving the write error rethrown below. */ });
     throw error;
   }
+}
+
+/** The update channel the saved config names, for a start that has not loaded it yet: stable when it cannot be read. */
+export async function readSavedUpdateChannel(): Promise<UpdateChannel> {
+  const dataDir = await getDataDir();
+  if (!dataDir) return "stable";
+  const config = await readFile(configFileFor(dataDir), "utf-8")
+    .then((text) => JSON.parse(text) as { updates?: unknown }, logFailure("data.config.store.node", "Reading the saved update channel failed", {} as { updates?: unknown }));
+  return sanitizeUpdatesConfig(config.updates)?.channel ?? "stable";
 }
 
 /**
