@@ -6156,9 +6156,6 @@ export const zhCN: Record<string, string> = {
   "Pick up to 3; each adds a ready-made tab.": "最多选 3 项，每项添加一个现成的标签页。",
   "Everything else is one search away.": "其他内容一搜即得。",
   "DESKS": "交易台",
-  "TICKERS": "标的",
-  "Which tickers do you follow?": "你关注哪些标的？",
-  "Pick up to 3 for your watchlist.": "最多选 3 个加入自选列表。",
   // "Where did you hear about Gloom?", once, after an account signs up
   "Where did you hear about Gloom?": "你是从哪里知道 Gloom 的？",
   "AI assistant": "AI 助手",

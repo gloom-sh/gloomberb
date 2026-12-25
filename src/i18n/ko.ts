@@ -1701,9 +1701,6 @@ export const ko: Record<string, string> = {
   "Pick up to 3; each adds a ready-made tab.": "최대 3개까지 고르세요. 각각 준비된 탭을 추가합니다.",
   "Everything else is one search away.": "나머지는 검색 한 번이면 됩니다.",
   "DESKS": "데스크",
-  "TICKERS": "종목",
-  "Which tickers do you follow?": "어떤 종목을 팔로우하시나요?",
-  "Pick up to 3 for your watchlist.": "관심 목록에 넣을 종목을 최대 3개까지 고르세요.",
   // "Where did you hear about Gloom?", once, after an account signs up
   "Where did you hear about Gloom?": "Gloom을 어디서 알게 되셨나요?",
   "AI assistant": "AI 어시스턴트",

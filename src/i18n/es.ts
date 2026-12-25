@@ -1702,9 +1702,6 @@ export const es: Record<string, string> = {
   "Pick up to 3; each adds a ready-made tab.": "Elige hasta 3; cada una añade una pestaña lista.",
   "Everything else is one search away.": "Todo lo demás está a una búsqueda.",
   "DESKS": "MESAS",
-  "TICKERS": "TICKERS",
-  "Which tickers do you follow?": "¿Qué tickers sigues?",
-  "Pick up to 3 for your watchlist.": "Elige hasta 3 para tu lista de seguimiento.",
   // "Where did you hear about Gloom?", once, after an account signs up
   "Where did you hear about Gloom?": "¿Dónde conociste Gloom?",
   "AI assistant": "Asistente de IA",

@@ -5,7 +5,7 @@ import { automationActive } from "../../telemetry/usage-counts";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
 import type { AppConfig, OnboardingProgress } from "../../types/config";
-import { useAppGetState, type useAppDispatch, type useAppStateRef } from "../../state/app/context";
+import { useAppGetState, useAppSelector, type useAppDispatch, type useAppStateRef } from "../../state/app/context";
 import { t } from "../../i18n";
 import type { PluginRegistry } from "../../plugins/registry";
 import { pluginSeedFailure } from "../../plugins/seed-progress";
@@ -21,17 +21,14 @@ import {
   onboardingDeskLayoutId,
   planFirstRunWatchlist,
   setupDeskPicks,
-  type FirstRunPick,
 } from "./first-run-workspace";
-import { assignFirstRunTickers, confirmFirstRunTickers, recordFirstRunTickersFinished } from "../../api-client/install-experiments";
-import { upsertTickerFromSearchResult } from "../../tickers/search";
-import { asksFirstRunTickers, type TickerPick } from "./tickers-step-model";
 import { buildDesk, getDesk, isDeskKey, isDeskStock, pickDeskCompany, type DeskKey } from "../../layout/desks";
 import { debugLog } from "../../utils/debug-log";
 import {
   getOnboardingProgress,
   pickLargestBrokerPosition,
   pickLargestPosition,
+  unbuiltDesks,
   withOnboardingProgress,
   type BrokerOption,
   type OnboardingPositionRow,
@@ -135,16 +132,17 @@ export function useOnboardingProgress({
 }
 
 export function useOnboardingWorkspace({
-  stateRef, pluginRegistry, dispatch, positions, setEditingField, saveProgressInBackground, persistProgress,
+  stateRef, pluginRegistry, pluginsReady, dispatch, positions, setEditingField, saveProgressInBackground,
   setPersistenceError, finishingRef, brokerOptions, selectedBrokerId, setPortfolioSub,
 }: {
   stateRef: ReturnType<typeof useAppStateRef>;
   pluginRegistry: PluginRegistry;
+  /** Settles once the plugins have registered their panes. */
+  pluginsReady: Promise<unknown> | undefined;
   dispatch: ReturnType<typeof useAppDispatch>;
   positions: ReturnType<typeof useOnboardingPositions>;
   setEditingField: Dispatch<SetStateAction<boolean>>;
   saveProgressInBackground: (patch: Partial<OnboardingProgress> & Pick<OnboardingProgress, "stage">, baseConfig?: AppConfig | undefined) => void;
-  persistProgress: (patch: Partial<OnboardingProgress> & Pick<OnboardingProgress, "stage">, baseConfig?: AppConfig) => Promise<AppConfig>;
   setPersistenceError: Dispatch<SetStateAction<string | null>>;
   finishingRef: RefObject<boolean>;
   brokerOptions: BrokerOption[];
@@ -152,7 +150,7 @@ export function useOnboardingWorkspace({
   setPortfolioSub: Dispatch<SetStateAction<PortfolioSub>>;
 }) {
   // Run again, it starts with the desks it made ticked.
-  const [chosenDesks, setChosenDesks] = useState<DeskKey[]>(() => setupDeskPicks(stateRef.current.config));
+  const [chosenDesks, setChosenDesks] = useState<DeskKey[]>(() => unbuiltDesks(stateRef.current.config) ?? setupDeskPicks(stateRef.current.config));
   const [deskCursor, setDeskCursor] = useState(0);
   const [buildingDesks, setBuildingDesks] = useState(false);
   const buildingDesksRef = useRef(false);
@@ -170,7 +168,6 @@ export function useOnboardingWorkspace({
     symbol: string,
     portfolioId: string,
     desks: readonly DeskKey[],
-    picks: readonly FirstRunPick[] = [],
   ): Promise<AppConfig> => {
     // A run from Settings leaves a watchlist the user has as it is. A first run fills the app's own list, never one
     // holding names the user put there: the starters get a list of their own (`firstRunWatchlist`).
@@ -181,7 +178,7 @@ export function useOnboardingWorkspace({
       : firstRunWatchlist(baseConfig, stateRef.current.tickers);
     const plan = kept
       ? { create: [], update: [] }
-      : planFirstRunWatchlist(stateRef.current.tickers, watchlistId, portfolioId, picks);
+      : planFirstRunWatchlist(stateRef.current.tickers, watchlistId, portfolioId);
     for (const metadata of plan.create) {
       try {
         const ticker = await pluginRegistry.tickerRepository.createTicker(metadata);
@@ -213,7 +210,7 @@ export function useOnboardingWorkspace({
     });
     const workspace = applyFirstRunLayout(config, home, [], { rerun });
     if (desks.length === 0) return workspace;
-    const company = pickDeskCompany([symbol, ...picks.map((pick) => pick.symbol), ...held], (candidate) => (
+    const company = pickDeskCompany([symbol, ...held], (candidate) => (
       isDeskStock(tickers.get(candidate), financials.get(candidate))
     ));
     const pro = resolvePlanAccess(apiClient.getCurrentUser()).hasProAccess;
@@ -314,7 +311,6 @@ export function useOnboardingWorkspace({
       tickerSymbol: FIRST_RUN_WATCHLIST[0]!.ticker,
       positionsImported: 0,
       brokerName: undefined,
-      asksTickers: true,
     });
   }, [positions, saveProgressInBackground]);
 
@@ -335,16 +331,6 @@ export function useOnboardingWorkspace({
     setPersistenceError(null);
     void (async () => {
       try {
-        const arm = asksFirstRunTickers(progress) ? await assignFirstRunTickers() : null;
-        // The arm the first run goes on with is the exposure; no answer in time is never counted.
-        if (arm && !finishingRef.current) confirmFirstRunTickers(arm);
-        if (arm === "tickers") {
-          if (finishingRef.current) return;
-          await persistProgress({ stage: "tickers", desks: [...desks] }).catch(
-            logFailure("onboarding.progress", "Save onboarding progress failed"),
-          );
-          return;
-        }
         const nextConfig = await buildFirstRunWorkspace(
           stateRef.current.config,
           tickerSymbol,
@@ -360,70 +346,21 @@ export function useOnboardingWorkspace({
         setBuildingDesks(false);
       }
     })();
-  }, [buildFirstRunWorkspace, commitWorkspaceProgress, nextPostWorkspaceStage, persistProgress, positions.portfolioId, saveProgressInBackground, stateRef]);
+  }, [buildFirstRunWorkspace, commitWorkspaceProgress, nextPostWorkspaceStage, positions.portfolioId, saveProgressInBackground, stateRef]);
 
-  /**
-   * The picks as the watchlist takes them: a saved ticker as it is, a search result saved through the
-   * usual search upsert, a suggestion by its seed when the app has no ticker for it yet.
-   */
-  const savePickedTickers = useCallback(async (picks: readonly TickerPick[]): Promise<FirstRunPick[]> => {
-    const saved: FirstRunPick[] = [];
-    for (const pick of picks) {
-      if (pick.ticker) {
-        saved.push({ symbol: pick.ticker.metadata.ticker });
-      } else if (pick.result) {
-        try {
-          const { ticker, created } = await upsertTickerFromSearchResult(pluginRegistry.tickerRepository, pick.result);
-          dispatch({ type: "UPDATE_TICKER", ticker });
-          if (created) pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-          saved.push({ symbol: ticker.metadata.ticker });
-        } catch (error) {
-          onboardingLog.error("Saving a picked ticker failed", { symbol: pick.symbol, error: String(error) });
-        }
-      } else {
-        saved.push(stateRef.current.tickers.has(pick.symbol) ? { symbol: pick.symbol } : { symbol: pick.symbol, seed: pick.seed });
-      }
-    }
-    return saved.filter((pick, index) => saved.findIndex((other) => other.symbol === pick.symbol) === index);
-  }, [dispatch, pluginRegistry, stateRef]);
-
-  /**
-   * Leaves "Which tickers do you follow?": the picks lead the watchlist and the workspace is built
-   * around the first, with the desks picked before it.
-   */
-  const finishTickers = useCallback((picks: readonly TickerPick[], skipped: boolean) => {
-    if (buildingDesksRef.current) return;
-    const progress = getOnboardingProgress(stateRef.current.config);
-    if (!progress.tickerSymbol) {
-      saveProgressInBackground({ stage: "portfolio" });
-      return;
-    }
-    const desks = (progress.desks ?? []).filter(isDeskKey);
-    buildingDesksRef.current = true;
-    setBuildingDesks(true);
-    setPersistenceError(null);
-    void (async () => {
-      try {
-        const chosen = skipped ? [] : await savePickedTickers(picks);
-        recordFirstRunTickersFinished({ picked: chosen.length, skipped });
-        const tickerSymbol = chosen[0]?.symbol ?? progress.tickerSymbol!;
-        const nextConfig = await buildFirstRunWorkspace(
-          stateRef.current.config,
-          tickerSymbol,
-          progress.portfolioId ?? positions.portfolioId,
-          desks,
-          chosen,
-        );
-        if (finishingRef.current) return;
-        await commitWorkspaceProgress(nextConfig, { stage: nextPostWorkspaceStage(), desks, tickerSymbol });
-      } catch (error) {
-        setPersistenceError(errorMessage(error));
-      } finally {
-        buildingDesksRef.current = false;
-        setBuildingDesks(false);
-      }
-    })().catch(logFailure("onboarding.tickers", "Finishing the tickers step failed"));
-  }, [buildFirstRunWorkspace, commitWorkspaceProgress, nextPostWorkspaceStage, positions.portfolioId, saveProgressInBackground, savePickedTickers, stateRef]);
+  // A profile saved on the retired step after the desks has picked them and built nothing: it goes
+  // on as leaving the desks does, once the saved listings and the plugins' panes are in.
+  const initialized = useAppSelector((state) => state.initialized);
+  const onRetiredStep = useAppSelector((state) => unbuiltDesks(state.config) !== null);
+  useEffect(() => {
+    if (!initialized || !onRetiredStep) return;
+    let cancelled = false;
+    void Promise.resolve(pluginsReady).then(() => {
+      const desks = unbuiltDesks(stateRef.current.config);
+      if (!cancelled && desks) finishDesks(desks);
+    }).catch(logFailure("onboarding.progress", "Resuming setup after the desks failed"));
+    return () => { cancelled = true; };
+  }, [finishDesks, initialized, onRetiredStep, pluginsReady, stateRef]);
 
   const handleBrokerSynced = useCallback(async (
     result: SyncBrokerInstanceResult,
@@ -451,7 +388,7 @@ export function useOnboardingWorkspace({
 
   return {
     chosenDesks, setChosenDesks, deskCursor, setDeskCursor, buildingDesks, continueFromPositions,
-    skipPositions, finishDesks, finishTickers, finishPlugins, handleBrokerSynced,
+    skipPositions, finishDesks, finishPlugins, handleBrokerSynced,
   };
 }
 
