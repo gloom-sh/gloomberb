@@ -1,5 +1,5 @@
 /**
- *   bun scripts/desktop-measure/windows-update-helper.ts --out <dir> [--source <file.cs>]
+ *   bun scripts/desktop-measure/windows-update-helper.ts --out <dir>
  *
  * The program that installs an update on Windows once the app has quit
  * (src/renderers/electrobun/native/windows-update-swap.cs), started the way the
@@ -20,7 +20,7 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { randomBytes } from "crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { join, resolve } from "path";
+import { join, resolve, win32 } from "path";
 import { startWindowsSwap, windowsTool } from "../../src/renderers/electrobun/bun/desktop/update-swap";
 
 const args = process.argv.slice(2);
@@ -72,7 +72,8 @@ function run(command: string[], env?: Record<string, string>): string {
   return result.stdout.toString();
 }
 
-const powershell = (script: string, env?: Record<string, string>) => run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = "Stop"; ${script}`], env);
+// A step's own PowerShell is a newer one, whose modules this one finds first and cannot load.
+const powershell = (script: string, env?: Record<string, string>) => run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = "Stop"; ${script}`], { ...env, PSModulePath: win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "Modules") });
 
 function compile(source: string, program: string): void {
   const compiler = join(process.env.SystemRoot ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
@@ -305,10 +306,10 @@ if (args.includes("--as-user")) {
   const source = join(shared, "stand-in.cs");
   writeFileSync(source, STAND_IN);
   compile(source, APP);
-  compile(resolve(option("--source") ?? join(import.meta.dir, "../../src/renderers/electrobun/native/windows-update-swap.cs")), HELPER);
+  compile(join(import.meta.dir, "../../src/renderers/electrobun/native/windows-update-swap.cs"), HELPER);
   const results: Result[] = [];
   for (const [name, body] of Object.entries(cases)) results.push(await check(name, body));
-  if (!option("--source")) results.push(await checkStandardUser());
+  results.push(await checkStandardUser());
   writeFileSync(join(outDir, "windows-update-helper.json"), JSON.stringify(results, null, 2));
   const failed = results.filter(({ failure }) => failure);
   if (failed.length) throw new Error(`${failed.length} of ${results.length} failed: ${failed.map(({ name }) => name).join(", ")}`);
