@@ -4,7 +4,8 @@ import { parseForm4Filing, parseForm4Disclosure, transactionTypeLabel, type Insi
 import { affectingInsiderAmendments, buildInsiderAmendmentScopes, isAmendedInsiderFiling } from "./amendments";
 import { formatInsiderName, isOpenMarketTrade, shortInsiderRole } from "./display";
 import { isOtherIssuerFiling } from "./issuer";
-import { FORM4_CURRENCY, insiderCurrency } from "./price-basis";
+import { insiderCurrency } from "./price-basis";
+import { FORM4_CURRENCY } from "./price-currency";
 
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 

@@ -4,7 +4,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { formatCompactMoney } from "../../../../market-data/market/format";
 import { MISSING_VALUE, formatCompact, formatCurrency, formatNumber } from "../../../../utils/format";
 import { quotedFxPair } from "../../../../utils/currency-pair";
-import { FORM4_CURRENCY } from "./price-basis";
+import { FORM4_CURRENCY } from "./price-currency";
 
 /** The rows with their currency, and for a base currency other than USD each value in it, with the columns and note that say so. */
 export interface InsiderBaseValues {

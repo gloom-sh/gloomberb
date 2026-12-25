@@ -5,7 +5,7 @@ import { loadParsedInsiderFilings } from "./client";
 import { parseForm4Xml } from "./insider-data";
 import { insiderEmptyNotice } from "./issuer";
 import { buildInsiderSummaryFigures, parseInsiderFiling } from "./model";
-import { buildInsiderTableRows } from "./table-model";
+import { buildInsiderColumns, buildInsiderTableRows } from "./table-model";
 
 const LI_AUTO = "1791706";
 const REGENERON = "872589";
@@ -52,6 +52,31 @@ describe("Form 4 prices and values", () => {
       // Total proceeds in the price column: neither the euro price nor its dollars.
       [56_340, "Sold at EUR 26.31 per share. Sale proceeds denominated in USD (conversion rate 1 EUR=$1.0707).", null],
       [412.5, "A weighted average price, from $411.90 to $413.02.", undefined],
+      [45.4, "Sold in multiple trades at prices from 45.00 to 45.99, under a Rule 10b5-1 plan adopted on March 14, 2026.", undefined],
+      // The digits of a rule, a date, a section or a count are no price in dollars.
+      [5.4, "Sold on the Toronto Stock Exchange in Canadian dollars pursuant to a Rule 10b5-1 plan.", "CAD"],
+      [4.5, "The shares were sold in Hong Kong dollars on 2026-06-29.", "HKD"],
+      [3.8, "The shares were sold in Hong Kong dollars on June 29 and 30, 2026.", "HKD"],
+      [2, "Sold in Hong Kong dollars. The reporting person is subject to Sections 13 and 16.", "HKD"],
+      [80, "Sold at prices in Canadian dollars, in lots ranging from 100 to 120 shares.", "CAD"],
+      [14.24, "Sold at prices denominated in Hong Kong dollars ranging from 110.70 to 112.40, inclusive.", undefined],
+      // COP is ConocoPhillips too: a code is a currency beside a figure or where the words say so.
+      [10.2, "Executed in multiple trades at prices ranging from $10.00 to $10.50 for COP.", undefined],
+      [100, "Phantom units that settle in COP common stock under the COP 2014 Omnibus Stock Plan.", undefined],
+      [45_000, "Sold at COP 45,000 per share.", "COP"],
+      [0.55, "Purchased in CAD at a price of CAD $0.55 per share.", "CAD"],
+      // A letter is part of a dollar sign only in capitals and joined to it.
+      [10, "Shares bought at a $10.00 per share price in the public offering.", undefined],
+      [12, "Purchased in the Issuer's $12.00 per share offering.", undefined],
+      [25, "Conversion of Series A $25.00 preferred stock.", undefined],
+      [10, "The price is reported in U.S$.", undefined],
+      [0.28, "Purchased at Cdn$0.28 per unit.", "CAD"],
+      // A par value is no price, and one figure in two currencies does not say which is.
+      [2, "Price of a common share, par value CHF 1.50 per share, sold on a Swiss exchange.", undefined],
+      [0.1, "One share at $0.10 CDN per share with one warrant good for two years at $0.10 USD.", null],
+      // A sentence that declares the currency settles it, whatever rate or other figure follows.
+      [2330, "The price is in New Taiwan dollars. Exchange rate: NT$32.5 to US$1.", "TWD"],
+      [20, "Represents Canadian dollars. Option exercise price C$18.00.", "CAD"],
     ];
     for (const [price, note, currency] of cases) expect([note, read({ shares: 100, price, note }).priceCurrency]).toEqual([note, currency]);
     expect(read({ shares: 100, price: 56_340, note: cases[6]![1] }).totalValue).toBeNull();
@@ -84,6 +109,11 @@ describe("Form 4 prices and values", () => {
     expect(buildInsiderTableRows(parsed, true).map(({ security, currency }) => [security, currency])).toEqual([["Class A ord.", "USD"], ["ADS", "USD"], ["Class A ord.", "HKD"]]);
     // A domestic filer's ordinary shares (an Irish plc's) are its listed stock.
     expect(buildInsiderTableRows(parsed.slice(0, 1))[0]!.security).toBeNull();
+    // On a pane too narrow for both, a count never stands without saying of what.
+    for (let width = 30; width < 110; width += 1) {
+      const columns = buildInsiderColumns(width, buildInsiderTableRows(parsed, true)).map(({ id }) => id);
+      expect(columns.includes("security") || !columns.includes("shares")).toBe(true);
+    }
   });
 });
 

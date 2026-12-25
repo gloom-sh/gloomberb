@@ -32,7 +32,7 @@ import { INSIDER_REPORT_FILINGS, loadParsedInsiderFilings } from "./client";
 import { InsiderDetail, insiderDetailTitle } from "./detail";
 import { insiderActivityCell, type InsiderViewControl } from "./insiders";
 import { insiderEmptyNotice } from "./issuer";
-import { FORM4_CURRENCY } from "./price-basis";
+import { FORM4_CURRENCY } from "./price-currency";
 import {
   DEFAULT_INSIDER_TYPE_FILTER,
   isInsiderTypeFilter,

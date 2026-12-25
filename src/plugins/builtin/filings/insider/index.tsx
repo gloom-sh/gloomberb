@@ -62,7 +62,7 @@ import { formatInsiderName } from "./display";
 import { insiderHeadless } from "./headless";
 import { isInsiderForm } from "./insider-data";
 import { filesAsForeignPrivateIssuer, insiderEmptyNotice } from "./issuer";
-import { FORM4_CURRENCY } from "./price-basis";
+import { FORM4_CURRENCY } from "./price-currency";
 import { relevantInsiderAmendments } from "./amendments";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import {

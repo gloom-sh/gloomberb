@@ -10,7 +10,7 @@ import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { INSIDER_REPORT_FILINGS, loadParsedInsiderFilings, type InsiderFilingsLoad } from "./client";
 import { insiderEmptyNotice, loadHomeInsiderReportsNote } from "./issuer";
 import { insiderPriceCell, insiderValueCell, withDayBaseValues, withInsiderBaseValues } from "./base-values";
-import { FORM4_CURRENCY } from "./price-basis";
+import { FORM4_CURRENCY } from "./price-currency";
 import {
   buildInsiderRows,
   buildInsiderSummary,

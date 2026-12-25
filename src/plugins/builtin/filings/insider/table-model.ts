@@ -11,7 +11,8 @@ import {
   isInsiderDisclosureOnly,
   type ParsedInsiderFiling,
 } from "./model";
-import { FORM4_CURRENCY, insiderCurrency, isReceiptTitle } from "./price-basis";
+import { insiderCurrency, isOrdinaryShareTitle, isReceiptTitle } from "./price-basis";
+import { FORM4_CURRENCY } from "./price-currency";
 
 export type InsiderColumnId = "date" | "insider" | "role" | "type" | "security" | "shares" | "price" | "value" | "ccy";
 
@@ -37,6 +38,8 @@ export interface InsiderTableRow {
   /** An open-market trade on a form with the Rule 10b5-1 box checked. */
   plan: boolean;
   security: string | null;
+  /** `security` says which shares were counted: a foreign company's ordinary ones, or its depositary receipts. */
+  shareKind: boolean;
   shares: number | null;
   price: number | null;
   value: number | null;
@@ -81,12 +84,15 @@ export function buildInsiderTableRows(parsed: readonly ParsedInsiderFiling[], fo
         amended: amendment,
         plan: false,
         security: null,
+        shareKind: false,
         shares: null,
         price: null,
         value: null,
         currency: insiderCurrency(transaction),
       };
     }
+    const title = transaction.securityTitle ?? "";
+    const besideReceipt = foreignPrivateIssuer && (receipts || /\bordinary\b/i.test(title));
     return {
       id: insiderTransactionId(entry),
       entry,
@@ -98,7 +104,8 @@ export function buildInsiderTableRows(parsed: readonly ParsedInsiderFiling[], fo
       amended: amendment,
       // The box covers the whole form; it is about the trade, not the vesting or tax lines beside it.
       plan: transaction.rule10b51 === true && isOpenMarketTrade(transaction.transactionType),
-      security: insiderSecurityTag(transaction, foreignPrivateIssuer && (receipts || /\bordinary\b/i.test(transaction.securityTitle ?? ""))),
+      security: insiderSecurityTag(transaction, besideReceipt),
+      shareKind: besideReceipt && !transaction.isDerivative && (isReceiptTitle(title) || isOrdinaryShareTitle(title)),
       shares: transaction.shares,
       price: transaction.pricePerShare,
       value: transaction.totalValue,
@@ -154,7 +161,8 @@ export function insiderTypeText(row: InsiderTableRow, exported = false): string 
  * When the pane runs short, the role goes first, then the price, the
  * security and the share count, and only then does the name
  * column shrink below 16 cells (to 6, and 4 with a two-digit year), so a narrow pane still reads date, name,
- * type and value. For someone whose base currency is not the dollar
+ * type and value. Where the security tells ordinary shares from depositary
+ * receipts, it outlasts the count: a number of either reads as the other. For someone whose base currency is not the dollar
  * (`namesCurrency`), or once a row is in another currency, CCY follows Value
  * and is kept with it, as PF shows CCY once a row is in another currency than
  * the totals.
@@ -192,7 +200,8 @@ export function buildInsiderColumns(width: number, rows: readonly InsiderTableRo
     insider = Math.max(Math.min(insider, floor), insider - Math.max(0, total() - available));
   };
   shrinkInsider(16);
-  for (const drop of ["role", "price", "security", "shares"] as const) {
+  const last = rows.some((row) => row.shareKind) ? ["shares", "security"] as const : ["security", "shares"] as const;
+  for (const drop of ["role", "price", ...last] as const) {
     if (total() <= available) break;
     show[drop] = false;
     shrinkInsider(16);
