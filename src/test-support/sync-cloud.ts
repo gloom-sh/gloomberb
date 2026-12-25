@@ -1,5 +1,18 @@
 import type { AppState } from "../core/state/app/state";
 import { SyncRevisionConflictError, type SyncSnapshot, type SyncTransport } from "../sync/types";
+import { isRecord } from "../utils/guards";
+
+/**
+ * A pushed copy as an app gets it back: without what JSON has no word for, and with the keys of every object in
+ * another order than they were sent in, shorter ones first, then byte by byte.
+ */
+export function asServed<T>(copy: T): T {
+  const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => Buffer.byteLength(a) - Buffer.byteLength(b) || Buffer.compare(Buffer.from(a), Buffer.from(b));
+  const inOrder = (value: unknown): unknown => (Array.isArray(value) ? value.map(inOrder)
+    : isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, field]): [string, unknown] => [key, inOrder(field)]).sort(byKey))
+    : value);
+  return inOrder(JSON.parse(JSON.stringify(copy))) as T;
+}
 
 /**
  * One account's synced copy, replaced whole by each push. Like the Cloud with
@@ -15,9 +28,9 @@ export function createSharedCloud() {
     config: () => payload("core.config") as AppState["config"] | undefined,
     updateConfig: (update: (config: AppState["config"]) => AppState["config"]) => {
       const contributor = snapshot!.contributors["core.config"]!;
-      snapshot = { ...snapshot!, contributors: { ...snapshot!.contributors, "core.config": {
+      snapshot = asServed({ ...snapshot!, contributors: { ...snapshot!.contributors, "core.config": {
         ...contributor, payload: update(contributor.payload as AppState["config"]),
-      } } };
+      } } });
       revision += 1;
     },
     transport: (device: { online: boolean; duringPull?: () => void; afterPush?: () => void; beforePush?: () => Promise<void> }): SyncTransport => ({
@@ -32,7 +45,7 @@ export function createSharedCloud() {
       pushSnapshot: async (next, options) => {
         await device.beforePush?.();
         if (options?.baseRevision != null && options.baseRevision !== revision) throw new SyncRevisionConflictError();
-        snapshot = next;
+        snapshot = asServed(next);
         revision += 1;
         device.afterPush?.();
         return { revision, updatedAt: next.createdAt };

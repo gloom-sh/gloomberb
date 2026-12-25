@@ -17,6 +17,7 @@ import {
 } from "../portfolio/return-metrics";
 import {
   getSyncedProfileAnalytics,
+  readAgainAt,
   setSyncedProfileAnalytics,
 } from "./profile-analytics";
 import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
@@ -152,14 +153,15 @@ export function collectAccountsByPortfolio(
       (entry) => entry.accountId === portfolio.brokerAccountId,
     );
     if (!account || !Number.isFinite(account.netLiquidation)) continue;
-    // A broker that dates no reading gave it with a sync here. The time of a pulled sync says nothing of it, so it is the
-    // later one only while that sync is still to be sent, as is one a broker dates like the one before.
+    // A broker that dates no reading gave it with a sync here, or later. The time of a pulled sync says nothing of it, so
+    // that counts only while the sync is still to be sent, as it does for one a broker dates like the one before.
     const syncedAt = portfolio.lastSyncedAt ?? 0;
     const copiedAt = copiedPortfolios.find(({ id }) => id === portfolio.id)?.lastSyncedAt;
     const isUnsent = syncedAt > (isFiniteNumber(copiedAt) ? copiedAt : 0);
-    const readAt = account.updatedAt || null;
-    if (heldAt !== null && !(readAt === null || readAt === heldAt ? isUnsent : readAt > heldAt)) continue;
-    const updatedAt = readAt ?? syncedAt;
+    const readAt = account.updatedAt
+      || Math.max(isUnsent ? syncedAt : 0, readAgainAt(portfolio.id, [account.netLiquidation, account.dailyPnl, account.unrealizedPnl]));
+    if (heldAt !== null && !(readAt === heldAt ? isUnsent : readAt > heldAt)) continue;
+    const updatedAt = readAt || syncedAt;
     output[portfolio.id] = {
       currency: account.currency ?? portfolio.currency ?? config.baseCurrency,
       netLiquidation: account.netLiquidation!,

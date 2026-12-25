@@ -141,11 +141,12 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       watchlists: _watchlists, portfolios, [WATCHLIST_ORDERS]: _orders, [WATCHLIST_FORMULAS]: _formulas,
       accountsByPortfolio: _accounts, analyticsByPortfolio, tickers, ...edits
     } = payload;
+    // Objects all through: a copy's keys can come back in another order than they were sent in.
+    const isThere = (figures: unknown) => Object.fromEntries(Object.entries(recordOrNull(figures) ?? {})
+      .map(([key, figure]) => [key, typeof figure === "number" ? true : figure]));
     return {
       ...edits,
-      analytics: Object.entries(recordOrNull(analyticsByPortfolio) ?? {}).map(([id, value]) => [
-        id, ...Object.entries(recordOrNull(value) ?? {}).map(([key, figure]) => [key, typeof figure === "number" ? true : figure]),
-      ]),
+      analyticsByPortfolio: Object.fromEntries(Object.entries(recordOrNull(analyticsByPortfolio) ?? {}).map(([id, figures]) => [id, isThere(figures)])),
       ...(Array.isArray(tickers) ? { tickers: withoutBrokerHoldings(tickers, portfolios, recordOrNull(beside)?.tickers) } : {}),
     };
   },
