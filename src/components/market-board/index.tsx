@@ -168,9 +168,9 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     return compareSortValues(left, right, sort.direction);
   }) : rows, [rows, sort, extraColumns]);
   const open = rows.find((row) => row.id === openId);
-  const statusWord = (row: T) => {
+  const statusWord = (row: T, shown = displayText) => {
     const word = row.status && STATUS_WORDS[row.status];
-    return word ? ` ${displayText(word)}` : "";
+    return word ? ` ${shown(word)}` : "";
   };
   // A stale or partial row's date carries a word, so the column has room for both and the date is never cut.
   const wordWidth = Math.max(0, ...rows.map((row) => displayWidth(statusWord(row))));
@@ -214,7 +214,8 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     const asOfText = row.asOfText ?? formatDay(row.asOf, shortAsOf ? "no-year" : "full");
     // A narrow board drops the year; the export keeps the full date. The word
     // stays with the color, so a stale row is not color alone.
-    return { text: `${asOfText}${statusWord(row)}`, ...(row.asOf ? { value: row.asOf } : {}),
+    const text = `${asOfText}${statusWord(row)}`, reportText = `${asOfText}${statusWord(row, (word) => word)}`;
+    return { text, ...(text === reportText ? {} : { reportText }), ...(row.asOf ? { value: row.asOf } : {}),
       color: row.status === "stale" ? colors.warning : colors.textDim };
   };
   return <DataTableStackView columns={columns} items={items} getItemKey={(row) => row.id} renderCell={renderCell}

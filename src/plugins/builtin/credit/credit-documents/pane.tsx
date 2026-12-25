@@ -161,12 +161,12 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const rootBefore = tab === "maturities" ? <ChartTableHeader width={width} height={bodyHeight} tableRows={rows.length} tableColumns={columns} query={query}
     chart={series.length ? { series, formatValue: creditAmount, formatAxisValue: formatCompactAxis, cursorDate: link.cursorDate, onCursorDateChange: link.onCursorDateChange, remoteKind: "credit-maturity-wall", xAxis: maturityAxis(maturityRows), onActivate: link.onActivate } : null} />
     : tab === "capital" && figures.length ? <ChartTableHeader width={width} height={bodyHeight} tableRows={items.length} tableColumns={columns} figures={figures} /> : query;
-  const lockedText = fixedIncomeText(tab === "screen" ? "Upgrade to see every signal" : "Upgrade to see all terms");
+  const lockedCell = fixedIncomeCell(tab === "screen" ? "Upgrade to see every signal" : "Upgrade to see all terms"), lockedText = lockedCell.text;
   // The terminal prompt sits in the widest column so it is never cut.
   const lockedColumn = columns.find((column) => column.flexGrow)?.id ?? columns[0]?.id;
   const renderCell = (row: Row, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
-    if (row.locked) return desktop ? { text: "", content: <Blurred><Text fg={colors.textDim}>{fixedIncomeText(column.id === lockedColumn ? tab === "screen" ? "Additional signal" : "Additional credit document" : "Hidden")}</Text></Blurred> }
-      : { text: column.id === lockedColumn && row.id === "locked:0" ? lockedText : "░░░░", color: colors.textDim, ...(column.id === lockedColumn && row.id === "locked:0" ? { content: <UpgradeLabel text={lockedText} onPress={openUpgrade} /> } : {}) };
+    if (row.locked) return desktop ? { text: "", content: <Blurred><Text fg={colors.textDim}>{column.id === lockedColumn ? tab === "screen" ? "Additional signal" : "Additional credit document" : "Hidden"}</Text></Blurred> }
+      : { ...(column.id === lockedColumn && row.id === "locked:0" ? lockedCell : { text: "░░░░" }), color: colors.textDim, ...(column.id === lockedColumn && row.id === "locked:0" ? { content: <UpgradeLabel text={lockedText} onPress={openUpgrade} /> } : {}) };
     if (column.id === "usage" && row.covenant) return { text: "", content: <HeadroomGauge covenant={row.covenant} width={column.width} selected={state.selected} /> };
     const raw = row.values[column.id] ?? "";
     // A day sorts and exports as its ISO date and reads day first.
