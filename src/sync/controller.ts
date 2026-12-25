@@ -172,17 +172,17 @@ function resolveClientId(store?: SyncBaselineStore): string {
 /**
  * The content of a snapshot as it reads once stored, so one assembled here
  * (with fields left undefined) compares equal to the same one pulled back.
- * With `editsOnly`, without what its contributors say changes by itself.
+ * Given the copy it is compared with, `beside`, it is without what its contributors say changes by itself.
  */
 function snapshotSignature(
-  snapshot: Pick<SyncSnapshot, "contributors">, registered: RegisteredSyncContributor[], editsOnly = false,
+  snapshot: Pick<SyncSnapshot, "contributors">, registered: RegisteredSyncContributor[], beside?: Pick<SyncSnapshot, "contributors">,
 ): string {
   const payloads = Object.fromEntries(Object.entries(snapshot.contributors).map(([id, { schemaVersion, payload }]) => [id, { schemaVersion, payload }]));
   for (const { contributor } of registered) {
     const entry = payloads[contributor.id];
     if (!entry) continue;
     if (contributor.compared) entry.payload = contributor.compared(entry.payload);
-    if (editsOnly && contributor.edits) entry.payload = contributor.edits(entry.payload);
+    if (beside && contributor.edits) entry.payload = contributor.edits(entry.payload, beside.contributors[contributor.id]?.payload);
   }
   return stableStringify(JSON.parse(JSON.stringify(payloads)));
 }
@@ -860,9 +860,9 @@ export class CloudSyncController {
         }
         return;
       }
+      const cloud = { contributors: this.pulledContributors };
       if (!options.force && !retry && this.checkWrites.mayWait(signature, pulled.signature, () => (
-        snapshotSignature(snapshot, runtime.getContributors(), true)
-          === snapshotSignature({ contributors: this.pulledContributors }, runtime.getContributors(), true)
+        snapshotSignature(snapshot, runtime.getContributors(), cloud) === snapshotSignature(cloud, runtime.getContributors(), snapshot)
       ))) {
         // Every edit is in the cloud's copy, so it is what the next one compares with, as if this had been pushed.
         if (this.baselineSignature === pulled.signature) this.shareBaseline(runtime, pulled.revision);

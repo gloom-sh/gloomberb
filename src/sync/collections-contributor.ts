@@ -7,6 +7,7 @@ import { hydrateTickerMetadata, normalizeStoredPositions } from "../tickers/meta
 import type { SyncContributor } from "./types";
 import type { UnreadRows } from "./unread-rows";
 import { isRecord, recordOrNull } from "../utils/guards";
+import { logFailure } from "../utils/log-failure";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
 import { isMigratableSuffixedAlias, lotFingerprint, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
 import { moveWatchlistSymbols } from "../portfolio/watchlist-groups";
@@ -26,6 +27,7 @@ import {
   loadHoldingExchangeRates,
 } from "./analytics-payload";
 import { idEntries } from "./broker-instances";
+import { withPulledSyncTimes } from "./broker-sync-times";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { buildManualLotAdoptionCheckpoint, pendingCollectionsMemo, withStoppedPullSettled } from "./manual-lot-conflicts";
@@ -64,8 +66,8 @@ export function collectCoreCollectionsPayload(
   brokerAccounts: Record<string, BrokerAccount[]>,
   /** The financials whose quotes may be uploaded: without those a source that keeps its market data local supplied. */
   quoted: Map<string, TickerFinancials> = financials,
-  /** The account values in the cloud's copy. */
-  pulledAccounts?: unknown,
+  /** The cloud's copy, for its account values. */
+  pulled?: unknown,
 ) {
   const records = [...tickers.values()]
     .map((ticker) => sanitizeTickerMetadata(ticker.metadata, quoted.get(ticker.metadata.ticker)))
@@ -86,11 +88,12 @@ export function collectCoreCollectionsPayload(
     [WATCHLIST_ORDERS]: collectWatchlistOrders(config.watchlists),
     [WATCHLIST_FORMULAS]: collectWatchlistFormulas(config.watchlists),
     analyticsByPortfolio: collectAnalyticsByPortfolio(config, tickers, financials, exchangeRates, brokerAccounts),
-    accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts, pulledAccounts),
+    accountsByPortfolio: collectAccountsByPortfolio(config, brokerAccounts, pulled),
     tickers: records,
   };
 }
 
+const rowsOf = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
 const sortedBy = <T,>(list: readonly T[], key: (entry: T) => string): T[] => [...list].sort((left, right) => {
   const [a, b] = [key(left), key(right)];
   return a < b ? -1 : a > b ? 1 : 0;
@@ -111,20 +114,40 @@ function comparedRow(row: Record<string, unknown>) {
   };
 }
 
+/** Rows as compared, without what a broker sync reported. One held at a broker alone stays only where the other copy, `beside`, has it too. */
+function withoutBrokerHoldings(rows: Array<ReturnType<typeof comparedRow>>, portfolios: unknown, beside: unknown) {
+  const synced = new Set(rowsOf(portfolios).filter(({ brokerId }) => brokerId).map(({ id }) => id));
+  const listed = new Set(rowsOf(beside).map(({ ticker }) => ticker));
+  return rows.flatMap((row) => {
+    const positions = row.positions.filter(({ broker, portfolio }) => broker === "manual" || !synced.has(portfolio));
+    const filed = row.portfolios.filter((id) => !synced.has(id) || positions.some(({ portfolio }) => portfolio === id));
+    return positions.length + filed.length + row.watchlists.length > 0 || listed.has(row.ticker) ? [{ ...row, positions, portfolios: filed }] : [];
+  });
+}
+
 export const coreCollectionsSyncContributor: SyncContributor = {
   id: "core.collections",
   schemaVersion: 1,
   // Each store reads its tickers back in an order of its own; a list's rows have theirs in `WATCHLIST_ORDERS`.
   compared: (payload) => (isRecord(payload) && Array.isArray(payload.tickers)
     ? { ...payload, tickers: sortedBy(payload.tickers.filter(isRecord).map(comparedRow), ({ ticker }) => ticker) } : payload),
-  // The lists and portfolios are the config's, where an edit of one shows, and account values come and go with who reads them.
-  edits: (payload) => {
+  // The lists and portfolios are the config's, where an edit of one shows. Account values come and go with who reads them,
+  // and a portfolio's return and beta move with its prices: only having them, or none, is news. What a broker holds
+  // changes with its next sync, which shows in the time of that sync: under one time, two copies of it can only have been
+  // saved differently.
+  edits: (payload, beside) => {
     if (!isRecord(payload)) return payload;
     const {
-      watchlists: _watchlists, portfolios: _portfolios, [WATCHLIST_ORDERS]: _orders, [WATCHLIST_FORMULAS]: _formulas,
-      accountsByPortfolio: _accounts, ...edits
+      watchlists: _watchlists, portfolios, [WATCHLIST_ORDERS]: _orders, [WATCHLIST_FORMULAS]: _formulas,
+      accountsByPortfolio: _accounts, analyticsByPortfolio, tickers, ...edits
     } = payload;
-    return edits;
+    return {
+      ...edits,
+      analytics: Object.entries(recordOrNull(analyticsByPortfolio) ?? {}).map(([id, value]) => [
+        id, ...Object.entries(recordOrNull(value) ?? {}).map(([key, figure]) => [key, typeof figure === "number" ? true : figure]),
+      ]),
+      ...(Array.isArray(tickers) ? { tickers: withoutBrokerHoldings(tickers, portfolios, recordOrNull(beside)?.tickers) } : {}),
+    };
   },
   collect: async ({ state, isLocalMarketData, attempt, baselinePayload }) => {
     // Connections the user keeps on this device stay here, with their portfolios, account values and
@@ -142,7 +165,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       await loadHoldingExchangeRates(config, tickers, state.financials),
       state.brokerAccounts,
       publicMarketData(state.financials, isLocalMarketData),
-      recordOrNull(attempt?.pulledPayload)?.accountsByPortfolio,
+      attempt?.pulledPayload,
     );
     return kept?.size ? { ...payload, tickers: payload.tickers.map((row) => kept.get(row.ticker)?.row ?? row) } : payload;
   },
@@ -342,6 +365,13 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }
       throw error;
     }
+    if (!pulledTickers || !isCurrent()) return;
+    // The holdings are saved, so the broker syncs they come from count from here on.
+    const config = withPulledSyncTimes(getState().config, pulledConfig?.portfolios, scope);
+    if (config === getState().config) return;
+    dispatch({ type: "SET_CONFIG", config });
+    // Left out of the file, the next pull after a launch takes the same holdings once more.
+    await saveConfigImmediately(config).catch(logFailure("sync.core-contributors", "Saving the time of a broker sync failed"));
   },
   commitBaseline: (payload, { previousBaselinePayload, storedBaselinePayload, memo, attempt, matchedRevision }) => (
     commitCollectionsBaseline(payload, previousBaselinePayload, memo, { unread: attempt?.unread, stored: storedBaselinePayload, matchedRevision })

@@ -131,7 +131,7 @@ export function collectAnalyticsByPortfolio(
 }
 
 /**
- * Each broker portfolio's account value: the later of the reading here and the one in the cloud's copy, `pulled`. A
+ * Each broker portfolio's account value: the later of the reading here and the one in `pulled`, the cloud's copy. A
  * device that has read none, or an older one, would otherwise take the later one out of the cloud at each write.
  */
 export function collectAccountsByPortfolio(
@@ -140,8 +140,10 @@ export function collectAccountsByPortfolio(
   pulled?: unknown,
 ) {
   const output: Record<string, unknown> = {};
+  const copy = recordOrNull(pulled);
+  const copiedPortfolios = Array.isArray(copy?.portfolios) ? copy.portfolios.filter(isRecord) : [];
   for (const portfolio of config.portfolios) {
-    const held = isManualPortfolio(portfolio) ? null : recordOrNull(recordOrNull(pulled)?.[portfolio.id]);
+    const held = isManualPortfolio(portfolio) ? null : recordOrNull(recordOrNull(copy?.accountsByPortfolio)?.[portfolio.id]);
     // One without a time cannot be told from one long out of date.
     const heldAt = isFiniteNumber(held?.updatedAt) ? held.updatedAt : null;
     if (heldAt !== null) output[portfolio.id] = held;
@@ -150,15 +152,20 @@ export function collectAccountsByPortfolio(
       (entry) => entry.accountId === portfolio.brokerAccountId,
     );
     if (!account || !Number.isFinite(account.netLiquidation)) continue;
-    // A broker that dates no reading gave it with the last sync.
-    const updatedAt = isFiniteNumber(account.updatedAt) ? account.updatedAt : portfolio.lastSyncedAt;
-    if (heldAt !== null && !(isFiniteNumber(updatedAt) && updatedAt > heldAt)) continue;
+    // A broker that dates no reading gave it with a sync here. The time of a pulled sync says nothing of it, so it is the
+    // later one only while that sync is still to be sent, as is one a broker dates like the one before.
+    const syncedAt = portfolio.lastSyncedAt ?? 0;
+    const copiedAt = copiedPortfolios.find(({ id }) => id === portfolio.id)?.lastSyncedAt;
+    const isUnsent = syncedAt > (isFiniteNumber(copiedAt) ? copiedAt : 0);
+    const readAt = account.updatedAt || null;
+    if (heldAt !== null && !(readAt === null || readAt === heldAt ? isUnsent : readAt > heldAt)) continue;
+    const updatedAt = readAt ?? syncedAt;
     output[portfolio.id] = {
       currency: account.currency ?? portfolio.currency ?? config.baseCurrency,
       netLiquidation: account.netLiquidation!,
       ...(Number.isFinite(account.dailyPnl) ? { dailyPnl: account.dailyPnl! } : {}),
       ...(Number.isFinite(account.unrealizedPnl) ? { unrealizedPnl: account.unrealizedPnl! } : {}),
-      ...(isFiniteNumber(updatedAt) ? { updatedAt } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
     };
   }
   return output;

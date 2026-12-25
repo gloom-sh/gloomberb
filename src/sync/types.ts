@@ -118,9 +118,10 @@ export interface SyncContributor {
   compared?(payload: unknown): unknown;
   /**
    * `payload` without what changes by itself while the app runs, such as when an alert was last checked. Copies
-   * that differ only there hold the same edits, and are written now and then instead of at every change.
+   * that differ only there hold the same edits, and are written now and then instead of at every change. `beside` is
+   * the copy it is compared with.
    */
-  edits?(payload: unknown): unknown;
+  edits?(payload: unknown, beside: unknown): unknown;
   /**
    * The cloud's copy `payload`, already merged here, with what this device may add to it at once and by itself:
    * for the last write of an app that is closing (`CloudSyncController.flush`).
