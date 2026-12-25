@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import type { CreditBoardPoint, CreditIndexQuote } from "../../../../api-client/credit-boards";
-import { ChartTableHeader, CompositeChart, DELAYED_SEGMENT, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment } from "../../../../components";
+import { ChartTableHeader, CompositeChart, delayedFooterSegment, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment } from "../../../../components";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
@@ -43,7 +43,7 @@ export const contractMonth = (maturity: string | null): string =>
 export function creditFooterInfo(source: readonly PaneFooterSegment[], hasPayload: boolean, stale: boolean | undefined, extra: readonly PaneFooterSegment[] = []): PaneFooterSegment[] {
   return [
     ...source,
-    ...(hasPayload ? [DELAYED_SEGMENT] : []),
+    ...(hasPayload ? [delayedFooterSegment({ id: "delayed", detail: "Delayed market data" })] : []),
     ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
     ...extra,
   ];

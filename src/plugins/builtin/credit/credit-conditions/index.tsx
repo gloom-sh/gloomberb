@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from "react";
 import {
-  DELAYED_SEGMENT,
   ChartTableHeader,
   CompositeChart,
+  delayedFooterSegment,
   formatBpAxis,
   MarketBoardStack,
   PaneStatusBody,
@@ -120,7 +120,7 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
     ],
   });
   const footerInfo = useMemo<PaneFooterSegment[]>(() => [
-    ...(rows.length > 0 ? [DELAYED_SEGMENT] : []),
+    ...(rows.length > 0 ? [delayedFooterSegment({ id: "delayed", detail: "Delayed market data" })] : []),
     ...(partial ? [{ id: "partial", parts: [{ text: fixedIncomeTemplate("PARTIAL {shown}/{total}", { shown: rows.length, total: series.length }), tone: "warning" as const, bold: true }] }] : []),
     ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
     ...loadingErrorFooterInfo(loading, error),

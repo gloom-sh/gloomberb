@@ -8075,6 +8075,7 @@ export const zhCN: Record<string, string> = {
   "fixed-income:Breach": "已违反",
   "fixed-income:Uncomputable": "无法计算",
   "fixed-income:Conditional": "有条件",
+  "fixed-income:Stale": "数据过期",
   "fixed-income:Year": "年份",
   "fixed-income:Share": "占比",
   "fixed-income:Cumulative": "累计占比",

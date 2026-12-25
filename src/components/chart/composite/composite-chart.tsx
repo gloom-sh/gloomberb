@@ -962,7 +962,7 @@ function ThemedCompositeChart({
   // The axis's ticks do not move with the cursor, so they are laid out once per chart, not per move.
   const timeAxisLayout = useMemo(
     () => baseScene && showTimeAxis ? buildCompositeTimeAxisLayout(baseScene, plotWidth) : null,
-    [baseScene, plotWidth, showTimeAxis],
+    [baseScene, language, plotWidth, showTimeAxis],
   );
   const emptyTimeAxisLayout = !baseScene && showTimeAxis && effectiveViewport
     ? buildCompositeViewportTimeAxisLayout(effectiveViewport, plotWidth)
