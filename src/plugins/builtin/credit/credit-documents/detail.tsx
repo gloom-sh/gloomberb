@@ -1,13 +1,14 @@
 import { formatDay } from "../../../../utils/day-format";
 import { useCallback, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import type { CreditFact, CreditHeadroom, CreditInstrument } from "../../../../api-client/credit-documents";
-import { Button, ChartTableHeader, DataTableStackView, DetailScrollBody, ExternalLinkText, KeyValueRow, Notice, PaneStatusBody, QueryBar, Section, usePaneStatusFooter, type StatItem } from "../../../../components";
+import { Button, ChartTableHeader, DataTableStackView, DetailScrollBody, ExternalLinkText, Notice, PaneStatusBody, QueryBar, Section, usePaneStatusFooter, type StatItem } from "../../../../components";
 import { useAsyncResource, usePluginPaneState } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { useAppLanguage } from "../../../../i18n/react";
 import { fixedIncomeCell, fixedIncomeHint, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, localizeFixedIncomeStats } from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 import { quoteBlockStyle } from "../../../../components/ui/quote";
 import { fetchCreditInstrument } from "./client";
 import { comparatorSymbol, covenantNumber, covenantReason, covenantTerms, creditPercent, factColumns, factValue, fieldLabel, hasAmendments, headroomTone, NO_VALUE, sentence, structuredFields } from "./model";
@@ -36,11 +37,11 @@ function CreditFactEvidence({ symbol, fact, width, scrollRef }: { symbol: string
   const terms = covenantTerms(fact), structured = terms ? null : structuredFields(fact);
   const rows = terms?.fields ?? structured ?? [{ label: "Value", value: factValue(fact) }];
   return <DetailScrollBody ref={scrollRef} resetScrollKey={fact.id}>
-    {rows.map((row) => <KeyValueRow key={row.label} label={fixedIncomeText(row.label)} value={fixedIncomeSentence(row.value)} detail={row.detail && fixedIncomeText(row.detail)} labelWidth={LABEL_WIDTH}
+    {rows.map((row) => <KeyValueRow key={row.label} label={row.label} value={fixedIncomeSentence(row.value)} detail={row.detail && fixedIncomeText(row.detail)} labelWidth={LABEL_WIDTH}
       tone={row.value === NO_VALUE || row.value === "Not computable" ? "muted" : undefined} />)}
     {terms?.reason ? <Box paddingLeft={LABEL_WIDTH} width={inner}><Notice tone="muted">{terms.reason}</Notice></Box> : null}
-    {terms?.definition ? <Section title="Definition"><Text width={inner} wrapMode="word" wrapText fg={colors.text}>{terms.definition}</Text></Section> : null}
-    <Section title="Filing text"><Quote text={fact.quote} width={inner} /></Section>
+    {terms?.definition ? <Section title={fixedIncomeText("Definition")}><Text width={inner} wrapMode="word" wrapText fg={colors.text}>{terms.definition}</Text></Section> : null}
+    <Section title={fixedIncomeText("Filing text")}><Quote text={fact.quote} width={inner} /></Section>
     <Section title="Source">
       <LabeledRow label={fixedIncomeText("Filing")}>
         <Text fg={colors.text} attributes={TextAttributes.BOLD}>{`${fact.form} · ${fixedIncomeTemplate("filed {date}", { date: fact.filedAt })}`}</Text>

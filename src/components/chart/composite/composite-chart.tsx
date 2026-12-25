@@ -1204,7 +1204,7 @@ function ThemedCompositeChart({
           data-gloom-role="composite-chart-panels-restore"
         >
           <Button
-            label="Show All Panels"
+            label={chartText("Show All Panels")}
             displayLabel={restorePanelsLabel}
             title={chartText("One panel has the chart. Show every panel again (or double-click the plot).")}
             variant="secondary"

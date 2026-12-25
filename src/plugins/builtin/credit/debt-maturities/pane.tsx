@@ -13,7 +13,6 @@ import {
   DataTableStackView,
   EmptyState,
   formatPercentAxis,
-  KeyValueRow,
   PaneStatusBody,
   useChartTableSelection,
   usePaneNoticeFooter,
@@ -97,6 +96,7 @@ import {
   localizeFixedIncomeStats,
   useFixedIncomeOptions,
 } from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 
 const PANELS = [{ id: "main" }];
 const TABS = [
@@ -273,8 +273,8 @@ function BandFilingDetail({
         detail={latest.form}
       />
       <KeyValueRow labelWidth={20} label="Accession" value={latest.accession} />
-      <KeyValueRow labelWidth={20} label={fixedIncomeText("Standard")} value={fixedIncomeText(debtStandard(latest.taxonomy) ?? "Not stated")} />
-      <KeyValueRow labelWidth={20} label={fixedIncomeText("Basis")} value={fixedIncomeText(basis.words)} detail={basis.detail && fixedIncomeText(basis.detail)} />
+      <KeyValueRow labelWidth={20} label="Standard" value={fixedIncomeText(debtStandard(latest.taxonomy) ?? "Not stated")} />
+      <KeyValueRow labelWidth={20} label="Basis" value={fixedIncomeText(basis.words)} detail={basis.detail && fixedIncomeText(basis.detail)} />
       <KeyValueRow
         labelWidth={20}
         label={basis.total}

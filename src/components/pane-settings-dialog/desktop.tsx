@@ -8,7 +8,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/display";
 import { DialogFrame } from "../ui/frame";
-import { isPaneSettingDisabled, noteColor, paneSettingValue, seriesSettingText, summarizePaneSettingValue } from "./value";
+import { isPaneSettingDisabled, noteColor, paneSettingValue, summarizePaneSettingValue } from "./value";
 
 const DESKTOP_TEXT_STYLE = {
   letterSpacing: 0,
@@ -90,7 +90,7 @@ function DesktopSettingsRow({
   const disabled = isPaneSettingDisabled(field);
   const rowId = useFollowHighlight(selected);
   const summary = summarizePaneSettingValue(field, currentValue);
-  const description = note?.text ?? (field.description && t(seriesSettingText(field.description)));
+  const description = note?.text ?? (field.description && t(field.description));
   const control = field.type === "toggle" ? (
     <Checkbox label={t(field.label)} displayLabel="" checked={currentValue === true} onChange={(checked) => onApply(field, checked)} />
   ) : field.type === "select" ? (
@@ -146,7 +146,7 @@ function DesktopSettingsRow({
     >
       <Box flexDirection="row" alignItems="center" width="100%">
         <Box flexDirection="row" flexGrow={1} minWidth={0} style={{ paddingRight: "var(--gloom-space-md)" }}>
-          <Text fg={colors.text} style={desktopText()}>{t(seriesSettingText(field.label))}</Text>
+          <Text fg={colors.text} style={desktopText()}>{t(field.label)}</Text>
         </Box>
         {control}
       </Box>

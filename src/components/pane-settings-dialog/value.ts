@@ -1,7 +1,5 @@
-import type { PaneSettingField, PaneSettingOption, PaneSettingRowNote } from "../../types/plugin";
-import { getLanguage, t, tf } from "../../i18n";
-import { sentenceReader } from "../../i18n/sentences";
-import { localizeChartOptions, seriesDisplayName } from "../../plugins/builtin/equities/chart-composer/series-display";
+import type { PaneSettingField, PaneSettingRowNote } from "../../types/plugin";
+import { t } from "../../i18n";
 import { colors } from "../../theme/colors";
 
 export function isSpaceKey(event: { name?: string; sequence?: string }): boolean {
@@ -11,19 +9,6 @@ export function isSpaceKey(event: { name?: string; sequence?: string }): boolean
 /** An action row that cannot run now: the mouse ignores it and the cursor steps over it. */
 export function isPaneSettingDisabled(field: PaneSettingField): boolean {
   return field.type === "action" && field.disabled === true;
-}
-
-const readSeriesSetting = sentenceReader(["Style ({series})", "Choose how {series} is drawn."]);
-
-/** A chart setting that names its series, in Simplified Chinese; any other label or description as it is. */
-export function seriesSettingText(text: string): string {
-  const setting = getLanguage() === "zh-CN" ? readSeriesSetting(text) : null;
-  return setting ? tf(setting.template, { series: seriesDisplayName(setting.params.series!) }) : text;
-}
-
-/** The chart's indicators and formulas in Simplified Chinese; another list may hold names the reader gave. */
-export function settingOptions(field: Extract<PaneSettingField, { options: PaneSettingOption[] }>): PaneSettingOption[] {
-  return field.key === "chartIndicators" || field.key === "chartFormulas" ? localizeChartOptions(field.options) : field.options;
 }
 
 /** A row note's tone, for its state and its reason. */
@@ -55,7 +40,7 @@ export function summarizePaneSettingValue(field: PaneSettingField, value: unknow
       const selectedValues = coerceSelectedPaneSettingValues(value);
       if (selectedValues.length === 0) return t("None");
       const labels = selectedValues
-        .map((selectedValue) => { const label = settingOptions(field).find((entry) => entry.value === selectedValue)?.label; return label ? t(label) : selectedValue; })
+        .map((selectedValue) => { const label = field.options.find((entry) => entry.value === selectedValue)?.label; return label ? t(label) : selectedValue; })
         .slice(0, 3);
       const suffix = selectedValues.length > 3 ? ` +${selectedValues.length - 3}` : "";
       return `${labels.join(", ")}${suffix}`;

@@ -60,7 +60,7 @@ function scaledCell(value: number | null, text: string, muted: string): DataTabl
 export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
   const language = useAppLanguage();
-  const rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
+  const tabs = useFixedIncomeOptions(TREASURY_TABS), rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
   const cashColumns = useMemo(() => localizeFixedIncomeColumns(CASH_COLUMNS, language), [language]);
   const debtColumns = useMemo(() => localizeFixedIncomeColumns(DEBT_COLUMNS, language), [language]);
   const { cash, debt, history } = useTreasuryDailyResources();
@@ -77,7 +77,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const resolvedId = activeRows.some((row) => row.id === selectedId) ? selectedId : activeRows[0]?.id ?? null;
   const { strip, rows: tabRows } = usePaneTabs({
-    tabs: TREASURY_TABS,
+    tabs: [...tabs],
     activeValue: tab,
     onSelect: setTab,
     focused,

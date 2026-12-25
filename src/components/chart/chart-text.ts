@@ -2,8 +2,8 @@ import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../
 
 /**
  * What a chart, its tools and its dialogs draw, in Simplified Chinese; every other language keeps the English
- * passed in. Reports, CSV, saved settings and the remote tree never come through here. A label the kit
- * translates itself (a button, a list row, a menu item) needs only its dictionary entry.
+ * passed in. Reports, CSV, saved settings and the remote tree never come through here. The kit looks a label up
+ * without the scope, so a word that means something else in another pane is passed to it through here.
  */
 export function chartText(text: string, language: AppLanguage = getLanguage()): string {
   return language === "zh-CN" ? tcInLanguage(language, "chart:", text) : text;

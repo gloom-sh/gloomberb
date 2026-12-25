@@ -63,7 +63,8 @@ import {
 } from "../plugins/builtin/credit/cds/display";
 import { cdsModule } from "../plugins/builtin/credit/cds";
 import { SINGLE_NAME_CDS_SERIES } from "../plugins/builtin/credit/cds/series";
-import { fixedIncomeSentence, localizeFixedIncomeColumns } from "../plugins/builtin/credit/fixed-income/display";
+import { chartText } from "../components/chart/chart-text";
+import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../plugins/builtin/credit/fixed-income/display";
 import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/model";
 import {
   localizeOptionColumns,
@@ -921,6 +922,15 @@ test("Fixed Income and chart text is drawn from the English it was written in, a
   for (const typed of ["2026-09-17 to 2026-09-23", "2026-09-17 至 2026-09-23", "2026年9月17日至2026年9月23日"]) {
     expect(await dates(typed)).toEqual({ start: "2026-09-17", end: "2026-09-23" });
   }
+});
+
+test("bond and chart meanings stay out of the other panes in Simplified Chinese", () => {
+  setLanguage("zh-CN");
+  // The kit looks a label up without a scope: money markets says how often a rate is published, index members when a change takes effect.
+  const bond = { Frequency: "付息频率", Effective: "生效日", Modified: "修正久期", Confidence: "置信度" };
+  const chart = { Series: "序列", Resolution: "周期", Roll: "展期", POINTS: "散点" };
+  for (const [word, meaning] of Object.entries(bond)) expect([t(word), fixedIncomeText(word)]).toEqual([word, meaning]);
+  for (const [word, meaning] of Object.entries(chart)) expect([t(word), chartText(word)]).toEqual([word, meaning]);
 });
 
 test("the full browser storage notice is translated in every language", async () => {

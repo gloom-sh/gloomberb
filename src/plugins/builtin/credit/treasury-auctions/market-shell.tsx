@@ -133,7 +133,7 @@ export function useAuctionMarketShell<TRow>({
   ], [bindings, cycleSort, detailOpen, totalCount]);
 
   usePaneViewNavigation({
-    value: filter, options: filterOptions, onChange: (value) => selectFilter(value as AuctionFilter), label: "Maturity",
+    value: filter, options: filterOptions, onChange: (value) => selectFilter(value as AuctionFilter), label: fixedIncomeText("Maturity"),
   }, "tabs", { focused: focused && !detailOpen && !searchFocused, picker: true });
   const queryBar = (
     <QueryBar

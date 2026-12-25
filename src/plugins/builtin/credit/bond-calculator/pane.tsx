@@ -2,7 +2,7 @@ import { dayCell, formatDay } from "../../../../components/ui/day-cell";
 import { MISSING_VALUE, signedFixed } from "../../../../utils/format";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Box, ScrollBox } from "../../../../ui";
-import { DataTableView, FieldGrid, KeyValueRow, Notice, QueryBar, Section, usePaneNoticeFooter, usePaneTabs, type GridField, type SelectControl } from "../../../../components";
+import { DataTableView, FieldGrid, Notice, QueryBar, Section, usePaneNoticeFooter, usePaneTabs, type GridField, type SelectControl } from "../../../../components";
 import { usePaneSettingValue, usePaneStateValue, useShortcut } from "../../../../public/react";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -13,6 +13,7 @@ import { bondDraftFromOptions, calculateBond, type BondDraft } from "./model";
 import { errorMessage } from "../../../../utils/errors";
 import { useAppLanguage } from "../../../../i18n/react";
 import { fixedIncomeHint, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions } from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 
 const TABS = [{ label: "Valuation", value: "valuation" }, { label: "Cash flows", value: "cashflows" }, { label: "Sensitivity", value: "sensitivity" }];
 const MODES = [{ label: "Yield", value: "yield" }, { label: "Price", value: "price" }];
@@ -36,7 +37,7 @@ const fixed = (value: number | null | undefined, digits = 4) => value == null ? 
 
 export function BondCalculatorPane({ focused, width, height }: PaneProps) {
   const language = useAppLanguage();
-  const modes = useFixedIncomeOptions(MODES), frequencies = useFixedIncomeOptions(FREQUENCIES);
+  const tabs = useFixedIncomeOptions(TABS), modes = useFixedIncomeOptions(MODES), frequencies = useFixedIncomeOptions(FREQUENCIES);
   const flowColumns = useMemo(() => localizeFixedIncomeColumns(FLOW_COLUMNS, language), [language]);
   const shockColumns = useMemo(() => localizeFixedIncomeColumns(SHOCK_COLUMNS, language), [language]);
   const [settlement] = usePaneSettingValue<string | undefined>("settlement", undefined);
@@ -76,7 +77,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
     update({ mode, quote: result ? String(Number((mode === "yield" ? result.analytics.yieldPercent : result.analytics.cleanPrice).toPrecision(13))) : draft.quote });
   }, [result, draft.quote, update]);
   const selectTab = useCallback((value: string) => { setActiveField(null); setTab(value); }, [setTab]);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: selectTab, focused: focused && !activeField, dense: true });
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: [...tabs], activeValue: tab, onSelect: selectTab, focused: focused && !activeField, dense: true });
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.ctrl || event.alt || event.meta || event.super) return;
     const consume = () => { event.preventDefault(); event.stopPropagation(); };
@@ -134,9 +135,9 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
     {tab === "valuation" ? <>
       <QueryBar width={width} filters={[
         { id: "mode", label: "Mode", inline: true, value: draft.mode, options: modes, onChange: setMode },
-        { id: "frequency", label: "Frequency", value: draft.frequency, options: frequencies, onChange: (value: string) => update({ frequency: value }), controlRef: frequencyControl },
-        { id: "dayCount", label: "Day count", value: draft.dayCount, options: CONVENTIONS, onChange: (value: string) => update({ dayCount: value }), controlRef: conventionControl },
-        { id: "endOfMonth", kind: "toggle", label: "End-of-month", value: draft.endOfMonth, onChange: (value) => update({ endOfMonth: value }) },
+        { id: "frequency", label: fixedIncomeText("Frequency"), value: draft.frequency, options: frequencies, onChange: (value: string) => update({ frequency: value }), controlRef: frequencyControl },
+        { id: "dayCount", label: fixedIncomeText("Day count"), value: draft.dayCount, options: CONVENTIONS, onChange: (value: string) => update({ dayCount: value }), controlRef: conventionControl },
+        { id: "endOfMonth", kind: "toggle", label: fixedIncomeText("End-of-month"), value: draft.endOfMonth, onChange: (value) => update({ endOfMonth: value }) },
       ]} />
       <FieldGrid fields={gridFields} activeId={activeField} width={width} focused={focused}
         // Four inputs sit on one row or two, never three and an orphan.
@@ -144,11 +145,11 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
         onActivate={(id) => setActiveField(id as (typeof FIELDS)[number])} onDeactivate={() => setActiveField(null)} />
       <ScrollBox flexGrow={1} flexBasis={0} minHeight={0} scrollY focusable={false}>
         {evaluation.error ? <Notice tone="negative">{fixedIncomeSentence(evaluation.error)}</Notice> : result ? <Box paddingX={1} flexDirection="column">
-          <Section title="Per 100 face">
+          <Section title={fixedIncomeText("Per 100 face")}>
             {metricRows.map((row, index) => <Box key={index} flexDirection={paired ? "row" : "column"}>{row.map((metric) => <KeyValueRow key={metric.label} {...metric} width={metricWidth} color={index === 0 ? colors.textBright : undefined} />)}</Box>)}
           </Section>
           <Section title={result.spread ? fixedIncomeTemplate("Treasury · as of {date}", { date: formatDay(result.spread.asOf) }) : fixedIncomeText("Treasury")}>
-            <KeyValueRow label={fixedIncomeText("Spread")} value={result.spread ? `${signedFixed(result.spread.spreadBps, 1)} bp` : fixedIncomeText("Unavailable")} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
+            <KeyValueRow label="Spread" value={result.spread ? `${signedFixed(result.spread.spreadBps, 1)} bp` : fixedIncomeText("Unavailable")} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
             {result.spread ? <KeyValueRow label="Par yield" value={`${fixed(result.spread.benchmarkPercent)}%`} width={availableWidth} /> : null}
           </Section>
         </Box> : null}

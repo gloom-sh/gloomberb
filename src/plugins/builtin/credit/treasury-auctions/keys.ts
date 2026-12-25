@@ -1,5 +1,5 @@
 import type { PaneHint } from "../../../../components";
-import { fixedIncomeHint } from "../fixed-income/display";
+import { fixedIncomeHint, fixedIncomeText } from "../fixed-income/display";
 import type { AuctionView } from "./after";
 import type { AuctionMarket } from "./hk";
 
@@ -18,12 +18,12 @@ export function auctionViewHints(options: {
 }): PaneHint[] {
   const { view, toggleView, market, toggleMarket, nextSortKey, cycleSort } = options;
   return [
-    ...(view && toggleView ? [view === "results" ? { id: "view", key: "v", label: fixedIncomeHint("After", " after"), title: "Show After", onPress: toggleView }
-      : view === "after" ? { id: "view", key: "v", label: fixedIncomeHint("Upcoming", " upcoming"), title: "Show Upcoming", onPress: toggleView }
-        : { id: "view", key: "v", label: fixedIncomeHint("Results", " results"), title: "Show Results", onPress: toggleView }] : []),
+    ...(view && toggleView ? [view === "results" ? { id: "view", key: "v", label: fixedIncomeHint("After", " after"), title: fixedIncomeText("Show After"), onPress: toggleView }
+      : view === "after" ? { id: "view", key: "v", label: fixedIncomeHint("Upcoming", " upcoming"), title: fixedIncomeText("Show Upcoming"), onPress: toggleView }
+        : { id: "view", key: "v", label: fixedIncomeHint("Results", " results"), title: fixedIncomeText("Show Results"), onPress: toggleView }] : []),
     market === "hk"
-      ? { id: "market", key: "m", label: fixedIncomeHint("US", " US"), title: "US Treasury Auctions", onPress: toggleMarket }
-      : { id: "market", key: "m", label: fixedIncomeHint("HK", " HK"), title: "Hong Kong Tenders", onPress: toggleMarket },
+      ? { id: "market", key: "m", label: fixedIncomeHint("US", " US"), title: fixedIncomeText("US Treasury Auctions"), onPress: toggleMarket }
+      : { id: "market", key: "m", label: fixedIncomeHint("HK", " HK"), title: fixedIncomeText("Hong Kong Tenders"), onPress: toggleMarket },
     ...(nextSortKey ? [{ id: "sort", key: nextSortKey, navigationAction: "next-item" as const, label: fixedIncomeHint("Sort", "sort"), title: "Next Sort Column", onPress: () => cycleSort(1) }] : []),
   ];
 }

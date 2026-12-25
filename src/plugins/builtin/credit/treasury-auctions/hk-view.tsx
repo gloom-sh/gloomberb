@@ -2,7 +2,6 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo } from "react";
 import type { HkTender } from "../../../../api-client/hk-tenders";
 import {
-  KeyValueRow,
   useExternalLinkFooter,
   type DataTableCell,
   type QueryBarSelectFilter,
@@ -58,6 +57,7 @@ import { auctionViewHints } from "./keys";
 import {
   fixedIncomeCell, fixedIncomeDayWidth, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns,
 } from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 
 const NO_TENDERS: HkTender[] = [];
 

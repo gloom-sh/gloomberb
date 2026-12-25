@@ -770,7 +770,7 @@ function ChartComposerSurface({
     const anchors = builtinVwapAnchors(specRef.current);
     const labels = new Map((resolution.legendSeries ?? []).map((entry) => [entry.id, entry.label] as const));
     const choice = await choiceDialog(dialog, {
-      title: "VWAP anchors",
+      title: chartText("VWAP anchors"),
       choices: [
         { id: "pick", label: chartText("Pick a bar on the chart") },
         { id: "date", label: chartText("Enter a date") },
@@ -794,9 +794,9 @@ function ChartComposerSurface({
     }
     if (choice !== "date") return;
     const text = await textPromptDialog(dialog, {
-      title: "Anchor VWAP at",
+      title: chartText("Anchor VWAP at"),
       placeholder: "2026-09-30 or 2026-09-30 10:00",
-      confirmLabel: "Anchor",
+      confirmLabel: chartText("Anchor"),
       width: 44,
       logSource: "chart-composer.pane",
       logMessage: "Open VWAP date prompt failed",
@@ -836,7 +836,7 @@ function ChartComposerSurface({
       if (isNumberSettingStudy(value)) {
         const { min, max } = STUDY_NUMBER_SETTINGS[value];
         const current = builtinStudySetting(specRef.current, value);
-        const title = value === "vwap" ? "VWAP bands (standard deviations, 0 for none)" : "Volume profile rows";
+        const title = chartText(value === "vwap" ? "VWAP bands (standard deviations, 0 for none)" : "Volume profile rows");
         const next = await promptNumber(title, current, min, max);
         if (next === undefined || next === current) return;
         const nextSpec = setBuiltinStudySetting(specRef.current, value, next);
@@ -854,7 +854,7 @@ function ChartComposerSurface({
   }), [dialog, editVwapAnchors, language, updateSpec]);
   // Each selected study's colour, on a line under the list: Auto is the theme's, which follows the theme.
   const studyColorChoice = useMemo<MultiSelectRowChoice>(() => ({
-    label: "Colour",
+    label: chartText("Colour"),
     shortcut: "c",
     appliesTo: (_value, selected) => selected,
     valueFor: (value) => builtinStudyColor(specRef.current, value as BuiltinStudySelection) ?? AUTO_COLOR,
@@ -1113,7 +1113,7 @@ function ChartComposerSurface({
   }, [availableResolutions, setResolution, spec.viewport.resolution]);
   const openResolutionPicker = useCallback(() => withPromptCapture(async () => {
     const next = await choiceDialog(dialog, {
-      title: "Bar Size",
+      title: chartText("Bar Size"),
       selectedChoiceId: spec.viewport.resolution,
       choices: [
         ...dialogResolutions.map((value) => ({
@@ -1131,7 +1131,7 @@ function ChartComposerSurface({
       // click has placed the focus, or the desktop leaves it on the dialog.
       await new Promise((resolve) => setTimeout(resolve, 0));
       const typed = await textPromptDialog(dialog, {
-        title: "Custom Bar Size",
+        title: chartText("Custom Bar Size"),
         placeholder: "10m, 90m, 4h, 2D, 3W, 6mo",
         confirmLabel: "Chart",
         width: 44,
@@ -1259,7 +1259,7 @@ function ChartComposerSurface({
     registrationId: `${footerId}:notices`,
     notices: statusNotices,
     focused: shortcutActive,
-    title: "Chart data",
+    title: chartText("Chart data"),
     displayNotice: chartMessage,
   });
 
@@ -1361,25 +1361,25 @@ function ChartComposerSurface({
     ],
     hints: [
       // One key opens the ticket, which chooses Buy or Sell; [s]eries keeps its key with trading on.
-      ...(trade?.available ? [{ id: "trade", key: "t", label: chartHint("Trade", "rade"), title: "Open the trade panel", onPress: () => trade.open(), disabled: trade.busy }] : []),
+      ...(trade?.available ? [{ id: "trade", key: "t", label: chartHint("Trade", "rade"), title: chartText("Open the trade panel"), onPress: () => trade.open(), disabled: trade.busy }] : []),
       { id: "series", key: "s", label: chartHint("Series", "eries"), onPress: footerSeries },
       { id: "indicators", key: "i", label: chartHint("Indicators", "ndicators"), onPress: openIndicators, disabled: indicatorsDisabled },
       { id: "formulas", key: "f", label: chartHint("Formulas", "ormulas"), onPress: openFormulas, disabled: formulasDisabled },
       // The pairs only name their keys: each direction is its own entry in the menu below.
-      ...(rangeKeys ? [{ id: "range-step", key: rangeKeys, label: chartHint("range", " range"), title: "Shorter or Longer Range" }] : []),
-      { id: "resolution", key: "b", label: chartHint("Bar Size", "ars"), title: "Bar Size", onPress: footerResolution },
-      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: chartHint("bar size", " bar size"), title: "Finer or Coarser Bars" }] : []),
-      ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: chartHint("Anchor VWAP", "wap anchor"), title: "Anchor VWAP", onPress: footerAnchor }] : []),
+      ...(rangeKeys ? [{ id: "range-step", key: rangeKeys, label: chartHint("range", " range"), title: chartText("Shorter or Longer Range") }] : []),
+      { id: "resolution", key: "b", label: chartHint("Bar Size", "ars"), title: chartText("Bar Size"), onPress: footerResolution },
+      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: chartHint("bar size", " bar size"), title: chartText("Finer or Coarser Bars") }] : []),
+      ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: chartHint("Anchor VWAP", "wap anchor"), title: chartText("Anchor VWAP"), onPress: footerAnchor }] : []),
     ],
     menu: [
-      { id: "range-shorter", label: "Shorter Range", accelerator: navigationKeyLabel(bindings, "prev-subview"), enabled: !!shorterRange,
+      { id: "range-shorter", label: chartText("Shorter Range"), accelerator: navigationKeyLabel(bindings, "prev-subview"), enabled: !!shorterRange,
         onSelect: () => currentActionsRef.current.stepRange(-1) },
-      { id: "range-longer", label: "Longer Range", accelerator: navigationKeyLabel(bindings, "next-subview"), enabled: !!longerRange,
+      { id: "range-longer", label: chartText("Longer Range"), accelerator: navigationKeyLabel(bindings, "next-subview"), enabled: !!longerRange,
         onSelect: () => currentActionsRef.current.stepRange(1) },
       ...(stepSizes.length > 0 ? [
-        { id: "bars-finer", label: "Finer Bars", accelerator: navigationKeyLabel(bindings, "prev-view"), enabled: !!finerBars,
+        { id: "bars-finer", label: chartText("Finer Bars"), accelerator: navigationKeyLabel(bindings, "prev-view"), enabled: !!finerBars,
           onSelect: () => currentActionsRef.current.stepBars(-1) },
-        { id: "bars-coarser", label: "Coarser Bars", accelerator: navigationKeyLabel(bindings, "next-view"), enabled: !!coarserBars,
+        { id: "bars-coarser", label: chartText("Coarser Bars"), accelerator: navigationKeyLabel(bindings, "next-view"), enabled: !!coarserBars,
           onSelect: () => currentActionsRef.current.stepBars(1) },
       ] : []),
     ],
@@ -1419,12 +1419,12 @@ function ChartComposerSurface({
     if (!rollOptions.some((option) => option.value === roll)) rollOptions.push({ value: roll, label: futuresGenericRollLabel(generic) });
     const update = (change: Parameters<typeof setChartFuturesGeneric>[1]) => updateSpec(setChartFuturesGeneric(specRef.current, change));
     return [
-      { id: "roll", label: "Roll", value: roll, options: localizeChartOptions(rollOptions, language), title: chartText("Roll rule"),
+      { id: "roll", label: chartText("Roll"), value: roll, options: localizeChartOptions(rollOptions, language), title: chartText("Roll rule"),
         onChange: (value: string) => {
           const next = futuresGenericRollFromValue(value, generic.root);
           if (next) update({ roll: next });
         } },
-      { id: "adjust", label: "Adjust", value: generic.adjust, options: localizeChartOptions(GENERIC_ADJUST_OPTIONS, language), title: chartText("Adjustment"),
+      { id: "adjust", label: chartText("Adjust"), value: generic.adjust, options: localizeChartOptions(GENERIC_ADJUST_OPTIONS, language), title: chartText("Adjustment"),
         onChange: (value: string) => update({ adjust: value as FuturesGenericAdjust }) },
     ];
   }, [generic, language, updateSpec]);
@@ -1462,7 +1462,7 @@ function ChartComposerSurface({
   const extendedHoursFilters = viewportToggleFilter(
     extendedHoursOn || extendedHoursShownRef.current,
     "extended-hours",
-    "Extended hours",
+    chartText("Extended hours"),
     chartText("Ext hours"),
     "extendedHours",
     extendedHoursOn,
@@ -1473,7 +1473,7 @@ function ChartComposerSurface({
   const totalReturnFilters = viewportToggleFilter(
     totalReturnOn || priceComparisonSeriesIds(spec) !== null,
     "total-return",
-    "Total return",
+    chartText("Total return"),
     chartText("Total ret"),
     "totalReturn",
     totalReturnOn,
@@ -1556,7 +1556,7 @@ function ChartComposerSurface({
       />
       <MultiSelectDialogButton
         ref={formulasDialogRef}
-        label="Formulas"
+        label={chartText("Formulas")}
         title={chartText("Pair Formulas")}
         options={formulaOptions}
         selectedValues={selectedPairStudies}

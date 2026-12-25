@@ -123,11 +123,11 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   // Ticker Research has the company's own views as tabs; another company's, off the Screen, still open from here.
   const allHints: PaneHint[] = [
     ...(symbol && !(inResearchTab && target === symbol) ? [
-      { id: "credit:des", key: "d", label: fixedIncomeHint("Overview", "es"), words: fixedIncomeText("overview"), title: "Description (DES)", onPress: () => openDescription(target) },
-      { id: "credit:fa", key: "f", label: fixedIncomeHint("Financials", "a"), words: fixedIncomeText("financials"), title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
-      { id: "credit:graph", key: "g", label: fixedIncomeHint("Price chart", "raph"), title: "Price chart (G)", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },
-      { id: "credit:ddis", key: "m", label: fixedIncomeHint("Maturities", "aturities"), title: "DDIS maturity schedule", onPress: () => createPaneFromTemplate("debt-maturities-pane", { symbol: target }) },
-      { id: "credit:cds", key: "c", label: "ds", words: "CDS", title: "CDS trades", onPress: () => createPaneFromTemplate("cds-pane", { symbol: target }) },
+      { id: "credit:des", key: "d", label: fixedIncomeHint("Overview", "es"), words: fixedIncomeText("overview"), title: fixedIncomeText("Description (DES)"), onPress: () => openDescription(target) },
+      { id: "credit:fa", key: "f", label: fixedIncomeHint("Financials", "a"), words: fixedIncomeText("financials"), title: fixedIncomeText("Financial analysis (FA)"), onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
+      { id: "credit:graph", key: "g", label: fixedIncomeHint("Price chart", "raph"), title: fixedIncomeText("Price chart (G)"), onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },
+      { id: "credit:ddis", key: "m", label: fixedIncomeHint("Maturities", "aturities"), title: fixedIncomeText("DDIS maturity schedule"), onPress: () => createPaneFromTemplate("debt-maturities-pane", { symbol: target }) },
+      { id: "credit:cds", key: "c", label: "ds", words: "CDS", title: fixedIncomeText("CDS trades"), onPress: () => createPaneFromTemplate("cds-pane", { symbol: target }) },
     ] : []),
     ...proUpgradeHints(locked || preview, openUpgrade, { id: "credit:upgrade" }),
   ];
@@ -155,8 +155,8 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   if (!symbol) return <EmptyState title="Select an issuer ticker." />;
   if (!available && isCloudSessionRequired(currentError)) return <SignInWall placement="credit-documents-signin" action="view credit documents" needsVerification={needsVerification} />;
   const query = tab === "screen" ? <QueryBar width={width} filters={[
-    { id: "headroom", label: "Headroom below", value: String(headroom), options: [0, 10, 20, 30, 50, 100].map((value) => ({ value: String(value), label: `${value}%` })), onChange: (value) => setHeadroom(Number(value)) },
-    { id: "springing", label: "Springing within", value: String(months), options: [3, 6, 12, 24, 36].map((value) => ({ value: String(value), label: fixedIncomeTemplate("{count} months", { count: value }) })), onChange: (value) => setMonths(Number(value)) },
+    { id: "headroom", label: fixedIncomeText("Headroom below"), value: String(headroom), options: [0, 10, 20, 30, 50, 100].map((value) => ({ value: String(value), label: `${value}%` })), onChange: (value) => setHeadroom(Number(value)) },
+    { id: "springing", label: fixedIncomeText("Springing within"), value: String(months), options: [3, 6, 12, 24, 36].map((value) => ({ value: String(value), label: fixedIncomeTemplate("{count} months", { count: value }) })), onChange: (value) => setMonths(Number(value)) },
   ]} /> : tab === "maturities" ? <QueryBar width={width} filters={currencies.length ? [{ id: "currency", label: "Currency", value: selectedCurrency, options: currencies.map((value) => ({ value, label: value })), onChange: setCurrency }] : []} /> : undefined;
   const rootBefore = tab === "maturities" ? <ChartTableHeader width={width} height={bodyHeight} tableRows={rows.length} tableColumns={columns} query={query}
     chart={series.length ? { series, formatValue: creditAmount, formatAxisValue: formatCompactAxis, cursorDate: link.cursorDate, onCursorDateChange: link.onCursorDateChange, remoteKind: "credit-maturity-wall", xAxis: maturityAxis(maturityRows), onActivate: link.onActivate } : null} />

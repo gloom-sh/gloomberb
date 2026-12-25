@@ -353,7 +353,7 @@ export function CompositePanelSurface({
           data-gloom-role="composite-chart-value-scale"
         >
           <Button
-            label="Auto Scale"
+            label={chartText("Auto Scale")}
             displayLabel={manualLabel}
             title={chartText("Values scaled by hand. Fit them to the data again (or double-click the axis).")}
             variant="secondary"

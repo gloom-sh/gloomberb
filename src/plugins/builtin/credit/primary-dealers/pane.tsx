@@ -77,7 +77,7 @@ function useChartRow(rows: readonly DealerRow[], selected: DealerRow | null, kno
 
 export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
   const language = useAppLanguage();
-  const rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
+  const tabOptions = useFixedIncomeOptions(TABS), rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
   const request = useCallback(() => fetchPrimaryDealers(), []);
   const { data, loading, error, load } = useAsyncResource(request);
   const [storedTab, setTab] = usePluginPaneState<string>("tab", "positions");
@@ -157,7 +157,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
   }, [range, refresh, resetChartView, selectRange]);
 
   const { strip: tabs, rows: tabRows } = usePaneTabs({
-    tabs: TABS,
+    tabs: [...tabOptions],
     activeValue: tab,
     onSelect: selectTab,
     focused,

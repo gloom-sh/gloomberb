@@ -12,7 +12,7 @@ import {
   usePaneHasTabStrip,
 } from "../../layout/pane/footer/registration";
 import type { PaneHint } from "../../layout/pane/footer/model";
-import type { ContextMenuItem } from "../../../types/context-menu";
+import type { ContextMenuActionItem } from "../../../types/context-menu";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { isPlainKey } from "../../../utils/keyboard";
 import { keepEscapeFromClosing } from "../../../utils/double-escape-close";
@@ -741,7 +741,7 @@ export function useCompositeChartKeyboard({
   // behind More; on the strip there is nothing to say.
   const leaveHint = keyboardActive && inside;
   usePaneFooter(`${keyboardId}:leave`, () => leaveHint
-    ? { order: -2, hints: [{ id: "chart-leave", key: "Esc", label: chartHint("tabs"), title: "Back to Tabs", onPress: () => chartActionsRef.current.leave() }] }
+    ? { order: -2, hints: [{ id: "chart-leave", key: "Esc", label: chartHint("tabs"), title: chartText("Back to Tabs"), onPress: () => chartActionsRef.current.leave() }] }
     : null, [language, leaveHint]);
   const armedHints = armedTool ? KEYBOARD_TOOL_HINTS[armedTool] : null;
   const placing = !!keyboardPlacement;
@@ -801,7 +801,7 @@ export function useCompositeChartKeyboard({
         onPress: () => chartActionsRef.current.toggleLegend(),
       });
     }
-    const menu: ContextMenuItem[] = [];
+    const menu: ContextMenuActionItem[] = [];
     if (toolsActive) {
       for (const tool of CHART_TOOL_MENU.filter((entry) => entry.kind !== "level" || levelsEditable)) {
         menu.push({
@@ -869,7 +869,11 @@ export function useCompositeChartKeyboard({
         { id: "chart-series-next", label: "Next Series", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLegend(1) },
       );
     }
-    return { order: 10, hints, menu };
+    return {
+      order: 10,
+      hints: hints.map((hint) => hint.title ? { ...hint, title: chartText(hint.title) } : hint),
+      menu: menu.map((item) => ({ ...item, label: chartText(item.label) })),
+    };
   }, [
     armedHints,
     anyLegendToggleable,

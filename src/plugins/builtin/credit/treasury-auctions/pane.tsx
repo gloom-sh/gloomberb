@@ -1,4 +1,4 @@
-import { KeyValueRow, usePaneFooter, type DataTableCell, type QueryBarSelectFilter } from "../../../../components";
+import { usePaneFooter, type DataTableCell, type QueryBarSelectFilter } from "../../../../components";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
@@ -20,6 +20,7 @@ import { useCommandValue } from "../../shared/command-tab";
 import {
   fixedIncomeCell, fixedIncomeDayWidth, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions,
 } from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
 import {
@@ -215,7 +216,7 @@ function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuc
           {auction.cusip && <Text fg={colors.textDim}>{auction.cusip}</Text>}
         </Box>
         <Box height={1} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText(rateLabel(auction))} value={formatAuctionRate(auction, rateValue(auction), MISSING_VALUE)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={rateLabel(auction)} value={formatAuctionRate(auction, rateValue(auction), MISSING_VALUE)} />
         {isBill(auction) && auction.highDiscountRate != null && (
           <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="High discount rate" value={formatRate(auction.highDiscountRate)} />
         )}
@@ -234,11 +235,11 @@ function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuc
         <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={publishesMedian(auction) ? "Median price" : "Average price"} value={auction.avgMedPrice?.toFixed(4) ?? MISSING_VALUE} />
         <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Low price" value={auction.lowPrice?.toFixed(4) ?? MISSING_VALUE} />
         <Box height={1} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Offering")} value={formatMoney(auction.offeringAmount)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Offering" value={formatMoney(auction.offeringAmount)} />
         <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Total accepted" value={formatMoney(auction.totalAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Competitive")} value={share(auction.competitiveAccepted, auction.totalAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Indirect")} value={share(auction.indirectAccepted, auction.competitiveAccepted)} />
-        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeText("Direct")} value={share(auction.directAccepted, auction.competitiveAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Competitive" value={share(auction.competitiveAccepted, auction.totalAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Indirect" value={share(auction.indirectAccepted, auction.competitiveAccepted)} />
+        <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Direct" value={share(auction.directAccepted, auction.competitiveAccepted)} />
         <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Primary dealer" value={share(auction.primaryDealerAccepted, auction.competitiveAccepted)} />
         {after && <>
           <Box height={1} />

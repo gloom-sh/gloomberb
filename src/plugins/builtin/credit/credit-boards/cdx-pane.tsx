@@ -66,7 +66,7 @@ function IndexDetail({ row, width, height, focused }: { row: CdxRow; width: numb
   const target = useMemo(() => historyTarget(row), [row]);
   return (
     <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={index.points.length < 3}
-      emptySubject="index history" emptyTitle="No history available."
+      emptySubject="index history" emptyTitle={fixedIncomeText("No history available.")}
       renderChart={(chartHeight) => <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
   );
 }

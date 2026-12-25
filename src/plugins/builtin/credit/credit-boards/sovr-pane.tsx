@@ -50,7 +50,7 @@ function SovereignDetail({ row, width, height, focused }: { row: SovrRow; width:
   const target = useMemo(() => historyTarget(row), [row]);
   return (
     <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={sovereign.points.length < 3}
-      emptySubject="spread history" emptyTitle="No history available."
+      emptySubject="spread history" emptyTitle={fixedIncomeText("No history available.")}
       renderChart={(chartHeight) => <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
   );
 }

@@ -99,7 +99,7 @@ export function DesktopSeriesEditorFields({ fields }: { fields: SeriesEditorFiel
             ) : field.kind === "panel" ? (
               <Box flexDirection="row" width="100%" style={{ gap: 6 }}>
                 <Box flexGrow={1} minWidth={0}>{select}</Box>
-                <Button label="New Panel" shortcut="N" onPress={field.onAddPanel} />
+                <Button label={chartText("New Panel")} shortcut="N" onPress={field.onAddPanel} />
               </Box>
             ) : select}
           </DesktopEditorField>

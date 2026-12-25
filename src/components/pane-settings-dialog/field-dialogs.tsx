@@ -13,7 +13,7 @@ import { Button, DialogFrame, MultiSelectDialogContent, TextField } from "../ui"
 import { listCursorMove } from "../ui/list-view";
 import { DesktopDialogSurface, desktopText } from "./desktop";
 import { TuiDialogList, useTuiDialogListRows } from "./tui";
-import { coerceSelectedPaneSettingValues, isSpaceKey, seriesSettingText, settingOptions } from "./value";
+import { coerceSelectedPaneSettingValues, isSpaceKey } from "./value";
 import { logFailure } from "../../utils/log-failure";
 import { localizedUiError } from "../../utils/ui-error-text";
 
@@ -68,7 +68,7 @@ export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
 
   return (
     <DialogFrame
-      title={seriesSettingText(field.label)}
+      title={field.label}
     >
       <TuiDialogList
         items={field.options.map((option) => ({
@@ -238,7 +238,7 @@ export function MultiSelectFieldDialog({
       dismiss={dismiss}
       dialogId={dialogId}
       title={field.label}
-      options={settingOptions(field)}
+      options={field.options}
       selectedValues={coerceSelectedPaneSettingValues(currentValue)}
       onChange={onApply}
       ordered={field.type === "ordered-multi-select"}
