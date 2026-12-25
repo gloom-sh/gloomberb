@@ -131,6 +131,8 @@ export interface GpuIndexPoint {
   date: string;
   /** The average rent across the providers quoting it that day; null on a composite, which has no single unit. */
   pricePerGpuHr: number | null;
+  /** The level in dollars on a fixed base, so a published day keeps its price; absent from an older answer. */
+  indexPricePerGpuHr?: number | null;
   /** The like-for-like line, 100 on the series' first day: each provider is compared only with its own earlier prices. */
   level: number;
   providers: number;

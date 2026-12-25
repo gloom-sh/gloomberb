@@ -63,7 +63,7 @@ function eventsForDisplay(value: GpuEventsPayload): GpuEventsPayload {
   })) };
 }
 
-const INDEX_POINT_KEYS = ["seriesId", "date", "pricePerGpuHr", "level", "providers", "reconstructed", "calculatedAt"] as const;
+const INDEX_POINT_KEYS = ["seriesId", "date", "pricePerGpuHr", "indexPricePerGpuHr", "level", "providers", "reconstructed", "calculatedAt"] as const;
 function indexForDisplay(value: GpuIndexPayload): GpuIndexPayload {
   return { generatedAt: value.generatedAt, access: displayAccess(value.access),
     latest: value.latest.map((row) => pickKeys(row, [...INDEX_POINT_KEYS, "kind", "gpuModel", "formFactor", "memoryGb", "market", "label", "historyStart",
@@ -152,6 +152,7 @@ function validateEvents(payload: GpuEventsPayload): GpuEventsPayload {
 const indexDay = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const validIndexPoint = (row: unknown): row is GpuIndexPoint => record(row) && typeof row.seriesId === "string" && row.seriesId.length > 0
   && indexDay(row.date) && (row.pricePerGpuHr === null || isPositiveNumber(row.pricePerGpuHr)) && isPositiveNumber(row.level)
+  && (row.indexPricePerGpuHr == null || isPositiveNumber(row.indexPricePerGpuHr))
   && isNonNegativeInt(row.providers) && typeof row.reconstructed === "boolean" && isIsoInstant(row.calculatedAt);
 
 function validIndexLatest(value: unknown): value is GpuIndexLatest {

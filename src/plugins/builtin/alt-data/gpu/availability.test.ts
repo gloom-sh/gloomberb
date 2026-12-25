@@ -37,9 +37,12 @@ test("a commitment discount is a provider's own, and one provider is no middle",
   expect(sheet.rows.map((row) => [row.provider, row.deepest && Math.round(row.deepest)])).toEqual([["Alone", null], ["Cheap", -40], ["Dear", -50]]);
 });
 
-test("the index line ends on today's price and moves by the level, not by who is quoted", () => {
+test("the index line moves by the level, not by who is quoted, and keeps the prices already published", () => {
   const day = (date: string, level: number, pricePerGpuHr: number | null) => ({ seriesId: "h100:sxm:on-demand", date, level, pricePerGpuHr, providers: 3, reconstructed: true, calculatedAt: date });
   const points = [day("2026-12-03", 110, 3), day("2026-12-01", 100, 4), day("2026-12-02", 100, 3.2)];
   expect(gpuIndexLine({ pricePerGpuHr: 3, level: 110 }, points).map((point) => point.value)).toEqual([300 / 110, 300 / 110, 3].map((value) => expect.closeTo(value, 9)));
   expect(gpuIndexLine({ pricePerGpuHr: null, level: 110 }, points).map((point) => point.value)).toEqual([100, 100, 110]);
+  // A cheap provider joined on the last day: the average fell, the published days did not move.
+  const fixed = points.map((point) => ({ ...point, indexPricePerGpuHr: point.level * 0.04 }));
+  expect(gpuIndexLine({ pricePerGpuHr: 3, indexPricePerGpuHr: 4.4, level: 110 }, fixed).map((point) => point.value)).toEqual([4, 4, 4.4].map((value) => expect.closeTo(value, 9)));
 });
