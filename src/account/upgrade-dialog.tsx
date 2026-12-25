@@ -136,7 +136,7 @@ const PRO_FEATURES: Array<{ label: string; value: string }> = [
 
 /** What Plus is: the free terminal's own data, as it happens. Only what sells it. */
 const PLUS_FEATURES: Array<{ label: string; value: string }> = [
-  { label: "Real-time data", value: "US stocks, ETFs, options and indices as they trade" },
+  { label: "Real-time data", value: "US/HK stocks and ETFs, US options and indices" },
   { label: "News and X", value: "The wire and the X feed as they publish" },
   { label: "Ask Gloom, MCP", value: "A daily allowance of questions and tool calls" },
 ];

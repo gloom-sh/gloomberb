@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { planFeatureRows } from "../account/upgrade-dialog";
+import { planPitch } from "../account/upgrade-pitch";
 import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";
 import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
@@ -34,6 +36,7 @@ import type { AppState } from "../state/app/context";
 import { appendPaneTicker, parseTickerListInput } from "../tickers/list";
 import { createPaneInstance } from "../types/config";
 import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../types/plugin";
+import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
@@ -867,5 +870,22 @@ test("the full browser storage notice is translated in every language", async ()
   for (const language of ["es", "ja", "ko", "zh-CN", "zh-TW"] as const) {
     setLanguage(language);
     expect(t(notice)).not.toBe(notice);
+  }
+});
+
+test("the Plus offer is translated in every language and its features keep to one line each", () => {
+  const title = planPitch("plus");
+  const quotes = planFeatureRows("plus")[0]!.value;
+  for (const language of ["es", "ja", "ko", "zh-CN", "zh-TW"] as const) {
+    setLanguage(language);
+    expect(planPitch("plus")).not.toBe(title);
+    expect(planFeatureRows("plus")[0]!.value).not.toBe(quotes);
+  }
+  // One value past 48 cells wraps every feature of both plans. Spanish and Japanese already wrap.
+  for (const language of ["en", "ko", "zh-CN", "zh-TW"] as const) {
+    setLanguage(language);
+    for (const { value } of [...planFeatureRows("plus"), ...planFeatureRows("pro")]) {
+      expect(`${value}: ${displayWidth(value) <= 48}`).toBe(`${value}: true`);
+    }
   }
 });

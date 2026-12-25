@@ -17,7 +17,7 @@ export function planPitch(plan: PaidCloudPlan, placement?: string): string {
     if (placement === "ma-footer") return t("Deals as they are announced");
     if (placement === "omon-footer" || placement === "opx-footer") return t("Live US options and quotes");
     if (placement === "news-footer") return t("News as it breaks and live US quotes");
-    return t("Live US quotes and news");
+    return t("Live US and Hong Kong quotes and news");
   }
   switch (placement) {
     case "calls-wall":

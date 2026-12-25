@@ -16,7 +16,7 @@ You can switch Gloom Cloud off and use your own data: see [running without Gloom
 | | Quotes | News | Research datasets |
 |---|---|---|---|
 | Free | 15 minutes delayed | 12 hours delayed | Some |
-| Plus | Live stocks, options and indices | Live | Some |
+| Plus | Live US and Hong Kong stocks and ETFs, US options and indices | Live | Some |
 | Pro | The same, plus CME futures and currencies | Live | All |
 
 Free access has rate limits. Paid plans fund the project. See [pricing](https://gloom.sh/pricing).
