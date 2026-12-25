@@ -772,8 +772,8 @@ function ChartComposerSurface({
     const choice = await choiceDialog(dialog, {
       title: "VWAP anchors",
       choices: [
-        { id: "pick", label: "Pick a bar on the chart" },
-        { id: "date", label: "Enter a date" },
+        { id: "pick", label: chartText("Pick a bar on the chart") },
+        { id: "date", label: chartText("Enter a date") },
         ...anchors.map((anchor) => {
           const avwap = [...labels].find(([id]) => id.endsWith(`:${anchor}`))?.[1];
           return { id: `remove:${anchor}`, label: chartTemplate("Remove {anchor}", { anchor: avwap ?? new Date(anchor).toISOString().slice(0, 16).replace("T", " ") }) };
@@ -1118,10 +1118,10 @@ function ChartComposerSurface({
       choices: [
         ...dialogResolutions.map((value) => ({
           id: value,
-          label: formatChartResolution(value),
+          label: chartText(formatChartResolution(value)),
           description: describeChartResolution(value),
         })),
-        ...(hasMarketSeries ? [{ id: CUSTOM_BAR_SIZE_CHOICE, label: "Custom…", description: "Type any number of minutes, hours, days, weeks or months." }] : []),
+        ...(hasMarketSeries ? [{ id: CUSTOM_BAR_SIZE_CHOICE, label: chartText("Custom…"), description: "Type any number of minutes, hours, days, weeks or months." }] : []),
       ],
       logSource: "chart-composer.pane",
       logMessage: "Open chart bar size choices failed",
@@ -1557,7 +1557,7 @@ function ChartComposerSurface({
       <MultiSelectDialogButton
         ref={formulasDialogRef}
         label="Formulas"
-        title="Pair Formulas"
+        title={chartText("Pair Formulas")}
         options={formulaOptions}
         selectedValues={selectedPairStudies}
         onChange={(values) => setSpec(setPairStudies(spec, values as PairStudySelection[]))}
