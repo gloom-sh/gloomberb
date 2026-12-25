@@ -142,7 +142,7 @@ const ACCOUNT_TAB_FIELD_ORDER: Record<AccountManagementTab, AccountFieldKey[]> =
 const PROFILE_PREVIEW_SAMPLE_MS = 10_000;
 
 const PLAN_COMPARISON_ROWS = [
-  { capability: "US equities", free: "15m delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
+  { capability: "US/HK equities", free: "15m delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
   { capability: "Options data", free: "15m delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
   { capability: "News", free: "12h delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
   { capability: "AI command bar", free: "Included", plus: "Included", pro: "Included", proTone: "neutral" },

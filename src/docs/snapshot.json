@@ -71,7 +71,7 @@
    "code": "GIP",
    "name": "Intraday chart",
    "description": "Intraday candles",
-   "detail": "One or five sessions of intraday candles with the session boundaries marked. Real-time on Pro, 15-minute delayed on Free.",
+   "detail": "One or five sessions of intraday candles with the session boundaries marked. Real-time on Plus and Pro, 15-minute delayed on Free.",
    "category": "research",
    "arg": "TSLA",
    "shot": "https://gloom.sh/screenshots/fn/GIP.png",
@@ -81,7 +81,7 @@
    "code": "TAS",
    "name": "Time and sales",
    "description": "Trade-by-trade prints",
-   "detail": "Recent prints from the consolidated tape with time, price, size, venue, and conditions; prints of 10,000 shares or more stand out. US equities, real-time on Pro, 15-minute delayed on Free.",
+   "detail": "Recent prints from the consolidated tape with time, price, size, venue, and conditions; prints of 10,000 shares or more stand out. US equities, real-time on Plus and Pro, 15-minute delayed on Free.",
    "category": "research",
    "arg": "AAPL",
    "shot": "https://gloom.sh/screenshots/fn/TAS.png",
@@ -253,7 +253,7 @@
    "code": "OMON",
    "name": "Options monitor",
    "description": "Options chain",
-   "detail": "Calls and puts by expiry with bid, ask, volume, open interest, implied volatility, and Greeks. Real-time on Pro.",
+   "detail": "Calls and puts by expiry with bid, ask, volume, open interest, implied volatility, and Greeks. Real-time on Plus and Pro.",
    "category": "research",
    "arg": "NVDA",
    "shot": "https://gloom.sh/screenshots/fn/OMON.png",
@@ -301,7 +301,7 @@
    "code": "OVDV",
    "name": "Volatility surface",
    "description": "Implied vol surface and skew",
-   "detail": "The implied volatility surface fitted from option quotes: 3D sheet, table, smiles, ATM term structure, 25-delta skew, and forwards. Steps back through stored daily closes; live is real-time on Pro, 15-minute delayed on Free.",
+   "detail": "The implied volatility surface fitted from option quotes: 3D sheet, table, smiles, ATM term structure, 25-delta skew, and forwards. Steps back through stored daily closes; live is real-time on Plus and Pro, 15-minute delayed on Free.",
    "category": "research",
    "arg": "NVDA",
    "shot": "https://gloom.sh/screenshots/fn/OVDV.png"
@@ -1093,7 +1093,7 @@
    "code": "HILO",
    "name": "New highs and lows",
    "description": "Session highs and lows",
-   "detail": "A live count of stocks printing new session highs and lows over 30-second, one-minute, and five-minute windows. Real-time on Pro, 15-minute delayed on Free.",
+   "detail": "A live count of stocks printing new session highs and lows over 30-second, one-minute, and five-minute windows. Real-time on Plus and Pro, 15-minute delayed on Free.",
    "category": "markets",
    "shot": "https://gloom.sh/screenshots/fn/HILO.png",
    "lesson": "/academy/macro-markets-and-news/markets/movers-highs-halts"
@@ -1102,7 +1102,7 @@
    "code": "SCAN",
    "name": "Live scanner",
    "description": "Your own intraday stock scan",
-   "detail": "Scan all US stocks, an index, a sector or a watchlist for your own conditions: a move over the last minutes, volume against its usual pace, a new session high or low, a VWAP cross or a gap, above price, market cap and volume floors. Matches refresh through the session and new ones can alert. Real-time on Pro, 15-minute delayed on Free.",
+   "detail": "Scan all US stocks, an index, a sector or a watchlist for your own conditions: a move over the last minutes, volume against its usual pace, a new session high or low, a VWAP cross or a gap, above price, market cap and volume floors. Matches refresh through the session and new ones can alert. Real-time on Plus and Pro, 15-minute delayed on Free.",
    "category": "markets",
    "shot": "https://gloom.sh/screenshots/fn/SCAN.png",
    "lesson": "/academy/compare-screen-follow-money/compare-and-screen/live-scanner"
@@ -1151,7 +1151,7 @@
    "code": "MA",
    "name": "M&A",
    "description": "Deals and arbitrage spreads",
-   "detail": "Pending, rumored and closed mergers and acquisitions, with arbitrage spreads on listed targets. Free is delayed 7 days; Pro is live.",
+   "detail": "Pending, rumored and closed mergers and acquisitions, with arbitrage spreads on listed targets. Free is delayed 7 days; Plus and Pro are live.",
    "category": "markets",
    "arg": "NVDA",
    "shot": "https://gloom.sh/screenshots/fn/MA.png",
@@ -4016,7 +4016,7 @@
     "compute",
     "rental"
    ],
-   "updatedAt": "2026-12-23",
+   "updatedAt": "2026-12-24",
    "blocks": [
     {
      "type": "heading",
@@ -4073,10 +4073,6 @@
       [
        "Reserved",
        "A rate that needs a commitment, from a dated block to five years"
-      ],
-      [
-       "Reference",
-       "An anonymised third-party index, for context"
       ]
      ]
     },
@@ -4100,7 +4096,7 @@
     },
     {
      "type": "paragraph",
-     "text": "One official price per GPU and form factor, set every day at 20:00 UTC and never revised. A correction is a new entry marked Corrected. The latest settle and the last 30 days are free on the [GPU price pages](/gpu-prices)."
+     "text": "One official price per GPU and form factor, set every day at 20:00 UTC and never revised. A correction is a new entry marked Corrected. The last week is free on the [GPU price pages](/gpu-prices)."
     },
     {
      "type": "heading",
@@ -4113,7 +4109,11 @@
     },
     {
      "type": "paragraph",
-     "text": "The public [GPU rental price index](/gpu-prices) lists every model without an account, with a page per model such as [H100 rental price per hour](/gpu-prices/h100)."
+     "text": "The public [GPU rental price index](/gpu-prices) charts every model without an account, with a page per model such as [H100 rental price per hour](/gpu-prices/h100)."
+    },
+    {
+     "type": "paragraph",
+     "text": "For your own code, the [GPU price API](/gpu-price-api) returns each cloud's prices, every change and the full daily history as JSON. It has a free key and its own plans."
     },
     {
      "type": "heading",
@@ -5356,7 +5356,7 @@
       [
        "Gloom Plus",
        "$29/mo or $249/yr, 7-day free trial",
-       "500 calls a day, bearer keys, live US quotes, live news, options chains, market movers and fundamental screener, ownership, global disclosures and workspace tools."
+       "500 calls a day, bearer keys, live US and Hong Kong quotes, live news, options chains, market movers and fundamental screener, ownership, global disclosures and workspace tools."
       ],
       [
        "Gloom Pro",
@@ -6352,10 +6352,10 @@
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/free-pro-and-freshness",
-   "title": "Free, Pro and how fresh your data is (UPGRADE, CONN)",
+   "title": "Free, Plus, Pro and how fresh your data is (UPGRADE, CONN)",
    "summary": "Every number has an age (real-time, 15 minutes behind, daily or on release), and the help card's Data line and the clock mark on a quote tell you which.",
    "chapter": "The app and your workspace",
-   "minutes": 5
+   "minutes": 6
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/the-cli",

@@ -3,6 +3,8 @@
  * matter in its pane, how fresh its data is on each plan, the Bloomberg function it stands in for, and its docs entry.
  */
 
+import type { CloudTier } from "../../api-client/plan-rules";
+
 const FUNCTION_DOCS_URL = "https://gloom.sh/docs/functions";
 
 /** A pane key as its footer hint draws it: `{ key: "e", label: "xpiry" }` reads `[e]xpiry`. */
@@ -20,6 +22,16 @@ export type FunctionAccess = "pro" | "preview";
 export interface FunctionFreshness {
   free: string;
   pro: string;
+  /** Plus reads `pro` here, as it does US and Hong Kong quotes, US options, US scanners, news and deals. Unset, it reads `free`. */
+  plusLive?: true;
+}
+
+/** The help card's Data rows: each value with the plans that read it, one row when every plan reads the same. */
+export function freshnessByPlan({ free, pro, plusLive }: FunctionFreshness): Array<{ plans: CloudTier[]; value: string }> {
+  if (free === pro) return [{ plans: ["free", "plus", "pro"], value: free }];
+  return plusLive
+    ? [{ plans: ["free"], value: free }, { plans: ["plus", "pro"], value: pro }]
+    : [{ plans: ["free", "plus"], value: free }, { plans: ["pro"], value: pro }];
 }
 
 export interface FunctionHelp {
@@ -52,30 +64,36 @@ export function functionDocsUrl(code: string): string {
 
 const key = (hotkey: string, label: string, title?: string): FunctionHelpKey => (title ? { key: hotkey, label, title } : { key: hotkey, label });
 const same = (value: string): FunctionFreshness => ({ free: value, pro: value });
+/** Data Plus and Pro read live, and Free late. */
+const live = (free: string, pro: string): FunctionFreshness => ({ free, pro, plusLive: true });
 
 const DELAYED = "15 minutes delayed";
 const REAL_TIME = "Real-time";
-/** Stocks, ETFs, indices and futures: US stocks/ETFs/indices, CME futures, HKEX and crypto stream on Pro; other venues are delayed. */
-const QUOTES: FunctionFreshness = { free: "15 minutes delayed, crypto real-time", pro: "Real-time for US listings, US indices, CME futures, HKEX and crypto; other venues delayed" };
+/** Stocks, ETFs, indices, futures and coins. The app streams coins to every account; a command reads one quote, which is late on Free. */
+const QUOTES = live(
+  "15 minutes delayed; crypto real-time in the app",
+  "Real-time US/HK stocks and ETFs, US indices and crypto; CME futures on Pro; most others delayed",
+);
 /** US option chains and the quotes behind them. */
-const OPTIONS: FunctionFreshness = { free: DELAYED, pro: REAL_TIME };
+const OPTIONS = live(DELAYED, REAL_TIME);
+/** Currencies are real-time on Pro alone. */
 const FX: FunctionFreshness = { free: DELAYED, pro: REAL_TIME };
 /** Open interest is counted once a session and reaches Gloom about two sessions late; spot and the quotes behind gamma follow the plan. */
-const OPX_DATA: FunctionFreshness = {
-  free: "Open interest about two sessions old, its date in the footer; spot and gamma 15 minutes delayed",
-  pro: "Open interest about two sessions old, its date in the footer; spot and gamma real-time",
-};
-const NEWS: FunctionFreshness = { free: "12 hours delayed", pro: REAL_TIME };
-const US_SCANNER: FunctionFreshness = { free: DELAYED, pro: REAL_TIME };
+const OPX_DATA = live(
+  "Open interest about two sessions old, its date in the footer; spot and gamma 15 minutes delayed",
+  "Open interest about two sessions old, its date in the footer; spot and gamma real-time",
+);
+const NEWS = live("12 hours delayed", REAL_TIME);
+const US_SCANNER = live(DELAYED, REAL_TIME);
 const AS_FILED = same("As filed with the SEC");
 const DAILY_CLOSES = same("Daily closes");
 /** SEAS: month-end closes for Returns and Overlay, five years of sessions for Weekdays. */
 const SEASONALITY_CLOSES = same("Month-end closes; Weekdays five years of daily closes");
 const ON_RELEASE = same("On release");
 /** Report days: dates daily, implied moves from live option quotes. */
-const EARNINGS_DAYS: FunctionFreshness = { free: "Daily, implied moves 15 minutes delayed", pro: "Daily, implied moves real-time" };
+const EARNINGS_DAYS = live("Daily, implied moves 15 minutes delayed", "Daily, implied moves real-time");
 /** Stored daily IV: a reading just before the 16:00 New York close, trade closes after 18:00. */
-const IV_DAILY: FunctionFreshness = { free: "Daily, 15 minutes after the pre-close reading", pro: "Daily, read just before the 16:00 New York close" };
+const IV_DAILY = live("Daily, 15 minutes after the pre-close reading", "Daily, read just before the 16:00 New York close");
 /** A Pro function: nothing on Free but the upgrade. */
 const pro = (value: string): FunctionFreshness => ({ free: "Pro only", pro: value });
 
@@ -160,7 +178,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "Chart any series together: prices, statement lines, valuation multiples, FRED series, map series such as chokepoint transits, indicators and formulas. Series read SYMBOL:field, FRED:series or GEO:series, separated by commas; tickers with spaces between them are a list too.",
     usage: ["G", "G NVDA:revenue, NVDA:net_income", "G XOM, GEO:HORMUZ", "G AAPL MSFT"],
     keys: CHART_KEYS,
-    data: { free: "Prices 15 minutes delayed, other series as published", pro: "Prices real-time for US listings, other series as published" },
+    data: live("Prices 15 minutes delayed, other series as published", "Prices real-time for US and Hong Kong listings, other series as published"),
     bloomberg: true,
   },
   CAT: {
@@ -318,7 +336,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "The implied volatility surface fitted from option quotes: 3D sheet, table, smiles, ATM term structure, 25-delta skew and forwards, live or on stored daily closes.",
     usage: ["OVDV NVDA", "gloom fn OVDV NVDA --tab skew --expiration 2027-01-15", "gloom fn OVDV SPY --date 2026-10-09 --tab skew"],
     keys: [key("v", "iew"), key("c", "hain"), key("m", "ore expiries"), key("t", " stored dates")],
-    data: { free: `${DELAYED}; stored dates at the close`, pro: "Real-time; stored dates at the close" },
+    data: live(`${DELAYED}; stored dates at the close`, "Real-time; stored dates at the close"),
     bloomberg: true,
   },
   HIVG: {
@@ -332,14 +350,14 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "Rolling realized volatility over windows from 10 to 260 bars, with price and today's at-the-money IV for reference.",
     usage: ["HVG MSFT"],
     keys: [key("v", "iew"), key("i", "v on"), key("s", "urface")],
-    data: { free: `Daily closes; ATM IV ${DELAYED}`, pro: "Daily closes; ATM IV real-time" },
+    data: live(`Daily closes; ATM IV ${DELAYED}`, "Daily closes; ATM IV real-time"),
     bloomberg: true,
   },
   HVT: {
     summary: "Each window's realized volatility against its one- or two-year range, as a cone and a table, with today's at-the-money IV on top: is vol high for this name?",
     usage: ["HVT TSLA"],
     keys: [key("v", "iew"), key("i", "v on"), key("s", "urface")],
-    data: { free: `Daily closes; ATM IV ${DELAYED}`, pro: "Daily closes; ATM IV real-time" },
+    data: live(`Daily closes; ATM IV ${DELAYED}`, "Daily closes; ATM IV real-time"),
     bloomberg: true,
     docs: "HVT",
   },
@@ -635,7 +653,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "Pending, rumored and closed mergers and acquisitions, with live arbitrage spreads on listed targets.",
     usage: ["MA", "MA NVDA"],
     keys: [SEARCH, key("s", "tatus"), key("t", "arget"), OPEN_SOURCE],
-    data: { free: "7 days delayed", pro: "As announced, spreads live" },
+    data: live("7 days delayed", "As announced, spreads live"),
     bloomberg: true,
   },
   DIST: {
@@ -695,13 +713,13 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "Today's top gainers, losers, most active and trending tickers with price, change, volume against average and market cap, and the pre-market and after-hours movers. On Pro, the gaps at the open. Min float keeps the names with at least that many shares in the float.",
     usage: ["MOST", "gloom fn MOST --list gainers --min-float 10M"],
     keys: [TABS, OPEN],
-    data: { free: DELAYED, pro: REAL_TIME },
+    data: US_SCANNER,
     bloomberg: true,
   },
   WEI: {
     summary: "Major indices grouped by region with last, change and session status: which markets are open and how they closed.",
     keys: [OPEN],
-    data: { free: DELAYED, pro: "Real-time for US indices, international indices delayed" },
+    data: live(DELAYED, "Real-time for US indices, international indices delayed"),
     bloomberg: true,
   },
   BI: {
@@ -721,7 +739,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "Curated thematic baskets with equal-weight returns and breadth. Open a theme to see its members, leaders and laggards. The Themes tab of BI.",
     usage: ["THEM", "THEM nuclear"],
     keys: [TABS, OPEN, key("Esc", "back"), MEMBERS_MENU],
-    data: same("Updated every 15 minutes"),
+    data: live(DELAYED, "Real-time prices and 1D, longer returns every 15 minutes"),
     bloomberg: ["IMAP", "custom baskets"],
   },
   RRG: {
@@ -1095,13 +1113,13 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   PORT: {
     summary: "Benchmark-relative risk, factor betas, and index, rate and VIX stress shifts for a portfolio. The Overview view in pane settings has P&L, Sharpe, beta and sector allocation.",
     keys: [TABS, key("p", "ortfolio"), key("i", "mport evidence")],
-    data: { free: "Daily closes; live values 15 minutes delayed", pro: "Daily closes; live values real-time" },
+    data: live("Daily closes; live values 15 minutes delayed", "Daily closes; live values real-time"),
     bloomberg: true,
   },
   MARS: {
     summary: "Market risk for a portfolio: benchmark-relative risk, factor betas and stress shifts. The Risk view of PORT.",
     keys: [TABS, key("p", "ortfolio"), key("i", "mport evidence")],
-    data: { free: "Daily closes; live values 15 minutes delayed", pro: "Daily closes; live values real-time" },
+    data: live("Daily closes; live values 15 minutes delayed", "Daily closes; live values real-time"),
     bloomberg: true,
     docs: "PORT",
   },

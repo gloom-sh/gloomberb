@@ -142,7 +142,7 @@ export const marketHeatmapHeadless: HeadlessPaneDefinition<"rows"> = {
     aliases: ["HM", "heatmap"],
     dataRequirements: ["Gloom Cloud market heatmap snapshot"],
     limitations: [
-      "The snapshot the pane starts from: real-time with Pro, fifteen minutes behind otherwise; the pane's live-streamed colors are not in the report.",
+      "The snapshot the pane starts from: real-time with Plus or Pro, fifteen minutes behind otherwise; the pane's live-streamed colors are not in the report.",
       "On a real-time board, a name the server had no live price for is left out of the moves and listed with its delayed figures and when they printed.",
       "Sizes, shares and the weighted move use market cap (net assets for ETFs), not the pane's tile area, which follows its Size by setting (the day's move by default).",
     ],

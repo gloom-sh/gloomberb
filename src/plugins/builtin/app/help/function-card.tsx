@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePlanAccess, type CloudTier } from "../../../../api-client/plan-access";
-import { functionDocsUrl, type FunctionFreshness, type FunctionHelpKey } from "../../../../cli/pane-functions/function-help";
+import { freshnessByPlan, functionDocsUrl, type FunctionFreshness, type FunctionHelpKey } from "../../../../cli/pane-functions/function-help";
 import { keyHintWords } from "../../../../components/ui/key-hint-words";
 import { requestFeedbackDialog } from "../../../../components/feedback-dialog";
 import { Button } from "../../../../components/ui/button";
@@ -23,6 +23,7 @@ import { Box, Text, TextAttributes, useRendererHost, useUiHost } from "../../../
 import { useDialog, useDialogKeyboard, type AlertContext } from "../../../../ui/dialog";
 import { getSharedRegistry } from "../../../registry";
 import type { HelpFunction } from "./function-index";
+import { displayWidth } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
 
 export type FunctionHelpRequest =
@@ -101,26 +102,26 @@ function KeysRow({ keys }: { keys: readonly FunctionHelpKey[] }) {
   );
 }
 
-/**
- * How fresh a function's data is on Free and on Pro, with the account's own
- * plan marked. Plus reads some functions as Pro does and others as Free does,
- * which the two columns cannot say, so neither is marked for it.
- */
+const PLAN_LABELS: Record<CloudTier, string> = { free: "Free", plus: "Plus", pro: "Pro" };
+
+/** How fresh a function's data is on each plan, with the row the account's own plan reads marked. */
 function FreshnessRows({ data, plan }: { data: FunctionFreshness; plan: CloudTier }) {
   const colors = useThemeColors();
-  if (data.free === data.pro) {
+  const rows = freshnessByPlan(data).map(({ plans, value }) => ({
+    label: plans.map((name) => t(PLAN_LABELS[name])).join(", "),
+    value,
+    current: plans.includes(plan),
+  }));
+  if (rows.length === 1) {
     return <Text fg={colors.text} wrapText>{`${t(data.free)} · ${t("every plan")}`}</Text>;
   }
-  const plans = [
-    { plan: "Free", value: data.free, current: plan === "free" },
-    { plan: "Pro", value: data.pro, current: plan === "pro" },
-  ];
+  const labelWidth = Math.max(...rows.map(({ label }) => displayWidth(label))) + 1;
   return (
     <>
-      {plans.map(({ plan, value, current }) => (
-        <Box key={plan} flexDirection="row">
-          <Box width={5} flexShrink={0}>
-            <Text fg={current ? colors.textBright : colors.textDim} attributes={current ? TextAttributes.BOLD : 0}>{t(plan)}</Text>
+      {rows.map(({ label, value, current }) => (
+        <Box key={label} flexDirection="row">
+          <Box width={labelWidth} flexShrink={0}>
+            <Text fg={current ? colors.textBright : colors.textDim} attributes={current ? TextAttributes.BOLD : 0}>{label}</Text>
           </Box>
           <Box flexShrink={1}>
             <Text fg={current ? colors.text : colors.textDim} wrapText>
