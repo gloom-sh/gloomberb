@@ -7,7 +7,6 @@ import { withInsiderBaseValues } from "./base-values";
 import { loadParsedInsiderFilings } from "./client";
 import { parseForm4Xml } from "./insider-data";
 import { insiderEmptyNotice } from "./issuer";
-import { readFiledPrice } from "./price-currency";
 import { buildInsiderSummaryFigures, parseInsiderFiling } from "./model";
 import { buildInsiderColumns, buildInsiderTableRows } from "./table-model";
 
@@ -45,85 +44,14 @@ function filing(form: string, accessionNumber: string, filingDate = "2026-12-18"
 describe("Form 4 prices and values", () => {
   const read = (line: Line) => parseForm4Xml(form4(LI_AUTO, [line]))[0]!;
 
-  test("the notes say which currency a price is in", () => {
-    const cases: Array<[price: number, note: string, currency: string | null | undefined]> = [
-      [5.63, "Sold in multiple transactions at prices denominated in Hong Kong dollars ranging from HK$43.68 to HK$44.44, inclusive.", undefined],
-      [4.27, "Executed on the Hong Kong Stock Exchange at the price of HK$33.40 per Class A ordinary share, which was converted to U.S. dollars using an exchange rate of 7.83.", undefined],
-      [70.14, "Translated from New Taiwan dollars, NT$2,286, at the rate of NT$32.592 to US$1.", undefined],
-      [2330, "The price is NT$2,330 per share.", "TWD"],
-      [33.4, "Price in Hong Kong dollars.", "HKD"],
-      // Total proceeds in the price column: neither the euro price nor its dollars.
-      [56_340, "Sold at EUR 26.31 per share. Sale proceeds denominated in USD (conversion rate 1 EUR=$1.0707).", null],
-      [412.5, "A weighted average price, from $411.90 to $413.02.", undefined],
-      [45.4, "Sold in multiple trades at prices from 45.00 to 45.99, under a Rule 10b5-1 plan adopted on March 14, 2026.", undefined],
-      // The digits of a rule, a date, a section or a count are no price in dollars.
-      [5.4, "Sold on the Toronto Stock Exchange in Canadian dollars pursuant to a Rule 10b5-1 plan.", "CAD"],
-      [4.5, "The shares were sold in Hong Kong dollars on 2026-06-29.", "HKD"],
-      [3.8, "The shares were sold in Hong Kong dollars on June 29 and 30, 2026.", "HKD"],
-      [2, "Sold in Hong Kong dollars. The reporting person is subject to Sections 13 and 16.", "HKD"],
-      [80, "Sold at prices in Canadian dollars, in lots ranging from 100 to 120 shares.", "CAD"],
-      [14.24, "Sold at prices denominated in Hong Kong dollars ranging from 110.70 to 112.40, inclusive.", undefined],
-      // COP is ConocoPhillips too: a code is a currency beside a figure or where the words say so.
-      [10.2, "Executed in multiple trades at prices ranging from $10.00 to $10.50 for COP.", undefined],
-      [100, "Phantom units that settle in COP common stock under the COP 2014 Omnibus Stock Plan.", undefined],
-      [100, "Delivered on the terms set forth in the SVC Award.", undefined],
-      [100, "Sold by KMF 2020 LLC and the Zheng Yuan 2019 Trust.", undefined],
-      [2_400, "The price is in Yen.", "JPY"],
-      [18, "Sold in CAD Dollars.", "CAD"],
-      [45_000, "Sold at COP 45,000 per share.", "COP"],
-      [0.55, "Purchased in CAD at a price of CAD $0.55 per share.", "CAD"],
-      // A letter is part of a dollar sign only in capitals and joined to it.
-      [10, "Shares bought at a $10.00 per share price in the public offering.", undefined],
-      [12, "Purchased in the Issuer's $12.00 per share offering.", undefined],
-      [25, "Conversion of Series A $25.00 preferred stock.", undefined],
-      [10, "The price is reported in U.S$.", undefined],
-      [0.28, "Purchased at Cdn$0.28 per unit.", "CAD"],
-      // A par value is no price, and one figure in two currencies does not say which is.
-      [2, "Price of a common share, par value CHF 1.50 per share, sold on a Swiss exchange.", undefined],
-      [0.1, "One share at $0.10 CDN per share with one warrant good for two years at $0.10 USD.", null],
-      // A sentence that declares the currency settles it, whatever rate or other figure follows.
-      [2330, "The price is in New Taiwan dollars. Exchange rate: NT$32.5 to US$1.", "TWD"],
-      [20, "Represents Canadian dollars. Option exercise price C$18.00.", "CAD"],
-      // A rate alone, or another amount that would convert, does not make a named currency dollars.
-      [142.39, "Sold in New Israeli Shekels (ILS). The exchange rate in effect on the transaction date was 3.327 ILS to $1.000.", "ILS"],
-      [2350, "Shares were sold on the Tokyo Stock Exchange in Japanese yen. The exchange rate on the transaction date was 150 yen per US$1.", "JPY"],
-      [5, "The price is in Canadian dollars per share. The exchange rate was C$1.38 = US$1.", "CAD"],
-      [0.55, "Purchased in a private placement in Canadian dollars. Each unit is one share and one warrant exercisable at C$0.75.", "CAD"],
-      [10.5, "Sold in euros. The holder's average cost was EUR 9.80.", "EUR"],
-      [9.6, "Sold in pounds sterling on the London Stock Exchange. The next tranche vests at GBP 8.00.", "GBP"],
-      [4.6, "Sold in Hong Kong dollars. The placing price in the prior offering was HK$36.00.", "HKD"],
-      [13.8, "Sold on the TSX at C$13.80 per share. The exchange rate was C$1.38 = US$1.", "CAD"],
-      [2330, "The price reported in Column 4 is in New Taiwan dollars. The exchange rate was NT$32.5 to US$1.00.", "TWD"],
-      [2330, "The price is in New Taiwan dollars and the exchange rate is NT$32.5 to US$1.", "TWD"],
-      [2330, "The price is in New Taiwan dollars per share. Exchange rate: NT$32.5 to US$1.", "TWD"],
-      [9.63, "Bought in pounds sterling. The award value was converted to U.S. dollars.", "GBP"],
-      // The price itself does, in dollars or at the rate, and so does a note that says it was converted.
-      [10, "Sold on the TSX at a weighted average price of C$13.80 per share. The exchange rate was C$1.38 = US$1.", undefined],
-      [41.93, "Sold in Australian dollars, for US$41.93 per share.", undefined],
-      [9.1, "Sold in euros and converted to U.S. dollars at the day's rate.", undefined],
-      // Words of dollars that may be another price's settle nothing.
-      [7.07, "Price in New Zealand dollars. Prices on earlier Form 4 filings were reported in U.S. dollars.", null],
-      [45.1, "Sold on the TSX at CA$45.10.", "CAD"],
-      [45.1, "Sold at Can$45.10 per share.", "CAD"],
-      // Stock, cash and plain dollars are no other currency.
-      [12, "Denominated in the Company's common stock.", undefined],
-      [12, "Paid in Class A Common Stock.", undefined],
-      [12, "Denominated in cash.", undefined],
-      [12, "The price is denominated in dollars.", undefined],
-    ];
-    for (const [price, note, currency] of cases) expect([note, read({ shares: 100, price, note }).priceCurrency]).toEqual([note, currency]);
-    expect(read({ shares: 100, price: 56_340, note: cases[5]![1] }).totalValue).toBeNull();
-    expect(read({ shares: 1_247_000, price: 5.63, note: cases[0]![1] }).totalValue).toBe(1_247_000 * 5.63);
-  });
-
-  test("a price in dollars beside another currency rests on what the note says of it", () => {
-    const evidence = (note: string, price: number) => readFiledPrice(note, price).evidence;
-    expect(evidence("Sold in Australian dollars, for US$41.93 per share.", 41.93)).toBe("usd-amount");
-    expect(evidence("Sold in euros and converted to U.S. dollars at the day's rate.", 9.1)).toBe("said-converted");
-    expect(evidence("Sold on the TSX at C$13.80 per share. The exchange rate was C$1.38 = US$1.", 10)).toBe("price-converted");
-    expect(evidence("The price is in Canadian dollars per share. The exchange rate was C$1.38 = US$1.", 5)).toBe("currency");
-    expect(evidence("The price is in yen. It was converted from euros to U.S. dollars.", 9.1)).toBe("unsettled");
-    expect(evidence("Sold at $10.00 per share.", 10)).toBeNull();
+  // Every way a note names a currency is in price-currency.test.ts.
+  test("a price has a dollar value only where it is in dollars", () => {
+    const range = "Sold in multiple transactions at prices denominated in Hong Kong dollars ranging from HK$43.68 to HK$44.44, inclusive.";
+    expect(read({ shares: 1_247_000, price: 5.63, note: range })).toMatchObject({ totalValue: 1_247_000 * 5.63 });
+    expect(read({ shares: 100, price: 33.4, note: "Price in Hong Kong dollars." }).priceCurrency).toBe("HKD");
+    // Total proceeds in the price column: neither the euro price nor its dollars.
+    const proceeds = "Sold at EUR 26.31 per share. Sale proceeds denominated in USD (conversion rate 1 EUR=$1.0707).";
+    expect(read({ shares: 100, price: 56_340, note: proceeds })).toMatchObject({ priceCurrency: null, totalValue: null });
   });
 
   test("ordinary shares are not valued at a depositary receipt's price", () => {
