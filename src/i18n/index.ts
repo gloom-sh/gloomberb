@@ -211,22 +211,6 @@ export function tcInLanguage(language: AppLanguage, context: string, text: strin
 }
 
 /**
- * Context-scoped lookup that never falls back to an unscoped word. Domains
- * whose labels share English spellings with unrelated controls use this so a
- * missing context key stays English instead of inheriting the wrong Chinese.
- */
-export function tcStrict(context: string, text: string): string {
-  if (currentLanguage === "en") return text;
-  return lookup(currentLanguage, `${context}${text}`) ?? text;
-}
-
-/** Strict context lookup for a caller that already holds an explicit language. */
-export function tcStrictInLanguage(language: AppLanguage, context: string, text: string): string {
-  if (language === "en") return text;
-  return lookup(language, `${context}${text}`) ?? text;
-}
-
-/**
  * Translates a template with `{placeholder}` params, e.g.
  * `tf("Published {date}", { date })`. The template (with placeholders intact)
  * is the dictionary key; params are substituted after lookup.

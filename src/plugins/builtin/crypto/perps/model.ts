@@ -9,7 +9,6 @@ import { isUsListingExchange, publicTickerKey } from "../../../../utils/exchange
 import { isRecord } from "../../../../utils/guards";
 import type { ThemeColors } from "../../../../theme/colors";
 import { formatReaderAt, formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
-import { tcStrictInLanguage, type AppLanguage } from "../../../../i18n";
 export const PERP_TABS = ["board", "rankings", "compare", "liquidations", "depth", "history", "evidence"] as const;
 export type PerpTab = typeof PERP_TABS[number];
 /** One market's tabs; the others list many markets. */
@@ -33,12 +32,7 @@ export function uncoveredVenueNote(venue: string): string | null {
     ? `Gloom doesn't cover ${venueName(id)} perps yet.` : null;
 }
 export const BOARD_SORTS = ["oi", "funding", "oi-change", "premium", "long-short"] as const;
-const sortLabel = (sort: string) => ({ oi: "OI", funding: "Funding", "oi-change": "OI change", premium: "Premium", "long-short": "Long %" })[sort] ?? sort;
-/** Display-only order labels; API values, default order and exports keep their English identifiers. */
-export function perpsSortLabel(sort: string, language: AppLanguage = "en"): string {
-  const label = sortLabel(sort);
-  return language === "zh-CN" ? tcStrictInLanguage(language, "perps-sort:", label) : label;
-}
+export const sortLabel = (sort: string) => ({ oi: "OI", funding: "Funding", "oi-change": "OI change", premium: "Premium", "long-short": "Long %" })[sort] ?? sort;
 export const label = (s: string) => s === "fx" ? "FX" : s.charAt(0).toUpperCase() + s.slice(1);
 export const percent = (n: number | null | undefined, digits = 3) => n == null ? MISSING_VALUE : `${signedFixed(n * 100, digits)}%`;
 export const price = (n: number | null | undefined) => n == null ? MISSING_VALUE : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : 2 });

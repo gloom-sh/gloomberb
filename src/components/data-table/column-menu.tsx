@@ -9,7 +9,7 @@ import type { DataTableColumn } from "../ui";
 
 const NO_ITEMS: readonly ContextMenuItem[] = [];
 
-export function columnName(column: DataTableColumn): string {
+function columnName(column: DataTableColumn): string {
   return column.displayLabel?.trim() || column.label.trim() || column.title || column.id;
 }
 

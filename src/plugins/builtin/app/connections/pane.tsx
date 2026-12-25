@@ -13,8 +13,6 @@ import { Box, ScrollBox, Text, useUiCapabilities } from "../../../../ui";
 import { ClippedText } from "../../../../components/ui/display";
 import { MISSING_VALUE, truncateToDisplayWidth } from "../../../../utils/format";
 import { formatRelativeAge } from "../../../../utils/datetime-format";
-import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { useAppLanguage } from "../../../../i18n/react";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { cycleSortPreference } from "../../../../utils/sort-values";
 import { useConnectionHealth, usePluginPaneState } from "../../../runtime";
@@ -128,7 +126,6 @@ function ConnectionDetail({ source, width, now }: { source: ConnectionHealthStat
 }
 
 export function ConnectionsPane({ focused, width, height }: PaneProps) {
-  const language = useAppLanguage();
   const health = useConnectionHealth();
   const [snapshot, setSnapshot] = useState(() => health.getSnapshot());
   // Selection and the open source are pane state, so a reload or a shared
@@ -195,13 +192,8 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
       ...(issues > 0 ? [{ id: "issues", parts: [{ text: `${issues} issue${issues === 1 ? "" : "s"}`, tone: "warning" as const }] }] : []),
       ...(connecting > 0 ? [{ id: "connecting", parts: [{ text: `${connecting} connecting`, tone: "muted" as const }] }] : []),
     ],
-    hints: detailOpen ? [] : [{
-      id: "sort",
-      key: "s",
-      label: language === "zh-CN" ? translatedHintLabel("Sort", "ort") : "ort",
-      onPress: cycleSort,
-    }],
-  }), [connecting, cycleSort, detailOpen, issues, language]);
+    hints: detailOpen ? [] : [{ id: "sort", key: "s", label: "ort", onPress: cycleSort }],
+  }), [connecting, cycleSort, detailOpen, issues]);
 
   const renderCell = useCallback((source: ConnectionHealthState, column: ConnectionColumn): DataTableCell => {
     if (column.id === "service") return { text: source.name, color: colors.text };

@@ -8,7 +8,6 @@ import { buildSectionedRows, ChartTableHeader, DataTableView, EmptyState, KeyVal
   type StatItem } from "../../../../components";
 import { openFormModal } from "../../../../components/form-modal";
 import { tf } from "../../../../i18n";
-import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { usePaneSettingValue, usePaneTitle, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
@@ -29,7 +28,7 @@ import { useLivePerpRows, useLivePerpTableRows } from "./live-rows";
 import { perpBoardRowSource, readPerpBoardRow } from "./board-row-source";
 import { aprFormula, ASSET_FILTERS, BOARD_SORTS, boardColumns, collectedVenueCount, compact, compareColumns, dayChange, fundingInterval, fundingSpread, historyCaption, historyCell, historyChange, historyColumns,
   HISTORY_METRICS, historyRows, historySeries, historyValue, inPoints, isAssetTab, isMarketTab, label, longShortReason, marketLabel, metricLabel, openInterestFields, openingTab, perpCell, perpHistoryProText, PERP_TABS, percent,
-  perpsSortLabel, positioningFields, price, rankingColumns, rankingRows, RANKINGS, ratioText, share, time, underlyingTicker, venueAprSummary, venueLabel, venueName, venuesOf, type HistoryMetric,
+  positioningFields, price, rankingColumns, rankingRows, RANKINGS, ratioText, share, sortLabel, time, underlyingTicker, venueAprSummary, venueLabel, venueName, venuesOf, type HistoryMetric,
   type PerpColumnId, type PerpTab, type RankingKey } from "./model";
 
 /** Parent actions and tab routing depend on selection identity, not changing quote values. */
@@ -243,7 +242,6 @@ function BoardStatus({ rows, range, pinned, updatedAt, loading, error, stale, no
 
 function Board({ accessKey, width, height, focused, onPick, onOpen }: ListTabProps) {
   const colors = useThemeColors();
-  const language = useAppLanguage();
   const upgrade = useCloudUpgradeAction("perp");
   const session = useResearchCloudSession();
   const [asset, setAsset] = useSeededPaneState<string>("assetClass", "perps:asset", "all");
@@ -278,7 +276,7 @@ function Board({ accessKey, width, height, focused, onPick, onOpen }: ListTabPro
       { id: "venue", label: "Venue", value: venue, defaultValue: "all",
         options: ["all", ...venues, ...(venue !== "all" && !venues.includes(venue) ? [venue] : [])].map((value) => ({ value, label: value === "all" ? "All" : venueName(value) })),
         onChange: (value: string) => narrow(() => setVenue(value)) },
-      { id: "sort", label: "Sort", value: sort, options: BOARD_SORTS.map((value) => ({ value, label: perpsSortLabel(value, language) })), onChange: (value: string) => narrow(() => setSort(value)) },
+      { id: "sort", label: "Sort", value: sort, options: BOARD_SORTS.map((value) => ({ value, label: sortLabel(value) })), onChange: (value: string) => narrow(() => setSort(value)) },
     ]} />;
   return <>
     <BoardStatus rows={rows} range={range} pinned={pinned} updatedAt={resource.updatedAt} loading={resource.loading}

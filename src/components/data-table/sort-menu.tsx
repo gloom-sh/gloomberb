@@ -1,20 +1,12 @@
 import { useId, useRef } from "react";
-import { t } from "../../i18n";
-import { useAppLanguage } from "../../i18n/react";
+import { getLanguage, t } from "../../i18n";
 import { useOptionalDialog } from "../../ui/dialog";
 import { usePaneMenuItems } from "../layout/pane/footer";
 import { choiceDialog } from "../ui/choice-dialog";
 import type { DataTableColumn } from "../ui";
 import type { ContextMenuItem } from "../../types/context-menu";
-import { columnName } from "./column-menu";
 
 const NO_ITEMS: readonly ContextMenuItem[] = [];
-
-/** What a column is called in the sort picker; id-only spacer columns stay out. */
-export function sortableColumnLabel(column: DataTableColumn): string {
-  const visible = column.displayLabel?.trim() || column.label.trim() || column.title?.trim() || "";
-  return visible ? columnName(column) : "";
-}
 
 /**
  * A sortable table's header clicks, for the keyboard: "Sort by…" in the pane
@@ -44,7 +36,6 @@ export function useDataTableSortMenu({
   columnItems?: readonly ContextMenuItem[];
 }) {
   const dialog = useOptionalDialog();
-  const language = useAppLanguage();
   const registrationId = `data-table-sort:${useId()}`;
   const latest = useRef({ columns, sortColumnId, sortDirection, onHeaderClick, onSortChange });
   latest.current = { columns, sortColumnId, sortDirection, onHeaderClick, onSortChange };
@@ -54,7 +45,7 @@ export function useDataTableSortMenu({
     if (current.onSortChange) current.onSortChange(current.sortColumnId, current.sortDirection === "asc" ? "desc" : "asc");
     else current.onHeaderClick(current.sortColumnId);
   };
-  const sortableColumns = columns.filter((column) => sortableColumnLabel(column).length > 0);
+  const sortableColumns = columns.filter((column) => column.label.trim().length > 0);
 
   usePaneMenuItems(registrationId, () => {
     if (!enabled || !dialog || sortableColumns.length === 0) return columnItems.length > 0 ? [...columnItems] : null;
@@ -65,16 +56,14 @@ export function useDataTableSortMenu({
         title: t("Sort by"),
         selectedChoiceId: current.sortColumnId ?? undefined,
         choices: current.columns
-          .filter((column) => sortableColumnLabel(column).length > 0)
+          .filter((column) => column.label.trim().length > 0)
           .map((column) => {
-            const displayLabel = column.displayLabel?.trim();
-            const label = sortableColumnLabel(column);
-            const rawLabel = column.label.trim();
+            // A Chinese reader picks a column by the header it is drawn under, and still finds it by the English one.
+            const header = getLanguage() === "zh-CN" ? column.displayLabel : undefined;
             return {
               id: column.id,
-              label,
-              translate: !displayLabel,
-              ...(displayLabel && rawLabel && rawLabel !== label ? { keywords: [rawLabel] } : {}),
+              label: header ?? column.label,
+              ...(header ? { keywords: [column.label] } : {}),
               detail: column.id === current.sortColumnId ? arrow : undefined,
             };
           }),
@@ -87,14 +76,14 @@ export function useDataTableSortMenu({
       else latest.current.onHeaderClick(columnId);
     };
     return [
-      { id: "sort-by", label: t("Sort by…"), onSelect: () => { void chooseColumn(); } },
+      { id: "sort-by", label: "Sort by…", onSelect: () => { void chooseColumn(); } },
       ...(sortColumnId
-        ? [{ id: "sort-reverse", label: t("Reverse Sort"), onSelect: reverse }]
+        ? [{ id: "sort-reverse", label: "Reverse Sort", onSelect: reverse }]
         : []),
       ...(sortColumnId && onClearSort
         ? [{ id: "sort-clear", label: t("Clear Sort"), onSelect: onClearSort }]
         : []),
       ...columnItems,
     ];
-  }, [columnItems, dialog, enabled, language, onClearSort, sortColumnId, sortableColumns.length]);
+  }, [columnItems, dialog, enabled, onClearSort, sortColumnId, sortableColumns.length]);
 }
