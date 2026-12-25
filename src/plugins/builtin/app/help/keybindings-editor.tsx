@@ -212,7 +212,7 @@ export function KeybindingsEditor({
       {
         key: "Custom Commands", label: helpText("Custom Commands"),
         items: commandRows,
-        emptyLabel: "No commands bound yet. Type one in the command bar and choose Bind a key.",
+        emptyLabel: t("No commands bound yet. Type one in the command bar and choose Bind a key."),
       },
       ...(plugin.length > 0 ? [{ key: "Plugin Shortcuts", label: helpText("Plugin Shortcuts"), items: plugin.map(actionRow) }] : []),
     ], (row) => row.id);
@@ -394,7 +394,7 @@ export function KeybindingsEditor({
 
   const keyColumnWidth = useMemo(
     () => badgeColumnWidth([...bindableRows.map((row) => row.chords), [t("Press a key")]]),
-    [bindableRows],
+    [bindableRows, language],
   );
   // Decided from every row, not the rows on screen, so ACTION's width holds while the table scrolls.
   const anyNote = useMemo(() => bindableRows.some((row) => !!row.note), [bindableRows]);
@@ -480,7 +480,7 @@ export function KeybindingsEditor({
       getItemKey={(row) => row.key}
       renderSectionHeader={renderSectionedRowHeader}
       renderCell={renderCell}
-      emptyStateTitle="No keybindings"
+      emptyStateTitle={t("No keybindings")}
     />
   );
 }

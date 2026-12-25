@@ -5,6 +5,7 @@ import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
 import { t, tf } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import { teamCollectionLocalId } from "../../../team/collections";
 import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
@@ -146,7 +147,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (fallback) setActiveCollection(fallback);
     }
     persistConfig(nextConfig);
-    notify(`Deleted "${deletedName}".`, { type: "success" });
+    notify(zhOnlyTemplate('Deleted "{name}".', { name: deletedName }), { type: "success" });
   };
 
   const resolveManualPortfolioAndTicker = async (values: Record<string, CommandBarFieldValue>, listingKey?: string) => {
@@ -158,7 +159,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     const opened = listingKey && typed.trim() === listingKey ? currentState.tickers.get(listingKey) : undefined;
     const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
-    if (counter?.error) throw new Error(t("Could not verify listing"));
+    if (counter?.error) throw new Error("Could not verify listing");
     const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
       typed,
       activeTickerSymbol,
@@ -178,7 +179,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     const portfolioId = coerceFieldString(values.portfolioId).trim();
     const portfolio = currentState.config.portfolios.find(entry => entry.id === portfolioId);
     if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
-    const invalid = () => new Error(t("Could not verify listing"));
+    const invalid = () => new Error("Could not verify listing");
     if (!openedTicker || !listingKey || coerceFieldString(values.ticker).trim() !== listingKey
       || openedTicker.metadata.ticker !== listingKey) throw invalid();
     const liveAtSubmit = currentState.tickers.get(listingKey);
@@ -279,7 +280,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (owner?.kind === "team") {
         const created = await createTeamCollectionAndWait(owner.teamId, "portfolio", name, fixedCurrency ?? getState().config.baseCurrency);
         setActiveCollection(created);
-        notify(`Created team portfolio "${name.trim()}".`, { type: "success" });
+        notify(zhOnlyTemplate('Created team portfolio "{name}".', { name: name.trim() }), { type: "success" });
         return;
       }
       const currentState = getState();
@@ -292,7 +293,10 @@ export function createCommandBarCollectionWorkflowActions(options: {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       setActiveCollection(portfolio.id);
       persistConfig(nextConfig);
-      notify(`Created portfolio "${portfolio.name}"${fixedCurrency ? ` in ${portfolio.currency}` : ""}.`, { type: "success" });
+      notify(zhOnlyTemplate(fixedCurrency ? 'Created portfolio "{name}" in {currency}.' : 'Created portfolio "{name}".', {
+        name: portfolio.name,
+        ...(fixedCurrency ? { currency: portfolio.currency } : {}),
+      }), { type: "success" });
     },
 
     async createWatchlist(name, owner) {
@@ -304,7 +308,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (owner?.kind === "team") {
         const created = await createTeamCollectionAndWait(owner.teamId, "watchlist", trimmedName);
         setActiveCollection(created);
-        notify(`Created team watchlist "${trimmedName}".`, { type: "success" });
+        notify(zhOnlyTemplate('Created team watchlist "{name}".', { name: trimmedName }), { type: "success" });
         return;
       }
 
@@ -321,7 +325,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       setActiveCollection(id);
       persistConfig(nextConfig);
-      notify(`Created watchlist "${trimmedName}".`, { type: "success" });
+      notify(zhOnlyTemplate('Created watchlist "{name}".', { name: trimmedName }), { type: "success" });
     },
 
     async deleteWatchlist(watchlistId) {
@@ -356,7 +360,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (lots) throw new Error(lots);
       const sharesError = validatePositionShares(shares, quantityLabel);
       if (sharesError) {
-        throw new Error(t(sharesError));
+        throw new Error(sharesError);
       }
 
       const avgCost = readTypedNumber(coerceFieldString(values.avgCost), "Avg Cost");
@@ -461,9 +465,10 @@ export function createCommandBarCollectionWorkflowActions(options: {
         portfolioId: portfolio.id,
       });
       notify(
-        result.changed
-          ? `Added ${result.ticker.metadata.ticker} to "${collectionDisplayName(portfolio, currentState.config)}".`
-          : `${result.ticker.metadata.ticker} is already in "${collectionDisplayName(portfolio, currentState.config)}".`,
+        zhOnlyTemplate(result.changed ? 'Added {symbol} to "{name}".' : '{symbol} is already in "{name}".', {
+          symbol: result.ticker.metadata.ticker,
+          name: collectionDisplayName(portfolio, currentState.config),
+        }),
         { type: result.changed ? "success" : "info" },
       );
     },
@@ -473,7 +478,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     async disconnectBrokerInstance(instanceId) {
       const instance = getState().config.brokerInstances.find((entry) => entry.id === instanceId);
       if (!instance) {
-        throw new Error(t("Broker profile not found."));
+        throw new Error("Broker profile not found.");
       }
       const removal = await removeBrokerProfile(instance, instance.label, (id) => pluginRegistry.removeBrokerInstance(id));
       notify(removal.message, { type: removal.accountKept ? "info" : "success" });

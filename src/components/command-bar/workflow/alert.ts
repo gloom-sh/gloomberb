@@ -1,5 +1,8 @@
 import { useEffect, useRef } from "react";
-import { t, tf } from "../../../i18n";
+import { getLanguage, t, tf, type AppLanguage } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyText } from "../../../i18n/scoped-display";
+import { displayFxRateBasis } from "../../../plugins/builtin/app/alerts/display";
 import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
 import { extendedSessionLineLabel, getCompletedRegularSessionDisplay, getLatestPrintDisplay, quoteHeadlineTime, type SessionPriceDisplay } from "../../../market-data/market/status";
 import type { ListingDeps } from "../../../tickers/listing-venues";
@@ -60,9 +63,10 @@ function formatAlertWorkflowCurrentPrice(print: SessionPriceDisplay, quote: Quot
     : [formatAlertWorkflowDisplayPrice(print.price, quote), quote.currency].filter(Boolean).join(" ");
   const session = regularClosed ? undefined : print.session;
   const stamp = regularClosed ? quoteHeadlineTime(quote) : quote.lastUpdated;
+  const language = getLanguage();
   const time = Number.isFinite(stamp) && stamp > 0
-    ? formatReaderMoment(stamp) : "time unavailable";
-  return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? "(closed)" : "",
+    ? formatReaderMoment(stamp) : zhOnlyText("time unavailable", language);
+  return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? zhOnlyText("(closed)", language) : "",
     `· ${time}`].filter(Boolean).join(" ");
 }
 
@@ -89,12 +93,15 @@ export function resolveAlertWorkflowPrice(
   };
 }
 
-function formatAlertWorkflowQuote(quote: Quote): string {
+function formatAlertWorkflowQuote(quote: Quote, language: AppLanguage = getLanguage()): string {
   const exchange = quote.fullExchangeName || quote.exchangeName || quote.listingExchangeName || "";
   const name = quote.name || quote.symbol;
   const fxControl = fxSymbolSpotRate(quote.symbol, quote.listingExchangeName || quote.exchangeName);
-  const rateBasis = fxControl ? `${fxControl.kind[0]!.toUpperCase()}${fxControl.kind.slice(1)} rate` : "";
-  const source = quote.dataSource === "delayed" ? "delayed" : quote.dataSource || "";
+  const rateBasis = fxControl ? displayFxRateBasis(fxControl, language) : "";
+  const source = quote.dataSource === "delayed" ? zhOnlyText("delayed", language)
+    : quote.dataSource === "live" ? (language === "zh-CN" ? "实时" : quote.dataSource)
+      : quote.dataSource === "snapshot" ? (language === "zh-CN" ? "快照" : quote.dataSource)
+        : quote.dataSource || "";
   return [quote.symbol, name, exchange, rateBasis, source].filter(Boolean).join("  ");
 }
 
@@ -149,6 +156,7 @@ export function useAlertWorkflowQuoteSync({
   route: CommandBarWorkflowRoute;
   updateRoute: (updater: (route: CommandBarWorkflowRoute) => CommandBarWorkflowRoute) => void;
 }): void {
+  const language = useAppLanguage();
   const quoteRequestRef = useRef(0);
   const alertWorkflowActive = isSetAlertWorkflow(route);
   const alertWorkflowSymbol = alertWorkflowActive
@@ -167,8 +175,8 @@ export function useAlertWorkflowQuoteSync({
         return {
           ...route,
           fields: updateAlertWorkflowFieldDescriptions(route.fields, {
-            symbol: "Enter a symbol to validate it.",
-            price: "Target fills from the current price after the symbol resolves.",
+            symbol: zhOnlyText("Enter a symbol to validate it.", language),
+            price: zhOnlyText("Target fills from the current price after the symbol resolves.", language),
           }, route.values),
           payloadMeta: {
             ...(route.payloadMeta ?? {}),
@@ -187,7 +195,7 @@ export function useAlertWorkflowQuoteSync({
         ...route,
         fields: updateAlertWorkflowFieldDescriptions(route.fields, {
           symbol: tf("Checking {symbol}...", { symbol: alertWorkflowSymbol }),
-          price: "Target fills from the current price after the symbol resolves.",
+          price: zhOnlyText("Target fills from the current price after the symbol resolves.", language),
         }, route.values),
         payloadMeta: {
           ...(route.payloadMeta ?? {}),
@@ -223,8 +231,8 @@ export function useAlertWorkflowQuoteSync({
             values: nextValues,
             fields: updateAlertWorkflowFieldDescriptions(route.fields, {
               // What became of the symbol goes under its quote, which names the listing: FB is a fund now, and Meta trades as META.
-              symbol: [formatAlertWorkflowQuote(quote), ...fate].join("\n"),
-              price: waiting || !currentPriceText ? "Enter a target. The alert waits for a regular-hours quote."
+              symbol: [formatAlertWorkflowQuote(quote, language), ...fate].join("\n"),
+              price: waiting || !currentPriceText ? zhOnlyText("Enter a target. The alert waits for a regular-hours quote.", language)
                 : tf("Current price {price}; edit to set the target.", { price: currentPriceText }),
             }, nextValues, quote),
             payloadMeta: {
@@ -259,5 +267,5 @@ export function useAlertWorkflowQuoteSync({
       });
     const timer = setTimeout(read, ALERT_WORKFLOW_READ_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [alertWorkflowActive, alertWorkflowSymbol, route.values["price:session"], listingDeps, updateRoute]);
+  }, [alertWorkflowActive, alertWorkflowSymbol, language, route.values["price:session"], listingDeps, updateRoute]);
 }

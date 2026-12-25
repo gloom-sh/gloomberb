@@ -1,6 +1,6 @@
 // What an empty alerts list offers someone who already follows tickers: a few of their own held and watched names,
 // each opening the form that adds an alert on it, filled in. Nothing is saved until the form is sent.
-import { tf } from "../../../../i18n";
+import { getLanguage, type AppLanguage } from "../../../../i18n";
 import { resolveTickerInstrumentKind } from "../../../../tickers/instrument-kind";
 import { SEEDED_LIST_MIN_STARTERS, STARTER_SYMBOLS } from "../../../../tickers/starter-symbols";
 import type { TickerInstrumentKind } from "../../../../types/instrument";
@@ -9,6 +9,7 @@ import { ADD_ALERT_COMMAND_ID, alertListingOfTicker } from "../../../../ui/conte
 import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { alertListing } from "./format";
 import { earningsResultsAlertValues, listingResearchAlertValues } from "./research-builder";
+import { alertsTemplate } from "./display";
 
 /** Add Event Alert, the command whose form adds an earnings alert. */
 const ADD_EVENT_ALERT_COMMAND_ID = "set-event-alert";
@@ -82,25 +83,30 @@ function shownListing(listing: string): string {
 }
 
 /** SA's form on the row's listing, as a ticker row's Add Alert opens it. */
-function priceStarter(ticker: TickerRecord): AlertStarter | null {
+function priceStarter(ticker: TickerRecord, language: AppLanguage): AlertStarter | null {
   if (!PRICED_KINDS.has(resolveTickerInstrumentKind(ticker))) return null;
   const listing = alertListingOfTicker(ticker);
   const text = shownListing(listing);
-  return { key: listing, text, label: tf("Add alert on {listing}", { listing: text }), values: { symbol: listing } };
+  return {
+    key: listing,
+    text,
+    label: alertsTemplate("Add alert on {listing}", { listing: text }, language),
+    values: { symbol: listing },
+  };
 }
 
 /**
  * Add Event Alert's form for an earnings alert once results are out, as ERN opens it, on a company's
  * shares on a US exchange only: the form refuses a listing abroad (BHP:ASX, SAN in Paris saved under the bare SAN) or over the counter, and a fund has no earnings.
  */
-function earningsStarter(ticker: TickerRecord): AlertStarter | null {
+function earningsStarter(ticker: TickerRecord, language: AppLanguage): AlertStarter | null {
   if (resolveTickerInstrumentKind(ticker) !== "equity") return null;
   const { symbol, exchange } = parsePublicTickerKey(alertListingOfTicker(ticker));
   if (!exchange || !isUsListingExchange(exchange) || !listingResearchAlertValues("earnings_date", { symbol, exchange })) return null;
   return {
     key: `${symbol}:${exchange}`,
-    text: tf("{symbol} earnings", { symbol }),
-    label: tf("Add earnings alert on {symbol}", { symbol }),
+    text: alertsTemplate("{symbol} earnings", { symbol }, language),
+    label: alertsTemplate("Add earnings alert on {symbol}", { symbol }, language),
     values: earningsResultsAlertValues(symbol, exchange),
   };
 }
@@ -111,11 +117,12 @@ export function alertStarters(
   lists: { portfolios: readonly Portfolio[]; watchlists: readonly Watchlist[] },
   tickers: Iterable<TickerRecord>,
   limit = ALERT_STARTER_LIMIT,
+  language: AppLanguage = getLanguage(),
 ): AlertStarter[] {
   const starters = new Map<string, AlertStarter>();
   for (const ticker of followedTickers(lists, tickers)) {
     if (starters.size >= limit) break;
-    const starter = kind === "price" ? priceStarter(ticker) : earningsStarter(ticker);
+    const starter = kind === "price" ? priceStarter(ticker, language) : earningsStarter(ticker, language);
     if (starter && !starters.has(starter.key)) starters.set(starter.key, starter);
   }
   return [...starters.values()];

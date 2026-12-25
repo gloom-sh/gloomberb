@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { getThemeColors } from "../../theme/colors";
 import { themes as themeRegistry, type ThemeAppearance } from "../../theme/themes";
@@ -122,6 +124,7 @@ function ThemeCard({ option, themeId, current, selected, accent, onPick, nodeRef
 
 /** The desktop's and the web's themes as cards in their own colours, two to a row. */
 export function ThemeCards({ options, committedThemeId, selectedId, familyId, height, matchSystem, onPick, onPreview }: ThemeCardsProps) {
+  const language = useAppLanguage();
   const palette = useCommandBarPalette(true);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const selectedRef = useRef<BoxRenderable | null>(null);
@@ -140,7 +143,7 @@ export function ThemeCards({ options, committedThemeId, selectedId, familyId, he
   };
   useRemoteUiNode({
     role: "list",
-    label: "Theme picker",
+    label: zhOnlyText("Theme picker", language),
     actions: {
       select: (input) => { const id = at(input); if (id && ids.includes(id)) onPreview(id); },
       activate: (input) => { const id = at(input); if (id && ids.includes(id)) onPick(id); },

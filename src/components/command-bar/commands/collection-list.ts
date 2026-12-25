@@ -1,4 +1,5 @@
-import { t, tf } from "../../../i18n";
+import { getLanguage, t, tf } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord, WatchlistFormula } from "../../../types/ticker";
@@ -241,7 +242,10 @@ export function describeListAdd(
     ? tf('Watchlist "{name}": {summary}', {
       name: collection.name, summary: summarizeSymbolRows(rows, "add", repeated, { names: REPORT_NAMES, format: tf }),
     })
-    : `Portfolio "${collection.name}": ${summarizeSymbolRows(rows, "add", repeated, { names: REPORT_NAMES })}`;
+    : zhOnlyTemplate('Portfolio "{name}": {summary}', {
+      name: collection.name,
+      summary: summarizeSymbolRows(rows, "add", repeated, { names: REPORT_NAMES, format: tf }),
+    }, getLanguage());
   // Why a symbol was left out comes before what an added one says, and how a code was read comes last.
   const every = rows.map((row) => [reasonLine(row), reasonRank(row)] as const)
     .filter((entry): entry is readonly [string, number] => !!entry[0])
@@ -377,10 +381,12 @@ export async function refuseTypedChoice(rawInput: string, deps: Pick<SharedWorkf
   if (row?.status !== "needs_choice") return { refused: false, abroad: row?.abroad ?? null };
   const message = row.message ?? symbolInputKey(row.input);
   const offers = [
-    ...row.tradesAs ? [`${row.tradesAs} for what it trades as now`] : [],
-    ...row.listing ? [`${row.listing} to keep the match`] : [],
+    ...row.tradesAs ? [zhOnlyTemplate("{symbol} for what it trades as now", { symbol: row.tradesAs }, getLanguage())] : [],
+    ...row.listing ? [zhOnlyTemplate("{symbol} to keep the match", { symbol: row.listing }, getLanguage())] : [],
   ];
-  notify([/[.!?]$/.test(message) ? message : `${message}.`, ...offers.length > 0 ? [`Add ${offers.join(", or ")}.`] : []].join("\n"),
+  notify([/[.!?]$/.test(message) ? message : `${message}.`, ...offers.length > 0 ? [
+    zhOnlyTemplate("Add {offers}.", { offers: offers.join(getLanguage() === "zh-CN" ? " 或 " : ", or ") }, getLanguage()),
+  ] : []].join("\n"),
     { type: "error", duration: SKIPPED_REPORT_MS });
   return { refused: true, abroad: null };
 }
@@ -457,7 +463,12 @@ export async function addPastedListToWatchlist(options: {
     tickerRepository: deps.tickerRepository,
     getTickers: () => deps.getState().tickers,
     onRetry: (count, waitMs) => notify(
-      `Gloom Cloud refused some requests; looking ${count} symbol${count === 1 ? "" : "s"} up again in ${Math.round(waitMs / 1000)} s.`,
+      zhOnlyTemplate(count === 1
+        ? "Gloom Cloud refused some requests; looking {count} symbol up again in {wait} s."
+        : "Gloom Cloud refused some requests; looking {count} symbols up again in {wait} s.", {
+        count,
+        wait: Math.round(waitMs / 1000),
+      }, getLanguage()),
       { type: "info" },
     ),
     onSaved: (saved, formulas) => {

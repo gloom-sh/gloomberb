@@ -9,6 +9,7 @@ import { resolveTickerForPane } from "../../../state/app/context";
 import { findPaneInstance, type LayoutConfig } from "../../../types/config";
 import { closedPaneNotice } from "../../layout/pane/closed-notice";
 import { tf } from "../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import type { ResultItem } from "../list/model";
 import { WINDOW_MODE_COMMAND_OPTIONS } from "./window-mode";
 import { getDesktopWindows, windowMoveTargets } from "../../../state/desktop-windows";
@@ -22,7 +23,7 @@ function focusedPaneWindowMoves(paneId: string, closeAll: CloseAll): ResultItem[
   return windowMoveTargets(windows, { prefix: "pane" }).map((move) => ({
     id: `layout-move-to-window:${move.key}`,
     label: move.label,
-    detail: move.detail ?? "Open a window for the focused pane",
+    detail: move.detail ?? zhOnlyText("Open a window for the focused pane"),
     searchText: "screen monitor display",
     category: "Focused Pane",
     kind: "action" as const,
@@ -52,8 +53,8 @@ export function buildFocusedPaneLayoutItems({
   if (!focusedPane || !focusedPaneDef) {
     return [{
       id: "layout-no-focused-pane",
-      label: "No focused pane",
-      detail: "Focus a pane to show pane-specific layout actions",
+      label: zhOnlyText("No focused pane"),
+      detail: zhOnlyText("Focus a pane to show pane-specific layout actions"),
       category: "Focused Pane",
       kind: "info",
       action: () => {},
@@ -76,8 +77,8 @@ export function buildFocusedPaneLayoutItems({
   return [
     {
       id: "layout-toggle-mode",
-      label: focusedFloating ? "Return to Layout" : "Float Pane",
-      detail: focusedFloating ? "Return the focused window to the layout" : "Take the focused pane out of the layout into a floating window",
+      label: zhOnlyText(focusedFloating ? "Return to Layout" : "Float Pane"),
+      detail: zhOnlyText(focusedFloating ? "Return the focused window to the layout" : "Take the focused pane out of the layout into a floating window"),
       category: "Focused Pane",
       kind: "action",
       action: () => {
@@ -91,8 +92,8 @@ export function buildFocusedPaneLayoutItems({
     },
     {
       id: "layout-fullscreen",
-      label: "Fullscreen Pane",
-      detail: "Fill the window with the focused pane, or restore it",
+      label: zhOnlyText("Fullscreen Pane"),
+      detail: zhOnlyText("Fill the window with the focused pane, or restore it"),
       // What other apps call it: maximize a window, zoom a pane.
       searchText: "maximize maximise maximized zoom full screen expand",
       commandWords: ["fullscreen", "full", "screen", "maximize", "maximise", "maximized", "zoom", "expand"],
@@ -105,10 +106,10 @@ export function buildFocusedPaneLayoutItems({
     },
     {
       id: "layout-move-to-new-layout",
-      label: "Move to New Layout",
+      label: zhOnlyText("Move to New Layout"),
       detail: newLayoutBlock === "only-pane"
-        ? "Already the only pane in this layout"
-        : "Give the focused pane a layout of its own that it fills",
+        ? zhOnlyText("Already the only pane in this layout")
+        : zhOnlyText("Give the focused pane a layout of its own that it fills"),
       searchText: "own layout tab fullscreen",
       category: "Focused Pane",
       kind: "action",
@@ -122,8 +123,8 @@ export function buildFocusedPaneLayoutItems({
       id: "layout-move-back",
       label: tf("Move Back to {layout}", { layout: moveBack.name }),
       detail: moveBack.original
-        ? "Return the focused pane to the layout it came from"
-        : "The layout it came from is gone, so it goes into this one instead",
+        ? zhOnlyText("Return the focused pane to the layout it came from")
+        : zhOnlyText("The layout it came from is gone, so it goes into this one instead"),
       category: "Focused Pane",
       kind: "action" as const,
       action: () => {
@@ -134,8 +135,8 @@ export function buildFocusedPaneLayoutItems({
     ...focusedPaneWindowMoves(focusedPane.instanceId, closeAll),
     ...WINDOW_MODE_COMMAND_OPTIONS.map((option) => ({
       id: `layout-window-mode:${option.mode}`,
-      label: option.label,
-      detail: option.detail,
+      label: zhOnlyText(option.label),
+      detail: zhOnlyText(option.detail),
       category: "Focused Pane",
       kind: "action" as const,
       right: option.query,
@@ -146,10 +147,10 @@ export function buildFocusedPaneLayoutItems({
     })),
     {
       id: "layout-swap",
-      label: "Swap With…",
+      label: zhOnlyText("Swap With…"),
       detail: dockedPaneIds.length + currentLayout.floating.length > 1
-        ? "Choose another pane to swap positions"
-        : "Need at least two panes",
+        ? zhOnlyText("Choose another pane to swap positions")
+        : zhOnlyText("Need at least two panes"),
       category: "Focused Pane",
       kind: "action",
       disabled: dockedPaneIds.length + currentLayout.floating.length <= 1,
@@ -165,15 +166,15 @@ export function buildFocusedPaneLayoutItems({
             return {
               id: paneId,
               label: instance.title || pluginRegistry.panes.get(instance.paneId)?.name || instance.paneId,
-              detail: isFloating ? "Floating window" : "In the layout",
-              description: isFloating ? "Floating window" : "In the layout",
+              detail: zhOnlyText(isFloating ? "Floating window" : "In the layout"),
+              description: zhOnlyText(isFloating ? "Floating window" : "In the layout"),
             };
           });
         if (pickerOptions.length === 0) return;
         pushRoute({
           kind: "picker",
           pickerId: "layout-swap",
-          title: "Swap With…",
+          title: zhOnlyText("Swap With…"),
           query: "",
           selectedIdx: 0,
           hoveredIdx: null,
@@ -184,8 +185,8 @@ export function buildFocusedPaneLayoutItems({
     },
     {
       id: "layout-duplicate",
-      label: "Duplicate Pane",
-      detail: "Create another instance next to the focused pane",
+      label: zhOnlyText("Duplicate Pane"),
+      detail: zhOnlyText("Create another instance next to the focused pane"),
       category: "Focused Pane",
       kind: "action",
       action: () => {
@@ -195,18 +196,18 @@ export function buildFocusedPaneLayoutItems({
     },
     {
       id: "layout-close-pane",
-      label: "Close Pane",
-      detail: "Remove the focused pane from the layout",
+      label: zhOnlyText("Close Pane"),
+      detail: zhOnlyText("Remove the focused pane from the layout"),
       category: "Focused Pane",
       kind: "action",
       action: confirmDangerousActions
         ? () => {
           openInlineConfirm({
             confirmId: "layout-close-pane",
-            title: "Close Pane",
-            body: [`Close "${focusedPane.title || focusedPaneDef.name || focusedPane.instanceId}"?`],
-            confirmLabel: "Close Pane",
-            cancelLabel: "Back",
+            title: zhOnlyText("Close Pane"),
+            body: [zhOnlyTemplate('Close "{name}"?', { name: focusedPane.title || focusedPaneDef.name || focusedPane.instanceId })],
+            confirmLabel: zhOnlyText("Close Pane"),
+            cancelLabel: zhOnlyText("Back"),
             tone: "danger",
             onConfirm: () => {
               closeFocused(getState().config.layout);

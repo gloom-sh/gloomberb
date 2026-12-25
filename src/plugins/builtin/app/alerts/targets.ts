@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { getLanguage, type AppLanguage } from "../../../../i18n";
 import type { PaneHint } from "../../../../components";
 import type { PaneTemplateCreateOptions } from "../../../../types/plugin";
 import { usePluginAppActions } from "../../../runtime";
@@ -13,6 +14,7 @@ import { firedRuleFromLog, openFiredRule } from "./fired-open";
 import type { AlertHistoryItem } from "./history";
 import { isResearchAlertKind, readResearchRule } from "./research-rules";
 import type { AlertRule } from "./types";
+import { alertsHint, alertsText } from "./display";
 
 /** What an alert follows, read the same way from a saved rule and from a delivered alert. */
 export interface AlertSubject {
@@ -99,8 +101,19 @@ export function deliveredAlertSubject(item: AlertHistoryItem): AlertSubject {
 }
 
 /** The `v` hint each alerts tab gives its selected row, when the row has something to open. */
-export const alertViewHints = (target: AlertTarget | null, open: (target: AlertTarget) => void): PaneHint[] =>
-  target ? [{ id: "view", key: "v", label: "iew", title: "View what it follows", onPress: () => open(target) }] : [];
+export const alertViewHints = (
+  target: AlertTarget | null,
+  open: (target: AlertTarget) => void,
+  language: AppLanguage = getLanguage(),
+): PaneHint[] => target
+  ? [{
+      id: "view",
+      key: "v",
+      label: alertsHint("View what it follows", "iew", language),
+      title: alertsText("View what it follows", language),
+      onPress: () => open(target),
+    }]
+  : [];
 
 /** Opens an alert's target: a DES the way every pane's `d` does, any other pane from its template. */
 export function useOpenAlertTarget(): (target: AlertTarget) => void {

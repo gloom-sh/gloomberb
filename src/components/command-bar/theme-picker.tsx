@@ -9,6 +9,8 @@ import {
   useState,
 } from "react";
 import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { getThemeColors } from "../../theme/colors";
 import { PHOSPHOR_FAMILY, themes as themeRegistry } from "../../theme/themes";
 import { Box, Span, Text, TextAttributes } from "../../ui";
@@ -100,6 +102,7 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
   onCommit,
   onMatchSystem,
 }: ThemePickerProps, ref) {
+  const language = useAppLanguage();
   const palette = useCommandBarPalette(nativePaneChrome);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPreviewIdRef = useRef<string | null>(null);
@@ -247,7 +250,7 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
       right: current ? CURRENT_LABEL : "",
       current,
     };
-  }), [committedThemeId, rows]);
+  }), [committedThemeId, language, rows]);
 
   if (nativePaneChrome) {
     return (
@@ -340,7 +343,7 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
       onActivate={(_item, index) => { pick(rows[index]?.themeId ?? null); }}
       onMouseScroll={handleScroll}
       renderRow={renderRow}
-      remoteLabel="Theme picker"
+      remoteLabel={zhOnlyText("Theme picker", language)}
       remoteScope="command-bar"
       remoteItemKind="theme"
       remoteItemCategory="Themes"

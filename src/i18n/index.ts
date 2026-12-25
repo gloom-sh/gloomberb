@@ -211,6 +211,22 @@ export function tcInLanguage(language: AppLanguage, context: string, text: strin
 }
 
 /**
+ * Context-scoped lookup that never falls back to an unscoped word. It keeps
+ * shared English spellings (`Move`, `Last`, `Value`, `Message`) from picking
+ * up the meaning they carry in another pane.
+ */
+export function tcStrict(context: string, text: string): string {
+  if (currentLanguage === "en") return text;
+  return lookup(currentLanguage, `${context}${text}`) ?? text;
+}
+
+/** Strict context lookup for a caller that already holds an explicit language. */
+export function tcStrictInLanguage(language: AppLanguage, context: string, text: string): string {
+  if (language === "en") return text;
+  return lookup(language, `${context}${text}`) ?? text;
+}
+
+/**
  * Translates a template with `{placeholder}` params, e.g.
  * `tf("Published {date}", { date })`. The template (with placeholders intact)
  * is the dictionary key; params are substituted after lookup.

@@ -8,6 +8,8 @@ import { useShortcut } from "../../react/input";
 import { Button } from "./button";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { NumberField, TextField } from "./fields";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyTemplate } from "../../i18n/scoped-display";
 
 /** One cell of a FieldGrid: an input a calculator or sizer reads its answer from. */
 export interface GridField {
@@ -181,6 +183,7 @@ export function GridFieldView({
   /** Desktop label column, in characters: the grid's `--field-label-w`. */
   labelChars?: number;
 }) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
   const text = field.kind === "text";
@@ -434,7 +437,7 @@ export function GridFieldView({
       <Box width={valueWidth} data-gloom-role="field-grid-value" flexDirection="row">
         {active || text ? input : (
           <Button
-            label={`Edit ${field.label}`}
+            label={zhOnlyTemplate("Edit {label}", { label: field.label }, language)}
             displayLabel={nativePaneChrome ? displayValue : truncate(displayValue, valueWidth)}
             width={valueWidth}
             variant="plain"

@@ -12,6 +12,7 @@ import { Spinner } from "../ui/loading";
 import { TERMINAL_DIALOG_INSET, type FormModalRuntime } from "./content";
 import type { ConfirmModalOptions } from "./request";
 import { errorMessage } from "../../utils/errors";
+import { localizedUiError, translatedUiError } from "../../utils/ui-error-text";
 
 /** Confirms say one or two lines; they do not need a form's width. */
 export const CONFIRM_MODAL_WIDTH = 60;
@@ -66,11 +67,11 @@ export function ConfirmModalContent({
       await confirm.onConfirm();
     } catch (failure) {
       pendingRef.current = false;
-      const message = errorMessage(failure, t("Could not complete that action."));
+      const message = errorMessage(failure, "Could not complete that action.");
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
         if (confirm.onFailureAfterClose) confirm.onFailureAfterClose(failure);
-        else runtime.getDeps().pluginRegistry.notify({ body: message, type: "error" });
+        else runtime.getDeps().pluginRegistry.notify({ body: localizedUiError(message), type: "error" });
         return;
       }
       setPending(false);
@@ -99,9 +100,9 @@ export function ConfirmModalContent({
       scope: "form",
       kind: "confirm",
       title: t(confirm.title),
-      body: confirm.body.map((line) => t(line)),
+      body: confirm.body.map((line) => translatedUiError(line)),
       fields: [],
-      error: error ? t(error) : null,
+      error: error ? translatedUiError(error) : null,
       pending,
       submitLabel: t(confirm.confirmLabel),
       covered: !isTopmost,
@@ -111,7 +112,7 @@ export function ConfirmModalContent({
   // The dialog's width less its frame, and never wider than the window.
   const contentWidth = Math.max(10, Math.min(width, Math.max(1, viewport.width - 2)) - TERMINAL_DIALOG_INSET);
   const status = error
-    ? <Text fg={colors.negative} wrapText>{t(error)}</Text>
+    ? <Text fg={colors.negative} wrapText>{translatedUiError(error)}</Text>
     : pending ? <Spinner label={t("Working…")} /> : null;
 
   // The kit's confirm, with the work it starts shown in it, framed as the

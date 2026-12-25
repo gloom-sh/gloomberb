@@ -4,7 +4,7 @@
 // (research-builder) and the rows (event-rows) read the same words, which
 // live in shared/options-pro-copy beside the FLOW wall's.
 import { resolvePlanAccess, type PlanAccessUser } from "../../../../api-client/plan-rules";
-import { proAlertFormNote, proAlertFree, proAlertSavedNote, proAlertsFree } from "../../shared/options-pro-copy";
+import { proAlertFormNote, proAlertSavedNote, proAlertsFree } from "../../shared/options-pro-copy";
 
 /** The rules checked only for an account with Pro. */
 const PRO_RULE_NAMES: Readonly<Record<string, string>> = {
@@ -28,11 +28,6 @@ export function checksProRules(signedIn: boolean, user: PlanAccessUser | null | 
 
 /** The state of a waiting Pro rule nothing checks without Pro, as `alerts list` and its CSV write it. */
 export const NEEDS_PRO = "needs Pro";
-
-/** The Events tab's status for a selected rule that reads Needs Pro: what is free instead, the row saying it needs Pro. */
-export function proRuleStatus(rule: { kind: string }): string {
-  return proAlertFree(rule.kind);
-}
 
 /** What Add Event Alert says under a Pro kind's first field, before the rule is saved; null for any other kind. */
 export function proRuleFormNote(kind: string): string | null {

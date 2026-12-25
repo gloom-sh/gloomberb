@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { openFormModal } from "../components/form-modal/request";
 import { Menu } from "../components/ui/menu";
 import { t, tf } from "../i18n";
+import { zhOnlyText } from "../i18n/scoped-display";
 import { getSharedRegistry, type PluginRegistry } from "../plugins/registry";
 import { TICKER_RESEARCH_PANE_ID } from "../types/config";
 import {
@@ -458,7 +459,7 @@ export function ContextMenuProvider({
 
   const handleActionError = useCallback((error: unknown) => {
     const message = errorMessage(error);
-    registry?.notify({ body: message || "Context menu action failed.", type: "error" });
+    registry?.notify({ body: message || zhOnlyText("Context menu action failed."), type: "error" });
   }, [registry]);
 
   const showContextMenu = useCallback<ContextMenuController["showContextMenu"]>(async (context, localItems, event) => {

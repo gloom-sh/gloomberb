@@ -1,6 +1,7 @@
 import { matchPrefix, type Command } from "./commands/registry";
 import { ASSIST_CATEGORY } from "./assist/model";
 import { t, tf } from "../../i18n";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { parseExplicitVenueQuery } from "../../tickers/search/ranking";
 
 export { rankTickerSearchItems } from "../../tickers/search";
@@ -67,22 +68,22 @@ export function resolveCommandBarMode(query: string, commandList?: Command[]): C
   const match = matchPrefix(query, commandList);
 
   if (!query.trim()) {
-    return { kind: "default", badge: "BROWSE", hint: t("Type a command or prefix") };
+    return { kind: "default", badge: zhOnlyText("BROWSE"), hint: t("Type a command or prefix") };
   }
 
   if (!match) {
-    return { kind: "default", badge: "FILTER", hint: tf('Filtering for "{query}"', { query: query.trim() }) };
+    return { kind: "default", badge: zhOnlyText("FILTER"), hint: tf('Filtering for "{query}"', { query: query.trim() }) };
   }
 
   switch (match.command.id) {
     case "security-description":
       return { kind: "search", badge: match.prefix, hint: t("Open security details for a ticker") };
     case "theme":
-      return { kind: "themes", badge: "THEMES", hint: t("Preview with arrows, Enter to save, Esc to revert") };
+      return { kind: "themes", badge: zhOnlyText("THEMES"), hint: t("Preview with arrows, Enter to save, Esc to revert") };
     case "layout":
-      return { kind: "layout", badge: "LAYOUT", hint: t("Organize panes, history, and saved layouts") };
+      return { kind: "layout", badge: zhOnlyText("LAYOUT"), hint: t("Organize panes, history, and saved layouts") };
     default:
-      return { kind: "direct-command", badge: "COMMAND", hint: tf("Run {label}", { label: t(match.command.label) }) };
+      return { kind: "direct-command", badge: zhOnlyText("COMMAND"), hint: tf("Run {label}", { label: t(match.command.label) }) };
   }
 }
 

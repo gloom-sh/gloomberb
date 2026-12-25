@@ -2,6 +2,7 @@ import { useId, useMemo } from "react";
 import { companyDataFooterSegment, usePaneFooter, type PaneFooterSegment, type PaneHint } from "./footer";
 import type { CompanyFrom } from "../../../types/company-from";
 import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 import { useExternalLinkFooter } from "../../use-external-link-footer";
 import { loadingErrorFooterInfo } from "../../data-table/table-pane";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
@@ -75,10 +76,11 @@ export function useCompanyDataFooter(companyFrom: CompanyFrom | null | undefined
  * empty body ("No events") as the data and dating it (`pane-load-error`).
  */
 function usePaneLoadErrorNode(loading: boolean, error: string | null | undefined, enabled = true) {
+  const language = useAppLanguage();
   const message = !loading && enabled ? error?.trim() ?? "" : "";
   useRemoteUiNode(message ? {
     role: "pane-load-error",
-    label: "Load failed",
+    label: zhOnlyText("Load failed", language),
     getMetadata: () => ({ message }),
   } : null);
 }
@@ -106,7 +108,7 @@ export function usePaneStatusFooter({
   usePaneLoadErrorNode(loading, error, enabled);
   useRemoteUiNode(enabled && emptyResult && !loading && !error ? {
     role: "pane-empty-result",
-    label: "No results",
+    label: zhOnlyText("No results", language),
   } : null);
   usePaneFooter(
     registrationId,

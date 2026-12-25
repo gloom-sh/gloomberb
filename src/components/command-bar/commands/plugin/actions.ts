@@ -12,6 +12,11 @@ import {
   runPluginCommandDirect as runPluginCommandDirectAction,
 } from "./items";
 import type { FormModalRequest } from "../../../form-modal";
+import { getLanguage } from "../../../../i18n";
+import {
+  pluginsTemplate,
+  pluginsText,
+} from "../../../../plugins/builtin/app/plugin-marketplace/display";
 
 interface UseCommandBarPluginCommandActionsOptions {
   env: CommandBarEnvironment;
@@ -47,11 +52,14 @@ export function useCommandBarPluginCommandActions({
     if (!looksDestructiveCommand(command)) {
       return null;
     }
+    const language = getLanguage();
     return {
       title: command.label,
-      body: [command.description || `Run ${command.label.toLowerCase()}?`],
+      body: [command.description || pluginsTemplate("Run {command}?", {
+        command: language === "zh-CN" ? command.label : command.label.toLowerCase(),
+      }, language)],
       confirmLabel: command.label,
-      cancelLabel: "Back",
+      cancelLabel: pluginsText("Back", language),
       tone: "danger" as const,
     };
   }, [activeCollectionId, activeTickerSymbol, config]);

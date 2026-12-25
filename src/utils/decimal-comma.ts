@@ -1,4 +1,5 @@
 import { currencyMinorDigits } from "../market-data/market/format";
+import { getLanguage, tcInLanguage, type AppLanguage } from "../i18n";
 
 const DECIMAL_COMMA = /^([+-]?\d+),(\d+)$/;
 /** `1,234` and `95,000` are far likelier a thousands comma than a decimal one. */
@@ -110,11 +111,42 @@ export function parsePastedNumber(value: unknown): PastedNumber {
 export function ambiguousNumberMessage(
   text: string,
   reading: { thousands: number; decimal: number },
-  options: { because?: string; decimalAs?: string } = {},
+  options: { because?: string; decimalAs?: string; language?: AppLanguage } = {},
 ): string {
   const mark = text.includes(",") ? "decimal comma" : "decimal point";
   const because = options.because ? `, and ${options.because}` : "";
-  return `${text.trim()} could be ${reading.thousands} (thousands) or ${reading.decimal} (${mark})${because}; type ${reading.thousands} or ${options.decimalAs ?? reading.decimal}`;
+  const english = `${text.trim()} could be ${reading.thousands} (thousands) or ${reading.decimal} (${mark})${because}; type ${reading.thousands} or ${options.decimalAs ?? reading.decimal}`;
+  return options.language === "zh-CN" ? localizeAmbiguousNumberMessage(english, options.language) : english;
+}
+
+/**
+ * Localize the complete client-owned ambiguous-number explanation, including
+ * any leading label and trailing guidance, while retaining the typed text,
+ * both numeric readings and exact decimal separator spelling.
+ */
+export function localizeAmbiguousNumberMessage(message: string, language: AppLanguage = getLanguage()): string {
+  if (language !== "zh-CN") return message;
+  const marker = " could be ";
+  const at = message.indexOf(marker);
+  if (at < 0) return message;
+  const before = message.slice(0, at);
+  const tail = /^([+-]?\d+(?:\.\d+)?) \(thousands\) or ([+-]?\d+(?:\.\d+)?) \((decimal comma|decimal point)\)(?:, and (.+?))?; type ([+-]?\d+(?:\.\d+)?) or ([+-]?\d+(?:\.\d+)?)(\.)?$/.exec(message.slice(at + marker.length));
+  if (!tail) return message;
+  const prefix = /^(.*?\s)?([+-]?\d[\d.,]*)$/.exec(before);
+  const label = prefix?.[1]?.trim() ?? "";
+  const typed = prefix?.[2] ?? before;
+  const [, thousands, decimal, mark, because = "", thousandsAs, decimalAs, period = ""] = tail;
+  const shownLabel = label ? `${tcInLanguage(language, "ambiguous:", label)} ` : "";
+  const wholeTrade = /^(.+) trades in whole (shares|contracts)$/.exec(because);
+  const decimals = /^([A-Z]{3}) has (\d+) decimals$/.exec(because);
+  const becauseZh = wholeTrade
+    ? `，且 ${wholeTrade[1]} 按整${wholeTrade[2] === "contracts" ? "张合约" : "股"}交易`
+    : decimals ? `，且 ${decimals[1]} 有 ${decimals[2]} 位小数` : "";
+  const explained = becauseZh
+    ? becauseZh
+    : because ? `，且 ${tcInLanguage(language, "ambiguous:", because)}` : "";
+  const ending = period === "." ? "。" : "";
+  return `${shownLabel}${typed} 既可读作 ${thousands}（千分位）或 ${decimal}（${mark === "decimal comma" ? "逗号小数" : "点号小数"}）${explained}；请输入 ${thousandsAs} 或 ${decimalAs}${ending}`;
 }
 
 /** `_` between digits groups them too: 500_000. */

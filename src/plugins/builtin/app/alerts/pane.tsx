@@ -5,13 +5,14 @@ import { relativeAlertText } from "./metric-command";
 import { levelAlertStoreKey, readLevelAlertStores } from "./storage";
 import { Box, type ScrollBoxRenderable, TextAttributes } from "../../../../ui";
 import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFooterScope, QueryBar, usePaneTabs, confirmDialog, DataTableStackView, usePaneFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
-import { acceptsAlertSession, alertSessionLabel, regularSessionAlertQuote } from "./session";
+import { acceptsAlertSession, regularSessionAlertQuote } from "./session";
 import { fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { usePluginPaneState, usePluginState, usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { EventAlertsPane } from "./events-pane";
 import { AlertStarterButtons } from "./starter-buttons";
 import { AlertHistoryPane } from "./history-pane";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useAppLanguage } from "../../../../i18n/react";
 import { TextFieldDialog } from "../../../../components/pane-settings-dialog/field-dialogs";
 import { colors } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -30,26 +31,41 @@ import { parseAlertEdit } from "./command";
 import { displayOnlyQuoteAlertFields, levelInQuoteUnit, moveQuoteFields, quoteAlertFields } from "./quotes";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
-import { ALERT_TABS, ALERTS_KEY } from "./constants";
+import { ALERTS_KEY } from "./constants";
 import {
   alertDisplayPrice,
   alertListing,
   alertReadingCurrency,
-  conditionLabel,
-  formatAlertDistance,
-  formatAlertTargetPrice,
   alertMinute,
-  formatCurrentPrice,
-  formatQuoteChecked,
   isoUtc,
-  quoteAsOfText,
   quoteCheckedValue,
   listingWithCurrency,
-  measureLabel,
-  relativeTime,
-  triggerLabel,
 } from "./format";
 import { MOVE_ALERTS_KEY, moveBasisText, moveRuleWords } from "./move";
+import {
+  alertsHint,
+  alertsTemplate,
+  alertsText,
+  displayAlertAwaitingText,
+  displayAlertDescription,
+  displayAlertDistance,
+  displayAlertError,
+  displayAlertExample,
+  displayAlertRowStatus,
+  displayAlertSessionLabel,
+  displayAlertTargetPrice,
+  displayAlertTabs,
+  displayAlertTitle,
+  displayCurrentPrice,
+  displayFxRateBasis,
+  displayMeasureLabel,
+  displayMoveBasisText,
+  displayQuoteAsOfText,
+  displayQuoteChecked,
+  displayRelativeTime,
+  displayTriggerLabel,
+  localizeAlertColumns,
+} from "./display";
 import { currentFiredLogKey, FIRED_LOG_PENDING_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import type { AlertRule } from "./types";
@@ -110,24 +126,17 @@ const ALERT_COLUMNS: AlertColumn[] = [
  */
 const ALERT_COLUMN_DROP_ORDER = ["created", "triggered", "session", "away"] as const;
 const alertRowListing = (alert: AlertRule) => alertListing({ symbol: alert.symbol, exchange: alert.exchange });
-/** Alerts as they look once set, under the empty list. */
-const ALERT_EXAMPLE = {
-  columns: [{ label: "Symbol", width: 8 }, { label: "Alert", width: 26 }, { label: "Status", width: 14 }],
-  rows: [["NVDA", "Price above $150.00", "Watching"], ["AAPL", "Moves 5% in a day", "Watching"], ["EURUSD", "Price below 1.0500", "Triggered"]],
-};
 const DETAIL_ROW = { labelWidth: 10, emphasis: false } as const;
-
-/** "AAPL above 400.00", "GBPUSD=X moves 0.50% from the previous close": the rule, which titles its detail. */
-function alertTitle(alert: AlertRule): string {
-  if (alert.metric || alert.move) return formatAlertDescription(alert);
-  return `${alertListing({ symbol: alert.symbol, exchange: alert.exchange })} ${conditionLabel(alert.condition).toLowerCase()} ${formatAlertTargetPrice(alert, 24)}`;
-}
 
 /**
  * One price alert in full: why it has no quote, when there is a reason, then
  * the figures its row shortens. The title names the rule.
  */
-function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObject<ScrollBoxRenderable | null> }) {
+function AlertDetail({ alert, scrollRef, language }: {
+  alert: AlertRule;
+  scrollRef: RefObject<ScrollBoxRenderable | null>;
+  language: ReturnType<typeof useAppLanguage>;
+}) {
   const reason = alert.lastCheckError
     ? alert.lastCheckError.includes(alert.symbol) ? alert.lastCheckError : `${alert.symbol}: ${alert.lastCheckError}`
     : null;
@@ -136,34 +145,44 @@ function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObj
   return (
     <DetailScrollBody ref={scrollRef} resetScrollKey={alert.id}>
       <Box flexDirection="column">
-        {reason ? <Box paddingBottom={1}><Notice tone="warning">{reason}</Notice></Box> : null}
-        <KeyValueRow {...DETAIL_ROW} label="State" value={alert.status === "triggered" ? "Triggered" : "Active"} tone={alert.status === "triggered" ? "positive" : "muted"} />
-        <KeyValueRow {...DETAIL_ROW} label="Listing" value={listingWithCurrency(alertListing(alert), alert.lastQuoteCurrency)} />
-        {fxControl ? <KeyValueRow {...DETAIL_ROW} label="Rate basis" value={`${fxControl.kind[0]!.toUpperCase()}${fxControl.kind.slice(1)} rate`} tone="muted" /> : null}
-        <KeyValueRow {...DETAIL_ROW} label="Session" value={alertSessionLabel(alert)} />
+        {reason ? <Box paddingBottom={1}><Notice tone="warning">{displayAlertError(reason, language)}</Notice></Box> : null}
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("State", language)} value={displayAlertRowStatus(alert, language)} tone={alert.status === "triggered" ? "positive" : "muted"} />
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("Listing", language)} value={listingWithCurrency(alertListing(alert), alert.lastQuoteCurrency)} />
+        {fxControl ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Rate basis", language)} value={displayFxRateBasis(fxControl, language)} tone="muted" /> : null}
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("Session", language)} value={displayAlertSessionLabel(alert, false, language)} />
         {/* With no quote the reason above says why; the price and its distance wait for one. */}
-        {basis ? <KeyValueRow {...DETAIL_ROW} label="Close date" value={alert.lastDailyClose ?? `Awaiting ${basis}`} /> : null}
-        {reason ? null : <KeyValueRow {...DETAIL_ROW} label={alert.move ? "Move" : "Current"} value={formatCurrentPrice(alert, 24, { words: true })} />}
+        {basis ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Close date", language)} value={alert.lastDailyClose ?? displayAlertAwaitingText(alert, language)} /> : null}
+        {reason ? null : <KeyValueRow {...DETAIL_ROW} label={alertsText(alert.move ? "Move" : "Current", language)} value={displayCurrentPrice(alert, 24, { words: true }, language)} />}
         {/* What a move is measured from, as the quote's change line names it. */}
-        {!reason && alert.move ? <KeyValueRow {...DETAIL_ROW} label="From" value={moveBasisText(alert.lastMoveBasis).replace(/^vs /, "")} tone="muted" /> : null}
+        {!reason && alert.move ? (
+          <KeyValueRow
+            {...DETAIL_ROW}
+            label={alertsText("From", language)}
+            value={language === "zh-CN"
+              ? displayMoveBasisText(alert.lastMoveBasis, Date.now(), language)
+              : moveBasisText(alert.lastMoveBasis).replace(/^vs /, "")}
+            tone="muted"
+          />
+        ) : null}
         {/* The two readings that place the quadrant, as RRG states them. */}
         {!reason && alert.metric?.kind === "rrg" && alert.lastCheckedPrice != null && alert.lastCheckedTarget != null ? <>
-          <KeyValueRow {...DETAIL_ROW} label="Strength" value={alert.lastCheckedPrice.toFixed(2)} />
-          <KeyValueRow {...DETAIL_ROW} label="Momentum" value={alert.lastCheckedTarget.toFixed(2)} />
+          <KeyValueRow {...DETAIL_ROW} label={alertsText("Strength", language)} value={alert.lastCheckedPrice.toFixed(2)} />
+          <KeyValueRow {...DETAIL_ROW} label={alertsText("Momentum", language)} value={alert.lastCheckedTarget.toFixed(2)} />
         </> : null}
-        {reason || alert.move ? null : <KeyValueRow {...DETAIL_ROW} label="Away" value={formatAlertDistance(alert)} />}
+        {reason || alert.move ? null : <KeyValueRow {...DETAIL_ROW} label={alertsText("Away", language)} value={displayAlertDistance(alert, language)} />}
         {reason
-          ? alert.lastCheckedAt ? <KeyValueRow {...DETAIL_ROW} label="Checked" value={relativeTime(alert.lastCheckedAt)} tone="muted" /> : null
-          : <KeyValueRow {...DETAIL_ROW} label="Quote" value={quoteAsOfText(alert)} tone="muted" />}
-        {alert.triggeredAt ? <KeyValueRow {...DETAIL_ROW} label="Alerted" value={relativeTime(alert.triggeredAt)} /> : null}
-        <KeyValueRow {...DETAIL_ROW} label="Armed" value={relativeTime(alert.armedAt ?? alert.createdAt)} tone="muted" />
-        <KeyValueRow {...DETAIL_ROW} label="Created" value={isoUtc(alert.createdAt)} tone="muted" />
+          ? alert.lastCheckedAt ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Checked", language)} value={displayRelativeTime(alert.lastCheckedAt, language)} tone="muted" /> : null
+          : <KeyValueRow {...DETAIL_ROW} label={alertsText("Quote", language)} value={displayQuoteAsOfText(alert, language)} tone="muted" />}
+        {alert.triggeredAt ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Alerted", language)} value={displayRelativeTime(alert.triggeredAt, language)} /> : null}
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("Armed", language)} value={displayRelativeTime(alert.armedAt ?? alert.createdAt, language)} tone="muted" />
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("Created", language)} value={isoUtc(alert.createdAt)} tone="muted" />
       </Box>
     </DetailScrollBody>
   );
 }
 
 export function AlertsPane(props: PaneProps) {
+  const language = useAppLanguage();
   const [tab, setTab] = usePluginPaneState<string>("tab", "prices");
   // An alert opened from its notification, or from the Unread list, selects its rule on the tab that holds it.
   useEffect(() => {
@@ -175,7 +194,7 @@ export function AlertsPane(props: PaneProps) {
     return subscribeAlertFocus(showTab);
   }, [setTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: ALERT_TABS,
+    tabs: displayAlertTabs(language),
     activeValue: tab,
     onSelect: setTab,
     focused: props.focused,
@@ -217,6 +236,7 @@ function useRulesOnDevice(): boolean {
 }
 
 function PriceAlertsPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const [alertsJson, setAlertsJson] = usePluginConfigState<unknown>(ALERTS_KEY, "[]");
   const [metricsJson, setMetricsJson] = usePluginConfigState<unknown>(METRIC_ALERTS_KEY, "[]");
   const [relativeJson, setRelativeJson] = usePluginConfigState<unknown>(RELATIVE_ALERTS_KEY, "[]");
@@ -237,13 +257,15 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   const detailAlertId = useRef<string | null>(null);
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   // Keep the rule and daily-close basis visible in a narrow pane; the detail keeps all figures.
-  const setColumns = useMemo(() => width < 106 ? ALERT_COLUMNS.filter(column => column.id !== "away" && column.id !== "triggered" && column.id !== "created")
-    : width < 118 ? ALERT_COLUMNS.filter(column => column.id !== "created") : ALERT_COLUMNS, [width]);
+  const setColumns = useMemo(() => localizeAlertColumns(width < 106
+    ? ALERT_COLUMNS.filter(column => column.id !== "away" && column.id !== "triggered" && column.id !== "created")
+    : width < 118 ? ALERT_COLUMNS.filter(column => column.id !== "created") : ALERT_COLUMNS, language), [language, width]);
   const showHorizontalScrollbar = setColumns.reduce((sum, column) => sum + column.width + 1, 2) > width;
   const stores = useMemo(() => readLevelAlertStores(key => key === ALERTS_KEY ? alertsJson : key === METRIC_ALERTS_KEY ? metricsJson
     : key === MOVE_ALERTS_KEY ? movesJson : relativeJson),
   [alertsJson, metricsJson, movesJson, relativeJson]);
   const storeError = stores.error;
+  const storeErrorText = storeError ? displayAlertError(storeError, language) : null;
   const onDevice = useRulesOnDevice();
 
   const { alerts, rows } = useMemo(() => {
@@ -314,19 +336,19 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     const alert = alerts.find((a) => a.id === id);
     if (!alert) return;
     const confirmed = await confirmDialog(dialog, {
-      title: "Delete alert?",
-      body: [`${formatAlertDescription(alert)} will no longer be watched.`],
-      confirmLabel: "Delete",
+      title: alertsText("Delete alert?", language),
+      body: [alertsTemplate("{rule} will no longer be watched.", { rule: displayAlertDescription(alert, language) }, language)],
+      confirmLabel: alertsText("Delete", language),
     });
     if (!confirmed) return;
     const error = savePaneAlerts(id, (current) => current.filter((a) => a.id !== id));
     if (error) {
-      notify({ body: error, type: "error" });
+      notify({ body: displayAlertError(error, language), type: "error" });
       return;
     }
     setAlertLog((saved: unknown) => withAlertChange(saved, "deleted", alert));
     setSelectedIdx((prev) => Math.max(0, Math.min(prev, rows.length - 2)));
-  }, [alerts, dialog, notify, rows.length, savePaneAlerts, setAlertLog]);
+  }, [alerts, dialog, language, notify, rows.length, savePaneAlerts, setAlertLog]);
 
   const rearmAlert = useCallback((id: string) => {
     // A move rule that went off this session is armed again on this device alone, where it went off: its reading goes, the rule stays.
@@ -346,11 +368,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       return rebuildAlert(a);
     }));
     if (error) {
-      notify({ body: error, type: "error" });
+      notify({ body: displayAlertError(error, language), type: "error" });
       return;
     }
     for (const alert of rearmed) setAlertLog((saved: unknown) => withAlertChange(saved, "rearmed", alert));
-  }, [alerts, notify, savePaneAlerts, setAlertLog, setMoveChecks]);
+  }, [alerts, language, notify, savePaneAlerts, setAlertLog, setMoveChecks]);
 
   const startAddAlert = useCallback(() => {
     openPluginCommandWorkflow("set-alert");
@@ -390,7 +412,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
           field={{
             type: "text",
             key: "alert",
-            label: "Edit alert",
+          label: alertsText("Edit alert", language),
             description: selected.move ? "SYMBOL moves|up|down PERCENT" : `SYMBOL above|below|crosses PRICE${selected.lastQuoteCurrency && !selected.metric ? ` (${selected.lastQuotePence ? "GBp" : selected.lastQuoteCurrency})` : ""}`,
             placeholder: selected.move ? "GBPUSD=X moves 0.5%" : "AAPL above 200",
           }}
@@ -414,7 +436,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         />
       ),
     });
-  }, [dialog, rows, savePaneAlerts, selectedIdx]);
+  }, [dialog, language, rows, savePaneAlerts, selectedIdx]);
 
   // Quotes come from the plugin's single background poll, which writes into the
   // same persisted store, so the pane never fetches on its own.
@@ -426,28 +448,36 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   );
   usePaneFooter("alerts", () => ({
     info: [
-      ...(storeError ? [{ id: "store-error", parts: [{ text: storeError, tone: "warning" as const }] }] : []),
-      ...(fxControl ? [{ id: "rate-kind", parts: [{ text: `${fxControl.currency}: ${fxControl.kind}`, tone: "muted" as const }] }] : []),
+      ...(storeErrorText ? [{ id: "store-error", parts: [{ text: storeErrorText, tone: "warning" as const }] }] : []),
+      ...(fxControl ? [{
+        id: "rate-kind",
+        parts: [{
+          text: `${fxControl.currency}: ${language === "zh-CN" ? displayFxRateBasis(fxControl, language) : fxControl.kind}`,
+          tone: "muted" as const,
+        }],
+      }] : []),
     ],
     hints: [
       // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
       ...(rows[selectedIdx]?.status === "triggered"
-        ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: rearmSelectedAlert }]
+        ? [{ id: "rearm", key: "m", label: alertsHint("Re-arm", "re-arm", language), title: alertsText("Re-arm", language), onPress: rearmSelectedAlert }]
         : []),
-      ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
-      { id: "add", key: "a", label: "dd alert", onPress: startAddAlert },
-      ...alertViewHints(selectedTarget, openTarget),
+      ...(nextLevel ? [{ id: "next-level", key: "n", label: alertsHint("Next level", "ext level", language), title: alertsText("Next level", language), onPress: setNextLevel }] : []),
+      { id: "add", key: "a", label: alertsHint("Add Alert", "dd alert", language), title: alertsText("Add Alert", language), onPress: startAddAlert },
+      ...alertViewHints(selectedTarget, openTarget, language),
       {
         id: "edit",
         key: "e",
-        label: "dit",
+        label: alertsHint("Edit alert", "dit", language),
+        title: alertsText("Edit alert", language),
         onPress: editSelectedAlert,
         disabled: rows.length === 0,
       },
       {
         id: "delete",
         key: "d",
-        label: "elete",
+        label: alertsHint("Delete alert", "elete", language),
+        title: alertsText("Delete alert", language),
         onPress: deleteSelectedAlert,
         disabled: rows.length === 0,
       },
@@ -455,6 +485,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   }), [
     deleteSelectedAlert,
     editSelectedAlert,
+    language,
     rearmSelectedAlert,
     nextLevel,
     setNextLevel,
@@ -464,7 +495,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     selectedIdx,
     rows.length,
     startAddAlert,
-    storeError,
+    storeErrorText,
     fxControl,
   ]);
 
@@ -500,7 +531,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "status":
         return {
-          text: alert.status === "triggered" ? "Triggered" : alert.lastCheckError && alert.metric ? "Blocked" : "Active",
+          text: displayAlertRowStatus(alert, language),
           color: alert.status === "triggered" ? colors.positive : colors.textDim,
           attributes: alert.status === "triggered" ? TextAttributes.BOLD : TextAttributes.NONE,
         };
@@ -515,54 +546,54 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       case "currency":
         return { text: alertReadingCurrency(alert) ?? MISSING_VALUE, color: colors.textDim };
       case "metric":
-        return { text: measureLabel(alert) };
+        return { text: displayMeasureLabel(alert, language) };
       case "current":
         return {
-          text: formatCurrentPrice(alert, column.width),
+          text: displayCurrentPrice(alert, column.width, {}, language),
           // The quadrant word exports with the readings that place it.
           ...(alert.metric?.kind === "rrg" && !alert.lastCheckError && alert.lastCheckedPrice != null && alert.lastCheckedTarget != null
             ? { value: metricReadingText(alert.metric, { value: alert.lastCheckedPrice, target: alert.lastCheckedTarget }) } : {}),
           color: alert.lastCheckError ? colors.negative : colors.text,
         };
       case "target":
-        return { text: formatAlertTargetPrice(alert, column.width) };
+        return { text: displayAlertTargetPrice(alert, column.width, language) };
       case "away":
         return {
-          text: formatAlertDistance(alert),
+          text: displayAlertDistance(alert, language),
           ...(alert.move || alert.metric?.kind === "rrg" ? { mayBeBlank: true } : {}),
           color: colors.textDim,
         };
       case "condition":
-        return { text: triggerLabel(alert) };
+        return { text: displayTriggerLabel(alert, language) };
       case "session":
-        return { text: alertSessionLabel(alert, true) };
+        return { text: displayAlertSessionLabel(alert, true, language) };
       case "quote": {
         // A settled close exports as its session date, a quote's time as its UTC instant (the text is on the reader's clock).
         const value = quoteCheckedValue(alert);
         return {
-          text: formatQuoteChecked(alert),
+          text: displayQuoteChecked(alert, language),
           ...(value ? { value } : {}),
           color: alert.lastCheckError ? colors.negative : colors.textDim,
         };
       }
       case "triggered":
         return {
-          text: alert.triggeredAt ? relativeTime(alert.triggeredAt) : MISSING_VALUE,
+          text: alert.triggeredAt ? displayRelativeTime(alert.triggeredAt, language) : MISSING_VALUE,
           ...(!alert.triggeredAt && alert.status !== "triggered" ? { mayBeBlank: true } : {}),
           color: colors.textDim,
         };
       case "created":
         return { text: alertMinute(alert.createdAt), value: isoUtc(alert.createdAt), color: colors.textDim };
     }
-  }, []);
+  }, [language]);
 
   return (
     <DataTableStackView<AlertRule, AlertColumn>
       focused={focused}
       detailOpen={detailOpen && !!selectedShown}
       onBack={() => setDetailOpen(false)}
-      detailTitle={selectedShown ? alertTitle(selectedShown) : undefined}
-      detailContent={selectedShown ? <AlertDetail alert={selectedShown} scrollRef={detailScrollRef} /> : null}
+      detailTitle={selectedShown ? displayAlertTitle(selectedShown, language) : undefined}
+      detailContent={selectedShown ? <AlertDetail alert={selectedShown} scrollRef={detailScrollRef} language={language} /> : null}
       detailScrollRef={detailScrollRef}
       selection={{
         kind: "index",
@@ -574,7 +605,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       rootHeight={height}
       rootBackgroundColor={colors.bg}
       // Where the rules run, said once while only this app checks them; nothing while Cloud sync carries them.
-      rootBefore={onDevice ? <QueryBar width={width} meta={RULES_ON_DEVICE} /> : undefined}
+      rootBefore={onDevice ? <QueryBar width={width} meta={alertsText(RULES_ON_DEVICE, language)} /> : undefined}
       columns={columns}
       columnDropOrder={ALERT_COLUMN_DROP_ORDER}
       items={displayRows}
@@ -588,14 +619,14 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       }}
       renderCell={renderCell}
       selectedTextOverridesCellColor
-      status={displayRows.length === 0 && storeError ? { error: storeError, subject: "price alerts" } : undefined}
-      emptyStateTitle="No alerts"
+      status={displayRows.length === 0 && storeErrorText ? { error: storeErrorText, subject: "price alerts" } : undefined}
+      emptyStateTitle={alertsText("No alerts", language)}
       emptyContent={
-        <PaneStatusBody empty emptyTitle="No alerts" actions={<>
-          <Button label="Add alert" compact onPress={startAddAlert} />
+        <PaneStatusBody empty emptyTitle={alertsText("No alerts", language)} actions={<>
+          <Button label="Add alert" displayLabel={alertsText("Add alert", language)} compact onPress={startAddAlert} />
           {/* A few names the user holds or watches, each opening Add alert's form on that listing. */}
           <AlertStarterButtons kind="price" />
-        </>} example={<TableExample {...ALERT_EXAMPLE} />} />
+        </>} example={<TableExample {...displayAlertExample(language)} />} />
       }
       showHorizontalScrollbar={showHorizontalScrollbar}
     />

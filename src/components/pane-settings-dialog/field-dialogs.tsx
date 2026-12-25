@@ -15,6 +15,8 @@ import { DesktopDialogSurface, desktopText } from "./desktop";
 import { TuiDialogList, useTuiDialogListRows } from "./tui";
 import { coerceSelectedPaneSettingValues, isSpaceKey } from "./value";
 import { logFailure } from "../../utils/log-failure";
+import { localizedUiError } from "../../utils/ui-error-text";
+import { useAppLanguage } from "../../i18n/react";
 
 type SelectPaneSettingField = Extract<PaneSettingField, { type: "select" }>;
 type MultiSelectPaneSettingField = Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>;
@@ -120,6 +122,7 @@ function useTextFieldDialogController({
 }
 
 export function TextFieldDialog(props: TextFieldDialogProps) {
+  useAppLanguage();
   const isDesktop = useUiCapabilities().nativePaneChrome === true;
   const { dismiss, field } = props;
   const { value, setValue, error, inputRef, submit } = useTextFieldDialogController(props);
@@ -135,8 +138,8 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
         onSubmit={() => { void submit(); }}
       />
       {error && (isDesktop
-        ? <Text fg={colors.negative} wrapText style={desktopText()}>{error}</Text>
-        : <Box height={1}><Text fg={colors.negative}>{error}</Text></Box>)}
+        ? <Text fg={colors.negative} wrapText style={desktopText()}>{localizedUiError(error)}</Text>
+        : <Box height={1}><Text fg={colors.negative}>{localizedUiError(error)}</Text></Box>)}
       {!isDesktop && field.description && (
         <Box height={1}><Text fg={colors.textDim}>{t(field.description)}</Text></Box>
       )}

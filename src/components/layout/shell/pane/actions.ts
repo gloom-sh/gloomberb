@@ -25,9 +25,10 @@ import { getTopFloatingPaneId } from "../../../../core/state/app/layout";
 import { paneHoldsUnsentWork } from "../../../../state/pane-unsent-work";
 import { adjacentStackTabId } from "../../pane/cycle-order";
 import { closedPaneNotice } from "../../pane/closed-notice";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
 
 function notifyPaneLocked(pluginRegistry: PluginRegistry): void {
-  pluginRegistry.notify({ body: "Pane is locked. Unlock it in pane settings.", type: "info" });
+  pluginRegistry.notify({ body: zhOnlyText("Pane is locked. Unlock it in pane settings."), type: "info" });
 }
 
 function removedFocusRestoreOptions(
@@ -89,13 +90,13 @@ export function useShellPaneActions({
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (!rendererHost.copyPngImage) {
-        throw new Error("Image clipboard is unavailable.");
+        throw new Error(zhOnlyText("Image clipboard is unavailable."));
       }
       const screenshot = await capturePaneScreenshotPngBase64(paneId);
       await rendererHost.copyPngImage(screenshot.pngBase64);
-      pluginRegistry.notify({ body: "Pane screenshot copied", type: "success" });
+      pluginRegistry.notify({ body: zhOnlyText("Pane screenshot copied"), type: "success" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not copy pane screenshot.";
+      const message = error instanceof Error ? error.message : zhOnlyText("Could not copy pane screenshot.");
       pluginRegistry.notify({ body: message, type: "error" });
     } finally {
       shot.end();

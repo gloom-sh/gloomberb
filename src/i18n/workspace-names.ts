@@ -7,10 +7,16 @@ type Collections = Pick<AppConfig, "portfolios" | "watchlists">;
 /** A stored name always wins, including in pickers that only show a subset of the collections. */
 export function collectionDisplayName(collection: Portfolio | Watchlist, config: Collections): string {
   if (collection.teamId) return collection.name;
+  const firstRunStarters = !("currency" in collection)
+    && collection.nameIsDefault !== false
+    && collection.name === "Starters"
+    && /^starters(?:-\d+)?$/.test(collection.id)
+    && config.watchlists.some((watchlist) => watchlist.id !== collection.id && watchlist.name === "Watchlist");
   const starter = "currency" in collection
     ? collection.id === "main" && collection.name === "Main Portfolio"
       && !collection.brokerId && !collection.brokerInstanceId && !collection.importedFrom
-    : collection.nameIsDefault !== false && collection.id === "watchlist" && collection.name === "Watchlist";
+    : (collection.nameIsDefault !== false && collection.id === "watchlist" && collection.name === "Watchlist")
+      || firstRunStarters;
   if (!starter) return collection.name;
 
   const label = tc("workspace", collection.name);

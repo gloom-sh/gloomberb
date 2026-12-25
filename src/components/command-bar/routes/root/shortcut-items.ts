@@ -1,4 +1,5 @@
 import { t, tf } from "../../../../i18n";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import type { AppState } from "../../../../state/app/context";
 import type {
@@ -11,7 +12,6 @@ import { normalizeTickerInput } from "../../../../tickers/search";
 import {
   getCollectionCommandAction,
   getCollectionCommandKind,
-  getCollectionCommandVerb,
   isCollectionCommand,
 } from "../../helpers";
 import type { InstrumentRef } from "../../../../market-data/request-types";
@@ -38,9 +38,9 @@ export function lookupInstrument(symbol: string): InstrumentRef {
 export function overviewResult(symbol: string, open: OpenDescription): ResultItem {
   return {
     id: `overview:${symbol}`,
-    label: `${companyLabel(symbol)} overview`,
+    label: zhOnlyTemplate("{company} overview", { company: companyLabel(symbol) }),
     lookup: "overview",
-    detail: `Open Overview for ${symbol}`,
+    detail: zhOnlyTemplate("Open Overview for {symbol}", { symbol }),
     category: "Panes",
     kind: "action",
     right: `DES ${symbol}`,
@@ -113,7 +113,7 @@ export function buildRootShortcutItem({
       return {
         id: "security-description:inferred",
         label: inferredSymbol,
-        detail: `Open security details for ${inferredSymbol}`,
+        detail: zhOnlyTemplate("Open security details for {ticker}", { ticker: inferredSymbol }),
         category: "Search",
         kind: "action",
         right: command.prefix,
@@ -136,7 +136,6 @@ export function buildRootShortcutItem({
     activeTickerSymbol,
     rootShortcutIntent.argText,
   );
-  const displayName = kind === "watchlist" ? "Watchlist" : "Portfolio";
   const localTicker = displayTicker ? state.tickers.get(displayTicker) ?? null : null;
   const preferredTargetId = commandId === "add-portfolio"
     ? (activeCollectionId && manualPortfolios.some(
@@ -159,14 +158,20 @@ export function buildRootShortcutItem({
         : null)
     );
   const preferredTargetName = collectionDisplayNameById(state.config, preferredTargetId);
+  const collectionLabel = !displayTicker
+    ? null
+    : commandId === "add-watchlist"
+      ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
+      : zhOnlyTemplate(
+          action === "add"
+            ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
+            : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio",
+          { symbol: displayTicker },
+        );
 
   return {
     id: `shortcut:${command.id}:${displayTicker || ""}`,
-    label: displayTicker
-      ? commandId === "add-watchlist"
-        ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
-        : `${getCollectionCommandVerb(action)} ${displayTicker} ${action === "add" ? "to" : "from"} ${displayName}`
-      : command.label,
+    label: collectionLabel ?? command.label,
     detail: preferredTargetName
       ? tf(action === "add" ? 'Target "{name}"' : 'Current "{name}"', { name: preferredTargetName })
       : displayTicker

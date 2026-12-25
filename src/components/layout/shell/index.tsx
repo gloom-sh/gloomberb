@@ -24,6 +24,7 @@ import {
   useAppStateRef,
 } from "../../../state/app/context";
 import { useThemeColors } from "../../../theme/theme-context";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 import { SPACE } from "../../../theme/ui-tokens";
 import { getPaneDisplayTitle } from "../pane/title";
 import { adjacentStackTabId, registerCoveredPaneSource } from "../pane/cycle-order";
@@ -442,7 +443,7 @@ export function Shell({
 
     const nextLayout = resolvePaneFocusSourceLayout(visibleLayout, paneId);
     if (!paneId || !nextLayout) {
-      pluginRegistry.notify({ body: "Focus a pane to make it fullscreen", type: "info" });
+      pluginRegistry.notify({ body: zhOnlyText("Focus a pane to make it fullscreen"), type: "info" });
       return false;
     }
 
@@ -616,7 +617,7 @@ export function Shell({
     focusPane(paneId);
     void pluginRegistry.togglePaneQuickSetting(paneId, key).catch((error) => {
       pluginRegistry.notify({
-        body: error instanceof Error ? error.message : "Could not update pane setting.",
+        body: error instanceof Error ? error.message : zhOnlyText("Could not update pane setting."),
         type: "error",
       });
     });

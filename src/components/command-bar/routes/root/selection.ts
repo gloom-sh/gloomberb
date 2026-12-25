@@ -20,6 +20,7 @@ import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 import { isNamedListingRow } from "../ticker-search/results";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
 
 export function rootEnterSelection({
   query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
@@ -186,7 +187,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
         return {
           id: "security-description:inferred",
           label: inferredTicker,
-          detail: `Open security details for ${inferredTicker}`,
+          detail: zhOnlyTemplate("Open security details for {ticker}", { ticker: inferredTicker }),
           category: "Search",
           kind: "action",
           right: match.command.prefix,
@@ -198,7 +199,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
       return {
         id: "security-description-route",
         label: "Description",
-        detail: "Open security details for a ticker",
+        detail: zhOnlyText("Open security details for a ticker"),
         category: "Search",
         kind: "command",
         action: () => options.openModeRoute("ticker-search", "", SECURITY_DESCRIPTION_SEARCH),
@@ -207,7 +208,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
     return {
       id: `security-description:${match.arg}`,
       label: `${match.prefix} ${match.arg.toUpperCase()}`,
-      detail: "Open security details or resolve the ticker",
+      detail: zhOnlyText("Open security details or resolve the ticker"),
       category: "Search",
       kind: "command",
       right: match.command.prefix,
@@ -220,8 +221,8 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
   if (match.command.id === "theme") {
     return {
       id: "theme-picker",
-      label: "Change Theme",
-      detail: "Preview and apply themes",
+      label: zhOnlyText("Change Theme"),
+      detail: zhOnlyText("Preview and apply themes"),
       category: "Themes",
       kind: "command",
       action: () => {
@@ -235,7 +236,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
     return {
       id: `command:${match.command.id}`,
       label: match.command.label,
-      detail: match.command.description,
+      detail: zhOnlyText(match.command.description),
       category: match.command.category,
       kind: "command",
       right: match.arg || match.command.prefix || undefined,
@@ -247,8 +248,8 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
   if (match.command.id === "layout") {
     return {
       id: "layout-route",
-      label: "Layout Actions",
-      detail: "Organize panes and saved layouts",
+      label: zhOnlyText("Layout Actions"),
+      detail: zhOnlyText("Organize panes and saved layouts"),
       category: "Layout",
       kind: "command",
       action: () => {
@@ -264,9 +265,9 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
     return {
       id: `shortcut:${commandId}:${displayTicker || ""}`,
       label: displayTicker
-        ? `${getCollectionCommandVerb(getCollectionCommandAction(commandId))} ${displayTicker}`
+        ? `${zhOnlyText(getCollectionCommandVerb(getCollectionCommandAction(commandId)))} ${displayTicker}`
         : match.command.label,
-      detail: displayTicker ? "Resolve the ticker and apply it inline" : "Choose a ticker",
+      detail: displayTicker ? zhOnlyText("Resolve the ticker and apply it inline") : zhOnlyText("Choose a ticker"),
       category: match.command.category,
       kind: "command",
       right: match.command.prefix,
@@ -287,7 +288,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
     return {
       id: `command:${match.command.id}`,
       label: match.command.label,
-      detail: match.command.description,
+      detail: zhOnlyText(match.command.description),
       category: match.command.category,
       kind: "command",
       right: match.command.prefix || undefined,

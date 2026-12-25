@@ -6,6 +6,8 @@ import type { ScrollBoxRenderable } from "../../../../ui";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { logFailure } from "../../../../utils/log-failure";
 import type { AccountDraft, AccountFieldKey } from "./model";
+import { useAppLanguage } from "../../../../i18n/react";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
 
 const SCOPE = "account-management:fields";
 
@@ -71,11 +73,12 @@ export function useAccountManagementKeyboard({
   /** Closes the yearly review while it is open, else null. */
   dismissYearlyReview: (() => void) | null;
 }): FieldRing<AccountFieldKey> {
+  const language = useAppLanguage();
   const bindings = useKeybindings();
   usePaneMenuItems("account-management:shared-portfolio", () => activeField !== "sharedPortfolioId" ? null : [
-    { id: "portfolio-previous", label: "Previous Shared Portfolio", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cyclePortfolio(-1) },
-    { id: "portfolio-next", label: "Next Shared Portfolio", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cyclePortfolio(1) },
-  ], [activeField, bindings, cyclePortfolio]);
+    { id: "portfolio-previous", label: zhOnlyText("Previous Shared Portfolio", language), accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cyclePortfolio(-1) },
+    { id: "portfolio-next", label: zhOnlyText("Next Shared Portfolio", language), accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cyclePortfolio(1) },
+  ], [activeField, bindings, cyclePortfolio, language]);
   const actions: Partial<Record<AccountFieldKey, () => void>> = {
     sharedPortfolioId: () => { void openPortfolioDialog(); },
     desks: openDeskPicker,

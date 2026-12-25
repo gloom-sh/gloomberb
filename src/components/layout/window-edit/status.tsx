@@ -4,6 +4,8 @@ import { Box, Text, useUiHost } from "../../../ui";
 import { colors } from "../../../theme/colors";
 import { higherContrast } from "../../../theme/color-utils";
 import { NATIVE_CLIP_STYLE } from "../../ui/clip-style";
+import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 import type { FloatingResizeCorner, FloatingRect, LayoutBounds, DockGeometryOptions } from "../../../layout/pane-manager";
 import {
   windowEditHasPendingCommit,
@@ -49,6 +51,7 @@ const POINTER_HELP = "click a window to select it, drag to resize";
 
 /** Lays the key help over the panel's help lines in order, a whole item at a time. */
 function wrapWindowEditHelp(items: readonly string[], width: number, lineCount: number): string[] {
+  const pointerHelp = zhOnlyText(POINTER_HELP);
   const lines: string[] = [];
   let current = "";
   for (const item of items) {
@@ -63,9 +66,9 @@ function wrapWindowEditHelp(items: readonly string[], width: number, lineCount: 
   if (current) lines.push(current);
   const last = lines.length - 1;
   if (last >= 0 && lines.length < lineCount) {
-    lines.push(POINTER_HELP);
-  } else if (last >= 0 && `${lines[last]}${HELP_SEPARATOR}${POINTER_HELP}`.length <= width) {
-    lines[last] = `${lines[last]}${HELP_SEPARATOR}${POINTER_HELP}`;
+      lines.push(pointerHelp);
+    } else if (last >= 0 && `${lines[last]}${HELP_SEPARATOR}${pointerHelp}`.length <= width) {
+      lines[last] = `${lines[last]}${HELP_SEPARATOR}${pointerHelp}`;
   }
   return lines.slice(0, lineCount);
 }
@@ -87,12 +90,13 @@ export function NativeWindowEditStatus({
   targetTitle?: string;
   zIndex: number;
 }) {
+  const language = useAppLanguage();
   const directions = navigationDirectionLabel(useKeybindings(), getShortcutDisplayMode(useUiHost().kind));
   const lineWidth = Math.max(1, rect.width - 2);
-  const status = windowEditStatusLine(mode, title, bounds, dockGeometryOptions, targetTitle);
+  const status = windowEditStatusLine(mode, title, bounds, dockGeometryOptions, targetTitle, language);
   const hasPending = windowEditHasPendingCommit(mode, bounds, dockGeometryOptions);
-  const pending = hasPending ? " - pending" : "";
-  const help = wrapWindowEditHelp(windowEditHelpItems(mode, hasPending, directions), lineWidth, Math.max(0, rect.height - 1));
+  const pending = hasPending ? zhOnlyText(" - pending", language) : "";
+  const help = wrapWindowEditHelp(windowEditHelpItems(mode, hasPending, directions, language), lineWidth, Math.max(0, rect.height - 1));
   const textColor = higherContrast("#ffffff", "#000000", colors.borderFocused);
 
   return (

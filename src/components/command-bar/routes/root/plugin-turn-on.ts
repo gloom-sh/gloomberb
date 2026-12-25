@@ -3,6 +3,8 @@ import type { DisabledPluginOwner, PluginRegistry } from "../../../../plugins/re
 import { getPaneTemplateDisplayLabel, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
 import type { ResultItem } from "../../list/model";
 import { PLUGIN_INSTALL_CATEGORY } from "../../view-model";
+import { useAppLanguage } from "../../../../i18n/react";
+import { pluginsTemplate } from "../../../../plugins/builtin/app/plugin-marketplace/display";
 
 /** A typed code whose function belongs to a plugin that is switched off. */
 interface PluginTurnOnOffer {
@@ -62,10 +64,11 @@ export function useRootPluginTurnOnItem({
   disabledPlugins: readonly string[];
   rerunQuery: (query: string) => void;
 }): ResultItem | null {
+  const language = useAppLanguage();
   return useMemo(() => {
     const offer = enabled ? matchPluginTurnOnOffer({ query, pluginRegistry, disabledPlugins }) : null;
     if (!offer) return null;
-    const actionLine = `Turn on ${offer.owner.name}`;
+    const actionLine = pluginsTemplate("Turn on {name}", { name: offer.owner.name }, language);
     return {
       id: `plugin-turn-on:${offer.owner.id}:${offer.code}`,
       label: offer.label,
@@ -80,5 +83,5 @@ export function useRootPluginTurnOnItem({
         rerunQuery(query);
       },
     };
-  }, [disabledPlugins, enabled, pluginRegistry, query, rerunQuery]);
+  }, [disabledPlugins, enabled, language, pluginRegistry, query, rerunQuery]);
 }

@@ -15,6 +15,8 @@ import {
   canPromptForPaneTemplateArg,
   getPaneTemplateDisplayLabel,
 } from "./items";
+import { getLanguage } from "../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 
 function paneTemplateHasConfigFields(template: PaneTemplateDef): boolean {
   if (template.wizard?.some((step) => step.type !== "info")) {
@@ -72,13 +74,17 @@ export function buildPaneTemplateWorkflowRoute({
 
   return buildCommandBarWorkflowRoute({
     workflowId: `pane-template:${template.id}`,
-    title: displayLabel,
-    subtitle: template.description,
+    title: zhOnlyText(displayLabel),
+    subtitle: template.description ? zhOnlyText(template.description) : undefined,
     description: normalized.description,
     fields,
     values,
-    submitLabel: "Create Pane",
-    pendingLabel: normalized.pendingLabel ?? `Creating ${displayLabel.toLowerCase()}...`,
+    submitLabel: zhOnlyText("Create Pane"),
+    pendingLabel: normalized.pendingLabel
+      ? zhOnlyText(normalized.pendingLabel)
+      : zhOnlyTemplate("Creating {name}...", {
+          name: getLanguage() === "zh-CN" ? zhOnlyText(displayLabel) : displayLabel.toLowerCase(),
+        }),
     successLabel: normalized.successLabel,
     payload: {
       kind: "pane-template",

@@ -82,7 +82,7 @@ function AuthDialog({
   useEffect(() => onCleanChange(!typed && !verifyingUser), [onCleanChange, typed, verifyingUser]);
 
   // The close button always closes it, so a mouse is never trapped in it.
-  if (verifyingUser) return <DialogFrame title={`Confirm ${verifyingUser.email}`} onClose={dismiss}>
+  if (verifyingUser) return <DialogFrame title={tf("Confirm {email}", { email: verifyingUser.email })} onClose={dismiss}>
     <CloudVerificationPanel
       accountId={verifyingUser.id}
       onVerified={resolve}
@@ -101,7 +101,7 @@ function AuthDialog({
   const reading = { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.5 };
   return (
     <DialogFrame
-      title={plan ? `Gloom ${planName}` : authFormTitle(mode)}
+      title={plan ? tf("Gloom {plan}", { plan: planName }) : authFormTitle(mode)}
       titleColor={plan ? blendHex(colors.positive, colors.textBright, 0.45) : undefined}
       subtitle={plan ? (full ? undefined : `${heading}\n${price} · ${trial}\n${card}`) : reason}
       onClose={dismiss}

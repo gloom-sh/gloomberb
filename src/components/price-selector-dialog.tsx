@@ -4,10 +4,15 @@ import { type PromptContext, useDialogKeyboard } from "../ui/dialog";
 import type { Quote } from "../types/financials";
 import { colors } from "../theme/colors";
 import { formatMarketPrice } from "../market-data/market/format";
-import { formatTradeSize } from "../utils/format";
-import { formatQuoteBookTime } from "../market-data/quotes/time";
+import { formatTradeSize, padTo } from "../utils/format";
 import { DialogFrame, ListView, NumberField } from "./ui";
 import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
+import { useAppLanguage } from "../i18n/react";
+import {
+  priceSelectorContext,
+  priceSelectorPresetLabel,
+  priceSelectorText,
+} from "./price-selector-display";
 
 interface PricePreset {
   label: string;
@@ -49,28 +54,6 @@ function buildPresets(quote: Quote | undefined): PricePreset[] {
   return presets;
 }
 
-function formatMarketContext(quote: Quote | undefined, assetCategory?: string): string {
-  if (!quote) return "No quote data available";
-  const parts: string[] = [];
-  parts.push(`Last ${formatMarketPrice(quote.price, { assetCategory })}`);
-  if (quote.bid != null) {
-    const bidValue = formatMarketPrice(quote.bid, { assetCategory });
-    const bidStr = quote.bidSize != null ? `Bid ${bidValue} × ${formatTradeSize(quote.bidSize)}` : `Bid ${bidValue}`;
-    parts.push(bidStr);
-  }
-  if (quote.ask != null) {
-    const askValue = formatMarketPrice(quote.ask, { assetCategory });
-    const askStr = quote.askSize != null ? `Ask ${askValue} × ${formatTradeSize(quote.askSize)}` : `Ask ${askValue}`;
-    parts.push(askStr);
-  }
-  if (quote.bid != null && quote.ask != null) {
-    parts.push(`Spd ${formatMarketPrice(quote.ask - quote.bid, { assetCategory })}`);
-  }
-  const bookTime = formatQuoteBookTime(quote);
-  if (bookTime) parts.push(`Book ${bookTime}`);
-  return parts.join(" · ");
-}
-
 const CUSTOM_INDEX = -1;
 
 export function PriceSelectorDialog({
@@ -81,6 +64,7 @@ export function PriceSelectorDialog({
   quote,
   assetCategory,
 }: PromptContext<string> & PriceSelectorDialogProps) {
+  const language = useAppLanguage();
   const desktop = useUiHost().kind === "desktop-web";
   const presets = buildPresets(quote);
   const navigation = useKeybindings();
@@ -141,20 +125,20 @@ export function PriceSelectorDialog({
       title={label}
       footer={
         mode === "list"
-          ? "↑↓ or hover to choose · Enter/click select · Tab or ↓ for custom · Esc cancel"
-          : "Type a price · Enter confirm · ↑ or Tab back to presets · Esc cancel"
+          ? priceSelectorText("↑↓ or hover to choose · Enter/click select · Tab or ↓ for custom · Esc cancel", language)
+          : priceSelectorText("Type a price · Enter confirm · ↑ or Tab back to presets · Esc cancel", language)
       }
       // The pointer picks a row or the field there, and the close button stands for Esc.
       desktopFooter={{
         keys: mode === "list"
-          ? [{ key: "↑↓", label: "choose" }, { key: "Enter", label: "select" }]
-          : [{ key: "Enter", label: "confirm" }, ...(presets.length > 0 ? [{ key: "Up", label: "presets" }] : [])],
+          ? [{ key: "↑↓", label: priceSelectorText("choose", language) }, { key: "Enter", label: priceSelectorText("select", language) }]
+          : [{ key: "Enter", label: priceSelectorText("confirm", language) }, ...(presets.length > 0 ? [{ key: "Up", label: priceSelectorText("presets", language) }] : [])],
       }}
       onClose={() => resolve("")}
     >
       <Box flexDirection="column">
         {/* A phone wraps the quote line; the terminal keeps it on one row. */}
-        <Text fg={colors.textDim} {...(desktop ? { wrapText: true } : {})}>{formatMarketContext(quote, assetCategory)}</Text>
+        <Text fg={colors.textDim} {...(desktop ? { wrapText: true } : {})}>{priceSelectorContext(quote, assetCategory, language)}</Text>
         <Box height={1} />
 
         {presets.length > 0 && (
@@ -162,7 +146,8 @@ export function PriceSelectorDialog({
             <ListView
               items={presets.map((preset) => ({
                 id: preset.label,
-                label: preset.label,
+                label: priceSelectorPresetLabel(preset.label, language),
+                translate: false,
               }))}
               selectedIndex={mode === "list" ? index : -1}
               bgColor={colors.bg}
@@ -183,7 +168,7 @@ export function PriceSelectorDialog({
                       {state.selected ? "▸ " : "  "}
                     </Text>
                     <Text fg={state.selected ? colors.text : colors.textDim} attributes={state.selected ? TextAttributes.BOLD : 0}>
-                      {item.label.padEnd(presetWidth)}
+                      {padTo(item.label, presetWidth)}
                     </Text>
                     <Text fg={state.selected ? colors.text : colors.textMuted}>
                       {preset ? formatMarketPrice(preset.value, { assetCategory }) : ""}
@@ -201,13 +186,13 @@ export function PriceSelectorDialog({
 
         <Box flexDirection="row" onMouseDown={() => { setMode("input"); setIndex(CUSTOM_INDEX); }}>
           <Text fg={mode === "input" ? colors.text : colors.textDim}>
-            {mode === "input" ? "▸ " : "  "}Custom:{" "}
+            {mode === "input" ? "▸ " : "  "}{priceSelectorText("Custom:", language)}{" "}
           </Text>
           <NumberField
             inputRef={inputRef}
             focused={mode === "input"}
             value={customValue}
-            placeholder={currentValue != null ? String(currentValue) : "type a price"}
+            placeholder={currentValue != null ? String(currentValue) : priceSelectorText("type a price", language)}
             onChange={setCustomValue}
             onSubmit={(submittedValue) => resolve(submittedValue.trim())}
           />

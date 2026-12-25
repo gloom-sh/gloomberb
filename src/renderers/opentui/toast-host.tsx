@@ -6,6 +6,8 @@ import { createToastStore, useToastsShown, type ToastHost, type ToastTone } from
 import { useActionShortcut } from "../../ui";
 import { displayWidth } from "../../utils/format";
 import { withoutControlCharacters } from "../../utils/untrusted-text";
+import { useAppLanguage } from "../../i18n/react";
+import { toastActionLabel } from "../../i18n/toast-display";
 
 const toastStore = createToastStore();
 
@@ -26,6 +28,7 @@ function toneIcon(tone: ToastTone): string {
 
 function ToastViewport({ position = "bottom-right" }: { position?: string }) {
   const dimensions = useTerminalDimensions();
+  const language = useAppLanguage();
   const shownToasts = useSyncExternalStore(toastStore.subscribe, toastStore.getSnapshot, toastStore.getSnapshot);
   useToastsShown(shownToasts);
   const actionShortcut = useActionShortcut("notification-action");
@@ -51,12 +54,14 @@ function ToastViewport({ position = "bottom-right" }: { position?: string }) {
       gap={1}
     >
       {shownToasts.map((toast) => {
+        const mainActionLabel = toast.options?.action ? toastActionLabel(toast.options.action.label, language) : null;
+        const secondaryActionLabel = toast.options?.secondaryAction ? toastActionLabel(toast.options.secondaryAction.label, language) : null;
         const actionLabel = toast.options?.action
           ? toast.id === newestActionId && actionShortcut
-            ? `[${toast.options.action.label} ${actionShortcut}]`
-            : `[${toast.options.action.label}]`
+            ? `[${mainActionLabel} ${actionShortcut}]`
+            : `[${mainActionLabel}]`
           : null;
-        const secondaryLabel = toast.options?.secondaryAction ? `[${toast.options.secondaryAction.label}]` : null;
+        const secondaryLabel = toast.options?.secondaryAction ? `[${secondaryActionLabel}]` : null;
         // A chat message or another person's name can be in it, drawn here outside the UI host's text.
         const body = withoutControlCharacters(toast.body);
         const actionCells = [actionLabel, secondaryLabel].reduce((cells, label) => cells + (label ? displayWidth(label) + 1 : 0), 0);

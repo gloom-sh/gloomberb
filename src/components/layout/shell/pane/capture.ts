@@ -17,6 +17,7 @@ import { reportPaneBug } from "../../../../shares/bug-report-flow";
 import { useDialog } from "../../../../ui/dialog";
 import { capturePaneImage as paintPaneImage } from "../../../../utils/dom-screenshot";
 import { setPaneCaptureStamp } from "../../pane/capture-stamp";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
 
 /** Under the chat's 5 MB image limit with room to spare; a larger paint is shrunk to fit. */
 const PANE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
@@ -64,14 +65,14 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
 
   // Share reads the pane's own settings and personal data, not what is drawn over it.
   const readShareView = useCallback(async (paneId: string): Promise<PaneShareView> => {
-    if (!latest.current.paneMap.has(paneId)) throw new Error("Focus a pane to share it.");
+    if (!latest.current.paneMap.has(paneId)) throw new Error(zhOnlyText("Focus a pane to share it."));
     latest.current.closePaneMenu();
     await preparePaneShare(paneId);
     // React state/settings flushed by the pane must land before building the link.
     await nextFrames(2);
     const current = latest.current;
     const pane = current.paneMap.get(paneId);
-    if (!pane) throw new Error("Focus a pane to share it.");
+    if (!pane) throw new Error(zhOnlyText("Focus a pane to share it."));
     const state = stateRef.current;
     const personalData = panePersonalData({ registry: current.pluginRegistry, state, layout: current.layout, pane });
     return {
@@ -91,7 +92,7 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
     const current = latest.current;
     const paneId = requestedPaneId ?? current.focusedPaneId;
     const pane = paneId ? current.paneMap.get(paneId) : undefined;
-    if (!paneId || !pane) throw new Error("Focus a pane to share it.");
+    if (!paneId || !pane) throw new Error(zhOnlyText("Focus a pane to share it."));
     current.closePaneMenu();
     await preparePaneShare(paneId);
     // React state/settings flushed by the pane must land before the picture.
@@ -115,7 +116,7 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
         drawn = current.screenRects();
         const rect = drawn.get(paneId);
         if (!rect || !current.nativeRenderer.capturePaneImage) {
-          throw new Error("Show the pane on screen to share it.");
+          throw new Error(zhOnlyText("Show the pane on screen to share it."));
         }
         current.nativeRenderer.requestRender();
         await new Promise((resolve) => setTimeout(resolve, TERMINAL_SETTLE_MS));

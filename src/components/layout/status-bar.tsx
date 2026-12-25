@@ -11,6 +11,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { hoverBg } from "../../theme/colors";
 import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyTemplate } from "../../i18n/scoped-display";
 import { layoutDisplayName } from "../../i18n/workspace-names";
 import { useThemeColors } from "../../theme/theme-context";
 import { useAppDispatch, useAppSelector } from "../../state/app/context";
@@ -208,7 +209,7 @@ export function StatusBar() {
           fg: teamAccentHex(group.team.accentColor),
         }
         : group.collapsed
-          ? { label: `me·(${group.indexes.length})`, value: groupMarkerValue(group.id), reorderable: false }
+          ? { label: zhOnlyTemplate("me·({count})", { count: group.indexes.length }, language), value: groupMarkerValue(group.id), reorderable: false }
           : null;
       return [
         ...(marker ? [marker] : []),

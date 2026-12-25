@@ -31,6 +31,7 @@ import {
 } from "../../window-edit/mode";
 import { resolveWindowEditDockMovePreview } from "../../window-edit/presentation";
 import { resolveNativeWindowEditPanelRect } from "../../window-edit/status";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
 
 interface UseShellWindowModeOptions {
   bounds: LayoutBounds;
@@ -91,7 +92,7 @@ export function useShellWindowMode({
     if (hasActiveDrag()) cancelActiveDrag();
     const targetPaneId = paneId ?? focusedPaneId;
     if (!targetPaneId || !isPaneInLayout(visibleLayout, targetPaneId)) {
-      pluginRegistry.notify({ body: "Focus a window to move or resize it", type: "info" });
+      pluginRegistry.notify({ body: zhOnlyText("Focus a window to move or resize it"), type: "info" });
       return;
     }
     closePaneMenu();

@@ -1,5 +1,6 @@
 import { Box, Text, TextAttributes } from "../../ui";
 import { t } from "../../i18n";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import type { PaneSettingField, PaneSettingRowNote } from "../../types/plugin";
 import { colors } from "../../theme/colors";
 import { useViewport } from "../../react/input";
@@ -79,8 +80,8 @@ export function TuiPaneSettingsDialogBody({
         items={fields.map((field, index) => ({
           id: field.key,
           label: t(field.label),
-          description: notes[index]?.text ?? (field.description ? t(field.description) : field.description),
-          detail: notes[index]?.status ?? summarizePaneSettingValue(field, paneSettingValue(field, settings)),
+          description: notes[index]?.text !== undefined ? zhOnlyText(notes[index]!.text!) : (field.description ? t(field.description) : field.description),
+          detail: notes[index]?.status !== undefined ? zhOnlyText(notes[index]!.status!) : summarizePaneSettingValue(field, paneSettingValue(field, settings)),
           disabled: isPaneSettingDisabled(field),
         }))}
         descriptionColor={(index) => (notes[index]?.text ? noteColor(notes[index]) : undefined)}

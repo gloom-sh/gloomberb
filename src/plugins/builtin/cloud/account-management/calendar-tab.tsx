@@ -9,6 +9,7 @@ import {
 } from "../../../../components";
 import { t } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
 import { Box } from "../../../../ui";
 import { CalendarLinkStats, CalendarLinkText, useCalendarLink } from "./calendar-link";
 
@@ -20,9 +21,9 @@ export function CalendarAccountTab({ width, sessionMarker }: { width: number; se
   const hints = useMemo<PaneHint[]>(() => {
     if (!feed && (loading || loadError)) return [];
     return [
-      { id: "copy", key: "c", label: "opy link", title: t("Copy Calendar Link"), onPress: () => { void copyLink(); }, disabled: busy },
+      { id: "copy", key: "c", label: zhOnlyText("opy link", language), title: t("Copy Calendar Link"), onPress: () => { void copyLink(); }, disabled: busy },
       ...(feed
-        ? [{ id: "regenerate", key: "n", label: "ew link", title: t("Regenerate Link"), onPress: () => { void regenerateLink(); }, disabled: busy }]
+        ? [{ id: "regenerate", key: "n", label: zhOnlyText("ew link", language), title: t("Regenerate Link"), onPress: () => { void regenerateLink(); }, disabled: busy }]
         : []),
     ];
   }, [busy, copyLink, feed, language, loadError, loading, regenerateLink]);

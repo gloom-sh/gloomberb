@@ -1,4 +1,6 @@
 import { t } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { displayWidth } from "../../../utils/format";
 import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
@@ -34,6 +36,8 @@ import {
   normalizeOrderedMultiSelectValues,
   orderMultiSelectOptionsForDisplay,
   summarizeMultiSelectValues,
+  multiSelectOptionLabel,
+  multiSelectOptionDescription,
   toggleOrderedMultiSelectValue,
   toggleMultiSelectValue,
   type MultiSelectOption,
@@ -195,6 +199,7 @@ function DesktopMultiSelectMenu({
   onChange,
   emptyLabel,
 }: Pick<MultiSelectDialogContentProps, "title" | "options" | "selectedValues" | "onChange" | "emptyLabel">) {
+  const language = useAppLanguage();
   const [selectedValues, setSelectedValues] = useState(() => normalizeMultiSelectValues(options, selectedValuesProp));
   const [error, setError] = useState<string | null>(null);
 
@@ -226,12 +231,16 @@ function DesktopMultiSelectMenu({
         : [
           ...options.map((option) => ({
             id: option.value,
-            label: option.label,
-            description: option.description,
+            label: multiSelectOptionLabel(option, language),
+            description: multiSelectOptionDescription(option, language),
             disabled: option.disabled,
             checked: selectedValues.includes(option.value),
           })),
-          ...(error ? [{ id: "\u0000error", kind: "heading" as const, label: error }] : []),
+          ...(error ? [{
+            id: "\u0000error",
+            kind: "heading" as const,
+            label: error === "Could not update selection." ? zhOnlyText(error, language) : error,
+          }] : []),
         ]}
       onSelect={(value) => {
         const option = options.find((entry) => entry.value === value);
@@ -264,6 +273,7 @@ export function MultiSelectDialogContent({
   rowChoice,
   searchable = false,
 }: MultiSelectDialogContentProps) {
+  const language = useAppLanguage();
   const navigation = useKeybindings();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const optionByValue = useMemo(() => new Map(options.map((option) => [option.value, option])), [options]);
@@ -333,17 +343,18 @@ export function MultiSelectDialogContent({
   const toggleItems = visibleOptions.map((option) => {
     const order = knownSelectedValues.indexOf(option.value);
     const orderDescription = ordered && order >= 0
-      ? `Order ${order + 1} of ${knownSelectedValues.length}.`
+      ? zhOnlyTemplate("Order {order} of {total}.", { order: order + 1, total: knownSelectedValues.length }, language)
       : null;
 
     return {
       id: option.value,
-      label: labelOverrides[option.value] ?? option.label,
+      label: labelOverrides[option.value] ?? multiSelectOptionLabel(option, language),
+      translate: option.displayLabel !== undefined || option.displayDescription !== undefined ? false : option.translate,
       disabled: option.disabled,
       enabled: selectedValues.includes(option.value),
       description: searchable
-        ? option.description
-        : [option.description, orderDescription].filter((entry): entry is string => !!entry).join(" "),
+        ? multiSelectOptionDescription(option, language)
+        : [multiSelectOptionDescription(option, language), orderDescription].filter((entry): entry is string => !!entry).join(" "),
       detail: searchable && ordered && order >= 0 ? String(order + 1) : undefined,
     };
   });
@@ -545,14 +556,15 @@ function MultiSelectDialogButtonInner({
   rowChoice,
   searchable = false,
 }: MultiSelectDialogButtonProps, ref: ForwardedRef<MultiSelectDialogButtonHandle>) {
+  const language = useAppLanguage();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const dialog = useDialog();
   const focusOwningPane = useFocusOwningPane();
   const triggerMouseDownRef = useRef(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverAnchorPoint, setPopoverAnchorPoint] = useState<MultiSelectPopoverAnchorPoint | null>(null);
-  const summary = summarizeMultiSelectValues({ options, selectedValues, emptyLabel });
-  const buttonLabel = `${label}: ${summary}`;
+  const summary = summarizeMultiSelectValues({ options, selectedValues, emptyLabel, language });
+  const buttonLabel = `${zhOnlyText(label, language)}: ${summary}`;
   const buttonText = ` ${buttonLabel} `;
   const openDialog = useCallback((event?: DialogTriggerEvent, anchorPoint?: MultiSelectPopoverAnchorPoint) => {
     stopMouseEvent(event);
@@ -583,7 +595,7 @@ function MultiSelectDialogButtonInner({
         />
       ),
     }).catch(logFailure("ui.multi-select", "Open multi-select dialog failed")).finally(() => onOpenChange?.(false));
-  }, [dialog, disabled, emptyLabel, focusOwningPane, idPrefix, isDesktopWeb, label, onChange, onOpenChange, options, ordered, rowAction, rowChoice, searchable, selectedValues, title]);
+  }, [dialog, disabled, emptyLabel, focusOwningPane, idPrefix, isDesktopWeb, label, language, onChange, onOpenChange, options, ordered, rowAction, rowChoice, searchable, selectedValues, title]);
 
   const closePopover = useCallback(() => {
     setPopoverOpen(false);

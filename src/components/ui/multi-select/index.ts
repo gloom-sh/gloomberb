@@ -1,11 +1,39 @@
-import { tf } from "../../../i18n";
+import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../i18n";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 
 export interface MultiSelectOption {
   value: string;
   label: string;
+  /** False for names supplied by the user. */
+  translate?: boolean;
+  /** Explicit already-localized display text for one option. */
+  displayLabel?: string;
+  /** Explicit already-localized description for one option. */
+  displayDescription?: string;
   group?: string;
   description?: string;
   disabled?: boolean;
+}
+
+export function multiSelectOptionLabel(
+  option: Pick<MultiSelectOption, "label" | "translate" | "displayLabel">,
+  language: AppLanguage = getLanguage(),
+): string {
+  if (option.displayLabel !== undefined) return option.displayLabel;
+  return language === "zh-CN" && option.translate === true
+    ? zhOnlyText(option.label, language)
+    : option.label;
+}
+
+export function multiSelectOptionDescription(
+  option: Pick<MultiSelectOption, "description" | "translate" | "displayDescription">,
+  language: AppLanguage = getLanguage(),
+): string | undefined {
+  if (option.displayDescription !== undefined) return option.displayDescription;
+  if (!option.description) return option.description;
+  return language === "zh-CN" && option.translate === true
+    ? zhOnlyText(option.description, language)
+    : option.description;
 }
 
 export function normalizeMultiSelectValues(
@@ -177,16 +205,21 @@ export function summarizeMultiSelectValues({
   selectedValues,
   emptyLabel = "None",
   maxLabels = 2,
+  language = getLanguage(),
 }: {
   options: readonly MultiSelectOption[];
   selectedValues: readonly string[];
   emptyLabel?: string;
   maxLabels?: number;
+  language?: AppLanguage;
 }): string {
   const selectedLabels = selectedValues
-    .map((selectedValue) => options.find((option) => option.value === selectedValue)?.label ?? selectedValue);
+    .map((selectedValue) => {
+      const option = options.find((entry) => entry.value === selectedValue);
+      return option ? multiSelectOptionLabel(option, language) : selectedValue;
+    });
 
   if (selectedLabels.length === 0) return emptyLabel;
   if (selectedLabels.length <= maxLabels) return selectedLabels.join(", ");
-  return tf("{count} selected", { count: selectedLabels.length });
+  return formatTemplate(tcInLanguage(language, "", "{count} selected"), { count: selectedLabels.length });
 }

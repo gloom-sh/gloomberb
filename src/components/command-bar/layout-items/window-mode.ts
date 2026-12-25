@@ -2,6 +2,7 @@ import type { PluginRegistry, WindowEditMode } from "../../../plugins/registry";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import type { ResultItem } from "../list/model";
 import type { CloseAll } from "./types";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 
 export const WINDOW_MODE_COMMAND_OPTIONS: Array<{
   mode: WindowEditMode;
@@ -58,8 +59,8 @@ export function buildWindowModeResultItems({
   const visibleOptions = options.length > 0 ? options : WINDOW_MODE_COMMAND_OPTIONS;
   return visibleOptions.map((option) => ({
     id: `window-mode:${option.mode}`,
-    label: option.label,
-    detail: option.detail,
+    label: zhOnlyText(option.label),
+    detail: zhOnlyText(option.detail),
     category: "Config",
     kind: "action" as const,
     right: option.query,

@@ -3,6 +3,8 @@ import { type ComponentType, type ReactNode, type RefObject } from "react";
 import { colors, placeholderText } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { remoteStringValue } from "../../remote/semantic-helpers";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 
 export interface MessageComposerProps {
   inputRef?: RefObject<TextareaRenderable | null>;
@@ -63,9 +65,10 @@ export function MessageComposer({
   accessory,
   bare,
 }: MessageComposerProps) {
+  const language = useAppLanguage();
   useRemoteUiNode({
     role: "message-composer",
-    label: placeholder || "Message composer",
+    label: placeholder || zhOnlyText("Message composer", language),
     actions: {
       setValue: (input) => {
         const value = remoteStringValue(input);

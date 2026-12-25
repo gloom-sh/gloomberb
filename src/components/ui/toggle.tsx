@@ -1,5 +1,5 @@
 import { Box, Text, TextAttributes, useUiHost } from "../../ui";
-import { type ComponentType } from "react";
+import { useMemo, type ComponentType } from "react";
 import { useThemeColors } from "../../theme/theme-context";
 import { useShortcut } from "../../react/input";
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
@@ -7,9 +7,15 @@ import { isPlainKey } from "../../utils/keyboard";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
 import { terminalOptionText } from "./tabs";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 
 interface SegmentedControlOption {
   label: string;
+  /** Explicit display wording for an option whose label is data. */
+  displayLabel?: string;
+  /** False for a user/data supplied label. */
+  translate?: boolean;
   value: string;
   disabled?: boolean;
   tone?: "positive" | "negative";
@@ -51,7 +57,13 @@ export function SegmentedControl({
   size = "default",
   variant = "default",
 }: SegmentedControlProps) {
-  const viewClaim = usePaneViewNavigation(paneView && onChange ? { options, value, onChange, label: accessibleLabel } : null, "view", { picker: true });
+  const language = useAppLanguage();
+  const displayedOptions = useMemo(() => options.map((option) => ({
+    ...option,
+    label: option.displayLabel ?? (language === "zh-CN" && option.translate === true ? zhOnlyText(option.label, language) : option.label),
+  })), [language, options]);
+  const labelForAccessible = accessibleLabel ?? (language === "zh-CN" ? zhOnlyText("Segmented control", language) : "Segmented control");
+  const viewClaim = usePaneViewNavigation(paneView && onChange ? { options: displayedOptions, value, onChange, label: labelForAccessible } : null, "view", { picker: true });
   const ownMarker = useStripMarker(viewClaim);
   const colors = useThemeColors();
   const bindings = useKeybindings();
@@ -59,7 +71,7 @@ export function SegmentedControl({
   const HostSegmentedControl = ui.SegmentedControl as ComponentType<SegmentedControlProps> | undefined;
   useRemoteUiNode({
     role: "select",
-    label: accessibleLabel ?? "Segmented control",
+    label: labelForAccessible,
     actions: {
       select: (input) => {
         const next = typeof input === "string" ? input : (input as { value?: string } | null)?.value;
@@ -67,7 +79,7 @@ export function SegmentedControl({
         if (option && option.value !== value) onChange?.(option.value);
       },
     },
-    metadata: { value, options },
+    metadata: { value, options: displayedOptions.map((option) => ({ value: option.value, label: option.label })) },
   });
   useShortcut((event) => {
     const direction = matchesNavigationKey(bindings, "left", event, { allowEditable, defaultMatches: isPlainKey(event, "left") })
@@ -79,7 +91,7 @@ export function SegmentedControl({
     event.preventDefault();
     event.stopPropagation();
 
-    const enabled = options.filter((option) => !option.disabled);
+    const enabled = displayedOptions.filter((option) => !option.disabled);
     if (enabled.length === 0) return;
     const index = enabled.findIndex((option) => option.value === value);
     const nextIndex = index < 0
@@ -99,8 +111,8 @@ export function SegmentedControl({
   if (HostSegmentedControl) {
     return (
       <HostSegmentedControl
-        accessibleLabel={accessibleLabel}
-        options={options}
+        accessibleLabel={labelForAccessible}
+        options={displayedOptions.map((option) => ({ ...option, translate: false }))}
         value={value}
         onChange={onChange}
         focused={focused}
@@ -119,7 +131,7 @@ export function SegmentedControl({
       width={width}
       overflow="hidden"
     >
-      {options.map((option) => {
+      {displayedOptions.map((option) => {
         const active = option.value === value;
         return (
           <Box

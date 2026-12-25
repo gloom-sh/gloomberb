@@ -25,6 +25,12 @@ import type { ResultItem } from "../../list/model";
 import type { OpenInlineConfirm } from "../../routing/confirm";
 import { PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { openUrl } from "../../../ui/external-link";
+import { useAppLanguage } from "../../../../i18n/react";
+import {
+  displayInstallConsent,
+  pluginsTemplate,
+  pluginsText,
+} from "../../../../plugins/builtin/app/plugin-marketplace/display";
 
 /** A typed code that belongs to an official plugin this app does not have. */
 interface PluginInstallOffer {
@@ -104,13 +110,13 @@ function targetsOf(plugin: RegistryPlugin): PluginTarget[] {
 }
 
 /** "the desktop app and the terminal", for a plugin that cannot be installed here. */
-function whereItRuns(plugin: RegistryPlugin): string {
+function whereItRuns(plugin: RegistryPlugin, language: ReturnType<typeof useAppLanguage>): string {
   const targets = targetsOf(plugin);
   const desktop = targets.includes("desktop");
   const terminal = targets.includes("tui") || targets.includes("cli");
-  if (desktop && !terminal) return "the desktop app";
-  if (terminal && !desktop) return "the terminal";
-  return "the desktop app and the terminal";
+  if (desktop && !terminal) return pluginsText("the desktop app", language);
+  if (terminal && !desktop) return pluginsText("the terminal", language);
+  return pluginsText("the desktop app and the terminal", language);
 }
 
 interface PluginInstallItemContext {
@@ -123,6 +129,7 @@ interface PluginInstallItemContext {
   runQuery: (query: string) => void;
   notify: (body: string, type: "info" | "error") => void;
   openUrl: (url: string) => void;
+  language: ReturnType<typeof useAppLanguage>;
 }
 
 /** One row: the function's name and description, then what Enter does. */
@@ -140,35 +147,45 @@ function buildPluginInstallItem(
     && targetsOf(plugin).includes(context.target);
   const required = installable ? requiredGloomberb(plugin.minGloomberb) : null;
 
+  const { language } = context;
   const actionLine = !installable
-    ? `Get it in ${whereItRuns(plugin)}: ${pageUrl.replace(/^https:\/\//, "")}`
+    ? pluginsTemplate("Get it in {where}: {url}", {
+        where: whereItRuns(plugin, language),
+        url: pageUrl.replace(/^https:\/\//, ""),
+      }, language)
     : required
-      ? `Needs Gloom ${required}. Update Gloom first.`
-      : `Install ${plugin.name}`;
+      ? pluginsTemplate("Needs Gloom {version}. Update Gloom first.", { version: required }, language)
+      : pluginsTemplate("Install {name}", { name: plugin.name }, language);
 
   const install = () => {
     if (!manager || !host) return;
     const pin = registryPin({ availableVersion: plugin.ref, availableCommit: plugin.commit });
-    const consent = installConsent({
+    const consent = displayInstallConsent(installConsent({
       name: plugin.name,
       tier: plugin.tier,
       hosts: Array.isArray(plugin.hosts) ? plugin.hosts : [],
       repo,
-    }, pin);
+    }, pin), language);
     let opens = false;
     context.openInlineConfirm({
       confirmId: `install-plugin:${plugin.id}`,
       title: consent.title,
       body: consent.body,
-      confirmLabel: "Install",
+      confirmLabel: pluginsText("Install", language),
       tone: "default",
       onConfirm: async () => {
         const result = await manager.install(repo, pin);
-        if (!result.ok) throw new Error(`Could not install ${plugin.name}: ${result.error}`);
+        if (!result.ok) throw new Error(pluginsTemplate("Could not install {name}: {error}", {
+          name: plugin.name,
+          error: result.error,
+        }, language));
         const activated = await activateInstall(result, host, manager);
-        if (!activated.ok) throw new Error(`${plugin.name} installed but did not load: ${activated.error}`);
+        if (!activated.ok) throw new Error(pluginsTemplate("{name} installed but did not load: {error}", {
+          name: plugin.name,
+          error: activated.error,
+        }, language));
         if (activated.restart) {
-          context.notify(`Restart to finish installing ${plugin.name}.`, "info");
+          context.notify(pluginsTemplate("Restart to finish installing {name}.", { name: plugin.name }, language), "info");
           return;
         }
         opens = true;
@@ -221,6 +238,7 @@ export function useRootPluginInstallItem({
   rerunQuery: (query: string) => void;
   closeBar: () => void;
 }): ResultItem | null {
+  const language = useAppLanguage();
   const registry = useRegistryPlugins(enabled && query.trim().length > 0);
   const offer = useMemo(() => {
     if (!enabled || registry.length === 0) return null;
@@ -243,10 +261,11 @@ export function useRootPluginInstallItem({
       openInlineConfirm,
       runQuery: rerunQuery,
       notify: (body, type) => pluginRegistry.notify({ body, type }),
+      language,
       openUrl: (url) => {
         openUrl(url);
         closeBar();
       },
     })
-    : null, [closeBar, offer, openInlineConfirm, pluginRegistry, query, rerunQuery]);
+    : null, [closeBar, language, offer, openInlineConfirm, pluginRegistry, query, rerunQuery]);
 }

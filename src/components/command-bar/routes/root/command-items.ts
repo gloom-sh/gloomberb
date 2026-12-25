@@ -7,7 +7,9 @@ import { canRestartToApply, type UpdateProgress } from "../../../../updater";
 import { NIGHTLY_CHANNEL_SUMMARY, resolveUpdateChannel } from "../../../../updater/channel";
 import { updateFailureReason } from "../../../../updater/failure";
 import { packageSwitchSteps } from "../../../../updater/package-switch";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
+import { collectionDisplayName } from "../../../../i18n/workspace-names";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
@@ -60,6 +62,11 @@ export function createRootCommandItemBuilder({
   const targetPortfolioId = isPortfolioTab
     ? manualPortfolios.find((entry) => entry.id === activeCollectionId)?.id ?? null
     : manualPortfolios[0]?.id ?? null;
+  const displayCollectionName = (
+    collection: (typeof state.config.watchlists)[number] | (typeof state.config.portfolios)[number],
+  ): string => (
+    getLanguage() === "zh-CN" ? collectionDisplayName(collection, state.config) : collection.name
+  );
 
   // Read only where the command is offered (the web app, signed in: surface/index.tsx), once for its row.
   let handoffRead: DesktopHandoff | null | undefined;
@@ -106,23 +113,23 @@ export function createRootCommandItemBuilder({
   function smartLabel(command: Command): string {
     switch (command.id) {
       case "add-watchlist":
-        return activeTickerSymbol ? `Add ${activeTickerSymbol} to Watchlist` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Watchlist", { symbol: activeTickerSymbol }) : command.label;
       case "remove-watchlist":
-        return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Watchlist` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Watchlist", { symbol: activeTickerSymbol }) : command.label;
       case "add-portfolio":
-        return activeTickerSymbol ? `Add ${activeTickerSymbol} to Portfolio` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: activeTickerSymbol }) : command.label;
       case "remove-portfolio":
-        return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Portfolio` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Portfolio", { symbol: activeTickerSymbol }) : command.label;
       case "set-portfolio-position":
-        return activeTickerSymbol ? `Set Position for ${activeTickerSymbol}` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Set Position for {symbol}", { symbol: activeTickerSymbol }) : command.label;
       case "open-in-desktop-app":
         return tf("Open {symbol} in Desktop App", { symbol: handoff()?.ticker ?? "" });
       // The row only shows its label, so a downloaded update is announced there,
       // and a failed one with its reason; Enter restarts into the one and retries the other.
       case "check-for-updates":
-        if (state.updateProgress?.phase === "ready") return "Update ready, restart to apply";
+        if (state.updateProgress?.phase === "ready") return zhOnlyText("Update ready, restart to apply");
         if (state.updateProgress?.phase === "error") return failedUpdateLabel(state.updateProgress);
-        if (switchSteps) return "Update in PowerShell";
+        if (switchSteps) return zhOnlyText("Update in PowerShell");
         return command.label;
       default:
         return command.label;
@@ -132,89 +139,99 @@ export function createRootCommandItemBuilder({
   function smartDetail(command: Command): string {
     switch (command.id) {
       case "add-watchlist": {
-        const name = state.config.watchlists.find(
+        const watchlist = state.config.watchlists.find(
           (entry) => entry.id === targetWatchlistId,
-        )?.name;
-        return name ? `in "${name}"` : command.description;
+        );
+        const name = watchlist ? displayCollectionName(watchlist) : undefined;
+        return name ? zhOnlyTemplate('in "{name}"', { name }) : command.description;
       }
       case "remove-watchlist": {
         const names = tickerData?.metadata.watchlists
-          .map((id) => state.config.watchlists.find((entry) => entry.id === id)?.name)
-          .filter(Boolean);
-        return names?.length ? `from "${names.join(", ")}"` : command.description;
+          .flatMap((id) => {
+            const entry = state.config.watchlists.find((candidate) => candidate.id === id);
+            return entry ? [displayCollectionName(entry)] : [];
+          });
+        return names?.length ? zhOnlyTemplate('from "{names}"', { names: names.join(", ") }) : command.description;
       }
       case "add-portfolio": {
-        const name = state.config.portfolios.find(
+        const portfolio = state.config.portfolios.find(
           (entry) => entry.id === targetPortfolioId,
-        )?.name;
-        return name ? `in "${name}"` : command.description;
+        );
+        const name = portfolio ? displayCollectionName(portfolio) : undefined;
+        return name ? zhOnlyTemplate('in "{name}"', { name }) : command.description;
       }
       case "remove-portfolio": {
         const names = tickerData?.metadata.portfolios
-          .map((id) => state.config.portfolios.find(
-            (entry) => entry.id === id && isManualPortfolio(entry),
-          )?.name)
-          .filter(Boolean);
-        return names?.length ? `from "${names.join(", ")}"` : command.description;
+          .flatMap((id) => {
+            const entry = state.config.portfolios.find(
+              (candidate) => candidate.id === id && isManualPortfolio(candidate),
+            );
+            return entry ? [displayCollectionName(entry)] : [];
+          });
+        return names?.length ? zhOnlyTemplate('from "{names}"', { names: names.join(", ") }) : command.description;
       }
       case "set-portfolio-position": {
-        const name = state.config.portfolios.find(
+        const portfolio = state.config.portfolios.find(
           (entry) => entry.id === targetPortfolioId,
-        )?.name;
-        return name ? `in "${name}"` : command.description;
+        );
+        const name = portfolio ? displayCollectionName(portfolio) : undefined;
+        return name ? zhOnlyTemplate('in "{name}"', { name }) : command.description;
       }
       case "check-for-updates":
         if (state.updateProgress?.phase === "downloading") {
-          return `Downloading v${state.updateAvailable?.version}: ${state.updateProgress.percent ?? 0}%`;
+          return zhOnlyTemplate("Downloading v{version}: {percent}%", {
+            version: state.updateAvailable?.version ?? "",
+            percent: state.updateProgress.percent ?? 0,
+          });
         }
-        if (state.updateProgress?.phase === "replacing") return "Installing update";
-        if (state.updateProgress?.phase === "ready") return "Update ready, restart to apply";
+        if (state.updateProgress?.phase === "replacing") return zhOnlyText("Installing update");
+        if (state.updateProgress?.phase === "ready") return zhOnlyText("Update ready, restart to apply");
         if (state.updateProgress?.phase === "done") {
-          return state.updateProgress.message ?? "Update ready, restart to apply";
+          return state.updateProgress.message ?? zhOnlyText("Update ready, restart to apply");
         }
         if (state.updateProgress?.phase === "error") {
           return `${failedUpdateLabel(state.updateProgress)}. ${state.updateProgress.error ?? ""}`.trim();
         }
-        if (state.updateCheckInProgress) return "Checking releases now";
+        if (state.updateCheckInProgress) return zhOnlyText("Checking releases now");
         if (state.updateAvailable) {
-          return `Latest available: v${state.updateAvailable.version}`;
+          return zhOnlyTemplate("Latest available: v{version}", { version: state.updateAvailable.version });
         }
         if (state.updateNotice) return state.updateNotice;
         return command.description;
       case "header-market":
-        return `Currently ${resolveHeaderMarket(state.config.headerMarket, systemTimeZone()).label}`;
+        return zhOnlyTemplate("Currently {value}", { value: resolveHeaderMarket(state.config.headerMarket, systemTimeZone()).label });
       case "base-currency":
-        return `Currently ${state.config.baseCurrency}: portfolio totals and values convert into it`;
+        return zhOnlyTemplate("Currently {value}: portfolio totals and values convert into it", { value: state.config.baseCurrency });
       case "toggle-value-flashing":
-        return state.config.valueFlashingEnabled ? "Currently on" : "Currently off";
+        return zhOnlyText(state.config.valueFlashingEnabled ? "Currently on" : "Currently off");
       case "toggle-presentation-mode":
-        return state.config.presentationMode ? "Currently on" : "Currently off";
+        return zhOnlyText(state.config.presentationMode ? "Currently on" : "Currently off");
       case "toggle-since-last-visit":
-        return state.config.sinceLastVisit === false
+        return zhOnlyText(state.config.sinceLastVisit === false
           ? "Currently off"
-          : "Currently on: alerts, earnings and moves in your tickers show above the layout when you come back";
+          : "Currently on: alerts, earnings and moves in your tickers show above the layout when you come back");
       case "toggle-newest-period":
-        return state.config.newestPeriod === "right"
+        return zhOnlyText(state.config.newestPeriod === "right"
           ? "Currently newest on the right: periods run oldest to newest in FA and every table with a column per period"
-          : "Currently newest on the left: periods run newest to oldest in FA and every table with a column per period";
+          : "Currently newest on the left: periods run newest to oldest in FA and every table with a column per period");
       case "toggle-row-height":
-        return state.config.rowHeight === "roomy"
+        return zhOnlyText(state.config.rowHeight === "roomy"
           ? "Currently roomy: switch back to fit more rows"
-          : "Currently compact: switch to give every row more room at the same text size";
+          : "Currently compact: switch to give every row more room at the same text size");
       case "toggle-crash-reports":
-        return state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on";
+        return zhOnlyText(state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on");
       case "toggle-usage-counts":
-        return state.config.telemetry?.usage === false ? "Currently off" : "Currently on";
+        return zhOnlyText(state.config.telemetry?.usage === false ? "Currently off" : "Currently on");
       case "release-channel":
-        if (resolveUpdateChannel(state.config) === "nightly") return `Currently nightly: ${NIGHTLY_CHANNEL_SUMMARY}`;
-        return isPrereleaseVersion(VERSION)
+        if (resolveUpdateChannel(state.config) === "nightly") return zhOnlyTemplate("Currently nightly: {summary}", { summary: NIGHTLY_CHANNEL_SUMMARY });
+        return zhOnlyText(isPrereleaseVersion(VERSION)
           ? "Currently stable: this nightly build stays until a newer stable release"
-          : "Currently stable";
+          : "Currently stable");
       case "font-size-increase":
       case "font-size-decrease":
-        return `Currently ${state.config.fontSize ?? 12}px`;
+        return zhOnlyTemplate("Currently {px}px", { px: state.config.fontSize ?? 12 });
       default:
-        return command.description;
+        return zhOnlyText(command.description);
     }
   }
 

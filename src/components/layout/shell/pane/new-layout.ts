@@ -1,6 +1,7 @@
 import { useCallback, type Dispatch } from "react";
 import { formatAdvertisedChord, terminalReportsControlKeys, type ResolvedKeybindings } from "../../../../app/keybindings";
 import { tf } from "../../../../i18n";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
 import {
   createSavedLayoutId,
   paneMoveBackTarget,
@@ -59,7 +60,7 @@ export function useShellPaneLayoutMoves({
     if (block === "missing" || block === "detached") return false;
     const blockMessage = block ? BLOCK_MESSAGES[block] : undefined;
     if (blockMessage) {
-      pluginRegistry.notify({ body: blockMessage, type: "info" });
+      pluginRegistry.notify({ body: zhOnlyText(blockMessage), type: "info" });
       return true;
     }
     const state = stateRef.current;
@@ -78,7 +79,7 @@ export function useShellPaneLayoutMoves({
       pluginRegistry.notify({
         body: shortcut
           ? tf("Moved to a layout of its own. {shortcut} moves it back.", { shortcut })
-          : "Moved to a layout of its own. Move Back in its menu returns it.",
+          : zhOnlyText("Moved to a layout of its own. Move Back in its menu returns it."),
         type: "info",
       });
     }

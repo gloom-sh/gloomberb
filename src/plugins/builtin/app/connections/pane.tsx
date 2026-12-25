@@ -16,6 +16,16 @@ import { formatRelativeAge } from "../../../../utils/datetime-format";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { cycleSortPreference } from "../../../../utils/sort-values";
 import { useConnectionHealth, usePluginPaneState } from "../../../runtime";
+import { useAppLanguage } from "../../../../i18n/react";
+import {
+  connectionKindLabel,
+  connectionStatusLabel,
+  connectionSocketLabel,
+  connectionsHint,
+  connectionsTemplate,
+  connectionsText,
+  localizeConnectionColumns,
+} from "./display";
 
 interface ConnectionColumn extends DataTableColumn {
   id: "service" | "status" | "request" | "latency" | "last";
@@ -30,23 +40,6 @@ const STATUS_ORDER: Record<ConnectionHealthStatus, number> = {
   connected: 3,
   idle: 4,
 };
-
-function connectionKindLabel(kind: string): string {
-  if (kind === "asset-data") return "Market data";
-  if (kind === "news") return "News";
-  if (kind === "api") return "Request";
-  if (kind === "websocket") return "Live feed";
-  if (kind === "capability") return "Plugin";
-  return "Connection";
-}
-
-function statusLabel(status: ConnectionHealthStatus): string {
-  if (status === "connected") return "Connected";
-  if (status === "connecting") return "Connecting";
-  if (status === "disconnected") return "Disconnected";
-  if (status === "error") return "Error";
-  return "Idle";
-}
 
 function statusColor(status: ConnectionHealthStatus): string {
   if (status === "connected") return colors.positive;
@@ -73,35 +66,40 @@ function columnsForWidth(width: number): ConnectionColumn[] {
   ];
 }
 
-function ConnectionDetail({ source, width, now }: { source: ConnectionHealthState; width: number; now: number }) {
+function ConnectionDetail({ source, width, now, language }: {
+  source: ConnectionHealthState;
+  width: number;
+  now: number;
+  language: ReturnType<typeof useAppLanguage>;
+}) {
   const lineWidth = Math.max(24, width - 2);
   // The desktop's detail row cuts a long value where it ends, by CSS.
   const desktop = !!useUiCapabilities().nativePaneChrome;
   return (
     <ScrollBox scrollY focusable={false} flexGrow={1} paddingX={1}>
       <Box flexDirection="column" width={lineWidth}>
-        <KeyValueRow labelWidth={16} emphasis={false} label="Status" value={statusLabel(source.status)} color={statusColor(source.status)} />
-        <KeyValueRow labelWidth={16} emphasis={false} label="Type" value={connectionKindLabel(source.kind)} color={colors.textDim} />
-        {source.socketState ? <KeyValueRow labelWidth={16} emphasis={false} label="Socket" value={source.socketState} color={statusColor(source.status)} /> : null}
+        <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Status", language)} value={connectionStatusLabel(source.status, language)} color={statusColor(source.status)} />
+        <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Type", language)} value={connectionKindLabel(source.kind, language)} color={colors.textDim} />
+        {source.socketState ? <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Socket", language)} value={connectionSocketLabel(source.socketState, language)} color={statusColor(source.status)} /> : null}
         {source.lastTransitionAt ? (
-          <KeyValueRow labelWidth={16} emphasis={false} label="Transition" value={formatRelativeAge(source.lastTransitionAt, now)} color={colors.textMuted} />
+          <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Transition", language)} value={formatRelativeAge(source.lastTransitionAt, now)} color={colors.textMuted} />
         ) : null}
-        <KeyValueRow labelWidth={16} emphasis={false} label="Last request" value={source.lastRequestAt ? formatRelativeAge(source.lastRequestAt, now) : "never"} color={colors.textMuted} />
-        <KeyValueRow labelWidth={16} emphasis={false} label="Operation" value={source.lastOperation ?? MISSING_VALUE} color={colors.textDim} />
-        <KeyValueRow labelWidth={16} emphasis={false} label="Latency" value={formatLatency(source.lastLatencyMs)} color={colors.textMuted} />
+        <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Last request", language)} value={source.lastRequestAt ? formatRelativeAge(source.lastRequestAt, now) : connectionsText("never", language)} color={colors.textMuted} />
+        <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Operation", language)} value={source.lastOperation ?? MISSING_VALUE} color={colors.textDim} />
+        <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Latency", language)} value={formatLatency(source.lastLatencyMs)} color={colors.textMuted} />
         {source.currentDetail ? (
-          <KeyValueRow labelWidth={16} emphasis={false} label="Detail" value={desktop ? source.currentDetail : truncateToDisplayWidth(source.currentDetail, Math.max(8, lineWidth - 16))} color={source.status === "error" ? colors.negative : colors.textDim} />
+          <KeyValueRow labelWidth={16} emphasis={false} label={connectionsText("Detail", language)} value={desktop ? source.currentDetail : truncateToDisplayWidth(source.currentDetail, Math.max(8, lineWidth - 16))} color={source.status === "error" ? colors.negative : colors.textDim} />
         ) : null}
         {source.lastSuccess ? (
           <KeyValueRow labelWidth={16} emphasis={false}
-            label="Last success"
+            label={connectionsText("Last success", language)}
             value={`${formatRelativeAge(source.lastSuccess.at, now)} · ${formatLatency(source.lastSuccess.latencyMs)} · ${source.lastSuccess.operation}`}
             color={colors.positive}
           />
         ) : null}
         {source.lastError ? (
           <KeyValueRow labelWidth={16} emphasis={false}
-            label="Last error"
+            label={connectionsText("Last error", language)}
             value={`${formatRelativeAge(source.lastError.at, now)} · ${source.lastError.error ?? source.lastError.operation}`}
             color={colors.negative}
           />
@@ -109,10 +107,10 @@ function ConnectionDetail({ source, width, now }: { source: ConnectionHealthStat
         {source.recentRequests.length > 0 ? (
           <>
             <Box height={1} />
-            <SectionHeading title="Recent requests" />
+            <SectionHeading title={connectionsText("Recent requests", language)} />
             {source.recentRequests.slice(0, 8).map((request, index) => (
               <Box key={`${request.at}:${index}`} height={1} flexDirection="row">
-                <Box width={7}><Text fg={request.success ? colors.positive : colors.negative}>{request.success ? "ok" : "error"}</Text></Box>
+                <Box width={7}><Text fg={request.success ? colors.positive : colors.negative}>{connectionsText(request.success ? "ok" : "error", language)}</Text></Box>
                 <Box width={9}><Text fg={colors.textMuted}>{formatLatency(request.latencyMs)}</Text></Box>
                 <Box width={10}><Text fg={colors.textMuted}>{formatRelativeAge(request.at, now)}</Text></Box>
                 <ClippedText fg={colors.textDim} text={request.error ?? request.operation} width={Math.max(8, lineWidth - 26)} />
@@ -126,6 +124,7 @@ function ConnectionDetail({ source, width, now }: { source: ConnectionHealthStat
 }
 
 export function ConnectionsPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const health = useConnectionHealth();
   const [snapshot, setSnapshot] = useState(() => health.getSnapshot());
   // Selection and the open source are pane state, so a reload or a shared
@@ -189,19 +188,20 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
   // The [s]ort hint is the binding: plain s only, and gone while a detail is open.
   usePaneFooter("connections", () => ({
     info: [
-      ...(issues > 0 ? [{ id: "issues", parts: [{ text: `${issues} issue${issues === 1 ? "" : "s"}`, tone: "warning" as const }] }] : []),
-      ...(connecting > 0 ? [{ id: "connecting", parts: [{ text: `${connecting} connecting`, tone: "muted" as const }] }] : []),
+      ...(issues > 0 ? [{ id: "issues", parts: [{ text: connectionsTemplate(issues === 1 ? "{count} issue" : "{count} issues", { count: issues }, language), tone: "warning" as const }] }] : []),
+      ...(connecting > 0 ? [{ id: "connecting", parts: [{ text: connectionsTemplate("{count} connecting", { count: connecting }, language), tone: "muted" as const }] }] : []),
     ],
-    hints: detailOpen ? [] : [{ id: "sort", key: "s", label: "ort", onPress: cycleSort }],
-  }), [connecting, cycleSort, detailOpen, issues]);
+    hints: detailOpen ? [] : [{ id: "sort", key: "s", label: connectionsHint("Sort", "ort", language), title: connectionsText("Sort", language), onPress: cycleSort }],
+  }), [connecting, cycleSort, detailOpen, issues, language]);
 
   const renderCell = useCallback((source: ConnectionHealthState, column: ConnectionColumn): DataTableCell => {
     if (column.id === "service") return { text: source.name, color: colors.text };
-    if (column.id === "status") return { text: statusLabel(source.status), color: statusColor(source.status) };
+    if (column.id === "status") return { text: connectionStatusLabel(source.status, language), color: statusColor(source.status) };
     if (column.id === "request") return { text: source.lastOperation ?? MISSING_VALUE, color: colors.textDim };
     if (column.id === "latency") return { text: formatLatency(source.lastLatencyMs), color: source.status === "error" ? colors.negative : colors.textMuted };
     return { text: source.lastRequestAt ? formatRelativeAge(source.lastRequestAt, now) : MISSING_VALUE, color: colors.textMuted };
-  }, [now]);
+  }, [language, now]);
+  const columns = useMemo(() => localizeConnectionColumns(columnsForWidth(width), language), [language, width]);
 
   return (
     <Box flexDirection="column" width={width} height={height} overflow="hidden">
@@ -210,7 +210,7 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
         detailOpen={detailOpen && !!selected}
         onBack={() => setDetailOpen(false)}
         detailTitle={selected?.name}
-        detailContent={selected ? <ConnectionDetail source={selected} width={width} now={now} /> : <Box />}
+        detailContent={selected ? <ConnectionDetail source={selected} width={width} now={now} language={language} /> : <Box />}
         rootWidth={width}
         rootHeight={height}
         selection={{
@@ -223,14 +223,14 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
           setSelectedId(source.id);
           setDetailOpen(true);
         }}
-        columns={columnsForWidth(width)}
+        columns={columns}
         items={sources}
         {...sortProps}
         getItemKey={(source) => source.id}
         renderCell={renderCell}
-        emptyContent={settled ? undefined : <PaneStatusBody loading loadingLabel="Waiting for services to register..." />}
-        emptyStateTitle="No connection activity yet."
-        emptyStateHint="Sources appear when providers and services register."
+        emptyContent={settled ? undefined : <PaneStatusBody loading loadingLabel={connectionsText("Waiting for services to register...", language)} />}
+        emptyStateTitle={connectionsText("No connection activity yet.", language)}
+        emptyStateHint={connectionsText("Sources appear when providers and services register.", language)}
       />
     </Box>
   );

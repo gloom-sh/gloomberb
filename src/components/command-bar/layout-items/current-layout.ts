@@ -12,6 +12,8 @@ import type { ResultItem } from "../list/model";
 import type { CloseAll, LayoutItemsContext } from "./types";
 import { getDesktopWindows, layoutMoveTargets } from "../../../state/desktop-windows";
 import { fireAndForget } from "../../../utils/fire-and-forget";
+import { getLanguage } from "../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 
 /** The desktop app's other windows, and a new one, where the current layout tab can go. */
 function layoutWindowMoves(layoutId: string | undefined, tabCount: number, closeAll: CloseAll): ResultItem[] {
@@ -20,7 +22,7 @@ function layoutWindowMoves(layoutId: string | undefined, tabCount: number, close
   return layoutMoveTargets(windows, tabCount).map((move) => ({
     id: `layout-move-to-window:${move.key}`,
     label: move.label,
-    detail: move.detail ?? "Open a window for the current layout tab",
+    detail: move.detail ?? zhOnlyText("Open a window for the current layout tab"),
     searchText: "screen monitor display",
     category: "Current Layout",
     kind: "action" as const,
@@ -66,12 +68,13 @@ export function buildCurrentLayoutItems({
   const moveLayoutTab = (direction: -1 | 1): ResultItem => {
     const toIndex = tabPosition < 0 ? undefined : tabGroup[tabPosition + direction];
     const side = direction < 0 ? "left" : "right";
+    const sideLabel = getLanguage() === "zh-CN" ? (direction < 0 ? "左" : "右") : side;
     return {
       id: `layout-move-${side}`,
-      label: direction < 0 ? "Move Layout Left" : "Move Layout Right",
+      label: zhOnlyText(direction < 0 ? "Move Layout Left" : "Move Layout Right"),
       detail: toIndex === undefined
-        ? direction < 0 ? "Already the first layout tab" : "Already the last layout tab"
-        : `Trade places with the layout tab to the ${side}`,
+        ? zhOnlyText(direction < 0 ? "Already the first layout tab" : "Already the last layout tab")
+        : zhOnlyTemplate("Trade places with the layout tab to the {side}", { side: sideLabel }),
       category: "Current Layout",
       kind: "action",
       right: tabPosition < 0 ? undefined : `${tabPosition + 1}/${tabGroup.length}`,
@@ -86,8 +89,8 @@ export function buildCurrentLayoutItems({
   return [
     {
       id: "layout-undo",
-      label: "Undo Layout Change",
-      detail: (layoutHistory?.past.length ?? 0) > 0 ? "Restore the previous layout state" : "No previous layout state",
+      label: zhOnlyText("Undo Layout Change"),
+      detail: zhOnlyText((layoutHistory?.past.length ?? 0) > 0 ? "Restore the previous layout state" : "No previous layout state"),
       category: "Current Layout",
       kind: "action",
       disabled: (layoutHistory?.past.length ?? 0) === 0,
@@ -99,8 +102,8 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-redo",
-      label: "Redo Layout Change",
-      detail: (layoutHistory?.future.length ?? 0) > 0 ? "Reapply the next layout state" : "No later layout state",
+      label: zhOnlyText("Redo Layout Change"),
+      detail: zhOnlyText((layoutHistory?.future.length ?? 0) > 0 ? "Reapply the next layout state" : "No later layout state"),
       category: "Current Layout",
       kind: "action",
       disabled: (layoutHistory?.future.length ?? 0) === 0,
@@ -112,18 +115,18 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-reset",
-      label: "Reset Current Layout",
-      detail: "Restore the default two-pane layout",
+      label: zhOnlyText("Reset Current Layout"),
+      detail: zhOnlyText("Restore the default two-pane layout"),
       category: "Current Layout",
       kind: "action",
       action: confirmDangerousActions
         ? () => {
           openInlineConfirm({
             confirmId: "layout-reset",
-            title: "Reset Current Layout",
-            body: ["Reset the current layout to the default two-pane arrangement?"],
-            confirmLabel: "Reset Layout",
-            cancelLabel: "Back",
+            title: zhOnlyText("Reset Current Layout"),
+            body: [zhOnlyText("Reset the current layout to the default two-pane arrangement?")],
+            confirmLabel: zhOnlyText("Reset Layout"),
+            cancelLabel: zhOnlyText("Back"),
             tone: "danger",
             onConfirm: () => {
               persistLayoutChange(cloneLayout(DEFAULT_LAYOUT));
@@ -137,10 +140,10 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-gridlock",
-      label: "Tidy Windows",
+      label: zhOnlyText("Tidy Windows"),
       detail: currentLayout.floating.length > 0
-        ? "Infer a tiled layout from the current window positions"
-        : "Retile all panes from their current arrangement",
+        ? zhOnlyText("Infer a tiled layout from the current window positions")
+        : zhOnlyText("Retile all panes from their current arrangement"),
       category: "Current Layout",
       kind: "action",
       action: () => {
@@ -157,10 +160,10 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-close-all-floating",
-      label: "Close All Floating Panes",
+      label: zhOnlyText("Close All Floating Panes"),
       detail: floatingPaneCount > 0
-        ? `Remove ${floatingPaneCount} ${floatingPaneLabel} from the current layout`
-        : "No floating panes in the current layout",
+        ? zhOnlyTemplate("Remove {count} {panes} from the current layout", { count: floatingPaneCount, panes: zhOnlyText(floatingPaneLabel) })
+        : zhOnlyText("No floating panes in the current layout"),
       category: "Current Layout",
       kind: "action",
       disabled: floatingPaneCount === 0,
@@ -169,10 +172,10 @@ export function buildCurrentLayoutItems({
           if (floatingPaneCount === 0) return;
           openInlineConfirm({
             confirmId: "layout-close-all-floating",
-            title: "Close All Floating Panes",
-            body: [`Close ${floatingPaneCount} ${floatingPaneLabel}?`],
-            confirmLabel: "Close Floating Panes",
-            cancelLabel: "Back",
+            title: zhOnlyText("Close All Floating Panes"),
+            body: [zhOnlyTemplate("Close {count} {panes}?", { count: floatingPaneCount, panes: zhOnlyText(floatingPaneLabel) })],
+            confirmLabel: zhOnlyText("Close Floating Panes"),
+            cancelLabel: zhOnlyText("Back"),
             tone: "danger",
             onConfirm: () => {
               persistLayoutChange(removeFloatingPanes(getState().config.layout));
@@ -187,8 +190,8 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-rename",
-      label: "Rename Layout",
-      detail: "Change the current saved layout name",
+      label: zhOnlyText("Rename Layout"),
+      detail: zhOnlyText("Change the current saved layout name"),
       searchText: "preset",
       category: "Current Layout",
       kind: "action",
@@ -199,8 +202,8 @@ export function buildCurrentLayoutItems({
     ...layoutWindowMoves(state.config.layouts[activeLayoutIndex]?.id, state.config.layouts.length, closeAll),
     {
       id: "layout-duplicate-layout",
-      label: "Duplicate Layout",
-      detail: "Create a copy of the current layout",
+      label: zhOnlyText("Duplicate Layout"),
+      detail: zhOnlyText("Create a copy of the current layout"),
       category: "Current Layout",
       kind: "action",
       action: () => {
@@ -210,8 +213,8 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-new",
-      label: "New Layout",
-      detail: "Create a fresh saved layout",
+      label: zhOnlyText("New Layout"),
+      detail: zhOnlyText("Create a fresh saved layout"),
       searchText: "add workspace",
       commandWords: ["new"],
       category: "Current Layout",
@@ -220,8 +223,8 @@ export function buildCurrentLayoutItems({
     },
     {
       id: "layout-add-desk",
-      label: "Add a Desk",
-      detail: "A ready-made layout for equities, options, futures, rates, FX or trading",
+      label: zhOnlyText("Add a Desk"),
+      detail: zhOnlyText("A ready-made layout for equities, options, futures, rates, FX or trading"),
       searchText: "desk add workspace template starter",
       category: "Current Layout",
       kind: "action",

@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { usePaneMenuItems } from "../../layout/pane/footer/registration";
 import { fitColumnsToWidth, type TableColumnDropOrder } from "../table-layout";
 import type { DataTableColumn, DataTableColumnFit } from "./types";
+import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 
 /**
  * False where a table draws every column whatever its width: a report reads
@@ -60,6 +62,7 @@ export function useDataTableColumnFit<C extends DataTableColumn>(columns: readon
   onViewportWidthChange: (cells: number) => void;
   scrollToColumn: { id: string; version: number } | undefined;
 } {
+  const language = useAppLanguage();
   const enabled = useContext(TableColumnFitContext);
   const [viewportCells, setViewportCells] = useState<number | null>(null);
   const { all, setAll, omitted } = options;
@@ -101,9 +104,15 @@ export function useDataTableColumnFit<C extends DataTableColumn>(columns: readon
   }, [setAll]);
   const fit = useCallback(() => setAll(false), [setAll]);
   usePaneMenuItems(`data-table-fit:${useId()}`, () => !isFitted ? null
-    : [all ? { id: "fit-columns", label: "Fit Columns", onSelect: fit }
-      : { id: "show-all-columns", label: hidden ? `Show All Columns (+${hidden})` : "Full Column Widths", onSelect: showAll }],
-  [all, fit, hidden, isFitted, showAll]);
+    : [all ? { id: "fit-columns", label: zhOnlyText("Fit Columns", language), onSelect: fit }
+      : {
+          id: "show-all-columns",
+          label: hidden
+            ? zhOnlyTemplate("Show All Columns (+{count})", { count: hidden }, language)
+            : zhOnlyText("Full Column Widths", language),
+          onSelect: showAll,
+        }],
+  [all, fit, hidden, isFitted, language, showAll]);
 
   return {
     fitted: all ? null : fitted,

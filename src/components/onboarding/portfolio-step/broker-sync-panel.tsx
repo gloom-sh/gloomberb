@@ -3,6 +3,8 @@ import { colors } from "../../../theme/colors";
 import { t, tf } from "../../../i18n";
 import type { ListViewItem } from "../../ui";
 import { getBrokerLabel } from "./utils";
+import { useAppLanguage } from "../../../i18n/react";
+import { onboardingErrorText } from "../display";
 
 export function BrokerSyncPanel({
   choices,
@@ -15,6 +17,7 @@ export function BrokerSyncPanel({
   brokerSyncing: boolean;
   brokerSyncError: string | null;
 }) {
+  const language = useAppLanguage();
   const brokerLabel = getBrokerLabel(choices, selectedBrokerId);
   const desktop = useUiCapabilities().nativePaneChrome === true;
 
@@ -24,7 +27,7 @@ export function BrokerSyncPanel({
         <Text fg={brokerSyncing ? colors.text : colors.negative} wrapText={!desktop}>
           {brokerSyncing
             ? tf("Connecting to {broker} and importing accounts and positions...", { broker: brokerLabel })
-            : brokerSyncError || tf("Unable to sync {broker}.", { broker: brokerLabel })}
+            : brokerSyncError ? onboardingErrorText(brokerSyncError, language) : tf("Unable to sync {broker}.", { broker: brokerLabel })}
         </Text>
       </Box>
       <Box height={1} />

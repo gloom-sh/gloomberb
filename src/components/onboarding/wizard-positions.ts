@@ -20,7 +20,6 @@ import { resolveTickerSearch, upsertTickerFromSearchResult, type ResolvedTickerS
 import type { Quote } from "../../types/financials";
 import { getActiveQuoteDisplay } from "../../market-data/market/status";
 import type { TickerRecord } from "../../types/ticker";
-import { t } from "../../i18n";
 import { isProviderBusy } from "../../sources/provider-errors";
 import { normalizeHeldCurrencyCode } from "../../utils/currency-units";
 import { debugLog } from "../../utils/debug-log";
@@ -180,7 +179,7 @@ export function useOnboardingPositions({
       return;
     }
     if (!isSymbolQuery(query)) {
-      setPreview({ status: "missing", query, message: t("Use a ticker symbol") });
+      setPreview({ status: "missing", query, message: "Use a ticker symbol" });
       return;
     }
     setPreview({ status: "checking", query });
@@ -188,7 +187,7 @@ export function useOnboardingPositions({
       void resolveSymbol(query).then((result) => {
         if (previewSeqRef.current !== seq) return;
         if (!result) {
-          setPreview({ status: "missing", query, message: t("No exact ticker match") });
+          setPreview({ status: "missing", query, message: "No exact ticker match" });
           return;
         }
         setPreview({
@@ -206,7 +205,7 @@ export function useOnboardingPositions({
         }
       }).catch((error: unknown) => {
         if (previewSeqRef.current === seq) {
-          setPreview({ status: "missing", query, message: isProviderBusy(error) ? t("Search is busy") : t("Ticker lookup failed") });
+          setPreview({ status: "missing", query, message: isProviderBusy(error) ? "Search is busy" : "Ticker lookup failed" });
         }
       });
     }, PREVIEW_DEBOUNCE_MS);
@@ -249,26 +248,26 @@ export function useOnboardingPositions({
     const query = normalizePositionQuery(current.ticker);
     if (!query) {
       setFieldIdx(0);
-      setError(t("Enter a ticker symbol."));
+      setError("Enter a ticker symbol.");
       return false;
     }
     // The wizard only previews symbols. Do not resolve an unverified RMB name as its HKD alias on submit.
     if (isCounterName(query)) {
       setFieldIdx(0);
-      setError(t("Use a ticker symbol"));
+      setError("Use a ticker symbol");
       return false;
     }
     const shares = parseAmount(current.shares);
     const sharesError = shares === null ? null : validatePositionShares(shares, quantityLabel);
     if (sharesError) {
       setFieldIdx(1);
-      setError(ambiguousAmount(current.shares, quantityLabel) ?? t(sharesError));
+      setError(ambiguousAmount(current.shares, quantityLabel) ?? sharesError);
       return false;
     }
     const avgCost = parseAmount(current.avgCost);
     if (avgCost !== null && (Number.isNaN(avgCost) || avgCost < 0)) {
       setFieldIdx(2);
-      setError(ambiguousAmount(current.avgCost, "Average cost") ?? t("Average cost must be a number."));
+      setError(ambiguousAmount(current.avgCost, "Average cost") ?? "Average cost must be a number.");
       return false;
     }
 
@@ -278,7 +277,7 @@ export function useOnboardingPositions({
       const result = await resolveSymbol(query);
       if (!result) {
         setFieldIdx(0);
-        setPreview({ status: "missing", query, message: t("No exact ticker match") });
+        setPreview({ status: "missing", query, message: "No exact ticker match" });
         return false;
       }
       let ticker: TickerRecord;
@@ -315,7 +314,7 @@ export function useOnboardingPositions({
         const costBasis = avgCost ?? getActiveQuoteDisplay(result.quote)?.price ?? result.quote?.price;
         if (costBasis === undefined || costBasis === null || !Number.isFinite(costBasis)) {
           setFieldIdx(2);
-          setError(t("No price yet. Enter the average cost."));
+          setError("No price yet. Enter the average cost.");
           return false;
         }
         // A future is entered in contracts, sized by its terms; a cost typed as corn is quoted counts cents.
@@ -359,8 +358,8 @@ export function useOnboardingPositions({
       resetDraft();
       return true;
     } catch (caught) {
-      const message = isProviderBusy(caught) ? t("Search is busy, try again in a moment.")
-        : caught instanceof Error && caught.message.trim() ? caught.message.trim() : t("Could not add that position.");
+      const message = isProviderBusy(caught) ? "Search is busy, try again in a moment."
+        : caught instanceof Error && caught.message.trim() ? caught.message.trim() : "Could not add that position.";
       onboardingLog.error("Onboarding position failed", { query, error: message });
       setFieldIdx(0);
       setError(message);
@@ -376,7 +375,7 @@ export function useOnboardingPositions({
     const current = draftRef.current;
     if (fieldIdx === 0) {
       if (!normalizePositionQuery(current.ticker)) {
-        setError(t("Enter a ticker symbol."));
+        setError("Enter a ticker symbol.");
         return;
       }
       setError(null);
@@ -387,7 +386,7 @@ export function useOnboardingPositions({
       const shares = parseAmount(current.shares);
       const sharesError = shares === null ? null : validatePositionShares(shares, quantityLabel);
       if (sharesError) {
-        setError(ambiguousAmount(current.shares, quantityLabel) ?? t(sharesError));
+        setError(ambiguousAmount(current.shares, quantityLabel) ?? sharesError);
         return;
       }
       setError(null);
@@ -402,7 +401,7 @@ export function useOnboardingPositions({
     if (fieldIdx === 2) {
       const avgCost = parseAmount(current.avgCost);
       if (avgCost !== null && (Number.isNaN(avgCost) || avgCost < 0)) {
-        setError(ambiguousAmount(current.avgCost, "Average cost") ?? t("Average cost must be a number."));
+        setError(ambiguousAmount(current.avgCost, "Average cost") ?? "Average cost must be a number.");
         return;
       }
       setError(null);

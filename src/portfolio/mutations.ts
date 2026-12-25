@@ -295,7 +295,9 @@ export function clearPortfolioTargetWeights(
 
 export function createManualWatchlist(name: string): Watchlist {
   const id = slugifyName(name, "watchlist");
-  return name === "Watchlist" ? { id, name, nameIsDefault: false } : { id, name };
+  return name === "Watchlist" || name === "Starters"
+    ? { id, name, nameIsDefault: false }
+    : { id, name };
 }
 
 /** A new manual portfolio in `baseCurrency`, or, with `fixedCurrency`, in `currency` for good (Portfolio.fixedCurrency). */
