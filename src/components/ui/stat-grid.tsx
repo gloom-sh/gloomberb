@@ -49,7 +49,7 @@ export interface StatItem {
 export interface StatGridProps {
   items: StatItem[];
   width: number;
-  /** Fixed column count; by default as many as the widest item allows, up to 4, balanced over the rows. */
+  /** Fixed column count; by default as many as fit, up to 4, a figure with a long note taking several (autoLayout). */
   columns?: number;
   /** The most lines the grid takes. */
   maxLines?: number;
@@ -331,6 +331,48 @@ function wrappedRow(row: StatItem[], columns: number, geometry: ReturnType<typeo
   return wrapStatCell(item, width, cellLabelWidth(width, geometry.labels, geometry.widestValue), nativePaneChrome);
 }
 
+/** Cells a figure takes on one line with `detail`, its split bar whole. */
+function lineCells(item: StatItem, labels: number, detail: string): number {
+  return labels + 1 + displayWidth(item.value) + (item.split ? SPLIT_BAR_CELLS + 1 : 0) + (detail ? displayWidth(detail) + 2 : 0);
+}
+
+/**
+ * The grid at `columns`, each figure spanning the fewest that show what it shows at `today` columns:
+ * its label, its value and the same form of its detail. One that needs more keeps the whole row, where it can wrap.
+ */
+function spannedItems(items: StatItem[], width: number, columns: number, today: number): StatItem[] {
+  const before = gridGeometry(items, width, today, false);
+  const after = gridGeometry(items, width, columns, false);
+  return items.map((item) => {
+    if (item.wide) return item;
+    const forms = item.detail ? [item.detail, ...item.detailVariants ?? []] : [""];
+    const shown = forms.find((form) => lineCells(item, before.labels, form) <= before.cellWidth) ?? forms[0]!;
+    const needed = lineCells(item, after.labels, shown);
+    for (let span = 1; span < columns; span++) {
+      const cells = itemWidth({ ...item, span }, columns, after);
+      if (needed <= cells && cellLabelWidth(cells, after.labels, after.widestValue) > after.labels) return span > 1 ? { ...item, span } : item;
+    }
+    return { ...item, wide: true };
+  });
+}
+
+/**
+ * The layout a grid takes when its pane sets no column count. Its columns are sized by the widest figure, so one
+ * long note (`75% of shares sold, 10b5-1`) would leave the short figures alone on their rows: where giving that
+ * figure several columns saves rows, with no figure showing less, it takes them and the others share rows.
+ */
+function autoLayout(items: StatItem[], width: number, maxLines?: number): { items: StatItem[]; columns: number } {
+  const columns = statGridColumns(items, width);
+  let best = { items, columns, lines: planStatGrid(items, width, columns, maxLines).lines };
+  if (items.some((item) => item.span)) return best;
+  for (let count = columns + 1; count <= Math.min(MAX_COLUMNS, items.length); count++) {
+    const packed = spannedItems(items, width, count, columns);
+    const lines = planStatGrid(packed, width, count, maxLines).lines;
+    if (lines < best.lines) best = { items: packed, columns: count, lines };
+  }
+  return best;
+}
+
 /**
  * The grid's rows and which of them wrap: every whole-row cell too narrow for
  * one line, in order, while the grid stays within `maxLines`; past that a cell
@@ -357,7 +399,8 @@ function planStatGrid(items: StatItem[], width: number, columns: number, maxLine
  * the same `maxLines`.
  */
 export function statGridRows(items: StatItem[], width: number, columns?: number, { maxLines }: { maxLines?: number } = {}): number {
-  return planStatGrid(items, width, Math.max(1, columns ?? statGridColumns(items, width)), maxLines).lines;
+  const layout = columns == null ? autoLayout(items, width, maxLines) : { items, columns: Math.max(1, columns) };
+  return planStatGrid(layout.items, width, layout.columns, maxLines).lines;
 }
 
 /**
@@ -367,9 +410,10 @@ export function statGridRows(items: StatItem[], width: number, columns?: number,
  */
 export function statGridWithin(items: StatItem[], width: number, maxLines: number, columns?: number): { items: StatItem[]; lines: number } {
   if (maxLines < 1 || items.length === 0) return { items: [], lines: 0 };
-  const resolved = Math.max(1, columns ?? statGridColumns(items, width));
-  const shown = layoutRows(items, resolved).slice(0, maxLines).flat();
-  return { items: shown, lines: statGridRows(shown, width, resolved, { maxLines }) };
+  const layout = columns == null ? autoLayout(items, width) : { items, columns: Math.max(1, columns) };
+  const count = layoutRows(layout.items, layout.columns).slice(0, maxLines).flat().length;
+  const shown = items.slice(0, count);
+  return { items: shown, lines: statGridRows(shown, width, columns, { maxLines }) };
 }
 
 const WRAPPED_HEAD_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
@@ -510,9 +554,11 @@ function writtenDays(item: StatItem): StatItem {
 export function StatGrid({ items: given, width, columns: columnsProp, maxLines }: StatGridProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
-  const items = given.map(writtenDays);
-  if (items.length === 0) return null;
-  const columns = Math.max(1, columnsProp ?? statGridColumns(items, width));
+  const written = given.map(writtenDays);
+  if (written.length === 0) return null;
+  const { items, columns } = columnsProp == null
+    ? autoLayout(written, width, maxLines)
+    : { items: written, columns: Math.max(1, columnsProp) };
   const { rows, wrapped: wrapping, lines: lineCount } = planStatGrid(items, width, columns, maxLines, !!nativePaneChrome);
   const { labels, innerWidth, cellWidth, widestValue } = gridGeometry(items, width, columns, !!nativePaneChrome);
 
