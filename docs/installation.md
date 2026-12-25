@@ -66,13 +66,15 @@ Open a new terminal afterwards so it finds `gloom`.
 
 ## Bun or npm
 
-With [Bun](https://bun.sh) installed, on any system:
+With [Bun](https://bun.sh) installed, on macOS or Linux:
 
 ```bash
 bun install -g @gloom-sh/terminal
 ```
 
 `npm install -g @gloom-sh/terminal` works too, but the command still runs on Bun, so Bun must be installed.
+
+On Windows, use the [PowerShell script](#windows). The package's command needs `sh` there, which [Git for Windows](https://git-scm.com/download/win) has in `C:\Program Files\Git\bin`: add that folder to your `PATH`.
 
 ## Updates
 
