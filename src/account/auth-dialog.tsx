@@ -33,6 +33,7 @@ function AuthDialog({
   initialMode,
   reason,
   offer,
+  emailOnly,
   confirm,
   resolve,
   dismiss,
@@ -47,6 +48,7 @@ function AuthDialog({
   initialMode: AccountMode;
   reason?: string;
   offer?: PlanPreview;
+  emailOnly?: boolean;
   /** Opens on the confirmation step for this signed-in account, with a fresh link on its way. */
   confirm?: AuthUser;
   /** Opens the sign-in that goes through the browser, where the app has one. */
@@ -125,7 +127,7 @@ function AuthDialog({
       )}
       <AuthForm
         reviewingPlan={plan}
-        header={offersProviderSignIn(plan) ? <ProviderSignIn mode={mode} /> : undefined}
+        header={offersProviderSignIn(plan) && !(emailOnly && mode === "login") ? <ProviderSignIn mode={mode} /> : undefined}
         onBrowserSignIn={onBrowserSignIn && (async () => {
           const user = await onBrowserSignIn();
           if (user) resolve(user);
@@ -154,6 +156,8 @@ export interface AuthDialogRequest {
   offer?: PlanPreview;
   /** Return any follow-up work that should finish before the optional signup question. */
   onSignedIn?: (user: AuthUser) => void | Promise<void>;
+  /** Leaves Google and GitHub out: the account has a password, so they would only refuse again. */
+  emailOnly?: boolean;
   /** Set by `requestEmailConfirmation`: the dialog opens on this account's confirmation step. */
   confirm?: AuthUser;
 }
@@ -229,6 +233,7 @@ export function AuthDialogHost() {
               initialMode={initialMode}
               reason={request.reason}
               offer={request.offer}
+              emailOnly={request.emailOnly}
               confirm={request.confirm}
               // Over the form, as the same request: cancelled, the form is still there.
               onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => promptDeviceSignIn(dialog, countStep)}
@@ -273,7 +278,12 @@ export function AuthDialogHost() {
     };
     authDialogListeners.add(listener);
     // Back from Google or GitHub with nobody signed in: the form the press was made in, on Log in.
-    if (takeLogInDue() && !apiClient.isSignedIn()) listener({ mode: "login", placement: "provider-return" });
+    const due = takeLogInDue();
+    if (due && !apiClient.isSignedIn()) {
+      listener(due === "refused"
+        ? { mode: "login", placement: "provider-refused", reason: t("This email has a password. Log in with it, or reset it below."), emailOnly: true }
+        : { mode: "login", placement: "provider-return" });
+    }
     return () => {
       authDialogListeners.delete(listener);
     };

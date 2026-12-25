@@ -111,9 +111,11 @@ export function rowSummary(form: string, content: string | null | undefined, kno
   const codes = new Set(transactions.map((transaction) => transaction.transactionType));
   const direction = codes.has("P") && !codes.has("S") ? "buy" : codes.has("S") && !codes.has("P") ? "sell" : null;
   if (transactions.length === 1) {
+    // The row writes dollars a share: a price in another currency, or a receipt's beside ordinary shares, is left to the filing.
+    const price = first.priceCurrency === undefined && !first.valueNote ? first.pricePerShare : null;
     const words = form4TradeWords({
       code: first.transactionType, side: first.acquiredDisposed === "D" ? "disposed" : "acquired", shares: first.shares,
-      price: first.pricePerShare, derivative: first.isDerivative, securityTitle: first.securityTitle,
+      price, derivative: first.isDerivative, securityTitle: first.securityTitle,
     });
     return { title: `${formatInsiderName(first.reportedName)}: ${words}`, direction };
   }

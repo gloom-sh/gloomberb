@@ -1,15 +1,48 @@
-#!/usr/bin/env bun
+#!/usr/bin/env sh
+":" /*
+# The package installs this as both `gloom` and `gloomberb`.
+#
+# sh runs the lines down to `exec`, which JavaScript reads as one comment.
+# Bun takes a .env and a bunfig.toml from the folder it starts in before the
+# first line of a script runs, so sh starts it in a system folder, which has
+# neither, and the code below the comment goes back to the caller's folder.
+#
+# Not `env -S` with Bun's own options: busybox has no -S, and /dev/null, the
+# empty bunfig.toml they need, is not a file on Windows.
+case $0 in
+  /*) self=$0 ;;
+  # Windows hands sh a C:\ path, and sh there would turn an argument like /ES into another.
+  # It also sets HOME when there is none (dropHomeSetBySh): MSYS2 and Cygwin to a /home of their own.
+  ?:[\\/]*)
+    self=$0 MSYS2_ARG_CONV_EXCL='*' GLOOMBERB_SH_HOME=1
+    case $HOME in /home/*) GLOOMBERB_SH_HOME=own ;; esac
+    export MSYS2_ARG_CONV_EXCL GLOOMBERB_SH_HOME ;;
+  *) self=$PWD/$0 ;;
+esac
+GLOOMBERB_CALLER_CWD=$PWD
+export GLOOMBERB_CALLER_CWD
+cd /usr/bin 2>/dev/null || cd / || exit 1
+bun=bun
+command -v bun >/dev/null 2>&1 || bun=${BUN_INSTALL:-$HOME/.bun}/bin/bun
+if ! command -v "$bun" >/dev/null 2>&1; then
+  echo 'gloom runs on Bun, which is not installed. Install Bun (curl -fsSL https://bun.sh/install | bash) and run gloom again, or install Gloom with: curl -fsSL https://gloom.sh/install | bash' >&2
+  exit 1
+fi
+exec "$bun" "$self" "$@"
+*/
 
-// The package installs this as both `gloom` and `gloomberb`.
-//
-// npm on a machine without Bun points this file at Node instead
-// (without-bun.cjs, its preinstall): Node hands over to Bun once there is
-// one, or says in one line how to get it.
+// npm on Windows points this file at Node (without-bun.cjs, its preinstall),
+// which starts Bun outside the caller's folder too, or says in one line how to
+// get it.
 if (!process.versions.bun) {
-  const { runWithoutBun } = await import("./without-bun.cjs");
+  const { startBun } = await import("./without-bun.cjs");
   const { fileURLToPath } = await import("node:url");
-  process.exit(await runWithoutBun(fileURLToPath(import.meta.url), process.argv.slice(2)));
+  process.exit(await startBun(fileURLToPath(import.meta.url), process.argv.slice(2)));
 }
+
+const { dropHomeSetBySh, returnToCallerFolder } = await import("../src/cli/caller-folder.ts");
+returnToCallerFolder();
+dropHomeSetBySh();
 
 // Bun applies patchedDependencies only to the root project, so a global
 // `bun install -g` runs react-reconciler without

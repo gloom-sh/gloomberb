@@ -64,9 +64,16 @@ Open a new terminal afterwards so it finds `gloom`.
 - **Charts** draw as text in Windows Terminal, which has no Kitty graphics. The desktop app draws them in full.
 - **Versions:** tested on Windows 11 x64. ARM PCs run the same build through emulation. Windows 10 is untested.
 
+**`error: interpreter executable "sh" not found in %PATH%`** when you run `gloom`, or `'"sh"' is not recognized as an internal or external command`: this is the Bun, npm or pnpm package, which needs `sh`. To fix it:
+
+1. Remove the package with what installed it: `bun remove -g @gloom-sh/terminal`, `npm uninstall -g @gloom-sh/terminal` or `pnpm remove -g @gloom-sh/terminal` (Yarn: `yarn global remove @gloom-sh/terminal`). If you installed it as `gloomberb`, use that name.
+2. Run the PowerShell script above, then open a new terminal.
+
+Your settings and data stay: both installs keep them in `%USERPROFILE%\.gloomberb`, or in `.gloomberb` in your `HOME` if you have set that variable.
+
 ## Bun or npm
 
-With [Bun](https://bun.sh) installed, on any system:
+With [Bun](https://bun.sh) installed, on macOS or Linux:
 
 ```bash
 bun install -g @gloom-sh/terminal
@@ -74,13 +81,15 @@ bun install -g @gloom-sh/terminal
 
 `npm install -g @gloom-sh/terminal` works too, but the command still runs on Bun, so Bun must be installed.
 
+On Windows, use the [PowerShell script](#windows). The package's command needs `sh` there, which [Git for Windows](https://git-scm.com/download/win) has in `C:\Program Files\Git\bin`: add that folder to your `PATH`.
+
 ## Updates
 
 | Installed with | Updates |
 |---|---|
 | Script, installer or disk image | Downloads by itself. The desktop app installs when you press **Restart**, the terminal at its next start. |
 | Homebrew | `brew upgrade --cask gloom` |
-| Bun or npm | Run the install command again |
+| Bun or npm | Run the install command again. On Windows, run the [PowerShell script](#windows), then remove the package |
 
 For early builds, run **Release Channel** in the command bar and pick nightly. They get fixes first and can break.
 

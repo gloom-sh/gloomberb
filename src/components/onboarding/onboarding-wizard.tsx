@@ -55,8 +55,6 @@ import {
   PluginsStep,
   toggleOnboardingPlugin,
 } from "./plugins-step";
-import { TickersStep } from "./tickers-step";
-import { useOnboardingTickers } from "./wizard-tickers";
 import { getOnboardingProgress, isOnboardingWorkspaceBuilt, previousOnboardingStage } from "./wizard-model";
 import {
   useOnboardingKeyboard,
@@ -66,7 +64,6 @@ import {
   BROWSER_SIGN_IN_KEY,
   SKIP_DESKS_KEY,
   SKIP_PLUGINS_KEY,
-  SKIP_TICKERS_KEY,
   SKIP_KEY,
   positionsSkipKey,
   CONTINUE_KEY,
@@ -84,12 +81,12 @@ interface OnboardingWizardProps {
   importBrokerPositions: AppBrokerImportRuntime["importBrokerPositions"];
   onComplete: (config: AppConfig) => void | Promise<void>;
   onCoachRowsChange?: (rows: number) => void;
+  /** Settles once the plugins have registered their panes. */
+  pluginsReady?: Promise<unknown>;
 }
 
 /** The Desks card's terminal width; a narrower window clamps it, and the rows fit what is left. */
 const DESKS_CARD_WIDTH = 68;
-/** "Which tickers do you follow?" is the Desks card with a search field over its list. */
-const TICKERS_CARD_HEIGHT = 20;
 /** The most rows the plan step's terminal card takes; it is drawn shorter when its list leaves rows over. */
 const PLAN_STEP_ROWS = 28;
 /** One funnel milestone per stage the user reaches; the account step reports sign-in itself. */
@@ -130,7 +127,7 @@ function useCoachStepsAside(config: AppConfig, stage: OnboardingStage): boolean 
   return stage === "research" && coachStepsAside(shownWith, config);
 }
 
-export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComplete, onCoachRowsChange }: OnboardingWizardProps) {
+export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPositions, onComplete, onCoachRowsChange }: OnboardingWizardProps) {
   const language = useAppLanguage();
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
@@ -153,7 +150,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   const config = useAppSelector((state) => state.config);
   const progress = getOnboardingProgress(config);
   const stage = progress.stage;
-  // A step that closes takes its field with it ("Which tickers do you follow?" closes from its search).
+  // A step that closes takes its field with it.
   useEffect(() => setTypingInField(false), [stage]);
   const workspaceBuilt = isOnboardingWorkspaceBuilt(progress);
   /** Opened again from Settings: any step can be left, and the first-run funnel is not told. */
@@ -175,7 +172,6 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   /** The added position the keyboard acts on once no field is being typed in. */
   const [positionCursorSymbol, setPositionCursorSymbol] = useState<string | null>(null);
   const inputRef = useRef<InputRenderable>(null);
-  const tickersInputRef = useRef<InputRenderable>(null);
   const {
     portfolioSub, setPortfolioSub, portfolioOptionIdx, setPortfolioOptionIdx, brokerValues, setBrokerValues,
     selectedBrokerId, setSelectedBrokerId, brokerFieldIdx, setBrokerFieldIdx, brokerSelectIdx,
@@ -229,12 +225,11 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   }, [portfolioSub, stage]);
   const {
     chosenDesks, setChosenDesks, deskCursor, setDeskCursor, buildingDesks, continueFromPositions,
-    skipPositions, finishDesks, finishTickers, finishPlugins, handleBrokerSynced,
+    skipPositions, finishDesks, finishPlugins, handleBrokerSynced,
   } = useOnboardingWorkspace({
-    stateRef, pluginRegistry, dispatch, positions, setEditingField, saveProgressInBackground, persistProgress,
+    stateRef, pluginRegistry, pluginsReady, dispatch, positions, setEditingField, saveProgressInBackground,
     setPersistenceError, finishingRef, brokerOptions, selectedBrokerId, setPortfolioSub,
   });
-  const tickers = useOnboardingTickers({ pluginRegistry, desks: stage === "tickers" ? progress.desks : undefined });
   const installedPluginIds = useMemo(
     () => (stage === "plugins" ? getInstalledOnboardingPluginIds(pluginRegistry) : new Set<string>()),
     [pluginRegistry, stage],
@@ -318,13 +313,6 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     const timer = setTimeout(() => inputRef.current?.focus?.(), 10);
     return () => clearTimeout(timer);
   }, [account.accountFieldIdx, account.accountFieldRequest, account.accountSub, brokerFieldIdx, editingField, portfolioSub, positions.fieldIdx]);
-
-  // "Which tickers do you follow?" opens with the cursor in its search.
-  useEffect(() => {
-    if (stage !== "tickers") return;
-    const timer = setTimeout(() => tickersInputRef.current?.focus?.(), 10);
-    return () => clearTimeout(timer);
-  }, [stage]);
 
   useEffect(() => {
     if (stage !== "account") return;
@@ -431,11 +419,10 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   const sectionAvailability: Partial<Record<OnboardingSectionId, boolean>> = {
     portfolio: !isBrokerCommitting && !workspaceBuilt,
-    // The workspace is built when the desks (and the tickers after them) are picked, so those steps come first.
-    cloud: cloudPrompts && !isBrokerCommitting && stage !== "desks" && stage !== "tickers" && stage !== "plugins"
+    // The workspace is built when the desks are picked, so that step comes first.
+    cloud: cloudPrompts && !isBrokerCommitting && stage !== "desks" && stage !== "plugins"
       && (stage === "account" || stage === "upgrade" || stage === "ready" || !!progress.tickerSymbol),
-    // Never from "Which tickers do you follow?": the workspace is built once it closes.
-    pro: onboardingUpgrade && !isBrokerCommitting && stage !== "tickers" && stage !== "plugins" && planAccess.signedIn && (
+    pro: onboardingUpgrade && !isBrokerCommitting && stage !== "plugins" && planAccess.signedIn && (
       stage === "upgrade"
       || stage === "ready"
       || progress.accountStatus === "signed-in"
@@ -456,9 +443,9 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     brokerFieldIdx, setBrokerSelectIdx, brokerChoices, openBrokerGuide, chosenDesks, finishDesks,
     setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
     setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside,
-    inputCaptured, positionsButtons, positionsButton, setPositionsButton, tickers, finishTickers,
+    inputCaptured, positionsButtons, positionsButton, setPositionsButton,
     chosenPlugins, setChosenPlugins, pluginCursor, setPluginCursor, installedPluginIds, finishPlugins,
-    buildingWorkspace: buildingDesks, cloudPrompts,
+    cloudPrompts,
   });
 
   const coachKeysHidden = inputCaptured || typingInField;
@@ -747,28 +734,6 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
         <>
           <OnboardingButton label="Skip" variant="ghost" shortcut={rerun || desktop ? SKIP_DESKS_KEY : SKIP_KEY} disabled={buildingDesks} onPress={() => finishDesks([])} />
           <OnboardingButton label="Continue" variant="primary" shortcut={CONTINUE_KEY} disabled={chosenDesks.length === 0 || buildingDesks} onPress={() => finishDesks(chosenDesks)} />
-        </>
-      ),
-    });
-  }
-
-  if (stage === "tickers") {
-    const tickersColumns = terminalCardSize({ width: viewportWidth, height: viewportHeight }, DESKS_CARD_WIDTH, TICKERS_CARD_HEIGHT).width - TERMINAL_CARD_INSET.columns;
-    const errorRows = persistenceError ? wrapTextLines(persistenceError, Math.max(1, tickersColumns)).length : 0;
-    return renderCard({
-      width: DESKS_CARD_WIDTH,
-      height: TICKERS_CARD_HEIGHT + errorRows,
-      active: "portfolio",
-      dismissDisabled: buildingDesks,
-      showDismiss: rerun,
-      step: t("TICKERS"),
-      title: t("Which tickers do you follow?"),
-      description: t("Pick up to 3 for your watchlist."),
-      children: <TickersStep state={tickers} inputRef={tickersInputRef} width={tickersColumns} />,
-      actions: (
-        <>
-          <OnboardingButton label="Skip" variant="ghost" shortcut={SKIP_TICKERS_KEY} disabled={buildingDesks} onPress={() => finishTickers([], true)} />
-          <OnboardingButton label="Continue" variant="primary" shortcut={CONTINUE_KEY} disabled={tickers.picks.length === 0 || buildingDesks} onPress={() => finishTickers(tickers.picks, false)} />
         </>
       ),
     });
