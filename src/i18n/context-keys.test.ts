@@ -1,3 +1,8 @@
+import { displayBookCell, displayQuoteBookTime } from "../components/price-selector-display";
+import { ticketAge, ticketText, ticketWarnings } from "../plugins/builtin/broker/broker-trading/display";
+import { createTestQuote } from "../test-support/data-provider";
+import { shownPaneSettings } from "../components/pane-settings-dialog/words";
+import { buildQuoteMonitorSettingsDef } from "../plugins/builtin/equities/ticker-detail/settings";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { planFeatureRows } from "../account/upgrade-dialog";
 import { planPitch } from "../account/upgrade-pitch";
@@ -1215,5 +1220,43 @@ test("the Plus offer is translated in every language and its features keep to on
     for (const { value } of [...planFeatureRows("plus"), ...planFeatureRows("pro")]) {
       expect(`${value}: ${displayWidth(value) <= 48}`).toBe(`${value}: true`);
     }
+  }
+});
+
+test("the book uses its own clock and closed-market deviation, while monitor settings keep period ids", () => {
+  const quote = createTestQuote({ price: 100, bid: 95, ask: 101, bidAskTime: undefined, marketState: "CLOSED", dataSource: "live" });
+  const fields = buildQuoteMonitorSettingsDef({}).fields;
+  for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    const zh = language === "zh-CN";
+    expect(displayQuoteBookTime(quote)).toBe(zh ? "时间未知 · 最后报价 · 实时" : "not dated · last quote · real-time");
+    expect(displayQuoteBookTime({ ...quote, bid: 94 })).toContain(zh ? "偏离最新成交价" : "off-market");
+    expect(displayBookCell("◷AH not dated", language)).toBe(zh ? "◷盘后 时间未知" : "◷AH not dated");
+    const [columns] = shownPaneSettings("portfolio-list", [{
+      type: "ordered-multi-select", key: "columnIds", label: "Columns",
+      options: [{ value: "book_time", label: "BOOK UTC" }, { value: "spread_pct", label: "SPR%" }],
+    }]);
+    if (columns?.type !== "ordered-multi-select") throw new Error("Missing column options");
+    expect(columns.options.map(option => option.label)).toEqual(zh ? ["盘口时间", "价差%"] : ["BOOK UTC", "SPR%"]);
+    const period = shownPaneSettings("quote-monitor", fields).find(field => field.key === "chartPeriod");
+    if (period?.type !== "select") throw new Error("Missing chart period");
+    expect(period.options.map(option => option.value)).toEqual(["1D", "1W", "1M", "1Y"]);
+    expect(period.options[2]?.label).toBe(zh ? "1个月" : "1M");
+  }
+});
+
+test("ticket quote warnings combine only host messages, preserving broker text and order", () => {
+  const delayed = "The broker quote is delayed.";
+  const stale = "The broker quote is stale. Prices may have changed.";
+  const combined = "Delayed, stale broker quote. Execution prices may differ.";
+  for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    const zh = language === "zh-CN";
+    expect(["Bid", "Mid", "Ask", "Last"].map(word => ticketText(word))).toEqual(
+      zh ? ["买价", "中间价", "卖价", "最新价"] : ["Bid", "Mid", "Ask", "Last"]);
+    expect(["Age unknown", "45s old", "12m old", "10h 0m old"].map(age => ticketAge(age))).toEqual(
+      zh ? ["时间未知", "45秒前", "12分钟前", "10小时0分钟前"] : ["Age unknown", "45s old", "12m old", "10h 0m old"]);
+    expect(ticketWarnings([delayed, stale])).toEqual([zh ? "券商报价延迟且已过期，成交价可能不同。" : combined]);
+    expect(ticketWarnings(["Settings", delayed], { warnings: ["Settings", delayed] })).toEqual(["Settings", delayed]);
   }
 });

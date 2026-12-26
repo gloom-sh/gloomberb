@@ -48,6 +48,11 @@ const QUOTES: DataTableColumn[] = [
 const QUOTE_DROP_ORDER = [["bidExchange", "askExchange"], ["bidSize", "askSize"]];
 type TapeRow = { id: string; trade?: TapeTrade; quote?: TapeQuote };
 const tapeRowId = (row: TapeRow) => row.id;
+function venueCell(code: string, color: string): DataTableCell {
+  const raw = tapeVenue(code);
+  const label = code.trim().toUpperCase() === "D" ? tapeText(raw) : raw;
+  return { ...displayCell(raw, label), color };
+}
 const rowTime = (row: TapeRow) => (row.trade ?? row.quote)!.timestamp;
 const tapeRowMoment = (row: TapeRow) => tapeMoment(rowTime(row));
 const tapeRowAfter = (row: TapeRow, at: number) => tapeAfterMoment(rowTime(row), at);
@@ -129,8 +134,23 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
   });
   const action = frozen ? "resume" : "pause";
   usePaneFooter("time-sales:actions", () => ({ hints: [{ id: "pause", key: "space", label: scopedHint("tape:", action, action, language), onPress: freeze }] }), [frozen, resource.data, resource.epoch, language]);
-  usePaneNoticeFooter({ registrationId: "time-sales:notices", focused, notices: [...(data?.gaps ?? []), ...(resource.transport ? [resource.transport] : []),
-    ...(pinnedBeforeTape ? [`The pinned moment is before this tape's first ${tab === "quotes" ? "quote" : "print"}, ${tapeStampNewYork(rowTime(rows.at(-1)!))}.`] : [])] });
+  const pinnedStamp = pinnedBeforeTape ? tapeStampNewYork(rowTime(rows.at(-1)!)) : null;
+  const pinnedTemplate = tab === "quotes"
+    ? "The pinned moment is before this tape's first quote, {stamp}."
+    : "The pinned moment is before this tape's first print, {stamp}.";
+  const pinnedNotice = pinnedStamp && pinnedTemplate.replace("{stamp}", pinnedStamp);
+  const displayNotice = useCallback((notice: string) => {
+    if (data?.gaps.includes(notice)) return notice;
+    if (pinnedStamp && notice === pinnedNotice) return tapeTemplate(pinnedTemplate, { stamp: pinnedStamp });
+    if (notice === resource.transport && (notice === "Stream session changed" || notice === "Stream disconnected; observed window may contain gaps")) {
+      return tapeText(notice);
+    }
+    return notice;
+  }, [data?.gaps, pinnedNotice, pinnedStamp, pinnedTemplate, resource.transport]);
+  usePaneNoticeFooter({ registrationId: "time-sales:notices", focused,
+    displayNotice: language === "zh-CN" ? displayNotice : undefined,
+    notices: [...(data?.gaps ?? []), ...(resource.transport ? [resource.transport] : []),
+    ...(pinnedNotice ? [pinnedNotice] : [])] });
   const day = data && lastSessionDay(data);
   const stamp = data && resource.savedAt != null ? tapeStampNewYork(data.asOf, language === "zh-CN" ? language : "en") : null;
   usePaneStatusFooter({ registrationId: "time-sales:status", loading: resource.loading, error: resource.error,
@@ -154,19 +174,23 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
       // Price by tick, as on a tape; a block print lights the rest of its row.
       const color = column.id === "price" ? tick === "up" ? colors.positive : tick === "down" ? colors.negative : colors.text
         : trade.size >= 10_000 ? colors.textBright : colors.textMuted;
+      if (column.id === "venue") return venueCell(trade.exchange, color);
       if (column.id === "conditions") {
         const raw = tapeConditionWords(trade.conditions);
         return { ...displayCell(raw, language === "zh-CN" ? shownTapeConditions(trade.conditions) : raw), color };
       }
       return { text: column.id === "time" ? tapeClockNewYork(trade.timestamp) : column.id === "price" ? tapePrice(trade.price, tradeDigits)
-        : column.id === "size" ? tapeQuantity(trade.size) : column.id === "venue" ? tapeVenue(trade.exchange)
+        : column.id === "size" ? tapeQuantity(trade.size)
         : trade.tape, color };
     }
     const quote = row.quote!, spread = quoteSpread(quote);
+    const color = spread.state === "normal" ? colors.text : colors.warning;
+    if (column.id === "bidExchange") return venueCell(quote.bidExchange, color);
+    if (column.id === "askExchange") return venueCell(quote.askExchange, color);
     return { text: column.id === "time" ? tapeClockNewYork(quote.timestamp) : column.id === "bid" ? tapePrice(quote.bid, quoteDigits) : column.id === "ask" ? tapePrice(quote.ask, quoteDigits)
       : column.id === "bidSize" ? tapeQuantity(quote.bidSize) : column.id === "askSize" ? tapeQuantity(quote.askSize)
-      : column.id === "bidExchange" ? tapeVenue(quote.bidExchange) : column.id === "askExchange" ? tapeVenue(quote.askExchange)
-      : spread.bps == null ? MISSING_VALUE : spread.bps.toFixed(2), color: spread.state === "normal" ? colors.text : colors.warning };
+
+      : spread.bps == null ? MISSING_VALUE : spread.bps.toFixed(2), color };
   };
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="time-sales-signin" action="view time and sales" needsVerification={session.needsVerification} />;
   return <Box width={width} height={height} flexDirection="column">
@@ -178,6 +202,7 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
         onActivate={(row) => { setPaused({ data, epoch: resource.epoch }); setDetail({ row, epoch: resource.epoch }); }} getItemKey={(row) => row.id}
         sortColumnId={null} sortDirection="desc" freezeFirstColumn
         detailOpen={!!detail && !!resource.data} onBack={() => setDetail(null)} detailTitle={detail?.trade ? `Trade ${detail.trade.id}` : "Quote"}
+        displayDetailTitle={language === "zh-CN" && detail ? detail.trade ? tapeTemplate("Trade {id}", { id: detail.trade.id }) : tapeText("Quote") : undefined}
         detailContent={detail && resource.data ? <TapeDetail row={detail} data={data} width={width} /> : null}
         rootBefore={<StatGrid width={width} items={[
           ...(tab === "quotes" ? [
@@ -200,19 +225,19 @@ function TapeDetail({ row, data, width }: { row: TapeRow; data: TapeSnapshot; wi
   useReaderClockZone();
   const trade = row.trade, quote = row.quote;
   return <Box width={width} flexDirection="column" paddingX={1}>
-    <KeyValueRow label="As of" value={readerTapeStamp((trade ?? quote)!.timestamp)} />
+    <KeyValueRow label={tapeText("As of")} value={readerTapeStamp((trade ?? quote)!.timestamp)} />
     {trade ? <>
-      <KeyValueRow label="Price" value={tapePrice(trade.price)} />
-      <KeyValueRow label="Shares" value={tapeQuantity(trade.size)} detail={trade.size >= 10_000 ? "large print" : undefined} />
-      <KeyValueRow label="Venue" value={trade.exchange} detail={`Tape ${trade.tape}`} />
+      <KeyValueRow label={tapeText("Price")} value={tapePrice(trade.price)} />
+      <KeyValueRow label={tapeText("Shares")} value={tapeQuantity(trade.size)} detail={trade.size >= 10_000 ? tapeText("large print") : undefined} />
+      <KeyValueRow label={tapeText("Venue")} value={trade.exchange} detail={tapeTemplate("Tape {code}", { code: trade.tape })} />
     </> : quote ? <>
       <KeyValueRow label="Bid" value={tapePrice(quote.bid)} detail={tapeLots(quote.bidSize, quote.bidExchange)} />
       <KeyValueRow label="Ask" value={tapePrice(quote.ask)} detail={tapeLots(quote.askSize, quote.askExchange)} />
       <KeyValueRow label={language === "zh-CN" ? tapeText("Bid-ask spread") : "Spread"} value={tapePrice(quoteSpread(quote).spread)} detail={tapeText(quoteSpread(quote).state)} />
     </> : null}
-    <KeyValueRow label="Conditions" value={trade
+    <KeyValueRow label={language === "zh-CN" && !trade ? tapeText("Quote conditions") : tapeText("Conditions")} value={trade
       ? `${shownTapeConditions(trade.conditions) || tapeText("regular sale")}${trade.conditions.length ? ` (${trade.conditions.join(" ")})` : ""}`
       : quote!.conditions.join(" ") || MISSING_VALUE} />
-    <KeyValueRow label="Window" value={readerTapeStamp(data.observedFrom)} detail={`${data.corrections} corrections · ${data.cancels} cancels`} />
+    <KeyValueRow label={tapeText("Window")} value={readerTapeStamp(data.observedFrom)} detail={tapeTemplate("{n} corrections · {m} cancels", { n: data.corrections, m: data.cancels })} />
   </Box>;
 }

@@ -40,6 +40,7 @@ import { formulaKeyOfRow, formulaRowOf } from "../../portfolio/formula-rows/row"
 import { usePaneFooter } from "../layout/pane/footer";
 
 export interface TickerTableCell {
+  reportText?: string;
   text: string;
   /** Muted context after `text`, shown whole only when both fit on one line. */
   note?: string;
@@ -438,10 +439,11 @@ export function TickerListTableView({
       };
     }
 
-    const { text, note, color, onPress, value, valueUnit, backgroundColor } = resolveCellRef.current.resolve(column, ticker, financials);
+    const { text, reportText, note, color, onPress, value, valueUnit, backgroundColor } = resolveCellRef.current.resolve(column, ticker, financials);
     const tick = flashesOnQuoteTick(column.id, financials?.quote) ? flashSymbolsRef.current.get(ticker.metadata.ticker) : undefined;
     return {
       text,
+      ...(reportText !== undefined ? { reportText } : {}),
       ...(note ? { note } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(valueUnit ? { valueUnit } : {}),

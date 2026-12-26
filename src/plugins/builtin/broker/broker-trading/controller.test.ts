@@ -960,3 +960,15 @@ describe("brackets, OCO pairs and trailing stops", () => {
     }
   });
 });
+
+test("a broker message identical to local quote validation keeps its origin", async () => {
+  const f = setup();
+  const message = "The broker returned no usable quote for this instrument.";
+  f.demo.adapter.getQuote = async () => f.demo.quote("MSFT");
+  await expect(f.controller.loadQuote()).rejects.toThrow(message);
+  expect(f.controller.getSnapshot()).toMatchObject({ error: message, clientError: true });
+  f.demo.adapter.getQuote = async () => { throw new Error(message); };
+  await expect(f.controller.loadQuote()).rejects.toThrow(message);
+  expect(f.controller.getSnapshot()).toMatchObject({ error: message, clientError: false });
+  expect(f.count("placeOrder")).toBe(0);
+});

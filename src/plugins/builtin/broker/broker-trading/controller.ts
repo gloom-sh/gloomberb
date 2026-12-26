@@ -68,6 +68,7 @@ export interface BrokerTradingSnapshot {
   resultQuantities?: "confirmed" | "unconfirmed" | "last-known";
   cancelOrder?: BrokerOrder;
   error?: string;
+  clientError?: boolean;
   loadingQuote?: boolean;
   modifying?: boolean;
   /** Opt-in is ephemeral and scoped to the current SIM profile/account. */
@@ -93,6 +94,13 @@ const orderReadFailed = "Order status could not be read. Showing the last known 
 /** The broker's own words come first: they say more than "outcome unknown". */
 const uncertainAfter = (error: unknown) => error instanceof Error && error.message && !error.message.includes(uncertainPlacement) ? `${error.message.trim().replace(/\.?$/, ".")} ${uncertainPlacement}` : uncertainPlacement;
 /** The broker answered no, or nothing was sent (see BrokerAdapter.placeOrder): its one-line reason, else undefined. */
+/** Keep client validation distinct from a broker returning the same words. */
+export class TicketValidationError extends Error {}
+
+function isTicketValidation(error: unknown): boolean {
+  return error instanceof TicketValidationError || !(error instanceof Error && error.message);
+}
+
 function refusal(error: unknown): string | undefined {
   if (!(error instanceof Error) || (error as { refused?: unknown }).refused !== true) return undefined;
   return error.message.trim().replace(/\.$/, "") || "The broker refused this action";
@@ -170,6 +178,7 @@ export class BrokerTradingController {
 
   private publish(update: Partial<BrokerTradingSnapshot>): void {
     if (this.disposed) return;
+    if ("error" in update && !update.clientError && this.snapshot.clientError) update.clientError = false;
     this.snapshot = freeze({ ...this.snapshot, ...update });
     this.listeners.notify();
   }
@@ -335,11 +344,11 @@ export class BrokerTradingController {
   private ticketQuote(context: BrokerTradingContext, draft: BrokerOrderRequest, quote: Quote | null, legQuotes?: Quote[]): BrokerTicketQuote {
     const compact = (symbol: string) => symbol.replace(/\s+/g, "").toUpperCase();
     if (legQuotes) {
-      if (legQuotes.some((legQuote, index) => compact(legQuote.symbol) !== compact(draft.legs![index]!.contract.localSymbol ?? draft.legs![index]!.contract.symbol))) throw new Error("The broker returned a quote for another contract than a leg.");
-      if (!quote) throw new Error("The broker has no bid and ask for every leg of this spread.");
+      if (legQuotes.some((legQuote, index) => compact(legQuote.symbol) !== compact(draft.legs![index]!.contract.localSymbol ?? draft.legs![index]!.contract.symbol))) throw new TicketValidationError("The broker returned a quote for another contract than a leg.");
+      if (!quote) throw new TicketValidationError("The broker has no bid and ask for every leg of this spread.");
     } else {
       const allowedSymbols = [draft.contract.symbol, draft.contract.localSymbol].filter(Boolean).map((symbol) => compact(symbol!));
-      if (!quote || !allowedSymbols.includes(compact(quote.symbol)) || !positive(quote.price)) throw new Error("The broker returned no usable quote for this instrument.");
+      if (!quote || !allowedSymbols.includes(compact(quote.symbol)) || !positive(quote.price)) throw new TicketValidationError("The broker returned no usable quote for this instrument.");
     }
     const delayed = quote.dataSource !== "live" || context.connection.quoteData !== "realtime";
     return { quote: copy(quote), brokerId: context.adapter.id, brokerInstanceId: context.instance.id,
@@ -393,7 +402,7 @@ export class BrokerTradingController {
   async loadQuote(): Promise<BrokerTicketQuote> {
     const { context } = this.context(false);
     const draft = this.snapshot.draft;
-    if (!draft || !context.adapter.getQuote) throw new Error("This broker cannot provide a quote for the ticket.");
+    if (!draft || !context.adapter.getQuote) throw new TicketValidationError("This broker cannot provide a quote for the ticket.");
     // A new quote answers only the last quote's failure; why a review ended, say, stays in view.
     const quoteErrorCleared = this.snapshot.error !== undefined && this.snapshot.error === this.quoteError ? { error: undefined } : {};
     const streamed = this.currentStreamQuote(draft);
@@ -410,7 +419,7 @@ export class BrokerTradingController {
       // A spread is priced from its legs' quotes at the same broker; it has no quote of its own.
       const legQuotes = strategy ? await Promise.all(draft.legs!.map((leg) => context.adapter.getQuote!(leg.contract.localSymbol ?? leg.contract.symbol, context.instance, leg.contract.exchange, copy(leg.contract)))) : undefined;
       const quote = legQuotes ? strategyQuote(draft, legQuotes) : await context.adapter.getQuote(draft.contract.symbol, context.instance, draft.contract.exchange, copy(draft.contract));
-      if (this.disposed || version !== this.quoteVersion || fingerprint !== this.key() || contractKey !== instrumentKey(this.snapshot.draft)) throw new Error("The quote belongs to an earlier ticket selection. Refresh it.");
+      if (this.disposed || version !== this.quoteVersion || fingerprint !== this.key() || contractKey !== instrumentKey(this.snapshot.draft)) throw new TicketValidationError("The quote belongs to an earlier ticket selection. Refresh it.");
       // The stream answered while this request ran: its quote is the newer one.
       const pushed = this.currentStreamQuote(draft);
       const result = pushed ? { ...copy(pushed), stale: this.quoteIsStale(pushed.quote) } : this.ticketQuote(context, draft, quote, legQuotes);
@@ -419,7 +428,7 @@ export class BrokerTradingController {
     } catch (error) {
       if (version === this.quoteVersion) {
         this.quoteError = errorMessage(error, "The broker quote is unavailable.");
-        this.publish({ loadingQuote: false, error: this.quoteError });
+        this.publish({ loadingQuote: false, error: this.quoteError, clientError: isTicketValidation(error) });
       }
       throw error;
     }
@@ -429,11 +438,11 @@ export class BrokerTradingController {
     this.editable();
     this.syncContext();
     const draft = this.snapshot.draft, value = this.snapshot.quote;
-    if (!draft || !value) throw new Error("Load this broker's quote before choosing a price.");
+    if (!draft || !value) throw new TicketValidationError("Load this broker's quote before choosing a price.");
     const quote = value.quote;
     // A spread's last is its mid: legs do not trade together.
     const price = source === "mid" || (source === "last" && draft.legs?.length) ? positive(quote.bid) && positive(quote.ask) ? (quote.bid + quote.ask) / 2 : undefined : source === "last" ? quote.price : quote[source];
-    if (!positive(price)) throw new Error("That broker quote price is unavailable.");
+    if (!positive(price)) throw new TicketValidationError("That broker quote price is unavailable.");
     // To the tick: a sub-penny print is no limit for a stock above a dollar.
     const capabilities = tradingCapabilities(this.options.getContext(draft), draft);
     const step = capabilities.priceStep ?? ticketEditingPriceStep(price, capabilities.priceDecimals);
@@ -474,16 +483,16 @@ export class BrokerTradingController {
     this.editable();
     const request = this.request();
     const { context, account, capabilities } = this.context();
-    if (!context.adapter.previewOrder || !context.adapter.placeOrder) throw new Error("This broker does not support order preview and submission.");
+    if (!context.adapter.previewOrder || !context.adapter.placeOrder) throw new TicketValidationError("This broker does not support order preview and submission.");
     if (this.modifyOrder && (!context.adapter.modifyOrder || !capabilities.modify)) throw new Error("This broker does not support modifying this order.");
     const fingerprint = this.key(), version = ++this.version;
     this.gate = undefined;
     this.publish({ phase: "previewing", review: undefined, error: undefined });
     try {
       const quote = await this.loadQuote();
-      if (version !== this.version || fingerprint !== this.key()) throw new Error("The order changed. Review it again.");
+      if (version !== this.version || fingerprint !== this.key()) throw new TicketValidationError("The order changed. Review it again.");
       const preview = await context.adapter.previewOrder(context.instance, copy(request));
-      if (this.disposed || version !== this.version || fingerprint !== this.key() || canonical(request) !== canonical(this.snapshot.draft)) throw new Error("The order changed. Review it again.");
+      if (this.disposed || version !== this.version || fingerprint !== this.key() || canonical(request) !== canonical(this.snapshot.draft)) throw new TicketValidationError("The order changed. Review it again.");
       quote.stale = this.quoteIsStale(quote.quote);
       const warnings = [...(preview.warnings ?? (preview.warningText ? [preview.warningText] : []))];
       if (quote.delayed) warnings.push("The broker quote is delayed.");
@@ -517,9 +526,9 @@ export class BrokerTradingController {
       const result: BrokerOrderReview = { request, preview: copy(preview), warnings: [...new Set(warnings)], account: copy(account), brokerName: context.adapter.name,
         createdAt: this.now(), mode: this.modifyOrder ? "modify" : "place", requiresTypedConfirmation: account.tradingMode !== "simulation", confirmationText: request.contract.symbol.toUpperCase() };
       this.gate = { context: fingerprint, request: canonical(request), version, quoteRisk: this.quoteRisk(quote), order: this.modifyOrder ? copy(this.modifyOrder) : undefined };
-      this.publish({ phase: skipConfirmation && !result.warnings.length && !preview.errors?.length && !asksForConsent(preview) ? "previewing" : "review", review: result, quote, error: preview.errors?.length ? "The broker preview has blocking errors." : undefined });
+      this.publish({ phase: skipConfirmation && !result.warnings.length && !preview.errors?.length && !asksForConsent(preview) ? "previewing" : "review", review: result, quote, clientError: !!preview.errors?.length, error: preview.errors?.length ? "The broker preview has blocking errors." : undefined });
     } catch (error) {
-      if (!this.disposed && version === this.version) this.publish({ phase: "editing", review: undefined, error: errorMessage(error, "The broker could not preview this order.") });
+      if (!this.disposed && version === this.version) this.publish({ phase: "editing", review: undefined, clientError: isTicketValidation(error), error: errorMessage(error, "The broker could not preview this order.") });
       throw error;
     }
   }
@@ -534,13 +543,13 @@ export class BrokerTradingController {
     const { context } = this.context();
     if (this.snapshot.phase !== (fromEntry ? "previewing" : "review") || fromEntry && (this.snapshot.confirmOrders || review?.requiresTypedConfirmation)
       || !review || !gate || gate.version !== this.version || gate.context !== this.key() || gate.request !== canonical(request)) {
-      throw new Error("Review the current order before submitting.");
+      throw new TicketValidationError("Review the current order before submitting.");
     }
-    if (review.preview.errors?.length) throw new Error("Resolve the broker preview errors before submitting.");
+    if (review.preview.errors?.length) throw new TicketValidationError("Resolve the broker preview errors before submitting.");
     if (this.now() - review.createdAt > this.reviewTtlMs || !this.snapshot.quote || gate.quoteRisk !== this.quoteRisk(this.snapshot.quote)) {
       this.gate = undefined;
-      this.publish({ phase: "editing", review: undefined, error: "The review expired or the quote became stale. Review again." });
-      throw new Error("The review expired or the quote became stale. Review again.");
+      this.publish({ phase: "editing", review: undefined, clientError: true, error: "The review expired or the quote became stale. Review again." });
+      throw new TicketValidationError("The review expired or the quote became stale. Review again.");
     }
     if (review.requiresTypedConfirmation && typedConfirmation?.trim().toUpperCase() !== review.confirmationText) throw new Error(`Type ${review.confirmationText} to confirm this LIVE order.`);
     this.gate = undefined;

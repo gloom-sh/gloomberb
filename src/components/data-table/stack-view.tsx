@@ -25,6 +25,8 @@ export interface DataTableStackViewProps<
   onBack: () => void;
   detailContent: ReactNode;
   detailTitle?: string;
+  /** Localized heading. Shared links retain detailTitle. */
+  displayDetailTitle?: string;
   onDetailKeyDown?: (event: DataTableKeyEvent) => boolean | void;
   /**
    * The open detail's scroll body, usually a `DetailScrollBody`. j/k and the up/down arrows step it one
@@ -66,6 +68,7 @@ export function DataTableStackView<
   onBack,
   detailContent,
   detailTitle,
+  displayDetailTitle,
   keyboardNavigation = true,
   onDetailKeyDown,
   detailScrollRef,
@@ -117,6 +120,7 @@ export function DataTableStackView<
       rootContent={rootContent}
       detailContent={detailContent}
       detailTitle={detailTitle}
+      displayDetailTitle={displayDetailTitle}
     />
   );
 }

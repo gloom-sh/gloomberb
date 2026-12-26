@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { ticketText } from "./display";
 import { logFailure } from "../../../../utils/log-failure";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -19,7 +21,7 @@ import { Box, useUiCapabilities } from "../../../../ui";
 import { brokerRateLimitBackoffMs, isBrokerRateLimitedError } from "../../../../brokers/rate-limit";
 import { accountsShownFor } from "../../../../brokers/broker-portfolio-sync";
 import { usePluginAppActions, usePluginBrokerActions } from "../../../runtime";
-import { BrokerTradingController, type BrokerOrderOutcome } from "./controller";
+import { BrokerTradingController, TicketValidationError, type BrokerOrderOutcome } from "./controller";
 import { takeTradeIntent } from "./command";
 import { BrokerAccountPicker } from "./account-picker";
 import { BrokerOrdersView } from "./orders";
@@ -62,7 +64,8 @@ function ProfileTicket({ broker, instance, contract, width, height, focused, ord
   const [positions, setPositions] = useState<TicketPositionSnapshot>();
   const [accountId, setAccountId] = useState<string | undefined>(selectedAccountId);
   const [page, setPage] = useState<"ticket" | "enable" | "orders">(ordersFirst ? "orders" : "ticket");
-  const [error, setError] = useState<string>();
+  const language = useAppLanguage();
+  const [error, setError] = useState<string | TicketValidationError>();
   const [typed, setTyped] = useState("");
   const [statusVersion, setStatusVersion] = useState(0);
   const [defaultPriceLabel, setDefaultPriceLabel] = useState<string>();
@@ -107,7 +110,10 @@ function ProfileTicket({ broker, instance, contract, width, height, focused, ord
   const [ordersBusy, setOrdersBusy] = useState(false);
   const ticketBusy = state.phase === "previewing" || state.phase === "submitting" || state.phase === "cancelling";
   const busy = ticketBusy || ordersBusy;
-  const reportError = (failure: unknown) => setError(failure instanceof Error ? failure.message : "This broker action could not be completed.");
+  const reportError = (failure: unknown) => {
+    if (failure instanceof TicketValidationError) setError(failure);
+    else setError(failure instanceof Error ? failure.message : "This broker action could not be completed.");
+  };
   useEffect(() => () => controller.dispose(), [controller]);
   useEffect(() => {
     controller.setDraft(newTicketDraft(broker, instance, contract, current.current.accountId));
@@ -528,7 +534,11 @@ function ProfileTicket({ broker, instance, contract, width, height, focused, ord
     accountType: accounts.find((account) => account.accountId === accountId)?.accountType,
     quote: state.quote?.quote, quoteStale: state.quote?.stale, legQuotes: state.quote?.legs, quoteData: connection?.quoteData,
     phase: page === "enable" ? "enable" : state.phase, draft: receipt?.request ?? draft, preview: state.review?.preview ?? receipt?.preview, warnings: state.review?.warnings ?? [], result: state.result, resultQuantities: state.resultQuantities,
-    error: connection?.state === "error" && connection.message ? connection.message : error ?? state.error ?? (orderFeed.failed ? "Order status could not be read. Showing the last known orders." : undefined), reconnecting,
+    error: connection?.state === "error" && connection.message ? connection.message
+      : (error instanceof TicketValidationError ? ticketText(error.message, language) : error)
+        ?? (state.clientError && state.error ? ticketText(state.error, language) : state.error)
+        ?? (orderFeed.failed ? "Order status could not be read. Showing the last known orders." : undefined),
+    reconnecting,
     position: position?.quantity, avgCost: position?.avgCost, positionPnl: position?.pnl, tradingEnabled: caps?.enabled === true,
     typedConfirmation: typed, connected, capabilities: caps, modifying: state.modifying, original: state.modifying ? controller.modifyingOrder() : undefined, defaultPriceLabel, confirmOrders: state.confirmOrders,
     initialFocus: focusReview ? "review" : state.modifying ? draft?.orderType === "STP" ? "stopPrice" : draft?.orderType === "TRAIL" ? "trailing" : "limitPrice" : focusRevision ? "review" : undefined,
