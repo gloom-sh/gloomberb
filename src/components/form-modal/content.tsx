@@ -604,7 +604,7 @@ export function FormModalContent({
     );
   }
 
-  const visibleFields = getVisibleWorkflowFields(shown.fields, route.values);
+  const visibleFields = getVisibleWorkflowFields(route.fields, route.values);
   const inputsFocusable = !route.pending && isTopmost;
   const fieldRows = visibleFields.map((field, index) => {
     const active = !onSubmitStop && field.id === route.activeFieldId;
@@ -612,6 +612,7 @@ export function FormModalContent({
       <FormFieldRow
         key={field.id}
         field={field}
+        shown={displayFormField(route, field)}
         value={route.values[field.id]}
         active={active}
         inputFocused={active && inputsFocusable}

@@ -23,7 +23,10 @@ import { SelectField, type SelectFieldHandle } from "../ui/select-field";
 import { fieldText, FORM_TEXTAREA_ROWS } from "./model";
 
 export interface FormFieldRowProps {
+  /** As the form defines it: what remote control reads, in every language. */
   field: CommandBarWorkflowField;
+  /** The same field in the reader's language, as the row draws it. */
+  shown: CommandBarWorkflowField;
   value: CommandBarFieldValue | undefined;
   active: boolean;
   /** Whether the field's input holds the keyboard: active, not pending, no dialog above. */
@@ -139,6 +142,7 @@ function FormTextarea({
 
 export function FormFieldRow({
   field,
+  shown,
   value,
   active,
   inputFocused,
@@ -157,7 +161,7 @@ export function FormFieldRow({
   remote,
 }: FormFieldRowProps) {
   const colors = useThemeColors();
-  const { label, description, placeholder } = field;
+  const { label, description, placeholder } = shown;
   const usesDropdown = desktop && field.type === "select";
   const opensPicker = !usesDropdown && (field.type === "select" || field.type === "multi-select" || field.type === "ordered-multi-select");
   // The terminal draws inputs on the panel colour so they read as fields on the dialog's background.
@@ -228,7 +232,7 @@ export function FormFieldRow({
         return (
           <FormTextarea
             key={textareaRevision}
-            field={field}
+            field={shown}
             value={coerceFieldString(value)}
             focused={inputFocused}
             desktop={desktop}
@@ -258,7 +262,7 @@ export function FormFieldRow({
             <SelectField
               disabled={pending}
               value={coerceFieldString(value)}
-              options={field.options}
+              options={"options" in shown ? shown.options : field.options}
               width="100%"
               restoreFocus={false}
               selectRef={onSelectRef}
@@ -285,7 +289,7 @@ export function FormFieldRow({
         }}
         {...(desktop ? { style: { ...fieldFrameStyle(active), padding: "0 var(--gloom-space-sm)" } } : {})}
       >
-        <Text fg={active ? colors.text : colors.textDim}>{summarizeWorkflowFieldValue(field, value, fieldText)}</Text>
+        <Text fg={active ? colors.text : colors.textDim}>{summarizeWorkflowFieldValue(shown, value, fieldText)}</Text>
       </Box>
     );
   })();
