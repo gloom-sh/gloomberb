@@ -12,9 +12,10 @@ import {
 } from "../../ui/toast";
 import { WebButton } from "./desktop/controls";
 import { WebIconButton } from "./desktop/icons";
+import { toastActionLabel } from "../../i18n/toast-display";
 
 function ToastViewport({ store }: { store: ToastStore }) {
-  useAppLanguage();
+  const language = useAppLanguage();
   const toasts = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   useToastsShown(toasts);
   const { dismiss } = store;
@@ -52,7 +53,7 @@ function ToastViewport({ store }: { store: ToastStore }) {
             <div className="gloom-toast-controls">
               {action && (
                 <WebButton
-                  label={action.label}
+                  label={toastActionLabel(action.label, language)}
                   shortcut={toast.id === newestActionId && actionShortcut ? actionShortcut : undefined}
                   onPress={activate}
                   stopPropagation
@@ -60,7 +61,7 @@ function ToastViewport({ store }: { store: ToastStore }) {
               )}
               {secondaryAction && (
                 <WebButton
-                  label={secondaryAction.label}
+                  label={toastActionLabel(secondaryAction.label, language)}
                   variant="ghost"
                   stopPropagation
                   onPress={() => {

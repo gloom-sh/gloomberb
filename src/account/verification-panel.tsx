@@ -6,9 +6,24 @@ import { useDialogKeyboard } from "../ui/dialog";
 import { colors } from "../theme/colors";
 import { isPlainKey } from "../utils/keyboard";
 import { accountFailureText } from "./failure-text";
+import { t } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 
 const RESEND_COOLDOWN_MS = 60_000;
 const SENT = "Confirmation link sent. Check your inbox and spam folder.";
+const CHECKING = "Check your inbox and spam folder. This page continues automatically.";
+type VerificationStatus =
+  | { kind: "sent" }
+  | { kind: "checking" }
+  | { kind: "interrupted" }
+  | { kind: "error"; error: unknown };
+
+function verificationStatusText(status: VerificationStatus): string {
+  if (status.kind === "sent") return t(SENT);
+  if (status.kind === "checking") return t(CHECKING);
+  if (status.kind === "interrupted") return t("Connection interrupted. Check again when you're online.");
+  return accountFailureText(status.error, t("Couldn't send email. Try again."));
+}
 /** When this app last sent the link, so reopening the panel inside the cooldown sends no second one. */
 let lastSentAt = 0;
 
@@ -27,9 +42,10 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
   /** Opened by a press that asks for the link again: send it once, unless one just went out. */
   sendOnOpen?: boolean;
 }) {
-  const [status, setStatus] = useState(() => cooldownLeft() > 0 && sendOnOpen
-    ? SENT
-    : "Check your inbox and spam folder. This page continues automatically.");
+  useAppLanguage();
+  const [status, setStatus] = useState<VerificationStatus>(() => (
+    cooldownLeft() > 0 && sendOnOpen ? { kind: "sent" } : { kind: "checking" }
+  ));
   const [sending, setSending] = useState(false);
   const [cooldown, setCooldown] = useState(() => cooldownLeft() > 0);
   const completed = useRef(false);
@@ -42,7 +58,7 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
         completed.current = true;
         callback.current(user);
       }
-    } catch { setStatus("Connection interrupted. Check again when you're online."); }
+    } catch { setStatus({ kind: "interrupted" }); }
   }, [accountId]);
   useEffect(() => {
     void check();
@@ -59,8 +75,8 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
     setSending(true);
     void apiClient.sendVerification().then(() => {
       lastSentAt = Date.now();
-      setCooldown(true); setStatus(SENT);
-    }).catch((error) => setStatus(accountFailureText(error, "Couldn't send email. Try again.")))
+      setCooldown(true); setStatus({ kind: "sent" });
+    }).catch((error) => setStatus({ kind: "error", error }))
       .finally(() => setSending(false));
   }, [accountId, cooldown, sending]);
   const sentOnOpen = useRef(false);
@@ -78,7 +94,7 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
     event.preventDefault(); event.stopPropagation();
   }, { scope: "cloud-email-verification" });
   return <Box flexDirection="column" gap={1}>
-    <Text fg={colors.textDim} wrapText>{status}</Text>
+    <Text fg={colors.textDim} wrapText>{verificationStatusText(status)}</Text>
     <Box flexDirection="row" gap={1}>
       <Button label="I've confirmed" variant="primary" shortcut="Enter" onPress={() => { void check(); }} />
       <Button label={cooldown ? "Email sent" : "Resend email"} shortcut="r" disabled={sending || cooldown} onPress={resend} />

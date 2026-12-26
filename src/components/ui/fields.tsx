@@ -9,6 +9,8 @@ import { truncateWithEllipsis } from "../../utils/text-wrap";
 import { Button } from "./button";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { stepNumber } from "./number-step";
+import { useAppLanguage } from "../../i18n/react";
+import { scopedText, zhOnlyTemplate } from "../../i18n/scoped-display";
 
 export interface FieldLabelProps {
   label: string;
@@ -369,6 +371,7 @@ export function NumberField({
   max,
   ...props
 }: NumberFieldProps) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const well = props.variant === "well";
@@ -417,7 +420,7 @@ export function NumberField({
     }}
   />;
   if (!stepping) return field;
-  const name = props.accessibleLabel ?? props.label ?? "value";
+  const name = scopedText("field:", props.accessibleLabel ?? props.label ?? "value", language);
   return <Box flexDirection="column" width={props.width}>
     {props.label ? <FieldLabel label={props.label} active={props.active} /> : null}
     <Box flexDirection="row" alignItems="center" gap={1} backgroundColor={well ? colors.panel : undefined}
@@ -429,8 +432,8 @@ export function NumberField({
       advance(event.scroll?.direction === "up" ? 1 : -1);
     }}>
       {field}
-      <Button label={`Decrease ${name}`} displayLabel="-" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(-1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(-1); }} />
-      <Button label={`Increase ${name}`} displayLabel="+" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(1); }} />
+      <Button label={zhOnlyTemplate("Decrease {label}", { label: name }, language)} displayLabel="-" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(-1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(-1); }} />
+      <Button label={zhOnlyTemplate("Increase {label}", { label: name }, language)} displayLabel="+" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(1); }} />
     </Box>
   </Box>;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { t, tf } from "../../../i18n";
+import { alertsText, displayFxRateBasis } from "../../../plugins/builtin/app/alerts/words";
 import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
 import { extendedSessionLineLabel, getCompletedRegularSessionDisplay, getLatestPrintDisplay, quoteHeadlineTime, type SessionPriceDisplay } from "../../../market-data/market/status";
 import type { ListingDeps } from "../../../tickers/listing-venues";
@@ -61,8 +62,8 @@ function formatAlertWorkflowCurrentPrice(print: SessionPriceDisplay, quote: Quot
   const session = regularClosed ? undefined : print.session;
   const stamp = regularClosed ? quoteHeadlineTime(quote) : quote.lastUpdated;
   const time = Number.isFinite(stamp) && stamp > 0
-    ? formatReaderMoment(stamp) : "time unavailable";
-  return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? "(closed)" : "",
+    ? formatReaderMoment(stamp) : alertsText("time unavailable");
+  return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? alertsText("(closed)") : "",
     `· ${time}`].filter(Boolean).join(" ");
 }
 
@@ -93,8 +94,8 @@ function formatAlertWorkflowQuote(quote: Quote): string {
   const exchange = quote.fullExchangeName || quote.exchangeName || quote.listingExchangeName || "";
   const name = quote.name || quote.symbol;
   const fxControl = fxSymbolSpotRate(quote.symbol, quote.listingExchangeName || quote.exchangeName);
-  const rateBasis = fxControl ? `${fxControl.kind[0]!.toUpperCase()}${fxControl.kind.slice(1)} rate` : "";
-  const source = quote.dataSource === "delayed" ? "delayed" : quote.dataSource || "";
+  const rateBasis = fxControl ? displayFxRateBasis(fxControl) : "";
+  const source = alertsText(quote.dataSource || "");
   return [quote.symbol, name, exchange, rateBasis, source].filter(Boolean).join("  ");
 }
 
@@ -131,7 +132,7 @@ function updateAlertWorkflowFieldDescriptions(
     const own = descriptions[field.id];
     const description = field.id === "price" && priceNote ? [own, priceNote].filter(Boolean).join("\n") : own;
     const currency = quote && (isPenceQuotedLine(quote) ? "GBp" : quote.currency);
-    const label = field.id === "price" ? `${t("Target Price")}${quote && currency ? ` (${currency}${isSharePriceQuote(quote) ? "/share" : ""})` : ""}` : field.label;
+    const label = field.id === "price" ? `${t("Target Price")}${quote && currency ? ` (${currency}${isSharePriceQuote(quote) ? alertsText("/share") : ""})` : ""}` : field.label;
     return field.description === description && field.label === label ? field : { ...field, description, label };
   });
 }

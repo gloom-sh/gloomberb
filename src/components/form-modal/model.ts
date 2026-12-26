@@ -11,8 +11,12 @@ import type {
 import type { ReactNode } from "react";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { positionQuantityLabel } from "../../portfolio/mutations";
-import { t } from "../../i18n";
+import { t, tc } from "../../i18n";
+import { translatedUiError } from "../../utils/ui-error-text";
 import type { DialogKeyHint } from "../ui/frame";
+
+/** A field's label, option or placeholder. A short one (Up, above, any, Release) is looked up as a form's first: a plain entry reaches every pane. */
+export const fieldText = (text: string): string => tc("form:", text);
 
 /** A form in the modal: the command bar's workflow route, owned by the modal now. */
 export type FormRoute = CommandBarWorkflowRoute;
@@ -131,7 +135,7 @@ export function formBodyRows(route: FormRoute, width: number): number {
     const description = getWorkflowFieldDescription(field);
     rows += 1
       + (field.type === "textarea" ? FORM_TEXTAREA_ROWS : 1)
-      + (description ? wrappedRows(t(description), width) : 0)
+      + (description ? wrappedRows(translatedUiError(description), width) : 0)
       + (index === visible.length - 1 ? 0 : 1);
   });
   return rows;

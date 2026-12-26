@@ -12,6 +12,7 @@ import type { ResultItem } from "../list/model";
 import type { CloseAll, LayoutItemsContext } from "./types";
 import { getDesktopWindows, layoutMoveTargets } from "../../../state/desktop-windows";
 import { fireAndForget } from "../../../utils/fire-and-forget";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 
 /** The desktop app's other windows, and a new one, where the current layout tab can go. */
 function layoutWindowMoves(layoutId: string | undefined, tabCount: number, closeAll: CloseAll): ResultItem[] {
@@ -170,7 +171,7 @@ export function buildCurrentLayoutItems({
           openInlineConfirm({
             confirmId: "layout-close-all-floating",
             title: "Close All Floating Panes",
-            body: [`Close ${floatingPaneCount} ${floatingPaneLabel}?`],
+            body: [zhOnlyTemplate(floatingPaneCount === 1 ? "Close {count} floating pane?" : "Close {count} floating panes?", { count: floatingPaneCount })],
             confirmLabel: "Close Floating Panes",
             cancelLabel: "Back",
             tone: "danger",

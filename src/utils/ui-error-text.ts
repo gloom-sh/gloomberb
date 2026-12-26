@@ -1,4 +1,4 @@
-import { getLanguage, t, tf } from "../i18n";
+import { formatTemplate, getLanguage, t, tcInLanguage, type AppLanguage } from "../i18n";
 import { sentenceReader } from "../i18n/sentences";
 
 const NEWS_SOURCE_FAILURE = /(\d+) of (\d+) news sources unavailable\./g;
@@ -54,27 +54,131 @@ const readChartError = sentenceReader([
 ]);
 
 /**
+ * What the alert and command bar forms answer. The CLI prints the same sentences, so they are written in English and
+ * read back here; `rest` and `error` are sentences of their own, `event` and `kind` words.
+ */
+const readFormError = sentenceReader([
+  'A move is a percent from the previous close, above 0 and up to 100, not "{text}": {example}.',
+  'An ATM IV level is in %, not vol points ("{text}").',
+  'A risk reversal is in vol points, not % ("{text}").',
+  "Name the benchmark of an RRG alert after it: {example}.",
+  "An RRG alert compares {symbol} with another listing: {example}.",
+  "A ratio alert takes above, below or crosses and a ratio: {example}.",
+  "A ratio alert divides one listing by another: {example}.",
+  "A ratio alert takes a positive ratio: {example}.",
+  "{symbol} is quoted in {quote}, not {typed}. Set the target in {quote}. {rest}",
+  "{symbol} is quoted in {quote}, not {typed}. Set the target in {quote}.",
+  "About {price} ({rate}).",
+  "Cannot verify the {currency} target: the quote currency for {symbol} is unavailable.",
+  "{symbol} trades in its own currency; pence (p) only apply to London prices.",
+  "{symbol} trades in {currency}; pence (p) only apply to London prices.",
+  "{symbol} is quoted in pounds (GBP), not pence: type {pounds} for {pence}p.",
+  "A target of {target} is more than 10 times {symbol}'s last price of {price}. {rest}",
+  "A target of {target} is under 1/10 of {symbol}'s last price of {price}. {rest}",
+  'The quote for "{symbol}" is stale.',
+  'No quote found for "{symbol}".',
+  "No current price for {symbol}",
+  'Alert price must be a number, got "{text}"; type 81000 or 81k.',
+  "Waiting for the {date} daily close of {symbol}.",
+  "Waiting for the {date} daily close.",
+  "Waiting for the {date} weekly close of {symbol}.",
+  "Waiting for the {date} weekly close.",
+  "Daily history is missing {date} for {symbol}.",
+  "Daily history is missing {date}.",
+  "No session before {date}.",
+  "No session in the week ending {date}.",
+  "Need {count} contiguous weekly closes.",
+  "Completed daily history for {symbol} is required.",
+  "Need {count} completed daily bars; only {available} available.",
+  "Unexpected daily bar on {date}.",
+  "Earnings alerts follow US listings, such as CRWV or AAPL:NASDAQ. {listing} is not one.",
+  "The economic calendar could not be loaded ({error}), so no alert was added.",
+  "Earnings dates for {symbol} could not be loaded ({error}), so no alert was added. Check the symbol, or try again later.",
+  "The next {event} date could not be loaded ({error}), so no alert was added.",
+  "The economic calendar lists no upcoming {event}, so no alert was added.",
+  "No upcoming earnings date is known for {symbol}, so no alert was added.",
+  "No upcoming {event} date is known, so no alert was added.",
+  "Option chains cannot be read here to find {contract}.",
+  "Not a benchmark listing: {listing}.",
+  "Compare {symbol} with another listing.",
+  "{listing} cannot be a benchmark: relative strength alerts compare two US listings.",
+  "A move is its own alert: {command}.",
+  "A price level is its own alert: {command}.",
+  "Relative strength alerts compare two US listings; {symbol} has no published US listing calendar here.",
+  "Not a live contract: {contract} expired on {date}. Its underlying's live expiries: {command}.",
+  "Use a valid OCC contract, such as {example}.",
+  "Option quotes for {symbol} did not arrive within {seconds} s",
+  "OTC FX implied volatility is not served for {symbol}. {rest}",
+  "OTC FX implied volatility is not served for {symbol}.",
+  "Futures options implied volatility is not served for {symbol}. {rest}",
+  "Futures options implied volatility is not served for {symbol}.",
+  "{rest} Inspect with gloom fn OVDV {fund} or gloom options {fund}.",
+  "{fund} is a listed fund; its options do not measure IV on {symbol}.",
+  "Saved {kind} alerts could not be read: {error}",
+  "Saved {kind} alerts contain an unreadable entry. Original data has been kept.",
+  "Could not install {name}: {error}",
+  "{name} installed but did not load: {error}",
+  'Unknown broker "{id}".',
+  'Watchlist "{name}" already exists.',
+  'Unknown pane template "{templateId}".',
+  'Unknown pane "{paneId}".',
+  "Can't create {name} right now.",
+  'No ticker match found for "{query}". {rest}',
+  'No ticker match found for "{query}".',
+  "{symbol} trades in whole shares",
+  "{symbol} trades in whole contracts",
+  "{currency} has {digits} decimals",
+]);
+
+/** `ambiguousNumberMessage`, after the field's name on a form: "Shares 1.250 could be 1250 (thousands) or …". */
+const AMBIGUOUS_NUMBER = /^(?:(?<label>.+?):? )?(?<typed>\S+) could be (?<thousands>\S+) \(thousands\) or (?<decimal>\S+) \((?<mark>decimal comma|decimal point)\)(?:, and (?<because>.+))?; type (?<thousandsAs>\S+) or (?<decimalAs>\S+?)(?<period>\.)?$/;
+
+/**
  * Labels a known UI failure for Simplified Chinese. Raw provider messages and
  * every other language stay exactly as the caller supplied them.
  */
 export function localizedUiError(text: string): string {
-  if (!text || getLanguage() !== "zh-CN") return text;
-  const chartError = readChartError(text);
-  if (chartError) {
-    const { rest } = chartError.params;
-    return tf(chartError.template, { ...chartError.params, ...(rest ? { rest: localizedUiError(rest) } : {}) });
+  return localizedUiErrorInLanguage(text, getLanguage());
+}
+
+/** Explicit-language form for pure display helpers and candidate probes. */
+export function localizedUiErrorInLanguage(text: string, language: AppLanguage): string {
+  if (!text || language !== "zh-CN") return text;
+  const lookup = (value: string) => tcInLanguage(language, "", value);
+  const fill = (template: string, params: Record<string, string | number>) => formatTemplate(lookup(template), params);
+  const amount = AMBIGUOUS_NUMBER.exec(text)?.groups;
+  if (amount) {
+    const { label, because, period, ...values } = amount;
+    const reason = because && readFormError(because);
+    return [
+      label ? `${tcInLanguage(language, "form:", label)} ` : "",
+      fill(`{typed} could be {thousands} (thousands) or {decimal} (${amount.mark})`, values),
+      reason ? fill(`, and ${reason.template}`, reason.params) : because ? `, ${because}` : "",
+      fill(`; type {thousandsAs} or {decimalAs}${period ?? ""}`, values),
+    ].join("");
+  }
+  const sentence = readChartError(text) ?? readFormError(text);
+  if (sentence) {
+    const { rest, error, event, kind } = sentence.params;
+    return fill(sentence.template, {
+      ...sentence.params,
+      ...(rest ? { rest: localizedUiErrorInLanguage(rest, language) } : {}),
+      ...(error ? { error: localizedUiErrorInLanguage(error, language) } : {}),
+      ...(event ? { event: lookup(event) } : {}),
+      ...(kind ? { kind: tcInLanguage(language, "saved-alerts:", kind) } : {}),
+    });
   }
   let next = text
     .replace(NEWS_SOURCE_FAILURE, (_match, failed: string, total: string) =>
-      tf("{failed} of {total} news sources unavailable.", { failed: Number(failed), total: Number(total) }))
+      fill("{failed} of {total} news sources unavailable.", { failed: Number(failed), total: Number(total) }))
     .replace(RSS_FEED_FAILURE, (_match, failed: string, total: string) =>
-      tf("{failed} of {total} RSS feeds unavailable.", { failed: Number(failed), total: Number(total) }))
+      fill("{failed} of {total} RSS feeds unavailable.", { failed: Number(failed), total: Number(total) }))
     .replace(COMPARE_TICKERS, (_match, max: string) =>
-      tf("You can compare up to {max} tickers.", { max: Number(max) }))
+      fill("You can compare up to {max} tickers.", { max: Number(max) }))
     .replace(PANE_TICKERS, (_match, maximum: string) =>
-      tf("This pane accepts up to {maximum} tickers.", { maximum: Number(maximum) }));
-  for (const sentence of KNOWN_ERROR_SENTENCES) next = next.split(sentence).join(t(sentence));
-  return t(next);
+      fill("This pane accepts up to {maximum} tickers.", { maximum: Number(maximum) }));
+  for (const sentence of KNOWN_ERROR_SENTENCES) next = next.split(sentence).join(lookup(sentence));
+  return lookup(next);
 }
 
 /**

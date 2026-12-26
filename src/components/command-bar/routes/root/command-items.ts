@@ -7,7 +7,8 @@ import { canRestartToApply, type UpdateProgress } from "../../../../updater";
 import { NIGHTLY_CHANNEL_SUMMARY, resolveUpdateChannel } from "../../../../updater/channel";
 import { updateFailureReason } from "../../../../updater/failure";
 import { packageSwitchSteps } from "../../../../updater/package-switch";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf, type AppLanguage } from "../../../../i18n";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
@@ -103,18 +104,18 @@ export function createRootCommandItemBuilder({
   /** How a package install on Windows gets the update there is. */
   const switchSteps = state.updateAvailable && !state.updateProgress ? packageSwitchSteps(state.updateAvailable) : null;
 
-  function smartLabel(command: Command): string {
+  function smartLabel(command: Command, language: AppLanguage = getLanguage()): string {
     switch (command.id) {
       case "add-watchlist":
-        return activeTickerSymbol ? `Add ${activeTickerSymbol} to Watchlist` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Watchlist", { symbol: activeTickerSymbol }, language) : command.label;
       case "remove-watchlist":
-        return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Watchlist` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Watchlist", { symbol: activeTickerSymbol }, language) : command.label;
       case "add-portfolio":
-        return activeTickerSymbol ? `Add ${activeTickerSymbol} to Portfolio` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: activeTickerSymbol }, language) : command.label;
       case "remove-portfolio":
-        return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Portfolio` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Portfolio", { symbol: activeTickerSymbol }, language) : command.label;
       case "set-portfolio-position":
-        return activeTickerSymbol ? `Set Position for ${activeTickerSymbol}` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Set Position for {symbol}", { symbol: activeTickerSymbol }, language) : command.label;
       case "open-in-desktop-app":
         return tf("Open {symbol} in Desktop App", { symbol: handoff()?.ticker ?? "" });
       // The row only shows its label, so a downloaded update is announced there,
@@ -284,7 +285,9 @@ export function createRootCommandItemBuilder({
     if (!shouldShow(command)) return null;
     const label = smartLabel(command);
     const translated = t(label);
-    const keywords = [smartSearchText(command), ...command.keywords ?? []].filter(Boolean).join(" ");
+    // A row drawn in Chinese is found by its English words too.
+    const english = smartLabel(command, "en");
+    const keywords = [english === label ? "" : english, smartSearchText(command), ...command.keywords ?? []].filter(Boolean).join(" ");
     return {
       id: command.id,
       label,

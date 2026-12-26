@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { DataTableCell, DataTableColumn, StatItem } from "../../../../components";
-import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
+import { getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell, scopedHint, scopedTemplate, scopedText } from "../../../../i18n/scoped-display";
 import { sentenceReader } from "../../../../i18n/sentences";
 
 /**
@@ -11,7 +12,7 @@ import { sentenceReader } from "../../../../i18n/sentences";
  * control in Chinese, as it does every button whose label the kit translates.
  */
 export function fixedIncomeText(text: string, language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? tcInLanguage(language, "fixed-income:", text) : text;
+  return scopedText("fixed-income:", text, language);
 }
 
 export function fixedIncomeTemplate(
@@ -19,7 +20,7 @@ export function fixedIncomeTemplate(
   params: Record<string, string | number>,
   language: AppLanguage = getLanguage(),
 ): string {
-  return formatTemplate(fixedIncomeText(template, language), params);
+  return scopedTemplate("fixed-income:", template, params, language);
 }
 
 /** Sentences the models write for reports too, with what they name in place; `rest`, `label` and `error` are read on their own. */
@@ -93,7 +94,7 @@ export function localizeFixedIncomeColumns<C extends DataTableColumn>(
 
 /** A word in a table cell: the CSV and the pane's report keep the English one. */
 export function fixedIncomeCell(text: string, shown = fixedIncomeText(text)): DataTableCell {
-  return shown === text ? { text } : { text: shown, value: text, reportText: text };
+  return displayCell(text, shown);
 }
 
 /** A query bar draws its options as they are given. */
@@ -106,8 +107,7 @@ export function useFixedIncomeOptions<T extends { label: string }>(options: read
 
 /** A footer key: `[f]ilter`, and `[f] 筛选` in Chinese. */
 export function fixedIncomeHint(action: string, englishSuffix: string): string {
-  const text = fixedIncomeText(action);
-  return text === action ? englishSuffix : ` ${text}`;
+  return scopedHint("fixed-income:", action, englishSuffix);
 }
 
 /** `89 pctl 1Y`, as utils/format's formatPercentileRank writes it, with whatever follows it on the line. */

@@ -1,5 +1,6 @@
 import type { Dispatch } from "react";
-import { t, tf } from "../../../i18n";
+import { tc, tf } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import type { AppAction } from "../../../state/app/context";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type {
@@ -44,7 +45,7 @@ export function validateRequiredWorkflowFields(options: {
     const empty = field.type === "multi-select" || field.type === "ordered-multi-select"
       ? coerceFieldValues(value).length === 0
       : !options.getFieldStringValue(field, value).trim();
-    if (empty) return { fieldId: field.id, message: tf("{label} is required.", { label: t(field.label) }) };
+    if (empty) return { fieldId: field.id, message: tf("{label} is required.", { label: tc("form:", field.label) }) };
   }
   return null;
 }
@@ -133,7 +134,7 @@ export async function submitCommandBarWorkflow(options: {
           const name = coerceFieldString(route.values.name).trim();
           if (!name) throw new Error("Layout name is required.");
           dispatch({ type: "NEW_LAYOUT", name });
-          notify(`Created layout "${name}".`, { type: "success" });
+          notify(zhOnlyTemplate('Created layout "{name}".', { name }), { type: "success" });
           break;
         }
         case "rename-layout": {
@@ -143,7 +144,7 @@ export async function submitCommandBarWorkflow(options: {
           const layoutIndex = route.payloadMeta?.layoutIndex;
           if (name === route.payloadMeta?.layoutName) break;
           dispatch({ type: "RENAME_LAYOUT", index: typeof layoutIndex === "number" ? layoutIndex : activeLayoutIndex, name });
-          notify(`Renamed layout to "${name}".`, { type: "success" });
+          notify(zhOnlyTemplate('Renamed layout to "{name}".', { name }), { type: "success" });
           break;
         }
         case "new-portfolio": {

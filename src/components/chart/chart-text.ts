@@ -1,4 +1,5 @@
-import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../i18n";
+import { getLanguage, type AppLanguage } from "../../i18n";
+import { scopedHint, scopedTemplate, scopedText } from "../../i18n/scoped-display";
 
 /**
  * What a chart, its tools and its dialogs draw, in Simplified Chinese; every other language keeps the English
@@ -7,7 +8,7 @@ import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../
  * control (a drawing tool, Auto Scale, New Panel) in Chinese, as it does every button whose label the kit translates.
  */
 export function chartText(text: string, language: AppLanguage = getLanguage()): string {
-  return language === "zh-CN" ? tcInLanguage(language, "chart:", text) : text;
+  return scopedText("chart:", text, language);
 }
 
 export function chartTemplate(
@@ -15,11 +16,10 @@ export function chartTemplate(
   params: Record<string, string | number>,
   language: AppLanguage = getLanguage(),
 ): string {
-  return formatTemplate(chartText(template, language), params);
+  return scopedTemplate("chart:", template, params, language);
 }
 
 /** A footer key: `[s]eries`, and `[s] 序列` in Chinese. */
 export function chartHint(action: string, englishSuffix = action): string {
-  const text = chartText(action);
-  return text === action ? englishSuffix : ` ${text}`;
+  return scopedHint("chart:", action, englishSuffix);
 }

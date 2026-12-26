@@ -1,4 +1,5 @@
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
 import type { AppState } from "../../../../state/app/context";
 import type {
   CommandDef,
@@ -116,7 +117,7 @@ function tickerCodeItem(
   if (!TICKER_SHAPED_CODE.test(code) || !availableCommands.some((command) => command.id === "security-description")) return null;
   return {
     id: `ticker-code:${code}`,
-    label: `${code} as a ticker`,
+    label: zhOnlyTemplate("{code} as a ticker", { code }),
     detail: "Open security details after resolving a ticker",
     category: "Search",
     kind: "command",
@@ -379,8 +380,9 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         const chart = rootShortcutIntent.prefix === "GP";
         item.lookup = chart ? "chart" : "function";
         if (!comparison) item.prefetchInstrument = lookupInstrument(symbol);
-        item.label = comparison ? `Compare ${symbol.split(",").map(companyLabel).join(" and ")}`
-          : chart ? `Chart ${companyLabel(symbol)}` : `${item.label} for ${companyLabel(symbol)}`;
+        item.label = comparison ? zhOnlyTemplate("Compare {symbols}", { symbols: symbol.split(",").map(companyLabel).join(getLanguage() === "zh-CN" ? "、" : " and ") })
+          : chart ? zhOnlyTemplate("Chart {symbol}", { symbol: companyLabel(symbol) })
+          : zhOnlyTemplate("{label} for {symbol}", { label: zhOnlyText(item.label), symbol: companyLabel(symbol) });
       }
       if (!comparison && availableCommands.some((command) => command.id === "security-description")) {
         templateItems.push(overviewResult(symbol, runSecurityDescriptionShortcut));

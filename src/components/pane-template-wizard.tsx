@@ -5,6 +5,7 @@ import type { WizardStep } from "../types/plugin";
 import { colors } from "../theme/colors";
 import { DialogFrame, TextField } from "./ui";
 import { t, tf } from "../i18n";
+import { zhOnlyText } from "../i18n/scoped-display";
 
 export function PaneTemplateInputStep({
   resolve,
@@ -25,8 +26,8 @@ export function PaneTemplateInputStep({
       footer={step.defaultValue
         ? tf("Press Enter to use {value}", { value: step.defaultValue })
         : step.required === false
-          ? "Enter to keep the default"
-          : "Enter to continue"}
+          ? zhOnlyText("Enter to keep the default")
+          : zhOnlyText("Enter to continue")}
       desktopFooter={{
         keys: [{
           key: "Enter",

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useAppLanguage } from "../../../../i18n/react";
 import { Button } from "../../../../components";
 import { useAppSelector } from "../../../../state/app/context";
 import { openPluginCommandForm, pluginCommandAvailable } from "../../../../ui/context-menu";
@@ -7,6 +8,7 @@ import { ALERT_STARTER_COMMANDS, alertStarters, type AlertStarterKind } from "./
 
 /** Beside an empty list's Add button, a few of the user's own names, each opening its form filled in with that listing. */
 export function AlertStarterButtons({ kind }: { kind: AlertStarterKind }) {
+  const language = useAppLanguage();
   const tickers = useAppSelector((state) => state.tickers);
   const portfolios = useAppSelector((state) => state.config.portfolios);
   const watchlists = useAppSelector((state) => state.config.watchlists);
@@ -17,7 +19,8 @@ export function AlertStarterButtons({ kind }: { kind: AlertStarterKind }) {
     const registry = getSharedRegistry();
     if (!setupDone || !registry || !pluginCommandAvailable(registry, commandId, disabledPlugins)) return [];
     return alertStarters(kind, { portfolios, watchlists }, tickers.values());
-  }, [commandId, disabledPlugins, kind, portfolios, setupDone, tickers, watchlists]);
+    // The labels are written in the app's language, which can change while the list is open.
+  }, [commandId, disabledPlugins, kind, language, portfolios, setupDone, tickers, watchlists]);
   return (
     <>
       {starters.map((starter) => (

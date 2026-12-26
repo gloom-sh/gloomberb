@@ -6,12 +6,14 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { looksDestructiveCommand } from "../../helpers";
 import type { ResultItem } from "../../list/model";
 import {
+  commandWords,
   buildPluginCommandItem,
   buildPluginCommandResultItem,
   getAvailablePluginCommandsForState,
   runPluginCommandDirect as runPluginCommandDirectAction,
 } from "./items";
 import type { FormModalRequest } from "../../../form-modal";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 
 interface UseCommandBarPluginCommandActionsOptions {
   env: CommandBarEnvironment;
@@ -49,7 +51,7 @@ export function useCommandBarPluginCommandActions({
     }
     return {
       title: command.label,
-      body: [command.description || `Run ${command.label.toLowerCase()}?`],
+      body: [command.description || zhOnlyTemplate("Run {command}?", { command: commandWords(command.label) })],
       confirmLabel: command.label,
       cancelLabel: "Back",
       tone: "danger" as const,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps, type RefObject } from
 import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } from "../../../ui";
 import { useThemeColors } from "../../../theme/theme-context";
 import { shownPriceColor } from "../../../theme/colors";
-import { t, tf } from "../../../i18n";
+import { getLanguage, t, tf } from "../../../i18n";
 import { formatMarketCostWithCurrency, formatMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
 import { heldCurrencyUnit } from "../../../utils/currency-units";
 import { EXTENDED_SESSION_MARKS, getLatestPrintDisplay, getRegularSessionDisplay } from "../../../market-data/market/status";
@@ -17,6 +17,12 @@ import { remoteStringValue } from "../../../remote/semantic-helpers";
 import { logFailure } from "../../../utils/log-failure";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { ONBOARDING_DESKTOP } from "../onboarding-frame";
+import { useAppLanguage } from "../../../i18n/react";
+import {
+  onboardingErrorText,
+  onboardingTemplate,
+  onboardingText,
+} from "../display";
 import {
   POSITION_FIELDS,
   type OnboardingPositionRow,
@@ -55,16 +61,17 @@ function fieldPlaceholder(field: PositionFieldId, state: OnboardingPositionsStat
 
 /** Company name and last price for the symbol being typed, or why it will not resolve. */
 function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "preview" | "error"> & { width?: number }) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   // Signed out or free, the price is the delayed one, and says so: setup covers the status bar's note.
   const delay = useFreeQuoteDelay(preview.status === "ready" ? preview.quote : null);
-  if (error) return <Text fg={colors.negative} wrapText>{error}</Text>;
+  if (error) return <Text fg={colors.negative} wrapText>{onboardingErrorText(error, language)}</Text>;
   if (preview.status === "idle") return null;
   if (preview.status === "checking") {
     return <Text fg={colors.textDim}>{tf("{query} checking...", { query: preview.query })}</Text>;
   }
-  if (preview.status === "missing") return <Text fg={colors.textMuted}>{preview.message}</Text>;
+  if (preview.status === "missing") return <Text fg={colors.textMuted}>{onboardingErrorText(preview.message, language)}</Text>;
   // The regular session's last and move, as `ticker` headlines them: after the close, that close.
   const headline = getRegularSessionDisplay(preview.quote);
   const price = headline?.price;
@@ -99,15 +106,20 @@ function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "
         {priceText && delay != null ? <Box flexShrink={0} paddingLeft={1}><DelayedMark minutes={delay} /></Box> : null}
         {duplicateText ? <Box flexShrink={0}><Text fg={colors.textMuted}>{duplicateText}</Text></Box> : null}
       </Box>
-      {price != null ? <Text fg={colors.textDim} wrapText>{previewTime(preview)}</Text> : null}
+      {price != null ? <Text fg={colors.textDim} wrapText>{previewTime(preview, language)}</Text> : null}
     </Box>
   );
 }
 
-function previewTime(preview: OnboardingPositionsState["preview"]): string {
+function previewTime(
+  preview: OnboardingPositionsState["preview"],
+  language: ReturnType<typeof useAppLanguage> = getLanguage(),
+): string {
   if (preview.status !== "ready") return "";
   const time = regularSessionValuationTime(preview.quote);
-  return time ? `As of ${formatReaderTime(time)}` : "Price time unavailable";
+  return time
+    ? onboardingTemplate("As of {time}", { time: formatReaderTime(time) }, language)
+    : onboardingText("Price time unavailable", language);
 }
 
 const wholeCurrencyFormatters = new Map<string, Intl.NumberFormat>();
@@ -367,7 +379,9 @@ const tuiNoteWidth = (columns: number) => Math.max(8, columns - 4);
 
 /** The line under the terminal's form, as TuiPositionsPanel draws it. */
 function tuiPositionsNote(state: OnboardingPositionsState, editing: boolean): string {
-  return state.error ?? (state.submitting ? t("adding...") : positionsHint(editing, state.positions.length));
+  return state.error
+    ? onboardingErrorText(state.error)
+    : (state.submitting ? t("adding...") : positionsHint(editing, state.positions.length));
 }
 
 /**
@@ -524,6 +538,7 @@ function RemotePositionList({ state }: { state: OnboardingPositionsState }) {
 }
 
 export function PositionsPanel(props: PositionsPanelProps) {
+  useAppLanguage();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   return (
     <>

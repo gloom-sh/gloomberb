@@ -96,6 +96,8 @@ export function getBasePaneDisplayTitle(
 ): string {
   // CCASSM saves its default title when reusing the scanner across tabs.
   if (instance.paneId === "ccass-market" && instance.title === paneDef.name) return t(paneDef.name);
+  // The Unread template stores its default title; a user-renamed title stays as written.
+  if (instance.paneId === "unread-inbox" && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.paneId === "chat") {
     const channelId = typeof instance.settings?.channelId === "string" && instance.settings.channelId.trim()
       ? instance.settings.channelId.trim()

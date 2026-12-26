@@ -5,6 +5,7 @@ import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
 import { t, tf } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import { teamCollectionLocalId } from "../../../team/collections";
 import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
@@ -146,7 +147,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (fallback) setActiveCollection(fallback);
     }
     persistConfig(nextConfig);
-    notify(`Deleted "${deletedName}".`, { type: "success" });
+    notify(zhOnlyTemplate('Deleted "{name}".', { name: deletedName }), { type: "success" });
   };
 
   const resolveManualPortfolioAndTicker = async (values: Record<string, CommandBarFieldValue>, listingKey?: string) => {
@@ -279,7 +280,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (owner?.kind === "team") {
         const created = await createTeamCollectionAndWait(owner.teamId, "portfolio", name, fixedCurrency ?? getState().config.baseCurrency);
         setActiveCollection(created);
-        notify(`Created team portfolio "${name.trim()}".`, { type: "success" });
+        notify(zhOnlyTemplate('Created team portfolio "{name}".', { name: name.trim() }), { type: "success" });
         return;
       }
       const currentState = getState();
@@ -292,7 +293,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       setActiveCollection(portfolio.id);
       persistConfig(nextConfig);
-      notify(`Created portfolio "${portfolio.name}"${fixedCurrency ? ` in ${portfolio.currency}` : ""}.`, { type: "success" });
+      notify(zhOnlyTemplate(fixedCurrency ? 'Created portfolio "{name}" in {currency}.' : 'Created portfolio "{name}".', { name: portfolio.name, currency: portfolio.currency }), { type: "success" });
     },
 
     async createWatchlist(name, owner) {
@@ -304,7 +305,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (owner?.kind === "team") {
         const created = await createTeamCollectionAndWait(owner.teamId, "watchlist", trimmedName);
         setActiveCollection(created);
-        notify(`Created team watchlist "${trimmedName}".`, { type: "success" });
+        notify(zhOnlyTemplate('Created team watchlist "{name}".', { name: trimmedName }), { type: "success" });
         return;
       }
 
@@ -321,7 +322,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       setActiveCollection(id);
       persistConfig(nextConfig);
-      notify(`Created watchlist "${trimmedName}".`, { type: "success" });
+      notify(zhOnlyTemplate('Created watchlist "{name}".', { name: trimmedName }), { type: "success" });
     },
 
     async deleteWatchlist(watchlistId) {
@@ -461,9 +462,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
         portfolioId: portfolio.id,
       });
       notify(
-        result.changed
-          ? `Added ${result.ticker.metadata.ticker} to "${collectionDisplayName(portfolio, currentState.config)}".`
-          : `${result.ticker.metadata.ticker} is already in "${collectionDisplayName(portfolio, currentState.config)}".`,
+        zhOnlyTemplate(result.changed ? 'Added {symbol} to "{name}".' : '{symbol} is already in "{name}".', {
+          symbol: result.ticker.metadata.ticker, name: collectionDisplayName(portfolio, currentState.config),
+        }),
         { type: result.changed ? "success" : "info" },
       );
     },

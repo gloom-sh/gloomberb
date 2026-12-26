@@ -1,4 +1,5 @@
 import { getLanguage, t, tf } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { resolveFormulaAdd } from "../../../portfolio/formula-rows/add";
 import { matchingFormulas, readFormula } from "../../../portfolio/formula-rows/spec";
@@ -109,7 +110,9 @@ function pickList({ commandId, text, deps, pushRoute }: FormulaCommandOptions, l
   pushRoute({
     kind: "picker",
     pickerId: "collection-target",
-    title: action === "add" ? tf("Add {symbol} to Watchlist", { symbol }) : `Remove ${symbol} from Watchlist`,
+    title: action === "add"
+      ? tf("Add {symbol} to Watchlist", { symbol })
+      : zhOnlyTemplate("Remove {symbol} from Watchlist", { symbol }),
     query: "",
     selectedIdx: 0,
     hoveredIdx: null,

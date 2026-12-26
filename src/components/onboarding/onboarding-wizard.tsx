@@ -20,6 +20,7 @@ import { useDialogState } from "../../ui/dialog";
 import { useThemeColors } from "../../theme/theme-context";
 import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
+import { scopedText } from "../../i18n/scoped-display";
 import type { PluginRegistry } from "../../plugins/registry";
 import { formatCloudPrice, monthsFreeYearly } from "../../account/billing";
 import { planFeatureRows, proStepCopy } from "../../account/upgrade-dialog";
@@ -928,7 +929,7 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
               {bothPlans ? (
                 <Box flexDirection="row">
                   <SegmentedControl
-                    accessibleLabel="Plan"
+                    accessibleLabel={scopedText("account:", "Plan", language)}
                     options={[
                       { label: `Plus ${formatCloudPrice(pricing, billingInterval, "plus")}`, value: "plus" },
                       { label: `Pro ${formatCloudPrice(pricing, billingInterval, "pro")}`, value: "pro" },
@@ -940,7 +941,7 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
               ) : null}
               <Box flexDirection="row">
                 <SegmentedControl
-                  accessibleLabel="Billing"
+                  accessibleLabel={scopedText("account:", "Billing", language)}
                   options={[
                     { label: t("Monthly"), value: "month" },
                     { label: yearlyLabel, value: "year" },

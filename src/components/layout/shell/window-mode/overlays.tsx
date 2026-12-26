@@ -25,7 +25,7 @@ import {
 } from "../../window-edit/status";
 import { MENU_Z_INDEX } from "../menu";
 import { DesktopDropPreview } from "../drag/overlays";
-import { truncateToDisplayWidth } from "../../../../utils/format";
+import { padTo, truncateToDisplayWidth } from "../../../../utils/format";
 
 interface ShellWindowModeOverlaysProps {
   bounds: LayoutBounds;
@@ -182,7 +182,7 @@ export function ShellWindowModeOverlays({
         const pending = windowEditHasPendingCommit(windowMode, bounds, dockGeometryOptions);
         const text = `${windowEditStatusLine(windowMode, title, bounds, dockGeometryOptions, targetTitle)} · ${windowEditHelpText(windowMode, pending, directions)}`;
         const bannerWidth = Math.max(1, width);
-        const bannerText = truncateToDisplayWidth(text, bannerWidth).padEnd(bannerWidth, " ");
+        const bannerText = padTo(truncateToDisplayWidth(text, bannerWidth), bannerWidth);
         return (
           <Box
             key={windowModeBannerKey(windowMode)}

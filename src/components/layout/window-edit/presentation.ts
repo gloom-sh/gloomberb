@@ -7,6 +7,8 @@ import {
   type FloatingResizeCorner,
   type LayoutBounds,
 } from "../../../layout/pane-manager";
+import { scopedTemplate, scopedText } from "../../../i18n/scoped-display";
+import { sentenceReader } from "../../../i18n/sentences";
 import {
   leafDropTarget,
   normalizeWindowEditFocus,
@@ -21,14 +23,26 @@ export interface WindowEditDockMovePreview {
   rect: LayoutBounds;
 }
 
+const SCOPE = "window mode:";
+const text = (english: string) => scopedText(SCOPE, english);
+const template = (english: string, params: Record<string, string | number>) => scopedTemplate(SCOPE, english, params);
+/** What the mode answers a key it cannot follow, with the word that changes. */
+const readNotice = sentenceReader(["No pane {position}", "Use {axis} for selected divider"]);
+
+function noticeText(notice: string): string {
+  const read = readNotice(notice);
+  if (!read) return text(notice);
+  return template(read.template, Object.fromEntries(Object.entries(read.params).map(([name, word]) => [name, text(word)])));
+}
+
 function windowEditLabel(state: WindowEditState, bounds: LayoutBounds, dockGeometryOptions: DockGeometryOptions): string {
   const focus = normalizeWindowEditFocus(state.focus, state.previewLayout, state.paneId, state.mode, bounds, dockGeometryOptions);
-  if (state.mode === "move") return "WINDOW MOVE";
-  if (focus.kind === "floating-resize") return `WINDOW RESIZE ${focus.corner}`;
-  if (focus.kind !== "dock-resize") return "WINDOW RESIZE no handles";
+  if (state.mode === "move") return text("WINDOW MOVE");
+  if (focus.kind === "floating-resize") return template("WINDOW RESIZE {corner}", { corner: text(focus.corner) });
+  if (focus.kind !== "dock-resize") return text("WINDOW RESIZE no handles");
   const targets = getDockResizeTargets(state.previewLayout, state.paneId, bounds, dockGeometryOptions);
   const index = targets.findIndex((target) => pathKey(target.path) === focus.pathKey);
-  return `WINDOW RESIZE divider ${Math.max(1, index + 1)}/${Math.max(1, targets.length)}`;
+  return template("WINDOW RESIZE divider {index}/{count}", { index: Math.max(1, index + 1), count: Math.max(1, targets.length) });
 }
 
 export function windowEditStatusLine(
@@ -39,9 +53,9 @@ export function windowEditStatusLine(
   targetTitle?: string,
 ): string {
   const target = state.mode === "move" && state.focus.kind === "dock-move" && targetTitle
-    ? ` -> ${targetTitle} ${state.focus.position}`
+    ? ` -> ${targetTitle} ${text(state.focus.position)}`
     : "";
-  const notice = state.notice ? ` · ${state.notice}` : "";
+  const notice = state.notice ? ` · ${noticeText(state.notice)}` : "";
   return `${windowEditLabel(state, bounds, dockGeometryOptions)}${notice} · ${title}${target}`;
 }
 
@@ -51,21 +65,22 @@ export function windowEditStatusLine(
  * still says it. Callers supply configured direction labels; Tab stands for w too.
  */
 export function windowEditHelpItems(state: WindowEditState, pending: boolean, directions = "arrows"): string[] {
-  const leave = pending ? ["Enter apply", "Esc cancel"] : ["Esc exit"];
-  const snap = ["1-4 quarter", "5-8 half"];
+  const leave = pending ? [text("Enter apply"), text("Esc cancel")] : [text("Esc exit")];
+  const snap = [text("1-4 quarter"), text("5-8 half")];
+  const arrows = (english: string) => template(english, { directions: text(directions) });
   if (state.mode === "move") {
     if (state.focus.kind === "dock-move") {
-      return [...leave, `${directions} side`, "Tab target", "m window", "d float", "r resize", ...snap];
+      return [...leave, arrows("{directions} side"), text("Tab target"), text("m window"), text("d float"), text("r resize"), ...snap];
     }
     const floating = state.previewLayout.floating.some((entry) => entry.instanceId === state.paneId);
     return floating
-      ? [...leave, `${directions} move`, "Shift fast", "Tab window", "d layout", "r resize", ...snap]
-      : [...leave, `${directions} target`, "Tab window", "d float", "r resize", ...snap];
+      ? [...leave, arrows("{directions} move"), text("Shift fast"), text("Tab window"), text("d layout"), text("r resize"), ...snap]
+      : [...leave, arrows("{directions} target"), text("Tab window"), text("d float"), text("r resize"), ...snap];
   }
   if (state.focus.kind === "floating-resize") {
-    return [...leave, `${directions} resize`, "Shift fast", "Tab corner", "w window", "m move"];
+    return [...leave, arrows("{directions} resize"), text("Shift fast"), text("Tab corner"), text("w window"), text("m move")];
   }
-  return [...leave, `${directions} divider`, "Shift fast", "Tab divider", "w window", "m move"];
+  return [...leave, arrows("{directions} divider"), text("Shift fast"), text("Tab divider"), text("w window"), text("m move")];
 }
 
 export function windowEditHelpText(state: WindowEditState, pending: boolean, directions = "arrows"): string {

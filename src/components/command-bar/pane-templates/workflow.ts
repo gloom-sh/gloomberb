@@ -33,6 +33,8 @@ import {
 import type { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError, notifyPluginOff } from "../../../plugins/plugin-off";
 import { shouldOpenPaneTemplateConfig } from "./workflow-route";
+import { commandWords } from "../commands/plugin/items";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 
 interface UseCommandBarPaneTemplateActionsOptions {
   env: CommandBarEnvironment;
@@ -102,7 +104,11 @@ export function useCommandBarPaneTemplateActions({
       }
       const displayLabel = getPaneTemplateDisplayLabel(template);
       notify(
-        error instanceof Error ? error.message : `Could not create ${displayLabel.toLowerCase()}.`,
+        error instanceof Error
+          ? error.message
+          : zhOnlyTemplate("Could not create {name}.", {
+              name: commandWords(displayLabel),
+            }),
         { type: "error" },
       );
     }
@@ -241,7 +247,7 @@ export function useCommandBarPaneTemplateActions({
         try {
           await run(await item.resolveTicker!());
         } catch (error) {
-          notify(error instanceof Error ? error.message : "Could not open the selected listing.", { type: "error" });
+          notify(error instanceof Error ? error.message : zhOnlyText("Could not open the selected listing."), { type: "error" });
         }
       },
     });

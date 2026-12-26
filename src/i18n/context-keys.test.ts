@@ -1,6 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { planFeatureRows } from "../account/upgrade-dialog";
 import { planPitch } from "../account/upgrade-pitch";
+import { apiClient } from "../api-client";
 import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";
 import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
@@ -44,7 +45,7 @@ import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
-import { setLanguage, t, tc, tf } from ".";
+import { getLanguage, setLanguage, t, tc, tf } from ".";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
 import {
@@ -97,6 +98,26 @@ import { chartLabel, chartMessage, seriesDisplayName, seriesNameCell } from "../
 import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-composer/chart-spec";
 import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
 import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
+import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
+import { choiceMatches } from "../components/ui/choice-dialog";
+import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
+import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
+import type { ConfirmModalOptions } from "../components/form-modal/request";
+import { copyPanePicture } from "../components/layout/shell/pane/actions";
+import { capturePaneCells, paneToCapture } from "../components/layout/shell/pane/capture";
+import { registerCloudAuthCommands } from "../plugins/builtin/cloud/auth-commands";
+import type { PluginRegistry } from "../plugins/registry";
+import { reportPaneBug } from "../shares/bug-report-flow";
+import { registerPaneChatSharing } from "../shares/chat";
+import { sharePaneLink } from "../shares/flow";
+import type { CommandDef, GloomPluginContext } from "../types/plugin";
+import { createManualWatchlist } from "../portfolio/mutations";
+import { createDefaultConfig } from "../types/config";
+import { accountText } from "../plugins/builtin/cloud/account-management/display";
+import { alertsText } from "../plugins/builtin/app/alerts/words";
+import { ambiguousNumberMessage, parseTypedNumber } from "../utils/decimal-comma";
+import { ownLabel, scopedText } from "./scoped-display";
+import { collectionDisplayName } from "./workspace-names";
 import type { ChartSpec } from "../time-series/types";
 import { signalText } from "../plugins/builtin/shared/signals/signal-display";
 import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
@@ -937,6 +958,162 @@ test("bond and chart meanings stay out of the other panes in Simplified Chinese"
   const chart = { Series: "序列", Resolution: "周期", Roll: "展期", POINTS: "散点" };
   for (const [word, meaning] of Object.entries(bond)) expect([t(word), fixedIncomeText(word)]).toEqual([word, meaning]);
   for (const [word, meaning] of Object.entries(chart)) expect([t(word), chartText(word)]).toEqual([word, meaning]);
+});
+
+test("a word one part of the app needs stays out of the other panes in Simplified Chinese", () => {
+  const fieldText = (text: string) => tc("form:", text);
+  const scoped: ReadonlyArray<[read: (text: string) => string, meanings: Record<string, string>]> = [
+    [fieldText, {
+      Kind: "类型", Event: "事件", Direction: "方向", Up: "上涨", Down: "下跌", Enters: "进入", Release: "数据发布", Measure: "指标", Agency: "机构",
+      above: "高于", below: "低于", high: "创新高", low: "创新低", any: "不限", either: "不限", buy: "买入", sell: "卖出", calls: "认购期权", puts: "认沽期权",
+      "52-week range": "52 周新高或新低", Crossing: "穿越方向", "RSI level": "RSI 阈值", "Days before": "提前天数", "any print": "不限",
+      increase: "增加", decrease: "减少", started: "开始回购", stopped: "停止回购", Owner: "归属", Me: "我", "Short interest": "空头持仓",
+    }],
+    [alertsText, { Up: "上涨", Down: "下跌", Neutral: "中性", Catalyst: "催化事件", Measure: "指标", From: "比较基准", Alerted: "提醒时间", Checked: "上次检查", "52-week range": "52 周新高或新低" }],
+    [(text) => scopedText("notifications:", text), { Blocked: "已阻止", From: "来自", Catalyst: "催化事件" }],
+    [(text) => scopedText("window mode:", text), { left: "左侧", right: "右侧", above: "上方", below: "下方" }],
+    // An insider's 10b5-1 plan is a 计划, never a subscription.
+    [accountText, { Plan: "方案", Billing: "计费周期" }],
+  ];
+  setLanguage("zh-CN");
+  for (const [read, meanings] of scoped) {
+    for (const [word, meaning] of Object.entries(meanings)) expect([word, t(word), read(word)]).toEqual([word, word, meaning]);
+  }
+  // Read by any label, and left out: these say something else in the panes that have them.
+  for (const word of ["Security", "Focus", "Data", "Command", "Pane"]) expect(t(word)).toBe(word);
+  // A move of a price, not moving a window; a column of senders, not a button.
+  expect([t("Move"), alertsText("Move"), t("Message"), scopedText("notifications:", "Message")]).toEqual(["移动", "涨跌幅", "发私信", "消息"]);
+
+  for (const language of ["en", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    for (const [read, meanings] of scoped.slice(1)) {
+      for (const word of Object.keys(meanings)) expect(read(word)).toBe(word);
+    }
+  }
+});
+
+test("a long choice list is searched by the Chinese it draws beside its English, never by a user's own names", () => {
+  const all = { id: "all", label: "All" };
+  const own = { id: "own", label: "All", translate: false };
+  expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "zh-CN"))).toEqual([true, true]);
+  expect(["全部", "all"].map((needle) => choiceMatches(own, needle, "zh-CN"))).toEqual([false, true]);
+  expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "ja"))).toEqual([false, true]);
+});
+
+test("the first run's Starters list is named in Chinese, and one the user called Starters is not", () => {
+  const base = createDefaultConfig("/tmp/gloomberb-starters");
+  const own = { ...base, watchlists: [{ id: "watchlist", name: "Watchlist", nameIsDefault: false }] };
+  const { config, watchlistId } = firstRunWatchlist(own, new Map());
+  const setup = applyFirstRunLayout(config, buildFirstRunLayout({ symbol: "AAPL", portfolioId: "main", watchlistId, hasPane: () => true }));
+  const starters = setup.watchlists.find((list) => list.id === watchlistId)!;
+  const typed = createManualWatchlist("Starters");
+  // Neither says which it is where it is saved: the name alone, as every other language reads it.
+  expect([starters, typed]).toEqual([{ id: watchlistId, name: "Starters" }, { id: "starters", name: "Starters" }]);
+  const names = () => [collectionDisplayName(starters, setup), collectionDisplayName(typed, { ...base, watchlists: [...base.watchlists, typed] })];
+  expect(names()).toEqual(["Starters", "Starters"]);
+  setLanguage("zh-CN");
+  expect(names()).toEqual(["初始列表", "Starters"]);
+  setLanguage("ja");
+  expect(names()).toEqual(["Starters", "Starters"]);
+});
+
+test("form and price errors keep their figures in Chinese and their English elsewhere", () => {
+  const read = parseTypedNumber("1,234");
+  const typedOneWay = read.kind === "ambiguous" ? `Average cost ${ambiguousNumberMessage("1,234", read)}.` : "";
+  const lots = "Shares 1.250 could be 1250 (thousands) or 1.25 (decimal point), and NVDA:NASDAQ trades in whole shares; type 1250 or 1.2500.";
+  const errors: ReadonlyArray<[english: string, chinese: string]> = [
+    ['The quote for "AAPL" is stale.', "AAPL 的行情已过期。"],
+    ["Waiting for the 2026-11-20 daily close of SPY.", "正在等待 SPY 在 2026-11-20 的日收盘。"],
+    [lots, "股数 1.250 既可读作 1250（千分位），也可读作 1.25（小数点），且 NVDA:NASDAQ 只能按整股交易；请输入 1250 或 1.2500。"],
+    ['Unknown broker "IBKR".', "未知券商“IBKR”。"],
+    ['Watchlist "Tech" already exists.', "自选列表“Tech”已存在。"],
+    ["provider said: rate limited", "provider said: rate limited"],
+  ];
+  setLanguage("zh-CN");
+  expect(localizedUiError(typedOneWay)).toMatch(/^平均成本 1,234 既可读作 1234（千分位），也可读作 1\.234（小数逗号）/);
+  for (const [english, chinese] of errors) expect(localizedUiError(english)).toBe(chinese);
+  for (const language of ["en", "zh-TW", "es", "ko"] as const) {
+    setLanguage(language);
+    for (const [english] of errors.slice(0, 3)) expect(localizedUiError(english)).toBe(english);
+  }
+});
+
+test("an app error is thrown in English and drawn in Chinese, a plugin's or server's own words as they came", async () => {
+  const thrown = async (run: () => unknown) => {
+    try {
+      await run();
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error("Nothing was thrown.");
+  };
+  const notices: string[] = [];
+  const notify = (notice: { body?: string }) => { notices.push(notice.body ?? ""); };
+  const spies = [spyOn(apiClient, "isSignedIn").mockReturnValue(true), spyOn(apiClient, "isVerified").mockReturnValue(true),
+    spyOn(apiClient, "sendVerification").mockRejectedValue(new Error(""))];
+  const leaveChat = registerPaneChatSharing({ prepare: async () => {}, post: async () => ({ messageId: "" }), openMessage: () => {} });
+
+  const gone = () => paneToCapture(new Map(), "gone");
+  const hidden = () => capturePaneCells({ requestRender: () => {} }, undefined, 1);
+  const share = () => sharePaneLink({ notify, promptDialog: async () => undefined, copyText: async () => {}, readShareView: async () => gone() as never }, "gone");
+  const report = () => reportPaneBug({ notify, capturePaneImage: hidden } as unknown as PluginRegistry, "gone");
+
+  // The install row's confirm, on a manager that fails the way `outcome` says.
+  const install = (outcome: { failed: string } | { broken: string }) => {
+    let confirm: Pick<ConfirmModalOptions, "onConfirm"> | undefined;
+    const plugin = { id: "tool", name: "Example Tool", repo: "example/tool", tier: "official", targets: ["tui"], hosts: [], shortcuts: [] };
+    const shortcut = { code: "TOOL", name: "Tool", description: "" };
+    buildPluginInstallItem({ plugin, shortcut, argText: "" } as never, "TOOL", {
+      target: "tui",
+      manager: {
+        install: async () => ("failed" in outcome ? { ok: false, error: outcome.failed } : { ok: true, directory: "tool" }),
+        load: async () => ({ plugin: { id: "tool", name: "Example Tool" }, error: "broken" in outcome ? outcome.broken : undefined }),
+      } as never,
+      host: { activate: async () => {} } as never,
+      openInlineConfirm: (options) => { confirm = options; },
+      runQuery: () => {}, notify: () => {}, openUrl: () => {}, language: getLanguage(),
+    }).action?.();
+    return confirm!.onConfirm();
+  };
+
+  const commands = new Map<string, CommandDef>();
+  registerCloudAuthCommands({ registerCommand: (command: CommandDef) => { commands.set(command.id, command); } } as unknown as GloomPluginContext);
+  const resend = commands.get("auth-resend-verification")!;
+  const runResend = () => runPluginCommandDirect({ command: resend, pluginRegistry: {} as PluginRegistry, closeAll: () => {}, notify: (body) => notify({ body }) });
+
+  const cases: ReadonlyArray<[run: () => unknown, english: string, chinese: string, show?: () => Promise<void>]> = [
+    [gone, "Focus a pane to share it.", "请先聚焦要分享的面板。", share],
+    [hidden, "Show the pane on screen to share it.", "请先将面板显示在屏幕上，再分享。", report],
+    [() => copyPanePicture({}, "gone"), "Image clipboard is unavailable.", "无法将图片复制到剪贴板。"],
+    [() => resend.execute(), "Couldn't send the email. Try again.", "邮件发送失败，请重试。", runResend],
+    [() => install({ failed: "fatal: could not read from remote" }), "Could not install Example Tool: fatal: could not read from remote",
+      "无法安装 Example Tool：fatal: could not read from remote"],
+    [() => install({ failed: CLOUD_OFF_MESSAGE }), `Could not install Example Tool: ${CLOUD_OFF_MESSAGE}`, "无法安装 Example Tool：Gloom Cloud 已关闭。请在插件中启用后重新加载。"],
+    [() => install({ broken: "Unexpected token\n  at index.ts:3" }), "Example Tool installed but did not load: Unexpected token\n  at index.ts:3",
+      "Example Tool 已安装，但未能加载：Unexpected token\n  at index.ts:3"],
+  ];
+  try {
+    for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko"] as const) {
+      setLanguage(language);
+      for (const [run, english, chinese, show] of cases) {
+        expect(await thrown(run)).toBe(english);
+        const drawn = language === "zh-CN" ? chinese : english;
+        expect(localizedUiError(english)).toBe(drawn);
+        if (!show) continue;
+        notices.length = 0;
+        await show();
+        expect(notices).toEqual([drawn]);
+      }
+    }
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    leaveChat();
+  }
+});
+
+test("a button passes its own label in Simplified Chinese alone, so the kit translates it in the other languages", () => {
+  const label = (language: "en" | "zh-CN" | "ja") => ownLabel("Add alert", alertsText("Add alert", language));
+  expect([label("zh-CN"), label("en"), label("ja")]).toEqual(["添加提醒", undefined, undefined]);
 });
 
 test("series searches match the Chinese names beside the English ones, in Simplified Chinese only", () => {

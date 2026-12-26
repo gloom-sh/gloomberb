@@ -9,6 +9,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { ToggleList } from "../toggle-list";
+import { onboardingPluginCount, onboardingTemplate } from "./display";
 
 const TERMINAL_PADDING_X = 2;
 const log = debugLog.createLogger("onboarding-plugins");
@@ -127,8 +128,11 @@ export async function installOnboardingPlugins(
   if (queue.length === 0) return { installed: [], failed: [], restart: false };
 
   for (const entry of queue) installingPluginIds.add(entry.id);
-  const startLabel = queue.length === 1 ? queue[0]!.name : `${queue.length} plugins`;
-  host.notify({ type: "info", body: `Installing ${startLabel} in the background...` });
+  const startLabel = onboardingPluginCount(queue.map((entry) => entry.name));
+  host.notify({
+    type: "info",
+    body: onboardingTemplate("Installing {plugins} in the background...", { plugins: startLabel }),
+  });
 
   const installed: string[] = [];
   const failed: string[] = [];
@@ -168,21 +172,29 @@ export async function installOnboardingPlugins(
   }
   if (installFailures.length > 0) deps.recordInstallFailures?.(installFailures);
 
-  const installedLabel = installed.length === 1 ? installed[0]! : `${installed.length} plugins`;
+  const installedLabel = onboardingPluginCount(installed);
   if (failed.length === 0 && installed.length > 0) {
     host.notify({
       type: restart ? "info" : "success",
-      body: restart ? `Installed ${installedLabel}. Restart to finish.` : `Installed ${installedLabel}.`,
+      body: restart
+        ? onboardingTemplate("Installed {plugins}. Restart to finish.", { plugins: installedLabel })
+        : onboardingTemplate("Installed {plugins}.", { plugins: installedLabel }),
     });
   } else if (installed.length > 0) {
     host.notify({
       type: "error",
-      body: `Installed ${installedLabel}; ${failed.length} failed (${failed.join(", ")}). Install anytime from Plugins.`,
+      body: onboardingTemplate("Installed {installed}; {count} failed ({names}). Install anytime from Plugins.", {
+        installed: installedLabel,
+        count: failed.length,
+        names: failed.join(", "),
+      }),
     });
   } else if (failed.length > 0) {
     host.notify({
       type: "error",
-      body: `Could not install ${failed.length === 1 ? failed[0]! : `${failed.length} plugins`}. Install anytime from Plugins.`,
+      body: onboardingTemplate("Could not install {plugins}. Install anytime from Plugins.", {
+        plugins: onboardingPluginCount(failed),
+      }),
     });
   }
 

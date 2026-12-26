@@ -1,6 +1,7 @@
 import { Box, Text, useContextMenu, useNativeRenderer, useRendererHost, useUiCapabilities, useUiHost } from "../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { useShortcut, useViewport } from "../../react/input";
 import { resolveTickerForPane, useAppDispatch, useAppSelector, usePaneAppConfig } from "../../state/app/context";
 import type { DesktopWindowBridge } from "../../types/desktop-window";
@@ -137,7 +138,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
 
   const closePane = useCallback(() => {
     if (locked) {
-      pluginRegistry.notify({ body: "Pane is locked. Unlock it in pane settings.", type: "info" });
+      pluginRegistry.notify({ body: zhOnlyText("Pane is locked. Unlock it in pane settings."), type: "info" });
       return;
     }
     fireAndForget(desktopWindowBridge.closeDetachedPane?.(desktopWindowBridge.paneId), "desktop.closeDetachedPane");
@@ -178,7 +179,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
       !locked,
     ).catch((error) => {
       pluginRegistry.notify({
-        body: error instanceof Error ? error.message : "Could not update pane setting.",
+        body: error instanceof Error ? error.message : zhOnlyText("Could not update pane setting."),
         type: "error",
       });
     });
@@ -188,7 +189,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
     focusPane();
     void pluginRegistry.togglePaneQuickSetting(desktopWindowBridge.paneId, key).catch((error) => {
       pluginRegistry.notify({
-        body: error instanceof Error ? error.message : "Could not update pane setting.",
+        body: error instanceof Error ? error.message : zhOnlyText("Could not update pane setting."),
         type: "error",
       });
     });

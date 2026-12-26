@@ -40,6 +40,8 @@ import { chatTextWithImages } from "./attachments/model";
 import { isManagedBot } from "./ghost-user";
 import { ChatBotIcon } from "./message/person-icons";
 import { CHAT_PERSON_ICON_WIDTH } from "./people";
+import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell, localizeScopedColumns, scopedHint, scopedText } from "../../../../i18n/scoped-display";
 
 type UnreadController = Pick<ChatController, "getSnapshot" | "listUnreadInbox" | "subscribe" | "trackUnreadPeople" | "markAllChannelsRead">;
 
@@ -113,12 +115,18 @@ function chatCell(
 }
 
 /** A missed notice counts one in Unread until it is opened or marked read; a read one stays as history, dimmed. */
-function noticeCell(notice: NotificationLogEntry, column: DataTableColumn, now: number): DataTableCell {
+function noticeCell(
+  notice: NotificationLogEntry,
+  column: DataTableColumn,
+  now: number,
+  language: ReturnType<typeof useAppLanguage>,
+): DataTableCell {
   const tone = notice.read ? colors.textDim : undefined;
   switch (column.id) {
     case "from": {
       const kind = parseNoticeRef(notice.refId)?.kind;
-      return { text: notice.title ?? (kind ? NOTICE_LABELS[kind] : ""), color: tone };
+      if (notice.title != null || !kind) return { text: notice.title ?? "", color: tone };
+      return { ...displayCell(NOTICE_LABELS[kind], scopedText("notifications:", NOTICE_LABELS[kind], language)), color: tone };
     }
     case "unread":
       return notice.read ? { text: "", value: 0 } : { text: "1", value: 1 };
@@ -153,6 +161,7 @@ export function UnreadInboxPane({
   focused = false,
   controller = chatController,
 }: UnreadInboxPaneProps) {
+  const language = useAppLanguage();
   const dispatch = useAppDispatch();
   const { nativePaneChrome } = useUiCapabilities();
   const stateRef = useAppStateRef();
@@ -171,6 +180,7 @@ export function UnreadInboxPane({
   useEffect(() => controller.trackUnreadPeople(), [controller]);
 
   const rows = useMemo(() => buildUnreadListRows(inbox.items, notices), [inbox.items, notices]);
+  const columns = useMemo(() => localizeScopedColumns("notifications:", COLUMNS, language), [language]);
   const anyUnread = inbox.items.length > 0 || notices.some((notice) => !notice.read);
 
   const openChatItem = useCallback((item: UnreadInboxItem) => {
@@ -237,9 +247,15 @@ export function UnreadInboxPane({
   const markAllRead = useCallback(() => markAllUnreadRead(controller), [controller]);
   usePaneFooter("unread-inbox", () => ({
     hints: anyUnread
-      ? [{ id: "mark-all-read", key: "m", label: "ark all read", title: "Mark all read", onPress: markAllRead }]
+      ? [{
+          id: "mark-all-read",
+          key: "m",
+          label: scopedHint("notifications:", "Mark all read", "ark all read", language),
+          title: scopedText("notifications:", "Mark all read", language),
+          onPress: markAllRead,
+        }]
       : [],
-  }), [anyUnread, markAllRead]);
+  }), [anyUnread, language, markAllRead]);
 
   if (!inbox.user && !inbox.hasSavedSession) {
     return <SignInWall placement="chat-unread-signin" action="see your unread chat" width={width} height={height} />;
@@ -253,16 +269,16 @@ export function UnreadInboxPane({
   return (
     <Box width={width} height={height} flexDirection="column" overflow="hidden">
       {rows.length === 0 ? (
-        <EmptyState title="Nothing unread." />
+        <EmptyState title={scopedText("notifications:", "Nothing unread.", language)} />
       ) : (
         <DataTableView<UnreadListRow>
           focused={focused}
-          columns={COLUMNS}
+          columns={columns}
           items={rows}
           rootWidth={width}
           rootHeight={height}
           getItemKey={(row) => row.key}
-          emptyStateTitle="Nothing unread."
+          emptyStateTitle={scopedText("notifications:", "Nothing unread.", language)}
           sortColumnId={null}
           sortDirection="asc"
           selection={{
@@ -275,7 +291,7 @@ export function UnreadInboxPane({
           onActivate={openRow}
           renderCell={(row, column, _index, rowState) => (row.kind === "chat"
             ? chatCell(row.item, column, now, rowState, !!nativePaneChrome)
-            : noticeCell(row.notice, column, now))}
+            : noticeCell(row.notice, column, now, language))}
         />
       )}
     </Box>

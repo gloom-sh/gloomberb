@@ -4,7 +4,10 @@ import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import { type DialogAnchor, type DialogApi, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
 import { useThemeColors } from "../../theme/theme-context";
 import { logFailure } from "../../utils/log-failure";
-import { getLanguage, t } from "../../i18n";
+import { getLanguage, t, type AppLanguage } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
+import { displayWidth } from "../../utils/format";
 import { DialogFrame, fitDialogWidth } from "./frame";
 import { ListView, listCursorMove, type ListViewItem } from "./list-view";
 import { clampIndex } from "../../utils/math";
@@ -42,17 +45,26 @@ function getChoiceDescription(choice: ChoiceDialogChoice | undefined): string {
   return choice?.description ?? "";
 }
 
+/** A choice's words as the dialog draws them: Chinese to a Simplified Chinese reader, as given to every other. */
+function shownText(choice: ChoiceDialogChoice | undefined, text: string, language: AppLanguage): string {
+  return choice?.translate === false ? text : zhOnlyText(text, language);
+}
+
 /** What typing in a long list's filter box matches: the words on the row, its group and its keywords. */
-function matchesChoice(choice: ChoiceDialogChoice, needle: string): boolean {
-  // The list draws labels and groups in Chinese, so a Chinese reader finds a choice by those words too.
-  const drawn = getLanguage() === "zh-CN" && choice.translate !== false ? [t(choice.label), t(choice.group ?? "")] : [];
+export function choiceMatches(
+  choice: ChoiceDialogChoice,
+  needle: string,
+  language: AppLanguage = getLanguage(),
+): boolean {
+  // The list draws its words in Chinese, so a Chinese reader finds a choice by those too.
+  const drawn = [choice.label, choice.group ?? "", choice.description ?? ""].map((text) => shownText(choice, text, language));
   return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? []), ...drawn]
     .some((text) => text?.toLowerCase().includes(needle));
 }
 
 /** The rows a list shows for what is typed in its filter box (all of them for nothing). */
-function choiceItems(choices: ChoiceDialogChoice[], needle: string): ListViewItem[] {
-  const shown = needle ? choices.filter((choice) => matchesChoice(choice, needle)) : choices;
+function choiceItems(choices: ChoiceDialogChoice[], needle: string, language: AppLanguage): ListViewItem[] {
+  const shown = needle ? choices.filter((choice) => choiceMatches(choice, needle, language)) : choices;
   return withChoiceGroupHeadings(shown.map((choice) => ({
     id: choice.id,
     label: choice.label,
@@ -78,12 +90,14 @@ function getInitialChoiceIndex(choices: ListViewItem[], selectedChoiceId: string
   return selectedIndex >= 0 ? selectedIndex : choices.findIndex((choice) => choice.kind !== "heading");
 }
 
-function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[]): number {
+function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[], language: AppLanguage): number {
+  // A Chinese character takes two cells.
+  const cells = (text = "") => language === "zh-CN" ? displayWidth(text) : text.length;
   const contentWidth = Math.max(
-    title.length,
-    ...choices.map((choice) => choice.label.length + (choice.detail ? choice.detail.length + 4 : 0)),
-    ...choices.map((choice) => getChoiceDescription(choice).length),
-    ...choices.map((choice) => choice.group?.length ?? 0),
+    cells(title),
+    ...choices.map((choice) => cells(shownText(choice, choice.label, language)) + (choice.detail ? cells(choice.detail) + 4 : 0)),
+    ...choices.map((choice) => cells(shownText(choice, getChoiceDescription(choice), language))),
+    ...choices.map((choice) => cells(shownText(choice, choice.group ?? "", language))),
   );
   return Math.max(34, Math.min(76, contentWidth + 4));
 }
@@ -96,6 +110,7 @@ export function ChoiceDialog({
   footer,
   bgColor,
 }: ChoiceDialogProps) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const navigation = useKeybindings();
   const desktop = useUiHost().kind === "desktop-web";
@@ -105,7 +120,7 @@ export function ChoiceDialog({
   const [filter, setFilter] = useState("");
   const filterRef = useRef<InputRenderable | null>(null);
   const needle = searchable ? filterNeedle(filter) : "";
-  const items = useMemo(() => choiceItems(choices, needle), [choices, needle]);
+  const items = useMemo(() => choiceItems(choices, needle, language), [choices, language, needle]);
   const [index, setIndex] = useState(() =>
     clampIndex(getInitialChoiceIndex(items, selectedChoiceId), items.length, -1)
   );
@@ -117,7 +132,7 @@ export function ChoiceDialog({
   const shown = useRef(items);
   shown.current = items;
   const selectIndex = (next: number) => { cursor.current = next; setIndex(next); };
-  const width = useMemo(() => choiceDialogWidth(title, choices), [choices, title]);
+  const width = useMemo(() => choiceDialogWidth(title, choices, language), [choices, language, title]);
   // The line under the list is kept only by a dialog whose choices say something there, so it is never a blank
   // row; read off every choice, so the dialog keeps its height when a filter matches none.
   const described = useMemo(() => choices.some((choice) => !!getChoiceDescription(choice)), [choices]);
@@ -130,7 +145,7 @@ export function ChoiceDialog({
   const changeFilter = (next: string) => {
     setFilter(next);
     const nextNeedle = filterNeedle(next);
-    shown.current = choiceItems(choices, nextNeedle);
+    shown.current = choiceItems(choices, nextNeedle, language);
     selectIndex(nextNeedle ? firstChoiceIndex(shown.current) : clampIndex(cursor.current, shown.current.length, -1));
   };
 
@@ -188,7 +203,7 @@ export function ChoiceDialog({
       <Box flexDirection="column" {...(desktop ? { style: { width: fitDialogWidth(width) } } : { width: "100%" })}>
         {searchable ? (
           <Box marginBottom={1}>
-            <TextField inputRef={filterRef} value={filter} placeholder={getLanguage() === "zh-CN" ? t("Filter") : "Filter"} focused onChange={changeFilter} />
+            <TextField inputRef={filterRef} value={filter} placeholder={zhOnlyText("Filter", language)} focused onChange={changeFilter} />
           </Box>
         ) : null}
         {/* Held at the whole list's height, so the dialog does not jump as the filter narrows it, "No matches" too. */}
@@ -196,7 +211,7 @@ export function ChoiceDialog({
         {described ? (
           <>
             <Box height={1} />
-            <Text fg={colors.textDim} wrapText>{getChoiceDescription(selectedChoice)}</Text>
+            <Text fg={colors.textDim} wrapText>{shownText(selectedChoice, getChoiceDescription(selectedChoice), language)}</Text>
           </>
         ) : null}
       </Box>

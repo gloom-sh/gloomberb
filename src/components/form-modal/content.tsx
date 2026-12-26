@@ -46,6 +46,7 @@ import {
 import { useDialog, useDialogKeyboard, type AlertContext } from "../../ui/dialog";
 import { useDialogIsTopmost } from "../../ui/dialog-context";
 import { errorMessage } from "../../utils/errors";
+import { localizedUiError, translatedUiError } from "../../utils/ui-error-text";
 import { wrapTextLines } from "../../utils/text-wrap";
 import type { PaneSettingField } from "../../types/plugin";
 import { Button } from "../ui/button";
@@ -59,6 +60,7 @@ import { brokerConnectStep } from "./broker-step";
 import { createFormCollectionActions, type FormModalDeps } from "./deps";
 import { FormFieldRow } from "./field-row";
 import {
+  fieldText,
   applyFormValue,
   focusAfterField,
   formBodyRows,
@@ -109,14 +111,14 @@ function formRemoteMetadata(route: FormRoute, step: FormStep | null): Record<str
     title: t(route.title),
     fields: route.fields.map((field) => ({
       id: field.id,
-      label: t(field.label),
+      label: fieldText(field.label),
       type: field.type,
       required: field.required === true,
       visible: visible.has(field.id),
       value: route.values[field.id] ?? null,
-      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: t(option.label) })) } : {}),
+      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: fieldText(option.label) })) } : {}),
     })),
-    error: route.error ? t(route.error) : null,
+    error: route.error ? translatedUiError(route.error) : null,
     pending: route.pending,
     submitLabel: t(getWorkflowSubmitLabel(route)),
   };
@@ -310,7 +312,7 @@ export function FormModalContent({
       pendingRef.current = false;
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
-        deps.pluginRegistry.notify({ body: errorMessage(error, t("Could not complete that action.")), type: "error" });
+        deps.pluginRegistry.notify({ body: localizedUiError(errorMessage(error, t("Could not complete that action."))), type: "error" });
         return;
       }
       const listingPicker = buildTickerListingPicker(current, error, (fieldId) => coerceFieldString(current.values[fieldId]));
@@ -379,8 +381,8 @@ export function FormModalContent({
     const options = "options" in field
       ? field.options.map((option) => ({
         value: option.value,
-        label: t(option.label),
-        description: option.description ? t(option.description) : undefined,
+        label: fieldText(option.label),
+        description: option.description ? fieldText(option.description) : undefined,
       }))
       : [];
     if (field.type === "select") {
@@ -389,7 +391,7 @@ export function FormModalContent({
         content: (context: AlertContext) => (
           <TuiSelectFieldDialog
             {...context}
-            field={{ key: field.id, label: t(field.label), type: "select", options } as Extract<PaneSettingField, { type: "select" }>}
+            field={{ key: field.id, label: fieldText(field.label), type: "select", options } as Extract<PaneSettingField, { type: "select" }>}
             currentValue={coerceFieldString(current.values[field.id])}
             onApply={async (value) => {
               applied = true;
@@ -404,7 +406,7 @@ export function FormModalContent({
         content: (context: AlertContext) => (
           <MultiSelectFieldDialog
             {...context}
-            field={{ key: field.id, label: t(field.label), type: field.type, options } as Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>}
+            field={{ key: field.id, label: fieldText(field.label), type: field.type, options } as Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>}
             currentValue={coerceFieldValues(current.values[field.id])}
             onApply={async (values) => {
               applied = true;
@@ -633,7 +635,7 @@ export function FormModalContent({
 
   const status = (
     <>
-      {route.error && <Text fg={colors.negative} wrapText>{t(route.error)}</Text>}
+      {route.error && <Text fg={colors.negative} wrapText>{translatedUiError(route.error)}</Text>}
       {route.pending && route.pendingLabel && <Spinner label={route.pendingLabel} />}
     </>
   );

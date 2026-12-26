@@ -10,6 +10,7 @@ import {
 } from "../../../market-data/market/header-market";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import type { ResultItem } from "../list/model";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 
 /** The picker's title, as the command that opens it is named. */
 export const HEADER_MARKET_TITLE = "Header Market";
@@ -94,7 +95,7 @@ export function useHeaderMarketPicker({
           const benchmark = headerBenchmarkForListing(symbol);
           choose(benchmark ? { benchmark: benchmark.id } : exchange ? { symbol, exchange } : { symbol });
         } catch (error) {
-          notify(error instanceof Error ? error.message : "Could not open the selected listing.", { type: "error" });
+          notify(error instanceof Error ? error.message : zhOnlyText("Could not open the selected listing."), { type: "error" });
         }
       },
     };

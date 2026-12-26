@@ -1,4 +1,5 @@
 import { t } from "../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { displayWidth } from "../../../utils/format";
 import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
@@ -212,7 +213,7 @@ function DesktopMultiSelectMenu({
       await onChange(next);
     } catch (nextError) {
       setSelectedValues(previous);
-      setError(nextError instanceof Error ? nextError.message : "Could not update selection.");
+      setError(nextError instanceof Error ? nextError.message : zhOnlyText("Could not update selection."));
     }
   };
 
@@ -333,7 +334,7 @@ export function MultiSelectDialogContent({
   const toggleItems = visibleOptions.map((option) => {
     const order = knownSelectedValues.indexOf(option.value);
     const orderDescription = ordered && order >= 0
-      ? `Order ${order + 1} of ${knownSelectedValues.length}.`
+      ? zhOnlyTemplate("Order {order} of {total}.", { order: order + 1, total: knownSelectedValues.length })
       : null;
 
     return {
