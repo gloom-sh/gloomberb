@@ -46,7 +46,7 @@ import {
 import { useDialog, useDialogKeyboard, type AlertContext } from "../../ui/dialog";
 import { useDialogIsTopmost } from "../../ui/dialog-context";
 import { errorMessage } from "../../utils/errors";
-import { localizedUiError, translatedUiError } from "../../utils/ui-error-text";
+import { localizedUiError } from "../../utils/ui-error-text";
 import { wrapTextLines } from "../../utils/text-wrap";
 import type { PaneSettingField } from "../../types/plugin";
 import { Button } from "../ui/button";
@@ -60,8 +60,9 @@ import { brokerConnectStep } from "./broker-step";
 import { createFormCollectionActions, type FormModalDeps } from "./deps";
 import { FormFieldRow } from "./field-row";
 import {
-  fieldText,
   applyFormValue,
+  displayFormField,
+  displayFormRoute,
   focusAfterField,
   formBodyRows,
   initialFormFocus,
@@ -99,6 +100,39 @@ function consume(event: KeyEventLike): void {
   event.stopPropagation();
 }
 
+/** The stacked picker remains mounted when the app language changes. */
+function FormPicker({ route, field, onApply, ...context }: AlertContext & {
+  route: FormRoute;
+  field: CommandBarWorkflowField;
+  onApply: (value: string | string[]) => Promise<void>;
+}) {
+  useAppLanguage();
+  const shown = displayFormField(route, field);
+  const value = route.values[field.id];
+  if (shown.type === "select") {
+    const picker = { key: field.id, label: shown.label, type: shown.type, options: shown.options };
+    return (
+      <TuiSelectFieldDialog
+        {...context}
+        translate={false}
+        field={picker}
+        currentValue={coerceFieldString(value)}
+        onApply={onApply}
+      />
+    );
+  }
+  if (shown.type !== "multi-select" && shown.type !== "ordered-multi-select") return null;
+  return (
+    <MultiSelectFieldDialog
+      {...context}
+      translate={false}
+      field={{ key: field.id, label: shown.label, type: shown.type, options: shown.options } as Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>}
+      currentValue={coerceFieldValues(value)}
+      onApply={onApply}
+    />
+  );
+}
+
 /** The form as remote control reads it: every field, shown or not, with its raw value. */
 function formRemoteMetadata(route: FormRoute, step: FormStep | null): Record<string, unknown> {
   if (step) {
@@ -108,17 +142,17 @@ function formRemoteMetadata(route: FormRoute, step: FormStep | null): Record<str
   return {
     scope: "form",
     kind: "form",
-    title: t(route.title),
+    title: route.title,
     fields: route.fields.map((field) => ({
       id: field.id,
-      label: fieldText(field.label),
+      label: field.label,
       type: field.type,
       required: field.required === true,
       visible: visible.has(field.id),
       value: route.values[field.id] ?? null,
-      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: fieldText(option.label) })) } : {}),
+      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: option.label })) } : {}),
     })),
-    error: route.error ? translatedUiError(route.error) : null,
+    error: route.error || null,
     pending: route.pending,
     submitLabel: t(getWorkflowSubmitLabel(route)),
   };
@@ -272,6 +306,7 @@ export function FormModalContent({
     const current = routeToSubmit ?? routeRef.current;
     const visibleFields = getVisibleWorkflowFields(current.fields, current.values);
     const missing = validateRequiredWorkflowFields({
+      externalWizardFields: current.externalWizardFields,
       fields: visibleFields,
       values: current.values,
       getFieldStringValue: (_field, value) => coerceFieldString(value),
@@ -312,7 +347,9 @@ export function FormModalContent({
       pendingRef.current = false;
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
-        deps.pluginRegistry.notify({ body: localizedUiError(errorMessage(error, t("Could not complete that action."))), type: "error" });
+        const message = errorMessage(error, t("Could not complete that action."));
+        const body = current.externalWizardFields ? message : localizedUiError(message);
+        deps.pluginRegistry.notify({ body, type: "error" });
         return;
       }
       const listingPicker = buildTickerListingPicker(current, error, (fieldId) => coerceFieldString(current.values[fieldId]));
@@ -366,9 +403,11 @@ export function FormModalContent({
   }, [moveOn, submit]);
 
   /** Enter on a select or a multi-select: its picker, stacked over the form in the terminal. */
-  const openField = useCallback(async (field: CommandBarWorkflowField) => {
+  const openField = useCallback(async (fieldId: string) => {
     if (pendingRef.current) return;
     const current = routeRef.current;
+    const field = current.fields.find((candidate) => candidate.id === fieldId);
+    if (!field) return;
     if (field.type === "toggle") {
       setValue(field.id, current.values[field.id] !== true);
       return;
@@ -377,45 +416,22 @@ export function FormModalContent({
       openSelectField(selectRefs.current.get(field.id));
       return;
     }
+    if (!("options" in field)) return;
     let applied = false;
-    const options = "options" in field
-      ? field.options.map((option) => ({
-        value: option.value,
-        label: fieldText(option.label),
-        description: option.description ? fieldText(option.description) : undefined,
-      }))
-      : [];
-    if (field.type === "select") {
-      await dialog.alert({
-        closeOnClickOutside: true,
-        content: (context: AlertContext) => (
-          <TuiSelectFieldDialog
-            {...context}
-            field={{ key: field.id, label: fieldText(field.label), type: "select", options } as Extract<PaneSettingField, { type: "select" }>}
-            currentValue={coerceFieldString(current.values[field.id])}
-            onApply={async (value) => {
-              applied = true;
-              setValue(field.id, value);
-            }}
-          />
-        ),
-      });
-    } else if (field.type === "multi-select" || field.type === "ordered-multi-select") {
-      await dialog.alert({
-        closeOnClickOutside: true,
-        content: (context: AlertContext) => (
-          <MultiSelectFieldDialog
-            {...context}
-            field={{ key: field.id, label: fieldText(field.label), type: field.type, options } as Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>}
-            currentValue={coerceFieldValues(current.values[field.id])}
-            onApply={async (values) => {
-              applied = true;
-              setValue(field.id, values);
-            }}
-          />
-        ),
-      });
-    }
+    await dialog.alert({
+      closeOnClickOutside: true,
+      content: (context: AlertContext) => (
+        <FormPicker
+          {...context}
+          route={current}
+          field={field}
+          onApply={async (value) => {
+            applied = true;
+            setValue(field.id, value);
+          }}
+        />
+      ),
+    });
     if (!mountedRef.current) return;
     if (applied) moveOn(field.id);
     // The picker held the keyboard: give it back to the form's field, or keys go to the panes under the form.
@@ -424,10 +440,11 @@ export function FormModalContent({
 
   const modalWidth = Math.min(width, Math.max(1, viewport.width - 2));
   const contentWidth = Math.max(10, modalWidth - TERMINAL_DIALOG_INSET);
-  const fieldRowsHeight = formBodyRows(route, contentWidth);
-  const errorLines = route.error ? wrapTextLines(route.error, contentWidth).length : 0;
-  const statusRows = errorLines + (route.pending && route.pendingLabel ? 1 : 0);
-  const subtitleRows = route.subtitle ? wrapTextLines(t(route.subtitle), contentWidth).length : 0;
+  const shown = displayFormRoute(route);
+  const fieldRowsHeight = formBodyRows(shown, contentWidth);
+  const errorLines = shown.error ? wrapTextLines(shown.error, contentWidth).length : 0;
+  const statusRows = errorLines + (route.pending && shown.pendingLabel ? 1 : 0);
+  const subtitleRows = shown.subtitle ? wrapTextLines(shown.subtitle, contentWidth).length : 0;
   const availableRows = viewport.height - 2 - TERMINAL_CHROME_ROWS - subtitleRows - (statusRows > 0 ? statusRows + 1 : 0);
   const bodyRows = Math.max(1, Math.min(fieldRowsHeight, availableRows));
 
@@ -534,19 +551,19 @@ export function FormModalContent({
       void submit();
       return;
     }
-    if (activeField) void openField(activeField);
+    if (activeField) void openField(activeField.id);
   }, { allowEditable: true, enabled: step === null });
 
   // What remote control reads as app://form, and a way to cancel or send it.
   useRemoteUiNode({
     role: "form",
-    label: step ? step.title : t(route.title),
+    label: step ? step.title : shown.title,
     actions: {
       cancel: dismiss,
       submit: step ? undefined : () => { void submit(); },
     },
     // Covered by a dialog stacked over it, such as the listing picker.
-    getMetadata: () => ({ ...formRemoteMetadata(routeRef.current, step), covered: !isTopmost }),
+    getMetadata: () => ({ ...formRemoteMetadata(displayFormRoute(routeRef.current), step), covered: !isTopmost }),
   });
 
   if (step) {
@@ -589,7 +606,7 @@ export function FormModalContent({
     );
   }
 
-  const visibleFields = getVisibleWorkflowFields(route.fields, route.values);
+  const visibleFields = getVisibleWorkflowFields(shown.fields, route.values);
   const inputsFocusable = !route.pending && isTopmost;
   const fieldRows = visibleFields.map((field, index) => {
     const active = !onSubmitStop && field.id === route.activeFieldId;
@@ -607,7 +624,7 @@ export function FormModalContent({
         rowId={`${rowIdPrefix}${field.id}`}
         textareaRevision={textareaRevisions[field.id] ?? 0}
         onFocus={() => focusField(field.id)}
-        onOpen={() => { void openField(field); }}
+        onOpen={() => { void openField(field.id); }}
         onChange={(value) => setValue(field.id, value)}
         onSubmitField={() => submitOrMoveOn(field.id)}
         onPicked={() => moveOn(field.id)}
@@ -628,15 +645,15 @@ export function FormModalContent({
     );
   });
 
-  const descriptionLines = (route.description ?? []).map((line, index) => (
-    <Text key={`description:${index}`} fg={colors.textDim} wrapText>{t(line)}</Text>
+  const descriptionLines = (shown.description ?? []).map((line, index) => (
+    <Text key={`description:${index}`} fg={colors.textDim} wrapText>{line}</Text>
   ));
   const hasDescription = descriptionLines.length > 0;
 
   const status = (
     <>
-      {route.error && <Text fg={colors.negative} wrapText>{translatedUiError(route.error)}</Text>}
-      {route.pending && route.pendingLabel && <Spinner label={route.pendingLabel} />}
+      {shown.error && <Text fg={colors.negative} wrapText>{shown.error}</Text>}
+      {route.pending && shown.pendingLabel && <Spinner label={shown.pendingLabel} />}
     </>
   );
 
@@ -664,7 +681,7 @@ export function FormModalContent({
         flexDirection="column"
         onMouseDown={requestInputFocus}
       >
-        <DialogFrame title={route.title} subtitle={route.subtitle ? t(route.subtitle) : undefined} onClose={dismiss} shrinkable>
+        <DialogFrame title={shown.title} translateTitle={false} subtitle={shown.subtitle} onClose={dismiss} shrinkable>
           <ScrollBox ref={scrollRef} scrollY style={{ overflowX: "hidden", paddingRight: 4 }}>
             <Box flexDirection="column">
               {descriptionLines}
@@ -672,7 +689,7 @@ export function FormModalContent({
               {fieldRows}
             </Box>
           </ScrollBox>
-          {(route.error || (route.pending && route.pendingLabel)) && (
+          {(shown.error || (route.pending && shown.pendingLabel)) && (
             <Box flexDirection="column" style={{ marginTop: 10 }}>{status}</Box>
           )}
           <Box style={{ marginTop: "var(--gloom-space-md)" }}>{buttons}</Box>
@@ -682,7 +699,7 @@ export function FormModalContent({
   }
 
   return (
-    <DialogFrame title={route.title} subtitle={route.subtitle ? t(route.subtitle) : undefined}>
+    <DialogFrame title={shown.title} translateTitle={false} subtitle={shown.subtitle}>
       <Box flexDirection="column" width={contentWidth}>
         {/* A click in the body must not take the focus from the field being typed into. */}
         <ScrollBox ref={scrollRef} height={bodyRows} scrollY focusable={false}>

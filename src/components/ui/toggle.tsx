@@ -1,5 +1,5 @@
 import { Box, Text, TextAttributes, useUiHost } from "../../ui";
-import { type ComponentType } from "react";
+import { useMemo, type ComponentType } from "react";
 import { useThemeColors } from "../../theme/theme-context";
 import { useShortcut } from "../../react/input";
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
@@ -7,9 +7,11 @@ import { isPlainKey } from "../../utils/keyboard";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
 import { terminalOptionText } from "./tabs";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
+import { displayOption, type OptionText } from "./option-display";
 
-interface SegmentedControlOption {
-  label: string;
+interface SegmentedControlOption extends OptionText {
   value: string;
   disabled?: boolean;
   tone?: "positive" | "negative";
@@ -37,8 +39,8 @@ export interface SegmentedControlProps {
 }
 
 export function SegmentedControl({
-  accessibleLabel,
-  options,
+  accessibleLabel: givenLabel,
+  options: rawOptions,
   value,
   onChange,
   focused = false,
@@ -51,6 +53,9 @@ export function SegmentedControl({
   size = "default",
   variant = "default",
 }: SegmentedControlProps) {
+  const language = useAppLanguage();
+  const accessibleLabel = givenLabel ?? zhOnlyText("Segmented control", language);
+  const options = useMemo(() => rawOptions.map((option) => displayOption(option, language)), [rawOptions, language]);
   const viewClaim = usePaneViewNavigation(paneView && onChange ? { options, value, onChange, label: accessibleLabel } : null, "view", { picker: true });
   const ownMarker = useStripMarker(viewClaim);
   const colors = useThemeColors();
@@ -59,7 +64,7 @@ export function SegmentedControl({
   const HostSegmentedControl = ui.SegmentedControl as ComponentType<SegmentedControlProps> | undefined;
   useRemoteUiNode({
     role: "select",
-    label: accessibleLabel ?? "Segmented control",
+    label: accessibleLabel,
     actions: {
       select: (input) => {
         const next = typeof input === "string" ? input : (input as { value?: string } | null)?.value;

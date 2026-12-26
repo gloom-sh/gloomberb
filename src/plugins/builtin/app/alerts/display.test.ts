@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { setLanguage } from "../../../../i18n";
+import { localizedUiError } from "../../../../utils/ui-error-text";
+import { parseAlertCommandValues, parseAlertEdit } from "./command";
+import { createScheduledAlert } from "./scheduled";
+import { setLanguage, t } from "../../../../i18n";
 import { displayWidth } from "../../../../utils/format";
 import { formatAlertDescription } from "./alert-engine";
 import { eventAlertTarget, type EventAlertRule } from "./events";
@@ -11,6 +14,7 @@ import type { AlertMetric } from "./metric-model";
 import type { ResearchAlertKind } from "./research-rules";
 import type { AlertRule } from "./types";
 import {
+  displayCatalystStatus,
   displayAlertDescription,
   displayAlertError,
   displayAlertTargetPrice,
@@ -190,6 +194,59 @@ describe("alerts in Simplified Chinese", () => {
       expect(["App", "Cloud", "App, Cloud", "Alerted"].map((text) => alertsText(text))).toEqual(["App", "Cloud", "App, Cloud", "Alerted"]);
       expect(alertStateText("Needs Pro")).toBe("Needs Pro");
     }
+  });
+
+  test("the forms keep English validation errors and quote the actual input when displayed", () => {
+    const message = (run: () => unknown) => {
+      try { run(); } catch (error) { return (error as Error).message; }
+      throw new Error("Expected validation to fail");
+    };
+    const relative = { kind: "rs_ratio", benchmark: "SPY" } as const;
+    const edits: [Partial<AlertRule>, string, string][] = [
+      [{}, "AAPL", "格式：SYMBOL"],
+      [{}, "AAPL xxx 5", "条件请使用"],
+      [{}, "AAPL pe below 0", "倍数须为正数"],
+      [{ move: true }, "AAPL", "格式：SYMBOL moves"],
+      [{}, "AAPL above abc def", "格式：SA"],
+      [{}, "AAPL pe", "可用格式"],
+      [{}, "AAPL rs above 100", "相对强度"],
+      [{}, "AAPL rrg invalid", "RRG 提醒"],
+      [{}, "AAPL pe below 5", "价格提醒"],
+      [{ metric: relative }, "AAPL pe below 5", "相对强度提醒"],
+      [{ metric: relative }, "AAPL/QQQ ratio below 0.2", "如需比较"],
+    ];
+    for (const [selected, input, prefix] of edits) {
+      setLanguage("zh-CN");
+      const raw = message(() => parseAlertEdit(alert(selected), input));
+      expect(localizedUiError(raw)).toStartWith(prefix);
+      expect(localizedUiError(raw)).toBe(t(raw));
+      for (const language of OTHERS) {
+        setLanguage(language);
+        expect(localizedUiError(raw)).toBe(raw);
+      }
+    }
+    setLanguage("zh-CN");
+    const move = message(() => parseAlertCommandValues({ kind: "move", symbol: "AAPL", "move:percent": "abc" }));
+    const days = message(() => createScheduledAlert({ kind: "macro", event: "cpi" }, 15, null));
+    expect(move).toBe('A move is a percent from the previous close, above 0 and up to 100, not "abc".');
+    expect(days).toBe("Days before must be a whole number from 1 to 14.");
+    expect(displayAlertError(move)).toBe("涨跌幅是相对前收盘的百分比，范围大于 0 且不超过 100，不支持“abc”。");
+    expect(displayAlertError(days)).toBe("提前天数必须是 1 到 14 的整数。");
+    for (const language of OTHERS) {
+      expect(displayAlertError(move, language)).toBe(move);
+      expect(displayAlertError(days, language)).toBe(days);
+    }
+  });
+
+  test("unrecognized provider messages remain literal even when a menu has the same words", () => {
+    for (const raw of ["Error", "Settings", "Menu", "Rate limited. Try again in a moment."]) {
+      expect(localizedUiError(raw)).toBe(raw);
+      expect(displayAlertError(raw)).toBe(raw);
+      expect(displayAlertError("AAPL: " + raw)).toBe("AAPL: " + raw);
+      expect(displayCatalystStatus(raw)).toBe(raw);
+      expect(localizedUiError("Could not install Example: " + raw)).toBe("无法安装 Example：" + raw);
+    }
+    expect(displayCatalystStatus("Catalysts checked 12:30")).toContain("12:30");
   });
 
   test("an error of ours reads in Chinese with its figures; any other comes through as it was", () => {

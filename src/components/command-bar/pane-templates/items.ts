@@ -6,7 +6,8 @@ import type {
   ShortcutArgError,
 } from "../../../types/plugin";
 import { glossaryNamesFunction } from "../../../cli/glossary";
-import { t } from "../../../i18n";
+import { getLanguage, t } from "../../../i18n";
+import { listExternalPlugins } from "../../../plugins/external-runtime";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
@@ -20,6 +21,10 @@ type LogErrorFn = (message: string, details: Record<string, unknown>) => void;
 export function paneTemplateShortcutPrefixes(template: Pick<PaneTemplateDef, "shortcut">): string[] {
   if (!template.shortcut?.prefix) return [];
   return [template.shortcut.prefix, ...(template.shortcut.aliases ?? [])].filter((prefix) => prefix.trim().length > 0);
+}
+
+export function isExternalTemplateOwner(pluginId: string | undefined): boolean {
+  return !!pluginId && listExternalPlugins().some((entry) => !entry.duplicateOf && entry.plugin.id === pluginId);
 }
 
 export function getPaneTemplateDisplayLabel(template: Pick<PaneTemplateDef, "label">): string {
@@ -207,8 +212,9 @@ export function buildPaneTemplateItem(options: {
   const pluginId = options.pluginRegistry.getPaneTemplatePluginId(options.template.id);
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const displayLabel = getPaneTemplateDisplayLabel(options.template);
-  const translated = t(displayLabel);
-  const description = options.template.description ? t(options.template.description) : "";
+  const literal = getLanguage() === "zh-CN" && isExternalTemplateOwner(pluginId);
+  const translated = literal ? displayLabel : t(displayLabel);
+  const description = options.template.description ?? "";
   const shortcutLabel = options.template.shortcut
     ? [options.template.shortcut.prefix, options.template.shortcut.argPlaceholder && `<${options.template.shortcut.argPlaceholder}>`]
       .filter(Boolean)
@@ -262,7 +268,8 @@ export function buildPaneTemplateItem(options: {
   return {
     id: `pane-template:${options.template.id}:${arg || ""}`,
     label: displayLabel,
-    detail: [description, shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
+    ...(literal ? { translate: false } : {}),
+    detail: [literal ? description : t(description), shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
     category: options.category ?? (pluginName ? `${pluginName} Panes` : "Panes"),
     kind: "action",
     right: options.showShortcut ? options.template.shortcut?.prefix : undefined,

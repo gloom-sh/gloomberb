@@ -20,6 +20,7 @@ import {
   getAvailablePaneShortcutTemplatesForQuery,
   getAvailablePaneTemplatesForState,
   getPaneTemplateDisplayLabel,
+  isExternalTemplateOwner,
   paneTemplateArgError,
   recentPaneTemplateArg,
 } from "./items";
@@ -33,6 +34,7 @@ import {
 import type { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError, notifyPluginOff } from "../../../plugins/plugin-off";
 import { shouldOpenPaneTemplateConfig } from "./workflow-route";
+import { getLanguage } from "../../../i18n";
 import { commandWords } from "../commands/plugin/items";
 import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 
@@ -107,7 +109,9 @@ export function useCommandBarPaneTemplateActions({
         error instanceof Error
           ? error.message
           : zhOnlyTemplate("Could not create {name}.", {
-              name: commandWords(displayLabel),
+              name: getLanguage() === "zh-CN" && isExternalTemplateOwner(pluginRegistry.getPaneTemplatePluginId(template.id))
+                ? displayLabel
+                : commandWords(displayLabel),
             }),
         { type: "error" },
       );

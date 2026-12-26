@@ -1,10 +1,11 @@
+import { getLanguage, t } from "../../../../i18n";
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
 import { plainPaneQuery, tickerFirstQuery } from "./ticker-first";
 import { kindFromListingSyntax } from "../../../../tickers/instrument-kind";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { getCommandPrefixes, type Command } from "../../commands/registry";
-import { getPaneTemplateDisplayLabel, needsMoreThanFocusedTicker, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
+import { getPaneTemplateDisplayLabel, isExternalTemplateOwner, needsMoreThanFocusedTicker, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
 
 export type RootShortcutArgKind = "text" | "ticker" | "ticker-list";
 type ShortcutIntentKind = "none" | "complete" | "inferred-complete" | "partial" | "ambiguous";
@@ -34,6 +35,7 @@ interface CommandShortcutIntent extends ShortcutIntentBase {
 interface PaneTemplateShortcutIntent extends ShortcutIntentBase {
   source: "pane-template";
   template: PaneTemplateDef;
+  ownerId?: string;
 }
 
 interface PluginCommandShortcutIntent extends ShortcutIntentBase {
@@ -46,6 +48,12 @@ export type ShortcutIntent =
   | CommandShortcutIntent
   | PaneTemplateShortcutIntent
   | PluginCommandShortcutIntent;
+
+export function shortcutActionLabel(intent: Exclude<ShortcutIntent, { kind: "none" }>): string {
+  return intent.source === "pane-template" && getLanguage() === "zh-CN" && isExternalTemplateOwner(intent.ownerId)
+    ? intent.label
+    : t(intent.label);
+}
 
 export function isBareCapitalCode(query: string): boolean {
   return /^[A-Z0-9]*[A-Z][A-Z0-9]*$/.test(query.trim());
@@ -193,6 +201,7 @@ export function parseRootShortcutIntent({
   commands,
   pluginCommands = [],
   paneTemplates,
+  templateOwner,
   activeTicker,
   promptTicker = null,
 }: {
@@ -200,6 +209,7 @@ export function parseRootShortcutIntent({
   commands: Command[];
   pluginCommands?: CommandDef[];
   paneTemplates: PaneTemplateDef[];
+  templateOwner?: (id: string) => string | undefined;
   activeTicker: string | null;
   /** The command prompt's instrument, used when a pane requires a ticker and the focused pane has none. */
   promptTicker?: string | null;
@@ -286,5 +296,6 @@ export function parseRootShortcutIntent({
     ...base,
     source: "pane-template",
     template: match.template!,
+    ownerId: templateOwner?.(match.template!.id),
   };
 }

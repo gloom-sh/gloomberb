@@ -1,4 +1,6 @@
-import { t } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
+import { displayOption } from "../option-display";
+import { t, type AppLanguage } from "../../../i18n";
 import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { displayWidth } from "../../../utils/format";
 import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
@@ -72,6 +74,7 @@ export interface MultiSelectRowChoice {
 }
 
 export interface MultiSelectDialogContentProps extends AlertContext {
+  translateTitle?: boolean;
   title: string;
   options: MultiSelectOption[];
   selectedValues: string[];
@@ -150,8 +153,10 @@ const TERMINAL_ROW_CHOICE_ROWS = 2;
 const DESKTOP_SEARCHABLE_LIST_CELLS = 16;
 const FILTER_REORDER_CHORDS = [parseKeyChord("[")!, parseKeyChord("]")!];
 
-function matchesFilter(option: MultiSelectOption, needle: string): boolean {
-  return `${option.label} ${option.description ?? ""}`.toLowerCase().includes(needle);
+function matchesFilter(option: MultiSelectOption, needle: string, language: AppLanguage): boolean {
+  const shown = displayOption(option, language);
+  return [option.label, option.description, shown.label, shown.description]
+    .some((text) => text?.toLowerCase().includes(needle));
 }
 
 /** The picks in their order, then every other option in the order given. */
@@ -196,8 +201,9 @@ function DesktopMultiSelectMenu({
   onChange,
   emptyLabel,
 }: Pick<MultiSelectDialogContentProps, "title" | "options" | "selectedValues" | "onChange" | "emptyLabel">) {
+  const language = useAppLanguage();
   const [selectedValues, setSelectedValues] = useState(() => normalizeMultiSelectValues(options, selectedValuesProp));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message?: string } | null>(null);
 
   useEffect(() => {
     setSelectedValues(normalizeMultiSelectValues(options, selectedValuesProp));
@@ -213,7 +219,7 @@ function DesktopMultiSelectMenu({
       await onChange(next);
     } catch (nextError) {
       setSelectedValues(previous);
-      setError(nextError instanceof Error ? nextError.message : zhOnlyText("Could not update selection."));
+      setError(nextError instanceof Error ? { message: nextError.message } : {});
     }
   };
 
@@ -225,14 +231,11 @@ function DesktopMultiSelectMenu({
       items={options.length === 0
         ? [{ id: "\u0000empty", label: emptyLabel ?? t("None"), disabled: true }]
         : [
-          ...options.map((option) => ({
-            id: option.value,
-            label: option.label,
-            description: option.description,
-            disabled: option.disabled,
-            checked: selectedValues.includes(option.value),
-          })),
-          ...(error ? [{ id: "\u0000error", kind: "heading" as const, label: error }] : []),
+          ...options.map((option) => {
+            const { label, description } = displayOption(option, language);
+            return { id: option.value, label, description, disabled: option.disabled, checked: selectedValues.includes(option.value) };
+          }),
+          ...(error ? [{ id: "\u0000error", kind: "heading" as const, label: error.message ?? zhOnlyText("Could not update selection.", language) }] : []),
         ]}
       onSelect={(value) => {
         const option = options.find((entry) => entry.value === value);
@@ -253,6 +256,7 @@ function normalizeDialogSelectedValues(
 }
 
 export function MultiSelectDialogContent({
+  translateTitle,
   dismiss,
   dialogId,
   title,
@@ -265,6 +269,7 @@ export function MultiSelectDialogContent({
   rowChoice,
   searchable = false,
 }: MultiSelectDialogContentProps) {
+  const language = useAppLanguage();
   const navigation = useKeybindings();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const optionByValue = useMemo(() => new Map(options.map((option) => [option.value, option])), [options]);
@@ -284,8 +289,8 @@ export function MultiSelectDialogContent({
   const filterRef = useRef<InputRenderable | null>(null);
   const needle = searchable ? filter.trim().toLowerCase() : "";
   const visibleOptions = useMemo(
-    () => (needle ? displayOptions.filter((option) => matchesFilter(option, needle)) : displayOptions),
-    [displayOptions, needle],
+    () => (needle ? displayOptions.filter((option) => matchesFilter(option, needle, language)) : displayOptions),
+    [displayOptions, needle, language],
   );
   const [selectedOptionId, setSelectedOptionId] = useState(options[0]?.value ?? "");
   const selectedIndex = Math.max(0, visibleOptions.findIndex((option) => option.value === selectedOptionId));
@@ -332,20 +337,19 @@ export function MultiSelectDialogContent({
   }, [searchable]);
 
   const toggleItems = visibleOptions.map((option) => {
+    const shown = displayOption(option, language);
     const order = knownSelectedValues.indexOf(option.value);
-    const orderDescription = ordered && order >= 0
-      ? zhOnlyTemplate("Order {order} of {total}.", { order: order + 1, total: knownSelectedValues.length })
-      : null;
+    const orderDescription = ordered && order >= 0 && !searchable
+      ? zhOnlyTemplate("Order {order} of {total}.", { order: order + 1, total: knownSelectedValues.length }, language)
+      : undefined;
 
     return {
       id: option.value,
-      label: labelOverrides[option.value] ?? option.label,
+      label: labelOverrides[option.value] ?? shown.label,
       disabled: option.disabled,
       enabled: selectedValues.includes(option.value),
-      description: searchable
-        ? option.description
-        : [option.description, orderDescription].filter((entry): entry is string => !!entry).join(" "),
-      detail: searchable && ordered && order >= 0 ? String(order + 1) : undefined,
+      description: shown.description,
+      detail: searchable && ordered && order >= 0 ? String(order + 1) : orderDescription,
     };
   });
   const viewport = useViewport();
@@ -383,7 +387,7 @@ export function MultiSelectDialogContent({
     if (!selectedFirst) return;
     // The row moved between the picks and the rest. The cursor stays on its
     // line, so Space picks or drops a row and moves on to the next.
-    const next = selectedFirstOptions(options, nextValues).filter((entry) => !needle || matchesFilter(entry, needle));
+    const next = selectedFirstOptions(options, nextValues).filter((entry) => !needle || matchesFilter(entry, needle, language));
     setSelectedOptionId(next[Math.min(Math.max(row, 0), next.length - 1)]?.value ?? option.value);
   };
 
@@ -450,10 +454,12 @@ export function MultiSelectDialogContent({
   }, searchable ? { scope: dialogId, allowEditable: true } : dialogId);
 
   return (
-    <DialogFrame title={title} showTitleDivider={!isDesktopWeb}>
+    <DialogFrame title={title} translateTitle={translateTitle} showTitleDivider={!isDesktopWeb}>
       <Box
         flexDirection="column"
         gap={1}
+        // Leave a cell after the full-width punctuation at the right edge of an ordered row.
+        paddingRight={!isDesktopWeb && language === "zh-CN" && ordered && !searchable ? 1 : 0}
         style={isDesktopWeb ? { minWidth: "min(520px, calc(100vw - 96px))" } : undefined}
       >
         {searchable && (
@@ -552,7 +558,8 @@ function MultiSelectDialogButtonInner({
   const triggerMouseDownRef = useRef(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverAnchorPoint, setPopoverAnchorPoint] = useState<MultiSelectPopoverAnchorPoint | null>(null);
-  const summary = summarizeMultiSelectValues({ options, selectedValues, emptyLabel });
+  const language = useAppLanguage();
+  const summary = summarizeMultiSelectValues({ options, selectedValues, emptyLabel, language });
   const buttonLabel = `${label}: ${summary}`;
   const buttonText = ` ${buttonLabel} `;
   const openDialog = useCallback((event?: DialogTriggerEvent, anchorPoint?: MultiSelectPopoverAnchorPoint) => {

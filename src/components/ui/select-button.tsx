@@ -8,6 +8,8 @@ import { dialogAnchorOf } from "../../ui/dialog-anchor";
 import { choiceDialog } from "./choice-dialog";
 import { SelectField, openSelectField, type SelectFieldHandle } from "./select-field";
 import { Button } from "./button";
+import { displayOption, type OptionText } from "./option-display";
+import { useAppLanguage } from "../../i18n/react";
 import { WEB_CELL_WIDTH } from "../../theme/font-scale";
 
 /** A form field's label on the desktop: bold, as TextField draws it. */
@@ -19,11 +21,10 @@ export interface SelectControl {
   open(): void;
 }
 
-export interface SelectButtonOption<T extends string = string> {
-  /** False for names supplied by the user. */
-  translate?: boolean;
+export interface SelectButtonOption<T extends string = string> extends OptionText {
   value: T;
-  label: string;
+  displayShort?: string;
+  displayDescription?: string;
   /** Heading for a contiguous group of choices; never selectable itself. */
   group?: string;
   /** Trigger wording when the full label is too wide for a pane header. */
@@ -84,7 +85,9 @@ export function SelectButton<T extends string = string>({
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const dialog = useDialog();
   const focusOwningPane = useFocusOwningPane();
-  const current = options.find((option) => option.value === value);
+  const language = useAppLanguage();
+  const displayed = options.map((option) => displayOption(option, language));
+  const current = displayed.find((option) => option.value === value);
   const selectFieldRef = useRef<SelectFieldHandle | null>(null);
 
   const selectValue = useCallback((next: unknown) => {
@@ -105,7 +108,7 @@ export function SelectButton<T extends string = string>({
     actions: { select: selectValue },
     metadata: {
       value,
-      options: options.map((option) => ({ value: option.value, label: option.label })),
+      options: displayed.map((option) => ({ value: option.value, label: option.label })),
     },
   });
 
@@ -127,7 +130,9 @@ export function SelectButton<T extends string = string>({
       choices: options.map((option) => ({
         id: option.value,
         label: option.label,
-        translate: option.translate,
+        displayLabel: option.displayLabel,
+        displayDescription: option.displayDescription,
+        translate: option.translate ?? false,
         group: option.group,
         description: option.description,
         keywords: option.keywords,
@@ -165,7 +170,9 @@ export function SelectButton<T extends string = string>({
           selectRef={(element) => { selectFieldRef.current = element; }}
           onFocus={onFocus}
           value={value}
-          options={options.map((option) => ({ value: option.value, label: option.label, group: option.group, disabled: option.disabled }))}
+          options={displayed.map(({ value, label, group, description, disabled }) => ({
+            value, label, group, description, disabled,
+          }))}
           disabled={disabled}
           onChange={selectValue}
         />
@@ -177,7 +184,7 @@ export function SelectButton<T extends string = string>({
   if (variant === "field" || variant === "well") {
     const valueLabel = current?.short ?? current?.label ?? "";
     const fieldLabel = showLabel ? `${label}: ${valueLabel}` : valueLabel || label;
-    return <Button label={fieldLabel} displayLabel={current?.translate === false ? fieldLabel : undefined} width={width} variant={variant === "well" ? "quiet" : undefined} active={emphasized} disabled={disabled} onPress={openDialog} stopPropagation />;
+    return <Button label={fieldLabel} displayLabel={fieldLabel} width={width} variant={variant === "well" ? "quiet" : undefined} active={emphasized} disabled={disabled} onPress={openDialog} stopPropagation />;
   }
 
   return (

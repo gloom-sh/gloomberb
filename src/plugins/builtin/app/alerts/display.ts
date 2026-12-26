@@ -192,7 +192,15 @@ export function displayAlertAwaitingText(alert: AlertRule, language: AppLanguage
 /** The catalyst poll's status copy; an error it met is shown as it came. */
 export function displayCatalystStatus(status: string, language: AppLanguage = getLanguage()): string {
   const [, time] = /^Catalysts checked (.+)$/.exec(status) ?? [];
-  return time ? alertsTemplate("Catalysts checked {time}", { time }, language) : alertsText(status, language);
+  if (time) return alertsTemplate("Catalysts checked {time}", { time }, language);
+  switch (status) {
+    case "Catalyst alerts check every five minutes while the app is open":
+    case "Catching up on catalyst changes":
+    case "Catalyst alerts unavailable":
+      return alertsText(status, language);
+    default:
+      return status;
+  }
 }
 
 /** The State cell: a valuation or daily rule its last check could not judge is Blocked. */
@@ -203,8 +211,7 @@ export function alertRowStatus(alert: Pick<AlertRule, "status" | "lastCheckError
 /** Fixed client errors from an alert check or form, with the symbol the detail puts before one; other text as it came. */
 export function displayAlertError(error: string, language: AppLanguage = getLanguage()): string {
   if (language !== "zh-CN") return error;
-  const shown = alertsText(error, language);
-  if (shown !== error) return shown;
+  if (error === "Delivered alerts are unavailable.") return alertsText(error, language);
   const known = localizedUiErrorInLanguage(error, language);
   if (known !== error) return known;
   const [, symbol, reason] = /^([^\s:]+(?::[A-Z]+)?): (.+)$/.exec(error) ?? [];

@@ -22,6 +22,7 @@ type SelectPaneSettingField = Extract<PaneSettingField, { type: "select" }>;
 type MultiSelectPaneSettingField = Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>;
 
 interface SelectFieldDialogProps extends AlertContext {
+  translate?: boolean;
   field: SelectPaneSettingField;
   currentValue: unknown;
   onApply: (value: string) => Promise<void>;
@@ -64,18 +65,18 @@ function useSelectFieldDialogController({
 }
 
 export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
-  const { field } = props;
+  const { field, translate = true } = props;
   const { selectedIndex, setSelectedIndex, applyOption } = useSelectFieldDialogController(props);
 
+  const literalDescription = !translate && field.options[selectedIndex]?.description;
   return (
-    <DialogFrame
-      title={field.label}
-    >
+    <DialogFrame title={field.label} translateTitle={translate}>
       <TuiDialogList
         items={field.options.map((option) => ({
           id: option.value,
           label: option.label,
-          description: option.description,
+          translate,
+          description: translate ? option.description : undefined,
         }))}
         selectedIndex={selectedIndex}
         bgColor={colors.commandBg}
@@ -84,6 +85,9 @@ export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
           applyOption(item.id);
         }}
       />
+      {literalDescription && (
+        <Box marginTop={1}><Text fg={colors.textDim}>{"    "}{literalDescription}</Text></Box>
+      )}
     </DialogFrame>
   );
 }
@@ -94,7 +98,7 @@ function useTextFieldDialogController({
   onApply,
 }: TextFieldDialogProps) {
   const [value, setValue] = useState(typeof currentValue === "string" ? currentValue : "");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message?: string } | null>(null);
   const inputRef = useRef<any>(null);
 
   useEffect(() => {
@@ -114,7 +118,7 @@ function useTextFieldDialogController({
       await onApply(value);
       dismiss();
     } catch (err) {
-      setError(err instanceof Error ? localizedUiError(err.message) : t("Could not save this value."));
+      setError(err instanceof Error ? { message: err.message } : {});
     }
   };
 
@@ -126,6 +130,9 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
   const isDesktop = useUiCapabilities().nativePaneChrome === true;
   const { dismiss, field } = props;
   const { value, setValue, error, inputRef, submit } = useTextFieldDialogController(props);
+  const message = error && (error.message === undefined
+    ? t("Could not save this value.")
+    : localizedUiError(error.message));
   const body = (
     <Box flexDirection="column" gap={1}>
       <TextField
@@ -137,9 +144,9 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
         onChange={setValue}
         onSubmit={() => { void submit(); }}
       />
-      {error && (isDesktop
-        ? <Text fg={colors.negative} wrapText style={desktopText()}>{localizedUiError(error)}</Text>
-        : <Box height={1}><Text fg={colors.negative}>{localizedUiError(error)}</Text></Box>)}
+      {message && (isDesktop
+        ? <Text fg={colors.negative} wrapText style={desktopText()}>{message}</Text>
+        : <Box height={1}><Text fg={colors.negative}>{message}</Text></Box>)}
       {!isDesktop && field.description && (
         <Box height={1}><Text fg={colors.textDim}>{t(field.description)}</Text></Box>
       )}
@@ -225,12 +232,14 @@ export function SecretFieldDialog({
 }
 
 export function MultiSelectFieldDialog({
+  translate,
   dismiss,
   dialogId,
   field,
   currentValue,
   onApply,
 }: AlertContext & {
+  translate?: boolean;
   field: MultiSelectPaneSettingField;
   currentValue: unknown;
   onApply: (value: string[]) => Promise<void>;
@@ -240,6 +249,7 @@ export function MultiSelectFieldDialog({
       dismiss={dismiss}
       dialogId={dialogId}
       title={field.label}
+      translateTitle={translate}
       options={field.options}
       selectedValues={coerceSelectedPaneSettingValues(currentValue)}
       onChange={onApply}
