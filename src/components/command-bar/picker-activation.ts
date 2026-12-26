@@ -9,6 +9,7 @@ import { isCollectionCommand, type CollectionCommandId } from "./helpers";
 import type { CommandBarPickerRoute } from "./workflow/types";
 import type { TickerRecord } from "../../types/ticker";
 import type { QuickAddListing } from "../../tickers/collection-listings";
+import { zhOnlyTemplate } from "../../i18n/scoped-display";
 
 const log = debugLog.createLogger("command-bar");
 
@@ -64,7 +65,7 @@ export function activatePickerSelectionAction({
       openInlineConfirm({
         confirmId: "delete-watchlist",
         title: "Delete Watchlist",
-        body: [`Delete "${option.label}"? Tickers will not be deleted.`],
+        body: [zhOnlyTemplate('Delete "{name}"? Tickers will not be deleted.', { name: option.label })],
         confirmLabel: "Delete Watchlist",
         cancelLabel: "Back",
         tone: "danger",
@@ -77,7 +78,7 @@ export function activatePickerSelectionAction({
       openInlineConfirm({
         confirmId: "delete-portfolio",
         title: "Delete Portfolio",
-        body: [`Delete "${option.label}"? Tickers will not be deleted.`],
+        body: [zhOnlyTemplate('Delete "{name}"? Tickers will not be deleted.', { name: option.label })],
         confirmLabel: "Delete Portfolio",
         cancelLabel: "Back",
         tone: "danger",

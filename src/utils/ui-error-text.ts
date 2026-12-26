@@ -104,6 +104,7 @@ const readFormError = sentenceReader([
   "{listing} cannot be a benchmark: relative strength alerts compare two US listings.",
   "A move is its own alert: {command}.",
   "A price level is its own alert: {command}.",
+  "Relative strength alerts compare two US listings; {symbol} has no published US listing calendar here.",
   "Not a live contract: {contract} expired on {date}. Its underlying's live expiries: {command}.",
   "Use a valid OCC contract, such as {example}.",
   "Option quotes for {symbol} did not arrive within {seconds} s",

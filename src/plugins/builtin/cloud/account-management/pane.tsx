@@ -87,7 +87,7 @@ import { useBrokerPortfolioPerformance } from "../../portfolio/analytics/broker-
 import { useCloudSyncStatus } from "../../../../sync/react";
 import { cloudSyncController } from "../../../../sync/controller";
 import { setSyncedProfileAnalytics } from "../../../../sync/profile-analytics";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { accountText } from "./display";
 import { subscribeRequestedAccountManagementTab, type AccountManagementTab } from "./navigation";
@@ -1030,7 +1030,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
 
               <FieldRow twoColumns={twoColumns}>
                 {textField("company", t("Company"), t("Company"))}
-                {textField("title", t("Title"), t("Title"))}
+                {textField("title", tc("account:", "Title"), tc("account:", "Title"))}
               </FieldRow>
 
               <FieldRow twoColumns={twoColumns}>
