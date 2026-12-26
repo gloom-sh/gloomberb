@@ -12,9 +12,9 @@ import { useFundFacts } from "../../filings/sec/fund-facts-view";
 import { resolveTickerInstrumentKind, instrumentTypeLabel } from "../../../../tickers/instrument-kind";
 import { WatchCompany } from "./overview/company-actions";
 import { useEuropePrice } from "./overview/use-europe-price";
-import { CompanyQuote } from "./overview/company-quote";
+import { CompanyQuote, quoteFiguresWidth } from "./overview/company-quote";
 import { quoteText } from "./overview/quote-labels";
-import { CompanyFigures } from "./overview/company-figures";
+import { CompanyFigures, quoteFigures, QuoteFigures } from "./overview/company-figures";
 import { figureLabel, figureShortLabel, overviewText } from "./overview/figure-labels";
 import { OverviewLink } from "./overview/links";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
@@ -806,6 +806,11 @@ function ResolvedOverviewTab({
   const featured = companyHeader ? direct : undefined;
   const selectedSignal = cards.find((card) => card.id === listRequest?.id && !card.about);
   const listing = !!signalRequest && listRequest?.request === signalRequest && hasDirect && (!listRequest.id || !!selectedSignal);
+  // Valuation stands in the room beside the prices, and the ranges under them, where both fit.
+  const headerRoom = companyHeader ? quoteFiguresWidth({ ticker, width: contentWidth, quote, europe, options: moneyOptions,
+    close: !!closeDate, feature: featured }, nativePaneChrome === true) : 0;
+  const headerFigures = headerRoom && onOpenFunction ? quoteFigures(gridFields, headerRoom, instrumentKind) : [];
+  const figuresInHeader = headerFigures.length > 0;
   const overview = (
     <ScrollBox flexGrow={1} flexBasis={0} scrollY focusable={false}>
       <Box
@@ -826,6 +831,8 @@ function ResolvedOverviewTab({
             quote={quote} europe={europe} options={moneyOptions} close={!!closeDate}
             referenceLabel={referenceLabel} volume={volume} feature={featured} openSignals={() => setListRequest({ request: signalRequest })}
             profile={profileFields} description={description} source={descriptionSource}
+            figures={figuresInHeader && <QuoteFigures fields={headerFigures} width={headerRoom} kind={instrumentKind} onOpen={onOpenFunction!} />}
+            ranges={figuresInHeader && renderRanges ? (available) => renderRanges(available, false) : undefined}
             changeBasis={changeBasis ? changeBasisLabel(changeBasis) : ""} metadata={metadataParts}
             extended={extendedQuote ? { label: extendedLabel,
               value: [extendedTime, !extendedApart && extendedPriceText, extendedMoves[0]].filter(Boolean).join(" · ") } : undefined}
@@ -1027,7 +1034,7 @@ function ResolvedOverviewTab({
           </Box>
         )}
 
-        {companyHeader && renderRanges && (
+        {companyHeader && !figuresInHeader && renderRanges && (
           <Box style={nativePaneChrome ? { marginTop: "calc(-1 * var(--gloom-space-sm))" } : undefined}>
             {renderRanges(contentWidth, true)}
           </Box>
@@ -1046,7 +1053,7 @@ function ResolvedOverviewTab({
           <CompanyInsight key={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
             ticker={ticker} name={companyName} statements={financials?.annualStatements} onOpen={onOpenFunction}
             width={contentWidth} news={news} cards={cards} featured={featured} openSignals={(id) => setListRequest({ request: signalRequest, id })}>
-            {(driver) => <CompanyFigures driver={driver} kind={instrumentKind}
+            {(driver) => <CompanyFigures driver={driver} quoteFiguresWidth={figuresInHeader ? headerRoom : undefined} kind={instrumentKind}
               fields={companyHeader ? gridFields.filter((field) => field.label !== "Volume") : gridFields}
               ticker={ticker} name={companyName} width={contentWidth} trailingEnd={shownFundamentals?.trailingPeriodEnd}
               statements={hasStatementFinancials(financials)} onOpen={onOpenFunction} onOpenListing={onOpenListing}
