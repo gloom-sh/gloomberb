@@ -40,7 +40,7 @@ function groupsFor(fields: StatField[], trailingEnd: string | undefined, stateme
     if (OWNERSHIP.includes(label)) ownership.push(field);
     else if (FINANCIAL.includes(label)) financials.push(field);
     else if (EVENTS.includes(label)) events.push(field);
-    else if (/^(Market Cap|P\/E|Fwd P\/E|EPS|(?:TTM |Fwd )?Div Y|5Y CDS$)/.test(label)) valuation.push(field);
+    else if (VALUATION.test(label)) valuation.push(field);
     else more.push(field);
   }
   ownership.sort((a, b) => OWNERSHIP.indexOf(a.label) - OWNERSHIP.indexOf(b.label));
@@ -53,7 +53,37 @@ function groupsFor(fields: StatField[], trailingEnd: string | undefined, stateme
   return { groups: groups.filter((group) => group.fields.length), events, more };
 }
 
-export function CompanyFigures({ ticker, kind, name, fields, width, trailingEnd, statements, onOpen, onOpenListing, otherListings, rates, markets, driver }: {
+const VALUATION = /^(Market Cap|P\/E|Fwd P\/E|EPS|(?:TTM |Fwd )?Div Y|5Y CDS$)/;
+/** Two columns of figures, each wide enough for a label beside its value. */
+const QUOTE_FIGURES_TWO_COLUMNS = 56;
+
+/**
+ * The valuation figures as the header shows them in `width` cells beside the price, a figure's note given up
+ * before its value. None where one does not fit whole: Valuation then keeps its own group below.
+ */
+export function quoteFigures(fields: readonly StatField[], width: number, kind: TickerInstrumentKind): StatField[] {
+  const colWidth = quoteFigureColumn(width);
+  const taken = (field: StatField) => displayWidth(figureLabel(field.label, kind)) + 1 + displayWidth(field.value);
+  const shown = fields.filter((field) => VALUATION.test(field.label)).map((field) => {
+    // The label is chosen beside the value alone; the grid shows the note where it still fits.
+    return { ...presentedFigure({ ...field, detail: undefined }, colWidth, kind), detail: field.detail };
+  });
+  return shown.every((field) => taken(field) <= colWidth) ? shown : [];
+}
+
+function quoteFigureColumn(width: number): number {
+  return width >= QUOTE_FIGURES_TWO_COLUMNS ? Math.floor((width - 4) / 2) : width;
+}
+
+/** Valuation beside the price, where the header has the room (quoteFigures). */
+export function QuoteFigures({ fields, width, kind, onOpen }: {
+  fields: StatField[]; width: number; kind: TickerInstrumentKind; onOpen: (link: OverviewFunctionLink) => void;
+}) {
+  return <FundamentalsGrid fields={fields} labelText={(label) => figureLabel(label, kind)} shortLabelText={figureShortLabel} expandedLabels
+    columns={width >= QUOTE_FIGURES_TWO_COLUMNS ? 2 : 1} columnGap={4} width={width} onOpenLink={onOpen} />;
+}
+
+export function CompanyFigures({ ticker, kind, name, fields, width, trailingEnd, statements, onOpen, onOpenListing, otherListings, rates, markets, driver, quoteFiguresWidth }: {
   ticker: TickerRecord;
   /** The listing's kind as the overview resolves it, which a few labels are worded by. */
   kind: TickerInstrumentKind;
@@ -68,10 +98,14 @@ export function CompanyFigures({ ticker, kind, name, fields, width, trailingEnd,
   rates: ReadonlyMap<string, FxRateObservation>;
   markets?: (width: number, render?: (markets: ReactNode) => ReactNode) => ReactNode;
   driver?: { term: string; year: number };
+  /** Cells the header shows Valuation in, beside the price: the group is not repeated here. */
+  quoteFiguresWidth?: number;
 }) {
   const { nativePaneChrome: native } = useUiCapabilities();
   const [active, setActive] = useState("");
-  const { groups, events, more } = groupsFor(fields, trailingEnd, statements);
+  const { groups: allGroups, events, more } = groupsFor(fields, trailingEnd, statements);
+  const above = quoteFiguresWidth ? allGroups.find((group) => group.title === "Valuation") : undefined;
+  const groups = allGroups.filter((group) => group !== above);
   const pe = fields.find((field) => field.label === "P/E (TTM)")?.value;
   const columns = Math.min(groups.length, width >= 112 ? 3 : width >= 74 ? 2 : 1);
   const gap = width >= 110 ? 6 : 4;
@@ -80,6 +114,7 @@ export function CompanyFigures({ ticker, kind, name, fields, width, trailingEnd,
   const selected = active === "events" ? events : active === "more" ? more : [];
   const selectedColumns = fundamentalsCurrencyGridColumns(selected, width, !!native);
   const conversions = [
+    ...(above ? shownFundamentalsConversions(quoteFigures(above.fields, quoteFiguresWidth!, kind), quoteFigureColumn(quoteFiguresWidth!), !!native, 1) : []),
     ...groups.flatMap((group) => shownFundamentalsConversions(group.fields, colWidth, !!native, 1)),
     ...shownFundamentalsConversions(selected, width, !!native, selectedColumns),
   ];
