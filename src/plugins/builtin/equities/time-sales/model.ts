@@ -1,4 +1,4 @@
-import { dayFirstParts } from "../../../../utils/datetime-format";
+import { dayFirstParts, formatShortDate } from "../../../../utils/datetime-format";
 import { MISSING_VALUE, formatTradeSize } from "../../../../utils/format";
 import { sampleStatistics } from "../../../../components/chart/curve/model";
 import type { TapeQuote, TapeSnapshot, TapeTrade } from "../../../../api-client/tape";
@@ -93,10 +93,14 @@ export function tapeClockNewYork(value: string): string {
   return `${NEW_YORK_CLOCK.format(date)}.${/\.(\d{3})/.exec(value)?.[1] ?? "000"}`;
 }
 /** A footer stamp on New York time: "28 Sep 19:59:54 ET". */
-export function tapeStampNewYork(value: string | null): string {
+export function tapeStampNewYork(value: string | null, language: "en" | "zh-CN" = "en"): string {
   if (!value) return MISSING_VALUE;
   const date = toMs(value);
-  return Number.isNaN(date.getTime()) ? tapeTimeSeconds(value) : `${dayFirstParts(NEW_YORK_DAY, date)} ${NEW_YORK_CLOCK.format(date)} ET`;
+  if (Number.isNaN(date.getTime())) return tapeTimeSeconds(value);
+  const day = language === "zh-CN"
+    ? formatShortDate(date, { timeZone: "America/New_York", year: false, language })
+    : dayFirstParts(NEW_YORK_DAY, date);
+  return `${day} ${NEW_YORK_CLOCK.format(date)} ET`;
 }
 
 // SIP participant codes. D is FINRA's facility, where off-exchange trades
@@ -116,8 +120,13 @@ const CONDITIONS: Record<string, string> = {
   K: "rule 155", "1": "stopped",
 };
 /** A trade's conditions in words, regular sales left out. Unknown codes stay as codes. */
-export const tapeConditionWords = (codes: readonly string[]) =>
-  codes.filter((code) => code.trim() && code !== "@").map((code) => CONDITIONS[code] ?? code).join(" · ");
+export function tapeConditionWords(codes: readonly string[], show?: (word: string) => string): string {
+  return codes.filter((code) => code.trim() && code !== "@").map((code) => {
+    if (!Object.hasOwn(CONDITIONS, code)) return code;
+    const word = CONDITIONS[code]!;
+    return show ? show(word) : word;
+  }).join(" · ");
+}
 
 /** Tick direction of each trade against the one before it; an unchanged price keeps the last direction. */
 export function tapeTicks(trades: readonly TapeTrade[]): Map<TapeTrade, "up" | "down" | null> {

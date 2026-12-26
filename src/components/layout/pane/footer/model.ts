@@ -160,6 +160,7 @@ export interface PaneFooterPressEvent {
 }
 
 export interface PaneFooterPart {
+  literal?: boolean;
   text: string;
   tone?: "label" | "value" | "muted" | "positive" | "negative" | "warning";
   color?: string;
@@ -169,6 +170,10 @@ export interface PaneFooterPart {
 export interface PaneHint {
   id: string;
   key: string;
+  /** Localized keycap text. Keyboard matching and remote actions use the original key. */
+  displayKey?: string;
+  /** Existing action label used by the semantic tree when the visible words differ. */
+  remoteLabel?: string;
   navigationAction?: NavigationAction;
   /** Terminal suffix after `[key]`: `"dd"` (`[a]dd`), `" remove"` (`[x] remove`), or `"pick"` after `Enter`. */
   label: string;
@@ -217,18 +222,18 @@ type PaneHintKeyLabel = (key: string) => string;
 const KEY_AS_WRITTEN: PaneHintKeyLabel = (key) => key;
 
 export interface PaneHintMetrics {
-  width(hint: Pick<PaneHint, "key" | "label" | "title" | "id">): number;
+  width(hint: Pick<PaneHint, "key" | "displayKey" | "label" | "title" | "id">): number;
   gap: number;
 }
 
 export function terminalHintMetrics(keyLabel: PaneHintKeyLabel = KEY_AS_WRITTEN): PaneHintMetrics {
-  return { width: (hint) => getShortcutHintWidth(keyLabel(hint.key), hint.label), gap: HINT_GAP };
+  return { width: (hint) => getShortcutHintWidth(hint.displayKey ?? keyLabel(hint.key), hint.label), gap: HINT_GAP };
 }
 
 /** Desktop/web hint metrics for the current cell width (text scales with `cellPx`, gap does not). */
 export function desktopHintMetrics(cellPx: number): PaneHintMetrics {
   return {
-    width: (hint) => keyHintCells(keycapText(hint.key), keyHintWords(hint), cellPx),
+    width: (hint) => keyHintCells(hint.displayKey ?? keycapText(hint.key), keyHintWords(hint), cellPx),
     gap: KEY_HINT_GAP_PX / cellPx,
   };
 }
@@ -236,7 +241,7 @@ export function desktopHintMetrics(cellPx: number): PaneHintMetrics {
 const TERMINAL_HINT_METRICS = terminalHintMetrics();
 
 /** Cells `hints` take side by side, rounded up to a whole cell. */
-export function totalHintsWidth(hints: readonly Pick<PaneHint, "key" | "label" | "title" | "id">[], metrics: PaneHintMetrics = TERMINAL_HINT_METRICS): number {
+export function totalHintsWidth(hints: readonly Pick<PaneHint, "key" | "displayKey" | "label" | "title" | "id">[], metrics: PaneHintMetrics = TERMINAL_HINT_METRICS): number {
   return Math.ceil(hints.reduce((total, hint, index) => total + (index > 0 ? metrics.gap : 0) + metrics.width(hint), 0) - 1e-9);
 }
 
@@ -681,6 +686,7 @@ function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   const read = (parts: PaneFooterPart[]) => {
     let changed = false;
     const next = parts.map((part) => {
+      if (part.literal) return part;
       const readable = failureTone(part) ? readableStatus(part.text) : part.text;
       const text = formatDaysInText(segment.id === "error" || segment.progress ? t(readable) : readable);
       if (text === part.text) return part;
@@ -709,6 +715,7 @@ function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boole
     const other = right[index];
     return !!other
       && part.text === other.text
+      && part.literal === other.literal
       && part.tone === other.tone
       && part.color === other.color
       && part.bold === other.bold;
@@ -774,6 +781,8 @@ export function samePaneFooterRegistration(
       return !!other
         && hint.id === other.id
         && hint.key === other.key
+        && hint.displayKey === other.displayKey
+        && hint.remoteLabel === other.remoteLabel
         && hint.navigationAction === other.navigationAction
         && hint.label === other.label
         && hint.title === other.title

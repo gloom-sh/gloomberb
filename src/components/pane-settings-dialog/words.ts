@@ -1,4 +1,5 @@
 import { getLanguage } from "../../i18n";
+import { scopedText } from "../../i18n/scoped-display";
 import { fixedIncomeText } from "../../plugins/builtin/credit/fixed-income/display";
 import { chartSettingText } from "../../plugins/builtin/equities/chart-composer/series-display";
 import type { PaneSettingField } from "../../types/plugin";
@@ -7,6 +8,7 @@ import type { PaneSettingField } from "../../types/plugin";
 const PANE_WORDS: Record<string, (text: string) => string> = {
   "chart-composer": chartSettingText,
   "fixed-income": fixedIncomeText,
+  "time-sales": (text) => scopedText("tape:", text),
   "treasury-auctions": fixedIncomeText,
 };
 

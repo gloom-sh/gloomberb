@@ -192,9 +192,10 @@ export function PaneFooterSegmentView({ segment, focused }: { segment: PaneFoote
 }
 
 function usePaneHintRemoteNode(hint: PaneHint) {
+  const label = hint.remoteLabel ?? hint.label;
   useRemoteUiNode({
     role: "pane-hint",
-    label: `${hint.key}${hint.label}`,
+    label: `${hint.key}${label}`,
     disabled: hint.disabled,
     actions: {
       press: hint.onPress ? () => hint.onPress?.() : undefined,
@@ -202,7 +203,7 @@ function usePaneHintRemoteNode(hint: PaneHint) {
     metadata: {
       id: hint.id,
       key: hint.key,
-      label: hint.label,
+      label,
       ...(hint.remoteScope ? { scope: hint.remoteScope } : {}),
     },
   });
@@ -212,7 +213,7 @@ function HintView({ hint, prefixSpace }: { hint: PaneHint; prefixSpace: boolean 
   usePaneHintRemoteNode(hint);
   return (
     <ShortcutHint
-      hotkey={hint.key}
+      hotkey={hint.displayKey ?? hint.key}
       label={hint.label}
       words={keyHintWords(hint)}
       prefix={prefixSpace ? " " : ""}
@@ -250,8 +251,8 @@ function FooterOverflowMenu({ hints, width, label, nativePaneChrome }: { hints: 
             // The desktop names each action as its menu does, with the key after it, never inside the word.
             choices={hints.map((hint, index) => ({
               id: String(index),
-              label: nativePaneChrome ? paneHintTitle(hint) : `[${keyLabel(hint.key)}]${hint.label}`,
-              ...(nativePaneChrome ? { detail: keyLabel(hint.key) } : {}),
+              label: nativePaneChrome ? paneHintTitle(hint) : `[${hint.displayKey ?? keyLabel(hint.key)}]${hint.label}`,
+              ...(nativePaneChrome ? { detail: hint.displayKey ?? keyLabel(hint.key) } : {}),
               disabled: !hint.onPress,
             }))}
           />

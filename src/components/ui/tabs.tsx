@@ -23,6 +23,8 @@ type TabPointerEvent = {
 
 interface TabItem {
   label: string;
+  /** Keep a previously published label addressable when the pane draws a more specific one. */
+  remoteLabel?: string;
   /** User names and other already formatted labels must not be looked up as UI text. */
   translate?: boolean;
   value: string;
@@ -163,7 +165,7 @@ function TabsView({
     metadata: {
       activeValue,
       tabs: tabs.map((tab) => ({
-        label: tab.label,
+        label: tab.remoteLabel ?? tab.label,
         value: tab.value,
         disabled: tab.disabled === true,
         closeable: !!tab.onClose,
@@ -300,7 +302,7 @@ function resolveTabValue(input: unknown, tabs: TabItem[]): string | null {
     const value = input as { value?: unknown; label?: unknown; index?: unknown };
     if (typeof value.value === "string") return value.value;
     if (typeof value.label === "string") {
-      return tabs.find((tab) => tab.label === value.label)?.value ?? null;
+      return tabs.find((tab) => tab.label === value.label || tab.remoteLabel === value.label)?.value ?? null;
     }
     if (typeof value.index === "number") return tabs[value.index]?.value ?? null;
   }
