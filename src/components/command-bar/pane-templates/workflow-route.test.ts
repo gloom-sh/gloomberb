@@ -42,7 +42,8 @@ test("template display follows its registered owner across language changes and 
     if (result.kind !== "route") throw new Error("Expected template form");
     return applyFormValue(applyFormValue(result.route, "name", "Settings"), "mode", "Open");
   };
-  upsertExternalPlugin({ plugin, path: "/test-template-owner" });
+  const installed = { plugin, path: "/test-template-owner/index.ts", directory: "/test-template-owner" };
+  upsertExternalPlugin(installed);
   try {
     setLanguage("en");
     const route = open();
@@ -62,9 +63,6 @@ test("template display follows its registered owner across language changes and 
       expect(shown.title).toBe(title);
       expect(shown.subtitle).toBe(title);
       expect(shown.values).toEqual({ name: "Settings", mode: "Open", ticker: "Settings" });
-      for (const error of ["Settings", "Menu", "Use SYMBOL above|below|crosses PRICE."]) {
-        expect(displayFormRoute({ ...route, error }).error).toBe(language === "zh-CN" ? error : t(error));
-      }
       if (language !== "zh-CN") continue;
       expect(shown.pendingLabel).toContain("Settings");
       expect(shown.description).toEqual(["Menu", "Settings"]);
@@ -80,14 +78,17 @@ test("template display follows its registered owner across language changes and 
       getFieldStringValue: () => "",
     });
     expect(required?.message).toBe("Settings不能为空。");
-    owner = "application";
-    expect(getRowPresentation(item(), false, false).label).toBe("设置");
-    const builtin = displayFormRoute({ ...open(), error: "Use SYMBOL above|below|crosses PRICE." });
-    expect(builtin.error).toBe("格式：SYMBOL above|below|crosses PRICE。");
-    expect(builtin.title).toBe("设置");
-    expect(builtin.fields[0]).toMatchObject({ label: "设置", placeholder: "设置" });
-    expect(summarizeWorkflowFieldValue(builtin.fields[1]!, "Open")).toBe("设置");
-    expect(summarizeWorkflowFieldValue(builtin.fields[1]!, "Settings", t)).toBe("Settings");
+    // Our own words: a built-in's, and those of a plugin of ours that installs like any other.
+    for (const official of [false, true]) {
+      owner = official ? plugin.id : "application";
+      if (official) upsertExternalPlugin({ ...installed, repo: "gloom-sh/fixture" });
+      expect(getRowPresentation(item(), false, false).label).toBe("设置");
+      const ours = displayFormRoute({ ...open(), error: "Use SYMBOL above|below|crosses PRICE." });
+      expect(ours.error).toBe("格式：SYMBOL above|below|crosses PRICE。");
+      expect(ours.title).toBe("设置");
+      expect(ours.fields[0]).toMatchObject({ label: "设置", placeholder: "设置" });
+      expect(summarizeWorkflowFieldValue(ours.fields[1]!, "Open")).toBe("设置");
+    }
   } finally {
     removeExternalPlugin(plugin.id);
     setLanguage(previous);

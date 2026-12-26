@@ -10,9 +10,9 @@ import {
   type AppState,
 } from "../../state/app/context";
 import { commandPromptTicker } from "../../layout/selected-ticker";
+import { isThirdPartyPlugin } from "../../plugins/external-runtime";
 import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
-import { isExternalTemplateOwner } from "../command-bar/pane-templates/items";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
 import { buildBrokerWorkflowRoute } from "../command-bar/workflow/broker";
 import { buildBuiltInWorkflowRoute, buildSetPortfolioPositionRoute } from "../command-bar/workflow/builtin";
@@ -202,7 +202,7 @@ export function buildPaneTemplateFormRoute(
     arg,
     template,
   });
-  if (isExternalTemplateOwner(pluginRegistry.getPaneTemplatePluginId(templateId))) {
+  if (isThirdPartyPlugin(pluginRegistry.getPaneTemplatePluginId(templateId))) {
     // The host can add a ticker prompt alongside the plugin's own wizard fields.
     route.externalWizardFields = template.wizard?.filter((step) => step.type !== "info").map((step) => step.key) ?? [];
   }

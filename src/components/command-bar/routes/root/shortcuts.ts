@@ -1,11 +1,12 @@
 import { getLanguage, t } from "../../../../i18n";
+import { isThirdPartyPlugin } from "../../../../plugins/external-runtime";
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
 import { plainPaneQuery, tickerFirstQuery } from "./ticker-first";
 import { kindFromListingSyntax } from "../../../../tickers/instrument-kind";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { getCommandPrefixes, type Command } from "../../commands/registry";
-import { getPaneTemplateDisplayLabel, isExternalTemplateOwner, needsMoreThanFocusedTicker, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
+import { getPaneTemplateDisplayLabel, needsMoreThanFocusedTicker, paneTemplateShortcutPrefixes } from "../../pane-templates/items";
 
 export type RootShortcutArgKind = "text" | "ticker" | "ticker-list";
 type ShortcutIntentKind = "none" | "complete" | "inferred-complete" | "partial" | "ambiguous";
@@ -50,7 +51,7 @@ export type ShortcutIntent =
   | PluginCommandShortcutIntent;
 
 export function shortcutActionLabel(intent: Exclude<ShortcutIntent, { kind: "none" }>): string {
-  return intent.source === "pane-template" && getLanguage() === "zh-CN" && isExternalTemplateOwner(intent.ownerId)
+  return intent.source === "pane-template" && getLanguage() === "zh-CN" && isThirdPartyPlugin(intent.ownerId)
     ? intent.label
     : t(intent.label);
 }

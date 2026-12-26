@@ -347,9 +347,7 @@ export function FormModalContent({
       pendingRef.current = false;
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
-        const message = errorMessage(error, t("Could not complete that action."));
-        const body = current.externalWizardFields ? message : localizedUiError(message);
-        deps.pluginRegistry.notify({ body, type: "error" });
+        deps.pluginRegistry.notify({ body: localizedUiError(errorMessage(error, t("Could not complete that action."))), type: "error" });
         return;
       }
       const listingPicker = buildTickerListingPicker(current, error, (fieldId) => coerceFieldString(current.values[fieldId]));

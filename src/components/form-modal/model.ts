@@ -15,7 +15,7 @@ import { positionQuantityLabel } from "../../portfolio/mutations";
 import { getLanguage, t, tc } from "../../i18n";
 import { zhOnlyTemplate } from "../../i18n/scoped-display";
 import { commandWords } from "../command-bar/commands/plugin/items";
-import { localizedUiError, translatedUiError } from "../../utils/ui-error-text";
+import { translatedUiError } from "../../utils/ui-error-text";
 import type { DialogKeyHint } from "../ui/frame";
 
 /** A field's label, option or placeholder. A short one (Up, above, any, Release) is looked up as a form's first: a plain entry reaches every pane. */
@@ -23,7 +23,7 @@ export const fieldText = (text: string): string => tc("form:", text);
 
 /** A form in the modal: the command bar's workflow route, owned by the modal now. */
 export type FormRoute = CommandBarWorkflowRoute & {
-  /** Present only for external templates, including templates with no wizard. */
+  /** The fields of a third-party plugin's own wizard, drawn as the plugin wrote them. Set only for its templates, empty when it has no wizard. */
   externalWizardFields?: readonly string[];
 };
 
@@ -33,11 +33,9 @@ export function displayFormField(route: FormRoute, field: CommandBarWorkflowFiel
   if (externalFields?.includes(field.id)) {
     return { ...field, description };
   }
-  // A lookup can fail with a provider message that happens to be a UI label.
-  const quoteFailure = field.id === "symbol" && route.payloadMeta?.alertQuoteStatus === "invalid";
   const text = {
     label: fieldText(field.label),
-    description: description && (quoteFailure ? localizedUiError(description) : translatedUiError(description)),
+    description: description && translatedUiError(description),
     // A generated ticker prompt uses the focused symbol as its placeholder.
     placeholder: externalFields && field.id === "ticker" ? field.placeholder : field.placeholder && fieldText(field.placeholder),
   };
@@ -61,8 +59,7 @@ export function displayFormRoute(route: FormRoute): FormRoute {
     : undefined);
   return {
     ...route,
-    // Plugin submissions can fail with a message identical to a host label.
-    error: literal || !route.error ? route.error : translatedUiError(route.error),
+    error: route.error && translatedUiError(route.error),
     title: literal ? route.title : t(route.title),
     subtitle: literal || !route.subtitle ? route.subtitle : t(route.subtitle),
     description: literal ? route.description : route.description?.map((line) => t(line)),

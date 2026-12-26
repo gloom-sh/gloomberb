@@ -20,7 +20,6 @@ import {
   getAvailablePaneShortcutTemplatesForQuery,
   getAvailablePaneTemplatesForState,
   getPaneTemplateDisplayLabel,
-  isExternalTemplateOwner,
   paneTemplateArgError,
   recentPaneTemplateArg,
 } from "./items";
@@ -32,6 +31,7 @@ import {
   type SharedWorkflowDeps,
 } from "../workflow/ops";
 import type { PluginRegistry } from "../../../plugins/registry";
+import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
 import { PluginOffError, notifyPluginOff } from "../../../plugins/plugin-off";
 import { shouldOpenPaneTemplateConfig } from "./workflow-route";
 import { getLanguage } from "../../../i18n";
@@ -109,7 +109,7 @@ export function useCommandBarPaneTemplateActions({
         error instanceof Error
           ? error.message
           : zhOnlyTemplate("Could not create {name}.", {
-              name: getLanguage() === "zh-CN" && isExternalTemplateOwner(pluginRegistry.getPaneTemplatePluginId(template.id))
+              name: getLanguage() === "zh-CN" && isThirdPartyPlugin(pluginRegistry.getPaneTemplatePluginId(template.id))
                 ? displayLabel
                 : commandWords(displayLabel),
             }),

@@ -7,7 +7,7 @@ import type {
 } from "../../../types/plugin";
 import { glossaryNamesFunction } from "../../../cli/glossary";
 import { getLanguage, t } from "../../../i18n";
-import { listExternalPlugins } from "../../../plugins/external-runtime";
+import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
@@ -21,10 +21,6 @@ type LogErrorFn = (message: string, details: Record<string, unknown>) => void;
 export function paneTemplateShortcutPrefixes(template: Pick<PaneTemplateDef, "shortcut">): string[] {
   if (!template.shortcut?.prefix) return [];
   return [template.shortcut.prefix, ...(template.shortcut.aliases ?? [])].filter((prefix) => prefix.trim().length > 0);
-}
-
-export function isExternalTemplateOwner(pluginId: string | undefined): boolean {
-  return !!pluginId && listExternalPlugins().some((entry) => !entry.duplicateOf && entry.plugin.id === pluginId);
 }
 
 export function getPaneTemplateDisplayLabel(template: Pick<PaneTemplateDef, "label">): string {
@@ -212,7 +208,7 @@ export function buildPaneTemplateItem(options: {
   const pluginId = options.pluginRegistry.getPaneTemplatePluginId(options.template.id);
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const displayLabel = getPaneTemplateDisplayLabel(options.template);
-  const literal = getLanguage() === "zh-CN" && isExternalTemplateOwner(pluginId);
+  const literal = getLanguage() === "zh-CN" && isThirdPartyPlugin(pluginId);
   const translated = literal ? displayLabel : t(displayLabel);
   const description = options.template.description ?? "";
   const shortcutLabel = options.template.shortcut
