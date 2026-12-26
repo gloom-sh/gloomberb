@@ -10,6 +10,7 @@ import {
   type AppState,
 } from "../../state/app/context";
 import { commandPromptTicker } from "../../layout/selected-ticker";
+import { isThirdPartyPlugin } from "../../plugins/external-runtime";
 import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
@@ -196,11 +197,15 @@ export function buildPaneTemplateFormRoute(
   if (!template) return { kind: "none" };
   const requiresTicker = (template.shortcut?.argPlaceholder === "ticker" || template.shortcut?.argKind === "ticker")
     && !template.shortcut?.argOptional;
-  const route = buildPaneTemplateWorkflowRoute({
+  const route: FormRoute = buildPaneTemplateWorkflowRoute({
     activeTicker: (requiresTicker ? commandPromptTicker(state)?.symbol : null) ?? getFocusedTickerSymbol(state),
     arg,
     template,
   });
+  if (isThirdPartyPlugin(pluginRegistry.getPaneTemplatePluginId(templateId))) {
+    // The host can add a ticker prompt alongside the plugin's own wizard fields.
+    route.externalWizardFields = template.wizard?.filter((step) => step.type !== "info").map((step) => step.key) ?? [];
+  }
   return {
     kind: "route",
     route: createOptions ? { ...route, payloadMeta: { ...route.payloadMeta, createOptions } } : route,

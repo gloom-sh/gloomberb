@@ -13,7 +13,7 @@ import {
 import {
   getPaneTemplateArgKind,
 } from "../../pane-templates/items";
-import type { ShortcutIntent } from "./shortcuts";
+import { shortcutActionLabel, type ShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import {
   resolvePreferredCollectionTarget,
@@ -37,7 +37,7 @@ export function buildRootShortcutFeedback({
   if (currentRoute || rootShortcutIntent.kind === "none" || rootShortcutIntent.plainLanguage) return null;
 
   if (rootShortcutIntent.source === "pane-template") {
-    const action = t(rootShortcutIntent.label);
+    const action = shortcutActionLabel(rootShortcutIntent);
     const argKind = getPaneTemplateArgKind(rootShortcutIntent.template);
     if (argKind === "ticker") {
       if (rootShortcutIntent.template.shortcut?.argOptional && !rootShortcutIntent.argText && !rootShortcutIntent.inferredArg) {

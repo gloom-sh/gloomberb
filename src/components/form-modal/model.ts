@@ -6,12 +6,15 @@ import {
 } from "../command-bar/workflow/fields";
 import type {
   CommandBarFieldValue,
+  CommandBarWorkflowField,
   CommandBarWorkflowRoute,
 } from "../command-bar/workflow/types";
 import type { ReactNode } from "react";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { positionQuantityLabel } from "../../portfolio/mutations";
-import { t, tc } from "../../i18n";
+import { getLanguage, t, tc } from "../../i18n";
+import { zhOnlyTemplate } from "../../i18n/scoped-display";
+import { commandWords } from "../command-bar/commands/plugin/items";
 import { translatedUiError } from "../../utils/ui-error-text";
 import type { DialogKeyHint } from "../ui/frame";
 
@@ -19,7 +22,51 @@ import type { DialogKeyHint } from "../ui/frame";
 export const fieldText = (text: string): string => tc("form:", text);
 
 /** A form in the modal: the command bar's workflow route, owned by the modal now. */
-export type FormRoute = CommandBarWorkflowRoute;
+export type FormRoute = CommandBarWorkflowRoute & {
+  /** The fields of a third-party plugin's own wizard, drawn as the plugin wrote them. Set only for its templates, empty when it has no wizard. */
+  externalWizardFields?: readonly string[];
+};
+
+export function displayFormField(route: FormRoute, field: CommandBarWorkflowField): CommandBarWorkflowField {
+  const description = getWorkflowFieldDescription(field) ?? undefined;
+  const externalFields = getLanguage() === "zh-CN" ? route.externalWizardFields : undefined;
+  if (externalFields?.includes(field.id)) {
+    return { ...field, description };
+  }
+  const text = {
+    label: fieldText(field.label),
+    description: description && translatedUiError(description),
+    // A generated ticker prompt uses the focused symbol as its placeholder.
+    placeholder: externalFields && field.id === "ticker" ? field.placeholder : field.placeholder && fieldText(field.placeholder),
+  };
+  if (!("options" in field)) return { ...field, ...text };
+  return {
+    ...field,
+    ...text,
+    options: field.options.map((option) => ({
+      ...option,
+      label: fieldText(option.label),
+      description: option.description && fieldText(option.description),
+    })),
+  };
+}
+
+/** Derive the visible copy from the original route on each language change. */
+export function displayFormRoute(route: FormRoute): FormRoute {
+  const literal = getLanguage() === "zh-CN" && route.externalWizardFields !== undefined;
+  const pendingLabel = route.pendingLabel ?? (route.payload.kind === "pane-template"
+    ? zhOnlyTemplate("Creating {name}...", { name: literal ? route.title : commandWords(route.title) })
+    : undefined);
+  return {
+    ...route,
+    error: route.error && translatedUiError(route.error),
+    title: literal ? route.title : t(route.title),
+    subtitle: literal || !route.subtitle ? route.subtitle : t(route.subtitle),
+    description: literal ? route.description : route.description?.map((line) => t(line)),
+    fields: route.fields.map((field) => displayFormField(route, field)),
+    pendingLabel,
+  };
+}
 
 /**
  * Where a submit can take the form instead of closing it, in the same dialog:
@@ -128,14 +175,14 @@ function wrappedRows(text: string, width: number): number {
  */
 export function formBodyRows(route: FormRoute, width: number): number {
   let rows = 0;
-  for (const line of route.description ?? []) rows += wrappedRows(t(line), width);
+  for (const line of route.description ?? []) rows += wrappedRows(line, width);
   if ((route.description?.length ?? 0) > 0) rows += 1;
   const visible = getVisibleWorkflowFields(route.fields, route.values);
   visible.forEach((field, index) => {
-    const description = getWorkflowFieldDescription(field);
+    const description = field.description;
     rows += 1
       + (field.type === "textarea" ? FORM_TEXTAREA_ROWS : 1)
-      + (description ? wrappedRows(translatedUiError(description), width) : 0)
+      + (description ? wrappedRows(description, width) : 0)
       + (index === visible.length - 1 ? 0 : 1);
   });
   return rows;

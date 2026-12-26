@@ -95,6 +95,8 @@ export function fitDialogWidth(columns: number): string {
 
 export interface DialogFrameProps {
   title: string;
+  /** False for literal or already localized titles. */
+  translateTitle?: boolean;
   titleColor?: string;
   /** Muted line under the title. */
   subtitle?: string;
@@ -116,8 +118,8 @@ export interface DialogFrameProps {
   shrinkable?: boolean;
 }
 
-export function DialogFrame({ title: rawTitle, titleColor, subtitle, children, footer: rawFooter, desktopFooter, showTitleDivider = false, onClose, shrinkable }: DialogFrameProps) {
-  const title = t(rawTitle);
+export function DialogFrame({ title: rawTitle, translateTitle = true, titleColor, subtitle, children, footer: rawFooter, desktopFooter, showTitleDivider = false, onClose, shrinkable }: DialogFrameProps) {
+  const title = translateTitle ? t(rawTitle) : rawTitle;
   const footer = rawFooter === undefined ? undefined : t(rawFooter);
   const colors = useThemeColors();
   const HostDialogFrame = useUiHost().DialogFrame as ComponentType<DialogFrameProps> | undefined;

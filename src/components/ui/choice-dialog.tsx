@@ -16,7 +16,7 @@ import { TextField } from "./fields";
 import { isTextKey } from "../../utils/keyboard";
 
 export interface ChoiceDialogChoice {
-  /** False for names supplied by the user. */
+  /** False for names supplied by the user or a plugin: the label, its group, detail and description stay as given. */
   translate?: boolean;
   id: string;
   label: string;
@@ -57,7 +57,7 @@ export function choiceMatches(
   language: AppLanguage = getLanguage(),
 ): boolean {
   // The list draws its words in Chinese, so a Chinese reader finds a choice by those too.
-  const drawn = [choice.label, choice.group ?? "", choice.description ?? ""].map((text) => shownText(choice, text, language));
+  const drawn = [choice.label, choice.group ?? "", choice.description ?? "", choice.detail ?? ""].map((text) => shownText(choice, text, language));
   return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? []), ...drawn]
     .some((text) => text?.toLowerCase().includes(needle));
 }
@@ -95,7 +95,7 @@ function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[], languag
   const cells = (text = "") => language === "zh-CN" ? displayWidth(text) : text.length;
   const contentWidth = Math.max(
     cells(title),
-    ...choices.map((choice) => cells(shownText(choice, choice.label, language)) + (choice.detail ? cells(choice.detail) + 4 : 0)),
+    ...choices.map((choice) => cells(shownText(choice, choice.label, language)) + (choice.detail ? cells(shownText(choice, choice.detail, language)) + 4 : 0)),
     ...choices.map((choice) => cells(shownText(choice, getChoiceDescription(choice), language))),
     ...choices.map((choice) => cells(shownText(choice, choice.group ?? "", language))),
   );

@@ -59,6 +59,8 @@ const readChartError = sentenceReader([
  */
 const readFormError = sentenceReader([
   'A move is a percent from the previous close, above 0 and up to 100, not "{text}": {example}.',
+  'A move is a percent from the previous close, above 0 and up to 100, not "{text}".',
+  "Days before must be a whole number from 1 to {max}.",
   'An ATM IV level is in %, not vol points ("{text}").',
   'A risk reversal is in vol points, not % ("{text}").',
   "Name the benchmark of an RRG alert after it: {example}.",

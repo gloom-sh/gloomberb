@@ -5,6 +5,7 @@ import type { WizardStep } from "../types/plugin";
 import { colors } from "../theme/colors";
 import { DialogFrame, TextField } from "./ui";
 import { t, tf } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 import { zhOnlyText } from "../i18n/scoped-display";
 
 export function PaneTemplateInputStep({
@@ -12,6 +13,7 @@ export function PaneTemplateInputStep({
   dismiss,
   step,
 }: PromptContext<string> & { step: WizardStep }) {
+  useAppLanguage();
   const inputRef = useRef<InputRenderable>(null);
   const [value, setValue] = useState(step.defaultValue ?? "");
 
@@ -33,7 +35,7 @@ export function PaneTemplateInputStep({
           key: "Enter",
           label: step.defaultValue
             ? tf("use {value}", { value: step.defaultValue })
-            : step.required === false ? "keep the default" : "continue",
+            : step.required === false ? zhOnlyText("keep the default") : zhOnlyText("continue"),
         }],
       }}
     >

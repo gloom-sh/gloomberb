@@ -9069,6 +9069,8 @@ export const zhCN: Record<string, string> = {
   "Use a symbol, condition, and target price.": "请填写代码、条件和目标价。",
   "Use above, below, crosses, >, <, or x.": "条件请使用 above、below、crosses、>、< 或 x。",
   "A move is a percent from the previous close, above 0 and up to 100": "涨跌幅是相对前收盘的百分比，需大于 0 且不超过 100",
+  'A move is a percent from the previous close, above 0 and up to 100, not "{text}".': "涨跌幅是相对前收盘的百分比，需大于 0 且不超过 100，不能是“{text}”。",
+  "Days before must be a whole number from 1 to {max}.": "提前天数必须是 1 到 {max} 的整数。",
   "Alert price must be a number": "提醒价格必须为数字",
   "Use SYMBOL above|below|crosses PRICE.": "格式：SYMBOL above|below|crosses PRICE。",
   "Use SA SYMBOL above|below|crosses PRICE.": "格式：SA SYMBOL above|below|crosses PRICE。",

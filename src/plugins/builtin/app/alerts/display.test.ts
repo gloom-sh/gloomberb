@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { localizedUiError } from "../../../../utils/ui-error-text";
+import { parseAlertCommandValues, parseAlertEdit } from "./command";
+import { createScheduledAlert } from "./scheduled";
 import { setLanguage } from "../../../../i18n";
 import { displayWidth } from "../../../../utils/format";
 import { formatAlertDescription } from "./alert-engine";
@@ -189,6 +192,39 @@ describe("alerts in Simplified Chinese", () => {
       expect(alertsCell("Above")).toEqual({ text: "Above" });
       expect(["App", "Cloud", "App, Cloud", "Alerted"].map((text) => alertsText(text))).toEqual(["App", "Cloud", "App, Cloud", "Alerted"]);
       expect(alertStateText("Needs Pro")).toBe("Needs Pro");
+    }
+  });
+
+  test("the forms throw their errors in English and draw them in Chinese with the figures typed", () => {
+    const thrown = (run: () => unknown) => {
+      try { run(); } catch (error) { return (error as Error).message; }
+      throw new Error("Expected validation to fail");
+    };
+    const errors: ReadonlyArray<[thrown: string, english: string, chinese: string]> = [
+      [thrown(() => parseAlertCommandValues({ kind: "move", symbol: "AAPL", "move:percent": "abc" })),
+        'A move is a percent from the previous close, above 0 and up to 100, not "abc".',
+        "涨跌幅是相对前收盘的百分比，需大于 0 且不超过 100，不能是“abc”。"],
+      [thrown(() => createScheduledAlert({ kind: "macro", event: "cpi" }, 15, null)),
+        "Days before must be a whole number from 1 to 14.",
+        "提前天数必须是 1 到 14 的整数。"],
+    ];
+    for (const [raw, english, chinese] of errors) {
+      expect(raw).toBe(english);
+      expect(displayAlertError(raw)).toBe(chinese);
+      for (const language of OTHERS) expect(displayAlertError(raw, language)).toBe(raw);
+    }
+    // The edit row names the form it takes: a condition reworded in the parser must not fall back to English.
+    const edits: [Partial<AlertRule>, string][] = [
+      [{}, "AAPL"], [{}, "AAPL xxx 5"], [{}, "AAPL pe below 0"], [{ move: true }, "AAPL"], [{}, "AAPL above abc def"],
+      [{}, "AAPL pe"], [{}, "AAPL rs above 100"], [{}, "AAPL rrg invalid"], [{}, "AAPL pe below 5"],
+      [{ metric: { kind: "rs_ratio", benchmark: "SPY" } }, "AAPL pe below 5"],
+    ];
+    for (const [selected, input] of edits) {
+      setLanguage("zh-CN");
+      const raw = thrown(() => parseAlertEdit(alert(selected), input));
+      expect([raw, localizedUiError(raw)]).toEqual([expect.not.stringMatching(/\p{Script=Han}/u), expect.stringMatching(/\p{Script=Han}/u)]);
+      setLanguage("es");
+      expect(localizedUiError(raw)).toBe(raw);
     }
   });
 

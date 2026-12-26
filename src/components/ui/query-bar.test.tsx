@@ -476,11 +476,13 @@ for (const { width, height, expectDescription } of [
 test("FormFieldRow number fields accept leading minus only when allowNegative is set", async () => {
   for (const allowNegative of [false, true]) {
     let latest = "";
+    const field = { id: "shares", label: "Shares", type: "number" as const, ...(allowNegative ? { allowNegative: true } : {}) };
     function Harness() {
       const [value, setValue] = useState("");
       return (
         <FormFieldRow
-          field={{ id: "shares", label: "Shares", type: "number", ...(allowNegative ? { allowNegative: true } : {}) }}
+          field={field}
+          shown={field}
           value={value}
           active
           inputFocused

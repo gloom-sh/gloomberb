@@ -15,8 +15,6 @@ import {
   canPromptForPaneTemplateArg,
   getPaneTemplateDisplayLabel,
 } from "./items";
-import { commandWords } from "../commands/plugin/items";
-import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 
 function paneTemplateHasConfigFields(template: PaneTemplateDef): boolean {
   if (template.wizard?.some((step) => step.type !== "info")) {
@@ -80,7 +78,7 @@ export function buildPaneTemplateWorkflowRoute({
     fields,
     values,
     submitLabel: "Create Pane",
-    pendingLabel: normalized.pendingLabel ?? zhOnlyTemplate("Creating {name}...", { name: commandWords(displayLabel) }),
+    pendingLabel: normalized.pendingLabel,
     successLabel: normalized.successLabel,
     payload: {
       kind: "pane-template",

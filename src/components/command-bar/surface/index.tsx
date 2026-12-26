@@ -24,6 +24,7 @@ import { createQuickLookTickerCandidates } from "../routes/ticker-search/results
 import { useCommandSearchReport } from "../routes/root/search-report";
 import { getChosenThemeId, useAppStateRef } from "../../../state/app/context";
 import { t } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
 import { pickTheme, themes } from "../../../theme/themes";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
@@ -70,6 +71,7 @@ export function CommandBar({
   onRunSetupAgain,
   onNativeOccluderChange,
 }: CommandBarProps) {
+  const language = useAppLanguage();
   const env = useCommandBarEnvironment();
   const {
     activeCollectionId,
@@ -205,9 +207,10 @@ export function CommandBar({
     commands: availableCommands,
     pluginCommands: getAvailablePluginCommands(),
     paneTemplates: getAvailablePaneShortcutTemplates(rootQuery),
+    templateOwner: (id) => pluginRegistry.getPaneTemplatePluginId(id),
     activeTicker: activeTickerSymbol,
     promptTicker: promptTickerSymbol,
-  }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, promptTickerSymbol, rootQuery]);
+  }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, language, pluginRegistry, promptTickerSymbol, rootQuery]);
   const chineseRequest = useChineseRequest({
     query: rootQuery,
     enabled: !currentRoute && rootShortcutIntent.kind === "none",
