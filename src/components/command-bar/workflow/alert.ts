@@ -132,7 +132,7 @@ function updateAlertWorkflowFieldDescriptions(
     const own = descriptions[field.id];
     const description = field.id === "price" && priceNote ? [own, priceNote].filter(Boolean).join("\n") : own;
     const currency = quote && (isPenceQuotedLine(quote) ? "GBp" : quote.currency);
-    const label = field.id === "price" ? `${t("Target Price")}${quote && currency ? ` (${currency}${isSharePriceQuote(quote) ? "/share" : ""})` : ""}` : field.label;
+    const label = field.id === "price" ? `${t("Target Price")}${quote && currency ? ` (${currency}${isSharePriceQuote(quote) ? alertsText("/share") : ""})` : ""}` : field.label;
     return field.description === description && field.label === label ? field : { ...field, description, label };
   });
 }

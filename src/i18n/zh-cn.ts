@@ -8747,6 +8747,7 @@ export const zhCN: Record<string, string> = {
   "alerts:overnight": "夜盘",
   "alerts:closed": "已收盘",
   "alerts:(closed)": "（已收盘）",
+  "alerts:/share": "/股",
   "alerts:real-time": "实时",
   "alerts:live": "实时",
   "alerts:delayed": "延迟",

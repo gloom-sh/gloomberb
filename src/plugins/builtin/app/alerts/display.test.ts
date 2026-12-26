@@ -18,6 +18,7 @@ import {
   displayCurrentPrice,
   displayEventAlertTarget,
   displayIvLevelCheckText,
+  displayQuoteSource,
   displayQuoteAsOfText,
   displayQuoteChecked,
   displayRuleStateText,
@@ -174,6 +175,8 @@ describe("alerts in Simplified Chinese", () => {
     expect(displayIvLevelCheckText(level, { checkedAt: 1, value: null, error: "No clean option quotes near 30 days" }))
       .toBe("没有可用读数：30 天附近没有可用的期权报价");
     expect(displayIvLevelCheckText(level, check, "ko")).toBe(ivLevelCheckText(level, check));
+    expect(["real-time", "15 min delayed", "delayed"].map((source) => displayQuoteSource(source))).toEqual(["实时", "延迟 15 分钟", "延迟"]);
+    expect(displayQuoteSource("15 min delayed", "es")).toBe("15 min delayed");
   });
 
   test("cells keep their English for CSV and reports, and the Via column's 10 cells hold both senders", () => {

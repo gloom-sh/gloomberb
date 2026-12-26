@@ -234,6 +234,12 @@ export function displayRuleStateText(state: AlertRuleState | undefined, language
 const ivLevelText = (metric: IvLevelMetric, value: number, language: AppLanguage) =>
   metric === "rr" ? alertsTemplate("{value} pts", { value: formatIvLevel(metric, value).replace(/ pts$/, "") }, language) : formatIvLevel(metric, value);
 
+/** How current a quote was, as the log and a check store it: `real-time`, `15 min delayed`. */
+export function displayQuoteSource(source: string, language: AppLanguage = getLanguage()): string {
+  const [, minutes] = /^(\d+) min delayed$/.exec(source) ?? [];
+  return minutes ? alertsTemplate("{minutes} min delayed", { minutes }, language) : alertsText(source, language);
+}
+
 /** An IV level rule's last check: `52.31% · 报价 10月23日 04:14 SGT，延迟 15 分钟`. */
 export function displayIvLevelCheckText(
   rule: Pick<EventAlertRule, "value">,
@@ -247,10 +253,9 @@ export function displayIvLevelCheckText(
     return check?.error ? alertsTemplate("No usable reading: {error}", { error: displayAlertError(check.error, language) }, language) : alertsText(text, language);
   }
   const quoted = check.quoteAt ? parseInstant(check.quoteAt) : Number.NaN;
-  const [, minutes] = /^(\d+) min delayed$/.exec(check.source ?? "") ?? [];
   const detail = [
     Number.isFinite(quoted) ? alertsTemplate("quotes {time}", { time: `${formatDay(readerDate(quoted), "no-year")} ${formatReaderClockLabel(quoted)}` }, language) : null,
-    minutes ? alertsTemplate("{minutes} min delayed", { minutes }, language) : check.source ? alertsText(check.source, language) : null,
+    check.source ? displayQuoteSource(check.source, language) : null,
   ].filter(Boolean).join("，");
   return [ivLevelText(metric, check.value, language), detail].filter(Boolean).join(" · ");
 }

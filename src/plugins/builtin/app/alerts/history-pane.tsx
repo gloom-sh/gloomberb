@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell } from "../../../../i18n/scoped-display";
 import {
   DataTableView,
   PaneStatusBody,
@@ -27,6 +28,7 @@ import { alertTarget, alertViewHints, deliveredAlertSubject, useOpenAlertTarget,
 import { parseInstant } from "../../../../utils/utc-time";
 import {
   displayAlertError,
+  displayQuoteSource,
   displayRelativeTime,
 } from "./display";
 import { alertsCell, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
@@ -109,7 +111,8 @@ function alertHistoryCell(item: HistoryRow, column: Pick<DataTableColumn, "id">,
       : column.id === "kind" ? alertsCell(alertKindLabel(item.kind))
       : column.id === "alert" ? { text: item.alert }
       : column.id === "quote" ? { text: item.quoteAt ? stamp(item.quoteAt) : "" }
-      : alertsCell(column.id === "via" ? VIA_TEXT[item.via] : item.source)),
+      : column.id === "source" ? displayCell(item.source, displayQuoteSource(item.source))
+      : alertsCell(VIA_TEXT[item.via])),
     ...(instant ? { value: instant } : {}),
     color: selected ? colors.selectedText
       : column.id === "time" || column.id === "quote" || column.id === "source" || column.id === "via" ? colors.textMuted : colors.text,
