@@ -5,6 +5,7 @@ import { displayWidth } from "../../../../utils/format";
 import type { SortDirection } from "../../../../utils/sort-values";
 import { useCallback, useMemo, useState } from "react";
 import { useAppLanguage } from "../../../../i18n/react";
+import { ownLabel } from "../../../../i18n/scoped-display";
 import {
   Button,
   confirmDialog,
@@ -346,7 +347,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           emptyTitle={alertsText("No event alerts", language)}
           emptyMessage={alertsText("Follow earnings and CPI or FOMC dates, filings, news, IV levels, members, funds or market moves.", language)}
           actions={<>
-            <Button label="Add event alert" displayLabel={alertsText("Add event alert", language)} compact onPress={add} />
+            <Button label="Add event alert" displayLabel={ownLabel("Add event alert", alertsText("Add event alert", language))} compact onPress={add} />
             {/* A few US companies the user holds or watches, each opening the form on its earnings results. */}
             <AlertStarterButtons kind="earnings" />
           </>}

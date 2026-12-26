@@ -9,6 +9,7 @@ import { resolveTickerForPane, useAppStateRef } from "../../../../state/app/cont
 import { pinnedTabTime } from "../../../../state/app/tab-cursor";
 import type { LayoutConfig } from "../../../../types/config";
 import { useRendererHost, useUiCapabilities, type NativeRendererHost } from "../../../../ui";
+import type { NativePaneImage } from "../../../../ui/host";
 import { buildPaneSharePayload } from "../../../../shares/pane";
 import { paneShareItemFor } from "../../../../shares/pane-item";
 import { preparePaneShare } from "../../../../shares/prepare";
@@ -17,7 +18,6 @@ import { reportPaneBug } from "../../../../shares/bug-report-flow";
 import { useDialog } from "../../../../ui/dialog";
 import { capturePaneImage as paintPaneImage } from "../../../../utils/dom-screenshot";
 import { setPaneCaptureStamp } from "../../pane/capture-stamp";
-import { zhOnlyText } from "../../../../i18n/scoped-display";
 
 /** Under the chat's 5 MB image limit with room to spare; a larger paint is shrunk to fit. */
 const PANE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
@@ -30,6 +30,25 @@ function nextFrames(count: number): Promise<void> {
     const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
     step(count);
   });
+}
+
+/** The pane a link or a picture is of. Errors here are the host's, in English: what shows one translates it. */
+export function paneToCapture(panes: ReadonlyMap<string, ResolvedPane>, paneId: string | null | undefined): ResolvedPane {
+  const pane = paneId ? panes.get(paneId) : undefined;
+  if (!pane) throw new Error("Focus a pane to share it.");
+  return pane;
+}
+
+/** A picture of the terminal's cells where the pane is drawn. */
+export async function capturePaneCells(
+  renderer: Pick<NativeRendererHost, "capturePaneImage" | "requestRender">,
+  rect: LayoutBounds | undefined,
+  appHeaderHeight: number,
+): Promise<NativePaneImage> {
+  if (!rect || !renderer.capturePaneImage) throw new Error("Show the pane on screen to share it.");
+  renderer.requestRender();
+  await new Promise((resolve) => setTimeout(resolve, TERMINAL_SETTLE_MS));
+  return renderer.capturePaneImage({ x: rect.x, y: rect.y + appHeaderHeight, width: rect.width, height: rect.height });
 }
 
 interface UseShellPaneCaptureOptions {
@@ -65,14 +84,13 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
 
   // Share reads the pane's own settings and personal data, not what is drawn over it.
   const readShareView = useCallback(async (paneId: string): Promise<PaneShareView> => {
-    if (!latest.current.paneMap.has(paneId)) throw new Error(zhOnlyText("Focus a pane to share it."));
+    paneToCapture(latest.current.paneMap, paneId);
     latest.current.closePaneMenu();
     await preparePaneShare(paneId);
     // React state/settings flushed by the pane must land before building the link.
     await nextFrames(2);
     const current = latest.current;
-    const pane = current.paneMap.get(paneId);
-    if (!pane) throw new Error(zhOnlyText("Focus a pane to share it."));
+    const pane = paneToCapture(current.paneMap, paneId);
     const state = stateRef.current;
     const personalData = panePersonalData({ registry: current.pluginRegistry, state, layout: current.layout, pane });
     return {
@@ -90,9 +108,8 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
 
   const capture = useCallback(async (requestedPaneId?: string): Promise<PaneImageCapture> => {
     const current = latest.current;
-    const paneId = requestedPaneId ?? current.focusedPaneId;
-    const pane = paneId ? current.paneMap.get(paneId) : undefined;
-    if (!paneId || !pane) throw new Error(zhOnlyText("Focus a pane to share it."));
+    const pane = paneToCapture(current.paneMap, requestedPaneId ?? current.focusedPaneId);
+    const paneId = pane.instance.instanceId;
     current.closePaneMenu();
     await preparePaneShare(paneId);
     // React state/settings flushed by the pane must land before the picture.
@@ -114,18 +131,7 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
         image = { png: base64Bytes(shot.pngBase64), width: shot.width, height: shot.height };
       } else {
         drawn = current.screenRects();
-        const rect = drawn.get(paneId);
-        if (!rect || !current.nativeRenderer.capturePaneImage) {
-          throw new Error(zhOnlyText("Show the pane on screen to share it."));
-        }
-        current.nativeRenderer.requestRender();
-        await new Promise((resolve) => setTimeout(resolve, TERMINAL_SETTLE_MS));
-        image = await current.nativeRenderer.capturePaneImage({
-          x: rect.x,
-          y: rect.y + current.appHeaderHeight,
-          width: rect.width,
-          height: rect.height,
-        });
+        image = await capturePaneCells(current.nativeRenderer, drawn.get(paneId), current.appHeaderHeight);
       }
       return {
         paneId,

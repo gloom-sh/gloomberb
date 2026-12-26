@@ -77,7 +77,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       try {
         await apiClient.sendVerification();
       } catch (error) {
-        throw new Error(accountFailureText(error, zhOnlyText("Couldn't send the email. Try again.")), { cause: error });
+        throw new Error(accountFailureText(error, "Couldn't send the email. Try again."), { cause: error });
       }
       ctx.notify({ body: zhOnlyText("Verification email sent."), type: "success" });
     },

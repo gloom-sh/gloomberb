@@ -96,9 +96,9 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
   return <Box flexDirection="column" gap={1}>
     <Text fg={colors.textDim} wrapText>{verificationStatusText(status)}</Text>
     <Box flexDirection="row" gap={1}>
-      <Button label="I've confirmed" displayLabel={t("I've confirmed")} variant="primary" shortcut="Enter" onPress={() => { void check(); }} />
-      <Button label={cooldown ? "Email sent" : "Resend email"} displayLabel={t(cooldown ? "Email sent" : "Resend email")} shortcut="r" disabled={sending || cooldown} onPress={resend} />
+      <Button label="I've confirmed" variant="primary" shortcut="Enter" onPress={() => { void check(); }} />
+      <Button label={cooldown ? "Email sent" : "Resend email"} shortcut="r" disabled={sending || cooldown} onPress={resend} />
     </Box>
-    <Button label="Keep using Gloom" displayLabel={t("Keep using Gloom")} variant="ghost" shortcut="c" onPress={onContinueFree} />
+    <Button label="Keep using Gloom" variant="ghost" shortcut="c" onPress={onContinueFree} />
   </Box>;
 }

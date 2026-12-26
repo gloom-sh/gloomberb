@@ -12,6 +12,7 @@ import { useOptionalDialog } from "../../ui/dialog";
 import { useAppSelector } from "../../state/app/context";
 import type { LayoutRequirement } from "../../layout-marketplace/cloud";
 import { useAppLanguage } from "../../i18n/react";
+import { ownLabel } from "../../i18n/scoped-display";
 import {
   displayInstallConsent,
   pluginsTemplate,
@@ -146,6 +147,7 @@ function MissingPanePlaceholder({ paneType, width }: PaneProps) {
       ? pluginsText("Installed. Restart to finish.", language)
       : null;
 
+  const installLabel = installing ? "Installing..." : `Install ${pluginLabel}`;
   return (
     <Box flexDirection="column" paddingX={1} paddingY={1} width={width}>
       <EmptyState
@@ -155,10 +157,10 @@ function MissingPanePlaceholder({ paneType, width }: PaneProps) {
         status={notice?.kind === "error" || notice?.kind === "not-loaded" ? "error" : "empty"}
         actions={installable ? (
           <Button
-            label={installing ? "Installing..." : `Install ${pluginLabel}`}
-            displayLabel={installing
+            label={installLabel}
+            displayLabel={ownLabel(installLabel, installing
               ? pluginsText("Installing...", language)
-              : pluginsTemplate("Install {name}", { name: pluginLabel }, language)}
+              : pluginsTemplate("Install {name}", { name: pluginLabel }, language))}
             variant="primary"
             compact
             onPress={() => { void install(); }}

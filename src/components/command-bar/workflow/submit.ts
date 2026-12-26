@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import { t, tf } from "../../../i18n";
+import { tc, tf } from "../../../i18n";
 import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import type { AppAction } from "../../../state/app/context";
 import type { PluginRegistry } from "../../../plugins/registry";
@@ -45,7 +45,7 @@ export function validateRequiredWorkflowFields(options: {
     const empty = field.type === "multi-select" || field.type === "ordered-multi-select"
       ? coerceFieldValues(value).length === 0
       : !options.getFieldStringValue(field, value).trim();
-    if (empty) return { fieldId: field.id, message: tf("{label} is required.", { label: t(field.label) }) };
+    if (empty) return { fieldId: field.id, message: tf("{label} is required.", { label: tc("form:", field.label) }) };
   }
   return null;
 }

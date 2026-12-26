@@ -39,6 +39,14 @@ export function zhSearchText(label: string): string {
 }
 
 /**
+ * A button's `displayLabel` where Simplified Chinese has its own word for it, else nothing: the kit draws a
+ * `displayLabel` as given, so English passed there would keep it from translating `label` in the other languages.
+ */
+export function ownLabel(label: string, shown: string): string | undefined {
+  return shown === label ? undefined : shown;
+}
+
+/**
  * Column headings drawn in Simplified Chinese; their `label` and `id` stay, for reports, CSV and saved sorts.
  * A time column draws its `clockLabel` and names the zone elsewhere, so its heading is that word's.
  */

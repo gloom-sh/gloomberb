@@ -67,11 +67,11 @@ export function ConfirmModalContent({
       await confirm.onConfirm();
     } catch (failure) {
       pendingRef.current = false;
-      const message = localizedUiError(errorMessage(failure, t("Could not complete that action.")));
+      const message = errorMessage(failure, t("Could not complete that action."));
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
         if (confirm.onFailureAfterClose) confirm.onFailureAfterClose(failure);
-        else runtime.getDeps().pluginRegistry.notify({ body: message, type: "error" });
+        else runtime.getDeps().pluginRegistry.notify({ body: localizedUiError(message), type: "error" });
         return;
       }
       setPending(false);

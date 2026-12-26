@@ -116,6 +116,8 @@ const readFormError = sentenceReader([
   "{fund} is a listed fund; its options do not measure IV on {symbol}.",
   "Saved {kind} alerts could not be read: {error}",
   "Saved {kind} alerts contain an unreadable entry. Original data has been kept.",
+  "Could not install {name}: {error}",
+  "{name} installed but did not load: {error}",
   'Unknown broker "{id}".',
   'Watchlist "{name}" already exists.',
   'Unknown pane template "{templateId}".',
@@ -149,7 +151,7 @@ export function localizedUiErrorInLanguage(text: string, language: AppLanguage):
     const { label, because, period, ...values } = amount;
     const reason = because && readFormError(because);
     return [
-      label ? `${lookup(label)} ` : "",
+      label ? `${tcInLanguage(language, "form:", label)} ` : "",
       fill(`{typed} could be {thousands} (thousands) or {decimal} (${amount.mark})`, values),
       reason ? fill(`, and ${reason.template}`, reason.params) : because ? `, ${because}` : "",
       fill(`; type {thousandsAs} or {decimalAs}${period ?? ""}`, values),

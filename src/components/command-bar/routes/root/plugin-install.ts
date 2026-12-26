@@ -133,7 +133,7 @@ interface PluginInstallItemContext {
 }
 
 /** One row: the function's name and description, then what Enter does. */
-function buildPluginInstallItem(
+export function buildPluginInstallItem(
   offer: PluginInstallOffer,
   query: string,
   context: PluginInstallItemContext,
@@ -175,15 +175,9 @@ function buildPluginInstallItem(
       tone: "default",
       onConfirm: async () => {
         const result = await manager.install(repo, pin);
-        if (!result.ok) throw new Error(pluginsTemplate("Could not install {name}: {error}", {
-          name: plugin.name,
-          error: result.error,
-        }, language));
+        if (!result.ok) throw new Error(`Could not install ${plugin.name}: ${result.error}`);
         const activated = await activateInstall(result, host, manager);
-        if (!activated.ok) throw new Error(pluginsTemplate("{name} installed but did not load: {error}", {
-          name: plugin.name,
-          error: activated.error,
-        }, language));
+        if (!activated.ok) throw new Error(`${plugin.name} installed but did not load: ${activated.error}`);
         if (activated.restart) {
           context.notify(pluginsTemplate("Restart to finish installing {name}.", { name: plugin.name }, language), "info");
           return;

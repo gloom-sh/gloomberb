@@ -75,7 +75,7 @@ import { activateInstall, activateInstalledPlugin } from "../../../marketplace/a
 import { getMarketplaceHost, getPluginManager, type MarketplaceHost } from "../../../marketplace/store";
 
 import { PLUGIN_MARKETPLACE_PANE_ID } from "../../../marketplace/ids";
-import { displayCell } from "../../../../i18n/scoped-display";
+import { displayCell, ownLabel } from "../../../../i18n/scoped-display";
 import {
   displayInstallConsent,
   displayPackName,
@@ -1077,7 +1077,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     <EmptyState
       title={pluginsText("Nothing installed yet.", language)}
       actions={showBuiltin ? undefined : (
-        <Button label="Show built in" displayLabel={pluginsText("Show built in", language)} variant="secondary" compact onPress={() => setShowBuiltin(true)} />
+        <Button label="Show built in" displayLabel={ownLabel("Show built in", pluginsText("Show built in", language))} variant="secondary" compact onPress={() => setShowBuiltin(true)} />
       )}
     />
   );

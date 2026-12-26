@@ -13,6 +13,7 @@ import { AlertStarterButtons } from "./starter-buttons";
 import { AlertHistoryPane } from "./history-pane";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useAppLanguage } from "../../../../i18n/react";
+import { ownLabel } from "../../../../i18n/scoped-display";
 import { TextFieldDialog } from "../../../../components/pane-settings-dialog/field-dialogs";
 import { colors } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -612,7 +613,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       emptyStateTitle={alertsText("No alerts", language)}
       emptyContent={
         <PaneStatusBody empty emptyTitle={alertsText("No alerts", language)} actions={<>
-          <Button label="Add alert" displayLabel={alertsText("Add alert", language)} compact onPress={startAddAlert} />
+          <Button label="Add alert" displayLabel={ownLabel("Add alert", alertsText("Add alert", language))} compact onPress={startAddAlert} />
           {/* A few names the user holds or watches, each opening Add alert's form on that listing. */}
           <AlertStarterButtons kind="price" />
         </>} example={<TableExample {...displayAlertExample(language)} />} />

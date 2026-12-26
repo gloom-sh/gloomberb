@@ -5,6 +5,7 @@ import type { OpenInlineConfirm } from "../../routing/confirm";
 import type { ResultItem } from "../../list/model";
 import { getLanguage, t } from "../../../../i18n";
 import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
+import { localizedUiError } from "../../../../utils/ui-error-text";
 
 /** A command's name inside a sentence. */
 export const commandWords = (label: string): string => getLanguage() === "zh-CN" ? t(label) : label.toLowerCase();
@@ -51,7 +52,7 @@ export async function runPluginCommandDirect(options: {
     options.closeAll({ revertThemePreview: false });
   } catch (error) {
     options.notify(
-      error instanceof Error ? error.message : zhOnlyTemplate("Could not run {command}.", { command: commandWords(options.command.label) }),
+      error instanceof Error ? localizedUiError(error.message) : zhOnlyTemplate("Could not run {command}.", { command: commandWords(options.command.label) }),
       { type: "error" },
     );
   }
@@ -174,7 +175,7 @@ export function buildPluginCommandResultItem(options: {
         options.closeAll({ revertThemePreview: false });
       } catch (error) {
         options.notify(
-          error instanceof Error ? error.message : zhOnlyTemplate("Could not run {command}.", { command: commandWords(options.command.label) }),
+          error instanceof Error ? localizedUiError(error.message) : zhOnlyTemplate("Could not run {command}.", { command: commandWords(options.command.label) }),
           { type: "error" },
         );
       }
