@@ -333,7 +333,7 @@ export const zhCN: Record<string, string> = {
   "Save config to ~/gloomberb-config-backup.json": "将配置保存到 ~/gloomberb-config-backup.json",
   "Load config from ~/gloomberb-config-backup.json": "从 ~/gloomberb-config-backup.json 载入配置",
   "Delete all data and reset to first-run state": "删除全部数据并恢复到初始状态",
-  "Rebuild Home and setup's desk tabs; your other layouts stay": "重建 Home 和设置创建的交易台标签页；其他布局保持不变",
+  "Rebuild Home and setup's desk tabs; your other layouts stay": "重建 Home 和设置创建的工作台标签页；其他布局保持不变",
   "Edit settings for the focused pane": "编辑聚焦面板的设置",
   "Move or resize the focused window": "移动或调整聚焦窗口大小",
   "Add current ticker to active portfolio": "把当前股票加入活动投资组合",
@@ -6156,7 +6156,7 @@ export const zhCN: Record<string, string> = {
   "What do you trade most?": "你最常交易什么？",
   "Pick up to 3; each adds a ready-made tab.": "最多选 3 项，每项添加一个现成的标签页。",
   "Everything else is one search away.": "其他内容一搜即得。",
-  "DESKS": "交易台",
+  "DESKS": "工作台",
   // "Where did you hear about Gloom?", once, after an account signs up
   "Where did you hear about Gloom?": "你是从哪里知道 Gloom 的？",
   "AI assistant": "AI 助手",
@@ -6171,8 +6171,8 @@ export const zhCN: Record<string, string> = {
   "Rates & credit": "利率与信用",
   "FX & macro": "外汇与宏观",
   "Active trading": "活跃交易",
-  "Your holdings as a heatmap, a watchlist, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "持仓热力图、自选列表和 {ticker} 的图表。你的交易台在底部标签页；{shortcut} 可添加更多。",
-  "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "自选列表、头条新闻和 {ticker} 的图表。你的交易台在底部标签页；{shortcut} 可添加更多。",
+  "Your holdings as a heatmap, a watchlist, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "持仓热力图、自选列表和 {ticker} 的图表。你的工作台在底部标签页；{shortcut} 可添加更多。",
+  "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "自选列表、头条新闻和 {ticker} 的图表。你的工作台在底部标签页；{shortcut} 可添加更多。",
   // ── Upgrade sheet ─────────────────────────────────────────
   "Start free trial": "开始免费试用",
   "Your last payment didn't go through": "上次付款未成功",
