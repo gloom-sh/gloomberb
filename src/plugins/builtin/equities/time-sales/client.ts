@@ -16,6 +16,9 @@ const day = (value: unknown): value is string => typeof value === "string" && /^
 const nullableTime = (value: unknown) => value === null || timestamp(value);
 const conditions = (value: unknown) => Array.isArray(value) && value.every(text);
 
+/** Only client-authored failures have display translations. A provider gap may say the same words. */
+export class TapeClientError extends Error {}
+
 export function validateTape(data: TapeSnapshot, symbol: string, exchange: string): TapeSnapshot {
   if (!data || !text(data.source) || !data.source.trim() || data.symbol !== normalizeSymbol(symbol) || canonicalExchange(data.exchange) !== canonicalExchange(exchange)
     || !timestamp(data.generatedAt) || !nullableTime(data.asOf) || !nullableTime(data.observedFrom)
@@ -28,7 +31,7 @@ export function validateTape(data: TapeSnapshot, symbol: string, exchange: strin
     || !data.dropped || !count(data.dropped.trades) || !count(data.dropped.quotes) || !count(data.corrections) || !count(data.cancels)
     || data.window !== undefined && (!data.window || !timestamp(data.window.from) || !timestamp(data.window.to) || !data.window.truncated
       || typeof data.window.truncated.trades !== "boolean" || typeof data.window.truncated.quotes !== "boolean")) {
-    throw new Error("The server returned an invalid tape snapshot");
+    throw new TapeClientError("The server returned an invalid tape snapshot");
   }
   const cutoffDate = new Date(Date.parse(data.generatedAt) - data.delaySeconds * 1000).toISOString();
   const cutoff = `${cutoffDate.slice(0, 19)}.${tapeTimeKey(data.generatedAt).slice(20, 29)}Z`;
@@ -36,14 +39,14 @@ export function validateTape(data: TapeSnapshot, symbol: string, exchange: strin
   for (const row of data.trades) {
     if (!row || !text(row.id) || !/^\d+$/.test(row.id) || !timestamp(row.timestamp) || tapeTimeKey(row.timestamp) > cutoff
       || !positive(row.price) || !positive(row.size) || !text(row.exchange) || !text(row.tape) || !conditions(row.conditions)
-      || seen.has(tradeKey(row))) throw new Error("The server returned invalid tape trades");
+      || seen.has(tradeKey(row))) throw new TapeClientError("The server returned invalid tape trades");
     seen.add(tradeKey(row));
   }
   for (const row of data.quotes) {
     if (!row || !timestamp(row.timestamp) || tapeTimeKey(row.timestamp) > cutoff || row.bid !== null && !positive(row.bid)
       || row.ask !== null && !positive(row.ask) || !quantity(row.bidSize) || !quantity(row.askSize)
       || !text(row.bidExchange) || !text(row.askExchange) || !text(row.tape) || !conditions(row.conditions)) {
-      throw new Error("The server returned invalid NBBO history");
+      throw new TapeClientError("The server returned invalid NBBO history");
     }
   }
   if (!data.session || !nullableTime(data.session.asOf)
@@ -53,7 +56,7 @@ export function validateTape(data: TapeSnapshot, symbol: string, exchange: strin
     || (data.session.low === null) !== (data.session.asOf === null)
     || (data.session.date === null) !== (data.session.asOf === null) || data.session.high !== null && !positive(data.session.high)
     || data.session.low !== null && !positive(data.session.low)
-    || data.session.high != null && data.session.low != null && data.session.low > data.session.high) throw new Error("The server returned invalid session context");
+    || data.session.high != null && data.session.low != null && data.session.low > data.session.high) throw new TapeClientError("The server returned invalid session context");
   // Public attribution is stable across backend versions; event prices, identities and nanoseconds survive.
   return { ...data, source: "Gloom Cloud", trades: [...data.trades].sort((a, b) => tapeTimeKey(a.timestamp).localeCompare(tapeTimeKey(b.timestamp))),
     quotes: [...data.quotes].sort((a, b) => tapeTimeKey(a.timestamp).localeCompare(tapeTimeKey(b.timestamp))) };
@@ -65,7 +68,7 @@ export async function fetchTape(symbol: string, exchange: string, signal?: Abort
   const venue = canonicalExchange(exchange);
   try { return validateTape(await (range ? client.getCloudTape(symbol, venue, signal, range) : client.getCloudTape(symbol, venue, signal)), symbol, exchange); }
   catch (error) {
-    if (error instanceof ApiRequestError && [404, 503].includes(error.status ?? 0)) throw new Error("Time and sales is not available yet.");
+    if (error instanceof ApiRequestError && [404, 503].includes(error.status ?? 0)) throw new TapeClientError("Time and sales is not available yet.");
     // A rejected request answers with an unavailable snapshot; show its reason, not the JSON body.
     if (error instanceof ApiRequestError) {
       const reason = tapeGap(error.details);

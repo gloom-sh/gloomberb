@@ -46,6 +46,9 @@ import { missingExpiryText } from "../utils/option-expiry";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
 import { getLanguage, setLanguage, t, tc, tf } from ".";
+import { tapeConditionWords, quoteSpread, tapeStampNewYork } from "../plugins/builtin/equities/time-sales/model";
+import { shownTapeConditions, tapeColumns, tapeLots, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
 import {
@@ -542,6 +545,41 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
   expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)[0]).toBe("C BID,C ASK,STRIKE,P ASK,P BID");
   expect(OPTION_FIELD_DEFS.find((field) => field.id === "last")?.label).toBe("Last");
   expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
+});
+
+test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {
+  const codes = ["@", "I", "open", "O", "F", "?"];
+  const raw = tapeConditionWords(codes);
+  const columns = [
+    { id: "bidSize", label: "LOTS", width: 8 },
+    { id: "askSize", label: "LOTS", width: 8 },
+  ];
+  for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    const shown = shownTapeConditions(codes);
+    const chinese = language === "zh-CN";
+    expect(shown).toBe(chinese ? "零股 · open · 开盘成交 · ISO · ?" : raw);
+    expect(tapeText("Trades")).toBe(chinese ? "成交" : "Trades");
+    expect(tapeLots(17, "Q")).toBe(chinese ? "17 整手 · Q" : "17 round lots · Q");
+    const headings = tapeColumns(columns, language);
+    expect(headings.map(c => c.displayLabel ?? c.label)).toEqual(chinese ? ["买(手)", "卖(手)"] : ["LOTS", "LOTS"]);
+    expect(headings.map(c => [c.id, c.label])).toEqual([["bidSize", "LOTS"], ["askSize", "LOTS"]]);
+    const table = {
+      columns: [{ id: "conditions", label: "CONDITIONS", width: 12 }],
+      items: [codes],
+      renderCell: () => displayCell(raw, shown),
+    };
+    expect(createDataTableCsv(table).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["CONDITIONS", raw]);
+    expect(tapeStampNewYork("2026-12-23T15:30:00Z")).toBe("23 Dec 10:30:00 ET");
+  }
+});
+
+test("NBBO spread states retain the signed amount and basis points", () => {
+  const quote = { timestamp: "2026-12-23T15:30:00Z", bidSize: 17, askSize: 29, bidExchange: "Q", askExchange: "N", conditions: [], tape: "C" };
+  expect(quoteSpread({ ...quote, bid: 99, ask: 101 })).toEqual({ state: "normal", spread: 2, bps: 200 });
+  expect(quoteSpread({ ...quote, bid: 100, ask: 100 })).toEqual({ state: "locked", spread: 0, bps: 0 });
+  expect(quoteSpread({ ...quote, bid: 101, ask: 99 })).toEqual({ state: "crossed", spread: -2, bps: -200 });
+  expect(quoteSpread({ ...quote, bid: null, ask: 99 })).toEqual({ state: "one-sided", spread: null, bps: null });
 });
 
 test("table cells drawn in Chinese keep the English in the CSV and the pane's report", () => {

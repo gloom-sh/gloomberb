@@ -24,6 +24,9 @@ import {
   type ExtendedSessionDisplay,
 } from "../../../../../market-data/market/status";
 import { t } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { scopedTemplate, scopedText } from "../../../../../i18n/scoped-display";
+import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import { isQuoteStaleForDisplay } from "../../../../../market-data/quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../../../../../market-data/quotes/delisting";
 import { formatExtendedPrintAsOf, formatQuoteNavAsOf, formatQuoteObservationClock, formatQuoteSessionAsOf } from "../../../../../market-data/quotes/time";
@@ -42,6 +45,31 @@ import {
   type PriceSparklineTrend,
 } from "../../../../../components/price-sparkline/view";
 
+function monitorText(text: string): string {
+  return scopedText("quote-monitor:", text);
+}
+
+/** Only the feed/session prefix belongs to QQ. Keep the shared formatter's entire reader stamp. */
+function sessionLine(line: string | null): string | null {
+  if (!line) return line;
+  const separator = line.indexOf(" · ");
+  if (separator < 0) return line;
+  const state = line.slice(0, separator);
+  const delay = /^(\d+) min delayed$/.exec(state);
+  const shown = delay ? scopedTemplate("quote-monitor:", "{m} min delayed", { m: delay[1]! }) : monitorText(state);
+  return shown + line.slice(separator);
+}
+
+/** Drop the weekday before clipping a closed session's date or its reader clock. */
+function narrowSessionLine(line: string, room: number): string {
+  if (displayWidth(line) <= room) return line;
+  const dated = /^(.+?) · \S+ (\d{4}年)(\d{1,2}月\d{1,2}日 .+)$/.exec(line);
+  if (!dated) return line;
+  const [, state, year, stamp] = dated;
+  const fullDate = `${state} ${year}${stamp}`;
+  return displayWidth(fullDate) <= room ? fullDate : `${state} ${stamp}`;
+}
+
 function quoteTrend(value: number | null | undefined): PriceSparklineTrend {
   if (value == null || value === 0) return "neutral";
   return value > 0 ? "positive" : "negative";
@@ -56,11 +84,12 @@ const DESKTOP_DETAIL_CHAR_PX = 12 * 0.6;
  */
 function extendedLineParts(
   extended: ExtendedSessionDisplay,
+  shortLabel: string,
   priceText: string,
   times: readonly (string | null | undefined)[],
   fits: (text: string) => boolean,
 ): { label: string; figures: string; dated: boolean } | null {
-  const labels = [extendedSessionLineLabel(extended, t), EXTENDED_SESSION_MARKS[extended.session]];
+  const labels = [extendedSessionLineLabel(extended, t), shortLabel];
   const figures = `${priceText} ${formatPercentRaw(extended.changePercent)}`;
   const uniqueTimes = [...new Set(times.filter((value): value is string => !!value))];
   const candidates = [
@@ -126,13 +155,13 @@ function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quo
   const error = entry?.error;
   if (error) {
     return UNKNOWN_SYMBOL_REASONS.has(error.reasonCode)
-      ? { failed: true, text: `${symbol} not recognized` }
-      : { failed: true, text: error.message || "Quote unavailable" };
+      ? { failed: true, text: scopedTemplate("quote-monitor:", "{symbol} not recognized", { symbol }) }
+      : { failed: true, text: error.message || monitorText("Quote unavailable") };
   }
   if (quote?.delisting) return { failed: true, text: delistingLabel(quote.delisting), stale: true, ended: delistingStateLabel(quote.delisting) };
-  if (isQuoteStaleForDisplay(quote)) return { failed: true, text: "Stale quote", stale: true };
-  if (entry?.phase === "ready") return { failed: false, text: "No quote data" };
-  return { failed: false, text: "Loading quote..." };
+  if (isQuoteStaleForDisplay(quote)) return { failed: true, text: monitorText("Stale quote"), stale: true };
+  if (entry?.phase === "ready") return { failed: false, text: monitorText("No quote data") };
+  return { failed: false, text: monitorText("Loading quote...") };
 }
 
 export function QuoteMonitorCard({
@@ -172,6 +201,8 @@ export function QuoteMonitorCard({
   onSelect?: (symbol: string) => void;
   onOpen: (symbol: string) => void;
 }) {
+  const simplified = useAppLanguage() === "zh-CN";
+  useReaderClockZone();
   const { nativePaneChrome, cellWidthPx = 8 } = useUiCapabilities();
   const selectionFill = useSelectionFill();
   const quote = resolveEntryData(quoteEntry) ?? cachedFinancials?.quote;
@@ -198,6 +229,8 @@ export function QuoteMonitorCard({
   // after-hours print is its own line, measured from that close, as on the Overview.
   const display = getRegularSessionDisplay(quote);
   const extended = getExtendedSessionDisplay(quote);
+  const mark = extended ? EXTENDED_SESSION_MARKS[extended.session] : "";
+  const shortLabel = simplified && extended ? monitorText(extended.mark ? `${mark} mid` : mark) : mark;
   // Once the close is in, a tick moves only the extended print, so only that line flashes.
   const headlineHolds = getCompletedRegularSessionDisplay(quote) != null;
   const quoteStatus = resolveQuoteStatus(quoteEntry, symbol, quote);
@@ -205,7 +238,7 @@ export function QuoteMonitorCard({
   const navAsOf = formatQuoteNavAsOf(quote);
   // Each card says what its own price is as of (`CLOSED · 08:09 UTC` beside `CLOSED · Fri 21:00 UTC`, a close
   // dated at the close while its after-hours print says its own time); a fund says its NAV's date instead.
-  const sessionAsOf = quoteStatus.ended ? null : formatQuoteSessionAsOf(quote)
+  const sessionAsOf = quoteStatus.ended ? null : sessionLine(formatQuoteSessionAsOf(quote))
     ?? (quoteStatus.stale && quote ? formatQuoteObservationClock(quoteHeadlineTime(quote)) : null);
   const changeColor = quoteFailed ? colors.textDim : priceColor(display?.change ?? 0);
   const headlineTick = headlineHolds ? undefined : flashDirection;
@@ -216,7 +249,11 @@ export function QuoteMonitorCard({
   // One decimal count per instrument, so streamed ticks never narrow or widen the price column.
   const priceOptions = liveQuoteFormatOptions(quote, currency, assetCategory, cachedFinancials?.quoteMetadata?.instrumentType);
   const priceText = display ? formatMarketPriceWithCurrency(display.price, currency, priceOptions) : "";
-  const missingChange = quoteMonitorMissingChangeLabel(quote);
+  const compactPrice = compactQuoteFailure
+    ? `${priceText} · ${monitorText(quoteStatus.ended ?? (quoteStatus.stale ? "STALE" : "ERROR"))}`
+    : priceText;
+  const missingLabel = quoteMonitorMissingChangeLabel(quote);
+  const missingChange = missingLabel && monitorText(missingLabel);
   // A listing that no longer trades shows its last close alone: no move, not even a dash for one.
   // A Treasury yield moves in basis points, as `quote`, QQ's export and the lists give it: -5.4bp, not -1.06% -0.05.
   const move = display?.change;
@@ -224,7 +261,7 @@ export function QuoteMonitorCard({
   const yieldMove = isYieldIndexSymbol(symbol) && move != null && Number.isFinite(move) ? formatBasisPoints(move, 1) : null;
   const changePercentText = display && !noMove && !missingChange && !yieldMove ? formatPercentRaw(display.changePercent) : "";
   const changeValueText = display && !noMove ? missingChange ?? yieldMove ?? formatSignedMarketPrice(display.change, priceOptions) : "";
-  const priceColumnWidth = Math.max(priceText.length, changePercentText.length + changeValueText.length + 1);
+  const priceColumnWidth = Math.max(displayWidth(priceText), displayWidth(changePercentText) + displayWidth(changeValueText) + 1);
   const nameMaxWidth = Math.max(10, width - priceColumnWidth - (nativePaneChrome ? 5 : 3));
   // The terminal sets the line beside the change, under the symbol (or after it in a
   // stacked card); the desktop gives it a row of its own under the name.
@@ -236,7 +273,7 @@ export function QuoteMonitorCard({
   const extendedTimes = [extendedTime, extendedClock];
   const extendedPriceText = extended ? formatMarketPriceWithCurrency(extended.price, currency, priceOptions) : "";
   const besideParts = display && extended
-    ? extendedLineParts(extended, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= extendedRoom)
+    ? extendedLineParts(extended, shortLabel, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= extendedRoom)
     : null;
   const sparklineRange = resolvePriceSparklineRange(priceHistory, chartPeriod);
   // A price in 32nds already has a hyphen (104-16½), so its range reads "to".
@@ -249,7 +286,9 @@ export function QuoteMonitorCard({
   const terminalSparklineHeight = !nativePaneChrome && !stacked && height >= 4 ? 2 : 1;
   const statusRows = (quoteFailed && !compactQuoteFailure ? 1 : 0) + (navAsOf && !compactNavAsOf ? 1 : 0);
   const headerRows = stacked ? 3 : 2;
-  const showTerminalSparkline = (!quoteFailed && !navAsOf)
+  // In three stacked rows a sparkline can paint over the first wide character of the change label.
+  const protectChange = simplified && missingChange && height <= headerRows;
+  const showTerminalSparkline = (!quoteFailed && !navAsOf && !protectChange)
     || height >= headerRows + statusRows + terminalSparklineHeight;
   const terminalRowsUsed = headerRows + statusRows + (perpetuals ? 1 : 0) + (showTerminalSparkline ? terminalSparklineHeight : 0);
   // The terminal gives the as-of line a row only where the card has one to spare: the sparkline keeps its rows.
@@ -258,16 +297,17 @@ export function QuoteMonitorCard({
   // time, where the card has one more to spare: `AH Sat 00:34 UTC $70.60 +1.35%` under `CLOSED · Fri 21:00 UTC`.
   const rowParts = !nativePaneChrome && display && extended && extendedTimes.some(Boolean) && !besideParts?.dated
     && height >= terminalRowsUsed + (showTerminalSessionAsOf ? 1 : 0) + 1
-    ? extendedLineParts(extended, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= width - 2)
+    ? extendedLineParts(extended, shortLabel, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= width - 2)
     : null;
   const extendedRowParts = rowParts?.dated ? rowParts : null;
   const extendedParts = extendedRowParts ? null : besideParts;
   // Else a print whose line had no room for its time is dated on the as-of line only when it fits without clipping.
+  const sessionRoom = nativePaneChrome ? extendedRoom : simplified ? width - 2 : Infinity;
   const appendedExtended = sessionAsOf && extended && extendedParts && !extendedParts.dated
     ? [extendedTime, extendedClock]
         .filter((value): value is string => !!value)
-        .map((stamp) => `${sessionAsOf} · ${EXTENDED_SESSION_MARKS[extended.session]} ${stamp}`)
-        .find((line) => !nativePaneChrome || displayWidth(line) <= extendedRoom)
+        .map((stamp) => `${sessionAsOf} · ${shortLabel} ${stamp}`)
+        .find((line) => displayWidth(line) <= sessionRoom)
     : null;
   const sessionAsOfLine = appendedExtended ?? sessionAsOf;
   const desktopAsOf = nativePaneChrome ? navAsOf ?? sessionAsOfLine : null;
@@ -411,6 +451,7 @@ export function QuoteMonitorCard({
               fg={colors.textDim}
               style={{
                 ...DESKTOP_META_LINE_STYLE,
+                ...(simplified && { whiteSpace: "normal", wordBreak: "keep-all", textWrap: "balance" }),
                 contain: "inline-size",
                 width: "100%",
                 minWidth: 0,
@@ -510,7 +551,7 @@ export function QuoteMonitorCard({
                 {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} tick={extendedTick} />}
               </Box>
               <Box flexDirection="column">
-                {renderPriceBlock(compactQuoteFailure ? `${priceText} · ${quoteStatus.ended ?? (quoteStatus.stale ? "STALE" : "ERROR")}` : priceText, false)}
+                {renderPriceBlock(compactPrice, false)}
               </Box>
             </Box>
           ) : (
@@ -553,8 +594,15 @@ export function QuoteMonitorCard({
           {navAsOf && !compactNavAsOf && (
             <Box height={1} overflow="hidden"><Text fg={colors.textDim}>{navAsOf}</Text></Box>
           )}
-          {showTerminalSessionAsOf && (
-            <Box height={1} overflow="hidden"><ClippedText text={sessionAsOfLine!} width={Math.max(1, width - 2)} fg={colors.textDim} /></Box>
+          {showTerminalSessionAsOf && sessionAsOfLine && (
+            <Box height={1} overflow="hidden">
+              <ClippedText
+                text={simplified ? narrowSessionLine(sessionAsOfLine, width - 2) : sessionAsOfLine}
+                width={Math.max(1, width - 2)}
+                keepEnd={simplified ? sessionAsOfLine.match(/ \d{1,2}:\d{2} .+$/)?.[0] : null}
+                fg={colors.textDim}
+              />
+            </Box>
           )}
           {extendedRowParts && <ExtendedSessionLine parts={extendedRowParts} color={extendedColor} tick={extendedTick} />}
           {perpetuals}

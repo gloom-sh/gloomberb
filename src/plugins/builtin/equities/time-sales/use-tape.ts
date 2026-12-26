@@ -5,7 +5,7 @@ import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import type { TapeSnapshot } from "../../../../api-client/tape";
 import { useSavedCopyFooter } from "../../../../components/layout/pane/footer/registration";
 import { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../../../../data/pane-saved-copies";
-import { fetchTape, validateTape } from "./client";
+import { fetchTape, TapeClientError, validateTape } from "./client";
 import { useAppVisible } from "../../../../state/app/activity";
 
 export type TapeClient = Pick<typeof apiClient, "subscribeTape" | "getCloudTape"> & { snapshotOnly?: boolean };
@@ -14,7 +14,7 @@ export const TapeClientContext = createContext<TapeClient | null>(null);
 interface TapeState {
   data: TapeSnapshot | null;
   loading: boolean;
-  error: string | null;
+  error: Error | null;
   transport: string | null;
   epoch: number;
   savedAt: number | null;
@@ -70,14 +70,14 @@ export function useTape(symbol: string, exchange: string, sessionKey: unknown, r
         if (key && discard) deleteSavedCopy(key);
         setState((current) => ({ ...current,
           ...(discard && current.savedAt !== null ? { data: null, savedAt: null } : {}),
-          loading: false, error: error instanceof Error ? error.message : "Tape unavailable" }));
+          loading: false, error: error instanceof Error ? error : new TapeClientError("Tape unavailable") }));
       });
     };
     const unsubscribe = client.subscribeTape(symbol, exchange, (event) => {
       if (!active) return;
       if (event.type === "data") {
         try { accept(validateTape(event.payload, symbol, exchange)); }
-        catch (error) { setState((current) => ({ ...current, loading: false, error: error instanceof Error ? error.message : "Tape snapshot unavailable" })); }
+        catch (error) { setState((current) => ({ ...current, loading: false, error: error instanceof Error ? error : new TapeClientError("Tape snapshot unavailable") })); }
       } else if (event.type === "reset") {
         // Invalidate both the bootstrap and any frozen copy before the new session arrives.
         abort.abort();
@@ -92,5 +92,6 @@ export function useTape(symbol: string, exchange: string, sessionKey: unknown, r
     if (requestEpoch === epoch.current) bootstrap(requestEpoch);
     return () => { active = false; abort.abort(); unsubscribe(); };
   }, [owner, refresh, appVisible]);
-  return { ...view, loading: view.loading && view.savedAt === null, snapshotOnly: "snapshotOnly" in client && client.snapshotOnly === true };
+  return { ...view, error: view.error?.message ?? null, localError: view.error instanceof TapeClientError,
+    loading: view.loading && view.savedAt === null, snapshotOnly: "snapshotOnly" in client && client.snapshotOnly === true };
 }
