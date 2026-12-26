@@ -1119,7 +1119,15 @@ describe("MarketDataCoordinator", () => {
     });
     const coordinator = new MarketDataCoordinator(provider, { frames: streamFrames });
     const stop = coordinator.subscribeQuotes([{ instrument, priority: { visible: true, surface: "monitor", weight: 20 } }]);
-    const header = () => resolveHeaderQuote(target, coordinator.getQuoteEntry(instrument), undefined);
+    const fallback = { ...coordinator.getQuoteEntry(target.fallback!), phase: "ready" as const,
+      data: { ...stale, symbol: "SPY", instrumentType: "ETF", price: 600, stale: false } };
+    const primary = coordinator.getQuoteEntry(instrument);
+    // A retry still follows the benchmark and shows the available listing until the benchmark answers.
+    expect(resolveHeaderQuote(target, { ...primary, phase: "error" }, fallback)).toMatchObject({ quoteLabel: "SPY", fallingBack: true });
+    expect(resolveHeaderQuote(target, { ...primary, phase: "loading" }, fallback)).toMatchObject({
+      quoteLabel: "SPY", quote: { price: 600 }, fallingBack: false, followedQuote: null,
+    });
+    const header = () => resolveHeaderQuote(target, coordinator.getQuoteEntry(instrument), fallback);
     await coordinator.loadQuote(instrument);
     send(instrument, { ...stale, price: 5999 });
     streamClock.advance(250);
