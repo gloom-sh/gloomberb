@@ -10,7 +10,7 @@ import { Button } from "./button";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { stepNumber } from "./number-step";
 import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyTemplate, zhOnlyText } from "../../i18n/scoped-display";
+import { scopedText, zhOnlyTemplate } from "../../i18n/scoped-display";
 
 export interface FieldLabelProps {
   label: string;
@@ -420,7 +420,7 @@ export function NumberField({
     }}
   />;
   if (!stepping) return field;
-  const name = zhOnlyText(props.accessibleLabel ?? props.label ?? "value", language);
+  const name = scopedText("field:", props.accessibleLabel ?? props.label ?? "value", language);
   return <Box flexDirection="column" width={props.width}>
     {props.label ? <FieldLabel label={props.label} active={props.active} /> : null}
     <Box flexDirection="row" alignItems="center" gap={1} backgroundColor={well ? colors.panel : undefined}

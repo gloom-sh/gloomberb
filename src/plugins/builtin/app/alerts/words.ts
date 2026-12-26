@@ -17,6 +17,11 @@ export function alertsTemplate(
   return scopedTemplate(SCOPE, template, params, language);
 }
 
+/** A rule's state: `Alerted` is one here and a heading for when elsewhere, so states have their own scope. */
+export function alertStateText(state: string, language: AppLanguage = getLanguage()): string {
+  return scopedText("alert-state:", state, language);
+}
+
 export function alertsHint(action: string, englishSuffix: string, language: AppLanguage = getLanguage()): string {
   return scopedHint(SCOPE, action, englishSuffix, language);
 }

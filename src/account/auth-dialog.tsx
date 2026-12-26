@@ -101,7 +101,7 @@ function AuthDialog({
   const reading = { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.5 };
   return (
     <DialogFrame
-      title={plan ? tf("Gloom {plan}", { plan: planName }) : authFormTitle(mode)}
+      title={plan ? `Gloom ${planName}` : authFormTitle(mode)}
       titleColor={plan ? blendHex(colors.positive, colors.textBright, 0.45) : undefined}
       subtitle={plan ? (full ? undefined : `${heading}\n${price} · ${trial}\n${card}`) : reason}
       onClose={dismiss}

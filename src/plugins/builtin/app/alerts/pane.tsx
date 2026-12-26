@@ -67,7 +67,7 @@ import {
   displayRelativeTime,
   displayTriggerLabel,
 } from "./display";
-import { alertsCell, alertsHint, alertsTemplate, alertsText, displayFxRateBasis, localizeAlertColumns } from "./words";
+import { alertsCell, alertsHint, alertStateText, alertsTemplate, alertsText, displayFxRateBasis, localizeAlertColumns } from "./words";
 import { currentFiredLogKey, FIRED_LOG_PENDING_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import type { AlertRule } from "./types";
@@ -148,7 +148,7 @@ function AlertDetail({ alert, scrollRef, language }: {
     <DetailScrollBody ref={scrollRef} resetScrollKey={alert.id}>
       <Box flexDirection="column">
         {reason ? <Box paddingBottom={1}><Notice tone="warning">{displayAlertError(reason, language)}</Notice></Box> : null}
-        <KeyValueRow {...DETAIL_ROW} label={alertsText("State", language)} value={alertsText(alert.status === "triggered" ? "Triggered" : "Active", language)} tone={alert.status === "triggered" ? "positive" : "muted"} />
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("State", language)} value={alertStateText(alert.status === "triggered" ? "Triggered" : "Active", language)} tone={alert.status === "triggered" ? "positive" : "muted"} />
         <KeyValueRow {...DETAIL_ROW} label={alertsText("Listing", language)} value={listingWithCurrency(alertListing(alert), alert.lastQuoteCurrency)} />
         {fxControl ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Rate basis", language)} value={displayFxRateBasis(fxControl, language)} tone="muted" /> : null}
         <KeyValueRow {...DETAIL_ROW} label={alertsText("Session", language)} value={displayAlertSessionLabel(alert, false, language)} />
@@ -520,7 +520,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "status":
         return {
-          ...alertsCell(alertRowStatus(alert)),
+          ...alertsCell(alertRowStatus(alert), alertStateText(alertRowStatus(alert), language)),
           color: alert.status === "triggered" ? colors.positive : colors.textDim,
           attributes: alert.status === "triggered" ? TextAttributes.BOLD : TextAttributes.NONE,
         };

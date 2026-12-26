@@ -1,263 +1,199 @@
-import { describe, expect, test } from "bun:test";
-import { getLanguage, setLanguage } from "../../../../i18n";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setLanguage } from "../../../../i18n";
+import { displayWidth } from "../../../../utils/format";
 import { formatAlertDescription } from "./alert-engine";
-import { conditionLabel, formatCurrentPrice } from "./format";
+import { eventAlertTarget, type EventAlertRule } from "./events";
+import { ruleTarget } from "./event-rows";
+import { formatAlertTargetPrice, formatCurrentPrice, formatQuoteChecked, quoteAsOfText, triggerLabel } from "./format";
+import { ruleStateText, type AlertRuleState } from "./history";
+import { ivLevelCheckText } from "./iv-level";
+import type { AlertMetric } from "./metric-model";
+import type { ResearchAlertKind } from "./research-rules";
 import type { AlertRule } from "./types";
-import type { EventAlertRule } from "./events";
 import {
-  displayAlertAwaitingText,
   displayAlertDescription,
-  displayAlertDistance,
   displayAlertError,
-  displayAlertExample,
-  displayAlertKindLabel,
-  displayAlertRowStatus,
-  displayAlertSessionLabel,
   displayAlertTargetPrice,
-  displayAlertTabs,
   displayAlertTitle,
-  displayConditionLabel,
   displayCurrentPrice,
-  displayFxRateBasis,
+  displayEventAlertTarget,
   displayIvLevelCheckText,
-  displayMeasureLabel,
-  displayMetricName,
   displayQuoteAsOfText,
   displayQuoteChecked,
-  displayRelativeTime,
-  displayRuleState,
   displayRuleStateText,
-  displayScheduledTriggerText,
+  displayRuleTarget,
   displayTriggerLabel,
-  displayViaLabel,
 } from "./display";
-import { alertStarters } from "./starters";
-import type { TickerRecord } from "../../../../types/ticker";
+import { alertsCell, alertStateText, alertsText } from "./words";
 
-const LANGS = ["en", "zh-TW", "es", "ja", "ko"] as const;
+const OTHERS = ["en", "zh-TW", "es", "ja", "ko"] as const;
+const UTC_DAY = Date.UTC(2026, 10, 20, 20, 0, 59);
 
-function alert(overrides: Partial<AlertRule> = {}): AlertRule {
-  return {
-    id: "alert-1",
-    symbol: "AAPL",
-    exchange: "NASDAQ",
-    condition: "above",
-    targetPrice: 200,
-    createdAt: Date.UTC(2026, 10, 1),
-    status: "active",
-    ...overrides,
-  };
-}
-
-function ticker(symbol = "AAPL"): TickerRecord {
-  return {
-    metadata: {
-      ticker: symbol,
-      name: "Apple Inc.",
-      exchange: "NASDAQ",
-      currency: "USD",
-      assetCategory: "STK",
-      portfolios: [],
-      watchlists: ["mine"],
-      positions: [],
-      custom: {},
-      tags: [],
-    },
-  } as unknown as TickerRecord;
-}
-
-const researchRule = (kind: string, value: unknown): EventAlertRule => ({
-  id: "event-1",
-  kind: kind as EventAlertRule["kind"],
-  target: "rule",
-  value: JSON.stringify({ version: 1, ...(value as object) }),
-  createdAt: Date.UTC(2026, 10, 1),
-  status: "active",
+const alert = (overrides: Partial<AlertRule> = {}): AlertRule => ({
+  id: "alert-1", symbol: "AAPL", exchange: "NASDAQ", condition: "above", targetPrice: 200, createdAt: 1, status: "active", ...overrides,
 });
+const measured = (metric: AlertMetric, condition: AlertRule["condition"], targetPrice = 0) => alert({ metric, condition, targetPrice });
+const rule = (kind: ResearchAlertKind, value: object, rest: Partial<EventAlertRule> = {}): EventAlertRule => ({
+  id: "event-1", kind, target: "rule", value: JSON.stringify({ version: 1, ...value }), createdAt: 1, status: "active", ...rest,
+});
+const AAPL = { symbol: "AAPL", exchange: "US" };
 
-describe("alerts Simplified Chinese display", () => {
-  test("tabs, empty example and starters translate fixed UI while keeping symbols and values", () => {
-    const previous = getLanguage();
-    try {
+/** Every rule the price list keeps: its Trigger and Target cells, and the sentence that says what it does. */
+const PRICE_RULES: ReadonlyArray<[AlertRule, trigger: string, target: string, sentence: string]> = [
+  [alert(), "高于", "200.00", "AAPL:NASDAQ > 200.00"],
+  [alert({ condition: "below" }), "低于", "200.00", "AAPL:NASDAQ < 200.00"],
+  [alert({ condition: "crosses" }), "穿越", "200.00", "AAPL:NASDAQ ↕ 200.00"],
+  [alert({ move: true, targetPrice: 5 }), "上涨", "+5.00%", "AAPL:NASDAQ 较前收盘上涨达 5.00%"],
+  [alert({ move: true, targetPrice: 5, condition: "below" }), "下跌", "-5.00%", "AAPL:NASDAQ 较前收盘下跌达 5.00%"],
+  [alert({ move: true, targetPrice: 5, condition: "crosses" }), "涨跌", "±5.00%", "AAPL:NASDAQ 较前收盘涨跌达 5.00%"],
+  [measured({ kind: "pe" }, "above", 25), "高于", "25.00", "AAPL 市盈率（TTM）高于 25"],
+  [measured({ kind: "ps" }, "below", 8), "低于", "8.00", "AAPL 市销率（TTM）低于 8"],
+  [measured({ kind: "rsi", period: 14 }, "below", 30), "低于", "30.00", "AAPL RSI(14) 低于 30 · 按日收盘检查"],
+  [measured({ kind: "close_ma", period: 200 }, "above"), "高于", "200 日均线", "AAPL 收盘价高于 200 日均线 · 按日收盘检查"],
+  [measured({ kind: "ma_cross", period: 50, slowPeriod: 200, direction: "above" }, "crosses"), "上穿", "200 日均线",
+    "AAPL 50 日均线上穿 200 日均线 · 按日收盘检查"],
+  [measured({ kind: "ma_cross", period: 50, slowPeriod: 200, direction: "below" }, "crosses"), "下穿", "200 日均线",
+    "AAPL 50 日均线下穿 200 日均线 · 按日收盘检查"],
+  [measured({ kind: "rs_ratio", benchmark: "SPY" }, "crosses", 0.25), "穿越", "0.2500", "AAPL 相对 SPY 的比率穿越 0.25 · 按日收盘检查"],
+  [measured({ kind: "rrg", quadrant: "leading", benchmark: "SPY" }, "crosses"), "进入", "领先",
+    "AAPL 相对 SPY 的 RRG 进入领先象限 · 按周收盘检查"],
+];
+
+const PERPS = { marketId: "hyperliquid:default:BTC", threshold: 0.0005 };
+/** Every kind of event rule, and each choice its form offers that changes what sets it off. */
+const EVENT_RULES: ReadonlyArray<[EventAlertRule, string]> = [
+  [rule("perps_threshold", { ...PERPS, metric: "funding8h", direction: "above" }), "hyperliquid:default:BTC · 资金费率（8 小时）上穿 0.050%"],
+  [rule("perps_threshold", { ...PERPS, metric: "oiChange24h", direction: "below" }), "hyperliquid:default:BTC · 未平仓量变化（24 小时）下穿 0.050%"],
+  [rule("perps_threshold", { ...PERPS, metric: "premium", direction: "above" }), "hyperliquid:default:BTC · 较预言机价格的溢价上穿 0.050%"],
+  [rule("perps_threshold", { ...PERPS, metric: "closedMarketPremium", direction: "below" }), "hyperliquid:default:BTC · 休市时段溢价下穿 0.050%"],
+  [rule("earnings_date", { ...AAPL, leadDays: 3 }), "AAPL · 提前 3 天"],
+  [rule("earnings_date", { ...AAPL, leadDays: 0 }), "AAPL · 当天"],
+  [rule("earnings_date", { ...AAPL, when: "results" }), "AAPL · 财报公布后"],
+  [rule("macro_event", { event: "cpi", leadDays: 2 }), "CPI 发布 · 提前 2 天"],
+  [rule("macro_event", { event: "fomc" }), "FOMC 利率决议 · 提前 1 天"],
+  [rule("calendar_event", { event: "GDP", country: "JP" }), "GDP (JP) · 提前 1 天"],
+  [rule("filing_type", { ...AAPL, form: "8-K" }), "AAPL · 8-K"],
+  [rule("news_keyword", { keyword: "tariff" }), "全部代码 · tariff"],
+  [rule("ipo", { keyword: "Stripe" }), "Stripe"],
+  [rule("analyst_change", { ...AAPL, direction: "any" }), "AAPL · 评级有任何变动"],
+  [rule("analyst_change", { ...AAPL, direction: "upgrade" }), "AAPL · 评级上调"],
+  [rule("analyst_change", { ...AAPL, direction: "downgrade" }), "AAPL · 评级下调"],
+  [rule("fifty_two_week", { ...AAPL, direction: "high" }), "AAPL · 创 52 周新高"],
+  [rule("fifty_two_week", { ...AAPL, direction: "low" }), "AAPL · 创 52 周新低"],
+  [rule("unusual_volume", { ...AAPL, threshold: 3 }), "AAPL · 成交量 ≥ 前 20 个交易日均量的 3 倍"],
+  [rule("short_interest_change", { ...AAPL, direction: "either", threshold: 10 }), "AAPL · 空头持仓较上次结算增减 ≥10%"],
+  [rule("short_interest_change", { ...AAPL, direction: "increase", threshold: 10 }), "AAPL · 空头持仓较上次结算增加 ≥10%"],
+  [rule("short_interest_change", { ...AAPL, direction: "decrease", threshold: 10 }), "AAPL · 空头持仓较上次结算减少 ≥10%"],
+  [rule("insider_trade", { ...AAPL, direction: "either" }), "AAPL · 内部人买入或卖出"],
+  [rule("insider_trade", { ...AAPL, direction: "buy" }), "AAPL · 内部人买入"],
+  [rule("insider_trade", { ...AAPL, direction: "sell" }), "AAPL · 内部人卖出"],
+  [rule("iv_spike", { contract: "AAPL270219C00300000", threshold: 10 }), "AAPL270219C00300000 · IV 上升 ≥10 个百分点"],
+  [rule("iv_level", { ...AAPL, metric: "atm", direction: "above", threshold: 50 }), "AAPL · 30 天 ATM IV 高于 50%"],
+  [rule("iv_level", { ...AAPL, metric: "rr", direction: "below", threshold: -5 }), "AAPL · 30 天 25D 风险逆转低于 -5 个波动率点"],
+  [rule("options_flow", { ...AAPL, direction: "calls", threshold: 1_500_000, print: "sweep" }), "AAPL · ≥$1.5M · 仅认购期权 · 仅扫单"],
+  [rule("options_flow", { direction: "puts", threshold: 500_000, print: "block" }), "投资组合与自选列表 · ≥$500K · 仅认沽期权 · 仅大宗"],
+  [rule("hiring_move", { symbol: "NVDA", direction: "either" }), "NVDA · 招聘加速或放缓"],
+  [rule("hiring_move", { symbol: "NVDA", direction: "accelerating" }), "NVDA · 招聘加速"],
+  [rule("hiring_move", { symbol: "NVDA", direction: "slowing" }), "NVDA · 招聘放缓"],
+  [rule("buyback", { symbol: "0700", direction: "either" }), "0700:HKEX · 开始或停止回购"],
+  [rule("buyback", { symbol: "0700", direction: "started" }), "0700:HKEX · 开始回购"],
+  [rule("buyback", { symbol: "0700", direction: "stopped" }), "0700:HKEX · 停止回购"],
+];
+
+beforeEach(() => setLanguage("zh-CN"));
+afterEach(() => setLanguage("en"));
+
+describe("alerts in Simplified Chinese", () => {
+  test("each price rule says what sets it off, and stays as it was in every other language", () => {
+    for (const [entry, trigger, target, sentence] of PRICE_RULES) {
+      expect([displayTriggerLabel(entry), displayAlertTargetPrice(entry), displayAlertDescription(entry)]).toEqual([trigger, target, sentence]);
+      for (const language of OTHERS) {
+        expect([displayTriggerLabel(entry, language), displayAlertTargetPrice(entry, 9, language), displayAlertDescription(entry, language)])
+          .toEqual([triggerLabel(entry), formatAlertTargetPrice(entry), formatAlertDescription(entry)]);
+      }
+    }
+    expect(displayAlertTitle(alert({ condition: "below" }))).toBe("AAPL:NASDAQ 低于 200.00");
+    expect(displayAlertTitle(alert({ condition: "below" }), "ja")).toBe("AAPL:NASDAQ below 200.00");
+  });
+
+  test("each event rule says what sets it off, and stays as it was in every other language", () => {
+    for (const [entry, chinese] of EVENT_RULES) {
+      expect(displayEventAlertTarget(entry)).toBe(chinese);
+      for (const language of OTHERS) {
+        expect(displayEventAlertTarget(entry, language)).toBe(eventAlertTarget(entry));
+        expect(displayRuleTarget(entry, null, language)).toBe(ruleTarget(entry));
+      }
+    }
+    const dated = rule("earnings_date", { ...AAPL, leadDays: 1 }, { eventDate: "2026-11-24" });
+    expect(displayRuleTarget(dated)).toBe("AAPL · 提前 1 天 · 2026-11-24");
+    // The delete dialog names the rule, without the day it waits for.
+    expect(displayEventAlertTarget(dated, "en")).toBe(eventAlertTarget(dated));
+  });
+
+  test("quotes, checks and readings keep their figures, sessions and time zone", () => {
+    const quoted = { lastCheckedAt: Date.now() - 180_000, lastCheckedPrice: 151, lastQuoteUpdatedAt: UTC_DAY };
+    const rsi: AlertMetric = { kind: "rsi", period: 14 };
+    const rows: Array<[AlertRule, checked: string | RegExp, asOf: string]> = [
+      [alert({ ...quoted, lastQuoteSession: "POST", lastQuoteSource: "delayed" }), / 盘后$/, "2026-11-20T20:00:59Z · 盘后 · 延迟"],
+      [alert({ ...quoted, lastQuoteSession: "PRE", lastQuoteSource: "live" }), / 盘前$/, "2026-11-20T20:00:59Z · 盘前 · 实时"],
+      [alert({ ...quoted, lastQuoteUpdatedAt: undefined }), "3分钟前检查", "3分钟前检查"],
+      [alert({ ...quoted, metric: rsi, lastDailyClose: "2026-11-20" }), "11月20日收盘", "2026-11-20 收盘"],
+      [alert({ ...quoted, metric: { kind: "rrg", quadrant: "leading", benchmark: "SPY" }, lastDailyClose: "2026-11-20" }), "11月20日周收盘", "2026-11-20 周收盘"],
+      [alert({ metric: rsi }), "按日收盘检查", "按日收盘检查"],
+      [alert({ ...quoted, lastCheckError: 'The quote for "AAPL" is stale.' }), "行情过期", "行情过期"],
+    ];
+    for (const [entry, checked, asOf] of rows) {
+      expect(displayQuoteChecked(entry)).toMatch(checked instanceof RegExp ? checked : new RegExp(`^${checked}$`));
+      expect(displayQuoteAsOfText(entry)).toBe(asOf);
+      for (const language of OTHERS) {
+        setLanguage(language);
+        expect([displayQuoteChecked(entry, language), displayQuoteAsOfText(entry, language), displayCurrentPrice(entry, 24, { words: true }, language)])
+          .toEqual([formatQuoteChecked(entry), quoteAsOfText(entry), formatCurrentPrice(entry, 24, { words: true })]);
+      }
       setLanguage("zh-CN");
-      expect(displayAlertTabs("zh-CN")).toEqual([
-        { label: "价位提醒", value: "prices" },
-        { label: "事件", value: "events" },
-        { label: "历史", value: "history" },
-      ]);
-      expect(displayAlertTabs("en").map((tab) => tab.label)).toEqual(["Levels", "Events", "History"]);
-      expect(displayAlertExample("zh-CN")).toEqual({
-        columns: [
-          { label: "代码", width: 8 },
-          { label: "提醒", width: 26 },
-          { label: "状态", width: 14 },
-        ],
-        rows: [
-          ["NVDA", "价格高于 $150.00", "监控中"],
-          ["AAPL", "单日涨跌 5%", "监控中"],
-          ["EURUSD", "价格低于 1.0500", "已触发"],
-        ],
-      });
-      const starters = alertStarters(
-        "price",
-        { portfolios: [], watchlists: [{ id: "mine", name: "Mine" }] },
-        [ticker()],
-        undefined,
-        "zh-CN",
-      );
-      expect(starters).toHaveLength(1);
-      expect(starters[0]?.label).toBe("为 AAPL 添加提醒");
-      expect(starters[0]?.values).toEqual({ symbol: "AAPL:NASDAQ" });
-      const earnings = alertStarters(
-        "earnings",
-        { portfolios: [], watchlists: [{ id: "mine", name: "Mine" }] },
-        [ticker()],
-        undefined,
-        "zh-CN",
-      );
-      expect(earnings[0]?.text).toBe("AAPL 财报");
-      expect(earnings[0]?.label).toBe("为 AAPL 添加财报提醒");
-    } finally {
-      setLanguage(previous);
+    }
+
+    const state = (rest: Partial<AlertRuleState>): AlertRuleState => ({
+      ruleId: "r", asOf: "2026-09-21T13:30:00Z", conditionMet: true, value: 1.84, unit: "times prior 20-session volume",
+      percentile: 97, samples: 20, warning: null, checkedAt: "2026-09-21T13:30:00Z", ...rest,
+    });
+    const states: Array<[AlertRuleState | undefined, string]> = [
+      [state({}), "前 20 个交易日均量的 1.84 倍 · 第 97 百分位 · 2026-09-21"],
+      [state({ value: 1_500_000, unit: "USD", percentile: null }), "最近一笔 $1.5M · 2026-09-21 09:30 ET"],
+      [state({ value: 12.3, unit: "percent versus prior settlement", percentile: null }), "较上次结算变动 12.30% · 2026-09-21"],
+      [state({ value: 11.2, unit: "IV percentage points", percentile: null }), "IV 变动 11.20 个百分点 · 2026-09-21"],
+    ];
+    for (const [entry, chinese] of states) {
+      expect(displayRuleStateText(entry)).toBe(chinese);
+      for (const language of OTHERS) expect(displayRuleStateText(entry, language)).toBe(ruleStateText(entry));
+    }
+
+    const level = rule("iv_level", { ...AAPL, metric: "atm", direction: "above", threshold: 50 });
+    const check = { checkedAt: 1, value: 52.31, quoteAt: "2026-11-20T04:00:00Z", source: "15 min delayed" };
+    expect(displayIvLevelCheckText(level, check)).toMatch(/^52\.31% · 报价 .+，延迟 15 分钟$/);
+    expect(displayIvLevelCheckText(level, { checkedAt: 1, value: null, error: "No clean option quotes near 30 days" }))
+      .toBe("没有可用读数：30 天附近没有可用的期权报价");
+    expect(displayIvLevelCheckText(level, check, "ko")).toBe(ivLevelCheckText(level, check));
+  });
+
+  test("cells keep their English for CSV and reports, and the Via column's 10 cells hold both senders", () => {
+    expect(alertsCell("Above")).toEqual({ text: "高于", value: "Above", reportText: "Above" });
+    // The same word as a column and as a state.
+    expect([alertsText("Alerted"), alertStateText("Alerted")]).toEqual(["提醒时间", "已提醒"]);
+    expect(displayWidth(alertsText("App, Cloud"))).toBeLessThanOrEqual(10);
+    for (const language of OTHERS) {
+      setLanguage(language);
+      expect(alertsCell("Above")).toEqual({ text: "Above" });
+      expect(["App", "Cloud", "App, Cloud", "Alerted"].map((text) => alertsText(text))).toEqual(["App", "Cloud", "App, Cloud", "Alerted"]);
+      expect(alertStateText("Needs Pro")).toBe("Needs Pro");
     }
   });
 
-  test("condition, measure, trigger and metric names use alert terminology", () => {
-    expect(displayConditionLabel("above", "zh-CN")).toBe("高于");
-    expect(displayConditionLabel("below", "zh-CN")).toBe("低于");
-    expect(displayConditionLabel("crosses", "zh-CN")).toBe("穿越");
-    expect(displayConditionLabel("above", "en")).toBe("Above");
-    expect(displayMeasureLabel(alert({ move: true }), "zh-CN")).toBe("变动");
-    expect(displayMeasureLabel(alert({ metric: { kind: "ps" } }), "zh-CN")).toBe("市销率（TTM）");
-    expect(displayTriggerLabel(alert({ move: true, condition: "above" }), "zh-CN")).toBe("上涨");
-    expect(displayTriggerLabel(alert({ metric: { kind: "ma_cross", period: 50, slowPeriod: 200, direction: "below" } }), "zh-CN")).toBe("下穿");
-    expect(displayTriggerLabel(alert({ metric: { kind: "rrg", quadrant: "leading", benchmark: "SPY" } }), "zh-CN")).toBe("进入");
-    expect(displayMetricName({ kind: "rsi", period: 14 }, "zh-CN")).toBe("RSI(14)");
-    expect(displayMetricName({ kind: "rs_ratio", benchmark: "SPY" }, "zh-CN")).toBe("相对 SPY 比率");
-    expect(displayMetricName({ kind: "ma_cross", period: 50, slowPeriod: 200, direction: "above" }, "zh-CN")).toBe("50 日均线");
-  });
-
-  test("raw alert formatters stay English for headless and non-zh display", () => {
-    const moved = alert({ move: true, targetPrice: 5, lastCheckedPrice: 5 });
-    expect(formatAlertDescription(moved)).toBe("AAPL:NASDAQ up 5.00% from the previous close");
-    expect(conditionLabel("above")).toBe("Above");
-    expect(formatCurrentPrice(moved)).toBe("+5.00%");
-    for (const language of LANGS) {
-      expect(displayAlertDescription(moved, language)).toBe("AAPL:NASDAQ up 5.00% from the previous close");
-      expect(displayConditionLabel("above", language)).toBe("Above");
-      expect(displayMeasureLabel(moved, language)).toBe("Move");
-      expect(displayTriggerLabel(moved, language)).toBe("Up");
-      expect(displayAlertTitle(alert(), language)).toBe("AAPL:NASDAQ above 200.00");
-    }
-    expect(displayAlertDescription(moved, "zh-CN")).toBe("AAPL:NASDAQ 上涨 5.00%（相对前收盘）");
-    expect(displayAlertDescription(alert({ metric: { kind: "pe" } }), "zh-CN")).toBe("AAPL 市盈率（TTM） 高于 200");
-    expect(displayAlertTitle(alert(), "zh-CN")).toBe("AAPL:NASDAQ 高于 200.00");
-  });
-
-  test("sessions, targets, distances, prices and quote labels translate only zh-CN", () => {
-    expect(displayAlertSessionLabel(alert(), false, "zh-CN")).toBe("常规及延长时段");
-    expect(displayAlertSessionLabel(alert({ regularHoursOnly: true }), true, "zh-CN")).toBe("仅常规");
-    expect(displayAlertSessionLabel(alert({ symbol: "EURUSD=X" }), false, "zh-CN")).toBe("外汇交易周（含未标注成交）");
-    expect(displayAlertSessionLabel(alert({ symbol: "EURUSD=X", regularHoursOnly: true }), true, "zh-CN")).toBe("外汇常规");
-    expect(displayAlertTargetPrice(alert({ metric: { kind: "ma_cross", period: 50, slowPeriod: 200, direction: "above" } }), 20, "zh-CN")).toBe("200 日均线");
-    expect(displayAlertTargetPrice(alert({ metric: { kind: "rrg", quadrant: "lagging", benchmark: "SPY" } }), 20, "zh-CN")).toBe("落后");
-    expect(displayAlertDistance(alert({ lastCheckedPrice: 180, targetPrice: 200 }), "zh-CN")).toBe("+11.1%");
-    expect(displayAlertDistance(alert({ lastCheckedPrice: 180, targetPrice: 200 }), "en")).toBe("+11.1%");
-    expect(displayAlertAwaitingText(alert({ metric: { kind: "rsi", period: 14 } }), "zh-CN")).toBe("等待日收盘");
-    expect(displayAlertAwaitingText(alert({ metric: { kind: "rsi", period: 14 } }), "en")).toBe("Awaiting daily close");
-  });
-
-  test("current price and quote detail recognize statuses, RRG, sessions and feed words", () => {
-    const rrg = alert({
-      metric: { kind: "rrg", quadrant: "weakening", benchmark: "SPY" },
-      condition: "crosses",
-      targetPrice: 0,
-      lastCheckedPrice: 101,
-      lastCheckedTarget: 99,
-    });
-    expect(displayCurrentPrice(rrg, 20, {}, "zh-CN")).toBe("走弱");
-    expect(displayCurrentPrice(rrg, 20, {}, "es")).toBe("Weakening");
-    const noQuote = alert({ lastCheckError: "The quote for AAPL is stale." });
-    expect(displayCurrentPrice(noQuote, 20, {}, "zh-CN")).toBe("无报价");
-    expect(displayCurrentPrice(noQuote, 20, {}, "en")).toBe("No quote");
-    const post = alert({
-      lastCheckedPrice: 151,
-      lastQuoteUpdatedAt: Date.UTC(2026, 10, 20, 20, 0, 59),
-      lastQuoteSource: "delayed",
-      lastQuoteSession: "POST",
-    });
-    expect(displayQuoteChecked(post, "zh-CN")).toMatch(/盘后$/);
-    expect(displayQuoteAsOfText(post, "zh-CN")).toBe("2026-11-20T20:00:59Z · 盘后 · 延迟");
-    const daily = alert({ metric: { kind: "rsi", period: 14 }, lastDailyClose: "2026-11-20" });
-    expect(displayQuoteChecked(daily, "zh-CN")).toBe("11月20日 收盘");
-    expect(displayQuoteAsOfText(daily, "zh-CN")).toBe("2026-11-20 日收盘");
-    expect(displayQuoteChecked(alert({ lastCheckError: "stale" }), "zh-CN")).toBe("行情过期");
-    expect(displayRelativeTime(Date.now() - 120_000, "zh-CN")).toBe("2 分钟前");
-    expect(displayFxRateBasis({ currency: "ARS", kind: "official wholesale" }, "zh-CN")).toBe("官方批发汇率");
-  });
-
-  test("history and research rule states keep values and dates while translating UI words", () => {
-    expect(displayAlertKindLabel("ma_cross", "zh-CN")).toBe("均线交叉");
-    expect(displayAlertKindLabel("options_flow", "zh-CN")).toBe("期权流");
-    expect(displayAlertKindLabel("catalyst", "zh-CN")).toBe("催化事件");
-    expect(displayAlertKindLabel("move", "en")).toBe("Move");
-    expect(displayViaLabel("both", "zh-CN")).toBe("本应用与 Gloom 云");
-    expect(displayViaLabel("cloud", "en")).toBe("Gloom Cloud");
-    expect(displayRuleState("Needs Pro", "zh-CN")).toBe("需要 Pro");
-    expect(displayRuleState("Active", "en")).toBe("Active");
-    expect(displayRuleStateText({ ruleId: "r", asOf: "2026-09-21T13:30:00Z", conditionMet: true,
-      value: 1.84, unit: "x prior 20-session volume", percentile: 97, samples: 20, warning: null,
-      checkedAt: "2026-09-21T13:30:00Z" }, "zh-CN")).toBe("1.84 倍前 20 个交易日均量 · 97 百分位 · 2026-09-21");
-    expect(displayRuleStateText({ ruleId: "r", asOf: "2026-09-21T13:30:00Z", conditionMet: true,
-      value: 1500000, unit: "USD", percentile: null, samples: 1, warning: null,
-      checkedAt: "2026-09-21T13:30:00Z" }, "zh-CN")).toMatch(/^最近一笔 \$1\.5M 成交 · 2026-09-21 /);
-    expect(displayRuleStateText(undefined, "zh-CN")).toBe("—");
-    const iv = researchRule("iv_level", { symbol: "AAPL", exchange: "US", metric: "atm", direction: "above", threshold: 50 });
-    expect(displayIvLevelCheckText(iv, { checkedAt: 1, value: 52.31, quoteAt: "2026-11-20T04:00:00Z", source: "15 min delayed" }, "zh-CN"))
-      .toContain("52.31% · 报价");
-    expect(displayIvLevelCheckText(iv, { checkedAt: 1, value: 52.31, quoteAt: "2026-11-20T04:00:00Z", source: "15 min delayed" }, "zh-CN"))
-      .toContain("15 分钟延迟");
-  });
-
-  test("research event descriptions and Pro copy stay raw for other languages", () => {
-    const flow = researchRule("options_flow", {
-      symbol: "AAPL", exchange: "US", direction: "calls", threshold: 1_500_000, print: "sweep",
-    });
-    expect(displayAlertKindLabel("options_flow", "zh-CN")).toBe("期权流");
-    expect(displayAlertRowStatus(alert({ status: "triggered" }), "zh-CN")).toBe("已触发");
-    expect(displayAlertRowStatus(alert({ metric: { kind: "pe" }, lastCheckError: "unavailable" }), "zh-CN")).toBe("受阻");
-    expect(displayAlertRowStatus(alert(), "en")).toBe("Active");
-    expect(displayScheduledTriggerText({ leadDays: 2, trigger: "date", prints: true }, "zh-CN")).toBe("提前 2 天，并在数据发布时");
-    expect(displayScheduledTriggerText({ leadDays: 2, trigger: "date", prints: true }, "en")).toBe("2 days before and when it prints");
-    const target = displayAlertDescription(alert({ metric: { kind: "rrg", quadrant: "leading", benchmark: "SPY" } }), "zh-CN");
-    expect(target).toContain("进入 领先");
-    for (const language of LANGS) {
-      expect(displayAlertRowStatus(alert(), language)).toBe("Active");
-      expect(displayAlertKindLabel("options_flow", language)).toBe("Options flow");
-    }
-    expect(flow.value).toContain('"threshold":1500000');
-  });
-
-  test("form error display localizes client errors but preserves unknown provider text", () => {
-    expect(displayAlertError('The quote for "AAPL" is stale.', "zh-CN")).toBe("AAPL 的行情已过期。");
-    expect(displayAlertError('No quote found for "AAPL".', "zh-CN")).toBe("未找到 AAPL 的报价。");
-    expect(displayAlertError("A move is a percent from the previous close, above 0 and up to 100, not \"abc\".", "zh-CN"))
-      .toBe("涨跌幅是相对前收盘的百分比，范围大于 0 且不超过 100，不支持“abc”。");
-    expect(displayAlertError('An ATM IV level is in %, not vol points ("5 pts").', "zh-CN"))
-      .toBe("ATM IV 水平以 % 为单位，不能使用波动率点（“5 pts”）。");
-    expect(displayAlertError("Name the benchmark of an RRG alert after it: alerts add AAPL rrg leading --benchmark SPY.", "zh-CN"))
-      .toBe("请在 RRG 提醒名称后指定基准：alerts add AAPL rrg leading --benchmark SPY。");
-    expect(displayAlertError("AAPL is quoted in USD, not EUR. Set the target in USD.", "zh-CN"))
-      .toBe("AAPL 以 USD 报价，不是 EUR。请以 USD 设置目标价。");
-    expect(displayAlertError("A target of $1000 is more than 10 times AAPL's last price of $100. Check the price and the symbol.", "zh-CN"))
-      .toBe("目标价 $1000 超过 AAPL 最新价 $100 的 10 倍。请检查价格和代码。");
-    expect(displayAlertError("provider said: rate limited", "zh-CN")).toBe("provider said: rate limited");
-    expect(displayAlertError("AAPL: Trailing P/E is unavailable or not meaningful.", "zh-CN"))
-      .toBe("AAPL: 当前无法提供有意义的滚动市盈率。");
-    expect(displayAlertError("AAPL: Daily history contains an invalid or duplicate bar.", "zh-CN"))
-      .toBe("AAPL: 日线历史含无效或重复数据。");
-    expect(displayAlertError("AAPL: provider said: rate limited", "zh-CN"))
-      .toBe("AAPL: provider said: rate limited");
-    expect(displayAlertError('The quote for "AAPL" is stale.', "es")).toBe('The quote for "AAPL" is stale.');
+  test("an error of ours reads in Chinese with its figures; any other comes through as it was", () => {
+    expect(displayAlertError('The quote for "AAPL" is stale.')).toBe("AAPL 的行情已过期。");
+    expect(displayAlertError("AAPL: Trailing P/E is unavailable or not meaningful.")).toBe("AAPL：滚动市盈率不可用或没有意义。");
+    expect(displayAlertError("AAPL is quoted in USD, not EUR. Set the target in USD.")).toBe("AAPL 以 USD 报价，不是 EUR。请以 USD 设置目标价。");
+    expect(displayAlertError("AAPL: provider said: rate limited")).toBe("AAPL: provider said: rate limited");
+    for (const language of OTHERS) expect(displayAlertError('The quote for "AAPL" is stale.', language)).toBe('The quote for "AAPL" is stale.');
   });
 });

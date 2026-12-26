@@ -6,7 +6,7 @@ import { MENU_BACK_ID, MENU_Z_INDEX, type PaneMenuEntry } from "./menu";
 import { RemoteUiScope } from "../../../remote/semantic-tree";
 import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
-import { zhOnlyText } from "../../../i18n/scoped-display";
+import { scopedText } from "../../../i18n/scoped-display";
 import { displayWidth, padTo, truncateToDisplayWidth } from "../../../utils/format";
 
 export interface ActionMenuState {
@@ -76,7 +76,7 @@ export function ShellActionMenuOverlay({
         onOpenChange={(open) => { if (!open) onClose(); }}
         anchorPoint={menuState.anchor ?? null}
         placement={menuState.anchor?.placement ?? "bottom-start"}
-        label={zhOnlyText("Pane", language)}
+        label={scopedText("menu:", "Pane", language)}
         initialHighlightedId={hoveredMenuItemId}
         items={menuState.items.map((item) => item.divider
           ? { id: item.id, label: "", kind: "divider" as const }

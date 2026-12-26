@@ -739,10 +739,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     bump();
     if (activated.ok && activated.restart) {
       notify({
-        body: pluginsTemplate("Restart to finish {action} {name}.", {
-          action: pluginsText(reinstall ? "reloading" : "updating", language),
-          name: entry.name,
-        }, language),
+        body: pluginsTemplate(reinstall ? "Restart to finish reloading {name}." : "Restart to finish updating {name}.", { name: entry.name }, language),
         type: "info",
       });
     } else if (activated.ok) {

@@ -61,7 +61,7 @@ import {
   displayRuleStateText,
   displayRuleTarget,
 } from "./display";
-import { alertsCell, alertsHint, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
+import { alertsCell, alertsHint, alertStateText, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
 
 const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
@@ -70,7 +70,7 @@ const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null
     ? [{ id: "last", label: "Last check", width: 34, align: "left" as const }]
     : []),
   // Wide enough to say "Needs sign-in" or "Needs Pro" only when a row does.
-  { id: "status", label: "State", width: Math.max(8, waiting ? displayWidth(alertsText(waiting)) : 0), align: "left" },
+  { id: "status", label: "State", width: Math.max(8, waiting ? displayWidth(alertStateText(waiting)) : 0), align: "left" },
   { id: "created", label: "Since", width: 10, align: "left" },
 ];
 
@@ -326,7 +326,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
               : column.id === "target"
                 ? alertsCell(ruleTarget(rule, clockZone), displayRuleTarget(rule, clockZone, language))
                 : column.id === "status"
-                  ? alertsCell(unread ? "No data" : state)
+                  ? alertsCell(unread ? "No data" : state, alertStateText(unread ? "No data" : state, language))
                   : { text: new Date(rule.createdAt).toISOString().slice(0, 10) }),
           color: row.selected
             ? colors.selectedText
