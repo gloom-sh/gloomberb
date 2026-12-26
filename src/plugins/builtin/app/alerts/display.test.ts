@@ -203,7 +203,7 @@ describe("alerts in Simplified Chinese", () => {
     const errors: ReadonlyArray<[thrown: string, english: string, chinese: string]> = [
       [thrown(() => parseAlertCommandValues({ kind: "move", symbol: "AAPL", "move:percent": "abc" })),
         'A move is a percent from the previous close, above 0 and up to 100, not "abc".',
-        "涨跌幅是相对前收盘的百分比，范围大于 0 且不超过 100，不支持“abc”。"],
+        "涨跌幅是相对前收盘的百分比，需大于 0 且不超过 100，不能是“abc”。"],
       [thrown(() => createScheduledAlert({ kind: "macro", event: "cpi" }, 15, null)),
         "Days before must be a whole number from 1 to 14.",
         "提前天数必须是 1 到 14 的整数。"],
