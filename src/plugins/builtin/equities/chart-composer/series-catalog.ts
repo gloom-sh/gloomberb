@@ -73,10 +73,13 @@ const PREFERRED_FIELD_IDS = [
   "valuation.evEbitda",
 ] as const;
 
+/** Other everyday names for a field. The Chinese ones match in Simplified Chinese only: `words` drops them elsewhere. */
 const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  "market.ohlcv": ["stock price", "share price"],
+  "market.ohlcv": ["stock price", "share price", "股价"],
   "market.volume": ["trading volume"],
-  "fundamental.totalRevenue": ["sales"],
+  "fundamental.totalRevenue": ["sales", "营收", "营业收入", "销售额"],
+  "fundamental.totalAssets": ["总资产"],
+  "fundamental.totalDebt": ["总债务"],
   "fundamental.operatingCashFlow": ["cash from operations", "cfo"],
   "valuation.trailingPE": ["price earnings", "price to earnings"],
   "valuation.forwardPE": ["forward price earnings"],
@@ -317,10 +320,10 @@ function suggestionId(expression: ParsedSeriesExpression): string {
 }
 
 function registeredMatchRank(entry: SeriesCatalogEntry, query: string): number {
-  const name = compact(entry.name);
+  const names = [entry.name, ...chineseSeriesWords(entry.name)].map(compact);
   const needle = compact(query);
-  if (name === needle || compact(entry.expression) === needle) return 0;
-  if (name.startsWith(needle)) return 1;
+  if (names.includes(needle) || compact(entry.expression) === needle) return 0;
+  if (names.some((name) => name.startsWith(needle))) return 1;
   return 2;
 }
 
