@@ -1,6 +1,6 @@
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../../../state/app/context";
-import { t, tf } from "../../../i18n";
+import { getLanguage, t, tf } from "../../../i18n";
 import {
   findPaneInstance,
   TICKER_RESEARCH_PANE_ID,
@@ -12,6 +12,7 @@ import { canFollowTickerSource, isTickerLinkPeer } from "../../../layout/ticker-
 import { listingSuffixVenue } from "../../../sources/listing-symbols";
 import { withoutCryptoVenueCode } from "../../../utils/crypto-pair";
 import { LINK_GLYPH } from "./link-note";
+import { seriesDisplayName } from "../../../plugins/builtin/equities/chart-composer/series-display";
 import { getCollectionEntries, getPortfolioPaneSettings, resolveScopedCollectionEntries } from "../../../plugins/builtin/portfolio/portfolio-list/settings";
 import { displayListingKeys, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 
@@ -50,6 +51,26 @@ function findTitleWord(title: string, symbol: string): { start: number; end: num
  * the rest counted ("0700:XHKG · XYZ:XNYS", "AAPL · MSFT +3").
  */
 const KEY_LIST_TITLE = /^[^\s·]+(?: · [^\s·]+)*(?: \+\d+)?$/;
+
+/** The titles these panes are saved under, in English: a name, then what it was opened on. */
+const NAMED_TITLES: Record<string, RegExp> = {
+  "fixed-income": /^(Fixed Income)( [A-Z0-9^][A-Z0-9.^_/=:-]*)?$/,
+  "data-catalog": /^(Data Catalog|Catalog)( · .+)?$/,
+  "chart-composer": /^(Custom Chart)()$/,
+};
+/** A chart named by its series: `G CPI YoY · PPI YoY +2` (chart-composer/chart-title.ts). */
+const SERIES_TITLE = /^((?:G|GP|GIP|CMP|GF|GE) )(.+?)( \+\d+)?$/;
+
+/** A title the app wrote for one of these panes, in Simplified Chinese. Null for any other, a name the reader gave it too. */
+function chineseStoredTitle(paneId: string, title: string): string | null {
+  if (getLanguage() !== "zh-CN") return null;
+  const [, name, rest = ""] = NAMED_TITLES[paneId]?.exec(title) ?? [];
+  if (name) return t(name) + rest;
+  const [, command, series, more = ""] = (paneId === "chart-composer" && SERIES_TITLE.exec(title)) || [];
+  if (!series) return null;
+  const names = series.split(" · ").map((label) => seriesDisplayName(label)).join(" · ");
+  return names === series ? null : command + names + more;
+}
 
 /**
  * A title a template wrote, its command and the ticker keys it opened on ("FA 9992:XHKG", "RV
@@ -109,7 +130,7 @@ export function getBasePaneDisplayTitle(
   // ERN, EVTS, NI and a story opened by id store the default name as an explicit title, including in saved layouts.
   if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry" || instance.paneId === "news-story")
     && instance.title === paneDef.name) return t(paneDef.name);
-  if (instance.title) return displayStoredTitle(instance.title);
+  if (instance.title) return chineseStoredTitle(instance.paneId, instance.title) ?? displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {
     const collectionId = resolveCollectionForPane(state as AppState, instance.instanceId);

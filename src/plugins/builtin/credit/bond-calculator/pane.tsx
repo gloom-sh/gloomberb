@@ -2,7 +2,7 @@ import { dayCell, formatDay } from "../../../../components/ui/day-cell";
 import { MISSING_VALUE, signedFixed } from "../../../../utils/format";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Box, ScrollBox } from "../../../../ui";
-import { DataTableView, FieldGrid, KeyValueRow, Notice, QueryBar, Section, usePaneNoticeFooter, usePaneTabs, type GridField, type SelectControl } from "../../../../components";
+import { DataTableView, FieldGrid, Notice, QueryBar, Section, usePaneNoticeFooter, usePaneTabs, type GridField, type SelectControl } from "../../../../components";
 import { usePaneSettingValue, usePaneStateValue, useShortcut } from "../../../../public/react";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -11,6 +11,9 @@ import { usePaneResource } from "../../shared/pane-resource";
 import { loadBondBenchmark } from "./client";
 import { bondDraftFromOptions, calculateBond, type BondDraft } from "./model";
 import { errorMessage } from "../../../../utils/errors";
+import { useAppLanguage } from "../../../../i18n/react";
+import { fixedIncomeHint, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions } from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 
 const TABS = [{ label: "Valuation", value: "valuation" }, { label: "Cash flows", value: "cashflows" }, { label: "Sensitivity", value: "sensitivity" }];
 const MODES = [{ label: "Yield", value: "yield" }, { label: "Price", value: "price" }];
@@ -33,6 +36,10 @@ const loadBenchmark = () => loadBondBenchmark();
 const fixed = (value: number | null | undefined, digits = 4) => value == null ? MISSING_VALUE : value.toFixed(digits);
 
 export function BondCalculatorPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
+  const tabs = useFixedIncomeOptions(TABS), modes = useFixedIncomeOptions(MODES), frequencies = useFixedIncomeOptions(FREQUENCIES);
+  const flowColumns = useMemo(() => localizeFixedIncomeColumns(FLOW_COLUMNS, language), [language]);
+  const shockColumns = useMemo(() => localizeFixedIncomeColumns(SHOCK_COLUMNS, language), [language]);
   const [settlement] = usePaneSettingValue<string | undefined>("settlement", undefined);
   const [maturity] = usePaneSettingValue<string | undefined>("maturity", undefined);
   const [coupon] = usePaneSettingValue<string | undefined>("coupon", undefined);
@@ -70,7 +77,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
     update({ mode, quote: result ? String(Number((mode === "yield" ? result.analytics.yieldPercent : result.analytics.cleanPrice).toPrecision(13))) : draft.quote });
   }, [result, draft.quote, update]);
   const selectTab = useCallback((value: string) => { setActiveField(null); setTab(value); }, [setTab]);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: selectTab, focused: focused && !activeField, dense: true });
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: [...tabs], activeValue: tab, onSelect: selectTab, focused: focused && !activeField, dense: true });
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.ctrl || event.alt || event.meta || event.super) return;
     const consume = () => { event.preventDefault(); event.stopPropagation(); };
@@ -95,16 +102,16 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
   usePaneNoticeFooter({ registrationId: "bond-calculator:notices", notices, focused: focused && !activeField });
   // The tables' headers say "/ 100", so the settlement date is the context left to state.
   const settlementInfo = useMemo(() => tab !== "valuation" && result
-    ? [{ id: "settlement", parts: [{ text: `settlement ${result.terms.settlement}`, tone: "muted" as const }] }] : undefined,
-  [result, tab]);
+    ? [{ id: "settlement", parts: [{ text: fixedIncomeTemplate("settlement {date}", { date: result.terms.settlement }), tone: "muted" as const }] }] : undefined,
+  [language, result, tab]);
   usePaneStatusFooter({ registrationId: "bond-calculator", loading, error: error ? `Treasury: ${error}` : null, info: settlementInfo,
     hints: [
-      { id: "edit", key: "e", label: "dit", onPress: () => { setTab("valuation"); setActiveField("settlement"); } },
+      { id: "edit", key: "e", label: fixedIncomeHint("Edit", "dit"), onPress: () => { setTab("valuation"); setActiveField("settlement"); } },
       ...(tab === "valuation" && !activeField ? [
-        { id: "mode", key: "m", label: "ode", onPress: () => setMode(draft.mode === "yield" ? "price" : "yield") },
-        { id: "frequency", key: "f", label: "requency", onPress: () => frequencyControl.current?.open() },
-        { id: "day-count", key: "d", label: "ay count", onPress: () => conventionControl.current?.open() },
-        { id: "eom", key: "n", label: " month end", onPress: () => update({ endOfMonth: !draft.endOfMonth }) },
+        { id: "mode", key: "m", label: fixedIncomeHint("Mode", "ode"), onPress: () => setMode(draft.mode === "yield" ? "price" : "yield") },
+        { id: "frequency", key: "f", label: fixedIncomeHint("Frequency", "requency"), onPress: () => frequencyControl.current?.open() },
+        { id: "day-count", key: "d", label: fixedIncomeHint("Day count", "ay count"), onPress: () => conventionControl.current?.open() },
+        { id: "eom", key: "n", label: fixedIncomeHint("End-of-month", " month end"), onPress: () => update({ endOfMonth: !draft.endOfMonth }) },
       ] : []),
     ] });
 
@@ -115,44 +122,44 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
     onText: (value) => update({ [id]: value }) });
   const numberField = (id: "coupon" | "quote", label: string): GridField => ({ id, label, value: Number(draft[id]) || 0, valueText: draft[id],
     allowNegative: id === "quote", onValue: (value) => update({ [id]: String(value) }), onClear: () => update({ [id]: "" }) });
-  const gridFields = [dateField("settlement", "Settlement"), dateField("maturity", "Maturity"),
-    numberField("coupon", "Coupon %"), numberField("quote", draft.mode === "yield" ? "Yield %" : "Clean price")];
+  const gridFields = [dateField("settlement", fixedIncomeText("Settlement")), dateField("maturity", fixedIncomeText("Maturity")),
+    numberField("coupon", fixedIncomeText("Coupon %")), numberField("quote", fixedIncomeText(draft.mode === "yield" ? "Yield %" : "Clean price"))];
   const metricRows = result ? [
     [{ label: "Clean price", value: fixed(result.analytics.cleanPrice) }, { label: "Yield", value: `${fixed(result.analytics.yieldPercent)}%` }],
     [{ label: "Dirty price", value: fixed(result.analytics.dirtyPrice) }, { label: "Accrued", value: fixed(result.analytics.accruedInterest) }],
-    [{ label: "Macaulay", value: `${fixed(result.analytics.macaulayDuration)} yr` }, { label: "Modified", value: `${fixed(result.analytics.modifiedDuration)} yr` }],
-    [{ label: "Convexity", value: `${fixed(result.analytics.convexity)} yr²` }, { label: "DV01", value: `${fixed(result.analytics.dv01, 6)} per 100 face` }],
+    [{ label: "Macaulay", value: `${fixed(result.analytics.macaulayDuration)} ${fixedIncomeText("yr")}` }, { label: "Modified", value: `${fixed(result.analytics.modifiedDuration)} ${fixedIncomeText("yr")}` }],
+    [{ label: "Convexity", value: `${fixed(result.analytics.convexity)} ${fixedIncomeText("yr²")}` }, { label: "DV01", value: `${fixed(result.analytics.dv01, 6)} ${fixedIncomeText("per 100 face")}` }],
   ] : [];
   return <Box flexDirection="column" width={width} height={height}>
     {tabStrip}
     {tab === "valuation" ? <>
       <QueryBar width={width} filters={[
-        { id: "mode", label: "Mode", inline: true, value: draft.mode, options: MODES, onChange: setMode },
-        { id: "frequency", label: "Frequency", value: draft.frequency, options: FREQUENCIES, onChange: (value: string) => update({ frequency: value }), controlRef: frequencyControl },
-        { id: "dayCount", label: "Day count", value: draft.dayCount, options: CONVENTIONS, onChange: (value: string) => update({ dayCount: value }), controlRef: conventionControl },
-        { id: "endOfMonth", kind: "toggle", label: "End-of-month", value: draft.endOfMonth, onChange: (value) => update({ endOfMonth: value }) },
+        { id: "mode", label: "Mode", inline: true, value: draft.mode, options: modes, onChange: setMode },
+        { id: "frequency", label: fixedIncomeText("Frequency"), value: draft.frequency, options: frequencies, onChange: (value: string) => update({ frequency: value }), controlRef: frequencyControl },
+        { id: "dayCount", label: fixedIncomeText("Day count"), value: draft.dayCount, options: CONVENTIONS, onChange: (value: string) => update({ dayCount: value }), controlRef: conventionControl },
+        { id: "endOfMonth", kind: "toggle", label: fixedIncomeText("End-of-month"), value: draft.endOfMonth, onChange: (value) => update({ endOfMonth: value }) },
       ]} />
       <FieldGrid fields={gridFields} activeId={activeField} width={width} focused={focused}
         // Four inputs sit on one row or two, never three and an orphan.
         columns={width >= 100 ? 4 : width >= 42 ? 2 : 1}
         onActivate={(id) => setActiveField(id as (typeof FIELDS)[number])} onDeactivate={() => setActiveField(null)} />
       <ScrollBox flexGrow={1} flexBasis={0} minHeight={0} scrollY focusable={false}>
-        {evaluation.error ? <Notice tone="negative">{evaluation.error}</Notice> : result ? <Box paddingX={1} flexDirection="column">
-          <Section title="Per 100 face">
+        {evaluation.error ? <Notice tone="negative">{fixedIncomeSentence(evaluation.error)}</Notice> : result ? <Box paddingX={1} flexDirection="column">
+          <Section title={fixedIncomeText("Per 100 face")}>
             {metricRows.map((row, index) => <Box key={index} flexDirection={paired ? "row" : "column"}>{row.map((metric) => <KeyValueRow key={metric.label} {...metric} width={metricWidth} color={index === 0 ? colors.textBright : undefined} />)}</Box>)}
           </Section>
-          <Section title={result.spread ? `Treasury · as of ${formatDay(result.spread.asOf)}` : "Treasury"}>
-            <KeyValueRow label="Spread" value={result.spread ? `${signedFixed(result.spread.spreadBps, 1)} bp` : "Unavailable"} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
+          <Section title={result.spread ? fixedIncomeTemplate("Treasury · as of {date}", { date: formatDay(result.spread.asOf) }) : fixedIncomeText("Treasury")}>
+            <KeyValueRow label="Spread" value={result.spread ? `${signedFixed(result.spread.spreadBps, 1)} bp` : fixedIncomeText("Unavailable")} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
             {result.spread ? <KeyValueRow label="Par yield" value={`${fixed(result.spread.benchmarkPercent)}%`} width={availableWidth} /> : null}
           </Section>
         </Box> : null}
       </ScrollBox>
-    </> : evaluation.error ? <Notice tone="negative">{evaluation.error}</Notice> : result ? <>
-      {tab === "cashflows" ? <DataTableView emptyStateTitle="No future cash flows" columns={FLOW_COLUMNS} items={result.analytics.cashFlows} getItemKey={(row) => row.date}
+    </> : evaluation.error ? <Notice tone="negative">{fixedIncomeSentence(evaluation.error)}</Notice> : result ? <>
+      {tab === "cashflows" ? <DataTableView emptyStateTitle="No future cash flows" columns={flowColumns} items={result.analytics.cashFlows} getItemKey={(row) => row.date}
         // A read-only cursor, so j/k and the page keys reach every payment.
         selection={{ kind: "index", selectedIndex: flowRow, onChange: setFlowRow }} focused={focused} rootHeight={Math.max(1, height - tabRows)} sortColumnId={null} sortDirection="asc"
         renderCell={(row, column) => column.id === "date" ? dayCell(row.date) : ({ text: fixed(row[column.id as "amount" | "presentValue"]) })} />
-        : <DataTableView emptyStateTitle="No yield scenarios" columns={SHOCK_COLUMNS} items={result.sensitivity} getItemKey={(row) => String(row.shiftBps)} selection={{ kind: "none" }} focused={focused} rootHeight={Math.max(1, height - tabRows)} sortColumnId={null} sortDirection="asc"
+        : <DataTableView emptyStateTitle="No yield scenarios" columns={shockColumns} items={result.sensitivity} getItemKey={(row) => String(row.shiftBps)} selection={{ kind: "none" }} focused={focused} rootHeight={Math.max(1, height - tabRows)} sortColumnId={null} sortDirection="asc"
           renderCell={(row, column) => { const value = row[column.id as keyof typeof row]; return { text: column.id === "shiftBps" ? `${value! > 0 ? "+" : ""}${value}` : fixed(value), color: column.id === "priceChange" && value != null ? value > 0 ? colors.positive : value < 0 ? colors.negative : colors.text : undefined }; }} />}
     </> : null}
   </Box>;

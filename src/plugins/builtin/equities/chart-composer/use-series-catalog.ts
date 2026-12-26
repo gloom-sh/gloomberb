@@ -1,3 +1,4 @@
+import { useAppLanguage } from "../../../../i18n/react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { logFailure } from "../../../../utils/log-failure";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -274,7 +275,8 @@ export function useSeriesCatalogSuggestions({
     setAttempt((value) => value + 1);
     await registered.retry();
   }, [registered.retry]);
-  const analysis = useMemo(() => analyzeSeriesSearchQuery(query), [query]);
+  const language = useAppLanguage();
+  const analysis = useMemo(() => analyzeSeriesSearchQuery(query), [language, query]);
   const [providerSearch, setProviderSearch] = useState<{
     query: string;
     suggestions: SeriesCatalogSuggestion[];
@@ -383,7 +385,7 @@ export function useSeriesCatalogSuggestions({
     const provider = providerSearch.query === query.trim() ? providerSearch.suggestions : [];
     return [...builtIn, ...provider.filter((entry) => !builtIn.some((candidate) => candidate.id === entry.id))]
       .slice(0, MAX_SERIES_SUGGESTIONS);
-  }, [defaultInstrument, instruments, providerSearch, query, registered.entries]);
+  }, [defaultInstrument, instruments, language, providerSearch, query, registered.entries]);
 
   return {
     suggestions,

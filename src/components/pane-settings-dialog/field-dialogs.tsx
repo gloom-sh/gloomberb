@@ -114,7 +114,7 @@ function useTextFieldDialogController({
       await onApply(value);
       dismiss();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not save this value."));
+      setError(err instanceof Error ? localizedUiError(err.message) : t("Could not save this value."));
     }
   };
 

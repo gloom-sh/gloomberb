@@ -259,9 +259,9 @@ function parseDate(value: string): string {
   return date;
 }
 
-const WINDOW_SEPARATOR = /\s+(?:to|through)\s+|\s*(?:\.\.|–|—)\s*/i;
+const WINDOW_SEPARATOR = /\s+(?:to|through)\s+|\s*(?:至|\.\.|–|—)\s*/i;
 
-/** The two dates of a window: around "to", "through", ".." or a dash, or around a comma between dates that have none of their own (2026-10-01, 2026-10-20). */
+/** The two dates of a window: around "to", "through", "至", ".." or a dash, or around a comma between dates that have none of their own (2026-10-01, 2026-10-20). */
 function splitDateWindow(text: string): string[] | null {
   const words = text.split(WINDOW_SEPARATOR);
   if (words.length === 2 && words.every(Boolean)) return words;

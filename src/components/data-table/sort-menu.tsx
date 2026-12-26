@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { t } from "../../i18n";
+import { getLanguage, t } from "../../i18n";
 import { useOptionalDialog } from "../../ui/dialog";
 import { usePaneMenuItems } from "../layout/pane/footer";
 import { choiceDialog } from "../ui/choice-dialog";
@@ -57,11 +57,16 @@ export function useDataTableSortMenu({
         selectedChoiceId: current.sortColumnId ?? undefined,
         choices: current.columns
           .filter((column) => column.label.trim().length > 0)
-          .map((column) => ({
-            id: column.id,
-            label: column.label,
-            detail: column.id === current.sortColumnId ? arrow : undefined,
-          })),
+          .map((column) => {
+            // A Chinese reader picks a column by the header it is drawn under, and still finds it by the English one.
+            const header = getLanguage() === "zh-CN" ? column.displayLabel : undefined;
+            return {
+              id: column.id,
+              label: header ?? column.label,
+              ...(header ? { keywords: [column.label] } : {}),
+              detail: column.id === current.sortColumnId ? arrow : undefined,
+            };
+          }),
         logSource: "data-table",
         logMessage: "Sort by failed",
       });

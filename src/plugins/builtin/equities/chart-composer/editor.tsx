@@ -3,6 +3,9 @@ import { EmptyState, DialogFrame, ListView, TextField } from "../../../../compon
 import type { PromptContext } from "../../../../ui/dialog";
 import { colors } from "../../../../theme/colors";
 import type { ChartSpec } from "../../../../time-series/types";
+import { chartTemplate, chartText } from "../../../../components/chart/chart-text";
+import { displayWidth } from "../../../../utils/format";
+import { chartMessage } from "./series-display";
 import { useSeriesEditorController } from "./editor/controller";
 import {
   DesktopSeriesEditorActions,
@@ -36,10 +39,12 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
     c.keyboardFocus === field ? `› ${label}` : label
   );
   // The keys with no button of their own; the buttons show theirs.
-  const seriesKeys = c.selected ? ["E source", "P panel", "L log scale"] : [];
+  const key = (keyName: string, label: string) => ({ key: keyName, label: chartText(label) });
+  const seriesKeys = c.selected ? [key("E", "source"), key("P", "panel"), key("L", "log scale")] : [];
   // A narrow terminal drops the navigation keys first: nothing else shows the action keys.
-  const navigationKeys = ["Tab field", "←→ change", "↑↓ series"];
-  while (navigationKeys.length > 0 && [...navigationKeys, ...seriesKeys].join(" · ").length > tuiContentWidth) {
+  const keysText = (keys: ReturnType<typeof key>[]) => keys.map((hint) => `${hint.key} ${hint.label}`).join(" · ");
+  const navigationKeys = [key("Tab", "field"), key("←→", "change"), key("↑↓", "series")];
+  while (navigationKeys.length > 0 && displayWidth(keysText([...navigationKeys, ...seriesKeys])) > tuiContentWidth) {
     navigationKeys.pop();
   }
 
@@ -47,11 +52,9 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
     <DialogFrame
       title="Chart Series"
       onClose={() => resolve(null)}
-      footer={[...navigationKeys, ...seriesKeys].join(" · ")}
+      footer={keysText([...navigationKeys, ...seriesKeys])}
       // The desktop's fields take the pointer and arrows like any form.
-      desktopFooter={c.selected
-        ? { keys: [{ key: "E", label: "source" }, { key: "P", label: "panel" }, { key: "L", label: "log scale" }] }
-        : null}
+      desktopFooter={c.selected ? { keys: seriesKeys } : null}
     >
       <Box
         flexDirection="column"
@@ -61,10 +64,10 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
         style={isDesktop ? { gap: 10 } : undefined}
       >
         <TextField
-          label={isDesktop ? "Add a series" : fieldLabel("add", "Add a series")}
+          label={isDesktop ? chartText("Add a series") : fieldLabel("add", chartText("Add a series"))}
           value={c.quickAddQuery}
-          placeholder={`Search ${c.defaultInstrument.symbol} metrics or type “MSFT revenue”`}
-          hint={isDesktop ? "Search by ticker or company and metric. Exact FRED IDs also work." : undefined}
+          placeholder={chartTemplate("Search {symbol} metrics or type “MSFT revenue”", { symbol: c.defaultInstrument.symbol })}
+          hint={isDesktop ? chartText("Search by ticker or company and metric. Exact FRED IDs also work.") : undefined}
           focused={c.quickAddActive}
           width={isDesktop ? undefined : tuiContentWidth}
           inputRef={c.quickAddRef}
@@ -104,7 +107,7 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
             </Box>
           ) : !c.quickAddError ? (
             <Text fg={colors.textMuted}>
-              {c.quickAddLoading ? "Searching instruments…" : "No matching security or metric."}
+              {chartText(c.quickAddLoading ? "Searching instruments…" : "No matching security or metric.")}
             </Text>
           ) : null
         )}
@@ -135,7 +138,7 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
           </Box>
         ) : (
           <Box height={2} justifyContent="center" alignItems="center">
-            <Text fg={colors.textMuted}>No series yet. Add one to start the chart.</Text>
+            <Text fg={colors.textMuted}>{chartText("No series yet. Add one to start the chart.")}</Text>
           </Box>
         )}
 
@@ -143,12 +146,12 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
           <Box flexDirection="column" width="100%" overflow="hidden" gap={1}>
             <TextField
               label={isDesktop
-                ? "Exact source (advanced)"
-                : fieldLabel("source", "Exact source (advanced)")}
+                ? chartText("Exact source (advanced)")
+                : fieldLabel("source", chartText("Exact source (advanced)"))}
               value={c.expression}
-              placeholder="AAPL:revenue or FRED:CPIAUCSL"
+              placeholder={chartText("AAPL:revenue or FRED:CPIAUCSL")}
               hint={isDesktop
-                ? "Changes this series in place; use an exact symbol, field, or FRED ID."
+                ? chartText("Changes this series in place; use an exact symbol, field, or FRED ID.")
                 : undefined}
               focused={c.editingExpression}
               width={isDesktop ? undefined : tuiContentWidth}
@@ -202,7 +205,7 @@ export function SeriesEditorDialog({ dialogId, resolve, initialSpec }: SeriesEdi
           </Box>
         )}
 
-        {c.error && <Text fg={colors.negative} wrapText>{c.error}</Text>}
+        {c.error && <Text fg={colors.negative} wrapText>{chartMessage(c.error)}</Text>}
 
         {isDesktop ? (
           <DesktopSeriesEditorActions actions={c.actions} />

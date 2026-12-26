@@ -45,16 +45,20 @@ function getChoiceDescription(choice: ChoiceDialogChoice | undefined): string {
   return choice?.description ?? "";
 }
 
+/** A choice's words as the dialog draws them: Chinese to a Simplified Chinese reader, as given to every other. */
+function shownText(choice: ChoiceDialogChoice | undefined, text: string, language: AppLanguage): string {
+  return choice?.translate === false ? text : zhOnlyText(text, language);
+}
+
 /** What typing in a long list's filter box matches: the words on the row, its group and its keywords. */
 export function choiceMatches(
   choice: ChoiceDialogChoice,
   needle: string,
   language: AppLanguage = getLanguage(),
 ): boolean {
-  const localized = language === "zh-CN" && choice.translate !== false;
-  const visibleLabel = localized ? zhOnlyText(choice.label, language) : choice.label;
-  const visibleGroup = choice.group && (localized ? zhOnlyText(choice.group, language) : choice.group);
-  return [choice.label, visibleLabel, choice.group, visibleGroup, choice.description, choice.detail, ...(choice.keywords ?? [])]
+  // The list draws its words in Chinese, so a Chinese reader finds a choice by those too.
+  const drawn = [choice.label, choice.group ?? "", choice.description ?? ""].map((text) => shownText(choice, text, language));
+  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? []), ...drawn]
     .some((text) => text?.toLowerCase().includes(needle));
 }
 
@@ -87,24 +91,13 @@ function getInitialChoiceIndex(choices: ListViewItem[], selectedChoiceId: string
 }
 
 function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[], language: AppLanguage): number {
-  if (language !== "zh-CN") {
-    const contentWidth = Math.max(
-      title.length,
-      ...choices.map((choice) => choice.label.length + (choice.detail ? choice.detail.length + 4 : 0)),
-      ...choices.map((choice) => getChoiceDescription(choice).length),
-      ...choices.map((choice) => choice.group?.length ?? 0),
-    );
-    return Math.max(34, Math.min(76, contentWidth + 4));
-  }
-  const cells = (text: string | undefined) => text ? displayWidth(text) : 0;
+  // A Chinese character takes two cells.
+  const cells = (text = "") => language === "zh-CN" ? displayWidth(text) : text.length;
   const contentWidth = Math.max(
     cells(title),
-    ...choices.map((choice) => {
-      const label = choice.translate === false ? choice.label : zhOnlyText(choice.label, language);
-      return cells(label) + (choice.detail ? cells(choice.detail) + 4 : 0);
-    }),
-    ...choices.map((choice) => cells(choice.translate === false ? getChoiceDescription(choice) : zhOnlyText(getChoiceDescription(choice), language))),
-    ...choices.map((choice) => cells(choice.translate === false ? choice.group : (choice.group ? zhOnlyText(choice.group, language) : undefined))),
+    ...choices.map((choice) => cells(shownText(choice, choice.label, language)) + (choice.detail ? cells(choice.detail) + 4 : 0)),
+    ...choices.map((choice) => cells(shownText(choice, getChoiceDescription(choice), language))),
+    ...choices.map((choice) => cells(shownText(choice, choice.group ?? "", language))),
   );
   return Math.max(34, Math.min(76, contentWidth + 4));
 }
@@ -218,7 +211,7 @@ export function ChoiceDialog({
         {described ? (
           <>
             <Box height={1} />
-            <Text fg={colors.textDim} wrapText>{selectedChoice?.translate === false ? getChoiceDescription(selectedChoice) : zhOnlyText(getChoiceDescription(selectedChoice), language)}</Text>
+            <Text fg={colors.textDim} wrapText>{shownText(selectedChoice, getChoiceDescription(selectedChoice), language)}</Text>
           </>
         ) : null}
       </Box>
