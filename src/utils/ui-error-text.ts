@@ -20,6 +20,18 @@ const KNOWN_ERROR_SENTENCES = [
 // An untrusted failure may also be a perfectly good dictionary key. Only
 // recognize standalone errors emitted here, never ordinary labels or names.
 const CLIENT_FAILURES = new Set([
+  // Fixed validation failures from parseAlertEdit and its command parsers.
+  "Use above, below, crosses, >, <, or x.",
+  "Use SYMBOL above|below|crosses PRICE.",
+  "Use SA SYMBOL above|below|crosses PRICE.",
+  "Use SYMBOL moves|up|down PERCENT, such as GBPUSD=X moves 0.5%.",
+  "Use AAPL pe below 25, AAPL ps above 12, NVDA rsi(14) under 30, SPY ma(50) crosses above ma(200), or TSLA closes above ma(200).",
+  "Use a positive multiple, RSI from 0 to 100, and whole MA/RSI periods from 2 to 200 (fast MA shorter than slow MA).",
+  "Relative strength alerts take the ratio of two listings or an RRG quadrant: alerts add XLK/SPY above 0.25, or alerts add XLE rrg leading [--benchmark SPY].",
+  "An RRG alert names the quadrant it enters: leading, weakening, lagging or improving, such as alerts add XLE rrg leading [--benchmark SPY].",
+  "Add a new alert to change between price and a valuation or technical measure.",
+  "Add a new alert to change between a relative strength alert and a valuation or technical measure.",
+  "Add a new alert to compare other listings.",
   "Use SYMBOL, SYMBOL:field, FRED:series, or CAP:capability-id:series-id.",
   "Use SYMBOL, SYMBOL:field, FUT:code, UST:maturity, FRED:series, GEO:series, CAP:capability-id:series-id, a catalog series' id or name (gloom catalog lists them), or a formula of series such as \"42*HO=F - CL=F\".",
   "News feed settings could not be read. Saved settings were kept.",

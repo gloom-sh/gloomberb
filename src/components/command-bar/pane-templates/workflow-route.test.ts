@@ -9,6 +9,7 @@ import { buildPaneTemplateFormRoute } from "../../form-modal/routes";
 import { parseRootShortcutIntent, shortcutActionLabel } from "../routes/root/shortcuts";
 import { getRowPresentation } from "../view-model";
 import { summarizeWorkflowFieldValue } from "../workflow/fields";
+import { validateRequiredWorkflowFields } from "../workflow/submit";
 import { buildPaneTemplateItem } from "./items";
 
 test("template display follows its registered owner across language changes and keeps submitted values", () => {
@@ -50,7 +51,7 @@ test("template display follows its registered owner across language changes and 
       templateOwner: () => owner,
     });
     if (intent.kind === "none") throw new Error("Expected template shortcut");
-    for (const language of ["zh-CN", "es", "ja", "en", "zh-CN"] as const) {
+    for (const language of ["zh-CN", "es", "ja", "ko", "zh-TW", "en", "zh-CN"] as const) {
       setLanguage(language);
       const title = language === "zh-CN" ? "Settings" : t("Settings");
       expect(shortcutActionLabel(intent)).toBe(title);
@@ -61,6 +62,9 @@ test("template display follows its registered owner across language changes and 
       expect(shown.title).toBe(title);
       expect(shown.subtitle).toBe(title);
       expect(shown.values).toEqual({ name: "Settings", mode: "Open", ticker: "Settings" });
+      for (const error of ["Settings", "Menu", "Use SYMBOL above|below|crosses PRICE."]) {
+        expect(displayFormRoute({ ...route, error }).error).toBe(language === "zh-CN" ? error : t(error));
+      }
       if (language !== "zh-CN") continue;
       expect(shown.pendingLabel).toContain("Settings");
       expect(shown.description).toEqual(["Menu", "Settings"]);
@@ -69,9 +73,17 @@ test("template display follows its registered owner across language changes and 
       expect(summarizeWorkflowFieldValue(shown.fields[1]!, shown.values.mode)).toBe("Settings");
       expect(shown.fields[2]?.label).toBe(t("Ticker"));
     }
+    const required = validateRequiredWorkflowFields({
+      externalWizardFields: route.externalWizardFields,
+      fields: [{ ...route.fields[0]!, required: true }],
+      values: {},
+      getFieldStringValue: () => "",
+    });
+    expect(required?.message).toBe("Settings不能为空。");
     owner = "application";
     expect(getRowPresentation(item(), false, false).label).toBe("设置");
-    const builtin = displayFormRoute(open());
+    const builtin = displayFormRoute({ ...open(), error: "Use SYMBOL above|below|crosses PRICE." });
+    expect(builtin.error).toBe("格式：SYMBOL above|below|crosses PRICE。");
     expect(builtin.title).toBe("设置");
     expect(builtin.fields[0]).toMatchObject({ label: "设置", placeholder: "设置" });
     expect(summarizeWorkflowFieldValue(builtin.fields[1]!, "Open")).toBe("设置");

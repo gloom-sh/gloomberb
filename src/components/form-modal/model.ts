@@ -61,6 +61,8 @@ export function displayFormRoute(route: FormRoute): FormRoute {
     : undefined);
   return {
     ...route,
+    // Plugin submissions can fail with a message identical to a host label.
+    error: literal || !route.error ? route.error : translatedUiError(route.error),
     title: literal ? route.title : t(route.title),
     subtitle: literal || !route.subtitle ? route.subtitle : t(route.subtitle),
     description: literal ? route.description : route.description?.map((line) => t(line)),

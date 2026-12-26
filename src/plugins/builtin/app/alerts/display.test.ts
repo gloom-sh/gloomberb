@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { localizedUiError } from "../../../../utils/ui-error-text";
-import { parseAlertCommandValues } from "./command";
+import { parseAlertCommandValues, parseAlertEdit } from "./command";
 import { createScheduledAlert } from "./scheduled";
-import { setLanguage } from "../../../../i18n";
+import { setLanguage, t } from "../../../../i18n";
 import { displayWidth } from "../../../../utils/format";
 import { formatAlertDescription } from "./alert-engine";
 import { eventAlertTarget, type EventAlertRule } from "./events";
@@ -201,6 +201,31 @@ describe("alerts in Simplified Chinese", () => {
       try { run(); } catch (error) { return (error as Error).message; }
       throw new Error("Expected validation to fail");
     };
+    const relative = { kind: "rs_ratio", benchmark: "SPY" } as const;
+    const edits: [Partial<AlertRule>, string, string][] = [
+      [{}, "AAPL", "格式：SYMBOL"],
+      [{}, "AAPL xxx 5", "条件请使用"],
+      [{}, "AAPL pe below 0", "倍数须为正数"],
+      [{ move: true }, "AAPL", "格式：SYMBOL moves"],
+      [{}, "AAPL above abc def", "格式：SA"],
+      [{}, "AAPL pe", "可用格式"],
+      [{}, "AAPL rs above 100", "相对强度"],
+      [{}, "AAPL rrg invalid", "RRG 提醒"],
+      [{}, "AAPL pe below 5", "价格提醒"],
+      [{ metric: relative }, "AAPL pe below 5", "相对强度提醒"],
+      [{ metric: relative }, "AAPL/QQQ ratio below 0.2", "如需比较"],
+    ];
+    for (const [selected, input, prefix] of edits) {
+      setLanguage("zh-CN");
+      const raw = message(() => parseAlertEdit(alert(selected), input));
+      expect(localizedUiError(raw)).toStartWith(prefix);
+      expect(localizedUiError(raw)).toBe(t(raw));
+      for (const language of OTHERS) {
+        setLanguage(language);
+        expect(localizedUiError(raw)).toBe(raw);
+      }
+    }
+    setLanguage("zh-CN");
     const move = message(() => parseAlertCommandValues({ kind: "move", symbol: "AAPL", "move:percent": "abc" }));
     const days = message(() => createScheduledAlert({ kind: "macro", event: "cpi" }, 15, null));
     expect(move).toBe('A move is a percent from the previous close, above 0 and up to 100, not "abc".');

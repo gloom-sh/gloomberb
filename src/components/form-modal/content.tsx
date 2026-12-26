@@ -46,7 +46,7 @@ import {
 import { useDialog, useDialogKeyboard, type AlertContext } from "../../ui/dialog";
 import { useDialogIsTopmost } from "../../ui/dialog-context";
 import { errorMessage } from "../../utils/errors";
-import { localizedUiError, translatedUiError } from "../../utils/ui-error-text";
+import { localizedUiError } from "../../utils/ui-error-text";
 import { wrapTextLines } from "../../utils/text-wrap";
 import type { PaneSettingField } from "../../types/plugin";
 import { Button } from "../ui/button";
@@ -152,7 +152,7 @@ function formRemoteMetadata(route: FormRoute, step: FormStep | null): Record<str
       value: route.values[field.id] ?? null,
       ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: option.label })) } : {}),
     })),
-    error: route.error ? translatedUiError(route.error) : null,
+    error: route.error || null,
     pending: route.pending,
     submitLabel: t(getWorkflowSubmitLabel(route)),
   };
@@ -306,6 +306,7 @@ export function FormModalContent({
     const current = routeToSubmit ?? routeRef.current;
     const visibleFields = getVisibleWorkflowFields(current.fields, current.values);
     const missing = validateRequiredWorkflowFields({
+      externalWizardFields: current.externalWizardFields,
       fields: visibleFields,
       values: current.values,
       getFieldStringValue: (_field, value) => coerceFieldString(value),
@@ -346,7 +347,9 @@ export function FormModalContent({
       pendingRef.current = false;
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
-        deps.pluginRegistry.notify({ body: localizedUiError(errorMessage(error, t("Could not complete that action."))), type: "error" });
+        const message = errorMessage(error, t("Could not complete that action."));
+        const body = current.externalWizardFields ? message : localizedUiError(message);
+        deps.pluginRegistry.notify({ body, type: "error" });
         return;
       }
       const listingPicker = buildTickerListingPicker(current, error, (fieldId) => coerceFieldString(current.values[fieldId]));
@@ -439,7 +442,7 @@ export function FormModalContent({
   const contentWidth = Math.max(10, modalWidth - TERMINAL_DIALOG_INSET);
   const shown = displayFormRoute(route);
   const fieldRowsHeight = formBodyRows(shown, contentWidth);
-  const errorLines = route.error ? wrapTextLines(route.error, contentWidth).length : 0;
+  const errorLines = shown.error ? wrapTextLines(shown.error, contentWidth).length : 0;
   const statusRows = errorLines + (route.pending && shown.pendingLabel ? 1 : 0);
   const subtitleRows = shown.subtitle ? wrapTextLines(shown.subtitle, contentWidth).length : 0;
   const availableRows = viewport.height - 2 - TERMINAL_CHROME_ROWS - subtitleRows - (statusRows > 0 ? statusRows + 1 : 0);
@@ -649,7 +652,7 @@ export function FormModalContent({
 
   const status = (
     <>
-      {route.error && <Text fg={colors.negative} wrapText>{translatedUiError(route.error)}</Text>}
+      {shown.error && <Text fg={colors.negative} wrapText>{shown.error}</Text>}
       {route.pending && shown.pendingLabel && <Spinner label={shown.pendingLabel} />}
     </>
   );
@@ -686,7 +689,7 @@ export function FormModalContent({
               {fieldRows}
             </Box>
           </ScrollBox>
-          {(route.error || (route.pending && shown.pendingLabel)) && (
+          {(shown.error || (route.pending && shown.pendingLabel)) && (
             <Box flexDirection="column" style={{ marginTop: 10 }}>{status}</Box>
           )}
           <Box style={{ marginTop: "var(--gloom-space-md)" }}>{buttons}</Box>
