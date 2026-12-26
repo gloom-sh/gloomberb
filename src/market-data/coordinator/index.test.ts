@@ -1,6 +1,8 @@
 import { useRegularMarketSession } from "../../test-support/market-session";
 import { describe, expect, it } from "bun:test";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
+import { resolveHeaderMarket } from "../market/header-market";
+import { resolveHeaderQuote } from "../../components/layout/market-summary";
 import { MarketDataCoordinator, savedCopyEntryAt } from "./index";
 import { ApiRequestError } from "../../api-client/errors";
 import { MemoryResourceStore } from "../../data/memory-resource-store";
@@ -1100,6 +1102,37 @@ describe("MarketDataCoordinator", () => {
     } finally {
       Date.now = realDateNow;
     }
+  });
+
+  it("keeps the header benchmark and its stale marker across stream frames until a current price arrives", async () => {
+    Date.now = () => Date.parse("2026-12-27T12:00Z");
+    const target = resolveHeaderMarket({ benchmark: "sp500" }, null);
+    const instrument = { symbol: target.symbol, exchange: target.exchange };
+    const stale: Quote = {
+      symbol: instrument.symbol, instrumentType: "INDEX", marketState: "CLOSED", listingExchangeName: "SNP",
+      price: 6000, currency: "USD", change: 5, changePercent: 0.08, stale: true, lastUpdated: Date.parse("2026-12-24T21:00Z"),
+    };
+    let send!: (target: QuoteSubscriptionTarget, quote: Quote) => void;
+    const provider = createProvider({
+      getQuote: async () => stale,
+      subscribeQuotes: (_targets, onQuote) => { send = onQuote; return () => {}; },
+    });
+    const coordinator = new MarketDataCoordinator(provider, { frames: streamFrames });
+    const stop = coordinator.subscribeQuotes([{ instrument, priority: { visible: true, surface: "monitor", weight: 20 } }]);
+    const header = () => resolveHeaderQuote(target, coordinator.getQuoteEntry(instrument), undefined);
+    await coordinator.loadQuote(instrument);
+    send(instrument, { ...stale, price: 5999 });
+    streamClock.advance(250);
+    expect(header()).toMatchObject({ quoteLabel: "S&P 500", fallingBack: false, quote: { price: 6000, stale: true } });
+    expect(coordinator.getQuoteEntry(instrument).data).toMatchObject({ price: 6000, stale: true });
+    const close = { ...stale, price: 6001, stale: false, lastUpdated: Date.parse("2026-12-24T18:41:06Z") };
+    send(instrument, close);
+    streamClock.advance(250);
+    expect(header().quote).toMatchObject({ price: 6001, stale: false });
+    await coordinator.loadQuote(instrument, { forceRefresh: true });
+    expect(coordinator.getQuoteEntry(instrument).data).toMatchObject({ price: 6001, stale: false });
+    expect(coordinator.getTickerFinancialsSync(instrument)?.quote?.price).toBe(6001);
+    stop();
   });
 
   it("shows the last known price, flagged stale, when no source has a current quote", async () => {

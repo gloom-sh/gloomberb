@@ -4,7 +4,7 @@ import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "..
 import { parseOptionTicker } from "../../utils/options";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { formatReaderMoment, formatUtcDayTime } from "../../utils/utc-time";
-import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession } from "../published-us-sessions";
+import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession, isPublishedUsEquityEarlyClose } from "../published-us-sessions";
 import { quoteFutureToleranceMs } from "./clock";
 import {
   activeMiddayBreak,
@@ -212,7 +212,14 @@ export function verifiedIndexCloseTime(quote: Quote, now: number): number | null
   if (!latest || zonedDateKey(printed, latest.timeZone) !== latest.date || printed > now) return null;
   const windows = readWindows(quote.indexSession);
   if (windows.some((window) => window.start <= now && now < window.end)) return null;
-  const closes = latest.close + indexCloseLagMs(windows, venue, latest.timeZone);
+  const lag = indexCloseLagMs(windows, venue, latest.timeZone);
+  const closes = latest.close + lag;
+  // A stale snapshot can carry the full day's bell even when the calendar closed early.
+  // Reject that exact boundary (including the index's usual lag), preserving late publications.
+  if (isPublishedUsEquityEarlyClose(venue, latest.date)) {
+    const fullDay = latest.close + 3 * 60 * 60_000;
+    if (printed === fullDay || printed === fullDay + lag) return null;
+  }
   // An answer read before the index closed is a session's, not its close's.
   if (closed && closed.fetchedAt < closes) return null;
   return printed >= closes - INDEX_CLOSE_TOLERANCE_MS ? closes : null;
