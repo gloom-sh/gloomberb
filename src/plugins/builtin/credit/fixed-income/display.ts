@@ -6,8 +6,9 @@ import { sentenceReader } from "../../../../i18n/sentences";
 
 /**
  * What the Fixed Income views draw, in Simplified Chinese; every other language keeps the English passed in.
- * Reports, CSV and the remote tree never come through here. The kit looks a label up without the scope, so a word
- * that means something else in another pane (Modified, Frequency) is passed to it through here.
+ * Reports and CSV never come through here. The kit looks a label up without the scope, so a word that means
+ * something else in another pane (Modified, Frequency) is passed to it through here. The remote tree then names a
+ * control in Chinese, as it does every button whose label the kit translates.
  */
 export function fixedIncomeText(text: string, language: AppLanguage = getLanguage()): string {
   return language === "zh-CN" ? tcInLanguage(language, "fixed-income:", text) : text;

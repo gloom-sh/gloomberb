@@ -153,7 +153,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
     const merged = mergeCatalogRows(catalogRows, [...resolvedRows, ...listedCrypto]);
     const sorted = sortRows(filterCatalogRows(merged, filter, searchQuery), sortPreference);
     return rankCatalogMatches(sorted, searchQuery);
-  }, [catalogRows, filter, instruments, listedCrypto, searchQuery, sortPreference, tickerQuery]);
+  }, [catalogRows, filter, instruments, language, listedCrypto, searchQuery, sortPreference, tickerQuery]);
 
   useEffect(() => {
     if (selectedId && rows.some((row) => row.id === selectedId)) return;

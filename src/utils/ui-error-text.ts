@@ -48,7 +48,8 @@ const readChartError = sentenceReader([
   'Unexpected "{text}" after the formula.',
   "A formula takes up to {count} series.",
   "Use a date as {formats}, such as {date}.",
-  "Use a date as {formats}: {hint}.",
+  "Use a date as {formats}: {rest}.",
+  "{text} is {first} or {second}; type {date} for {first} or {other} for {second}",
   'No series matching "{query}"',
 ]);
 

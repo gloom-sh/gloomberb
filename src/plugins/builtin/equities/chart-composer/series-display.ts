@@ -65,6 +65,11 @@ export function chartSettingText(text: string): string {
   return setting ? chartTemplate(setting.template, { series: seriesDisplayName(setting.params.series!) }) : chartLabel(text);
 }
 
+/** The name and the words a series is listed with in Simplified Chinese, which a search reads after its English ones; none in any other language. */
+export function chineseSeriesWords(name: string, ...words: string[]): string[] {
+  return getLanguage() === "zh-CN" ? [seriesDisplayName(name), ...words.filter(Boolean).map((word) => chartText(word))] : [];
+}
+
 /** The choices as Simplified Chinese draws them; the saved values stay. */
 export function localizeChartOptions<T extends { label: string; description?: string }>(options: readonly T[], language: AppLanguage = getLanguage()): T[] {
   return language === "zh-CN"
