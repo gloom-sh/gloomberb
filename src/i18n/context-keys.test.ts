@@ -953,13 +953,17 @@ test("series searches match the Chinese names beside the English ones, in Simpli
   expect([catalog("市盈率"), unread[0]]).toEqual([[], "AAPL · Price (OHLCV)"]);
 
   setLanguage("ja");
-  expect([english(), catalog("市盈率"), added("市盈率")]).toEqual([found, [], unread]);
+  expect([english(), catalog("市盈率"), added("市盈率"), added("股价")]).toEqual([found, [], unread, unread]);
 
   setLanguage("zh-CN");
   expect(english()).toEqual(found);
   expect([catalog("市盈率"), catalog("信用")]).toEqual([["Trailing P/E"], ["5Y CDS spread"]]);
   // A whole name finds its metric, a part of one every metric that has it, and either takes a ticker beside it.
   expect([added("滚动市盈率"), added("MSFT 毛利率"), added("利差")]).toEqual([["AAPL · Trailing P/E"], ["MSFT · Gross Margin"], ["AAPL · 5Y CDS spread"]]);
+  // The everyday word for a field finds it, not only the ratios that have the word in their name.
+  expect(["股价", "MSFT 营收", "MSFT 营业收入", "MSFT 销售额", "总资产", "总债务"].map((query) => added(query)[0])).toEqual([
+    "AAPL · Price (OHLCV)", "MSFT · Revenue", "MSFT · Revenue", "MSFT · Revenue", "AAPL · Total Assets", "AAPL · Total Debt",
+  ]);
   expect(added("MSFT 市盈率")).toEqual(["MSFT · Forward P/E", "MSFT · Realized NTM P/E", "MSFT · Trailing P/E"]);
 });
 
