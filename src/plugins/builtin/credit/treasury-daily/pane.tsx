@@ -15,8 +15,9 @@ import { spanAxisFormatter } from "../../../../components/chart-table";
 import { useChartViewReset } from "../../../../components/chart/core/view-reset";
 import { scalarPoint, staticSeries } from "../../../../components/chart/static/series";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
-import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
 import { useAutoRefresh, usePluginPaneState } from "../../../../public/react";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
@@ -42,6 +43,7 @@ import {
 } from "./model";
 import { footerDate, timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 import { dayCell } from "../../../../components/ui/day-cell";
+import { fixedIncomeCell, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions } from "../fixed-income/display";
 
 const EMPTY_CASH: CashAccount[] = [];
 const EMPTY_DEBT: DebtDay[] = [];
@@ -57,6 +59,10 @@ function scaledCell(value: number | null, text: string, muted: string): DataTabl
 
 export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
+  const tabs = useFixedIncomeOptions(TREASURY_TABS), rangeOptions = useFixedIncomeOptions(RANGE_OPTIONS);
+  const cashColumns = useMemo(() => localizeFixedIncomeColumns(CASH_COLUMNS, language), [language]);
+  const debtColumns = useMemo(() => localizeFixedIncomeColumns(DEBT_COLUMNS, language), [language]);
   const { cash, debt, history } = useTreasuryDailyResources();
   const [storedTab, setTab] = usePluginPaneState<string>("tab", "cash");
   const tab: TreasuryTab = storedTab === "debt" ? "debt" : "cash";
@@ -71,7 +77,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const resolvedId = activeRows.some((row) => row.id === selectedId) ? selectedId : activeRows[0]?.id ?? null;
   const { strip, rows: tabRows } = usePaneTabs({
-    tabs: TREASURY_TABS,
+    tabs: [...tabs],
     activeValue: tab,
     onSelect: setTab,
     focused,
@@ -96,10 +102,10 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const info = useMemo(() => [
     // The statement's date when it is not today's, written as every footer writes a date.
     ...[timestampFooterSegment("record-date", "", recordDate)].flatMap((segment) => segment ? [{ ...segment, capture: partial || stale }] : []),
-    ...(stale ? [{ ...STALE_SEGMENT, capture: true }] : []),
-    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: `History stale · ${footerDate(historyDate)?.day ?? historyDate}`, tone: "warning" as const }] }] : []),
-    ...(partial ? [{ id: "partial", capture: true, parts: [{ text: "partial", tone: "warning" as const }] }] : []),
-  ], [historyDate, partial, recordDate, stale]);
+    ...(stale ? [{ ...staleFooterSegment(), capture: true }] : []),
+    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: fixedIncomeTemplate("History stale · {date}", { date: footerDate(historyDate)?.day ?? historyDate }), tone: "warning" as const }] }] : []),
+    ...(partial ? [{ id: "partial", capture: true, parts: [{ text: fixedIncomeText("partial"), tone: "warning" as const }] }] : []),
+  ], [historyDate, language, partial, recordDate, stale]);
   usePaneStatusFooter({
     registrationId: TREASURY_DAILY_PANE_ID,
     loading: active.loading,
@@ -116,6 +122,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
     ].flatMap(({ label, section, bodyError }) => section.error && !bodyError
       ? [`${label} ${section.data ? "refresh failed; showing saved data" : "unavailable"}: ${section.error}`]
       : []),
+    displayNotice: fixedIncomeSentence,
   });
 
   // The closing balance the table's last line states for the day, drawn over the range chosen.
@@ -123,15 +130,15 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
     const closes = tgaClosesInRange(history.data ?? [], range);
     return closes.length < 2 ? [] : [staticSeries(
       closes.map((close) => scalarPoint(new Date(`${close.date}T00:00:00Z`), close.millions / 1_000)),
-      { id: "tga-closing-balance", label: TGA_SERIES_LABEL, color: colors.positive, calendarSpaced: true },
+      { id: "tga-closing-balance", label: fixedIncomeText(TGA_SERIES_LABEL), color: colors.positive, calendarSpaced: true },
     )];
-  }, [colors.positive, history.data, range]);
+  }, [colors.positive, history.data, language, range]);
   const chart: ChartTableChart | null = !history.data ? null : {
     series,
     formatValue: formatBillionsLevel,
     formatAxisValue: formatBillionsAxis,
     remoteKind: "treasury-general-account",
-    empty: "No closing balance history.",
+    empty: fixedIncomeText("No closing balance history."),
   };
   // The number keys pick the range, as the bar's hints say; picking the one showing sends the chart back to it.
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => {
@@ -147,10 +154,10 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
 
   const bodyHeight = Math.max(1, height - tabRows);
   const renderCash = useCallback((row: CashAccount, column: CashColumn): DataTableCell => {
-    if (column.id === "account") return { text: row.account };
+    if (column.id === "account") return fixedIncomeCell(row.account);
     const value = column.id === "today" ? row.today : row.month;
     return scaledCell(value, formatBillions(value), colors.textMuted);
-  }, [colors.textMuted]);
+  }, [colors.textMuted, language]);
   const renderDebt = useCallback((row: DebtDay, column: DebtColumn): DataTableCell => {
     if (column.id === "date") return { ...dayCell(row.date), color: colors.textMuted };
     const value = column.id === "heldByPublic" ? row.heldByPublic
@@ -174,7 +181,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
             width={width}
             height={bodyHeight}
             tableRows={cashRows.length}
-            tableColumns={CASH_COLUMNS}
+            tableColumns={cashColumns}
             query={(
               <QueryBar
                 width={width}
@@ -184,7 +191,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
                   inline: true,
                   chartRange: true,
                   value: range,
-                  options: RANGE_OPTIONS,
+                  options: rangeOptions,
                   onChange: (value: string) => setStoredRange(tgaRange(value) satisfies TgaRange),
                 }]}
               />
@@ -193,7 +200,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
           />
         ) : undefined}
         onRootKeyDown={handleKeyDown}
-        columns={CASH_COLUMNS}
+        columns={cashColumns}
         items={cashRows}
         sortColumnId={null}
         sortDirection="asc"
@@ -216,7 +223,7 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
         rootWidth={width}
         rootHeight={bodyHeight}
         status={{ error: activeError, subject }}
-        columns={DEBT_COLUMNS}
+        columns={debtColumns}
         items={debtRows}
         sortColumnId={null}
         sortDirection="asc"

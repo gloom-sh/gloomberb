@@ -23,7 +23,7 @@ export function PaneTemplateInputStep({
       title={step.label}
       onClose={dismiss}
       footer={step.defaultValue
-        ? `Press Enter to use ${step.defaultValue}`
+        ? tf("Press Enter to use {value}", { value: step.defaultValue })
         : step.required === false
           ? "Enter to keep the default"
           : "Enter to continue"}

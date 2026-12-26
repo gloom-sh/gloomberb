@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../utils/format";
+import { MISSING_VALUE, displayWidth } from "../../utils/format";
 import { useMemo, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { useThemeColors } from "../../theme/theme-context";
@@ -69,6 +69,8 @@ export interface MarketBoardStackProps<T extends MarketBoardRow> {
   renderDetail: (row: T) => ReactNode;
   /** Domain-specific interval, such as 1D or previous published observation. */
   changeLabel?: string;
+  /** What a header or a date's own word reads as on screen. Exports keep the English. */
+  displayText?: (text: string) => string;
   valueWidth?: number;
   labelWidth?: number;
   /** Header over the row names; defaults to INSTRUMENT. */
@@ -102,8 +104,8 @@ const MIN_LABEL_WIDTH = 6;
 const BOARD_COLUMN_IDS = new Set(["label", "labelDetail", "value", "change", "changeAsOf", "percentile", "history", "asOf"]);
 /** An as-of date without its year ("17 Sep"). */
 const SHORT_AS_OF_WIDTH = 6;
-/** The word a stale or partial row's date carries, with its space: "17 Sep 2026 stale", "19 Oct 2026 so far". */
-const STATUS_WORDS: Partial<Record<NonNullable<MarketBoardRow["status"]>, string>> = { stale: " stale", partial: " so far" };
+/** The word a stale or partial row's date carries: "17 Sep 2026 stale", "19 Oct 2026 so far". */
+const STATUS_WORDS: Partial<Record<NonNullable<MarketBoardRow["status"]>, string>> = { stale: "stale", partial: "so far" };
 
 /** The one day every row's figures are of, or null when they differ or a row's date carries a word of its own. */
 function sharedAsOf(rows: readonly MarketBoardRow[]): string | null {
@@ -152,7 +154,7 @@ function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth
 /** Funding, policy, volume and price boards share sorting, date context,
  * native sparklines, stable selection and a mouse/keyboard detail stack. */
 export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height, focused,
-  selectedId, onSelectedIdChange, openId, onOpenIdChange, renderDetail, changeLabel = "1D", valueWidth = 12,
+  selectedId, onSelectedIdChange, openId, onOpenIdChange, renderDetail, changeLabel = "1D", displayText = (text) => text, valueWidth = 12,
   labelWidth = 18, labelHeader = "INSTRUMENT", labelDetailHeader = "DETAIL", labelDetailWidth = 22, valueLabel = "LEVEL", percentileLabel = "PCTL 1Y", asOfWidth = 11, signedChange = false, extraColumns,
   rootBefore, emptyTitle = "No observations.", rowNote }: MarketBoardStackProps<T>) {
   const colors = useThemeColors();
@@ -166,8 +168,12 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     return compareSortValues(left, right, sort.direction);
   }) : rows, [rows, sort, extraColumns]);
   const open = rows.find((row) => row.id === openId);
+  const statusWord = (row: T, shown = displayText) => {
+    const word = row.status && STATUS_WORDS[row.status];
+    return word ? ` ${shown(word)}` : "";
+  };
   // A stale or partial row's date carries a word, so the column has room for both and the date is never cut.
-  const wordWidth = Math.max(0, ...rows.map((row) => (row.status ? STATUS_WORDS[row.status]?.length : 0) ?? 0));
+  const wordWidth = Math.max(0, ...rows.map((row) => displayWidth(statusWord(row))));
   const boardDay = sharedAsOf(rows);
   usePaneFooter("market-board-day", () => {
     const day = boardDay ? timestampFooterSegment("board-day", t("as of"), boardDay) : null;
@@ -188,7 +194,10 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   ], width, wordWidth);
   const { shortAsOf } = fitted;
   // Left off the screen, an export still dates every row.
-  const columns = boardDay ? [...fitted.columns, { ...asOfColumn, omitWhenSame: true }] : fitted.columns;
+  const columns = (boardDay ? [...fitted.columns, { ...asOfColumn, omitWhenSame: true }] : fitted.columns).map((column) => {
+    const displayLabel = displayText(column.label);
+    return displayLabel === column.label ? column : { ...column, displayLabel };
+  });
   const renderCell = (row: T, column: DataTableColumn): DataTableCell => {
     const extra = extraColumns?.find((item) => item.column.id === column.id);
     if (extra) return extra.renderCell(row);
@@ -205,8 +214,8 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     const asOfText = row.asOfText ?? formatDay(row.asOf, shortAsOf ? "no-year" : "full");
     // A narrow board drops the year; the export keeps the full date. The word
     // stays with the color, so a stale row is not color alone.
-    const word = row.status ? STATUS_WORDS[row.status] ?? "" : "";
-    return { text: `${asOfText}${word}`, ...(row.asOf ? { value: row.asOf } : {}),
+    const text = `${asOfText}${statusWord(row)}`, reportText = `${asOfText}${statusWord(row, (word) => word)}`;
+    return { text, ...(text === reportText ? {} : { reportText }), ...(row.asOf ? { value: row.asOf } : {}),
       color: row.status === "stale" ? colors.warning : colors.textDim };
   };
   return <DataTableStackView columns={columns} items={items} getItemKey={(row) => row.id} renderCell={renderCell}

@@ -4,6 +4,10 @@ import { isAccessDenied } from "../../../../api-client/errors";
 import type { CreditDocumentsPayload, CreditHeadroom, CreditInstrument, CreditScreenPayload, CreditScreenRow } from "../../../../api-client/credit-documents";
 import { ChartTableHeader, DataTableView, EmptyState, Notice, PageStackView, QueryBar, useChartTableSelection, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, type DataTableCell, type DataTableColumn, type PaneHint } from "../../../../components";
 import { formatCompactAxis } from "../../../../components/chart-table";
+import { useAppLanguage } from "../../../../i18n/react";
+import { sentenceReader } from "../../../../i18n/sentences";
+import { displayWidth } from "../../../../utils/format";
+import { fixedIncomeCell, fixedIncomeHint, fixedIncomeLabel, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, localizeFixedIncomeStats, useFixedIncomeOptions } from "../fixed-income/display";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { sortRowsBy } from "../../../../utils/sort-values";
@@ -23,10 +27,14 @@ import { capitalCell, capitalColumns, capitalFigures, comparatorSymbol, covenant
 import { logFailure } from "../../../../utils/log-failure";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 
+/** Columns of the pane's own words rather than the filing's. */
+const WORD_COLUMNS = new Set(["kind", "status", "control"]);
 type Row = { numbers?: Record<string, number | null>; id: string; values: Record<string, string>; instrumentId?: string; covenant?: CreditHeadroom; screen?: CreditScreenRow; year?: number; locked?: boolean; closed?: boolean };
 const rowId = (row: Row) => row.id;
 /** Cells a footer hint takes: `[k]label` and the space before it. */
-const hintCells = (hint: PaneHint) => hint.key.length + hint.label.length + 3;
+const hintCells = (hint: PaneHint) => displayWidth(hint.key) + displayWidth(hint.label) + 3;
+/** What capitalFigures writes beside a figure. */
+const readFigure = sentenceReader(["{count} of {total}", "of {amount}", "{currency} · final {year}", "final {year}", "at {percent}%"]);
 
 export function CreditDocumentsPane({ width, height, focused }: PaneProps | TickerResearchTabProps) {
   const { symbol } = usePaneTickerIdentity();
@@ -36,6 +44,7 @@ export function CreditDocumentsPane({ width, height, focused }: PaneProps | Tick
 }
 function CreditView({ symbol, width, height, focused, accessKey, needsVerification }: Pick<PaneProps, "width" | "height" | "focused"> & { symbol: string | null; accessKey: string; needsVerification: boolean }) {
   const colors = useThemeColors(), desktop = !!useUiCapabilities().nativePaneChrome;
+  const language = useAppLanguage(), tabs = useFixedIncomeOptions(CREDIT_TABS);
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
   const openUpgrade = useCloudUpgradeAction("crdoc");
@@ -66,11 +75,14 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const currencies = data ? creditCurrencies(data) : [];
   const selectedCurrency = currencies.includes(currency) ? currency : currencies[0] ?? "";
   const maturityRows = useMemo(() => data ? creditMaturityRows(data, selectedCurrency) : [], [data, selectedCurrency]);
-  const series = useMemo(() => maturitySeries(maturityRows, selectedCurrency, colors.warning), [maturityRows, selectedCurrency, colors.warning]);
+  const series = useMemo(() => maturitySeries(maturityRows, selectedCurrency, colors.warning)
+    .map((entry) => ({ ...entry, label: fixedIncomeLabel(entry.label, language) })), [language, maturityRows, selectedCurrency, colors.warning]);
   const preview = data?.access === "preview";
-  const columns = useMemo<DataTableColumn[]>(() => tab === "capital" ? data ? capitalColumns(data, width) : [] : tab === "covenants" ? covenantColumns(width)
-    : tab === "maturities" ? maturityColumns(width, preview) : screenColumns(width), [tab, data, width, preview]);
-  const figures = useMemo(() => tab === "capital" && data ? capitalFigures(data) : [], [tab, data]);
+  const columns = useMemo<DataTableColumn[]>(() => localizeFixedIncomeColumns(tab === "capital" ? data ? capitalColumns(data, width) : [] : tab === "covenants" ? covenantColumns(width)
+    : tab === "maturities" ? maturityColumns(width, preview) : screenColumns(width), language), [language, tab, data, width, preview]);
+  const figures = useMemo(() => tab === "capital" && data ? localizeFixedIncomeStats(capitalFigures(data)).map((item) => ({
+    ...item, value: fixedIncomeSentence(item.value, readFigure), detail: item.detail && fixedIncomeSentence(item.detail, readFigure),
+  })) : [], [language, tab, data]);
   const unsortedRows = useMemo<Row[]>(() => {
     if (tab === "screen") return (screenData?.rows ?? []).map((row) => ({ id: screenRowId(row), instrumentId: row.instrumentId, screen: row, numbers: {value:row.value}, values: { symbol: row.symbol, kind: screenSignal(row), value: creditPercent(row.value), date: row.date ?? NO_VALUE, instrument: row.instrumentName, reason: sentence(row.reason) } }));
     if (!data) return [];
@@ -100,7 +112,7 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const items = useMemo<Row[]>(() => [...rows, ...Array.from({ length: Math.min(3, locked) }, (_, index) => ({ id: `locked:${index}`, values: {}, locked: true }))], [rows, locked]);
   // As a research tab, h/l move between research tabs.
   const inResearchTab = useInResearchTab();
-  const { strip, rows: tabRows } = usePaneTabs({ tabs: [...CREDIT_TABS], activeValue: tab, onSelect: (value) => { setTab(value); setOpen(null); }, focused: focused && !openInstrument, dense: true,
+  const { strip, rows: tabRows } = usePaneTabs({ tabs: [...tabs], activeValue: tab, onSelect: (value) => { setTab(value); setOpen(null); }, focused: focused && !openInstrument, dense: true,
     keyboardNavigation: !inResearchTab, queryBarWidth: inResearchTab ? width : undefined });
   const bodyHeight = Math.max(3, height - tabRows);
   const link = useChartTableSelection({ rows: rows.filter((row) => row.year !== undefined), getId: rowId, getDate: (row) => new Date(Date.UTC(row.year!, 0, 1)), selectedId: selected?.id ?? null, onSelect: setSelected, focused: focused && !openInstrument, enabled: tab === "maturities" });
@@ -111,11 +123,11 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   // Ticker Research has the company's own views as tabs; another company's, off the Screen, still open from here.
   const allHints: PaneHint[] = [
     ...(symbol && !(inResearchTab && target === symbol) ? [
-      { id: "credit:des", key: "d", label: "es", words: "overview", title: "Description (DES)", onPress: () => openDescription(target) },
-      { id: "credit:fa", key: "f", label: "a", words: "financials", title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
-      { id: "credit:graph", key: "g", label: "raph", title: "Price chart (G)", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },
-      { id: "credit:ddis", key: "m", label: "aturities", title: "DDIS maturity schedule", onPress: () => createPaneFromTemplate("debt-maturities-pane", { symbol: target }) },
-      { id: "credit:cds", key: "c", label: "ds", words: "CDS", title: "CDS trades", onPress: () => createPaneFromTemplate("cds-pane", { symbol: target }) },
+      { id: "credit:des", key: "d", label: fixedIncomeHint("Overview", "es"), words: fixedIncomeText("overview"), title: fixedIncomeText("Description (DES)"), onPress: () => openDescription(target) },
+      { id: "credit:fa", key: "f", label: fixedIncomeHint("Financials", "a"), words: fixedIncomeText("financials"), title: fixedIncomeText("Financial analysis (FA)"), onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
+      { id: "credit:graph", key: "g", label: fixedIncomeHint("Price chart", "raph"), title: fixedIncomeText("Price chart (G)"), onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },
+      { id: "credit:ddis", key: "m", label: fixedIncomeHint("Maturities", "aturities"), title: fixedIncomeText("DDIS maturity schedule"), onPress: () => createPaneFromTemplate("debt-maturities-pane", { symbol: target }) },
+      { id: "credit:cds", key: "c", label: "ds", words: "CDS", title: fixedIncomeText("CDS trades"), onPress: () => createPaneFromTemplate("cds-pane", { symbol: target }) },
     ] : []),
     ...proUpgradeHints(locked || preview, openUpgrade, { id: "credit:upgrade" }),
   ];
@@ -134,27 +146,27 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
       used -= hintCells(hint);
     }
     return { shown: allHints.filter((hint) => keep.has(hint.id)), folded: allHints.filter((hint) => !keep.has(hint.id)) };
-  }, [allHints.map((hint) => hint.id).join(), footerBudget, target, openUpgrade, createPaneFromTemplate]);
+  }, [allHints.map((hint) => hint.id).join(), footerBudget, language, target, openUpgrade, createPaneFromTemplate]);
   usePaneStatusFooter({ registrationId: "credit-documents", loading, error: available ? currentError : null, stale: resource.data?.stale,
-    info: [timestampFooterSegment("as-of", "as of", asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
+    info: [timestampFooterSegment("as-of", fixedIncomeText("as of"), asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
   usePaneFooter("credit:folded", () => folded.length ? { keys: folded, menu: folded.map((hint) => ({ id: `credit:menu:${hint.id}`, label: hint.title ?? hint.label, accelerator: hint.key, onSelect: () => hint.onPress?.() })) } : null, [folded]);
   usePaneNoticeFooter({ registrationId: "credit:notices", focused, notices });
   useCreditEvidence(data, screenData ?? null, instrumentSnapshot, tab, view, rows.map(rowId), openInstrument?.id ?? null, openFactId);
   if (!symbol) return <EmptyState title="Select an issuer ticker." />;
   if (!available && isCloudSessionRequired(currentError)) return <SignInWall placement="credit-documents-signin" action="view credit documents" needsVerification={needsVerification} />;
   const query = tab === "screen" ? <QueryBar width={width} filters={[
-    { id: "headroom", label: "Headroom below", value: String(headroom), options: [0, 10, 20, 30, 50, 100].map((value) => ({ value: String(value), label: `${value}%` })), onChange: (value) => setHeadroom(Number(value)) },
-    { id: "springing", label: "Springing within", value: String(months), options: [3, 6, 12, 24, 36].map((value) => ({ value: String(value), label: `${value} months` })), onChange: (value) => setMonths(Number(value)) },
+    { id: "headroom", label: fixedIncomeText("Headroom below"), value: String(headroom), options: [0, 10, 20, 30, 50, 100].map((value) => ({ value: String(value), label: `${value}%` })), onChange: (value) => setHeadroom(Number(value)) },
+    { id: "springing", label: fixedIncomeText("Springing within"), value: String(months), options: [3, 6, 12, 24, 36].map((value) => ({ value: String(value), label: fixedIncomeTemplate("{count} months", { count: value }) })), onChange: (value) => setMonths(Number(value)) },
   ]} /> : tab === "maturities" ? <QueryBar width={width} filters={currencies.length ? [{ id: "currency", label: "Currency", value: selectedCurrency, options: currencies.map((value) => ({ value, label: value })), onChange: setCurrency }] : []} /> : undefined;
   const rootBefore = tab === "maturities" ? <ChartTableHeader width={width} height={bodyHeight} tableRows={rows.length} tableColumns={columns} query={query}
     chart={series.length ? { series, formatValue: creditAmount, formatAxisValue: formatCompactAxis, cursorDate: link.cursorDate, onCursorDateChange: link.onCursorDateChange, remoteKind: "credit-maturity-wall", xAxis: maturityAxis(maturityRows), onActivate: link.onActivate } : null} />
     : tab === "capital" && figures.length ? <ChartTableHeader width={width} height={bodyHeight} tableRows={items.length} tableColumns={columns} figures={figures} /> : query;
-  const lockedText = tab === "screen" ? "Upgrade to see every signal" : "Upgrade to see all terms";
+  const lockedCell = fixedIncomeCell(tab === "screen" ? "Upgrade to see every signal" : "Upgrade to see all terms"), lockedText = lockedCell.text;
   // The terminal prompt sits in the widest column so it is never cut.
   const lockedColumn = columns.find((column) => column.flexGrow)?.id ?? columns[0]?.id;
   const renderCell = (row: Row, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
     if (row.locked) return desktop ? { text: "", content: <Blurred><Text fg={colors.textDim}>{column.id === lockedColumn ? tab === "screen" ? "Additional signal" : "Additional credit document" : "Hidden"}</Text></Blurred> }
-      : { text: column.id === lockedColumn && row.id === "locked:0" ? lockedText : "░░░░", color: colors.textDim, ...(column.id === lockedColumn && row.id === "locked:0" ? { content: <UpgradeLabel text={lockedText} onPress={openUpgrade} /> } : {}) };
+      : { ...(column.id === lockedColumn && row.id === "locked:0" ? lockedCell : { text: "░░░░" }), color: colors.textDim, ...(column.id === lockedColumn && row.id === "locked:0" ? { content: <UpgradeLabel text={lockedText} onPress={openUpgrade} /> } : {}) };
     if (column.id === "usage" && row.covenant) return { text: "", content: <HeadroomGauge covenant={row.covenant} width={column.width} selected={state.selected} /> };
     const raw = row.values[column.id] ?? "";
     // A day sorts and exports as its ISO date and reads day first.
@@ -188,9 +200,12 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
           sortColumnId={sort.column} sortDirection={sort.direction} onHeaderClick={(column) => setSort((current) => ({column,direction:current.column === column && current.direction === "asc" ? "desc" : "asc"}))} focused={focused && !openInstrument} rootWidth={width} rootHeight={bodyHeight} rootBefore={rootBefore}
           getItemKey={rowId} selection={{ kind: "id", selectedId: selected?.id ?? null, getId: rowId, onChange: setSelected }}
           onActivate={(row) => row.locked ? openUpgrade() : setOpen(row.screen ? row.id : row.instrumentId ?? null)}
-          renderCell={renderCell}
+          renderCell={(row, column, index, state) => {
+            const cell = renderCell(row, column, index, state);
+            return WORD_COLUMNS.has(column.id) ? { ...cell, ...fixedIncomeCell(cell.text) } : cell;
+          }}
           emptyStateTitle={tab === "screen" ? "No supported credit signals match these thresholds." : nothingOnFile ?? (tab === "covenants" ? "No financial maintenance covenants documented." : tab === "maturities" ? "No supported instrument maturity amounts." : CREDIT_EMPTY_TITLE.instruments)}
-          rootAfter={whyNoHeadroom ? <Box paddingX={1} flexShrink={0}><Notice tone="muted">{whyNoHeadroom}</Notice></Box> : undefined}
+          rootAfter={whyNoHeadroom ? <Box paddingX={1} flexShrink={0}><Notice tone="muted">{fixedIncomeSentence(whyNoHeadroom)}</Notice></Box> : undefined}
           emptyStateHint={tab === "screen" && (headroom < 100 || months < 36) ? "Raise either threshold to widen the screen." : undefined}
           selectedTextOverridesCellColor showHorizontalScrollbar freezeFirstColumn resetScrollKey={`${symbol}:${tab}:${selectedCurrency}`}
           bodyAfter={locked > 0 && desktop ? <LockedOverlay rows={Math.min(3, locked)} text={lockedText} onPress={openUpgrade} /> : undefined} />} />

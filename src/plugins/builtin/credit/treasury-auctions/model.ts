@@ -520,11 +520,13 @@ export function buildAuctionColumns(options: {
   rows?: readonly TreasuryAuction[];
   /** The table's width; without one every column is listed. */
   width?: number;
+  /** A day without its year as the pane writes it: `24 Dec`, wider in Chinese. */
+  dayWidth?: number;
 } = {}): AuctionColumn[] {
-  const { showYear = false, view = "results", rows = [], width } = options;
+  const { showYear = false, view = "results", rows = [], width, dayWidth = 6 } = options;
   const termWidth = (text: (term: string) => string) => Math.max(6, ...rows.map((auction) => displayWidth(text(auction.securityTerm))));
   const lead: AuctionColumn[] = [
-    { id: "date", label: "DATE", width: showYear ? 11 : 6, align: "left" },
+    { id: "date", label: "DATE", width: showYear ? 11 : dayWidth, align: "left" },
     { id: "type", label: "TYPE", width: 6, align: "left" },
     { id: "term", label: "TERM", width: termWidth((term) => term), align: "left" },
     { id: "rate", label: rateColumnLabel(rows, "pane"), width: 7, align: "right" },

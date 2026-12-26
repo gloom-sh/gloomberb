@@ -17,6 +17,7 @@ import { apiClient } from "../../../../api-client";
 import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneInstance } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -52,6 +53,7 @@ import {
   type BondSort,
 } from "./model";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../fixed-income/display";
 
 const NO_BONDS: CorporateBond[] = [];
 /** The tape is asked again for what was typed, once typing pauses. */
@@ -68,6 +70,7 @@ function bondTitle(bond: CorporateBond): string {
 }
 
 export function TraceBondsPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const presetIssuer = usePaneInstance()?.params?.issuer ?? "";
   const [query, setQuery] = usePluginPaneState("issuer", presetIssuer);
   const needle = query.trim();
@@ -103,17 +106,17 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
 
   // One issuer's tape says its name once, in what was asked, not on every row.
   const sharedIssuer = useMemo(() => sharesOneIssuer(bonds), [bonds]);
-  const columns = useMemo(() => buildBondColumns(width, { sharedIssuer }), [sharedIssuer, width]);
+  const columns = useMemo(() => localizeFixedIncomeColumns(buildBondColumns(width, { sharedIssuer }), language), [language, sharedIssuer, width]);
   const shownSort = shownBondSort(sort, sharedIssuer);
   const rows = useMemo(() => sortBonds(bonds, shownSort), [bonds, shownSort]);
   const tradeDate = answered ? data.tradeDate : null;
   const footerInfo = useMemo(
-    () => [timestampFooterSegment("trade-date", "as of", tradeDate)].filter((segment) => segment !== null),
-    [tradeDate],
+    () => [timestampFooterSegment("trade-date", fixedIncomeText("as of"), tradeDate)].filter((segment) => segment !== null),
+    [language, tradeDate],
   );
   const notices = answered ? [...(data.truncated ? [TRUNCATED_TEXT] : []), ...data.failures] : [];
   const fallback = answered && data.query && data.issuer && bonds.length > 0
-    ? issuerFallbackText(data.query, data.issuer)
+    ? fixedIncomeSentence(issuerFallbackText(data.query, data.issuer))
     : null;
 
   useEffect(() => {
@@ -242,7 +245,7 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
             search={{
               value: query,
               onChange: setQuery,
-              placeholder: "issuer, symbol or CUSIP",
+              placeholder: fixedIncomeText("issuer, symbol or CUSIP"),
               focused,
               debounceMs: SEARCH_DEBOUNCE_MS,
               normalizeValue: (value) => value.trim(),
@@ -273,7 +276,7 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
       selectedTextOverridesCellColor
       emptyStateTitle={error && !answered ? unavailableText("Bond tape")
         : !answered ? loadingText("bond sales")
-          : data.query ? noPrintsText(data.query, data.tradeDate, data.issuer) : "No recent sales."}
+          : data.query ? fixedIncomeSentence(noPrintsText(data.query, data.tradeDate, data.issuer)) : "No recent sales."}
       emptyStateHint={error && !answered ? error : undefined}
     />
   );

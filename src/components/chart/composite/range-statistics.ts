@@ -1,4 +1,5 @@
 import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types";
+import { chartText } from "../chart-text";
 import { formatCompositeSeriesValue } from "./format";
 import type { CompositeViewportRange } from "./interactions";
 import type { CompositeChartLevel, CompositeChartLevels } from "./levels";
@@ -39,7 +40,7 @@ export function compositeRangeStatisticsLevels(
   if (!statistics || statistics.count < 20) return null;
   const { mean, standardDeviation } = statistics;
   const guides = [
-    { id: "mean", label: "Avg", value: mean, dashed: false },
+    { id: "mean", label: chartText("Avg"), value: mean, dashed: false },
     { id: "upper", label: "+1σ", value: mean + standardDeviation, dashed: true },
     { id: "lower", label: "−1σ", value: mean - standardDeviation, dashed: true },
   ];

@@ -1,9 +1,12 @@
 import { useMemo, type ReactNode } from "react";
 import type { CreditBoardPoint, CreditIndexQuote } from "../../../../api-client/credit-boards";
-import { ChartTableHeader, CompositeChart, DELAYED_SEGMENT, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment } from "../../../../components";
+import { ChartTableHeader, CompositeChart, delayedFooterSegment, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment } from "../../../../components";
 import { staticSeries } from "../../../../components/chart/static/series";
+import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
-import { formatLevel } from "./model";
+import { formatMonthYear } from "../../../../utils/datetime-format";
+import { fixedIncomeTemplate, fixedIncomeText } from "../fixed-income/display";
+import { formatContract, formatLevel } from "./model";
 
 const PANELS = [{ id: "main" }];
 
@@ -23,7 +26,7 @@ function creditHistoryChart(target: CreditHistoryTarget): ChartTableChart {
     formatAxisValue: target.formatAxisValue,
     remoteKind: target.remoteKind,
     // A row without a history keeps the band, so the board does not jump under the cursor.
-    empty: `No history for ${target.label}`,
+    empty: fixedIncomeTemplate("No history for {label}", { label: target.label }),
   };
 }
 
@@ -33,11 +36,15 @@ export function CreditHistoryChart({ target, width, height, focused }: { target:
     navigable={false} showTimeAxis formatAxisValue={target.formatAxisValue} remoteKind={target.remoteKind} />;
 }
 
+/** The contract a level is quoted on: `Dec 2031`, `2031年12月`. */
+export const contractMonth = (maturity: string | null): string =>
+  getLanguage() === "zh-CN" ? formatMonthYear(maturity) : formatContract(maturity);
+
 export function creditFooterInfo(source: readonly PaneFooterSegment[], hasPayload: boolean, stale: boolean | undefined, extra: readonly PaneFooterSegment[] = []): PaneFooterSegment[] {
   return [
     ...source,
-    ...(hasPayload ? [DELAYED_SEGMENT] : []),
-    ...(stale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
+    ...(hasPayload ? [delayedFooterSegment({ id: "delayed", detail: "Delayed market data" })] : []),
+    ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
     ...extra,
   ];
 }
@@ -106,7 +113,7 @@ export function CreditBoardView<TRow extends MarketBoardRow>({
         tableColumns={columns} chart={selected ? creditHistoryChart(historyTarget(selected)) : null} />}
       selectedId={selected?.id ?? null} onSelectedIdChange={onSelectedIdChange} openId={openId} onOpenIdChange={onOpenIdChange}
       labelHeader={labelHeader} labelWidth={labelWidth} valueLabel={valueLabel} valueWidth={valueWidth}
-      changeLabel={changeLabel} signedChange extraColumns={[...extraColumns]}
+      changeLabel={changeLabel} displayText={fixedIncomeText} signedChange extraColumns={[...extraColumns]}
       renderDetail={(row) => renderDetail(row, Math.max(5, height - 2))} />
   );
 }

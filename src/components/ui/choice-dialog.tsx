@@ -4,7 +4,7 @@ import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import { type DialogAnchor, type DialogApi, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
 import { useThemeColors } from "../../theme/theme-context";
 import { logFailure } from "../../utils/log-failure";
-import { t } from "../../i18n";
+import { getLanguage, t } from "../../i18n";
 import { DialogFrame, fitDialogWidth } from "./frame";
 import { ListView, listCursorMove, type ListViewItem } from "./list-view";
 import { clampIndex } from "../../utils/math";
@@ -44,7 +44,9 @@ function getChoiceDescription(choice: ChoiceDialogChoice | undefined): string {
 
 /** What typing in a long list's filter box matches: the words on the row, its group and its keywords. */
 function matchesChoice(choice: ChoiceDialogChoice, needle: string): boolean {
-  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? [])]
+  // The list draws labels and groups in Chinese, so a Chinese reader finds a choice by those words too.
+  const drawn = getLanguage() === "zh-CN" && choice.translate !== false ? [t(choice.label), t(choice.group ?? "")] : [];
+  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? []), ...drawn]
     .some((text) => text?.toLowerCase().includes(needle));
 }
 
@@ -186,7 +188,7 @@ export function ChoiceDialog({
       <Box flexDirection="column" {...(desktop ? { style: { width: fitDialogWidth(width) } } : { width: "100%" })}>
         {searchable ? (
           <Box marginBottom={1}>
-            <TextField inputRef={filterRef} value={filter} placeholder="Filter" focused onChange={changeFilter} />
+            <TextField inputRef={filterRef} value={filter} placeholder={getLanguage() === "zh-CN" ? t("Filter") : "Filter"} focused onChange={changeFilter} />
           </Box>
         ) : null}
         {/* Held at the whole list's height, so the dialog does not jump as the filter narrows it, "No matches" too. */}

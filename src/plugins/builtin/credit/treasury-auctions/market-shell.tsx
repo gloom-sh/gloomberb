@@ -20,6 +20,7 @@ import { Box } from "../../../../ui";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { stopSearchFocusNavigation } from "../../../../utils/search-focus-navigation";
 import { usePluginPaneState } from "../../../runtime";
+import { fixedIncomeTemplate, fixedIncomeText, useFixedIncomeOptions } from "../fixed-income/display";
 import type { AuctionHistoryWindow } from "./client";
 import {
   AUCTION_FILTERS,
@@ -76,6 +77,7 @@ export function useAuctionMarketShell<TRow>({
   autoLoad: () => void;
   cycleSort: (step: 1 | -1) => void;
 }) {
+  const filterOptions = useFixedIncomeOptions(FILTER_OPTIONS, "auction-filter:");
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>(selectedStateKey, null);
   const [detailOpen, setDetailOpen] = usePluginPaneState<boolean>(detailStateKey, false);
   const { active: searchFocused, focus: focusSearch, blur: blurSearch, searchProps } = useQueryBarSearch();
@@ -131,7 +133,7 @@ export function useAuctionMarketShell<TRow>({
   ], [bindings, cycleSort, detailOpen, totalCount]);
 
   usePaneViewNavigation({
-    value: filter, options: FILTER_OPTIONS, onChange: (value) => selectFilter(value as AuctionFilter), label: "Maturity",
+    value: filter, options: filterOptions, onChange: (value) => selectFilter(value as AuctionFilter), label: fixedIncomeText("Maturity"),
   }, "tabs", { focused: focused && !detailOpen && !searchFocused, picker: true });
   const queryBar = (
     <QueryBar
@@ -144,7 +146,7 @@ export function useAuctionMarketShell<TRow>({
         ...searchProps,
       }}
       filters={[
-        { id: "type", label: "Type", value: filter, defaultValue: "all", options: FILTER_OPTIONS, inline: true,
+        { id: "type", label: "Type", value: filter, defaultValue: "all", options: filterOptions, inline: true,
           onChange: (value) => selectFilter(value as AuctionFilter) },
         marketFilter,
       ]}
@@ -266,8 +268,11 @@ export function AuctionMarketView<TRow, TCol extends DataTableColumn>({
         getItemKey={getId}
         renderCell={renderCell}
         emptyStateTitle={searchQuery.trim() ? `No matching ${itemPlural}.` : `No recent ${itemPlural}.`}
-        emptyStateHint={`${searchQuery.trim() ? "Searched" : "Showing"} ${auctionHistoryPhrase(historyDays)}`
-          + `${nextAuctionHistoryWindow(historyDays) ? `; older ${itemPlural} are in the History window setting` : ""}. Search by ${searchFields}.`}
+        emptyStateHint={fixedIncomeTemplate(
+          `${searchQuery.trim() ? "Searched" : "Showing"} {window}`
+            + `${nextAuctionHistoryWindow(historyDays) ? "; older {items} are in the History window setting" : ""}. Search by {fields}.`,
+          { window: fixedIncomeText(auctionHistoryPhrase(historyDays)), items: itemPlural, fields: fixedIncomeText(searchFields) },
+        )}
       />
     </Box>
   );

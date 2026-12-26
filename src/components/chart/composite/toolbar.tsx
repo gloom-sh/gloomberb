@@ -7,6 +7,7 @@ import { ChartColorSwatch } from "./color-choice";
 import { CHART_PALETTE, chartPaletteColorName } from "../../../theme/chart-palette";
 import { CHART_TOOLS } from "./tool-catalog";
 import { clipToDisplayWidth } from "../../../utils/format";
+import { chartTemplate, chartText } from "../chart-text";
 
 /** The bar's tools, a gap, and the handle that opens it. */
 export const CHART_TOOLBAR_WIDTH = CHART_TOOLS.length * 3 + (CHART_TOOLS.length - 1) + 4;
@@ -137,7 +138,7 @@ type ChartToolEntry = { label: string; glyph: string; icon: string; shortcut?: s
 /** A tool's name with its key: "Trend line (T)". */
 function useToolName(): (tool: ChartToolEntry) => string {
   const keyLabel = useShortcutLabel();
-  return (tool) => tool.shortcut ? `${tool.label} (${keyLabel(tool.shortcut)})` : tool.label;
+  return (tool) => tool.shortcut ? `${chartText(tool.label)} (${keyLabel(tool.shortcut)})` : chartText(tool.label);
 }
 
 function ChartToolButton({
@@ -154,7 +155,7 @@ function ChartToolButton({
   onHover?: () => void;
 }) {
   const named = useToolName()(tool);
-  const label = tool.hint ? `${named}. ${tool.hint}` : named;
+  const label = tool.hint ? `${named}. ${chartText(tool.hint)}` : named;
   const color = active ? themeColors.text : themeColors.textDim;
   return (
     <ChartIconButton label={label} active={active} pressed={active} isDesktopWeb={isDesktopWeb} onPress={onPress} onHover={onHover}>
@@ -188,8 +189,8 @@ function ChartToolbarHandle({
   const keyLabel = useShortcutLabel();
   const keys = keyLabel(SHORTCUT);
   const label = expanded
-    ? pinned ? `Hide drawing tools (${keys})` : `Keep drawing tools open (${keys})`
-    : `${tool.label}. Show drawing tools (${keys})`;
+    ? chartTemplate(pinned ? "Hide drawing tools ({keys})" : "Keep drawing tools open ({keys})", { keys })
+    : chartTemplate("{tool}. Show drawing tools ({keys})", { tool: chartText(tool.label), keys });
   const color = armed ? themeColors.text : themeColors.textDim;
   const chevron = pinned ? FOLD_CHEVRON : OPEN_CHEVRON;
   return (
@@ -336,7 +337,7 @@ export function ChartToolbar({
           color={color}
           active={color === drawColor}
           isDesktopWeb={isDesktopWeb}
-          label={`Drawing colour: ${chartPaletteColorName(color)}`}
+          label={chartTemplate("Drawing colour: {color}", { color: chartText(chartPaletteColorName(color)) })}
           onPress={() => onPickColor(color)}
         />
       )) : null}

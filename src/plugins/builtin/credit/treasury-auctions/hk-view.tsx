@@ -2,23 +2,23 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo } from "react";
 import type { HkTender } from "../../../../api-client/hk-tenders";
 import {
-  KeyValueRow,
   useExternalLinkFooter,
   type DataTableCell,
   type QueryBarSelectFilter,
 } from "../../../../components";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
-import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { getLanguage } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { hkTendersReport } from "./hk-headless";
 import { colors } from "../../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes } from "../../../../ui";
-import { formatShortDate } from "../../../../utils/datetime-format";
+import { formatMonthYear, formatShortDate } from "../../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
 import type { AuctionHistoryWindow } from "./client";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
@@ -54,6 +54,10 @@ import {
 } from "./model";
 import { TREASURY_AUCTIONS_PANE_ID } from "./types";
 import { auctionViewHints } from "./keys";
+import {
+  fixedIncomeCell, fixedIncomeDayWidth, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns,
+} from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 
 const NO_TENDERS: HkTender[] = [];
 
@@ -75,8 +79,10 @@ function typeColor(tender: HkTender, selected: boolean): string {
 function renderTenderCell(tender: HkTender, column: HkColumn, rowState: { selected: boolean }, showYear: boolean): DataTableCell {
   const selected = rowState.selected ? colors.selectedText : undefined;
   switch (column.id) {
-    case "date":
-      return { text: hkTableDate(tender.date, showYear), color: selected ?? colors.textDim };
+    case "date": {
+      const date = hkTableDate(tender.date, showYear);
+      return { ...fixedIncomeCell(date, hkMonth(tender.date, date)), color: selected ?? colors.textDim };
+    }
     case "type":
       return { text: hkTenderType(tender), color: typeColor(tender, rowState.selected), attributes: TextAttributes.BOLD };
     case "term":
@@ -99,6 +105,13 @@ function hkTableDate(date: string, showYear: boolean): string {
   return formatShortDate(date, { year: false, utc: true, fallback: MISSING_VALUE });
 }
 
+/** A bond's issue month in Chinese ("2026年5月", "5月"); a whole day comes from the date helpers in Chinese already. */
+function hkMonth(date: string, english: string): string {
+  if (date.length !== 7 || getLanguage() !== "zh-CN") return english;
+  const month = formatMonthYear(date);
+  return /\d{4}$/.test(english) ? month : month.slice("2026年".length);
+}
+
 const percent = (value: number | null) => value == null ? MISSING_VALUE : `${value.toFixed(3)}%`;
 const times = (value: number | null) => value == null ? MISSING_VALUE : value.toFixed(2);
 
@@ -110,9 +123,9 @@ function HkTenderDetail({ tender, width }: { tender: HkTender; width: number }) 
     <ScrollBox flexGrow={1} scrollY>
       <Box flexDirection="column" paddingX={1} width={width}>
         <Box flexDirection="row" height={1} gap={2}>
-          <Text fg={colors.textDim}>{`issued ${hkDateText(tender.date)}`}</Text>
+          <Text fg={colors.textDim}>{fixedIncomeTemplate("issued {date}", { date: hkMonth(tender.date, hkDateText(tender.date)) })}</Text>
           {tender.issue && <Text fg={colors.textDim}>{tender.issue}</Text>}
-          {tender.reopening && <Text fg={colors.textDim}>{`re-opening of a ${tender.term} issue`}</Text>}
+          {tender.reopening && <Text fg={colors.textDim}>{fixedIncomeTemplate("re-opening of a {term} issue", { term: tender.term })}</Text>}
         </Box>
         <Box height={1} />
         {isSpread(tender)
@@ -129,7 +142,7 @@ function HkTenderDetail({ tender, width }: { tender: HkTender; width: number }) 
         {tender.coupon != null && row("Coupon", percent(tender.coupon))}
         {tender.maturity && row("Maturity", hkDateText(tender.maturity))}
         <Box height={1} />
-        <Text fg={colors.textDim}>Source: HKMA</Text>
+        <Text fg={colors.textDim}>{fixedIncomeText("Source: HKMA")}</Text>
       </Box>
     </ScrollBox>
   );
@@ -193,7 +206,7 @@ export function HkTendersView({
     setFilter,
     searchQuery,
     setSearchQuery,
-    searchPlaceholder: ["paper, 10Y, issue, or date", "search"],
+    searchPlaceholder: [fixedIncomeText("paper, 10Y, issue, or date"), fixedIncomeText("search")],
     marketFilter,
     reload: () => resource.reload(),
     autoLoad: resource.load,
@@ -201,13 +214,13 @@ export function HkTendersView({
   });
 
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((tender) => tender.date)), [rows]);
-  const columns = useMemo(() => buildHkColumns({ showYear, rows, width: width - 1 }), [rows, showYear, width]);
+  const language = useAppLanguage();
+  const columns = useMemo(() => localizeFixedIncomeColumns(buildHkColumns({ showYear, rows, width: width - 1, dayWidth: fixedIncomeDayWidth(language) }), language), [language, rows, showYear, width]);
   const renderRow = useCallback((tender: HkTender, column: HkColumn, _index: number, rowState: { selected: boolean }) => (
     renderTenderCell(tender, column, rowState, showYear)
-  ), [showYear]);
+  ), [language, showYear]);
 
   const utcDay = useUtcDay();
-  const language = useAppLanguage();
   const board = resource.data;
   const info = useMemo(() => {
     const segments = loadingErrorFooterInfo(loading, error);
@@ -218,15 +231,15 @@ export function HkTendersView({
         hkTendersReport(board, { search: searchQuery, filter, window: historyDays, view: "results", sort: null })));
     }
     if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt]));
-    else if (stale) segments.push(STALE_SEGMENT);
+    else if (stale) segments.push(staleFooterSegment());
     return segments;
   }, [board, error, fetchedAt, filter, historyDays, language, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
   const toggleMarket = useCallback(() => marketFilter.onChange("us"), [marketFilter]);
   const hints = useMemo(() => shell.detailOpen || tenders.length === 0 ? [] : [
-    { id: "search", key: "/", label: "search", onPress: shell.focusSearch },
-    { id: "filter", key: "f", label: "ilter", onPress: shell.cycleFilter },
+    { id: "search", key: "/", label: fixedIncomeHint("Search", "search"), onPress: shell.focusSearch },
+    { id: "filter", key: "f", label: fixedIncomeHint("Filter", "ilter"), onPress: shell.cycleFilter },
     ...auctionViewHints({ market: "hk", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
-  ], [shell.cycleFilter, cycleSort, shell.detailOpen, shell.focusSearch, shell.nextSortKey, tenders.length, toggleMarket]);
+  ], [language, shell.cycleFilter, cycleSort, shell.detailOpen, shell.focusSearch, shell.nextSortKey, tenders.length, toggleMarket]);
   // `o` opens HKMA's page for the dataset the selected tender came from.
   useExternalLinkFooter({
     registrationId: TREASURY_AUCTIONS_PANE_ID, focused: focused && !shell.searchFocused, url: shell.selected ? hkDatasetPage(shell.selected) : undefined, info, hints,

@@ -15,6 +15,7 @@ import { DesktopDialogSurface, desktopText } from "./desktop";
 import { TuiDialogList, useTuiDialogListRows } from "./tui";
 import { coerceSelectedPaneSettingValues, isSpaceKey } from "./value";
 import { logFailure } from "../../utils/log-failure";
+import { localizedUiError } from "../../utils/ui-error-text";
 
 type SelectPaneSettingField = Extract<PaneSettingField, { type: "select" }>;
 type MultiSelectPaneSettingField = Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>;
@@ -112,7 +113,7 @@ function useTextFieldDialogController({
       await onApply(value);
       dismiss();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not save this value."));
+      setError(err instanceof Error ? localizedUiError(err.message) : t("Could not save this value."));
     }
   };
 

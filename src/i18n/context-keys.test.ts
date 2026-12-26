@@ -40,6 +40,7 @@ import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
+import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
@@ -63,6 +64,10 @@ import {
 } from "../plugins/builtin/credit/cds/display";
 import { cdsModule } from "../plugins/builtin/credit/cds";
 import { SINGLE_NAME_CDS_SERIES } from "../plugins/builtin/credit/cds/series";
+import { chartText } from "../components/chart/chart-text";
+import { catalogRowsFromEntries, filterCatalogRows } from "../plugins/builtin/equities/chart-composer/catalog-inventory";
+import { buildSeriesCatalogSuggestions } from "../plugins/builtin/equities/chart-composer/series-catalog";
+import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../plugins/builtin/credit/fixed-income/display";
 import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/model";
 import {
   localizeOptionColumns,
@@ -88,7 +93,11 @@ import { STRIKE_WINDOW_PRESETS, strikeWindowShortLabel } from "../plugins/builti
 import { optionsModule } from "../plugins/builtin/derivatives/options";
 import { optionContractFields } from "../plugins/builtin/equities/ticker-detail/overview/option-contract";
 import { buildOverviewCds } from "../plugins/builtin/equities/ticker-detail/overview/model";
-import { seriesDisplayName, seriesNameCell } from "../plugins/builtin/equities/chart-composer/series-display";
+import { chartLabel, chartMessage, seriesDisplayName, seriesNameCell } from "../plugins/builtin/equities/chart-composer/series-display";
+import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-composer/chart-spec";
+import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
+import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
+import type { ChartSpec } from "../time-series/types";
 import { signalText } from "../plugins/builtin/shared/signals/signal-display";
 import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
 import { signalGraphic } from "../plugins/builtin/shared/signals/signal-graphic";
@@ -520,11 +529,11 @@ test("table cells drawn in Chinese keep the English in the CSV and the pane's re
 
   const catalog = {
     columns: [{ id: "series", label: "SERIES", width: 18, align: "left" as const }],
-    items: ["5Y CDS spread", "Volume"],
+    items: ["5Y CDS spread", "Turnover days"],
     renderCell: (name: string) => seriesNameCell(name),
   };
-  expect(catalog.items.map((name) => catalog.renderCell(name).text)).toEqual(["5年期 CDS 利差", "Volume"]);
-  expect(createDataTableCsv(catalog).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["SERIES", "5Y CDS spread", "Volume"]);
+  expect(catalog.items.map((name) => catalog.renderCell(name).text)).toEqual(["5年期 CDS 利差", "Turnover days"]);
+  expect(createDataTableCsv(catalog).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["SERIES", "5Y CDS spread", "Turnover days"]);
   expect(reported(catalog)[0]!.text).toBe("5Y CDS spread");
 
   // A last trade outside today's quotes, and counts that Chinese groups by ten thousand.
@@ -850,7 +859,7 @@ test("options templates, settings, series and contract fields preserve machine v
   expect(seriesDisplayName("AAPL · 5Y CDS spread", "zh-CN")).toBe("AAPL · 5年期 CDS 利差");
   expect(seriesDisplayName("AAPL 5Y CDS spread", "zh-CN")).toBe("AAPL 5年期 CDS 利差");
   // Only a series the dictionary names: no other word of a chart's label is touched.
-  expect(seriesDisplayName("AAPL Volume", "zh-CN")).toBe("AAPL Volume");
+  expect(seriesDisplayName("AAPL Turnover days", "zh-CN")).toBe("AAPL Turnover days");
   expect(seriesDisplayName("AAPL · 5Y CDS spread", "zh-TW")).toBe("AAPL · 5Y CDS spread");
   expect(SINGLE_NAME_CDS_SERIES[0]!).toMatchObject({ id: "cds:single-name-5y", name: "5Y CDS spread", unit: "bp", frequency: "daily", group: "Credit" });
 
@@ -861,6 +870,97 @@ test("options templates, settings, series and contract fields preserve machine v
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("C买价");
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
+});
+
+test("Fixed Income and chart text is drawn from the English it was written in, and only in Simplified Chinese", async () => {
+  const header = [{ id: "outstanding", label: "Outstanding USD", width: 18, align: "right" as const }];
+  const window = { start: "2026-09-17T13:30:00Z", end: "2026-09-24T00:30:00Z" };
+  const read = () => [
+    fixedIncomeSentence("2Y unavailable: feed said {x}"),
+    fixedIncomeSentence("A sentence the dictionary does not have."),
+    localizeFixedIncomeColumns(header)[0]!.displayLabel,
+    chartMessage("AAPL Volume: Volume unit unknown: AAPL Volume."),
+    chartMessage("AAPL Volume: the source's own words."),
+    chartMessage(dateOptionError("1/11/2026", "", { subject: "a date" })),
+    chartLabel("Bollinger Bands (20)"),
+    // The window's days are the exchange's, not the reader's or UTC's.
+    formatChartDateWindow(window, "America/New_York", new Date("2026-12-26T00:00:00Z")),
+    describeChartResolution("4h"),
+    describeChartResolution("3mo"),
+  ];
+  const english = read();
+  expect(english).toEqual([
+    "2Y unavailable: feed said {x}",
+    "A sentence the dictionary does not have.",
+    undefined,
+    "AAPL Volume: Volume unit unknown: AAPL Volume.",
+    "AAPL Volume: the source's own words.",
+    "Use a date as YYYY-MM-DD, DD.MM.YYYY, Oct 14 2026 or 14 October 2026: 1/11/2026 is 1 Nov or 11 Jan; type 2026-11-01 for 1 Nov or 2026-01-11 for 11 Jan.",
+    "Bollinger Bands (20)",
+    "Sep 17 to Sep 23",
+    "Use 4-hour observations.",
+    "Use 3-month observations.",
+  ]);
+  setLanguage("zh-TW");
+  expect(read()).toEqual(english);
+  setLanguage("zh-CN");
+  expect(read()).toEqual([
+    "2Y不可用：feed said {x}",
+    "A sentence the dictionary does not have.",
+    "未偿金额 USD",
+    "AAPL 成交量：成交量单位未知：AAPL 成交量。",
+    "AAPL Volume: the source's own words.",
+    "请按 YYYY-MM-DD 格式输入日期：“1/11/2026”可能是 2026-11-01 或 2026-01-11，请输入其中一个。",
+    "布林带（20）",
+    "9月17日 至 9月23日",
+    "使用 4 小时数据。",
+    "使用 3 个月数据。",
+  ]);
+  expect(localizeFixedIncomeColumns(header)[0]!.label).toBe("Outstanding USD");
+
+  // The settings row accepts the window as the Chinese header writes it.
+  const settings = buildChartComposerPaneSettingsDef({}, "AAPL");
+  const row = settings.fields.find((field) => field.label === "Date Window")!;
+  const dates = async (value: string) => {
+    const saved = await settings.applyValue!({}, row, value, { activeTicker: "AAPL" } as never);
+    return (saved[CHART_SPEC_SETTING_KEY] as ChartSpec).viewport.dateWindow;
+  };
+  for (const typed of ["2026-09-17 to 2026-09-23", "2026-09-17 至 2026-09-23", "2026年9月17日至2026年9月23日"]) {
+    expect(await dates(typed)).toEqual({ start: "2026-09-17", end: "2026-09-23" });
+  }
+});
+
+test("bond and chart meanings stay out of the other panes in Simplified Chinese", () => {
+  setLanguage("zh-CN");
+  // The kit looks a label up without a scope: money markets says how often a rate is published, index members when a change takes effect.
+  const bond = { Frequency: "付息频率", Effective: "生效日", Modified: "修正久期", Confidence: "置信度", Valuation: "估值" };
+  const chart = { Series: "序列", Resolution: "周期", Roll: "展期", POINTS: "散点" };
+  for (const [word, meaning] of Object.entries(bond)) expect([t(word), fixedIncomeText(word)]).toEqual([word, meaning]);
+  for (const [word, meaning] of Object.entries(chart)) expect([t(word), chartText(word)]).toEqual([word, meaning]);
+});
+
+test("series searches match the Chinese names beside the English ones, in Simplified Chinese only", () => {
+  const entries = [
+    { id: "field:valuation.trailingPE", pluginId: "charts", name: "Trailing P/E", group: "Valuation", unit: "x", frequency: "daily" as const, expression: "{ticker}:valuation.trailingPE", input: "ticker" as const },
+    { ...SINGLE_NAME_CDS_SERIES[0]!, pluginId: "cds", expression: "CAP:cds:5y~{ticker}" },
+  ];
+  const catalog = (query: string) => filterCatalogRows(catalogRowsFromEntries(entries), "all", query).map((row) => row.label);
+  const added = (query: string) => buildSeriesCatalogSuggestions(query, { symbol: "AAPL" }, [], 8, entries).map((row) => row.label);
+  const english = () => [catalog("trailing p/e"), catalog("credit"), added("trailing p/e"), added("MSFT gross margin"), added("cds spread")];
+  const found = english();
+  expect(found).toEqual([["Trailing P/E"], ["5Y CDS spread"], ["AAPL · Trailing P/E"], ["MSFT · Gross Margin"], ["AAPL · 5Y CDS spread"]]);
+  const unread = added("市盈率");
+  expect([catalog("市盈率"), unread[0]]).toEqual([[], "AAPL · Price (OHLCV)"]);
+
+  setLanguage("ja");
+  expect([english(), catalog("市盈率"), added("市盈率")]).toEqual([found, [], unread]);
+
+  setLanguage("zh-CN");
+  expect(english()).toEqual(found);
+  expect([catalog("市盈率"), catalog("信用")]).toEqual([["Trailing P/E"], ["5Y CDS spread"]]);
+  // A whole name finds its metric, a part of one every metric that has it, and either takes a ticker beside it.
+  expect([added("滚动市盈率"), added("MSFT 毛利率"), added("利差")]).toEqual([["AAPL · Trailing P/E"], ["MSFT · Gross Margin"], ["AAPL · 5Y CDS spread"]]);
+  expect(added("MSFT 市盈率")).toEqual(["MSFT · Forward P/E", "MSFT · Realized NTM P/E", "MSFT · Trailing P/E"]);
 });
 
 test("the full browser storage notice is translated in every language", async () => {
