@@ -23,6 +23,8 @@ export function onboardingPluginCount(names: readonly string[], language: AppLan
 
 /** What went wrong in setup. A broker's or the network's own words stay as they are. */
 export function onboardingErrorText(error: string, language: AppLanguage = getLanguage()): string {
-  const known = onboardingText(error, language);
-  return known === error ? localizedUiErrorInLanguage(error, language) : known;
+  if (error === "Unable to connect the broker." || error === "Broker setup is incomplete.") {
+    return onboardingText(error, language);
+  }
+  return localizedUiErrorInLanguage(error, language);
 }

@@ -17,6 +17,59 @@ const KNOWN_ERROR_SENTENCES = [
   "Gloom Cloud is off. Turn it on in Plugins to load this.",
 ] as const;
 
+// An untrusted failure may also be a perfectly good dictionary key. Only
+// recognize standalone errors emitted here, never ordinary labels or names.
+const CLIENT_FAILURES = new Set([
+  "Use SYMBOL, SYMBOL:field, FRED:series, or CAP:capability-id:series-id.",
+  "Use SYMBOL, SYMBOL:field, FUT:code, UST:maturity, FRED:series, GEO:series, CAP:capability-id:series-id, a catalog series' id or name (gloom catalog lists them), or a formula of series such as \"42*HO=F - CL=F\".",
+  "News feed settings could not be read. Saved settings were kept.",
+  "News feed was not found.",
+  "Feed URL must be an http(s) URL.",
+  "Feed name is required.",
+  "News feed settings are not available right now.",
+  "Focus a pane to share it.",
+  "Show the pane on screen to share it.",
+  "Image clipboard is unavailable.",
+  "A public link is unavailable for this pane.",
+  "Couldn't send the email. Try again.",
+  "Could not share this pane.",
+  "Could not report this bug.",
+  "Could not copy pane screenshot.",
+  "Enter at least one ticker.",
+  "Watchlist name is required.",
+  "Portfolio not found.",
+  "Choose a manual portfolio.",
+  "Layout name is required.",
+  "No clean option quotes near 30 days",
+  "The start date must be before the end date.",
+  "Use two dates as YYYY-MM-DD to YYYY-MM-DD, or leave blank for the preset range.",
+  "Choose a whole volatility window of at least two sessions.",
+  "Choose either a log transform or a logarithmic panel scale, not both.",
+  "A multiplier of 0 removes its series; leave the term out instead.",
+  "A multiplier of 0 removes the formula; leave it out instead.",
+  "A formula cannot be divided by 0.",
+  "Quarter-over-quarter change requires quarterly or finer data.",
+  "no observations in the selected date range.",
+  "no quarterly figures are reported; annual figures are available.",
+  "realized volatility requires daily prices. Choose Auto or 1D resolution and a daily price source.",
+  "Comparison unavailable: need two shared dates and a nonzero baseline.",
+  "No 25-delta quotes near 30 days",
+  "No ATM quotes near 30 days",
+  "Trailing P/E is unavailable or not meaningful.",
+  "Trailing P/S is unavailable on a matching currency basis.",
+  "Daily technical alerts need a published US listing calendar; delivery is unavailable for this listing.",
+  "Completed daily history is unavailable from this connection.",
+  "Daily history contains an invalid or duplicate bar.",
+  "Daily close calendar unavailable for this listing or date.",
+  "Daily close calendar unavailable for part of the history.",
+  "No completed daily close available.",
+  "Invalid alert history.",
+  "Saved event alerts could not be read.",
+  "Saved alerts contain a rule in the wrong list. Original data has been kept.",
+  "FXY options are listed ETF options, not spot FX. Thin quotes may leave no usable 30-day IV reading.",
+  "IV level rules use supported listed options, not futures options.",
+]);
+
 /** What a chart's series field and its settings answer, with what was typed in place; `rest` is a sentence of its own. */
 const readChartError = sentenceReader([
   'Invalid chart series "{text}": no series between its separators. {rest}',
@@ -59,6 +112,8 @@ const readChartError = sentenceReader([
  */
 const readFormError = sentenceReader([
   'A move is a percent from the previous close, above 0 and up to 100, not "{text}": {example}.',
+  'A move is a percent from the previous close, above 0 and up to 100, not "{text}".',
+  "Days before must be a whole number from 1 to {max}.",
   'An ATM IV level is in %, not vol points ("{text}").',
   'A risk reversal is in vol points, not % ("{text}").',
   "Name the benchmark of an RRG alert after it: {example}.",
@@ -178,7 +233,7 @@ export function localizedUiErrorInLanguage(text: string, language: AppLanguage):
     .replace(PANE_TICKERS, (_match, maximum: string) =>
       fill("This pane accepts up to {maximum} tickers.", { maximum: Number(maximum) }));
   for (const sentence of KNOWN_ERROR_SENTENCES) next = next.split(sentence).join(lookup(sentence));
-  return lookup(next);
+  return CLIENT_FAILURES.has(next) ? lookup(next) : next;
 }
 
 /**
@@ -186,5 +241,7 @@ export function localizedUiErrorInLanguage(text: string, language: AppLanguage):
  * language. Keep that behavior outside zh-CN and add the dynamic zh-CN forms.
  */
 export function translatedUiError(text: string): string {
-  return getLanguage() === "zh-CN" ? localizedUiError(text) : t(text);
+  if (getLanguage() !== "zh-CN") return t(text);
+  const shown = localizedUiError(text);
+  return shown === text ? t(text) : shown;
 }

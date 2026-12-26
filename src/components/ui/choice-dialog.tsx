@@ -11,6 +11,7 @@ import { displayWidth } from "../../utils/format";
 import { DialogFrame, fitDialogWidth } from "./frame";
 import { ListView, listCursorMove, type ListViewItem } from "./list-view";
 import { clampIndex } from "../../utils/math";
+import { displayOption } from "./option-display";
 import { withChoiceGroupHeadings } from "./choice-groups";
 import { TextField } from "./fields";
 import { isTextKey } from "../../utils/keyboard";
@@ -20,6 +21,8 @@ export interface ChoiceDialogChoice {
   translate?: boolean;
   id: string;
   label: string;
+  displayLabel?: string;
+  displayDescription?: string;
   /** Heading for consecutive choices in the same group. */
   group?: string;
   description?: string;
@@ -57,24 +60,23 @@ export function choiceMatches(
   language: AppLanguage = getLanguage(),
 ): boolean {
   // The list draws its words in Chinese, so a Chinese reader finds a choice by those too.
-  const drawn = [choice.label, choice.group ?? "", choice.description ?? ""].map((text) => shownText(choice, text, language));
-  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? []), ...drawn]
+  const drawn = [choice.label, choice.group ?? "", choice.description ?? "", choice.detail ?? ""].map((text) => shownText(choice, text, language));
+  return [choice.label, choice.group, choice.description, choice.detail, choice.displayLabel, choice.displayDescription, ...(choice.keywords ?? []), ...drawn]
     .some((text) => text?.toLowerCase().includes(needle));
 }
 
 /** The rows a list shows for what is typed in its filter box (all of them for nothing). */
 function choiceItems(choices: ChoiceDialogChoice[], needle: string, language: AppLanguage): ListViewItem[] {
   const shown = needle ? choices.filter((choice) => choiceMatches(choice, needle, language)) : choices;
-  return withChoiceGroupHeadings(shown.map((choice) => ({
-    id: choice.id,
-    label: choice.label,
-    translate: choice.translate,
-    group: choice.group,
-    description: getChoiceDescription(choice),
-    detail: choice.detail,
-    disabled: choice.disabled,
-    color: choice.color,
-  })));
+  // Group by the original name before translating the heading or its rows.
+  return withChoiceGroupHeadings(shown).map((choice) => {
+    if ("kind" in choice) return choice.translate ? displayOption(choice, language) : choice;
+    if (choice.translate === undefined && choice.displayLabel === undefined && choice.displayDescription === undefined) return choice;
+    return {
+      ...displayOption(choice, language),
+      detail: choice.detail && shownText(choice, choice.detail, language),
+    };
+  });
 }
 
 const filterNeedle = (filter: string) => filter.trim().toLowerCase();
@@ -95,8 +97,11 @@ function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[], languag
   const cells = (text = "") => language === "zh-CN" ? displayWidth(text) : text.length;
   const contentWidth = Math.max(
     cells(title),
-    ...choices.map((choice) => cells(shownText(choice, choice.label, language)) + (choice.detail ? cells(choice.detail) + 4 : 0)),
-    ...choices.map((choice) => cells(shownText(choice, getChoiceDescription(choice), language))),
+    ...choices.map((choice) => {
+      const label = choice.displayLabel ?? shownText(choice, choice.label, language);
+      return cells(label) + (choice.detail ? cells(shownText(choice, choice.detail, language)) + 4 : 0);
+    }),
+    ...choices.map((choice) => cells(choice.displayDescription ?? shownText(choice, getChoiceDescription(choice), language))),
     ...choices.map((choice) => cells(shownText(choice, choice.group ?? "", language))),
   );
   return Math.max(34, Math.min(76, contentWidth + 4));
@@ -135,7 +140,7 @@ export function ChoiceDialog({
   const width = useMemo(() => choiceDialogWidth(title, choices, language), [choices, language, title]);
   // The line under the list is kept only by a dialog whose choices say something there, so it is never a blank
   // row; read off every choice, so the dialog keeps its height when a filter matches none.
-  const described = useMemo(() => choices.some((choice) => !!getChoiceDescription(choice)), [choices]);
+  const described = useMemo(() => choices.some((choice) => !!(choice.displayDescription ?? choice.description)), [choices]);
 
   useEffect(() => {
     selectIndex(clampIndex(cursor.current, items.length, -1));

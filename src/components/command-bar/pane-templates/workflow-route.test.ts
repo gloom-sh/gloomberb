@@ -1,0 +1,83 @@
+import { expect, test } from "bun:test";
+import { getLanguage, setLanguage, t } from "../../../i18n";
+import { removeExternalPlugin, upsertExternalPlugin } from "../../../plugins/external-runtime";
+import type { PluginRegistry } from "../../../plugins/registry";
+import type { AppState } from "../../../state/app/context";
+import type { PaneTemplateDef } from "../../../types/plugin";
+import { applyFormValue, displayFormRoute } from "../../form-modal/model";
+import { buildPaneTemplateFormRoute } from "../../form-modal/routes";
+import { parseRootShortcutIntent, shortcutActionLabel } from "../routes/root/shortcuts";
+import { getRowPresentation } from "../view-model";
+import { summarizeWorkflowFieldValue } from "../workflow/fields";
+import { buildPaneTemplateItem } from "./items";
+
+test("template display follows its registered owner across language changes and keeps submitted values", () => {
+  const previous = getLanguage();
+  const plugin = { id: "test-template-owner", name: "Fixture Settings", version: "1" };
+  const template: PaneTemplateDef = {
+    id: "fixture",
+    paneId: "sample-pane",
+    label: "New Settings",
+    description: "Settings",
+    shortcut: { prefix: "PFT", argPlaceholder: "ticker", argOptional: true },
+    wizard: [
+      { key: "intro", type: "info", label: "Intro", body: ["Menu", "Settings"] },
+      { key: "name", label: "Settings", type: "textarea", placeholder: "Settings", body: ["Open"] },
+      { key: "mode", label: "Menu", type: "select", options: [{ label: "Settings", value: "Open" }] },
+    ],
+  };
+  let owner = plugin.id;
+  const pluginRegistry = {
+    paneTemplates: new Map([[template.id, template]]),
+    allPlugins: new Map([[plugin.id, plugin]]),
+    getPaneTemplatePluginId: () => owner,
+  } as unknown as PluginRegistry;
+  const item = () => buildPaneTemplateItem({
+    template, pluginRegistry, runPaneTemplateShortcut() {}, shouldOpenTemplateConfig: () => true,
+    openPaneTemplateWorkflow() {}, openPaneTemplateDirect() {},
+  });
+  const open = () => {
+    const result = buildPaneTemplateFormRoute(pluginRegistry, template.id, "Settings", {} as AppState);
+    if (result.kind !== "route") throw new Error("Expected template form");
+    return applyFormValue(applyFormValue(result.route, "name", "Settings"), "mode", "Open");
+  };
+  upsertExternalPlugin({ plugin, path: "/test-template-owner" });
+  try {
+    setLanguage("en");
+    const route = open();
+    const intent = parseRootShortcutIntent({
+      query: "PFT", commands: [], activeTicker: null, paneTemplates: [template],
+      templateOwner: () => owner,
+    });
+    if (intent.kind === "none") throw new Error("Expected template shortcut");
+    for (const language of ["zh-CN", "es", "ja", "en", "zh-CN"] as const) {
+      setLanguage(language);
+      const title = language === "zh-CN" ? "Settings" : t("Settings");
+      expect(shortcutActionLabel(intent)).toBe(title);
+      const row = item();
+      expect(getRowPresentation(row, true, true).label).toBe(title);
+      expect(row.detail).toStartWith(title);
+      const shown = displayFormRoute(route);
+      expect(shown.title).toBe(title);
+      expect(shown.subtitle).toBe(title);
+      expect(shown.values).toEqual({ name: "Settings", mode: "Open", ticker: "Settings" });
+      if (language !== "zh-CN") continue;
+      expect(shown.pendingLabel).toContain("Settings");
+      expect(shown.description).toEqual(["Menu", "Settings"]);
+      expect(shown.fields[0]).toMatchObject({ label: "Settings", placeholder: "Settings", description: "Open" });
+      expect(shown.fields[1]).toMatchObject({ label: "Menu", options: [{ label: "Settings", value: "Open" }] });
+      expect(summarizeWorkflowFieldValue(shown.fields[1]!, shown.values.mode)).toBe("Settings");
+      expect(shown.fields[2]?.label).toBe(t("Ticker"));
+    }
+    owner = "application";
+    expect(getRowPresentation(item(), false, false).label).toBe("设置");
+    const builtin = displayFormRoute(open());
+    expect(builtin.title).toBe("设置");
+    expect(builtin.fields[0]).toMatchObject({ label: "设置", placeholder: "设置" });
+    expect(summarizeWorkflowFieldValue(builtin.fields[1]!, "Open")).toBe("设置");
+    expect(summarizeWorkflowFieldValue(builtin.fields[1]!, "Settings", t)).toBe("Settings");
+  } finally {
+    removeExternalPlugin(plugin.id);
+    setLanguage(previous);
+  }
+});

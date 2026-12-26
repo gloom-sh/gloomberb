@@ -114,7 +114,8 @@ export function displayPluginFailure(
       text: pluginsTemplate("{name} needs Gloom {version}. Update Gloom first.", params, language),
     };
   }
-  const reason = pluginsText(failure.reason, language);
+  const removalNotice = message.code === "remove-failed-after-removal" || message.code === "remove-failed-after-stop";
+  const reason = removalNotice ? pluginsText(failure.reason, language) : failure.reason;
   return { reason, text: pluginsTemplate(FAILURE_TEMPLATES[message.code], { name: message.name, error: reason }, language) };
 }
 

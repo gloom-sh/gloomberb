@@ -1,8 +1,9 @@
-import { tf } from "../../../i18n";
+import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../i18n";
+import { displayOption, type OptionText } from "../option-display";
 
-export interface MultiSelectOption {
+export interface MultiSelectOption extends OptionText {
   value: string;
-  label: string;
+  displayDescription?: string;
   group?: string;
   description?: string;
   disabled?: boolean;
@@ -177,16 +178,21 @@ export function summarizeMultiSelectValues({
   selectedValues,
   emptyLabel = "None",
   maxLabels = 2,
+  language = getLanguage(),
 }: {
   options: readonly MultiSelectOption[];
   selectedValues: readonly string[];
   emptyLabel?: string;
   maxLabels?: number;
+  language?: AppLanguage;
 }): string {
   const selectedLabels = selectedValues
-    .map((selectedValue) => options.find((option) => option.value === selectedValue)?.label ?? selectedValue);
+    .map((selectedValue) => {
+      const option = options.find((entry) => entry.value === selectedValue);
+      return option ? displayOption(option, language).label : selectedValue;
+    });
 
   if (selectedLabels.length === 0) return emptyLabel;
   if (selectedLabels.length <= maxLabels) return selectedLabels.join(", ");
-  return tf("{count} selected", { count: selectedLabels.length });
+  return formatTemplate(tcInLanguage(language, "", "{count} selected"), { count: selectedLabels.length });
 }

@@ -1,6 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { matchesKeybindingAction, useKeybindings, type KeyChordEventLike } from "../../app/keybindings";
-import { translatedUiError } from "../../utils/ui-error-text";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";
@@ -14,7 +13,6 @@ import {
 import {
   coerceFieldBoolean,
   coerceFieldString,
-  getWorkflowFieldDescription,
   summarizeWorkflowFieldValue,
 } from "../command-bar/workflow/fields";
 import type { CommandBarFieldValue, CommandBarWorkflowField } from "../command-bar/workflow/types";
@@ -122,7 +120,7 @@ function FormTextarea({
         ref={textareaRef}
         data-gloom-remote-hidden
         initialValue={value}
-        placeholder={field.placeholder ? fieldText(field.placeholder) : ""}
+        placeholder={field.placeholder ?? ""}
         focused={focused}
         textColor={colors.text}
         placeholderColor={placeholderText(colors)}
@@ -159,9 +157,7 @@ export function FormFieldRow({
   remote,
 }: FormFieldRowProps) {
   const colors = useThemeColors();
-  const label = fieldText(field.label);
-  const description = getWorkflowFieldDescription(field);
-  const placeholder = field.placeholder ? fieldText(field.placeholder) : undefined;
+  const { label, description, placeholder } = field;
   const usesDropdown = desktop && field.type === "select";
   const opensPicker = !usesDropdown && (field.type === "select" || field.type === "multi-select" || field.type === "ordered-multi-select");
   // The terminal draws inputs on the panel colour so they read as fields on the dialog's background.
@@ -262,11 +258,7 @@ export function FormFieldRow({
             <SelectField
               disabled={pending}
               value={coerceFieldString(value)}
-              options={field.options.map((option) => ({
-                ...option,
-                label: fieldText(option.label),
-                description: option.description ? fieldText(option.description) : undefined,
-              }))}
+              options={field.options}
               width="100%"
               restoreFocus={false}
               selectRef={onSelectRef}
@@ -293,7 +285,7 @@ export function FormFieldRow({
         }}
         {...(desktop ? { style: { ...fieldFrameStyle(active), padding: "0 var(--gloom-space-sm)" } } : {})}
       >
-        <Text fg={active ? colors.text : colors.textDim}>{fieldText(summarizeWorkflowFieldValue(field, value))}</Text>
+        <Text fg={active ? colors.text : colors.textDim}>{summarizeWorkflowFieldValue(field, value, fieldText)}</Text>
       </Box>
     );
   })();
@@ -313,7 +305,7 @@ export function FormFieldRow({
       </Box>
       {control}
       {description && (
-        <Text fg={colors.textMuted} wrapText>{translatedUiError(description)}</Text>
+        <Text fg={colors.textMuted} wrapText>{description}</Text>
       )}
     </Box>
   );

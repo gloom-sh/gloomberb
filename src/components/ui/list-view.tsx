@@ -151,7 +151,8 @@ function DefaultRow({
 }) {
   const colors = useThemeColors();
   const ink = (color: string) => (selected && !lit ? inactiveSelectedText(color, colors) : color);
-  if (item.kind === "heading") return <Text fg={colors.textMuted}>{t(item.label)}</Text>;
+  const shown = (text: string) => item.translate === false ? text : t(text);
+  if (item.kind === "heading") return <Text fg={colors.textMuted}>{shown(item.label)}</Text>;
   // The label gives way to the detail: a long label is cut with an ellipsis
   // instead of wrapping under the row or running into the right column.
   const row = (
@@ -168,12 +169,12 @@ function DefaultRow({
           flexShrink={1}
           minWidth={0}
         >
-          {item.translate === false ? item.label : t(item.label)}
+          {shown(item.label)}
         </Text>
       </Box>
       {item.detail && (
         <Box flexShrink={0} paddingLeft={1}>
-          <Text fg={ink(colors.textMuted)}>{t(item.detail)}</Text>
+          <Text fg={ink(colors.textMuted)}>{shown(item.detail)}</Text>
         </Box>
       )}
     </Box>
@@ -183,7 +184,7 @@ function DefaultRow({
     <Box flexDirection="column" width="100%" minWidth={0}>
       {row}
       <Box height={1} paddingLeft={2} minWidth={0} overflow="hidden">
-        <Text fg={ink(colors.textMuted)} wrapMode="none" truncate>{item.description ? t(item.description) : ""}</Text>
+        <Text fg={ink(colors.textMuted)} wrapMode="none" truncate>{item.description ? shown(item.description) : ""}</Text>
       </Box>
     </Box>
   );
@@ -403,7 +404,7 @@ export function ListView({
         <>
           <Box height={1} />
           <Box>
-            <Text fg={colors.textDim}>{"    "}{t(selectedItem.description)}</Text>
+            <Text fg={colors.textDim}>{"    "}{selectedItem.translate === false ? selectedItem.description : t(selectedItem.description)}</Text>
           </Box>
         </>
       )}

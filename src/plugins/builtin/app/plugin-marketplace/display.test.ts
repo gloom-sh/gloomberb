@@ -23,6 +23,9 @@ test("the install dialog says in Chinese what it says in English, with the name,
 test("a failed install, update or removal keeps the source's own reason", () => {
   const failure = (message: PluginActionFailure["message"], reason: string, text: string): PluginActionFailure => ({ status: "failed", reason, text, message });
   const cases: Array<[PluginActionFailure, reason: string, text: string]> = [
+    [failure({ code: "install-failed", name: "Settings", error: "Rate limited. Try again in a moment." },
+      "Rate limited. Try again in a moment.", "Could not install Settings: Rate limited. Try again in a moment."),
+      "Rate limited. Try again in a moment.", "无法安装 Settings：Rate limited. Try again in a moment."],
     [failure({ code: "install-failed", name: "Fixture", error: "network down" }, "network down", "Could not install Fixture: network down"),
       "network down", "无法安装 Fixture：network down"],
     [failure({ code: "installed-not-loaded", name: "Fixture", error: "boom" }, "boom", "Fixture installed but did not load: boom"),

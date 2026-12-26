@@ -6,4 +6,3 @@ const CONTEXT = "account:";
 export function accountText(text: string, language: AppLanguage = getLanguage()): string {
   return scopedText(CONTEXT, text, language);
 }
-
