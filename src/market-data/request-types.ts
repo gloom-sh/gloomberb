@@ -3,6 +3,7 @@ import type { ManualChartResolution } from "../time-series/resolution";
 import type { QuoteSubscriptionTarget } from "../types/data-provider";
 import type { BrokerContractRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
+import { displayExchange } from "../portfolio/display-ticker";
 import { brokerContractIdentityKey, scopedBrokerContractIdentityKey } from "../utils/instrument-identity";
 
 export interface InstrumentRef {
@@ -97,7 +98,8 @@ export function instrumentFromTicker(
   if (instrument === undefined) return null;
   return {
     symbol,
-    exchange: ticker?.metadata.exchange ?? "",
+    // Keep the stored venue intact for sync. Request keys only accept strings.
+    exchange: displayExchange(ticker),
     brokerId: instrument?.brokerId,
     brokerInstanceId: instrument?.brokerInstanceId,
     instrument,

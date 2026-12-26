@@ -1,3 +1,4 @@
+import { displayExchange, portfolioExchange } from "../portfolio/display-ticker";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { SearchRequestContext, DataProvider } from "../types/data-provider";
@@ -35,14 +36,14 @@ export function tickerOpenFailureMessage(symbol: string): string {
 }
 
 export function savedTickerOpenKey(ticker: TickerRecord): string {
-  const { ticker: key, exchange } = ticker.metadata;
-  const venue = canonicalExchange(exchange);
+  const key = ticker.metadata.ticker;
+  const venue = canonicalExchange(displayExchange(ticker));
   return venue && !isUsListingExchange(venue) ? publicTickerKey(key, venue) : key;
 }
 
 /** Whether a saved row is a listing on `venue` (canonical). The US venues share one namespace: any of them is the US line. */
 function rowOnVenue(row: TickerRecord, venue: string): boolean {
-  const saved = canonicalExchange(row.metadata.exchange || parsePublicTickerKey(row.metadata.ticker).exchange);
+  const saved = canonicalExchange(displayExchange(row) || parsePublicTickerKey(row.metadata.ticker).exchange);
   return saved === venue || (isUsListingExchange(saved) && isUsListingExchange(venue));
 }
 
@@ -56,7 +57,7 @@ export function savedListingRow(key: string, exchange: string, tickers: Readonly
   const typed = key.trim().toUpperCase();
   const { symbol, exchange: keyVenue } = parsePublicTickerKey(typed);
   // A venue in the key wins over the one beside it, as `canonicalTickerKey` reads them.
-  const venue = keyVenue ?? canonicalExchange(exchange);
+  const venue = keyVenue ?? canonicalExchange(portfolioExchange({ exchange }) ?? "");
   for (const candidate of new Set([typed, symbol, publicTickerKey(symbol, venue), canonicalTickerKey(symbol, venue)])) {
     const row = tickers.get(candidate);
     if (row && rowOnVenue(row, venue)) return row;
@@ -122,8 +123,9 @@ export async function resolveTickerOpenTarget({
   }
 
   if (resolved?.kind === "local") {
-    const sameVenue = !requested.exchange || !resolved.ticker.metadata.exchange
-      || canonicalExchange(resolved.ticker.metadata.exchange) === requested.exchange;
+    const savedExchange = portfolioExchange(resolved.ticker.metadata);
+    const sameVenue = savedExchange !== null && (!requested.exchange || !savedExchange
+      || canonicalExchange(savedExchange) === requested.exchange);
     if (preserveListingKey && sameVenue && resolved.symbol !== symbol) {
       const metadata = resolved.ticker.metadata;
       const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, {

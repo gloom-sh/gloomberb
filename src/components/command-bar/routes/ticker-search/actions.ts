@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { displayExchange } from "../../../../portfolio/display-ticker";
 import { tickerSelectionFromSearchResult } from "../../../../tickers/selection";
 import type { AppState } from "../../../../state/app/context";
 import type { AppTickerRepositoryPort } from "../../../../core/app-service-ports";
@@ -228,7 +229,7 @@ function rowPrefetchInstrument(
     const symbol = getSearchResultSymbol(result);
     return {
       symbol: ticker?.metadata.ticker ?? otherListingTickerKey(result, symbol, tickers.get(symbol)) ?? symbol,
-      exchange: result.exchange || ticker?.metadata.exchange || "",
+      exchange: result.exchange || displayExchange(ticker),
       instrument: null,
     };
   }
