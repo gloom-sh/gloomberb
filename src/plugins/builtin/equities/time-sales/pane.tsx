@@ -4,7 +4,7 @@ import { Box } from "../../../../ui";
 import { usePaneSettingValue, useShortcut } from "../../../../public/react";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { dropColumnsToFit } from "../../../../components/ui/table-layout";
-import { splitDelayedStatus, DataTableStackView, KeyValueRow, PaneStatusBody, StatGrid, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn } from "../../../../components";
+import { delayedFooterSegment, DataTableStackView, KeyValueRow, PaneStatusBody, StatGrid, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn } from "../../../../components";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import type { TapeQuote, TapeSnapshot, TapeTrade } from "../../../../api-client/tape";
@@ -14,6 +14,10 @@ import { SignInWall } from "../../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
 import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
+import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell, scopedHint } from "../../../../i18n/scoped-display";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { shownTapeConditions, tapeColumns, tapeLots, tapeRange, tapeRank, tapeTemplate, tapeText } from "./display";
 import { useTape } from "./use-tape";
 import { lastSessionDay, readerTapeStamp } from "./window";
 
@@ -42,7 +46,6 @@ const QUOTES: DataTableColumn[] = [
  * side it is. The scrollbar keeps one cell, and exports keep every column.
  */
 const QUOTE_DROP_ORDER = [["bidExchange", "askExchange"], ["bidSize", "askSize"]];
-const rank = (value: number | null) => value == null ? `pctl ${MISSING_VALUE}` : `${value.toFixed(0)} pctl`;
 type TapeRow = { id: string; trade?: TapeTrade; quote?: TapeQuote };
 const tapeRowId = (row: TapeRow) => row.id;
 const rowTime = (row: TapeRow) => (row.trade ?? row.quote)!.timestamp;
@@ -60,6 +63,10 @@ export function TimeSalesPane(props: PaneProps) {
 }
 function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps & { symbol: string; exchange: string }) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
+  const tabs = useMemo(() => language === "zh-CN"
+    ? TABS.map((tab) => ({ ...tab, label: tapeText(tab.label, language) }))
+    : TABS, [language]);
   const session = useResearchCloudSession();
   const [refresh, setRefresh] = useState(0);
   const resource = useTape(symbol, exchange, session.requestKey, refresh);
@@ -120,31 +127,40 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
     if (event.name === "space") { event.preventDefault(); freeze(); }
     if (event.name === "r") { event.preventDefault(); reload(); }
   });
-  usePaneFooter("time-sales:actions", () => ({ hints: [{ id: "pause", key: "space", label: frozen ? "resume" : "pause", onPress: freeze }] }), [frozen, resource.data, resource.epoch]);
+  const action = frozen ? "resume" : "pause";
+  usePaneFooter("time-sales:actions", () => ({ hints: [{ id: "pause", key: "space", label: scopedHint("tape:", action, action, language), onPress: freeze }] }), [frozen, resource.data, resource.epoch, language]);
   usePaneNoticeFooter({ registrationId: "time-sales:notices", focused, notices: [...(data?.gaps ?? []), ...(resource.transport ? [resource.transport] : []),
     ...(pinnedBeforeTape ? [`The pinned moment is before this tape's first ${tab === "quotes" ? "quote" : "print"}, ${tapeStampNewYork(rowTime(rows.at(-1)!))}.`] : [])] });
+  const day = data && lastSessionDay(data);
+  const stamp = data && resource.savedAt != null ? tapeStampNewYork(data.asOf, language === "zh-CN" ? language : "en") : null;
   usePaneStatusFooter({ registrationId: "time-sales:status", loading: resource.loading, error: resource.error,
     // The delay clock for a delayed tape and the session a tape from before today is of; the rows time today's prints.
-    info: data ? [...resource.savedAt != null ? [{ id: "feed", quoteStatus: true, parts: [{ text: `as of ${tapeStampNewYork(data.asOf)}`, tone: "muted" as const }] }]
-      : data.feed === "sip" ? [] : splitDelayedStatus({ id: "feed", quoteStatus: true, parts: [{ text: "15m delayed", tone: "muted" }] }),
-      ...(lastSessionDay(data) ? [{ id: "last-session", parts: [{ text: `last session ${lastSessionDay(data)}`, tone: "muted" as const }] }] : []),
-      ...(frozen ? [{ id: "paused", parts: [{ text: "paused", tone: "warning" as const }] }] : []),
-      ...(!data.connected || resource.snapshotOnly ? [{ id: "snapshot", parts: [{ text: "snapshot", tone: "warning" as const }] }] : [])] : [] });
-  const quoteColumns = useMemo(() => dropColumnsToFit(QUOTES, width - 1, QUOTE_DROP_ORDER), [width]);
-  const columns = tab === "quotes" ? quoteColumns : TRADES;
+    info: data ? [
+      ...stamp != null ? [{ id: "feed", quoteStatus: true, asOf: true, parts: [{ text: tapeTemplate("as of {stamp}", { stamp }), tone: "muted" as const }] }]
+        : data.feed === "sip" ? [] : [delayedFooterSegment({ id: "feed-delay", quoteStatus: true, delay: "15m", detail: tapeText("15m delayed") })],
+      ...(day ? [{ id: "last-session", parts: [{ text: tapeTemplate("last session {day}", { day }), tone: "muted" as const }] }] : []),
+      ...(frozen ? [{ id: "paused", parts: [{ text: tapeText("paused"), tone: "warning" as const }] }] : []),
+      ...(!data.connected || resource.snapshotOnly ? [{ id: "snapshot", parts: [{ text: tapeText("snapshot"), tone: "warning" as const }] }] : [])] : [] });
+  const columns = useMemo(() => tab === "quotes"
+    ? dropColumnsToFit(tapeColumns(QUOTES, language), width - 1, QUOTE_DROP_ORDER)
+    : tapeColumns(TRADES, language), [tab, width, language]);
   // Kept between prints, so the tab strip skips the renders the tape gives the pane.
   const selectTab = useCallback((value: string) => { setTab(value); setDetail(null); setSelected(null); }, [setTab]);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: selectTab, focused: focused && !detail, dense: true });
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs, activeValue: tab, onSelect: selectTab, focused: focused && !detail, dense: true });
   const renderCell = (row: TapeRow, column: DataTableColumn): DataTableCell => {
     if (row.trade) {
       const trade = row.trade;
       const tick = ticks.get(trade);
+      // Price by tick, as on a tape; a block print lights the rest of its row.
+      const color = column.id === "price" ? tick === "up" ? colors.positive : tick === "down" ? colors.negative : colors.text
+        : trade.size >= 10_000 ? colors.textBright : colors.textMuted;
+      if (column.id === "conditions") {
+        const raw = tapeConditionWords(trade.conditions);
+        return { ...displayCell(raw, language === "zh-CN" ? shownTapeConditions(trade.conditions) : raw), color };
+      }
       return { text: column.id === "time" ? tapeClockNewYork(trade.timestamp) : column.id === "price" ? tapePrice(trade.price, tradeDigits)
         : column.id === "size" ? tapeQuantity(trade.size) : column.id === "venue" ? tapeVenue(trade.exchange)
-        : column.id === "conditions" ? tapeConditionWords(trade.conditions) : trade.tape,
-        // Price by tick, as on a tape; a block print lights the rest of its row.
-        color: column.id === "price" ? tick === "up" ? colors.positive : tick === "down" ? colors.negative : colors.text
-          : trade.size >= 10_000 ? colors.textBright : colors.textMuted };
+        : trade.tape, color };
     }
     const quote = row.quote!, spread = quoteSpread(quote);
     return { text: column.id === "time" ? tapeClockNewYork(quote.timestamp) : column.id === "bid" ? tapePrice(quote.bid, quoteDigits) : column.id === "ask" ? tapePrice(quote.ask, quoteDigits)
@@ -165,14 +181,14 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
         detailContent={detail && resource.data ? <TapeDetail row={detail} data={data} width={width} /> : null}
         rootBefore={<StatGrid width={width} items={[
           ...(tab === "quotes" ? [
-            { id: "spread", label: "Spread", value: spreads.median == null ? MISSING_VALUE : `${spreads.median.toFixed(2)} bp`, detail: "median" },
-            { id: "widest", label: "Widest", value: spreads.widest == null ? MISSING_VALUE : `${spreads.widest.toFixed(2)} bp` },
-            ...(spreads.abnormal ? [{ id: "abnormal", label: "Locked", value: String(spreads.abnormal), tone: "warning" as const, detail: "or crossed" }] : []),
+            { id: "spread", label: tapeText("Spread"), value: spreads.median == null ? MISSING_VALUE : `${spreads.median.toFixed(2)} bp`, detail: tapeText("median") },
+            { id: "widest", label: tapeText("Widest"), value: spreads.widest == null ? MISSING_VALUE : `${spreads.widest.toFixed(2)} bp` },
+            ...(spreads.abnormal ? [{ id: "abnormal", label: tapeText("Locked"), value: String(spreads.abnormal), tone: "warning" as const, detail: tapeText("or crossed") }] : []),
           ] : [
-            { id: "vwap", label: "VWAP", value: tapePrice(stats.vwap, tradeDigits), detail: `${tapeQuantity(stats.volume)} shares since ${stats.from ? tapeClockNewYork(stats.from) : MISSING_VALUE}` },
-            { id: "range", label: "Range", value: `${tapePrice(stats.low, tradeDigits)} to ${tapePrice(stats.high, tradeDigits)}`, detail: `last ${rank(stats.pricePercentile)}` },
+            { id: "vwap", label: "VWAP", value: tapePrice(stats.vwap, tradeDigits), detail: tapeTemplate("{n} shares since {time}", { n: tapeQuantity(stats.volume), time: stats.from ? tapeClockNewYork(stats.from) : MISSING_VALUE }) },
+            { id: "range", label: tapeText("Range"), value: tapeRange(stats.low, stats.high, tradeDigits), detail: tapeRank(stats.pricePercentile) },
           ]),
-          ...(data.session.high != null && data.session.low != null ? [{ id: "session", label: "Session", value: `${tapePrice(data.session.low, sessionDigits)} to ${tapePrice(data.session.high, sessionDigits)}` }] : []),
+          ...(data.session.high != null && data.session.low != null ? [{ id: "session", label: tapeText("Session"), value: tapeRange(data.session.low, data.session.high, sessionDigits) }] : []),
         ]} />}
         renderCell={renderCell} isRowMuted={isAfterPin} exportCsv={() => createDataTableCsv({ columns: tab === "quotes" ? QUOTES : TRADES, items: rows, renderCell })}
         emptyStateTitle="No observations in this window." /> : null}
@@ -180,6 +196,8 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
   </Box>;
 }
 function TapeDetail({ row, data, width }: { row: TapeRow; data: TapeSnapshot; width: number }) {
+  const language = useAppLanguage();
+  useReaderClockZone();
   const trade = row.trade, quote = row.quote;
   return <Box width={width} flexDirection="column" paddingX={1}>
     <KeyValueRow label="As of" value={readerTapeStamp((trade ?? quote)!.timestamp)} />
@@ -188,12 +206,12 @@ function TapeDetail({ row, data, width }: { row: TapeRow; data: TapeSnapshot; wi
       <KeyValueRow label="Shares" value={tapeQuantity(trade.size)} detail={trade.size >= 10_000 ? "large print" : undefined} />
       <KeyValueRow label="Venue" value={trade.exchange} detail={`Tape ${trade.tape}`} />
     </> : quote ? <>
-      <KeyValueRow label="Bid" value={tapePrice(quote.bid)} detail={`${tapeQuantity(quote.bidSize)} round lots · ${quote.bidExchange}`} />
-      <KeyValueRow label="Ask" value={tapePrice(quote.ask)} detail={`${tapeQuantity(quote.askSize)} round lots · ${quote.askExchange}`} />
-      <KeyValueRow label="Spread" value={tapePrice(quoteSpread(quote).spread)} detail={quoteSpread(quote).state} />
+      <KeyValueRow label="Bid" value={tapePrice(quote.bid)} detail={tapeLots(quote.bidSize, quote.bidExchange)} />
+      <KeyValueRow label="Ask" value={tapePrice(quote.ask)} detail={tapeLots(quote.askSize, quote.askExchange)} />
+      <KeyValueRow label={language === "zh-CN" ? tapeText("Bid-ask spread") : "Spread"} value={tapePrice(quoteSpread(quote).spread)} detail={tapeText(quoteSpread(quote).state)} />
     </> : null}
     <KeyValueRow label="Conditions" value={trade
-      ? `${tapeConditionWords(trade.conditions) || "regular sale"}${trade.conditions.length ? ` (${trade.conditions.join(" ")})` : ""}`
+      ? `${shownTapeConditions(trade.conditions) || tapeText("regular sale")}${trade.conditions.length ? ` (${trade.conditions.join(" ")})` : ""}`
       : quote!.conditions.join(" ") || MISSING_VALUE} />
     <KeyValueRow label="Window" value={readerTapeStamp(data.observedFrom)} detail={`${data.corrections} corrections · ${data.cancels} cancels`} />
   </Box>;
