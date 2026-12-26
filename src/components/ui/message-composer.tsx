@@ -3,15 +3,12 @@ import { type ComponentType, type ReactNode, type RefObject } from "react";
 import { colors, placeholderText } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { remoteStringValue } from "../../remote/semantic-helpers";
-import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyText } from "../../i18n/scoped-display";
 
 export interface MessageComposerProps {
   inputRef?: RefObject<TextareaRenderable | null>;
   initialValue?: string;
   focused?: boolean;
   placeholder?: string;
-  accessibleLabel?: string;
   width?: number | string;
   height?: number | string;
   terminalPrefix?: string;
@@ -52,7 +49,6 @@ export function MessageComposer({
   initialValue = "",
   focused = false,
   placeholder = "",
-  accessibleLabel,
   width,
   height = 1,
   terminalPrefix = " > ",
@@ -67,11 +63,9 @@ export function MessageComposer({
   accessory,
   bare,
 }: MessageComposerProps) {
-  const language = useAppLanguage();
-  const label = accessibleLabel ?? (placeholder || zhOnlyText("Message composer", language));
   useRemoteUiNode({
     role: "message-composer",
-    label,
+    label: placeholder || "Message composer",
     actions: {
       setValue: (input) => {
         const value = remoteStringValue(input);
@@ -93,7 +87,6 @@ export function MessageComposer({
   if (HostMessageComposer) {
     return (
       <HostMessageComposer
-        accessibleLabel={label}
         inputRef={inputRef}
         initialValue={initialValue}
         focused={focused}

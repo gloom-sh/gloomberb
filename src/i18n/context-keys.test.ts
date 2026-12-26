@@ -100,6 +100,7 @@ import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/c
 import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
 import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
 import { choiceMatches } from "../components/ui/choice-dialog";
+import { queryBarFilterSummary } from "../components/ui/query-bar-keys";
 import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
 import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
 import type { ConfirmModalOptions } from "../components/form-modal/request";
@@ -998,6 +999,17 @@ test("a long choice list is searched by the Chinese it draws beside its English,
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "zh-CN"))).toEqual([true, true]);
   expect(["全部", "all"].map((needle) => choiceMatches(own, needle, "zh-CN"))).toEqual([false, true]);
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "ja"))).toEqual([false, true]);
+});
+
+test("a filter's option is looked up in every language, unless it is marked as someone's own name", () => {
+  const summary = (translate?: boolean) => queryBarFilterSummary({
+    id: "view", label: "View", value: "settings", options: [{ value: "settings", label: "Settings", translate }], onChange() {},
+  });
+  for (const language of ["zh-CN", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    expect(t("Settings")).not.toBe("Settings");
+    expect([summary(), summary(false)]).toEqual([`${t("View")}: ${t("Settings")}`, `${t("View")}: Settings`]);
+  }
 });
 
 test("the first run's Starters list is named in Chinese, and one the user called Starters is not", () => {

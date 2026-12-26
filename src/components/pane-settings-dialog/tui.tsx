@@ -22,7 +22,7 @@ export function TuiDialogList({ descriptionColor, ...props }: ListViewProps & {
 }) {
   const maxRows = useTuiDialogListRows();
   const scrollable = props.items.length > maxRows;
-  const description = props.selectedIndex >= 0 ? props.items[props.selectedIndex]?.description : undefined;
+  const selected = props.selectedIndex >= 0 ? props.items[props.selectedIndex] : undefined;
   return (
     <>
       <ListView
@@ -31,11 +31,11 @@ export function TuiDialogList({ descriptionColor, ...props }: ListViewProps & {
         height={scrollable ? maxRows : undefined}
         showSelectedDescription={false}
       />
-      {description && (
+      {selected?.description && (
         <>
           <Box height={1} />
           <Box>
-            <Text fg={descriptionColor?.(props.selectedIndex) ?? colors.textDim}>{"    "}{t(description)}</Text>
+            <Text fg={descriptionColor?.(props.selectedIndex) ?? colors.textDim}>{"    "}{selected.translate === false ? selected.description : t(selected.description)}</Text>
           </Box>
         </>
       )}

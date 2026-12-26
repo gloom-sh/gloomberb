@@ -12,7 +12,6 @@ import { Checkbox } from "./checkbox";
 import { MultiSelectDialogButton } from "./multi-select/dialog";
 import { summarizeMultiSelectValues, toggleMultiSelectValue, type MultiSelectOption } from "./multi-select";
 import { SelectButton, type SelectButtonOption, type SelectControl } from "./select-button";
-import { displayOption } from "./option-display";
 import { SegmentedControl } from "./toggle";
 import { Tabs } from "./tabs";
 import { queryBarFilterSummary, useQueryBarKeys } from "./query-bar-keys";
@@ -124,7 +123,7 @@ export type QueryBarFilter = QueryBarSelectFilter<any> | QueryBarMultiFilter | Q
 
 export interface QueryBarView<T extends string = string> {
   value: T;
-  options: readonly SelectButtonOption<T>[];
+  options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   /**
    * Who steps the choice with the view keys, when the bar does not: false when another strip registers this
@@ -322,7 +321,6 @@ function TerminalChoiceStrip({
   const keyed = keyedStrip(options);
   const labelled = options.map((option) => ({
     value: option.value,
-    translate: false,
     label: keyed && option.hint ? `${option.hint}:${option.label}` : option.label,
     disabled: option.disabled,
   }));
@@ -443,17 +441,12 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
     : rawPlaceholder?.map((text) => zhOnlyText(text, language)) ?? "", [rawPlaceholder, language]);
   const search = rawSearch && { ...rawSearch, placeholder };
   // Measure and render the same captions. Option labels can be symbols or user names.
-  const filters = useMemo(() => rawFilters.map((filter): QueryBarFilter => {
-    const label = t(filter.label);
-    if (filter.kind === "text") return { ...filter, label, placeholder: zhOnlyText(filter.placeholder, language) };
-    if (filter.kind === "toggle") return { ...filter, label };
-    return { ...filter, label, options: filter.options.map((option) => displayOption(option, language)) };
-  }), [rawFilters, language]);
-  const view = rawView && {
-    ...rawView,
-    label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")),
-    options: rawView.options.map((option) => displayOption(option, language)),
-  };
+  const filters = useMemo(() => rawFilters.map((filter) => ({
+    ...filter,
+    label: t(filter.label),
+    ...(filter.kind === "text" ? { placeholder: zhOnlyText(filter.placeholder, language) } : {}),
+  })), [rawFilters, language]);
+  const view = rawView && { ...rawView, label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")) };
   const viewClaim = usePaneViewNavigation(rawView && rawView.navigation === undefined ? rawView : null, "view");
   const viewMarker = useStripMarker(rawView?.navigation || viewClaim);
   const selector = filters.find((filter): filter is QueryBarSelectFilter => (
@@ -516,8 +509,8 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
 
   const { openFilters } = useQueryBarKeys({
     search,
-    filters: rawFilters,
-    view: rawView,
+    filters,
+    view,
     narrowingCount,
     resetAll,
     // The search bar focuses its input once it is active. Focusing it here,
@@ -690,7 +683,7 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
       onReset: () => { if (filter.defaultValue !== undefined) filter.onChange(filter.defaultValue); },
     };
     // textNodes is rebuilt from `filters` each render.
-  }), [filters, language]);
+  }), [filters]);
 
   // Pane shortcuts open a filter through its SelectControl ref on every host.
   const tokenRef = useRef(0);
@@ -733,8 +726,8 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
     );
   }
 
-  const viewStrip = view && rawView ? collapseView ? (
-    <SelectButton label={view.label} showLabel={false} value={view.value} options={rawView.options} onChange={(value) => choose(view, value)} />
+  const viewStrip = view ? collapseView ? (
+    <SelectButton label={view.label} showLabel={false} value={view.value} options={view.options} onChange={(value) => choose(view, value)} />
   ) : (
     <Box flexShrink={view.options.length > TERMINAL_SEGMENT_LIMIT ? 1 : 0} minWidth={0}>
       <TerminalChoiceStrip
@@ -758,7 +751,7 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
       {view?.start ? viewStrip : null}
       {leading ? <Box flexShrink={0} height={1}>{leading}</Box> : null}
       {searchNode}
-      {filters.map((filter, index) => {
+      {filters.map((filter) => {
         if (omittedIds.has(filter.id)) return null;
         if (filter.kind === "text") {
           const canSubmit = Boolean(filter.submitLabel && filter.onSubmit);
@@ -788,16 +781,13 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
             </Box>
           );
         }
-        // A dialog can stay open across a language change. Give it the original text.
-        const source = rawFilters[index]!;
-        if (source.kind === "text" || source.kind === "toggle") return null;
         if (filter.kind === "multi") {
           return (
             <MultiSelectDialogButton
               key={filter.id}
               label={filter.label}
               title={filter.title ?? filter.label}
-              options={[...source.options]}
+              options={[...filter.options]}
               selectedValues={filter.values}
               emptyLabel={t(filter.emptyLabel ?? "All")}
               onOpenChange={filter.onOpenChange}
@@ -824,7 +814,7 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
             label={filter.label}
             title={filter.title}
             value={filter.value}
-            options={source.options}
+            options={filter.options}
             onChange={filter.onChange}
             controlRef={filter.controlRef}
             emphasized={isNarrowing(filter)}

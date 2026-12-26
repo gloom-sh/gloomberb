@@ -12,6 +12,8 @@ interface ToggleListItem {
   /** Muted text at the row's right edge, always shown. */
   detail?: string;
   disabled?: boolean;
+  /** False when the texts are already in the reader's language, or a plugin's own words. */
+  translate?: boolean;
 }
 
 export interface ToggleListProps {
@@ -155,6 +157,7 @@ export function ToggleList({
     description: item.description,
     detail: item.detail,
     disabled: item.disabled,
+    translate: item.translate,
   }));
 
   return (

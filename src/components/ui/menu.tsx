@@ -9,22 +9,18 @@ import { remoteMenuItemId } from "../../remote/semantic-helpers";
 import { readsAtBodyContrast } from "../../theme/tone-contrast";
 import { Popover } from "./popover";
 import { afterLayout, revealInScrollBox } from "./reveal-in-scroll-box";
-import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyText } from "../../i18n/scoped-display";
 
 export type MenuItem = HostMenuItem;
 export type MenuProps = HostMenuProps;
 
 /** The one list of choices used by every menu in the app: filter menus, select fields, multi-selects, the pane menu. */
 export function Menu(props: MenuProps) {
-  const language = useAppLanguage();
-  const accessibleLabel = props.label ?? props.title ?? zhOnlyText("Menu", language);
   const HostMenu = useUiHost().Menu as ComponentType<MenuProps> | undefined;
   // A menu that lists a prompt's answers (a pane's Approve) carries the prompt's scope.
   const scope = useRemoteUiScope();
   useRemoteUiNode({
     role: "menu",
-    label: accessibleLabel,
+    label: props.label ?? props.title ?? "Menu",
     actions: {
       select: (input) => {
         const id = remoteMenuItemId(input);
@@ -38,7 +34,7 @@ export function Menu(props: MenuProps) {
       ...(scope ? { scope } : {}),
     },
   });
-  if (HostMenu) return <HostMenu {...props} label={accessibleLabel} />;
+  if (HostMenu) return <HostMenu {...props} />;
   return <TerminalMenu {...props} />;
 }
 

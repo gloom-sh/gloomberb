@@ -1,7 +1,6 @@
 import { useId, useRef } from "react";
-import { displayOption } from "./option-display";
-import { useAppLanguage } from "../../i18n/react";
 import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import { useShortcut } from "../../react/input";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog, type AlertContext } from "../../ui/dialog";
@@ -63,10 +62,7 @@ export function useQueryBarKeys({
       choices: options.map((option) => ({
         id: option.value,
         label: option.label,
-        translate: option.translate ?? false,
-        displayLabel: option.displayLabel,
-        displayDescription: option.displayDescription,
-        keywords: option.keywords,
+        translate: option.translate,
         group: option.group,
         description: option.description,
         disabled: option.disabled,
@@ -86,10 +82,9 @@ export function useQueryBarKeys({
       if (filter.kind === "multi") return `${filter.id}:${filter.values.join(",")}`;
       if (filter.kind === "text") return `${filter.id}:${filter.value}`;
       // The label too: a choice named from loaded data (a company's own value) changes while the value stays.
-      const current = filter.options.find((option) => option.value === filter.value);
-      return `${filter.id}:${String(filter.value)}:${current ? displayOption(current, language).label : ""}`;
+      return `${filter.id}:${String(filter.value)}:${filter.options.find((option) => option.value === filter.value)?.label ?? ""}`;
     }),
-    view ? `view:${String(view.value)}:${view.options.find((option) => option.value === view.value)?.displayLabel ?? ""}` : "",
+    view ? `view:${String(view.value)}` : "",
     narrowingCount,
   ].join("|");
 
@@ -146,7 +141,7 @@ export function useQueryBarKeys({
     const choices = latest.current.filters.filter((filter) => filterIds.includes(filter.id));
     void choiceDialog(dialog, {
       title: t("More filters"),
-      choices: choices.map((filter) => ({ id: filter.id, label: queryBarFilterSummary(filter), translate: false })),
+      choices: choices.map((filter) => ({ id: filter.id, label: queryBarFilterSummary(filter) })),
       logSource: "ui.query-bar-keys",
       logMessage: "Choose a filter left out of the bar failed",
     }).then((id) => { if (id) openFilter(id); }).catch(logFailure("ui.query-bar-keys", "Open a filter left out of the bar failed"));
@@ -169,11 +164,10 @@ export function useQueryBarKeys({
       }
     }
     if (view) {
-      const current = view.options.find((option) => option.value === view.value);
-      const currentLabel = current ? displayOption(current, language).label : String(view.value);
+      const currentLabel = view.options.find((option) => option.value === view.value)?.label ?? String(view.value);
       items.push({
         id: "view",
-        label: `${t("View")}: ${currentLabel}…`,
+        label: `${t("View")}: ${t(currentLabel)}…`,
         onSelect: () => {
           const current = latest.current.view;
           if (current) {
@@ -201,7 +195,7 @@ export function useQueryBarKeys({
 export function queryBarFilterSummary(filter: QueryBarFilter): string {
   if (filter.kind === "toggle" || filter.kind === "text" || filter.kind === "multi") return t(filter.label);
   const current = filter.options.find((option) => option.value === filter.value);
-  const label = current ? displayOption(current).label : String(filter.value);
+  const label = current?.label ?? String(filter.value);
   // A list in an order the filter does not offer has no value to name.
-  return label ? `${t(filter.label)}: ${label}` : t(filter.label);
+  return label ? `${t(filter.label)}: ${current?.translate === false ? label : t(label)}` : t(filter.label);
 }

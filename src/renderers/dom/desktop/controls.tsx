@@ -427,7 +427,6 @@ const BARE_ACCESSORY_STYLE: CSSProperties = {
 };
 
 export function WebMessageComposer({
-  accessibleLabel,
   inputRef,
   initialValue = "",
   focused = false,
@@ -474,7 +473,6 @@ export function WebMessageComposer({
         <Textarea
           ref={inputRef}
           initialValue={initialValue}
-          aria-label={accessibleLabel}
           width="100%"
           height={height}
           focused={focused}

@@ -68,7 +68,6 @@ export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
   const { field, translate = true } = props;
   const { selectedIndex, setSelectedIndex, applyOption } = useSelectFieldDialogController(props);
 
-  const literalDescription = !translate && field.options[selectedIndex]?.description;
   return (
     <DialogFrame title={field.label} translateTitle={translate}>
       <TuiDialogList
@@ -76,7 +75,7 @@ export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
           id: option.value,
           label: option.label,
           translate,
-          description: translate ? option.description : undefined,
+          description: option.description,
         }))}
         selectedIndex={selectedIndex}
         bgColor={colors.commandBg}
@@ -85,9 +84,6 @@ export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
           applyOption(item.id);
         }}
       />
-      {literalDescription && (
-        <Box marginTop={1}><Text fg={colors.textDim}>{"    "}{literalDescription}</Text></Box>
-      )}
     </DialogFrame>
   );
 }
@@ -249,7 +245,7 @@ export function MultiSelectFieldDialog({
       dismiss={dismiss}
       dialogId={dialogId}
       title={field.label}
-      translateTitle={translate}
+      translate={translate}
       options={field.options}
       selectedValues={coerceSelectedPaneSettingValues(currentValue)}
       onChange={onApply}
