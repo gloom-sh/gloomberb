@@ -10,6 +10,7 @@ import { getVerifiedCloudSession, subscribeVerifiedCloudSession } from "../api-c
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { AppAction, AppState } from "../core/state/app/types";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../state/app/context";
+import { UnreadRows } from "../sync/unread-rows";
 import { debugLog } from "../utils/debug-log";
 import {
   applyMembership,
@@ -46,9 +47,13 @@ export function createTeamCollectionsSync(
   const knownCollections = new Map<string, TeamCollection>();
   let applying = false;
   const isCurrent = () => !signal.aborted;
+  // A stored row missing after startup is neither a team removal nor safe to replace on pull.
+  const unreadRows = () => UnreadRows.in(tickerRepository, () => getState().tickers.keys());
 
-  const applyItem = async (collection: TeamCollection, symbol: string, exchange: string, item: TeamCollectionItem | null) => {
-    if (!isCurrent()) return;
+  const applyItem = async (
+    unread: UnreadRows, collection: TeamCollection, symbol: string, exchange: string, item: TeamCollectionItem | null,
+  ) => {
+    if (!isCurrent() || unread.has(symbol)) return;
     const localId = teamCollectionLocalId(collection.teamId, collection.id);
     let ticker = getState().tickers.get(symbol) ?? (await tickerRepository.loadTicker(symbol));
     if (!isCurrent()) return;
@@ -67,6 +72,8 @@ export function createTeamCollectionsSync(
     if (!isCurrent()) return;
     applying = true;
     try {
+      const unread = await unreadRows();
+      if (!isCurrent()) return;
       const state = getState();
       const nextConfig = reconcileConfigCollections(state.config, teamIds, collections);
       if (nextConfig !== state.config) {
@@ -78,7 +85,7 @@ export function createTeamCollectionsSync(
         if (collections.some((entry) => teamCollectionLocalId(entry.teamId, entry.id) === localId)) continue;
         if (!teamIds.includes(previous.teamId)) continue;
         for (const [symbol] of localMembership(getState().tickers, localId, previous.kind)) {
-          await applyItem(previous, symbol, "", null);
+          await applyItem(unread, previous, symbol, "", null);
           if (!isCurrent()) return;
         }
         knownCollections.delete(localId);
@@ -93,11 +100,11 @@ export function createTeamCollectionsSync(
         const items = new Map(detail.items.map((item) => [item.symbol, item]));
         known.set(localId, items);
         for (const item of detail.items) {
-          await applyItem(collection, item.symbol, item.exchange, item);
+          await applyItem(unread, collection, item.symbol, item.exchange, item);
           if (!isCurrent()) return;
         }
         for (const [symbol] of localMembership(getState().tickers, localId, collection.kind)) {
-          if (!items.has(symbol)) await applyItem(collection, symbol, "", null);
+          if (!items.has(symbol)) await applyItem(unread, collection, symbol, "", null);
           if (!isCurrent()) return;
         }
       }
@@ -156,12 +163,14 @@ export function createTeamCollectionsSync(
     known.set(localId, items);
     applying = true;
     try {
+      const unread = await unreadRows();
+      if (!isCurrent()) return;
       if (event.change === "item-removed") {
         items.delete(event.item.symbol);
-        await applyItem(collection, event.item.symbol, event.item.exchange, null);
+        await applyItem(unread, collection, event.item.symbol, event.item.exchange, null);
       } else {
         items.set(event.item.symbol, event.item);
-        await applyItem(collection, event.item.symbol, event.item.exchange, event.item);
+        await applyItem(unread, collection, event.item.symbol, event.item.exchange, event.item);
       }
     } finally {
       applying = false;
@@ -169,6 +178,8 @@ export function createTeamCollectionsSync(
   };
 
   const pushOutbound = async () => {
+    if (applying || !isCurrent() || !known.size) return;
+    const unread = await unreadRows();
     if (applying || !isCurrent()) return;
     for (const [localId, collection] of knownCollections) {
       const ref = parseCollectionRef(localId);
@@ -178,6 +189,7 @@ export function createTeamCollectionsSync(
       const local = localMembership(getState().tickers, localId, collection.kind);
       const diff = diffMembership(local, items);
       for (const entry of diff.add) {
+        if (unread.has(entry.symbol)) continue;
         const ticker = local.get(entry.symbol)?.ticker;
         if (!isCurrent()) return;
         try {
@@ -193,6 +205,7 @@ export function createTeamCollectionsSync(
         }
       }
       for (const symbol of diff.remove) {
+        if (unread.has(symbol)) continue;
         if (!isCurrent()) return;
         const item = items.get(symbol);
         try {

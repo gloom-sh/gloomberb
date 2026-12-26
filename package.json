@@ -167,6 +167,7 @@
   },
   "patchedDependencies": {
     "@opentui/core@0.3.2": "patches/@opentui%2Fcore@0.3.2.patch",
+    "@opentui/react@0.3.2": "patches/@opentui%2Freact@0.3.2.patch",
     "react-reconciler@0.33.0": "patches/react-reconciler@0.33.0.patch"
   }
 }

@@ -445,7 +445,7 @@ function AppInner({
   const persistConfig = useCallback((nextConfig: AppState["config"]) => {
     scheduleConfigSave(nextConfig);
   }, []);
-  useTeamCollectionsSync({ enabled: !workspaceBlocked, persistConfig, tickerRepository });
+  useTeamCollectionsSync({ enabled: initialized && !workspaceBlocked, persistConfig, tickerRepository });
   // A `gloom` command run beside the app writes the same profile: take its
   // changes in, so none is written over. A popped-out window leaves that to the main one.
   useExternalProfileChanges({

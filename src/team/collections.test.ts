@@ -105,6 +105,37 @@ describe("reconcileConfigCollections", () => {
   });
 });
 
+test("team sync leaves stored holdings missing after startup alone and sends real removals", async () => {
+  const portfolio = collection({ kind: "portfolio" });
+  const id = teamCollectionLocalId(portfolio.teamId, portfolio.id);
+  const holding = (symbol: string) => applyMembership(blankTickerRecord(symbol, "NASDAQ", "USD"), id, "portfolio", item(symbol, 5), "USD")!;
+  const loaded = holding("MSFT");
+  const tickerRepository = new JsonTickerRepository(undefined, [holding("AAPL"), holding("AVGO"), loaded]);
+  let state = createInitialState(createDefaultConfig(":memory:"));
+  state = appReducer(state, { type: "SET_TICKERS", tickers: new Map([["MSFT", loaded]]) });
+  const removed: string[] = [];
+  const sent: string[] = [];
+  const sync = createTeamCollectionsSync({
+    dispatch: (action) => { state = appReducer(state, action); },
+    getState: () => state,
+    persistConfig: () => {},
+    tickerRepository,
+  }, new AbortController().signal, {
+    listTeamCollections: async () => [portfolio],
+    getTeamCollection: async () => ({ ...portfolio, items: [item("AAPL", 5), item("AVGO", 2), item("MSFT", 5)] }),
+    putTeamCollectionItem: async (_team, _id, row) => { sent.push(row.symbol); return item(row.symbol); },
+    removeTeamCollectionItem: async (_team, _id, symbol) => { removed.push(symbol); },
+  });
+  await sync.pullCollections([portfolio.teamId]);
+  const edited = applyMembership(loaded, id, "portfolio", null, "USD")!;
+  await tickerRepository.saveTicker(edited);
+  state = appReducer(state, { type: "UPDATE_TICKER", ticker: edited });
+  await sync.pushOutbound();
+  expect(removed).toEqual(["MSFT"]);
+  expect(sent).toEqual([]);
+  expect((await tickerRepository.loadTicker("AVGO"))?.metadata.positions[0]?.shares).toBe(5);
+});
+
 test.each(["list", "detail", "ticker"] as const)("a late team collection %s cannot modify the next workspace", async (stage) => {
   const accountA = new AbortController();
   const waiting = Promise.withResolvers<void>();

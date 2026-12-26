@@ -10,6 +10,7 @@ import { searchContractKey } from "../../../tickers/search/identity";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
 import { canonicalExchange, exchangeCodeVenues } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
+import { displayExchange, portfolioDisplayTicker } from "../../../portfolio/display-ticker";
 
 /** Minimal quote fields needed to reconcile a pane's bound listing identity. */
 export type ListingQuoteIdentity = Partial<Pick<Quote, "instrumentType" | "currency" | "exchangeName" | "listingExchangeName">>;
@@ -66,6 +67,7 @@ export function reconcileBoundListing(
   quote?: ListingQuoteIdentity | null,
 ): TickerListingRef | undefined {
   if (!listing) return undefined;
+  if (ticker) ticker = portfolioDisplayTicker(ticker);
   const sameSavedVenue = !!ticker && (!listing.exchange || sameListingVenue(listing.exchange, ticker.metadata.exchange));
   const matchedQuote = quoteMatchesListing(listing.exchange || ticker?.metadata.exchange, quote) ? quote : null;
   const nextType = resolveBoundAssetCategory(
@@ -120,10 +122,10 @@ export function resolveInstrumentForPane(state: InstrumentState, paneId: string)
   const ticker = state.tickers.get(symbol);
   const selection = fixedSelection(state, paneId);
   const instrument = selection?.instrument;
-  if (instrument === null) return { symbol, exchange: selection?.listing?.exchange || ticker?.metadata.exchange || "", instrument: null };
+  if (instrument === null) return { symbol, exchange: selection?.listing?.exchange || displayExchange(ticker), instrument: null };
   if (instrument) return {
     symbol,
-    exchange: selection?.listing?.exchange || instrument.exchange || ticker?.metadata.exchange || "",
+    exchange: selection?.listing?.exchange || instrument.exchange || displayExchange(ticker),
     brokerId: instrument.brokerId,
     brokerInstanceId: instrument.brokerInstanceId,
     instrument,
@@ -155,6 +157,7 @@ export function tickerForInstrument(
   quote?: ListingQuoteIdentity | null,
 ): TickerRecord | null {
   if (!ticker || instrument === undefined) return null;
+  ticker = portfolioDisplayTicker(ticker);
   const exchange = listing?.exchange ?? (instrument ? contractListingExchange(ticker, instrument) : ticker.metadata.exchange);
   const knownExchange = canonicalExchange(exchange);
   const venueUnknown = !knownExchange || knownExchange === "SMART";

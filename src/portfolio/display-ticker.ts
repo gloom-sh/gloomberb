@@ -9,6 +9,12 @@ function isValidSavedExchange(value: unknown): value is string | undefined {
   return value === undefined || (typeof value === "string" && !INVALID_EXCHANGE_CHARS.test(value));
 }
 
+/** For quote requests and UI labels only. Identity checks and contract sizing need portfolioExchange's null. */
+export function displayExchange(ticker: TickerRecord | null | undefined): string {
+  const exchange = ticker?.metadata.exchange ?? "";
+  return isValidSavedExchange(exchange) ? exchange : "";
+}
+
 /** Only display copies get a blank venue. Never rewrite the saved record. */
 export function portfolioDisplayTicker(ticker: TickerRecord): TickerRecord {
   if (isValidSavedExchange(ticker.metadata.exchange)) return ticker;

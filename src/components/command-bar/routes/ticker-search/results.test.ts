@@ -1,3 +1,4 @@
+import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
 import { appendEquityRows } from "./mainland";
@@ -430,6 +431,8 @@ test("each line the server marks with the word is a row of its own, not a furthe
 test("names the instrument class for the badge column", () => {
   const search = (type: string) => ({ providerId: "gloom", symbol: "X", name: "X", exchange: "NYQ", type });
   expect(formatInstrumentBadge({ instrumentClass: "equity" })).toBe("EQ");
+  const recent = { metadata: hydrateTickerMetadata({ ticker: "AAPL", exchange: ["CCC"] }) };
+  expect(formatInstrumentBadge({ instrumentClass: "other", ticker: recent })).toBeUndefined();
   expect(formatInstrumentBadge({ instrumentClass: "fund", result: search("ETF") })).toBe("ETF");
   expect(formatInstrumentBadge({ instrumentClass: "fund", result: search("ETN") })).toBe("ETF");
   expect(formatInstrumentBadge({ instrumentClass: "fund", result: search("MUTUALFUND") })).toBe("FUND");
