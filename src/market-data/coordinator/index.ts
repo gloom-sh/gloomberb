@@ -1110,6 +1110,7 @@ export class MarketDataCoordinator {
     }
     const attempts = [createAttempt(resolvedQuote.providerId ?? this.dataProvider.id, startedAt, "success")];
     const entry = readyQuoteEntry(current, storedQuote, resolvedQuote.providerId ?? this.dataProvider.id, attempts);
+    if (entry === current) return;
     this.quoteStore.set(key, entry);
     const fxLeg = this.fxLegsByQuoteKey.get(key);
     if (fxLeg && entry.data) {

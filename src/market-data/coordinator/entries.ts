@@ -183,7 +183,11 @@ export function readyQuoteEntry(
     if (options.acceptLastKnown && !keepFreshQuote) {
       return readyEntry(current, { ...quote, stale: true }, source, attempts, { keepLastGoodOnEmpty: true });
     }
-    return readyEntry(current, null, current.source ?? source, attempts, { keepLastGoodOnEmpty: keepFreshQuote });
+    // A discarded frame must not empty the entry or renew the held price's receipt time.
+    const previous = resolveEntryData(current);
+    if (!previous) return readyEntry(current, null, source, attempts);
+    if (!options.acceptLastKnown) return current;
+    return { ...current, phase: "ready", data: previous, error: null, attempts };
   }
   return readyEntry(current, quote, source, attempts, { keepLastGoodOnEmpty: true });
 }

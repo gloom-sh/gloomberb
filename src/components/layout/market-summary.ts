@@ -307,6 +307,25 @@ function usableEntryQuote(entry: QueryEntry<Quote> | null | undefined): Quote | 
   return isUsableHeaderQuote(quote) ? quote : null;
 }
 
+/** Follow the listing only once the benchmark has answered without a usable price. */
+export function resolveHeaderQuote(
+  target: HeaderMarketTarget,
+  primary: QueryEntry<Quote> | undefined,
+  fallback: QueryEntry<Quote> | undefined,
+) {
+  const primaryQuote = usableEntryQuote(primary);
+  const fallingBack = !!target.fallback && !primaryQuote && quoteEntryAnswered(primary);
+  // The benchmark can be loading again while the listing still has a price.
+  // Show that price under its own name without switching the subscription away from the request.
+  const fallbackQuote = !primaryQuote && target.fallback ? usableEntryQuote(fallback) : null;
+  return {
+    quote: fallbackQuote ?? primaryQuote,
+    quoteLabel: fallbackQuote ? target.fallback!.label : target.label,
+    followedQuote: fallingBack ? fallbackQuote : primaryQuote,
+    fallingBack,
+  };
+}
+
 export function useMarketSummary(): MarketSummary {
   const colors = useThemeColors();
   const appActive = useAppVisible();
@@ -317,13 +336,12 @@ export function useMarketSummary(): MarketSummary {
     ...(target.fallback ? [{ symbol: target.fallback.symbol, exchange: target.fallback.exchange }] : []),
   ], [target]);
   const entries = useQuoteEntries(instruments);
-  const primaryQuote = usableEntryQuote(entries.get(buildQuoteKey(instruments[0]!)));
-  // A benchmark this account or source has no usable quote for follows the listing that tracks it, and
-  // shows it under its own symbol once that has a price; until then the benchmark's name stays, with no price.
-  const fallingBack = !!target.fallback && !primaryQuote && quoteEntryAnswered(entries.get(buildQuoteKey(instruments[0]!)));
+  const { quote, quoteLabel, followedQuote, fallingBack } = resolveHeaderQuote(
+    target,
+    entries.get(buildQuoteKey(instruments[0]!)),
+    instruments[1] && entries.get(buildQuoteKey(instruments[1])),
+  );
   const instrument = fallingBack ? instruments[1]! : instruments[0]!;
-  const fallbackQuote = fallingBack ? usableEntryQuote(entries.get(buildQuoteKey(instrument))) : null;
-  const quote = fallbackQuote ?? primaryQuote;
   const now = useMinuteClock(appActive);
 
   const streamTargets = useMemo<QuoteSubscriptionTarget[]>(() => [{
@@ -334,8 +352,8 @@ export function useMarketSummary(): MarketSummary {
     weight: QUOTE_STREAM_WEIGHT,
   }], [instrument.symbol, instrument.exchange]);
   useQuoteStreaming(streamTargets);
-  const quoteRef = useRef(quote);
-  quoteRef.current = quote;
+  const quoteRef = useRef(followedQuote);
+  quoteRef.current = followedQuote;
   // Snapshot loads only while the feed is quiet, and once for each market the strip turns to.
   useEffect(() => {
     if (!appActive) return;
@@ -358,7 +376,7 @@ export function useMarketSummary(): MarketSummary {
 
   return {
     ...state,
-    quoteLabel: fallbackQuote ? target.fallback!.label : target.label,
+    quoteLabel,
     quoteColor,
     quotePriceText,
     quoteText,
