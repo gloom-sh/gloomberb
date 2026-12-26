@@ -41,7 +41,7 @@ import { isManagedBot } from "./ghost-user";
 import { ChatBotIcon } from "./message/person-icons";
 import { CHAT_PERSON_ICON_WIDTH } from "./people";
 import { useAppLanguage } from "../../../../i18n/react";
-import { localizeScopedColumns, scopedHint, scopedText } from "../../../../i18n/scoped-display";
+import { displayCell, localizeScopedColumns, scopedHint, scopedText } from "../../../../i18n/scoped-display";
 
 type UnreadController = Pick<ChatController, "getSnapshot" | "listUnreadInbox" | "subscribe" | "trackUnreadPeople" | "markAllChannelsRead">;
 
@@ -125,10 +125,8 @@ function noticeCell(
   switch (column.id) {
     case "from": {
       const kind = parseNoticeRef(notice.refId)?.kind;
-      return {
-        text: notice.title ?? (kind ? scopedText("notifications:", NOTICE_LABELS[kind], language) : ""),
-        color: tone,
-      };
+      if (notice.title != null || !kind) return { text: notice.title ?? "", color: tone };
+      return { ...displayCell(NOTICE_LABELS[kind], scopedText("notifications:", NOTICE_LABELS[kind], language)), color: tone };
     }
     case "unread":
       return notice.read ? { text: "", value: 0 } : { text: "1", value: 1 };

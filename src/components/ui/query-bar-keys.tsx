@@ -1,6 +1,5 @@
 import { useId, useRef } from "react";
 import { t } from "../../i18n";
-import { useAppLanguage } from "../../i18n/react";
 import { useShortcut } from "../../react/input";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog, type AlertContext } from "../../ui/dialog";
@@ -34,7 +33,6 @@ export function useQueryBarKeys({
 }) {
   const dialog = useOptionalDialog();
   const resetChartView = useChartViewReset();
-  const language = useAppLanguage();
   const registrationId = `query-bar:${useId()}`;
   const latest = useRef({ filters, view, resetAll, focusSearch, resetChartView });
   latest.current = { filters, view, resetAll, focusSearch, resetChartView };
@@ -61,10 +59,10 @@ export function useQueryBarKeys({
       selectedChoiceId: current,
       choices: options.map((option) => ({
         id: option.value,
-        label: option.displayLabel ?? option.label,
-        translate: option.displayLabel === undefined ? option.translate : false,
+        label: option.label,
+        translate: option.translate,
         group: option.group,
-        description: option.displayDescription ?? option.description,
+        description: option.description,
         disabled: option.disabled,
         color: option.color,
       })),
@@ -76,7 +74,6 @@ export function useQueryBarKeys({
   };
 
   const signature = [
-    `language:${language}`,
     search ? `search:${search.focused}` : "",
     ...filters.map((filter) => {
       if (filter.kind === "toggle") return `${filter.id}:${filter.value}`;
@@ -187,7 +184,7 @@ export function useQueryBarKeys({
       items.push({ id: "clear-filters", label: t("Clear Filters"), onSelect: () => latest.current.resetAll() });
     }
     return items;
-  }, [dialog, language, signature]);
+  }, [dialog, signature]);
 
   return { openFilters };
 }
@@ -196,9 +193,7 @@ export function useQueryBarKeys({
 export function queryBarFilterSummary(filter: QueryBarFilter): string {
   if (filter.kind === "toggle" || filter.kind === "text" || filter.kind === "multi") return t(filter.label);
   const current = filter.options.find((option) => option.value === filter.value);
-  const label = current?.displayLabel ?? current?.label ?? String(filter.value);
+  const label = current?.label ?? String(filter.value);
   // A list in an order the filter does not offer has no value to name.
-  return label
-    ? `${t(filter.label)}: ${current?.displayLabel !== undefined || current?.translate === false ? label : t(label)}`
-    : t(filter.label);
+  return label ? `${t(filter.label)}: ${current?.translate === false ? label : t(label)}` : t(filter.label);
 }

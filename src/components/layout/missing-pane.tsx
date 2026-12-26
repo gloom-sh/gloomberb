@@ -110,7 +110,7 @@ function MissingPanePlaceholder({ paneType, width }: PaneProps) {
   const install = useCallback(async () => {
     if (!installer || !dialog || !repo || installing) return;
     // The repo comes from a team layout, not from a catalog Gloom reviewed.
-    const consent = displayInstallConsent(installConsent({ name: pluginLabel, tier: "community", hosts: [], repo }, undefined), language);
+    const consent = displayInstallConsent(installConsent({ name: pluginLabel, tier: "community", hosts: [], repo }, undefined), pluginLabel, language);
     const confirmed = await confirmDialog(dialog, {
       title: consent.title,
       body: consent.body,

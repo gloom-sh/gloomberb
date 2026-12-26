@@ -118,7 +118,7 @@ function tickerCodeItem(
   return {
     id: `ticker-code:${code}`,
     label: zhOnlyTemplate("{code} as a ticker", { code }),
-    detail: zhOnlyText("Open security details after resolving a ticker"),
+    detail: "Open security details after resolving a ticker",
     category: "Search",
     kind: "command",
     action: () => openModeRoute("ticker-search", code, SECURITY_DESCRIPTION_SEARCH),
@@ -380,13 +380,9 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         const chart = rootShortcutIntent.prefix === "GP";
         item.lookup = chart ? "chart" : "function";
         if (!comparison) item.prefetchInstrument = lookupInstrument(symbol);
-        item.label = comparison
-          ? zhOnlyTemplate("Compare {symbols}", {
-              symbols: symbol.split(",").map(companyLabel).join(getLanguage() === "zh-CN" ? "、" : " and "),
-            })
-          : chart
-            ? zhOnlyTemplate("Chart {symbol}", { symbol: companyLabel(symbol) })
-            : zhOnlyTemplate("{label} for {symbol}", { label: item.label, symbol: companyLabel(symbol) });
+        item.label = comparison ? zhOnlyTemplate("Compare {symbols}", { symbols: symbol.split(",").map(companyLabel).join(getLanguage() === "zh-CN" ? "、" : " and ") })
+          : chart ? zhOnlyTemplate("Chart {symbol}", { symbol: companyLabel(symbol) })
+          : zhOnlyTemplate("{label} for {symbol}", { label: zhOnlyText(item.label), symbol: companyLabel(symbol) });
       }
       if (!comparison && availableCommands.some((command) => command.id === "security-description")) {
         templateItems.push(overviewResult(symbol, runSecurityDescriptionShortcut));
@@ -426,8 +422,8 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     if (!match.arg && !shortcutItem) {
       items.push({
         id: "search-hint",
-        label: zhOnlyText("Type a ticker symbol"),
-        detail: zhOnlyText("Open security details after resolving a ticker"),
+        label: "Type a ticker symbol",
+        detail: "Open security details after resolving a ticker",
         category: "Search",
         kind: "command",
         action: () => openModeRoute("ticker-search", "", SECURITY_DESCRIPTION_SEARCH),

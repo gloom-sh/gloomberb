@@ -3,7 +3,6 @@ import type { AppAction } from "../../../state/app/context";
 import { automationActive } from "../../../telemetry/usage-counts";
 import type { Command } from "../commands/registry";
 import { resolveCommandBarMode } from "../view-model";
-import { useAppLanguage } from "../../../i18n/react";
 import type {
   CommandBarMainSnapshot,
   CommandBarRoute,
@@ -62,7 +61,6 @@ export function useCommandBarNavigationState({
   initialQuery,
   restoreThemePreview,
 }: UseCommandBarNavigationStateOptions): UseCommandBarNavigationStateResult {
-  useAppLanguage();
   const [rootQuery, setRootQueryValue] = useState(initialQuery);
   /**
    * The text the bar was last opened on from outside (a menu, a key), not by typing: typing mirrors the

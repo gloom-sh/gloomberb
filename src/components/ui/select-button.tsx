@@ -9,8 +9,6 @@ import { choiceDialog } from "./choice-dialog";
 import { SelectField, openSelectField, type SelectFieldHandle } from "./select-field";
 import { Button } from "./button";
 import { WEB_CELL_WIDTH } from "../../theme/font-scale";
-import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyText } from "../../i18n/scoped-display";
 
 /** A form field's label on the desktop: bold, as TextField draws it. */
 /** The label belongs to the box under it, as a text field's does. */
@@ -30,12 +28,6 @@ export interface SelectButtonOption<T extends string = string> {
   group?: string;
   /** Trigger wording when the full label is too wide for a pane header. */
   short?: string;
-  /** Explicit display wording for the option. */
-  displayLabel?: string;
-  /** Explicit shorter display wording for a narrow trigger. */
-  displayShort?: string;
-  /** Explicit display description. */
-  displayDescription?: string;
   description?: string;
   /** Other words the terminal's choice filter finds the option by, never shown (ChoiceDialogChoice.keywords). */
   keywords?: readonly string[];
@@ -88,18 +80,11 @@ export function SelectButton<T extends string = string>({
   onFocus,
   controlRef,
 }: SelectButtonProps<T>) {
-  const language = useAppLanguage();
   const colors = useThemeColors();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const dialog = useDialog();
   const focusOwningPane = useFocusOwningPane();
   const current = options.find((option) => option.value === value);
-  const optionLabel = (option: SelectButtonOption<T>, lang = language) => option.displayLabel
-    ?? (lang === "zh-CN" && option.translate === true ? zhOnlyText(option.label, lang) : option.label);
-  const optionShort = (option: SelectButtonOption<T>, lang = language) => option.displayShort
-    ?? (option.short ? (lang === "zh-CN" && option.translate === true ? zhOnlyText(option.short, lang) : option.short) : undefined);
-  const optionDescription = (option: SelectButtonOption<T>, lang = language) => option.displayDescription
-    ?? (option.description ? (lang === "zh-CN" && option.translate === true ? zhOnlyText(option.description, lang) : option.description) : undefined);
   const selectFieldRef = useRef<SelectFieldHandle | null>(null);
 
   const selectValue = useCallback((next: unknown) => {
@@ -120,7 +105,7 @@ export function SelectButton<T extends string = string>({
     actions: { select: selectValue },
     metadata: {
       value,
-      options: options.map((option) => ({ value: option.value, label: optionLabel(option, language) })),
+      options: options.map((option) => ({ value: option.value, label: option.label })),
     },
   });
 
@@ -141,10 +126,10 @@ export function SelectButton<T extends string = string>({
       selectedChoiceId: value,
       choices: options.map((option) => ({
         id: option.value,
-        label: option.displayLabel ?? option.label,
-        translate: option.displayLabel === undefined ? option.translate : false,
+        label: option.label,
+        translate: option.translate,
         group: option.group,
-        description: optionDescription(option),
+        description: option.description,
         keywords: option.keywords,
         disabled: option.disabled,
         color: option.color,
@@ -152,7 +137,7 @@ export function SelectButton<T extends string = string>({
       logSource: "ui.select-button",
       logMessage: "Choose select option failed",
     }).then((next) => selectValueRef.current(next));
-  }, [dialog, disabled, focusOwningPane, isDesktopWeb, label, language, onFocus, options, title, value]);
+  }, [dialog, disabled, focusOwningPane, isDesktopWeb, label, onFocus, options, title, value]);
 
   useImperativeHandle(controlRef, () => ({ open: openDialog }), [openDialog]);
 
@@ -180,12 +165,7 @@ export function SelectButton<T extends string = string>({
           selectRef={(element) => { selectFieldRef.current = element; }}
           onFocus={onFocus}
           value={value}
-          options={options.map((option) => ({
-            value: option.value,
-            label: optionLabel(option, language),
-            group: option.group,
-            disabled: option.disabled,
-          }))}
+          options={options.map((option) => ({ value: option.value, label: option.label, group: option.group, disabled: option.disabled }))}
           disabled={disabled}
           onChange={selectValue}
         />
@@ -195,10 +175,9 @@ export function SelectButton<T extends string = string>({
 
   // The terminal draws a form select as it draws an inline one.
   if (variant === "field" || variant === "well") {
-    const valueLabel = current ? optionShort(current, language) ?? optionLabel(current, language) : "";
-    const fieldName = language === "zh-CN" ? zhOnlyText(label, language) : label;
-    const fieldLabel = showLabel ? `${fieldName}: ${valueLabel}` : valueLabel || fieldName;
-    return <Button label={fieldLabel} displayLabel={language === "zh-CN" || current?.translate === false ? fieldLabel : undefined} width={width} variant={variant === "well" ? "quiet" : undefined} active={emphasized} disabled={disabled} onPress={openDialog} stopPropagation />;
+    const valueLabel = current?.short ?? current?.label ?? "";
+    const fieldLabel = showLabel ? `${label}: ${valueLabel}` : valueLabel || label;
+    return <Button label={fieldLabel} displayLabel={current?.translate === false ? fieldLabel : undefined} width={width} variant={variant === "well" ? "quiet" : undefined} active={emphasized} disabled={disabled} onPress={openDialog} stopPropagation />;
   }
 
   return (
@@ -216,7 +195,7 @@ export function SelectButton<T extends string = string>({
         selectable={false}
         onMouseDown={openDialog}
       >
-        {current ? optionShort(current, language) ?? optionLabel(current, language) : ""}
+        {current?.short ?? current?.label ?? ""}
       </Text>
     </Box>
   );

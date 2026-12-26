@@ -3,6 +3,8 @@ import type { TickerRecord } from "../../../types/ticker";
 import type { BrokerContractRef, TickerListingRef } from "../../../types/instrument";
 import type { InstrumentRef } from "../../../market-data/request-types";
 import { ASSIST_CATEGORY } from "../assist/model";
+import { t } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import { OTHER_VENUES_CATEGORY } from "../../../tickers/search/types";
 import {
   buildSections,
@@ -124,6 +126,12 @@ export function orderListResults(
   return buildSections(results, options).flatMap((section) => section.items);
 }
 
+/** A section's heading: `AI Panes`, a plugin's own section, keeps the plugin's name whatever the language. */
+function sectionLabel(category: string): string {
+  const [, plugin] = /^(.+) Panes$/.exec(category) ?? [];
+  return plugin && t(category) === category ? zhOnlyTemplate("{name} Panes", { name: plugin }) : category;
+}
+
 export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
   const rows: CommandBarListRow[] = [];
   const sections = buildSections(listState.results, {
@@ -139,7 +147,7 @@ export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
     if (!lookup) rows.push({
       kind: "heading",
       id: `heading:${sectionIndex}:${section.category}`,
-      label: section.category,
+      label: sectionLabel(section.category),
       accent: section.items.some((item) => item.accent),
     });
     for (const item of section.items) {

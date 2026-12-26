@@ -7,7 +7,6 @@ import type {
 } from "../../../types/plugin";
 import { glossaryNamesFunction } from "../../../cli/glossary";
 import { t } from "../../../i18n";
-import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
@@ -232,7 +231,7 @@ export function buildPaneTemplateItem(options: {
       detail: options.argError.detail ?? "",
       // Under the label, where the bar shows a row's second line: what to type instead.
       ...(options.argError.detail ? { lines: [{ segments: [{ text: options.argError.detail }] }] } : {}),
-      category: options.category ?? (pluginName ? zhOnlyTemplate("{name} Panes", { name: pluginName }) : zhOnlyText("Panes")),
+      category: options.category ?? (pluginName ? `${pluginName} Panes` : "Panes"),
       // The function's own row, disabled: its code sits in the code column as on
       // the row that opens it, where an info row would carry it on the right.
       kind: "action",
@@ -263,8 +262,8 @@ export function buildPaneTemplateItem(options: {
   return {
     id: `pane-template:${options.template.id}:${arg || ""}`,
     label: displayLabel,
-    detail: [description, shortcutLabel, aliases.length ? zhOnlyTemplate("also {aliases}", { aliases: aliases.join(", ") }) : ""].filter(Boolean).join(" · "),
-    category: options.category ?? (pluginName ? zhOnlyTemplate("{name} Panes", { name: pluginName }) : zhOnlyText("Panes")),
+    detail: [description, shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
+    category: options.category ?? (pluginName ? `${pluginName} Panes` : "Panes"),
     kind: "action",
     right: options.showShortcut ? options.template.shortcut?.prefix : undefined,
     shortcutQuery: options.template.shortcut?.prefix,

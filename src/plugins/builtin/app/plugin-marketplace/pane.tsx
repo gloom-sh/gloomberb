@@ -75,6 +75,7 @@ import { activateInstall, activateInstalledPlugin } from "../../../marketplace/a
 import { getMarketplaceHost, getPluginManager, type MarketplaceHost } from "../../../marketplace/store";
 
 import { PLUGIN_MARKETPLACE_PANE_ID } from "../../../marketplace/ids";
+import { displayCell } from "../../../../i18n/scoped-display";
 import {
   displayInstallConsent,
   displayPackName,
@@ -83,9 +84,9 @@ import {
   displayPluginSection,
   displayPluginStatus,
   localizePluginColumns,
+  packTemplate,
+  packText,
   pluginsHint,
-  pluginsExistingTemplate,
-  pluginsExistingText,
   pluginsTemplate,
   pluginsText,
   type PluginActionFailure,
@@ -181,7 +182,7 @@ function renderCell(
   column: Column,
   rowState: { selected: boolean },
   rowStatus: (entry: MarketplaceEntry) => MarketplaceStatus,
-  failureFor: (entry: MarketplaceEntry) => ActionFailure | null,
+  failureFor: (entry: MarketplaceEntry) => PluginActionFailure | null,
   facts: (entry: MarketplaceEntry) => EntryFacts,
   language: ReturnType<typeof useAppLanguage>,
 ): DataTableCell {
@@ -209,12 +210,12 @@ function renderCell(
     case "tagline": {
       const failure = failureFor(entry);
       return failure
-        ? { text: displayPluginFailure(failure, language).reason, color: selected ?? STATUS_COLORS[failure.kind ?? "failed"] }
+        ? { ...displayCell(failure.reason, displayPluginFailure(failure, language).reason), color: selected ?? STATUS_COLORS[failure.kind ?? "failed"] }
         : { text: entry.tagline, color: selected ?? colors.textDim };
     }
     case "status": {
       const status = rowStatus(entry);
-      return { text: displayPluginStatus(status, language), color: selected ?? STATUS_COLORS[status.kind] };
+      return { ...displayCell(status.text, displayPluginStatus(status, language)), color: selected ?? STATUS_COLORS[status.kind] };
     }
   }
 }
@@ -243,7 +244,7 @@ function EntryDetail({ entry, width, host, status, failure, language }: {
   /** The row's STATUS. */
   status: MarketplaceStatus;
   /** What the last action on this plugin ran into, said in full. */
-  failure: ActionFailure | null;
+  failure: PluginActionFailure | null;
   language: ReturnType<typeof useAppLanguage>;
 }) {
   const contributes = describeContributions(entry, host, language);
@@ -398,16 +399,16 @@ function packStateLabel(
   language: ReturnType<typeof useAppLanguage>,
 ): string {
   return pack
-    ? pluginsExistingTemplate("{name} pack", { name: displayPackName(pack, language) }, language)
-    : pluginsExistingText("Custom set", language);
+    ? packTemplate("{name} pack", { name: displayPackName(pack, language) }, language)
+    : packText("Custom set", language);
 }
 
 /** What choosing a pack would switch from here, for its row in the chooser. */
 function packChangeSummary(change: PackChange, language: ReturnType<typeof useAppLanguage>): string {
-  if (change.turnOff.length === 0 && change.turnOn.length === 0) return pluginsExistingText("current", language);
+  if (change.turnOff.length === 0 && change.turnOn.length === 0) return packText("current", language);
   return [
-    ...(change.turnOn.length > 0 ? [pluginsExistingTemplate("{count} on", { count: change.turnOn.length }, language)] : []),
-    ...(change.turnOff.length > 0 ? [pluginsExistingTemplate("{count} off", { count: change.turnOff.length }, language)] : []),
+    ...(change.turnOn.length > 0 ? [packTemplate("{count} on", { count: change.turnOn.length }, language)] : []),
+    ...(change.turnOff.length > 0 ? [packTemplate("{count} off", { count: change.turnOff.length }, language)] : []),
   ].join(", ");
 }
 
@@ -422,9 +423,9 @@ function PackChangeBody({
   language: ReturnType<typeof useAppLanguage>;
 }) {
   const lines = [
-    { label: pluginsExistingText("Turn off", language), ids: change.turnOff },
-    { label: pluginsExistingText("Turn on", language), ids: change.turnOn },
-    { label: pluginsExistingText("Keep", language), ids: change.keep },
+    { label: packText("Turn off", language), ids: change.turnOff },
+    { label: packText("Turn on", language), ids: change.turnOn },
+    { label: packText("Keep", language), ids: change.keep },
   ].filter((line) => line.ids.length > 0).map((line) => ({ ...line, heading: `${line.label} ${line.ids.length}` }));
   // Wide enough for the longest heading in any language, plus a gap.
   const headingWidth = Math.max(12, ...lines.map((line) => displayWidth(line.heading) + 2));
@@ -441,7 +442,7 @@ function PackChangeBody({
         </Box>
       ))}
       {change.turnOff.length > 0 ? (
-        <Text fg={colors.textDim} wrapText>{pluginsExistingText("Panes are hidden, not closed. Undo brings them back.", language)}</Text>
+        <Text fg={colors.textDim} wrapText>{packText("Panes are hidden, not closed. Undo brings them back.", language)}</Text>
       ) : null}
     </Box>
   );
@@ -455,8 +456,6 @@ type Busy = { id: string; verb: "installing" | "updating" | "removing" } | null;
  * stands while the row's own status is what it was when the failure first
  * showed, and goes when that moves: a toggle, a restart, a later install.
  */
-type ActionFailure = PluginActionFailure;
-
 function statusKey(entry: MarketplaceEntry): string {
   const status = statusOf(entry);
   return `${status.kind}:${status.text}`;
@@ -527,7 +526,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
   // By plugin id, until the next action on the plugin. A failure takes the
   // row's status as the list shows it after the action, and goes once that
   // status moves on.
-  const { noteFor: failureFor, setNote: setFailure } = useRowNotes<MarketplaceEntry, ActionFailure>(entries, { key: entryId, signature: statusKey });
+  const { noteFor: failureFor, setNote: setFailure } = useRowNotes<MarketplaceEntry, PluginActionFailure>(entries, { key: entryId, signature: statusKey });
   // What an action on one plugin is doing, or ran into, is said on its row.
   const rowStatus = useCallback((entry: MarketplaceEntry): MarketplaceStatus => {
     if (busy?.id === entry.id) return { kind: "none", text: busy.verb };
@@ -668,7 +667,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     if (!repo) return;
     if (refuseTooNew(selected)) return;
     const pin = registryPin(selected);
-    const consent = displayInstallConsent(installConsent({ ...selected, repo }, pin), language);
+    const consent = displayInstallConsent(installConsent({ ...selected, repo }, pin), selected.name, language);
     const confirmed = await confirmDialog(dialog, {
       title: consent.title,
       body: consent.body,
@@ -763,7 +762,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
    * has one. A stopped plugin can leave the list, files and all; then only a
    * toast is left to say it.
    */
-  const failRemoval = useCallback((entry: MarketplaceEntry, failure: ActionFailure) => {
+  const failRemoval = useCallback((entry: MarketplaceEntry, failure: PluginActionFailure) => {
     const installed = host?.listInstalled() ?? [];
     const listed = mergeCatalog({ registry, installed, target, remoteHeads }).some((candidate) => candidate.id === entry.id);
     if (listed) setFailure(entry.id, failure);
@@ -860,13 +859,13 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     const toggles = packToggles(change);
     if (Object.keys(toggles).length === 0) {
       notify({
-        body: pluginsExistingTemplate("{name} is already what you have on.", { name: displayPackName(pack, language) }, language),
+        body: packTemplate("{name} is already what you have on.", { name: displayPackName(pack, language) }, language),
         type: "info",
       });
       return;
     }
     const confirmed = await confirmDialog(dialog, {
-      title: pluginsExistingTemplate("Apply {name}?", { name: displayPackName(pack, language) }, language),
+      title: packTemplate("Apply {name}?", { name: displayPackName(pack, language) }, language),
       body: <PackChangeBody change={change} name={pluginName} language={language} />,
       confirmLabel: pluginsText("Apply", language),
       confirmVariant: "primary",
@@ -876,11 +875,11 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     host.setPluginsEnabled(toggles);
     bump();
     const parts = [
-      ...(change.turnOff.length > 0 ? [pluginsExistingTemplate("{count} off", { count: change.turnOff.length }, language)] : []),
-      ...(change.turnOn.length > 0 ? [pluginsExistingTemplate("{count} back on", { count: change.turnOn.length }, language)] : []),
+      ...(change.turnOff.length > 0 ? [packTemplate("{count} off", { count: change.turnOff.length }, language)] : []),
+      ...(change.turnOn.length > 0 ? [packTemplate("{count} back on", { count: change.turnOn.length }, language)] : []),
     ];
     notify({
-      body: pluginsExistingTemplate("{name} applied: {changes}.", {
+      body: packTemplate("{name} applied: {changes}.", {
         name: displayPackName(pack, language),
         changes: parts.join(", "),
       }, language),
@@ -888,7 +887,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
       // Long enough to reach for Undo after looking at the list.
       duration: 12_000,
       action: {
-        label: pluginsExistingText("Undo", language),
+        label: packText("Undo", language),
         onClick: () => {
           host.setPluginsEnabled(restoreToggles(previous));
           bump();
@@ -930,7 +929,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
       text,
       action: {
         label: packStateLabel(currentPack, language),
-        title: pluginsExistingText("Apply a starter pack", language),
+        title: packText("Apply a starter pack", language),
         onPress: () => { void choosePack(); },
       },
     };
@@ -1021,23 +1020,23 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
   }
 
   const hints: PaneHint[] = [];
-  if (canInstall) hints.push({ id: "install", key: "i", label: pluginsHint("Install", "nstall", language), title: pluginsText("Install", language), onPress: () => { void installSelected(); } });
+  if (canInstall) hints.push({ id: "install", key: "i", label: pluginsHint("Install", "nstall", language), onPress: () => { void installSelected(); } });
   if (canUpdate) {
     hints.push(selected?.loadError
       ? { id: "update", key: "g", label: pluginsHint("Reload", " reload", language), title: pluginsText("Reload", language), onPress: () => { void updateSelected(); } }
-      : { id: "update", key: "g", label: pluginsHint("Update", "et update", language), title: pluginsText("Update", language), onPress: () => { void updateSelected(); } });
+      : { id: "update", key: "g", label: pluginsHint("Update", "et update", language), onPress: () => { void updateSelected(); } });
   }
   if (canToggle) hints.push({
     id: "toggle",
     key: "e",
-    label: pluginsHint(selected?.enabled ? "Disable" : "Enable", selected?.enabled ? "isable" : "nable", language),
+    label: pluginsHint(selected?.enabled ? "Disable" : "Enable", selected?.enabled ? "disable" : "nable", language),
     title: pluginsText(selected?.enabled ? "Disable" : "Enable", language),
     onPress: () => { void toggleSelected(); },
   });
-  if (canSetup) hints.push({ id: "setup", key: "s", label: pluginsHint("Setup", "etup", language), title: pluginsText("Setup", language), onPress: setupSelected });
-  if (canOpen) hints.push({ id: "open-pane", key: "p", label: pluginsHint("Open Pane", "ane", language), title: pluginsText("Open Pane", language), onPress: openSelected });
-  if (canLog) hints.push({ id: "log", key: "d", label: pluginsHint("Debug log", "ebug log", language), title: pluginsText("Debug log", language), onPress: openLog });
-  if (canRemove) hints.push({ id: "remove", key: "x", label: pluginsHint("Remove", " remove", language), title: pluginsText("Remove", language), onPress: () => { void removeSelected(); } });
+  if (canSetup) hints.push({ id: "setup", key: "s", label: pluginsHint("Setup", "etup", language), onPress: setupSelected });
+  if (canOpen) hints.push({ id: "open-pane", key: "p", label: pluginsHint("Open Pane", "ane", language), onPress: openSelected });
+  if (canLog) hints.push({ id: "log", key: "d", label: pluginsHint("Debug log", "ebug log", language), onPress: openLog });
+  if (canRemove) hints.push({ id: "remove", key: "x", label: pluginsHint("Remove", " remove", language), onPress: () => { void removeSelected(); } });
   // A starter pack is the list's, not one plugin's: its detail does not offer it.
   if (host && !detailOpen) hints.push({ id: "packs", key: "a", label: pluginsHint("Apply a starter pack", "pply pack", language), title: pluginsText("Apply a starter pack", language), onPress: () => { void choosePack(); } });
   // A built-in has no repository; its page on gloom.sh shows it at work.
@@ -1055,7 +1054,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
 
   const fit = useMemo(() => ({
     functions: Math.min(16, Math.max(9, ...visible.map((entry) => factsFor(entry).codes.join(" ").length))),
-    status: Math.min(18, Math.max(7, ...visible.map((entry) => displayWidth(displayPluginStatus(rowStatus(entry), language))))),
+    status: Math.min(14, Math.max(7, ...visible.map((entry) => displayWidth(displayPluginStatus(rowStatus(entry), language))))),
   }), [factsFor, language, rowStatus, visible]);
   const columns = useMemo(() => localizePluginColumns(buildColumns(width, fit), language), [fit, language, width]);
   // The pick is saved with the pane, so keep it listed (and resettable) even

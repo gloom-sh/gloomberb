@@ -40,7 +40,7 @@ export function overviewResult(symbol: string, open: OpenDescription): ResultIte
     id: `overview:${symbol}`,
     label: zhOnlyTemplate("{company} overview", { company: companyLabel(symbol) }),
     lookup: "overview",
-    detail: zhOnlyTemplate("Open Overview for {symbol}", { symbol }),
+    detail: `Open Overview for ${symbol}`,
     category: "Panes",
     kind: "action",
     right: `DES ${symbol}`,
@@ -113,7 +113,7 @@ export function buildRootShortcutItem({
       return {
         id: "security-description:inferred",
         label: inferredSymbol,
-        detail: zhOnlyTemplate("Open security details for {ticker}", { ticker: inferredSymbol }),
+        detail: `Open security details for ${inferredSymbol}`,
         category: "Search",
         kind: "action",
         right: command.prefix,
@@ -158,20 +158,16 @@ export function buildRootShortcutItem({
         : null)
     );
   const preferredTargetName = collectionDisplayNameById(state.config, preferredTargetId);
-  const collectionLabel = !displayTicker
-    ? null
-    : commandId === "add-watchlist"
-      ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
-      : zhOnlyTemplate(
-          action === "add"
-            ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
-            : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio",
-          { symbol: displayTicker },
-        );
 
   return {
     id: `shortcut:${command.id}:${displayTicker || ""}`,
-    label: collectionLabel ?? command.label,
+    label: displayTicker
+      ? commandId === "add-watchlist"
+        ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
+        : zhOnlyTemplate(action === "add"
+          ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
+          : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", { symbol: displayTicker })
+      : command.label,
     detail: preferredTargetName
       ? tf(action === "add" ? 'Target "{name}"' : 'Current "{name}"', { name: preferredTargetName })
       : displayTicker

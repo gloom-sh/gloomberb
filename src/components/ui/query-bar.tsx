@@ -10,13 +10,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import { InputSearchBar } from "../input-search-bar";
 import { Checkbox } from "./checkbox";
 import { MultiSelectDialogButton } from "./multi-select/dialog";
-import {
-  multiSelectOptionDescription,
-  multiSelectOptionLabel,
-  summarizeMultiSelectValues,
-  toggleMultiSelectValue,
-  type MultiSelectOption,
-} from "./multi-select";
+import { summarizeMultiSelectValues, toggleMultiSelectValue, type MultiSelectOption } from "./multi-select";
 import { SelectButton, type SelectButtonOption, type SelectControl } from "./select-button";
 import { SegmentedControl } from "./toggle";
 import { Tabs } from "./tabs";
@@ -129,7 +123,7 @@ export type QueryBarFilter = QueryBarSelectFilter<any> | QueryBarMultiFilter | Q
 
 export interface QueryBarView<T extends string = string> {
   value: T;
-  options: readonly { value: T; label: string; displayLabel?: string; translate?: boolean; short?: string; displayShort?: string; hint?: string; disabled?: boolean }[];
+  options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   /**
    * Who steps the choice with the view keys, when the bar does not: false when another strip registers this
@@ -184,42 +178,8 @@ function collapsibleInline(filter: QueryBarFilter): filter is QueryBarSelectFilt
   return (filter.kind === undefined || filter.kind === "select") && filter.inline === true;
 }
 
-function optionDisplayLabel(option: { label: string; displayLabel?: string; translate?: boolean }): string {
-  return option.displayLabel ?? option.label;
-}
-
-function optionDisplayShort(option: { label: string; short?: string; displayLabel?: string; displayShort?: string; translate?: boolean }): string {
-  return option.displayShort ?? option.short ?? optionDisplayLabel(option);
-}
-
-function localizeSelectOption<T extends SelectButtonOption>(option: T, language: ReturnType<typeof useAppLanguage>): T {
-  const localize = language === "zh-CN" && option.translate === true;
-  const displayLabel = option.displayLabel ?? (localize ? zhOnlyText(option.label, language) : undefined);
-  const displayShort = option.displayShort ?? (option.short && localize ? zhOnlyText(option.short, language) : undefined);
-  const displayDescription = option.displayDescription
-    ?? (option.description && localize ? zhOnlyText(option.description, language) : undefined);
-  return {
-    ...option,
-    ...(displayLabel !== undefined ? { displayLabel } : {}),
-    ...(displayShort !== undefined ? { displayShort } : {}),
-    ...(displayDescription !== undefined ? { displayDescription } : {}),
-  };
-}
-
-function localizeMultiSelectOption(option: MultiSelectOption, language: ReturnType<typeof useAppLanguage>): MultiSelectOption {
-  const localize = language === "zh-CN" && option.translate === true;
-  const displayLabel = option.displayLabel ?? (localize ? zhOnlyText(option.label, language) : undefined);
-  const displayDescription = option.displayDescription
-    ?? (option.description && localize ? zhOnlyText(option.description, language) : undefined);
-  return {
-    ...option,
-    ...(displayLabel !== undefined ? { displayLabel } : {}),
-    ...(displayDescription !== undefined ? { displayDescription } : {}),
-  };
-}
-
-const segmentCells = (options: readonly { label: string; short?: string; displayLabel?: string; displayShort?: string; translate?: boolean; hint?: string }[]) =>
-  options.reduce((sum, option) => sum + (keyedStrip(options) && option.hint ? displayWidth(option.hint) + 1 : 0) + displayWidth(optionDisplayShort(option)) + 2, 0);
+const segmentCells = (options: readonly { label: string; short?: string; hint?: string }[]) =>
+  options.reduce((sum, option) => sum + (keyedStrip(options) && option.hint ? displayWidth(option.hint) + 1 : 0) + displayWidth(option.short ?? option.label) + 2, 0);
 
 /** Cells one filter takes in a terminal row, drawn in full (`menu`: an inline filter collapsed to its menu). */
 function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
@@ -230,16 +190,12 @@ function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
   // `  [✓] Label`, and a multi's ` Label: summary ` button.
   if (filter.kind === "toggle") return displayWidth(filter.short ?? filter.label) + 6;
   if (filter.kind === "multi") {
-    const summary = summarizeMultiSelectValues({
-      options: filter.options,
-      selectedValues: filter.values,
-      emptyLabel: t(filter.emptyLabel ?? "All"),
-    });
+    const summary = summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: t(filter.emptyLabel ?? "All") });
     return displayWidth(` ${filter.label}: ${summary} `);
   }
   if (filter.inline && !menu) return displayWidth(filter.label) + 1 + segmentCells(filter.options);
   const current = filter.options.find((option) => option.value === filter.value);
-  return displayWidth(filter.label) + displayWidth(current ? optionDisplayShort(current) : "") + 1;
+  return displayWidth(filter.label) + displayWidth(current?.short ?? current?.label ?? "") + 1;
 }
 
 const MAX_TERMINAL_SEARCH_CELLS = 48;
@@ -423,7 +379,7 @@ function OmittedSelectFilter({ filter, open }: { filter: QueryBarSelectFilter; o
         if (match && !match.disabled && match.value !== value) onChange(match.value);
       },
     },
-    metadata: { value, options: options.map((option) => ({ value: option.value, label: optionDisplayLabel(option) })), omitted: true },
+    metadata: { value, options: options.map((option) => ({ value: option.value, label: option.label })), omitted: true },
   });
   useImperativeHandle(filter.controlRef, () => ({ open }), [open]);
   return null;
@@ -479,30 +435,19 @@ const contextLine = (text: string) => sentenceStart(withoutPlainYears(formatDays
  */
 export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], view: rawView, meta: givenMeta, asOf: givenAsOf, leading }: QueryBarProps) {
   const language = useAppLanguage();
-  const search = useMemo(() => rawSearch ? {
-    ...rawSearch,
-    placeholder: typeof rawSearch.placeholder === "string"
-      ? zhOnlyText(rawSearch.placeholder, language)
-      : rawSearch.placeholder.map((text) => zhOnlyText(text, language)),
-  } : undefined, [language, rawSearch]);
+  const rawPlaceholder = rawSearch?.placeholder;
+  const placeholder = useMemo(() => typeof rawPlaceholder === "string"
+    ? zhOnlyText(rawPlaceholder, language)
+    : rawPlaceholder?.map((text) => zhOnlyText(text, language)) ?? "", [rawPlaceholder, language]);
+  const search = rawSearch && { ...rawSearch, placeholder };
   // Measure and render the same captions. Option labels can be symbols or user names.
   const filters = useMemo(() => rawFilters.map((filter) => ({
     ...filter,
     label: t(filter.label),
-    ...(filter.kind === "multi"
-      ? { options: filter.options.map((option) => localizeMultiSelectOption(option, language)) }
-      : filter.kind === "text"
-        ? { placeholder: zhOnlyText(filter.placeholder, language), ...(filter.submitLabel ? { submitLabel: zhOnlyText(filter.submitLabel, language) } : {}) }
-        : filter.kind === "toggle"
-          ? { ...(filter.short ? { short: zhOnlyText(filter.short, language) } : {}) }
-          : { options: filter.options.map((option) => localizeSelectOption(option, language)) }),
+    ...(filter.kind === "text" ? { placeholder: zhOnlyText(filter.placeholder, language) } : {}),
   })), [rawFilters, language]);
-  const view = rawView && {
-    ...rawView,
-    label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")),
-    options: rawView.options.map((option) => localizeSelectOption(option, language)),
-  };
-  const viewClaim = usePaneViewNavigation(view && rawView?.navigation === undefined ? view : null, "view");
+  const view = rawView && { ...rawView, label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")) };
+  const viewClaim = usePaneViewNavigation(rawView && rawView.navigation === undefined ? rawView : null, "view");
   const viewMarker = useStripMarker(rawView?.navigation || viewClaim);
   const selector = filters.find((filter): filter is QueryBarSelectFilter => (
     (filter.kind === undefined || filter.kind === "select")
@@ -551,15 +496,12 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
     ...filters.flatMap((filter) => {
       if (filter.kind === "text" || filter.kind === "toggle" || filter.kind === "multi") return [];
       const current = filter.options.find((option) => option.value === filter.value);
-      return [{ id: filter.id, value: String(filter.value), label: current ? optionDisplayLabel(current) : null, ...filter.heading ? { heading: true } : {} }];
+      return [{ id: filter.id, value: String(filter.value), label: current?.label ?? null, ...filter.heading ? { heading: true } : {} }];
     }),
     ...(view ? [{
       id: "view",
       value: String(view.value),
-      label: (() => {
-        const option = view.options.find((entry) => entry.value === view.value);
-        return option ? optionDisplayLabel(option) : null;
-      })(),
+      label: view.options.find((option) => option.value === view.value)?.label ?? null,
       // A nested tab strip's choice is the open tab.
       ...view.start ? { heading: true } : {},
     }] : []),
@@ -699,18 +641,13 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
         id: filter.id,
         kind: "multi",
         label: filter.label,
-        valueLabel: summarizeMultiSelectValues({
-          options: filter.options,
-          selectedValues: filter.values,
-          emptyLabel: t(filter.emptyLabel ?? "All"),
-          language,
-        }),
+        valueLabel: summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: t(filter.emptyLabel ?? "All") }),
         narrowing: filter.values.length > 0,
         options: filter.options.map((option) => ({
           value: option.value,
-          label: multiSelectOptionLabel(option, language),
+          label: option.label,
           group: option.group,
-          description: multiSelectOptionDescription(option, language),
+          description: option.description,
           disabled: option.disabled,
           selected: filter.values.includes(option.value),
         })),
@@ -719,35 +656,34 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
         onReset: () => filter.onChange([]),
       };
     }
-    const selectFilter = filter as QueryBarSelectFilter;
-    const current = selectFilter.options.find((option) => option.value === selectFilter.value);
+    const current = filter.options.find((option) => option.value === filter.value);
     return {
-      id: selectFilter.id,
+      id: filter.id,
       kind: "select",
-      label: selectFilter.label,
-      valueLabel: current ? optionDisplayShort(current) : String(filter.value),
-      narrowing: isNarrowing(selectFilter),
-      inline: selectFilter.inline === true,
-      scrolls: selectFilter.scrolls,
-      options: selectFilter.options.map((option) => ({
+      label: filter.label,
+      valueLabel: current?.short ?? current?.label ?? String(filter.value),
+      narrowing: isNarrowing(filter),
+      inline: filter.inline === true,
+      scrolls: filter.scrolls,
+      options: filter.options.map((option) => ({
         value: option.value,
-        label: optionDisplayLabel(option),
+        label: option.label,
         group: option.group,
-        description: option.displayDescription ?? option.description,
+        description: option.description,
         disabled: option.disabled,
-        selected: option.value === selectFilter.value,
+        selected: option.value === filter.value,
         hint: option.hint,
         color: option.color,
       })),
       onSelect: (value: string) => {
-        if (value !== selectFilter.value) selectFilter.onChange(value);
-        else if (selectFilter.chartRange) resetChartView();
+        if (value !== filter.value) filter.onChange(value);
+        else if (filter.chartRange) resetChartView();
       },
       onToggle: () => {},
-      onReset: () => { if (selectFilter.defaultValue !== undefined) selectFilter.onChange(selectFilter.defaultValue); },
+      onReset: () => { if (filter.defaultValue !== undefined) filter.onChange(filter.defaultValue); },
     };
     // textNodes is rebuilt from `filters` each render.
-  }), [filters, language]);
+  }), [filters]);
 
   // Pane shortcuts open a filter through its SelectControl ref on every host.
   const tokenRef = useRef(0);
@@ -773,7 +709,7 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
         items={items}
         view={view ? {
           value: view.value,
-          options: view.options.map((option) => ({ value: option.value, label: optionDisplayLabel(option), hint: option.hint, disabled: option.disabled })),
+          options: view.options.map((option) => ({ value: option.value, label: option.label, hint: option.hint, disabled: option.disabled })),
           onChange: (value: string) => {
             if (value !== view.value) view.onChange(value);
             else if (view.chartRange) resetChartView();
@@ -795,7 +731,7 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
   ) : (
     <Box flexShrink={view.options.length > TERMINAL_SEGMENT_LIMIT ? 1 : 0} minWidth={0}>
       <TerminalChoiceStrip
-        options={view.options.map((option) => ({ value: option.value, label: optionDisplayLabel(option), hint: option.hint, disabled: option.disabled }))}
+        options={view.options.map((option) => ({ value: option.value, label: option.label, hint: option.hint, disabled: option.disabled }))}
         value={view.value}
         onChange={(value) => choose(view, value)}
         marker={viewMarker}
@@ -859,16 +795,15 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
             />
           );
         }
-        const selectFilter = filter as QueryBarSelectFilter;
-        if (selectFilter.inline && !(collapseInline && collapsibleInline(selectFilter))) {
+        if (filter.inline && !(collapseInline && collapsibleInline(filter))) {
           return (
-            <Box key={selectFilter.id} flexDirection="row" gap={1} flexShrink={selectFilter.options.length > TERMINAL_SEGMENT_LIMIT ? 1 : 0} minWidth={0}>
-              <Box flexShrink={0}><Text fg={colors.textMuted}>{selectFilter.label}</Text></Box>
+            <Box key={filter.id} flexDirection="row" gap={1} flexShrink={filter.options.length > TERMINAL_SEGMENT_LIMIT ? 1 : 0} minWidth={0}>
+              <Box flexShrink={0}><Text fg={colors.textMuted}>{filter.label}</Text></Box>
               <TerminalChoiceStrip
-                options={selectFilter.options.map((option) => ({ value: option.value, label: optionDisplayShort(option), hint: option.hint, disabled: option.disabled }))}
-                value={selectFilter.value}
-                onChange={(value) => choose(selectFilter, value)}
-                marker={selectFilter === selector ? selectorMarker : selectFilter === stepped ? steppedMarker : "[]"}
+                options={filter.options.map((option) => ({ value: option.value, label: option.short ?? option.label, hint: option.hint, disabled: option.disabled }))}
+                value={filter.value}
+                onChange={(value) => choose(filter, value)}
+                marker={filter === selector ? selectorMarker : filter === stepped ? steppedMarker : "[]"}
               />
             </Box>
           );

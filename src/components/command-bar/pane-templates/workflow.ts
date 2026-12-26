@@ -33,7 +33,7 @@ import {
 import type { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError, notifyPluginOff } from "../../../plugins/plugin-off";
 import { shouldOpenPaneTemplateConfig } from "./workflow-route";
-import { getLanguage } from "../../../i18n";
+import { commandWords } from "../commands/plugin/items";
 import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 
 interface UseCommandBarPaneTemplateActionsOptions {
@@ -107,7 +107,7 @@ export function useCommandBarPaneTemplateActions({
         error instanceof Error
           ? error.message
           : zhOnlyTemplate("Could not create {name}.", {
-              name: getLanguage() === "zh-CN" ? displayLabel : displayLabel.toLowerCase(),
+              name: commandWords(displayLabel),
             }),
         { type: "error" },
       );

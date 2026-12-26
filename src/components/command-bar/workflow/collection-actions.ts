@@ -159,7 +159,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     const opened = listingKey && typed.trim() === listingKey ? currentState.tickers.get(listingKey) : undefined;
     const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
-    if (counter?.error) throw new Error("Could not verify listing");
+    if (counter?.error) throw new Error(t("Could not verify listing"));
     const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
       typed,
       activeTickerSymbol,
@@ -179,7 +179,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     const portfolioId = coerceFieldString(values.portfolioId).trim();
     const portfolio = currentState.config.portfolios.find(entry => entry.id === portfolioId);
     if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
-    const invalid = () => new Error("Could not verify listing");
+    const invalid = () => new Error(t("Could not verify listing"));
     if (!openedTicker || !listingKey || coerceFieldString(values.ticker).trim() !== listingKey
       || openedTicker.metadata.ticker !== listingKey) throw invalid();
     const liveAtSubmit = currentState.tickers.get(listingKey);
@@ -293,10 +293,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       setActiveCollection(portfolio.id);
       persistConfig(nextConfig);
-      notify(zhOnlyTemplate(fixedCurrency ? 'Created portfolio "{name}" in {currency}.' : 'Created portfolio "{name}".', {
-        name: portfolio.name,
-        ...(fixedCurrency ? { currency: portfolio.currency } : {}),
-      }), { type: "success" });
+      notify(zhOnlyTemplate(fixedCurrency ? 'Created portfolio "{name}" in {currency}.' : 'Created portfolio "{name}".', { name: portfolio.name, currency: portfolio.currency }), { type: "success" });
     },
 
     async createWatchlist(name, owner) {
@@ -360,7 +357,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (lots) throw new Error(lots);
       const sharesError = validatePositionShares(shares, quantityLabel);
       if (sharesError) {
-        throw new Error(sharesError);
+        throw new Error(t(sharesError));
       }
 
       const avgCost = readTypedNumber(coerceFieldString(values.avgCost), "Avg Cost");
@@ -466,8 +463,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       });
       notify(
         zhOnlyTemplate(result.changed ? 'Added {symbol} to "{name}".' : '{symbol} is already in "{name}".', {
-          symbol: result.ticker.metadata.ticker,
-          name: collectionDisplayName(portfolio, currentState.config),
+          symbol: result.ticker.metadata.ticker, name: collectionDisplayName(portfolio, currentState.config),
         }),
         { type: result.changed ? "success" : "info" },
       );
@@ -478,7 +474,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     async disconnectBrokerInstance(instanceId) {
       const instance = getState().config.brokerInstances.find((entry) => entry.id === instanceId);
       if (!instance) {
-        throw new Error("Broker profile not found.");
+        throw new Error(t("Broker profile not found."));
       }
       const removal = await removeBrokerProfile(instance, instance.label, (id) => pluginRegistry.removeBrokerInstance(id));
       notify(removal.message, { type: removal.accountKept ? "info" : "success" });

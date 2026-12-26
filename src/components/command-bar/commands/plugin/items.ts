@@ -3,11 +3,11 @@ import { describeUsageFunction, recordFunctionOpen } from "../../../../telemetry
 import type { CommandDef, CommandResultDef } from "../../../../types/plugin";
 import type { OpenInlineConfirm } from "../../routing/confirm";
 import type { ResultItem } from "../../list/model";
-import { getLanguage } from "../../../../i18n";
-import {
-  pluginsTemplate,
-  pluginsText,
-} from "../../../../plugins/builtin/app/plugin-marketplace/display";
+import { getLanguage, t } from "../../../../i18n";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
+
+/** A command's name inside a sentence. */
+export const commandWords = (label: string): string => getLanguage() === "zh-CN" ? t(label) : label.toLowerCase();
 
 type NotifyFn = (body: string, options?: { type?: "info" | "success" | "error" }) => void;
 
@@ -50,13 +50,8 @@ export async function runPluginCommandDirect(options: {
     recordPluginCommandOpen(options.pluginRegistry, options.command);
     options.closeAll({ revertThemePreview: false });
   } catch (error) {
-    const language = getLanguage();
     options.notify(
-      error instanceof Error
-        ? error.message
-        : pluginsTemplate("Could not run {command}.", {
-            command: language === "zh-CN" ? options.command.label : options.command.label.toLowerCase(),
-          }, language),
+      error instanceof Error ? error.message : zhOnlyTemplate("Could not run {command}.", { command: commandWords(options.command.label) }),
       { type: "error" },
     );
   }
@@ -87,12 +82,11 @@ export function buildPluginCommandItem(options: {
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const shortcut = options.command.shortcut?.trim() || undefined;
   const shortcutArg = options.shortcutArg?.trim() || "";
-  const language = getLanguage();
   return {
     id: options.command.id,
     label: options.command.label,
     detail: shortcutArg || options.command.description || "",
-    category: pluginName || pluginsText("Plugin Commands", language),
+    category: pluginName || "Plugin Commands",
     kind: "command",
     right: shortcut,
     shortcutQuery: shortcut,
@@ -105,11 +99,7 @@ export function buildPluginCommandItem(options: {
           });
         } catch (error) {
           options.notify(
-            error instanceof Error
-              ? error.message
-              : pluginsTemplate("Could not parse {command}.", {
-                  command: language === "zh-CN" ? options.command.label : options.command.label.toLowerCase(),
-                }, language),
+            error instanceof Error ? error.message : zhOnlyTemplate("Could not parse {command}.", { command: commandWords(options.command.label) }),
             { type: "error" },
           );
         }
@@ -123,11 +113,7 @@ export function buildPluginCommandItem(options: {
           );
         } catch (error) {
           options.notify(
-            error instanceof Error
-              ? error.message
-              : pluginsTemplate("Could not parse {command}.", {
-                  command: language === "zh-CN" ? options.command.label : options.command.label.toLowerCase(),
-                }, language),
+            error instanceof Error ? error.message : zhOnlyTemplate("Could not parse {command}.", { command: commandWords(options.command.label) }),
             { type: "error" },
           );
         }
@@ -145,7 +131,7 @@ export function buildPluginCommandItem(options: {
           title: confirm.title,
           body: confirm.body,
           confirmLabel: confirm.confirmLabel || options.command.label,
-          cancelLabel: confirm.cancelLabel || pluginsText("Back", language),
+          cancelLabel: confirm.cancelLabel || "Back",
           tone: confirm.tone || "danger",
           onConfirm: async () => {
             await options.command.execute();
@@ -169,7 +155,6 @@ export function buildPluginCommandResultItem(options: {
   const pluginId = options.pluginRegistry.getCommandPluginId(options.command.id);
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const category = options.result.category ?? pluginName ?? options.command.label;
-  const language = getLanguage();
   return {
     id: `plugin-command-result:${options.command.id}:${options.result.id}`,
     label: options.result.label,
@@ -189,11 +174,7 @@ export function buildPluginCommandResultItem(options: {
         options.closeAll({ revertThemePreview: false });
       } catch (error) {
         options.notify(
-          error instanceof Error
-            ? error.message
-            : pluginsTemplate("Could not run {command}.", {
-                command: language === "zh-CN" ? options.command.label : options.command.label.toLowerCase(),
-              }, language),
+          error instanceof Error ? error.message : zhOnlyTemplate("Could not run {command}.", { command: commandWords(options.command.label) }),
           { type: "error" },
         );
       }

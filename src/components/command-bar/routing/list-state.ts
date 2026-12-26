@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useAppLanguage } from "../../../i18n/react";
 import {
   getEmptyState,
   type CommandBarCategoryPriorities,
@@ -20,7 +19,6 @@ import type { matchPrefix } from "../commands/registry";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import type { CommandBarPickerRoute, CommandBarRoute } from "../workflow/types";
 import { t, tc } from "../../../i18n";
-import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { HEADER_MARKET_TITLE, isHeaderMarketRoute } from "../routes/header-market";
 import { tickerSearchTitle } from "../routes/ticker-search/title";
 
@@ -81,7 +79,7 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
     );
     return {
       kind: "root",
-      title: zhOnlyText("Commands"),
+      title: "Commands",
       query: rootQuery,
       selectedIdx: rootSelectedIdx,
       hoveredIdx: rootHoveredIdx,
@@ -102,8 +100,8 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
         const results = buildLayoutItems(currentRoute.query);
         return {
           kind: "mode",
-          title: zhOnlyText("Layout Actions"),
-          subtitle: zhOnlyText("Organize panes and saved layouts."),
+          title: "Layout Actions",
+          subtitle: "Organize panes and saved layouts.",
           query: currentRoute.query,
           selectedIdx: currentRoute.selectedIdx,
           hoveredIdx: currentRoute.hoveredIdx,
@@ -130,8 +128,8 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
           const emptyState = getEmptyState("search", query, query);
           return {
             kind: "mode",
-            title: zhOnlyText(HEADER_MARKET_TITLE),
-            subtitle: zhOnlyText("Pick a benchmark, or search for any ticker."),
+            title: HEADER_MARKET_TITLE,
+            subtitle: "Pick a benchmark, or search for any ticker.",
             query,
             selectedIdx: currentRoute.navigated ? currentRoute.selectedIdx : ordered.findIndex(isDefaultSelectable),
             hoveredIdx: currentRoute.hoveredIdx,
@@ -155,10 +153,10 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
           title,
           // DES opens a research pane, a function's own search that function; the backtick's search changes the focused pane's ticker.
           subtitle: currentRoute.payload?.action === "pane-template" || currentRoute.payload?.action === "collection-command"
-            ? zhOnlyTemplate("Resolve a ticker for {title}.", { title })
+            ? `Resolve a ticker for ${title}.`
             : currentRoute.payload?.action
-              ? zhOnlyText("Resolve a ticker, then open its Ticker Research pane.")
-              : zhOnlyText("Resolve a ticker for the focused pane, or open it in a new pane."),
+              ? "Resolve a ticker, then open its Ticker Research pane."
+              : "Resolve a ticker for the focused pane, or open it in a new pane.",
           query: currentRoute.query,
           selectedIdx: currentRoute.navigated ? currentRoute.selectedIdx : ordered.findIndex(isDefaultSelectable),
           hoveredIdx: currentRoute.hoveredIdx,
@@ -208,15 +206,14 @@ export function buildPickerListState(currentRoute: CommandBarPickerRoute): ListS
     hoveredIdx: currentRoute.hoveredIdx,
     results: orderListResults(filtered),
     searching: false,
-    emptyLabel: zhOnlyText("No matches"),
-    emptyDetail: zhOnlyText("Adjust the filter to see more options."),
+    emptyLabel: "No matches",
+    emptyDetail: "Adjust the filter to see more options.",
     footerLeft: getScreenFooterLeft(currentRoute),
     footerRight: getScreenFooterRight(currentRoute),
   };
 }
 
 export function useRouteListState(options: BuildRouteListStateOptions): ListScreenState | null {
-  const language = useAppLanguage();
   const {
     activeMatch,
     adaptHeaderMarketResult,
@@ -255,6 +252,5 @@ export function useRouteListState(options: BuildRouteListStateOptions): ListScre
     rootSelectedIdx,
     tickerSearchPending,
     tickerSearchResults,
-    language,
   ]);
 }

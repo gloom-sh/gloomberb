@@ -20,7 +20,6 @@ import { ONBOARDING_DESKTOP } from "../onboarding-frame";
 import { useAppLanguage } from "../../../i18n/react";
 import {
   onboardingErrorText,
-  onboardingExistingText,
   onboardingTemplate,
   onboardingText,
 } from "../display";
@@ -52,7 +51,7 @@ const FIELD_PLACEHOLDERS: Record<Exclude<PositionFieldId, "currency">, string> =
 
 /** A field's label; the size counts contracts once the symbol is a future. */
 function fieldLabel(field: PositionFieldId, state: Pick<OnboardingPositionsState, "quantityLabel">): string {
-  return onboardingExistingText(field === "shares" ? state.quantityLabel : FIELD_LABELS[field]);
+  return t(field === "shares" ? state.quantityLabel : FIELD_LABELS[field]);
 }
 
 /** A blank Currency shows the code it will save, as the AP form does. */
@@ -86,7 +85,7 @@ function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "
   const latest = getLatestPrintDisplay(preview.quote);
   const extendedText = price != null && latest?.session && latest.price !== price
     ? `${EXTENDED_SESSION_MARKS[latest.session]} ${formatMarketPrice(latest.price, priceOptions)}` : null;
-  const duplicateText = preview.duplicate ? onboardingExistingText("  already added", language) : null;
+  const duplicateText = preview.duplicate ? t("  already added") : null;
   // Only the name gives way to a narrow row, cut on its right behind an ellipsis: the symbol, price and move keep
   // every cell. The terminal cuts it to the cells the rest leaves; the desktop clips it at its box's edge.
   const nameRoom = width == null || desktop ? null : width - displayWidth(preview.symbol) - 2
@@ -494,7 +493,6 @@ export interface PositionsPanelProps {
  * as the desktop's Add button does.
  */
 function RemotePositionField({ field, index, state, editing }: { field: PositionFieldId; index: number; state: OnboardingPositionsState; editing: boolean }) {
-  const language = useAppLanguage();
   useRemoteUiNode({
     role: "form-field",
     label: fieldLabel(field, state),
@@ -510,7 +508,7 @@ function RemotePositionField({ field, index, state, editing }: { field: Position
       active: editing && index === state.fieldIdx,
       value: state.draft[field],
       placeholder: fieldPlaceholder(field, state),
-      ...(field === "ticker" && state.error ? { error: onboardingErrorText(state.error, language) } : {}),
+      ...(field === "ticker" && state.error ? { error: state.error } : {}),
     },
   });
   return null;
@@ -518,10 +516,9 @@ function RemotePositionField({ field, index, state, editing }: { field: Position
 
 /** The positions added so far, as remote control reads them; `remove` takes one off by its symbol or index. */
 function RemotePositionList({ state }: { state: OnboardingPositionsState }) {
-  const language = useAppLanguage();
   useRemoteUiNode({
     role: "list",
-    label: onboardingExistingText("Positions", language),
+    label: t("Positions"),
     actions: {
       remove: (input) => {
         const record = input && typeof input === "object" ? input as { id?: unknown; index?: unknown } : {};

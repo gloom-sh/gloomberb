@@ -7,8 +7,6 @@ import { ListView, type ListRowState, type ListViewItem } from "./ui/list-view";
 interface ToggleListItem {
   id: string;
   label: string;
-  /** False for user/source-provided text that must stay verbatim. */
-  translate?: boolean;
   enabled: boolean;
   description?: string;
   /** Muted text at the row's right edge, always shown. */
@@ -154,7 +152,6 @@ export function ToggleList({
   const listItems: ListViewItem[] = items.map((item) => ({
     id: item.id,
     label: item.label,
-    translate: item.translate,
     description: item.description,
     detail: item.detail,
     disabled: item.disabled,

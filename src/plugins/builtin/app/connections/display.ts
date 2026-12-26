@@ -57,5 +57,5 @@ export function connectionStatusLabel(status: ConnectionHealthStatus, language: 
 }
 
 export function connectionSocketLabel(state: ConnectionSocketState, language: AppLanguage = getLanguage()): string {
-  return connectionsText(state[0]!.toUpperCase() + state.slice(1), language);
+  return connectionsText(state, language);
 }

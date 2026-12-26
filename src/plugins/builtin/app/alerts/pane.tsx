@@ -5,7 +5,7 @@ import { relativeAlertText } from "./metric-command";
 import { levelAlertStoreKey, readLevelAlertStores } from "./storage";
 import { Box, type ScrollBoxRenderable, TextAttributes } from "../../../../ui";
 import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFooterScope, QueryBar, usePaneTabs, confirmDialog, DataTableStackView, usePaneFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
-import { acceptsAlertSession, regularSessionAlertQuote } from "./session";
+import { acceptsAlertSession, alertSessionLabel, regularSessionAlertQuote } from "./session";
 import { fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { usePluginPaneState, usePluginState, usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { EventAlertsPane } from "./events-pane";
@@ -36,36 +36,38 @@ import {
   alertDisplayPrice,
   alertListing,
   alertReadingCurrency,
+  formatAlertDistance,
+  formatAlertTargetPrice,
   alertMinute,
+  formatCurrentPrice,
+  formatQuoteChecked,
   isoUtc,
   quoteCheckedValue,
   listingWithCurrency,
+  measureLabel,
+  relativeTime,
+  triggerLabel,
 } from "./format";
-import { MOVE_ALERTS_KEY, moveBasisText, moveRuleWords } from "./move";
+import { MOVE_ALERTS_KEY, moveRuleWords } from "./move";
 import {
-  alertsHint,
-  alertsTemplate,
-  alertsText,
+  alertRowStatus,
   displayAlertAwaitingText,
   displayAlertDescription,
-  displayAlertDistance,
   displayAlertError,
   displayAlertExample,
-  displayAlertRowStatus,
   displayAlertSessionLabel,
-  displayAlertTargetPrice,
   displayAlertTabs,
+  displayAlertTargetPrice,
   displayAlertTitle,
   displayCurrentPrice,
-  displayFxRateBasis,
   displayMeasureLabel,
   displayMoveBasisText,
   displayQuoteAsOfText,
   displayQuoteChecked,
   displayRelativeTime,
   displayTriggerLabel,
-  localizeAlertColumns,
 } from "./display";
+import { alertsCell, alertsHint, alertsTemplate, alertsText, displayFxRateBasis, localizeAlertColumns } from "./words";
 import { currentFiredLogKey, FIRED_LOG_PENDING_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import type { AlertRule } from "./types";
@@ -146,7 +148,7 @@ function AlertDetail({ alert, scrollRef, language }: {
     <DetailScrollBody ref={scrollRef} resetScrollKey={alert.id}>
       <Box flexDirection="column">
         {reason ? <Box paddingBottom={1}><Notice tone="warning">{displayAlertError(reason, language)}</Notice></Box> : null}
-        <KeyValueRow {...DETAIL_ROW} label={alertsText("State", language)} value={displayAlertRowStatus(alert, language)} tone={alert.status === "triggered" ? "positive" : "muted"} />
+        <KeyValueRow {...DETAIL_ROW} label={alertsText("State", language)} value={alertsText(alert.status === "triggered" ? "Triggered" : "Active", language)} tone={alert.status === "triggered" ? "positive" : "muted"} />
         <KeyValueRow {...DETAIL_ROW} label={alertsText("Listing", language)} value={listingWithCurrency(alertListing(alert), alert.lastQuoteCurrency)} />
         {fxControl ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Rate basis", language)} value={displayFxRateBasis(fxControl, language)} tone="muted" /> : null}
         <KeyValueRow {...DETAIL_ROW} label={alertsText("Session", language)} value={displayAlertSessionLabel(alert, false, language)} />
@@ -154,22 +156,13 @@ function AlertDetail({ alert, scrollRef, language }: {
         {basis ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Close date", language)} value={alert.lastDailyClose ?? displayAlertAwaitingText(alert, language)} /> : null}
         {reason ? null : <KeyValueRow {...DETAIL_ROW} label={alertsText(alert.move ? "Move" : "Current", language)} value={displayCurrentPrice(alert, 24, { words: true }, language)} />}
         {/* What a move is measured from, as the quote's change line names it. */}
-        {!reason && alert.move ? (
-          <KeyValueRow
-            {...DETAIL_ROW}
-            label={alertsText("From", language)}
-            value={language === "zh-CN"
-              ? displayMoveBasisText(alert.lastMoveBasis, Date.now(), language)
-              : moveBasisText(alert.lastMoveBasis).replace(/^vs /, "")}
-            tone="muted"
-          />
-        ) : null}
+        {!reason && alert.move ? <KeyValueRow {...DETAIL_ROW} label={alertsText("From", language)} value={displayMoveBasisText(alert.lastMoveBasis, Date.now(), language)} tone="muted" /> : null}
         {/* The two readings that place the quadrant, as RRG states them. */}
         {!reason && alert.metric?.kind === "rrg" && alert.lastCheckedPrice != null && alert.lastCheckedTarget != null ? <>
           <KeyValueRow {...DETAIL_ROW} label={alertsText("Strength", language)} value={alert.lastCheckedPrice.toFixed(2)} />
           <KeyValueRow {...DETAIL_ROW} label={alertsText("Momentum", language)} value={alert.lastCheckedTarget.toFixed(2)} />
         </> : null}
-        {reason || alert.move ? null : <KeyValueRow {...DETAIL_ROW} label={alertsText("Away", language)} value={displayAlertDistance(alert, language)} />}
+        {reason || alert.move ? null : <KeyValueRow {...DETAIL_ROW} label={alertsText("Away", language)} value={formatAlertDistance(alert)} />}
         {reason
           ? alert.lastCheckedAt ? <KeyValueRow {...DETAIL_ROW} label={alertsText("Checked", language)} value={displayRelativeTime(alert.lastCheckedAt, language)} tone="muted" /> : null
           : <KeyValueRow {...DETAIL_ROW} label={alertsText("Quote", language)} value={displayQuoteAsOfText(alert, language)} tone="muted" />}
@@ -193,8 +186,9 @@ export function AlertsPane(props: PaneProps) {
     showTab();
     return subscribeAlertFocus(showTab);
   }, [setTab]);
+  const tabs = useMemo(() => displayAlertTabs(language), [language]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: displayAlertTabs(language),
+    tabs,
     activeValue: tab,
     onSelect: setTab,
     focused: props.focused,
@@ -412,7 +406,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
           field={{
             type: "text",
             key: "alert",
-          label: alertsText("Edit alert", language),
+            label: alertsText("Edit alert", language),
             description: selected.move ? "SYMBOL moves|up|down PERCENT" : `SYMBOL above|below|crosses PRICE${selected.lastQuoteCurrency && !selected.metric ? ` (${selected.lastQuotePence ? "GBp" : selected.lastQuoteCurrency})` : ""}`,
             placeholder: selected.move ? "GBPUSD=X moves 0.5%" : "AAPL above 200",
           }}
@@ -451,10 +445,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       ...(storeErrorText ? [{ id: "store-error", parts: [{ text: storeErrorText, tone: "warning" as const }] }] : []),
       ...(fxControl ? [{
         id: "rate-kind",
-        parts: [{
-          text: `${fxControl.currency}: ${language === "zh-CN" ? displayFxRateBasis(fxControl, language) : fxControl.kind}`,
-          tone: "muted" as const,
-        }],
+        parts: [{ text: `${fxControl.currency}: ${alertsText(fxControl.kind, language)}`, tone: "muted" as const }],
       }] : []),
     ],
     hints: [
@@ -463,13 +454,12 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         ? [{ id: "rearm", key: "m", label: alertsHint("Re-arm", "re-arm", language), title: alertsText("Re-arm", language), onPress: rearmSelectedAlert }]
         : []),
       ...(nextLevel ? [{ id: "next-level", key: "n", label: alertsHint("Next level", "ext level", language), title: alertsText("Next level", language), onPress: setNextLevel }] : []),
-      { id: "add", key: "a", label: alertsHint("Add Alert", "dd alert", language), title: alertsText("Add Alert", language), onPress: startAddAlert },
-      ...alertViewHints(selectedTarget, openTarget, language),
+      { id: "add", key: "a", label: alertsHint("Add alert", "dd alert", language), onPress: startAddAlert },
+      ...alertViewHints(selectedTarget, openTarget),
       {
         id: "edit",
         key: "e",
         label: alertsHint("Edit alert", "dit", language),
-        title: alertsText("Edit alert", language),
         onPress: editSelectedAlert,
         disabled: rows.length === 0,
       },
@@ -477,7 +467,6 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         id: "delete",
         key: "d",
         label: alertsHint("Delete alert", "elete", language),
-        title: alertsText("Delete alert", language),
         onPress: deleteSelectedAlert,
         disabled: rows.length === 0,
       },
@@ -531,7 +520,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "status":
         return {
-          text: displayAlertRowStatus(alert, language),
+          ...alertsCell(alertRowStatus(alert)),
           color: alert.status === "triggered" ? colors.positive : colors.textDim,
           attributes: alert.status === "triggered" ? TextAttributes.BOLD : TextAttributes.NONE,
         };
@@ -546,39 +535,39 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       case "currency":
         return { text: alertReadingCurrency(alert) ?? MISSING_VALUE, color: colors.textDim };
       case "metric":
-        return { text: displayMeasureLabel(alert, language) };
+        return alertsCell(measureLabel(alert), displayMeasureLabel(alert, language));
       case "current":
         return {
-          text: displayCurrentPrice(alert, column.width, {}, language),
+          ...alertsCell(formatCurrentPrice(alert, column.width), displayCurrentPrice(alert, column.width, {}, language)),
           // The quadrant word exports with the readings that place it.
           ...(alert.metric?.kind === "rrg" && !alert.lastCheckError && alert.lastCheckedPrice != null && alert.lastCheckedTarget != null
             ? { value: metricReadingText(alert.metric, { value: alert.lastCheckedPrice, target: alert.lastCheckedTarget }) } : {}),
           color: alert.lastCheckError ? colors.negative : colors.text,
         };
       case "target":
-        return { text: displayAlertTargetPrice(alert, column.width, language) };
+        return alertsCell(formatAlertTargetPrice(alert, column.width), displayAlertTargetPrice(alert, column.width, language));
       case "away":
         return {
-          text: displayAlertDistance(alert, language),
+          text: formatAlertDistance(alert),
           ...(alert.move || alert.metric?.kind === "rrg" ? { mayBeBlank: true } : {}),
           color: colors.textDim,
         };
       case "condition":
-        return { text: displayTriggerLabel(alert, language) };
+        return alertsCell(triggerLabel(alert), displayTriggerLabel(alert, language));
       case "session":
-        return { text: displayAlertSessionLabel(alert, true, language) };
+        return alertsCell(alertSessionLabel(alert, true), displayAlertSessionLabel(alert, true, language));
       case "quote": {
         // A settled close exports as its session date, a quote's time as its UTC instant (the text is on the reader's clock).
         const value = quoteCheckedValue(alert);
         return {
-          text: displayQuoteChecked(alert, language),
+          ...alertsCell(formatQuoteChecked(alert), displayQuoteChecked(alert, language)),
           ...(value ? { value } : {}),
           color: alert.lastCheckError ? colors.negative : colors.textDim,
         };
       }
       case "triggered":
         return {
-          text: alert.triggeredAt ? displayRelativeTime(alert.triggeredAt, language) : MISSING_VALUE,
+          ...(alert.triggeredAt ? alertsCell(relativeTime(alert.triggeredAt), displayRelativeTime(alert.triggeredAt, language)) : { text: MISSING_VALUE }),
           ...(!alert.triggeredAt && alert.status !== "triggered" ? { mayBeBlank: true } : {}),
           color: colors.textDim,
         };

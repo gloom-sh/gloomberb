@@ -1,5 +1,4 @@
 import { t } from "../../i18n";
-import { zhOnlyText } from "../../i18n/scoped-display";
 import { Box, Text } from "../../ui";
 import { useEffect, useId, type ReactNode } from "react";
 import type { PaneSettingField, PaneSettingRowNote } from "../../types/plugin";
@@ -91,7 +90,7 @@ function DesktopSettingsRow({
   const disabled = isPaneSettingDisabled(field);
   const rowId = useFollowHighlight(selected);
   const summary = summarizePaneSettingValue(field, currentValue);
-  const description = note?.text !== undefined ? zhOnlyText(note.text) : (field.description && t(field.description));
+  const description = note?.text ?? (field.description && t(field.description));
   const control = field.type === "toggle" ? (
     <Checkbox label={t(field.label)} displayLabel="" checked={currentValue === true} onChange={(checked) => onApply(field, checked)} />
   ) : field.type === "select" ? (
@@ -110,7 +109,7 @@ function DesktopSettingsRow({
   ) : field.type === "action" ? (
     // The button says what pressing the row does, and presses it: the row's own press is not repeated.
     <Box flexDirection="row" alignItems="center" gap={1}>
-      {note ? <Text fg={noteColor(note)} style={desktopText()}>{zhOnlyText(note.status)}</Text> : null}
+      {note ? <Text fg={noteColor(note)} style={desktopText()}>{note.status}</Text> : null}
       <Button label={summary} variant="secondary" disabled={disabled} onPress={onEdit} stopPropagation />
     </Box>
   ) : (

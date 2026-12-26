@@ -173,7 +173,7 @@ function DefaultRow({
       </Box>
       {item.detail && (
         <Box flexShrink={0} paddingLeft={1}>
-          <Text fg={ink(colors.textMuted)}>{item.translate === false ? item.detail : t(item.detail)}</Text>
+          <Text fg={ink(colors.textMuted)}>{t(item.detail)}</Text>
         </Box>
       )}
     </Box>
@@ -183,7 +183,7 @@ function DefaultRow({
     <Box flexDirection="column" width="100%" minWidth={0}>
       {row}
       <Box height={1} paddingLeft={2} minWidth={0} overflow="hidden">
-        <Text fg={ink(colors.textMuted)} wrapMode="none" truncate>{item.description ? (item.translate === false ? item.description : t(item.description)) : ""}</Text>
+        <Text fg={ink(colors.textMuted)} wrapMode="none" truncate>{item.description ? t(item.description) : ""}</Text>
       </Box>
     </Box>
   );

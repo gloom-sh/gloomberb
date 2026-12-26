@@ -9,7 +9,7 @@ import { Button } from "./button";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { NumberField, TextField } from "./fields";
 import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyTemplate } from "../../i18n/scoped-display";
+import { zhOnlyTemplate, zhOnlyText } from "../../i18n/scoped-display";
 
 /** One cell of a FieldGrid: an input a calculator or sizer reads its answer from. */
 export interface GridField {
@@ -437,7 +437,7 @@ export function GridFieldView({
       <Box width={valueWidth} data-gloom-role="field-grid-value" flexDirection="row">
         {active || text ? input : (
           <Button
-            label={zhOnlyTemplate("Edit {label}", { label: field.label }, language)}
+            label={zhOnlyTemplate("Edit {label}", { label: zhOnlyText(field.label, language) }, language)}
             displayLabel={nativePaneChrome ? displayValue : truncate(displayValue, valueWidth)}
             width={valueWidth}
             variant="plain"

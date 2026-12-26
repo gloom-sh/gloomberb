@@ -1,7 +1,6 @@
 import type { CommandDef } from "../../types/plugin";
 import type { CommandBarRoute } from "./workflow/types";
 import type { CollectionKind, CollectionMembershipAction } from "./workflow/ops";
-import { zhOnlyText } from "../../i18n/scoped-display";
 
 export {
   buildGeneratedTemplateField,
@@ -52,17 +51,17 @@ export function getCollectionCommandVerb(action: CollectionMembershipAction): st
 }
 
 export function getScreenFooterLeft(_route: CommandBarRoute | null): string {
-  return zhOnlyText("up/down move  enter select");
+  return "up/down move  enter select";
 }
 
 export function getScreenFooterRight(route: CommandBarRoute | null): string {
-  if (!route) return zhOnlyText("esc cancel");
+  if (!route) return "esc cancel";
 
   if (route.query.trim().length > 0) {
-    return zhOnlyText("backspace delete  esc back");
+    return "backspace delete  esc back";
   }
 
-  return zhOnlyText("backspace/esc back");
+  return "backspace/esc back";
 }
 
 export function summarizeError(error: unknown): Record<string, string> {

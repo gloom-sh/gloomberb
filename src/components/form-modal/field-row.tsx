@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { matchesKeybindingAction, useKeybindings, type KeyChordEventLike } from "../../app/keybindings";
-import { t } from "../../i18n";
+import { translatedUiError } from "../../utils/ui-error-text";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";
@@ -22,7 +22,7 @@ import { TERMINAL_MESSAGE_KEYS } from "../textarea-keys";
 import { Checkbox } from "../ui/checkbox";
 import { FieldLabel, FRAMED_TEXTAREA_DESKTOP_STYLE, NumberField, TextField, fieldFrameStyle } from "../ui/fields";
 import { SelectField, type SelectFieldHandle } from "../ui/select-field";
-import { FORM_TEXTAREA_ROWS } from "./model";
+import { fieldText, FORM_TEXTAREA_ROWS } from "./model";
 
 export interface FormFieldRowProps {
   field: CommandBarWorkflowField;
@@ -122,7 +122,7 @@ function FormTextarea({
         ref={textareaRef}
         data-gloom-remote-hidden
         initialValue={value}
-        placeholder={field.placeholder ? t(field.placeholder) : ""}
+        placeholder={field.placeholder ? fieldText(field.placeholder) : ""}
         focused={focused}
         textColor={colors.text}
         placeholderColor={placeholderText(colors)}
@@ -159,9 +159,9 @@ export function FormFieldRow({
   remote,
 }: FormFieldRowProps) {
   const colors = useThemeColors();
-  const label = t(field.label);
+  const label = fieldText(field.label);
   const description = getWorkflowFieldDescription(field);
-  const placeholder = field.placeholder ? t(field.placeholder) : undefined;
+  const placeholder = field.placeholder ? fieldText(field.placeholder) : undefined;
   const usesDropdown = desktop && field.type === "select";
   const opensPicker = !usesDropdown && (field.type === "select" || field.type === "multi-select" || field.type === "ordered-multi-select");
   // The terminal draws inputs on the panel colour so they read as fields on the dialog's background.
@@ -264,8 +264,8 @@ export function FormFieldRow({
               value={coerceFieldString(value)}
               options={field.options.map((option) => ({
                 ...option,
-                label: t(option.label),
-                description: option.description ? t(option.description) : undefined,
+                label: fieldText(option.label),
+                description: option.description ? fieldText(option.description) : undefined,
               }))}
               width="100%"
               restoreFocus={false}
@@ -293,7 +293,7 @@ export function FormFieldRow({
         }}
         {...(desktop ? { style: { ...fieldFrameStyle(active), padding: "0 var(--gloom-space-sm)" } } : {})}
       >
-        <Text fg={active ? colors.text : colors.textDim}>{t(summarizeWorkflowFieldValue(field, value))}</Text>
+        <Text fg={active ? colors.text : colors.textDim}>{fieldText(summarizeWorkflowFieldValue(field, value))}</Text>
       </Box>
     );
   })();
@@ -313,7 +313,7 @@ export function FormFieldRow({
       </Box>
       {control}
       {description && (
-        <Text fg={colors.textMuted} wrapText>{t(description)}</Text>
+        <Text fg={colors.textMuted} wrapText>{translatedUiError(description)}</Text>
       )}
     </Box>
   );

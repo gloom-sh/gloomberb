@@ -199,7 +199,7 @@ export function runDirectCommandAction(options: {
         pushRoute({
           kind: "picker",
           pickerId: "disconnect-broker",
-          title: zhOnlyText("Disconnect Broker Account"),
+          title: "Disconnect Broker Account",
           query: "",
           selectedIdx: 0,
           hoveredIdx: null,
@@ -215,14 +215,14 @@ export function runDirectCommandAction(options: {
       if (command.id === "delete-watchlist") {
         const pickerOptions = state.config.watchlists.map((watchlist) => {
           const label = collectionDisplayName(watchlist, state.config);
-          const detail = zhOnlyTemplate('Delete watchlist "{name}"', { name: label });
+          const detail = `Delete watchlist "${label}"`;
           return { id: watchlist.id, label, detail, description: detail };
         });
         if (pickerOptions.length === 0) return;
         pushRoute({
           kind: "picker",
           pickerId: "delete-watchlist",
-          title: zhOnlyText("Delete Watchlist"),
+          title: "Delete Watchlist",
           query: "",
           selectedIdx: 0,
           hoveredIdx: null,
@@ -234,14 +234,14 @@ export function runDirectCommandAction(options: {
         const deletable = state.config.portfolios.filter(isManualPortfolio);
         const pickerOptions = deletable.map((portfolio) => {
           const label = collectionDisplayName(portfolio, state.config);
-          const detail = zhOnlyTemplate('Delete portfolio "{name}"', { name: label });
+          const detail = `Delete portfolio "${label}"`;
           return { id: portfolio.id, label, detail, description: detail };
         });
         if (pickerOptions.length === 0) return;
         pushRoute({
           kind: "picker",
           pickerId: "delete-portfolio",
-          title: zhOnlyText("Delete Portfolio"),
+          title: "Delete Portfolio",
           query: "",
           selectedIdx: 0,
           hoveredIdx: null,
@@ -251,13 +251,13 @@ export function runDirectCommandAction(options: {
       }
       openInlineConfirm({
         confirmId: "reset-all-data",
-        title: zhOnlyText("Reset All Data"),
+        title: "Reset All Data",
         body: [
-          zhOnlyText("This will permanently delete all portfolios, tickers, notes, broker credentials, and settings."),
-          zhOnlyText("Gloom will quit and show the setup wizard on next launch."),
+          "This will permanently delete all portfolios, tickers, notes, broker credentials, and settings.",
+          "Gloom will quit and show the setup wizard on next launch.",
         ],
-        confirmLabel: zhOnlyText("Reset Everything"),
-        cancelLabel: zhOnlyText("Back"),
+        confirmLabel: "Reset Everything",
+        cancelLabel: "Back",
         tone: "danger",
         onConfirm: async () => {
           await resetAllData(getState().config.dataDir);
@@ -271,12 +271,12 @@ export function runDirectCommandAction(options: {
       // once wrote it without a word.
       openInlineConfirm({
         confirmId: "export-config",
-        title: zhOnlyText("Export Config"),
+        title: "Export Config",
         body: [
           zhOnlyTemplate("This saves your layouts, portfolios, watchlists, settings and recent commands to {path}, replacing any copy there.", { path: exportPath }),
         ],
-        confirmLabel: zhOnlyText("Export"),
-        cancelLabel: zhOnlyText("Back"),
+        confirmLabel: "Export",
+        cancelLabel: "Back",
         onConfirm: async () => {
           try {
             await exportConfig(getState().config, exportPath);
@@ -295,13 +295,13 @@ export function runDirectCommandAction(options: {
       // is never one keystroke away.
       openInlineConfirm({
         confirmId: "import-config",
-        title: zhOnlyText("Import Config"),
+        title: "Import Config",
         body: [
           zhOnlyTemplate("This replaces your layouts, portfolios, watchlists and settings with the ones saved in {path}.", { path: importPath }),
-          zhOnlyText("What you have now is not kept unless you export it first."),
+          "What you have now is not kept unless you export it first.",
         ],
-        confirmLabel: zhOnlyText("Import"),
-        cancelLabel: zhOnlyText("Back"),
+        confirmLabel: "Import",
+        cancelLabel: "Back",
         tone: "danger",
         // A stray Enter keeps what is there.
         defaultAction: "cancel",
@@ -341,7 +341,7 @@ export function runDirectCommandAction(options: {
       const next = resolveLanguageCommandPreference(current, arg);
       if (!next) {
         notify(
-          `${t("Unsupported language")}: ${arg.trim()}. ${zhOnlyText("LANG auto | en | es | zh-CN | zh-TW | ja | ko")}`,
+          `${t("Unsupported language")}: ${arg.trim()}. LANG auto | en | es | zh-CN | zh-TW | ja | ko`,
           { type: "error" },
         );
         return;
@@ -476,14 +476,14 @@ export function runDirectCommandAction(options: {
       if (state.config.updates?.channel === "nightly") {
         openInlineConfirm({
           confirmId: "switch-to-stable",
-          title: zhOnlyText("Switch to Stable?"),
+          title: "Switch to Stable?",
           body: [
             isPrereleaseVersion(VERSION)
-              ? zhOnlyText("Updates come from stable releases only. This nightly build stays until a newer stable release is out.")
-              : zhOnlyText("Updates come from stable releases only."),
+              ? "Updates come from stable releases only. This nightly build stays until a newer stable release is out."
+              : "Updates come from stable releases only.",
           ],
-          confirmLabel: zhOnlyText("Switch to Stable"),
-          cancelLabel: zhOnlyText("Stay on Nightly"),
+          confirmLabel: "Switch to Stable",
+          cancelLabel: "Stay on Nightly",
           tone: "default",
           onConfirm: async () => { setChannel("stable"); },
         });
@@ -491,15 +491,15 @@ export function runDirectCommandAction(options: {
       }
       openInlineConfirm({
         confirmId: "switch-to-nightly",
-        title: zhOnlyText("Switch to Nightly?"),
+        title: "Switch to Nightly?",
         body: [
-          zhOnlyTemplate("Nightly is {summary}. Stable releases still reach you when they are newer.", { summary: NIGHTLY_CHANNEL_SUMMARY }),
+          zhOnlyTemplate("Nightly is {summary}. Stable releases still reach you when they are newer.", { summary: zhOnlyText(NIGHTLY_CHANNEL_SUMMARY) }),
           isPrereleaseVersion(VERSION)
-            ? zhOnlyText("Switch back to Stable at any time.")
-            : zhOnlyText("Switch back to Stable at any time: the nightly build stays until a newer stable release is out."),
+            ? "Switch back to Stable at any time."
+            : "Switch back to Stable at any time: the nightly build stays until a newer stable release is out.",
         ],
-        confirmLabel: zhOnlyText("Switch to Nightly"),
-        cancelLabel: zhOnlyText("Stay on Stable"),
+        confirmLabel: "Switch to Nightly",
+        cancelLabel: "Stay on Stable",
         tone: "default",
         // An opt-in to builds that can break: a stray Enter stays on stable.
         defaultAction: "cancel",

@@ -1,7 +1,6 @@
 import type { AppNotificationRequest, PaneSettingsDef } from "../../types/plugin";
 import { logFailure } from "../../utils/log-failure";
 import { isBrowserAppActive } from "./activity";
-import { getLanguage } from "../../i18n";
 import { scopedText } from "../../i18n/scoped-display";
 
 const PREFERENCE_KEY = "gloomberb:browser-notifications";
@@ -94,14 +93,11 @@ export function browserChatSettings(): PaneSettingsDef {
       async action({ setRowNote, notify }) {
         const result = await browserNotifications.setEnabled(!browserNotifications.isEnabled());
         if (result === "changed") return;
-        const language = getLanguage();
-        const status = result === "denied" ? "Blocked" : result === "dismissed" ? "Not enabled" : "Unavailable";
-        const text = result === "denied" ? "Allow notifications in your browser’s site settings." : undefined;
+        const say = (words: string) => scopedText("notifications:", words);
+        const status = say(result === "denied" ? "Blocked" : result === "dismissed" ? "Not enabled" : "Unavailable");
+        const text = result === "denied" ? say("Allow notifications in your browser’s site settings.") : undefined;
         if (!setRowNote?.({ status, text, tone: "warning" })) {
-          notify({
-            title: scopedText("notifications:", "Browser notifications", language),
-            body: scopedText("notifications:", text ?? status, language),
-          });
+          notify({ title: say("Browser notifications"), body: text ?? status });
         }
       },
     }],

@@ -18,7 +18,8 @@ export function AlertStarterButtons({ kind }: { kind: AlertStarterKind }) {
   const starters = useMemo(() => {
     const registry = getSharedRegistry();
     if (!setupDone || !registry || !pluginCommandAvailable(registry, commandId, disabledPlugins)) return [];
-    return alertStarters(kind, { portfolios, watchlists }, tickers.values(), undefined, language);
+    return alertStarters(kind, { portfolios, watchlists }, tickers.values());
+    // The labels are written in the app's language, which can change while the list is open.
   }, [commandId, disabledPlugins, kind, language, portfolios, setupDone, tickers, watchlists]);
   return (
     <>

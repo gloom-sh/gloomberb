@@ -25,8 +25,7 @@ import {
 } from "../../window-edit/status";
 import { MENU_Z_INDEX } from "../menu";
 import { DesktopDropPreview } from "../drag/overlays";
-import { truncateToDisplayWidth } from "../../../../utils/format";
-import { useAppLanguage } from "../../../../i18n/react";
+import { padTo, truncateToDisplayWidth } from "../../../../utils/format";
 
 interface ShellWindowModeOverlaysProps {
   bounds: LayoutBounds;
@@ -83,7 +82,6 @@ export function ShellWindowModeOverlays({
   windowMode,
   windowModeDockMovePreview,
 }: ShellWindowModeOverlaysProps) {
-  const language = useAppLanguage();
   const directions = navigationDirectionLabel(useKeybindings(), getShortcutDisplayMode(useUiHost().kind));
   const highlightedPaneId = getHighlightedPaneId(windowMode, focusedPaneId);
   const highlightedFloatingPane = highlightedPaneId
@@ -182,9 +180,9 @@ export function ShellWindowModeOverlays({
         const targetPane = windowMode.focus.kind === "dock-move" ? paneMap.get(windowMode.focus.targetId) : undefined;
         const targetTitle = targetPane ? getPaneTitle(targetPane) : undefined;
         const pending = windowEditHasPendingCommit(windowMode, bounds, dockGeometryOptions);
-        const text = `${windowEditStatusLine(windowMode, title, bounds, dockGeometryOptions, targetTitle, language)} · ${windowEditHelpText(windowMode, pending, directions, language)}`;
+        const text = `${windowEditStatusLine(windowMode, title, bounds, dockGeometryOptions, targetTitle)} · ${windowEditHelpText(windowMode, pending, directions)}`;
         const bannerWidth = Math.max(1, width);
-        const bannerText = truncateToDisplayWidth(text, bannerWidth).padEnd(bannerWidth, " ");
+        const bannerText = padTo(truncateToDisplayWidth(text, bannerWidth), bannerWidth);
         return (
           <Box
             key={windowModeBannerKey(windowMode)}

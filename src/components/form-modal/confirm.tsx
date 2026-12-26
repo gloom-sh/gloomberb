@@ -67,11 +67,11 @@ export function ConfirmModalContent({
       await confirm.onConfirm();
     } catch (failure) {
       pendingRef.current = false;
-      const message = errorMessage(failure, "Could not complete that action.");
+      const message = localizedUiError(errorMessage(failure, t("Could not complete that action.")));
       if (!mountedRef.current) {
         // Closed while it ran: the inline error has nowhere to go.
         if (confirm.onFailureAfterClose) confirm.onFailureAfterClose(failure);
-        else runtime.getDeps().pluginRegistry.notify({ body: localizedUiError(message), type: "error" });
+        else runtime.getDeps().pluginRegistry.notify({ body: message, type: "error" });
         return;
       }
       setPending(false);
@@ -100,7 +100,7 @@ export function ConfirmModalContent({
       scope: "form",
       kind: "confirm",
       title: t(confirm.title),
-      body: confirm.body.map((line) => translatedUiError(line)),
+      body: confirm.body.map((line) => t(line)),
       fields: [],
       error: error ? translatedUiError(error) : null,
       pending,

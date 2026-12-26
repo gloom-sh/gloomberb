@@ -19,37 +19,6 @@ function priceSelectorTemplate(
   return scopedTemplate(CONTEXT, template, params, language);
 }
 
-const ZH_BOOK_SEGMENTS: Readonly<Record<string, string>> = {
-  "not dated": "无时间",
-  "real-time": "实时",
-  delayed: "延迟",
-  snapshot: "快照",
-  "pre-market book": "盘前报价",
-  "pre-market": "盘前",
-  "after-hours book": "盘后报价",
-  "after-hours": "盘后",
-  overnight: "夜盘",
-  closed: "已收盘",
-  lunch: "午休",
-  "midday break": "午休",
-  "regular session": "常规时段",
-  "last quote": "最近报价",
-  "last quote, off-market": "最近报价（盘外）",
-  "session unknown": "时段未知",
-};
-
-function translateBookTime(raw: string, language: AppLanguage): string {
-  if (language !== "zh-CN") return raw;
-  return raw
-    .split(" · ")
-    .map((segment) => ZH_BOOK_SEGMENTS[segment] ?? segment)
-    .join(" · ");
-}
-
-export function priceSelectorPresetLabel(label: string, language: AppLanguage = getLanguage()): string {
-  return priceSelectorText(label, language);
-}
-
 export function priceSelectorContext(
   quote: Quote | undefined,
   assetCategory?: string,
@@ -77,8 +46,7 @@ export function priceSelectorContext(
       spread: formatMarketPrice(quote.ask - quote.bid, { assetCategory }),
     }, language));
   }
-  const rawBookTime = formatQuoteBookTime(quote);
-  const bookTime = rawBookTime ? translateBookTime(rawBookTime, language) : rawBookTime;
-  if (bookTime) parts.push(priceSelectorTemplate("Book {book}", { book: bookTime }, language));
+  const book = formatQuoteBookTime(quote)?.split(" · ").map((part) => priceSelectorText(part, language)).join(" · ");
+  if (book) parts.push(priceSelectorTemplate("Book {book}", { book }, language));
   return parts.join(" · ");
 }

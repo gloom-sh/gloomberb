@@ -165,7 +165,7 @@ function buildPluginInstallItem(
       tier: plugin.tier,
       hosts: Array.isArray(plugin.hosts) ? plugin.hosts : [],
       repo,
-    }, pin), language);
+    }, pin), plugin.name, language);
     let opens = false;
     context.openInlineConfirm({
       confirmId: `install-plugin:${plugin.id}`,

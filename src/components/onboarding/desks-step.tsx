@@ -1,7 +1,5 @@
 import { Box, useUiCapabilities } from "../../ui";
 import { t } from "../../i18n";
-import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyText } from "../../i18n/scoped-display";
 import { DESKS, deskFunctions, type DeskKey } from "../../layout/desks";
 import { MAX_DESK_PICKS } from "../../layout/desk-keys";
 import { ToggleList } from "../toggle-list";
@@ -29,7 +27,6 @@ export function DesksStep({
   /** The terminal card's content width in cells, so a narrow window cuts each row instead of running label into detail. */
   width?: number;
 }) {
-  const language = useAppLanguage();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const full = chosen.length >= MAX_DESK_PICKS;
   return (
@@ -48,7 +45,7 @@ export function DesksStep({
         onToggle={(id) => onToggle(id as DeskKey)}
         showSelectedDescription={false}
         surface={desktop ? "framed" : undefined}
-        remoteLabel={zhOnlyText("Desks", language)}
+        remoteLabel="Desks"
         width={desktop || width == null ? undefined : width - 2 * TERMINAL_PADDING_X}
       />
       {desktop ? null : <Box height={1} />}

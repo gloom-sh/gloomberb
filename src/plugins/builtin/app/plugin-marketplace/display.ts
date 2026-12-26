@@ -1,25 +1,15 @@
-import { getLanguage, type AppLanguage } from "../../../../i18n";
-import {
-  localizeScopedColumns,
-  scopedExistingTemplate,
-  scopedExistingText,
-  scopedHint,
-  scopedTemplate,
-  scopedText,
-} from "../../../../i18n/scoped-display";
+import { formatTemplate, getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
+import { localizeScopedColumns, scopedHint, scopedTemplate, scopedText } from "../../../../i18n/scoped-display";
+import { sentenceReader } from "../../../../i18n/sentences";
 import type { DataTableColumn } from "../../../../components";
 import { SECTION_LABELS, type MarketplaceSection, type MarketplaceStatus, type MarketplaceStatusKind } from "../../../marketplace/model";
 import type { StarterPack } from "../../../marketplace/packs";
 
-const PLUGINS_CONTEXT = "plugins:";
+const SCOPE = "plugins:";
 
+/** The marketplace's own words, in Simplified Chinese; every other language keeps the English passed in. */
 export function pluginsText(text: string, language: AppLanguage = getLanguage()): string {
-  return scopedText(PLUGINS_CONTEXT, text, language);
-}
-
-/** Preserve copy that already used global `t()` outside zh-CN. */
-export function pluginsExistingText(text: string, language: AppLanguage = getLanguage()): string {
-  return scopedExistingText(PLUGINS_CONTEXT, text, language);
+  return scopedText(SCOPE, text, language);
 }
 
 export function pluginsTemplate(
@@ -27,15 +17,20 @@ export function pluginsTemplate(
   params: Record<string, string | number>,
   language: AppLanguage = getLanguage(),
 ): string {
-  return scopedTemplate(PLUGINS_CONTEXT, template, params, language);
+  return scopedTemplate(SCOPE, template, params, language);
 }
 
-export function pluginsExistingTemplate(
+/** The starter packs' words, which every language has. */
+export function packText(text: string, language: AppLanguage = getLanguage()): string {
+  return tcInLanguage(language, SCOPE, text);
+}
+
+export function packTemplate(
   template: string,
   params: Record<string, string | number>,
   language: AppLanguage = getLanguage(),
 ): string {
-  return scopedExistingTemplate(PLUGINS_CONTEXT, template, params, language);
+  return formatTemplate(packText(template, language), params);
 }
 
 export function pluginsHint(
@@ -43,112 +38,84 @@ export function pluginsHint(
   englishSuffix: string,
   language: AppLanguage = getLanguage(),
 ): string {
-  return scopedHint(PLUGINS_CONTEXT, action, englishSuffix, language);
+  return scopedHint(SCOPE, action, englishSuffix, language);
 }
 
 export function localizePluginColumns<C extends DataTableColumn>(
   columns: readonly C[],
   language: AppLanguage = getLanguage(),
 ): C[] {
-  return localizeScopedColumns(PLUGINS_CONTEXT, columns, language);
+  return localizeScopedColumns(SCOPE, columns, language);
 }
 
 export function displayPluginSection(section: MarketplaceSection, language: AppLanguage = getLanguage()): string {
   return pluginsText(SECTION_LABELS[section], language);
 }
 
+/** Sentences the marketplace's model writes for the command line and the desktop alike. */
+const readSentence = sentenceReader([
+  "needs {version}",
+  "errors ({count})",
+  "{name} runs with your full permissions. It is not sandboxed.",
+  "Source: github.com/{repo} at {ref} ({commit})",
+  "Source: github.com/{repo} ({commit})",
+  "Source: github.com/{repo} at {ref}",
+  "Source: github.com/{repo}",
+  "Declares access to {hosts}.",
+]);
+
+function pluginsSentence(text: string, language: AppLanguage): string {
+  const exact = pluginsText(text, language);
+  if (language !== "zh-CN" || exact !== text) return exact;
+  const read = readSentence(text);
+  return read ? pluginsTemplate(read.template, read.params, language) : text;
+}
+
 export function displayPluginStatus(status: MarketplaceStatus, language: AppLanguage = getLanguage()): string {
-  if (language !== "zh-CN") return status.text;
-  if (status.kind === "needs-gloomberb") {
-    const match = /^needs (.+)$/.exec(status.text);
-    if (match) return `需要 ${match[1]}`;
-  }
-  if (status.kind === "errors") {
-    const match = /^errors \((\d+)\)$/.exec(status.text);
-    if (match) return `错误（${match[1]}）`;
-  }
-  if (status.kind === "unsupported") {
-    const labels: Record<string, string> = {
-      "unavailable here": "Not available here",
-      "not on web": "Not on web",
-      "desktop only": "Desktop only",
-      "terminal only": "Terminal only",
-    };
-    const key = labels[status.text.toLowerCase()];
-    if (key) return pluginsText(key, language);
-  }
-  return pluginsText(status.text, language);
+  return pluginsSentence(status.text, language);
 }
 
 type PluginFailureMessage =
   | { code: "needs-gloom"; name: string; required: string }
-  | { code: "install-failed"; name: string; error: string }
-  | { code: "installed-not-loaded"; name: string; error: string }
-  | { code: "update-failed"; name: string; error: string }
-  | { code: "updated-not-loaded"; name: string; error: string }
-  | { code: "remove-failed"; name: string; error: string }
-  | { code: "remove-failed-after-removal"; name: string }
-  | { code: "remove-failed-after-stop"; name: string };
+  | { code: "install-failed" | "installed-not-loaded" | "update-failed" | "updated-not-loaded" | "remove-failed"; name: string; error: string }
+  | { code: "remove-failed-after-removal" | "remove-failed-after-stop"; name: string };
 
 export interface PluginActionFailure {
   status: string;
+  /** Why, without the plugin's name, which the row has. */
   reason: string;
   text: string;
+  /** STATUS's tone; a failure by default. */
   kind?: MarketplaceStatusKind;
-  message?: PluginFailureMessage;
+  /** What `text` says, so it can be drawn from the dictionary. */
+  message: PluginFailureMessage;
 }
+
+const FAILURE_TEMPLATES: Record<Exclude<PluginFailureMessage["code"], "needs-gloom">, string> = {
+  "install-failed": "Could not install {name}: {error}",
+  "installed-not-loaded": "{name} installed but did not load: {error}",
+  "update-failed": "Could not update {name}: {error}",
+  "updated-not-loaded": "{name} updated but did not load: {error}",
+  "remove-failed": "Could not remove {name}: {error}",
+  "remove-failed-after-removal": "Could not remove {name}. Removal failed. Restart and try again.",
+  "remove-failed-after-stop": "Could not remove {name}. Plugin could not be stopped. Files kept. Restart before removing it.",
+};
 
 export function displayPluginFailure(
   failure: PluginActionFailure,
   language: AppLanguage = getLanguage(),
 ): { reason: string; text: string } {
-  if (language !== "zh-CN" || !failure.message) return { reason: failure.reason, text: failure.text };
-  const message = failure.message;
-  switch (message.code) {
-    case "needs-gloom":
-      return {
-        reason: pluginsTemplate("Needs Gloom {version}. Update Gloom first.", { version: message.required }, language),
-        text: pluginsTemplate("{name} needs Gloom {version}. Update Gloom first.", {
-          name: message.name,
-          version: message.required,
-        }, language),
-      };
-    case "install-failed":
-      return {
-        reason: message.error,
-        text: pluginsTemplate("Could not install {name}: {error}", { name: message.name, error: message.error }, language),
-      };
-    case "installed-not-loaded":
-      return {
-        reason: message.error,
-        text: pluginsTemplate("{name} installed but did not load: {error}", { name: message.name, error: message.error }, language),
-      };
-    case "update-failed":
-      return {
-        reason: message.error,
-        text: pluginsTemplate("Could not update {name}: {error}", { name: message.name, error: message.error }, language),
-      };
-    case "updated-not-loaded":
-      return {
-        reason: message.error,
-        text: pluginsTemplate("{name} updated but did not load: {error}", { name: message.name, error: message.error }, language),
-      };
-    case "remove-failed":
-      return {
-        reason: message.error,
-        text: pluginsTemplate("Could not remove {name}: {error}", { name: message.name, error: message.error }, language),
-      };
-    case "remove-failed-after-removal":
-      return {
-        reason: "移除失败。请重启后重试。",
-        text: pluginsTemplate("Could not remove {name}. Removal failed. Restart and try again.", { name: message.name }, language),
-      };
-    case "remove-failed-after-stop":
-      return {
-        reason: "无法停止该插件。已保留文件。请先重启再移除。",
-        text: pluginsTemplate("Could not remove {name}. Plugin could not be stopped. Files kept. Restart before removing it.", { name: message.name }, language),
-      };
+  if (language !== "zh-CN") return { reason: failure.reason, text: failure.text };
+  const { message } = failure;
+  if (message.code === "needs-gloom") {
+    const params = { name: message.name, version: message.required };
+    return {
+      reason: pluginsTemplate("Needs Gloom {version}. Update Gloom first.", params, language),
+      text: pluginsTemplate("{name} needs Gloom {version}. Update Gloom first.", params, language),
+    };
   }
+  const reason = pluginsText(failure.reason, language);
+  return { reason, text: pluginsTemplate(FAILURE_TEMPLATES[message.code], { name: message.name, error: reason }, language) };
 }
 
 export function displayPackName(pack: StarterPack, language: AppLanguage = getLanguage()): string {
@@ -159,28 +126,14 @@ export function displayPackTagline(pack: StarterPack, language: AppLanguage = ge
   return pluginsText(pack.tagline, language);
 }
 
-/** Keep plugin names, repos, refs, commits and hosts raw; translate only fixed consent copy. */
+/** The install dialog; names, repositories, versions, commits and hosts stay as they are. */
 export function displayInstallConsent(
   consent: { title: string; body: readonly string[] },
+  name: string,
   language: AppLanguage = getLanguage(),
 ): { title: string; body: string[] } {
-  if (language !== "zh-CN") return { title: consent.title, body: [...consent.body] };
-  const title = /^Install (.+)\?$/.exec(consent.title);
-  const body = consent.body.map((line) => {
-    const runs = /^(.+) runs with your full permissions\. It is not sandboxed\.$/.exec(line);
-    if (runs) return `${runs[1]} 以完整权限运行，未做沙箱隔离。`;
-    const source = /^Source: (github\.com\/[^\s]+)(?: at (\S+))?(?: \(([0-9a-f]{7,})\))?$/.exec(line);
-    if (source) {
-      const [, repo, ref, commit] = source;
-      const pin = [ref ? `版本 ${ref}` : "", commit ? `提交 ${commit}` : ""].filter(Boolean).join("，");
-      return `来源：${repo}${pin ? `（${pin}）` : ""}`;
-    }
-    if (line === "Published by Gloom.") return "由 Gloom 发布。";
-    if (line === "Reviewed by Gloom.") return "由 Gloom 审核。";
-    if (line === "Community plugin, not reviewed.") return "社区插件，未经审核。";
-    const hosts = /^Declares access to (.+)\.$/.exec(line);
-    if (hosts) return `声明访问 ${hosts[1]}。`;
-    return line;
-  });
-  return { title: title ? `安装 ${title[1]}？` : consent.title, body };
+  return {
+    title: pluginsTemplate("Install {name}?", { name }, language),
+    body: consent.body.map((line) => pluginsSentence(line, language)),
+  };
 }

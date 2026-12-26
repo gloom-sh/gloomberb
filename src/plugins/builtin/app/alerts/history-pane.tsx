@@ -20,20 +20,16 @@ import { usePlanAccess } from "../../../../api-client/plan-access";
 import { usePluginState } from "../../../runtime";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { currentFiredLogKey, FIRED_LOG_PENDING_KEY, readFiredAlerts } from "./fired-log";
-import { fetchAlertHistory, type AlertHistoryItem } from "./history";
+import { alertKindLabel, fetchAlertHistory, type AlertHistoryItem } from "./history";
 import { mergeAlertHistory, owesAlertFigure, type AlertHistoryRow, type AlertHistoryVia } from "./history-rows";
 import { alertMinute, formatAlertHistoryValue } from "./format";
 import { alertTarget, alertViewHints, deliveredAlertSubject, useOpenAlertTarget, type AlertSubject } from "./targets";
 import { parseInstant } from "../../../../utils/utc-time";
 import {
-  alertsTemplate,
-  alertsText,
   displayAlertError,
-  displayAlertKindLabel,
   displayRelativeTime,
-  displayViaLabel,
-  localizeAlertColumns,
 } from "./display";
+import { alertsCell, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
 
 /** An ISO instant to the minute on the reader's clock, under a header that names the zone. */
 const stamp = (value: string) => alertMinute(parseInstant(value));
@@ -43,6 +39,9 @@ const historyRowMoment = (row: HistoryRow) => {
   const at = parseInstant(row.time);
   return Number.isFinite(at) ? at : null;
 };
+/** Where a line comes from, in the Via column's few cells. */
+const VIA_TEXT: Record<AlertHistoryVia, string> = { app: "App", cloud: "Cloud", both: "App, Cloud" };
+
 /** One line of History: an alert this app fired, one Gloom Cloud delivered, or both for the one alert. */
 interface HistoryRow {
   id: string;
@@ -95,12 +94,7 @@ function alertHistoryColumns(width: number): DataTableColumn[] {
 }
 
 /** One cell of a line. */
-function alertHistoryCell(
-  item: HistoryRow,
-  column: Pick<DataTableColumn, "id">,
-  selected: boolean,
-  language: ReturnType<typeof useAppLanguage>,
-): DataTableCell {
+function alertHistoryCell(item: HistoryRow, column: Pick<DataTableColumn, "id">, selected: boolean): DataTableCell {
   if (column.id === "value") {
     return {
       text: item.value || MISSING_VALUE,
@@ -111,14 +105,12 @@ function alertHistoryCell(
   // Times draw on the reader's clock; an export writes their instants under the `(UTC)` headers.
   const instant = column.id === "time" ? item.time : column.id === "quote" ? item.quoteAt : null;
   return {
+    ...(column.id === "time" ? { text: stamp(item.time) }
+      : column.id === "kind" ? alertsCell(alertKindLabel(item.kind))
+      : column.id === "alert" ? { text: item.alert }
+      : column.id === "quote" ? { text: item.quoteAt ? stamp(item.quoteAt) : "" }
+      : alertsCell(column.id === "via" ? VIA_TEXT[item.via] : item.source)),
     ...(instant ? { value: instant } : {}),
-    text:
-      column.id === "time" ? stamp(item.time)
-        : column.id === "kind" ? displayAlertKindLabel(item.kind, language)
-        : column.id === "alert" ? item.alert
-        : column.id === "quote" ? (item.quoteAt ? stamp(item.quoteAt) : "")
-        : column.id === "via" ? displayViaLabel(item.via, language)
-        : item.source,
     color: selected ? colors.selectedText
       : column.id === "time" || column.id === "quote" || column.id === "source" || column.id === "via" ? colors.textMuted : colors.text,
   };
@@ -144,12 +136,10 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
   }, [session.requestKey]);
   const history = usePagedRows(access.signedIn ? loadPage : null, { getId: itemId });
   const data = history.pages[0] ?? null;
-  const cloudErrorText = access.signedIn
-    ? data?.status === "unavailable"
-      ? data.warning ? displayAlertError(data.warning, language) : alertsText("Delivered alerts are unavailable.", language)
-      : !data ? history.error?.message ?? null : null
+  const cloudError = access.signedIn
+    ? data?.status === "unavailable" ? data.warning ?? "Delivered alerts are unavailable." : !data ? history.error?.message ?? null : null
     : null;
-  const cloudError = cloudErrorText ? displayAlertError(cloudErrorText, language) : null;
+  const cloudErrorText = cloudError && displayAlertError(cloudError, language);
   // One line per alert: a delivery of one this app fired too joins its line.
   const items = useMemo(
     () => mergeAlertHistory(fired, data?.status === "unavailable" ? [] : history.rows).map(alertHistoryLine),
@@ -174,7 +164,7 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
     () => ({
       info: [
         ...(loadingMore ? [{ id: "more", progress: true, parts: [{ text: alertsText("loading more", language), tone: "muted" as const }] }] : []),
-        ...(cloudError && items.length > 0 ? [{ id: "cloud-error", parts: [{ text: cloudError, tone: "warning" as const }] }] : []),
+        ...(cloudError && items.length > 0 ? [{ id: "cloud-error", parts: [{ text: cloudErrorText!, tone: "warning" as const }] }] : []),
         ...(data && data.status !== "unavailable"
           ? [{
               id: "device",
@@ -189,14 +179,14 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
           : []),
         ...(!access.signedIn ? [{ id: "account", parts: [{ text: alertsText("signed out · this app's alerts only", language), tone: "muted" as const }] }] : []),
       ],
-      hints: alertViewHints(selectedTarget, openTarget, language),
+      hints: alertViewHints(selectedTarget, openTarget),
     }),
-    [data, loadingMore, cloudError, items.length, access.signedIn, selectedTarget, openTarget, language],
+    [data, loadingMore, cloudError, cloudErrorText, items.length, access.signedIn, selectedTarget, openTarget, language],
   );
   return (
     <PaneStatusBody
       loading={history.loading && !data && fired.length === 0}
-      error={cloudError && items.length === 0 ? cloudError : null}
+      error={cloudError && items.length === 0 ? cloudErrorText : null}
       subject={alertsText("alert history", language)}
     >
       <DataTableView<HistoryRow, DataTableColumn>
@@ -212,7 +202,7 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
         onRootKeyDown={(event) => handleRefreshKey(event, history.reload)}
         sortColumnId={null}
         sortDirection="desc"
-        renderCell={(item, column, _index, row) => alertHistoryCell(item, column, row.selected, language)}
+        renderCell={(item, column, _index, row) => alertHistoryCell(item, column, row.selected)}
         isRowMuted={isAfterPin}
         emptyStateTitle={alertsText(access.signedIn ? "No alerts in the last 90 days" : "No alerts fired yet", language)}
         emptyStateHint={access.signedIn

@@ -31,8 +31,8 @@ import {
   type EventAlertRule,
 } from "./events";
 import { ruleState, ruleTarget, type RuleState } from "./event-rows";
-import { checksProRules } from "./pro-rules";
-import { fetchAlertHistory } from "./history";
+import { checksProRules, proRuleStatus } from "./pro-rules";
+import { alertKindLabel, fetchAlertHistory, ruleStateText } from "./history";
 import { isResearchAlertKind } from "./research-rules";
 import { useAsyncResource } from "../../../../public/react";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
@@ -42,44 +42,35 @@ import { apiClient } from "../../../../api-client";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { rearmScheduledAlert } from "./scheduled";
 import { checkScheduledEventAlertsNow } from "./scheduled-check";
-import { checkIvLevelAlertsNow, IV_LEVEL_CHECKS_KEY, readIvLevelChecks, rearmIvLevelAlert } from "./iv-level";
+import { checkIvLevelAlertsNow, IV_LEVEL_CHECKS_KEY, ivLevelCheckText, readIvLevelChecks, rearmIvLevelAlert } from "./iv-level";
 import { alertTarget, alertViewHints, eventRuleSubject, useOpenAlertTarget } from "./targets";
 import { currentFiredLogKey, FIRED_LOG_PENDING_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
+import { IV_LEVEL_DELIVERY } from "./research-builder";
 import { AlertStarterButtons } from "./starter-buttons";
 import { useAlertRowSelection } from "./focus";
 import { eventRuleNextLevel } from "./next-level";
 import { openPluginCommandForm } from "../../../../ui/context-menu";
 import {
-  alertsHint,
-  alertsTemplate,
-  alertsText,
   displayAlertError,
   displayAlertKindLabel,
   displayCatalystStatus,
+  displayEventAlertTarget,
   displayIvLevelCheckText,
-  displayIvLevelDelivery,
-  displayProRuleStatus,
   displayRelativeTime,
-  displayRuleState,
   displayRuleStateText,
   displayRuleTarget,
-  localizeAlertColumns,
 } from "./display";
+import { alertsCell, alertsHint, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
 
-const columnsFor = (
-  width: number,
-  lastCheck: boolean,
-  waiting: RuleState | null,
-  language: ReturnType<typeof useAppLanguage>,
-): DataTableColumn[] => [
+const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
   { id: "target", label: "Following", width: 28, flexGrow: 1, align: "left" },
   ...(lastCheck && width >= 96
     ? [{ id: "last", label: "Last check", width: 34, align: "left" as const }]
     : []),
   // Wide enough to say "Needs sign-in" or "Needs Pro" only when a row does.
-  { id: "status", label: "State", width: Math.max(8, waiting ? displayWidth(displayRuleState(waiting, language)) : 0), align: "left" },
+  { id: "status", label: "State", width: Math.max(8, waiting ? displayWidth(alertsText(waiting)) : 0), align: "left" },
   { id: "created", label: "Since", width: 10, align: "left" },
 ];
 
@@ -187,12 +178,8 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
     [history.data],
   );
   // An IV level is read by this app, so its last reading needs no session.
-  const columns = useMemo(() => localizeAlertColumns(columnsFor(
-    width,
-    (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level"),
-    waiting,
-    language,
-  ), language), [hasResearch, history.data, language, rules, waiting, width]);
+  const lastCheck = (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level");
+  const columns = useMemo(() => localizeAlertColumns(columnsFor(width, lastCheck, waiting), language), [language, lastCheck, waiting, width]);
   // The reader's clock after a release's UTC time only where every row it fits without it still fits with it: in a
   // narrow pane what each alert follows comes first, as ECO keeps its figures before that column. Its room is at
   // least what the other columns leave as set, and at most what they leave narrowed to their headers and the kinds
@@ -244,7 +231,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
     const rule = selectedRule;
     const confirmed = await confirmDialog(dialog, {
       title: alertsText("Delete event alert?", language),
-      body: [displayRuleTarget(rule, null, language)],
+      body: [displayEventAlertTarget(rule, language)],
       confirmLabel: alertsText("Delete", language),
     });
     if (!confirmed) return;
@@ -255,7 +242,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   const status =
     errorText ??
     // A Pro rule nothing checks says so while it is selected, and what is free beside it.
-    (selectedRule && ruleState(selectedRule, now, signedIn, pro) === "Needs Pro" ? displayProRuleStatus(selectedRule, language) : null) ??
+    (selectedRule && ruleState(selectedRule, now, signedIn, pro) === "Needs Pro" ? alertsText(proRuleStatus(selectedRule), language) : null) ??
     (selectedRule?.kind === "catalyst" ? displayCatalystStatus(catalystStatus, language) : null) ??
     sync.error ??
     (sync.phase === "disabled"
@@ -271,8 +258,8 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
       info: [
         ...(selectedRule?.kind === "iv_level" ? [{ id: "iv-check", parts: [{
           text: width < 96
-            ? `${displayIvLevelDelivery(language)} · ${displayIvLevelCheckText(selectedRule, checks[selectedRule.id], language)}`
-            : displayIvLevelDelivery(language),
+            ? `${alertsText(IV_LEVEL_DELIVERY, language)} · ${displayIvLevelCheckText(selectedRule, checks[selectedRule.id], language)}`
+            : alertsText(IV_LEVEL_DELIVERY, language),
           tone: "muted" as const,
         }] }] : []),
         { id: "sync", parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }] },
@@ -283,8 +270,8 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           ? [{ id: "rearm", key: "m", label: alertsHint("Re-arm", "re-arm", language), title: alertsText("Re-arm", language), onPress: () => rearm(selectedRule) }]
           : []),
         ...(nextLevel ? [{ id: "next-level", key: "n", label: alertsHint("Next level", "ext level", language), title: alertsText("Next level", language), onPress: setNextLevel }] : []),
-        { id: "add", key: "a", label: alertsHint("Add Event Alert", "dd event", language), title: alertsText("Add Event Alert", language), onPress: add, disabled: !!error },
-        ...alertViewHints(selectedTarget, openTarget, language),
+        { id: "add", key: "a", label: alertsHint("Add event alert", "dd event", language), onPress: add, disabled: !!error },
+        ...alertViewHints(selectedTarget, openTarget),
         {
           id: "toggle",
           key: "p",
@@ -297,7 +284,6 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           id: "delete",
           key: "d",
           label: alertsHint("Delete alert", "elete", language),
-          title: alertsText("Delete alert", language),
           onPress: () => void remove(),
           disabled: !selectedRule,
         },
@@ -329,20 +315,19 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
         const waits = (state === "Needs sign-in" || state === "Needs Pro") && column.id === "status";
         return {
           ...(column.id === "last" && rule.kind !== "iv_level" && !isResearchAlertKind(rule.kind) ? { mayBeBlank: true } : {}),
-          text:
-            column.id === "kind"
-              ? displayAlertKindLabel(rule.kind, language)
-              : column.id === "last"
-                ? rule.kind === "iv_level"
-                  ? displayIvLevelCheckText(rule, check, language)
-                  : isResearchAlertKind(rule.kind)
-                    ? displayRuleStateText(states.get(rule.id), language)
-                    : ""
-                : column.id === "target"
-                ? displayRuleTarget(rule, clockZone, language)
+          ...(column.id === "kind"
+            ? alertsCell(alertKindLabel(rule.kind))
+            : column.id === "last"
+              ? rule.kind === "iv_level"
+                ? alertsCell(ivLevelCheckText(rule, check), displayIvLevelCheckText(rule, check, language))
+                : isResearchAlertKind(rule.kind)
+                  ? alertsCell(ruleStateText(states.get(rule.id)), displayRuleStateText(states.get(rule.id), language))
+                  : { text: "" }
+              : column.id === "target"
+                ? alertsCell(ruleTarget(rule, clockZone), displayRuleTarget(rule, clockZone, language))
                 : column.id === "status"
-                  ? unread ? alertsText("No data", language) : displayRuleState(state, language)
-                  : new Date(rule.createdAt).toISOString().slice(0, 10),
+                  ? alertsCell(unread ? "No data" : state)
+                  : { text: new Date(rule.createdAt).toISOString().slice(0, 10) }),
           color: row.selected
             ? colors.selectedText
             : unread && (column.id === "status" || column.id === "last")

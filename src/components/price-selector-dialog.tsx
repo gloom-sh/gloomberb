@@ -10,7 +10,6 @@ import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
 import { useAppLanguage } from "../i18n/react";
 import {
   priceSelectorContext,
-  priceSelectorPresetLabel,
   priceSelectorText,
 } from "./price-selector-display";
 
@@ -131,8 +130,8 @@ export function PriceSelectorDialog({
       // The pointer picks a row or the field there, and the close button stands for Esc.
       desktopFooter={{
         keys: mode === "list"
-          ? [{ key: "↑↓", label: priceSelectorText("choose", language) }, { key: "Enter", label: priceSelectorText("select", language) }]
-          : [{ key: "Enter", label: priceSelectorText("confirm", language) }, ...(presets.length > 0 ? [{ key: "Up", label: priceSelectorText("presets", language) }] : [])],
+          ? [{ key: "↑↓", label: "choose" }, { key: "Enter", label: "select" }]
+          : [{ key: "Enter", label: "confirm" }, ...(presets.length > 0 ? [{ key: "Up", label: priceSelectorText("presets", language) }] : [])],
       }}
       onClose={() => resolve("")}
     >
@@ -146,7 +145,7 @@ export function PriceSelectorDialog({
             <ListView
               items={presets.map((preset) => ({
                 id: preset.label,
-                label: priceSelectorPresetLabel(preset.label, language),
+                label: priceSelectorText(preset.label, language),
                 translate: false,
               }))}
               selectedIndex={mode === "list" ? index : -1}

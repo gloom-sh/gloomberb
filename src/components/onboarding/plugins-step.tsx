@@ -10,8 +10,6 @@ import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { ToggleList } from "../toggle-list";
 import { onboardingPluginCount, onboardingTemplate } from "./display";
-import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyText } from "../../i18n/scoped-display";
 
 const TERMINAL_PADDING_X = 2;
 const log = debugLog.createLogger("onboarding-plugins");
@@ -130,7 +128,7 @@ export async function installOnboardingPlugins(
   if (queue.length === 0) return { installed: [], failed: [], restart: false };
 
   for (const entry of queue) installingPluginIds.add(entry.id);
-  const startLabel = onboardingPluginCount(queue.length, queue[0]!.name);
+  const startLabel = onboardingPluginCount(queue.map((entry) => entry.name));
   host.notify({
     type: "info",
     body: onboardingTemplate("Installing {plugins} in the background...", { plugins: startLabel }),
@@ -174,7 +172,7 @@ export async function installOnboardingPlugins(
   }
   if (installFailures.length > 0) deps.recordInstallFailures?.(installFailures);
 
-  const installedLabel = onboardingPluginCount(installed.length, installed[0] ?? "");
+  const installedLabel = onboardingPluginCount(installed);
   if (failed.length === 0 && installed.length > 0) {
     host.notify({
       type: restart ? "info" : "success",
@@ -195,7 +193,7 @@ export async function installOnboardingPlugins(
     host.notify({
       type: "error",
       body: onboardingTemplate("Could not install {plugins}. Install anytime from Plugins.", {
-        plugins: onboardingPluginCount(failed.length, failed[0] ?? ""),
+        plugins: onboardingPluginCount(failed),
       }),
     });
   }
@@ -220,7 +218,6 @@ export function PluginsStep({
   /** The terminal card's content width in cells. */
   width?: number;
 }) {
-  const language = useAppLanguage();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const colors = useThemeColors();
   return (
@@ -243,7 +240,7 @@ export function PluginsStep({
         showSelectedDescription={false}
         showDescriptions={desktop}
         surface={desktop ? "framed" : undefined}
-        remoteLabel={zhOnlyText("Plugins", language)}
+        remoteLabel="Plugins"
         width={desktop || width == null ? undefined : width - 2 * TERMINAL_PADDING_X}
       />
       <Text fg={colors.textMuted} wrapText>{tf("Plugins from gloom-sh run {permissions}.", { permissions: t(PLUGIN_PERMISSIONS) })}</Text>

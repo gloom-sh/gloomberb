@@ -282,7 +282,7 @@ export async function executeCollectionCommandAction(options: {
   if (kind === "portfolio" && action === "add" && !options.directMembership) {
     const manualPortfolios = stateForCommand.config.portfolios.filter(isManualPortfolio);
     if (manualPortfolios.length === 0) {
-      options.notify(zhOnlyText("Create a manual portfolio first.", getLanguage()), { type: "info" });
+      options.notify(zhOnlyText("Create a manual portfolio first."), { type: "info" });
       return;
     }
 
@@ -305,7 +305,7 @@ export async function executeCollectionCommandAction(options: {
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
-        title: zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: resolvedTicker.symbol }, getLanguage()),
+        title: zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: resolvedTicker.symbol }),
         query: "",
         selectedIdx: 0,
         hoveredIdx: null,
@@ -313,8 +313,8 @@ export async function executeCollectionCommandAction(options: {
           const isMember = resolvedTicker.ticker.metadata.portfolios.includes(portfolio.id);
           const label = collectionDisplayName(portfolio, stateForCommand.config);
           const description = isMember
-            ? zhOnlyTemplate('Update position in "{name}"', { name: label }, getLanguage())
-            : zhOnlyTemplate('Add to "{name}"', { name: label }, getLanguage());
+            ? `Update position in "${label}"`
+            : `Add to "${label}"`;
           return {
             id: portfolio.id,
             label,
@@ -391,10 +391,7 @@ export async function executeCollectionCommandAction(options: {
         action === "add" && kind === "watchlist" && resolvedTicker.ticker.metadata.watchlists.length > 0
           ? tf("{symbol} is already on your watchlist.", { symbol: resolvedTicker.symbol })
           : action === "add" ? tf(kind === "watchlist" ? "No watchlists are available for {symbol}." : "No portfolios are available for {symbol}.", { symbol: resolvedTicker.symbol })
-          : zhOnlyTemplate("{symbol} is not in any {kind}.", {
-            symbol: resolvedTicker.symbol,
-            kind: getLanguage() === "zh-CN" ? (kind === "watchlist" ? "自选列表" : "投资组合") : kind,
-          }, getLanguage()),
+          : zhOnlyTemplate(kind === "watchlist" ? "{symbol} is not in any watchlist." : "{symbol} is not in any portfolio.", { symbol: resolvedTicker.symbol }),
         { type: "info" },
       );
       return;
@@ -408,7 +405,7 @@ export async function executeCollectionCommandAction(options: {
           ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
           : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", {
           symbol: resolvedTicker.symbol,
-        }, getLanguage()),
+        }),
       query: "",
       selectedIdx: 0,
       hoveredIdx: null,
@@ -448,7 +445,7 @@ export async function executeCollectionCommandAction(options: {
   } else {
     const portfolio = stateForCommand.config.portfolios.find((entry) => entry.id === targetId);
     if (!portfolio || !isManualPortfolio(portfolio)) {
-      options.notify(zhOnlyText("Choose a manual portfolio.", getLanguage()), { type: "error" });
+      options.notify(zhOnlyText("Choose a manual portfolio."), { type: "error" });
       return;
     }
 
@@ -474,7 +471,7 @@ export async function executeCollectionCommandAction(options: {
     options.notify(
       action === "add"
         ? tf("Added {symbol} to {collection}.", { symbol: resolvedTicker.symbol, collection })
-        : zhOnlyTemplate('Removed {symbol} from "{name}".', { symbol: resolvedTicker.symbol, name: targetName }, getLanguage()),
+        : zhOnlyTemplate('Removed {symbol} from "{name}".', { symbol: resolvedTicker.symbol, name: targetName }),
       { type: "success" },
     );
     if (action === "add") {
@@ -486,7 +483,7 @@ export async function executeCollectionCommandAction(options: {
     options.notify(
       action === "add"
         ? tf("{symbol} is already in {collection}.", { symbol: resolvedTicker.symbol, collection })
-        : zhOnlyTemplate('{symbol} is not in "{name}".', { symbol: resolvedTicker.symbol, name: targetName }, getLanguage()),
+        : zhOnlyTemplate('{symbol} is not in "{name}".', { symbol: resolvedTicker.symbol, name: targetName }),
       { type: "info" },
     );
   }

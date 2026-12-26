@@ -17,6 +17,7 @@ import { useTableSort } from "../../../../components/data-table/table-pane";
 import { cycleSortPreference } from "../../../../utils/sort-values";
 import { useConnectionHealth, usePluginPaneState } from "../../../runtime";
 import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell } from "../../../../i18n/scoped-display";
 import {
   connectionKindLabel,
   connectionStatusLabel,
@@ -191,12 +192,12 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
       ...(issues > 0 ? [{ id: "issues", parts: [{ text: connectionsTemplate(issues === 1 ? "{count} issue" : "{count} issues", { count: issues }, language), tone: "warning" as const }] }] : []),
       ...(connecting > 0 ? [{ id: "connecting", parts: [{ text: connectionsTemplate("{count} connecting", { count: connecting }, language), tone: "muted" as const }] }] : []),
     ],
-    hints: detailOpen ? [] : [{ id: "sort", key: "s", label: connectionsHint("Sort", "ort", language), title: connectionsText("Sort", language), onPress: cycleSort }],
+    hints: detailOpen ? [] : [{ id: "sort", key: "s", label: connectionsHint("Sort", "ort", language), onPress: cycleSort }],
   }), [connecting, cycleSort, detailOpen, issues, language]);
 
   const renderCell = useCallback((source: ConnectionHealthState, column: ConnectionColumn): DataTableCell => {
     if (column.id === "service") return { text: source.name, color: colors.text };
-    if (column.id === "status") return { text: connectionStatusLabel(source.status, language), color: statusColor(source.status) };
+    if (column.id === "status") return { ...displayCell(connectionStatusLabel(source.status, "en"), connectionStatusLabel(source.status, language)), color: statusColor(source.status) };
     if (column.id === "request") return { text: source.lastOperation ?? MISSING_VALUE, color: colors.textDim };
     if (column.id === "latency") return { text: formatLatency(source.lastLatencyMs), color: source.status === "error" ? colors.negative : colors.textMuted };
     return { text: source.lastRequestAt ? formatRelativeAge(source.lastRequestAt, now) : MISSING_VALUE, color: colors.textMuted };
