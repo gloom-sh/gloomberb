@@ -727,8 +727,8 @@ describe("MarketDataCoordinator key subscriptions", () => {
     const { provider, emitQuote } = createProvider();
     const coordinator = new MarketDataCoordinator(provider);
     const nvda = { symbol: "NVDA", exchange: "NASDAQ" };
-    // Seconds into a minute, so the stamps below stay inside it until the last.
-    const first = 1_800_000_000_000 - (1_800_000_000_000 % 60_000) + 10_000;
+    // Refresh the receipt just before the minute turns. The next bar arrives 100 ms later.
+    const first = Date.parse("2026-09-14T18:00:53.900Z");
     const tick = (stamp: number) => quote("NVDA", 173.73, { lastUpdated: stamp, bid: 173.7, ask: 173.8, dataSource: "live", delivery: "stream" });
     let calls = 0;
 
@@ -758,13 +758,15 @@ describe("MarketDataCoordinator key subscriptions", () => {
 
       // A stamp in the next minute opens a bar, moves the as-of clock: stored at once, and so is any other change.
       Date.now = () => first + 6_100;
-      emitQuote(nvda, tick(first + 60_000));
+      emitQuote(nvda, tick(first + 6_100));
       await flushCoordinator();
       expect(calls).toBe(3);
+      expect(coordinator.getQuoteEntry(nvda).data).toMatchObject({ lastUpdated: first + 6_100, receivedAt: first + 6_100 });
       Date.now = () => first + 6_200;
-      emitQuote(nvda, { ...tick(first + 60_100), bid: 173.71 });
+      emitQuote(nvda, { ...tick(first + 6_200), bid: 173.71 });
       await flushCoordinator();
       expect(calls).toBe(4);
+      expect(coordinator.getQuoteEntry(nvda).data).toMatchObject({ lastUpdated: first + 6_200, bid: 173.71 });
     } finally {
       Date.now = realDateNow;
     }
@@ -810,8 +812,10 @@ describe("MarketDataCoordinator key subscriptions", () => {
       await flushCoordinator();
 
       const entry = coordinator.getQuoteEntry(option);
-      expect(entry.data).toBeNull();
-      expect(entry.lastGoodData).toMatchObject({
+      expect(entry.data).toBe(entry.lastGoodData);
+      expect(entry.data).toMatchObject({
+        price: 2.5,
+        lastUpdated: firstTimestamp,
         delivery: "stream",
         stale: false,
         receivedAt: firstTimestamp,
