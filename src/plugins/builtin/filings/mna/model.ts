@@ -187,6 +187,11 @@ export function mnaTermsView(deal: Pick<MnaDeal, "terms">): MnaTermsView {
   return hasPerShareTerms(deal.terms) ? "priced" : "unpriced";
 }
 
+/** Whether the deal can have a spread, even before its quotes arrive. */
+export function expectsDealSpread(deal: MnaDeal): boolean {
+  return deal.status === "pending" && !!deal.target.symbol && mnaTermsView(deal) === "priced";
+}
+
 const STATUS_LABELS: Record<MnaStatus, string> = {
   talks: "Talks",
   pending: "Pending",
@@ -195,8 +200,13 @@ const STATUS_LABELS: Record<MnaStatus, string> = {
 };
 
 /** The stage says more than "Pending" once a deal has one. */
-export function stageLabel(deal: MnaDeal): string {
-  if (deal.stale) return `No news since ${formatListDate(deal.lastReported)}`;
+export function stageLabel(deal: MnaDeal, width = Infinity): string {
+  if (deal.stale) {
+    const date = formatListDate(deal.lastReported);
+    const label = `No news since ${date}`;
+    // "Last news 12 Oct" or "Last news Nov'25" in the 16-cell column.
+    return label.length <= width ? label : `Last news ${date.replace(/ \d\d(\d\d)$/, "'$1")}`;
+  }
   if (deal.status === "pending") return deal.hostile ? `Hostile${deal.stage ? `, ${deal.stage.toLowerCase()}` : ""}` : deal.stage ?? "Pending";
   if (deal.status === "talks") return deal.acquirer ? "Talks" : "Exploring sale";
   return STATUS_LABELS[deal.status];
