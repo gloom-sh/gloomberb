@@ -5,7 +5,7 @@ import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppState } from "../../../state/app/context";
 import type { PaneTemplateDef } from "../../../types/plugin";
 import { applyFormValue, displayFormRoute } from "../../form-modal/model";
-import { buildPaneTemplateFormRoute } from "../../form-modal/routes";
+import { buildPaneTemplateFormRoute, buildPluginCommandFormRoute } from "../../form-modal/routes";
 import { parseRootShortcutIntent, shortcutActionLabel } from "../routes/root/shortcuts";
 import { getRowPresentation } from "../view-model";
 import { summarizeWorkflowFieldValue } from "../workflow/fields";
@@ -91,6 +91,39 @@ test("template display follows its registered owner across language changes and 
     }
   } finally {
     removeExternalPlugin(plugin.id);
+    setLanguage(previous);
+  }
+});
+
+test("a wizard can scope its option labels without changing the values or the definitions remote control reads", () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const result = buildPluginCommandFormRoute({
+      id: "fixture", label: "Feed", category: "config", keywords: [], execute() {},
+      wizard: [
+        { key: "category", label: "Category", type: "select", optionLabelContext: "news:", options: [
+          { label: "General", value: "general" }, { label: "Tech", value: "tech" },
+        ] },
+        { key: "other", label: "Other", type: "select", options: [{ label: "General", value: "general" }] },
+      ],
+    }, {} as AppState, { category: "general" });
+    if (result.kind !== "route") throw new Error("Missing wizard");
+    const route = applyFormValue(result.route, "category", "tech");
+    for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+      setLanguage(language);
+      const [category, other] = displayFormRoute(route).fields;
+      if (category?.type !== "select" || other?.type !== "select") throw new Error("Missing options");
+      expect(category.options.map((option) => option.label))
+        .toEqual(language === "zh-CN" ? ["综合", "科技"] : [t("General"), t("Tech")]);
+      expect(other.options[0]!.label).toBe(t("General"));
+      expect(category.options.map((option) => option.value)).toEqual(["general", "tech"]);
+      expect(route.values.category).toBe("tech");
+      expect(route.fields[0]).toMatchObject({ options: [
+        { label: "General", value: "general" }, { label: "Tech", value: "tech" },
+      ] });
+    }
+  } finally {
     setLanguage(previous);
   }
 });

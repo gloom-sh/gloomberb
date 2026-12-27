@@ -254,10 +254,14 @@ function FeedEditorDialog({
           />
           <SelectButton
             label={t("Category")}
-            title={t("Category")}
+            title="Category"
             variant="form"
             value={category}
-            options={NEWS_FEED_CATEGORIES.map((option) => ({ value: option.value, label: newsLabel(option.label) }))}
+            options={NEWS_FEED_CATEGORIES.map(({ value, label }) => ({
+              value,
+              get label() { return newsLabel(label); },
+              translate: false,
+            }))}
             emphasized={activeField === "category"}
             width={fieldWidth}
             controlRef={categoryRef}
@@ -294,6 +298,12 @@ interface ManageNewsFeedsDialogProps extends PromptContext<void> {
   configState: PluginConfigState;
   notify?: (notification: AppNotificationRequest) => void;
   width: number;
+}
+
+function DeleteFeedMessage({ name, url }: Pick<RssFeedConfig, "name" | "url">) {
+  useAppLanguage();
+  const colors = useThemeColors();
+  return <Text fg={colors.text} wrapText>{tf("Delete \"{name}\" ({url})?", { name, url })}</Text>;
 }
 
 function ManageNewsFeedsDialog({
@@ -413,9 +423,9 @@ function ManageNewsFeedsDialog({
   const confirmDelete = useCallback(async (entry: ManagedNewsFeed) => {
     if (entry.kind !== "user" || busyRef.current || settings.error) return;
     const confirmed = await confirmDialog(dialog, {
-      title: t("Delete News Feed"),
-      body: [tf("Delete \"{name}\" ({url})?", { name: entry.feed.name, url: entry.feed.url })],
-      confirmLabel: t("Delete"),
+      title: "Delete News Feed",
+      body: <DeleteFeedMessage name={entry.feed.name} url={entry.feed.url} />,
+      confirmLabel: "Delete",
       confirmVariant: "danger",
     });
     if (!confirmed) return;
