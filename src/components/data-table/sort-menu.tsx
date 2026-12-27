@@ -1,8 +1,8 @@
 import { useId, useRef } from "react";
-import { getLanguage, t } from "../../i18n";
+import { t } from "../../i18n";
 import { useOptionalDialog } from "../../ui/dialog";
 import { usePaneMenuItems } from "../layout/pane/footer";
-import { choiceDialog } from "../ui/choice-dialog";
+import { useColumnDialog } from "./column-dialog";
 import type { DataTableColumn } from "../ui";
 import type { ContextMenuItem } from "../../types/context-menu";
 
@@ -36,6 +36,7 @@ export function useDataTableSortMenu({
   columnItems?: readonly ContextMenuItem[];
 }) {
   const dialog = useOptionalDialog();
+  const choose = useColumnDialog(columns);
   const registrationId = `data-table-sort:${useId()}`;
   const latest = useRef({ columns, sortColumnId, sortDirection, onHeaderClick, onSortChange });
   latest.current = { columns, sortColumnId, sortDirection, onHeaderClick, onSortChange };
@@ -52,24 +53,19 @@ export function useDataTableSortMenu({
     const chooseColumn = async () => {
       const current = latest.current;
       const arrow = current.sortDirection === "asc" ? "▲" : "▼";
-      const columnId = await choiceDialog(dialog, {
+      const columnId = await choose(dialog, (name) => ({
         title: t("Sort by"),
         selectedChoiceId: current.sortColumnId ?? undefined,
         choices: current.columns
           .filter((column) => column.label.trim().length > 0)
-          .map((column) => {
-            // A Chinese reader picks a column by the header it is drawn under, and still finds it by the English one.
-            const header = getLanguage() === "zh-CN" ? column.displayLabel : undefined;
-            return {
-              id: column.id,
-              label: header ?? column.label,
-              ...(header ? { keywords: [column.label] } : {}),
-              detail: column.id === current.sortColumnId ? arrow : undefined,
-            };
-          }),
-        logSource: "data-table",
-        logMessage: "Sort by failed",
-      });
+          .map((column) => ({
+            id: column.id,
+            label: name(column),
+            translate: false,
+            keywords: [column.label],
+            detail: column.id === current.sortColumnId ? arrow : undefined,
+          })),
+      }));
       if (!columnId) return;
       // The current column flips, as its header does; another one sorts the way its header click would.
       if (columnId === latest.current.sortColumnId) reverse();
@@ -85,5 +81,5 @@ export function useDataTableSortMenu({
         : []),
       ...columnItems,
     ];
-  }, [columnItems, dialog, enabled, onClearSort, sortColumnId, sortableColumns.length]);
+  }, [choose, columnItems, dialog, enabled, onClearSort, sortColumnId, sortableColumns.length]);
 }

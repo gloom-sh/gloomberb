@@ -4,14 +4,10 @@ import { useAppLanguage } from "../../i18n/react";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog } from "../../ui/dialog";
 import { logFailure } from "../../utils/log-failure";
-import { choiceDialog } from "../ui/choice-dialog";
+import { useColumnDialog } from "./column-dialog";
 import type { DataTableColumn } from "../ui";
 
 const NO_ITEMS: readonly ContextMenuItem[] = [];
-
-function columnName(column: DataTableColumn): string {
-  return column.displayLabel?.trim() || column.label.trim() || column.title || column.id;
-}
 
 /**
  * The pane menu's column entries while the table is focused: "Move Column…" does a header drag from
@@ -33,6 +29,7 @@ export function useDataTableColumnMenuItems({
   reset: () => void;
 }): readonly ContextMenuItem[] {
   const dialog = useOptionalDialog();
+  const choose = useColumnDialog(columns);
   const language = useAppLanguage();
   const latest = useRef({ columns, anchoredColumns, onColumnMove });
   latest.current = { columns, anchoredColumns, onColumnMove };
@@ -43,30 +40,33 @@ export function useDataTableColumnMenuItems({
     const move = async () => {
       if (!dialog) return;
       const current = latest.current;
-      const columnId = await choiceDialog(dialog, {
+      const columnId = await choose(dialog, (name) => ({
         title: t("Move Column"),
-        choices: current.columns.slice(current.anchoredColumns).map((column) => ({ id: column.id, label: columnName(column) })),
-        logSource: "data-table",
-        logMessage: "Move Column failed",
-      });
+        choices: current.columns.slice(current.anchoredColumns).map((column) => ({
+          id: column.id,
+          label: name(column),
+          translate: false,
+          keywords: [column.label],
+        })),
+      }));
       const from = current.columns.findIndex((column) => column.id === columnId);
       if (!columnId || from < 0) return;
       // After the column it should follow: the one it follows now is chosen to begin with.
       const others = current.columns.filter((column) => column.id !== columnId);
       const start = Math.max(0, current.anchoredColumns - 1);
-      const target = await choiceDialog(dialog, {
-        title: tf("Move {column}", { column: columnName(current.columns[from]!) }),
+      const target = await choose(dialog, (name) => ({
+        title: tf("Move {column}", { column: name(current.columns[from]!) }),
         selectedChoiceId: String(from),
         choices: [
           ...current.anchoredColumns === 0 ? [{ id: "0", label: t("First") }] : [],
           ...others.slice(start).map((column, index) => ({
             id: String(start + index + 1),
-            label: tf("After {column}", { column: columnName(column) }),
+            label: tf("After {column}", { column: name(column) }),
+            translate: false,
+            keywords: [column.label],
           })),
         ],
-        logSource: "data-table",
-        logMessage: "Move Column failed",
-      });
+      }));
       if (target) latest.current.onColumnMove?.(columnId, Number(target));
     };
     return [
@@ -77,5 +77,5 @@ export function useDataTableColumnMenuItems({
       }] : [],
       ...customized ? [{ id: "reset-columns", label: t("Reset Columns"), onSelect: reset }] : [],
     ];
-  }, [customized, dialog, enabled, language, movable, reset]);
+  }, [choose, customized, dialog, enabled, language, movable, reset]);
 }
