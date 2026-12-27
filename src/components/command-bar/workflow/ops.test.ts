@@ -6,6 +6,11 @@ import { cloneLayout, createDefaultConfig, createPaneInstance, findPaneInstance,
 import { AppContext, createInitialState, useFocusedTicker, usePaneTicker, type AppState } from "../../../state/app/context";
 import { usePaneTickerIdentity, type PaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { createStaticAppStore } from "../../../test-support/app-store";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { tickerDetailModule } from "../../../plugins/builtin/equities/ticker-detail";
+import { buildQuoteMonitorSettingsDef, getQuoteMonitorPaneSettings } from "../../../plugins/builtin/equities/ticker-detail/settings";
+import { buildPaneTemplateWorkflowRoute } from "../pane-templates/workflow-route";
+import { buildTickerListingPicker } from "./ticker-listing-picker";
 import { appendPaneTicker } from "../../../tickers/list";
 import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model";
 import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
@@ -1107,6 +1112,110 @@ describe("createPaneTemplateOrThrow pane reuse", () => {
     );
     expect(different.focused).toEqual([]);
     expect(different.created).toBe(1);
+  });
+});
+
+describe("Quote Monitor ticker lists", () => {
+  const symbols = "AAPL MSFT NVDA AMD AMZN META GOOG TSLA NFLX IBM INTC ORCL CRM QCOM AVGO JPM V MA KO DIS CAT".split(" ");
+  function board(settings: Record<string, unknown> = { chartPeriod: "1W" }) {
+    const state = createInitialState({ ...createDefaultConfig(":memory:"), watchlists: [{ id: "board", name: "Board" }] });
+    const pane = createPaneInstance("quote-monitor", { settings });
+    state.config.layout.instances = [pane];
+    for (const symbol of symbols) state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["board"] }));
+    const writes: LayoutConfig[] = [];
+    const notices: string[] = [];
+    const deps = {
+      ...workflowDeps(state, {
+        resolvePaneSettings: () => ({
+          pane, rawSettings: settings, settingsDef: buildQuoteMonitorSettingsDef(settings), context: { settings },
+        }),
+        notify: ({ body }: { body: string }) => notices.push(body),
+      }),
+      persistLayout: (layout: LayoutConfig) => writes.push(layout),
+    };
+    const save = (value: string, key = "symbolsText") =>
+      applyPaneSettingFieldValue(pane.instanceId, { key, type: "text", label: "Tickers" }, value, deps);
+    return { writes, notices, save, deps, pane };
+  }
+
+  test("both setting keys cap distinct input before writing and bind the first listing in the saved order", async () => {
+    for (const key of ["symbol", "symbolsText"]) {
+      const { save, writes, notices, deps } = board();
+      await expect(save(" ", key)).rejects.toThrow("at least one ticker");
+      await expect(save(symbols.join(" "), key)).rejects.toThrow("20 tickers");
+      await expect(resolveTickerListInput(symbols.slice(0, 11).join(" "), null, deps)).rejects.toThrow("10 tickers");
+      expect(writes).toHaveLength(0);
+      for (const size of [10, 11, 20]) {
+        const list = symbols.slice(0, size).reverse();
+        await save(list.join(", ") + " aapl", key);
+        const saved = writes.at(-1)!.instances[0]!;
+        expect(saved.binding).toEqual({ kind: "fixed", symbol: list[0]! });
+        expect(saved.settings).toMatchObject({ symbols: list, symbol: list[0], symbolsText: list.join(", "), chartPeriod: "1W" });
+        expect(getQuoteMonitorPaneSettings(saved.settings).symbols).toEqual(list);
+      }
+      expect(writes).toHaveLength(3);
+      expect(notices).toEqual([]);
+    }
+  });
+
+  test("a named watchlist saves only its first twenty and announces the limit once", async () => {
+    const previous = getLanguage();
+    try {
+      for (const language of ["en", "zh-CN"] as const) {
+        setLanguage(language);
+        const { save, writes, notices } = board();
+        await save("Board");
+        expect(writes).toHaveLength(1);
+        expect(writes[0]!.instances[0]!.settings?.symbols).toEqual(symbols.slice(0, 20));
+        expect(notices).toEqual([language === "zh-CN" ? "自选列表“Board”共 21 只证券，已取前 20 只。"
+          : "Read Board as watchlist Board (21 symbols); the first 20 are read."]);
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("opening or accepting an oversized board preserves the original until its membership is edited", async () => {
+    const text = symbols.join(", ");
+    for (const settings of [{ symbols, symbolsText: text }, { symbolsText: text }, { symbol: text }, { symbols }]) {
+      const original = structuredClone(settings);
+      const { save, writes, deps, pane } = board(settings);
+      const shown = buildQuoteMonitorSettingsDef(settings).values!.symbolsText;
+      expect(shown).toBe(symbols.slice(0, 20).join(", "));
+      expect(getQuoteMonitorPaneSettings(settings).symbols).toEqual(symbols.slice(0, 20));
+      await save(String(shown));
+      expect(writes).toHaveLength(0);
+      await applyPaneSettingFieldValue(pane.instanceId, { key: "chartPeriod", type: "select", options: [], label: "Period" }, "1Y", deps);
+      expect(writes[0]!.instances[0]!.settings).toEqual({ ...original, chartPeriod: "1Y" });
+      await save("IBM, AAPL");
+      expect(writes[1]!.instances[0]!.settings?.symbols).toEqual(["IBM", "AAPL"]);
+      expect(settings).toEqual(original);
+    }
+  });
+
+  test("a listing choice rewrites just the ambiguous symbol up to the template's maximum", async () => {
+    const template = tickerDetailModule.paneTemplates!.find((item) => item.id === "quote-monitor-pane")!;
+    const { deps, writes } = board();
+    deps.dataProvider = createTestDataProvider({ search: async () => [
+      { providerId: "cloud", symbol: "COST", exchange: "NASDAQ", name: "Costco", type: "Common Stock" },
+      { providerId: "cloud", symbol: "COST", exchange: "LSE", name: "Costain", type: "Common Stock" },
+    ] });
+    const error = await resolveTickerInputOrThrow("COST", null, null, deps).catch((reason: unknown) => reason);
+    for (const size of [10, 11, 20, 21]) {
+      const list = [...symbols.slice(0, size - 1), "COST"];
+      const arg = list.join(", ");
+      const route = buildPaneTemplateWorkflowRoute({ template, activeTicker: null, arg });
+      const picker = buildTickerListingPicker(route, error, () => arg);
+      if (size <= 20) {
+        expect(picker?.options.map((choice) => choice.id))
+          .toEqual(["COST:XNAS", "COST:XLON"].map((key) => [...list.slice(0, -1), key].join(", ")));
+      } else {
+        expect(picker).toBeNull();
+      }
+      const generic = buildPaneTemplateWorkflowRoute({ template: { ...template, headless: undefined }, activeTicker: null, arg });
+      expect(!!buildTickerListingPicker(generic, error, () => arg)).toBe(size <= 10);
+    }
+    expect(writes).toEqual([]);
   });
 });
 

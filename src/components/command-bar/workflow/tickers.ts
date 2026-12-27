@@ -279,6 +279,7 @@ export async function applyCollectionMembershipChange(
 export interface TickerListReading {
   maximum?: number;
   notes?: string[];
+  onTruncated?: (note: string, name: string, total: number) => void;
 }
 
 export async function resolveTickerListInput(
@@ -301,6 +302,7 @@ export async function resolveTickerListInput(
   if (watchlist && members.length > 0) {
     const read = readWatchlistArgument(rawInput, watchlist, members, reading?.maximum);
     reading?.notes?.push(read.note);
+    if (read.symbols.length < members.length) reading?.onTruncated?.(read.note, watchlist.name, members.length);
     return read.symbols;
   }
 

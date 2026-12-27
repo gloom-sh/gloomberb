@@ -3710,6 +3710,7 @@ export const zhCN: Record<string, string> = {
   "Portfolio Settings": "投资组合设置",
   "Watchlist Settings": "自选列表设置",
   "Quote Monitor Settings": "行情监控设置",
+  "Using the first {limit} of {total} tickers from watchlist {name}.": "自选列表“{name}”共 {total} 只证券，已取前 {limit} 只。",
   "Chart Pane Settings": "图表面板设置",
   "Graph Pane Settings": "图形面板设置",
   "Breaking News Settings": "突发新闻设置",
