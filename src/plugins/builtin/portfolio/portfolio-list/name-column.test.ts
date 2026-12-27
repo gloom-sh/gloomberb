@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { collectionNames } from "../../../../tickers/collection-names";
-import { portfolioListingColumns } from "./table";
+import { fitPortfolioColumns, portfolioListingColumns } from "./table";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { displayWidth } from "../../../../utils/format";
 import {
   applyPortfolioPaneSetting,
+  inlineListingName,
   resolvePortfolioNameDisplay,
   withPortfolioNameColumn,
 } from "./name-column";
@@ -106,6 +107,63 @@ test("automatic names appear only after a verified Chinese personal-table row; e
     .toEqual(["ticker", "name", "price"]);
   expect(ids(withPortfolioNameColumn(explicit, { mode: "hidden", language: "zh-CN", viewMode: "table", personalTable: true, verified: true })))
     .toEqual(["ticker", "price"]);
+});
+
+test("automatic listing labels reject a sibling quote even when its issuer matches", async () => {
+  const directory = await collectionNames("zh-CN", true, true);
+  const ticker = createTestTicker("80700:HKEX", "Tencent", { exchange: "HKEX", currency: "CNY" });
+  const other = createTestQuote({ symbol: "0700.HK", name: "Tencent", currency: "HKD", exchangeName: "HKEX" });
+  expect(directory?.(ticker, other)).toBeUndefined();
+  expect(directory?.(ticker)).toBe("腾讯控股-R");
+  const fund = createTestTicker("159919:SZSE", "ETF", { exchange: "SZSE", currency: "CNY", assetCategory: "ETF" });
+  expect(directory?.(fund)).toBe("沪深300ETF嘉实");
+  expect(directory?.(fund, { ...other, symbol: "159919", currency: "CNY", exchangeName: "SSE" })).toBeUndefined();
+});
+
+test("a compact listing keeps its venue, risk markers and counter before clipping the name", () => {
+  expect(inlineListingName("水晶光电", "002273:SZSE", 22)).toBe("水晶光电");
+  expect(inlineListingName("长鑫科技", "688825:SSE", 21)).toBe("长鑫科技");
+  expect(inlineListingName("腾讯控股-R", "80700:HKEX", 23)).toBe("腾讯控股-R");
+  expect(inlineListingName("腾讯控股-R", "80700:HKEX", 20)).toBe("腾讯…-R");
+  expect(inlineListingName("*ST测试公司-U", "688825:SSE", 19)).toBeNull();
+  expect(inlineListingName("测试公司-W", "002475:SZSE", 12)).toBeNull();
+  for (const name of ["*ST测试公司-U", "腾讯控股-R", "沪深300ETF华泰柏瑞"]) {
+    for (let width = 1; width <= 42; width++) {
+      const shown = inlineListingName(name, "688825:SSE", width);
+      if (!shown) continue;
+      expect(displayWidth(`● ${shown} 688825:SSE`)).toBeLessThanOrEqual(width);
+      if (name.startsWith("*ST")) expect(shown).toMatch(/^\*ST.*-U$/);
+      if (name.endsWith("-R")) expect(shown.endsWith("-R")).toBe(true);
+    }
+  }
+});
+
+test("only automatic names share the ticker column; mixed books retain their listing currency", () => {
+  const base = resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true });
+  for (const mode of ["auto", "always", "hidden"] as const) {
+    const columns = withPortfolioNameColumn(base, { mode, language: "zh-CN", viewMode: "table", personalTable: true, verified: true });
+    const narrow = fitPortfolioColumns(columns, 78, false, 22);
+    expect(ids(narrow).includes("name")).toBe(mode === "always");
+    if (mode === "auto") {
+      expect(ids(narrow)).toContain("currency");
+      expect(ids(narrow)).toContain("price");
+      expect(narrow.find((column) => column.id === "ticker")?.width).toBe(22);
+    } else {
+      expect(narrow).toEqual(fitPortfolioColumns(columns, 78));
+    }
+    expect(ids(fitPortfolioColumns(columns, 320, false, 22))).toEqual(ids(columns));
+  }
+});
+
+test("a long ETF name gives up space before the book's price or currency", () => {
+  const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
+    mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
+  }).map((column) => ["mkt_value", "pnl"].includes(column.id) ? { ...column, width: 15 } : column);
+  for (const width of [78, 88, 108, 118]) {
+    const shown = fitPortfolioColumns(columns, width, false, 32);
+    for (const id of ["ticker", "price", "currency", "mkt_value", "pnl"]) expect(ids(shown)).toContain(id);
+    expect(getTableWidth(shown)).toBeLessThanOrEqual(width);
+  }
 });
 
 test("selected-row summary uses the verified name, listed symbol and quote currency, then clips safely", () => {

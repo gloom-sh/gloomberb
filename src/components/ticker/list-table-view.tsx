@@ -8,6 +8,8 @@ import {
 } from "react";
 import {
   TextAttributes,
+  Text,
+  Span,
   tickerContextMenuItems,
   useCommandBarShortcut,
   useContextMenu,
@@ -41,6 +43,8 @@ import { usePaneFooter } from "../layout/pane/footer";
 
 export interface TickerTableCell {
   text: string;
+  /** Visual listing identity only. Copy, remote control and reports use text/value. */
+  listingLabel?: { mark: string; name: string; code: string; width: number };
   /** Muted context after `text`, shown whole only when both fit on one line. */
   note?: string;
   color?: string;
@@ -438,10 +442,22 @@ export function TickerListTableView({
       };
     }
 
-    const { text, note, color, onPress, value, valueUnit, backgroundColor } = resolveCellRef.current.resolve(column, ticker, financials);
+    const { text, note, color, onPress, value, valueUnit, backgroundColor, listingLabel } = resolveCellRef.current.resolve(column, ticker, financials);
     const tick = flashesOnQuoteTick(column.id, financials?.quote) ? flashSymbolsRef.current.get(ticker.metadata.ticker) : undefined;
     return {
       text,
+      ...(listingLabel ? {
+        contentWidth: listingLabel.width,
+        content: (
+          <Text fg={rowState.selected ? colors.selectedText : colors.textDim}>
+            {listingLabel.mark}{" "}
+            <Span fg={rowState.selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>
+              {listingLabel.name}
+            </Span>
+            {" "}{listingLabel.code}
+          </Text>
+        ),
+      } : {}),
       ...(note ? { note } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(valueUnit ? { valueUnit } : {}),

@@ -1,3 +1,4 @@
+import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type ColumnConfig } from "../../../../types/config";
 
 export type PortfolioNameDisplay = "auto" | "always" | "hidden";
@@ -139,4 +140,17 @@ export function withPortfolioNameColumn(
   const ticker = next.findIndex((column) => column.id === "ticker");
   next.splice(ticker >= 0 ? ticker + 1 : Math.min(1, next.length), 0, portfolioNameColumn(mode === "auto"));
   return next;
+}
+
+/** A listing must keep its entire code. Clip only the name, retaining
+ * counter and listing suffixes such as -R and -W. */
+export function inlineListingName(name: string, code: string, width: number): string | null {
+  const room = width - displayWidth(code) - 3; // status dot, two spaces
+  if (displayWidth(name) <= room) return name;
+  const suffix = name.match(/(?:[-－][A-Za-zＡ-Ｚａ-ｚ]+)+$/u)?.[0] ?? "";
+  const body = name.slice(0, name.length - suffix.length);
+  const clipped = clipToDisplayWidth(body, room - displayWidth(suffix));
+  // A risk prefix alone cannot identify a company.
+  const identity = clipped.replace(/^\*?ST/i, "").replace(/…$/, "");
+  return /\p{Script=Han}/u.test(identity) ? clipped + suffix : null;
 }

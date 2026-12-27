@@ -5765,6 +5765,7 @@ export const zhCN: Record<string, string> = {
   "quote:Hide price breakdown": "收起价格明细",
   "quote:What changed": "近期变化",
   "table-headerTICKER": "代码",
+  "table-headerSECURITY": "证券",
   "table-headerLAST": "最新价",
   "table-headerCHG%": "涨跌幅",
   "table-headerMCAP": "市值",

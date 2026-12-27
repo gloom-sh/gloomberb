@@ -25,11 +25,11 @@ import { formulaCell } from "../../../../portfolio/formula-rows/cells";
 import { formulaKeyOfRow, formulaRowOf, listedRowLabel } from "../../../../portfolio/formula-rows/row";
 import { displayWidth } from "../../../../utils/format";
 import { QUOTE_BOOK_CELL_MAX_WIDTH } from "../../../../market-data/quotes/time";
-import { dropColumnsToFit, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import { sinceLastSeenTint, type SinceLastSeenRecap } from "./since-last-seen";
 import { isOptionTicker, portfolioPnlLabel } from "../../../../portfolio/position-metrics";
 import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
-import type { PortfolioNameColumn } from "./name-column";
+import { inlineListingName, type PortfolioNameColumn } from "./name-column";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
 
 export type { QuoteFlashDirection };
@@ -61,6 +61,8 @@ const TICKER_DOT_WIDTH = 2;
  * option as its terms (`NVDA C $1250 Dec'26`) fit, so only a list holding options is given the width.
  */
 const MAX_TICKER_COLUMN_WIDTH = 22;
+// The automatic name and a full listing share one cell on a narrow board.
+const MAX_INLINE_LISTING_WIDTH = 32;
 /** WEIGHT's header on a book that holds a short: its weights are shares of gross exposure. As wide as WEIGHT. */
 const GROSS_WEIGHT_LABEL = "GROSS WT";
 /** P&L%'s header over a period: each position's P&L as a share of the book at the start. */
@@ -142,9 +144,35 @@ export function portfolioListingColumns(
   return { noteColumnId, listingColumns };
 }
 
-export function fitPortfolioColumns(eligible: ColumnConfig[], width: number | undefined, period = false): ColumnConfig[] {
-  if (width == null || !eligible.some((column) => POSITION_COLUMN_IDS.has(column.id))) return eligible;
-  const fitted = dropColumnsToFit(eligible, width - 1, period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER);
+export function fitPortfolioColumns(
+  eligible: PortfolioNameColumn[], width: number | undefined, period = false, inlineWidth = 0,
+): ColumnConfig[] {
+  if (width == null) return eligible;
+  const book = eligible.some((column) => POSITION_COLUMN_IDS.has(column.id));
+  const order = period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER;
+  const inline = inlineWidth > 0 && eligible.some((column) => column.id === "name" && column.showOnlyWhenItFits)
+    && getTableWidth(eligible) > width - 1;
+  // The automatic column is display-only. A compact list still exports the
+  // original fields and keeps its quote currency beside the price.
+  if (inline) {
+    const heading = tc("table-header", "SECURITY");
+    // Price and its listing currency are a pair. Spend only the room left
+    // beside them and the book's value and P&L on a long name.
+    const core = eligible.filter((column) => column.id !== "name" && (
+      column.id === "price" || column.id === "currency" || !order.includes(column.id)
+    ));
+    const tickerWidth = core.find((column) => column.id === "ticker")?.width ?? 0;
+    const room = tickerWidth + width - 1 - getTableWidth(core);
+    eligible = eligible.filter((column) => column.id !== "name").map((column) =>
+      column.id === "ticker" ? {
+        ...column,
+        width: Math.max(column.width, Math.min(room, inlineWidth)),
+        displayLabel: heading === "SECURITY" ? column.displayLabel : heading,
+      } : column);
+  }
+  if (!book) return inline ? dropColumnsToFit(eligible, width - 1, [PRICE_SPARKLINE_COLUMN_ID]) : eligible;
+  const dropOrder = inline ? order.filter((id) => id !== "currency" && id !== "price") : order;
+  const fitted = dropColumnsToFit(eligible, width - 1, dropOrder);
   if (fitted.length === eligible.length) return eligible;
   const shownIds = new Set(fitted.map((column) => column.id));
   const disclosure = eligible.filter((column) => shownIds.has(column.id) || !COMPANY_COLUMN_IDS.has(column.id));
@@ -403,11 +431,38 @@ export function PortfolioTickerTable({
     return sizedColumns.filter((column) => !eligible.has(column.id)).map((column) => column.id).join(",");
   }, [answeredSnapshots, resolveCell, sizedColumns, sortedTickers, tableFinancialsMap]);
   hiddenCompanyRef.current.ids = new Set(ineligibleColumnIds ? ineligibleColumnIds.split(",") : []);
+  const inlineWidth = useMemo(() => {
+    if (!automaticNameColumn || !columns.some((column) => column.id === "ticker")) return 0;
+    // Measure verified listings only. A long fund name can use a few extra
+    // cells, but cannot consume the rest of the table.
+    let widest = 0;
+    for (const ticker of sortedTickers) {
+      const name = columnContext.collectionName?.(ticker, tableFinancialsMap.get(ticker.metadata.ticker)?.quote);
+      if (!name) continue;
+      const label = tickerCellLabel(ticker, columnContext.homeMarket);
+      widest = Math.max(widest, TICKER_DOT_WIDTH + displayWidth(name) + 1 + displayWidth(label));
+    }
+    return Math.min(widest, MAX_INLINE_LISTING_WIDTH);
+  }, [automaticNameColumn, columns, columnContext.collectionName, columnContext.homeMarket, sortedTickers, tableFinancialsMap]);
   const displayColumns = useMemo(() => {
     const hidden = new Set(ineligibleColumnIds.split(","));
     const eligible = ineligibleColumnIds ? sizedColumns.filter((column) => !hidden.has(column.id)) : sizedColumns;
-    return fitPortfolioColumns(eligible, width, period);
-  }, [ineligibleColumnIds, period, sizedColumns, width]);
+    return fitPortfolioColumns(eligible, width, period, inlineWidth);
+  }, [ineligibleColumnIds, inlineWidth, period, sizedColumns, width]);
+  const inlineNames = inlineWidth > 0 && !displayColumns.some((column) => column.id === "name");
+  // Decorate outside the raw cell cache: both the available width and the
+  // language-specific directory can change without a quote update.
+  const resolveListingCell = useCallback((column: ColumnConfig, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
+    const cell = resolveCell(column, ticker, financials);
+    if (column.id !== "ticker" || cell.note || formulaKeyOfRow(ticker.metadata.ticker) != null) return cell;
+    const verified = columnContext.collectionName?.(ticker, financials?.quote);
+    if (!verified) return cell;
+    const code = tickerCellLabel(ticker, columnContext.homeMarket);
+    const name = inlineListingName(verified, code, column.width);
+    if (!name) return cell;
+    const mark = cell.text.split(" ", 1)[0]!;
+    return { ...cell, listingLabel: { mark, name, code, width: displayWidth(`${mark} ${name} ${code}`) } };
+  }, [columnContext.collectionName, columnContext.homeMarket, resolveCell]);
   // A watchlist's day change is what it is for; only a book gives it up before its P&L.
   const book = displayColumns.some((column) => POSITION_COLUMN_IDS.has(column.id));
   // The Export CSV dates each row as its AS OF does: a book at the latest print by the print its LAST is.
@@ -448,7 +503,7 @@ export function PortfolioTickerTable({
       cursorSymbol={cursorSymbol}
       setCursorSymbol={setCursorSymbol}
       onCursorChange={onCursorChange}
-      resolveCell={resolveCell}
+      resolveCell={inlineNames ? resolveListingCell : resolveCell}
       financialsMap={tableFinancialsMap}
       flashSymbols={flashSymbols}
       sortColumnId={sortColumnId}
