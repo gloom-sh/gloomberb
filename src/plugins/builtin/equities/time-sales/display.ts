@@ -1,7 +1,7 @@
 import type { DataTableColumn } from "../../../../components";
 import { getLanguage, type AppLanguage } from "../../../../i18n";
 import { scopedText, scopedTemplate } from "../../../../i18n/scoped-display";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
 import { tapeConditionWords, tapePrice, tapeQuantity } from "./model";
 
 export function tapeText(text: string, language: AppLanguage = getLanguage()): string {
@@ -55,4 +55,17 @@ export function tapeRank(value: number | null): string {
 
 export function tapeLots(size: number, exchange: string): string {
   return tapeTemplate("{n} round lots · {exchange}", { n: tapeQuantity(size), exchange });
+}
+
+/** The detail has a cell of padding each side and may need a vertical scrollbar. */
+export function tapeFieldLayout(width: number, label: string, value: string, detail?: string) {
+  const room = Math.max(1, width - 3);
+  const labelWidth = displayWidth(label) + 1;
+  const valueWidth = displayWidth(value);
+  const total = valueWidth + (detail ? 2 + displayWidth(detail) : 0);
+  if (labelWidth + total <= room) {
+    return { room, labelWidth: Math.max(labelWidth, Math.min(14, room - total)), inline: true };
+  }
+  // Keep the value on the label row when only the secondary text needs another line.
+  return { room, labelWidth: labelWidth + valueWidth <= room ? labelWidth : 0, inline: false };
 }
