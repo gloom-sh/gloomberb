@@ -15,6 +15,7 @@ import {
   formatUpdatedAt,
   ratingColor,
   ratingLabel,
+  sentimentText,
   ratingTrend,
 } from "./format";
 
@@ -64,7 +65,7 @@ function SentimentChart({
       <Box flexDirection="row" height={1}>
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{title}</Text>
         <Box flexGrow={1} />
-        <Badge label={ratingLabel(rating)} color={ratingColor(rating)} />
+        <Badge label={sentimentText(ratingLabel(rating))} color={ratingColor(rating)} />
       </Box>
       {stackMeta ? (
         <>
@@ -159,7 +160,7 @@ function SentimentPlot({
         </Box>
       ) : (
         <Box height={chartHeight} marginTop={1} justifyContent="center" alignItems="center">
-          <Text fg={colors.textMuted}>Not enough chart data</Text>
+          <Text fg={colors.textMuted}>{sentimentText("Not enough chart data")}</Text>
         </Box>
       )}
       <Box height={1} marginTop={1}>
@@ -212,11 +213,11 @@ function ChartStats({
   const showLatest = latestText !== formatScore(score);
   return (
     <>
-      <Text fg={colors.textDim}>score </Text>
+      <Text fg={colors.textDim}>{sentimentText("score")} </Text>
       <Text fg={color} attributes={TextAttributes.BOLD}>{formatScore(score)}</Text>
       {showLatest ? (
         <>
-          <Text fg={colors.textDim}>  latest </Text>
+          <Text fg={colors.textDim}>{"  "}{sentimentText("latest")} </Text>
           <Text fg={colors.text}>{latestText}</Text>
         </>
       ) : null}
@@ -252,15 +253,15 @@ export function IndicatorChart({ indicator, width }: { indicator: FearGreedIndic
   const overlays = useMemo(() => chartOverlay(indicator), [indicator.secondaryPoints]);
   return (
     <SentimentChart
-      title={indicator.definition.title}
+      title={sentimentText(indicator.definition.title)}
       rating={indicator.rating}
       score={indicator.score}
       points={indicator.points}
       width={width}
       valueFormat={indicator.definition.valueFormat}
       updatedAt={indicator.updatedAt}
-      primaryLabel={indicator.definition.primaryLabel}
-      secondaryLabel={indicator.definition.secondaryLabel}
+      primaryLabel={sentimentText(indicator.definition.primaryLabel)}
+      secondaryLabel={indicator.definition.secondaryLabel && sentimentText(indicator.definition.secondaryLabel)}
       secondaryValue={indicator.latestSecondaryValue}
       overlays={overlays}
     />

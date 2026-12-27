@@ -33,17 +33,20 @@ import {
   formatScore,
   ratingColor,
   ratingLabel,
+  sentimentText,
 } from "./format";
 
-function previousScoreItems(data: FearGreedData, palette: ThemeColors): StatItem[] {
+function previousScoreItems(data: FearGreedData, palette: ThemeColors, width: number, chinese: boolean): StatItem[] {
+  // Leave space for all four numbers in a short, docked Macro pane.
+  const compact = width < 36 && !chinese;
   return [
-    { id: "close", label: "Prev close", value: data.overall.previousClose },
-    { id: "week", label: "1 week ago", value: data.overall.previousWeek },
-    { id: "month", label: "1 month ago", value: data.overall.previousMonth },
-    { id: "year", label: "1 year ago", value: data.overall.previousYear },
+    { id: "close", label: compact ? "Prev" : "Prev close", value: data.overall.previousClose },
+    { id: "week", label: compact ? "1W ago" : "1 week ago", value: data.overall.previousWeek },
+    { id: "month", label: compact ? "1M ago" : "1 month ago", value: data.overall.previousMonth },
+    { id: "year", label: compact ? "1Y ago" : "1 year ago", value: data.overall.previousYear },
   ].map(({ id, label, value }) => ({
     id,
-    label,
+    label: sentimentText(label),
     value: formatScore(value),
     ...(value == null
       ? { tone: "muted" as const }
@@ -75,7 +78,10 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     return { ...theme, positive: readable(theme.positive), negative: readable(theme.negative),
       neutral: readable(theme.neutral), warning: readable(theme.warning) };
   }, [surface, theme]);
-  const segments = useMemo(() => fearGreedGaugeSegments(palette), [palette]);
+  const language = useAppLanguage();
+  const segments = useMemo(() => fearGreedGaugeSegments(palette).map((segment) => ({
+    ...segment, label: sentimentText(segment.label),
+  })), [language, palette]);
   const resource = useAsyncResource<FearGreedLoadResult>(loadFearGreedResource, { initialData: getCachedFearGreedData });
   const { loading, reload: refresh } = resource;
   const data = resource.data?.data ?? null;
@@ -90,25 +96,24 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   usePaneRefreshKey(refresh, { focused });
 
   const utcDay = useUtcDay();
-  const language = useAppLanguage();
   const loaded = resource.data;
   const footerInfo = useMemo(() => [
     ...(data ? [{
       id: "score",
       parts: [
-        { text: `${formatScore(data.overall.score)} ${ratingLabel(data.overall.rating)}`, color: ratingColor(data.overall.rating, palette), bold: true },
+        { text: `${formatScore(data.overall.score)} ${sentimentText(ratingLabel(data.overall.rating))}`, color: ratingColor(data.overall.rating, palette), bold: true },
       ],
     }] : []),
     // Its source and when CNN published the reading, as `fn FNG` ends, a stale one with its warning beside it;
     // a saved copy says when it was saved instead.
     ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [
       ...(loaded?.data ? reportFooterInfo(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false })) : []),
-      ...(stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
+      ...(stale ? [{ id: "stale", parts: [{ text: sentimentText("stale"), tone: "warning" as const }] }] : []),
     ]),
   ], [data, language, loaded, savedAt, stale, utcDay, palette]);
   usePaneStatusFooter({ registrationId: paneId, loading, error, info: footerInfo });
 
-  const previousScores = useMemo(() => (data ? previousScoreItems(data, palette) : []), [data, palette]);
+  const previousScores = useMemo(() => (data ? previousScoreItems(data, palette, width, language === "zh-CN") : []), [data, language, palette, width]);
 
   if (loading && !data) {
     return (
@@ -119,7 +124,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   }
 
   if (!data) {
-    return <EmptyState status={error ? "error" : "empty"} title="Fear & Greed unavailable." message={error ?? undefined} />;
+    return <EmptyState status={error ? "error" : "empty"} title={sentimentText("Fear & Greed unavailable.")} message={error ?? undefined} />;
   }
 
   const gaugeMinWidth = isDesktopWeb ? Math.min(34, Math.max(1, width - 2)) : undefined;
@@ -134,7 +139,8 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
         <Box flexDirection="column" paddingBottom={1}>
           <SpeedometerGauge
             value={data.overall.score}
-            valueLabel={ratingLabel(data.overall.rating)}
+            currentLabel={sentimentText("Current reading")}
+            valueLabel={sentimentText(ratingLabel(data.overall.rating))}
             width={width}
             segments={segments}
             minWidth={gaugeMinWidth}

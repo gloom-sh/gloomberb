@@ -1,3 +1,4 @@
+import { scopedText } from "../../../../i18n/scoped-display";
 import type { SpeedometerSegment } from "../../../../components";
 import { colors, type ThemeColors } from "../../../../theme/colors";
 import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
@@ -97,4 +98,9 @@ export function formatUpdatedAt(date: Date | null): string {
   const parts = updatedAtFormatter(readerClockZone()).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
   return `Last updated ${part("day")} ${part("month")} at ${part("hour")}:${part("minute")} ${readerZoneLabel(date.getTime())}`;
+}
+
+/** Only the pane calls this; reports keep the data source's labels. */
+export function sentimentText(text: string): string {
+  return scopedText("fng:", text);
 }

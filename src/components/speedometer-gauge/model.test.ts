@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { fearGreedGaugeSegments } from "../../plugins/builtin/markets/fear-greed/format";
+import { getLanguage, setLanguage } from "../../i18n";
+import { fearGreedGaugeSegments, ratingLabel, sentimentText } from "../../plugins/builtin/markets/fear-greed/format";
 import { colors } from "../../theme/colors";
 import { compactSegmentLabel, DESKTOP_GAUGE, desktopGaugeLabel } from "./model";
 
@@ -20,5 +21,22 @@ test("every FNG segment label on the desktop gauge sits clear of the arc and ins
     expect(left).toBeGreaterThanOrEqual(0);
     expect(left + width).toBeLessThanOrEqual(520);
     expect(top).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("the five sentiment captions switch independently of report values and bands", () => {
+  const previous = getLanguage();
+  const segments = fearGreedGaugeSegments(colors);
+  try {
+    setLanguage("zh-CN");
+    expect(segments.map((item) => sentimentText(item.label))).toEqual(["极度恐惧", "恐惧", "中性", "贪婪", "极度贪婪"]);
+    expect(ratingLabel("extreme fear")).toBe("EXTREME FEAR");
+    for (const language of ["en", "zh-TW", "es", "ja", "ko"] as const) {
+      setLanguage(language);
+      for (const item of segments) expect(sentimentText(item.label)).toBe(item.label);
+    }
+    expect(fearGreedGaugeSegments(colors)).toEqual(segments);
+  } finally {
+    setLanguage(previous);
   }
 });

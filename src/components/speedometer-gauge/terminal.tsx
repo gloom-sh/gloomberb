@@ -1,3 +1,4 @@
+import { clipToDisplayWidth, displayWidth } from "../../utils/format";
 import { useMemo } from "react";
 import { Box, ChartSurface, Span, Text, TextAttributes, useNativeRenderer, useUiCapabilities } from "../../ui";
 import type { NativeChartBitmap } from "../chart/native/chart-rasterizer";
@@ -31,16 +32,25 @@ function blankGaugeLine(width: number): GaugeCell[] {
 
 /** The cells a label centred on `center` takes, kept inside the row. */
 function textSpan(width: number, label: string, center: number): { text: string; start: number } {
-  const text = label.length > width ? label.slice(0, width) : label;
-  return { text, start: Math.max(0, Math.min(width - text.length, Math.round(center - text.length / 2))) };
+  const text = clipToDisplayWidth(label, width);
+  const cells = displayWidth(text);
+  return { text, start: Math.max(0, Math.min(width - cells, Math.round(center - cells / 2))) };
 }
 
 function placeText(cells: GaugeCell[], label: string, center: number, color?: string): void {
   const width = cells.length;
   if (width <= 0) return;
   const { text, start } = textSpan(width, label, center);
-  for (let index = 0; index < text.length; index += 1) {
-    cells[start + index] = { char: text[index]!, color };
+  let column = start;
+  for (const char of text) {
+    const size = displayWidth(char);
+    if (!size) {
+      if (column > start) cells[column - 1]!.char += char;
+      continue;
+    }
+    cells[column] = { char, color };
+    for (let i = 1; i < size; i++) cells[column + i] = { char: "", color };
+    column += size;
   }
 }
 
@@ -81,7 +91,7 @@ function renderLabelRow(width: number, min: number, max: number, segments: Speed
   const fit = labels.every(({ label, center }) => {
     const { text, start } = textSpan(width, label, center);
     const clear = start > end + 1;
-    end = start + text.length - 1;
+    end = start + displayWidth(text) - 1;
     return clear;
   });
   const ends = fit || labels.length <= 2 ? labels : [labels[0]!, labels[labels.length - 1]!];
@@ -89,7 +99,7 @@ function renderLabelRow(width: number, min: number, max: number, segments: Speed
   // EXT FEAR and EXT GREED would meet, not XF and XG (review, 12 Nov 2026).
   const [first, last] = [ends[0], ends[ends.length - 1]];
   const endsMeet = !fit && first && last && first !== last
-    && textSpan(width, first.label, first.center).start + first.label.length + 1 > textSpan(width, last.label, last.center).start;
+    && textSpan(width, first.label, first.center).start + displayWidth(first.label) + 1 > textSpan(width, last.label, last.center).start;
   const shown = endsMeet ? ends.map((entry) => ({ ...entry, label: lastWord(entry.label) })) : ends;
   for (const { segment, label, center } of shown) placeText(cells, label, center, segment.color);
   return cellsToChunks(cells);
