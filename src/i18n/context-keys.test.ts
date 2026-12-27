@@ -48,6 +48,7 @@ import { financialTemplate, financialText } from "../plugins/builtin/equities/ti
 import { getLanguage, setLanguage, t, tc, tf } from ".";
 import { validateTape } from "../plugins/builtin/equities/time-sales/client";
 import { tapeConditionWords } from "../plugins/builtin/equities/time-sales/model";
+import { extendedLineParts, terminalQuoteHeader } from "../plugins/builtin/equities/ticker-detail/quote-monitor/card";
 import { shownTapeConditions, tapeColumns, tapeText } from "../plugins/builtin/equities/time-sales/display";
 import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
@@ -550,6 +551,48 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
   expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)[0]).toBe("C BID,C ASK,STRIKE,P ASK,P BID");
   expect(OPTION_FIELD_DEFS.find((field) => field.id === "last")?.label).toBe("Last");
   expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
+});
+
+test("a long symbol leaves a visible overnight heading and the print's own clock", () => {
+  for (const [language, width, symbol, closeWidth, clock, price, change] of [
+    ["zh-CN", 28, "LONGNAME:XNAS", 14, "22:47 ET", "$131.23", -2.8],
+    ["ja", 34, "LONGSYMBOL12345:XNAS", 12, "11:47 Shanghai", "$103.02", 1],
+    ["es", 34, "LONGSYMBOL12345:XNAS", 12, "11:47 Shanghai", "$103.02", 1],
+  ] as const) {
+    setLanguage(language);
+    const header = terminalQuoteHeader(width, symbol.length, closeWidth, true);
+    expect(header.stacked).toBe(true);
+    for (const kind of ["mark", "trade"] as const) {
+      const line = extendedLineParts({
+        session: "OVERNIGHT", price: Number(price.slice(1)), mark: kind === "mark" ? true : undefined, changePercent: change,
+      }, price, [clock], width - 2, kind, { headingRoom: header.room });
+      expect(line?.label).toContain(clock);
+      expect(line?.figures).toContain(price);
+      expect(line?.heading).toMatch(kind === "mark" ? /中间价|mid|仲値|medio/ : /成交价|trade|trd/);
+    }
+  }
+});
+
+test("a short overnight quote keeps its kind and the print's clock, even when the heading moves up", () => {
+  const overnight = { session: "OVERNIGHT", price: 103 } as const;
+  for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    for (const clock of ["15:29 UTC", "23:29 上海", "10:29 ET"]) {
+      for (const room of [26, 28, 32, 62]) {
+        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", [clock], room, "mark", { headingRoom: 13 });
+        const trade = extendedLineParts(overnight, "$103.00", [clock], room, "trade", { headingRoom: 13 });
+        expect(mark).not.toEqual(trade);
+        for (const line of [mark, trade]) {
+          expect(line?.label).toContain(clock);
+          expect(line?.figures).toBe("$103.00 —");
+        }
+      }
+    }
+    expect(extendedLineParts(overnight, "$103.00", [], 12, undefined)?.label).toBe("ON");
+    const web = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", ["23:29 Shanghai"], 28, "mark", { wrapFigures: true });
+    expect(web?.stacked).toBe(true);
+    expect(web?.label).toContain("23:29 Shanghai");
+  }
 });
 
 test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {
