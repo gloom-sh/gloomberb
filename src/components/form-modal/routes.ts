@@ -1,7 +1,6 @@
 import type { QuickAddListing } from "../../tickers/collection-listings";
 import { isManualPortfolio } from "../../portfolio/mutations";
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
-import { tf } from "../../i18n";
 import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
@@ -140,7 +139,8 @@ export function buildAddToPortfolioFormRoute(
     route: {
       kind: "workflow",
       workflowId: "builtin:add-portfolio",
-      title: tf("Add {symbol} to Portfolio", { symbol: listingInPortfolio(state, ticker, String(workflow.values.portfolioId ?? "")) }),
+      title: "Add {symbol} to Portfolio",
+      titleParams: { symbol: listingInPortfolio(state, ticker, String(workflow.values.portfolioId ?? "")) },
       fields: workflow.fields,
       values: workflow.values,
       // The listing is chosen: what it holds is next, as on every way in that adds one.
@@ -179,7 +179,8 @@ export function buildPortfolioPositionOfferRoute(
     route: {
       ...route,
       // The fields name the book; the title names the listing, so the line only says what is next.
-      title: tf("Set {symbol} Position", { symbol: listingInPortfolio(state, ticker, portfolioId) }),
+      title: "Set {symbol} Position",
+      titleParams: { symbol: listingInPortfolio(state, ticker, portfolioId) },
       description: ["No position yet. Enter what you hold, or Esc to skip."],
       activeFieldId: "shares",
     },

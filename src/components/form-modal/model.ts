@@ -12,7 +12,7 @@ import type {
 import type { ReactNode } from "react";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { positionQuantityLabel } from "../../portfolio/mutations";
-import { getLanguage, t, tc } from "../../i18n";
+import { getLanguage, t, tc, tf } from "../../i18n";
 import { zhOnlyTemplate } from "../../i18n/scoped-display";
 import { commandWords } from "../command-bar/commands/plugin/items";
 import { translatedUiError } from "../../utils/ui-error-text";
@@ -23,6 +23,7 @@ export const fieldText = (text: string): string => tc("form:", text);
 
 /** A form in the modal: the command bar's workflow route, owned by the modal now. */
 export type FormRoute = CommandBarWorkflowRoute & {
+  titleParams?: Record<string, string | number>;
   /** The fields of a third-party plugin's own wizard, drawn as the plugin wrote them. Set only for its templates, empty when it has no wizard. */
   externalWizardFields?: readonly string[];
 };
@@ -35,7 +36,9 @@ export function displayFormField(route: FormRoute, field: CommandBarWorkflowFiel
   }
   const text = {
     label: fieldText(field.label),
-    description: description && translatedUiError(description),
+    description: description && (field.descriptionParams
+      ? tf(description, field.descriptionParams)
+      : translatedUiError(description)),
     // A generated ticker prompt uses the focused symbol as its placeholder.
     placeholder: externalFields && field.id === "ticker" ? field.placeholder : field.placeholder && fieldText(field.placeholder),
   };
@@ -43,11 +46,14 @@ export function displayFormField(route: FormRoute, field: CommandBarWorkflowFiel
   return {
     ...field,
     ...text,
-    options: field.options.map((option) => ({
-      ...option,
-      label: fieldText(option.label),
-      description: option.description && fieldText(option.description),
-    })),
+    options: field.options.map((option) => {
+      if (option.displayLabel) return { ...option, label: option.displayLabel() };
+      return {
+        ...option,
+        label: fieldText(option.label),
+        description: option.description && fieldText(option.description),
+      };
+    }),
   };
 }
 
@@ -60,7 +66,7 @@ export function displayFormRoute(route: FormRoute): FormRoute {
   return {
     ...route,
     error: route.error && translatedUiError(route.error),
-    title: literal ? route.title : t(route.title),
+    title: literal ? route.title : route.titleParams ? tf(route.title, route.titleParams) : t(route.title),
     subtitle: literal || !route.subtitle ? route.subtitle : t(route.subtitle),
     description: literal ? route.description : route.description?.map((line) => t(line)),
     fields: route.fields.map((field) => displayFormField(route, field)),
