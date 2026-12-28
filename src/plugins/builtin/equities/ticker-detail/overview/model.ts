@@ -19,7 +19,7 @@ import { adrRatioShortText, adrRatioText } from "../../../../../utils/depositary
 import { cedearRatioText, premiumText, ratioCount } from "../../../../../market-data/depositary-pair";
 import { ADR_PAIR_TAB_ID, ADR_PAIR_TEMPLATE_ID } from "../adr-pair/model";
 import { DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL, relationshipBetaBasis, type RelationshipRegressionStats } from "../../../quant/correlation/relationship/model";
-import { classifyInstrumentType, isFundShareType, resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
+import { classifyInstrumentType, resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
 import type { Portfolio, Watchlist, TickerPosition, TickerRecord } from "../../../../../types/ticker";
 import type { BrokerInstanceConfig } from "../../../../../types/config";
 import type { BrokerAccount } from "../../../../../types/trading";
@@ -675,14 +675,14 @@ export function buildProfileFields({
 /** The cells Avg and Mark take in a positions table with no room for the whole prices. */
 const COMPACT_PRICE_WIDTH = 9;
 
+/** Shares count in 股 and fund units in 份. An unknown type, or a saved one the quote contradicts, keeps " sh". */
 function positionCountUnit(ticker: TickerRecord, quote: Quote | undefined): string {
   if (getLanguage() !== "zh-CN") return " sh";
   const kind = resolveTickerInstrumentKind(ticker, { quote });
-  const category = (ticker.metadata.assetCategory || quote?.instrumentType)?.trim();
-  if (kind === "fund" && isFundShareType(category)) {
-    return scopedText("overview:", "fund units");
-  }
-  return kind === "equity" && classifyInstrumentType(category) === "equity" ? scopedText("overview:", "shares") : " sh";
+  const types = [ticker.metadata.assetCategory, quote?.instrumentType].filter((type) => type?.trim());
+  if (!types.length || types.some((type) => classifyInstrumentType(type) !== kind)) return " sh";
+  if (kind === "fund") return scopedText("overview:", "fund units");
+  return kind === "equity" ? scopedText("overview:", "shares") : " sh";
 }
 
 export function buildPositionRows({

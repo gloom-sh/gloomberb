@@ -465,13 +465,14 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
 test("overview localizes a starter account and counts without changing saved names or other instruments", () => {
   const language = getLanguage();
   const portfolio: Portfolio = { id: "main", name: "Main Portfolio", currency: "CNY" };
-  const row = (assetCategory: string, name = portfolio.name, multiplier?: number) => buildPositionRows({
+  const row = (assetCategory?: string, name = portfolio.name, multiplier?: number, quoteType?: string) => buildPositionRows({
     ticker: { metadata: {
       ticker: "510300:SSE", exchange: "SSE", currency: "CNY", name: "Test", assetCategory,
       portfolios: ["main"], watchlists: [], custom: {}, tags: [],
       positions: [{ portfolio: "main", shares: 10, avgCost: 1, currency: "CNY", broker: "manual", multiplier }],
     } },
-    quote: undefined, baseCurrency: "CNY", convert: value => value,
+    quote: quoteType ? { symbol: "510300", exchangeName: "SSE", price: 1, currency: "CNY", instrumentType: quoteType } as Quote : undefined,
+    baseCurrency: "CNY", convert: value => value,
     accountNames: { portfolios: [{ ...portfolio, name }] },
   })[0]!;
   try {
@@ -482,13 +483,15 @@ test("overview localizes a starter account and counts without changing saved nam
     expect(row("STK")).toMatchObject({ account: "主投资组合", qty: "10股" });
     for (const type of [
       "ETF", "EXCHANGETRADEDFUND", "Exchange Traded Fund", "Exchange-Traded Fund",
-      "CEF", "Closed End Fund", "Mutual Fund", "MUTUAL_FUND",
+      "CEF", "Closed End Fund", "Mutual Fund", "MUTUAL_FUND", "ETN", "ETP", "Money Market Fund",
     ]) {
       expect(row(type, "Settings")).toMatchObject({ account: "Settings", qty: "10份" });
     }
-    for (const type of ["ETN", "ETP", "UNKNOWN"]) {
-      expect(row(type).qty).toBe("10 sh");
-    }
+    // With no saved type the quote's decides. An unknown type, or two that disagree, keeps the unit as it was.
+    const typed = (saved?: string, quoted?: string) => row(saved, undefined, undefined, quoted).qty;
+    expect([typed(undefined, "ETF"), typed("", "Common Stock"), typed("ETF", "ETF")]).toEqual(["10份", "10股", "10份"]);
+    expect([typed(), typed("UNKNOWN"), typed("UNKNOWN", "ETF"), typed("STK", "ETF"), typed("ETF", "Common Stock")])
+      .toEqual(Array(5).fill("10 sh"));
     expect(row("EQUITY", "个人账户")).toMatchObject({ account: "个人账户", qty: "10股" });
     expect(row("OPT", "Options", 100).qty).toBe(contract);
     expect(row("BOND").qty).toBe(bond);
