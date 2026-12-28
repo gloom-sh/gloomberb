@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFiledPrice } from "./price-currency";
+import { FORM4_CURRENCY, readFiledPrice } from "./price-currency";
 
 /**
  * A Form 4 has no field for a price's currency; its footnotes say it. Each row
@@ -110,6 +110,10 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Sold at \u00a52,350 per share.", 2350, "?"],
     ["Sold at 68,000 won per share.", 68_000, "KRW"],
     ["Sold at 250 rand per share.", 250, "ZAR"],
+    ["Sold at NT $2,330 per share.", 2330, "TWD"],
+    ["Sold at hk$43.68 per share.", 43.68, "HKD"],
+    // One note's end can run into the next one's start.
+    ["Price in HKD The reporting person will provide, on request, full information on each price.", 43.68, "HKD"],
   ],
   "a code counts in any case beside its figure": [
     ["Sold at Rmb 10.50 per share.", 10.5, "CNY"],
@@ -129,6 +133,14 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Sold at a GBX price of 245.", 245, "?"],
     // Pence as a par value are not the price's.
     ["Purchase of ordinary shares of 10 pence each in British Pounds Sterling (GBP) at GBP 2.8117 per share.", 2.8117, "GBP"],
+  ],
+  "a word that can only be a currency is never read as dollars, though nothing says which one it is": [
+    ["Sold at Won 68,000 per share.", 68_000, "?"],
+    ["Sold at Dong 25,000 per share.", 25_000, "?"],
+    ["Price in cad.", 1.25, "?"],
+    ["All prices are hkd.", 43.68, "?"],
+    ["Sale price (won).", 68_000, "?"],
+    ["Paid in cad. The price is reported in U.S. dollars.", 0.91, "USD"],
   ],
   "digits that are no amount say nothing of the price": [
     ["Sold on the Toronto Stock Exchange in Canadian dollars pursuant to a Rule 10b5-1 plan.", 5.4, "CAD"],
@@ -160,6 +172,8 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Held by Anna S. Yuan and sold under a Rule 10b5-1 plan.", 70, "USD"],
     ["Sold for Mrs. Yen and Ms. Rand.", 70, "USD"],
     ["Sold for Dr. Won.", 70, "USD"],
+    ["Sold by Lee Rand, Wei Dong and the Won Family Trust.", 70, "USD"],
+    ["The RHD Trust sold 2,000 shares in a single trade.", 56.65, "USD"],
     ["Shares sold by the Rand Family Trust at $12.00.", 12, "USD"],
     ["The reporting person won the shares in an auction at $5.00.", 5, "USD"],
     ["Weighted average Price Yuan 10.50 per share.", 10.5, "CNY"],
@@ -170,6 +184,31 @@ for (const [rule, rows] of Object.entries(ROWS))
   test(rule, () => {
     for (const [note, price, currency] of rows) expect([note, readFiledPrice(note, price).currency ?? "?"]).toEqual([note, currency]);
   });
+
+test("no spelling of another currency reads as dollars", () => {
+  const title = (text: string) => text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  const words =
+    "NT $|TWD|yen|Japan Yen|JPY|yuan|CNY|RMB|HK $|HKD|CAD|Canadian dollars|AUD|BRL|EUR|euros|GBP|pounds|CHF|INR|KRW|won|MXN|ZAR|NIS|SGD|SEK|dong|local currency".split(
+      "|",
+    );
+  const notes = [
+    "Sold at # 2,330 per share.",
+    "Sold at 2,330 # per share.",
+    "The price is in #.",
+    "Price in #",
+    "All prices are #.",
+    "Represents #.",
+    "Sale price (#).",
+    "Weighted average # price.",
+    "Sold for # on the exchange.",
+  ];
+  const wrong = words
+    .flatMap((word) => [word, word.toLowerCase(), word.toUpperCase(), title(word)])
+    .flatMap((word) => notes.map((note) => note.replaceAll("#", word)))
+    .flatMap((note) => [note, title(note)])
+    .filter((note) => readFiledPrice(note, 2330).currency === FORM4_CURRENCY);
+  expect(wrong).toEqual([]);
+});
 
 test("the reader says what made a price dollars", () => {
   const evidence = (note: string, price: number) => readFiledPrice(note, price).evidence;
