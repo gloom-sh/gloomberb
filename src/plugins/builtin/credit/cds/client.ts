@@ -9,13 +9,16 @@ import {
 import { debtIssuingEntity } from "../../shared/debt-issuers";
 import type { CloudCdsHistoryParams } from "../../../../api-client/paths";
 import { createTtlCache } from "../../../../data/ttl-cache";
+import { cloudDisplayCacheKey } from "../../shared/cloud-resource";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import {
   closestCoveredIssuers,
   coveredIssuerMatch,
   issuerNameOf,
   normalizeCdsTrades,
+  previewIssuers,
   spreadLevelsOf,
+  type CdsIssuerSummary,
   type CdsNoLevelReason,
   type CdsSpreadLevels,
   type CdsSpreadLine,
@@ -41,6 +44,8 @@ export interface CdsActivity {
   /** How many days of the tape the trades cover. */
   days: number;
   trades: CdsTrade[];
+  /** Set on a plan without the trades: the market-wide list's first issuers, and how many issuers, or trades of one, are left out. */
+  preview?: { issuers: CdsIssuerSummary[]; lockedRows: number } | null;
 }
 
 export type CdsActivityLoader = (issuer: string | null) => Promise<CdsActivity>;
@@ -85,8 +90,10 @@ function carriesTyped(result: InstrumentSearchResult, typed: string): boolean {
 
 const cdsLevelsCache = createTtlCache<CloudCdsLevelsResponse>({ ttlMs: 5 * 60_000 });
 
+/** Kept per account and plan: Pro's list has every level, and the free one only the names. */
 function fetchCachedCloudCdsLevels(): Promise<CloudCdsLevelsResponse> {
-  return cdsLevelsCache.load("levels", () => apiClient.getCloudCdsLevels());
+  const key = cloudDisplayCacheKey("levels");
+  return key === null ? apiClient.getCloudCdsLevels() : cdsLevelsCache.load(key, () => apiClient.getCloudCdsLevels());
 }
 
 /** Every covered issuer with its latest 5Y level, from the one list all CDS views share. */
@@ -207,6 +214,8 @@ async function loadTape(query: string | null, resolved: CdsIssuerResolution | nu
     ...(resolved?.unmatched ? { unmatched: resolved.unmatched } : {}),
     days: CDS_TRADE_DAYS,
     trades: normalizeCdsTrades(response.trades ?? []),
+    ...(response.access === "preview"
+      ? { preview: { issuers: previewIssuers(response.issuers ?? []), lockedRows: response.lockedRows ?? 0 } } : {}),
   };
 }
 
@@ -218,6 +227,8 @@ export interface CdsSpreadHistory extends CdsSpreadLine {
   points: CloudCdsHistoryPointPayload[];
   /** Why the line has no level in the month to its newest print, when the server can say. */
   noLevelReason: CdsNoLevelReason | null;
+  /** Set on a plan without the history: `points` is the latest day alone, and the line's first day on file. */
+  preview?: { historyStart: string | null } | null;
 }
 
 const finiteOrNull = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
@@ -253,6 +264,7 @@ export async function loadCdsSpreadHistory(
       change1MPts: finiteOrNull(response.change1MPts),
     } : NO_UPFRONT_LINE),
     noLevelReason: response.noLevelReason === "upfront-side-unknown" ? response.noLevelReason : null,
+    ...(response.access === "preview" ? { preview: { historyStart: response.historyStart ?? null } } : {}),
   };
 }
 

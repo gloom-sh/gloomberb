@@ -1,19 +1,21 @@
+import { useCallback } from "react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import type { CloudCdsLevelPayload } from "../../../../api-client";
+import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { resolveTickerInstrumentKind } from "../../../../tickers/instrument-kind";
 import type { TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { isKnownNonUsListing } from "../../../../utils/sec";
 import { debtIssuingEntity } from "../../shared/debt-issuers";
-import { loadCdsLevels } from "./client";
-import { compatibleLegalForms, displayIssuerName, issuerNameOf, spreadLevelsOf, stripLegalForms, type CdsSpreadLevel } from "./model";
+import { loadCdsLevels, loadCdsSpreadHistory } from "./client";
+import { compatibleLegalForms, displayIssuerName, issuerNameOf, latestLevelOf, spreadLevelsOf, stripLegalForms, type CdsSpreadLevel } from "./model";
 
-/** The reference entity a listing's CDS trades on, with its latest 5Y level. */
+/** The reference entity a listing's CDS trades on, with its latest 5Y level: null where the free list only names it. */
 export interface CdsCoverage {
   issuer: string;
-  level: CdsSpreadLevel;
+  level: CdsSpreadLevel | null;
 }
 
 /** Words the tape cuts short, as a listing's name spells them: `Travelers Cos Inc`, `Natl Aust Bk Ltd`. */
@@ -96,8 +98,7 @@ export function cdsCoverageOf(
     if (!name?.trim()) continue;
     // Two spellings of one entity can both have a level (`Sealed Air Corp US`): the newest stands for it.
     const [newest] = entitiesNamed(name, levels).toSorted((left, right) => right.date.localeCompare(left.date));
-    const level = newest && [...spreadLevelsOf([newest]).values()][0];
-    if (level) return { issuer: entity ?? displayIssuerName(newest.issuer), level };
+    if (newest) return { issuer: entity ?? displayIssuerName(newest.issuer), level: [...spreadLevelsOf([newest]).values()][0] ?? null };
   }
   return null;
 }
@@ -114,8 +115,22 @@ export function useCdsCoverage(
   enabled = true,
 ): { coverage: CdsCoverage | null; loading: boolean } {
   const asked = enabled && !!ticker && resolveTickerInstrumentKind(ticker, financials) === "equity";
-  const { data, loading, updatedAt, load } = useAsyncResource(asked ? loadCdsLevels : null);
+  // Another account or plan reads another list.
+  const scope = useCloudDisplayScope();
+  const levels = useCallback(() => loadCdsLevels(), [scope]);
+  const { data, loading, updatedAt, load } = useAsyncResource(asked ? levels : null);
   useAutoRefresh(updatedAt, load);
   if (!asked) return NO_COVERAGE;
   return { coverage: data ? cdsCoverageOf(ticker, financials, data) : null, loading: loading && !data };
+}
+
+/** A listing's coverage with its level. The free list only names the company, so its one level is read for it. */
+export function useCdsLevel(ticker: TickerRecord | null | undefined, financials: TickerFinancials | null | undefined): CdsCoverage | null {
+  const { coverage } = useCdsCoverage(ticker, financials);
+  const scope = useCloudDisplayScope();
+  const issuer = coverage && !coverage.level ? coverage.issuer : null;
+  const request = useCallback(async () => latestLevelOf(await loadCdsSpreadHistory(issuer!)), [issuer, scope]);
+  const { data, updatedAt, load } = useAsyncResource(issuer ? request : null);
+  useAutoRefresh(updatedAt, load);
+  return issuer ? { issuer, level: data } : coverage;
 }
