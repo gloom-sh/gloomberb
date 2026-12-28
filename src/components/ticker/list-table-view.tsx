@@ -456,6 +456,8 @@ export function TickerListTableView({
             <Text fg={rowState.selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>
               {listingLabel.name}
             </Text>
+            {/* Not drawn: keeps the two lines apart when the cell is copied. */}
+            {" "}
             <Text fg={rowState.selected ? colors.selectedText : colors.textDim}>{listingLabel.mark} {listingLabel.code}</Text>
           </Box>
         ) : (
