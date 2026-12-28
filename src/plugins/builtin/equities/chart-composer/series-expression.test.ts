@@ -1,3 +1,4 @@
+import { gpListingKey } from "./chart-title";
 import { describe, expect, test } from "bun:test";
 import {
   formatSeriesExpression,
@@ -603,4 +604,18 @@ describe("chart composer expressions", () => {
       });
     }
   });
+});
+
+test("a GP name requires the original title and a matching single price listing after retargeting", () => {
+  const spec = buildPriceChartPreset("688825:SSE");
+  const binding = { kind: "fixed", symbol: "688825:XSHG" } as const;
+  for (const title of ["GP 688825:SSE", "GP 688825:XSHG"]) {
+    expect(gpListingKey(title, binding, spec)).toBe(binding.symbol);
+    expect(gpListingKey(title, { ...binding, symbol: "688825:SZSE" }, spec)).toBeNull();
+    expect(gpListingKey(title, binding, { ...spec, series: [...spec.series, ...spec.series] })).toBeNull();
+    expect(gpListingKey(title, { kind: "follow", sourceInstanceId: "watch" }, spec)).toBeNull();
+  }
+  for (const title of ["Settings", "GP 长鑫科技 688825:SSE", "CMP 688825:SSE", "GP 688825:SZSE"]) {
+    expect(gpListingKey(title, binding, spec)).toBeNull();
+  }
 });
