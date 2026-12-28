@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createDataTableCsv } from "../../../components/data-table/export";
+import { fitBoardColumns as marketBoardColumns } from "../../../components/market-board";
 import { reportedRows, resolveDataTableReportedProps } from "../../../components/ui/data-table";
 import type { DataTableProps } from "../../../components/ui/data-table/types";
 import {
@@ -208,6 +209,18 @@ describe("CSV from pane-fitted tables", () => {
     const wide = csv(fitPortfolioColumns(settled, 320));
     expect(wide).toBe(`\uFEFFTicker,Cost,Market cap,Value,${headers.join(",")}\n${[...saved, ...identity].join(",")}`);
     expect(csv(fitPortfolioColumns(pending, 32))).toBe(wide);
+  });
+
+  test("a board takes the room a longer localized day needs from the name, not from a column", () => {
+    const board = (nameWidth: number) => ([["label", nameWidth], ["value", 12], ["change", 10], ["trades", 8], ["asOf", 16]] as const)
+      .map(([id, width]): DataTableColumn => ({ id, label: id, width, align: "left" }));
+    // " stale" adds five cells to the date. "24 Dec" is six, "12\u670824\u65e5" eight.
+    const fit = (width: number, nameWidth: number, dayWidth: number) => marketBoardColumns(board(nameWidth), width, 5, dayWidth)
+      .columns.map(({ id, width }) => `${id}:${width}`);
+    expect(fit(66, 18, 6)).toEqual(["label:18", "value:12", "change:10", "trades:8", "asOf:11"]);
+    expect(fit(66, 18, 8)).toEqual(["label:16", "value:12", "change:10", "trades:8", "asOf:13"]);
+    // A name already at its narrowest has nothing to give, so the column goes and the date stays whole.
+    expect(fit(58, 10, 8)).toEqual(["label:10", "value:12", "change:10", "asOf:16"]);
   });
 
   test("times drawn on a Singapore reader's clock export as the UTC instants their headers name", () => {

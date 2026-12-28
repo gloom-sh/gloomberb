@@ -1,3 +1,4 @@
+import { scopedText } from "../../i18n/scoped-display";
 import { useCallback, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref, type RefObject } from "react";
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import type { HostQueryBarItem, HostQueryBarProps } from "../../ui/host";
@@ -667,7 +668,7 @@ export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], v
       scrolls: filter.scrolls,
       options: filter.options.map((option) => ({
         value: option.value,
-        label: option.label,
+        label: option.labelScope && option.translate !== false ? scopedText(option.labelScope, option.label) : option.label,
         group: option.group,
         description: option.description,
         disabled: option.disabled,

@@ -6,7 +6,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import { logFailure } from "../../utils/log-failure";
 import { getLanguage, t, type AppLanguage } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
-import { zhOnlyText } from "../../i18n/scoped-display";
+import { scopedText, zhOnlyText } from "../../i18n/scoped-display";
 import { displayWidth } from "../../utils/format";
 import { DialogFrame, fitDialogWidth } from "./frame";
 import { ListView, listCursorMove, type ListViewItem } from "./list-view";
@@ -17,6 +17,7 @@ import { isTextKey } from "../../utils/keyboard";
 export interface ChoiceDialogChoice {
   /** False for names supplied by the user or a plugin: the label, its group, detail and description stay as given. */
   translate?: boolean;
+  labelScope?: string;
   id: string;
   label: string;
   /** Heading for consecutive choices in the same group. */
@@ -46,7 +47,8 @@ function getChoiceDescription(choice: ChoiceDialogChoice | undefined): string {
 
 /** A choice's words as the dialog draws them: Chinese to a Simplified Chinese reader, as given to every other. */
 function shownText(choice: ChoiceDialogChoice | undefined, text: string, language: AppLanguage): string {
-  return choice?.translate === false ? text : zhOnlyText(text, language);
+  if (choice?.translate === false) return text;
+  return choice?.labelScope && text === choice.label ? scopedText(choice.labelScope, text, language) : zhOnlyText(text, language);
 }
 
 /** What typing in a long list's filter box matches: the words on the row, its group and its keywords. */
@@ -69,6 +71,7 @@ export function choiceList(choices: ChoiceDialogChoice[], filter: string | null,
   const items: ListViewItem[] = withChoiceGroupHeadings(shown.map((choice) => ({
     id: choice.id,
     label: choice.label,
+    displayLabel: choice.labelScope ? shownText(choice, choice.label, language) : undefined,
     translate: choice.translate,
     group: choice.group,
     description: getChoiceDescription(choice),

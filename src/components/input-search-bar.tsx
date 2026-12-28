@@ -145,7 +145,9 @@ export function InputSearchBar({
   useEffect(() => {
     const input = inputRef.current;
     if (!terminal || !input) return;
-    placeInputCaret(input, editing ? input.editBuffer.getText().length : 0);
+    // The terminal counts display cells, including both cells of a wide character.
+    const end = editing ? (input.editBuffer.getEOL?.().offset ?? displayWidth(input.editBuffer.getText())) : 0;
+    placeInputCaret(input, end);
   }, [editing, inputRef, terminal, editing ? null : value]);
 
   useEffect(() => {

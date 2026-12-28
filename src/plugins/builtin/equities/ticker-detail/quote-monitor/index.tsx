@@ -4,7 +4,7 @@ import { useAsyncResource } from "../../../../../react/async-resource";
 import { collectionListingKey, collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Box, useRendererHost, useUiCapabilities } from "../../../../../ui";
 import type { PaneProps } from "../../../../../types/plugin";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../../types/config";
@@ -15,7 +15,7 @@ import { instrumentFromTicker, quoteSubscriptionTargetFromTicker } from "../../.
 import { getSharedMarketDataCoordinator } from "../../../../../market-data/coordinator";
 import { buildChartKey, buildQuoteKey, resolveEntryData } from "../../../../../market-data/selectors";
 import { DEFAULT_LIVE_CHART_REFRESH_INTERVAL_MS, useChartQueries, useTickerFinancialsMap } from "../../../../../market-data/hooks";
-import { useAppGetState, useAppSelector, usePaneInstance, usePaneTicker, useUpdateTickerListPane } from "../../../../../state/app/context";
+import { useAppSelector, usePaneInstance, usePaneTicker, useUpdateTickerListPane } from "../../../../../state/app/context";
 import { useLiveQuoteEntries } from "../../../../../state/hooks/quote-streaming";
 import { usePluginAppActions, usePluginTickerActions } from "../../../../runtime";
 import { colors } from "../../../../../theme/colors";
@@ -31,9 +31,6 @@ import { listingAbroadVenue } from "../../../../../utils/sec";
 import { useLiveStreamingSetting } from "../../../../../state/hooks/live-streaming";
 import { registerPaneTableExporter } from "../../../../../state/pane-table-export-registry";
 import { quoteMonitorCsv } from "./export";
-import { t } from "../../../../../i18n";
-import { verifiedEtfKey } from "../../../../../tickers/collection-names";
-import { savedChinaListingKey } from "../../../../../core/state/app/instrument";
 import { getSharedRegistry } from "../../../../registry";
 
 /**
@@ -141,6 +138,20 @@ function resolveDesktopGridColumnCount(symbolCount: number, width: number): numb
   return Math.ceil(symbolCount / Math.ceil(symbolCount / maxColumns));
 }
 
+/** Scrolls the desktop board, and nothing else: `scrollIntoView` would also move the workspace around a pane partly off it. */
+function revealCard(boardId: string, index: number): void {
+  const board = document.getElementById(boardId);
+  const card = board?.children[index];
+  if (!board || !card) return;
+  const view = board.getBoundingClientRect();
+  const box = card.getBoundingClientRect();
+  const above = box.top - view.top;
+  const below = box.bottom - view.bottom;
+  // Whole pixels, and enough of them: WebKit drops the fraction, which hid the edge of the selection's ring.
+  if (above < 0) board.scrollTop += Math.floor(above);
+  else if (below > 0) board.scrollTop += Math.ceil(Math.min(above, below));
+}
+
 export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) {
   const pane = usePaneInstance();
   const { symbol: fallbackSymbol, ticker: fallbackTicker } = usePaneTicker();
@@ -238,36 +249,11 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     }));
   }, [paneId, renderer]);
   const { pinTicker } = usePluginTickerActions();
-  const { openPaneSettings, notify } = usePluginAppActions();
-  const getState = useAppGetState();
+  const { openPaneSettings } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
-  const openRequest = useRef(0);
-  useEffect(() => () => { openRequest.current++; }, [paneId, boardInstrumentKey]);
-  const currentQuote = useRef(quoteEntries);
-  currentQuote.current = quoteEntries;
   const openTicker = useCallback((nextSymbol: string) => {
-    const request = ++openRequest.current;
-    const entry = boardEntries.find(item => item.symbol === nextSymbol);
-    const readQuote = () => (entry?.quoteKey ? resolveEntryData(currentQuote.current.get(entry.quoteKey)) : null)
-      ?? getState().financials.get(nextSymbol)?.quote;
-    const open = (verifiedEtf?: string) => {
-      if (request !== openRequest.current) return;
-      const target = savedChinaListingKey(getState().tickers, nextSymbol, undefined, readQuote(), verifiedEtf);
-      if (!target) {
-        notify({ type: "error", body: t("Could not verify listing") });
-        return;
-      }
-      pinTicker(target, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
-    };
-    const { tickers } = getState();
-    const alias = savedChinaListingKey(tickers, nextSymbol);
-    const row = alias && alias !== nextSymbol ? tickers.get(alias) : undefined;
-    if (row?.metadata.assetCategory?.toUpperCase() === "ETF" && readQuote()?.instrumentType === "EQUITY") {
-      void verifiedEtfKey(row).then(open).catch(logFailure("quote-monitor", "Verify ETF listing failed"));
-    } else {
-      open();
-    }
-  }, [boardEntries, getState, notify, pinTicker]);
+    pinTicker(nextSymbol, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
+  }, [pinTicker]);
   const editTickers = useCallback(() => openPaneSettings(paneId), [openPaneSettings, paneId]);
   usePaneFooter("quote-monitor", () => ({
     hints: [{ id: "tickers", key: "t", label: language === "zh-CN" ? ` ${scopedText("quote-monitor:", "tickers", language)}` : "ickers",
@@ -291,6 +277,29 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const gridColumns = nativePaneChrome
     ? resolveDesktopGridColumnCount(symbols.length, width)
     : resolveGridColumnCount(symbols.length, width, height, false);
+  const boardId = useId();
+  // A resize keeps the selection in view, but only where it was: a reader who scrolled away from it stays there. Ticks
+  // and clicks never scroll, so a card cannot move from under the pointer.
+  const selectionInView = useRef(true);
+  useEffect(() => {
+    const board = nativePaneChrome ? document.getElementById(boardId) : null;
+    const card = board?.children[cursorIndex];
+    if (!card) return;
+    // Told after the frame's resize observers, so a resize still finds how the selection stood before it.
+    const seen = new IntersectionObserver((entries) => {
+      selectionInView.current = entries.at(-1)!.intersectionRatio >= 0.5;
+    }, { root: board, threshold: 0.5 });
+    seen.observe(card);
+    return () => seen.disconnect();
+  }, [boardId, cursorIndex, nativePaneChrome, symbols]);
+  useEffect(() => {
+    const board = nativePaneChrome ? document.getElementById(boardId) : null;
+    if (!board) return;
+    const resized = new ResizeObserver(() => { if (selectionInView.current) revealCard(boardId, cursorIndexRef.current); });
+    resized.observe(board);
+    return () => resized.disconnect();
+  }, [boardId, gridColumns, nativePaneChrome, symbols]);
+
   useShortcut((event) => {
     if (event.defaultPrevented) return;
     const move = quoteMonitorCursorMove(event);
@@ -307,6 +316,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     if (!nextSymbol) return;
     cursorIndexRef.current = next;
     setCursorSymbol(nextSymbol);
+    if (nativePaneChrome) revealCard(boardId, next);
   }, { enabled: focused && symbols.length > 0 });
   const showCursor = focused && symbols.length > 1;
 
@@ -362,6 +372,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     const desktopColumns = gridColumns;
     return (
       <Box
+        id={boardId}
         flexGrow={1}
         backgroundColor={colors.bg}
         style={{

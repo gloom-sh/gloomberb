@@ -1,6 +1,6 @@
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../../../state/app/context";
-import { getLanguage, t, tf } from "../../../i18n";
+import { getLanguage, t, tc, tf } from "../../../i18n";
 import {
   findPaneInstance,
   TICKER_RESEARCH_PANE_ID,
@@ -94,6 +94,13 @@ export function getBasePaneDisplayTitle(
   paneDef: PaneDef,
   panes?: ReadonlyMap<string, PaneDef>,
 ): string {
+  if (instance.paneId === "volatility-term-structure" && getLanguage() === "zh-CN") {
+    if (!instance.title) return tc("volatility:", paneDef.name);
+    const initial = instance.settings?.initialTab;
+    if ((initial === "curve" && instance.title === "VIX") || (initial === "board" && instance.title === "VOLS")) {
+      return tc("volatility:", instance.title);
+    }
+  }
   // CCASSM saves its default title when reusing the scanner across tabs.
   if (instance.paneId === "ccass-market" && instance.title === paneDef.name) return t(paneDef.name);
   // The Unread template stores its default title; a user-renamed title stays as written.

@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type RefObject } from "react";
-import type { InputRenderable } from "../../../ui/host";
+import { textIndexAtCaret, type InputRenderable } from "../../../ui/host";
 import { createListenerSet } from "../../../utils/listeners";
 import type { DialogKeyHint } from "../../ui/frame";
 
@@ -33,10 +33,11 @@ export function attachCommandBarPromptInput(input: RefObject<InputRenderable | n
   };
 }
 
-/** Where the prompt's caret is now, or null with no prompt open. */
+/** Where the prompt's caret is now, as an index into its text, or null with no prompt open. */
 export function commandBarPromptCaret(): number | null {
-  const offset = promptInput?.current?.cursorOffset;
-  return typeof offset === "number" ? offset : null;
+  const input = promptInput?.current;
+  const offset = input?.cursorOffset;
+  return input && typeof offset === "number" ? textIndexAtCaret(input, offset) : null;
 }
 
 /** Asks the prompt to put its caret at `caret` once it shows `query`. */

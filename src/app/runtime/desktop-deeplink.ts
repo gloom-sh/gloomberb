@@ -1,8 +1,6 @@
 import { logFailure } from "../../utils/log-failure";
 import { useEffect, useRef, type Dispatch } from "react";
 import { apiClient } from "../../api-client";
-import { resolvePaneTickerReadKey } from "../../core/state/app/instrument";
-import { resolveTickerForPane } from "../../core/state/app/layout";
 import { getDockedPaneIds } from "../../layout/pane-manager";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { AppAction, AppState } from "../../state/app/context";
@@ -24,8 +22,9 @@ import { openPaneShare } from "../../shares/pane";
 import { PluginOffError, notifyPluginOff } from "../../plugins/plugin-off";
 import { materializeMarketplaceLayout } from "../../shares/portable-layout";
 import { settleTypedListingKey } from "../../tickers/listing-venues";
+import { isSharedExchangeCode, parsePublicTickerKey, typedExchangeCode } from "../../utils/exchanges";
 import { functionLinkPlan, resolveDesktopDeepLinkAction, type DesktopDeepLinkAction } from "./deeplink-action";
-import { createLandingViewKeeper, subscribeWorkspaceSwapped, type LandingViewKeeper } from "./landing-view";
+import { createLandingViewKeeper, restoredListingPane, subscribeWorkspaceSwapped, type LandingViewKeeper } from "./landing-view";
 import { cloudSyncController } from "../../sync/controller";
 import { isDialogOpen } from "../../ui/dialog-stack";
 import { useDialogState } from "../../ui/dialog";
@@ -138,6 +137,9 @@ function handleOpenTicker(
     floating: true,
     paneType: TICKER_RESEARCH_PANE_ID,
     tabId: tabId ?? undefined,
+    // The venue in a link's key finds the row saved for that listing under another key, instead of saving a second one.
+    // A code several venues share (SAN:EURONEXT) names none of them: what the symbol trades on settles it.
+    exchange: isSharedExchangeCode(typedExchangeCode(action.symbol)) ? undefined : parsePublicTickerKey(action.symbol).exchange,
   });
   if (unavailableTab) {
     pluginRegistry.notify({ body: `Ticker tab "${action.tabId}" is unavailable. Opening ${action.symbol} overview.`, type: "info" });
@@ -343,18 +345,7 @@ function opensViewToKeep(rawUrl: string, pluginRegistry: PluginRegistry): boolea
   return action.type === "open-function" && functionLinkPlan(pluginRegistry.paneTemplates.values(), action).kind === "run";
 }
 
-// The browser writes the saved record key to the address, while an older
-// workspace can still bind its pane to the other spelling of that listing.
-function showsRestoredListing(state: AppState, symbol: string): boolean {
-  const visible = visiblePaneIds(state);
-  return state.config.layout.instances.some(({ paneId, instanceId }) =>
-    paneId === TICKER_RESEARCH_PANE_ID && visible.has(instanceId)
-    && resolveTickerForPane(state, instanceId) !== symbol
-    && resolvePaneTickerReadKey(state, instanceId) === symbol
-  );
-}
-
-function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOptions, restoring = false): void {
+export function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOptions, restoring = false): void {
   const action = resolveDesktopDeepLinkAction(rawUrl);
   if (action.type === "unsupported") {
     notifyError(options.pluginRegistry, action.message);
@@ -379,10 +370,16 @@ function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOp
       options.pluginRegistry.showPane("account-management");
       notifySuccess(options.pluginRegistry, action.message);
       return;
-    case "open-ticker":
-      if (restoring && showsRestoredListing(options.stateRef.current, action.symbol)) return;
+    case "open-ticker": {
+      // The listing is already on screen: opening it again would add a second pane, and a second saved row.
+      const restored = restoring ? restoredListingPane(options.stateRef.current, action.symbol) : null;
+      if (restored) {
+        if (restored !== options.stateRef.current.focusedPaneId) options.pluginRegistry.focusPane(restored);
+        return;
+      }
       handleOpenTicker(action, options.pluginRegistry);
       return;
+    }
     case "open-function":
       // Like a ticker link, it only opens a view, so it runs at once; one
       // whose argument is free text asks first (handleOpenFunction).

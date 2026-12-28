@@ -38,6 +38,7 @@ import type { LoadedExternalPlugin } from "../../plugins/loader";
 import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import { getMarketplaceHost } from "../../plugins/marketplace/store";
 import { resolveDesktopDeepLinkAction, tickerDeepLink } from "../runtime/deeplink-action";
+import { handleDesktopDeepLink } from "../runtime/desktop-deeplink";
 import { researchEntryFromSearch } from "../runtime/research-entry";
 import { bindAppPanePluginRegistry } from "./plugin-bindings";
 import { useAppTickerOpenRuntime } from "./ticker-open-runtime";
@@ -576,6 +577,87 @@ describe("a link to a listing", () => {
     const result = await visit("?ticker=ZZZZ.HK&tab=financials");
     expect(result).toMatchObject({ panes: [{ key: "ZZZZ.HK" }], floating: 0 });
     expect(result.notes).toEqual(["Could not open ZZZZ.HK: no quote or listing found."]);
+  });
+});
+
+describe("a ticker address over a workspace that already shows the listing", () => {
+  /** What the address does: brings a pane forward, or opens the ticker. */
+  function follow(address: string, options: {
+    bound: Record<string, string>;
+    rows: Array<[key: string, exchange: string]>;
+    focused?: string;
+    restoring?: boolean;
+  }) {
+    const config = createDefaultConfig("/tmp/gloomberb-address-test");
+    const panes = Object.entries(options.bound).map(([instanceId, symbol]) => createPaneInstance(TICKER_RESEARCH_PANE_ID, {
+      instanceId, binding: { kind: "fixed", symbol },
+    }));
+    config.layout = {
+      dockRoot: null, instances: panes, detached: [],
+      floating: panes.map(({ instanceId }) => ({ instanceId, x: 0, y: 0, width: 40, height: 12 })),
+    };
+    const state: AppState = {
+      ...createInitialState(config),
+      focusedPaneId: options.focused ?? null,
+      tickers: new Map(options.rows.map(([key, exchange]) => [key, createTestTicker(key, key, { exchange, currency: "" })])),
+    };
+    const did: unknown[] = [];
+    handleDesktopDeepLink(tickerDeepLink(researchEntryFromSearch(address)!.symbol), {
+      dispatch: () => {},
+      stateRef: { current: state },
+      pluginRegistry: {
+        panes: new Map([[TICKER_RESEARCH_PANE_ID, paneDef]]),
+        getTickerResearchTabPluginId: () => "ticker-research",
+        notify: () => {},
+        focusPane: (paneId: string) => did.push(["focus", paneId]),
+        pinTicker: (symbol: string, { exchange }: { exchange?: string }) => did.push(["open", symbol, exchange]),
+      } as any,
+    }, options.restoring ?? true);
+    return did;
+  }
+
+  test("a reload keeps the pane whose saved row wrote it, however each spells the listing", () => {
+    for (const [address, bound, key, exchange] of [
+      ["?ticker=688825:SSE", "688825:XSHG", "688825:SSE", "SSE"],
+      // A bare row's address carries its venue: neither its own pane nor a restored one opens a second listing.
+      ["?ticker=688825&exchange=SSE", "688825:XSHG", "688825", "SSE"],
+      ["?ticker=688825&exchange=SSE", "688825", "688825", "SSE"],
+      ["?ticker=MSFT&exchange=NASDAQ", "MSFT", "MSFT", "NASDAQ"],
+    ] as const) {
+      const workspace = { bound: { research: bound, other: "NVDA" }, rows: [[key, exchange], ["NVDA", "NASDAQ"]] as Array<[string, string]> };
+      expect(follow(address, { ...workspace, focused: "research" })).toEqual([]);
+      // Back to it from another ticker's address: that pane comes forward.
+      expect(follow(address, { ...workspace, focused: "other" })).toEqual([["focus", "research"]]);
+    }
+  });
+
+  test("a reload opens a listing no pane shows, and finds the pane bound to the address's own key", () => {
+    const rows: Array<[string, string]> = [["688825:SSE", "SSE"], ["0700:HKEX", "HKEX"]];
+    expect(follow("?ticker=688825:SSE", { bound: { research: "0700:XHKG" }, rows })).toEqual([["open", "688825:SSE", "SSE"]]);
+    expect(follow("?ticker=80700:HKEX", { bound: { research: "0700:XHKG" }, rows })).toEqual([["open", "80700:HKEX", "HKEX"]]);
+    expect(follow("?ticker=688825:SSE", { bound: { restored: "688825:XSHG", linked: "688825:SSE" }, rows, focused: "linked" }))
+      .toEqual([["open", "688825:SSE", "SSE"]]);
+  });
+
+  test("a link someone arrived on always opens, with the venue that finds the row saved for it", () => {
+    for (const address of ["?ticker=688825:SSE", "?ticker=688825:XSHG"]) {
+      expect(follow(address, { bound: { research: "688825:XSHG" }, rows: [["688825:SSE", "SSE"]], focused: "research", restoring: false }))
+        .toEqual([["open", address.slice("?ticker=".length), "SSE"]]);
+    }
+    expect(follow("?ticker=MSFT:XNAS", { bound: { research: "MSFT" }, rows: [["MSFT", "NASDAQ"]], restoring: false }))
+      .toEqual([["open", "MSFT:XNAS", "NASDAQ"]]);
+    expect(follow("?ticker=MSFT", { bound: {}, rows: [["MSFT", "NASDAQ"]], restoring: false })).toEqual([["open", "MSFT", undefined]]);
+  });
+
+  test("a link whose code names several venues picks none of them, even with a row saved on the first", () => {
+    for (const [address, link, saved, venue] of [
+      ["?ticker=SAN:EURONEXT", "SAN:EURONEXT", "SAN", "AMS"],
+      ["?ticker=SAN&exchange=EURONEXT", "SAN:EURONEXT", "SAN", "AMS"],
+      ["?ticker=7203:TSE", "7203:TSE", "7203", "TSX"],
+      ["?ticker=005930:KRX", "005930:KRX", "005930", "KRX"],
+    ] as const) {
+      expect(follow(address, { bound: { research: saved }, rows: [[saved, venue]], restoring: false })).toEqual([["open", link, undefined]]);
+    }
   });
 });
 

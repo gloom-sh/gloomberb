@@ -27,6 +27,7 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
   "it is in dollars when the note gives it in them": [["Sold in Australian dollars, for US$41.93 per share.", 41.93, "USD"]],
   "or says that it was converted to them": [
     ["Sold in euros and converted to U.S. dollars at the day's rate.", 9.1, "USD"],
+    ["The U.S. dollar price is based on the exchange rate of C$1.37 on the trade date.", 9.1, "USD"],
     ["The reported price has been converted from Canadian dollars using the exchange rate applied by the Bank of Canada, US$1.00 = C$1.37.", 9.12, "USD"],
   ],
   "or that it was converted at a rate, or that a rate was used for the form": [
@@ -85,6 +86,7 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
   "a note that points both ways, or to neither, settles nothing": [
     ["The price is denominated in Japanese yen. For purposes of this Form 4, a conversion rate of US$1.00 = JPY 150 was used.", 2330, "?"],
     ["Price in Canadian dollars. For purposes of this Form 4, an exchange rate of C$1.37 for each US$1.00 was used.", 12.5, "?"],
+    ["Sale price reported in Canadian dollars. For purposes of this Form 4, the exchange rate used was US$1.00 = C$1.37.", 12, "?"],
     ["Based on the exchange rate of US$1.00 = 1.37 Canadian dollars, the price is equivalent to US$9.12.", 12.5, "?"],
     ["The price is in yen. It was converted from euros to U.S. dollars.", 9.1, "?"],
     ["The price was paid in Swiss francs. Exchange rate used: CHF 0.80 per US$1.00.", 95, "?"],
@@ -106,13 +108,25 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Sold in Tokyo at \u00a52,350.", 2350, "JPY"],
     ["Sold in yuan at \u00a588.20 per share.", 88.2, "CNY"],
     ["Sold at \u00a52,350 per share.", 2350, "?"],
+    ["Sold at 68,000 won per share.", 68_000, "KRW"],
+    ["Sold at 250 rand per share.", 250, "ZAR"],
   ],
-  "a country's dollars that are not listed, and hundredths of a currency, have no value": [
+  "a code counts in any case beside its figure": [
+    ["Sold at Rmb 10.50 per share.", 10.5, "CNY"],
+    ["Sold at Cad $1.25 per share.", 1.25, "CAD"],
+    ["Sold at Hkd 43.68 per share.", 43.68, "HKD"],
+    ["Sold at 43.68 hkd per share.", 43.68, "HKD"],
+    ["Sold at Gbp 8.20 per share.", 8.2, "GBP"],
+  ],
+  "a currency or a country's dollars that are not listed, and hundredths of a currency, have no value": [
+    ["Purchased at 25,000 dong each.", 25_000, "?"],
+    ["Purchased for Forty Barbados Dollars.", 40, "?"],
     ["The price is in Jamaican dollars.", 40, "?"],
     ["Sold at 40.00 Barbados dollars.", 40, "?"],
     ["The price is in British pence.", 245, "?"],
     ["Sold at GBp 245.", 245, "?"],
     ["Sold at 245 GBX.", 245, "?"],
+    ["Sold at a GBX price of 245.", 245, "?"],
     // Pence as a par value are not the price's.
     ["Purchase of ordinary shares of 10 pence each in British Pounds Sterling (GBP) at GBP 2.8117 per share.", 2.8117, "GBP"],
   ],
@@ -133,6 +147,22 @@ const ROWS: Record<string, Array<[note: string, price: number, currency: string]
     ["Phantom units that settle in COP common stock under the COP 2014 Omnibus Stock Plan.", 100, "USD"],
     ["Delivered on the terms set forth in the SVC Award.", 100, "USD"],
     ["Sold at COP 45,000 per share.", 45_000, "COP"],
+    // GBX is Greenbrier's as well as pence.
+    ["Weighted average price for GBX shares sold at prices ranging from $55.00 to $55.40.", 55.2, "USD"],
+    ["The closing GBX price that day was $55.20.", 55.2, "USD"],
+    ["Purchased for Ten Dollars and other consideration.", 10, "USD"],
+    ["The purchase price was $1.00 (One Dollar) per share.", 1, "USD"],
+    ["The award is denominated in a dollar amount.", 10, "USD"],
+    ["The award is denominated in dollar terms.", 10, "USD"],
+  ],
+  "a person's name or another word that a currency has too": [
+    ["Represents shares sold for Mr. Yuan.", 70, "USD"],
+    ["Held by Anna S. Yuan and sold under a Rule 10b5-1 plan.", 70, "USD"],
+    ["Sold for Mrs. Yen and Ms. Rand.", 70, "USD"],
+    ["Sold for Dr. Won.", 70, "USD"],
+    ["Shares sold by the Rand Family Trust at $12.00.", 12, "USD"],
+    ["The reporting person won the shares in an auction at $5.00.", 5, "USD"],
+    ["Weighted average Price Yuan 10.50 per share.", 10.5, "CNY"],
   ],
 };
 

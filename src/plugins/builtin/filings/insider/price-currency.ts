@@ -68,10 +68,17 @@ const CURRENCIES: Array<[code: string, names: RegExp]> = [
  * sets this code aside for tests.
  */
 const UNREAD = "XTS";
-const COUNTRY_DOLLARS = String.raw`(?!(?:[A-Z]{3}|Whole|WHOLE|EVEN)\b)(?:(?:St\.|[A-Z][\w'\u2019]*)\s(?:and\s)?){1,3}(?:[Dd]ollars?|DOLLARS?|[Cc]ents?|CENTS?)\b`;
+const DOLLARS = String.raw`(?:[Dd]ollars?|DOLLARS?|[Cc]ents?|CENTS?)\b`;
+const NUMBER_WORDS =
+  "Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety Hundred Thousand Million"
+    .split(" ")
+    .flatMap((word) => [word, word.toUpperCase()])
+    .join("|");
+/** Not "Ten Dollars", but "Ten Barbados Dollars". */
+const COUNTRY_DOLLARS = String.raw`(?!(?:[A-Z]{3}|Whole|WHOLE|EVEN)\b|(?:(?:${NUMBER_WORDS})\s(?:and\s)?)+${DOLLARS})(?:(?:St\.|[A-Z][\w'\u2019]*)\s(?:and\s)?){1,3}${DOLLARS}`;
 /** Hundredths of a currency, and the dollars or cents of a country not listed above: "in Trinidad and Tobago dollars". */
 const UNREAD_NAMES = [
-  /\b(?:(?:(?:British|Israeli) )?(?:[Pp]ence|PENCE|GBp|GBX|[Aa]gorot)|ZAc)(?![A-Za-z])|(?<=\d)p\b/g,
+  /\b(?:(?:(?:British|Israeli) )?(?:[Pp]ence|PENCE|GBp|[Aa]gorot)|ZAc)(?![A-Za-z])|(?<=\d)p\b/g,
   /\b(?:(?:South|East) )?\w{3,}(?:ian|ean|can|ese) (?:dollars?|cents?)\b/gi,
   // Not "All dollar amounts are ..." at a sentence's start.
   new RegExp(String.raw`(?<=\b(?:[Ii]n|IN|with|using|for|an?) |[\d(] ?)${COUNTRY_DOLLARS}|(?<=[.:;] |^)${COUNTRY_DOLLARS}(?:(?=\.)|(?<=s)(?= price))`, "g"),
@@ -81,17 +88,21 @@ const FIGURE_CODES = new Set(["USD", ...CURRENCIES.map(([code]) => code)]);
 const NAMES = CURRENCIES.map(
   ([code, names]) => [code, new RegExp(String.raw`(?:${names.source})(?:\s*\(\s*["\u201c]?(?!USD)\w{3}["\u201d]?\s*\))?`, "gi")] as const,
 );
-/** "Zheng Yuan", "An-Yen Hu", "Yuan and Bliss": people, not a currency. */
-const PEOPLE = /(?<=\b(?!(?:Japanese|Chinese|In|Of|The)\b)[A-Z][a-z]+[ -])(?:Yuan|Yen)\b|\b(?<!(?:Japanese|Chinese)\s)(?:Yuan|Yen)(?= and [A-Z][a-z])/g;
+/** "Zheng Yuan", "An-Yen Hu", "Yuan and Bliss", "Eric S. Yuan", "Dr. Rand": people, not a currency. */
+const PEOPLE =
+  /(?<=\b(?!(?:Japanese|Chinese|In|Of|The)\b)[A-Z][a-z]+[ -])(?:Yuan|Yen)\b|\b(?<!(?:Japanese|Chinese)\s)(?:Yuan|Yen)(?= and [A-Z][a-z])|(?<=\b(?:[A-Z][a-z]+ [A-Z]|Mrs?|Ms|Dr)\. )(?:Yuan|Yen|Won|Rand)\b/g;
 /** Every code there is, but ALL and TOP, words in a Form 4, and XXX, a masked account. */
 const ISO_CURRENCIES = new Set([UNREAD, ...Intl.supportedValuesOf("currency").filter((code) => !["ALL", "TOP", "XXX"].includes(code))]);
-/** Codes in use that are not ISO's. */
+/** Codes in use that are not ISO's; GBX is pence. */
 const OTHER_CODES: Record<string, string> = {
   NIS: "ILS",
   RMB: "CNY",
   CDN: "CAD",
   NTD: "TWD",
+  GBX: UNREAD,
 };
+/** Words and names, "won the shares" and "the Rand Trust", but for a figure before them: "68,000 won", "25,000 dong". */
+const UNITS: Record<string, string> = { won: "KRW", rand: "ZAR", dong: UNREAD };
 
 /** What ends a number: no digit, decimals or thousands after it. */
 const NUMBER_END = String.raw`(?!\d|\.\d|,\d{3}(?!\d))`;
@@ -140,10 +151,17 @@ const PRICE_WORD_AFTER =
   /^\s+(?:dollars?|pesos?|euros?|pounds?|francs?|rupees?|shekels?|reais|currency|equivalent|exchange|conversion|per|to|into|and|or|on|at|for|using|based)\b/i;
 /** "Shares in COP", "an interest in the RMB": of a company, not a currency. */
 const HELD_IN = /\b(?:shares?|stock|interests?|positions?|ownership|holdings?|investments?|stakes?|securities|units?|options?)\s+in\s+(?:the\s+)?$/i;
+/** "A GBX price of 245", but "the closing GBX price was $55.20" is Greenbrier's. */
+const PENCE_PRICE_AFTER = /^\s+prices?\b(?!(?:[^.;]|\.(?=\d))*\$)/i;
+/** What shows that a company's ticker is the currency: COP is ConocoPhillips' too, and GBX Greenbrier's. */
+const TICKERS: Record<string, RegExp> = {
+  COP: /\bColombia|\bUSD\b|\brate\b/i,
+  [UNREAD]: /\bLondon\b|\bpence\b|\bsterling\b|\bGBP\b|\bUSD\b|\brate\b/i,
+};
 const MONEY_WORDS = /\b(?:pric|amount|value|proceeds|currenc|denominat|convert|conversion|translat|exchange\s+rate|quoted|paid)/i;
 /** "Denominated in", "currency is", "price:", "converted from USD to", right before a code. */
 const CURRENCY_BEFORE =
-  /\b(?:in|(?:sold|bought|purchased|acquired|disposed\s+of|paid|settled)\s+for|currency(?:\s+(?:is|was))?|(?:prices?|amounts?)(?:\s+(?:(?!(?:for|of|by)\b)\w+\s+){0,5}?(?:is|are|was|were))?)\s*:?\s*$/i;
+  /\b(?:in|(?:sold|bought|purchased|acquired|disposed\s+of|paid|settled)\s+(?:for|using|with)|currency(?:\s+(?:is|was))?|(?:prices?|amounts?)(?:\s+(?:(?!(?:for|of|by)\b)\w+\s+){0,5}?(?:is|are|was|were))?)\s*:?\s*$/i;
 const CONVERSION_BEFORE =
   /\b(?:(?:converted|translated|conversion|rate)\s+(?:\w+\s+){0,4}?(?:from|to|into|of|between)|USD\s+(?:to|into|per|for\s+each|and))\s+(?:the\s+)?$/i;
 const CURRENCY_AFTER = /^\s+(?:(?:to|into|per|and)\s+(?:the\s+)?USD\b|(?:(?:exchange|conversion)\s+rate|currency|equivalent)\b)/i;
@@ -151,7 +169,8 @@ const CURRENCY_AFTER = /^\s+(?:(?:to|into|per|and)\s+(?:the\s+)?USD\b|(?:(?:exch
 /**
  * Whether a three-letter code in a note is a currency: beside a figure, in a
  * pair, or in words that say so. COP is ConocoPhillips' ticker as well as
- * Colombia's peso, and "sold for COP" can be the company.
+ * Colombia's peso, and GBX is Greenbrier's as well as pence: "sold for COP"
+ * can be the company.
  */
 function isCurrency(code: string, before: string, after: string): boolean {
   if (FIGURE_AFTER.test(after)) return true;
@@ -166,29 +185,31 @@ function isCurrency(code: string, before: string, after: string): boolean {
     .replace(/\(\s*["\u201c]?$/, " ");
   // "CAD." and "Represents CAD." say no more than the currency.
   if (/^\s*(?:represents?\s*)?$/i.test(sentence) && /^\s*(?:[.;]|$)/.test(after)) return true;
-  const company = code === "COP" && !/\bColombia|\bUSD\b|\brate\b/i.test(before + after);
+  const money = TICKERS[code];
+  const company = money && !money.test(before + after);
   if (
     (NAME_AFTER.test(after) && !PRICE_WORD_AFTER.test(after)) ||
     (HELD_IN.test(sentence) &&
       !MONEY_WORDS.test(sentence) &&
       // "Sold the shares in CNY" is how it was paid for.
-      (company || !FIGURE_CODES.has(code) || /\bthe\s*$/i.test(sentence)))
+      (company || !(money || FIGURE_CODES.has(code)) || /\bthe\s*$/i.test(sentence)))
   )
     return false;
   return (
     // A fund's "(Non-Cdn) GP LP" is no currency.
-    (FIGURE_CODES.has(code) && !company && !/-$/.test(before)) ||
+    ((money || FIGURE_CODES.has(code)) && !company && !/-$/.test(before)) ||
     (CURRENCY_BEFORE.test(sentence) &&
       // "Sold at $10.50 for COP" is ConocoPhillips.
       !(company && /\bfor\s*$/i.test(sentence))) ||
     // "Converted into COP" can also be a merger's.
     (CONVERSION_BEFORE.test(sentence) && /\bUSD\b|\b(?:price|amount|exchange\s+rate)/i.test(sentence + after.split(/[.;](?!\d)/)[0])) ||
-    CURRENCY_AFTER.test(after)
+    CURRENCY_AFTER.test(after) ||
+    (code === UNREAD && PENCE_PRICE_AFTER.test(after))
   );
 }
 
 /** What "denominated in" can name that is no currency: securities, cash, plain dollars. */
-const NO_CURRENCY = String.raw`(?!USD\b|(?:(?!(?:per|for|at|to|and|by)\b)[\w'\u2019-]+\s+){0,6}?(?:shares?|stock|units?|common|options?|warrants?|AD[RS]s?|securities|cash)\b|(?:whole\s+)?dollars\b)`;
+const NO_CURRENCY = String.raw`(?!(?:(?:an?|the|fixed|whole)\s+)*(?:USD|dollars?)\b|(?:(?!(?:per|for|at|to|and|by)\b)[\w'\u2019-]+\s+){0,6}?(?:shares?|stock|units?|common|options?|warrants?|AD[RS]s?|securities|cash)\b)`;
 /**
  * A denomination that is not dollars, and that nothing in the note names.
  * "Reported in Column 4" and "expressed in the table" name places.
@@ -198,7 +219,7 @@ const UNFAMILIAR = new RegExp(
     String.raw`\b(?:local|foreign|domestic)\s+currenc(?:y|ies)\b`,
     String.raw`(?<=\b(?:currency|denomination)\s*(?:is|:|=)\s*)${NO_CURRENCY}[^\s:=]+`,
     String.raw`(?<=\bdenominated\s+in\s+)${NO_CURRENCY}\S+`,
-    String.raw`\b(?:monetary\s+units?|francs?|rupees?|pesos?|riyals?|dirhams?|rubles?|roubles?|ringgit|baht|rupiah|kroner|krona|kronor|zloty|forints?|liras?|dinars?|naira|shillings?|korun[ay]|hryvnias?|tenge|Vietnamese\s+dong|Peruvian\s+sol(?:es)?|Romanian\s+lei)\b`,
+    String.raw`\b(?:monetary\s+units?|francs?|rupees?|pesos?|riyals?|dirhams?|rubles?|roubles?|ringgit|baht|rupiah|kroner|krona|kronor|zloty|forints?|liras?|dinars?|naira|shillings?|korun[ay]|hryvnias?|tenge|(?:Vietnamese\s+|(?<=\bin\s))dong|Peruvian\s+sol(?:es)?|Romanian\s+lei)\b`,
   ].join("|"),
   "gi",
 );
@@ -244,15 +265,20 @@ function priceText(notes: string): string {
     .replace(USD_TEXT, " USD ")
     // Not where a sentence ends.
     .replace(/\bU\.\s?S\.\s(?=Federal\b)/g, "")
-    .replace(PEOPLE, "_")
     // VTMX's "EXERCISE PRICE REPREESNTS A PER ORDIANRY SHARE SALE PRICE", with no exercise.
     .replace(/\be?xercise price re\w+ a per ord\w+/i, "per ordinary")
     .replace(/[\u00a5\uffe5]/g, yen === yuan ? ` ${UNREAD} ` : yen ? " JPY " : " CNY ")
     .replace(/\bC(?:dn|DN|an|AN)\.?\$/g, "CDN$")
     .replace(/\bNT(?=\d)/g, "NT$")
-    .replace(/\b[A-Za-z]{3}(?=\$)/g, (code) => (FIGURE_CODES.has(code.toUpperCase()) ? code.toUpperCase() : code))
     .replace(YEAR_ALONE, " YEARS_AGO ")
     .replace(NOT_AMOUNTS, " _ ")
+    // "Price Yuan 10.50" is no person.
+    .replace(PEOPLE, (name, at: number, whole: string) => (FIGURE_AFTER.test(whole.slice(at + name.length)) ? name : "_"))
+    // "Rmb 10.50", "Cad $1.25", "43.68 Hkd"; GBp is pence.
+    .replace(/\b(?!GBp)[A-Za-z]{3}(?=\$| ?\$? ?\.?\d)|(?<=\d ?)\b(?!GBp)[A-Za-z]{3}\b/g, (word) => {
+      const code = word.toUpperCase();
+      return FIGURE_CODES.has(code) || code in OTHER_CODES ? code : word;
+    })
     // "GBP13.3054": the code reads as one only when spaced from its figure.
     .replace(/\b([A-Z]{3})(?=\d)/g, "$1 ");
   text = text.replace(/\b(?:[A-Z]{3}|Cdn)\b/g, (word, at: number) => {
@@ -265,6 +291,7 @@ function priceText(notes: string): string {
   for (const names of UNREAD_NAMES) text = text.replace(names, ` ${UNREAD} `);
   text = text
     .replace(COUNTS, " _ ")
+    .replace(/(?<=\d )(?:won|rand|dong)\b/gi, (unit) => ` ${UNITS[unit.toLowerCase()]} `)
     .replace(/(?<![\w'\u2019])([A-Z]{1,3})\$/g, (sign, letters: string) =>
       ISO_CURRENCIES.has(letters) ? ` ${letters} ` : DOLLAR_SIGNS[letters] ? ` ${DOLLAR_SIGNS[letters]} ` : sign,
     );
@@ -586,8 +613,8 @@ const PUT_INTO_DOLLARS = [
   String.raw`\bconversion\s+(?:of|from)\s+${SOURCE}\s+(?:in)?to\s+USD\b`,
   // "The USD equivalent of ARS 1,494", "USD is the equivalent of the sales price".
   String.raw`\bUSD\s*(?:equivalent\s+of|(?:is|are)\s+the\s+equivalent\b)|\b(?:is|are|as|its|their)\s+(?:the\s+)?USD\s+equivalent\b`,
-  // "The USD amount reported", "the USD price was derived from a CAD price of".
-  String.raw`\bUSD\s+(?:amounts?|prices?|values?)\s+(?:reported|shown|presented|stated|(?:is|are|was|were)\s+(?:derived|calculated))\b`,
+  // "The USD amount reported", "the USD price was derived from a CAD price of", "is based on the exchange rate".
+  String.raw`\bUSD\s+(?:amounts?|prices?|values?)\s+(?:reported|shown|presented|stated|(?:is|are|was|were)\s+(?:based|calculated|derived))\b`,
   // "Translated from TWD", "converted from the sale price of CAD 0.80": on a
   // Form 4 only dollars can be what it was put into.
   String.raw`\b(?:converted|translated|conversion)\s+(?:(?!price\b)\w+\s+){0,2}?from\s+(?:(?!\b(?:to|into|at|USD)\b|,(?!\d)).){0,60}?${ANOTHER}(?!(?:(?!\b(?:to|into)\b|[.;,](?!\d)).)*\b(?:to|into)\s+(?:the\s+|its\s+|an?\s+)?${ANOTHER})`,
@@ -631,12 +658,13 @@ const PRICE_CONVERTED = new RegExp(String.raw`\bprice\s+of\s+(${ANOTHER})\s(\d[\
 const FOR_ANOTHER_USE = /\bfor\s+(?:tax|accounting|bookkeeping)\s+purposes\b/i;
 const NOT_CONVERTED =
   /\b(?:not|never|no)\s+(?:\w+\s+){0,3}?(?:converted|conversion|translated|expressed|reported|stated|shown|presented|in\s+USD)\b|\b(?:will|would|may|might|should|could|can)\s+(?:be\s+)?(?:converted|translated|expressed)\b/i;
+const SHOWN = "all|also|expressed|stated|reported|shown|given|presented|listed|here|herein|above";
 const isIn = (more = "") =>
-  String.raw`\b(?:prices?|amounts?|values?)\b(?:\s+(?!(?:not|from|to|into|denominated)\b)[\w-]+){0,8}?\s+(?:is|are)\b(?:\s+(?:all|also|expressed|stated|reported|shown|given|presented|listed|here|herein|above${more}))*\s+(?:in\s+)?${ANOTHER}(?!\s*[\d$])`;
+  String.raw`\b(?:prices?|amounts?|values?)\b(?:\s+(?!(?:not|from|to|into|denominated)\b)[\w-]+){0,8}?\s+(?:is|are)\b(?:\s+(?:${SHOWN}${more}))*\s+(?:in\s+)?${ANOTHER}(?!\s*[\d$])`;
 /** "The price is in CAD", "all prices are expressed in CAD": the reported price itself, after any conversion. */
 const PRICE_IS_IN = new RegExp(isIn());
-/** So are "the price is denominated in CAD" and "price in CAD" beside no more than a rate. */
-const PRICE_IN = new RegExp(String.raw`${isIn("|denominated")}|(?<!\bat\s)\b(?:prices?|amounts?)\s+in\s+${ANOTHER}(?!\s*[\d$])`, "i");
+/** So are "the price is denominated in CAD", "price in CAD" and "price reported in CAD" beside no more than a rate. */
+const PRICE_IN = new RegExp(String.raw`${isIn("|denominated")}|(?<!\bat\s)\b(?:prices?|amounts?)(?:\s+(?:${SHOWN}))*\s+in\s+${ANOTHER}(?!\s*[\d$])`, "i");
 /** "Carried out in MXN", "paid in ILS", "purchased using SEK": how the trade was done, not what its price is reported in. */
 const DONE_IN =
   /\b(?:sold|sales?|bought|purchas\w*|acquired|dispos\w*|paid|settle(?:d|ment)|executed|effected|carried\s+out|payments?|transact\w*|trad(?:es?|ed))\b/i;

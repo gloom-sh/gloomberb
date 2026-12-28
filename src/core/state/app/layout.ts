@@ -256,10 +256,6 @@ export function resolveCollectionForPane(state: AppState, paneId: string, seen =
   return null;
 }
 
-export function getFocusedTickerSymbol(state: AppState): string | null {
-  return state.focusedPaneId ? resolveTickerForPane(state, state.focusedPaneId) : null;
-}
-
 export function getFocusedCollectionId(state: AppState): string | null {
   return state.focusedPaneId ? resolveCollectionForPane(state, state.focusedPaneId) : null;
 }

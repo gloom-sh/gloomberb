@@ -1,3 +1,4 @@
+import { resolvePaneTickerReadKey } from "../core/state/app/instrument";
 import { resolveTickerForPane } from "../core/state/app/layout";
 import type { AppState } from "../core/state/app/types";
 import { isPaneInLayout } from "./pane-manager";
@@ -5,6 +6,7 @@ import { findPaneInstance, type PaneInstanceConfig } from "../types/config";
 
 interface SelectedLayoutTicker {
   rootInstanceId: string;
+  /** The saved ticker it reads, so what the prompt opens or edits is that row. */
   symbol: string;
   /** Visible panes that show this symbol, including the root. */
   memberCount: number;
@@ -23,7 +25,7 @@ function selectedLayoutTicker(state: AppState): SelectedLayoutTicker | null {
   state.config.layout.instances.forEach((instance, order) => {
     const rootId = tickerRootId(state, instance.instanceId);
     if (!rootId) return;
-    const symbol = resolveTickerForPane(state, rootId);
+    const symbol = resolvePaneTickerReadKey(state, rootId);
     if (!symbol) return;
     const group = groups.get(rootId);
     if (group) group.count += 1;
