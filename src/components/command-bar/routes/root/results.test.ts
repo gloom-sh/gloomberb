@@ -247,6 +247,39 @@ function rootOptions(overrides: Partial<RootResultModelOptions>): RootResultMode
   };
 }
 
+test("Chinese function names promote only available built-ins and preserve a same-name plugin action", () => {
+  const previous = getLanguage();
+  const opened: string[] = [];
+  const row = (id: string, label: string, right: string): ResultItem => ({
+    id, label, right, kind: "command", category: "Alerts", detail: "",
+    action: () => { opened.push(id); },
+  });
+  const custom = row("custom-alert", "创建提醒", "CUSTOM");
+  const builtin = row("set-alert", "Add Alert", "SA");
+  const search = (rootQuery: string, owner = "alerts", commands = [custom, builtin]) => buildRootResultModel(rootOptions({
+    rootQuery,
+    pluginRegistry: { getCommandPluginId: () => owner, getPaneTemplatePluginId: () => undefined },
+    pluginCommandItems: () => commands,
+  })).items;
+  try {
+    setLanguage("zh-CN");
+    for (const phrase of ["创建提醒", "添加提醒", "设置提醒"]) {
+      expect(search(phrase)[0]?.id).toBe("set-alert");
+    }
+    expect(search("创建提醒")).toEqual([builtin, custom]);
+    expect(search("创建提醒", "external")).toEqual([custom]);
+    expect(search("创建提醒", "alerts", [custom])).toEqual([custom]);
+    expect(search("创建提醒 600519:SSE")).not.toContain(builtin);
+    expect(opened).toEqual([]);
+    void search("创建提醒")[1]!.action();
+    expect(opened).toEqual(["custom-alert"]);
+    setLanguage("en");
+    expect(search("创建提醒")).toEqual([custom]);
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 test("a plain request opens Overview deliberately, while a typed code leaves the active tab alone", async () => {
   const commands: Command[] = [{ id: "security-description", prefix: "DES", label: "Description",
     description: "Find a listing", category: "Search", hasArg: true, argPlaceholder: "ticker" }];
