@@ -49,7 +49,7 @@ import { getLanguage, setLanguage, t, tc, tf } from ".";
 import { validateTape } from "../plugins/builtin/equities/time-sales/client";
 import { tapeConditionWords } from "../plugins/builtin/equities/time-sales/model";
 import { extendedLineParts, terminalQuoteHeader } from "../plugins/builtin/equities/ticker-detail/quote-monitor/card";
-import { shownTapeConditions, tapeColumns, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { shownTapeConditions, tapeColumns, tapeFieldLayout, tapeText } from "../plugins/builtin/equities/time-sales/display";
 import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
@@ -593,6 +593,15 @@ test("a short overnight quote keeps its kind and the print's clock, even when th
     expect(web?.stacked).toBe(true);
     expect(web?.label).toContain("23:29 Shanghai");
   }
+});
+
+test("a tape detail breaks before the venue or stamp instead of clipping its last cells", () => {
+  const stamp = "2026-07-15 15:30:00.123456789 UTC";
+  expect(tapeFieldLayout(120, "记录时间", stamp)).toMatchObject({ inline: true, labelWidth: 14 });
+  expect(tapeFieldLayout(30, "记录时间", stamp)).toMatchObject({ inline: false, labelWidth: 0 });
+  expect(tapeFieldLayout(28, "卖价", "101.00", "29 整手 · N").inline).toBe(true);
+  expect(tapeFieldLayout(28, "Conditions", "regular sale", "I F ?")).toMatchObject({ inline: false, labelWidth: 11 });
+  expect(tapeFieldLayout(28, "e\u0301", "12345678901234567890123").inline).toBe(true);
 });
 
 test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {

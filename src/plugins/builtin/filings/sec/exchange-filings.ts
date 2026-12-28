@@ -81,6 +81,12 @@ export function localFilingRows(payload: ExchangeAnnouncementsPayload, all: bool
   }));
 }
 
+/** Check the entire filtered timeline, not just its first page: later rows can be SEC forms or another publisher. */
+export function sharedFilingSource(local: readonly { source: string }[], secCount: number): string | undefined {
+  const source = local[0]?.source;
+  return !secCount && source && local.length > 1 && local.every(row => row.source === source) ? source : undefined;
+}
+
 export function latestFilingRows(sec: HeadlessPaneRow[], local: ReturnType<typeof localFilingRows>, limit: number): HeadlessPaneRow[] {
   return [...sec.map(row => ({ ...row, source: "SEC EDGAR" })), ...local]
     .sort((left: HeadlessPaneRow, right: HeadlessPaneRow) => String(right.filedAt).localeCompare(String(left.filedAt)))

@@ -1,10 +1,13 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Box } from "../../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
+import { t } from "../../../../i18n";
+import { formatDaysInText } from "../../../../utils/day-format";
+import { wrapTextLines } from "../../../../utils/text-wrap";
 import { usePaneSettingValue, useShortcut } from "../../../../public/react";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { dropColumnsToFit } from "../../../../components/ui/table-layout";
-import { delayedFooterSegment, DataTableStackView, KeyValueRow, PaneStatusBody, StatGrid, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn } from "../../../../components";
+import { delayedFooterSegment, DataTableStackView, DetailScrollBody, KeyValueRow, PaneStatusBody, StatGrid, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn } from "../../../../components";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import type { TapeQuote, TapeSnapshot, TapeTrade } from "../../../../api-client/tape";
@@ -17,7 +20,7 @@ import { usePinnedList } from "../../../../components/use-pinned-moment";
 import { useAppLanguage } from "../../../../i18n/react";
 import { displayCell, scopedHint } from "../../../../i18n/scoped-display";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
-import { shownTapeConditions, tapeColumns, tapeLots, tapeRange, tapeRank, tapeTemplate, tapeText } from "./display";
+import { shownTapeConditions, tapeColumns, tapeFieldLayout, tapeLots, tapeRange, tapeRank, tapeTemplate, tapeText } from "./display";
 import { useTape } from "./use-tape";
 import { lastSessionDay, readerTapeStamp } from "./window";
 
@@ -73,6 +76,7 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
   const [tab, setTab] = usePaneSettingValue("tab", "trades");
   const [paused, setPaused] = useState<{ data: TapeSnapshot; epoch: number } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const [detailState, setDetail] = useState<{ row: TapeRow; epoch: number } | null>(null);
   const detail = detailState?.epoch === resource.epoch ? detailState.row : null;
   const frozen = paused?.epoch === resource.epoch ? paused.data : null;
@@ -178,7 +182,12 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
         onActivate={(row) => { setPaused({ data, epoch: resource.epoch }); setDetail({ row, epoch: resource.epoch }); }} getItemKey={(row) => row.id}
         sortColumnId={null} sortDirection="desc" freezeFirstColumn
         detailOpen={!!detail && !!resource.data} onBack={() => setDetail(null)} detailTitle={detail?.trade ? `Trade ${detail.trade.id}` : "Quote"}
-        detailContent={detail && resource.data ? <TapeDetail row={detail} data={data} width={width} /> : null}
+        detailScrollRef={detailScrollRef}
+        detailContent={detail && resource.data ? (
+          <DetailScrollBody ref={detailScrollRef} resetScrollKey={`${detail.trade ? "trade" : "quote"}:${detail.id}`}>
+            <TapeDetail row={detail} data={data} width={width} />
+          </DetailScrollBody>
+        ) : null}
         rootBefore={<StatGrid width={width} items={[
           ...(tab === "quotes" ? [
             { id: "spread", label: tapeText("Spread"), value: spreads.median == null ? MISSING_VALUE : `${spreads.median.toFixed(2)} bp`, detail: tapeText("median") },
@@ -195,24 +204,66 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
     </PaneStatusBody>
   </Box>;
 }
+
+function TapeField({ width, label, value: rawValue, detail }: {
+  width: number;
+  label: string;
+  value: string;
+  detail?: string;
+}) {
+  const colors = useThemeColors();
+  const { nativePaneChrome } = useUiCapabilities();
+  const name = t(label);
+  // Measure the same date spelling as KeyValueRow, keeping every fractional digit.
+  const value = formatDaysInText(rawValue);
+  if (nativePaneChrome) {
+    const text = { minWidth: 0, maxWidth: "100%", flexShrink: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
+    return (
+      <Box flexDirection="row" flexShrink={0} style={{ flexWrap: "wrap", columnGap: "var(--gloom-space-md)", minWidth: 0 }}>
+        <Text fg={colors.textDim} style={{ ...text, flexBasis: "14ch" }}>{name}</Text>
+        <Text fg={colors.text} attributes={TextAttributes.BOLD} style={text}>{value}</Text>
+        {detail && <Text fg={colors.textDim} style={text}>{detail}</Text>}
+      </Box>
+    );
+  }
+
+  const layout = tapeFieldLayout(width, name, value, detail);
+  if (layout.inline) {
+    return <KeyValueRow label={label} labelWidth={layout.labelWidth} value={value} detail={detail} />;
+  }
+  return (
+    <Box width={layout.room} flexDirection="column" flexShrink={0}>
+      {layout.labelWidth ? (
+        <KeyValueRow label={label} labelWidth={layout.labelWidth} value={value} />
+      ) : (
+        <>
+          <Text fg={colors.textDim}>{wrapTextLines(name, layout.room).join("\n")}</Text>
+          <Text fg={colors.text} attributes={TextAttributes.BOLD}>{wrapTextLines(value, layout.room).join("\n")}</Text>
+        </>
+      )}
+      {detail && <Text fg={colors.textDim}>{wrapTextLines(detail, layout.room).join("\n")}</Text>}
+    </Box>
+  );
+}
+
 function TapeDetail({ row, data, width }: { row: TapeRow; data: TapeSnapshot; width: number }) {
   const language = useAppLanguage();
   useReaderClockZone();
   const trade = row.trade, quote = row.quote;
-  return <Box width={width} flexDirection="column" paddingX={1}>
-    <KeyValueRow label="As of" value={readerTapeStamp((trade ?? quote)!.timestamp)} />
+  return <Box flexDirection="column" flexShrink={0}>
+    <TapeField width={width} label="As of" value={readerTapeStamp((trade ?? quote)!.timestamp)} />
     {trade ? <>
-      <KeyValueRow label="Price" value={tapePrice(trade.price)} />
-      <KeyValueRow label="Shares" value={tapeQuantity(trade.size)} detail={trade.size >= 10_000 ? "large print" : undefined} />
-      <KeyValueRow label="Venue" value={trade.exchange} detail={`Tape ${trade.tape}`} />
+      <TapeField width={width} label="Price" value={tapePrice(trade.price)} />
+      <TapeField width={width} label="Shares" value={tapeQuantity(trade.size)} detail={trade.size >= 10_000 ? "large print" : undefined} />
+      <TapeField width={width} label="Venue" value={trade.exchange} detail={`Tape ${trade.tape}`} />
     </> : quote ? <>
-      <KeyValueRow label="Bid" value={tapePrice(quote.bid)} detail={tapeLots(quote.bidSize, quote.bidExchange)} />
-      <KeyValueRow label="Ask" value={tapePrice(quote.ask)} detail={tapeLots(quote.askSize, quote.askExchange)} />
-      <KeyValueRow label={language === "zh-CN" ? tapeText("Bid-ask spread") : "Spread"} value={tapePrice(quoteSpread(quote).spread)} detail={tapeText(quoteSpread(quote).state)} />
+      <TapeField width={width} label="Bid" value={tapePrice(quote.bid)} detail={tapeLots(quote.bidSize, quote.bidExchange)} />
+      <TapeField width={width} label="Ask" value={tapePrice(quote.ask)} detail={tapeLots(quote.askSize, quote.askExchange)} />
+      <TapeField width={width} label={language === "zh-CN" ? tapeText("Bid-ask spread") : "Spread"} value={tapePrice(quoteSpread(quote).spread)} detail={tapeText(quoteSpread(quote).state)} />
     </> : null}
-    <KeyValueRow label="Conditions" value={trade
+    <TapeField width={width} label="Conditions" value={trade
       ? `${shownTapeConditions(trade.conditions) || tapeText("regular sale")}${trade.conditions.length ? ` (${trade.conditions.join(" ")})` : ""}`
       : quote!.conditions.join(" ") || MISSING_VALUE} />
-    <KeyValueRow label="Window" value={readerTapeStamp(data.observedFrom)} detail={`${data.corrections} corrections · ${data.cancels} cancels`} />
+    <TapeField width={width} label="Window" value={readerTapeStamp(data.observedFrom)} detail={`${data.corrections} corrections · ${data.cancels} cancels`} />
   </Box>;
 }
