@@ -2,7 +2,7 @@ import type { DataTableCell, DataTableColumn } from "../../../components";
 import { RatioBar } from "../../../components/ui/ratio-bar";
 import { SplitBar } from "../../../components/ui/split-bar";
 import { keepUnfittedTableColumns, unfittedTableColumns } from "../../../components/ui/table-layout";
-import { blendHex } from "../../../theme/colors";
+import { blendHex, priceColor } from "../../../theme/colors";
 import type { ThemeColors } from "../../../theme/colors";
 import { Box, Text, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, displayWidth, formatNumber } from "../../../utils/format";
@@ -22,7 +22,7 @@ export const missingCell = (colors: ThemeColors): DataTableCell => ({ text: NO_V
 export function signedColor(value: number | null | undefined, colors: ThemeColors, decimals?: number): string {
   if (value == null || !Number.isFinite(value)) return colors.textMuted;
   if (decimals != null && !/[1-9]/.test(formatNumber(Math.abs(value), decimals))) return colors.textMuted;
-  return value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown;
+  return value === 0 ? colors.textMuted : priceColor(value, colors);
 }
 
 /** `6758:JPX` reads as the symbol, with the venue after it in a quieter colour. */

@@ -321,10 +321,13 @@ export function paneTitleText(focused: boolean, floating = false, palette: Theme
   return blendForContrast(preferred, background, fallback, focused ? 5.2 : 4.5);
 }
 
-/** The market's colour for a move: `marketUp` for a gain, `marketDown` for a loss, neutral for zero. */
+/**
+ * The market's colour for a move: `marketUp` for a gain, `marketDown` for a loss, neutral for zero.
+ * A palette a plugin wrote by hand may know neither: its own `positive` and `negative` then stand.
+ */
 export function priceColor(value: number, palette: ThemeColors = colors): string {
-  if (value > 0) return palette.marketUp;
-  if (value < 0) return palette.marketDown;
+  if (value > 0) return palette.marketUp ?? palette.positive;
+  if (value < 0) return palette.marketDown ?? palette.negative;
   return palette.neutral;
 }
 

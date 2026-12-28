@@ -96,9 +96,9 @@ For a complete plugin to copy from, see [gloom-hackernews](https://github.com/gl
 | `gloomberb/i18n` | Translations |
 | `gloomberb/test-support` | Fakes and test helpers |
 
-**Colours:** take them from `useThemeColors()`, so a pane follows the theme. A figure that went up or down, a buy or a sell takes `priceColor(value, colors)` from `gloomberb/theme` (or `colors.marketUp` and `colors.marketDown`, and the `marketUp` and `marketDown` tones of the shared components): some people read red as a gain and turn the two around. `positive` and `negative` are for states such as connected or failed, which never turn.
-
 The rest are under `exports` in [package.json](package.json), and the plugin type itself is in [plugin-definition.ts](src/types/plugin-definition.ts).
+
+**Colours:** take them from `useThemeColors()`, so a pane follows the theme. A figure that went up or down, a buy or a sell takes `priceColor(value, colors)` from `gloomberb/theme` (or `colors.marketUp` and `colors.marketDown`, and the `marketUp` and `marketDown` tones of the shared components): some people read red as a gain and turn the two around. `positive` and `negative` are for states such as connected or failed, which never turn.
 
 ## What a plugin can add
 
