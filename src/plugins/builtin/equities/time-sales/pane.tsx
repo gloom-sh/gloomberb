@@ -193,7 +193,6 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
     if (column.id === "askExchange") return venueCell(quote.askExchange, color);
     return { text: column.id === "time" ? tapeClockNewYork(quote.timestamp) : column.id === "bid" ? tapePrice(quote.bid, quoteDigits) : column.id === "ask" ? tapePrice(quote.ask, quoteDigits)
       : column.id === "bidSize" ? tapeQuantity(quote.bidSize) : column.id === "askSize" ? tapeQuantity(quote.askSize)
-
       : spread.bps == null ? MISSING_VALUE : spread.bps.toFixed(2), color };
   };
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="time-sales-signin" action="view time and sales" needsVerification={session.needsVerification} />;

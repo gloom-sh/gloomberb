@@ -1410,7 +1410,17 @@ test("ticket quote warnings combine only host messages, preserving broker text a
       zh ? ["买价", "中间价", "卖价", "最新价"] : ["Bid", "Mid", "Ask", "Last"]);
     expect(["Age unknown", "45s old", "12m old", "10h 0m old"].map(age => ticketAge(age))).toEqual(
       zh ? ["时间未知", "45秒前", "12分钟前", "10小时0分钟前"] : ["Age unknown", "45s old", "12m old", "10h 0m old"]);
-    expect(ticketWarnings([delayed, stale])).toEqual([zh ? "券商报价延迟且已过期，成交价可能不同。" : combined]);
-    expect(ticketWarnings(["Settings", delayed], { warnings: ["Settings", delayed] })).toEqual(["Settings", delayed]);
+    const ownStale = zh ? "券商报价已过期，价格可能已变。" : stale;
+    const ownDelayed = zh ? "券商报价有延迟。" : delayed;
+    const ownCombined = zh ? "券商报价延迟且已过期，成交价可能不同。" : combined;
+    expect(ticketWarnings([delayed, stale])).toEqual([ownCombined]);
+    expect(ticketWarnings(["Settings", delayed, stale], { warnings: ["Settings"] })).toEqual(["Settings", ownCombined]);
+    // A broker's own delayed or stale line is never rewritten, whichever field it came in and whatever the ticket adds.
+    expect(ticketWarnings([delayed, stale], { warnings: [delayed, stale] })).toEqual([delayed, stale]);
+    expect(ticketWarnings([delayed, stale], { warnings: [delayed] })).toEqual([delayed, ownStale]);
+    expect(ticketWarnings([stale, delayed], { warningText: stale })).toEqual([stale, ownDelayed]);
+    expect(ticketWarnings([combined, delayed, stale], { warnings: [combined] })).toEqual([combined]);
+    expect(ticketWarnings(["This order exceeds 25% of the account's buying power."])).toEqual([
+      zh ? "此订单超过账户购买力的 25%。" : "This order exceeds 25% of the account's buying power."]);
   }
 });

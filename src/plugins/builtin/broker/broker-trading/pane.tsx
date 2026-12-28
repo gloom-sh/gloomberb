@@ -110,10 +110,9 @@ function ProfileTicket({ broker, instance, contract, width, height, focused, ord
   const [ordersBusy, setOrdersBusy] = useState(false);
   const ticketBusy = state.phase === "previewing" || state.phase === "submitting" || state.phase === "cancelling";
   const busy = ticketBusy || ordersBusy;
-  const reportError = (failure: unknown) => {
-    if (failure instanceof TicketValidationError) setError(failure);
-    else setError(failure instanceof Error ? failure.message : "This broker action could not be completed.");
-  };
+  // The broker's own words are shown as sent. A failure without any is the ticket's to word.
+  const reportError = (failure: unknown) => setError(failure instanceof TicketValidationError ? failure
+    : failure instanceof Error && failure.message ? failure.message : new TicketValidationError("This broker action could not be completed."));
   useEffect(() => () => controller.dispose(), [controller]);
   useEffect(() => {
     controller.setDraft(newTicketDraft(broker, instance, contract, current.current.accountId));

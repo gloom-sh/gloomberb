@@ -93,7 +93,6 @@ const uncertainChange = "Outcome unknown. Checking with the broker.";
 const orderReadFailed = "Order status could not be read. Showing the last known order.";
 /** The broker's own words come first: they say more than "outcome unknown". */
 const uncertainAfter = (error: unknown) => error instanceof Error && error.message && !error.message.includes(uncertainPlacement) ? `${error.message.trim().replace(/\.?$/, ".")} ${uncertainPlacement}` : uncertainPlacement;
-/** The broker answered no, or nothing was sent (see BrokerAdapter.placeOrder): its one-line reason, else undefined. */
 /** Keep client validation distinct from a broker returning the same words. */
 export class TicketValidationError extends Error {}
 
@@ -101,6 +100,7 @@ function isTicketValidation(error: unknown): boolean {
   return error instanceof TicketValidationError || !(error instanceof Error && error.message);
 }
 
+/** The broker answered no, or nothing was sent (see BrokerAdapter.placeOrder): its one-line reason, else undefined. */
 function refusal(error: unknown): string | undefined {
   if (!(error instanceof Error) || (error as { refused?: unknown }).refused !== true) return undefined;
   return error.message.trim().replace(/\.$/, "") || "The broker refused this action";
