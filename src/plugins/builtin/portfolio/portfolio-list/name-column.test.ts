@@ -157,6 +157,25 @@ test("only automatic names share the ticker column; mixed books retain their lis
   }
 });
 
+test("a two-line holding keeps its listing, currency, price and book totals together", () => {
+  const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
+    mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
+  }).map(column => {
+    if (column.id === "ticker") return { ...column, width: 13 };
+    if (column.id === "currency") return { ...column, label: "币种" };
+    if (column.id === "price") return { ...column, displayLabel: "最新价" };
+    if (column.id === "mkt_value") return { ...column, label: "市值 (USD)" };
+    if (column.id === "pnl") return { ...column, label: "盈亏 (USD)" };
+    return column;
+  });
+  const fit = (width: number) => fitPortfolioColumns(columns, width, false, 31, null, { nameWidth: 18, priceWidth: 8 });
+  expect(fit(60)[0]).toMatchObject({ stacked: true, width: 18, foldedColumn: { id: "name" } });
+  expect(ids(fit(60))).toEqual(["ticker", "price", "currency", "mkt_value", "pnl"]);
+  expect(fit(80)[0]?.stacked).toBeUndefined();
+  expect(fit(320)).toEqual(columns);
+  expect(fit(60).find(column => column.id === "pnl")?.label).toBe("盈亏 (USD)");
+});
+
 test("a book too narrow for names keeps its value and P&L on screen", () => {
   const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
     mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,

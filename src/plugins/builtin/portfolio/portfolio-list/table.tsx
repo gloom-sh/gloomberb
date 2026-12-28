@@ -1,3 +1,4 @@
+import { useUiCapabilities } from "../../../../ui";
 import type { AppLanguage } from "../../../../i18n";
 import { displayBookCell } from "../../../../components/price-selector-display";
 import { scopedText } from "../../../../i18n/scoped-display";
@@ -160,6 +161,7 @@ export function portfolioListingColumns(
 
 export function fitPortfolioColumns(
   eligible: PortfolioNameColumn[], width: number | undefined, period = false, inlineWidth = 0, sortColumnId: string | null = null,
+  stacked?: { nameWidth: number; priceWidth: number },
 ): PortfolioNameColumn[] {
   if (width == null) return eligible;
   const book = eligible.some((column) => POSITION_COLUMN_IDS.has(column.id));
@@ -179,6 +181,24 @@ export function fitPortfolioColumns(
     const listingWidth = listed.find((column) => column.id === "ticker")?.width ?? 0;
     if (!book && listingWidth + room < Math.min(inlineWidth, SHORT_INLINE_LISTING_WIDTH)) {
       room = roomBeside("price", "currency", sortColumnId);
+    }
+    if (book && stacked && listingWidth + room < inlineWidth) {
+      // On narrow books spend the second line on the code. Keep the original
+      // headings for exports, sizing only the headers the reader sees.
+      const compact = listed.map((column) => {
+        if (column.id === "ticker") return {
+          ...column, width: Math.max(listingWidth, stacked.nameWidth), displayLabel: tc("table-header", "SECURITY"),
+          foldedColumn: name, stacked: true,
+        };
+        if (column.id === "price" && stacked.priceWidth) return { ...column, width: Math.min(column.width, stacked.priceWidth) };
+        if (column.id !== "mkt_value" && column.id !== "pnl") return column;
+        const heading = (column.displayLabel ?? column.label).replace(/ \(([A-Z]{3})\)$/, " $1");
+        return { ...column, displayLabel: heading };
+      });
+      const required = compact.filter(column => ["ticker", "currency", "price"].includes(column.id) || !leaves.includes(column.id));
+      if (getTableWidth(required.map(column => ({ ...column, label: column.displayLabel ?? column.label }))) <= width) {
+        return keepUnfittedTableColumns(markHiddenTableColumns(compact, required), compact);
+      }
     }
     // Without room for the pair, the list narrows as one without names does.
     if (room >= 0) {
@@ -455,37 +475,50 @@ export function PortfolioTickerTable({
     return sizedColumns.filter((column) => !eligible.has(column.id)).map((column) => column.id).join(",");
   }, [answeredSnapshots, resolveCell, sizedColumns, sortedTickers, tableFinancialsMap]);
   hiddenCompanyRef.current.ids = new Set(ineligibleColumnIds ? ineligibleColumnIds.split(",") : []);
-  const inlineWidth = useMemo(() => {
-    if (!automaticNameColumn || !columns.some((column) => column.id === "ticker")) return 0;
+  const desktop = useUiCapabilities().nativePaneChrome;
+  const { inlineWidth, stackedWidth, compactPriceWidth } = useMemo(() => {
+    if (!automaticNameColumn || !columns.some((column) => column.id === "ticker")) return { inlineWidth: 0, stackedWidth: 0, compactPriceWidth: 0 };
     // Measure verified listings only. A long fund name can use a few extra
     // cells, but cannot consume the rest of the table.
     let widest = 0;
+    let nameWidth = 0;
+    let measuredPrice = 0;
     for (const ticker of sortedTickers) {
-      const name = columnContext.collectionName?.(ticker, tableFinancialsMap.get(ticker.metadata.ticker)?.quote);
+      const financials = tableFinancialsMap.get(ticker.metadata.ticker);
+      if (desktop && priceColumn && language === "zh-CN") {
+        measuredPrice = Math.max(measuredPrice, displayWidth(resolveCell(priceColumn, ticker, financials).text));
+      }
+      const name = columnContext.collectionName?.(ticker, financials?.quote);
       if (!name) continue;
       const label = tickerCellLabel(ticker, columnContext.homeMarket);
+      nameWidth = Math.max(nameWidth, displayWidth(name));
       widest = Math.max(widest, TICKER_DOT_WIDTH + displayWidth(name) + 1 + displayWidth(label));
     }
-    return Math.min(widest, MAX_INLINE_LISTING_WIDTH);
-  }, [automaticNameColumn, columns, columnContext.collectionName, columnContext.homeMarket, sortedTickers, tableFinancialsMap]);
+    return { inlineWidth: Math.min(widest, MAX_INLINE_LISTING_WIDTH), stackedWidth: nameWidth, compactPriceWidth: measuredPrice };
+  }, [automaticNameColumn, columns, columnContext.collectionName, columnContext.homeMarket, desktop, language, priceColumn, resolveCell, sortedTickers, tableFinancialsMap]);
   const displayColumns = useMemo(() => {
     const hidden = new Set(ineligibleColumnIds.split(","));
     const eligible = ineligibleColumnIds ? sizedColumns.filter((column) => !hidden.has(column.id)) : sizedColumns;
-    return fitPortfolioColumns(eligible, width, period, inlineWidth, sortColumnId);
-  }, [ineligibleColumnIds, inlineWidth, period, sizedColumns, sortColumnId, width]);
+    const canStack = desktop && language === "zh-CN" && !period && stackedWidth > 0 && width != null
+      && eligible.some(column => column.id === "mkt_value") && eligible.some(column => column.id === "pnl");
+    const stack = canStack ? { nameWidth: stackedWidth, priceWidth: compactPriceWidth } : undefined;
+    return fitPortfolioColumns(eligible, width, period, inlineWidth, sortColumnId, stack);
+  }, [compactPriceWidth, desktop, ineligibleColumnIds, inlineWidth, language, period, sizedColumns, sortColumnId, stackedWidth, width]);
   const inlineNames = displayColumns.some((column) => column.foldedColumn);
   // Decorate outside the raw cell cache: both the available width and the
   // language-specific directory can change without a quote update.
-  const resolveListingCell = useCallback((column: ColumnConfig, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
+  const resolveListingCell = useCallback((column: PortfolioNameColumn, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
     const cell = resolveCell(column, ticker, financials);
     if (column.id !== "ticker" || cell.note || formulaKeyOfRow(ticker.metadata.ticker) != null) return cell;
     const verified = columnContext.collectionName?.(ticker, financials?.quote);
     if (!verified) return cell;
     const code = tickerCellLabel(ticker, columnContext.homeMarket);
-    const name = inlineListingName(verified, code, column.width);
+    const name = column.stacked ? verified : inlineListingName(verified, code, column.width);
     if (!name) return cell;
     const mark = cell.text.split(" ", 1)[0]!;
-    return { ...cell, listingLabel: { mark, name, code, width: displayWidth(`${mark} ${name} ${code}`) } };
+    const labelWidth = column.stacked ? Math.max(displayWidth(name), displayWidth(code) + TICKER_DOT_WIDTH)
+      : displayWidth(`${mark} ${name} ${code}`);
+    return { ...cell, listingLabel: { mark, name, code, width: labelWidth, stacked: column.stacked } };
   }, [columnContext.collectionName, columnContext.homeMarket, resolveCell]);
   // A watchlist's day change is what it is for; only a book gives it up before its P&L.
   const book = displayColumns.some((column) => POSITION_COLUMN_IDS.has(column.id));

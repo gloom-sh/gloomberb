@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  Box,
   TextAttributes,
   Text,
   Span,
@@ -45,7 +46,7 @@ export interface TickerTableCell {
   reportText?: string;
   text: string;
   /** Visual listing identity only. Copy, remote control and reports use text/value. */
-  listingLabel?: { mark: string; name: string; code: string; width: number };
+  listingLabel?: { mark: string; name: string; code: string; width: number; stacked?: boolean };
   /** Muted context after `text`, shown whole only when both fit on one line. */
   note?: string;
   color?: string;
@@ -450,7 +451,14 @@ export function TickerListTableView({
       ...(reportText !== undefined ? { reportText } : {}),
       ...(listingLabel ? {
         contentWidth: listingLabel.width,
-        content: (
+        content: listingLabel.stacked ? (
+          <Box flexDirection="column">
+            <Text fg={rowState.selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>
+              {listingLabel.name}
+            </Text>
+            <Text fg={rowState.selected ? colors.selectedText : colors.textDim}>{listingLabel.mark} {listingLabel.code}</Text>
+          </Box>
+        ) : (
           <Text fg={rowState.selected ? colors.selectedText : colors.textDim}>
             {listingLabel.mark}{" "}
             <Span fg={rowState.selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>
