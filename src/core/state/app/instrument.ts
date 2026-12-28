@@ -138,18 +138,15 @@ function heldAtBroker({ metadata }: TickerRecord): boolean {
 }
 
 /**
- * The key to read a pane's saved ticker under: the layout's own, or, with
+ * The key of the row saved for the listing `key` names: `key` itself, or, with
  * nothing saved there, the mainland or Hong Kong row saved for the same listing
  * under another spelling (688825, 688825:XSHG, 688825:SSE), looked up in the
  * order of `savedListingRow` (tickers/open-target.ts). A bare key counts only
- * when the row's own venue names the listing.
- *
- * For reads only. Navigation, recents and persisted bindings keep the exact
- * symbol selected in the layout.
+ * when the row's own venue names the listing. `listing` is what the caller knows
+ * of it. A key with no such row comes back as it is.
  */
-export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string): string | null {
-  const key = resolveTickerForPane(state as AppState, paneId);
-  if (!key || state.tickers.has(key)) return key;
+export function savedListingKey(tickers: ReadonlyMap<string, TickerRecord>, key: string, listing?: TickerListingRef): string {
+  if (tickers.has(key)) return key;
   const { symbol, exchange } = parsePublicTickerKey(key);
   const mainland = (exchange === "SSE" || exchange === "SZSE") && /^\d{6}$/.test(symbol);
   const hongKong = exchange === "HKEX" && /^\d{4,5}$/.test(symbol);
@@ -157,9 +154,6 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   const spellings = [symbol, publicTickerKey(symbol, exchange), canonicalTickerKey(symbol, exchange)];
   if (!spellings.includes(key)) return key;
 
-  const fixed = fixedSelection(state, paneId);
-  if (!fixed || fixed.symbol !== key || fixed.instrument) return key;
-  const { listing } = fixed;
   if (listing?.exchange && canonicalExchange(listing.exchange) !== exchange) return key;
   const listedKind = classifyInstrumentType(listing?.type);
   // The two counters of one Hong Kong company differ by code and by currency.
@@ -167,7 +161,7 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   const counterCurrency = pair && (pair[1] === symbol ? "CNY" : "HKD");
 
   return spellings.find((spelling) => {
-    const row = state.tickers.get(spelling);
+    const row = tickers.get(spelling);
     if (!row || row.metadata.ticker !== spelling || heldAtBroker(row)) return false;
     const { currency, assetCategory, isin } = row.metadata;
     if (canonicalExchange(displayExchange(row) || parsePublicTickerKey(spelling).exchange) !== exchange) return false;
@@ -175,6 +169,21 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
     return !contradicts(kind, listedKind) && !contradicts(currency, listing?.currency)
       && !contradicts(currency, counterCurrency) && !contradicts(isin, pair?.[2]);
   }) ?? key;
+}
+
+/**
+ * The key to read a pane's saved ticker under: the row saved for the listing
+ * its layout names, however each spells it (`savedListingKey`).
+ *
+ * For reads only. Navigation, recents and persisted bindings keep the exact
+ * symbol selected in the layout.
+ */
+export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string): string | null {
+  const key = resolveTickerForPane(state as AppState, paneId);
+  if (!key || state.tickers.has(key)) return key;
+  const fixed = fixedSelection(state, paneId);
+  if (!fixed || fixed.symbol !== key || fixed.instrument) return key;
+  return savedListingKey(state.tickers, key, fixed.listing);
 }
 
 /** The saved ticker the focused pane reads. */

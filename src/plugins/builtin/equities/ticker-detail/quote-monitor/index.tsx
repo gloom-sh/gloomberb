@@ -252,7 +252,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const { openPaneSettings } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
   const openTicker = useCallback((nextSymbol: string) => {
-    pinTicker(nextSymbol, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
+    pinTicker(nextSymbol, { paneType: TICKER_RESEARCH_PANE_ID, floating: true, savedListing: true });
   }, [pinTicker]);
   const editTickers = useCallback(() => openPaneSettings(paneId), [openPaneSettings, paneId]);
   usePaneFooter("quote-monitor", () => ({

@@ -28,6 +28,7 @@ import {
   type PaneInstanceConfig,
 } from "../../types/config";
 import type { PaneDef } from "../../types/plugin";
+import type { TickerMetadata } from "../../types/ticker";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { subscribeFormModalRequests, type FormModalRequest } from "../../components/form-modal/request";
 import { externalPluginIcon } from "../../plugins/external-runtime";
@@ -778,5 +779,94 @@ describe("a saved ticker picked in the command bar", () => {
     ] as const) {
       expect(await pick([[key, exchange]], key, { source: "offline", from: "chart-composer", how: "pane" })).toMatchObject({ symbol: key, charted });
     }
+  });
+});
+
+describe("a Quote Monitor card", () => {
+  const listings: Array<[symbol: string, exchange: string, currency: string]> = [
+    ["688825", "SSE", "CNY"], ["000001", "SZSE", "CNY"], ["510300", "SSE", "CNY"],
+    ["0700", "HKEX", "HKD"], ["80700", "HKEX", "CNY"], ["AAPL", "NASDAQ", "USD"], ["VOD", "LSE", "GBP"], ["VOD", "NASDAQ", "USD"],
+  ];
+  type Saved = [key: string, metadata: Partial<TickerMetadata>];
+
+  /** Opens the card for `card` over the saved rows, each holding its own share count, and says what the research panes show. */
+  async function openCard(card: string, rows: Saved[], restored?: string) {
+    const tickerRepository = new JsonTickerRepository();
+    for (const [index, [key, metadata]] of rows.entries()) {
+      await tickerRepository.createTicker(createTestTicker(key, key, {
+        currency: "", portfolios: ["main"], watchlists: ["watchlist"],
+        positions: [{ portfolio: "main", shares: 37 + index, avgCost: 10, broker: "manual" }], ...metadata,
+      }).metadata);
+    }
+    const saved = async () => (await tickerRepository.loadAllTickers()).map((ticker) => structuredClone(ticker.metadata));
+    const before = await saved();
+    const config = createDefaultConfig("/tmp/gloomberb-quote-monitor-card-test");
+    const empty: LayoutConfig = { dockRoot: null, instances: [], floating: [], detached: [] };
+    config.layout = restored ? addPaneFloating(empty, createPaneInstance(TICKER_RESEARCH_PANE_ID, {
+      title: restored, binding: { kind: "fixed", symbol: restored },
+    }), 160, 50) : empty;
+    const matches = (query: string) => listings.filter(([symbol]) => query === symbol || query.startsWith(`${symbol}:`));
+    const { runtime, stateRef } = await tickerOpenSession({
+      config, tickerRepository,
+      dataProvider: createTestDataProvider({
+        search: async (query) => matches(query).map(([symbol, exchange, currency]) => (
+          { providerId: "cloud", symbol, exchange, currency, name: `${symbol} on ${exchange}`, type: "Common Stock" }
+        )),
+        // A feed calls every listing a stock, a fund too.
+        getQuote: async (symbol) => {
+          const [, exchangeName, currency] = matches(symbol)[0]!;
+          return { symbol, exchangeName, currency: currency!, instrumentType: "EQUITY", price: 50, lastUpdated: 1, change: 0, changePercent: 0 };
+        },
+      }),
+    });
+    await runtime.openPinnedTicker(card, { paneType: TICKER_RESEARCH_PANE_ID, floating: true, savedListing: true });
+
+    const after = await saved();
+    return {
+      panes: stateRef.current.config.layout.instances.map(({ binding }) => (binding?.kind === "fixed" ? binding.symbol : null)),
+      shares: stateRef.current.tickers.get(stateRef.current.recentTickers[0] ?? "")?.metadata.positions[0]?.shares,
+      added: after.filter(({ ticker }) => !before.some((row) => row.ticker === ticker)).map(({ ticker }) => ticker),
+      kept: before.every((row) => after.some((other) => Bun.deepEquals(other, row))),
+    };
+  }
+  const opens = (symbol: string, shares: number) => ({ panes: [symbol], shares, added: [], kept: true });
+
+  test("opens the row saved for its listing under another spelling, and saves no second one", async () => {
+    const pairs: Array<[left: string, right: string, exchange: string, type?: string]> = [
+      ["688825:SSE", "688825:XSHG", "SSE"], ["000001:SZSE", "000001:XSHE", "SZSE"], ["510300:SSE", "510300:XSHG", "SSE", "ETF"],
+      ["0700:HKEX", "0700:XHKG", "HKEX"], ["80700:HKEX", "80700:XHKG", "HKEX"],
+    ];
+    for (const [left, right, exchange, assetCategory] of pairs) {
+      const bare = left.split(":")[0]!;
+      for (const [card, row] of [[left, right], [right, left], [left, bare], [right, bare]] as const) {
+        expect([card, row, await openCard(card, [[row, { exchange, assetCategory }]])]).toEqual([card, row, opens(row, 37)]);
+      }
+      // Its own row wins, whatever else is saved.
+      const both: Saved[] = [[left, { exchange, assetCategory }], [right, { exchange, assetCategory }], [bare, { exchange, assetCategory }]];
+      expect([await openCard(left, both), await openCard(right, both)]).toEqual([opens(left, 37), opens(right, 38)]);
+    }
+    // Neither a venue, a currency nor a type on the row.
+    expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "" }]])).toEqual(opens("688825:XSHG", 37));
+    // A pane restored on the card's spelling shows that row already: it comes forward, and no second pane opens.
+    expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "SSE" }]], "688825:SSE")).toEqual(opens("688825:XSHG", 37));
+  });
+
+  test("never opens another listing's row, or one that does not prove what it holds", async () => {
+    const hkd: Saved = ["0700:XHKG", { exchange: "HKEX", currency: "HKD" }];
+    const rmb: Saved = ["80700:XHKG", { exchange: "HKEX", currency: "CNY" }];
+    expect(await openCard("0700:HKEX", [hkd, rmb])).toEqual(opens("0700:XHKG", 37));
+    expect(await openCard("80700:HKEX", [hkd, rmb])).toEqual(opens("80700:XHKG", 38));
+    const own = (symbol: string) => ({ panes: [symbol], shares: undefined, added: [symbol], kept: true });
+    expect(await openCard("80700:HKEX", [hkd])).toEqual(own("80700:HKEX"));
+    expect(await openCard("0700:HKEX", [rmb])).toEqual(own("0700:HKEX"));
+    const synced = { portfolio: "main", shares: 200, avgCost: 9, broker: "ibkr", brokerInstanceId: "ibkr-1" };
+    expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "SSE", positions: [synced] }]])).toEqual(own("688825:SSE"));
+  });
+
+  test("opens any other card as it always did", async () => {
+    expect(await openCard("688825:SSE", [])).toEqual({ panes: ["688825:SSE"], shares: undefined, added: ["688825:SSE"], kept: true });
+    expect(await openCard("AAPL", [["AAPL", { exchange: "NASDAQ" }]])).toEqual(opens("AAPL", 37));
+    // A bare VOD is the US line, even with the London one saved under it.
+    expect(await openCard("VOD", [["VOD", { exchange: "LSE" }]])).toEqual({ panes: ["VOD:XNAS"], shares: undefined, added: ["VOD:XNAS"], kept: true });
   });
 });

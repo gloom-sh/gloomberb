@@ -27,6 +27,11 @@ export interface HostPinTickerOptions extends PinTickerOptions {
    * the key could name another listing (VOD on LSE is the US line) or save a new row (7203:TSE as 7203:JPX).
    */
   savedRow?: boolean;
+  /**
+   * With nothing saved under the symbol, the row saved for its listing under another spelling of the key opens
+   * (`savedListingKey`: 688825:XSHG for 688825:SSE), as a restored pane reads it, and no second row is saved.
+   */
+  savedListing?: boolean;
 }
 
 /** What the app does on behalf of plugins and the host UI. */
