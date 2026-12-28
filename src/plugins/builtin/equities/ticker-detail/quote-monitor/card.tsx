@@ -1,6 +1,6 @@
 import { collectionListingKey, type collectionNames } from "../../../../../tickers/collection-names";
 import type { ReactNode } from "react";
-import { useMemo, useRef } from "react";
+import { useId, useLayoutEffect, useMemo, useRef } from "react";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
 import type { PricePoint, Quote, TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
@@ -219,6 +219,33 @@ function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quo
   return { failed: false, text: monitorText("Loading quote...") };
 }
 
+// Flex wrapping is the fallback. Try the heading size first when the two
+// blocks land on separate lines. Only remeasure on width or content changes.
+function useQuoteHeader(enabled: boolean, label: string, description: string | undefined, priceCells: number, changeCells: number) {
+  const id = useId();
+  useLayoutEffect(() => {
+    if (!enabled || typeof document === "undefined") return;
+    const header = document.getElementById(id);
+    if (!header) return;
+    let lastWidth = 0;
+    const fit = () => {
+      const width = header.getBoundingClientRect().width;
+      if (!width || width === lastWidth) return;
+      lastWidth = width;
+      header.style.removeProperty("--quote-price-size");
+      const [identity, figures] = header.children;
+      if (identity && figures && figures.getBoundingClientRect().top > identity.getBoundingClientRect().top) {
+        header.style.setProperty("--quote-price-size", "var(--gloom-type-heading)");
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [id, enabled, label, description, priceCells, changeCells]);
+  return id;
+}
+
 export function QuoteMonitorCard({
   symbol,
   ticker,
@@ -430,8 +457,15 @@ export function QuoteMonitorCard({
   // not have the keys; the desktop rings the card.
   const symbolFg = selected && !nativePaneChrome && selectionFill.lit ? colors.selectedText : colors.textBright;
   const symbolBg = selected && !nativePaneChrome ? selectionFill.bg : undefined;
+  const headerId = useQuoteHeader(
+    !!nativePaneChrome && !!display, label, quoteFailed ? quoteStatus.text : displayName,
+    displayWidth(priceText), changeWidth,
+  );
+  const headlineStyle = nativePaneChrome
+    ? { ...figureHalo, fontSize: "var(--quote-price-size, var(--gloom-type-title))" }
+    : figureHalo;
   const renderHeadline = (headline: string) => (
-    <FigureText fg={changeColor} tick={headlineTick} style={figureHalo}>{headline}</FigureText>
+    <FigureText fg={changeColor} tick={headlineTick} style={headlineStyle}>{headline}</FigureText>
   );
   const renderChange = (alignEnd: boolean) => (
     <Box flexDirection="row" gap={1} justifyContent={alignEnd ? "flex-end" : undefined}>
@@ -491,61 +525,59 @@ export function QuoteMonitorCard({
             position: "relative",
             zIndex: 1,
             display: "grid",
-            // The price keeps its natural width; the symbol/name column absorbs width pressure without pushing price or range off-card.
-            gridTemplateColumns: "minmax(0, 1fr) auto",
+            gridTemplateColumns: "minmax(0, 1fr)",
             // The symbol and price, what the price is as of, an extended print, the range, a perpetual. Each row
             // keeps its line's height however short the card: a line cut for width (overflow hidden) counts for
             // no height in an `auto` row, and on a narrow board the as-of, after-hours and range lines drew over
             // one another ("After-Hours $155.90 -0." under the range, the as-of half hidden). The board gives the
             // card that height (QuoteMonitorPane).
             gridTemplateRows: `${CARD_LINE_ROW} ${CARD_LINE_ROW} minmax(min-content, 1fr) ${CARD_LINE_ROW} ${CARD_LINE_ROW}`,
-            columnGap: localName ? "var(--gloom-space-sm)" : "var(--gloom-space-md)",
             width: "100%",
             height: "100%",
           }}
         >
           <Box
-            flexDirection="column"
-            minWidth={0}
+            id={headerId}
+            flexDirection="row"
             style={{
-              gridColumn: "1",
-              gridRow: extendedParts || endedRow || desktopAsOf ? "1" : "1 / span 3",
-              minWidth: 0,
-              overflow: "hidden",
-            }}
-          >
-            <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={{ ...desktopSymbolStyle, whiteSpace: "nowrap" }}>
-              {label}
-            </Text>
-            {quoteFailed && !endedRow && (
-              <Text fg={quoteStatus.ended ? colors.warning : colors.negative} style={{ fontSize: "var(--gloom-type-ui)", lineHeight: "14px" }}>
-                {quoteStatus.text}
-              </Text>
-            )}
-            {!quoteFailed && displayName && (
-              // No width of its own: the column is the symbol's, and the name is cut to it.
-              <Text fg={colors.textDim} title={localName} style={{ ...DESKTOP_META_LINE_STYLE, contain: "inline-size" }}>
-                {displayName}
-              </Text>
-            )}
-          </Box>
-
-          <Box
-            flexDirection="column"
-            alignItems="flex-end"
-            data-gloom-role="quote-monitor-price"
-            style={{
-              gridColumn: "2",
               gridRow: "1",
-              justifySelf: "end",
+              flexWrap: "wrap",
+              alignItems: "flex-start",
+              columnGap: localName ? "var(--gloom-space-sm)" : "var(--gloom-space-md)",
               backgroundColor: colors.bg,
-              borderRadius: "var(--gloom-radius-sm)",
-              boxShadow: `0 0 0 2px ${colors.bg}`,
-              paddingLeft: "var(--gloom-space-xs)",
-              paddingBottom: 1,
             }}
           >
-            {renderPriceBlock(priceText, true)}
+            <Box flexDirection="column" style={{ flexShrink: 0, maxWidth: "100%", overflowWrap: "anywhere" }}>
+              <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={{ ...desktopSymbolStyle, whiteSpace: "normal" }}>
+                {label}
+              </Text>
+              {quoteFailed && !endedRow && (
+                <Text fg={quoteStatus.ended ? colors.warning : colors.negative} style={{ fontSize: "var(--gloom-type-ui)", lineHeight: "14px" }}>
+                  {quoteStatus.text}
+                </Text>
+              )}
+              {!quoteFailed && displayName && (
+                <Text fg={colors.textDim} title={localName} style={{ fontSize: "var(--gloom-type-ui)", lineHeight: "14px", whiteSpace: "normal" }}>
+                  {displayName}
+                </Text>
+              )}
+            </Box>
+            <Box
+              flexDirection="column"
+              alignItems="flex-end"
+              data-gloom-role="quote-monitor-price"
+              style={{
+                marginLeft: "auto",
+                flexShrink: 0,
+                backgroundColor: colors.bg,
+                borderRadius: "var(--gloom-radius-sm)",
+                boxShadow: `0 0 0 2px ${colors.bg}`,
+                paddingLeft: "var(--gloom-space-xs)",
+                paddingBottom: 1,
+              }}
+            >
+              {renderPriceBlock(priceText, true)}
+            </Box>
           </Box>
 
           {desktopAsOf && (

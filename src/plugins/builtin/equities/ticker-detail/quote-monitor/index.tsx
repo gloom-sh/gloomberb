@@ -4,7 +4,7 @@ import { useAsyncResource } from "../../../../../react/async-resource";
 import { collectionListingKey, collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Box, useRendererHost, useUiCapabilities } from "../../../../../ui";
 import type { PaneProps } from "../../../../../types/plugin";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../../types/config";
@@ -263,6 +263,20 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const gridColumns = nativePaneChrome
     ? resolveDesktopGridColumnCount(symbols.length, width)
     : resolveGridColumnCount(symbols.length, width, height, false);
+  const boardId = useId();
+  useLayoutEffect(() => {
+    if (!nativePaneChrome || !focused || typeof document === "undefined") return;
+    const board = document.getElementById(boardId);
+    const card = board?.children[cursorIndex];
+    if (!board || !card) return;
+    const reveal = () => card.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(board);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [boardId, nativePaneChrome, focused, cursorIndex, symbols, gridColumns]);
+
   useShortcut((event) => {
     if (event.defaultPrevented) return;
     const move = quoteMonitorCursorMove(event);
@@ -334,6 +348,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     const desktopColumns = gridColumns;
     return (
       <Box
+        id={boardId}
         flexGrow={1}
         backgroundColor={colors.bg}
         style={{
