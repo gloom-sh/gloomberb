@@ -21,6 +21,7 @@ interface CommandBarFieldBase {
   id: string;
   label: string;
   description?: string;
+  descriptionParams?: Record<string, string | number>;
   placeholder?: string;
   required?: boolean;
   dependsOn?: CommandBarFieldDependency[];

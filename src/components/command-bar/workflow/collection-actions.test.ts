@@ -43,10 +43,10 @@ import { getRowPresentation } from "../view-model";
 import type { CommandBarRoute, CommandBarWorkflowRoute } from "./types";
 import { submitCommandBarWorkflow } from "./submit";
 import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./builtin";
-import { buildAddToPortfolioFormRoute } from "../../form-modal/routes";
+import { buildAddToPortfolioFormRoute, buildPortfolioPositionOfferRoute } from "../../form-modal/routes";
 import { createFormCollectionActions, createLiveCollectionActions } from "../../form-modal/deps";
 import { resolveFormRequest } from "../../form-modal/host";
-import { applyFormValue } from "../../form-modal/model";
+import { applyFormValue, displayFormRoute, formBodyRows } from "../../form-modal/model";
 import { sanitizeNumberInput } from "../../ui/fields";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
 import { activeUsExtendedHoursSession } from "../../../market-data/market/freshness";
@@ -415,6 +415,70 @@ describe("command-bar collection workflow actions", () => {
     }
     await actions.setPortfolioPositionFromWorkflow({ portfolioId: "main", ticker: "AAPL", shares: "10", avgCost: "0" });
     expect(order).toEqual(["save:start", "save:end", "dispatch", "event"]);
+  });
+
+  test("an open position follows the language without rebuilding its listing, book or typed values", () => {
+    const previous = getLanguage();
+    try {
+      const config = createDefaultConfig(":memory:");
+      const book = config.portfolios[0]!;
+      book.name = "Settings";
+      book.currency = "EUR";
+      const stock = createTestTicker("AAPL", "Apple", { currency: "USD", portfolios: ["main"] });
+      const { state } = createHarness(stock, { config });
+      for (const start of ["en", "zh-CN"] as const) {
+        setLanguage(start);
+        const offer = buildPortfolioPositionOfferRoute(stock, "main", state);
+        const add = buildAddToPortfolioFormRoute(stock, "main", state);
+        if (offer.kind !== "route" || add.kind !== "route") throw new Error("Missing position form");
+        const regular = buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: stock })!;
+        const routes = [offer.route, add.route, regular].map((route) => applyFormValue(route, "shares", "-2.50"));
+        for (const language of ["zh-CN", "en"] as const) {
+          setLanguage(language);
+          const shown = routes.map(displayFormRoute);
+          const chinese = language === "zh-CN";
+          expect(shown[0]!.title).toBe(chinese ? "设置 AAPL 持仓" : "Set AAPL Position");
+          expect(shown[1]!.title).toBe(chinese ? "将 AAPL 添加到投资组合" : "Add AAPL to Portfolio");
+          for (const form of shown) {
+            expect(form.values).toMatchObject({ portfolioId: "main", ticker: "AAPL", shares: "-2.50" });
+            expect(form.fields.find((field) => field.id === "shares")?.description)
+              .toBe(chinese ? "做空请输入负数。" : "Negative for a short.");
+            expect(form.fields.find((field) => field.id === "costFx")?.description)
+              .toBe(chinese ? "买入时每单位 USD 折合的 EUR 金额。" : "EUR per USD when bought.");
+          }
+          expect(shown[2]!.fields.find((field) => field.id === "portfolioId"))
+            .toMatchObject({ options: [{ label: "Settings", value: "main", description: "EUR" }] });
+        }
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("the lot summary follows the default portfolio label when the open form changes language", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("en");
+      const config = createDefaultConfig(":memory:");
+      const holding = createTestTicker("AAPL", "Apple", {
+        portfolios: ["main"],
+        positions: [3, 1].map((shares) => ({ portfolio: "main", broker: "manual", shares, avgCost: 100, currency: "USD" })),
+      });
+      const route = buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: holding })!;
+      for (const language of ["zh-CN", "en"] as const) {
+        setLanguage(language);
+        const shown = displayFormRoute(route);
+        const { fields } = shown;
+        const label = language === "zh-CN" ? "主投资组合" : "Main Portfolio";
+        expect(fields.find((field) => field.id === "portfolioId")).toMatchObject({ options: [{ value: "main", label }] });
+        const shares = fields.find((field) => field.id === "shares")!;
+        expect(shares.description).toContain(label);
+        // Label, input and the three rows a 50-column terminal draws the summary on: one fewer hides the last field's hint.
+        expect(formBodyRows({ ...shown, fields: [shares] }, 42)).toBe(5);
+      }
+    } finally {
+      setLanguage(previous);
+    }
   });
 
   test("saving the position form unchanged keeps the total shares and cost basis of several lots", async () => {
