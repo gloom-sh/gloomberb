@@ -496,14 +496,18 @@ export function PortfolioTickerTable({
     }
     return { inlineWidth: Math.min(widest, MAX_INLINE_LISTING_WIDTH), stackedWidth: nameWidth, compactPriceWidth: measuredPrice };
   }, [automaticNameColumn, columns, columnContext.collectionName, columnContext.homeMarket, desktop, language, priceColumn, resolveCell, sortedTickers, tableFinancialsMap]);
+  // Per list, the width only grows: a price that crosses 10,000 and back must not move the columns each time.
+  const stackedPriceRef = useRef<{ list: string | undefined; width: number }>({ list: undefined, width: 0 });
+  if (stackedPriceRef.current.list !== columnContext.activeTab) stackedPriceRef.current = { list: columnContext.activeTab, width: 0 };
+  const stackedPriceWidth = stackedPriceRef.current.width = Math.max(stackedPriceRef.current.width, compactPriceWidth);
   const displayColumns = useMemo(() => {
     const hidden = new Set(ineligibleColumnIds.split(","));
     const eligible = ineligibleColumnIds ? sizedColumns.filter((column) => !hidden.has(column.id)) : sizedColumns;
     const canStack = desktop && language === "zh-CN" && !period && stackedWidth > 0 && width != null
       && eligible.some(column => column.id === "mkt_value") && eligible.some(column => column.id === "pnl");
-    const stack = canStack ? { nameWidth: stackedWidth, priceWidth: compactPriceWidth } : undefined;
+    const stack = canStack ? { nameWidth: stackedWidth, priceWidth: stackedPriceWidth } : undefined;
     return fitPortfolioColumns(eligible, width, period, inlineWidth, sortColumnId, stack);
-  }, [compactPriceWidth, desktop, ineligibleColumnIds, inlineWidth, language, period, sizedColumns, sortColumnId, stackedWidth, width]);
+  }, [desktop, ineligibleColumnIds, inlineWidth, language, period, sizedColumns, sortColumnId, stackedPriceWidth, stackedWidth, width]);
   const inlineNames = displayColumns.some((column) => column.foldedColumn);
   // Decorate outside the raw cell cache: both the available width and the
   // language-specific directory can change without a quote update.
