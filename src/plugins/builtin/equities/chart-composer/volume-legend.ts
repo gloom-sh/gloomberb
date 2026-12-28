@@ -6,9 +6,10 @@ import { canonicalTickerKey, parsePublicTickerKey, publicTickerKey } from "../..
 import { classifyInstrumentType } from "../../../../tickers/instrument-kind";
 import { seriesDisplayName } from "./series-display";
 
-function countUnit(category: string | undefined) {
-  if (category?.trim().toUpperCase() === "ETF") return "fund";
-  return classifyInstrumentType(category) === "equity" ? "equity" : undefined;
+/** Every kind of fund counts in 份 and a stock in 股, as in the positions table. Any other type has no unit here. */
+function countUnit(type: string | undefined) {
+  const kind = classifyInstrumentType(type);
+  return kind === "fund" || kind === "equity" ? kind : undefined;
 }
 
 /** The volume panel may follow one price out of several, even after their order changes. */
@@ -47,14 +48,16 @@ export function volumeLegend(
   }
 
   const saved = tickers.get(publicTickerKey(symbol, exchange)) ?? tickers.get(key) ?? tickers.get(symbol);
-  const type = quoteTypes.get(id);
-  const unit = countUnit(input.priceAssetCategory ?? type);
   const metadata = saved?.metadata;
+  const types = [input.priceAssetCategory, quoteTypes.get(id), metadata?.assetCategory].filter((type) => type?.trim());
+  const unit = countUnit(types[0]);
+  // Brokers file a fund under a stock contract, so only another contract type contradicts it.
+  const contract = spec.source.instrument.instrument?.secType?.trim();
+  const contractUnit = countUnit(contract);
   if (!unit || entry.unit !== "shares" || input.volumeUnit !== "shares"
-    || (type && countUnit(type) !== unit)
+    || types.some((type) => countUnit(type) !== unit)
     || (metadata && canonicalTickerKey(metadata.ticker, metadata.exchange) !== key)
-    || (metadata?.assetCategory && countUnit(metadata.assetCategory) !== unit)
-    || (spec.source.instrument.instrument?.secType && countUnit(spec.source.instrument.instrument.secType) !== unit)) {
+    || (contract && contractUnit !== "equity" && contractUnit !== unit)) {
     return { ...entry, label };
   }
   return { ...entry, label, legendVolumeUnit: unit };

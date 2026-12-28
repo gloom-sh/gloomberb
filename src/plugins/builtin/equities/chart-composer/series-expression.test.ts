@@ -59,6 +59,21 @@ test("a volume legend follows its input ID, preserving a custom name and the raw
     expect(volumeLegend(entry, price.series, [], [input], tickers, new Map())).toBeUndefined();
     tickers.set("510300:SSE", createTestTicker("510300:SSE", "Settings", { exchange: "SSE", assetCategory: "EQUITY" }));
     expect(label()?.legendVolumeUnit).toBeUndefined();
+    // Each type a listing can carry: its quote's, the saved one and its broker contract's.
+    const unit = (quoted?: string, savedType?: string, secType?: string) => {
+      const typed = { ...input, priceAssetCategory: quoted };
+      const contract = secType === undefined ? undefined : { brokerId: "test", symbol: "510300", secType };
+      const spec = { ...source, source: { ...source.source, instrument: { symbol: "510300:SSE", exchange: "SSE", instrument: contract } } };
+      return volumeLegend(entry, [spec as typeof source], [study], [typed],
+        new Map([["510300:SSE", createTestTicker("510300:SSE", "Settings", { exchange: "SSE", assetCategory: savedType })]]), new Map())?.legendVolumeUnit;
+    };
+    for (const type of ["ETF", "ETN", "ETP", "Closed-end Fund", "MUTUALFUND", "Mutual Fund", "Money Market"]) {
+      expect([type, unit(type, type), unit(type), unit(type, " ")]).toEqual([type, "fund", "fund", "fund"]);
+    }
+    expect([unit("Common Stock", "STK"), unit("REIT", ""), unit("ETF", "ETF", "STK")]).toEqual(["equity", "equity", "fund"]);
+    // A missing or unknown type, or two that disagree, keeps the unit as it was.
+    expect([unit(), unit("Structured Product"), unit("ETF", "Structured Product"), unit("ETN", "STK"), unit("Closed-end Fund", "Common Stock"),
+      unit("Common Stock", "ETF"), unit("Common Stock", "STK", "ETF"), unit("ETF", "ETF", "OPT")]).toEqual(Array(8).fill(undefined));
     setLanguage("en");
     expect(label()).toBeUndefined();
   } finally {
