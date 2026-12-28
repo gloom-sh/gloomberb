@@ -310,17 +310,15 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   useClampSelectedIndex(rows.length, selectedIdx, setSelectedIdx);
 
   const targetHistory = useMemo(() => buildMeanTargetHistory(data?.ratings ?? []), [data?.ratings]);
-  const series = useMemo(() => {
-    const first = targetHistory[0]?.average;
-    const last = targetHistory.at(-1)?.average;
-    // Read the line the way the table reads a raise or a cut.
-    const color = first == null || last == null || last === first ? colors.textBright
-      : last > first ? colors.marketUp : colors.marketDown;
-    return [staticSeries(
-      targetHistory.map((point) => scalarPoint(new Date(historyDate(point)), point.average)),
-      { id: "mean-target", label: "Mean of latest targets · 12M", color, style: "step", calendarSpaced: true },
-    )];
-  }, [targetHistory]);
+  const firstTarget = targetHistory[0]?.average;
+  const lastTarget = targetHistory.at(-1)?.average;
+  // Read the line the way the table reads a raise or a cut.
+  const targetColor = firstTarget == null || lastTarget == null || lastTarget === firstTarget ? colors.textBright
+    : lastTarget > firstTarget ? colors.marketUp : colors.marketDown;
+  const series = useMemo(() => [staticSeries(
+    targetHistory.map((point) => scalarPoint(new Date(historyDate(point)), point.average)),
+    { id: "mean-target", label: "Mean of latest targets · 12M", color: targetColor, style: "step", calendarSpaced: true },
+  )], [targetHistory, targetColor]);
   // Each action sits on the line at its date; one before the line starts has no point.
   const ratingIds = useMemo(() => new Map((data?.ratings ?? []).map((row, index) => [row, String(index)])), [data?.ratings]);
   const ratingId = useCallback((row: RatingRow) => ratingIds.get(row) ?? "", [ratingIds]);

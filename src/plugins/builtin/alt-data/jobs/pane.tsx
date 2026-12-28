@@ -427,12 +427,13 @@ function CompanyView({
   }, [width]);
 
   const wide = width >= 96;
+  const rolesColor = openRolesColor(summary);
   const series = useMemo(() => {
     const points = historyChartPoints(summary);
     return points ? [staticSeries(points.map((point) => scalarPoint(point.date, point.close)), {
-      id: "open-roles", label: "Open roles", color: openRolesColor(summary), calendarSpaced: true,
+      id: "open-roles", label: "Open roles", color: rolesColor, calendarSpaced: true,
     })] : null;
-  }, [summary]);
+  }, [summary, rolesColor]);
   // Before a week of reads the band is a few posting-age bars, not a chart:
   // it takes the rows they need and the roles list gets the rest.
   const ageRowCount = useMemo(() => buildAgeBars(summary).length, [summary]);
