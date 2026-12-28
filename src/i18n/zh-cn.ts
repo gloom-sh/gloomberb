@@ -1,5 +1,7 @@
 /** Simplified Chinese dictionary, keyed by the original English UI text. */
 export const zhCN: Record<string, string> = {
+  "overview:shares": "股",
+  "overview:fund units": "份",
   "overview:Board Lot": "每手股数",
   "book:shares": "股",
   "book:snap": "快照",

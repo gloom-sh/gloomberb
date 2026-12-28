@@ -7,6 +7,8 @@ import { withheldMarketCap } from "../../../../../utils/market-capitalization";
 import { appCrossRate, type AppFxRate } from "../../../../../utils/fundamentals";
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { priceColor } from "../../../../../theme/colors";
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import { getLanguage, type AppLanguage } from "../../../../../i18n";
 import { notMeaningfulColor } from "../../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../../api-client/crypto-markets";
@@ -17,8 +19,8 @@ import { adrRatioShortText, adrRatioText } from "../../../../../utils/depositary
 import { cedearRatioText, premiumText, ratioCount } from "../../../../../market-data/depositary-pair";
 import { ADR_PAIR_TAB_ID, ADR_PAIR_TEMPLATE_ID } from "../adr-pair/model";
 import { DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL, relationshipBetaBasis, type RelationshipRegressionStats } from "../../../quant/correlation/relationship/model";
-import { resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
-import type { Portfolio, TickerPosition, TickerRecord } from "../../../../../types/ticker";
+import { classifyInstrumentType, isFundShareType, resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
+import type { Portfolio, Watchlist, TickerPosition, TickerRecord } from "../../../../../types/ticker";
 import type { BrokerInstanceConfig } from "../../../../../types/config";
 import type { BrokerAccount } from "../../../../../types/trading";
 import {
@@ -176,6 +178,7 @@ function daysAhead(days: number, prefix?: string): string[] {
 /** What the Account column reads names from: the portfolios, the brokers' accounts and their profiles. */
 export interface PositionAccountNames {
   portfolios: readonly Portfolio[];
+  watchlists?: readonly Watchlist[];
   /** Accounts each broker profile reported, by profile id. */
   brokerAccounts?: Readonly<Record<string, readonly Pick<BrokerAccount, "accountId" | "name">[]>>;
   brokerInstances?: readonly Pick<BrokerInstanceConfig, "id" | "label">[];
@@ -198,6 +201,13 @@ function positionAccountName(position: TickerPosition, names: PositionAccountNam
     const text = name?.trim();
     return text && text !== accountId && text !== position.portfolio ? text : null;
   };
+  if (portfolio?.id === "main" && getLanguage() === "zh-CN" && position.broker === "manual"
+    && !accountId && !position.brokerInstanceId) {
+    return collectionDisplayName(portfolio, {
+      portfolios: [...names.portfolios],
+      watchlists: [...(names.watchlists ?? [])],
+    });
+  }
   const portfolioName = named(portfolio?.name);
   if (portfolioName) return portfolioName;
   const instanceId = position.brokerInstanceId || portfolio?.brokerInstanceId;
@@ -665,6 +675,16 @@ export function buildProfileFields({
 /** The cells Avg and Mark take in a positions table with no room for the whole prices. */
 const COMPACT_PRICE_WIDTH = 9;
 
+function positionCountUnit(ticker: TickerRecord, quote: Quote | undefined): string {
+  if (getLanguage() !== "zh-CN") return " sh";
+  const kind = resolveTickerInstrumentKind(ticker, { quote });
+  const category = (ticker.metadata.assetCategory || quote?.instrumentType)?.trim();
+  if (kind === "fund" && isFundShareType(category)) {
+    return scopedText("overview:", "fund units");
+  }
+  return kind === "equity" && classifyInstrumentType(category) === "equity" ? scopedText("overview:", "shares") : " sh";
+}
+
 export function buildPositionRows({
   ticker,
   quote: candidate,
@@ -713,7 +733,8 @@ export function buildPositionRows({
     const pnlValue = selectedPnl.value;
     const percent = portfolioPnlPercent(pnlValue, costBasisBase != null ? Math.abs(costBasisBase) : Number.NaN);
     const returnPercent = percent === null ? MISSING_VALUE : formatPercentRaw(percent);
-    const unit = metrics.priceBasis === "percent-of-par" ? "" : ticker.metadata.assetCategory === "BOND" ? " units" : metrics.multiplierHint > 1 ? " ct" : " sh";
+    const unit = metrics.priceBasis === "percent-of-par" ? "" : ticker.metadata.assetCategory === "BOND" ? " units"
+      : metrics.multiplierHint > 1 ? " ct" : positionCountUnit(ticker, quote);
     // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36), whole as the
     // header prints the price (NGN1,323.00) unless fitted to `maxWidth`.
     const prices = (maxWidth: number | undefined) => ({

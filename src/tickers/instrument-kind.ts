@@ -65,6 +65,12 @@ function normalizeInstrumentType(type: string | null | undefined): string {
   return (type ?? "").trim().toUpperCase().replace(/[\s_-]+/g, "");
 }
 
+/** Only explicit fund shares have a count unit. The broader fund kind also includes notes and ETPs. */
+export function isFundShareType(type: string | null | undefined): boolean {
+  return ["ETF", "EXCHANGETRADEDFUND", "FUND", "MUTUALFUND", "CEF", "CLOSEDEND", "CLOSEDENDFUND"]
+    .includes(normalizeInstrumentType(type));
+}
+
 /** A provider or broker type string, or null when it names nothing known. */
 export function classifyInstrumentType(type: string | null | undefined): TickerInstrumentKind | null {
   const normalized = normalizeInstrumentType(type);
