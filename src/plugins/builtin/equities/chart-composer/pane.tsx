@@ -50,6 +50,7 @@ import { TIME_RANGES } from "../../../../time-series/range";
 import { futuresSessionOpenMinute } from "../../../../market-data/market/trading-sessions";
 import { useResolvedChartSpec } from "../../../../time-series/hooks";
 import { shortCompanyName } from "../../../../tickers/company-name";
+import { volumeLegend } from "./volume-legend";
 import { useSeriesListings } from "./series-listings";
 import { LIVE_CHART_TERMINAL_FRAME_MS } from "../../../../time-series/live-quotes";
 import { FORWARD_VALUATION_BASIS_NOTICES } from "../../../../time-series/forward-valuation";
@@ -533,6 +534,7 @@ function ChartComposerSurface({
   // Hidden series are never loaded, so the resolver has nothing to report for
   // them. Without a placeholder they vanish from the legend entirely and the
   // only way back is the series dialog.
+  const tickers = useAppSelector((state) => state.tickers);
   const legendSeries = useMemo(() => {
     // Each security series names its company once, beside its label: "AAPL Price · Apple".
     const named = new Set<string>();
@@ -543,7 +545,8 @@ function ChartComposerSurface({
       const symbol = series.source.instrument.symbol;
       seriesPerSymbol.set(symbol, (seriesPerSymbol.get(symbol) ?? 0) + 1);
     }
-    const resolved = (resolution.legendSeries ?? []).map((entry) => {
+    const rawLegend = resolution.legendSeries ?? [];
+    const resolved = rawLegend.map((entry) => {
       const authored = spec.series.find((series) => series.id === entry.id);
       if (authored?.source.kind === "security" && authored.source.fieldId.startsWith("valuation.")) {
         const field = getTimeSeriesField(authored.source.fieldId);
@@ -552,7 +555,7 @@ function ChartComposerSurface({
           legendContext: authored.label?.trim() ? undefined : field?.shortLabel ?? "Multiple" };
       }
       // Only translate generated legend labels. Keep user labels and the saved chart spec intact.
-      if (!authored && entry.label === "Volume" && spec.studies.some((study) => study.id === entry.id && study.kind === "volume")) {
+      if (language !== "zh-CN" && !authored && entry.label === "Volume" && spec.studies.some((study) => study.id === entry.id && study.kind === "volume")) {
         return { ...entry, label: t("Volume") };
       }
       const name = nameSeries ? listings.names.get(entry.id) : undefined;
@@ -571,8 +574,15 @@ function ChartComposerSurface({
       const currency = legCurrencies.get(entry.id);
       return currency && !entry.statedUnit ? { ...entry, statedUnit: chartTemplate("in {currency}", { currency }) } : entry;
     });
-    const localized = captioned.map((entry) => ({ ...entry, label: seriesDisplayName(entry.label, language),
-      ...(entry.legendContext ? { legendContext: seriesDisplayName(entry.legendContext, language) } : {}) }));
+    const localized = captioned.map((entry) => {
+      if (language === "zh-CN") {
+        const volume = volumeLegend(entry, listings.spec.series, spec.studies, rawLegend, tickers, listings.quoteTypes);
+        if (volume) return volume;
+        if (spec.series.some((series) => series.id === entry.id && series.label?.trim())) return entry;
+      }
+      return { ...entry, label: seriesDisplayName(entry.label, language),
+        ...(entry.legendContext ? { legendContext: seriesDisplayName(entry.legendContext, language) } : {}) };
+    });
     const resolvedIds = new Set(localized.map((entry) => entry.id));
     const missing = spec.series.filter((entry) => !resolvedIds.has(entry.id));
     if (missing.length === 0) return seriesColours(localized);
@@ -581,7 +591,7 @@ function ChartComposerSurface({
       ...localized,
       ...missing.map((entry): ResolvedSeries => ({
         id: entry.id,
-        label: seriesDisplayName(chartSeriesLabel(entry), language),
+        label: language === "zh-CN" && entry.label?.trim() ? entry.label.trim() : seriesDisplayName(chartSeriesLabel(entry), language),
         legendContext: entry.label?.trim() || entry.source.kind !== "security" ? undefined
           : getTimeSeriesField(entry.source.fieldId)?.seriesLabel ?? getTimeSeriesField(entry.source.fieldId)?.shortLabel,
         color: entry.color ?? colors.textDim,
@@ -598,7 +608,7 @@ function ChartComposerSurface({
         points: [],
       })),
     ].sort((a, b) => (bySpecOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (bySpecOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)));
-  }, [seriesColours, language, listings.names, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
+  }, [seriesColours, language, listings.names, listings.spec.series, listings.quoteTypes, tickers, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
   const plottedSeries = useMemo(
     () => seriesColours(projectVisibleChartSeries(
       spec,

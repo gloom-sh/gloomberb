@@ -8511,6 +8511,8 @@ export const zhCN: Record<string, string> = {
   "chart:Exponential moving average": "指数移动平均线",
   "chart:Bollinger Bands": "布林带",
   "chart:Anchored VWAP": "锚定 VWAP",
+  "chart:shares": "股",
+  "chart:fund units": "份",
   "chart:Volume profile": "成交量分布",
   "chart:Relative strength index": "相对强弱指数",
   "chart:Average true range": "平均真实波幅",

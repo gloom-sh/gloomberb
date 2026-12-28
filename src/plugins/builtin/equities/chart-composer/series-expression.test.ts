@@ -21,7 +21,11 @@ import type { MarketDataRequestContext } from "../../../../types/data-provider";
 import type { BrokerContractRef } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
 import { CHART_SPEC_SETTING_KEY } from "./chart-spec";
-import type { ChartSpec } from "../../../../time-series/types";
+import type { ChartSpec, ResolvedSeries } from "../../../../time-series/types";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { createTestTicker } from "../../../../test-support/ticker";
+import { resolveVolume } from "../../../../time-series/studies/indicators";
+import { volumeLegend } from "./volume-legend";
 import { catalogRowsForResolvedInstruments, catalogRowsFromEntries, rankCatalogMatches } from "./catalog-inventory";
 
 test("an exact named series precedes fields synthesized for the same ticker", () => {
@@ -32,6 +36,34 @@ test("an exact named series precedes fields synthesized for the same ticker", ()
   const synthesized = catalogRowsForResolvedInstruments(rows, [{ symbol: "SORA", name: "AsiaStrategy", assetCategory: "EQUITY" }]);
   expect(synthesized).toHaveLength(1);
   expect(rankCatalogMatches([...synthesized, rows[1]!], "SORA").map(({ id }) => id)).toEqual(["rate:sora", "close@SORA"]);
+});
+
+test("a volume legend follows its input ID, preserving a custom name and the raw unit", () => {
+  const lang = getLanguage();
+  const price = buildPriceChartPreset("510300:SSE");
+  const source = price.series[0]!;
+  const input: ResolvedSeries = {
+    id: source.id, label: "Close", color: "#fff", unit: "CNY/share", unitGroup: "price:CNY",
+    nativeFrequency: "daily", dataShape: "scalar", style: "line", transform: "raw", axis: "left",
+    panelId: "main", interpolation: "none", points: [], priceAssetCategory: "ETF", volumeUnit: "shares",
+  };
+  const other = { ...input, id: "other", priceAssetCategory: "EQUITY" };
+  const study = price.studies.find((item) => item.kind === "volume")!;
+  const entry = resolveVolume(study, input, input.color, true)[0]!;
+  const tickers = new Map<string, TickerRecord>();
+  const label = () => volumeLegend(entry, [{ ...source, label: "Close" }], [study], [other, input], tickers, new Map());
+  try {
+    setLanguage("zh-CN");
+    expect(label()).toMatchObject({ label: "Close 成交量", legendVolumeUnit: "fund", unit: "shares" });
+    expect(entry.label).toBe("Volume Close");
+    expect(volumeLegend(entry, price.series, [], [input], tickers, new Map())).toBeUndefined();
+    tickers.set("510300:SSE", createTestTicker("510300:SSE", "Settings", { exchange: "SSE", assetCategory: "EQUITY" }));
+    expect(label()?.legendVolumeUnit).toBeUndefined();
+    setLanguage("en");
+    expect(label()).toBeUndefined();
+  } finally {
+    setLanguage(lang);
+  }
 });
 
 describe("chart composer expressions", () => {
