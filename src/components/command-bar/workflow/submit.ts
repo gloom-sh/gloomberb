@@ -1,5 +1,4 @@
 import type { Dispatch } from "react";
-import { getLanguage, tc, tf } from "../../../i18n";
 import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import type { AppAction } from "../../../state/app/context";
 import type { PluginRegistry } from "../../../plugins/registry";
@@ -29,16 +28,15 @@ import type {
  */
 export type WorkflowSuccessDisposition = "back" | "close" | "stay";
 
-/** The first required field left empty, and what to tell the user about it. */
+/** The first required field left empty. The form names it in the current language. */
 export function validateRequiredWorkflowFields(options: {
-  externalWizardFields?: readonly string[];
   fields: readonly CommandBarWorkflowField[];
   values: Record<string, CommandBarFieldValue>;
   getFieldStringValue: (
     field: CommandBarWorkflowField,
     value: CommandBarFieldValue | undefined,
   ) => string;
-}): { fieldId: string; message: string } | null {
+}): { fieldId: string } | null {
   for (const field of options.fields) {
     if (!field.required) continue;
     if (field.type === "toggle") continue;
@@ -46,11 +44,7 @@ export function validateRequiredWorkflowFields(options: {
     const empty = field.type === "multi-select" || field.type === "ordered-multi-select"
       ? coerceFieldValues(value).length === 0
       : !options.getFieldStringValue(field, value).trim();
-    if (empty) {
-      const literal = getLanguage() === "zh-CN" && options.externalWizardFields?.includes(field.id);
-      const label = literal ? field.label : tc("form:", field.label);
-      return { fieldId: field.id, message: tf("{label} is required.", { label }) };
-    }
+    if (empty) return { fieldId: field.id };
   }
   return null;
 }
