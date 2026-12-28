@@ -28,7 +28,7 @@ import {
   useCommandBarPromptBinding,
   type CommandBarPromptBinding,
 } from "../command-bar/panel/prompt-binding";
-import { placeInputCaret } from "../../ui/host";
+import { caretAtTextIndex, placeInputCaret } from "../../ui/host";
 import { useAppDispatch, useAppSelector, type AppState } from "../../state/app/context";
 import { useViewport } from "../../react/input";
 import { canRetryUpdate } from "../../updater";
@@ -171,7 +171,7 @@ function HeaderPromptInput({
     const caret = takeCommandBarPromptCaret(query);
     if (input.editBuffer.getText() !== query) input.editBuffer.setText?.(query);
     else if (caret === null) return;
-    placeInputCaret(input, caret ?? query.length);
+    placeInputCaret(input, caretAtTextIndex(input, caret ?? query.length));
   }, [query, screenKey]);
 
   const ghostLeft = Math.max(0, Math.min(query.length, width - 1));
