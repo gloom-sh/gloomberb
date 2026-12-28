@@ -55,7 +55,8 @@ Defined in `src/theme/ui-tokens.ts` and as CSS variables in `src/renderers/dom/s
 | `textDim` | Labels and metadata |
 | `textMuted` | Hints |
 | `warning` | Needs attention: stale, delayed, close to a limit |
-| `positive`, `negative` | Which way a figure went |
+| `marketUp`, `marketDown` | Which way a market figure went: gain or loss, buy or sell, call or put, beat or miss. People can turn them red up, green down, so use `priceColor` or the tones of the same names, never `positive` and `negative` |
+| `positive`, `negative` | Good or bad news about a state: connected, saved, failed, breached |
 | `borderFocused` | The accent: focus, and a chart's only line |
 | `SERIES_COLORS` | Several lines on one chart |
 

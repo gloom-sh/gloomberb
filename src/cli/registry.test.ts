@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "fs/promises";
+import { mkdtemp, readFile, rm } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
+import { loadConfig, saveConfig } from "../data/config/store";
 import { createDefaultConfig } from "../types/config";
 import type { GloomPlugin } from "../types/plugin";
 import {
@@ -231,6 +232,33 @@ describe("CLI dispatch", () => {
       const command = example.trim().split(/\s+/)[1]!;
       const topic = await captureConsole(() => dispatchCli(["help", command]));
       expect([command, topic.stderr]).toEqual([command, ""]);
+    }
+  });
+
+  test("config sets marketDirectionColors, reads it back from disk, refuses other words and goes back to the default", async () => {
+    const dataDir = await createTempHome("gloomberb-cli-market-colors-");
+    const previousHome = process.env.GLOOMBERB_HOME;
+    process.env.GLOOMBERB_HOME = dataDir;
+    try {
+      await saveConfig(createDefaultConfig(dataDir));
+      const config = (...args: string[]) => captureConsole(() => dispatchCli(["config", ...args]));
+      const read = async () => {
+        const { stdout } = await config("get", "marketDirectionColors", "--json");
+        const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8"));
+        return [JSON.parse(stdout).data.value, saved.marketDirectionColors, (await loadConfig(dataDir)).marketDirectionColors];
+      };
+      const on = ["red-up-green-down", "red-up-green-down", "red-up-green-down"];
+      expect(await read()).toEqual(["theme", undefined, undefined]);
+      await config("set", "marketDirectionColors", "red-up-green-down");
+      expect(await read()).toEqual(on);
+      const refused = await config("set", "marketDirectionColors", "red");
+      expect([refused.exitCode, refused.stderr.includes("theme|red-up-green-down")]).toEqual([1, true]);
+      expect(await read()).toEqual(on);
+      await config("set", "marketDirectionColors", "theme");
+      expect(await read()).toEqual(["theme", undefined, undefined]);
+    } finally {
+      if (previousHome === undefined) delete process.env.GLOOMBERB_HOME;
+      else process.env.GLOOMBERB_HOME = previousHome;
     }
   });
 

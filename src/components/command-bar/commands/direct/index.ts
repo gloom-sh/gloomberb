@@ -14,7 +14,9 @@ import {
   clearTransientThemePreview,
 } from "../../../../theme/colors";
 import { clampFontSize, MIN_FONT_SIZE_PX } from "../../../../theme/font-scale";
-import { getChosenThemeId, type AppAction, type AppState } from "../../../../state/app/context";
+import { withMarketDirectionColors } from "../../../../theme/market-direction-colors";
+import { themeKeysDirection } from "../../../../theme/themes";
+import { getChosenThemeId, getEffectiveThemeId, type AppAction, type AppState } from "../../../../state/app/context";
 import { openBrokerAddFlow } from "../../../../plugins/builtin/broker/broker-manager/add-request";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import { CHART_RENDERER_PREFERENCES } from "../../../chart/core/types";
@@ -384,6 +386,17 @@ export function runDirectCommandAction(options: {
       persistConfig(nextConfig);
       // Nothing on screen changes until a quote ticks, so the new state is said.
       notify(`${t("Value Flashing")}: ${t(enabled ? "on" : "off")}`, { type: "success" });
+      closeAll({ revertThemePreview: false });
+      return;
+    }
+    case "toggle-market-colors": {
+      const redUp = state.config.marketDirectionColors !== "red-up-green-down";
+      const nextConfig = withMarketDirectionColors(state.config, redUp ? "red-up-green-down" : "theme");
+      dispatch({ type: "SET_CONFIG", config: nextConfig });
+      persistConfig(nextConfig);
+      notify(t(!redUp ? "Market Colors: the theme's own"
+        : themeKeysDirection(getEffectiveThemeId(state)) ? "Market Colors: red up, green down in other themes. This one keeps its own."
+          : "Market Colors: red up, green down"), { type: "success" });
       closeAll({ revertThemePreview: false });
       return;
     }

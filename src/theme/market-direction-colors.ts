@@ -1,4 +1,4 @@
-import type { MarketDirectionColors } from "../types/config";
+import type { AppConfig, MarketDirectionColors } from "../types/config";
 import { themeKeysDirection, type Theme } from "./themes";
 
 /**
@@ -14,6 +14,13 @@ export interface MarketTones {
 /** The stored value to keep in config.json; the default `"theme"` is omitted. */
 export function storedMarketDirectionColors(value: unknown): MarketDirectionColors | undefined {
   return value === "red-up-green-down" ? "red-up-green-down" : undefined;
+}
+
+/** The config with the preference: `"theme"`, the default, leaves nothing behind. */
+export function withMarketDirectionColors(config: AppConfig, preference: MarketDirectionColors): AppConfig {
+  const { marketDirectionColors: _previous, ...rest } = config;
+  const stored = storedMarketDirectionColors(preference);
+  return stored ? { ...rest, marketDirectionColors: stored } : rest;
 }
 
 /**
