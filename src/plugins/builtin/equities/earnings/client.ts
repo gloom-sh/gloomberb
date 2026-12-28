@@ -8,7 +8,7 @@ import type {
 import { ApiRequestError } from "../../../../api-client/errors";
 import { createPluginCache } from "../../../../data/plugin-cache";
 import type { PluginPersistence } from "../../../../types/plugin";
-import { isCalendarDay, isCurrencyCode, isNullableFinite, isStringArray } from "../../../../utils/guards";
+import { isCalendarDay, looksLikeCurrencyCode, isNullableFinite, isStringArray } from "../../../../utils/guards";
 import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailableOnServer } from "../../shared/cloud-resource";
 import { noteReportsRead, reportedFromBoard } from "./data/reported";
 
@@ -36,7 +36,7 @@ function validReport(report: EarningsReport): boolean {
   return !!report && typeof report.symbol === "string" && isCalendarDay(report.date)
     && [null, "bmo", "dmh", "amc"].includes(report.timing)
     && [report.marketCap, report.epsEstimate, report.epsActual, report.revenueEstimate].every(isNullableFinite)
-    && (report.currency == null || isCurrencyCode(report.currency))
+    && (report.currency == null || looksLikeCurrencyCode(report.currency))
     && (report.listings == null || isStringArray(report.listings))
     && (report.implied === null || (typeof report.implied === "object" && Number.isFinite(report.implied.move) && isCalendarDay(report.implied.expiry)))
     && (report.realized === null || (typeof report.realized === "object" && Number.isFinite(report.realized.move)));

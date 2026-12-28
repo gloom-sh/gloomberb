@@ -62,7 +62,8 @@ import {
   HOLDINGS_SHARE_UNIT,
   HOLDINGS_SUMMARY_ROW_IDS,
   isShockRow,
-  NO_HOLDINGS_HINT,
+  noHoldingsHint,
+  RISK_EXAMPLE,
   portfolioRiskRequests,
   portfolioRiskTickers,
   riskCoverageParts,
@@ -94,6 +95,7 @@ import { getTableWidth } from "../../../../components/ui/table-layout";
 import { apiClient } from "../../../../api-client";
 import { portfolioSectorReport } from "./risk-sectors";
 import type { HeadlessPaneRow } from "../../../../types/headless";
+import { TableExample } from "../../../../components/ui/table-example";
 
 const titles = {
   risk: "Risk",
@@ -559,7 +561,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     // The currency and price shocks reprice the book without the basket, so they stay; the footer says why the basket scenarios do not.
     if (shortfall && view === "stress" && model.rows.stress.some(isShockRow)) return null;
     // A portfolio with no holdings says where they come from, as the other panes' empty states do.
-    return shortfall && !model.coverage?.holdings ? { ...shortfall, message: NO_HOLDINGS_HINT, noHoldings: true } : shortfall;
+    return shortfall && !model.coverage?.holdings ? { ...shortfall, message: noHoldingsHint(), noHoldings: true } : shortfall;
   }, [frozen, marketLoading, model, resource.data, resource.error, view]);
   // Stress with too little covered for the basket scenarios, its shocks shown alone.
   const stressShortfall = useMemo(
@@ -1078,6 +1080,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
               emptyTitle={basketBody.title}
               emptyMessage={basketBody.message || undefined}
               actions={basketBody.noHoldings ? <Button label="Open Portfolio" compact onPress={() => showPane("portfolio-list")} /> : undefined}
+              example={basketBody.noHoldings ? <TableExample {...RISK_EXAMPLE} /> : undefined}
             />
           ) : evidenceLoading ? (
             <PaneStatusBody loading loadingLabel="Loading account history" />

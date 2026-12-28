@@ -1,3 +1,31 @@
+import type { ListingCreation, ListingEdit } from "../tickers/collection-ownership";
+
+export type TickerSaveExpectation = ListingCreation | ListingEdit;
+
+export function listingEditConflict(symbol: string): Error {
+  return new Error(`The saved listing or collection changed for ${symbol}. Reopen the listing to review it.`);
+}
+
+export function tickerAlreadyExists(symbol: string): Error {
+  return new Error(`A saved listing for ${symbol} already exists or has changed. Reopen the listing to review it.`);
+}
+
+/** A listing whose stored row this program cannot read is not written over: what it holds is unknown. */
+export class UnreadableTickerError extends Error {
+  constructor(symbols: Iterable<string>) {
+    const [first, ...others] = symbols;
+    super(others.length === 0 ? `The saved listing for ${first} could not be read, so it was left as it is.`
+      : `The saved listings for ${[first, ...others].join(", ")} could not be read, so they were left as they are.`);
+    this.name = "UnreadableTickerError";
+  }
+}
+
+/** The keys of the stored rows, and what is stored for those among them that cannot be read. One not read yet is not such a row. */
+export interface StoredTickerKeys {
+  symbols: string[];
+  unread: Record<string, string>;
+}
+
 interface TickerWrites {
   revisions: Map<string, number>;
   tails: Map<string, Promise<unknown>>;
@@ -74,6 +102,38 @@ export function hasPendingTickerWrites(repository: object): boolean {
 /** Whether a write of `symbol` is requested and not yet done. */
 export function hasPendingTickerWrite(repository: object, symbol: string): boolean {
   return repositories.get(repository)?.tails.has(tickerKey(symbol)) ?? false;
+}
+
+// Allow a full SQLite retry interval (up to two seconds) without forcing a
+// synchronous flush on the UI thread. A timeout abandons only the verification.
+const VERIFICATION_WAIT_MS = 3_000;
+
+/**
+ * An alias can own the same listing, so wait for all outstanding ticker writes.
+ * A repository acknowledgement can precede SQLite's commit. Check both layers
+ * again after waking, including any replacements coalesced while we waited.
+ */
+export async function readTickerSnapshot<T>(
+  repository: object,
+  read: () => T,
+  queued?: () => Promise<boolean> | undefined,
+): Promise<T> {
+  const writes = writesFor(repository);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timeout: Promise<never> | undefined;
+  try {
+    for (;;) {
+      const landing = queued?.();
+      if (!landing && !writes.pending.size) return read();
+      timeout ??= new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Timed out waiting for ticker writes.")), VERIFICATION_WAIT_MS);
+      });
+      const [ok] = await Promise.race([Promise.all([landing, ...writes.pending]), timeout]);
+      if (ok === false) throw new Error("A queued ticker write failed.");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Let save-await callers publish their edits before cleanup reads the current rows. */

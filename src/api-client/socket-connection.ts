@@ -6,6 +6,8 @@ import {
 } from "../core/connection-health";
 import { errorMessage } from "../utils/errors";
 
+/** Standard WebSocket readyState for an open socket, even when the global constructor is unavailable. */
+const WEBSOCKET_OPEN = 1;
 /** How long a connection may take to open before the attempt is dropped and tried again. */
 export const SOCKET_CONNECT_TIMEOUT_MS = 10_000;
 /**
@@ -29,6 +31,12 @@ const RECONNECT_MAX_DELAY_MS = 10_000;
  */
 const RECONNECT_JITTER_MIN = 0.25;
 const RECONNECT_JITTER_SPAN = 2;
+/**
+ * The close code of a server that restarts. It spreads its closes over four seconds itself and another process is
+ * already serving, so the first reconnect after one waits this long at most: prices stand still for as little as possible.
+ */
+const SERVICE_RESTART_CLOSE_CODE = 1012;
+const RESTART_RECONNECT_MAX_MS = 150;
 /** The longest the first reconnect after a drop waits. */
 export const SOCKET_FIRST_RECONNECT_MAX_MS = RECONNECT_FIRST_DELAY_MS * (RECONNECT_JITTER_MIN + RECONNECT_JITTER_SPAN);
 /** Outgoing frames worth a debug log line: the subscription changes. */
@@ -97,7 +105,7 @@ export class SocketConnection {
 
   /** The current connection while it is open, null otherwise. */
   openSocket(): WebSocket | null {
-    return this.ws?.readyState === WebSocket.OPEN ? this.ws : null;
+    return this.ws?.readyState === WEBSOCKET_OPEN ? this.ws : null;
   }
 
   /** The next reconnect waits the shortest delay again. */
@@ -107,9 +115,10 @@ export class SocketConnection {
 
   /** Sends one frame on the open connection; false when there is none or the send fails. */
   sendFrame(payload: Record<string, unknown>): boolean {
-    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    const ws = this.openSocket();
+    if (!ws) return false;
     try {
-      this.ws.send(JSON.stringify(payload));
+      ws.send(JSON.stringify(payload));
       return true;
     } catch (error) {
       logFailure("cloud-socket", "WebSocket frame send failed")(error);
@@ -119,11 +128,12 @@ export class SocketConnection {
 
   /** Sends one frame on the open connection; nothing happens when there is none. */
   send(payload: Record<string, unknown>): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    const ws = this.openSocket();
+    if (!ws) return;
     if (LOGGED_FRAME_TYPES.has(payload.type)) {
       cloudApiLog.info("send websocket message", previewLongLists(payload));
     }
-    this.ws.send(JSON.stringify(payload));
+    ws.send(JSON.stringify(payload));
   }
 
   /** Opens a connection when the owner wants one and none is open, opening, or waiting to reconnect. */
@@ -221,7 +231,7 @@ export class SocketConnection {
         );
       }
       if (!this.owner.wanted()) return;
-      this.scheduleReconnect();
+      this.scheduleReconnect(opened && closeEvent?.code === SERVICE_RESTART_CLOSE_CODE);
     };
 
     ws.onerror = () => {
@@ -266,11 +276,13 @@ export class SocketConnection {
   }
 
   /** Opens a connection again after the backoff, unless one is already waiting or the owner no longer wants one. */
-  scheduleReconnect(): void {
+  scheduleReconnect(serverRestarted = false): void {
     if (this.reconnectTimer || !this.owner.wanted()) return;
     // Jittered so clients dropped together by a server restart do not all
     // come back in the same instant.
-    const delay = Math.round(this.reconnectDelayMs * (RECONNECT_JITTER_MIN + RECONNECT_JITTER_SPAN * Math.random()));
+    const delay = Math.round(serverRestarted
+      ? RESTART_RECONNECT_MAX_MS * Math.random()
+      : this.reconnectDelayMs * (RECONNECT_JITTER_MIN + RECONNECT_JITTER_SPAN * Math.random()));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, RECONNECT_MAX_DELAY_MS);
@@ -311,8 +323,8 @@ export class SocketConnection {
    * opened again. Anything it sends answers the ping.
    */
   private checkSilence(): void {
-    const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const ws = this.openSocket();
+    if (!ws) return;
     const now = Date.now();
     if (this.pingedAt != null) {
       if (now - this.pingedAt >= SOCKET_PING_ANSWER_MS) this.dropUnanswered(ws, "No answer from the stream");

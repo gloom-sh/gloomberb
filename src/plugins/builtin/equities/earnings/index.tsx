@@ -1,5 +1,6 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { earningsHint } from "./display";
+import { getLanguage } from "../../../../i18n";
+import { earningsHint, earningsText } from "./display";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter } from "../../../../components";
@@ -66,7 +67,8 @@ function earningsSettings(context: PaneSettingsContext): PaneSettingsDef {
     fields: [
       {
         key: "symbolsText",
-        label: "Tickers",
+        // The field takes symbols (股票代码); the dialog's own Chinese for Tickers is 股票.
+        label: getLanguage() === "zh-CN" ? earningsText("Tickers") : "Tickers",
         description: "Leave empty for the market's report days.",
         type: "text",
         placeholder: "AAPL, MSFT",

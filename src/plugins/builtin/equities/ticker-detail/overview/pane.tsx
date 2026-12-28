@@ -9,6 +9,7 @@ import { TickerNewsHeadlines, type NewsPreview } from "../../../markets/news/ove
 import { TICKER_NEWS_TAB_ID, TICKER_NEWS_TEMPLATE_ID } from "../../../markets/news/ticker-news";
 import { perpetualListing } from "../../../../../tickers/perpetual-listing";
 import { useCallback, useMemo, type ReactNode } from "react";
+import { useAppLanguage } from "../../../../../i18n/react";
 import type { TickerResearchTabProps } from "../../../../../types/plugin";
 import {
   useAppDispatch,
@@ -36,7 +37,8 @@ import { PaneLinkMenu } from "../../../../../components";
 import { FunctionLinkRow } from "./components";
 import { OVERVIEW_CHART_SCALE_SETTING, parseOverviewChartScaleChoice } from "./chart-scale";
 import { useCoinOverview } from "./coin";
-import { buildOverviewBeta, overviewBetaRequest } from "./model";
+import { useCdsLevel } from "../../../credit/cds/coverage";
+import { buildOverviewBeta, buildOverviewCds, overviewBetaRequest } from "./model";
 import { useRelationshipHistories } from "../../../quant/correlation/relationship/history";
 import { buildRelationshipAnalysis, DEFAULT_RELATIONSHIP_CORRELATION_WINDOW, DEFAULT_RELATIONSHIP_RANGE } from "../../../quant/correlation/relationship/model";
 
@@ -46,6 +48,7 @@ const CHART_TAB_ID = "chart";
 const NEWS: OverviewFunctionLink = { name: "News", tabId: TICKER_NEWS_TAB_ID, templateId: TICKER_NEWS_TEMPLATE_ID };
 
 export function OverviewResearchTab({ width, height, focused }: TickerResearchTabProps) {
+  const language = useAppLanguage();
   const { symbol, ticker, financials } = usePaneTicker();
   const betaRequest = ticker ? overviewBetaRequest(ticker, financials) : null;
   const benchmark = betaRequest?.pair[1];
@@ -57,6 +60,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
     if (betaError || !benchmark || !left || right?.symbol !== benchmark) return null;
     return buildOverviewBeta(buildRelationshipAnalysis(left.points, right.points, DEFAULT_RELATIONSHIP_CORRELATION_WINDOW).stats, benchmark);
   }, [benchmark, betaError, betaHistory]);
+  const cds = buildOverviewCds(useCdsLevel(ticker, financials), language);
   const coin = useCoinOverview(ticker, financials, focused);
   const snapshot = useTickerSnapshotState(symbol, ticker);
   const dispatch = useAppDispatch();
@@ -114,6 +118,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
       financials={financials}
       nextReport={nextReport}
       beta={beta}
+      cds={cds}
       coin={coin}
       onOpenChart={paneId && !lockedToOneTab ? openChart : undefined}
       linkedChart={linkedChart}

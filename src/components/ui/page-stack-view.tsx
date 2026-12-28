@@ -13,6 +13,7 @@ import {
   isMouseBackNavigationEvent,
 } from "../../utils/back-navigation";
 import { useFocusOwningPane } from "../../state/app/context";
+import { formatDaysInText } from "../../utils/day-format";
 
 export interface PageStackViewProps {
   focused: boolean;
@@ -21,6 +22,8 @@ export interface PageStackViewProps {
   rootContent: ReactNode;
   detailContent: ReactNode;
   detailTitle?: string;
+  /** Localized heading. Shared links retain detailTitle. */
+  displayDetailTitle?: string;
   /** @deprecated Omit it; the back control will always read "Back". */
   backLabel?: string;
   /** @deprecated Omit it; stack headers will not draw a trailing hint. */
@@ -34,6 +37,7 @@ export function PageStackView({
   rootContent,
   detailContent,
   detailTitle,
+  displayDetailTitle,
   backLabel,
   backHint,
 }: PageStackViewProps) {
@@ -47,7 +51,8 @@ export function PageStackView({
     onBack,
     rootContent,
     detailContent,
-    detailTitle,
+    // An ISO day is written day first, as every date in a pane.
+    detailTitle: displayDetailTitle ?? (detailTitle && formatDaysInText(detailTitle)),
     backLabel: backLabel ?? t("Back"),
     backHint,
   };

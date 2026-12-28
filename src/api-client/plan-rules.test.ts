@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { FUNCTION_HELP, freshnessByPlan } from "../cli/pane-functions/function-help";
 import { freeQuoteDelayMinutes, freeQuotesDelayMinutes, resolvePlanAccess, type PlanAccessUser } from "./plan-rules";
 
 const NOW = Date.parse("2026-08-04T12:00:00.000Z");
@@ -143,4 +144,17 @@ describe("the delay a price is shown with", () => {
     // A board's clock says the longest any of its prices is late.
     expect(freeQuotesDelayMinutes(accounts.free, [cloud("NASDAQ"), cloud("ASX"), live])).toBe(20);
   });
+});
+
+// The server's rule: Plus reads US and Hong Kong prices, US options, US scanners, news and deals live,
+// and currencies, CME futures and the research functions as Free does.
+test("a function's help card puts Plus beside the plan whose data it reads", () => {
+  const besidePlus = (code: string) => freshnessByPlan(FUNCTION_HELP[code]!.data!).find((row) => row.plans.includes("plus"))!.plans;
+  for (const code of ["DES", "GP", "PF", "ALRT", "G", "WEI", "OMON", "OPX", "OVDV", "HIVG", "ERN", "TAS", "MOST", "THEM", "HILO", "SCAN", "N", "MA"]) {
+    expect({ code, plans: besidePlus(code) }).toEqual({ code, plans: ["plus", "pro"] });
+  }
+  for (const code of ["FXC", "FUT", "CTM", "FLOW", "CALLS", "RISK", "KPIS", "SPLC"]) {
+    expect({ code, plans: besidePlus(code) }).toEqual({ code, plans: ["free", "plus"] });
+  }
+  expect(freshnessByPlan(FUNCTION_HELP.COT!.data!)).toHaveLength(1);
 });

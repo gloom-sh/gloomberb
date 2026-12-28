@@ -14,9 +14,10 @@
  * which no job outside it can take on. This asks GitHub for those
  * attestations (`gh attestation verify`, bound to this repository and that
  * workflow) and passes a file only when one made in this run, in any attempt,
- * names it with its digest. A held release still publishes after
- * `gh run rerun --failed`; a file from another run or under another name, an
- * unattested one, a link or a folder fails it.
+ * names it with its digest. A held release still publishes in a later attempt
+ * of its run, whether rerun-release.yml or a person started it; a file from
+ * another run or under another name, an unattested one, a link or a folder
+ * fails it.
  */
 import { createHash } from "crypto";
 import { createReadStream, readdirSync } from "fs";

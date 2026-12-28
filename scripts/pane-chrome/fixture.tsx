@@ -50,7 +50,7 @@ import { createTestTicker } from "../../src/test-support/ticker";
 import { createTestFinancials, createTestQuote } from "../../src/test-support/data-provider";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../src/state/app/context";
 import { getThemeIds } from "../../src/theme/themes";
-import { matchThemeOptions } from "../../src/components/command-bar/theme-picker";
+import { matchThemeOptions, themeSteps } from "../../src/components/command-bar/theme-options";
 import { Surface3DChart } from "../../src/components/chart/surface3d/chart";
 import { DEFAULT_SURFACE3D_CAMERA, type Surface3DInput } from "../../src/components/chart/surface3d/model";
 import { getThemeColors } from "../../src/theme/colors";
@@ -782,7 +782,7 @@ function MarketHeatPane({ width, height }: PaneProps) {
       clearInterval(timer);
     };
   }, []);
-  const layoutItems = useMemo(() => marketHeatItems(generation, moves), [generation]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layoutItems = useMemo(() => marketHeatItems(generation, moves), [generation]);
   const paintItems = useMemo(() => marketHeatItems(generation, moves), [generation, moves]);
   const { scene, resizing } = useCountedScene(useFixtureHeatScene(layoutItems, width, height));
   return <HeatTreemapSurface scene={scene} resizing={resizing} items={paintItems} width={width} height={height} selectedId={null} onSelect={ignoreTile} />;
@@ -958,6 +958,8 @@ function ThemeControls() {
       <input aria-label="Theme filter" value={filter} onChange={(event) => setFilter(event.target.value)} onKeyDown={(event) => {
         if (event.key === "ArrowDown") themePickerRef.current?.move(1);
         else if (event.key === "ArrowUp") themePickerRef.current?.move(-1);
+        else if (event.key === "ArrowRight") themePickerRef.current?.step(1);
+        else if (event.key === "ArrowLeft") themePickerRef.current?.step(-1);
         else if (event.key === "Home") themePickerRef.current?.jump("first");
         else if (event.key === "End") themePickerRef.current?.jump("last");
         else if (event.key === "Escape") clearThemePreview(committed);
@@ -1040,19 +1042,29 @@ function bar(listing: Listing, time: number, step: number): PricePoint {
   };
 }
 
-/** Session days (weekdays) from `start` to `end`, newest last. */
-function sessionDays(start: number, end: number): Date[] {
+/** When the listing opens and closes on a day, or null on a weekend or a holiday in its venue's own calendar. */
+function sessionOn(listing: Listing, day: Date): { open: number; close: number } | null {
+  if (day.getUTCDay() === 0 || day.getUTCDay() === 6) return null;
+  const at = ([hour, minute]: [number, number]) => (
+    zonedWallClockToUtcMs(listing.timeZone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), hour, minute, 0)
+  );
+  const open = at(listing.open);
+  return isRegularSessionTime(listing.exchange, open + 60_000) ? { open, close: at(listing.close) } : null;
+}
+
+/** The listing's session days from `start` to `end`, newest last. Daily and intraday bars both come from these. */
+function sessionDays(listing: Listing, start: number, end: number): Date[] {
   const days: Date[] = [];
   for (let day = Math.floor(start / DAY_MS) * DAY_MS; day <= end; day += DAY_MS) {
-    const weekday = new Date(day).getUTCDay();
-    if (weekday !== 0 && weekday !== 6) days.push(new Date(day));
+    const date = new Date(day);
+    if (sessionOn(listing, date)) days.push(date);
   }
   return days;
 }
 
 /**
  * The invented source's own "now": the latest close, over every listing, of
- * the newest weekday that has ended for all of them, never later than the
+ * the newest day all of them traded and have ended, never later than the
  * clock. Its newest bar is then always the last US bar of a session day, after
  * the German listing's, whatever the hour or day the checks run at; against
  * the plain clock, both venues have a bar at the newest time while they are
@@ -1062,11 +1074,9 @@ function sessionDays(start: number, end: number): Date[] {
 function settledNow(clock: number): number {
   for (let day = Math.floor(clock / DAY_MS) * DAY_MS; ; day -= DAY_MS) {
     const date = new Date(day);
-    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue;
-    const [year, month, dayOfMonth] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
-    const settled = Math.max(...Object.values(LISTINGS).map((listing) => (
-      zonedWallClockToUtcMs(listing.timeZone, year, month, dayOfMonth, listing.close[0], listing.close[1], 0)
-    )));
+    const closes = Object.values(LISTINGS).map((listing) => sessionOn(listing, date)?.close ?? null);
+    if (closes.includes(null)) continue;
+    const settled = Math.max(...closes as number[]);
     if (settled <= clock) return settled;
   }
 }
@@ -1074,19 +1084,15 @@ function settledNow(clock: number): number {
 const sourceNow = () => settledNow(Date.now());
 
 function intradayBars(listing: Listing, start: number, end: number, step: number, now: number): PricePoint[] {
-  let days = sessionDays(start - DAY_MS, Math.min(end, now));
+  let days = sessionDays(listing, start - DAY_MS, Math.min(end, now));
   if (listing.intradaySessions !== undefined) {
-    const kept = sessionDays(now - listing.intradaySessions * 1.5 * DAY_MS, now).slice(-listing.intradaySessions);
+    const kept = sessionDays(listing, now - listing.intradaySessions * 1.5 * DAY_MS, now).slice(-listing.intradaySessions);
     const first = kept[0]?.getTime() ?? Number.POSITIVE_INFINITY;
     days = days.filter((day) => day.getTime() >= first);
   }
   const bars: PricePoint[] = [];
   for (const day of days) {
-    const [year, month, date] = [day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate()];
-    const open = zonedWallClockToUtcMs(listing.timeZone, year, month, date, listing.open[0], listing.open[1], 0);
-    const close = zonedWallClockToUtcMs(listing.timeZone, year, month, date, listing.close[0], listing.close[1], 0);
-    // Holidays have no session; the venue's own calendar says which.
-    if (!isRegularSessionTime(listing.exchange, open + step)) continue;
+    const { open, close } = sessionOn(listing, day)!;
     for (let time = open; time < close; time += step) {
       if (time >= start && time < end && time + step <= now) bars.push(bar(listing, time, step));
     }
@@ -1095,7 +1101,7 @@ function intradayBars(listing: Listing, start: number, end: number, step: number
 }
 
 function dailyBars(listing: Listing, start: number, end: number, now: number): PricePoint[] {
-  return sessionDays(start, Math.min(end, now - DAY_MS)).map((day) => bar(listing, day.getTime(), DAY_MS));
+  return sessionDays(listing, start, Math.min(end, now - DAY_MS)).map((day) => bar(listing, day.getTime(), DAY_MS));
 }
 
 function history(symbol: string, start: number, end: number, resolution: ManualChartResolution): PriceHistoryResult {
@@ -1621,7 +1627,7 @@ function Ready() {
 window.__paneChrome = {
   ready: false,
   themes: Object.fromEntries(getThemeIds().map((id) => [id, getThemeColors(id)])),
-  themeOrder: matchThemeOptions("").map(({ id }) => id),
+  themeOrder: themeSteps(matchThemeOptions("")),
   resetTheme: ignore,
   cell: { width: WEB_CELL_WIDTH, height: WEB_CELL_HEIGHT },
   registry: paneRegistry,

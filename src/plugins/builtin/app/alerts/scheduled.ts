@@ -14,6 +14,7 @@ import { epsSurprise } from "../../shared/earnings-report";
 import { calendarEventLabel, nextReleaseDate, type CalendarReleaseTarget } from "./calendar-events";
 import type { EventAlertRule } from "./events";
 import { MACRO_EVENT_NAMES } from "./research-builder";
+import { nextArming } from "./arming";
 import {
   DEFAULT_LEAD_DAYS,
   MAX_LEAD_DAYS,
@@ -201,7 +202,7 @@ export function createScheduledAlert(
 /** Re-armed: it alerts again for the event it already alerted for, its figures too, and a paused rule resumes. */
 export function rearmScheduledAlert(rule: EventAlertRule, now = Date.now()): EventAlertRule {
   const { firedFor: _fired, printedFor: _printed, ...rest } = rule;
-  return { ...rest, status: "active", createdAt: rule.status === "paused" ? now : rule.createdAt };
+  return { ...rest, status: "active", createdAt: rule.status === "paused" ? now : rule.createdAt, armedAt: nextArming(rule, now) };
 }
 
 /** "Mon 9 Nov" for a calendar day. */

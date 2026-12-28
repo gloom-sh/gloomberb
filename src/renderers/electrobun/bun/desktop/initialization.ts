@@ -2,6 +2,7 @@ import { existsSync } from "fs";
 import { makePrivateDirSync } from "../../../../utils/private-files";
 import { homedir, hostname } from "os";
 import { getGloomberbDirs } from "../../../../data/config/home";
+import { resolveInitialAppConfig } from "../../../../app/app-bootstrap-state";
 import type { AppServices } from "../../../../core/app-services";
 import { prepareExtractedPluginSeed } from "../../../../cli/restore-plugins";
 import { getPluginSeedProgress, type PluginSeedRecord } from "../../../../plugins/seed-progress";
@@ -9,6 +10,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import {
   getDataDir,
   initDataDir,
+  saveConfig,
 } from "../../../../data/config/store";
 import type { AppConfig } from "../../../../types/config";
 import { loadDesktopViewResources } from "./view-resources";
@@ -116,6 +118,7 @@ async function resolveDesktopDataDir(): Promise<string> {
 /** The launch work, in order. Injected so a test can watch the order without a data folder. */
 export interface DesktopLaunchSteps {
   readConfig(): Promise<AppConfig>;
+  saveConfig(config: AppConfig): Promise<void>;
   /**
    * Plans the restore of plugins that moved into their own repositories: the record to merge into the
    * config, and the installs to start once the services are up.
@@ -129,6 +132,7 @@ export interface DesktopLaunchSteps {
 function desktopLaunchSteps(backend: DesktopBackend): DesktopLaunchSteps {
   return {
     readConfig: async () => initDataDir(await resolveDesktopDataDir()),
+    saveConfig,
     // Restore plugins that moved into their own repositories, the same as the terminal does at startup.
     planPluginRestore: () => prepareExtractedPluginSeed(),
     startServices: (config) => backend.startServices(config),
@@ -150,7 +154,11 @@ export function startDesktopBackend(
   if (running) return running;
   if (backend.config && backend.services) return Promise.resolve();
   const launch = (async () => {
-    const initialConfig = await steps.readConfig();
+    // Plugin restore reads the profile again. Give it and every window the
+    // same starting workspace, before services reconcile the saved session.
+    const stored = await steps.readConfig();
+    const initialConfig = resolveInitialAppConfig({ initialConfig: stored, hasDesktopWindowBridge: true });
+    if (initialConfig !== stored) await steps.saveConfig(initialConfig);
     const seed = await steps.planPluginRestore();
     await steps.startServices(seed ? { ...initialConfig, ...seed.record } : initialConfig);
     steps.prefetchPluginBundles();

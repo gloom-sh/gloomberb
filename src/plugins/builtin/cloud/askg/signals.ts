@@ -41,6 +41,8 @@ export interface AskName {
   at?: number;
   /** Local relevance only. Never part of a price or feed request. */
   holdingBonus?: number;
+  /** What it is worth in USD, when a mark or a cost and a rate are on hand. As local as the bonus. */
+  value?: number;
 }
 
 export interface AskListing {
@@ -75,7 +77,7 @@ const EXTENDED_MOVE_PERCENT = 2;
 /** How close to its 52-week extreme, as a share of it, a price counts as there. */
 const EXTREME_BAND = 0.005;
 /** How many days ahead a report date is worth saying. */
-const EARNINGS_DAYS = 7;
+export const EARNINGS_DAYS = 7;
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -115,7 +117,7 @@ function liveQuote(quote: Quote | null, now: number): Quote | null {
 }
 
 /** The days from today to a report date, both as calendar days in UTC; null for a date already past or unreadable. */
-function daysUntil(date: string, now: number): number | null {
+export function daysUntil(date: string, now: number): number | null {
   const day = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(day)) return null;
   const today = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`);
@@ -196,6 +198,15 @@ export function sessionMove(quote: Quote | null, now: number): { percent: number
   return { percent: regular.moved, day: sessionDay(regular.day, now) };
 }
 
+/**
+ * How much a price move weighs: 45 at the smallest one that is a signal, and
+ * 4 for each percent more. A 3% day gives way to a once-a-quarter reading
+ * (65), an 8% day does not, and nothing in a day outranks a 52-week low.
+ */
+function moveWeight(moved: number, from: number): number {
+  return Math.min(79, 45 + 4 * (Math.abs(moved) - from));
+}
+
 /** The one thing most worth saying about a ticker, or null. */
 function strongest(subject: Subject, quote: Quote | null, earnings: NextEarnings | null, now: number): Found | null {
   const symbol = subject.words;
@@ -267,7 +278,7 @@ function strongest(subject: Subject, quote: Quote | null, earnings: NextEarnings
       question: session.past
         ? `Why did ${symbol} ${sessionMoved < 0 ? "fall" : "rise"} ${percent(sessionMoved)} ${session.words}?`
         : `Why ${is} ${symbol} ${way} ${percent(sessionMoved)} today?`,
-      weight: 40 + Math.abs(sessionMoved),
+      weight: moveWeight(sessionMoved, MOVE_PERCENT),
     };
   }
   if (live && print && printMoved !== null) {
@@ -279,7 +290,7 @@ function strongest(subject: Subject, quote: Quote | null, earnings: NextEarnings
       line: `${printMoved < 0 ? "Down" : "Up"} ${percent(printMoved)} ${words}${print.price ? `, at ${price(print.price, live.currency)}` : ""}`,
       direction: way,
       question: `Why ${is} ${symbol} ${way} ${percent(printMoved)} ${words}?`,
-      weight: 30 + Math.abs(printMoved),
+      weight: moveWeight(printMoved, EXTENDED_MOVE_PERCENT) - 5,
     };
   }
   if (earnings && days !== null && days <= EARNINGS_DAYS) {
@@ -311,6 +322,8 @@ const ASKED_FADE_MS = 21 * DAY_MS;
 const ASKED_KEEP_MS = 30 * DAY_MS;
 /** A market name is shown for a move of a day's note or a reading seen once a quarter or less: nothing weaker is news to everybody. */
 const MARKET_MIN_WEIGHT = 40;
+/** A card the account can only read half of comes after one it can read whole, unless it is much the stronger. */
+const LOCKED_COST = 30;
 /** A market name's card is about the name itself, never about its supplier or its customer. */
 const MARKET_RELATIONS = new Set<AskFeedCard["relation"]>(["direct", "underlying_of", "exposed_to"]);
 
@@ -351,7 +364,7 @@ export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, fe
     const known = named ? cards.get(feedKey(named.symbol, named.exchange)) : undefined;
     const card = known && !said.has(known.id) && (tie !== "market" || MARKET_RELATIONS.has(known.relation)) ? known : undefined;
     // A card's rank and a price signal's weight share a scale near enough: a once-a-year reading (80) stands with a
-    // 52-week low, a once-a-quarter one (65) above a 3% day. A report today or tomorrow comes before either.
+    // 52-week low, a once-a-quarter one (65) above a 3% day and under an 8% one. A report today or tomorrow comes before either.
     const apart = card ? feedCardMove(card) : null;
     const signal: Found | null = card && (!priced || card.rank >= priced.weight)
       ? {
@@ -378,7 +391,7 @@ export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, fe
       assetCategory: option ? "STK" : ticker.metadata.assetCategory,
       name: option ? null : shortName(ticker.metadata.name) ?? shortName(quote?.name),
       tie,
-      score: weight * tieShare(name, now),
+      score: weight * tieShare(name, now) - (signal.locked ? LOCKED_COST : 0),
     });
   }
   const seen = new Set<string>();
@@ -452,13 +465,13 @@ export function askgFirstLookNames({ account, rates = new Map(), asked = [], rec
   const names: AskName[] = [];
   const seen = new Set<string>();
   const called = new Set<string>();
-  const add = (ticker: TickerRecord, tie: AskTie, at?: number, holdingBonus?: number) => {
+  const add = (ticker: TickerRecord, tie: AskTie, at?: number, holding?: { bonus: number; value: number }) => {
     const symbol = ticker.metadata.ticker.trim().toUpperCase();
     const name = shortName(ticker.metadata.name)?.toLowerCase();
     if (!symbol || seen.has(symbol) || (tie === "market" && name && called.has(name))) return;
     seen.add(symbol);
     if (name) called.add(name);
-    names.push({ ticker, tie, ...(at !== undefined ? { at } : {}), ...(holdingBonus ? { holdingBonus } : {}) });
+    names.push({ ticker, tie, ...(at !== undefined ? { at } : {}), ...(holding ? { ...(holding.bonus ? { holdingBonus: holding.bonus } : {}), value: holding.value } : {}) });
   };
   const held: Array<{ ticker: TickerRecord; value: number }> = [];
   const valuation = { currency: "USD", convert: (v: number, currency: string) => convertCurrency(v, currency, "USD", rates) };
@@ -476,7 +489,7 @@ export function askgFirstLookNames({ account, rates = new Map(), asked = [], rec
   }
   held.sort((a, b) => b.value - a.value);
   const largest = held[0]?.value || 1;
-  for (const { ticker, value } of held) add(ticker, "held", undefined, 0.2 * Math.sqrt(value / largest));
+  for (const { ticker, value } of held) add(ticker, "held", undefined, { bonus: 0.2 * Math.sqrt(value / largest), value });
   // A name read for a question or a search: the profile's record names its listing, or the market's does; without
   // either the symbol stands alone.
   const listed = new Map(market.map((ticker) => [ticker.metadata.ticker.trim().toUpperCase(), ticker]));

@@ -1,5 +1,7 @@
 param(
-  [switch]$ExtractOnly
+  [switch]$ExtractOnly,
+  # A larger installer built in seconds instead of minutes, for a check that only installs it. Releases never use it.
+  [switch]$Quick
 )
 
 $ErrorActionPreference = "Stop"
@@ -94,11 +96,15 @@ if ($env:GLOOM_WINDOWS_SIGNING) {
   $SignArgs = @("/DSignSetup", "/Sgloomsign=`$q$Bun`$q `$q$Signer`$q sign `$f")
 }
 
+$CompressionArgs = @()
+if ($Quick) { $CompressionArgs = @("/DCompression=zip/1") }
+
 & $Iscc `
   "/DAppVersion=$($PackageJson.version)" `
   "/DArch=$Arch" `
   "/DSourceDir=$SourceDir" `
   "/DOutputDir=$OutputDir" `
+  @CompressionArgs `
   @SignArgs `
   $InstallerScript
 

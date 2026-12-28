@@ -17,6 +17,7 @@ import { currencyPairCode, isCurrencyCode } from "../../utils/currency-pair";
 import { commoditySearchName } from "../../market-data/commodity-names";
 import { futuresBoardContractForTicker } from "../../market-data/futures-board";
 import { logFailure } from "../../utils/log-failure";
+import { formatTemplate } from "../../i18n";
 import { getListingSymbol, tickerHasListingSuffix } from "../listing-symbols";
 
 function normalizeStringArray(value: unknown): string[] {
@@ -204,6 +205,7 @@ export function cloudNewsParams(query: NewsQuery): CloudNewsParams {
     topics: query.topics,
     categories: query.topics ? undefined : query.categories,
     sectors: query.sectors,
+    regions: query.regions,
     sources: query.sources,
     excludeSources: query.excludeSources,
     sentiment: query.sentiment,
@@ -313,7 +315,10 @@ export function cloudNewsReadArticles(read: CloudNewsRead, ticker?: string): New
   });
 }
 
-/** What a pane or report says above the stories a fallback found: "No stories are filed under CC=F; these mention cocoa." */
+/** The notice as a dictionary key, for the pane, whose language it follows. */
+export const NEWS_FALLBACK_NOTICE = "No stories are filed under {ticker}; these mention {searchedFor}.";
+
+/** What a report says above the stories a fallback found: "No stories are filed under CC=F; these mention cocoa." */
 export function newsFallbackNotice(ticker: string, searchedFor: string): string {
-  return `No stories are filed under ${ticker}; these mention ${searchedFor}.`;
+  return formatTemplate(NEWS_FALLBACK_NOTICE, { ticker, searchedFor });
 }

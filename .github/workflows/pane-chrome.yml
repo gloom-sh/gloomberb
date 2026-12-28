@@ -133,12 +133,17 @@ jobs:
           git fetch --depth=1 origin "$BASE_REF"
           bun run scripts/pane-chrome/pane-chrome-scope.ts --base FETCH_HEAD
 
+  # In two halves at once; the second also compares pane copies and checks the chat.
   pointer-checks:
-    name: Pointer checks
+    name: Pointer checks (${{ matrix.part }})
     needs: scope
     if: github.event.action != 'closed' && needs.scope.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["0/2", "1/2"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -165,16 +170,17 @@ jobs:
       - name: Move panes with real pointer input
         env:
           PANE_CHROME_CONCURRENCY: "3"
-        run: bun run check:pane-chrome
+        run: bun run check:pane-chrome --shard ${{ matrix.part }}
 
       # Fails when a pane's Copy Screenshot image is missing what the screen
       # shows in a chart region: an SVG gauge or chart, a canvas chart, or a
       # CSS gradient or masked icon. The summary has the numbers.
       - name: Compare pane copies with the screen
+        if: matrix.part == '1/2'
         run: bun run check:pane-screenshot
 
       - name: Check chat mounts, mentions, lifecycle, and window return
-        if: needs.scope.outputs.chat_checks == 'true'
+        if: needs.scope.outputs.chat_checks == 'true' && matrix.part == '1/2'
         shell: bash
         run: |
           set -euo pipefail
@@ -225,7 +231,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pane-chrome-failures
+          name: pane-chrome-failures-${{ strategy.job-index }}
           path: ~/.cache/gloomberb-pane-chrome/failures
           if-no-files-found: ignore
 

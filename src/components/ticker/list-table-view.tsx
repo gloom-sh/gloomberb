@@ -8,6 +8,8 @@ import {
 } from "react";
 import {
   TextAttributes,
+  Text,
+  Span,
   tickerContextMenuItems,
   useCommandBarShortcut,
   useContextMenu,
@@ -19,7 +21,7 @@ import { colors } from "../../theme/colors";
 import { t, tf } from "../../i18n";
 import { getSharedRegistry } from "../../plugins/registry";
 import { withPluginContextMenuItems } from "../../ui/context-menu";
-import type { ContextMenuItem } from "../../types/context-menu";
+import type { ContextMenuContext, ContextMenuItem } from "../../types/context-menu";
 import type { ColumnConfig } from "../../types/config";
 import type { TickerFinancials, PricePoint } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
@@ -35,10 +37,15 @@ import { toBasisPoints } from "../../utils/basis-points";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../market-data/quotes/export-identity";
 import { changeBasisLabel, quoteChangeBasis } from "../../market-data/market/change-basis";
 import { exportedListingKey } from "../../portfolio/listed-symbol";
+import { formulaExportIdentityCells } from "../../portfolio/formula-rows/cells";
+import { formulaKeyOfRow, formulaRowOf } from "../../portfolio/formula-rows/row";
 import { usePaneFooter } from "../layout/pane/footer";
 
 export interface TickerTableCell {
+  reportText?: string;
   text: string;
+  /** Visual listing identity only. Copy, remote control and reports use text/value. */
+  listingLabel?: { mark: string; name: string; code: string; width: number };
   /** Muted context after `text`, shown whole only when both fit on one line. */
   note?: string;
   color?: string;
@@ -121,11 +128,20 @@ function groupHeaderRecord(group: TickerTableGroup): TickerRecord {
 }
 
 const isTickerRow = (item: TickerRecord) => !summaryRowOf.has(item) && !groupHeaderOf.has(item);
+/** A ratio or a spread the list computes: a row like a ticker's, with none of what is offered for a listing. */
+const isFormulaRow = (item: TickerRecord) => formulaKeyOfRow(item.metadata.ticker) != null;
 /** Tickers, and the summary rows that take the cursor (CASH); never the others (TOTAL, a period's FX line). */
 const isNavigableRow = (item: TickerRecord) => {
   const summary = summaryRowOf.get(item);
   return summary ? summary.selectable === true : true;
 };
+
+/** A list whose rows the reader puts in order: `symbol` goes right before or after `anchor`, a row of its own group. */
+export interface TickerRowMove {
+  onMove: (symbol: string, anchor: string, side: "before" | "after") => void;
+  /** Set while the rows follow a column's sort: a move calls this and nothing moves. */
+  onBlocked?: () => void;
+}
 
 export interface TickerListVisibleRange {
   start: number;
@@ -174,6 +190,8 @@ export interface TickerListTableViewProps {
   sortColumnId?: string | null;
   sortDirection?: "asc" | "desc";
   onHeaderClick?: (columnId: string) => void;
+  /** Offers Clear Sort in the pane menu while a column is sorted. */
+  onClearSort?: () => void;
   onRowActivate?: (ticker: TickerRecord) => void;
   /** The pane's own keys for row menu actions, by item id, shown beside them in the pane menu. */
   rowMenuAccelerators?: Readonly<Record<string, string>>;
@@ -181,6 +199,8 @@ export interface TickerListTableViewProps {
   emptyHint?: string;
   /** Buttons under the empty table's title and hint, for what the reader can do about it (Import CSV). */
   emptyActions?: ReactNode;
+  /** A faint sketch of the filled list under the empty one (TableExample). */
+  emptyExample?: ReactNode;
   /** Rows after the tickers that add them up; shown only beside at least one ticker. */
   summaryRows?: readonly TickerTableSummaryRow[];
   /**
@@ -202,8 +222,12 @@ export interface TickerListTableViewProps {
   overscan?: number;
   /** How the header drags reorder the columns (`DataTableProps.columnReorder`). */
   columnReorder?: false | DataTableColumnReorder;
+  /** Rows move by a drag or the move-row keys, each within its group (`DataTableProps.rowReorder`). */
+  rowMove?: TickerRowMove;
   /** What the list gives up first where it is too narrow for its columns (`DataTableProps.columnDropOrder`). */
   columnDropOrder?: readonly (string | readonly string[])[];
+  /** Optional one-line context above the table header, after columns are fitted to the pane. */
+  tableTop?: (columns: readonly ColumnConfig[]) => ReactNode;
 }
 
 const FLASHABLE_QUOTE_COLUMN_IDS = new Set([
@@ -262,6 +286,9 @@ function withPaneRowItems(items: ContextMenuItem[], paneItems: readonly ContextM
   return at < 0 ? [...items, ...paneItems] : [...items.slice(0, at), ...paneItems, ...items.slice(at)];
 }
 
+/** A formula is no listing: its menu is the pane's own items, and to plugins it is its text. */
+const formulaMenuContext = (ticker: TickerRecord): ContextMenuContext => ({ kind: "selected-text", text: ticker.metadata.name });
+
 /** What right-clicking the row offers, plugin additions included. */
 function tickerRowMenuItems(
   ticker: TickerRecord,
@@ -270,6 +297,7 @@ function tickerRowMenuItems(
   paneItems?: readonly ContextMenuItem[],
 ): ContextMenuItem[] {
   const registry = getSharedRegistry() ?? null;
+  if (isFormulaRow(ticker)) return withPluginContextMenuItems(formulaMenuContext(ticker), [...paneItems ?? []], registry);
   return withPluginContextMenuItems(
     { kind: "ticker", symbol: ticker.metadata.ticker, ticker, financials },
     withPaneRowItems(tickerContextMenuItems({ ticker, financials, registry, copyText }), paneItems),
@@ -341,11 +369,13 @@ export function TickerListTableView({
   sortColumnId,
   sortDirection = "asc",
   onHeaderClick,
+  onClearSort,
   onRowActivate,
   rowMenuAccelerators,
   emptyTitle = t("No tickers."),
   emptyHint,
   emptyActions,
+  emptyExample,
   addTickerShortcut,
   summaryRows,
   groups,
@@ -356,7 +386,9 @@ export function TickerListTableView({
   exportName,
   exportAsOf,
   columnReorder,
+  rowMove,
   columnDropOrder,
+  tableTop,
 }: TickerListTableViewProps) {
   const commandBarShortcut = useCommandBarShortcut();
   const resolvedEmptyHint = emptyHint ?? tf("Press {shortcut} to add one.", { shortcut: addTickerShortcut ?? commandBarShortcut });
@@ -411,16 +443,29 @@ export function TickerListTableView({
       };
     }
 
-    const { text, note, color, onPress, value, valueUnit, backgroundColor } = resolveCellRef.current.resolve(column, ticker, financials);
-    const shouldFlash = flashSymbolsRef.current.has(ticker.metadata.ticker)
-      && flashesOnQuoteTick(column.id, financials?.quote);
+    const { text, reportText, note, color, onPress, value, valueUnit, backgroundColor, listingLabel } = resolveCellRef.current.resolve(column, ticker, financials);
+    const tick = flashesOnQuoteTick(column.id, financials?.quote) ? flashSymbolsRef.current.get(ticker.metadata.ticker) : undefined;
     return {
       text,
+      ...(reportText !== undefined ? { reportText } : {}),
+      ...(listingLabel ? {
+        contentWidth: listingLabel.width,
+        content: (
+          <Text fg={rowState.selected ? colors.selectedText : colors.textDim}>
+            {listingLabel.mark}{" "}
+            <Span fg={rowState.selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>
+              {listingLabel.name}
+            </Span>
+            {" "}{listingLabel.code}
+          </Text>
+        ),
+      } : {}),
       ...(note ? { note } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(valueUnit ? { valueUnit } : {}),
       color: color || (rowState.selected ? colors.selectedText : undefined),
-      attributes: shouldFlash ? TextAttributes.DIM : TextAttributes.NONE,
+      ...(tick ? { tick } : {}),
+      ...(column.id === "ticker" && !isFormulaRow(ticker) ? { listing: ticker.metadata.ticker } : {}),
       ...(backgroundColor ? { backgroundColor } : {}),
       // Any other button falls through to the row, so a right click still opens its menu.
       onMouseDown: onPress ? (event: TableMouseEvent) => {
@@ -451,12 +496,24 @@ export function TickerListTableView({
   const exportsExchange = !columns.some((column) => column.id === "exchange");
   const exportsYieldMove = tickers.some((ticker) => isYieldIndexSymbol(ticker.metadata.ticker));
   const exportIdentity = useMemo(() => {
+    // A broker's quote names the broker as its source.
+    const brokerName = (providerId: string) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
     const identity = (ticker: TickerRecord) => {
-      const quote = financialsRef.current.get(ticker.metadata.ticker)?.quote;
+      const financials = financialsRef.current.get(ticker.metadata.ticker);
+      const formula = formulaRowOf(financials);
+      if (formula) {
+        const basis = formula.value.change == null ? null : quoteChangeBasis(formula.value.dated);
+        return [
+          ...exportsExchange ? [""] : [],
+          ...exportsYieldMove ? [""] : [],
+          basis ? changeBasisLabel(basis, Date.now(), "en") : "",
+          ...formulaExportIdentityCells(formula, brokerName),
+        ];
+      }
+      const quote = financials?.quote;
       const cells = quoteExportIdentityCells(exportedListingKey(ticker), quote,
         Date.now(),
-        // A broker's quote names the broker as its source.
-        (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name,
+        brokerName,
         // Dated as the row's LAST is, where the list says (a book valued at the latest print).
         exportAsOfRef.current?.(ticker));
       const move = quote ? getQuoteSessionFields(quote).change : null;
@@ -465,7 +522,7 @@ export function TickerListTableView({
         ...exportsExchange ? [exchangeShortName(quote?.tradingExchangeName || quote?.exchangeName, quote?.fullExchangeName) || ticker.metadata.exchange || ""] : [],
         ...exportsYieldMove ? [isYieldIndexSymbol(ticker.metadata.ticker) && move != null && Number.isFinite(move) ? String(toBasisPoints(move, 1)) : ""] : [],
         // What CHG% is measured from, as `quote` and QQ say it: a close, a settle, a coin's 00:00 UTC.
-        basis ? changeBasisLabel(basis) : "",
+        basis ? changeBasisLabel(basis, Date.now(), "en") : "",
         ...cells,
       ];
     };
@@ -500,23 +557,17 @@ export function TickerListTableView({
     ticker: TickerRecord,
     event: TableMouseEvent,
   ) => {
-    const financials = financialsRef.current.get(ticker.metadata.ticker);
-    const registry = getSharedRegistry() ?? null;
-    void showContextMenu(
-      {
-        kind: "ticker",
-        symbol: ticker.metadata.ticker,
-        ticker,
-        financials: financials ?? null,
-      },
-      withPaneRowItems(tickerContextMenuItems({
-        ticker,
-        financials: financials ?? null,
-        registry,
-        copyText: renderer.copyText.bind(renderer),
-      }), rowMenuItemsRef.current?.(ticker)),
-      event,
-    );
+    const paneItems = rowMenuItemsRef.current?.(ticker);
+    const financials = financialsRef.current.get(ticker.metadata.ticker) ?? null;
+    const [context, items]: [ContextMenuContext, ContextMenuItem[]] = isFormulaRow(ticker)
+      ? [formulaMenuContext(ticker), [...paneItems ?? []]]
+      : [
+        { kind: "ticker", symbol: ticker.metadata.ticker, ticker, financials },
+        withPaneRowItems(tickerContextMenuItems({
+          ticker, financials, registry: getSharedRegistry() ?? null, copyText: renderer.copyText.bind(renderer),
+        }), paneItems),
+      ];
+    void showContextMenu(context, items, event);
   }, [renderer, showContextMenu]);
 
   const handleRowMouseDown = useCallback((ticker: TickerRecord, _index: number, event: TableMouseEvent) => {
@@ -562,6 +613,12 @@ export function TickerListTableView({
     return ({ start, end }: TickerListVisibleRange) => onVisibleRangeChange({ start: at(start), end: at(end) });
   }, [grouped, onVisibleRangeChange]);
 
+  const groupIds = useMemo(() => new Map(groups?.flatMap((group) => group.tickers.map((ticker) => [ticker.metadata.ticker, group.id] as const))), [groups]);
+  const rowReorder = useMemo(() => rowMove && {
+    ...rowMove,
+    sectionOf: (item: TickerRecord) => isTickerRow(item) ? groupIds.get(item.metadata.ticker) ?? "" : null,
+  }, [groupIds, rowMove]);
+
   // The cursor row's right-click menu, for the keyboard, while the table is focused.
   const cursorTicker = selectedIndex >= 0 ? tickers[selectedIndex] ?? null : null;
   const cursorFinancials = cursorTicker ? financialsMap.get(cursorTicker.metadata.ticker) ?? null : null;
@@ -579,12 +636,14 @@ export function TickerListTableView({
       focused={focused}
       columns={columns}
       columnReorder={columnReorder}
+      rowReorder={rowReorder}
       columnDropOrder={columnDropOrder}
       items={items}
       isNavigable={summaries.length ? isNavigableRow : undefined}
       sortColumnId={sortColumnId ?? null}
       sortDirection={sortDirection}
       onHeaderClick={onHeaderClick}
+      onClearSort={onClearSort}
       getItemKey={getTickerKey}
       selection={selection}
       onCursorChange={onCursorChange}
@@ -601,6 +660,7 @@ export function TickerListTableView({
       emptyStateTitle={emptyTitle}
       emptyStateHint={resolvedEmptyHint}
       emptyStateActions={emptyActions}
+      emptyStateExample={emptyExample}
       virtualize={virtualize}
       overscan={overscan}
       rootBefore={rootBefore}
@@ -618,6 +678,7 @@ export function TickerListTableView({
       onRootKeyDown={onRootKeyDown}
       onTableMouseDown={onTableMouseDown}
       resetScrollKey={resetScrollKey}
+      tableTop={tableTop}
     />
   );
 }

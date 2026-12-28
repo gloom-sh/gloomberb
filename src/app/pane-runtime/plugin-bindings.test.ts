@@ -1,27 +1,48 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   collectDisabledPaneIds,
   resolveShellVisibleLayout,
   restoreShellHiddenPanes,
 } from "../../components/layout/shell/visible-layout";
-import { applyDrop, findDockLeaf, removePane } from "../../layout/pane-manager";
+import { useCommandBarPaneActions } from "../../components/command-bar/pane-actions";
+import { useCommandBarTickerSearchActions } from "../../components/command-bar/routes/ticker-search/actions";
+import { JsonTickerRepository } from "../../data/json-ticker-repository";
+import { addPaneFloating, applyDrop, findDockLeaf, removePane } from "../../layout/pane-manager";
 import { getNodeAtPath } from "../../layout/pane-manager/dock-tree";
-import { appReducer, createInitialState } from "../../state/app/context";
+import { BROWSER_DATA_DIR, createBrowserConfigStore } from "../../renderers/browser/config-host";
+import { appReducer, createInitialState, type AppAction, type AppState } from "../../state/app/context";
+import { createLocalTickerSearchCandidates } from "../../tickers/search";
 import { createTestDataProvider } from "../../test-support/data-provider";
+import { createTestTicker } from "../../test-support/ticker";
+import type { ChartSpec } from "../../time-series/types";
+import type { DataProvider } from "../../types/data-provider";
 import {
   createDefaultConfig,
   createPaneInstance,
   findPaneInstance,
+  TICKER_RESEARCH_PANE_ID,
   type AppConfig,
   type LayoutConfig,
   type PaneInstanceConfig,
 } from "../../types/config";
 import type { PaneDef } from "../../types/plugin";
+import type { TickerMetadata } from "../../types/ticker";
+import type { InstrumentSearchResult } from "../../types/instrument";
 import { subscribeFormModalRequests, type FormModalRequest } from "../../components/form-modal/request";
 import { externalPluginIcon } from "../../plugins/external-runtime";
+import { chartComposerModule } from "../../plugins/builtin/equities/chart-composer";
+import { CHART_SPEC_SETTING_KEY } from "../../plugins/builtin/equities/chart-composer/chart-spec";
+import { buildPriceChartPreset } from "../../plugins/builtin/equities/chart-composer/presets";
 import type { LoadedExternalPlugin } from "../../plugins/loader";
+import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import { getMarketplaceHost } from "../../plugins/marketplace/store";
+import { resolveDesktopDeepLinkAction, tickerDeepLink } from "../runtime/deeplink-action";
+import { handleDesktopDeepLink } from "../runtime/desktop-deeplink";
+import { researchEntryFromSearch } from "../runtime/research-entry";
 import { bindAppPanePluginRegistry } from "./plugin-bindings";
+import { useAppTickerOpenRuntime } from "./ticker-open-runtime";
 
 const paneDef: PaneDef = {
   id: "prediction-markets",
@@ -450,5 +471,402 @@ describe("activating an installed plugin", () => {
     expect(host.listInstalled()).toMatchObject([{ id: "aries", directory: "gloom-aries", needsRestart: true }]);
     await expect(host.deactivate("aries", "gloom-aries")).rejects.toThrow("Restart before removing it.");
     expect(host.listInstalled()).toHaveLength(1);
+  });
+});
+
+/** The app's state, tickers and layout with the real open of a ticker over them. */
+async function tickerOpenSession(
+  { config, tickerRepository, dataProvider, panes = [] }: {
+    config: AppConfig; tickerRepository: JsonTickerRepository; dataProvider: DataProvider; panes?: PaneDef[];
+  },
+  earlier?: AppState,
+) {
+  const stored = await tickerRepository.loadAllTickers();
+  const stateRef = { current: {
+    ...createInitialState(config),
+    tickers: new Map(stored.map((ticker) => [ticker.metadata.ticker, ticker])),
+    ...(earlier ? { paneState: earlier.paneState } : {}),
+  } };
+  const dispatch = (action: AppAction) => { stateRef.current = appReducer(stateRef.current, action); };
+  const persistLayout = (layout: LayoutConfig) => dispatch({ type: "UPDATE_LAYOUT", layout });
+  const notes: string[] = [];
+  const pluginRegistry = {
+    panes: new Map([{ ...paneDef, id: TICKER_RESEARCH_PANE_ID }, ...panes].map((pane) => [pane.id, pane])),
+    getDisabledPaneOwner: () => null,
+    getTermSize: () => ({ width: 160, height: 50 }),
+    notify: (note: { body: string }) => notes.push(note.body),
+    events: { emit() {} },
+    updateLayout: persistLayout,
+    pinTicker: (symbol: string, options?: HostPinTickerOptions) => { void runtime.openPinnedTicker(symbol, options); },
+  } as any;
+  let runtime!: ReturnType<typeof useAppTickerOpenRuntime>;
+  renderToStaticMarkup(createElement(() => {
+    runtime = useAppTickerOpenRuntime({
+      activatePane: (paneId) => dispatch({ type: "FOCUS_PANE", paneId }),
+      buildPaneInstance: (paneId, options) => createPaneInstance(paneId, options),
+      dataProvider,
+      dispatch,
+      focusVisiblePane: (paneId) => dispatch({ type: "FOCUS_PANE", paneId }),
+      persistLayout,
+      pluginRegistry,
+      stateRef,
+      tickerRepository,
+    });
+    return null;
+  }));
+  return { dispatch, notes, pluginRegistry, runtime, stateRef };
+}
+
+describe("a link to a listing", () => {
+  // Search answers as the service does: a bare symbol with its venue beside it.
+  const listings: Array<Omit<InstrumentSearchResult, "providerId" | "type">> = [
+    { symbol: "0700", exchange: "HKEX", currency: "HKD", name: "Tencent Holdings" },
+    { symbol: "7203", exchange: "JPX", currency: "JPY", name: "Toyota Motor" },
+    { symbol: "D05.SI", exchange: "SGX", currency: "SGD", name: "DBS Group" },
+  ];
+
+  /** A visit of the web app on `search`, over what an earlier visit left, up to where its ticker link has opened. */
+  async function visit(search: string, earlier?: { state: AppState; tickerRepository: JsonTickerRepository }) {
+    const saved = new Map<string, string>();
+    const config = earlier?.state.config ?? await createBrowserConfigStore({
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => { saved.set(key, value); },
+      removeItem: (key) => { saved.delete(key); },
+    }, search).loadConfig(BROWSER_DATA_DIR);
+    const tickerRepository = earlier?.tickerRepository ?? new JsonTickerRepository();
+    const { notes, runtime, stateRef } = await tickerOpenSession({
+      config,
+      tickerRepository,
+      dataProvider: createTestDataProvider({
+        search: async (query) => listings.filter((listing) => query.startsWith(listing.symbol))
+          .map((listing) => ({ providerId: "cloud", type: "Common Stock", ...listing })),
+        getQuote: async () => { throw new Error("no quote"); },
+      }),
+    }, earlier?.state);
+
+    // The link as the address carries it, opened the way the deep-link runtime opens a ticker link.
+    const entry = researchEntryFromSearch(search)!;
+    const action = resolveDesktopDeepLinkAction(tickerDeepLink(entry.symbol, entry.tab));
+    if (action.type !== "open-ticker") throw new Error(action.message);
+    await runtime.openPinnedTicker(action.symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, tabId: action.tabId! });
+
+    const state = stateRef.current;
+    const panes = state.config.layout.instances.filter((pane) => pane.paneId === TICKER_RESEARCH_PANE_ID)
+      .map((pane) => ({
+        key: pane.binding?.kind === "fixed" ? pane.binding.symbol : null,
+        tab: state.paneState[pane.instanceId]?.activeTabId,
+      }));
+    return { state, tickerRepository, panes, notes, floating: state.config.layout.floating.length };
+  }
+
+  test("fills the first visit's research pane with the listing found, and finds it there again", async () => {
+    for (const [link, key] of [
+      ["0700.HK", "0700:HKEX"],
+      ["700.HK", "0700:HKEX"],
+      ["7203:TSE", "7203:JPX"],
+      ["D05.SI", "D05.SI"],
+    ] as const) {
+      const first = await visit(`?ticker=${link}&tab=financials`);
+      expect(first).toMatchObject({ panes: [{ key, tab: "financials" }], floating: 0 });
+
+      const again = await visit(`?ticker=${link}&tab=chart`, first);
+      expect(again).toMatchObject({ panes: [{ key, tab: "chart" }], floating: 0 });
+    }
+  });
+
+  test("that names nothing leaves the first visit's one pane and says so", async () => {
+    const result = await visit("?ticker=ZZZZ.HK&tab=financials");
+    expect(result).toMatchObject({ panes: [{ key: "ZZZZ.HK" }], floating: 0 });
+    expect(result.notes).toEqual(["Could not open ZZZZ.HK: no quote or listing found."]);
+  });
+});
+
+describe("a ticker address over a workspace that already shows the listing", () => {
+  /** What the address does: brings a pane forward, or opens the ticker. */
+  function follow(address: string, options: {
+    bound: Record<string, string>;
+    rows: Array<[key: string, exchange: string]>;
+    focused?: string;
+    restoring?: boolean;
+  }) {
+    const config = createDefaultConfig("/tmp/gloomberb-address-test");
+    const panes = Object.entries(options.bound).map(([instanceId, symbol]) => createPaneInstance(TICKER_RESEARCH_PANE_ID, {
+      instanceId, binding: { kind: "fixed", symbol },
+    }));
+    config.layout = {
+      dockRoot: null, instances: panes, detached: [],
+      floating: panes.map(({ instanceId }) => ({ instanceId, x: 0, y: 0, width: 40, height: 12 })),
+    };
+    const state: AppState = {
+      ...createInitialState(config),
+      focusedPaneId: options.focused ?? null,
+      tickers: new Map(options.rows.map(([key, exchange]) => [key, createTestTicker(key, key, { exchange, currency: "" })])),
+    };
+    const did: unknown[] = [];
+    handleDesktopDeepLink(tickerDeepLink(researchEntryFromSearch(address)!.symbol), {
+      dispatch: () => {},
+      stateRef: { current: state },
+      pluginRegistry: {
+        panes: new Map([[TICKER_RESEARCH_PANE_ID, paneDef]]),
+        getTickerResearchTabPluginId: () => "ticker-research",
+        notify: () => {},
+        focusPane: (paneId: string) => did.push(["focus", paneId]),
+        pinTicker: (symbol: string, { exchange }: { exchange?: string }) => did.push(["open", symbol, exchange]),
+      } as any,
+    }, options.restoring ?? true);
+    return did;
+  }
+
+  test("a reload keeps the pane whose saved row wrote it, however each spells the listing", () => {
+    for (const [address, bound, key, exchange] of [
+      ["?ticker=688825:SSE", "688825:XSHG", "688825:SSE", "SSE"],
+      // A bare row's address carries its venue: neither its own pane nor a restored one opens a second listing.
+      ["?ticker=688825&exchange=SSE", "688825:XSHG", "688825", "SSE"],
+      ["?ticker=688825&exchange=SSE", "688825", "688825", "SSE"],
+      ["?ticker=MSFT&exchange=NASDAQ", "MSFT", "MSFT", "NASDAQ"],
+    ] as const) {
+      const workspace = { bound: { research: bound, other: "NVDA" }, rows: [[key, exchange], ["NVDA", "NASDAQ"]] as Array<[string, string]> };
+      expect(follow(address, { ...workspace, focused: "research" })).toEqual([]);
+      // Back to it from another ticker's address: that pane comes forward.
+      expect(follow(address, { ...workspace, focused: "other" })).toEqual([["focus", "research"]]);
+    }
+  });
+
+  test("a reload opens a listing no pane shows, and finds the pane bound to the address's own key", () => {
+    const rows: Array<[string, string]> = [["688825:SSE", "SSE"], ["0700:HKEX", "HKEX"]];
+    expect(follow("?ticker=688825:SSE", { bound: { research: "0700:XHKG" }, rows })).toEqual([["open", "688825:SSE", "SSE"]]);
+    expect(follow("?ticker=80700:HKEX", { bound: { research: "0700:XHKG" }, rows })).toEqual([["open", "80700:HKEX", "HKEX"]]);
+    expect(follow("?ticker=688825:SSE", { bound: { restored: "688825:XSHG", linked: "688825:SSE" }, rows, focused: "linked" }))
+      .toEqual([["open", "688825:SSE", "SSE"]]);
+  });
+
+  test("a link someone arrived on always opens, with the venue that finds the row saved for it", () => {
+    for (const address of ["?ticker=688825:SSE", "?ticker=688825:XSHG"]) {
+      expect(follow(address, { bound: { research: "688825:XSHG" }, rows: [["688825:SSE", "SSE"]], focused: "research", restoring: false }))
+        .toEqual([["open", address.slice("?ticker=".length), "SSE"]]);
+    }
+    expect(follow("?ticker=MSFT:XNAS", { bound: { research: "MSFT" }, rows: [["MSFT", "NASDAQ"]], restoring: false }))
+      .toEqual([["open", "MSFT:XNAS", "NASDAQ"]]);
+    expect(follow("?ticker=MSFT", { bound: {}, rows: [["MSFT", "NASDAQ"]], restoring: false })).toEqual([["open", "MSFT", undefined]]);
+  });
+
+  test("a link whose code names several venues picks none of them, even with a row saved on the first", () => {
+    for (const [address, link, saved, venue] of [
+      ["?ticker=SAN:EURONEXT", "SAN:EURONEXT", "SAN", "AMS"],
+      ["?ticker=SAN&exchange=EURONEXT", "SAN:EURONEXT", "SAN", "AMS"],
+      ["?ticker=7203:TSE", "7203:TSE", "7203", "TSX"],
+      ["?ticker=005930:KRX", "005930:KRX", "005930", "KRX"],
+    ] as const) {
+      expect(follow(address, { bound: { research: saved }, rows: [[saved, venue]], restoring: false })).toEqual([["open", link, undefined]]);
+    }
+  });
+});
+
+describe("a saved ticker picked in the command bar", () => {
+  // Rows by the key they were saved under. 600519:SSE beside 600519:XSHG is one listing saved twice, each with its own holding.
+  const profiles: Array<Array<[key: string, exchange: string]>> = [
+    [["VOD", "LSE"]],
+    // The US listing of the same symbol is saved too.
+    [["VOD", "LSE"], ["VOD:NASDAQ", "NASDAQ"]],
+    [["VOD.L", "LSE"]],
+    [["600519:SSE", "SSE"], ["600519:XSHG", "SSE"]],
+    [["600519:SSE", "SSE"]],
+    [["600519:SZSE", "SZSE"], ["600519:XSHE", "SZSE"]],
+    [["0700:HKEX", "HKEX"], ["0700:XHKG", "HKEX"]],
+    [["7203:TSE", "JPX"]],
+    [["VOD:LSE:LSE", "LSE"]],
+    [["0011.HK", "HKEX"]],
+    [["KALSHI:KXG-29", "KALSHI"]],
+    // Its venue disagrees with its key, or is missing.
+    [["VOD:LSE", "NASDAQ"]],
+    [["VOD:LSE", ""]],
+    [["AAPL", "NASDAQ"]],
+  ];
+  const listings = ([
+    ["VOD", "NASDAQ"], ["VOD", "LSE"], ["600519", "SSE"], ["0700", "HKEX"], ["7203", "JPX"], ["0011", "HKEX"], ["AAPL", "NASDAQ"],
+  ] as const).map(([symbol, exchange]): InstrumentSearchResult => (
+    { providerId: "cloud", symbol, exchange, name: `${symbol} on ${exchange}`, type: "Common Stock", currency: "USD" }
+  ));
+  const chartPane = chartComposerModule.panes!.find((pane) => pane.id === "chart-composer")!;
+
+  /** Picks the saved row `key` with a chart of MSFT or a research pane on it focused, and says what opened. */
+  async function pick(rows: Array<[string, string]>, key: string, { source, from, how }: {
+    /** No source answers, one does, or search also found the row's own listing. */
+    source: "offline" | "online" | "found"; from: "chart-composer" | typeof TICKER_RESEARCH_PANE_ID; how: "des" | "pane";
+  }) {
+    const tickerRepository = new JsonTickerRepository();
+    for (const [index, [ticker, exchange]] of rows.entries()) {
+      await tickerRepository.createTicker(createTestTicker(ticker, ticker, {
+        exchange, portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 37 + index, avgCost: 10, broker: "manual" }],
+      }).metadata);
+    }
+    const saved = structuredClone((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata));
+    const pane = createPaneInstance(from, {
+      binding: { kind: "fixed", symbol: "MSFT" },
+      settings: from === "chart-composer" ? { [CHART_SPEC_SETTING_KEY]: buildPriceChartPreset("MSFT") } : {},
+    });
+    const config = createDefaultConfig("/tmp/gloomberb-saved-pick-test");
+    config.layout = addPaneFloating({ dockRoot: null, instances: [], floating: [], detached: [] }, pane, 160, 50, chartPane);
+    const matches = (query: string) => listings.filter((listing) => query.startsWith(listing.symbol));
+    const dataProvider = createTestDataProvider(source !== "offline" ? {
+      search: async (query) => matches(query),
+      getQuote: async (symbol) => ({
+        symbol, exchangeName: matches(symbol)[0]!.exchange, currency: "USD", price: 50, lastUpdated: 1, change: 0, changePercent: 0,
+      }),
+    } : {
+      search: async () => { throw new Error("offline"); },
+      getQuote: async () => { throw new Error("offline"); },
+    });
+    const { dispatch, notes, pluginRegistry, stateRef } = await tickerOpenSession({ config, tickerRepository, dataProvider, panes: [chartPane] });
+    dispatch({ type: "FOCUS_PANE", paneId: pane.instanceId });
+
+    let actions!: ReturnType<typeof useCommandBarTickerSearchActions>;
+    renderToStaticMarkup(createElement(() => {
+      const panes = useCommandBarPaneActions({ dataProvider, dispatch, pluginRegistry, stateRef, tickerRepository });
+      actions = useCommandBarTickerSearchActions({
+        ...panes, closeAll() {}, dispatch, pluginRegistry, tickerRepository, tickers: stateRef.current.tickers,
+      });
+      return null;
+    }));
+    const row = stateRef.current.tickers.get(key)!;
+    const own = source === "found" ? matches(key).find((listing) => listing.exchange === row.metadata.exchange) : undefined;
+    const [candidate] = createLocalTickerSearchCandidates([row], new Map(own ? [[key, own]] : []));
+    actions.mapTickerSearchCandidateToResultItem(candidate!).pickTicker!(how);
+    const shownPane = () => findPaneInstance(stateRef.current.config.layout, stateRef.current.focusedPaneId!)!;
+    const boundTo = (shown: PaneInstanceConfig) => (shown.binding?.kind === "fixed" ? shown.binding.symbol : null);
+    // The pick returns before its pane settles: on a ticker, or with a note that none opened.
+    for (let turn = 0; turn < 500 && boundTo(shownPane()) === "MSFT" && notes.length === 0; turn++) await Bun.sleep(1);
+
+    const state = stateRef.current;
+    const shown = shownPane();
+    const symbol = boundTo(shown);
+    const series = (shown.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined)?.series[0]?.source;
+    return {
+      pane: shown.paneId,
+      symbol,
+      shares: state.tickers.get(symbol ?? "")?.metadata.positions[0]?.shares,
+      rowsKept: Bun.deepEquals((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata), saved),
+      charted: series?.kind === "security" ? series.instrument : null,
+    };
+  }
+
+  test.each(profiles.map((rows) => [rows.map(([key, exchange]) => `${key} on ${exchange || "no venue"}`).join(" beside "), rows] as const))(
+    "opens the picked row with its holdings and saves no other: %s",
+    async (_label, rows) => {
+      for (const [index, [key]] of rows.entries()) {
+        for (const source of ["offline", "online", "found"] as const) {
+          for (const [from, how, pane] of [
+            ["chart-composer", "des", TICKER_RESEARCH_PANE_ID],
+            [TICKER_RESEARCH_PANE_ID, "des", TICKER_RESEARCH_PANE_ID],
+            ["chart-composer", "pane", "chart-composer"],
+          ] as const) {
+            const { charted: _, ...opened } = await pick(rows, key, { source, from, how });
+            expect({ key, source, from, how, ...opened })
+              .toEqual({ key, source, from, how, pane, symbol: key, shares: 37 + index, rowsKept: true });
+          }
+        }
+      }
+    },
+  );
+
+  test("moves a chart to the row's listing, which its key alone need not name", async () => {
+    for (const [key, exchange, charted] of [
+      ["VOD", "LSE", { symbol: "VOD", exchange: "LSE" }],
+      ["VOD:LSE:LSE", "LSE", { symbol: "VOD", exchange: "LSE" }],
+      ["KALSHI:KXG-29", "KALSHI", { symbol: "KXG-29", exchange: "KALSHI" }],
+      ["AAPL", "NASDAQ", { symbol: "AAPL" }],
+    ] as const) {
+      expect(await pick([[key, exchange]], key, { source: "offline", from: "chart-composer", how: "pane" })).toMatchObject({ symbol: key, charted });
+    }
+  });
+});
+
+describe("a Quote Monitor card", () => {
+  const listings: Array<[symbol: string, exchange: string, currency: string]> = [
+    ["688825", "SSE", "CNY"], ["000001", "SZSE", "CNY"], ["510300", "SSE", "CNY"],
+    ["0700", "HKEX", "HKD"], ["80700", "HKEX", "CNY"], ["AAPL", "NASDAQ", "USD"], ["VOD", "LSE", "GBP"], ["VOD", "NASDAQ", "USD"],
+  ];
+  type Saved = [key: string, metadata: Partial<TickerMetadata>];
+
+  /** Opens the card for `card` over the saved rows, each holding its own share count, and says what the research panes show. */
+  async function openCard(card: string, rows: Saved[], restored?: string) {
+    const tickerRepository = new JsonTickerRepository();
+    for (const [index, [key, metadata]] of rows.entries()) {
+      await tickerRepository.createTicker(createTestTicker(key, key, {
+        currency: "", portfolios: ["main"], watchlists: ["watchlist"],
+        positions: [{ portfolio: "main", shares: 37 + index, avgCost: 10, broker: "manual" }], ...metadata,
+      }).metadata);
+    }
+    const saved = async () => (await tickerRepository.loadAllTickers()).map((ticker) => structuredClone(ticker.metadata));
+    const before = await saved();
+    const config = createDefaultConfig("/tmp/gloomberb-quote-monitor-card-test");
+    const empty: LayoutConfig = { dockRoot: null, instances: [], floating: [], detached: [] };
+    config.layout = restored ? addPaneFloating(empty, createPaneInstance(TICKER_RESEARCH_PANE_ID, {
+      title: restored, binding: { kind: "fixed", symbol: restored },
+    }), 160, 50) : empty;
+    const matches = (query: string) => listings.filter(([symbol]) => query === symbol || query.startsWith(`${symbol}:`));
+    const { runtime, stateRef } = await tickerOpenSession({
+      config, tickerRepository,
+      dataProvider: createTestDataProvider({
+        search: async (query) => matches(query).map(([symbol, exchange, currency]) => (
+          { providerId: "cloud", symbol, exchange, currency, name: `${symbol} on ${exchange}`, type: "Common Stock" }
+        )),
+        // A feed calls every listing a stock, a fund too.
+        getQuote: async (symbol) => {
+          const [, exchangeName, currency] = matches(symbol)[0]!;
+          return { symbol, exchangeName, currency: currency!, instrumentType: "EQUITY", price: 50, lastUpdated: 1, change: 0, changePercent: 0 };
+        },
+      }),
+    });
+    await runtime.openPinnedTicker(card, { paneType: TICKER_RESEARCH_PANE_ID, floating: true, savedListing: true });
+
+    const after = await saved();
+    return {
+      panes: stateRef.current.config.layout.instances.map(({ binding }) => (binding?.kind === "fixed" ? binding.symbol : null)),
+      shares: stateRef.current.tickers.get(stateRef.current.recentTickers[0] ?? "")?.metadata.positions[0]?.shares,
+      added: after.filter(({ ticker }) => !before.some((row) => row.ticker === ticker)).map(({ ticker }) => ticker),
+      kept: before.every((row) => after.some((other) => Bun.deepEquals(other, row))),
+    };
+  }
+  const opens = (symbol: string, shares: number) => ({ panes: [symbol], shares, added: [], kept: true });
+
+  test("opens the row saved for its listing under another spelling, and saves no second one", async () => {
+    const pairs: Array<[left: string, right: string, exchange: string, type?: string]> = [
+      ["688825:SSE", "688825:XSHG", "SSE"], ["000001:SZSE", "000001:XSHE", "SZSE"], ["510300:SSE", "510300:XSHG", "SSE", "ETF"],
+      ["0700:HKEX", "0700:XHKG", "HKEX"], ["80700:HKEX", "80700:XHKG", "HKEX"],
+    ];
+    for (const [left, right, exchange, assetCategory] of pairs) {
+      const bare = left.split(":")[0]!;
+      for (const [card, row] of [[left, right], [right, left], [left, bare], [right, bare]] as const) {
+        expect([card, row, await openCard(card, [[row, { exchange, assetCategory }]])]).toEqual([card, row, opens(row, 37)]);
+      }
+      // Its own row wins, whatever else is saved.
+      const both: Saved[] = [[left, { exchange, assetCategory }], [right, { exchange, assetCategory }], [bare, { exchange, assetCategory }]];
+      expect([await openCard(left, both), await openCard(right, both)]).toEqual([opens(left, 37), opens(right, 38)]);
+    }
+    // Neither a venue, a currency nor a type on the row.
+    expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "" }]])).toEqual(opens("688825:XSHG", 37));
+    // A pane restored on the card's spelling shows that row already: it comes forward, and no second pane opens.
+    expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "SSE" }]], "688825:SSE")).toEqual(opens("688825:XSHG", 37));
+  });
+
+  test("never opens another listing's row, or one that does not prove what it holds", async () => {
+    const hkd: Saved = ["0700:XHKG", { exchange: "HKEX", currency: "HKD" }];
+    const rmb: Saved = ["80700:XHKG", { exchange: "HKEX", currency: "CNY" }];
+    expect(await openCard("0700:HKEX", [hkd, rmb])).toEqual(opens("0700:XHKG", 37));
+    expect(await openCard("80700:HKEX", [hkd, rmb])).toEqual(opens("80700:XHKG", 38));
+    const own = (symbol: string) => ({ panes: [symbol], shares: undefined, added: [symbol], kept: true });
+    expect(await openCard("80700:HKEX", [hkd])).toEqual(own("80700:HKEX"));
+    expect(await openCard("0700:HKEX", [rmb])).toEqual(own("0700:HKEX"));
+    const synced = { portfolio: "main", shares: 200, avgCost: 9, broker: "ibkr", brokerInstanceId: "ibkr-1" };
+    expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "SSE", positions: [synced] }]])).toEqual(own("688825:SSE"));
+  });
+
+  test("opens any other card as it always did", async () => {
+    expect(await openCard("688825:SSE", [])).toEqual({ panes: ["688825:SSE"], shares: undefined, added: ["688825:SSE"], kept: true });
+    expect(await openCard("AAPL", [["AAPL", { exchange: "NASDAQ" }]])).toEqual(opens("AAPL", 37));
+    // A bare VOD is the US line, even with the London one saved under it.
+    expect(await openCard("VOD", [["VOD", { exchange: "LSE" }]])).toEqual({ panes: ["VOD:XNAS"], shares: undefined, added: ["VOD:XNAS"], kept: true });
   });
 });

@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import type { PaneTemplateDef } from "../../../../types/plugin";
+import { describe, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../../../../api-client";
+import type { CommandDef, GloomPluginContext, PaneTemplateDef } from "../../../../types/plugin";
 import type { PluginRegistry } from "../../../../plugins/registry";
+import { registerCloudAuthCommands } from "../../../../plugins/builtin/cloud/auth-commands";
 import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-detail";
+import { buildTickerResearchSettingsDef, getTickerResearchPaneSettings } from "../../../../plugins/builtin/equities/ticker-detail/settings";
+import { buildPluginCommandItem } from "../../commands/plugin/items";
+import { buildPaneSettingResultItems } from "../../pane-settings";
 import type { Command } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
@@ -11,6 +16,7 @@ import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-mod
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
+import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
 import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
@@ -123,6 +129,44 @@ test("the lowercase word new names a creation command rather than the NEW listin
   const model = buildRootResultModel(rootOptions({ rootQuery: "new", availableCommands: [command] }));
   expect(wordNamesCommand("new", model.items)).toBe(true);
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
+});
+
+test("the ways to ask for an account find its command, ahead of a setting that only has the words apart", () => {
+  const pluginCommands: CommandDef[] = [];
+  registerCloudAuthCommands({ registerCommand: (command: CommandDef) => { pluginCommands.push(command); } } as unknown as GloomPluginContext);
+  const pluginRegistry = {
+    getCommandPluginId: () => undefined,
+    resolvePaneSettings: () => ({
+      paneId: "research", pane: { title: "NVDA" }, paneDef: {}, context: { settings: {} },
+      settingsDef: buildTickerResearchSettingsDef(getTickerResearchPaneSettings(undefined)),
+    }),
+  } as unknown as PluginRegistry;
+  const first = (rootQuery: string) => orderListResults(buildRootResultModel(rootOptions({
+    rootQuery,
+    pluginCommandItems: () => pluginCommands.filter((command) => !command.hidden?.())
+      .map((command) => buildPluginCommandItem({ command, pluginRegistry, activeTicker: null } as Parameters<typeof buildPluginCommandItem>[0])),
+    buildPaneSettingItems: (_paneId, query) => buildPaneSettingResultItems({ paneId: "research", query, pluginRegistry, openPaneSettings: () => {} }),
+  })).items)[0]?.id;
+  const signedIn = spyOn(apiClient, "isSignedIn").mockReturnValue(false);
+  try {
+    for (const query of ["log in", "login", "sign in", "signin"]) expect(first(query), query).toBe("auth-login");
+    for (const query of ["sign up", "signup", "register", "create account"]) expect(first(query), query).toBe("auth-signup");
+    expect(first("log in with qr")).toBe("auth-login-qr");
+    expect(first("log scale")).toBe("pane-setting:overviewChartScale");
+    signedIn.mockReturnValue(true);
+    for (const query of ["log out", "logout", "sign out", "signout"]) expect(first(query), query).toBe("auth-logout");
+  } finally {
+    signedIn.mockRestore();
+  }
+});
+
+test("a phrase counts from its first word that names something, and only where a word starts", () => {
+  const first = (query: string, rows: string[]) => fuzzyFilter(rows, query, (row) => row, undefined, () => true)[0];
+  const market = ["Earnings Days Reports due across the market", "Market Movers Gainers and losers"];
+  expect(first("the market", market)).toBe(market[1]);
+  expect(first("across the market", [...market].reverse())).toBe(market[0]);
+  expect(first("rate cut", ["Corporate cut-offs", "Rates and cuts"])).toBe("Rates and cuts");
+  expect(first("log in", ["Overview chart log scale, in the window", "Log In"])).toBe("Log In");
 });
 
 test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on the same exchange", (kind) => {

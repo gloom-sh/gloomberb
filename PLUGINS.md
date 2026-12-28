@@ -1,16 +1,17 @@
-# Building Plugins
+# Building plugins
 
-[Back to README](README.md) · [Pane conventions](docs/pane-conventions.md) · [Contributing](CONTRIBUTING.md)
+[Back to README](README.md) · [Pane conventions](docs/pane-conventions.md) · [Market data plugins](docs/market-data-plugins.md) · [Contributing](CONTRIBUTING.md)
 
-Plugins extend Gloom with panes, Ticker Research tabs, command-bar functions, headless CLI/Ask Gloom tools, custom columns, data providers, broker adapters, and status-bar widgets. The same plugin runs in the terminal (OpenTUI), desktop app (Electrobun), and web client when built with the renderer-neutral kit (`gloomberb/ui`, `gloomberb/components`).
+A plugin adds panes, functions, data or brokers to Gloom. You write it once in React with Gloom's own UI kit, and the same code runs in the terminal and on the desktop.
 
-Full TypeScript definitions live in `src/types/plugin.ts` and `src/public/`. For real-world external plugin examples, see [gloom-sh/gloom-polls](https://github.com/gloom-sh/gloom-polls) and [gloom-sh/gloom-tv](https://github.com/gloom-sh/gloom-tv).
+[**Your first pane**](#your-first-pane) · [What a plugin can add](#what-a-plugin-can-add) · [Settings and state](#settings-and-state) · [Publish it](#publish-it) · [Official plugins](#official-plugins-that-need-git)
 
 ## Your first pane
 
-Create a folder with `gloom.json` and `index.tsx` anywhere on disk:
+**1.** Make a folder with two files.
 
-`gloom.json`:
+`hello-pane/gloom.json`
+
 ```json
 {
   "id": "hello-pane",
@@ -22,7 +23,8 @@ Create a folder with `gloom.json` and `index.tsx` anywhere on disk:
 }
 ```
 
-`index.tsx`:
+`hello-pane/index.tsx`
+
 ```tsx
 import { Box, Text } from "gloomberb/ui";
 import { SectionHeading } from "gloomberb/components";
@@ -43,7 +45,13 @@ const plugin: GloomPlugin = {
   id: "hello-pane",
   name: "Hello Pane",
   version: "1.0.0",
-  panes: [{ id: "hello", name: "Hello", icon: "H", component: HelloPane }],
+  panes: [{
+    id: "hello",
+    name: "Hello",
+    icon: "H",
+    component: HelloPane,
+    defaultPosition: "right",
+  }],
   paneTemplates: [{
     id: "hello-pane",
     paneId: "hello",
@@ -57,78 +65,172 @@ const plugin: GloomPlugin = {
 export default plugin;
 ```
 
-Install locally to test:
+**2.** Link the folder, check it and start Gloom.
 
 ```bash
-gloom install ./hello-pane
+gloom plugin link ./hello-pane
+gloom plugin doctor hello-pane
+gloom
 ```
+
+**3.** Press `Ctrl+P`, type `HELLO` and press Enter.
+
+After an edit, restart Gloom. `gloom remove hello-pane` takes the link away and leaves your folder alone.
+
+For a complete plugin to copy from, see [gloom-hackernews](https://github.com/gloom-sh/gloom-hackernews).
 
 ## Developing a plugin
 
-- External plugins import only from `gloomberb/*` package exports (`gloomberb/ui`, `gloomberb/components`, `gloomberb/react`, `gloomberb/capabilities`, `gloomberb/market-data`, `gloomberb/types/*`, `gloomberb/test-support`). Never import OpenTUI, Electrobun, or DOM APIs directly.
-- Add `"gloomberb"` and `"react"` as `peerDependencies` in `package.json` so TypeScript resolves types cleanly without bundling duplicate React copies.
-- Set `"hosts"` in `gloom.json` (and on `GloomPlugin`) if your plugin fetches external URLs (see [Network access](#network-access)).
-- For plugins bundled into the web app, list pane IDs in `gloom.json` under `contributes.panes`. That lets the browser keep those panes open with an error and a reload action if the plugin module cannot load.
-- Tag public GitHub repositories with the `gloomberb-plugin` topic to appear in the plugin directory (`plugins.gloom.sh`).
-- Use `gloomberb/test-support` in your plugin's tests for shared market-data fakes and headless/render test harnesses.
+- **Import only from `gloomberb/*`**, never from OpenTUI, Electrobun or the DOM. That is what lets one plugin run everywhere.
+- **List `gloomberb` and `react` as `peerDependencies`.** Gloom serves its own copies. Add `gloomberb` as a dev dependency too, so your editor and tests find the types.
+- **Fetch with `httpFetch`** from `gloomberb/utils`. A plain `fetch` to another site is blocked by the browser rules of the desktop and web apps.
+- **Run `gloom plugin doctor`** before you publish. It checks the entry, the id, the imports, the declared hosts and the desktop build, and exits with an error when one fails, so it works in CI.
 
-## What plugins can contribute
+| Import | For |
+|---|---|
+| `gloomberb/ui`, `gloomberb/components` | Layout, text, tables, tabs, fields |
+| `gloomberb/react` | Hooks for data, settings, state and navigation |
+| `gloomberb/types/*` | `GloomPlugin`, `PaneProps` and the data types |
+| `gloomberb/capabilities`, `gloomberb/market-data` | Data providers |
+| `gloomberb/time-series` | Chart series |
+| `gloomberb/i18n` | Translations |
+| `gloomberb/test-support` | Fakes and test helpers |
 
-A `GloomPlugin` object can declare:
+The rest are under `exports` in [package.json](package.json), and the plugin type itself is in [plugin-definition.ts](src/types/plugin-definition.ts).
 
-- **`panes` & `paneTemplates`:** workspace panes and the command-bar functions (`shortcut.prefix`, e.g. `POLL`) that open them, plus optional `headless` definitions for `gloom fn` and Ask Gloom.
-- **`tickerDetailTabs`:** extra tabs inside Ticker Research (`DES`).
-- **`commands` & `keybindings`:** direct command-bar actions and shortcuts.
-- **`columns` & `tickerActions`:** custom columns on watchlist/portfolio tables and ticker context actions.
-- **`statusWidgets`:** compact items rendered in the bottom status bar.
-- **`capabilities`:** typed service providers such as `assetDataProvider` (custom market data; see [Bring your own licensed market data](docs/market-data-plugins.md)), `brokerAdapter` (broker sync/trading), `newsProvider`, or custom `gloom api` tools.
-- **`settings`:** plugin-level configuration schema rendered in the plugin settings UI.
-- **`setup(ctx)` / `dispose()`:** lifecycle hooks for registering services, listeners, or cleanup.
+## What a plugin can add
+
+Declare these on the plugin object:
+
+| Field | Adds |
+|---|---|
+| `panes` | A pane. With a `headless` definition it also answers `gloom fn` and Ask Gloom |
+| `paneTemplates` | The function that opens it: `shortcut: { prefix: "HELLO" }` |
+| `capabilities` | Data: `assetDataProvider`, `newsProvider` or `chartSeriesProvider` ([guide](docs/market-data-plugins.md)) |
+| `series` | Lines in the data catalog ([below](#data-catalog-series)) |
+| `broker` | A broker account: positions, orders, quotes |
+| `cliCommands` | A `gloom` command |
+| `configSchema` | Settings the plugin needs before it works, such as an API key |
+| `slots` | `status:widget`, an item in the status bar |
+
+Register these in `setup(ctx)`, and clean up in `dispose()`:
+
+| Call | Adds |
+|---|---|
+| `ctx.registerCommand` | A command in the command bar |
+| `ctx.registerTickerResearchTab` | A tab in a company's research pane (`DES`) |
+| `ctx.registerColumn` | A column in watchlists and portfolios |
+| `ctx.registerTickerAction` | An action on a ticker |
+| `ctx.registerShortcut` | A keyboard shortcut |
+| `ctx.registerContextMenuProvider` | Items in a right-click menu |
+
+### Data catalog series
+
+A series shows up in the data catalog (`CAT`) and can be charted next to any other.
+
+```typescript
+import { defineSeries } from "gloomberb/time-series";
+import { httpFetch } from "gloomberb/utils";
+
+export const containerRate = defineSeries({
+  id: "shipping:container-rate",
+  name: "Container freight rate",
+  unit: "USD",
+  frequency: "weekly",
+  async load({ signal }) {
+    const response = await httpFetch("https://api.example.com/rates", { signal });
+    const rows: Array<{ day: string; usd: number }> = await response.json();
+    return rows.map((row) => ({ date: row.day, value: row.usd }));
+  },
+});
+```
+
+Put it in the plugin's `series`, or call `ctx.registerSeries` for a list you load first. When there is nothing to return, throw an `Error` that says why: the chart shows that sentence. A plugin that reads its own CSV files can use `parseSeriesCsv` from the same import.
+
+## Settings and state
+
+| What to keep | Use |
+|---|---|
+| A choice the user sets on one pane | `settings` on the pane, read with `usePaneSettingValue(key, fallback)` |
+| Where the user was: tab, sort, search | `usePluginPaneState(key, fallback)` |
+| A setting for the whole plugin | `configSchema`, read with `ctx.configState.get(key)` |
+| A secret | `promptSecret`, then your own credential store |
+
+`Ctrl+,` opens a pane's settings. Fields can be a toggle, text, a select, a multi-select or an action button. `quickSettings` puts a toggle next to the pane's title.
+
+`promptSecret` is on an action button's context. It shows a masked field and gives the value to your action only: Gloom does not save or log it. Older versions of Gloom lack it, so list the button only when `canPromptSecret` is true. Never keep a secret in a text field, a plugin setting or your code.
 
 ## Network access
 
-External plugins declare every external hostname they fetch from in `hosts` (both in `gloom.json` and on the exported plugin object):
+List every host your plugin talks to, in `gloom.json` and on the plugin object. People see the list before they install.
 
 ```json
-{
-  "id": "my-feed",
-  "hosts": ["api.example.com"]
-}
+{ "id": "my-feed", "hosts": ["api.example.com"] }
 ```
 
-- On desktop and terminal, the plugin directory displays declared hosts before installation so users can inspect what a plugin talks to.
-- For plugins bundled into the web app, `bun run web:proxy-hosts` derives the Cloudflare Worker proxy allowlist directly from declared `hosts` (`bun run web:proxy-hosts:check` verifies it in CI).
-- Never embed secrets or user tokens in source code; read API keys from environment variables or plugin settings.
+A parent domain covers its subdomains.
 
-## Pane quick settings
+## Where plugins run
 
-Panes can expose inline settings accessible via `,` (or the pane gear menu) by defining `settings` on their `PaneDef` (boolean toggles, enum selects, text/number fields, or action buttons) and reading them with `usePaneSettingValue(key, defaultValue)` from `gloomberb/react`. Persist view state (selected tab, sort column, search query) with `usePluginPaneState(key, initialValue)` so state survives restarts and layout switches.
+| | Runs your plugin | Installs plugins |
+|---|---|---|
+| Terminal | Yes | Yes |
+| Desktop app | Yes | Yes |
+| [Web app](https://term.gloom.sh) | Only the ones built into it | No |
 
-An action button that needs a secret, such as an API key, asks for it with `promptSecret` on its context. It opens a masked field and hands the value to the action alone; the host never writes it to settings or config, logs it, or lists it in the remote UI tree. Store it in your own credential store, never in a text field or plugin settings. Older hosts do not have `promptSecret`: list such a row only when the settings context's `canPromptSecret` is true, and check `promptSecret` exists before calling it.
+A plugin is code that runs with your session, and a browser page has no safe place to put it. So the web app carries [a fixed list](src/plugins/web-bundled.ts) instead.
+
+To add one there, open a pull request that puts it in that list and in `devDependencies`, then run `bun run web:proxy-hosts` and `bun run plugins:manifest`. The plugin needs `"web"` in `targets`, all its `hosts`, and its pane ids under `contributes.panes` in `gloom.json`, so its panes stay open with a reload button if the code cannot load.
+
+## Publish it
+
+Put the plugin in a public GitHub repository and give it the topic `gloom-plugin`. It then appears at [gloom.sh/plugins](https://gloom.sh/plugins) and in the Plugins pane (`PL`). Anyone can also install it by name:
+
+```bash
+gloom install your-name/your-plugin
+```
+
+An `icon.svg` next to the entry file becomes its logo.
 
 ## Plugin compatibility
 
-Everything exposed under `"exports"` in Gloom's `package.json` is public plugin API:
+Everything under `exports` in `package.json` is public API. We mark an export `@deprecated` before we remove it, and test the plugins in the directory against each change.
 
-- Set `"minGloom"` in `gloom.json` to the earliest Gloom version whose exports your plugin requires.
-- Host APIs follow additive evolution: existing exports are deprecated with `@deprecated` before removal, and `src/public/public-api.test.ts` plus `bun run plugins:registry:check` verify compatibility across official registry plugins on every change.
-- What the host hands a report (`ctx.apiClient` and the rest of its context) is API too. `bun run plugins:registry:check` runs every function code of the official plugins that left the app as `gloom fn <CODE>`, offline, at the commits Gloom installs, and fails when one calls something the host no longer has. A plugin's own endpoints belong in its own client (`cloudRequest` from `gloomberb/cloud`), not on `ctx.apiClient`.
+- Set `minGloom` in `gloom.json` to the oldest version of Gloom your plugin works with.
+- To call Gloom Cloud, use `cloudRequest` from `gloomberb/cloud` in a client of your own, not `ctx.apiClient`.
 
 ## Plugin translations
 
-Wrap user-facing strings with `t("...")` and `tf("...", { ... })` from `gloomberb/i18n` (or supply locale dictionaries via your plugin's `translations` map) so labels adapt cleanly to the user's selected UI language.
+`t` and `tf` from `gloomberb/i18n` translate words Gloom already has. For your own, register them in `setup`, and call the function you get back in `dispose`:
+
+```typescript
+import { registerTranslations, tPlugin } from "gloomberb/i18n";
+
+const stop = registerTranslations("hello-pane", "es", { ready: "Listo" });
+const label = () => tPlugin("hello-pane", "ready", "Ready");
+```
 
 ## Official plugins that need Git
 
-Several official plugins live in separate GitHub repositories under `gloom-sh/*` and are installed on first launch using Git (users can remove or disable them permanently in `PLUGINS`):
+These live in their own repositories. Gloom installs them with Git the first time it starts.
 
-- `gloom-sh/gloom-tv` (`TV`)
-- `gloom-sh/gloom-substack` (`SUB`)
-- `gloom-sh/gloom-polls` (`POLL`)
-- `gloom-sh/gloom-prediction-markets` (`PM`)
-- `gloom-sh/gloom-byok-ai` (`AGENT` / `AI`)
-- `gloom-sh/gloom-buildout` (`TBO` / `TBOC`)
-- `gloom-sh/gloom-twitter` (`TWIT`)
-- Broker plugins: `gloom-sh/gloom-ibkr`, `gloom-sh/gloom-ibkr-gateway`, `gloom-sh/gloom-public`, `gloom-sh/gloom-robinhood`, `gloom-sh/gloom-simplefin`
+| Plugin | Functions |
+|---|---|
+| [TV](https://github.com/gloom-sh/gloom-tv) | `TV` |
+| [Substack](https://github.com/gloom-sh/gloom-substack) | `SUB` |
+| [X Feed](https://github.com/gloom-sh/gloom-twitter) | `TWIT` |
+| [Polls](https://github.com/gloom-sh/gloom-polls) | `POLL` |
+| [Prediction Markets](https://github.com/gloom-sh/gloom-prediction-markets) | `PM` |
+| [World Map](https://github.com/gloom-sh/gloom-map) | `MAP` |
+| [Bio & FDA](https://github.com/gloom-sh/gloom-bio) | `TRIAL` `FDA` |
+| [Government Awards & Congress](https://github.com/gloom-sh/gloom-gov) | `AWARDS` `CG` |
+| [Alternative Data Feeds](https://github.com/gloom-sh/gloom-alt-data) | `HIRE` `APPS` `BUZZ` `STORES` `AKPI` |
+| [Power & Grid](https://github.com/gloom-sh/gloom-power) | `POWER` `EPWR` |
+| [TheBuildout](https://github.com/gloom-sh/gloom-buildout) | `TBO` `TBOC` |
+| [BYOK AI](https://github.com/gloom-sh/gloom-byok-ai) | `AGENT` `AI` |
+| [Interactive Brokers](https://github.com/gloom-sh/gloom-ibkr), [IBKR Gateway](https://github.com/gloom-sh/gloom-ibkr-gateway) | `IBKR` |
+| [Public](https://github.com/gloom-sh/gloom-public), [Robinhood](https://github.com/gloom-sh/gloom-robinhood), [SimpleFIN](https://github.com/gloom-sh/gloom-simplefin) | Account sync |
 
-Automatic installs require an exact reviewed commit: a full registry pin or a commit shipped with Gloom for an official repository that has not published version tags yet. If Git or the registry is unavailable, or a listing has no usable pin, Gloom starts normally and retries the failed installs at the next launch. Run `gloom doctor` to see which official plugins could not be seeded, or install one manually later with `gloom install gloom-sh/<repo>`.
+[Backtest](https://github.com/gloom-sh/gloom-backtest) (`BT` `BTST`) and [Reverse DCF](https://github.com/gloom-sh/gloom-reverse-dcf) (`RDCF`) are offered when you type their code.
+
+Each installs at an exact commit we reviewed. Without Git or a connection, Gloom starts normally and tries again at the next launch; `gloom doctor` names what is missing. Turn off or remove any of them in the Plugins pane (`PL`).

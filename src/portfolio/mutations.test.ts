@@ -30,9 +30,54 @@ import {
 } from "./position-metrics";
 import { getColumnValue, getSortValue, periodPnlFigure, type ColumnContext } from "./column-values";
 import { colors } from "../theme/colors";
+import { getLanguage, setLanguage } from "../i18n";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
+import { MISSING_VALUE } from "../utils/format";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
+import { createTestFinancials, createTestQuote } from "../test-support/data-provider";
+import { formulaCell, formulaSortValue } from "./formula-rows/cells";
+import { formulaRowRecord } from "./formula-rows/row";
+import { formulaRowValue, legsNeedingCloses, type FormulaLegData } from "./formula-rows/value";
+import type { Quote } from "../types/financials";
+import { addWatchlistFormulas, removeWatchlistFormulas } from "./watchlist-formulas";
+import { moveWatchlistSymbols, setWatchlistGroup, withoutStaleWatchlistSymbols } from "./watchlist-groups";
+import { normalizeWatchlistOrder, placeWatchlistRows, setWatchlistOrder } from "./watchlist-order";
+
+test("a watchlist's order keeps keys as they are, moves one row at a time and follows renames and tickers that left", () => {
+  expect(normalizeWatchlistOrder([" NVDA ", 4, "", "RSP/SPY", null, "NVDA", "AAPL"])).toEqual(["NVDA", "RSP/SPY", "AAPL"]);
+  expect([normalizeWatchlistOrder([]), normalizeWatchlistOrder("AAPL"), normalizeWatchlistOrder([" "])]).toEqual([undefined, undefined, undefined]);
+
+  const base = createDefaultConfig("/tmp/gloomberb-order");
+  const listId = base.watchlists[0]!.id;
+  const rows = ["TSLA", "AAPL", "MSFT", "GARAN.IS"].map((symbol) => createTestTicker(symbol, symbol, { watchlists: [listId] }));
+  const orderOf = (config: typeof base) => config.watchlists[0]!.order;
+  // The first move writes every row's place down; one that changes nothing leaves the list alphabetical.
+  expect(placeWatchlistRows(base, listId, rows, ["AAPL"], { anchor: "GARAN.IS", side: "before" })).toBe(base);
+  const first = placeWatchlistRows(base, listId, rows, ["TSLA"], { anchor: "GARAN.IS", side: "before" });
+  expect(orderOf(first)).toEqual(["AAPL", "TSLA", "GARAN.IS", "MSFT"]);
+  // A key with no loaded row (a pair, a ticker a pull has not written yet) keeps its place among the others.
+  const pair = setWatchlistOrder(first, listId, ["AAPL", "RSP/SPY", "TSLA", "GARAN.IS", "MSFT"]);
+  expect(orderOf(placeWatchlistRows(pair, listId, rows, ["MSFT", "TSLA"], "first"))).toEqual(["MSFT", "TSLA", "AAPL", "RSP/SPY", "GARAN.IS"]);
+
+  expect(orderOf(moveWatchlistSymbols(pair, new Map([["GARAN.IS", "GARAN:BIST"]])))).toEqual(["AAPL", "RSP/SPY", "TSLA", "GARAN:BIST", "MSFT"]);
+  const left = rows.map((row) => (row.metadata.ticker === "TSLA" ? createTestTicker("TSLA") : row));
+  expect(orderOf(withoutStaleWatchlistSymbols(pair, left))).toEqual(["AAPL", "RSP/SPY", "GARAN.IS", "MSFT"]);
+  // Rows moved to another group come after the ones there, in the order they had; a list without an order gets none.
+  expect(orderOf(setWatchlistGroup(pair, listId, ["TSLA", "AAPL"], "Big").config)).toEqual(["RSP/SPY", "GARAN.IS", "MSFT", "AAPL", "TSLA"]);
+  expect(orderOf(setWatchlistGroup(base, listId, ["TSLA"], "Big").config)).toBeUndefined();
+  expect(setWatchlistOrder(pair, listId, null).watchlists).toEqual(base.watchlists);
+
+  // A ratio is a row like the others: it takes a place among the tickers, one added later goes to the end, and one removed gives its place up.
+  const ratio = (over: string) => ({ [`${over}:ARCA/SPY:ARCA`]: { expression: `${over}/SPY`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: "SPY", exchange: "ARCA" }] } });
+  const held = addWatchlistFormulas(base, listId, ratio("RSP"), rows);
+  expect(orderOf(held)).toBeUndefined();
+  const placed = placeWatchlistRows(held, listId, rows, ["RSP:ARCA/SPY:ARCA"], { anchor: "GARAN.IS", side: "before" });
+  expect(orderOf(placed)).toEqual(["AAPL", "RSP:ARCA/SPY:ARCA", "GARAN.IS", "MSFT", "TSLA"]);
+  const joined = addWatchlistFormulas(placed, listId, ratio("HYG"), rows);
+  expect(orderOf(joined)).toEqual([...orderOf(placed)!, "HYG:ARCA/SPY:ARCA"]);
+  expect(orderOf(removeWatchlistFormulas(joined, listId, ["RSP:ARCA/SPY:ARCA"]))).toEqual(["AAPL", "GARAN.IS", "MSFT", "TSLA", "HYG:ARCA/SPY:ARCA"]);
+});
 
 const makeTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
 
@@ -385,6 +430,40 @@ describe("portfolio-list mutations", () => {
     expect(clearPortfolioCash(all.config, "ist").removed).toEqual([]);
   });
 
+  test("a malformed saved exchange keeps the row visible without implying an option multiplier", () => {
+    const saved = (ticker: string, exchange: unknown, assetCategory?: string, multiplier?: number) => ({
+      metadata: hydrateTickerMetadata({
+        ticker, exchange, assetCategory, currency: "USD", portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 2, avgCost: 5, multiplier }],
+      }),
+    });
+    const occ = "AVGO270319P00290000";
+    const stock = saved("AAPL", ["OPRA"]);
+    const option = saved(occ, 42);
+    const rows = [stock, option, saved(occ, "OPRA"), saved("CONTRACT", {}, "OPT", 10)];
+    expect(rows.map(row => {
+      const { isOption, totalCost } = getPortfolioPositionMetrics(row, "main", "USD");
+      return [isOption, totalCost];
+    })).toEqual([[false, 10], [true, 10], [true, 1000], [true, 100]]);
+    expect(defaultOptionContractMultiplier(option)).toBeNull();
+    expect(hasUnknownOptionMultiplier(option, "main")).toBe(true);
+    expect(isOptionTicker(saved("CONTRACT", " opr "))).toBe(true);
+    expect(isOptionTicker(saved("CONTRACT:OPRA", 42))).toBe(true);
+    expect(isOptionTicker(saved(occ, "OPRA", "STK"))).toBe(false);
+
+    const ctx: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: 1 };
+    const column = (id: string): ColumnConfig => ({ id, label: id, width: 20, align: "left" });
+    const cell = (id: string, row: TickerRecord) => getColumnValue(column(id), row, undefined, ctx).text;
+    expect(cell("ticker", stock)).toContain("AAPL");
+    expect(cell("exchange", stock)).toBe(MISSING_VALUE);
+    expect(getSortValue(column("exchange"), stock, undefined, ctx)).toBeNull();
+    const quote = { symbol: "AAPL", price: 12, currency: "USD", exchangeName: "NASDAQ", lastUpdated: 1 };
+    const financials = { quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(getColumnValue(column("exchange"), stock, financials, ctx).text).toBe("NASDAQ");
+    expect(rows.map(row => cell("shares", row))).toEqual(["2", "2", "2 × 100 sh", "2 × 10 sh"]);
+    expect(stock.metadata.exchange).toEqual(["OPRA"]);
+  });
+
   test("standard OCC option legs count contracts with a 100x multiplier everywhere, while adjusted roots do not guess", () => {
     const put = createTestTicker("AVGO270319P00290000", "AVGO Mar 19 2027 290 Put", {
       portfolios: ["main"],
@@ -541,5 +620,211 @@ describe("portfolio-list mutations", () => {
     expect(getColumnValue(col("pnl", "P&L"), ticker, negativePnl, ctx)).toMatchObject({ text: "0.00", color: colors.neutral });
     expect(getSortValue(col("pnl", "P&L"), ticker, positivePnl, ctx)).toBeCloseTo(0.004, 8);
     expect(getSortValue(col("pnl", "P&L"), ticker, negativePnl, ctx)).toBeCloseTo(-0.004, 8);
+  });
+
+  test("perpetual columns use their displayed precision and keep stale readings dimmed", () => {
+    const ticker = createTestTicker("AAPL", "Apple Inc.");
+    const premium: ColumnConfig = { id: "perp_premium", label: "PERP%", width: 10, align: "right" };
+    const funding: ColumnConfig = { id: "perp_funding", label: "FUND 8H", width: 10, align: "right" };
+    const reading = { marketId: "fixture", underlyingPremium: -0.00004, fundingRate8h: 0.0000006, stale: false };
+    const perpetuals = new Map([["AAPL", reading]]);
+    const ctx: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), perpetuals };
+
+    expect(getColumnValue(premium, ticker, undefined, ctx)).toMatchObject({ text: "0.00%", color: colors.neutral });
+    expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "+0.0001%", color: colors.positive });
+    expect(getSortValue(premium, ticker, undefined, ctx)).toBe(reading.underlyingPremium);
+    expect(getSortValue(funding, ticker, undefined, ctx)).toBe(reading.fundingRate8h);
+
+    perpetuals.set("AAPL", { ...reading, fundingRate8h: -0.0000004 });
+    expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "0.0000%", color: colors.neutral });
+
+    perpetuals.set("AAPL", { ...reading, stale: true });
+    expect(getColumnValue(premium, ticker, undefined, ctx)).toMatchObject({ text: "0.00%", color: colors.textDim });
+    expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "+0.0001%", color: colors.textDim });
+  });
+
+  test("Chinese display units localize compact portfolio text while raw values and sorting stay unchanged", () => {
+    const previous = getLanguage();
+    try {
+      const ticker = createTestTicker("AAPL", "Apple Inc.", {
+        portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 100_000, avgCost: 1, currency: "USD", broker: "manual" }],
+      });
+      const quote = { symbol: "AAPL", price: 100, change: 0, changePercent: 0, currency: "USD", lastUpdated: 1 };
+      const financials = { quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+      const context: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: 1 };
+      const column = { id: "mkt_value", label: "MV", width: 12, align: "right" as const };
+
+      // Exporters must not have to reconstruct amounts from rounded display text.
+      const priced = { ...financials, quote: { ...quote, price: 1234.56, change: 12.34, volume: 233_445_566 } };
+      const book = { ...context, portfolioWeightBase: 250_000_000, portfolioTargets: { AAPL: 0.4 } };
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        for (const id of ["volume", "dollar_volume", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]) {
+          const field = { ...column, id };
+          const raw = getSortValue(field, ticker, priced, book);
+          expect(typeof raw, id).toBe("number");
+          expect(getColumnValue(field, ticker, priced, book).value, id).toBe(raw);
+        }
+      }
+
+      setLanguage("zh-CN");
+      expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2万", value: 11_500 });
+      expect(periodPnlFigure(100_500_000, "pnl")).toMatchObject({ text: "+1.01亿", value: 100_500_000 });
+      expect(getColumnValue(column, ticker, financials, context).text).toBe("1000.0万");
+      expect(getSortValue(column, ticker, financials, context)).toBeCloseTo(10_000_000, 6);
+
+      setLanguage("zh-TW");
+      expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2萬", value: 11_500 });
+      expect(getColumnValue(column, ticker, financials, context).text).toBe("1000.0萬");
+      expect(getSortValue(column, ticker, financials, context)).toBeCloseTo(10_000_000, 6);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+});
+
+describe("a watchlist's ratios and spreads", () => {
+  // Wednesday 23 December 2026, 14:00 in New York.
+  const now = Date.parse("2026-12-23T19:00:00Z");
+  const formula = (expression: string, ...legs: Array<[symbol: string, exchange: string]>) => (
+    { expression, legs: legs.map(([symbol, exchange]) => ({ symbol, exchange })) }
+  );
+  const leg = (symbol: string, price: number, change: number, quote: Partial<Quote> = {}, more: Partial<FormulaLegData> = {}): FormulaLegData => ({
+    financials: createTestFinancials({ quote: createTestQuote({
+      symbol, price, change, changePercent: (change / (price - change)) * 100, previousClose: price - change, instrumentType: "ETF",
+      marketState: "REGULAR", exchangeName: "ARCA", listingExchangeName: "ARCA", lastUpdated: now - 60_000, ...quote,
+    }) }),
+    ...more,
+  });
+  const future = (symbol: string, price: number, change: number) => leg(symbol, price, change,
+    { instrumentType: "FUTURE", exchangeName: "NYM", listingExchangeName: "NYM" }, { priceUnit: "USD / barrel" });
+  const rspOverSpy = formula("RSP/SPY", ["RSP", "ARCA"], ["SPY", "ARCA"]);
+  const wtiLessBrent = formula("CL=F - BZ=F", ["CL=F", "NYM"], ["BZ=F", "NYM"]);
+  const valueOf = (row: ReturnType<typeof formula>, legs: FormulaLegData[], at = now) => formulaRowValue(row, legs, { now: at });
+
+  test("the day's change is the formula now less the formula at the previous closes, never the listings' percents compared", () => {
+    const ratio = valueOf(rspOverSpy, [leg("RSP", 216.06, 1.54), leg("SPY", 734.44, 5.74)]);
+    const previous = 214.52 / 728.7;
+    expect(ratio.value).toBeCloseTo(216.06 / 734.44, 12);
+    expect(ratio.change).toBeCloseTo(216.06 / 734.44 - previous, 12);
+    // +0.7179% over +0.7877% is a difference of -0.0698 points; the ratio itself fell 0.0693%.
+    expect(ratio.changePercent).toBeCloseTo((216.06 / 734.44 / previous - 1) * 100, 10);
+    expect(ratio.changePercent).toBeCloseTo(-0.0693, 4);
+    expect(ratio).toMatchObject({ apart: false, note: null, asOf: now - 60_000 });
+  });
+
+  test("a spread at or below zero yesterday moves by an amount and has no percent, and one above zero has both", () => {
+    const negative = valueOf(wtiLessBrent, [future("CL=F", 81.27, 1.1), future("BZ=F", 90.41, 0.88)]);
+    expect(negative.value).toBeCloseTo(-9.14, 10);
+    expect(negative.change).toBeCloseTo(0.22, 10);
+    expect(negative.changePercent).toBeNull();
+    const fromZero = valueOf(wtiLessBrent, [future("CL=F", 81.27, 1.27), future("BZ=F", 80, 0)]);
+    expect([fromZero.change?.toFixed(2), fromZero.changePercent]).toEqual(["1.27", null]);
+    const positive = valueOf(wtiLessBrent, [future("CL=F", 90, 2), future("BZ=F", 80, 0)]);
+    expect(positive.changePercent).toBeCloseTo(25, 10);
+    // The chart draws no spread of two currencies, and neither does the row.
+    const mixed = valueOf(formula("SPY - 7203:JPX", ["SPY", "ARCA"], ["7203", "JPX"]), [leg("SPY", 734.44, 5.74), leg("7203", 3600, 20, { currency: "JPY" })]);
+    expect(mixed.value).toBeNull();
+    expect(mixed.note).toContain("a spread does not convert currencies");
+  });
+
+  test("a listing with no price blanks the row, and one that is stale or closed dates it and leaves no move", () => {
+    const rsp = leg("RSP", 216.06, 1.54);
+    for (const missing of [{ financials: undefined }, leg("SPY", Number.NaN, 0), leg("SPY", 734.44, 5.74, { delisting: { date: "2026-12-01" } } as Partial<Quote>)]) {
+      expect(valueOf(rspOverSpy, [rsp, missing])).toMatchObject({ value: null, change: null, changePercent: null, note: "No price for SPY:ARCA." });
+    }
+    // SPY's last price is Tuesday's close: so is RSP's then, not Wednesday's over Tuesday's.
+    const tuesday = Date.parse("2026-12-22T21:00:00Z");
+    const behind = valueOf(rspOverSpy, [rsp, leg("SPY", 728.7, 3, { marketState: "CLOSED", lastUpdated: tuesday })]);
+    expect(behind.value).toBeCloseTo(214.52 / 728.7, 12);
+    expect(behind).toMatchObject({ change: null, changePercent: null, apart: true, asOf: tuesday });
+    // Same session, but SPY has said nothing for two hours: the price stands with SPY's age and no move.
+    const quiet = valueOf(rspOverSpy, [rsp, leg("SPY", 734.44, 5.74, { lastUpdated: now - 2 * 3_600_000, stale: true })]);
+    expect(quiet.value).toBeCloseTo(216.06 / 734.44, 12);
+    expect(quiet).toMatchObject({ change: null, changePercent: null, apart: true, asOf: now - 2 * 3_600_000 });
+  });
+
+  test("listings of different sessions are valued at the last one they share, from a daily close where no quote has it", () => {
+    const row = formula("7203:JPX/SPY", ["7203", "JPX"], ["SPY", "ARCA"]);
+    const spy = leg("SPY", 734.44, 5.74, { marketState: "CLOSED", lastUpdated: Date.parse("2026-12-23T21:00:00Z") });
+    const tokyo = (day: string, closes?: FormulaLegData["closes"]) => leg("7203", 3600, 20, {
+      currency: "JPY", instrumentType: "EQUITY", exchangeName: "JPX", listingExchangeName: "JPX", marketState: "CLOSED", lastUpdated: Date.parse(`${day}T06:30:00Z`),
+    }, { closes });
+    // Tokyo closed Thursday before New York opened: Wednesday's closes, Tokyo's being its quote's previous one.
+    const at = Date.parse("2026-12-24T07:00:00Z");
+    expect(legsNeedingCloses([tokyo("2026-12-24"), spy])).toEqual([]);
+    const wednesday = valueOf(row, [tokyo("2026-12-24"), spy], at);
+    expect(wednesday.value).toBeCloseTo(3580 / 734.44, 12);
+    expect(wednesday).toMatchObject({ change: null, apart: true, series: { unit: "JPY/USD" } });
+    // A session further on, no quote has Tokyo's Wednesday: its daily bars do, and without them the row is blank.
+    expect(legsNeedingCloses([tokyo("2026-12-25"), spy])).toEqual([0]);
+    const bars = [{ date: new Date("2026-12-23T00:00:00Z"), close: 3550 }, { date: new Date("2026-12-24T00:00:00Z"), close: 3580 }];
+    expect(valueOf(row, [tokyo("2026-12-25", bars), spy], at).value).toBeCloseTo(3550 / 734.44, 12);
+    expect(valueOf(row, [tokyo("2026-12-25"), spy], at)).toMatchObject({ value: null, note: expect.stringContaining("not of one session") });
+  });
+
+  test("a coin beside a share is priced now while both trade, and at the share's session once it has closed", () => {
+    const row = formula("MSTR/BTC-USD", ["MSTR", "NASDAQ"], ["BTC-USD", "CCC"]);
+    const at = (iso: string) => Date.parse(iso);
+    const share = (now: number, quote: Partial<Quote> = {}) => leg("MSTR", 65.9, 4.49, {
+      instrumentType: "EQUITY", exchangeName: "NASDAQ", listingExchangeName: "NASDAQ", lastUpdated: now - 60_000, ...quote,
+    });
+    const coin = (now: number, closes?: FormulaLegData["closes"], quote: Partial<Quote> = {}) => leg("BTC-USD", 48_420, 1_420, {
+      instrumentType: "CRYPTOCURRENCY", exchangeName: "CCC", listingExchangeName: "CCC", lastUpdated: now - 60_000, ...quote,
+    }, { closes });
+    const perpetual = (now: number, closes?: FormulaLegData["closes"]) => coin(now, closes, { instrumentType: "PERP", exchangeName: "HYPERLIQUID", listingExchangeName: "HYPERLIQUID" });
+    const values = (legs: FormulaLegData[], now: number) => valueOf(row, legs, now);
+
+    // Wednesday: both move from Tuesday, the chart's two dates. A perpetual moves from 24 hours ago, which is no close.
+    expect(values([share(now), coin(now)], now)).toMatchObject({ value: 65.9 / 48_420, change: 65.9 / 48_420 - 61.41 / 47_000, apart: false, note: null });
+    for (const rolling of [perpetual(now), coin(now, undefined, { changeBasis: "24h" })]) {
+      expect(values([share(now), rolling], now)).toMatchObject({ value: 65.9 / 48_420, change: null, changePercent: null, apart: false });
+    }
+    // Monday: the share moves from Thursday, the last session before Christmas, and the coin from Sunday.
+    const monday = at("2026-12-28T19:00:00Z");
+    expect(values([share(monday), coin(monday)], monday)).toMatchObject({ value: 65.9 / 48_420, change: null, apart: false });
+    // Two that move over 24 hours are of one basis.
+    expect(valueOf(formula("BTC:HYPERLIQUID/BTC-USD", ["BTC", "HYPERLIQUID"], ["BTC-USD", "CCC"]), [perpetual(now), coin(now, undefined, { changeBasis: "24h" })]).change).toBe(0);
+
+    // The share closed Thursday at 13:00 New York. On Saturday the coin's Thursday is in its daily bars alone.
+    const closed = { marketState: "CLOSED", lastUpdated: at("2026-12-24T18:00:00Z") } as const;
+    const saturday = at("2026-12-26T12:00:00Z");
+    const bars = [["2026-12-23", 46_998], ["2026-12-24", 48_100], ["2026-12-25", 48_300], ["2026-12-26", 48_419]]
+      .map(([day, close], index) => ({ date: new Date(`${day}T00:00:00Z`), close: Number(close), ...index === 3 ? { partial: true } : {} }));
+    for (const other of [coin, perpetual]) {
+      expect(legsNeedingCloses([share(saturday, closed), other(saturday)], saturday)).toEqual([1]);
+      expect(values([share(saturday, closed), other(saturday, bars)], saturday)).toMatchObject({ value: 65.9 / 48_100, change: null, apart: true, asOf: closed.lastUpdated });
+      for (const missing of [undefined, [], bars.filter(({ date }) => date.getUTCDate() !== 24), [{ ...bars[1]!, partial: true }]]) {
+        expect(values([share(saturday, closed), other(saturday, missing)], saturday)).toMatchObject({
+          value: null, change: null, apart: true, asOf: closed.lastUpdated, note: "Its listings' prices are not of one session: 2026-12-24, 2026-12-26.",
+        });
+      }
+    }
+    // A day later the coin's quote has its price at Thursday's end too, for when no bar does.
+    const friday = at("2026-12-25T12:00:00Z");
+    expect(legsNeedingCloses([share(friday, closed), coin(friday)], friday)).toEqual([1]);
+    expect(values([share(friday, closed), coin(friday, bars)], friday).value).toBe(65.9 / 48_100);
+    expect(values([share(friday, closed), coin(friday)], friday).value).toBe(65.9 / 47_000);
+    // Until the coin's Thursday ends, the chart's bar of that day holds its price now: dated by the share, and said.
+    const evening = at("2026-12-24T22:00:00Z");
+    expect(values([share(evening, closed), coin(evening)], evening)).toMatchObject({
+      value: 65.9 / 48_420, apart: true, asOf: closed.lastUpdated, note: "MSTR closed, BTC-USD trading.",
+    });
+  });
+
+  test("columns about one company are blank and sort last, and the others sort by the exact figure", () => {
+    const row = { key: "RSP:ARCA/SPY:ARCA", formula: rspOverSpy, value: valueOf(rspOverSpy, [leg("RSP", 216.06, 1.54), leg("SPY", 734.44, 5.74)]), history: [] };
+    const record = formulaRowRecord(row.key, row.formula);
+    const ctx: ColumnContext = { now, activeTab: undefined, baseCurrency: "USD", exchangeRates: new Map([["USD", 1]]) };
+    const column = (id: string): ColumnConfig => ({ id, label: id, width: 10, align: "right" });
+    for (const id of ["market_cap", "pe", "forward_pe", "volume", "bid", "ask", "sector", "next_earnings", "shares", "mkt_value", "pnl"]) {
+      expect([id, formulaCell(column(id), record, row, ctx).text, formulaSortValue(column(id), record, row, ctx)]).toEqual([id, "", null]);
+    }
+    expect(formulaCell(column("price"), record, row, ctx).text).toBe("0.2942");
+    expect(formulaCell(column("change_pct"), record, row, ctx).text).toBe("-0.07%");
+    expect(formulaSortValue(column("price"), record, row, ctx)).toBe(row.value.value);
+    // No symbol a source, a follower or a plugin would take for a listing.
+    expect(record.metadata.ticker.startsWith("\u0000")).toBe(true);
   });
 });

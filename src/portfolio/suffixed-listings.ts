@@ -3,19 +3,30 @@ import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/tick
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { heldCurrencyUnit, normalizeHeldCurrencyCode } from "../utils/currency-units";
 import { compatibleVenues } from "../utils/portfolio-venue";
-import { moveWatchlistGroupSymbols } from "./watchlist-groups";
+import { moveWatchlistSymbols } from "./watchlist-groups";
+import { portfolioExchange } from "./display-ticker";
 import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../utils/exchanges";
 
 /**
  * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
  * went through sync, or through an older build, reads as the same lot.
  */
-function lotFingerprint(lot: TickerPosition): string {
+export function lotFingerprint(lot: TickerPosition): string {
   const costFx = lot.costFxRate != null && lot.costFxCurrency ? [lot.costFxRate, lot.costFxCurrency] : [null, null];
   return JSON.stringify([
     lot.portfolio, lot.shares, lot.avgCost ?? null, lot.currency ?? null, lot.dateAcquired ?? null, ...costFx,
     lot.broker, lot.side ?? null, lot.multiplier ?? null,
   ]);
+}
+
+/** The portfolio id encoded in a `mergedLots` fingerprint from `lotFingerprint`, or null if malformed. */
+export function mergedLotPortfolio(fingerprint: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(fingerprint);
+    return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null;
+  } catch {
+    return null;
+  }
 }
 
 interface SuffixedListingMerge {
@@ -35,8 +46,10 @@ const COMMON_STOCK = /^(STK|STOCK|EQUITY|COMMON STOCK)$/i;
 /** A receipt prevents counting a lot twice, even if a stale row disagrees
  * about the security. Only use its FX metadata when the known details agree. */
 function canShareCostFx(listing: TickerMetadata, alias: TickerMetadata): boolean {
-  if (typeof listing.exchange !== "string" || typeof alias.exchange !== "string"
-    || !compatibleVenues(listing.exchange, alias.exchange)) return false;
+  const listingExchange = portfolioExchange(listing);
+  const aliasExchange = portfolioExchange(alias);
+  if (listingExchange === null || aliasExchange === null
+    || !compatibleVenues(listingExchange, aliasExchange)) return false;
   for (const field of ["isin", "cusip", "assetCategory", "currency"] as const) {
     const left = listing[field] ?? "";
     const right = alias[field] ?? "";
@@ -61,6 +74,15 @@ function isFiled(metadata: TickerMetadata): boolean {
 /** A broker's row: the broker keys what it reports, and its next sync writes there again. */
 function isBrokerRow(metadata: TickerMetadata): boolean {
   return (metadata.broker_contracts ?? []).length > 0 || metadata.positions.some((position) => position.broker !== "manual");
+}
+
+/** Whether a row is a manual suffixed alias row whose positions `mergeSuffixedListings` can migrate. */
+export function isMigratableSuffixedAlias(metadata: TickerMetadata): boolean {
+  const exchange = portfolioExchange(metadata);
+  if (isBrokerRow(metadata) || exchange === null) return false;
+  const parsed = parsePublicTickerKey(metadata.ticker);
+  if (!tickerHasListingSuffix(parsed.symbol)) return false;
+  return listingSuffixVenue(parsed.symbol, parsed.exchange ?? exchange) !== null;
 }
 
 function union(left: readonly string[], right: readonly string[]): string[] {
@@ -95,8 +117,9 @@ function listingKey(
   create: boolean,
 ): string | null {
   const onVenue = (key: string) => {
-    const saved = rows.get(key)?.metadata.exchange;
-    return typeof saved === "string" && canonicalExchange(saved) === exchange;
+    const row = rows.get(key);
+    const saved = row ? portfolioExchange(row.metadata) : null;
+    return saved !== null && canonicalExchange(saved) === exchange;
   };
   const venueKey = publicTickerKey(symbol, exchange);
   if (onVenue(symbol)) return symbol;
@@ -106,7 +129,8 @@ function listingKey(
   // A malformed row may hide this listing unless its key identifies a
   // different venue. Read the original qualifier before aliases like TSE collapse.
   for (const key of keysBySymbol.get(symbol) ?? []) {
-    if (typeof rows.get(key)?.metadata.exchange === "string") continue;
+    const row = rows.get(key);
+    if (row && portfolioExchange(row.metadata) !== null) continue;
     const code = typedExchangeCode(key);
     const venues = exchangeCodeVenues(code);
     if (!isKnownExchangeCode(code) || venues.length !== 1 || venues[0] === exchange) return null;
@@ -131,10 +155,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const moved = new Map<string, string>();
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
-    if (isBrokerRow(suffixed) || typeof suffixed.exchange !== "string") continue;
+    const suffixedExchange = portfolioExchange(suffixed);
+    if (isBrokerRow(suffixed) || suffixedExchange === null) continue;
     const parsed = parsePublicTickerKey(suffixed.ticker);
     if (!tickerHasListingSuffix(parsed.symbol)) continue;
-    const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);
+    const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixedExchange);
     if (!venue) continue;
     const filed = isFiled(suffixed);
     const key = listingKey(venue.symbol, venue.exchange, rows, keysBySymbol, filed);
@@ -148,7 +173,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
       ...rest, ticker: key, exchange: venue.exchange, portfolios: [], watchlists: [], positions: [], tags: [], custom: {},
     };
     // Lots the listing's row took from this key before count once: a copy brought back is not added again.
-    const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
+    const priorReceipts = listing.mergedLots?.[suffixed.ticker] ?? [];
+    const priorReceiptPortfolios = new Set(
+      priorReceipts.map(mergedLotPortfolio).filter((portfolioId): portfolioId is string => portfolioId !== null),
+    );
+    const taken = [...priorReceipts];
     const unseen = [...taken];
     const positions = [...listing.positions];
     const added: TickerPosition[] = [];
@@ -179,7 +208,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
         ...listing,
         name: listing.name || suffixed.name,
         currency: listing.currency || suffixed.currency,
-        portfolios: union(listing.portfolios, [...suffixed.portfolios, ...added.map((lot) => lot.portfolio)]),
+        // A stale alias replay whose lots were already migrated must not reattach a portfolio after a full sale and unlink.
+        portfolios: union(listing.portfolios, [
+          ...suffixed.portfolios.filter((portfolioId) => !priorReceiptPortfolios.has(portfolioId)),
+          ...added.map((lot) => lot.portfolio),
+        ]),
         watchlists: union(listing.watchlists, suffixed.watchlists),
         positions: [...positions, ...added],
         tags: union(listing.tags, suffixed.tags),
@@ -229,7 +262,7 @@ export async function mergeSavedSuffixedListings(
   const merge = mergeSuffixedListings(tickers);
   if (!merge) return null;
   // Target weights and watchlist groups follow their rows to the listing's key.
-  const nextConfig = moveWatchlistGroupSymbols(moveTargetWeights(config, merge.moved), merge.moved);
+  const nextConfig = moveWatchlistSymbols(moveTargetWeights(config, merge.moved), merge.moved);
   if (merge.saves.length === 0 && nextConfig === config) return null;
   if (nextConfig !== config) await save.config(nextConfig);
   if (merge.saves.length > 0) await save.tickers(merge.saves);

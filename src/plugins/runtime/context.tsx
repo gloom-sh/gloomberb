@@ -24,6 +24,8 @@ export interface PluginRuntimeAccess extends CapabilityInvoker, PluginRuntimeHos
    * for the desktop and the web; null when it has none.
    */
   getBrokerLogo?(brokerType: string): string | null;
+  /** The plugin that registered a broker adapter, whose switch in Plugins the adapter does not follow. */
+  getBrokerPluginId?(brokerType: string): string | undefined;
   subscribeResumeState(pluginId: string, key: string, listener: () => void): () => void;
   getResumeState<T = unknown>(pluginId: string, key: string, schemaVersion?: number): T | null;
   setResumeState(pluginId: string, key: string, value: unknown, schemaVersion?: number): void;

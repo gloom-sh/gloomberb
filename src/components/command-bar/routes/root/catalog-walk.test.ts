@@ -13,6 +13,7 @@ import type { AssistRowHandlers } from "../../assist/model";
 import { commands, getCommandPrefixes } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import { getLanguage, setLanguage } from "../../../../i18n";
 import {
   buildPaneShortcutItems,
   buildPaneTemplateContext,
@@ -120,18 +121,18 @@ afterAll(() => catalog.destroy());
 
 const context = buildPaneTemplateContext({ config, focusedPaneId: null, activeTicker: null, activeCollectionId: null });
 
-function readQuery(query: string) {
+function readQuery(query: string, activeTicker: string | null = null) {
   const paneTemplates = getAvailablePaneShortcutTemplatesForQuery({
     pluginRegistry: {
       paneTemplates: contributions.paneTemplatesMap,
       getPaneTemplatePluginId: (id: string) => contributions.paneTemplatesMap.owners.get(id),
     } as never,
     disabledPlugins: [],
-    context,
+    context: { ...context, activeTicker },
     query,
   });
   return {
-    intent: parseRootShortcutIntent({ query, commands, pluginCommands, paneTemplates, activeTicker: null }),
+    intent: parseRootShortcutIntent({ query, commands, pluginCommands, paneTemplates, activeTicker }),
     leadingCode: leadingShortcutCode({ query, commands, pluginCommands, paneTemplates: [...contributions.paneTemplatesMap.values()] }),
   };
 }
@@ -223,6 +224,15 @@ describe("the catalog's functions in the command bar", () => {
     }
     expect(runnable).toBeGreaterThan(100);
     expect(collisions).toEqual([]);
+  });
+
+  test("a ticker in focus hides no function that takes two or more: it is the first of them", () => {
+    for (const code of ["CMP", "CORR"]) {
+      const { intent } = readQuery(code, "NVDA");
+      expect(intent).toMatchObject({ kind: "inferred-complete", prefix: code, source: "pane-template" });
+    }
+    expect(readQuery("CMP", "NVDA").intent).toMatchObject({ completionQuery: "CMP NVDA, " });
+    expect(readQuery("GF", "NVDA").intent).toMatchObject({ completionQuery: "GF NVDA" });
   });
 
   test("every function typed with an argument it takes is that function, never left to Ask AI", () => {
@@ -330,5 +340,43 @@ describe("the catalog's functions in the command bar", () => {
     }
     // A ticker is still a ticker, in either order.
     expect(readQuery("IBIT ETF").intent).toMatchObject({ prefix: "ETF", argText: "IBIT" });
+  });
+
+  test("Chinese synonyms reach FA, DVD, DISC and PF, keeping the existing names and multi-meaning earnings candidates", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const firstCode = (query: string) => {
+        const opened: Opened[] = [];
+        const rows = rootRows(query, { functions: true, opened });
+        const row = rows.find((item) => isDefaultSelectable(item));
+        row?.action();
+        return opened[0]?.code ?? row?.shortcutQuery;
+      };
+      const synonyms = [
+        ["财务报表", "FA"], ["分红", "DVD"], ["分红记录", "DVD"], ["公告", "DISC"], ["公司公告", "DISC"], ["我的持仓", "PF"],
+      ] as const;
+      for (const [query, code] of [
+        ...synonyms, ["财务分析", "FA"], ["股息率", "DVD"], ["信息披露", "DISC"], ["股票筛选", "EQS"],
+      ] as const) {
+        expect(firstCode(query), query).toBe(code);
+      }
+      for (const [query, code] of synonyms) {
+        expect(filterPaneCatalogEntries(entries, query)[0]?.token, `catalog ${query}`).toBe(code);
+      }
+      const earnings = rootRows("财报", { functions: true }).map((item) => item.shortcutQuery).filter(Boolean);
+      expect(earnings).toEqual(expect.arrayContaining(["ERN", "EVTS", "RIPL", "FA"]));
+      expect(earnings.indexOf("ERN")).toBeLessThan(earnings.indexOf("FA"));
+
+      // The codes and their localized names keep working outside Chinese, as the shipped UI did.
+      setLanguage("en");
+      for (const code of ["FA", "DVD", "DISC", "PF"]) expect(firstCode(code), code).toBe(code);
+      for (const [language, query] of [["zh-TW", "財務分析"], ["es", "Análisis financiero"], ["ja", "財務分析"], ["ko", "재무 분석"]] as const) {
+        setLanguage(language);
+        expect(firstCode(query), `${language} ${query}`).toBe("FA");
+      }
+    } finally {
+      setLanguage(previous);
+    }
   });
 });

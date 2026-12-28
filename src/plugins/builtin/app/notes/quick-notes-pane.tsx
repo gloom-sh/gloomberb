@@ -63,7 +63,6 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
     const owners = useMemo<NoteOwner[]>(
       () => [{ kind: "user" }, ...teams.map((team) => ({ kind: "team" as const, teamId: team.id }))],
       // teamKey stands in for the team list identity.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [teamKey],
     );
     const storeFor = useCallback((owner: NoteOwner) => owner.kind === "user" && capturedStore ? capturedStore : registry.forOwner(owner), [capturedStore]);

@@ -147,7 +147,7 @@ export function FormModalHost({ dataProvider, pluginRegistry, tickerRepository }
   return null;
 }
 
-function resolveFormRequest(
+export function resolveFormRequest(
   request: Exclude<FormModalRequest, { kind: "confirm" }>,
   deps: FormModalDeps,
 ): FormRouteResult {
@@ -171,7 +171,7 @@ function resolveFormRequest(
     case "pane-template":
       return buildPaneTemplateFormRoute(deps.pluginRegistry, request.templateId, request.arg, state, request.options);
     case "add-to-portfolio":
-      return buildAddToPortfolioFormRoute(request.ticker, request.portfolioId, state);
+      return buildAddToPortfolioFormRoute(request.ticker, request.portfolioId, state, request.openedListing);
     case "portfolio-position":
       return buildPortfolioPositionOfferRoute(request.ticker, request.portfolioId, state);
     case "route":

@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { Component, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
 import { reportCrash } from "../../telemetry/crash-reports";
 import { cellGridRevision, subscribeCellGrid } from "../../theme/font-scale";
 import { UiHostProvider, type RendererHost, type UiHost } from "../../ui/host";
@@ -7,6 +7,7 @@ import { WebDialogHostProvider } from "./dialog-host";
 import { WebInputHostProvider } from "./input-host";
 import { webNativeRenderer } from "./native-renderer";
 import { WebToastHostProvider } from "./toast-host";
+import { installTooltips } from "./tooltips";
 
 /** The host providers every DOM entry (desktop, browser, pane shots) mounts the app in. */
 export function DomHostProviders({
@@ -22,6 +23,7 @@ export function DomHostProviders({
   // props did not change: without this, one rendered before a font size change
   // (the first frame is drawn at the default size) keeps the old grid's pixels.
   const cellGrid = useSyncExternalStore(subscribeCellGrid, cellGridRevision);
+  useEffect(() => installTooltips(document), []);
   return (
     <UiHostProvider ui={ui} renderer={renderer} nativeRenderer={webNativeRenderer} cellGrid={cellGrid}>
       <WebInputHostProvider>

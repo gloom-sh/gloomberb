@@ -95,6 +95,8 @@ export function fitDialogWidth(columns: number): string {
 
 export interface DialogFrameProps {
   title: string;
+  /** False for literal or already localized titles. */
+  translateTitle?: boolean;
   titleColor?: string;
   /** Muted line under the title. */
   subtitle?: string;
@@ -110,14 +112,14 @@ export interface DialogFrameProps {
   /** Adds a close button at the right of the title, so the mouse can close it. Esc still closes every dialog. */
   onClose?: () => void;
   /**
-   * Desktop: lets the frame shrink inside a dialog that caps its height, so a
-   * scrolling body in it gives up the height and the rows after it stay in view.
+   * Lets the frame shrink inside a dialog that caps its height, so a scrolling
+   * body in it gives up the height and the rows around it stay in view.
    */
   shrinkable?: boolean;
 }
 
-export function DialogFrame({ title: rawTitle, titleColor, subtitle, children, footer: rawFooter, desktopFooter, showTitleDivider = false, onClose, shrinkable }: DialogFrameProps) {
-  const title = t(rawTitle);
+export function DialogFrame({ title: rawTitle, translateTitle = true, titleColor, subtitle, children, footer: rawFooter, desktopFooter, showTitleDivider = false, onClose, shrinkable }: DialogFrameProps) {
+  const title = translateTitle ? t(rawTitle) : rawTitle;
   const footer = rawFooter === undefined ? undefined : t(rawFooter);
   const colors = useThemeColors();
   const HostDialogFrame = useUiHost().DialogFrame as ComponentType<DialogFrameProps> | undefined;
@@ -130,14 +132,14 @@ export function DialogFrame({ title: rawTitle, titleColor, subtitle, children, f
   }
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" minHeight={shrinkable ? 0 : undefined}>
       <Box height={1} flexDirection="row">
         <Box flexGrow={1} flexShrink={1} overflow="hidden">
           <Text fg={titleColor ?? colors.text} attributes={TextAttributes.BOLD}>{title}</Text>
         </Box>
         {onClose && <IconButton icon="close" label="Close" onPress={() => onClose()} />}
       </Box>
-      {subtitle && <Text fg={colors.textMuted} wrapText>{subtitle}</Text>}
+      {subtitle && <Text fg={colors.textMuted} wrapText flexShrink={shrinkable ? 0 : undefined}>{subtitle}</Text>}
       <Box height={1} />
       {children}
       {footer && (

@@ -1,15 +1,16 @@
 import { Box, Text, useContextMenu, useNativeRenderer, useRendererHost, useUiCapabilities, useUiHost } from "../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../i18n";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { useShortcut, useViewport } from "../../react/input";
 import { resolveTickerForPane, useAppDispatch, useAppSelector, usePaneAppConfig } from "../../state/app/context";
 import type { DesktopWindowBridge } from "../../types/desktop-window";
 import { findPaneInstance } from "../../types/config";
 import { isPaneLocked, PANE_LOCK_SETTING_KEY } from "../../pane-settings";
 import type { PluginRegistry } from "../../plugins/registry";
-import { floatingPaneBg } from "../../theme/colors";
+import { paneBg } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
-import { hasPaneFooterContent, PaneFooterBar, PaneFooterKeys, PaneFooterProvider, getPaneFooter } from "./pane/footer";
+import { hasPaneFooterContent, paneDelayClock, PaneFooterBar, PaneFooterKeys, PaneFooterProvider, getPaneFooter } from "./pane/footer";
 import { PaneBodyFrame, getPaneWindowAttributes } from "./pane/frame";
 import { PaneContent } from "./pane/content";
 import { PaneHeader } from "./pane/header";
@@ -137,7 +138,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
 
   const closePane = useCallback(() => {
     if (locked) {
-      pluginRegistry.notify({ body: "Pane is locked. Unlock it in pane settings.", type: "info" });
+      pluginRegistry.notify({ body: zhOnlyText("Pane is locked. Unlock it in pane settings."), type: "info" });
       return;
     }
     fireAndForget(desktopWindowBridge.closeDetachedPane?.(desktopWindowBridge.paneId), "desktop.closeDetachedPane");
@@ -178,7 +179,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
       !locked,
     ).catch((error) => {
       pluginRegistry.notify({
-        body: error instanceof Error ? error.message : "Could not update pane setting.",
+        body: error instanceof Error ? error.message : zhOnlyText("Could not update pane setting."),
         type: "error",
       });
     });
@@ -188,7 +189,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
     focusPane();
     void pluginRegistry.togglePaneQuickSetting(desktopWindowBridge.paneId, key).catch((error) => {
       pluginRegistry.notify({
-        body: error instanceof Error ? error.message : "Could not update pane setting.",
+        body: error instanceof Error ? error.message : zhOnlyText("Could not update pane setting."),
         type: "error",
       });
     });
@@ -240,7 +241,6 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
       label: locked ? "Unlock Pane" : "Lock Pane",
       onSelect: togglePaneLock,
     });
-    items.push({ id: "close-pane", label: "Close Pane", accelerator: accelerators.close, onSelect: closePane });
     // Windows draws its own window buttons here, and a popped-out window has no
     // command bar, so the menu is their keyboard path.
     if (showWindowControls && rendererHost.controlWindow) {
@@ -250,6 +250,10 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
         { id: "window-maximize", label: "Maximize Window", onSelect: () => { void rendererHost.controlWindow?.("toggle-maximize"); } },
       );
     }
+    items.push(
+      contextMenuDivider("detached:close-divider"),
+      { id: "close-pane", label: "Close Pane", accelerator: accelerators.close, onSelect: closePane },
+    );
     return items;
   };
 
@@ -368,11 +372,11 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
     <PaneFooterProvider>
       {(registeredFooter) => {
         const footer = captureStampFooter(registeredFooter, captureStamp);
-        const showFooter = hasPaneFooterContent(footer);
+        const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
         const reserveFooter = shouldReservePaneFooter(nativePaneChrome, showFooter);
         const renderFooter = reserveFooter || showFooter;
         const headerHeightRows = titleBarOverlay ? TITLEBAR_OVERLAY_HEIGHT_PX / cellHeightPx : nativePaneHeaderRows();
-        const background = floatingPaneBg(focused, colors);
+        const background = paneBg(focused, colors);
         const bodyFrame = resolvePaneBodyFrame({
           width,
           height,
@@ -414,6 +418,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
                 onMouseDown: () => toggleQuickSetting(setting.key),
               }))}
               tabs={headerTabs}
+              delayClock={paneDelayClock(footer)}
               bodyBackground={background}
               titleBar={{
                 rows: headerHeightRows,
@@ -450,6 +455,10 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
               menuState={menuState}
               hoveredMenuItemId={null}
               onClose={() => setMenuState(null)}
+              onChoose={(entry) => {
+                setMenuState(null);
+                entry.action();
+              }}
               onHoverItem={() => {}}
             />
           </Box>

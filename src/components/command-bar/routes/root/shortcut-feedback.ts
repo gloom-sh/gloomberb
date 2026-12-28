@@ -3,6 +3,7 @@ import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import { commandPromptTicker } from "../../../../layout/selected-ticker";
 import { normalizeTickerInput } from "../../../../tickers/search";
+import { qualifyBareNumericForExchange } from "../../../../sources/listing-symbols";
 import {
   getCollectionCommandAction,
   getCollectionCommandKind,
@@ -12,7 +13,7 @@ import {
 import {
   getPaneTemplateArgKind,
 } from "../../pane-templates/items";
-import type { ShortcutIntent } from "./shortcuts";
+import { shortcutActionLabel, type ShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import {
   resolvePreferredCollectionTarget,
@@ -36,7 +37,7 @@ export function buildRootShortcutFeedback({
   if (currentRoute || rootShortcutIntent.kind === "none" || rootShortcutIntent.plainLanguage) return null;
 
   if (rootShortcutIntent.source === "pane-template") {
-    const action = t(rootShortcutIntent.label);
+    const action = shortcutActionLabel(rootShortcutIntent);
     const argKind = getPaneTemplateArgKind(rootShortcutIntent.template);
     if (argKind === "ticker") {
       if (rootShortcutIntent.template.shortcut?.argOptional && !rootShortcutIntent.argText && !rootShortcutIntent.inferredArg) {
@@ -44,7 +45,11 @@ export function buildRootShortcutFeedback({
       }
       // Same ticker the intent inferred: the prompt's, so a linked desk counts.
       const inferFrom = commandPromptTicker(state)?.symbol ?? activeTickerSymbol;
-      const symbol = normalizeTickerInput(inferFrom, rootShortcutIntent.argText);
+      const rawArg = rootShortcutIntent.argText;
+      const qualifiedArg = rawArg && rootShortcutIntent.template.shortcut?.defaultNumericExchange
+        ? qualifyBareNumericForExchange(rawArg, rootShortcutIntent.template.shortcut.defaultNumericExchange) ?? rawArg
+        : rawArg;
+      const symbol = normalizeTickerInput(inferFrom, qualifiedArg);
       if (symbol) {
         return rootShortcutIntent.kind === "inferred-complete"
           ? tf("Shortcut: {action} for {symbol} · Tab to accept", { action, symbol })

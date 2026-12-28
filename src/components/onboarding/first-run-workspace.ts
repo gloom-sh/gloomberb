@@ -1,3 +1,4 @@
+import { markStarter } from "../../layout/starter-layout";
 import {
   CHART_COMPOSER_PANE_ID,
   DEFAULT_COLUMNS,
@@ -39,16 +40,6 @@ const FIRST_RUN_PANE_IDS = {
   trending: "attention-trending:home",
 } as const;
 
-/** What a ticker the app has no record of yet is created with. */
-export type FirstRunTickerSeed = Pick<TickerMetadata, "ticker" | "name" | "exchange" | "currency" | "assetCategory">;
-
-/** A name picked at "Which tickers do you follow?". */
-export interface FirstRunPick {
-  symbol: string;
-  /** A suggestion the app has no ticker for yet: what its ticker is created with. */
-  seed?: FirstRunTickerSeed;
-}
-
 /** The list a profile starts with (`createDefaultConfig`), which the first run fills when it holds nothing. */
 const STOCK_WATCHLIST = { id: "watchlist", name: "Watchlist" } as const;
 /** What the starter list is called when the user's own list already has the stock list's name. */
@@ -84,19 +75,14 @@ export interface FirstRunWatchlistPlan {
 }
 
 /**
- * What the watchlist should contain: the picks from "Which tickers do you
- * follow?" first, then the preferred names, then whatever the startup seed
- * left, minus holdings, capped. With a pick on it, the starter names stop
- * one short of a seeded list, so the list counts as edited by hand: the
- * daily email, the Monday brief and the company picker read a list with
- * fewer starters as the user's own. Returns the writes needed to get there
- * so the caller persists exactly those.
+ * What the watchlist should contain: the preferred names first, then whatever
+ * the startup seed left, minus holdings, capped. Returns the writes needed to
+ * get there so the caller persists exactly those.
  */
 export function planFirstRunWatchlist(
   tickers: ReadonlyMap<string, TickerRecord>,
   watchlistId: string,
   portfolioId: string,
-  picks: readonly FirstRunPick[] = [],
 ): FirstRunWatchlistPlan {
   const held = (symbol: string) => {
     const ticker = tickers.get(symbol);
@@ -107,39 +93,26 @@ export function planFirstRunWatchlist(
   const seeded = [...tickers.values()]
     .filter((ticker) => ticker.metadata.watchlists.includes(watchlistId))
     .map((ticker) => ticker.metadata.ticker);
-  const starterRoom = picks.length > 0 ? SEEDED_LIST_MIN_STARTERS - 1 : FIRST_RUN_WATCHLIST_SIZE;
   const keep = new Set<string>();
-  let starters = 0;
-  for (const symbol of [...picks.map((pick) => pick.symbol), ...preferred, ...seeded]) {
+  for (const symbol of [...preferred, ...seeded]) {
     if (keep.size >= FIRST_RUN_WATCHLIST_SIZE) break;
-    if (keep.has(symbol) || held(symbol)) continue;
-    const starter = STARTER_SYMBOLS.has(symbol);
-    if (starter && starters >= starterRoom) continue;
-    keep.add(symbol);
-    if (starter) starters += 1;
+    if (!held(symbol)) keep.add(symbol);
   }
 
-  const seeds = new Map<string, FirstRunTickerSeed>(FIRST_RUN_WATCHLIST.map((seed) => [seed.ticker, { ...seed, currency: "USD" }]));
-  for (const pick of picks) {
-    if (pick.seed) seeds.set(pick.symbol, pick.seed);
-  }
-  const create: TickerMetadata[] = [];
-  for (const symbol of keep) {
-    const seed = seeds.get(symbol);
-    if (!seed || tickers.has(symbol)) continue;
-    create.push({
+  const create = FIRST_RUN_WATCHLIST
+    .filter((seed) => keep.has(seed.ticker) && !tickers.has(seed.ticker))
+    .map((seed) => ({
       ticker: seed.ticker,
       name: seed.name,
       exchange: seed.exchange,
-      currency: seed.currency || "USD",
+      currency: "USD",
       assetCategory: seed.assetCategory,
       portfolios: [],
       watchlists: [watchlistId],
       positions: [],
       custom: {},
       tags: [],
-    });
-  }
+    }));
   const update: TickerRecord[] = [];
   for (const ticker of tickers.values()) {
     const symbol = ticker.metadata.ticker;
@@ -240,11 +213,10 @@ export function buildFirstRunLayout({
   if (secondary) instances.push(secondary);
 
   // A market read that stands on its own: the Fear & Greed gauge, else the
-  // indices where a host has no gauge. It shares the spot beside the news with
-  // Trending, in front of it, as tabs: floated, the gauge covered half the
-  // news at 120x36 and most of the screen at 80x24, and a ticker opened from
-  // the command bar floated over it in turn. Its footer keeps the reading in
-  // view when the spot is too short for the dial.
+  // indices where a host has no gauge. It sits beside the news: floated, the
+  // gauge covered half the news at 120x36 and most of the screen at 80x24, and
+  // a ticker opened from the command bar floated over it in turn. Its footer
+  // keeps the reading in view when the spot is too short for the dial.
   const readPaneId = hasPane("fear-greed")
     ? "fear-greed"
     : secondary?.paneId !== "world-indices" && hasPane("world-indices")
@@ -252,6 +224,8 @@ export function buildFirstRunLayout({
       : null;
   const readId = readPaneId === "fear-greed" ? FIRST_RUN_PANE_IDS.sentiment : FIRST_RUN_PANE_IDS.indices;
   if (readPaneId) instances.push({ instanceId: readId, paneId: readPaneId, binding: { kind: "none" } });
+  // No plugin has Gloom Trending any more. Sync still rebuilds the Homes that
+  // earlier setups made with it, to tell an untouched one (starter-layouts.ts).
   const trending = hasPane("attention-trending");
   if (trending) instances.push({ instanceId: FIRST_RUN_PANE_IDS.trending, paneId: "attention-trending", binding: { kind: "none" } });
   const readIds = [
@@ -393,16 +367,17 @@ export function applyFirstRunLayout(
   // Everything before the first layout onboarding made is the user's, so its index holds.
   const at = earlier >= 0 ? earlier : 0;
   const kept = earlier >= 0 || rerun ? users : users.slice(1);
+  const layout = markStarter(home.layout);
   const layouts = [
     ...kept.slice(0, at),
-    { ...home, id: ONBOARDING_HOME_LAYOUT_ID, nameIsDefault: true },
-    ...desks.map((desk) => ({ ...desk, nameIsDefault: true })),
+    { ...home, layout, id: ONBOARDING_HOME_LAYOUT_ID, nameIsDefault: true },
+    ...desks.map((desk) => ({ ...desk, layout: markStarter(desk.layout), nameIsDefault: true })),
     ...kept.slice(at),
   ];
   return {
     ...config,
     layouts,
-    layout: home.layout,
+    layout,
     activeLayoutIndex: at,
   };
 }

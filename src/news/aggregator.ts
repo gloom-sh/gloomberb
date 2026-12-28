@@ -1,3 +1,4 @@
+import { CloudOffError, isCloudOff } from "../api-client/cloud-switch";
 import type { CompanyFrom } from "../types/company-from";
 import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
@@ -62,6 +63,8 @@ interface SourceFetchResult {
   articles: NewsArticle[];
   sourceIds: string[];
   failedSourceIds: string[];
+  /** Why each of `failedSourceIds` failed. */
+  failures: unknown[];
   errors: string[];
   nextCursor: string | null;
   access: NewsAccess | null;
@@ -95,6 +98,12 @@ function newsCapabilityPriority(source: NewsCapability): number {
 
 function newsCapabilitySourceId(source: NewsCapability): string {
   return source.sourceId ?? source.id;
+}
+
+/** What a read no source answered says: that Gloom Cloud is off when that is all that stopped it. */
+function noNewsError(failures: readonly unknown[]): Error {
+  const cloudOff = failures.every((failure) => failure instanceof CloudOffError);
+  return cloudOff ? new CloudOffError() : new Error("News sources unavailable.");
 }
 
 const PUBLIC_NEWS_SOURCES = new Set(["gloomberb-cloud", "asset-data-router", "desktop-backend"]);
@@ -527,7 +536,7 @@ export class NewsService {
         denied = result.denied === true;
         if (savedKey && result.denied) deleteSavedCopy(savedKey);
         if (result.sourceIds.length === 0 && result.failedSourceIds.length > 0) {
-          throw new Error("News sources unavailable.");
+          throw noNewsError(result.failures);
         }
         if (entry.loadMoreInFlight && entry.loadMoreGeneration === generation) return entry.state;
         const incoming = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles, query), query);
@@ -671,12 +680,13 @@ export class NewsService {
     const pageSources = normalized.cursor
       ? sources.filter((source) => !!source.provider.fetchNewsPage)
       : sources;
+    if (sources.length === 0 && isCloudOff()) throw new CloudOffError();
     if (excludeSourceIds && pageSources.length === 0) return null;
     const result = normalizeNewsFeed(normalized) === "ticker"
       ? await this.fetchTickerNews(normalized, pageSources)
       : await this.fetchMergedNews(normalized, pageSources);
     if (result.sourceIds.length === 0 && result.failedSourceIds.length > 0) {
-      throw new Error("News sources unavailable.");
+      throw noNewsError(result.failures);
     }
     const articles = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles, normalized), normalized);
     const error = [
@@ -696,6 +706,8 @@ export class NewsService {
 
   private async fetchFromSources(query: NewsQuery): Promise<SourceFetchResult> {
     const sources = this.enabledSources(query);
+    // No source left with Gloom Cloud off is not an empty feed.
+    if (sources.length === 0 && isCloudOff()) throw new CloudOffError();
     const pageSources = query.cursor
       ? sources.filter((source) => !!source.provider.fetchNewsPage)
       : sources;
@@ -734,6 +746,7 @@ export class NewsService {
   private async fetchTickerNews(query: NewsQuery, sources: NewsCapability[]): Promise<SourceFetchResult> {
     let firstEmpty: SourceFetchResult | null = null;
     const failedSourceIds: string[] = [];
+    const failures: unknown[] = [];
     let denied = false;
     for (const source of sources) {
       try {
@@ -742,6 +755,7 @@ export class NewsService {
           articles: page.articles,
           sourceIds: [newsCapabilitySourceId(source)],
           failedSourceIds,
+          failures,
           errors: page.error ? [page.error] : [],
           nextCursor: page.nextCursor,
           access: page.access ?? null,
@@ -753,9 +767,10 @@ export class NewsService {
       } catch (error) {
         denied ||= PUBLIC_NEWS_SOURCES.has(newsCapabilitySourceId(source)) && isPermanentClientError(error);
         failedSourceIds.push(newsCapabilitySourceId(source));
+        failures.push(error);
       }
     }
-    return firstEmpty ? { ...firstEmpty, denied } : { articles: [], sourceIds: [], failedSourceIds, errors: [], nextCursor: null, access: null, denied };
+    return firstEmpty ? { ...firstEmpty, denied } : { articles: [], sourceIds: [], failedSourceIds, failures, errors: [], nextCursor: null, access: null, denied };
   }
 
   private async fetchMergedNews(query: NewsQuery, sources: NewsCapability[]): Promise<SourceFetchResult> {
@@ -769,12 +784,14 @@ export class NewsService {
     const errors: string[] = [];
     const sourceIds: string[] = [];
     const failedSourceIds: string[] = [];
+    const failures: unknown[] = [];
     const access: Array<NewsAccess | null | undefined> = [];
     let nextCursor: string | null = null;
     settled.forEach((result, index) => {
       if (result.status !== "fulfilled") {
         const source = sources[index];
         if (source) failedSourceIds.push(newsCapabilitySourceId(source));
+        failures.push(result.reason);
         return;
       }
       articles.push(...result.value.page.articles);
@@ -783,7 +800,7 @@ export class NewsService {
       access.push(result.value.page.access);
       nextCursor ??= result.value.page.nextCursor;
     });
-    return { articles, sourceIds, failedSourceIds, errors, nextCursor, access: combineNewsAccess(access) };
+    return { articles, sourceIds, failedSourceIds, failures, errors, nextCursor, access: combineNewsAccess(access) };
   }
 
   private trackSourceRequest<T>(

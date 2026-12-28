@@ -22,6 +22,7 @@ import type { CompositeAxisDomain } from "../../../../components/chart/composite
 import { useAsyncResource, useAutoRefresh, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
 import { useAppSelector, usePaneSettingValue, usePaneStateValue } from "../../../../state/app/context";
 import { useSeededPaneState } from "../../shared/pane-resource";
+import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import type { ResolvedSeries } from "../../../../time-series/types";
@@ -90,8 +91,8 @@ function flowTabs(symbol: string | null): Array<{ label: string; value: FlowTab 
 }
 
 function buildColumns(width: number, dated: boolean, ticker: boolean): DataTableColumn[] {
-  // Prints from earlier days carry their date ("09/22 15:04"), so the time column widens for them.
-  const fixed = { time: dated ? 11 : 8, ticker: ticker ? 7 : 0, type: 8, strike: 8, exp: 10, side: 5, size: 7, prem: 7, volOi: 6 };
+  // Prints from earlier days carry their date ("22 Sep 15:04"), so the time column widens for them.
+  const fixed = { time: dated ? 12 : 8, ticker: ticker ? 7 : 0, type: 8, strike: 8, exp: 11, side: 5, size: 7, prem: 7, volOi: 6 };
   const total = Object.values(fixed).reduce((sum, value) => sum + value, 0);
   // Table chrome is one gap per column, the table's extra gutter where
   // right-aligned EXP meets left-aligned SIDE, two cells of padding, and the scrollbar.
@@ -118,7 +119,7 @@ const TIDE_COLUMNS: DataTableColumn[] = [
 ];
 
 const STRIKE_COLUMNS: Array<DataTableColumn & { id: FlowStrikeSort }> = [
-  { id: "expiry", label: "EXP", width: 8, align: "left" },
+  { id: "expiry", label: "EXP", width: 11, align: "left" },
   { id: "strike", label: "STRIKE", width: 8, align: "right" },
   { id: "callPremium", label: "CALLS", width: 8, align: "right" },
   { id: "callAsk", label: "C ASK", width: 8, align: "right" },
@@ -160,6 +161,7 @@ function renderCell(
     case "ticker":
       return {
         text: event.underlying,
+        listing: event.underlying,
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
@@ -173,7 +175,7 @@ function renderCell(
       // Bought at the ask reads green, sold at the bid red, as on every tape; the word stays.
       return { text: formatFlowSide(event.side), color: sideColor(event.side) };
     case "size":
-      return { text: formatCompact(event.size) };
+      return { text: formatCompact(event.size, { locale: getLanguage() }) };
     case "premium":
       return {
         text: formatFlowPremium(event.premium),

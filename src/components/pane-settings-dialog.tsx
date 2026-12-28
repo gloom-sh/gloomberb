@@ -23,6 +23,7 @@ import {
   TuiUnavailablePaneSettingsDialog,
 } from "./pane-settings-dialog/tui";
 import { isPaneSettingDisabled, isSpaceKey, paneSettingValue, stepPaneSettingSelect } from "./pane-settings-dialog/value";
+import { shownPaneSettings } from "./pane-settings-dialog/words";
 import { useRowNotes } from "./ui/row-notes";
 import { logFailure } from "../utils/log-failure";
 
@@ -52,7 +53,7 @@ export function PaneSettingsDialogContent({
   const isDesktop = useUiCapabilities().nativePaneChrome === true;
   const navigation = useKeybindings();
   const descriptor = pluginRegistry.resolvePaneSettings(paneId);
-  const fields = descriptor?.settingsDef.fields ?? [];
+  const fields = shownPaneSettings(descriptor?.paneDef.id, descriptor?.settingsDef.fields ?? []);
   // The cursor steps over action rows that cannot run, as the mouse does.
   const rows = fields.map((field) => ({ disabled: isPaneSettingDisabled(field) }));
   const [selectedIndex, setSelectedIndex] = useState(() => {

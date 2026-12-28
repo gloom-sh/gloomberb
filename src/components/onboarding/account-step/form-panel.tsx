@@ -179,7 +179,7 @@ export function AccountFormPanel({
           <Text fg={colors.textDim}>
             {mode === "signup"
               ? t("New accounts get a verification email.")
-              : t("Signs this terminal in to your account.")}
+              : t("Signs this app in to your account.")}
           </Text>
         )}
       </Box>

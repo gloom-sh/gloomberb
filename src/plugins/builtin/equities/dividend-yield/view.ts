@@ -1,4 +1,5 @@
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
+import type { DeclaredDividendAction } from "../../../../types/financials";
 import { MISSING_VALUE, distributionAmountsDigits, formatDistributionAmount } from "../../../../utils/format";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { formatShortDate } from "../../../../utils/datetime-format";
@@ -33,10 +34,10 @@ export function formatConvertedAmount(value: number | null | undefined, currency
  * The decimals each unit's amounts share down a column of them, from every amount the column holds
  * (distributionAmountsDigits): one precision per column, as the table's other figures keep.
  */
-export function dividendAmountDigits(amounts: readonly { amount: number; currency: string }[], converted = false, subUnit?: string): DividendAmountDigits {
+export function dividendAmountDigits(amounts: readonly { amount: number | null; currency: string }[], converted = false, subUnit?: string): DividendAmountDigits {
   const values = new Map<string, number[]>();
   for (const { amount, currency } of amounts) {
-    if (!Number.isFinite(amount) || !currency) continue;
+    if (amount == null || !Number.isFinite(amount) || !currency) continue;
     const shown = converted ? shownAmount(amount, currency, subUnit) : { value: amount, unit: currency };
     values.set(shown.unit, [...values.get(shown.unit) ?? [], shown.value]);
   }
@@ -44,8 +45,26 @@ export function dividendAmountDigits(amounts: readonly { amount: number; currenc
 }
 
 export function formatDividendRowAmount(row: Pick<DividendRow, "amount" | "currency" | "cashEstimate" | "combined" | "special">, converted = false, subUnit?: string, digits?: DividendAmountDigits): string {
+  if (row.amount == null) return "withheld";
   const cash = converted ? formatConvertedAmount(row.amount, row.currency, subUnit, digits) : formatDistributionAmount(row.amount, row.currency, digits?.get(row.currency));
   return `${row.cashEstimate ? "estimated " : ""}${row.combined ? `${COMBINED_PAYMENT} ` : ""}${row.special ? `${SPECIAL_PAYMENT} ` : ""}${cash}`;
+}
+
+/** What the company declared, in its own currency: "NT$9.00/sh" where that is per ordinary share beside an amount per receipt. */
+export function formatDeclaredAmount(declared: NonNullable<DividendRow["declared"]>, digits?: DividendAmountDigits): string {
+  return `${formatDistributionAmount(declared.amount, declared.currency, digits?.get(declared.currency))}${declared.perOrdinaryShare ? "/sh" : ""}`;
+}
+
+/** A declaration still ahead of the history as a row of its own: the issuer's amount beside the listing's cash, estimated or withheld. */
+export function declaredDividendRow(dividend: DeclaredDividendAction, currency: string): DividendRow {
+  const estimate = dividend.cashEstimate;
+  const ratio = estimate?.ordinarySharesPerReceipt;
+  return {
+    key: `declared:${dividend.exDate}`, exDate: dividend.exDate, amount: dividend.amount ?? null, currency,
+    ...(estimate ? { cashEstimate: estimate } : {}),
+    ...(estimate?.declaredAmount != null ? { declared: { amount: estimate.declaredAmount, currency: estimate.declaredCurrency,
+      ...(ratio != null && ratio > 0 && ratio !== 1 ? { perOrdinaryShare: true as const } : {}) } } : {}),
+  };
 }
 
 /** A payment its issuer's own form says is a special (DividendPayment.special). */
@@ -170,11 +189,12 @@ export function buildTrailingCashChartPoints(payments: DividendPayment[], now = 
 export interface DividendRow {
   key: string;
   exDate: string;
-  amount: number;
+  /** Null when the cash in the listing's currency is withheld: the issuer declared in another, with no rate to estimate it at. */
+  amount: number | null;
   cashEstimate?: DividendPayment["cashEstimate"];
   currency: string;
   /** The amount as the company declared it, in another currency (DividendPayment.declared). */
-  declared?: { amount: number; currency: string };
+  declared?: { amount: number; currency: string; perOrdinaryShare?: true };
   /** The original publisher when the record cites a notice or sponsor page. */
   source?: string;
   sourceUrl?: string;

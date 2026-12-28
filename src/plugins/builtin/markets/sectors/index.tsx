@@ -316,19 +316,19 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
       case "name":
         return { text: tc("sector", row.name), value: row.name, reportText: row.name, color: colors.text };
       case "etf":
-        return { text: row.etf, color: !row.loading && sectorRowIssues(row).length > 0 ? colors.warning : colors.textDim };
+        return { text: row.etf, listing: row.etf, color: !row.loading && row.price === null ? colors.warning : colors.textDim };
       case "price":
         if (row.loading && row.price === null) {
           return { text: "…", color: colors.textDim };
         }
         return {
           text: row.price !== null ? formatCurrency(row.price, row.currency) : MISSING_VALUE,
-          color: row.price !== null ? colors.text : colors.textDim,
+          color: row.price !== null && !row.quoteIssue ? colors.text : colors.textDim,
         };
       case "changePercent":
         return {
           text: row.changePercent !== null ? formatPercentRaw(shownPercent(row.changePercent)) : MISSING_VALUE,
-          color: row.changePercent !== null ? priceColor(shownPercent(row.changePercent)) : colors.textDim,
+          color: row.changePercent !== null && !row.quoteIssue ? priceColor(shownPercent(row.changePercent)) : colors.textDim,
         };
       case "preMarket":
       case "afterHours":

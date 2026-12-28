@@ -40,12 +40,15 @@ export function currentMcpEndpointUrl(): string {
   return mcpEndpointUrl(getCloudApiBaseUrl(), origin);
 }
 
+/** What a key costs, and the way in that costs nothing: a client signing in through the browser. */
+export const MCP_KEY_PLAN_NOTE = "A key needs Gloom Plus or Pro. Signing in through the browser is free.";
+
 export interface McpKeyFailure {
   /**
-   * `pro`: the account needs Pro. `signin`: the session is gone. `refused`: the
+   * `plan`: the account needs Plus or Pro. `signin`: the session is gone. `refused`: the
    * server said no and why (the key limit). `offline`: no answer from the server.
    */
-  kind: "pro" | "signin" | "offline" | "refused";
+  kind: "plan" | "signin" | "offline" | "refused";
   message: string;
 }
 
@@ -56,7 +59,7 @@ export interface McpKeyFailure {
  */
 export function mcpKeyFailure(error: unknown): McpKeyFailure {
   if (error instanceof ApiRequestError && error.status !== undefined) {
-    if (error.status === 402) return { kind: "pro", message: "The MCP server comes with Gloom Plus and Pro." };
+    if (error.status === 402) return { kind: "plan", message: MCP_KEY_PLAN_NOTE };
     if (error.status === 401) return { kind: "signin", message: "Sign in to Gloom Cloud again." };
     if (error.status === 429) return { kind: "refused", message: "Too many requests. Try again in a moment." };
     if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429 && error.message.trim()) {

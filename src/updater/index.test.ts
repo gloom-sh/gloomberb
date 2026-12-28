@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, test } from "bun:test";
+import { afterEach, describe, expect, it, spyOn, test } from "bun:test";
 import { createHash } from "crypto";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -31,7 +31,7 @@ function expectedAssetName(compressed = false): string {
   const os = process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "windows" : "linux";
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   const extension = os === "windows" ? ".exe" : "";
-  return compressed ? `gloomberb-${os}-${arch}${extension}.gz` : `gloomberb-${os}-${arch}${extension}`;
+  return compressed ? `gloom-${os}-${arch}${extension}.gz` : `gloom-${os}-${arch}${extension}`;
 }
 
 describe("getAssetBaseNameForRuntime", () => {
@@ -39,14 +39,14 @@ describe("getAssetBaseNameForRuntime", () => {
     expect(getAssetBaseNameForRuntime({
       platform: "win32",
       arch: "x64",
-    })).toBe("gloomberb-windows-x64.exe");
+    })).toBe("gloom-windows-x64.exe");
   });
 
   test("keeps macOS arm64 runtimes on the arm64 asset", () => {
     expect(getAssetBaseNameForRuntime({
       platform: "darwin",
       arch: "arm64",
-    })).toBe("gloomberb-darwin-arm64");
+    })).toBe("gloom-darwin-arm64");
   });
 
   // An arm64 asset cannot run on an x64 macOS runtime, so it must never be
@@ -55,14 +55,14 @@ describe("getAssetBaseNameForRuntime", () => {
     expect(getAssetBaseNameForRuntime({
       platform: "darwin",
       arch: "x64",
-    })).toBe("gloomberb-darwin-x64");
+    })).toBe("gloom-darwin-x64");
   });
 
   // The glibc build cannot start on musl, so a musl binary must never update to it.
   test("keeps a musl system on the musl asset", () => {
-    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "musl")).toBe("gloomberb-linux-x64-musl");
-    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "arm64" }, "musl")).toBe("gloomberb-linux-arm64-musl");
-    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "glibc")).toBe("gloomberb-linux-x64");
+    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "musl")).toBe("gloom-linux-x64-musl");
+    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "arm64" }, "musl")).toBe("gloom-linux-arm64-musl");
+    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "glibc")).toBe("gloom-linux-x64");
   });
 });
 
@@ -100,26 +100,38 @@ describe("detectUpdateAction", () => {
     expect(detectUpdateAction(
       "/opt/homebrew/bin/bun",
       ["/opt/homebrew/bin/bun", "/Users/ada/.bun/install/global/node_modules/gloomberb/bin/gloomberb"],
+      "darwin",
     )).toEqual({
       kind: "manual",
       command: "bun install -g gloomberb@latest",
     });
   });
 
-  test("uses manual bun updates for Windows bun-managed installs", () => {
-    expect(detectUpdateAction(
-      "C:\\Program Files\\Bun\\bun.exe",
-      ["C:\\Program Files\\Bun\\bun.exe", "C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloomberb"],
-    )).toEqual({
-      kind: "manual",
-      command: "bun install -g gloomberb@latest",
-    });
+  // The package's command needs `sh` there: installing it again could leave no command that starts.
+  test("moves package installs on Windows to the standalone build, removing the package with what installed it", () => {
+    const local = "C:\\Users\\ada\\AppData\\Local";
+    const installs: Array<[string, string]> = [
+      ["C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloom", "bun remove -g gloomberb"],
+      ["C:\\Users\\ada\\AppData\\Roaming\\npm\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "npm uninstall -g gloomberb"],
+      [`${local}\\Yarn\\Data\\global\\node_modules\\gloomberb\\bin\\gloom`, "yarn global remove gloomberb"],
+      // Node from pnpm, the package from its npm.
+      [`${local}\\pnpm\\nodejs\\22.12.0\\node_modules\\gloomberb\\bin\\gloom`, "npm uninstall -g gloomberb"],
+      [`${local}\\pnpm\\global\\5\\.pnpm\\gloomberb@0.21.7\\node_modules\\gloomberb\\bin\\gloom`, "pnpm remove -g gloomberb"],
+      [`${local}\\pnpm\\store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom`, "pnpm remove -g gloomberb"],
+      ["D:\\.pnpm-store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "pnpm remove -g gloomberb"],
+    ];
+    for (const [entrypoint, remove] of installs) {
+      const execPath = "C:\\Users\\ada\\.bun\\bin\\bun.exe";
+      expect(detectUpdateAction(execPath, [execPath, entrypoint], "win32"), entrypoint)
+        .toEqual({ kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove });
+    }
   });
 
   test("uses manual npm updates for node-managed installs", () => {
     expect(detectUpdateAction(
       "/opt/homebrew/bin/node",
       ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
+      "linux",
     )).toEqual({
       kind: "manual",
       command: "npm install -g gloomberb@latest",
@@ -161,6 +173,7 @@ describe("detectUpdateAction", () => {
         "C:\\Users\\ada\\AppData\\Local\\Programs\\Gloomberb\\bin\\bun.exe",
         "C:\\Users\\ada\\AppData\\Local\\Programs\\Gloomberb\\Resources\\gloomberb-tui\\tui-entry.js",
       ],
+      "win32",
     )).toBeNull();
   });
 });
@@ -343,6 +356,41 @@ describe("checkForUpdate", () => {
       Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
     }
   });
+
+  // Releases carry the binary as gloom-* and, for a while, gloomberb-*;
+  // releases before that carry only gloomberb-*.
+  it("takes the gloom-named binary, and the gloomberb-named one from a release without it", async () => {
+    const originalExecPath = process.execPath;
+    const originalArgv = process.argv;
+    const legacy = {
+      name: expectedAssetName(true).replace(/^gloom-/, "gloomberb-"),
+      browser_download_url: "https://example.com/legacy.gz",
+      digest: `sha256:${"cd".repeat(32)}`,
+    };
+    const current = {
+      name: expectedAssetName(true),
+      browser_download_url: "https://example.com/current.gz",
+      digest: `sha256:${"ab".repeat(32)}`,
+    };
+    const release = (assets: unknown[]) => (async () => new Response(JSON.stringify({
+      tag_name: "v0.3.2",
+      published_at: "2026-04-03T00:00:00Z",
+      assets,
+    }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+
+    try {
+      Object.defineProperty(process, "execPath", { value: "/Applications/gloomberb", configurable: true });
+      Object.defineProperty(process, "argv", { value: ["/Applications/gloomberb"], configurable: true });
+
+      globalThis.fetch = release([legacy, current]);
+      expect((await checkForUpdate("0.3.1"))?.downloadUrl).toBe("https://example.com/current.gz");
+      globalThis.fetch = release([legacy]);
+      expect((await checkForUpdate("0.3.1"))?.downloadUrl).toBe("https://example.com/legacy.gz");
+    } finally {
+      Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
+      Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
+    }
+  });
 });
 
 describe("checkForUpdateDetailed", () => {
@@ -450,6 +498,30 @@ describe("performUpdate", () => {
         error: "Run bun install -g gloomberb@latest",
       },
     ]);
+  });
+
+  it("only says how a Windows package install moves to the standalone build", async () => {
+    const progress: UpdateProgress[] = [];
+    const spawn = spyOn(Bun, "spawn");
+    let fetched = false;
+    globalThis.fetch = (async () => { fetched = true; throw new Error("should not download"); }) as unknown as typeof fetch;
+    try {
+      await performUpdate({
+        version: "9.9.9",
+        tagName: "v9.9.9",
+        downloadUrl: "https://example.com/gloom-windows-x64.exe.gz",
+        publishedAt: "2026-04-01T00:00:00Z",
+        updateAction: { kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: "bun remove -g gloomberb" },
+      }, (entry) => { progress.push(entry); });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+    }
+    expect(fetched).toBe(false);
+    expect(progress).toEqual([{
+      phase: "error",
+      error: "In PowerShell run irm https://gloom.sh/install.ps1 | iex, then quit Gloom and run bun remove -g gloomberb",
+    }]);
   });
 
   it("names the package manager instead of downloading into a read-only install", async () => {

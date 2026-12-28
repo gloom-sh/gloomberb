@@ -1,4 +1,5 @@
 import { findAbsorbedPlugin } from "../absorbed";
+import { pluginDirectoryNames } from "../plugin-names";
 import type { RegistryPlugin, RegistryPluginShortcut } from "./model";
 
 /**
@@ -48,14 +49,15 @@ export function findOfferedShortcut(
   return offeredShortcuts(registry).find(({ shortcut }) => shortcut.code.trim().toUpperCase() === wanted) ?? null;
 }
 
-/** Installed means loaded, listed under its id, or checked out under its repository's folder. */
+/** Installed means loaded, listed under its id, or checked out under its repository's folder, by its name now or before a rename. */
 export function isRegistryPluginInstalled(
   plugin: RegistryPlugin,
   installed: ReadonlyArray<{ id: string; directory?: string }>,
 ): boolean {
-  const directory = plugin.repo?.split("/")[1]?.replace(/\.git$/, "").toLowerCase();
+  const name = plugin.repo?.split("/")[1]?.replace(/\.git$/, "").toLowerCase();
+  const directories = name ? pluginDirectoryNames(name) : [];
   return installed.some((entry) => (
     entry.id === plugin.id
-    || (!!directory && entry.directory?.toLowerCase() === directory)
+    || (!!entry.directory && directories.includes(entry.directory.toLowerCase()))
   ));
 }

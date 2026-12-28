@@ -16,13 +16,45 @@ export function dividendNoticeSource(raw: DividendNoticeSource | undefined): Div
   return { publisher, url, ...(scheduleUrl ? { scheduleUrl } : {}) };
 }
 
-export function declaredDividendCash(row: DeclaredDividendAction, currency?: string | null): { amount: string; estimate?: string } {
-  const cash = currency ? formatDistributionAmount(row.amount, currency) : String(row.amount);
+export function declaredDividendCash(row: DeclaredDividendAction, currency?: string | null): { amount: string; estimate?: string; shortEstimate?: string } {
+  const hasCash = typeof row.amount === "number" && Number.isFinite(row.amount) && row.amount > 0;
+  const cash = hasCash ? (currency ? formatDistributionAmount(row.amount!, currency) : String(row.amount)) : null;
   const estimate = row.cashEstimate;
-  if (!estimate || estimate.declaredAmount == null) return { amount: cash };
+  if (!estimate) return { amount: cash ?? "" };
+  // The issuer's own amount is not on record: the cash is still an estimate, and says so.
+  if (estimate.declaredAmount == null) {
+    return {
+      amount: cash ? `est. ${cash}` : "",
+      estimate: `${estimate.declaredCurrency} amount unavailable${estimate.basis ? `; ${estimate.basis}` : ""}`,
+    };
+  }
+  const ratio = estimate.ordinarySharesPerReceipt;
+  if (ratio != null && Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
+    const perShare = formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency);
+    const perReceipt = formatDistributionAmount(estimate.declaredAmount * ratio, estimate.declaredCurrency);
+    if (!cash) {
+      return {
+        amount: `${perShare} ${estimate.declaredCurrency}/sh`,
+        estimate: `${perReceipt} ${estimate.declaredCurrency}/receipt; ${currency || "Cash"}/receipt withheld${estimate.basis ? `; ${estimate.basis}` : ""}`,
+      };
+    }
+    return {
+      amount: `${perShare} ${estimate.declaredCurrency}/sh`,
+      estimate: `${perReceipt} ${estimate.declaredCurrency}/receipt; ${currency || "Cash"} estimated ${cash}/receipt${estimate.fixingDate ? `; FX fixing ${estimate.fixingDate}` : ""}${estimate.basis ? `; ${estimate.basis}` : ""}`,
+      shortEstimate: `est. ${cash}/receipt`,
+    };
+  }
+  const declared = `${formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency)} ${estimate.declaredCurrency}`;
+  if (!cash) {
+    return {
+      amount: declared,
+      estimate: `${currency || "Cash"} estimate withheld${estimate.basis ? `; ${estimate.basis}` : ""}`,
+    };
+  }
   return {
-    amount: `${formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency)} ${estimate.declaredCurrency}`,
+    amount: declared,
     estimate: `${currency || "Cash"} estimated ${cash}; FX ${estimate.fixingDate ? `fixing ${estimate.fixingDate}` : "fixing unavailable"}${estimate.basis ? `; ${estimate.basis}` : ""}`,
+    shortEstimate: `est. ${cash}`,
   };
 }
 
@@ -47,7 +79,15 @@ export function declaredDividends(
   const paid = (actions.dividends ?? []).map((payment) => Date.parse(`${payment.exDate}T00:00:00Z`));
   return actions.declaredDividends.flatMap((row): DeclaredDividendAction[] => {
     const exDate = isoDate(row?.exDate);
-    if (!exDate || typeof row.amount !== "number" || !Number.isFinite(row.amount) || row.amount <= 0) return [];
+    const hasCash = typeof row?.amount === "number" && Number.isFinite(row.amount) && row.amount > 0;
+    const hasDeclaredEstimate =
+      row?.amount === undefined
+      && typeof row.cashEstimate?.declaredCurrency === "string"
+      && row.cashEstimate.declaredCurrency.trim().length > 0
+      && typeof row.cashEstimate.declaredAmount === "number"
+      && Number.isFinite(row.cashEstimate.declaredAmount)
+      && row.cashEstimate.declaredAmount > 0;
+    if (!exDate || (!hasCash && !hasDeclaredEstimate)) return [];
     const payDate = isoDate(row.payDate);
     const declarationDate = isoDate(row.declarationDate);
     const recordDate = isoDate(row.recordDate);
@@ -55,7 +95,7 @@ export function declaredDividends(
     const at = Date.parse(`${exDate}T00:00:00Z`);
     if (paid.some((time) => Math.abs(time - at) <= SAME_DISTRIBUTION_DAYS * DAY_MS)) return [];
     const source = dividendNoticeSource(row.source);
-    return [{ exDate, amount: row.amount, ...declarationDate ? { declarationDate } : {},
+    return [{ exDate, ...(hasCash ? { amount: row.amount } : {}), ...declarationDate ? { declarationDate } : {},
       ...recordDate ? { recordDate } : {}, ...payDate ? { payDate } : {}, ...row.special === true ? { special: true as const } : {},
       ...row.cashEstimate ? { cashEstimate: row.cashEstimate } : {}, ...source ? { source } : {} }];
   }).sort((left, right) => left.exDate.localeCompare(right.exDate));

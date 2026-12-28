@@ -31,7 +31,6 @@ import {
   DEFAULT_IPO_SORT,
   filterIpoDeals,
   firstIpoSortDirection,
-  formatIpoDate,
   formatIpoLockupDate,
   formatIpoPrice,
   formatIpoReturn,
@@ -41,6 +40,7 @@ import {
   IPO_TABS,
   ipoBoardStatus,
   ipoDateColumnWidths,
+  ipoDateText,
   ipoListStatus,
   ipoPriceMayBeBlank,
   ipoShownDate,
@@ -72,7 +72,7 @@ const NO_DEALS: IpoDeal[] = [];
 const TABS = IPO_TABS.map((tab) => ({ label: tab.label, value: tab.value as string }));
 const dealKey = (deal: IpoDeal) => deal.id;
 /** A STATUS column whose cells are all blank (every deal has the list's own status), and a LOCKUP column with no estimate in it. */
-const QUIET_COLUMNS = { status: [""], lockup: [MISSING] };
+const QUIET_COLUMNS = { lockup: [MISSING] };
 
 /**
  * A deal's status, shown only where it differs from its list's own, in colour only where it says
@@ -138,12 +138,10 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
   // The desktop and the web lead each venue with its country's flag.
   const flagged = useUiCapabilities().nativePaneChrome === true;
   const marketWidth = useMemo(() => marketColumnWidth(deals) + (flagged ? COUNTRY_FLAG_CELLS : 0), [deals, flagged]);
-  const dateWidths = useMemo(() => ipoDateColumnWidths(deals, now), [deals, now]);
+  const dateWidths = useMemo(() => ipoDateColumnWidths(deals, list, now), [deals, list, now]);
   const longestCompany = useMemo(() => longestIpoCompany(rows), [rows]);
-  // STATUS says only what differs from the list's own (priced among the upcoming deals), and goes when nothing does.
   const columns = useMemo(() => ipoColumnsBesideNames(withoutQuietColumns(buildIpoColumns(width, marketWidth, list, dateWidths), rows,
-    (deal, id) => (id === "status" ? ipoListStatus(deal, list, now) : id === "lockup" ? formatIpoLockupDate(deal.lockup?.endsOn, now) : null),
-    QUIET_COLUMNS) as IpoColumn[], width, longestCompany, flagged ? COUNTRY_FLAG_CELLS : 0), [dateWidths, flagged, list, longestCompany, marketWidth, now, rows, width]);
+    (deal, id) => (id === "lockup" ? formatIpoLockupDate(deal.lockup?.endsOn, now) : null), QUIET_COLUMNS) as IpoColumn[], width, longestCompany, flagged ? COUNTRY_FLAG_CELLS : 0), [dateWidths, flagged, list, longestCompany, marketWidth, now, rows, width]);
 
   const openDeal = useCallback((deal: IpoDeal) => {
     const key = ipoTickerKey(deal);
@@ -190,7 +188,7 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "ticker":
         return deal.symbol
-          ? { text: deal.symbol, color: colors.textBright, attributes: TextAttributes.BOLD }
+          ? { text: deal.symbol, listing: ipoTickerKey(deal) ?? undefined, color: colors.textBright, attributes: TextAttributes.BOLD }
           : { text: MISSING, color: colors.textMuted };
       case "company":
         return { text: deal.company, color: colors.text };
@@ -200,11 +198,11 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
         // A target date the venue has not set yet reads quieter than a set
         // one, and so does a book's closing day standing in for a listing
         // date nobody has named. A priced deal whose book has closed has no date ahead.
-        const date = ipoShownDate(deal, now);
         return {
-          text: formatIpoDate(date, now),
-          value: date,
-          color: !deal.listingDate || deal.dateKind === "expected" ? colors.textMuted : colors.text,
+          text: ipoDateText(deal, list, now),
+          value: ipoShownDate(deal, now),
+          color: ipoListStatus(deal, list, now) ? statusColor(ipoBoardStatus(deal, now), colors)
+            : !deal.listingDate || deal.dateKind === "expected" ? colors.textMuted : colors.text,
         };
       }
       case "status":

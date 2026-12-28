@@ -79,6 +79,9 @@ export async function checkGlobalShare(root: string): Promise<void> {
     const shareItem = await point(cdp, `[...document.querySelectorAll('[role="menuitem"]')].find(e => e.textContent.trim().startsWith("Share"))`);
     await screenshot("menu");
     await click(cdp, shareItem);
+    const linkItem = `[...document.querySelectorAll('[role="menuitem"]')].find(e => e.textContent.trim().startsWith("Share Link"))`;
+    if (!await waitFor(cdp, `!!${linkItem}`)) throw new Error("Share opened no Share Link");
+    await click(cdp, await point(cdp, linkItem));
     await copied(1, "Share from the pane menu");
     await screenshot("copied");
     await sleep(800);

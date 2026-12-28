@@ -1,4 +1,5 @@
 import { listingCurrency, portfolioQuote } from "./valuation-quote";
+import { portfolioDisplayTicker, portfolioExchange } from "./display-ticker";
 // Public API: gloomberb/components re-exports getColumnValue, getSortValue and
 // ColumnContext from here, so external plugins depend on their names and shapes.
 import { exportedListingKey, listedSymbol } from "./listed-symbol";
@@ -11,6 +12,7 @@ import type { TickerRecord } from "../types/ticker";
 import type { PeriodPnlRow } from "./period-pnl";
 import type { ReportTime } from "../utils/utc-time";
 import { colors, priceColor, shownPriceColor } from "../theme/colors";
+import { getLanguage } from "../i18n";
 import { formatQuoteAgeWithSource, formatQuoteBookCell, resolveQuoteAgeTimestamp } from "../market-data/quotes/time";
 import { isQuoteStaleForDisplay } from "../market-data/quotes/freshness";
 import { delistingStateLabel } from "../market-data/quotes/delisting";
@@ -118,6 +120,8 @@ function positionDayPnl(
 }
 
 export interface ColumnContext {
+  /** Active display language: localized compact cells invalidate when it changes. */
+  language?: string;
   collectionName?: (ticker: TickerRecord, quote?: Quote | null) => string | undefined;
   activeTab?: string;
   /** The market most of the list's listings trade in (listHomeMarket): a row outside it shows its venue (BA:LSE). */
@@ -190,7 +194,7 @@ function periodPnlCell(period: NonNullable<ColumnContext["periodPnl"]>, symbol: 
 export function periodPnlFigure(value: number | null | undefined, field: "pnl" | "contribution"): { text: string; color?: string; value?: number } {
   if (value == null || !Number.isFinite(value)) return { text: MISSING_VALUE };
   return field === "pnl"
-    ? { text: formatCompactAmount(value, { signed: true }), color: shownPriceColor(value, 2), value }
+    ? { text: formatCompactAmount(value, { signed: true, locale: getLanguage() }), color: shownPriceColor(value, 2), value }
     : { text: formatPercentRaw(value), color: shownPriceColor(value, 2), value };
 }
 
@@ -505,7 +509,7 @@ const UNPRICED = "n/a";
  */
 export function tickerDisplayName(ticker: TickerRecord): string {
   if (isOptionTicker(ticker)) return formatOptionTicker(ticker.metadata.ticker);
-  const perpetual = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
+  const perpetual = perpetualListing(ticker.metadata.ticker, portfolioExchange(ticker.metadata));
   return perpetual ? perpetualDisplaySymbol(perpetual) : ticker.metadata.ticker;
 }
 
@@ -631,6 +635,7 @@ export function getColumnValue(
   /** LAST's: the extended session of the print the row is at (`AH`), which a view without LAST names beside the move. */
   session?: ExtendedSession;
 } {
+  ticker = portfolioDisplayTicker(ticker);
   const sent = rowQuote(ticker, financials?.quote, ctx);
 
   const fundamentals = financials?.fundamentals;
@@ -758,11 +763,11 @@ export function getColumnValue(
     }
     case "volume": {
       const volume = reportedQuoteVolume(quote);
-      return { text: volume != null ? formatCompact(volume, { fixedDecimals: true }) : MISSING_VALUE };
+      return { text: volume != null ? formatCompact(volume, { fixedDecimals: true, locale: getLanguage() }) : MISSING_VALUE, value: volume };
     }
     case "dollar_volume": {
       const traded = tradedValue(quote, displayQuote, toBaseQuote);
-      return { text: traded == null ? MISSING_VALUE : formatCompact(traded, { fixedDecimals: true }) };
+      return { text: traded == null ? MISSING_VALUE : formatCompact(traded, { fixedDecimals: true, locale: getLanguage() }), value: traded };
     }
     case "range_52w": {
       const position = fiftyTwoWeekPosition(displayQuote, quote);
@@ -775,7 +780,7 @@ export function getColumnValue(
       const cap = liveMarketCapitalization(quote, fundamentals);
       const value = cap ? listedMarketCapitalization(convertMarketCapitalization(cap.value, cap.currency, ctx.baseCurrency, ctx.exchangeRates)) : null;
       // An export writes the whole figure, not the three digits the cell shows (72.27B), in the base currency it names.
-      return { text: value == null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true }), value, valueUnit: ctx.baseCurrency };
+      return { text: value == null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true, locale: getLanguage() }), value, valueUnit: ctx.baseCurrency };
     }
     case "pe":
       return { text: formatPriceEarnings(liveTrailingPE(quote, fundamentals)) };
@@ -815,11 +820,11 @@ export function getColumnValue(
     case "cost_basis":
       // Signed, as the value is: a short's cost is what it was sold for, negative.
       if (baseMetrics.positionCount === 0 || !Number.isFinite(baseMetrics.signedCost)) return { text: MISSING_VALUE };
-      return { text: formatCompact(baseMetrics.signedCost) };
+      return { text: formatCompact(baseMetrics.signedCost, { locale: getLanguage() }), value: baseMetrics.signedCost };
     case "mkt_value": {
       if (baseMetrics.positionCount === 0) return { text: MISSING_VALUE };
       const marketValue = resolvePortfolioMarketValue(baseMetrics, activeQuote ? toBaseQuote(activeQuote.price) : null)?.net;
-      return { text: marketValue == null ? UNPRICED : formatCompactAmount(marketValue) };
+      return marketValue == null ? { text: UNPRICED } : { text: formatCompactAmount(marketValue, { locale: getLanguage() }), value: marketValue };
     }
     case "weight": {
       const allocation = rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx);
@@ -843,21 +848,21 @@ export function getColumnValue(
     case "trade_value": {
       const allocation = rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx);
       if (allocation.unpriced && allocation.targetWeight != null) return { text: UNPRICED };
-      const text = formatCompactAmount(allocation.tradeValue ?? undefined, { signed: true });
-      return { text, color: /[1-9]/.test(text) ? priceColor(allocation.tradeValue!) : undefined };
+      const text = formatCompactAmount(allocation.tradeValue ?? undefined, { signed: true, locale: getLanguage() });
+      return { text, value: allocation.tradeValue, color: /[1-9]/.test(text) ? priceColor(allocation.tradeValue!) : undefined };
     }
     case "day_pnl":
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
         const dayPnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
-        return { text: formatCompactAmount(dayPnl, { signed: true }), color: shownPriceColor(dayPnl, 2) };
+        return { text: formatCompactAmount(dayPnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(dayPnl, 2), value: dayPnl };
       }
       return { text: MISSING_VALUE };
     case "pnl": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "pnl");
       const pnl = positionPnl.value;
       return pnl === null ? { text: MISSING_VALUE, pnlBasis: positionPnl.basis }
-        : { text: formatCompactAmount(pnl, { signed: true }), color: shownPriceColor(pnl, 2), pnlBasis: positionPnl.basis };
+        : { text: formatCompactAmount(pnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(pnl, 2), value: pnl, pnlBasis: positionPnl.basis };
     }
     case "pnl_pct": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "contribution");
@@ -980,6 +985,7 @@ export function getSortValue(
   financials: TickerFinancials | undefined,
   ctx: ColumnContext,
 ): number | string | null {
+  ticker = portfolioDisplayTicker(ticker);
   const sent = rowQuote(ticker, financials?.quote, ctx);
 
   const fundamentals = financials?.fundamentals;
@@ -1012,8 +1018,7 @@ export function getSortValue(
         ?? quote?.listingExchangeName
         ?? quote?.exchangeName
         ?? quote?.routingExchangeName
-        ?? ticker.metadata.exchange
-        ?? null;
+        ?? portfolioExchange(ticker.metadata);
     case "currency":
       return listedCurrency(positionMetrics, ticker, quote) || null;
     case "sector":

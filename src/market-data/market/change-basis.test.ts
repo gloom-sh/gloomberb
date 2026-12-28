@@ -1,10 +1,12 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { getLanguage, setLanguage } from "../../i18n";
 import { createTestQuote } from "../../test-support/data-provider";
 import type { Quote } from "../../types/financials";
 import {
   changeBasisJson,
   changeBasisLabel,
   changeBasisNote,
+  closeDayLabel,
   combinedChangeBasisLabel,
   dayMoveBasisLabel,
   futuresQuoteFromSettle,
@@ -18,6 +20,42 @@ import { isRegularSessionTime, nextRegularSessionOpen, previousPublishedSession 
 
 // Wed 21 Oct 2026, 01:30 UTC.
 const NOW = Date.parse("2026-10-21T01:30:00Z");
+
+const previousLanguage = getLanguage();
+afterEach(() => setLanguage(previousLanguage));
+
+test("change basis labels localize close, settle, mixed, UTC, and extended sessions", () => {
+  setLanguage("zh-CN");
+  expect(changeBasisLabel({ kind: "close", date: "2026-10-16" }, NOW)).toBe("较 周五 10月16日 收盘");
+  expect(changeBasisLabel({ kind: "settle", date: "2026-10-15" }, NOW)).toBe("较 周四 10月15日 结算价");
+  expect(changeBasisLabel({ kind: "previous close" }, NOW)).toBe("较前收盘");
+  expect(changeBasisLabel({ kind: "utc day", day: "2026-10-20" }, NOW)).toBe("自 周二 10月20日 UTC 00:00 起");
+  expect(changeBasisLabel({ kind: "24h" }, NOW)).toBe("近24小时");
+  expect(combinedChangeBasisLabel([{ kind: "close", date: "2026-10-16" }, { kind: "close", date: "2026-10-15" }], NOW)).toBe("较多个收盘价");
+  expect(dayMoveBasisLabel([{ kind: "close", date: "2026-10-16" }], ["POST"], { now: NOW })).toBe("盘后 较 周五 10月16日 收盘");
+});
+
+test("change basis labels switch to Traditional Chinese without stale cache", () => {
+  setLanguage("zh-TW");
+  expect(changeBasisLabel({ kind: "close", date: "2026-10-16" }, NOW)).toBe("較 週五 10月16日 收盤");
+  expect(changeBasisLabel({ kind: "settle", date: "2026-10-15" }, NOW)).toBe("較 週四 10月15日 結算價");
+});
+
+test("session labels agree across the year boundary while JSON keeps its English basis", () => {
+  const basis = { kind: "close", date: "2026-12-31", split: { exDate: "2027-01-04", priceFactor: 1 / 3 } } as const;
+  const now = Date.parse("2027-01-04T18:00Z");
+  setLanguage("en");
+  const original = changeBasisJson(basis, now);
+  for (const language of ["zh-CN", "zh-TW"] as const) {
+    setLanguage(language);
+    const close = closeDayLabel(basis.date, now);
+    expect(close).toBe(language === "zh-CN" ? "周四 2026年12月31日 收盘" : "週四 2026年12月31日 收盤");
+    expect(changeBasisLabel(basis, now)).toEndWith(close);
+    expect(changeBasisNote(basis, now)).toContain("1拆3");
+    expect(changeBasisNote({ ...basis, split: { ...basis.split, priceFactor: 10 } }, now)).toContain("10合1");
+    expect(changeBasisJson(basis, now)).toEqual(original);
+  }
+});
 
 test("Taiwan stock moves and volume retain their session reference and observation instead of claiming official closes and totals", () => {
   const lastUpdated = Date.parse("2026-12-10T05:30:00Z");

@@ -1,5 +1,5 @@
 import {
-  ELECTROBUN_APPLICATION_MENU_ACTION,
+  APPLICATION_MENU_ACTION_PREFIX,
   type ElectrobunApplicationMenuCommand,
 } from "./index";
 import { recordOrNull } from "../../../../utils/guards";
@@ -44,9 +44,14 @@ function normalizeApplicationMenuCommand(value: unknown): ElectrobunApplicationM
 }
 
 export function applicationMenuCommand(event: unknown): ElectrobunApplicationMenuCommand | null {
-  const payload = menuClickPayload(event);
-  if (payload?.action !== ELECTROBUN_APPLICATION_MENU_ACTION) return null;
-  return normalizeApplicationMenuCommand(payload.data);
+  const action = menuClickPayload(event)?.action;
+  if (typeof action !== "string" || !action.startsWith(APPLICATION_MENU_ACTION_PREFIX)) return null;
+  try {
+    return normalizeApplicationMenuCommand(JSON.parse(decodeURIComponent(action.slice(APPLICATION_MENU_ACTION_PREFIX.length))));
+  } catch {
+    // Intentional ignore: an action that does not decode names no command, so the click runs nothing.
+    return null;
+  }
 }
 
 /**

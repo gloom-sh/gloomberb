@@ -8,6 +8,8 @@ import type { OpenInlineConfirm } from "./routing/confirm";
 import { isCollectionCommand, type CollectionCommandId } from "./helpers";
 import type { CommandBarPickerRoute } from "./workflow/types";
 import type { TickerRecord } from "../../types/ticker";
+import type { QuickAddListing } from "../../tickers/collection-listings";
+import { zhOnlyTemplate } from "../../i18n/scoped-display";
 
 const log = debugLog.createLogger("command-bar");
 
@@ -36,6 +38,8 @@ export function activatePickerSelectionAction({
     selectedTicker?: TickerRecord,
     directMembership?: boolean,
     listingKey?: string,
+    resolvedListing?: QuickAddListing,
+    positionOrigin?: object,
   ) => Promise<void>;
   layout: LayoutConfig;
   openInlineConfirm: OpenInlineConfirm;
@@ -61,7 +65,7 @@ export function activatePickerSelectionAction({
       openInlineConfirm({
         confirmId: "delete-watchlist",
         title: "Delete Watchlist",
-        body: [`Delete "${option.label}"? Tickers will not be deleted.`],
+        body: [zhOnlyTemplate('Delete "{name}"? Tickers will not be deleted.', { name: option.label })],
         confirmLabel: "Delete Watchlist",
         cancelLabel: "Back",
         tone: "danger",
@@ -74,7 +78,7 @@ export function activatePickerSelectionAction({
       openInlineConfirm({
         confirmId: "delete-portfolio",
         title: "Delete Portfolio",
-        body: [`Delete "${option.label}"? Tickers will not be deleted.`],
+        body: [zhOnlyTemplate('Delete "{name}"? Tickers will not be deleted.', { name: option.label })],
         confirmLabel: "Delete Portfolio",
         cancelLabel: "Back",
         tone: "danger",
@@ -87,7 +91,7 @@ export function activatePickerSelectionAction({
       // The same confirm as the Brokers pane's, which says when the Gloom account's connection goes too.
       const instance = pluginRegistry.getConfig().brokerInstances.find((entry) => entry.id === option.id);
       if (!instance) return;
-      openInlineConfirm(brokerProfileRemovalConfirm(instance, instance.label, async () => {
+      openInlineConfirm(brokerProfileRemovalConfirm(instance, instance.label, collectionWorkflowActions.brokerRemovalOutcome(instance), async () => {
         await collectionWorkflowActions.disconnectBrokerInstance(option.id);
       }));
       return;
@@ -109,7 +113,19 @@ export function activatePickerSelectionAction({
       // AP's portfolio picker keeps the listing it was asked for, which its symbol typed again may not read as.
       const ticker = commandId === "add-portfolio" ? route.payload?.ticker as TickerRecord | undefined : undefined;
       const key = route.payload?.listingKey;
-      executeCollectionCommand(commandId, symbol, option.id, ticker, false, typeof key === "string" ? key : undefined)
+      const resolvedListing = route.payload?.resolvedListing as QuickAddListing | undefined;
+      const positionOrigin = route.payload?.positionOrigin;
+      if (resolvedListing && commandId === "add-portfolio" && !positionOrigin) return;
+      executeCollectionCommand(
+        commandId,
+        symbol,
+        option.id,
+        ticker,
+        false,
+        typeof key === "string" ? key : undefined,
+        resolvedListing,
+        positionOrigin as object | undefined,
+      )
         .catch(reportCollectionError);
       return;
     }

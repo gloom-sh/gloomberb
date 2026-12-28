@@ -1,4 +1,5 @@
-import { resolveCollectionTicker } from "../components/command-bar/workflow/collection-ticker";
+import { tickerListing, tickerListingKey } from "./listing-identity";
+import { resolveCollectionGroup, resolveVerifiedTicker } from "../components/command-bar/workflow/collection-ticker";
 import { parseListingWithdrawal } from "../market-data/quotes/delisting";
 import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "./search";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
@@ -17,7 +18,9 @@ export interface QuickAddListing {
   name: string;
   disabled?: boolean;
   description?: string;
-  verify?: { currency?: string; companyId?: string; type?: string };
+  /** Storage key of the verified owner, if the confirmation opened on a saved row. */
+  savedSymbol?: string;
+  verify?: { currency?: string; companyId?: string; isin?: string; type?: string };
 }
 
 /** Only local names use the dialog. Explicit codes keep their normal listing picker. */
@@ -101,6 +104,7 @@ export function verifiedListing(choice: QuickAddListing, found: ResolvedTickerSe
     || (contract?.currency && contract.currency !== quote.currency)
     || searchContractKey(result) || result.delisting || parseListingWithdrawal(result.withdrawal)
     || (companyId && companyId !== result.companyId)
+    || (result.companyId?.startsWith("isin:") && conflictingIsins(choice.verify.isin, result.companyId.slice(5)))
     || (currency && currency !== quote.currency) || (result.currency && result.currency !== quote.currency)
     || quoted.symbol !== symbol || (quoted.exchange && quoted.exchange !== exchange)
     || canonicalExchange(quote.listingExchangeName || quote.exchangeName) !== exchange
@@ -117,33 +121,70 @@ export function verifiedListing(choice: QuickAddListing, found: ResolvedTickerSe
   return (!type || classifyInstrumentKind(type) === kind) && (!quote.instrumentType || classifyInstrumentKind(quote.instrumentType) === kind);
 }
 
+export function conflictingIsins(left?: string, right?: string): boolean {
+  const a = left?.trim().toUpperCase();
+  const b = right?.trim().toUpperCase();
+  return !!a && !!b && a !== b;
+}
+
+/** Keep the first known ISIN even if a later lookup returns only an issuer ID. */
+export function retainListingIsin(choice: QuickAddListing, ticker: TickerRecord): QuickAddListing {
+  const isin = ticker.metadata.isin?.trim();
+  if (!isin || choice.verify?.isin) return choice;
+  return { ...choice, verify: { ...choice.verify, isin } };
+}
+
+function matchesListingEvidence(
+  ticker: TickerRecord, key: string, { currency, type, companyId, isin }: QuickAddListing["verify"] = {},
+): boolean {
+  const { metadata } = ticker;
+  const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
+    searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
+    || (brokerContract.currency && brokerContract.currency !== currency));
+  return !(contractConflict
+    || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== key)
+    || (metadata.currency && metadata.currency !== currency)
+    || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(type))
+    || conflictingIsins(metadata.isin, isin)
+    || (companyId?.startsWith("isin:") && conflictingIsins(metadata.isin, companyId.slice(5))));
+}
+
+/** Check the live owner as strictly as the repository snapshot used for verification. */
+export function matchesListingChoice(ticker: TickerRecord, choice: QuickAddListing): boolean {
+  return tickerListingKey(ticker) === choice.key
+    && matchesListingEvidence(ticker, choice.key, choice.verify);
+}
+
 export function savedChoice(
   choice: QuickAddListing,
   tickers: Map<string, TickerRecord>,
   kind: "portfolio" | "watchlist",
   collectionId: string,
-  quote: Quote,
+  quote: Pick<Quote, "currency" | "instrumentType">,
   companyId?: string,
 ) {
-  const { symbol, exchange } = parsePublicTickerKey(choice.key);
-  const rows = [...tickers.values()].filter(({ metadata }) => equityListingKey(metadata.ticker, metadata.exchange) === choice.key);
-  const bare = tickers.get(symbol);
-  if (bare && !bare.metadata.exchange) throw new Error("Unknown saved venue");
-  for (const { metadata } of rows) {
-    const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
-      searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
-      || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== exchange)
-      || (brokerContract.currency && brokerContract.currency !== quote.currency));
-    if (contractConflict || (metadata.exchange && canonicalExchange(metadata.exchange) !== exchange)
-      || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== choice.key)
-      || (metadata.currency && metadata.currency !== quote.currency)
-      || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(quote.instrumentType))
-      || (metadata.isin && companyId?.startsWith("isin:") && metadata.isin !== companyId.slice(5))) {
+  const { exchange } = parsePublicTickerKey(choice.key);
+  const rows: TickerRecord[] = [];
+  for (const ticker of tickers.values()) {
+    const { symbol, key } = tickerListing(ticker);
+    // An unresolved alias is not evidence that the listing is free. Compare
+    // under the requested venue solely to detect a possible owner, never to adopt it.
+    if (!key && equityListingKey(symbol, exchange) === choice.key) {
+      throw new Error("Unknown or ambiguous saved venue");
+    }
+    if (key !== choice.key) continue;
+    if (!matchesListingEvidence(ticker, choice.key, {
+      currency: quote.currency, type: quote.instrumentType, companyId, isin: choice.verify?.isin,
+    })) {
       throw new Error("Conflicting saved listing");
     }
+    rows.push(ticker);
   }
   if (rows.length < 2) return rows[0] ?? null;
-  const owner = resolveCollectionTicker(rows[0]!, tickers, kind, collectionId);
+  const instrument = classifyInstrumentKind(quote.instrumentType);
+  const owner = instrument === "equity" || instrument === "fund"
+    ? resolveCollectionGroup(rows[0]!, rows, tickers, kind, collectionId, choice.savedSymbol)
+    : resolveVerifiedTicker(rows[0]!, tickers, kind, collectionId, choice.savedSymbol);
   if (!rows.includes(owner)) throw new Error("Ambiguous saved listing");
   return owner;
 }

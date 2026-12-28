@@ -1,3 +1,6 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell, localizeScopedColumns, scopedHint, scopedTemplate } from "../../../../i18n/scoped-display";
+import { boardName, shownTermState, volatilityText } from "./display";
 import { formatDay } from "../../../../components/ui/day-cell";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ChartTableHeader, CurveSurface, curveGhostColors, DataTableView, PaneStatusBody, useChartTableSelection,
@@ -14,7 +17,7 @@ import { shownPriceColor } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank, formatSignificant } from "../../../../utils/format";
-import { Box, Text } from "../../../../ui";
+import { Box, Text, useUiCapabilities } from "../../../../ui";
 import type { SortPreference } from "../../../../utils/sort-values";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
@@ -25,7 +28,7 @@ import { useIndexCloseSettled, useLiveSessionRefresh, useThrottledValue } from "
 import { DAY_SO_FAR_TEXT } from "../../../../time-series/session-bar";
 import { getCachedVolatilityData, loadVolatilityData, type VolatilityLoadResult } from "./client";
 import { VOLATILITY_CURVE_INDICES, VOLATILITY_INDICES } from "../../shared/volatility-indices";
-import { boardOrder, buildVolatilityData, curvePointWarnings, IMPLIED_CORRELATION_ROWS, termStateLabel, volatilityCurveLookbacks, volatilityPaneWarnings, withLiveVolatilityLevels, type VolatilityBoardRow, type VolatilityIndexId, type VolatilityLiveLevel } from "./model";
+import { boardOrder, buildVolatilityData, curvePointWarnings, IMPLIED_CORRELATION_ROWS, volatilityCurveLookbacks, volatilityPaneWarnings, withLiveVolatilityLevels, type VolatilityBoardRow, type VolatilityIndexId, type VolatilityLiveLevel } from "./model";
 import { VolatilityHistoryChart, VolatilityIndexHistoryChart } from "./charts";
 import { volatilityCurveRows, volatilityCurveSeries, type VolatilityCurveRow } from "./chart-model";
 import { useVolatilityEvidence } from "./evidence";
@@ -36,7 +39,7 @@ const INDEX_LEVEL_REFRESH_MS = 15_000;
 const TABS = [{ value: "curve", label: "Curve" }, { value: "history", label: "History" }, { value: "board", label: "Cross-asset" }];
 const BOARD_COLUMNS: DataTableColumn[] = [
   { id: "id", label: "Index", width: 8, align: "left" },
-  { id: "label", label: "Name", width: 17, align: "left" },
+  { id: "label", label: "Covers", width: 17, align: "left" },
   { id: "value", label: "Level", width: 9, align: "right" },
   { id: "change1d", label: "1D pts", width: 9, align: "right" },
   { id: "change1dPercent", label: "1D %", width: 9, align: "right" },
@@ -45,9 +48,8 @@ const BOARD_COLUMNS: DataTableColumn[] = [
   { id: "date", label: "As of", width: 12, align: "left", omitWhenSame: true },
 ];
 /**
- * What a narrow board gives up before its dates: the name (the selected row's
- * name is under the table, and VVIX, SKEW and MOVE repeat their index), then
- * the change in points beside the change in percent, then the percentile.
+ * What a narrow board gives up before its dates: what an index covers (the
+ * selected row's is under the table), then the change in points beside the change in percent, then the percentile.
  */
 const BOARD_DROP_ORDER = ["label", "change1d", "percentile1y"];
 export const fitBoardColumns = (width: number) => dropColumnsToFit(BOARD_COLUMNS, width - 1, BOARD_DROP_ORDER);
@@ -67,8 +69,28 @@ const number = (value: number | null | undefined, signed = false) => value == nu
   ? MISSING_VALUE : `${signed && value > 0 ? "+" : ""}${value.toFixed(2)}`;
 const percentile = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(0);
 
+/**
+ * The chosen row's place when the board last changed height, for the table to bring it back into view. Nothing once the
+ * row moves without a resize: a live level that ranks it elsewhere leaves the board where the reader scrolled it.
+ */
+function useIndexAtResize(index: number, height: number): number | undefined {
+  const asked = useRef<{ height: number; index?: number }>({ height, index });
+  if (asked.current.height !== height) asked.current = { height, index };
+  else if (asked.current.index !== index) asked.current.index = undefined;
+  return asked.current.index;
+}
+
+/** Desktop and web: the hairline between the board and the chart of the row chosen in it. */
+const RULE_ABOVE = { boxShadow: "inset 0 1px 0 var(--gloom-hairline)" };
+
 export function VolatilityPane({ focused, width, height }: PaneProps) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
+  const chinese = language === "zh-CN";
+  const tabs = useMemo(() => chinese
+    ? TABS.map((item) => ({ ...item, label: volatilityText(item.label), remoteLabel: item.label, translate: false }))
+    : TABS, [chinese]);
+  const { nativePaneChrome } = useUiCapabilities();
   // By the sign the two-decimal text shows, so a move that rounds to zero stays neutral.
   const signColor = (value: number) => shownPriceColor(value, 2, colors);
   const [tab, setTab] = useSeededPaneState("initialTab", "activeTabId", "curve");
@@ -135,7 +157,8 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
         * (sort.direction === "asc" ? 1 : -1);
     });
   }, [data?.board, sort, loading]);
-  const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
+  const selectedIndex = Math.max(0, rows.findIndex((row) => row.id === selectedId));
+  const selected = rows[selectedIndex] ?? null;
   useVolatilityEvidence(result, tab, selected, resource.loading);
   // The footer's notes are the pane's; a board row's or a curve point's are that row's (rowNote).
   const notices = [resource.error, levelRefresh.error, ...(result?.errors ?? []), ...(data ? volatilityPaneWarnings(data) : [])]
@@ -184,12 +207,26 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
       ...(data ? [{ text: observationBasis, tone: "muted" as const }] : []),
       ...(stamp ? [{ text: stamp.full, tone: "muted" as const }] : []),
     ], variants: stamp && stamp.full !== stamp.day ? [[...(data ? [{ text: observationBasis, tone: "muted" as const }] : []), { text: stamp.day, tone: "muted" as const }]] : [] }] : []),
-  ], hints: [{ id: "view", key: "v", label: "iew", onPress: cycleTab }] }), [resource.loading, result?.stale, result?.savedAt, data, sourceLabel, shortSourceLabel, stamp?.full, stamp?.day, observationBasis, cycleTab]);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
+  ], hints: [{ id: "view", key: "v", label: scopedHint("volatility:", "View", "iew", language), onPress: cycleTab }] }), [language, resource.loading, result?.stale, result?.savedAt, data, sourceLabel, shortSourceLabel, stamp?.full, stamp?.day, observationBasis, cycleTab]);
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs, activeValue: tab, onSelect: setTab, focused, dense: true });
   const contentHeight = Math.max(5, height - tabRows);
-  const boardColumns = useMemo(() => fitBoardColumns(width), [width]);
+  const boardColumns = useMemo(() => {
+    if (!chinese) return fitBoardColumns(width);
+    const columns = localizeScopedColumns("volatility:", BOARD_COLUMNS, language).map((column) => {
+      if (column.id === "label") return { ...column, width: 28 };
+      if (column.id === "change1d") return { ...column, title: volatilityText("1-day change in points") };
+      return column;
+    });
+    return dropColumnsToFit(columns, width - 1, BOARD_DROP_ORDER);
+  }, [chinese, language, width]);
+  const curveColumns = useMemo(() => chinese
+    ? localizeScopedColumns("volatility:", CURVE_COLUMNS, language).map((column) =>
+      column.title ? { ...column, title: volatilityText(column.title) } : column)
+    : CURVE_COLUMNS, [chinese, language]);
+  const caption = volatilityText(CURVE_CAPTION);
   // The board needs only its rows; the selected index history takes the rest.
   const boardHeight = Math.max(5, Math.min(rows.length + 2, Math.floor(contentHeight * 0.62)));
+  const indexAtResize = useIndexAtResize(selectedIndex, boardHeight);
   const curve = data?.curve;
   // The week- and month-back curves come from the histories the board already loaded.
   const lookbacks = useMemo(() => data ? volatilityCurveLookbacks(data) : [], [data]);
@@ -205,17 +242,20 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   // curve with fewer than two closes has neither, so the tenors take the band.
   const curveBandStrip = curveStrip(curveSeries, formatIv, { caption: "VIX", selectedPointId: curveSelectedId });
   const curveStats: StatItem[] = curve ? [
-    { id: "structure", label: "Structure", value: termStateLabel(curve.termState) ?? MISSING_VALUE,
+    { id: "structure", label: volatilityText("Structure"), value: shownTermState(curve.termState, language) ?? MISSING_VALUE,
       tone: curve.termState === "backwardation" ? "warning" : curve.termState === "contango" ? "positive" : "neutral" },
     { id: "ratio", label: "3M/30D", value: formatSignificant(curve.ratio ?? undefined),
-      detail: curve.ratio == null ? undefined : formatPercentileRank(curve.ratioPercentile1y, "1Y") },
-    { id: "spread", label: "Spread", value: `${number(curve.slope, true)} pts` },
+      detail: curve.ratio == null ? undefined : chinese
+        ? scopedTemplate("volatility:", "{rank} pctl 1Y", { rank: percentile(curve.ratioPercentile1y) }, language)
+        : formatPercentileRank(curve.ratioPercentile1y, "1Y") },
+    { id: "spread", label: volatilityText("Spread"), value: chinese && curve.slope == null
+      ? MISSING_VALUE : scopedTemplate("volatility:", "{value} pts", { value: number(curve.slope, true) }, language) },
   ] : [];
   const ready = !!data && (data.board.some((row) => row.value != null) || data.fred.metrics.some((metric) => metric.value != null));
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}
     <PaneStatusBody subject="volatility" loading={resource.loading && !ready} error={!ready ? resource.error ?? result?.errors[0] ?? null : null} empty={!resource.loading && !ready}>
-      {data && tab === "curve" && <DataTableView<VolatilityCurveRow> focused={focused} columns={CURVE_COLUMNS} items={curveRows}
+      {data && tab === "curve" && <DataTableView<VolatilityCurveRow> focused={focused} columns={curveColumns} items={curveRows}
         rootWidth={width} rootHeight={curveHeight}
         emptyStateTitle="VIX curve unavailable." getItemKey={curveRowKey}
         selection={{ kind: "id", selectedId: curveSelectedId, getId: curveRowKey, onChange: setSelectedId }}
@@ -228,33 +268,35 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
         getExportMetadata={() => [["as of", data.curve.date], ["source", data.curve.source === "fred" ? "FRED" : "Cboe"], ["units", "volatility points"], ["warnings", ...notices]]}
         renderCell={(row, column) => {
           if (column.id === "tenor") return { text: row.tenor, color: row.value == null ? colors.textMuted : colors.text };
-          if (column.id === "value") return { text: number(row.value), color: row.value == null ? colors.textMuted : colors.warning };
+          if (column.id === "value") return { text: number(row.value), color: row.value == null ? colors.textMuted : colors.textBright };
           const change = column.id === "change1w" ? row.change1w : row.change1m;
           // Up and down colors, as on every board; the board's 1Y percentile says whether vol is high.
           return { text: number(change, true), color: change == null ? colors.textMuted : signColor(change) };
         }}
         rootBefore={<ChartTableHeader width={width} height={curveHeight} tableRows={curveRows.length} figures={curveStats} chart={curveBandStrip ? {
           render: (size) => <CurveSurface series={curveSeries} width={size.width} height={size.height} display="chart"
-            caption={CURVE_CAPTION} xScale="log" formatValue={formatIv} formatAxisValue={formatIv}
+            caption={caption} xScale="log" formatValue={formatIv} formatAxisValue={formatIv}
             selectedPointId={curveSelectedId} selectionPicked={curveSelectedId === selectedId}
             onSelectedPointChange={(id) => setSelectedId(id)} />,
-          minRows: curveSurfaceMinRows({ series: curveSeries, width, caption: CURVE_CAPTION }),
+          minRows: curveSurfaceMinRows({ series: curveSeries, width, caption }),
           strip: curveBandStrip,
         } : null} />} />}
       {data && tab === "history" && <VolatilityHistoryChart term={data.term} width={width} height={contentHeight} focused={focused} />}
       {data && tab === "board" && <>
         <DataTableView<VolatilityBoardRow> focused={focused} columns={boardColumns} items={rows} rootWidth={width} rootHeight={boardHeight}
+          scrollToIndex={selected ? indexAtResize : undefined} scrollToIndexVersion={boardHeight}
           emptyStateTitle="Volatility indices unavailable." getItemKey={(row) => row.id} selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (row) => row.id, onChange: setSelectedId }}
           onActivate={(row) => setSelectedId(row.id)} sortable
           rowNote={(row) => row.warnings.length ? `${row.label}: ${row.warnings.join("; ")}.` : null}
           {...sortProps}
           onSortChange={(columnId, direction) => setSort({ columnId, direction })}
           getExportMetadata={() => [["basis", "daily history; sparse observations retain their timestamp"], ["percentile", "one year, at least 200 observations and 300 calendar days"], ["warnings", ...notices]]}
-          renderCell={(row, column) => column.id === "id" && row.warnings.length
+          renderCell={(row, column) => column.id === "label"
+            ? { ...displayCell(boardName(row, "en"), boardName(row, language)), color: row.value == null ? colors.textMuted : colors.text }
+            : column.id === "id" && row.warnings.length
             // A row with a note under the table when selected says so on its symbol.
             ? { text: row.id.toUpperCase(), color: colors.warning }
             : ({ text: column.id === "id" ? row.id.toUpperCase()
-            : column.id === "label" ? row.label
             : column.id === "percentile1y" ? percentile(row.percentile1y)
             : ["value", "change1d", "change1dPercent"].includes(column.id)
               ? number(row[column.id as "value" | "change1d" | "change1dPercent"], column.id.startsWith("change"))
@@ -265,7 +307,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
               : column.id === "percentile1y" && row.percentile1y != null && Math.round(row.percentile1y) >= 80 ? colors.warning
               : row.value == null ? colors.textMuted : colors.text })} />
         {selected && <>
-          <Box height={1} paddingX={1}><Text fg={colors.textDim}>{`${selected.id.toUpperCase() === selected.label ? selected.label : `${selected.id.toUpperCase()} · ${selected.label}`} · ${selected.unit} · ${formatDay(selected.date)}`}</Text></Box>
+          <Box height={1} paddingX={1} style={nativePaneChrome ? RULE_ABOVE : undefined}><Text fg={colors.textDim}>{`${selected.id.toUpperCase()} · ${boardName(selected, language)}`}</Text></Box>
           <VolatilityIndexHistoryChart row={selected} width={width} height={Math.max(3, contentHeight - boardHeight - 1)} focused={focused} />
         </>}
       </>}

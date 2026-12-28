@@ -105,8 +105,9 @@ export interface MarketDay {
 
 /**
  * The market's earnings days: today when it trades, the next session, then
- * the rest of that session's week. When the next session ends its week (a
- * Thursday), the following week stands in for the rest.
+ * the rest of that session's week. When no session is left in that week (the
+ * next one is its Friday, or the Friday is a holiday), the following week
+ * stands in for the rest.
  */
 export function marketDays(today: string): MarketDay[] {
   const days: MarketDay[] = [];
@@ -116,8 +117,8 @@ export function marketDays(today: string): MarketDay[] {
   days.push({ label: tomorrow ? "Tomorrow" : `${weekday(next)} ${shortDate(next)}`, dated: !tomorrow, from: next, to: next });
   const restStart = addDays(next, 1);
   const restEnd = weekEnd(next);
-  if (restStart <= restEnd) days.push({ label: "Rest of week", from: restStart, to: restEnd });
-  else days.push({ label: "Next week", from: restStart, to: weekEnd(restStart) });
+  if (nextSession(next) <= restEnd) days.push({ label: "Rest of week", from: restStart, to: restEnd });
+  else days.push({ label: "Next week", from: restStart, to: weekEnd(nextSession(next)) });
   return days;
 }
 

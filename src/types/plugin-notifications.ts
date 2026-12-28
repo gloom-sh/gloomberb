@@ -14,6 +14,8 @@ export interface AppNotificationRequest {
   duration?: number;
   type?: AppNotificationType;
   toast?: boolean;
+  /** A newer in-app toast with the same key replaces this one instead of stacking under it. */
+  key?: string;
   /** If true, in-app toast stays visible until user dismisses it */
   persistent?: boolean;
   desktop?: AppDesktopNotificationMode;

@@ -1,3 +1,4 @@
+import counters from "../../../tickers/search/hk-counter-pairs.json";
 import type { AppState } from "./types";
 import { findPaneInstance, type PaneBinding } from "../../../types/config";
 import type { Quote } from "../../../types/financials";
@@ -8,8 +9,9 @@ import { heldOnListing, sameBrokerContract } from "../../../utils/instrument-ide
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
-import { canonicalExchange, exchangeCodeVenues } from "../../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey, exchangeCodeVenues, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
+import { displayExchange, portfolioDisplayTicker } from "../../../portfolio/display-ticker";
 
 /** Minimal quote fields needed to reconcile a pane's bound listing identity. */
 export type ListingQuoteIdentity = Partial<Pick<Quote, "instrumentType" | "currency" | "exchangeName" | "listingExchangeName">>;
@@ -66,6 +68,7 @@ export function reconcileBoundListing(
   quote?: ListingQuoteIdentity | null,
 ): TickerListingRef | undefined {
   if (!listing) return undefined;
+  if (ticker) ticker = portfolioDisplayTicker(ticker);
   const sameSavedVenue = !!ticker && (!listing.exchange || sameListingVenue(listing.exchange, ticker.metadata.exchange));
   const matchedQuote = quoteMatchesListing(listing.exchange || ticker?.metadata.exchange, quote) ? quote : null;
   const nextType = resolveBoundAssetCategory(
@@ -89,7 +92,7 @@ export function reconcileBoundListing(
   };
 }
 
-type InstrumentState = Pick<AppState, "config" | "paneState" | "tickers">;
+type InstrumentState = Pick<AppState, "config" | "paneState" | "tickers" | "linkedTickers">;
 
 export function hasAmbiguousTickerContracts(ticker: TickerRecord | null | undefined): boolean {
   return new Set((ticker?.metadata.broker_contracts ?? []).map((brokerContract) => (
@@ -101,7 +104,11 @@ function fixedSelection(state: InstrumentState, paneId: string, seen = new Set<s
   if (seen.has(paneId)) return undefined;
   seen.add(paneId);
   const pane = findPaneInstance(state.config.layout, paneId);
-  if (!pane) return undefined;
+  if (!pane) {
+    // A pane in another desktop window: only the ticker it shows is known here.
+    const linked = state.linkedTickers?.[paneId];
+    return linked ? { kind: "fixed", symbol: linked } : undefined;
+  }
   const cursor = state.paneState[paneId]?.cursorSymbol;
   // A row cursor owns its own target, even in a pane with a fixed default.
   if (typeof cursor === "string" && cursor.trim()) return undefined;
@@ -113,17 +120,88 @@ export function resolveListingForPane(state: InstrumentState, paneId: string): T
   return fixedSelection(state, paneId)?.listing;
 }
 
+/** Two known values that disagree. An older saved row can lack a currency, a type or an ISIN, which rules nothing out. */
+function contradicts(left: string | null | undefined, right: string | null | undefined): boolean {
+  const [a, b] = [left, right].map((value) => (typeof value === "string" ? value.trim().toUpperCase() : ""));
+  return !!a && !!b && a !== b;
+}
+
+/**
+ * Whether a row holds a broker's contract or lots. A sync files a holding under its bare symbol, in whatever row has
+ * it: a Seoul share joins the Shenzhen row of the same six digits, so the row's venue does not prove what is held.
+ */
+function heldAtBroker({ metadata }: TickerRecord): boolean {
+  return !!metadata.broker_contracts?.length || metadata.positions.some((position) => (
+    position.broker !== "manual" || !!position.brokerAccountId || !!position.brokerInstanceId
+    || position.brokerContractId != null || !!position.brokerContractIdentity || isBrokerPortfolioId(position.portfolio)
+  ));
+}
+
+/**
+ * The key of the row saved for the listing `key` names: `key` itself, or, with
+ * nothing saved there, the mainland or Hong Kong row saved for the same listing
+ * under another spelling (688825, 688825:XSHG, 688825:SSE), looked up in the
+ * order of `savedListingRow` (tickers/open-target.ts). A bare key counts only
+ * when the row's own venue names the listing. `listing` is what the caller knows
+ * of it. A key with no such row comes back as it is.
+ */
+export function savedListingKey(tickers: ReadonlyMap<string, TickerRecord>, key: string, listing?: TickerListingRef): string {
+  if (tickers.has(key)) return key;
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  const mainland = (exchange === "SSE" || exchange === "SZSE") && /^\d{6}$/.test(symbol);
+  const hongKong = exchange === "HKEX" && /^\d{4,5}$/.test(symbol);
+  if (!mainland && !hongKong) return key;
+  const spellings = [symbol, publicTickerKey(symbol, exchange), canonicalTickerKey(symbol, exchange)];
+  if (!spellings.includes(key)) return key;
+
+  if (listing?.exchange && canonicalExchange(listing.exchange) !== exchange) return key;
+  const listedKind = classifyInstrumentType(listing?.type);
+  // The two counters of one Hong Kong company differ by code and by currency.
+  const pair = hongKong ? counters.pairs.find(([hkd, rmb]) => hkd === symbol || rmb === symbol) : undefined;
+  const counterCurrency = pair && (pair[1] === symbol ? "CNY" : "HKD");
+
+  return spellings.find((spelling) => {
+    const row = tickers.get(spelling);
+    if (!row || row.metadata.ticker !== spelling || heldAtBroker(row)) return false;
+    const { currency, assetCategory, isin } = row.metadata;
+    if (canonicalExchange(displayExchange(row) || parsePublicTickerKey(spelling).exchange) !== exchange) return false;
+    const kind = classifyInstrumentType(assetCategory);
+    return !contradicts(kind, listedKind) && !contradicts(currency, listing?.currency)
+      && !contradicts(currency, counterCurrency) && !contradicts(isin, pair?.[2]);
+  }) ?? key;
+}
+
+/**
+ * The key to read a pane's saved ticker under: the row saved for the listing
+ * its layout names, however each spells it (`savedListingKey`).
+ *
+ * For reads only. Navigation, recents and persisted bindings keep the exact
+ * symbol selected in the layout.
+ */
+export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string): string | null {
+  const key = resolveTickerForPane(state as AppState, paneId);
+  if (!key || state.tickers.has(key)) return key;
+  const fixed = fixedSelection(state, paneId);
+  if (!fixed || fixed.symbol !== key || fixed.instrument) return key;
+  return savedListingKey(state.tickers, key, fixed.listing);
+}
+
+/** The saved ticker the focused pane reads. */
+export function getFocusedTickerSymbol(state: AppState): string | null {
+  return state.focusedPaneId ? resolvePaneTickerReadKey(state, state.focusedPaneId) : null;
+}
+
 /** Resolve the same instrument for a pane, its followers and restored caches. */
 export function resolveInstrumentForPane(state: InstrumentState, paneId: string): InstrumentRef | null {
-  const symbol = resolveTickerForPane(state as AppState, paneId);
+  const symbol = resolvePaneTickerReadKey(state, paneId);
   if (!symbol) return null;
   const ticker = state.tickers.get(symbol);
   const selection = fixedSelection(state, paneId);
   const instrument = selection?.instrument;
-  if (instrument === null) return { symbol, exchange: selection?.listing?.exchange || ticker?.metadata.exchange || "", instrument: null };
+  if (instrument === null) return { symbol, exchange: selection?.listing?.exchange || displayExchange(ticker), instrument: null };
   if (instrument) return {
     symbol,
-    exchange: selection?.listing?.exchange || instrument.exchange || ticker?.metadata.exchange || "",
+    exchange: selection?.listing?.exchange || instrument.exchange || displayExchange(ticker),
     brokerId: instrument.brokerId,
     brokerInstanceId: instrument.brokerInstanceId,
     instrument,
@@ -155,6 +233,7 @@ export function tickerForInstrument(
   quote?: ListingQuoteIdentity | null,
 ): TickerRecord | null {
   if (!ticker || instrument === undefined) return null;
+  ticker = portfolioDisplayTicker(ticker);
   const exchange = listing?.exchange ?? (instrument ? contractListingExchange(ticker, instrument) : ticker.metadata.exchange);
   const knownExchange = canonicalExchange(exchange);
   const venueUnknown = !knownExchange || knownExchange === "SMART";

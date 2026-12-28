@@ -65,8 +65,8 @@ export function AgentsAccountTab({ focused, width }: { focused: boolean; width: 
   if (items.length === 0) {
     return (
       <EmptyState
-        title={t("No assistant has asked to control this terminal.")}
-        hint={t("Connect one to the Gloom Cloud MCP with Terminal control.")}
+        title={t("No assistant has asked to control this app.")}
+        hint={t("Connect one to the Gloom Cloud MCP with App control.")}
       />
     );
   }

@@ -5,7 +5,8 @@ import { useShortcut } from "../../react/input";
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
 import { isPlainKey } from "../../utils/keyboard";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
-import { usePaneViewNavigation } from "../layout/pane/view-keys";
+import { usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
+import { terminalOptionText } from "./tabs";
 
 interface SegmentedControlOption {
   label: string;
@@ -23,6 +24,8 @@ export interface SegmentedControlProps {
   focused?: boolean;
   /** This control changes the pane's view, rather than a form field. */
   paneView?: boolean;
+  /** @internal The chosen option's marker, from the shared control that registered this strip's keys. */
+  marker?: StripMarker;
   /** For controls whose owning dialog tracks focus independently of native text inputs. */
   allowEditable?: boolean;
   shortcutScope?: string;
@@ -40,6 +43,7 @@ export function SegmentedControl({
   onChange,
   focused = false,
   paneView = false,
+  marker,
   allowEditable = false,
   shortcutScope,
   width,
@@ -47,7 +51,8 @@ export function SegmentedControl({
   size = "default",
   variant = "default",
 }: SegmentedControlProps) {
-  usePaneViewNavigation(paneView && onChange ? { options, value, onChange, label: accessibleLabel } : null, "view", true);
+  const viewClaim = usePaneViewNavigation(paneView && onChange ? { options, value, onChange, label: accessibleLabel } : null, "view", { picker: true });
+  const ownMarker = useStripMarker(viewClaim);
   const colors = useThemeColors();
   const bindings = useKeybindings();
   const ui = useUiHost();
@@ -133,8 +138,8 @@ export function SegmentedControl({
               fg={option.disabled ? colors.textMuted : active && option.tone ? colors.bg : option.tone ? colors[option.tone] : active ? (focused ? colors.bg : colors.selectedText) : colors.textDim}
               attributes={active ? TextAttributes.BOLD : 0}
             >
-              {/* The chosen option between brackets, in the cells of its blanks: a screen reader or a plain copy of the screen has no fill. */}
-              {active ? `[${option.label}]` : ` ${option.label} `}
+              {/* The chosen option between the strip's marker, in the cells of its blanks: a screen reader or a plain copy of the screen has no fill. */}
+              {terminalOptionText(option.label, active ? marker ?? ownMarker : null)}
             </Text>
           </Box>
         );

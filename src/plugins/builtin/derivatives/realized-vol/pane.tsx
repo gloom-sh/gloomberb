@@ -49,7 +49,7 @@ const CONE_COLUMNS: DataTableColumn[] = [
   { id: "window", label: "Bars", width: 10, align: "left" },
   ...["current", "min", "max", "mean", "median"].map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1), width: 11, align: "right" as const })),
   { id: "percentile", label: "Percentile", width: 12, align: "right" },
-  { id: "sampleSize", label: "Samples", width: 10, align: "right" },
+  { id: "sampleSize", label: "Samples", width: 10, align: "right", omitWhenSame: true },
 ];
 
 export function RealizedVolPane({ width, height, focused }: PaneProps) {
@@ -190,7 +190,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [
     { id: "view", key: "v", label: "iew", onPress: cycleView },
-    { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },
+    { id: "iv", key: "i", label: showIv ? "v off" : "v on", words: showIv ? "IV off" : "IV on", onPress: () => setShowIv(!showIv) },
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
     lookbackKey.hint,
   ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data, lookbackKey.hint]);
@@ -297,7 +297,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
             : column.id === "sampleSize" ? String(row.sampleSize)
               : column.id === "percentile" ? row.percentile == null ? MISSING_VALUE : `${row.percentile.toFixed(1)}%`
                 : percent(row[column.id as "current" | "min" | "max" | "mean" | "median"]),
-            color: column.id === "current" ? colors.warning : colors.text })} />
+            color: column.id === "current" ? colors.textBright : colors.text })} />
         {/* Desktop chrome runs a little taller than its rows; the spare row keeps the last window in view. */}
         <VolatilityConeChart evidence={evidence} rows={model.cone} width={width} selection={coneSelection}
           height={Math.max(3, contentHeight - coneTableHeight - (nativePaneChrome ? 1 : 0))} focused={focused} />

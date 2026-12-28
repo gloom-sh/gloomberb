@@ -15,7 +15,7 @@ function Install-Gloom {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   $Repo = 'gloom-sh/gloomberb'
-  $Asset = 'gloomberb-windows-x64.exe.gz'
+  $Asset = 'gloom-windows-x64.exe.gz'
   $InstallDir = if ($env:GLOOM_INSTALL_DIR) { $env:GLOOM_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.local\bin' }
   $InstallDir = $InstallDir.TrimEnd('\')
 

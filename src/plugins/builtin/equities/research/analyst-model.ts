@@ -311,7 +311,7 @@ const REASON_COLUMN: RatingColumn = { id: "reason", label: "REASON", width: 28, 
 
 /**
  * What leaves a pane too narrow for every column, first to last: the reason, the rating before the action,
- * the action (the target's own arrow and fill say raised or lowered), then the rating. The price target
+ * the action (the target's own arrow and color say raised or lowered), then the rating. The price target
  * stays beside the firm it belongs to.
  */
 export const RATING_COLUMN_DROP_ORDER: readonly RatingColumnId[] = ["reason", "prior", "action", "current"];
@@ -495,12 +495,14 @@ function fitFooterSegments(segments: PaneFooterSegment[], availableWidth: number
   return fitted;
 }
 
-/**
- * The consensus context a reader needs while reading the actions, kept in the
- * status bar: it belongs to the whole response rather than to any row, so it
- * would otherwise sit as a fixed block above the table it describes. Loading
- * and failure come first and keep their room; context fills what is left.
- */
+/** Show a marker only when the consensus can be placed on a real range. */
+export function analystTargetRange(target: AnalystResearchData["priceTarget"]) {
+  const { low, high, average } = target ?? {};
+  if (low == null || high == null || average == null || low >= high ||
+    ![low, high, average].every(Number.isFinite)) return null;
+  return { low, high, position: (average - low) / (high - low) };
+}
+
 export function buildAnalystFooterInfo(
   data: AnalystResearchData | null,
   { width, loading, error, reference }: {
@@ -532,7 +534,13 @@ function buildAnalystStatusSegments(
 
   if (data.stale) segments.push({ id: "analyst-stale", parts: [{ text: "stale", tone: "warning" }] });
 
-  if (target && [target.low, target.median, target.high].some((value) => value != null)) {
+  // The range endpoints already flank the track when it can be drawn.
+  if (analystTargetRange(target)) {
+    if (target?.median != null) segments.push({
+      id: "analyst-median",
+      parts: [{ text: "median target", tone: "label" }, { text: price(target.median) }],
+    });
+  } else if (target && [target.low, target.median, target.high].some((value) => value != null)) {
     segments.push({
       id: "analyst-target-range",
       parts: [
@@ -550,22 +558,16 @@ function buildAnalystStatusSegments(
     });
   }
 
-  // The upside is only as good as the price it was measured against.
-  if (reference.price != null) {
-    // A delayed price is the footer's clock beside it; a real-time one says so in words.
-    const delay = reference.freshness?.endsWith(" delayed") ? reference.freshness.slice(0, -" delayed".length) : null;
-    const when = !reference.live ? "provider ref" : reference.close ? analystReferenceWhen(reference, now) : null;
-    segments.push({
-      id: "analyst-reference-price",
-      parts: [
-        { text: "upside vs", tone: "label" },
-        { text: price(reference.price) },
-        // When it is from, as `analyst` and `fn ANR` print it: "Thu 22 Oct close" or the provider's reference.
-        ...(when ? [{ text: when, tone: "muted" as const }] : []),
-        ...(reference.freshness && !delay ? [{ text: reference.freshness, tone: "muted" as const }] : []),
-      ],
-    });
-    if (delay) segments.push(delayedFooterSegment({ id: "analyst-reference-delay", detail: `Price ${reference.freshness}`, delay }));
+  // The reference price is next to the upside. Keep its freshness in the footer.
+  if (reference.live) {
+    if (reference.close && (reference.sessionDate || reference.time)) {
+      segments.push({ id: "analyst-close", parts: [{ text: analystReferenceWhen(reference, now), tone: "muted" }] });
+    } else if (reference.freshness?.endsWith(" delayed")) {
+      const delay = reference.freshness.slice(0, -" delayed".length);
+      segments.unshift(delayedFooterSegment({ id: "analyst-reference-delay", detail: `Price ${reference.freshness}`, delay }));
+    } else if (reference.freshness && !reference.close) {
+      segments.push({ id: "analyst-reference-price", parts: [{ text: reference.freshness, tone: "muted" }] });
+    }
   }
 
   return segments;

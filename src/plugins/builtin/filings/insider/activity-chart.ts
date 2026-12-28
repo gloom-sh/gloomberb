@@ -6,6 +6,7 @@ import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PricePoint } from "../../../../types/financials";
 import { formatCompact } from "../../../../utils/format";
 import type { ParsedInsiderFiling } from "./model";
+import { isReceiptTitle } from "./price-basis";
 
 /** One week of open-market trades, Monday to Sunday by trade date, in shares; plan trades apart. */
 export interface InsiderWeek {
@@ -30,16 +31,19 @@ function weekStart(date: Date): string {
 
 /**
  * The filings' open-market buys and sales (codes P and S) of shares, not derivatives, by the week they
- * traded, oldest first.
+ * traded, oldest first. None when some are of depositary receipts and some of the shares behind them:
+ * a receipt can stand for eight shares, so the two counts are not one sum.
  */
 export function insiderWeeklyActivity(parsed: readonly ParsedInsiderFiling[], since = Number.NEGATIVE_INFINITY): InsiderWeek[] {
   const weeks = new Map<string, InsiderWeek>();
+  const kinds = new Set<boolean>();
   for (const { transaction } of parsed) {
     if (!transaction || transaction.isDerivative || transaction.shares == null || !transaction.filingDate) continue;
     if (transaction.transactionType !== "P" && transaction.transactionType !== "S") continue;
     const traded = toDate(transaction.filingDate);
     const time = traded.getTime();
     if (!Number.isFinite(time) || time < since) continue;
+    kinds.add(isReceiptTitle(transaction.securityTitle ?? ""));
     const start = weekStart(traded);
     const week = weeks.get(start) ?? { start, buys: 0, planBuys: 0, sales: 0, planSales: 0 };
     const plan = transaction.rule10b51 === true;
@@ -47,7 +51,7 @@ export function insiderWeeklyActivity(parsed: readonly ParsedInsiderFiling[], si
     else week[plan ? "planSales" : "sales"] += transaction.shares;
     weeks.set(start, week);
   }
-  return [...weeks.values()].sort((a, b) => a.start.localeCompare(b.start));
+  return kinds.size > 1 ? [] : [...weeks.values()].sort((a, b) => a.start.localeCompare(b.start));
 }
 
 /**

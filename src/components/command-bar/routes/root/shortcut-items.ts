@@ -1,4 +1,5 @@
 import { t, tf } from "../../../../i18n";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import type { AppState } from "../../../../state/app/context";
 import type {
@@ -11,9 +12,9 @@ import { normalizeTickerInput } from "../../../../tickers/search";
 import {
   getCollectionCommandAction,
   getCollectionCommandKind,
-  getCollectionCommandVerb,
   isCollectionCommand,
 } from "../../helpers";
+import type { InstrumentRef } from "../../../../market-data/request-types";
 import type { ResultItem } from "../../list/model";
 import {
   resolvePreferredCollectionTarget,
@@ -27,16 +28,23 @@ type RootShortcutIntent = ReturnType<typeof parseRootShortcutIntent>;
 
 export type OpenDescription = (query?: string, options?: { forceNewPane?: boolean; tabId?: string }) => void | Promise<void>;
 
+/** The listing a lookup's symbol names (`NVDA`, `7203:TSE`), for its preview and to warm it. */
+export function lookupInstrument(symbol: string): InstrumentRef {
+  const [code = symbol, exchange = ""] = symbol.split(":");
+  return { symbol: code, exchange, instrument: null };
+}
+
 /** Asking for an overview explicitly takes the Overview tab. A bare ticker keeps the current tab. */
 export function overviewResult(symbol: string, open: OpenDescription): ResultItem {
   return {
     id: `overview:${symbol}`,
-    label: `${companyLabel(symbol)} overview`,
+    label: zhOnlyTemplate("{company} overview", { company: companyLabel(symbol) }),
     lookup: "overview",
     detail: `Open Overview for ${symbol}`,
     category: "Panes",
     kind: "action",
     right: `DES ${symbol}`,
+    prefetchInstrument: lookupInstrument(symbol),
     action: () => open(symbol, { tabId: "overview" }),
     secondaryAction: () => open(symbol, { tabId: "overview", forceNewPane: true }),
   };
@@ -128,7 +136,6 @@ export function buildRootShortcutItem({
     activeTickerSymbol,
     rootShortcutIntent.argText,
   );
-  const displayName = kind === "watchlist" ? "Watchlist" : "Portfolio";
   const localTicker = displayTicker ? state.tickers.get(displayTicker) ?? null : null;
   const preferredTargetId = commandId === "add-portfolio"
     ? (activeCollectionId && manualPortfolios.some(
@@ -157,7 +164,9 @@ export function buildRootShortcutItem({
     label: displayTicker
       ? commandId === "add-watchlist"
         ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
-        : `${getCollectionCommandVerb(action)} ${displayTicker} ${action === "add" ? "to" : "from"} ${displayName}`
+        : zhOnlyTemplate(action === "add"
+          ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
+          : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", { symbol: displayTicker })
       : command.label,
     detail: preferredTargetName
       ? tf(action === "add" ? 'Target "{name}"' : 'Current "{name}"', { name: preferredTargetName })

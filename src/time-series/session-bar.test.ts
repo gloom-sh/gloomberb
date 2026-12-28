@@ -98,3 +98,35 @@ test("real cash instrument spellings follow the early and ordinary bell without 
     lastUpdated: Date.parse("2026-11-27T08:00:00Z") };
   expect(finalDailyBars([{ date: day, close: 427, partial: true }], options, hk).at(-1)?.close).toBe(430);
 });
+
+test("closed post-close KRX quotes do not synthesize phantom post-close intraday bars while open KRX and US bars remain intact", () => {
+  const krxClosedPostBell = {
+    ...apple,
+    symbol: "005930",
+    listingExchangeName: "KRX",
+    exchangeName: "KRX",
+    instrumentType: "EQUITY",
+    currency: "KRW",
+    price: 178100,
+    marketState: "CLOSED" as const,
+    regularClose: undefined,
+    // 15:30:26 KST (14:30:26 HKT): 26 seconds after KRX regular close at 15:30 KST.
+    lastUpdated: Date.parse("2026-12-18T06:30:26.000Z"),
+  };
+  expect(intradayQuoteMembership(krxClosedPostBell, "KRX", false)).toBeNull();
+  // Exactly at 15:30:00 KST while CLOSED is also post-close and creates no 15:30 bar.
+  expect(intradayQuoteMembership({ ...krxClosedPostBell, lastUpdated: Date.parse("2026-12-18T06:30:00.000Z") }, "KRX", false)).toBeNull();
+  // Active regular-session KRX print (14:45 KST) and CSAT-shifted active print remain included.
+  const krxRegular = {
+    ...krxClosedPostBell,
+    marketState: "REGULAR" as const,
+    lastUpdated: Date.parse("2026-12-18T05:45:00.000Z"),
+  };
+  expect(intradayQuoteMembership(krxRegular, "KRX", false)).toEqual({ time: krxRegular.lastUpdated });
+  const krxCsatOpen = {
+    ...krxClosedPostBell,
+    marketState: "REGULAR" as const,
+    lastUpdated: Date.parse("2026-11-19T06:45:00.000Z"),
+  };
+  expect(intradayQuoteMembership(krxCsatOpen, "KRX", false)).toEqual({ time: krxCsatOpen.lastUpdated });
+});

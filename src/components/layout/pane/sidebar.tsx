@@ -217,12 +217,10 @@ export function PaneSidebar({
   const backgroundColor = keyboardFocused
     ? blendHex(colors.panel, colors.borderFocused, 0.18)
     : colors.panel;
-  // Without the keys, the terminal's inactive selection, as every list there
-  // has; the desktop keeps the light tint its sidebars always had (its lists
-  // keep the full selection, see useSelectionFill).
+  // Without the keys, the inactive selection, as every list has (useSelectionFill).
   const activeBackgroundColor = keyboardFocused
     ? blendHex(colors.selected, colors.borderFocused, 0.32)
-    : nativePaneChrome ? blendHex(colors.panel, colors.selected, 0.35) : inactiveSelectedBg(colors);
+    : inactiveSelectedBg(colors);
   const sidebarLayoutHeight = nativePaneChrome ? "100%" : height;
   const nativeFillStyle = nativePaneChrome ? { minHeight: 0 } : undefined;
   const renderState = { backgroundColor, listWidth, activeBackgroundColor };

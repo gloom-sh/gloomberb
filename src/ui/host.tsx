@@ -85,6 +85,7 @@ export interface ChartVectorShape {
 
 interface TextEditBuffer {
   getText(): string;
+  getEOL?(): { offset: number };
   setText?(text: string): void;
 }
 
@@ -184,6 +185,8 @@ export interface ScrollBoxRenderable {
   /** A windowed list mounts and measures the target before finishing the scroll. */
   scrollToItem?(key: string, options?: { align?: "auto" | "start" | "center" | "end"; offset?: number }): boolean;
   scrollToEnd?(): void;
+  /** Terminal only: ends the scrolling a text selection held near an edge started. */
+  stopAutoScroll?(): void;
   /** Terminal only: the scrolled content, whose descendants carry their screen rows as laid out last. */
   content?: { findDescendantById?(id: string): { y: number; height: number } | undefined };
 }
@@ -202,6 +205,33 @@ export interface InputRenderable {
 export function placeInputCaret(input: InputRenderable, offset: number): void {
   if (input.setCursorOffset) input.setCursorOffset(offset);
   else input.cursorOffset = offset;
+}
+
+/** Reads only the terminal's edit buffer has: its caret offsets count cells, two for a wide character. */
+type CellOffsetBuffer = TextEditBuffer & {
+  offsetToPosition?(offset: number): object | null;
+  getTextRange?(startOffset: number, endOffset: number): string;
+};
+
+/** The index into a field's text where the caret offset `offset` stands. A desktop field's offset is that index. */
+export function textIndexAtCaret(input: InputRenderable, offset: number): number {
+  return (input.editBuffer as CellOffsetBuffer).getTextRange?.(0, offset).length ?? offset;
+}
+
+/** The caret offset just after the first `index` units of a field's text. */
+export function caretAtTextIndex(input: InputRenderable, index: number): number {
+  const buffer = input.editBuffer as CellOffsetBuffer;
+  if (!buffer.getTextRange || !buffer.offsetToPosition) return index;
+  // The last offset inside the text with no more than `index` units before it (an offset inside a wide
+  // character already counts it). No character, tab or line break takes more than 8 cells a unit.
+  let low = 0;
+  let high = buffer.getText().length * 8;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (buffer.offsetToPosition(middle) && buffer.getTextRange(0, middle).length <= index) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 export interface TextareaRenderable extends InputRenderable {
@@ -304,6 +334,8 @@ export interface NativeRendererHost {
   registerLifecyclePass(renderable: unknown): void;
   unregisterLifecyclePass(renderable: unknown): void;
   getSelection?(): { getSelectedText(): string } | null;
+  /** Terminal renderers only: lets go of the selected text, a selection still being dragged with it. */
+  clearSelection?(): void;
   getCursorState?(): NativeCursorState;
   setCursorPosition?(x: number, y: number, visible?: boolean): void;
   addPostProcessFn?(processFn: NativePostProcessFn): void;
@@ -635,6 +667,8 @@ export interface HostMenuItem {
   disabled?: boolean;
   /** The current value of a single-select menu. */
   selected?: boolean;
+  /** It opens another list in this one's place, or goes back to the one it came from. */
+  opens?: "submenu" | "parent";
   /** The checkbox state in a multi-select menu. */
   checked?: boolean;
   /** Tints the label, e.g. a status in its tone; the words carry the meaning. */
@@ -656,6 +690,8 @@ export interface HostMenuProps {
   /** Controlled highlight, for a menu driven by another control (an autocomplete input). */
   highlightedId?: string | null;
   onHighlight?(id: string): void;
+  /** The item an uncontrolled menu opens on; the selected one, else the first, without it. */
+  initialHighlightedId?: string | null;
 }
 
 export interface UiHost {
@@ -711,6 +747,8 @@ export interface UiHost {
   Checkbox?: ComponentType<HostCheckboxProps>;
   Popover?: ComponentType<HostPopoverProps>;
   Menu?: ComponentType<HostMenuProps>;
+  /** The card that shows where the pointer rests on a ticker; mounted once per window. */
+  TickerHoverCards?: ComponentType;
   /** Props are `IconProps` / `IconButtonProps` from components/ui/icon. */
   Icon?: ComponentType<any>;
   IconButton?: ComponentType<any>;

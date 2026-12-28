@@ -16,12 +16,15 @@ import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
 import { clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
+import { addWatchlistFormulas, removeWatchlistFormulas } from "../portfolio/watchlist-formulas";
 import { portfolioCashBalances } from "../portfolio/cash-balances";
 import {
   __syncContributorInternalsForTests,
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
+  portfolioSymbolWeightsSyncContributor,
 } from "./core-contributors";
+import { localOnlyScope, publicTickers } from "./local-only";
 import { setSyncedProfileAnalytics } from "./profile-analytics";
 import { captureConfigSaves } from "../test-support/config-store";
 import { createTestTicker } from "../test-support/ticker";
@@ -66,7 +69,13 @@ describe("core sync contributors", () => {
         token: "secret-token",
         downloadPath: "/Users/ada/private-downloads",
       },
+      // UiPath's symbol reads as a secret's name too. What is kept by symbol goes out for it, and nothing else does.
+      "ticker-research": {
+        apiKey: "secret-research-key",
+        priceLevels: { "PATH:NYSE": [{ id: "level", price: 12, color: "#f5a524", token: "secret-level-token" }], privateKey: "secret-level" },
+      },
     };
+    config.portfolios = [{ id: "main", name: "Main", currency: "USD", targetWeights: { PATH: 5, password: "secret-weight" as unknown as number } }];
 
     const state = createInitialState(config);
     const payload = await coreConfigSyncContributor.collect({ state });
@@ -74,10 +83,12 @@ describe("core sync contributors", () => {
 
     expect(serialized).not.toContain("/Users/ada/private-data");
     expect(serialized).not.toContain("/Users/ada/private-downloads");
-    expect(serialized).not.toContain("secret-api-key");
-    expect(serialized).not.toContain("secret-password");
-    expect(serialized).not.toContain("secret-token");
+    expect(serialized).not.toContain("secret-");
     expect(serialized).toContain("Demo Broker");
+    expect(payload).toMatchObject({
+      portfolioSymbolWeights: [{ id: "main", targets: [{ symbol: "PATH", weight: 5 }] }],
+      pluginConfig: { "ticker-research": { priceLevelsByListing: [{ listing: "PATH:NYSE", levels: [{ id: "level", price: 12, color: "#f5a524" }] }] } },
+    });
   });
 
   // The pushed payload drops every token, so applying a pull as-is deleted
@@ -534,15 +545,40 @@ describe("core sync contributors", () => {
     expect(pulled.watchlists).toEqual([mine, { ...teamList, teamId: "org-1" }, { id: "ideas", name: "Ideas" }]);
     expect(pulled.portfolios[0]).toEqual({ ...main, cash: { amount: 250, currency: "USD" } });
 
-    // A real edit here since that push still keeps the pull from overwriting it.
+    // A real edit here since that push stays, next to what the pull brings.
     const edited: AppConfig = {
       ...device,
       watchlists: [...device.watchlists, { id: "local", name: "Local" }],
       portfolios: [{ ...main, cash: { amount: 120, currency: "USD" } }, device.portfolios[1]!],
     };
     const kept = mergeConfigPayload(edited, newer, edited, older)!;
-    expect(kept.watchlists).toEqual(edited.watchlists);
+    expect(kept.watchlists).toEqual([...pulled.watchlists, { id: "local", name: "Local" }]);
     expect(kept.portfolios).toEqual(edited.portfolios);
+  });
+
+  test("lists merge one by one: a change beats a deletion, a deletion beats no change, and one changed on both keeps each part", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-lists");
+    const list = (id: string, more: Partial<AppConfig["watchlists"][number]> = {}) => ({ id, name: id, ...more });
+    const merged = (mine: AppConfig["watchlists"], pulled: AppConfig["watchlists"], synced: AppConfig["watchlists"]) => {
+      const local = { ...base, watchlists: mine };
+      return mergeConfigPayload(
+        local, collectCoreConfigPayload({ ...base, watchlists: pulled }), local, collectCoreConfigPayload({ ...base, watchlists: synced }),
+      )!.watchlists;
+    };
+    const [a, b, c] = [list("a"), list("b"), list("c")];
+    expect(merged([a, b], [b, c], [a, b, c])).toEqual([b]);
+    expect(merged([a, list("b", { name: "mine" })], [a], [a, b])).toEqual([a, list("b", { name: "mine" })]);
+    expect(merged([a], [a, list("b", { name: "theirs" })], [a, b])).toEqual([a, list("b", { name: "theirs" })]);
+    // Renamed on both: this device's name, which its push carries to the other. Parts only one side changed are its.
+    expect(merged(
+      [list("a", { name: "mine", groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }] })],
+      [list("a", { name: "theirs", groups: [{ name: "Small", symbols: ["TSLA"] }, { name: "Big", symbols: ["AAPL"] }] })],
+      [list("a", { groups: [{ name: "Big", symbols: ["AAPL"] }] })],
+    )).toEqual([list("a", { name: "mine", groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }, { name: "Small", symbols: ["TSLA"] }] })]);
+    // The order is the cloud's, unless only this device changed it.
+    expect(merged([b, a], [a, b, c], [a, b])).toEqual([b, a, c]);
+    expect(merged([a, b, c], [b, a], [a, b])).toEqual([b, a, c]);
   });
 
   test("a pulled portfolio listed twice keeps the cash of every currency and the target of every symbol, and copies that disagree stay apart", () => {
@@ -586,6 +622,94 @@ describe("core sync contributors", () => {
     // A build that sends groups and sends none: the list's last group was removed there.
     const removed = mergeConfigPayload(config, { ...older, watchlistsCarryGroups: true }, config, lastSynced);
     expect(removed?.watchlists).toEqual([{ id: "growth", name: "Growth stocks" }, { id: "plain", name: "Plain" }]);
+  });
+
+  test("a watchlist's order merges whole, tickers one side added or removed do not undo the other's order or reset, and a payload that says nothing of it keeps it", () => {
+    const { collectCoreConfigPayload, collectCoreCollectionsPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-order");
+    // An id that reads as a secret's name is still a list's.
+    const groups = [{ name: "Big", symbols: ["B", "A"] }];
+    const withOrder = (order?: string[], id = "tokens") => ({ ...base, watchlists: [{ id, name: "Tokens", groups, ...(order ? { order } : {}) }] });
+    const payloadOf = (order?: string[]) => collectCoreConfigPayload(withOrder(order)) as Record<string, unknown>;
+    const merged = (mine: string[] | undefined, pulled: string[] | undefined, synced: string[] | undefined) => {
+      const local = withOrder(mine);
+      const next = mergeConfigPayload(local, payloadOf(pulled), local, payloadOf(synced))!.watchlists;
+      expect(next).toEqual([{ id: "tokens", name: "Tokens", groups, ...(next[0]!.order ? { order: next[0]!.order } : {}) }]);
+      return next[0]!.order;
+    };
+    const synced = ["A", "B", "C"];
+    expect(merged(synced, ["C", "A", "B"], synced)).toEqual(["C", "A", "B"]);
+    expect(merged(synced, undefined, synced)).toBeUndefined();
+    expect(merged(undefined, ["B", "A"], undefined)).toEqual(["B", "A"]);
+    // Both rearranged: this device's, which its push carries on. A reset gives way to an order made since.
+    expect(merged(["B", "C", "A"], ["C", "A", "B"], synced)).toEqual(["B", "C", "A"]);
+    expect(merged(undefined, ["C", "A", "B"], synced)).toEqual(["C", "A", "B"]);
+    // Adding or removing a ticker arranges nothing.
+    expect(merged(["A", "C", "D"], ["C", "B", "A", "E"], synced)).toEqual(["C", "A", "E", "D"]);
+    expect(merged(["C", "B", "A"], ["A", "B", "C", "D"], synced)).toEqual(["C", "B", "A"]);
+    expect(merged([...synced, "D"], undefined, synced)).toBeUndefined();
+    expect(merged(undefined, [...synced, "D"], synced)).toBeUndefined();
+
+    // A build before orders sends its lists marked for groups alone.
+    const local = withOrder(["C", "A", "B"]);
+    const older = payloadOf();
+    delete older.watchlistOrders;
+    expect(mergeConfigPayload(local, older, local, payloadOf(["C", "A", "B"]))?.watchlists).toEqual(local.watchlists);
+    // A list deleted here stays deleted: that its order is missing there is no edit of the list.
+    const without = { ...base, watchlists: [] };
+    expect(mergeConfigPayload(without, older, without, payloadOf(synced))?.watchlists).toEqual([]);
+
+    const sent = { watchlistOrders: [{ id: "tokens", order: ["C", "A", "B"] }] };
+    expect(payloadOf(["C", "A", "B"])).toMatchObject(sent);
+    expect(collectCoreCollectionsPayload(local, new Map(), new Map(), new Map(), {})).toMatchObject(sent);
+    // On the lists themselves an older build would strip it, and push the difference back on every pull.
+    expect((payloadOf(["C", "A", "B"]).watchlists as object[])[0]).not.toHaveProperty("order");
+  });
+
+  test("a watchlist's ratios and spreads outlive a push from a build without them, join from two devices, and stay removed", () => {
+    const { collectCoreConfigPayload, collectCoreCollectionsPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const ratio = (over: string, under: string) => ({ expression: `${over}/${under}`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: under, exchange: "ARCA" }] });
+    // UiPath's symbol reads as a secret's name; its row travels like any other.
+    const [path, hyg, iwm] = ["PATH:ARCA/SPY:ARCA", "HYG:ARCA/LQD:ARCA", "IWM:ARCA/SPY:ARCA"] as const;
+    const empty = createDefaultConfig("/tmp/gloomberb-sync-formulas");
+    empty.watchlists = [{ id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: [path, "SPY"] }] }];
+    const synced = addWatchlistFormulas(empty, "macro", { [path]: ratio("PATH", "SPY") }, []);
+    const lastSynced = collectCoreConfigPayload(synced) as Record<string, unknown>;
+    const pull = (here: AppConfig, payload: unknown) => mergeConfigPayload(here, payload, here, lastSynced)!;
+    const [macro] = synced.watchlists;
+
+    const sent = { watchlistFormulas: [{ id: "macro", formulas: [{ key: path, ...ratio("PATH", "SPY") }] }] };
+    expect(lastSynced).toMatchObject(sent);
+    expect(collectCoreCollectionsPayload(synced, new Map(), new Map(), new Map(), {})).toMatchObject(sent);
+    // On the lists themselves an older build would strip them, and push the difference back on every pull.
+    expect((lastSynced.watchlists as object[])[0]).not.toHaveProperty("formulas");
+
+    // An older build renamed the list and put AAPL in its group. It pushes what it knows, which says nothing of the rows.
+    const older: Record<string, unknown> = { ...lastSynced, watchlists: [{ id: "macro", name: "Macro ideas", groups: [{ name: "Breadth", symbols: [path, "SPY", "AAPL"] }] }] };
+    delete older.watchlistFormulas;
+    expect(pull(synced, older).watchlists).toEqual([{ ...macro!, name: "Macro ideas", groups: [{ name: "Breadth", symbols: [path, "SPY", "AAPL"] }] }]);
+    // A list deleted here stays deleted: that its rows are missing there is no edit of it. One added there since is.
+    const deleted = { ...synced, watchlists: [] };
+    expect(pull(deleted, { ...older, watchlists: lastSynced.watchlists }).watchlists).toEqual([]);
+
+    // A row added on each of two devices: both have both, however the pulls fall.
+    const here = addWatchlistFormulas(synced, "macro", { [hyg]: ratio("HYG", "LQD") }, []);
+    const there = addWatchlistFormulas(synced, "macro", { [iwm]: ratio("IWM", "SPY") }, []);
+    expect(pull(deleted, collectCoreConfigPayload(there)).watchlists).toEqual(there.watchlists);
+    const all = { [path]: ratio("PATH", "SPY"), [hyg]: ratio("HYG", "LQD"), [iwm]: ratio("IWM", "SPY") };
+    expect(pull(here, collectCoreConfigPayload(there)).watchlists[0]!.formulas).toEqual(all);
+    expect(pull(there, collectCoreConfigPayload(here)).watchlists[0]!.formulas).toEqual(all);
+
+    // Removed on one, it is not brought back by the other's edit, and goes from the group too. The last one leaves none.
+    const removed = removeWatchlistFormulas(synced, "macro", [path]);
+    const ungrouped = { id: "macro", name: "Macro", groups: [{ name: "Breadth", symbols: ["SPY"] }] };
+    expect(pull(here, collectCoreConfigPayload(removed)).watchlists).toEqual([{ ...ungrouped, formulas: { [hyg]: ratio("HYG", "LQD") } }]);
+    expect(pull(removed, collectCoreConfigPayload(there)).watchlists[0]!.formulas).toEqual({ [iwm]: ratio("IWM", "SPY") });
+    expect(pull(synced, collectCoreConfigPayload(removed)).watchlists).toEqual([ungrouped]);
+
+    // A team's list lives on the server, which keeps listings only.
+    const team = { ...synced, watchlists: [{ id: "team:org-1:macro", name: "Desk", teamId: "org-1" }] };
+    expect(() => addWatchlistFormulas(team, "team:org-1:macro", { [path]: ratio("PATH", "SPY") }, [])).toThrow("team watchlist");
   });
 
   test("cash in several currencies reaches the account's other devices, and a balance cleared on one is cleared on the others", async () => {
@@ -1934,6 +2058,7 @@ describe("core sync contributors", () => {
   // user can still keep one connection's data on the device.
   function ariesState(keepOnDevice?: boolean) {
     const config = createDefaultConfig("/tmp/gloomberb-sync-local-only-test");
+    config.layouts.forEach((tab, i) => { tab.id = `tab-${i}`; });
     const aries = { id: "aries-sim", brokerType: "aries", label: "Aries", config: { clientSecret: "secret" }, enabled: true, lastSyncedAt: 1, ...(keepOnDevice ? { localOnly: true } : {}) };
     config.brokerInstances = [aries, { id: "ibkr-main", brokerType: "ibkr", label: "IBKR", connectionMode: "gateway", config: {}, enabled: true, lastSyncedAt: 1 }];
     const ariesAccount = { id: "broker:aries-sim:SIM1", name: "SIM1", currency: "USD", brokerId: "aries", brokerInstanceId: "aries-sim", brokerAccountId: "SIM1" };
@@ -1990,12 +2115,15 @@ describe("core sync contributors", () => {
 
   test("a connection the user keeps on this device stays off the push: its profile, accounts and positions", async () => {
     const { state } = ariesState(true);
+    state.config.portfolios = state.config.portfolios.map((entry) => ({ ...entry, targetWeights: { PATH: 5 } }));
     const config = await coreConfigSyncContributor.collect({ state }) as any;
+    const weights = await portfolioSymbolWeightsSyncContributor.collect({ state }) as any;
     const collections = await coreCollectionsSyncContributor.collect({ state, isLocalMarketData }) as any;
 
     expect(config.brokerInstances.map((instance: { id: string }) => instance.id)).toEqual(["ibkr-main"]);
     expect(config.portfolios.map((portfolio: { id: string }) => portfolio.id)).toEqual(["main", "broker:ibkr-main:U1"]);
-    expect(JSON.stringify([config, collections])).not.toMatch(/aries|SIM1|217\.74/);
+    expect(JSON.stringify([config, collections, weights])).not.toMatch(/aries|SIM1|217\.74/);
+    expect(weights.portfolioSymbolWeights.map((entry: { id: string }) => entry.id)).toEqual(["main", "broker:ibkr-main:U1"]);
     expect(collections.portfolios.map((portfolio: { id: string }) => portfolio.id)).toEqual(["main", "broker:ibkr-main:U1"]);
     expect(Object.keys(collections.accountsByPortfolio)).toEqual(["broker:ibkr-main:U1"]);
     // SPY was only ever held there; NVDA stays for its watchlist.
@@ -2577,5 +2705,212 @@ describe("core sync contributors", () => {
     expect(saved.sort()).toEqual(["GARAN", "GARAN.IS:BIST"]);
     expect(current.config.portfolios[0]!.targetWeights).toEqual({ GARAN: 10 });
     expect(configSavedFirst).toBe(true);
+  });
+
+  test("mergedLots follows each portfolio's chosen lot side without leaking across portfolios or freezing peer purchases", () => {
+    const lot = (portfolio: string, shares: number): TickerPosition => ({
+      portfolio, shares, avgCost: 300, currency: "HKD", broker: "manual",
+    });
+    const hk = { exchange: "HKEX", currency: "HKD" };
+    const baseRow = createTestTicker("0700:XHKG", "Tencent", {
+      ...hk,
+      portfolios: ["main", "ira"],
+      positions: [lot("main", 10), lot("ira", 20)],
+    });
+    const aliasInBoth = createTestTicker("0700.HK", "Tencent", {
+      ...hk,
+      portfolios: ["main", "ira"],
+      positions: [lot("main", 5), lot("ira", 8)],
+    });
+    const peerMerged = mergeSuffixedListings([baseRow, aliasInBoth])!.saves[0]!;
+    const merge = {
+      brokerPortfolios: new Map<string, "local" | "pulled">(),
+      known: knownBrokerHoldings(),
+      localOnly: null,
+      lastSyncedTickers: new Map([["0700:XHKG", sanitizeTickerMetadata(baseRow.metadata)]]),
+    };
+
+    // Local edits main (adds 2 shares) while peer migrated 5 into main and 8 into ira:
+    // main keeps local [10, 2] without absorbing peer's unapplied main receipt; ira takes [20, 8] with ira's receipt.
+    const localMainEdited = createTestTicker("0700:XHKG", "Tencent", {
+      ...hk,
+      portfolios: ["main", "ira"],
+      positions: [lot("main", 10), lot("main", 2), lot("ira", 20)],
+      tags: ["local-tag"],
+    });
+    const mergedMulti = mergePulledTicker(localMainEdited, sanitizeTickerMetadata(peerMerged.metadata), merge);
+    expect(mergedMulti.metadata.tags).toEqual(["local-tag"]);
+    expect(mergedMulti.metadata.positions).toEqual([lot("main", 10), lot("main", 2), lot("ira", 20), lot("ira", 8)]);
+    expect(mergedMulti.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+    expect(mergedMulti.metadata.mergedLots?.["0700.HK"]?.[0]).toContain("\"ira\"");
+
+    // Local migrated and sold 5 offline (receipt-only change relative to baseline [10]);
+    // peer bought 2 without receipts: peer's [10, 2] survives alongside local's sold-lot receipt.
+    const localMigrated = mergeSuffixedListings([
+      createTestTicker("0700:XHKG", "Tencent", { ...hk, portfolios: ["main"], positions: [lot("main", 10)] }),
+      createTestTicker("0700.HK", "Tencent", { ...hk, portfolios: ["main"], positions: [lot("main", 5)] }),
+    ])!.saves[0]!;
+    const localMigratedAndSold: TickerRecord = {
+      metadata: { ...localMigrated.metadata, positions: [lot("main", 10)] },
+    };
+    const singleBaseline = new Map([[
+      "0700:XHKG",
+      sanitizeTickerMetadata(createTestTicker("0700:XHKG", "Tencent", {
+        ...hk, portfolios: ["main"], positions: [lot("main", 10)],
+      }).metadata),
+    ]]);
+    const peerBoughtTwo = sanitizeTickerMetadata(createTestTicker("0700:XHKG", "Tencent", {
+      ...hk, portfolios: ["main"], positions: [lot("main", 10), lot("main", 2)], tags: ["peer-tag"],
+    }).metadata);
+    const afterOfflineSale = mergePulledTicker(localMigratedAndSold, peerBoughtTwo, { ...merge, lastSyncedTickers: singleBaseline });
+    expect(afterOfflineSale.metadata.positions).toEqual([lot("main", 10), lot("main", 2)]);
+    expect(afterOfflineSale.metadata.tags).toEqual(["peer-tag"]);
+    expect(afterOfflineSale.metadata.mergedLots).toEqual(localMigrated.metadata.mergedLots);
+
+    // Unlinked portfolio with a prior receipt is not reattached on stale alias replay, while
+    // normal watchlist and new-portfolio migrations still apply.
+    const unlinkedListing: TickerRecord = {
+      metadata: { ...localMigrated.metadata, portfolios: [], positions: [], watchlists: ["core"] },
+    };
+    const replayWithExtra = createTestTicker("0700.HK", "Tencent", {
+      ...hk, portfolios: ["main", "research"], watchlists: ["ideas"], positions: [lot("main", 5)],
+    });
+    const afterUnlinkReplay = mergeSuffixedListings([unlinkedListing, replayWithExtra])!.saves[0]!;
+    expect(afterUnlinkReplay.metadata.portfolios).toEqual(["research"]);
+    expect(afterUnlinkReplay.metadata.positions).toEqual([]);
+    expect(afterUnlinkReplay.metadata.watchlists).toEqual(["core", "ideas"]);
+  });
+
+  test("local-only outbound filtering strips local-only migration receipts while keeping shareable receipts and preserving them locally", async () => {
+    const config = createDefaultConfig("/tmp/gloomberb-sync-local-only-receipts-test");
+    config.brokerInstances = [{
+      id: "local-conn", brokerType: "aries", label: "Local Conn", config: {}, enabled: true, localOnly: true, lastSyncedAt: 1,
+    }];
+    const localActiveId = "broker:local-conn:ACC1";
+    const localSoldId = "broker:local-conn:ACC2";
+    config.portfolios = [
+      { id: "main", name: "Main", currency: "HKD" },
+      { id: localActiveId, name: "ACC1", currency: "HKD", brokerId: "aries", brokerInstanceId: "local-conn", brokerAccountId: "ACC1" },
+    ];
+    config.watchlists = [{ id: "tech", name: "Tech" }];
+    const scope = localOnlyScope(config)!;
+
+    const lot = (portfolio: string, shares: number): TickerPosition => ({
+      portfolio, shares, avgCost: 300, currency: "HKD", broker: "manual",
+    });
+    const hk = { exchange: "HKEX", currency: "HKD" };
+    // Build a row with receipts for shareable "main", active local-only ACC1, and a sold/unlinked receipt-only ACC2.
+    const consolidated = mergeSuffixedListings([
+      createTestTicker("0700:XHKG", "Tencent", { ...hk, portfolios: ["main"], watchlists: ["tech"], positions: [lot("main", 10)] }),
+      createTestTicker("0700.HK", "Tencent", {
+        ...hk,
+        portfolios: ["main", localActiveId, localSoldId],
+        positions: [lot("main", 5), lot(localActiveId, 7), lot(localSoldId, 3)],
+      }),
+    ])!.saves[0]!;
+    // Simulate ACC2 being completely sold and unlinked (receipt-only in mergedLots).
+    const withSoldLocalReceipt: TickerRecord = {
+      metadata: {
+        ...consolidated.metadata,
+        portfolios: consolidated.metadata.portfolios.filter((id) => id !== localSoldId),
+        positions: consolidated.metadata.positions.filter((position) => position.portfolio !== localSoldId),
+      },
+    };
+    // A watchlist-only ticker carrying only a sold local-only receipt.
+    const watchOnlyConsolidated = mergeSuffixedListings([
+      createTestTicker("600519:XSHG", "Moutai", { exchange: "SSE", currency: "CNY", watchlists: ["tech"] }),
+      createTestTicker("600519.SS", "Moutai", {
+        exchange: "SSE", currency: "CNY", portfolios: [localSoldId],
+        positions: [{ portfolio: localSoldId, shares: 4, avgCost: 1500, currency: "CNY", broker: "manual" }],
+      }),
+    ])!.saves[0]!;
+    const watchOnlySoldLocal: TickerRecord = {
+      metadata: { ...watchOnlyConsolidated.metadata, portfolios: [], positions: [] },
+    };
+
+    const tickers = new Map<string, TickerRecord>([
+      ["0700:XHKG", withSoldLocalReceipt],
+      ["600519:XSHG", watchOnlySoldLocal],
+    ]);
+    const sanitized = publicTickers(tickers, scope);
+    expect(sanitized.get("0700:XHKG")!.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+    expect(sanitized.get("0700:XHKG")!.metadata.mergedLots?.["0700.HK"]?.[0]).toContain("\"main\"");
+    expect(JSON.stringify(sanitized.get("0700:XHKG"))).not.toMatch(/local-conn|ACC1|ACC2/);
+    expect(sanitized.get("600519:XSHG")!.metadata.mergedLots).toBeUndefined();
+    expect(JSON.stringify(sanitized.get("600519:XSHG"))).not.toMatch(/local-conn|ACC2/);
+
+    const state = createInitialState(config);
+    state.tickers = tickers;
+    const outbound = await coreCollectionsSyncContributor.collect({ state }) as { tickers: Array<Record<string, unknown>> };
+    expect(JSON.stringify(outbound)).not.toMatch(/local-conn|ACC1|ACC2/);
+    const outbound0700 = outbound.tickers.find((row) => row.ticker === "0700:XHKG")!;
+    expect((outbound0700.mergedLots as Record<string, string[]>)["0700.HK"]).toHaveLength(1);
+    expect((outbound0700.mergedLots as Record<string, string[]>)["0700.HK"]?.[0]).toContain("\"main\"");
+    expect(outbound.tickers.find((row) => row.ticker === "600519:XSHG")!.mergedLots).toBeUndefined();
+
+    // Pulling the sanitized cloud payload back preserves local-only receipts (both active and receipt-only after sale) locally.
+    const pulled0700 = { ...structuredClone(outbound0700), tags: ["remote-tag"] };
+    const merged = mergePulledTicker(withSoldLocalReceipt, pulled0700, {
+      lastSyncedTickers: new Map([["0700:XHKG", structuredClone(outbound0700)]]),
+      brokerPortfolios: new Map(),
+      known: knownBrokerHoldings(config),
+      localOnly: scope,
+    });
+    expect(merged.metadata.tags).toEqual(["remote-tag"]);
+    expect(merged.metadata.mergedLots?.["0700.HK"]).toHaveLength(3);
+    expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes("\"main\""))).toBe(true);
+    expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes(localActiveId))).toBe(true);
+    expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes(localSoldId))).toBe(true);
+    expect(merged.metadata.positions.some((position) => position.portfolio === localActiveId && position.shares === 7)).toBe(true);
+  });
+
+  test("normalizes legacy broker-less and snake_case manual lots before partitioning and compares manual lots as multisets", () => {
+    const brokerBook = "broker:flex-1:demo";
+    const config = createDefaultConfig(":memory:");
+    config.brokerInstances = [{ id: "flex-1", brokerType: "ibkr", label: "Flex", config: {} }];
+    config.portfolios = [
+      ...config.portfolios,
+      { id: brokerBook, name: "Demo", currency: "USD", brokerId: "ibkr", brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100 },
+    ];
+    const localZeroCost = createTestTicker("LOT", "LOT", {
+      portfolios: [brokerBook],
+      positions: [{ portfolio: brokerBook, shares: 7, avgCost: 0, currency: "USD", dateAcquired: "2026-03-04", broker: "manual" }],
+    });
+    const legacyZeroWire = {
+      ticker: "LOT",
+      exchange: "NASDAQ",
+      currency: "USD",
+      portfolios: [brokerBook],
+      positions: [{ portfolio: brokerBook, shares: 7, avg_cost: 0, currency: "USD", date_acquired: "2026-03-04" }],
+    };
+    const mergedFirst = mergePulledTicker(localZeroCost, legacyZeroWire, {
+      lastSyncedTickers: null,
+      brokerPortfolios: new Map([[brokerBook, "pulled"]]),
+      known: knownBrokerHoldings(config),
+      localOnly: null,
+    });
+    expect(mergedFirst.metadata.positions).toHaveLength(1);
+    expect(mergedFirst.metadata.positions[0]).toMatchObject({ broker: "manual", shares: 7, avgCost: 0, dateAcquired: "2026-03-04" });
+
+    // Explicit 0 cost stays distinct from missing cost; reordered local lots match the baseline multiset.
+    const lotA: TickerPosition = { portfolio: "main", shares: 10, avgCost: 0, currency: "USD", broker: "manual" };
+    const lotB: TickerPosition = { portfolio: "main", shares: 10, currency: "USD", broker: "manual" };
+    const editedA: TickerPosition = { ...lotA, shares: 25 };
+    const baseline = {
+      ticker: "LOT",
+      exchange: "NASDAQ",
+      currency: "USD",
+      portfolios: ["main"],
+      positions: [lotA, lotB],
+    };
+    const reorderedLocal = createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lotB, lotA] });
+    const peerEdited = { ...baseline, positions: [editedA, lotB] };
+    const mergedReordered = mergePulledTicker(reorderedLocal, peerEdited, {
+      lastSyncedTickers: new Map([["LOT", baseline]]),
+      brokerPortfolios: new Map(),
+      known: knownBrokerHoldings(config),
+      localOnly: null,
+    });
+    expect(mergedReordered.metadata.positions.map((lot) => [lot.shares, lot.avgCost])).toEqual([[25, 0], [10, undefined]]);
   });
 });

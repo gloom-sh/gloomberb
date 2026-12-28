@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
 import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import { useShortcut } from "../../react/input";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog, type AlertContext } from "../../ui/dialog";
@@ -31,6 +32,7 @@ export function useQueryBarKeys({
   resetAll: () => void;
   focusSearch: () => void;
 }) {
+  const language = useAppLanguage();
   const dialog = useOptionalDialog();
   const resetChartView = useChartViewReset();
   const registrationId = `query-bar:${useId()}`;
@@ -184,7 +186,7 @@ export function useQueryBarKeys({
       items.push({ id: "clear-filters", label: t("Clear Filters"), onSelect: () => latest.current.resetAll() });
     }
     return items;
-  }, [dialog, signature]);
+  }, [dialog, signature, language]);
 
   return { openFilters };
 }
@@ -194,5 +196,6 @@ export function queryBarFilterSummary(filter: QueryBarFilter): string {
   if (filter.kind === "toggle" || filter.kind === "text" || filter.kind === "multi") return t(filter.label);
   const current = filter.options.find((option) => option.value === filter.value);
   const label = current?.label ?? String(filter.value);
-  return `${t(filter.label)}: ${current?.translate === false ? label : t(label)}`;
+  // A list in an order the filter does not offer has no value to name.
+  return label ? `${t(filter.label)}: ${current?.translate === false ? label : t(label)}` : t(filter.label);
 }

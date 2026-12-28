@@ -9,6 +9,8 @@ import {
 import { Button } from "../../ui/button";
 import { useStaticChartBitmapSize } from "./bitmap";
 import { useMeasuredCells } from "../../../ui/measured-cells";
+import { displayWidth } from "../../../utils/format";
+import { chartText } from "../chart-text";
 import type { ChartToolDrag } from "./tools";
 import { compositeRightOffsetRatio } from "./time-scale";
 import type { CompositeAxisSide } from "./types";
@@ -165,7 +167,7 @@ export function CompositePanelSurface({
     : panel.axes.right?.manual && rightAxisWidth > 0 ? "right"
       : panel.axes.left?.manual && leftAxisWidth > 0 ? "left"
         : rightAxisWidth > 0 ? "right" : leftAxisWidth > 0 ? "left" : null;
-  const manualLabel = (manualSide === "left" ? leftAxisWidth : rightAxisWidth) >= 4 ? "Auto" : "A";
+  const manualLabel = (manualSide === "left" ? leftAxisWidth : rightAxisWidth) >= 4 ? chartText("Auto") : "A";
   // Every axis past the chart's first is labelled in its lines' colour.
   const leftAxisColor = compositeAxisLabelColor(scene, panel, "left", colors.textDim);
   const rightAxisColor = compositeAxisLabelColor(scene, panel, "right", colors.textDim);
@@ -203,7 +205,7 @@ export function CompositePanelSurface({
           zIndex={29}
           style={PANEL_DIVIDER_STYLE}
           {...dividerAbove.gestures}
-          title="Drag to resize the panels, double-click for the default split"
+          title={chartText("Drag to resize the panels, double-click for the default split")}
           data-gloom-interactive="true"
           data-gloom-role="composite-chart-panel-divider"
           data-active={dividerAbove.active ? "true" : undefined}
@@ -333,9 +335,9 @@ export function CompositePanelSurface({
           position="absolute"
           left={manualSide === "left"
             ? 0
-            : leftAxisWidth + (leftAxisWidth ? axisGap : 0) + plotWidth + axisGap + Math.max(0, rightAxisWidth - manualLabel.length)}
+            : leftAxisWidth + (leftAxisWidth ? axisGap : 0) + plotWidth + axisGap + Math.max(0, rightAxisWidth - displayWidth(manualLabel))}
           top={Math.max(0, panel.height - 1)}
-          width={manualLabel.length}
+          width={displayWidth(manualLabel)}
           height={1}
           zIndex={26}
           style={isDesktopWeb
@@ -351,9 +353,9 @@ export function CompositePanelSurface({
           data-gloom-role="composite-chart-value-scale"
         >
           <Button
-            label="Auto Scale"
+            label={chartText("Auto Scale")}
             displayLabel={manualLabel}
-            title="Values scaled by hand. Fit them to the data again (or double-click the axis)."
+            title={chartText("Values scaled by hand. Fit them to the data again (or double-click the axis).")}
             variant="secondary"
             compact
             stopPropagation

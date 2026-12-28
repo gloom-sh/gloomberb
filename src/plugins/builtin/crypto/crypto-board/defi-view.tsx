@@ -149,7 +149,7 @@ export function DefiTvlView({
     if (!payload || !total) return [];
     const since = defiHistoryStart(payload);
     return [
-      { id: "total", label: cryptoText("Total DeFi TVL"), value: `${formatTvl(total.tvl)} USD`, ...(payload.asOf ? { detail: tf("as of {date} UTC close", { date: cryptoDay(payload.asOf) }) } : {}) },
+      { id: "total", label: cryptoText("Total DeFi TVL"), value: `$${formatTvl(total.tvl)}`, ...(payload.asOf ? { detail: tf("as of {date} UTC close", { date: cryptoDay(payload.asOf) }) } : {}) },
       changeFigure("change-7d", cryptoText("7D change"), total.change7d, total.change7dPercent),
       changeFigure("change-30d", cryptoText("30D change"), total.change30d, total.change30dPercent),
       { id: "source", label: cryptoText("Source"), value: payload.source.name, ...(since ? { detail: tf("daily since {date}", { date: cryptoDay(since) }) } : {}) },

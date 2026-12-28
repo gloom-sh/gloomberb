@@ -101,6 +101,15 @@ interface AppRemoteControllerOptions {
 const PLANNED_OPERATIONS = new Set(["watchlist.add", "watchlist.remove"]);
 /** Reads change nothing, so their answer carries no layout or command-bar state. */
 const READ_OPERATIONS = new Set(REMOTE_OPERATIONS.filter((entry) => entry.sideEffectLevel === "none").map((entry) => entry.id));
+/** A ticker sent as `symbol` or `symbols` is also what a person types after the function's code, where a template reads it. */
+function templateCreateOptions(raw: unknown): Record<string, unknown> {
+  const options = asRecord(raw);
+  if (typeof options.arg === "string" && options.arg.trim()) return options;
+  const symbols = (Array.isArray(options.symbols) ? options.symbols : [options.symbol])
+    .filter((symbol): symbol is string => typeof symbol === "string" && symbol.trim().length > 0);
+  return symbols.length > 0 ? { ...options, arg: symbols.join(" ") } : options;
+}
+
 /**
  * Calls that act on the dialog on top, or on nothing drawn behind it: made while a form or the setup
  * covers the app, they are not reported as hidden.
@@ -494,7 +503,7 @@ export function createAppRemoteController({
       case "pane.createFromTemplate":
         await pluginRegistry.createPaneFromTemplateAsync(
           stringInput(input, "templateId"),
-          asRecord(input.options),
+          templateCreateOptions(input.options),
         );
         return getAfterMutationSummary();
       case "view.create": {

@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { createRoot } from "react-dom/client";
 import { useEffect, useState, type ReactNode } from "react";
+import { applyLanguageFromConfig } from "../../../i18n";
 import { TapeClientContext } from "../../../plugins/builtin/equities/time-sales/use-tape";
 import { createSnapshotTapeClient } from "../../../plugins/builtin/equities/time-sales/snapshot-client";
 import { createSnapshotScannerClient, ScannerClientContext } from "../../../plugins/builtin/shared/scanner-capture";
@@ -602,6 +603,7 @@ function ShotPane({ payload, registry }: { payload: DesktopPaneShotPayload; regi
 async function render() {
   const payload = decodeRpcValue<DesktopPaneShotPayload | undefined>(window.__GLOOM_CLI_SHOT_PAYLOAD__);
   if (!payload) throw new Error("Missing CLI pane screenshot payload.");
+  applyLanguageFromConfig(payload.config);
   const rootElement = document.getElementById("root");
   if (!rootElement) throw new Error("Missing root element.");
   // Every time reads on the reader's clock: a picture's on the zone set, else UTC (pictureClockZone).

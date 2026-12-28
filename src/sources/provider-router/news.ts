@@ -1,3 +1,4 @@
+import { noteCloudOffMiss } from "../../api-client/cloud-switch";
 import { normalizeNewsFeed } from "../../news/news-model";
 import type { NewsArticle, NewsQuery } from "../../news/types";
 import type { CapabilityRouteSource } from "../../types/capability-route-source";
@@ -14,6 +15,7 @@ export class ProviderRouterNewsRoutes {
   async getNews(query: NewsQuery): Promise<NewsArticle[]> {
     const sources = this.options.newsSourcesInPriorityOrder()
       .filter((source) => source.news?.supports?.(query) ?? true);
+    if (sources.length === 0) noteCloudOffMiss();
     const feed = normalizeNewsFeed(query);
     if (feed === "ticker") {
       let firstEmpty: NewsArticle[] | null = null;

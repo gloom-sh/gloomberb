@@ -1,7 +1,7 @@
 import { saveConfig } from "../../../../../data/config/store";
 import { withConfigData } from "../../../../../cli/scoped-context";
 import { withCollectionConfigData, withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
-import { countCollectionTickers } from "../../../../../cli/helpers";
+import { countCollectionTickers, countWatchlistRows } from "../../../../../cli/helpers";
 import { windowTextRows } from "../../../../../cli/row-window";
 import { exitLeavingReadsBehind } from "../../../../../cli/result";
 import { resolveTickerForCli } from "../../../../../cli/ticker-resolution";
@@ -40,7 +40,7 @@ import {
   setPortfolioCash,
   setPortfolioTargetWeight,
 } from "../../../../../portfolio/mutations";
-import { findCollection, listingLabel, renderCollectionOverview, showCollection } from "./render";
+import { findCollection, renderCollectionOverview, showCollection } from "./render";
 import { resolvePortfolioTotalsCurrency } from "../summary/totals";
 import {
   CASH_SYMBOL,
@@ -78,16 +78,20 @@ import {
   parseAmountArg,
   PortfolioCliError,
   refuseDryRun,
-  rejectCashSymbol,
+  rejectUnheldSymbol,
   requireManualPortfolio,
   requirePortfolio,
   takeCollectionName,
 } from "./shared";
+import { splitSymbolWords } from "../../../../../cli/symbol-args";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
-import { readNameEntries } from "../../../../../cli/name-entries";
+import { readNameEntryGroups } from "../../../../../cli/name-entries";
+import { keepingFormulas } from "../../../../../portfolio/formula-rows/add";
+import { typedFormula } from "./watchlist-formulas";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../../utils/price-window";
 import { errorMessage } from "../../../../../utils/errors";
+import { listingLabel } from "./collection-quotes";
 
 const ADD_USAGE = "Usage: gloom portfolio add <portfolio> <symbols...> [--file <path>]";
 const CREATE_USAGE = "Usage: gloom portfolio create <name> [--currency <code>]";
@@ -120,7 +124,7 @@ async function listCollections(ctx: CliCommandContext) {
           watchlists: config.watchlists.map((watchlist) => ({
             id: watchlist.id,
             name: watchlist.name,
-            tickerCount: countCollectionTickers(tickers, "watchlists", watchlist.id),
+            tickerCount: countWatchlistRows(tickers, watchlist),
           })),
         },
       });
@@ -221,11 +225,11 @@ function requirePortfolioArgs(
   }
 }
 
-/** Bare CASH is the cash line, which add and remove refuse with the hint `rejectCashSymbol` gives. */
-function cashRefusal(portfolio: Portfolio, exchange: string | undefined) {
+/** Why add and remove refuse a symbol before it is looked up: bare CASH is the cash line, and a ratio or a spread is no holding. */
+function unheldRefusal(portfolio: Portfolio, exchange: string | undefined) {
   return (input: string): Error | null => {
     try {
-      rejectCashSymbol(input, exchange, portfolio.name);
+      rejectUnheldSymbol(input, exchange, portfolio.name);
       return null;
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error));
@@ -243,7 +247,7 @@ async function addTickerToPortfolioCommand(
     collection: { kind: "portfolio", id: portfolio.id, name: portfolio.name },
     notes,
     retry: (key) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`,
-    reject: cashRefusal(portfolio, exchange),
+    reject: unheldRefusal(portfolio, exchange),
     add: (ticker) => addTickerToPortfolio(ticker, portfolio.id),
     member: (ticker) => ticker.metadata.portfolios.includes(portfolio.id),
   });
@@ -255,7 +259,10 @@ async function addToPortfolioCommand(args: string[], file: string | undefined, e
     const { portfolio, rest } = requirePortfolioArgs(market.config, args, file, "add", ADD_USAGE, ctx);
     // Reading the names and looking the symbols up share their answers, so nothing is asked twice.
     const lookups = await listAddLookups(market.dataProvider, { onWait: allowanceNotice(ctx) });
-    const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, (entries) => readNameEntries(entries, lookups));
+    const formula = file == null ? typedFormula(rest) : null;
+    const refusal = formula && unheldRefusal(portfolio, exchange)(formula);
+    if (refusal) ctx.fail(refusal.message);
+    const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, keepingFormulas((entries) => readNameEntryGroups(entries, lookups)));
     if (list.single) {
       await addTickerToPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, market);
       return lookupsStillWaiting(lookups);
@@ -267,7 +274,7 @@ async function addToPortfolioCommand(args: string[], file: string | undefined, e
       exchange,
       store: market.store,
       dataProvider: lookups,
-      reject: cashRefusal(portfolio, exchange),
+      reject: unheldRefusal(portfolio, exchange),
       suggest: true,
       dryRun,
       onRetry: retryNotice(ctx),
@@ -327,7 +334,18 @@ async function removeTickerFromPortfolioCommand(
 async function removeFromPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
   await withCollectionConfigData(ctx, async (context) => {
     const { portfolio, rest } = requirePortfolioArgs(context.config, args, file, "remove", REMOVE_USAGE, ctx);
-    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE);
+    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE, async (entries) => {
+      const out: string[] = [];
+      for (const entry of entries) {
+        const trimmed = entry.trim();
+        if (/\s/.test(trimmed) && (await context.store.loadTicker(trimmed) || await context.store.loadTicker(trimmed.toUpperCase()))) {
+          out.push(trimmed);
+        } else {
+          out.push(...splitSymbolWords([entry]));
+        }
+      }
+      return out;
+    });
     if (list.single) {
       await removeTickerFromPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, context);
       return;
@@ -338,7 +356,7 @@ async function removeFromPortfolioCommand(args: string[], file: string | undefin
       symbols: list.symbols,
       exchange,
       store: context.store,
-      reject: cashRefusal(portfolio, exchange),
+      reject: unheldRefusal(portfolio, exchange),
       holds: (ticker) => ticker.metadata.portfolios.includes(portfolio.id),
       remove: (ticker) => {
         const result = removeTickerFromPortfolio(ticker, portfolio.id);
@@ -367,7 +385,7 @@ async function setPositionCommand(
   await withCollectionMarketData(ctx, async ({ config, store, dataProvider }) => {
     try {
       const portfolio = requireManualPortfolio(config, portfolioName);
-      rejectCashSymbol(symbol, exchange, portfolio.name);
+      rejectUnheldSymbol(symbol, exchange, portfolio.name);
       // Read before the symbol is looked up, so a bad number never reaches the network: a size typed
       // for a continuous future (GC=F) counts contracts. Zero is refused once the listing is known.
       const shares = parseAmountArg(sharesValue, positionQuantityLabel({ metadata: { ticker: symbol, assetCategory: undefined } }));

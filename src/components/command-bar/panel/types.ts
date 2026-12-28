@@ -4,7 +4,7 @@ import type { ScrollBoxRenderable } from "../../../ui";
 import type { DialogKeyHint } from "../../ui/frame";
 import type { CommandBarListRow, ListScreenState, ResultItem } from "../list/model";
 import type { CommandBarListScrollEvent } from "../list/view";
-import type { ThemePickerHandle } from "../theme-picker";
+import type { MatchSystemState, ThemePickerHandle } from "../theme-picker";
 import type { CommandBarRoute } from "../workflow/types";
 
 export interface CommandBarPanelProps {
@@ -27,6 +27,9 @@ export interface CommandBarPanelProps {
   onNativeOccluderChange?: (rect: LayoutBounds | null) => void;
   onOverlayClose: () => void;
   onQueryChange: (query: string) => void;
+  /** Null where nothing says what the system looks like. */
+  matchSystem: MatchSystemState | null;
+  onMatchSystem: (on: boolean) => void;
   onThemeCommit: (themeId: string) => void;
   onThemePreview: (themeId: string | null) => void;
   panelBounds: LayoutBounds;
@@ -43,6 +46,8 @@ export interface CommandBarPanelProps {
   themePickerFilter: string;
   themePickerRef: RefObject<ThemePickerHandle | null>;
   trailingWidth: number;
+  /** Columns the highlighted instrument's price and chart take beside the list; 0 without any. */
+  previewWidth: number;
   /**
    * Ticker search's Enter changes this pane's ticker (its title, as its header shows it): the
    * chrome row says so and offers the new pane the secondary action opens. Null otherwise.

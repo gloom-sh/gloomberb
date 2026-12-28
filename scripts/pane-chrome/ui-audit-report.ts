@@ -149,7 +149,7 @@ export async function derivedColours(themeId: string): Promise<Record<string, st
     "commandBarInputBg()": theme.commandBarInputBg(p), "commandBarSelectedBg()": theme.commandBarSelectedBg(p), "commandBarHoverBg()": theme.commandBarHoverBg(p),
     "commandBarText()": theme.commandBarText(p), "commandBarHeadingText()": theme.commandBarHeadingText(p), "commandBarSubtleText()": theme.commandBarSubtleText(p),
     "commandBarAccentText()": theme.commandBarAccentText(p), "commandBarMatchText()": theme.commandBarMatchText(p), "commandBarSelectedText()": theme.commandBarSelectedText(p),
-    "paneBg(focused)": theme.paneBg(true, p), "paneBg()": theme.paneBg(false, p), "floatingPaneBg(focused)": theme.floatingPaneBg(true, p), "floatingPaneBg()": theme.floatingPaneBg(false, p),
+    "paneBg()": theme.paneBg(true, p),
     "paneTitleBg(focused)": theme.paneTitleBg(true, p), "paneTitleBg()": theme.paneTitleBg(false, p), "paneTitleText(focused)": theme.paneTitleText(true, false, p), "paneTitleText()": theme.paneTitleText(false, false, p),
     "panelBorder()": controls.panelBorder(p), "panelFill()": controls.panelFill(p), "subtlePanelFill()": controls.subtlePanelFill(p), "selectedPanelFill()": controls.selectedPanelFill(p),
     "controlBorderColor()": controls.controlBorderColor(false, false, p), "controlBorderColor(focused)": controls.controlBorderColor(true, false, p),

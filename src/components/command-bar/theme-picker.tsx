@@ -9,72 +9,54 @@ import {
   useState,
 } from "react";
 import { t } from "../../i18n";
-import { getThemeIds, isDarkTheme, themes as themeRegistry } from "../../theme/themes";
-import { Box, Text, TextAttributes } from "../../ui";
+import { getThemeColors } from "../../theme/colors";
+import { PHOSPHOR_FAMILY, themes as themeRegistry } from "../../theme/themes";
+import { Box, Span, Text, TextAttributes } from "../../ui";
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { ListView, type ListViewItem } from "../ui";
 import { ClippedText } from "../ui/display";
 import type { ListRowState } from "../ui/list-view";
 import type { ListJump } from "./list/model";
 import { useCommandBarPalette } from "./panel/palette";
-import { clampIndex } from "../../utils/math";
+import { ThemeCards } from "./theme-cards";
+import {
+  MATCH_SYSTEM_ID,
+  matchThemeOptions,
+  optionForTheme,
+  preferredTheme,
+  THEME_CARD_COLUMNS,
+  THEME_CARD_ROWS,
+  themeRows,
+  themeSteps,
+  type ThemeOption,
+} from "./theme-options";
 
 const THEME_PREVIEW_DEBOUNCE_MS = 120;
-/** Marks the dark half of the list. */
-const DARK_THEME_GLYPH = "☾";
-/** The glyph plus the space that keeps names on one left edge, dark or light. */
-const GLYPH_GUTTER_WIDTH = 2;
+/** The terminal's swatch: a word in the theme's text, a gain and a loss, on its background. */
+const SWATCH_WIDTH = 8;
+const SWATCH_GAP = 2;
 /** Between a name and its config id. */
 const ID_GAP = 2;
-
-export interface ThemeOption {
-  id: string;
-  name: string;
-  dark: boolean;
-}
-
-const THEME_OPTIONS: ThemeOption[] = getThemeIds()
-  .map((id) => ({ id, name: themeRegistry[id]!.name, dark: isDarkTheme(id) }))
-  .sort((a, b) => a.name.localeCompare(b.name));
-/** Ids line up in one column after the longest name. */
-const LONGEST_THEME_NAME = Math.max(...THEME_OPTIONS.map((theme) => displayWidth(theme.name)));
 const CURRENT_LABEL = "current";
+const FAMILY_DOTS = PHOSPHOR_FAMILY.variants.length;
 
-interface ThemeRowLayout {
-  name: number;
-  /** Zero when the id has no room. */
-  id: number;
-  showCurrent: boolean;
+function rowName(option: ThemeOption, themeId: string): string {
+  return option.variants ? themeRegistry[themeId]!.name : option.name;
 }
 
-/** A row's name, then the id `config set theme` and the docs use, in one column after the longest name. */
-function themeRowLayout(width: number, id: string, current: boolean): ThemeRowLayout {
-  const name = Math.min(LONGEST_THEME_NAME, width);
-  const idWidth = displayWidth(id);
-  const room = width - name - ID_GAP;
-  const currentWidth = displayWidth(CURRENT_LABEL) + 1;
-  if (current && room - currentWidth >= idWidth) return { name, id: idWidth, showCurrent: true };
-  if (room >= idWidth) return { name, id: idWidth, showCurrent: false };
-  return { name, id: 0, showCurrent: current && width - name >= currentWidth };
-}
-
-/**
- * Shared with the panel layout, which sizes the sheet to whatever this returns
- * so the picker never opens taller than the themes it can show.
- */
-export function matchThemeOptions(filter: string): ThemeOption[] {
-  const normalized = filter.trim().toLowerCase();
-  if (!normalized) return THEME_OPTIONS;
-  return THEME_OPTIONS.filter((theme) => (
-    theme.name.toLowerCase().includes(normalized)
-    || theme.id.toLowerCase().includes(normalized)
-  ));
-}
+const LONGEST_THEME_NAME = Math.max(...matchThemeOptions("").flatMap((option) => themeSteps([option]).map((id) => displayWidth(rowName(option, id)))));
 
 interface ThemePickerScrollEvent {
   stopPropagation: () => void;
   preventDefault: () => void;
   scroll?: { direction?: string; delta?: number };
+}
+
+/** The app matching the system's dark and light looks, and the theme for each while it does. */
+export interface MatchSystemState {
+  on: boolean;
+  dark: string;
+  light: string;
 }
 
 interface ThemePickerProps {
@@ -86,12 +68,18 @@ interface ThemePickerProps {
   trailingWidth: number;
   queryDisplayWidth: number;
   nativePaneChrome: boolean;
+  /** Null where nothing says what the system looks like, which leaves the row out. */
+  matchSystem?: MatchSystemState | null;
   onPreview: (themeId: string | null) => void;
   onCommit: (themeId: string) => void;
+  onMatchSystem?: (on: boolean) => void;
 }
 
 export interface ThemePickerHandle {
+  /** Up and down, a row at a time. */
   move: (delta: number) => boolean;
+  /** Left and right: along the cards and through the colours of a theme that comes in several. */
+  step: (delta: number) => boolean;
   /** Pages through the themes, or goes to the first or last one. */
   jump: (target: ListJump) => boolean;
   commit: () => boolean;
@@ -107,42 +95,26 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
   trailingWidth,
   queryDisplayWidth,
   nativePaneChrome,
+  matchSystem = null,
   onPreview,
   onCommit,
+  onMatchSystem,
 }: ThemePickerProps, ref) {
   const palette = useCommandBarPalette(nativePaneChrome);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPreviewIdRef = useRef<string | null>(null);
-  const committedThemeIdRef = useRef(committedThemeId);
-  const onPreviewRef = useRef(onPreview);
-  const onCommitRef = useRef(onCommit);
   const normalizedFilter = filter.trim().toLowerCase();
-  const themes = useMemo(() => matchThemeOptions(normalizedFilter), [normalizedFilter]);
-  const [selectedIndex, setSelectedIndex] = useState(() => (
-    Math.max(0, themes.findIndex((theme) => theme.id === committedThemeId))
+  const options = useMemo(() => matchThemeOptions(normalizedFilter), [normalizedFilter]);
+  const showsMatchSystem = matchSystem !== null && (!normalizedFilter || "match system".includes(normalizedFilter));
+  const columns = nativePaneChrome ? THEME_CARD_COLUMNS : 1;
+  const startId = preferredTheme(options, normalizedFilter, committedThemeId) ?? (showsMatchSystem ? MATCH_SYSTEM_ID : null);
+  const [selectedId, setSelectedId] = useState<string | null>(startId);
+  // The colour a family's entry stands for: the one it was left on.
+  const [familyId, setFamilyId] = useState(() => (
+    PHOSPHOR_FAMILY.variants.some(({ id }) => id === selectedId) ? selectedId! : PHOSPHOR_FAMILY.variants[0]!.id
   ));
-  const themesRef = useRef(themes);
-  const selectedIndexRef = useRef(selectedIndex);
-  const heightRef = useRef(height);
-  const items = useMemo<ListViewItem[]>(() => themes.map((theme) => {
-    const current = theme.id === committedThemeId;
-    return {
-      id: theme.id,
-      label: theme.name,
-      detail: current ? "current" : "",
-      category: "Themes",
-      kind: "theme",
-      right: current ? "current" : "",
-      current,
-    };
-  }), [committedThemeId, themes]);
-
-  themesRef.current = themes;
-  selectedIndexRef.current = selectedIndex;
-  heightRef.current = height;
-  committedThemeIdRef.current = committedThemeId;
-  onPreviewRef.current = onPreview;
-  onCommitRef.current = onCommit;
+  const live = useRef({ options, selectedId, familyId, height, committedThemeId, matchSystem, showsMatchSystem, columns, onPreview, onCommit, onMatchSystem });
+  live.current = { options, selectedId, familyId, height, committedThemeId, matchSystem, showsMatchSystem, columns, onPreview, onCommit, onMatchSystem };
 
   const cancelPreview = useCallback(() => {
     if (previewTimerRef.current) {
@@ -162,58 +134,89 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
       const nextThemeId = pendingPreviewIdRef.current;
       pendingPreviewIdRef.current = null;
       if (!nextThemeId) return;
-      onPreviewRef.current(nextThemeId === committedThemeIdRef.current ? null : nextThemeId);
+      const { committedThemeId: committed, onPreview: preview } = live.current;
+      preview(nextThemeId === committed || nextThemeId === MATCH_SYSTEM_ID ? null : nextThemeId);
     }, THEME_PREVIEW_DEBOUNCE_MS);
   }, []);
 
-  const move = useCallback((delta: number): boolean => {
-    const options = themesRef.current;
-    if (options.length === 0 || delta === 0) return false;
-    const nextIndex = clampIndex(selectedIndexRef.current + delta, options.length);
-    if (nextIndex === selectedIndexRef.current) return false;
-    selectedIndexRef.current = nextIndex;
-    setSelectedIndex(nextIndex);
-    requestPreview(options[nextIndex]!.id);
-    return true;
-  }, [requestPreview]);
+  const mark = useCallback((id: string) => {
+    live.current.selectedId = id;
+    setSelectedId(id);
+    if (!PHOSPHOR_FAMILY.variants.some((variant) => variant.id === id)) return;
+    live.current.familyId = id;
+    setFamilyId(id);
+  }, []);
 
-  // One theme per line, so a page is the list's height less the row being left.
+  const goTo = useCallback((id: string | undefined): boolean => {
+    if (!id || id === live.current.selectedId) return false;
+    mark(id);
+    requestPreview(id);
+    return true;
+  }, [mark, requestPreview]);
+
+  /** A family's entry goes to the colour it stands for. */
+  const enter = useCallback((optionId: string | undefined): boolean => {
+    const { options: shown, familyId: family } = live.current;
+    const option = optionId ? optionForTheme(shown, optionId) : undefined;
+    return goTo(option?.variants ? family : optionId);
+  }, [goTo]);
+
+  const move = useCallback((delta: number): boolean => {
+    const { options: shown, selectedId: from, columns: across, showsMatchSystem: system } = live.current;
+    const rows = themeRows(shown, across, system);
+    if (rows.length === 0 || delta === 0) return false;
+    const fromOption = from ? optionForTheme(shown, from)?.id ?? from : "";
+    const rowIndex = Math.max(0, rows.findIndex((row) => row.includes(fromOption)));
+    const next = rows[Math.max(0, Math.min(rows.length - 1, rowIndex + delta))]!;
+    return enter(next[Math.min(next.length - 1, Math.max(0, rows[rowIndex]!.indexOf(fromOption)))]);
+  }, [enter]);
+
+  const step = useCallback((delta: number): boolean => {
+    const { options: shown, selectedId: from, columns: across, showsMatchSystem: system } = live.current;
+    // In a plain list only a family has something beside it.
+    const family = from ? optionForTheme(shown, from) : undefined;
+    const steps = across > 1 ? [...(system ? [MATCH_SYSTEM_ID] : []), ...themeSteps(shown)] : family?.variants ? themeSteps([family]) : [];
+    if (steps.length === 0) return false;
+    goTo(steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(from ?? "") + delta))]);
+    return true;
+  }, [goTo]);
+
   const jump = useCallback((target: ListJump): boolean => {
-    const count = themesRef.current.length;
-    const page = Math.max(1, heightRef.current - 1);
+    const { options: shown, height: rowsShown, columns: across } = live.current;
+    const steps = themeSteps(shown);
+    // A page is the height less the row being left.
+    const page = Math.max(1, Math.floor(rowsShown / (across > 1 ? THEME_CARD_ROWS : 1)) - 1);
     switch (target) {
-      case "first": return move(-count);
-      case "last": return move(count);
+      case "first": return goTo(steps[0]);
+      case "last": return goTo(steps.at(-1));
       case "page-up": return move(-page);
       case "page-down": return move(page);
     }
-  }, [move]);
+  }, [goTo, move]);
 
-  const commit = useCallback((): boolean => {
-    const selected = themesRef.current[selectedIndexRef.current];
-    if (!selected) return false;
+  const pick = useCallback((id: string | null): boolean => {
+    if (!id) return false;
+    mark(id);
     cancelPreview();
-    onCommitRef.current(selected.id);
+    if (id === MATCH_SYSTEM_ID) live.current.onMatchSystem?.(!live.current.matchSystem?.on);
+    else live.current.onCommit(id);
     return true;
-  }, [cancelPreview]);
+  }, [cancelPreview, mark]);
+
+  const commit = useCallback((): boolean => pick(live.current.selectedId), [pick]);
 
   useImperativeHandle(ref, () => ({
     move,
+    step,
     jump,
     commit,
     cancelPreview,
-  }), [cancelPreview, commit, jump, move]);
+  }), [cancelPreview, commit, jump, move, step]);
 
   useEffect(() => {
-    // "TH nord" means Nord even while Nord Light is the committed theme.
-    const exactIndex = themes.findIndex((theme) => theme.id === normalizedFilter);
-    const preferredIndex = exactIndex >= 0
-      ? exactIndex
-      : themes.findIndex((theme) => theme.id === committedThemeId);
-    const nextIndex = preferredIndex >= 0 ? preferredIndex : 0;
-    selectedIndexRef.current = nextIndex;
-    setSelectedIndex(nextIndex);
-  }, [committedThemeId, normalizedFilter, themes]);
+    if (startId) mark(startId);
+    else setSelectedId(null);
+  }, [committedThemeId, mark, normalizedFilter, startId]);
 
   useEffect(() => cancelPreview, [cancelPreview]);
 
@@ -229,69 +232,93 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
     }
   }, [move]);
 
-  const handleSelect = useCallback((index: number) => {
-    const selected = themesRef.current[index];
-    if (!selected) return;
-    selectedIndexRef.current = index;
-    setSelectedIndex(index);
-    requestPreview(selected.id);
-  }, [requestPreview]);
+  const rows = useMemo(() => themeRows(options, 1, showsMatchSystem).map(([id]) => {
+    const option = id === MATCH_SYSTEM_ID ? null : optionForTheme(options, id!)!;
+    return { option, themeId: option?.variants ? familyId : id! };
+  }), [familyId, options, showsMatchSystem]);
+  const items = useMemo<ListViewItem[]>(() => rows.map(({ option, themeId }) => {
+    const current = themeId === committedThemeId;
+    return {
+      id: themeId,
+      label: option ? rowName(option, themeId) : t("Match system"),
+      detail: current ? CURRENT_LABEL : "",
+      category: "Themes",
+      kind: "theme",
+      right: current ? CURRENT_LABEL : "",
+      current,
+    };
+  }), [committedThemeId, rows]);
 
-  const handleActivate = useCallback((item: ListViewItem, index: number) => {
-    const selected = themesRef.current[index] ?? themesRef.current.find((theme) => theme.id === item.id);
-    if (!selected) return;
-    selectedIndexRef.current = index;
-    setSelectedIndex(index);
-    cancelPreview();
-    onCommitRef.current(selected.id);
-  }, [cancelPreview]);
-
-  // The whole row past the glyph: the name, the id and, on the current row, its tag.
-  const rowWidth = Math.max(1, labelWidth - GLYPH_GUTTER_WIDTH + trailingWidth);
-  const renderRow = useCallback((item: ListViewItem, state: ListRowState) => {
-    const layout = themeRowLayout(rowWidth, item.id, item.current === true);
-    const subtle = state.selected ? palette.selectedText : palette.subtle;
+  if (nativePaneChrome) {
     return (
-      <Box
-        flexDirection="row"
-        height={1}
-        paddingX={contentPadding}
-        width="100%"
-        data-command-bar-row-selected={nativePaneChrome && state.selected ? "true" : undefined}
-        style={nativePaneChrome ? { borderRadius: "var(--gloom-radius-md)" } : undefined}
-      >
-        <Box width={GLYPH_GUTTER_WIDTH}>
-          <Text fg={subtle}>
-            {isDarkTheme(item.id) ? DARK_THEME_GLYPH : ""}
+      <ThemeCards
+        options={options}
+        committedThemeId={committedThemeId}
+        selectedId={selectedId}
+        familyId={familyId}
+        height={height}
+        matchSystem={showsMatchSystem ? matchSystem : null}
+        onPick={pick}
+        onPreview={goTo}
+      />
+    );
+  }
+
+  const selectedIndex = rows.findIndex(({ themeId }) => themeId === selectedId);
+  const rowWidth = Math.max(1, labelWidth + trailingWidth - SWATCH_WIDTH - SWATCH_GAP);
+  const renderRow = (item: ListViewItem, state: ListRowState, index: number) => {
+    const { option, themeId } = rows[index]!;
+    const subtle = state.selected ? palette.selectedText : palette.subtle;
+    const ink = state.selected ? palette.selectedText : palette.text;
+    if (!option) {
+      return (
+        <Box flexDirection="row" height={1} paddingX={contentPadding} width="100%">
+          <Text fg={ink}>{item.label}</Text>
+          <Box flexGrow={1} />
+          <Text fg={subtle}>{matchSystem?.on ? t("on") : t("off")}</Text>
+        </Box>
+      );
+    }
+    const theme = getThemeColors(themeId);
+    const name = Math.min(LONGEST_THEME_NAME, rowWidth);
+    const currentWidth = item.current ? displayWidth(CURRENT_LABEL) + 1 : 0;
+    // What follows the name: a family's colours, else the id `config set theme` and the docs use.
+    const after = option.variants ? FAMILY_DOTS * 2 - 1 : displayWidth(themeId);
+    const showsAfter = rowWidth - name - ID_GAP - currentWidth >= after;
+    return (
+      <Box flexDirection="row" height={1} paddingX={contentPadding} width="100%">
+        <Box width={SWATCH_WIDTH} backgroundColor={theme.bg}>
+          <Text>
+            <Span fg={theme.textBright}>{" Aa "}</Span>
+            <Span fg={theme.positive}>{"▲"}</Span>
+            <Span fg={theme.negative}>{"▼"}</Span>
+            <Span fg={theme.borderFocused}>{"━ "}</Span>
           </Text>
         </Box>
-        <Box width={layout.name}>
-          <ClippedText
-            fg={state.selected ? palette.selectedText : palette.text}
-            attributes={item.current ? TextAttributes.BOLD : undefined}
-            text={item.label}
-            width={layout.name}
-          />
+        <Box width={SWATCH_GAP} />
+        <Box width={name}>
+          <ClippedText fg={ink} attributes={item.current ? TextAttributes.BOLD : undefined} text={item.label} width={name} />
         </Box>
-        {layout.id > 0 ? (
-          <Box width={ID_GAP + layout.id} paddingLeft={ID_GAP}>
-            <Text fg={subtle}>{item.id}</Text>
+        {showsAfter ? (
+          <Box paddingLeft={ID_GAP}>
+            {option.variants ? (
+              <Text>
+                {option.variants.map((variant, position) => (
+                  <Span key={variant.id} fg={variant.hue}>{`${variant.id === themeId ? "●" : "○"}${position < FAMILY_DOTS - 1 ? " " : ""}`}</Span>
+                ))}
+              </Text>
+            ) : <Text fg={subtle}>{themeId}</Text>}
           </Box>
         ) : null}
         <Box flexGrow={1} />
-        {layout.showCurrent ? (
-          <Box width={displayWidth(CURRENT_LABEL) + 1} flexShrink={0}>
+        {item.current && rowWidth - name >= currentWidth ? (
+          <Box width={currentWidth} flexShrink={0}>
             <Text fg={subtle}>{CURRENT_LABEL}</Text>
           </Box>
         ) : null}
       </Box>
     );
-  }, [
-    contentPadding,
-    nativePaneChrome,
-    palette,
-    rowWidth,
-  ]);
+  };
 
   return (
     <ListView
@@ -302,16 +329,16 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
       rowGap={0}
       rowHeight={1}
       surface="plain"
-      bgColor={nativePaneChrome ? palette.panelBg : palette.bg}
+      bgColor={palette.bg}
       selectedBgColor={palette.selectedBg}
       // A row of the command bar's list: the chosen one is filled, as the command bar's own rows are.
       selection="fill"
       hoverBgColor={palette.hoverBg}
-      emptyMessage={nativePaneChrome ? t("No themes match") : truncateToDisplayWidth(t("No themes match"), queryDisplayWidth)}
+      emptyMessage={truncateToDisplayWidth(t("No themes match"), queryDisplayWidth)}
       showSelectedDescription={false}
-      onSelect={handleSelect}
-      onActivate={handleActivate}
-      onMouseScroll={!nativePaneChrome ? handleScroll : undefined}
+      onSelect={(index) => { goTo(rows[index]?.themeId); }}
+      onActivate={(_item, index) => { pick(rows[index]?.themeId ?? null); }}
+      onMouseScroll={handleScroll}
       renderRow={renderRow}
       remoteLabel="Theme picker"
       remoteScope="command-bar"

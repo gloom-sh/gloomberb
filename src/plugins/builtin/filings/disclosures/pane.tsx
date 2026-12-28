@@ -1,5 +1,5 @@
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../../api-client";
@@ -52,9 +52,8 @@ import {
   disclosureHeadline,
   disclosureTitle,
   disclosureScopeParams,
-  disclosureSourceLabel,
+  disclosureTimeCell,
   formatDisclosureFullLocalTime,
-  formatDisclosureLocalTime,
   PAN_ASIA_VALUE,
   parseDisclosuresArg,
   symbolsForScope,
@@ -445,6 +444,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         id: "disc-des",
         key: "d",
         label: translatedHintLabel("Security Description", "es"),
+        words: "overview",
         title: tf("Open {ticker}", { ticker: selectedDisclosure.listingKey }),
         onPress: () =>
           openDescription(
@@ -511,7 +511,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         label: "Category",
         value: category,
         defaultValue: ALL_VALUE,
-        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: t(label) })),
+        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: label === "Results" ? tc("disclosure:", "Results") : t(label) })),
         onChange: (value: string) => {
           setCategory(value);
           setSelectedIdx(0, { immediate: true });
@@ -570,21 +570,17 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const timeColumn = useMemo<FeedDataTableTimeColumn>(
     () => ({
       label: "Local Time",
-      width: 13,
+      width: language === "zh-TW" ? 14 : 13,
       instant: true,
-      format: (ts) => {
-        const matched = rows.find((item) => item.publishedAt === String(ts));
-        if (matched) return formatDisclosureLocalTime(matched, new Date(), language);
-        return String(ts).slice(5, 16).replace("T", " ");
-      },
+      format: (ts) => String(ts).slice(5, 16).replace("T", " "),
     }),
-    [rows, language],
+    [language],
   );
 
   const feedItems = useMemo<FeedDataTableItem[]>(() => {
     return rows.map((item) => {
       const catLabel =
-        t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
+        item.category === "results" ? tc("disclosure:", "Results") : t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
       const summaryState: CachedSummaryState =
         summaries[item.id] ?? {
           loading: false,
@@ -650,13 +646,15 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
 
       return {
         id: String(item.id),
-        eyebrow: disclosureSourceLabel(item),
+        eyebrow: item.listingKey,
         eyebrowColor: toneColor(
           disclosureCategoryTone(item.category, item.priceSensitive),
           colors,
         ),
         title: disclosureHeadline(item, language),
         timestamp: item.publishedAt,
+        // Read at render time so a timed release can age past exchange midnight between feed updates.
+        get timestampDisplay() { return disclosureTimeCell(item, language); },
         detailTitle: disclosureTitle(item, language),
         detailFacts: facts,
         detailMeta: [

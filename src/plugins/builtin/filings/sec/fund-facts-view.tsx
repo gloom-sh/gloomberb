@@ -40,7 +40,7 @@ export function FundFactsSummary({ symbol, width, facts, loading, error }: {
     ? fundFactsEmptyText(symbol, facts)
     : error ? fundFactsErrorLine(error) : loading ? loadingText(t("fund facts")) : null;
   if (!message) return null;
-  return <FundViewNotice lines={[message]} />;
+  return <FundViewNotice lines={[message]} paddingTop={1} />;
 }
 
 /** Lines in the fund view's body, muted unless they warn, inset like the table's text; they wrap rather than lose their tail. */

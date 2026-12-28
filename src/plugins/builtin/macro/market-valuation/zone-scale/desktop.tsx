@@ -1,3 +1,4 @@
+import { scopedTemplate, scopedText } from "../../../../../i18n/scoped-display";
 import { createElement, type CSSProperties } from "react";
 import { Box } from "../../../../../ui";
 import { useThemeColors } from "../../../../../theme/theme-context";
@@ -27,7 +28,9 @@ export function DesktopZoneColorScale({ indicator, value, width, markerColor }: 
         height="100%"
         preserveAspectRatio="none"
         role="img"
-        aria-label={`${indicator.label} ${indicator.formatValue(value)} on the valuation scale`}
+        aria-label={scopedTemplate("val:", "{name} {value} on the valuation scale", {
+          name: scopedText("val:", indicator.label), value: indicator.formatValue(value),
+        })}
         style={{ display: "block" }}
       >
         {geometry.bands.map((band, index) => {

@@ -6,7 +6,9 @@ import type { ResultItem } from "../../list/model";
 import { canRestartToApply, type UpdateProgress } from "../../../../updater";
 import { NIGHTLY_CHANNEL_SUMMARY, resolveUpdateChannel } from "../../../../updater/channel";
 import { updateFailureReason } from "../../../../updater/failure";
-import { t, tf } from "../../../../i18n";
+import { packageSwitchSteps } from "../../../../updater/package-switch";
+import { getLanguage, t, tf, type AppLanguage } from "../../../../i18n";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
@@ -99,18 +101,21 @@ export function createRootCommandItemBuilder({
     }
   }
 
-  function smartLabel(command: Command): string {
+  /** How a package install on Windows gets the update there is. */
+  const switchSteps = state.updateAvailable && !state.updateProgress ? packageSwitchSteps(state.updateAvailable) : null;
+
+  function smartLabel(command: Command, language: AppLanguage = getLanguage()): string {
     switch (command.id) {
       case "add-watchlist":
-        return activeTickerSymbol ? `Add ${activeTickerSymbol} to Watchlist` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Watchlist", { symbol: activeTickerSymbol }, language) : command.label;
       case "remove-watchlist":
-        return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Watchlist` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Watchlist", { symbol: activeTickerSymbol }, language) : command.label;
       case "add-portfolio":
-        return activeTickerSymbol ? `Add ${activeTickerSymbol} to Portfolio` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: activeTickerSymbol }, language) : command.label;
       case "remove-portfolio":
-        return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Portfolio` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Portfolio", { symbol: activeTickerSymbol }, language) : command.label;
       case "set-portfolio-position":
-        return activeTickerSymbol ? `Set Position for ${activeTickerSymbol}` : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Set Position for {symbol}", { symbol: activeTickerSymbol }, language) : command.label;
       case "open-in-desktop-app":
         return tf("Open {symbol} in Desktop App", { symbol: handoff()?.ticker ?? "" });
       // The row only shows its label, so a downloaded update is announced there,
@@ -118,6 +123,7 @@ export function createRootCommandItemBuilder({
       case "check-for-updates":
         if (state.updateProgress?.phase === "ready") return "Update ready, restart to apply";
         if (state.updateProgress?.phase === "error") return failedUpdateLabel(state.updateProgress);
+        if (switchSteps) return "Update in PowerShell";
         return command.label;
       default:
         return command.label;
@@ -192,6 +198,10 @@ export function createRootCommandItemBuilder({
         return state.config.newestPeriod === "right"
           ? "Currently newest on the right: periods run oldest to newest in FA and every table with a column per period"
           : "Currently newest on the left: periods run newest to oldest in FA and every table with a column per period";
+      case "toggle-row-height":
+        return state.config.rowHeight === "roomy"
+          ? "Currently roomy: switch back to fit more rows"
+          : "Currently compact: switch to give every row more room at the same text size";
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on";
       case "toggle-usage-counts":
@@ -217,6 +227,8 @@ export function createRootCommandItemBuilder({
       // The code typed after it, else the one set now.
       case "base-currency":
         return arg.trim().toUpperCase() || state.config.baseCurrency;
+      case "toggle-row-height":
+        return state.config.rowHeight === "roomy" ? "roomy" : "compact";
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "off" : "on";
       case "toggle-usage-counts":
@@ -242,10 +254,11 @@ export function createRootCommandItemBuilder({
       // "update" is a whole word here so it lands on this command before Set
       // Portfolio Position (whose keywords say "update position") and Release
       // Channel, which keeps the word further back.
-      // Ready and failed rename the row; its own name still finds it.
+      // Ready, failed and a Windows package install rename the row; its own name still finds it.
       case "check-for-updates":
         if (state.updateProgress?.phase === "ready") return "update check for updates restart relaunch";
         if (state.updateProgress?.phase === "error") return "update check for updates retry";
+        if (switchSteps) return "update check for updates";
         return "update";
       case "release-channel":
         return "nightly stable beta prerelease update updates channel";
@@ -257,6 +270,8 @@ export function createRootCommandItemBuilder({
         return "settings return strip what changed moves alerts earnings reported since away recap welcome back";
       case "toggle-newest-period":
         return "settings newest oldest latest most recent period periods order reverse flip chronological left right columns fiscal years quarters financial statements ratios fa";
+      case "toggle-row-height":
+        return "settings density dense compact roomy comfortable spacing taller rows line height padding";
       case "open-in-desktop-app":
         return "desktop app continue hand off handoff native installed mac macos";
       case "quit":
@@ -270,7 +285,9 @@ export function createRootCommandItemBuilder({
     if (!shouldShow(command)) return null;
     const label = smartLabel(command);
     const translated = t(label);
-    const keywords = smartSearchText(command);
+    // A row drawn in Chinese is found by its English words too.
+    const english = smartLabel(command, "en");
+    const keywords = [english === label ? "" : english, smartSearchText(command), ...command.keywords ?? []].filter(Boolean).join(" ");
     return {
       id: command.id,
       label,
@@ -283,7 +300,9 @@ export function createRootCommandItemBuilder({
       commandWords: ["new-portfolio", "new-watchlist", "new-window"].includes(command.id) ? ["new"] : undefined,
       ...(command.id === "check-for-updates" && state.updateProgress?.phase === "error"
         ? { lines: failedUpdateLines(state.updateProgress) }
-        : {}),
+        : command.id === "check-for-updates" && switchSteps
+          ? { lines: switchSteps.map((text) => ({ segments: [{ text, emphasis: "muted" as const }] })) }
+          : {}),
       // Busy while it checks, downloads or installs; a failed update is retried from here.
       disabled:
         command.id === "check-for-updates" &&

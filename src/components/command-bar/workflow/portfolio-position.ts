@@ -2,7 +2,7 @@ import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { CommandBarFieldValue, CommandBarWorkflowField } from "./types";
 import type { AppConfig } from "../../../types/config";
 import type { TickerRecord, TickerPosition } from "../../../types/ticker";
-import { t, tf } from "../../../i18n";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 import { getManualPortfolioPositionPrefill, type ManualPortfolioPositionPrefill } from "../../../portfolio/manual-lots";
 import { isManualPortfolio, positionQuantityLabel, resolveManualPositionCurrency } from "../../../portfolio/mutations";
 import { futuresLotCurrency, isFuturesTicker } from "../../../portfolio/futures-positions";
@@ -32,6 +32,26 @@ export function readOpenedListingKey(meta: Record<string, unknown> | undefined):
   return typeof meta?.listingKey === "string" && meta.listingKey ? meta.listingKey : undefined;
 }
 
+/** A verified listing carried in memory while its form is open, so cancelling writes nothing. */
+export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): TickerRecord | undefined {
+  const ticker = meta?.openedTicker as TickerRecord | undefined;
+  return ticker && typeof ticker === "object" && ticker.metadata && typeof ticker.metadata.ticker === "string"
+    ? ticker
+    : undefined;
+}
+
+/** The verified choice a Chinese portfolio form opened on, kept in memory for its submit-time identity check. */
+export function readOpenedListingChoice(meta: Record<string, unknown> | undefined): QuickAddListing | undefined {
+  const choice = meta?.openedListing as QuickAddListing | undefined;
+  return choice
+    && typeof choice === "object"
+    && typeof choice.key === "string"
+    && choice.key
+    && (choice.verify === undefined || (choice.verify && typeof choice.verify === "object"))
+    ? choice
+    : undefined;
+}
+
 interface ManualPortfolioPositionWorkflowOptions {
   preferredPortfolioId?: string | null;
   ticker: TickerRecord | null;
@@ -54,22 +74,28 @@ export function positionCostTermsPrefill(position: TickerPosition | null | undef
   return { dateAcquired: position?.dateAcquired ?? "", costFx: shown ? String(Number(rate.toPrecision(10))) : "" };
 }
 
+function positionHint(description: string, descriptionParams?: Record<string, string | number>) {
+  return { description, descriptionParams };
+}
+
 /** Several lots become one position on save: say so, and what the fields hold. */
-function lotsReplacementHint(prefill: ManualPortfolioPositionPrefill, portfolioName: string): string | undefined {
-  if (prefill.lotCount < 2) return undefined;
-  const params = { count: prefill.lotCount, portfolio: portfolioName };
+function quantityHint(prefill: ManualPortfolioPositionPrefill | null, displayName: () => string) {
+  if (!prefill || prefill.lotCount < 2) return positionHint("Negative for a short.");
+  const params: Record<string, string | number> = {
+    count: prefill.lotCount,
+    get portfolio() { return displayName(); },
+  };
   if (prefill.position && prefill.costFxConflict) {
-    return tf("Totals of your {count} lots in \"{portfolio}\", bought at FX rates one position cannot keep: give its Cost FX or Purchase Date. Saving replaces them with one position.", params);
+    return positionHint("Totals of your {count} lots in \"{portfolio}\", bought at FX rates one position cannot keep: give its Cost FX or Purchase Date. Saving replaces them with one position.", params);
   }
   if (prefill.position) {
-    return tf("Totals of your {count} lots in \"{portfolio}\". Saving replaces them with one position, dated by the earliest.", params);
+    return positionHint("Totals of your {count} lots in \"{portfolio}\". Saving replaces them with one position, dated by the earliest.", params);
   }
-  return prefill.currencies
-    ? tf("{count} lots in \"{portfolio}\" are in different currencies ({currencies}), so none is filled in. Saving replaces them with one position.", {
-      ...params,
-      currencies: prefill.currencies.map((currency) => currency || "none").join(", "),
-    })
-    : tf("{count} lots in \"{portfolio}\" cannot be totalled, so none is filled in. Saving replaces them with one position.", params);
+  if (prefill.currencies) {
+    params.currencies = prefill.currencies.map((currency) => currency || "none").join(", ");
+    return positionHint("{count} lots in \"{portfolio}\" are in different currencies ({currencies}), so none is filled in. Saving replaces them with one position.", params);
+  }
+  return positionHint("{count} lots in \"{portfolio}\" cannot be totalled, so none is filled in. Saving replaces them with one position.", params);
 }
 
 function buildManualPortfolioPositionWorkflow(
@@ -84,7 +110,6 @@ function buildManualPortfolioPositionWorkflow(
   const preferredPosition = prefill?.position ?? null;
   // Lots with nothing to total start blank, not at the default cost.
   const hasUntotalledLots = (prefill?.lotCount ?? 0) > 1 && !preferredPosition;
-  const lotsHint = prefill ? lotsReplacementHint(prefill, preferredPortfolio.name) : undefined;
   const showPortfolioField = !options.hidePortfolioFieldWhenSingleOption || manualPortfolios.length > 1;
   // A future's cost is typed as it is quoted, which for corn is cents: what a blank currency then saves.
   const contractCurrency = options.ticker && isFuturesTicker(options.ticker)
@@ -103,7 +128,8 @@ function buildManualPortfolioPositionWorkflow(
       label: "Portfolio",
       type: "select" as const,
       options: manualPortfolios.map((portfolio) => ({
-        label: collectionDisplayName(portfolio, config),
+        label: portfolio.name,
+        displayLabel: () => collectionDisplayName(portfolio, config),
         value: portfolio.id,
         description: portfolio.currency,
       })),
@@ -123,7 +149,7 @@ function buildManualPortfolioPositionWorkflow(
       type: "number",
       allowNegative: true,
       placeholder: "10",
-      description: lotsHint ?? t("Negative for a short."),
+      ...quantityHint(prefill, () => collectionDisplayName(preferredPortfolio, config)),
       required: !options.positionOptional,
     },
     {
@@ -154,13 +180,13 @@ function buildManualPortfolioPositionWorkflow(
       label: "Cost FX",
       type: "number",
       // What a blank field saves, as `position set` without --cost-fx does.
-      placeholder: t("The purchase date's close, else today's rate"),
+      placeholder: "The purchase date's close, else today's rate",
       // The rate's units, in context: the portfolio's currency per unit of the holding's.
-      description: heldCurrency && sameCurrency(heldCurrency, portfolioCurrency)
-        ? t("Only for a holding in another currency than the portfolio's.")
+      ...(heldCurrency && sameCurrency(heldCurrency, portfolioCurrency)
+        ? positionHint("Only for a holding in another currency than the portfolio's.")
         : heldCurrency
-          ? tf("{portfolio} per {holding} when bought.", { portfolio: portfolioCurrency, holding: heldCurrency })
-          : tf("{portfolio} per unit of the holding's currency when bought.", { portfolio: portfolioCurrency }),
+          ? positionHint("{portfolio} per {holding} when bought.", { portfolio: portfolioCurrency, holding: heldCurrency })
+          : positionHint("{portfolio} per unit of the holding's currency when bought.", { portfolio: portfolioCurrency })),
       required: false,
     },
   ];

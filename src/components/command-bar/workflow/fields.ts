@@ -1,3 +1,4 @@
+import { tc } from "../../../i18n";
 import type {
   PaneTemplateDef,
   WizardStep,
@@ -11,11 +12,13 @@ import type {
 
 export function normalizeFieldOptions(
   options: Array<{ label: string; value: string; description?: string }> | undefined,
+  context?: string,
 ): CommandBarFieldOption[] {
-  return (options ?? []).map((option) => ({
-    label: option.label,
-    value: option.value,
-    description: option.description,
+  return (options ?? []).map(({ label, value, description }) => ({
+    label,
+    value,
+    description,
+    ...(context ? { displayLabel: () => tc(context, label) } : {}),
   }));
 }
 
@@ -102,6 +105,7 @@ function fieldOptionLabel(field: CommandBarWorkflowField, value: string): string
 export function summarizeWorkflowFieldValue(
   field: CommandBarWorkflowField,
   value: CommandBarFieldValue | undefined,
+  emptyLabel: (text: string) => string = (text) => text,
 ): string {
   switch (field.type) {
     case "toggle":
@@ -118,12 +122,12 @@ export function summarizeWorkflowFieldValue(
     }
     case "select": {
       const selected = coerceFieldString(value);
-      return selected ? fieldOptionLabel(field, selected) : "Choose…";
+      return selected ? fieldOptionLabel(field, selected) : emptyLabel("Choose…");
     }
     case "multi-select":
     case "ordered-multi-select": {
       const selected = coerceFieldValues(value);
-      if (selected.length === 0) return "None";
+      if (selected.length === 0) return emptyLabel("None");
       const labels = selected.map((entry) => fieldOptionLabel(field, entry)).slice(0, 3);
       const suffix = selected.length > 3 ? ` +${selected.length - 3}` : "";
       return `${labels.join(", ")}${suffix}`;
@@ -173,7 +177,7 @@ export function normalizeWizardFields(steps: WizardStep[]): {
         id: step.key,
         label: step.label,
         type,
-        options: normalizeFieldOptions(step.options),
+        options: normalizeFieldOptions(step.options, step.optionLabelContext),
         placeholder: step.placeholder,
         description: step.body?.[0],
         required: step.required !== false,

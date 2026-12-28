@@ -99,6 +99,5 @@ export function useLinkedLayoutSync(pluginRegistry: PluginRegistry): void {
       unsubscribeStore();
     };
     // Re-run when the set of linked layout ids changes, not on every edit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch, pluginRegistry, layouts.map((layout) => layout.origin?.layoutId ?? "").join("|")]);
 }

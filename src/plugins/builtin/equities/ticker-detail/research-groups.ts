@@ -25,6 +25,7 @@ const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
   { id: "financials", name: "Financials", views: ["financials", "revenue", "equity-diagnostic", "dividend-yield", ADR_PAIR_TAB_ID] },
   { id: "analysts", name: "Analysts", views: ["analyst-research", "earnings-calls"] },
   { id: "options", name: "Options", views: ["options"] },
+  { id: "credit", name: "Credit", views: ["cds", "debt-maturities", "credit-documents"] },
   { id: "events", name: "Events", views: ["corporate-actions", "event-dividends", "catalysts", "mna", PHARMA_SIGNALS_TAB_ID] },
   { id: "filings", name: "Filings", views: ["sec", "filing-events", "risk-factors"] },
   { id: "ownership", name: "Ownership", views: ["holders", "insider", "buybacks", "thirteenf", "congress", "short-interest"] },
@@ -45,12 +46,18 @@ const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
   [ADR_PAIR_TAB_ID]: ["ADR vs Home"],
 };
 
+/** The function that opens a view in a pane of its own, where neither its id nor its name says it: `--tab ddis`. */
+const VIEW_FUNCTIONS: Readonly<Record<string, readonly string[]>> = {
+  "debt-maturities": ["DDIS"],
+  "credit-documents": ["CRDOC"],
+};
+
 /**
  * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends by besides its id: its
- * name in every language the app ships, as the pane labels it in any of them (`Resumen` is Overview), and the view's former names.
+ * name in every language the app ships, as the pane labels it in any of them (`Resumen` is Overview), and the view's former names and function.
  */
 export function researchTabNames(id: string, name: string, otherNames: readonly string[] = []): string[] {
-  return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? []];
+  return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? [], ...VIEW_FUNCTIONS[id] ?? []];
 }
 
 /**
@@ -64,6 +71,12 @@ export function researchTabChoices(tabs: readonly { id: string; name: string; ot
       .map((group) => ({ value: group.id, label: group.name, aliases: researchTabNames(group.id, group.name) })),
     ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends", aliases: researchTabNames("Dividends", "Dividends") }]),
   ];
+}
+
+/** Whether a tab is the Credit group or one of its views, which only show once the covered issuers are read. */
+export function isCreditTab(id: string | undefined): boolean {
+  const credit = TICKER_RESEARCH_GROUPS.find((group) => group.id === "credit")!;
+  return !!id && (id === credit.id || credit.views.includes(id));
 }
 
 /** One top tab: a group with the views this ticker has, or a view of its own. */

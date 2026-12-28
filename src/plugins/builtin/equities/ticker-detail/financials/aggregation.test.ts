@@ -1,17 +1,16 @@
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../../i18n";
-import { financialLineLabel } from "./display";
-import type { CorporateActionsData, FinancialStatement, Quote, TickerFinancials } from "../../../../../types/financials";
+import { displayedPeriodEnd, financialLineLabel } from "./display";
+import type { CorporateActionsData, FinancialStatement, Quote, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
 import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
-import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
 import type { RevenueBreakdownPayload } from "../../../../../api-client/revenue-breakdown";
 import { salesGrowth } from "../overview/sales-growth";
 import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
-import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialGrowthHeading, financialLabelWidth, financialPeriodWidth, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../../components/ui";
 import { renderedRowTables } from "../../../../../cli/pane-functions/dom";
@@ -104,6 +103,18 @@ test("growth labels follow the comparison when quarterly data contains half year
   ]);
 });
 
+test("growth every column shares is named once, so a phone still fits two periods", () => {
+  const ends = ["2026-10-25", "2026-01-25", "2025-01-26", "2024-01-28"];
+  const heading = financialGrowthHeading([null, "YoY", "YoY", null]);
+  expect(heading).toEqual({ shared: "YoY", columns: [null, null, null, null] });
+  const periodWidth = financialPeriodWidth(["361.8", "215.9"], ["TTM Q3 FY27", "FY2026"], ends.map((end, index) => displayedPeriodEnd(end, heading.columns[index])));
+  const phone = 54;
+  expect(Math.floor((phone - 5 - financialLabelWidth(phone, periodWidth, ends.length, true)) / (periodWidth + 1))).toBe(2);
+  // A half beside quarters is against another period than they are: each column says its own.
+  expect(financialGrowthHeading(["QoQ", null, "YoY"])).toEqual({ shared: null, columns: ["QoQ", null, "YoY"] });
+  expect(financialGrowthHeading([null, null])).toEqual({ shared: null, columns: [null, null] });
+});
+
 test("an uncontradicted reporting currency supports known zero and loss comparisons without quote currency", () => {
   const table = buildFinancialTableModel({ financialCurrency: "GBP", annualStatements: [
     { date: "2024-12-31", totalRevenue: 100, netIncome: -10, basicEps: 1, eps: 0.8 },
@@ -130,6 +141,104 @@ test("statement labels distinguish PPE spending from the asset and retain share 
     expect(financialLineLabel(shares)).toBe("基本加权平均股数 (bn)");
     setLanguage("en");
     expect(lines.map(financialLineLabel)).toEqual(["Net PPE (bn)", "Net PPE (bn)"]);
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("Chinese statement tables keep one expanded money scale and leave share units independent", () => {
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const income = buildFinancialTableModel({
+      financialCurrency: "CNY",
+      annualStatements: [
+        { date: "2025-12-31", currency: "CNY", totalRevenue: 172_100_000_000 },
+        { date: "2026-09-30", currency: "CNY", totalRevenue: 174_434_000_000 },
+      ],
+      quarterlyStatements: [],
+    }, { expandAll: true, locale: "zh-CN" })!;
+    const revenue = income.rows.find((row) => row.key === "totalRevenue" || row.summaryKey === "totalRevenue")!;
+    expect(income.unit).toBe("亿");
+    expect(revenue).toMatchObject({ divisor: 100_000_000, moneyUnit: "亿", unitLabel: "Revenue" });
+    expect(revenue.cells.map((cell) => cell.valueText.trim())).toEqual(["1,744.34", "1,721.00"]);
+
+    const balance = buildFinancialTableModel({
+      financialCurrency: "CNY",
+      annualStatements: [{ date: "2026-09-30", currency: "CNY", totalAssets: 13_760_456_000_000, ordinarySharesNumber: 12_345_678_901 }],
+      quarterlyStatements: [],
+    }, { expandAll: true, statement: "balance", locale: "zh-CN" })!;
+    const assets = balance.rows.find((row) => row.summaryKey === "totalAssets")!;
+    const shares = balance.rows.find((row) => row.key === "ordinarySharesNumber")!;
+    expect(balance.unit).toBe("万亿");
+    expect(assets).toMatchObject({ divisor: 1_000_000_000_000, moneyUnit: "万亿", unitLabel: "Total Assets" });
+    expect(assets.cells[0]!.valueText.trim()).toBe("13.76");
+    expect(shares).toMatchObject({ divisor: 100_000_000, moneyUnit: null, unitLabel: "Ordinary Shares (亿股)" });
+    expect(shares.cells[0]!.valueText.trim()).toBe("123.46");
+
+    const grouped = (collapsedGroupIds?: string[]) => buildFinancialTableModel({
+      financialCurrency: "CNY",
+      annualStatements: [{ date: "2026-09-30", currency: "CNY", totalRevenue: 2e10, operatingIncome: 1e8, researchAndDevelopment: 2e12 }],
+      quarterlyStatements: [],
+    }, { expandAll: collapsedGroupIds === undefined, ...(collapsedGroupIds ? { collapsedGroupIds } : {}), locale: "zh-CN" })!;
+    const expanded = grouped();
+    const collapsed = grouped(["income:operating"]);
+    expect([expanded.unit, collapsed.unit]).toEqual(["万亿", "万亿"]);
+    expect(expanded.rows.some((row) => row.key === "researchAndDevelopment")).toBe(true);
+    expect(collapsed.rows.some((row) => row.key === "researchAndDevelopment")).toBe(false);
+    expect(collapsed.rows.find((row) => row.id === "income:operating")?.summaryKey).toBe("operatingIncome");
+
+    const gapped = buildFinancialTableModel({
+      financialCurrency: "CNY",
+      annualStatements: [{
+        date: "2026-09-30", currency: "CNY", totalRevenue: 1e15,
+        unavailableFields: ["totalRevenue"], grossProfit: 1e8,
+      }],
+      quarterlyStatements: [],
+    }, { expandAll: true, statement: "income", locale: "zh-CN" })!;
+    expect(gapped.rows.find((row) => row.summaryKey === "totalRevenue")?.cells[0]?.value).toBeUndefined();
+    expect(gapped.rows.find((row) => row.summaryKey === "totalRevenue")?.cells[0]?.valueText.trim()).toBe("—");
+    expect(gapped.unit).toBe("亿");
+
+    const shareOnly = buildFinancialTableModel({
+      financialCurrency: "CNY",
+      annualStatements: [{ date: "2026-09-30", currency: "CNY", eps: 1.2, basicShares: 1_500 }],
+      quarterlyStatements: [],
+    }, { expandAll: true, locale: "zh-CN" })!;
+    expect(shareOnly.unit).toBeUndefined();
+    expect(shareOnly.rows.some((row) => row.moneyUnit !== null)).toBe(false);
+    const basicShares = shareOnly.rows.find((row) => row.key === "basicShares")!;
+    expect(basicShares).toMatchObject({ unitLabel: "Avg Basic Shares (股)", divisor: 1 });
+    expect(basicShares.cells[0]!.valueText.trim()).toBe("1,500");
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("FA text rows use Chinese statement units while exported rows keep the English machine model", async () => {
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const financials: TickerFinancials = {
+      financialCurrency: "CNY",
+      annualStatements: [{ date: "2026-09-30", currency: "CNY", totalRevenue: 174_434_000_000 }],
+      quarterlyStatements: [],
+      priceHistory: [],
+    };
+    const result = await financialStatementsHeadless.load(
+      { rawArgument: "TEST", argument: null, symbols: ["TEST"], options: { period: "annual", statement: "income" } },
+      { signal: new AbortController().signal, marketData: createTestDataProvider({ getTickerFinancials: async () => financials }), config: {} } as HeadlessPaneContext,
+    );
+    const raw = result.rows![0] as { metric: string; divisor: number; unit: string; cells: Array<{ formatted: string }> };
+    const text = result.textRows![0] as { metric: string; divisor: number; unit: string; cells: Array<{ formatted: string }> };
+    expect(raw).toMatchObject({ metric: "Revenue", divisor: 1_000_000_000, unit: "CNY bn" });
+    expect(raw.cells[0]!.formatted).toBe("174.4");
+    expect(text).toMatchObject({ metric: "营业总收入", divisor: 100_000_000, unit: "CNY 亿" });
+    expect(text.cells[0]!.formatted).toBe("1,744.34");
+    expect(result.columns?.find((column) => column.key === "metric")?.header).toBe("Metric");
+    expect(result.columns?.find((column) => column.key !== "metric" && !column.key.startsWith("growth:"))?.header).toContain("CNY bn");
+    expect(result.textColumns?.find((column) => column.key === "metric")?.header).toBe("项目");
+    expect(result.textColumns?.find((column) => column.key !== "metric")?.header).toContain("CNY 亿");
   } finally {
     setLanguage(language);
   }
@@ -330,11 +439,11 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
     quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
   });
   const stat = (label: string) => stats.find((field) => field.label === label);
-  expect(stat("Revenue")?.value).toBe("361.81B USD");
+  expect(stat("Revenue")?.value).toBe("$361.81B");
   expect(stat("Revenue")?.detail).toBeUndefined();
-  expect(stat("Net Income")?.value).toBe("226.26B USD");
+  expect(stat("Net Income")?.value).toBe("$226.26B");
   expect(stat("Profit Marg")?.value).toBe("62.54%");
-  expect(stat("FCF")).toMatchObject({ value: "70B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
+  expect(stat("FCF")).toMatchObject({ value: "$70B", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
   // FA's annual cash flow measures a newer release from the newest quarter with cash flow on file, as its quarterly view
   // does, not from the FY2026 column: the Q3 FY27 release (EPS only, 2026-10-25) is newer than it.
   expect(newestFiledQuarter({ quarterlyStatements }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-07-26");
@@ -342,15 +451,15 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
   expect(newestFiledQuarter({ quarterlyStatements: [] }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-01-25");
   const served = buildOverviewStats({ quote: undefined, fundamentals: { revenue: 361.81e9, freeCashFlow: 96.68e9, financialCurrency: "USD" },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" }, quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value });
-  expect(served.find(({ label }) => label === "FCF")?.value).toBe("96.68B USD");
+  expect(served.find(({ label }) => label === "FCF")?.value).toBe("$96.68B");
   const converted = buildOverviewStats({
     quote: undefined, fundamentals: { revenue: 10, netIncome: 6, financialCurrency: "HKD", ttmConversion: { from: "USD", rate: 8 } },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
     quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
   });
-  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("560B HKD");
-  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("10 HKD");
-  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("6 HKD");
+  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("HK$560B");
+  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("HK$10");
+  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("HK$6");
 });
 
 test("positions use the portfolio's totals currency, not the app currency", () => {
@@ -371,15 +480,15 @@ test("positions use the portfolio's totals currency, not the app currency", () =
 });
 
 test("DES Overview's computed EV keeps the base currency's figure beside how it was reached", () => {
-  // GOOGL for a EUR reader read "EV 3.51T USD computed", with no EUR figure beside it as Market Cap has.
+  // GOOGL for a EUR reader read "EV $3.51T computed", with no EUR figure beside it as Market Cap has.
   const ev = (enterpriseValue: Parameters<typeof buildOverviewStats>[0]["enterpriseValue"], baseCurrency = "EUR") => buildOverviewStats({
     quote: undefined, fundamentals: {}, quoteCurrency: "USD", baseCurrency, toBase: (value) => value,
     valuationFxRates: new Map([["EUR", { rate: 1.09, asOf: null }]]), enterpriseValue,
   }).find((field) => field.label === "EV");
   expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" })).toMatchObject({
-    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], conversion: { currency: "EUR" },
+    value: "$3.51T", detail: ["€3.22T · cap + debt - cash", "€3.22T computed", "€3.22T calc.", "€3.22T"], conversion: { currency: "EUR" },
   });
-  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", conversion: { currency: "EUR" } });
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "€3.22T", conversion: { currency: "EUR" } });
   // In the base currency already: how it was reached alone, nothing for the rate note to explain.
   const own = ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" }, "USD");
   expect(own).toMatchObject({ detail: ["cap + debt - cash", "computed"] });
@@ -532,4 +641,39 @@ test("sales contributions reconcile two fiscal years including the net change ou
     ...series, view: "segment", total: [100, 100, 100, 100, 95, 95, 95, 95], rows: [line("Hardware", 15)],
   });
   expect(decline?.parts.map(({ percent }) => percent)).toEqual([75, 25]);
+});
+
+test("long ratio inputs leave the scale and currency to Unit across tickers and FX", async () => {
+  const language = getLanguage();
+  try {
+    const marketData = createTestDataProvider({
+      getTickerFinancials: async (symbol) => ({
+        financialCurrency: "USD", quarterlyStatements: [], priceHistory: [],
+        annualStatements: [{ date: "2025-12-31", currency: "USD", totalRevenue: symbol === "BIG" ? 4e12 : 5e6,
+          netIncome: symbol === "BIG" ? 3e12 : 1e6, grossProfit: 2e6 }],
+      }),
+      getExchangeRate: async () => 2,
+    });
+    for (const locale of ["zh-CN", "zh-TW"] as const) {
+      setLanguage(locale);
+      for (const currency of [undefined, "EUR"]) {
+        const result = await financialStatementsHeadless.load({
+          rawArgument: "BIG,SMALL", argument: null, symbols: ["BIG", "SMALL"],
+          options: { statement: "profitability", layout: "long", ...(currency ? { currency } : {}) },
+        }, { marketData, signal: new AbortController().signal, config: {} } as HeadlessPaneContext);
+        const inputs = result.textRows!.filter((row) => String(row.unit).startsWith(currency ?? "USD"));
+        expect(new Set(inputs.map((row) => row.ticker))).toEqual(new Set(["BIG", "SMALL"]));
+        const scale = locale === "zh-CN" ? "万亿" : "萬億";
+        expect(new Set(inputs.map((row) => row.unit))).toEqual(new Set([`${currency ?? "USD"} ${scale}`]));
+        const income = inputs.find((row) => row.ticker === "BIG" && row.metric === (locale === "zh-CN" ? "净利润" : "淨利"));
+        expect(income?.value).toBe(currency ? 1.5 : 3);
+        for (const row of inputs) {
+          expect(String(row.metric)).not.toMatch(/USD|EUR|亿|億|万|萬/);
+          if (currency && row.value != null) expect(row.nativeUnit).toContain("USD");
+        }
+      }
+    }
+  } finally {
+    setLanguage(language);
+  }
 });

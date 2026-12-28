@@ -54,14 +54,25 @@ function isLineCueStyle(style: SeriesStyle): boolean {
 
 /**
  * A cue for each line of a chart that draws two or more, or one beside bars (candles, OHLC): its
- * legend entry then shows a line, not the dot the bars' entry has.
+ * legend entry then shows a line, not the dot the bars' entry has. A line alone in its panel, as a
+ * price under its volatilities, has none beside it to be told from, so it stays solid. Two lines of one
+ * name and colour draw one thing, as a target range's floor and ceiling do, so they share a cue.
  */
 export function assignSeriesLineCues(series: readonly ResolvedSeries[]): ReadonlyMap<string, SeriesLineCue> {
   const lines = series.filter((entry) => isLineCueStyle(entry.style) && !entry.profile);
   const cues = new Map<string, SeriesLineCue>();
   if (lines.length < 2 && !(lines.length === 1 && series.some(seriesColorsDirection))) return cues;
+  const inPanel = new Map<string, number>();
+  for (const { panelId } of lines) inPanel.set(panelId, (inPanel.get(panelId) ?? 0) + 1);
+  let next = 0;
+  const named = new Map<string, SeriesLineCue>();
   for (const entry of lines) {
-    if (!cues.has(entry.id)) cues.set(entry.id, LINE_CUES[cues.size % LINE_CUES.length]!);
+    if (cues.has(entry.id)) continue;
+    const alone = inPanel.get(entry.panelId) === 1 && inPanel.size > 1;
+    const name = entry.label && entry.color ? `${entry.panelId}\u0000${entry.label}\u0000${entry.color}` : null;
+    const cue = (name && named.get(name)) || LINE_CUES[alone ? 0 : next++ % LINE_CUES.length]!;
+    if (name) named.set(name, cue);
+    cues.set(entry.id, cue);
   }
   return cues;
 }

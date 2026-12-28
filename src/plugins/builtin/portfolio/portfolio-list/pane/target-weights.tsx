@@ -11,8 +11,8 @@ import {
   parseTargetWeight,
 } from "../../../../../portfolio/allocation";
 import { clearPortfolioTargetWeights, setPortfolioTargetWeight } from "../../../../../portfolio/mutations";
-import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
-import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
+import { applyConfig } from "../../../../../state/app/apply-config";
+import { useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
 import type { AppConfig } from "../../../../../types/config";
 import type { Portfolio } from "../../../../../types/ticker";
 import { useDialog } from "../../../../../ui/dialog";
@@ -85,13 +85,7 @@ export function useTargetWeightActions({
   const latest = useRef({ portfolio, row, listedSymbols });
   latest.current = { portfolio, row, listedSymbols };
 
-  // With the panes' live state in the layout, so the config keeps the cursor where the target was set.
-  const save = useCallback((config: AppConfig) => {
-    const state = stateRef.current;
-    const synced = syncConfigActiveLayoutState(config, state.paneState, state.focusedPaneId);
-    dispatch({ type: "SET_CONFIG", config: synced });
-    scheduleConfigSave(synced);
-  }, [dispatch, stateRef]);
+  const save = useCallback((config: AppConfig) => applyConfig(stateRef.current, dispatch, config), [dispatch, stateRef]);
 
   // A holding whose symbol is CASH: targets keep that key for the cash line, so it can take none.
   const refuseCashNamedHolding = useCallback((target: TargetRow, book: Portfolio) => {

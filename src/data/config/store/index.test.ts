@@ -5,6 +5,8 @@ import { tmpdir } from "os";
 import { claimReleaseNotes, exportConfig, importConfig, initDataDir, loadConfig, sanitizeLayout, saveConfig } from "./index";
 import { fitResearchGrid } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
+import { readSavedUpdateChannel } from "./node";
+import { getOnboardingProgress, isOnboardingWorkspaceBuilt, unbuiltDesks } from "../../../components/onboarding/wizard-model";
 import { normalizeLoadedConfig } from "./normalize";
 import {
   CURRENT_CONFIG_VERSION,
@@ -136,6 +138,21 @@ test("market direction colour preference defaults to the theme and persists only
   expect((await loadConfig(dataDir)).marketDirectionColors).toBeUndefined();
 });
 
+test("the update channel read before the app opens falls back to stable on a config that does not read", async () => {
+  const home = await createTempConfigDir();
+  const dataDir = await createTempConfigDir();
+  process.env.GLOOMBERB_HOME = home;
+  await writeConfigJson(home, { dataDir });
+  for (const [saved, channel] of [
+    ["{\"layout\": ", "stable"],
+    ["null", "stable"],
+    ["{\"updates\":{\"channel\":\"nightly\"}}", "nightly"],
+  ] as const) {
+    await writeFile(join(dataDir, "config.json"), saved, "utf-8");
+    expect(await readSavedUpdateChannel()).toBe(channel);
+  }
+});
+
 test("a config kept in memory (:memory:) is never written to disk", async () => {
   const cwd = await createTempConfigDir();
   const original = process.cwd();
@@ -193,21 +210,24 @@ test("a portfolio's cash, target weights and 13F import source survive a save an
   expect(bad).toEqual({ id: "bad", name: "Bad", currency: "USD" });
 });
 
-test("copies of one list heal on load into one tab each, keeping every group, balance, target and list made on purpose", async () => {
+test("copies of one list heal on load into one tab each, keeping every group, row order, balance, target and list made on purpose", async () => {
   const dataDir = await createTempConfigDir();
   const team = "team:org_1:5847f6ae";
   // As a profile synced through builds that dropped a team list's team: the list once per sync,
   // a personal list created twice under one name, and two lists that only share a name.
   const copy = { id: team, name: "Listed GPs" };
+  const ratio = (over: string, under: string) => ({ expression: `${over}/${under}`, legs: [{ symbol: over, exchange: "ARCA" }, { symbol: under, exchange: "ARCA" }] });
   await writeConfigJson(dataDir, createSavedConfig({
     watchlists: [
       { id: "watchlist", name: "Watchlist" },
       copy, copy, copy,
-      { id: "tech", name: "Tech", groups: [{ name: "Chips", symbols: ["NVDA"] }] },
+      { id: "tech", name: "Tech", order: ["NVDA", "RSP:ARCA/SPY:ARCA", "AMD"], groups: [{ name: "Chips", symbols: ["NVDA"] }], formulas: { "RSP:ARCA/SPY:ARCA": ratio("RSP", "SPY") } },
       copy, copy, copy, copy,
-      { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
-      { id: "following", name: "Following" },
-      { id: "ideas", name: "Ideas" },
+      { id: "tech", name: "Tech", order: ["NET", 7, "NVDA", " "], description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }],
+        // A row short of a listing would compute something else: it goes, and the others stay.
+        formulas: { "HYG:ARCA/LQD:ARCA": ratio("HYG", "LQD"), "QQQ:NASDAQ/": { expression: "QQQ/", legs: [{ symbol: "QQQ" }, { exchange: "ARCA" }] }, odd: "QQQ/SPY" } },
+      { id: "following", name: "Following", order: "AAPL", formulas: {} },
+      { id: "ideas", name: "Ideas", order: [] },
       { id: "ideas-2", name: "Ideas" },
     ],
     portfolios: [
@@ -226,7 +246,8 @@ test("copies of one list heal on load into one tab each, keeping every group, ba
   const healed = [
     { id: "watchlist", name: "Watchlist" },
     { id: team, name: "Listed GPs", teamId: "org_1" },
-    { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
+    { id: "tech", name: "Tech", description: "AI names", order: ["NVDA", "RSP:ARCA/SPY:ARCA", "AMD", "NET"], groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }],
+      formulas: { "RSP:ARCA/SPY:ARCA": ratio("RSP", "SPY"), "HYG:ARCA/LQD:ARCA": ratio("HYG", "LQD") } },
     { id: "following", name: "Following" },
     { id: "ideas", name: "Ideas" },
     { id: "ideas-2", name: "Ideas" },
@@ -394,6 +415,26 @@ test("extracted bio, gov, alt-data-feeds, and power packs auto-migrate and respe
   const bothBioDisabled: string[] = [];
   await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { bothBioDisabled.push(ref); }, dataDir);
   expect(bothBioDisabled).not.toContain("gloom-sh/gloom-bio");
+});
+
+test("backtest and reverse-dcf come back only for a saved layout that has their pane, and not once their old group was off", async () => {
+  const dataDir = await createTempConfigDir();
+  const seededPlugins = EXTRACTED_PLUGINS.filter((plugin) => !["backtest", "reverse-dcf"].includes(plugin.id)).map((plugin) => plugin.id);
+  const layoutWith = (paneId: string) => ({ dockRoot: null, detached: [],
+    instances: [{ instanceId: `${paneId}:main`, paneId, binding: { kind: "fixed", symbol: "AAPL" } }],
+    floating: [{ instanceId: `${paneId}:main`, x: 0, y: 0, width: 80, height: 20 }] });
+  const seed = async (saved: Record<string, unknown>) => {
+    await writeConfigJson(dataDir, createSavedConfig({ seededPlugins, ...saved }));
+    const installed: string[] = [];
+    const { seeded } = await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { installed.push(ref); }, dataDir);
+    return { installed, seeded: seeded.filter((id) => !(seededPlugins as string[]).includes(id)) };
+  };
+  // Without the pane nothing is installed or settled, so a layout that gains it later still gets it.
+  expect(await seed({})).toEqual({ installed: [], seeded: [] });
+  // On screen or in a layout kept for later.
+  expect(await seed({ layouts: [{ name: "Desk", layout: layoutWith("backtest") }, { name: "Value", layout: layoutWith("reverse-dcf") }] }))
+    .toEqual({ installed: ["gloom-sh/gloom-backtest", "gloom-sh/gloom-reverse-dcf"], seeded: ["backtest", "reverse-dcf"] });
+  expect(await seed({ layout: layoutWith("backtest"), disabledPlugins: ["quant"] })).toEqual({ installed: [], seeded: ["backtest"] });
 });
 
 // The drop targets added nothing to how a layout is saved but the `stack` key
@@ -1046,6 +1087,32 @@ describe("loadConfig", () => {
     expect(pluginsConfig.onboardingComplete).toBe(false);
     expect(pluginsConfig.onboardingProgress?.stage).toBe("plugins");
     expect(pluginsConfig.onboardingProgress?.desks).toEqual(["equities"]);
+  });
+
+  test("goes on from the desks, without restarting setup, for a profile saved on the retired step after them", async () => {
+    const dataDir = await createTempConfigDir();
+    await writeConfigJson(dataDir, createSavedConfig({
+      onboardingComplete: false,
+      onboardingProgress: {
+        version: 1,
+        stage: "tickers",
+        path: "manual",
+        portfolioId: "main",
+        tickerSymbol: "SPY",
+        positionsImported: 0,
+        desks: ["options"],
+        asksTickers: true,
+      },
+    }));
+
+    const config = await loadConfig(dataDir);
+    expect(config.onboardingComplete).toBe(false);
+    expect(config.onboardingProgress).not.toHaveProperty("asksTickers");
+    expect(unbuiltDesks(config)).toEqual(["options"]);
+    const progress = getOnboardingProgress(config);
+    expect(progress).toMatchObject({ stage: "desks", tickerSymbol: "SPY", portfolioId: "main" });
+    // The desks were saved before anything was built: counting them as built would skip the workspace.
+    expect(isOnboardingWorkspaceBuilt(progress)).toBe(false);
   });
 
   test("keeps keybinding overrides, including ones that do not parse, and drops junk shapes", async () => {

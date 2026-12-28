@@ -27,15 +27,18 @@ import {
   RELATIONSHIP_GRAPH_PANE_ID,
   buildRelationshipGraphPaneTitle,
 } from "../../../plugins/builtin/quant/correlation/relationship/model";
-import { buildQuoteMonitorPaneTitle } from "../../../plugins/builtin/equities/ticker-detail/settings";
+import { QUOTE_MONITOR_MAX_TICKERS } from "../../../tickers/list";
+import { buildQuoteMonitorPaneTitle, matchesQuoteMonitorSymbols } from "../../../plugins/builtin/equities/ticker-detail/settings";
 import { getPaneTemplateDisplayLabel, paneTemplateArgError } from "../pane-templates/items";
 import { automationActive, describeUsageFunction, recordFunctionOpen } from "../../../telemetry/usage-counts";
 import { keysClearedByChange } from "./fields";
 import { findReusablePaneInstance, retargetPaneInstance, withFreeTickerInstanceId } from "./pane-reuse";
 import { optionPaneState, optionSettings } from "../../../cli/pane-functions/options";
+import { qualifyBareNumericForExchange } from "../../../sources/listing-symbols";
 import {
   resolveTickerInputOrThrow,
   resolveTickerListInput,
+  findPopulatedWatchlist,
   type SharedWorkflowDeps,
   type ResolvedTickerInput,
 } from "./tickers";
@@ -178,7 +181,10 @@ async function resolvePaneTemplateOptions(
   // A ticker function that also takes several (INS MO,PM,LMT) opens on the list as given; one of them is its ticker.
   const listed = resolvedOptions?.symbols?.length ?? 0;
   const resolvesTicker = template.shortcut?.argPlaceholder === "ticker" && listed <= 1 && (tickerNamed || !opensWithoutTicker);
-  const named = resolvedOptions?.symbol ?? (listed === 1 ? resolvedOptions?.symbols?.[0] : undefined) ?? resolvedOptions?.arg;
+  const rawNamed = resolvedOptions?.symbol ?? (listed === 1 ? resolvedOptions?.symbols?.[0] : undefined) ?? resolvedOptions?.arg;
+  const named = rawNamed && template.shortcut?.defaultNumericExchange
+    ? qualifyBareNumericForExchange(rawNamed, template.shortcut.defaultNumericExchange) ?? rawNamed
+    : rawNamed;
   if (resolvesTicker) {
     if (resolvedOptions?.instrument === null && !resolvedOptions.ticker) {
       const publicQuery = named ?? baseContext.activeTicker ?? "";
@@ -222,7 +228,14 @@ async function resolvePaneTemplateOptions(
     const symbols = !String(rawInput).trim() && template.shortcut?.openWithoutArg
       ? []
       : await resolveTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
-        { maximum: template.headless?.argument.maximum });
+        {
+          maximum: template.headless?.argument.maximum,
+          paneId: template.paneId,
+          // The command bar already announced the list when it passed resolved symbols.
+          onTruncated: template.paneId === "quote-monitor" && !listed
+            ? (note) => { nameCollisionHint = note; }
+            : undefined,
+        });
     resolvedOptions = {
       ...resolvedOptions,
       arg: rawInput,
@@ -445,7 +458,16 @@ export async function applyPaneSettingFieldValue(
 
   if (descriptor.pane.paneId === "quote-monitor" && (field.key === "symbol" || field.key === "symbolsText")) {
     const rawQuery = typeof value === "string" ? value.trim() : "";
-    const symbols = await resolveTickerListInput(rawQuery, null, deps);
+    // Removing a comma can turn the same ticker tokens into a watchlist name.
+    const shown = descriptor.settingsDef.values?.symbolsText;
+    if (rawQuery && typeof shown === "string" && rawQuery === shown.trim()) return;
+    if (matchesQuoteMonitorSymbols(descriptor.pane.settings, rawQuery) && !findPopulatedWatchlist(rawQuery, state)) return;
+    let notice: string | undefined;
+    const symbols = await resolveTickerListInput(rawQuery, null, deps, undefined, {
+      maximum: QUOTE_MONITOR_MAX_TICKERS,
+      paneId: descriptor.pane.paneId,
+      onTruncated: (note) => { notice = note; },
+    });
     const primarySymbol = symbols[0]!;
     const nextLayout = updateTickerListPane(state.config.layout, targetId, {
       title: buildQuoteMonitorPaneTitle(symbols),
@@ -454,6 +476,7 @@ export async function applyPaneSettingFieldValue(
       settings: { symbol: primarySymbol },
     });
     deps.persistLayout(nextLayout, { pushHistory: shouldPushHistory });
+    if (notice) deps.pluginRegistry.notify?.({ body: notice, type: "info" });
     return;
   }
 

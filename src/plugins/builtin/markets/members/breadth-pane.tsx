@@ -38,8 +38,8 @@ export function Breadth({ fund, width, height, focused, active }: Pick<PaneProps
   const columns = useMemo(() => fitChartTableColumns(COLUMNS, width, ["unchanged", "ma20", "ma50", "coverage"]), [width]);
   const series = useMemo(() => [staticSeries(history.map(row => ({ date: dateOf(row), observedAt: new Date(row.asOf), value: valueOf(row, metric) })), {
     id: `breadth-${metric}`, label: metric === "adLine" ? "Cumulative advances − declines" : `% above ${metric.slice(2)}-day average`,
-    color: colors.warning, calendarSpaced: true,
-  })], [history, metric, colors.warning]);
+    color: colors.borderFocused, calendarSpaced: true,
+  })], [history, metric, colors.borderFocused]);
   const link = useChartTableSelection({ rows, getId: keyOf, getDate: dateOf, selectedId: selected ?? latest?.date ?? null, onSelect: setSelected, focused });
   // The resource keeps a failed load as its error (stale, and a warning below), so this refresh never rejects.
   const sessionOpen = useLiveSessionRefresh(() => resource.reloadAndWait(), data?.access === "realtime" ? 15_000 : 60_000, active && visible, resource.updatedAt).live;

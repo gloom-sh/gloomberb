@@ -1,7 +1,14 @@
 import { useMemo } from "react";
-import { usePaneFooter, type PaneHint } from "../../../../components";
+import { usePaneFooter, type PaneFooterSegment, type PaneHint } from "../../../../components";
 import { t } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
+
+/** The last message. A failure too long for the pane keeps its first sentence: what happened, before what to do about it. */
+function messageSegment({ tone, text }: { tone: "info" | "success" | "error"; text: string }): PaneFooterSegment {
+  const part = { tone: tone === "error" ? "negative" as const : tone === "success" ? "positive" as const : "muted" as const };
+  const first = tone === "error" ? /^.+?(?:。(?=.)|\.(?= ))/u.exec(text)?.[0] : undefined;
+  return { id: "status", parts: [{ ...part, text }], ...(first ? { variants: [[{ ...part, text: first }]] } : {}) };
+}
 
 /**
  * Email, plan, and visibility are fixed account metadata already rendered in the
@@ -30,7 +37,7 @@ export function useAccountManagementFooter({
   usePaneFooter("account-management", () => (enabled ? {
     info: [
       ...(busy ? [{ id: "busy", parts: [{ text: t("saving"), tone: "muted" as const }] }] : []),
-      ...(message ? [{ id: "status", parts: [{ text: message.text, tone: message.tone === "error" ? "negative" as const : message.tone === "success" ? "positive" as const : "muted" as const }] }] : []),
+      ...(message ? [messageSegment(message)] : []),
     ],
     hints: footerHints,
   } : null), [busy, enabled, footerHints, language, message]);

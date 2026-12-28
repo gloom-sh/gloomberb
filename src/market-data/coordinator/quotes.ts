@@ -151,6 +151,7 @@ export async function loadQuoteBatchEntries({
 }: LoadQuoteBatchEntriesOptions): Promise<QueryEntry<Quote>[]> {
   const uniqueInstruments = [...new Map(instruments.map((instrument) => [buildQuoteKey(instrument), instrument] as const)).values()];
   const results = new Map<string, QueryEntry<Quote>>();
+  const followUps = new Map<string, { forceRefresh: boolean; keepLastKnown?: () => QueryEntry<Quote> }>();
   const misses: InstrumentRef[] = [];
 
   for (const instrument of uniqueInstruments) {
@@ -167,12 +168,13 @@ export async function loadQuoteBatchEntries({
     const startedAt = Date.now();
     const batchResults = await dataProvider.getQuotesBatch(
       misses.map((instrument) => quoteTargetFromInstrument(instrument)),
-      { forceRefresh: options.forceRefresh },
+      { forceRefresh: options.forceRefresh, deferFollowUps: true },
     );
     batchResults.forEach((item, index) => {
       const instrument = misses[index];
       if (!instrument) return;
       const key = buildQuoteKey(instrument);
+      if (item.followUp) followUps.set(key, { forceRefresh: item.followUp === "refresh" });
       if (!item.quote) {
         // The batch already asked for this one, one by one where the batch
         // answer fell short, and says why it failed. Asking again here would
@@ -183,21 +185,27 @@ export async function loadQuoteBatchEntries({
       const quote = withSavedCopyMarkOf(resolveQuote?.(instrument, item.quote) ?? item.quote, item.quote);
       const source = quote.providerId ?? dataProvider.id;
       const attempts = [createAttempt(source, Date.now(), "success")];
-      results.set(key, quoteStore.update(key, (current) => readyQuoteEntry(current, quote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true })));
+      const store = () => quoteStore.update(key, (current) => readyQuoteEntry(current, quote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true }));
+      // A dated price shows, flagged stale, while the listing's own read is out, and stays if that brings none.
+      if (item.followUp) followUps.get(key)!.keepLastKnown = store;
+      const entry = store();
+      if (!item.followUp) results.set(key, entry);
     });
   }
 
   await Promise.all(misses.map(async (instrument) => {
     const key = buildQuoteKey(instrument);
     if (results.has(key)) return;
-    results.set(key, await loadQuoteEntry({
+    const followUp = followUps.get(key);
+    const entry = await loadQuoteEntry({
       dataProvider,
       instrument,
-      options,
+      options: followUp ?? options,
       quoteStore,
       runSingleFlight,
       resolveQuote,
-    }));
+    });
+    results.set(key, entry.error && followUp?.keepLastKnown ? followUp.keepLastKnown() : entry);
   }));
 
   return instruments.map((instrument) => results.get(buildQuoteKey(instrument)) ?? quoteStore.get(buildQuoteKey(instrument)));

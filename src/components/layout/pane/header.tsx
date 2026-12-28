@@ -12,6 +12,7 @@ import { ICON_GLYPHS, Icon, IconButton } from "../../ui/icon";
 import { TerminalHoverLabel, terminalHoverLabelSide } from "../../ui/terminal-hover-label";
 import { Button } from "../../ui/button";
 import { t } from "../../../i18n";
+import { PaneFooterSegmentView, type PaneFooterSegment } from "./footer";
 import type { PaneHeaderTabsRegistration } from "./header-tabs";
 import { nativePaneHeaderRows } from "./sizing";
 import { paneTitleWithoutLink } from "./link-note";
@@ -259,6 +260,8 @@ export interface PaneHeaderChromeProps {
   locked?: boolean;
   showActions?: boolean;
   quickSettings?: PaneHeaderQuickSetting[];
+  /** Desktop and web: the clock of delayed data (`paneDelayClock`), beside the title; a press opens what lifts the delay. */
+  delayClock?: PaneFooterSegment | null;
   /** Panes stacked in this spot: their tabs replace the title. */
   stack?: PaneHeaderStack | null;
   onHeaderMouseMove?: (event: any) => void;
@@ -484,6 +487,7 @@ export function PaneHeader({
   locked = false,
   showActions = false,
   quickSettings = [],
+  delayClock = null,
   tabs = null,
   stack = null,
   bodyBackground,
@@ -656,6 +660,7 @@ export function PaneHeader({
                 // Focus changes the colour, never the weight: a bold title would
                 // change width as the pane takes and loses focus.
                 fontWeight: 700,
+                flexShrink: 1,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -711,6 +716,11 @@ export function PaneHeader({
             />
           </Box>
         )}
+        {delayClock && (
+          <Box data-gloom-role="pane-delay-clock" flexShrink={0}>
+            <PaneFooterSegmentView segment={delayClock} focused={focused} />
+          </Box>
+        )}
         {quickSettings.map((setting) => (
           <Box key={setting.key} data-gloom-role="pane-quick-setting" data-setting-key={setting.key} style={showActions || setting.active ? undefined : HIDDEN_HEADER_BUTTON}>
             <IconButton
@@ -721,7 +731,7 @@ export function PaneHeader({
             />
           </Box>
         ))}
-        <Box flexGrow={1} minWidth={0} />
+        <Box data-gloom-role="pane-header-space" flexGrow={1} minWidth={0} />
         {locked && (
           <Box data-gloom-role="pane-lock">
             <IconButton icon="lock" label="Locked: the close shortcut leaves this pane open" color={colors.textMuted} />
@@ -801,7 +811,7 @@ export function PaneHeader({
         <TerminalPaneButton
           key={setting.key}
           text={quickSettingText(setting)}
-          fg={setting.active ? paneTitleTone(colors.warning, visuallyFocused, floating) : colors.textDim}
+          fg={setting.active ? paneTitleTone(colors.borderFocused, visuallyFocused, floating) : colors.textDim}
           role="pane-quick-setting"
           onMouseDown={setting.onMouseDown}
           onMouseOver={() => setHoveredQuickSetting(setting.key)}

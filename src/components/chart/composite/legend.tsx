@@ -3,9 +3,11 @@ import { Box, ScrollBox, Span, Text, useShortcutLabel, useUiCapabilities, type S
 import { colors as themeColors, hoverBg } from "../../../theme/colors";
 import { CANONICAL_EXCHANGE_ALIASES } from "../../../utils/exchanges";
 import { MISSING_VALUE, displayWidth, formatPercentRaw, formatCompact } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { formatBasisPoints } from "../../../utils/basis-points";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
+import { chartTemplate, chartText } from "../chart-text";
 import {
   formatCompositeCarriedStamp,
   formatCompositeDatasetDate,
@@ -24,8 +26,6 @@ const LEGEND_WHEEL_DELTA_PER_CELL = 8;
 const NO_LINE_CUES: ReadonlyMap<string, SeriesLineCue> = new Map();
 /** The dot every legend entry had before lines carried cues, and still has where they do not. */
 const DOT_MARKER = "● ";
-/** What a series read against the right axis says after its value, where others in its panel read against the left. */
-const RIGHT_AXIS_NOTE = " (right axis)";
 /** Cells the desktop and web marker takes: an 8px dot, or a 16px line sample, plus its margin. */
 const DOM_DOT_CELLS = 2;
 const DOM_LINE_CELLS = 3;
@@ -349,6 +349,8 @@ export function CompositeLegend({
   // A series read against the right axis while others in its panel read against the left says which is its scale.
   const leftPanels = new Set(allSeries.filter((entry) => entry.axis === "left" && !entry.hidden).map((entry) => entry.panelId));
   let context: string | null = null;
+  // What a series read against the right axis says after its value, where others in its panel read against the left.
+  const rightAxisNote = ` (${chartText("right axis")})`;
   const buildEntries = (withFiscalPeriods: boolean, withAxisNotes = true, withChange = true) => series.map((entry) => {
     const cue = lineCues.get(entry.id) ?? null;
     const downColor = !cue && directionDownColor && seriesColorsDirection(entry) ? directionDownColor : null;
@@ -373,11 +375,11 @@ export function CompositeLegend({
     const statementEnd = native ? cursorValue?.point?.observedAt.toISOString().slice(0, 10) : undefined;
     const fiscalPeriod = withFiscalPeriods && cursorValue?.value != null ? cursorValue.point?.fiscalPeriod : undefined;
     const readDate = statementEnd ?? ownDate;
-    const valueTail = `${readDate ? ` ${readDate}` : ""}${fiscalPeriod && !statementEnd ? ` ${fiscalPeriod}` : ""}${native && withFiscalPeriods ? ` (${formatCompact(native.value)} ${native.currency})` : ""}${changeText}`;
+    const valueTail = `${readDate ? ` ${readDate}` : ""}${fiscalPeriod && !statementEnd ? ` ${fiscalPeriod}` : ""}${native && withFiscalPeriods ? ` (${formatCompact(native.value, { locale: getLanguage() })} ${native.currency})` : ""}${changeText}`;
     const readsRight = entry.points.length > 0 && entry.axis === "right" && leftPanels.has(entry.panelId);
-    const axisNote = readsRight && withAxisNotes ? RIGHT_AXIS_NOTE : "";
+    const axisNote = readsRight && withAxisNotes ? rightAxisNote : "";
     const valueText = entry.points.length === 0
-      ? entry.hidden ? "" : "no data"
+      ? entry.hidden ? "" : chartText("no data")
       : `${formatLegendSeriesValue(
         entry,
         legendValue,
@@ -386,11 +388,11 @@ export function CompositeLegend({
       )}${statedUnit}${valueTail}${axisNote}`;
     // The tooltip reads a change the row left out, and the axis a series reads against.
     const fullText = [entry.label, valueText].filter(Boolean).join(" ")
-      + (entry.points.length > 0 && !changeText ? latestChange : "") + (readsRight && !axisNote ? RIGHT_AXIS_NOTE : "");
+      + (entry.points.length > 0 && !changeText ? latestChange : "") + (readsRight && !axisNote ? rightAxisNote : "");
     const details = formatCompositePointDetails(cursorValue?.point);
     const exactTotal = entry.unitGroup.split(":")[0] === "currency-total"
       && cursorValue?.value != null && Number.isFinite(cursorValue.value)
-      ? `Value ${cursorValue.value} ${entry.unit}` : "";
+      ? chartTemplate("Value {value} {unit}", { value: cursorValue.value, unit: entry.unit }) : "";
     const tooltip = [fullText, exactTotal, details].filter(Boolean).join(" · ");
     const metric = entry.legendContext && entry.label.split(" · ")[0]!.endsWith(` ${entry.legendContext}`) ? entry.legendContext : null;
     const shortLabel = withoutListingExchange(entry.compactLabel ?? entry.label);
@@ -771,8 +773,8 @@ export function CompositeLegend({
   };
   const lineCount = lines?.length ?? 1;
   const foldLabel = foldedCount > 0
-    ? `Show ${foldedCount} more series (${foldKey})`
-    : `Collapse the legend to its first series (${foldKey})`;
+    ? chartTemplate("Show {count} more series ({key})", { count: foldedCount, key: foldKey })
+    : chartTemplate("Collapse the legend to its first series ({key})", { key: foldKey });
   const pressFold = (event: ChartMouseEvent) => {
     consumeChartMouseEvent(event);
     onToggleCollapsed?.();

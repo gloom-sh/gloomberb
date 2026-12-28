@@ -5,6 +5,7 @@ import { useShortcut } from "../../../../react/input";
 import { colors } from "../../../../theme/colors";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useDialog } from "../../../../ui/dialog";
+import { formatDay } from "../../../../utils/day-format";
 import { displayWidth } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usePluginAppActions } from "../../../runtime";
@@ -391,7 +392,7 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
     if (row.kind === "signal") {
       const source = row.item.source;
       const sourceText = source?.title ?? (source?.kind === "user" ? "Filed by a teammate" : source?.kind ?? "");
-      const when = source?.at ? ` · ${source.at.slice(0, 10)}` : "";
+      const when = source?.at ? ` · ${formatDay(source.at)}` : "";
       if (sourceText) lines.push({ text: `${sourceText}${when}`, dim: true, clip: true });
       for (const line of wrap(row.item.reason, contentWidth, 3, nativePaneChrome)) lines.push({ text: line, dim: false });
       if (row.item.confidence !== null) lines.push({ text: `confidence ${Math.round(row.item.confidence * 100)}%`, dim: true });

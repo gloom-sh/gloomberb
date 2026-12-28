@@ -29,9 +29,9 @@ import { SignInWall } from "../../../cloud-ui";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useEventRowDetail } from "./event-detail";
 import { useEventData } from "./event-data";
-import { buildEarningsHeader, estimateRate, formatEventMetric, forwardEstimates, type EventRow } from "./event-model";
+import { buildEarningsHeader, estimateRate, eventMoney, formatEventMetric, forwardEstimates, type EventRow } from "./event-model";
 import { EventsEarningsView, toStat } from "./event-views";
-import { shortEpsBasisName } from "../../shared/earnings-report";
+import { epsBasisWords, shortEpsBasisName } from "../../shared/earnings-report";
 
 type EstimateColumnId =
   | "period" | "ends"
@@ -60,7 +60,7 @@ function estimateColumns(width: number, units: { eps?: string; revenue?: string 
     { id: "period", label: "PERIOD", width: 9, align: "left" },
     { id: "ends", label: "ENDS", width: 11, align: "left" },
     { id: "eps", label: heading("EPS", units.eps), width: Math.max(7, heading("EPS", units.eps).length), align: "right" },
-    { id: "epsBasis", label: "BASIS", width: 7, align: "left" },
+    { id: "epsBasis", label: "BASIS", width: 12, align: "left", omitWhenEmpty: true },
     { id: "epsLow", label: "EPS LOW", width: 7, align: "right", title: "Lowest EPS estimate" },
     { id: "epsHigh", label: "EPS HIGH", width: 8, align: "right", title: "Highest EPS estimate" },
     { id: "epsGrowth", label: "EPS Y/Y", width: 8, align: "right", title: "EPS estimate over the year-ago figure" },
@@ -109,7 +109,7 @@ function EstimatesView({ focused, width, height, footerPaneId }: { focused: bool
     return estimate?.average != null && !estimate.currency;
   }));
   const columns = useMemo(() => estimateColumns(width, { eps: epsUnit, revenue: revenueUnit }), [epsUnit, revenueUnit, width]);
-  const figures = useMemo(() => buildEarningsHeader(allRows, { today, fund }).map(toStat), [allRows, fund, today]);
+  const figures = useMemo(() => buildEarningsHeader(allRows, { today, fund, money: eventMoney }).map(toStat), [allRows, fund, today]);
 
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("selectedKey", null);
   // Until one is picked, the nearest quarter.
@@ -139,7 +139,8 @@ function EstimatesView({ focused, width, height, footerPaneId }: { focused: bool
       // Day-first as the Reported view dates its quarters; the ISO day still sorts and exports.
       case "ends": return { text: formatFilingDate(row.date, row.date), value: row.date, color: colors.textDim };
       case "eps": return amount(eps, eps?.average, epsUnit, "eps", colors.text);
-      case "epsBasis": return { text: shortEpsBasisName(row.epsEstimateBasis) || MISSING_VALUE, color: colors.textDim };
+      // Nobody says which: a dash, and no column at all when that is every row. The report keeps the word.
+      case "epsBasis": return { text: epsBasisWords(row.epsEstimateBasis) || MISSING_VALUE, reportText: shortEpsBasisName(row.epsEstimateBasis) || MISSING_VALUE, color: colors.textDim };
       case "epsLow": return amount(eps, eps?.low, epsUnit, "eps", colors.textDim);
       case "epsHigh": return amount(eps, eps?.high, epsUnit, "eps", colors.textDim);
       case "epsGrowth": return growthCell(eps);

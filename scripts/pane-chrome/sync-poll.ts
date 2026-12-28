@@ -8,11 +8,12 @@ import { cacheDir } from "./browser";
  * workspace, in Playwright WebKit (the engine of the macOS app). Each poll
  * runs the real sync controller and core contributors over the real
  * view-side transport (preload codec, RPC and proxy decoding); see
- * `sync-poll-fixture.ts`. Three kinds of poll, each repeated:
+ * `sync-poll-fixture.ts`. Each round runs four polls.
  *
- * - idle: nothing changed here or in the cloud, the 15 s timer's usual case;
- * - quotes: quotes moved since the last sync (a refresh during market hours);
- * - layout: the workspace changed (a layout switch), so the sync pushes.
+ * - An idle poll models the usual 15 s timer with no changes here or in the cloud.
+ * - A quotes poll follows a price refresh during market hours.
+ * - A switch poll selects another tab, which stays local to the device.
+ * - A layout poll renames the selected tab, so the sync pushes the workspace.
  *
  * Then a 4 MB message each way through the preload codec alone, the size of
  * a long chart history or a large workspace's snapshot.
@@ -75,7 +76,7 @@ const server = Bun.serve({
 
 const playwright = await import("playwright-core");
 const browser = await playwright[engine].launch({ headless: true, env: testAppEnv() });
-const results: Record<string, Array<{ blockMs: number; totalMs: number; pushed: boolean }>> = { idle: [], quotes: [], layout: [] };
+const results: Record<string, Array<{ blockMs: number; totalMs: number; pushed: boolean }>> = { idle: [], quotes: [], switch: [], layout: [] };
 const codecSamples: Array<{ blockMs: number; totalMs: number }> = [];
 let workspace: Record<string, number> = {};
 try {
@@ -95,9 +96,9 @@ try {
   if (errors.length || (await page.title()).startsWith("error")) throw new Error(`the page failed: ${errors.join("; ") || await page.title()}`);
   workspace = await page.evaluate("window.__syncPoll.sizes") as Record<string, number>;
   // One of each first, so the JIT has seen every path before anything counts.
-  for (const kind of ["idle", "quotes", "layout"]) await page.evaluate(`window.__syncPoll.poll(${JSON.stringify(kind)})`);
+  for (const kind of Object.keys(results)) await page.evaluate(`window.__syncPoll.poll(${JSON.stringify(kind)})`);
   for (let round = 0; round < repeat; round++) {
-    for (const kind of ["idle", "quotes", "layout"] as const) {
+    for (const kind of Object.keys(results)) {
       results[kind]!.push(await page.evaluate(`window.__syncPoll.poll(${JSON.stringify(kind)})`) as { blockMs: number; totalMs: number; pushed: boolean });
     }
   }
@@ -118,14 +119,15 @@ for (const [kind, samples] of Object.entries(results)) {
   const blocks = samples.map((sample) => sample.blockMs);
   const blocked = median(blocks);
   console.log(`${kind.padEnd(7)} longest block min ${Math.min(...blocks)} / median ${blocked} / max ${Math.max(...blocks)} ms; whole sync median ${median(samples.map((sample) => sample.totalMs))} ms; pushed ${samples.filter((sample) => sample.pushed).length}/${samples.length}`);
-  if (blocked > BUDGET_MS[kind]!) failures.push(`${kind} poll blocked the main thread for ${blocked} ms (budget ${BUDGET_MS[kind]} ms)`);
+  if (kind !== "switch" && blocked > BUDGET_MS[kind]!) failures.push(`${kind} poll blocked the main thread for ${blocked} ms (budget ${BUDGET_MS[kind]} ms)`);
 }
 const codecBlocks = codecSamples.map((sample) => sample.blockMs);
 console.log(`codec   4 MB each way, longest block min ${Math.min(...codecBlocks)} / median ${median(codecBlocks)} / max ${Math.max(...codecBlocks)} ms`);
 if (median(codecBlocks) > CODEC_BUDGET_MS) failures.push(`a 4 MB message through the preload codec blocked the main thread for ${median(codecBlocks)} ms (budget ${CODEC_BUDGET_MS} ms)`);
-// An unchanged workspace must not be uploaded again, and a changed one must be.
+// Only a workspace edit should upload the layout. Switching tabs changes the local view.
 if (results.idle!.some((sample) => sample.pushed)) failures.push("an idle poll pushed the snapshot");
-if (!results.layout!.every((sample) => sample.pushed)) failures.push("a layout switch was not pushed");
+if (results.switch!.some((sample) => sample.pushed)) failures.push("switching tabs pushed the snapshot");
+if (!results.layout!.every((sample) => sample.pushed)) failures.push("a layout tab rename was not pushed");
 await writeFile(join(out, "samples.json"), JSON.stringify({ engine, workspace, results, codec: codecSamples }, null, 2));
 if (check && failures.length) {
   for (const failure of failures) console.error(`FAIL ${failure}`);

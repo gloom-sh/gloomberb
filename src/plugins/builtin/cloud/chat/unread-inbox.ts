@@ -1,13 +1,16 @@
 import type { ChatChannel, ChatMessage } from "../../../../api-client";
 import type { NotificationLogEntry } from "../../../../notifications/notification-log";
 import { formatChatPaneTitle } from "./channel-labels";
+import type { ChannelUnreadPeople } from "./controller/state";
 import { chatMessageMentionsUsername, normalizeChatUsername } from "./controller/utils";
+import { isMutedConversation, shownUnreadCount } from "./muted";
 
 export const UNREAD_INBOX_PANE_ID = "unread-inbox";
 export const UNREAD_INBOX_TEMPLATE_ID = "unread-inbox-pane";
 
 export interface UnreadInboxChannelState {
   channelId: string;
+  notificationsEnabled: boolean;
   /** The account's unread count for the channel, as Gloom Cloud keeps it. */
   unreadCount: number;
   /** The read marker: the last message read in the channel. */
@@ -20,7 +23,7 @@ export interface UnreadInboxItem {
   channelId: string;
   title: string;
   unreadCount: number;
-  /** The newest message known to be unread, a mention of you first. */
+  /** The newest message known to be unread, a mention of you first; in a muted DM or group the newest that mentions or replies to you. */
   preview: ChatMessage | null;
   mentionsYou: boolean;
 }
@@ -43,10 +46,14 @@ function messageTime(message: ChatMessage | undefined): number {
   return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
 }
 
-/** One row per channel with unread messages, the newest known unread message first. */
+/**
+ * One row per channel with unread messages, the newest known unread message first; a muted DM or group
+ * only for those that mention or reply to you, as the status bar counts them.
+ */
 export function listUnreadInboxItems(options: {
   channels: ChatChannel[];
   states: UnreadInboxChannelState[];
+  unreadPeople: Record<string, ChannelUnreadPeople>;
   user: { id: string; username: string } | null;
 }): UnreadInboxItem[] {
   if (!options.user) return [];
@@ -56,15 +63,30 @@ export function listUnreadInboxItems(options: {
   const items: Array<UnreadInboxItem & { latestAt: number }> = [];
   for (const state of options.states) {
     const channel = channelById.get(state.channelId);
-    if (!channel || state.unreadCount <= 0) continue;
+    const people = options.unreadPeople[state.channelId];
+    const unreadCount = shownUnreadCount(channel, state, people);
+    if (!channel || unreadCount <= 0) continue;
+    const title = formatChatPaneTitle(channel, channel.id);
+    if (isMutedConversation(channel, state)) {
+      const latest = people?.latestForYou;
+      items.push({
+        channelId: channel.id,
+        title,
+        unreadCount,
+        preview: state.messages.find((message) => message.id === latest?.messageId) ?? null,
+        mentionsYou: true,
+        latestAt: latest?.at ?? Number.NEGATIVE_INFINITY,
+      });
+      continue;
+    }
     const unread = knownUnreadMessages(state, userId);
     const mention = username
       ? unread.findLast((message) => chatMessageMentionsUsername(message.content, username)) ?? null
       : null;
     items.push({
       channelId: channel.id,
-      title: formatChatPaneTitle(channel, channel.id),
-      unreadCount: state.unreadCount,
+      title,
+      unreadCount,
       preview: mention ?? unread.at(-1) ?? null,
       mentionsYou: !!mention,
       latestAt: messageTime(unread.at(-1)),

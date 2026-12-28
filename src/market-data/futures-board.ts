@@ -43,7 +43,7 @@ export function tickDecimals(tick: number): number {
   return tick.toFixed(10).replace(/0+$/, "").split(".")[1]?.length ?? 0;
 }
 
-const TREASURY_TICKS: Readonly<Record<string, number>> = { ZT: 1 / 256, ZF: 1 / 128, ZN: 1 / 64, ZB: 1 / 32, UB: 1 / 32 };
+const TREASURY_TICKS: Readonly<Record<string, number>> = { ZT: 1 / 256, ZF: 1 / 128, ZN: 1 / 64, TN: 1 / 64, ZB: 1 / 32, UB: 1 / 32 };
 
 export function treasuryFuturesTick(root: string): number | undefined {
   return TREASURY_TICKS[root];
@@ -90,6 +90,7 @@ export const FUTURES_CONTRACTS: FuturesContract[] = [
   { symbol: "ZT=F", code: "ZT", name: "2-Year T-Note", sector: "rates", venue: "CBT", unit: "% of par", bareCode: true },
   { symbol: "ZF=F", code: "ZF", name: "5-Year T-Note", sector: "rates", venue: "CBT", unit: "% of par", bareCode: true },
   { symbol: "ZN=F", code: "ZN", name: "10-Year T-Note", sector: "rates", venue: "CBT", unit: "% of par", bareCode: true },
+  { symbol: "TN=F", code: "TN", name: "Ultra 10-Year T-Note", sector: "rates", venue: "CBT", unit: "% of par", bareCode: true },
   { symbol: "ZB=F", code: "ZB", name: "30-Year T-Bond", sector: "rates", venue: "CBT", unit: "% of par", bareCode: true },
   { symbol: "UB=F", code: "UB", name: "Ultra T-Bond", sector: "rates", venue: "CBT", unit: "% of par", bareCode: true },
 

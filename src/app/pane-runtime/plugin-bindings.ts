@@ -4,6 +4,7 @@ import {
   createPaneTemplateOrThrow,
 } from "../../components/command-bar/workflow/ops";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
+import { applyCloudSwitch } from "../../api-client/cloud-switch";
 import { openFormModal } from "../../components/form-modal";
 import { t } from "../../i18n";
 import { openBrokerAddFlow } from "../../plugins/builtin/broker/broker-manager/add-request";
@@ -33,6 +34,7 @@ import {
   removePane,
 } from "../../layout/pane-manager";
 import type { PluginRegistry } from "../../plugins/registry";
+import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import { PluginOffError, notifyPluginOff } from "../../plugins/plugin-off";
 import { reportCrash } from "../../telemetry/crash-reports";
 import { recordFunctionOpen, usageFunctionForPane } from "../../telemetry/usage-counts";
@@ -89,7 +91,7 @@ interface BindAppPanePluginRegistryOptions {
   focusVisiblePane: (paneId: string, layout?: LayoutConfig) => void;
   isDetachedWindow: boolean;
   openPaneSettings: (paneId?: string, options?: { fieldKey?: string }) => Promise<void>;
-  openPinnedTicker: (rawSymbol: string, options?: PinTickerOptions) => Promise<void>;
+  openPinnedTicker: (rawSymbol: string, options?: HostPinTickerOptions) => Promise<void>;
   persistConfig: (nextConfig: AppState["config"]) => void;
   persistLayout: (layout: LayoutConfig, options?: { pushHistory?: boolean }) => void;
   placePaneInstance: (
@@ -151,6 +153,7 @@ export function bindAppPanePluginRegistry({
     // toast cannot switch the plugin back off.
     const disabledPlugins = applyPluginToggles(current.config.disabledPlugins ?? [], changes);
     if (!disabledPlugins) return;
+    applyCloudSwitch({ disabledPlugins });
     const focused = current.focusedPaneId ? findPaneInstance(current.config.layout, current.focusedPaneId) : undefined;
     const focusHidden = !!focused && collectDisabledPaneIds(pluginRegistry, disabledPlugins).has(focused.paneId);
     dispatch(focusHidden

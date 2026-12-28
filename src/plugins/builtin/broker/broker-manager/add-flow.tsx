@@ -5,6 +5,7 @@ import {
   brokerMethodLabel,
   brokerDirectorySummary,
   brokerMethodSummary,
+  brokerMethodTradeoff,
   buildBrokerDirectory,
   type BrokerDirectoryEntry,
   type BrokerMethod,
@@ -34,7 +35,7 @@ import { useShortcut, type KeyEventLike } from "../../../../react/input";
 import { useAppDispatch, useAppGetState } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
 import type { BrokerAdapter } from "../../../../types/broker";
-import type { BrokerInstanceConfig } from "../../../../types/config";
+import type { BrokerExcludedAccount, BrokerInstanceConfig } from "../../../../types/config";
 import { Box, ScrollBox, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialog } from "../../../../ui/dialog";
 import { errorMessage } from "../../../../utils/errors";
@@ -57,6 +58,8 @@ export type BrokerAddStep =
     adapter: BrokerAdapter;
     draft: BrokerProfileDraft;
     activeKey: BrokerEditKey;
+    /** Left out of the sign-in this profile carries on, and so of this one. */
+    excludedAccounts?: BrokerExcludedAccount[];
   }
   | {
     kind: "sign-in";
@@ -141,6 +144,28 @@ export function useBrokerAddFlow({
     setMessage(null);
   }, [buildDirectory, setFlow, setMessage]);
 
+  /** The adapter's form, set to Flex, for the account of a sign-in that ended or is about to. */
+  const startFlex = useCallback((adapter: BrokerAdapter, signIn: BrokerInstanceConfig) => {
+    const directory = buildDirectory();
+    const entry = directory.find((candidate) => candidate.key === adapter.id);
+    if (!entry) return;
+    const blank = createBrokerProfileDraft(adapter);
+    const draft: BrokerProfileDraft = {
+      ...blank,
+      label: `${entry.name} Flex`,
+      // Kept where the sign-in's data is, so it can take over the same portfolio.
+      localOnly: signIn.localOnly === true,
+      values: { ...blank.values, connectionMode: "flex" },
+    };
+    const unset = getVisibleBrokerConfigFields(adapter, draft.values).find((field) => field.required && !draft.values[field.key]);
+    flowSequence += 1;
+    const step: BrokerAddStep = {
+      kind: "device", entry, adapter, draft, activeKey: unset?.key ?? "label", excludedAccounts: signIn.excludedAccounts,
+    };
+    setFlow(() => ({ id: flowSequence, directory, step, cursor: 0 }));
+    setMessage(null);
+  }, [buildDirectory, setFlow, setMessage]);
+
   const leave = useCallback(() => {
     // Esc, Back and the mouse's back button wait, as the disabled Cancel does.
     if (committingRef.current) return;
@@ -177,7 +202,7 @@ export function useBrokerAddFlow({
   const connectDevice = useCallback(async () => {
     const current = flowRef.current;
     if (!current || current.step.kind !== "device" || committingRef.current) return;
-    const { adapter, draft } = current.step;
+    const { adapter, draft, excludedAccounts } = current.step;
     const label = draft.label.trim();
     if (!label) {
       setMessage({ tone: "error", text: t("Profile label is required.") });
@@ -202,6 +227,7 @@ export function useBrokerAddFlow({
         })) { setBusy(null); return; }
         const instance = await createBrokerInstance(adapter.id, label, config, { localOnly: draft.localOnly });
         instanceId = instance.id;
+        if (excludedAccounts?.length) await updateBrokerInstance(instanceId, {}, { excludedAccounts });
       } catch (error) {
         setBusy(null);
         setMessage({ tone: "error", text: errorMessage(error, t("Failed to save broker profile.")) });
@@ -211,7 +237,7 @@ export function useBrokerAddFlow({
     } finally {
       committingRef.current = false;
     }
-  }, [createBrokerInstance, dialog, setBusy, setMessage, syncNewProfile]);
+  }, [createBrokerInstance, dialog, setBusy, setMessage, syncNewProfile, updateBrokerInstance]);
 
   /** Shows one connect attempt in the pane until it ends, then says how. */
   const showAttempt = useCallback((flowId: number, write: boolean) => new Promise<BrokerSignInOutcome>((resolve) => {
@@ -339,6 +365,7 @@ export function useBrokerAddFlow({
     /** A text field has the keyboard: global shortcuts wait. */
     capturesInput: flow?.step.kind === "device",
     start,
+    startFlex,
     leave,
     chooseBroker,
     chooseMethod,
@@ -402,12 +429,16 @@ export function BrokerAddFlowContent({
   }
 
   if (step.kind === "method") {
+    const tradeoffs = step.entry.methods.map((method) => brokerMethodTradeoff(step.entry, method) ?? undefined);
     return (
       <ChoiceList
         focused={focused}
         label={addFlow.title}
         cursor={flow.cursor}
-        items={step.entry.methods.map((method) => ({ id: method.kind, label: brokerMethodLabel(step.entry, method) }))}
+        items={step.entry.methods.map((method, index) => ({
+          id: method.kind, label: brokerMethodLabel(step.entry, method), description: tradeoffs[index],
+        }))}
+        rowDescriptions={tradeoffs.some(Boolean)}
         onCursorChange={addFlow.setCursor}
         onChoose={(index) => {
           const method = step.entry.methods[index];

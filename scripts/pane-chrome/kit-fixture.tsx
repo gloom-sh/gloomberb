@@ -1,15 +1,15 @@
 /** @jsxImportSource react */
 /**
- * The kit page (`?scenario=kit`, served by kit-page.ts): every family of the
+ * The kit page (`?scenario=kit` of fixture.tsx): every family of the
  * design system in every state, drawn by the shared components themselves,
  * one screen per family (`&family=<id>`, or all of them in a column). It is
  * the benchmark docs/pane-conventions.md ("Design system") describes: a UI
  * change is compared against it. Nothing here is a component of its own; a
  * specimen that needs a look the kit does not have is a gap in the kit.
  *
- * Hover and keyboard focus are pseudo-classes: kit-page.ts forces them on the
- * elements marked `data-kit-force="hover"` or `"focus"` before it takes a
- * picture, so the page shows them still.
+ * Hover and keyboard focus are pseudo-classes: elements marked
+ * `data-kit-force="hover"` or `"focus"` are the ones to force them on before a
+ * picture is taken.
  */
 import { Component, useState, type ReactNode } from "react";
 import { Badge, Divider, KeyValueRow, SectionHeading } from "../../src/components/ui/display";

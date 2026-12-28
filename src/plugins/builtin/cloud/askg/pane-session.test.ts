@@ -712,8 +712,8 @@ test("the Ask tab's signals name each holding for what it is, and a price move f
     quoteOf: (ticker) => quotes[ticker.metadata.ticker] ?? null, nextEarningsOf: () => null, now, feed: [card],
   }).map((signal) => [signal.symbol, signal.kind, signal.line])).toEqual([
     ["IBIT", "data", "Funds had a net outflow."],
-    ["ROSE", "move", "Up 4% on Tuesday, at $476.88"],
     ["FELL", "extended", "Down 5.1% before the open, at $356.87"],
+    ["ROSE", "move", "Up 4% on Tuesday, at $476.88"],
   ]);
 });
 
@@ -993,13 +993,13 @@ test("a hidden full-window Ask tab gates tool frames without breaking layout.swi
   expect(app.state.activeFullViewId).toBe(ASK_FULL_VIEW);
   await app.ask("Work while hidden, then switch layouts");
 
-  // User hides the Ask tab manually: read and write tool frames are denied without mutating state.
+  // User hides the Ask tab manually: a read still runs, so the answer finishes; nothing changes what they look at.
   app.dispatch({ type: "CLOSE_FULL_VIEW" });
   expect(app.state.activeFullViewId).toBeNull();
   await app.tool("app.get_resource", { resource: "app://layouts" });
   await app.tool("layout.new", { name: "Should Not Exist" });
   await app.tool("layout.switch", { index: 1 });
-  expect(app.posted[0]).toMatchObject({ status: "denied" });
+  expect(app.posted[0]).toMatchObject({ status: "ok" });
   expect(app.posted[1]).toMatchObject({ status: "denied" });
   expect(app.posted[2]).toMatchObject({ status: "denied" });
   expect(app.state.config.layouts.map((entry) => entry.name)).toEqual(["Main", "Macro"]);
@@ -1019,9 +1019,9 @@ test("a hidden full-window Ask tab gates tool frames without breaking layout.swi
   expect(app.posted[5]).toMatchObject({ status: "ok", result: { activeLayoutName: "Rates" } });
   await app.finish();
 
-  // After the turn ends, a new turn while the Ask tab is still hidden cannot run tools.
+  // After the turn ends, a new turn while the Ask tab is still hidden cannot change the layout.
   await app.ask("Run another tool while still hidden");
-  await app.tool("app.get_resource", { resource: "app://layouts" });
+  await app.tool("layout.new", { name: "Should Not Exist" });
   expect(app.posted[6]).toMatchObject({ status: "denied" });
   await app.finish();
 });
@@ -1035,7 +1035,7 @@ test("hiding Ask while a write settles does not let later tools in that turn run
   app.dispatch({ type: "CLOSE_FULL_VIEW" });
   settling.resolve();
   await writing;
-  await app.tool("app.get_resource", { resource: "app://layouts" });
+  await app.tool("layout.new", { name: "Should Not Exist" });
   expect(app.posted.map((result) => result.status)).toEqual(["ok", "denied"]);
   await app.finish();
 });

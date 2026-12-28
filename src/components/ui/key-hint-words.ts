@@ -10,6 +10,8 @@ export interface KeyHintSource {
   /** The action's name in the pane menu, when it is not the hint read as words. */
   title?: string;
   id?: string;
+  /** The words after the keycap, where the terminal's `[d]es` spells a function code and no word. */
+  words?: string;
 }
 
 /** Keep English mnemonics like [a]dd, but separate translated words from the shortcut. */
@@ -31,6 +33,7 @@ function sameName(a: string, b: string): boolean {
 
 /** The hint's words, without the key: `[s]eries` is "series", `[x] remove` "remove", `[Esc]tabs` "tabs", `[t]BO` "TBO". */
 export function keyHintWords(hint: KeyHintSource): string {
+  if (hint.words) return t(hint.words);
   const { key, label } = hint;
   const words = label.trim();
   if (!words) return "";
@@ -111,7 +114,7 @@ export function keycapText(key: string): string {
  * between two hints are pixels, so they take more cells at a small size
  * (6.67px cells at 10px text) and fewer at a large one.
  */
-const TEXT_CHAR_CELLS = 0.92;
+export const TEXT_CHAR_CELLS = 0.92;
 const CAPTION_CHAR_CELLS = 0.77;
 const CAPTION_SYMBOL_CELLS = 10 / 8;
 const KEYCAP_PADDING_PX = 8;

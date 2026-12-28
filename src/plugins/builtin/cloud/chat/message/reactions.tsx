@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ChatMessage, ChatReaction } from "../../../../../api-client";
-import { Button, IconButton, MenuPopover, type MenuItem } from "../../../../../components/ui";
+import { Button, IconButton } from "../../../../../components/ui";
+import { ChatEmojiGlyph, DesktopEmojiPicker } from "./emotes";
 import type { ChatMessageActionIconProps } from "./header";
 import { colors } from "../../../../../theme/colors";
 import { t } from "../../../../../i18n";
@@ -9,8 +10,8 @@ import { displayWidth, truncateToDisplayWidth } from "../../../../../utils/forma
 import {
   isCustomReactionEmoji,
   reactedByText,
-  reactionChipText,
   reactionPickerChoices,
+  terminalReactionChipText,
   terminalReactionChipWidth,
   terminalReactionGlyph,
   terminalReactionRows,
@@ -95,7 +96,7 @@ export function TerminalChatReactions({
                 {index > 0 && <Text> </Text>}
                 <Button
                   label={chipLabel(reaction, props.currentUserId)}
-                  displayLabel={reactionChipText(reaction, "terminal")}
+                  displayLabel={terminalReactionChipText(reaction)}
                   variant={reaction.me ? "primary" : "secondary"}
                   stopPropagation
                   onPress={chipPress(props, reaction)}
@@ -140,28 +141,20 @@ export function DesktopChatReactions(props: ChatReactionChipsProps) {
         <Button
           key={reaction.emoji}
           label={chipLabel(reaction, props.currentUserId)}
-          displayLabel={reactionChipText(reaction, "desktop")}
           title={reactedByText(reaction, props.currentUserId) || undefined}
           // Yours carries the focus outline, which reads on a selected row too.
           active={reaction.me}
           stopPropagation
           onPress={chipPress(props, reaction)}
-        />
+        >
+          <Box flexDirection="row" alignItems="center" style={{ gap: "var(--gloom-space-xs)" }}>
+            <ChatEmojiGlyph emoji={reaction.emoji} />
+            {reaction.count}
+          </Box>
+        </Button>
       ))}
     </Box>
   );
-}
-
-/** The picker's entries: each emoji, ticked when you reacted, with its count and who reacted. */
-function reactionMenuItems(msg: ChatMessage, currentUserId: string | null): MenuItem[] {
-  return reactionPickerChoices(msg).map((reaction) => ({
-    id: reaction.emoji,
-    label: reaction.emoji,
-    checked: reaction.me,
-    ...(reaction.count > 0
-      ? { hint: String(reaction.count), description: reactedByText(reaction, currentUserId) }
-      : {}),
-  }));
 }
 
 /**
@@ -195,15 +188,14 @@ export function DesktopReactionAction({
   );
   if (!open) return trigger;
   return (
-    <MenuPopover
+    <DesktopEmojiPicker
       open
       onOpenChange={onOpenChange}
       trigger={trigger}
-      placement="bottom-end"
-      minWidth={150}
       label={t("React")}
-      items={reactionMenuItems(msg, currentUserId)}
-      onSelect={(emoji) => onToggle(msg.id, emoji)}
+      choices={reactionPickerChoices(msg)}
+      currentUserId={currentUserId}
+      onPick={(emoji) => onToggle(msg.id, emoji)}
     />
   );
 }

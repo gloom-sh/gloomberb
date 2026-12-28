@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { formatBpAxis, type StatItem } from "../../../../components";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
+import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { signedMoveColor, StatChartDetail } from "../../../../components/market-board";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
@@ -12,13 +13,16 @@ import { useAssetData, usePluginPaneState } from "../../../runtime";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../../shared/command-tab";
 import { reportFooterInfo } from "../../shared/source-footer";
-import { CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
+import { useAppLanguage } from "../../../../i18n/react";
+import { proUpgradeHints } from "../../../cloud-prompts";
+import { useCloudUpgradeAction } from "../../../cloud-ui";
+import { fixedIncomeRank, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeStats } from "../fixed-income/display";
+import { contractMonth, CreditBoardView, CreditHistoryChart, creditFooterInfo, lockedCreditHistory, withoutHistory, type CreditBoardPreview, type CreditHistoryTarget } from "./board-shared";
 import { getCachedSovrBoard, loadCurrencyMoves, loadSovrBoard } from "./client";
 import { sovrHeadless } from "./headless";
 import { readsInBatches } from "../../../../market-data/batched-reads";
 import {
   findSovereign,
-  formatContract,
   formatCurrencyMove,
   formatLevel,
   formatMove,
@@ -34,32 +38,39 @@ const historyTarget = (row: SovrRow): CreditHistoryTarget => ({
   formatAxisValue: formatBpAxis, remoteKind: "sovr-history",
 });
 
-function SovereignDetail({ row, width, height, focused }: { row: SovrRow; width: number; height: number; focused: boolean }) {
+function SovereignDetail({ row, width, height, focused, preview }: { row: SovrRow; width: number; height: number; focused: boolean; preview: CreditBoardPreview | null }) {
   const { sovereign, year } = row;
   const items: StatItem[] = [
     { id: "level", label: "5Y spread", value: formatLevel("spread", sovereign.level),
-      detail: [formatPercentileRank(year.percentile, "1Y"), sovereign.date, ...(sovereign.kind === "settlement" ? [SETTLEMENT_TEXT] : [])].join(" · ") },
+      detail: [...(preview ? [] : [fixedIncomeRank(formatPercentileRank(year.percentile, "1Y"))]), sovereign.date, ...(sovereign.kind === "settlement" ? [fixedIncomeText(SETTLEMENT_TEXT)] : [])].join(" · ") },
     { id: "1m", label: "1M", value: formatMove("spread", sovereign.change1M) },
     { id: "1w", label: "1W", value: formatMove("spread", sovereign.change1W) },
     { id: "fx", label: "Currency 1M", value: formatCurrencyMove(sovereign.currency, row.currencyMove) },
-    { id: "range", label: "1Y range", value: `${formatLevel("spread", year.low)} to ${formatLevel("spread", year.high)}` },
-    { id: "contract", label: "Contract", value: formatContract(sovereign.maturity),
-      detail: `${sovereign.prints} prints, ${sovereign.reported} with spread` },
+    { id: "range", label: "1Y range", value: fixedIncomeTemplate("{low} to {high}", { low: formatLevel("spread", year.low), high: formatLevel("spread", year.high) }) },
+    { id: "contract", label: "Contract", value: contractMonth(sovereign.maturity),
+      detail: fixedIncomeTemplate("{prints} prints, {reported} with spread", { prints: sovereign.prints, reported: sovereign.reported }) },
   ];
   const target = useMemo(() => historyTarget(row), [row]);
   return (
-    <StatChartDetail items={items} width={width} height={height} empty={sovereign.points.length < 3}
-      emptySubject="spread history" emptyTitle="No history available."
-      renderChart={(chartHeight) => <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
+    <StatChartDetail items={localizeFixedIncomeStats(preview ? withoutHistory(items) : items)} width={width} height={height} empty={!preview && sovereign.points.length < 3}
+      emptySubject="spread history" emptyTitle={fixedIncomeText("No history available.")}
+      renderChart={(chartHeight) => preview ? lockedCreditHistory(preview.onUpgrade).render({ width, height: chartHeight }) : <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
   );
 }
 
 export function SovrPane({ focused, width, height }: PaneProps) {
   const theme = useThemeColors();
   const provider = useAssetData();
-  const resource = useAsyncResource(loadSovrBoard, { initialData: getCachedSovrBoard });
+  // Another account or plan reads another board.
+  const scope = useCloudDisplayScope();
+  const loader = useCallback((force: boolean) => loadSovrBoard(force), [scope]);
+  const resource = useAsyncResource(loader, { initialData: getCachedSovrBoard });
   const { loading, load: refresh, reload } = resource;
   const payload = resource.data?.payload ?? null;
+  const openUpgrade = useCloudUpgradeAction("sovr");
+  const lockedRows = payload?.access === "preview" ? payload.lockedRows ?? 0 : null;
+  const preview: CreditBoardPreview | null = lockedRows === null ? null
+    : { lockedRows, moreText: fixedIncomeTemplate("Upgrade to see {count} more countries", { count: lockedRows }), onUpgrade: openUpgrade };
   // `SOVR Brazil` opens on that country, named as `fn SOVR Brazil` names it; a later `SOVR Chile` replaces it.
   const [selectedId, setSelectedId] = useCommandValue<string | null>(
     FIXED_INCOME_PANE_ID,
@@ -87,16 +98,18 @@ export function SovrPane({ focused, width, height }: PaneProps) {
     moves.reload();
   }, { focused, enabled: !loading });
 
+  const language = useAppLanguage();
   // Its source and the newest day the rows carry, not when the response was put together, as `fn SOVR` ends.
   const sourceLine = useMemo(() => payload
     ? reportFooterInfo(sovrHeadless, { rows: payload.sovereigns.map((sovereign) => ({ date: sovereign.date })) })
-    : [], [payload]);
+    : [], [language, payload]);
   const info = useMemo(() => creditFooterInfo(sourceLine, !!payload, resource.data?.stale), [payload, sourceLine, resource.data?.stale]);
   usePaneStatusFooter({
     registrationId: "sovr",
     loading: loading || moves.loading,
     error: resource.error ?? resource.data?.refreshError ?? null,
     info,
+    hints: proUpgradeHints(preview, openUpgrade),
   });
 
   const movesPending = moves.loading && !moves.data;
@@ -116,7 +129,7 @@ export function SovrPane({ focused, width, height }: PaneProps) {
     <CreditBoardView rows={rows} width={width} height={height} focused={focused} loading={loading} error={resource.error}
       loadingLabel="Loading sovereign CDS..." subject="Sovereign CDS"
       selectedId={selectedId} namedId={named?.id} onSelectedIdChange={setSelectedId} openId={openId} onOpenIdChange={setOpenId}
-      labelHeader="SOVEREIGN" labelWidth={18} valueLabel="5Y" valueWidth={9} changeLabel="1M" extraColumns={extraColumns} historyTarget={historyTarget}
-      renderDetail={(row, detailHeight) => <SovereignDetail row={row} width={width} height={detailHeight} focused={focused} />} />
+      labelHeader="SOVEREIGN" labelWidth={18} valueLabel="5Y" valueWidth={9} changeLabel="1M" extraColumns={extraColumns} historyTarget={historyTarget} preview={preview}
+      renderDetail={(row, detailHeight) => <SovereignDetail row={row} width={width} height={detailHeight} focused={focused} preview={preview} />} />
   );
 }

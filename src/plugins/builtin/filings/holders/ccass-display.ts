@@ -5,6 +5,8 @@ import { useLocalizedColumns } from "../../shared/column-fit";
 import { ccassParticipantSuffix, type HkCcassBigChangeRow } from "../../../../api-client/hk-ccass";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { getLanguage, tc } from "../../../../i18n";
+import { formatShortDate } from "../../../../utils/datetime-format";
+import { registeredName } from "../../../../tickers/company-name";
 
 export const ccassText = (text: string) => tc("ccass", text);
 
@@ -22,6 +24,7 @@ export function ccassStockCell(row: Pick<HkCcassBigChangeRow, "stockName" | "sto
 export function ccassParticipantCell(name: string, id: string | null): DataTableCell {
   // The two clearing links share a name. Keep their suffix visible even when the name is clipped.
   const suffix = ccassParticipantSuffix(id);
+  name = registeredName(name);
   if (!suffix) return { text: name };
   const keepEnd = ccassText(suffix);
   return { ...ccassCell(name + suffix, name + keepEnd), keepEnd };
@@ -29,7 +32,9 @@ export function ccassParticipantCell(name: string, id: string | null): DataTable
 
 export function ccassDay(value: string): DataTableCell {
   const cell = dayCell(value);
-  return getLanguage() === "zh-CN" && typeof cell.value === "string" ? { ...cell, text: cell.value, reportText: cell.text } : cell;
+  return (getLanguage() === "zh-CN" || getLanguage() === "zh-TW") && typeof cell.value === "string"
+    ? { ...cell, text: cell.value, reportText: formatShortDate(cell.value, { day: "2-digit", utc: true, language: "en" }) }
+    : cell;
 }
 
 export function ccassHint(title: string, suffix: string) {

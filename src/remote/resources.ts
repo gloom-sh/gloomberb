@@ -6,6 +6,7 @@ import type { PaneRuntimeState } from "../core/state/app/state";
 import { setPaneSettings } from "../pane-settings";
 import { findPaneInstance, type LayoutConfig } from "../types/config";
 import { getBasePaneDisplayTitle } from "../components/layout/pane/title";
+import { commands as builtInCommands } from "../components/command-bar/commands/registry";
 import { commandBarResultsFromNodes, commandBarSnapshot } from "./command-bar";
 import { formNodes, formSnapshot } from "./form";
 import type { RemoteUiRegistry } from "./semantic-tree";
@@ -156,13 +157,24 @@ export function createRemoteResources({
       };
     }
     if (resource === "app://commands") {
-      return [...pluginRegistry.commands.values()].map((command) => ({
-        id: command.id,
-        label: command.label,
-        description: command.description,
-        shortcut: command.shortcut,
-        hasWizard: !!command.wizard?.length,
-      }));
+      return [
+        // The command bar's own: their codes are what a person types (AW, TH).
+        ...builtInCommands.filter((command) => command.listed !== false).map((command) => ({
+          id: command.id,
+          label: command.label,
+          description: command.description,
+          code: command.prefix || undefined,
+          argument: command.hasArg ? command.argPlaceholder : undefined,
+          hasWizard: false,
+        })),
+        ...[...pluginRegistry.commands.values()].map((command) => ({
+          id: command.id,
+          label: command.label,
+          description: command.description,
+          shortcut: command.shortcut,
+          hasWizard: !!command.wizard?.length,
+        })),
+      ];
     }
     if (resource === "app://command-bar") return commandBarSnapshot(state, uiRegistry?.snapshot() ?? []);
     if (resource === "app://command-bar/results") return commandBarResultsFromNodes(uiRegistry?.snapshot() ?? []);

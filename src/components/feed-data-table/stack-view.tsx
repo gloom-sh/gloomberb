@@ -57,6 +57,8 @@ export interface FeedDataTableTimeColumn {
   label: string;
   width: number;
   format: (timestamp: Date | string) => string;
+  /** Times in this column use the reader's clock. Date-only rows remain days. */
+  readerClock?: boolean;
   /**
    * Each item's `timestamp` is an instant, to the minute or finer, so the feed follows the tab's pinned
    * crosshair: it selects the newest item out by the pinned moment and mutes the later ones.
@@ -75,6 +77,8 @@ interface FeedDataTableStackViewProps {
   rootAfter?: ReactNode;
   onRootKeyDown?: (event: DataTableKeyEvent, context: DataTableRootKeyContext) => boolean | void;
   sourceLabel?: string;
+  /** A source shared by every row can head the title instead of repeating down the list. */
+  sharedSource?: string;
   titleLabel?: string;
   timeColumn?: FeedDataTableTimeColumn;
   emptyStateTitle?: string;
@@ -141,6 +145,7 @@ function buildColumns(
   titleLabel: string,
   items: FeedDataTableItem[],
   timeColumn: FeedDataTableTimeColumn | undefined,
+  sharedSource?: string,
 ): DetailColumn[] {
   const timeLabel = timeColumn ? t(timeColumn.label) : t("Time");
   const timeWidth = tableColumnWidth({ width: timeColumn?.width ?? 8, label: timeLabel });
@@ -153,15 +158,19 @@ function buildColumns(
   }
   // The table widens a column to fit its header, so budget what it will draw.
   const sourceWidth = tableColumnWidth({ width: Math.min(longestSource, sourceCap), label: sourceLabel });
+  const shared = items.length >= 2 ? sharedSource : undefined;
   const titleWidth = Math.max(
     16,
-    width - (timeWidth + 1) - (sourceWidth + 1) - 3,
+    width - (timeWidth + 1) - (shared ? 0 : sourceWidth + 1) - 3,
   );
 
   return [
-    { id: "time", label: timeLabel, width: timeWidth, align: "left" },
-    { id: "source", label: sourceLabel, width: sourceWidth, align: "left" },
-    { id: "title", label: titleLabel, width: titleWidth, align: "left" },
+    { id: "time", label: timeLabel, width: timeWidth, align: "left", clockLabel: timeColumn?.readerClock ? timeLabel : undefined },
+    { id: "source", label: sourceLabel, width: sourceWidth, align: "left", omitWhenSame: !!shared },
+    {
+      id: "title", label: titleLabel, width: titleWidth, align: "left",
+      ...(shared ? { displayLabel: `${titleLabel} · ${shared}`, flexGrow: 1 } : {}),
+    },
   ];
 }
 
@@ -176,6 +185,7 @@ export function FeedDataTableStackView({
   rootAfter,
   onRootKeyDown,
   sourceLabel = "Source",
+  sharedSource,
   titleLabel = "Headline",
   timeColumn,
   emptyStateTitle = "No items.",
@@ -202,8 +212,8 @@ export function FeedDataTableStackView({
   }, [controlled, onOpenItemIdChange]);
   const detailScrollRef = useRef<ScrollBoxRenderable>(null);
   const columns = useMemo(
-    () => buildColumns(width, t(sourceLabel), t(titleLabel), items, timeColumn),
-    [items, language, sourceLabel, timeColumn, titleLabel, width],
+    () => buildColumns(width, t(sourceLabel), t(titleLabel), items, timeColumn, sharedSource),
+    [items, language, sharedSource, sourceLabel, timeColumn, titleLabel, width],
   );
   const sortedRows = useMemo(() => {
     return sortIndexedStackRows(items, sortPreference, compareRows);
@@ -309,6 +319,7 @@ export function FeedDataTableStackView({
       case "time":
         return {
           ...(row.item.timestampDisplay ?? {
+            value: row.item.timestamp,
             text: row.item.timestamp ? (timeColumn ? timeColumn.format(row.item.timestamp) : formatTimeAgo(row.item.timestamp)) : "",
           }),
           color: colors.textDim,

@@ -370,7 +370,7 @@ main() {
   }
 
   install_standalone_cli() {
-    select_asset "gloomberb-${os}-${arch}${variant}.gz"
+    select_asset "gloom-${os}-${arch}${variant}.gz"
     TMP="${TMP_DIR}/gloom"
     echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
     echo "Will install ${INSTALL_DIR}/gloom."

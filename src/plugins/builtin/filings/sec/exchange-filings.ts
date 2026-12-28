@@ -2,6 +2,7 @@ import { exchangeReleaseDate, type ExchangeAnnouncementsPayload, type ExchangeAn
 import type { HeadlessPaneRow } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
 import { exchangeAnnouncementsPublisher, exchangeAnnouncementsVenue, issuerFilingSuffixVenue, isRoutineReturn } from "../../../../utils/exchange-announcements";
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { mayBeSecEquityListing, nonUsSecListingVenue } from "../../../../utils/sec";
 
 export const HKEX_FILING_HISTORY_LIMIT = 100;
@@ -59,7 +60,8 @@ export function localFilingListing(symbol: string, exchange?: string) {
   const venue = exchangeAnnouncementsVenue(nonUsSecListingVenue(symbol, exchange)
     ?? (!exchange ? issuerFilingSuffixVenue(symbol) : undefined));
   const publisher = exchangeAnnouncementsPublisher(venue);
-  return venue && publisher ? { symbol, exchange: venue, publisher } : null;
+  // The exchanges look a company up by its code alone; the venue goes beside it, never in it (BHP:XASX, 7203:XTKS).
+  return venue && publisher ? { symbol: parsePublicTickerKey(symbol).symbol, exchange: venue, publisher } : null;
 }
 
 /**
@@ -77,6 +79,12 @@ export function localFilingRows(payload: ExchangeAnnouncementsPayload, all: bool
     documentKey: item.documentKey,
     ...(item.dateBasis ? { dateBasis: item.dateBasis } : {}),
   }));
+}
+
+/** Check the entire filtered timeline, not just its first page: later rows can be SEC forms or another publisher. */
+export function sharedFilingSource(local: readonly { source: string }[], secCount: number): string | undefined {
+  const source = local[0]?.source;
+  return !secCount && source && local.length > 1 && local.every(row => row.source === source) ? source : undefined;
 }
 
 export function latestFilingRows(sec: HeadlessPaneRow[], local: ReturnType<typeof localFilingRows>, limit: number): HeadlessPaneRow[] {

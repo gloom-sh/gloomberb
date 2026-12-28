@@ -167,7 +167,7 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
   const openFilingLink = useOpenFilingLink();
   const hints = useMemo<PaneHint[]>(() => [
     ...(openItemId ? [] : [{ id: "search", key: "/", label: "search", onPress: focusSearch }]),
-    ...(linkTicker ? [{ id: "description", key: "d", label: "es", title: `Open ${linkTicker}`, onPress: () => openDescription(linkTicker) }] : []),
+    ...(linkTicker ? [{ id: "description", key: "d", label: "es", words: "overview", title: `Open ${linkTicker}`, onPress: () => openDescription(linkTicker) }] : []),
   ], [focusSearch, linkTicker, openDescription, openItemId]);
   usePaneStatusLinkFooter({
     registrationId: COMMENT_LETTERS_PANE_ID,

@@ -16,6 +16,7 @@ import { publicationHeadless } from "./publications-headless";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { publicationAxisValue, publicationCell, publicationChartSeries, publicationChartValue, publicationColumns, publicationRows, sharedFailIdentity, type PublicationColumn, type PublicationRow } from "./publications-model";
 import { formatReaderSeconds } from "../../../../utils/utc-time";
+import { registeredName } from "../../../../tickers/company-name";
 
 function renderCell(row: PublicationRow, column: PublicationColumn, _index: number, state: { selected: boolean }): DataTableCell {
   const value = row[column.id] ?? null;
@@ -39,7 +40,7 @@ export function ShortSidePublicationPane({ kind, width, height, focused }: Pick<
   const columns = publicationColumns(kind, shared);
   const identity = useMemo<StatItem[]>(() => [
     ...(shared?.cusip ? [{ id: "cusip", label: "CUSIP", value: shared.cusip }] : []),
-    ...(shared?.security ? [{ id: "security", label: "Security", value: shared.security }] : []),
+    ...(shared?.security ? [{ id: "security", label: "Security", value: registeredName(shared.security) }] : []),
   ], [shared]);
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>(`${kind}:selected`, null);
   const [openId, setOpenId] = usePluginPaneState<string | null>(`${kind}:open`, null);
@@ -48,7 +49,7 @@ export function ShortSidePublicationPane({ kind, width, height, focused }: Pick<
   const openRow = rows.find((row) => rowKey(row) === openId);
   const selected = openRow ?? rows[selectedIndex];
   // Fail shares against the reported price, or the ATS share by week, over the rows: one selection across both.
-  const series = useMemo(() => publicationChartSeries(kind, rows, { warning: colors.warning, text: colors.text }), [kind, rows]);
+  const series = useMemo(() => publicationChartSeries(kind, rows, { accent: colors.borderFocused, text: colors.textDim }), [kind, rows]);
   const link = useChartTableSelection({
     rows, getId: rowKey, getDate: (row) => new Date(`${row.date}T00:00:00Z`), selectedId: rows[selectedIndex] ? rowKey(rows[selectedIndex]!) : null,
     onSelect: setSelectedId, focused: focused && !openRow,

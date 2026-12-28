@@ -1,8 +1,9 @@
-import { KeyValueRow, usePaneFooter, type DataTableCell, type QueryBarSelectFilter } from "../../../../components";
+import { usePaneFooter, type DataTableCell, type QueryBarSelectFilter } from "../../../../components";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
-import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
+import { dropColumnsToFit } from "../../../../components/ui/table-layout";
 import { usePaneInstance } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -12,9 +13,14 @@ import { formatShortDate } from "../../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { useCommandValue } from "../../shared/command-tab";
+import {
+  fixedIncomeCell, fixedIncomeDayWidth, fixedIncomeHint, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions,
+} from "../fixed-income/display";
+import { KeyValueRow } from "../fixed-income/key-value-row";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
 import {
@@ -92,7 +98,15 @@ function formatMove(value: number | null): string {
   return value == null ? "" : `${value > 0 ? "+" : ""}${value.toFixed(0)}`;
 }
 
-const VIEW_OPTIONS = AUCTION_VIEWS.map((value) => ({ value, label: value === "after" ? "After" : "Results" }));
+/** The pane's views: the results, the market after them, and what is announced and not sold yet. */
+type PaneAuctionView = AuctionView | "upcoming";
+const VIEW_OPTIONS: ReadonlyArray<{ value: PaneAuctionView; label: string }> = [
+  ...AUCTION_VIEWS.map((value) => ({ value, label: value === "after" ? "After" : "Results" })),
+  { value: "upcoming", label: "Upcoming" },
+];
+/** An announced auction has its terms and no result: the next one is first. */
+const UPCOMING_COLUMNS: readonly AuctionColumnId[] = ["date", "type", "term", "size", "cusip"];
+const UPCOMING_SORT: AuctionSortPreference = { columnId: "date", direction: "asc" };
 
 function formatMoney(value: number | null): string {
   return value == null ? MISSING_VALUE : `$${formatCompact(value)}`;
@@ -103,13 +117,13 @@ function secTypeColor(secType: string, selected: boolean): string {
   switch (secType.toLowerCase()) {
     case "bill":
     case "cmb":
-      return colors.positive;
+      return colors.textDim;
     case "note":
     case "frn":
-      return colors.textBright;
+      return colors.text;
     case "bond":
     case "tips":
-      return colors.warning;
+      return colors.textBright;
     default:
       return colors.text;
   }
@@ -140,7 +154,7 @@ function renderAuctionCell(
       // Announced auctions have no results yet: Rate reads Pending, the other
       // metric cells "—", and the date is bright.
       return {
-        text: formatShortDate(auction.auctionDate, { year: showYear ? "numeric" : false, utc: true, fallback: MISSING_VALUE }),
+        text: formatShortDate(auction.auctionDate, { day: "2-digit", year: showYear ? "numeric" : false, utc: true, fallback: MISSING_VALUE }),
         color: rowState.selected ? colors.selectedText : isPendingAuction(auction) ? colors.textBright : colors.textDim,
       };
     case "type":
@@ -154,7 +168,7 @@ function renderAuctionCell(
     case "rate":
       // An announced auction says its results are pending, as its detail does; other metric cells stay "—".
       return isPendingAuction(auction)
-        ? { text: RESULTS_PENDING, color: dimmed }
+        ? { ...fixedIncomeCell(RESULTS_PENDING), color: dimmed }
         : { text: formatAuctionRate(auction, rateValue(auction), MISSING_VALUE), color: selected ?? colors.textBright };
     case "stopOut":
       return { text: formatBp(stopOutVsAvgBp(auction)), color: selected ?? colors.text };
@@ -198,7 +212,7 @@ function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuc
       <Box flexDirection="column" paddingX={1} width={width}>
         <Box flexDirection="row" height={1} gap={2}>
           <Text fg={colors.textDim}>{formatShortDate(auction.auctionDate, { utc: true, fallback: MISSING_VALUE })}</Text>
-          {isPendingAuction(auction) && <Text fg={colors.textDim}>results pending</Text>}
+          {isPendingAuction(auction) && <Text fg={colors.textDim}>{fixedIncomeText("results pending")}</Text>}
           {auction.cusip && <Text fg={colors.textDim}>{auction.cusip}</Text>}
         </Box>
         <Box height={1} />
@@ -230,7 +244,7 @@ function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuc
         {after && <>
           <Box height={1} />
           {stopOutVsAvgBp(auction) != null && (
-            <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={`${stopOutLabel(auction)} pctl`}
+            <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label={fixedIncomeTemplate("{label} pctl", { label: fixedIncomeText(stopOutLabel(auction)) })}
               value={after.stopOutPercentile == null ? MISSING_VALUE : String(after.stopOutPercentile)} />
           )}
           <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="B/C percentile" value={after.btcPercentile == null ? MISSING_VALUE : String(after.btcPercentile)} />
@@ -238,7 +252,7 @@ function TreasuryAuctionDetail({ auction, width, after }: { auction: TreasuryAuc
           <KeyValueRow labelWidth={22} width={Math.max(1, width - 2)} emphasis={false} label="Dealer percentile" value={after.dealerPercentile == null ? MISSING_VALUE : String(after.dealerPercentile)} />
           {after.cmt && ([[1, after.after1d], [5, after.after5d], [20, after.after20d]] as const).map(([sessions, value]) => (
             <KeyValueRow key={sessions} labelWidth={22} width={Math.max(1, width - 2)} emphasis={false}
-              label={`${after.cmt} yield +${sessions}d`} value={value == null ? MISSING_VALUE : `${formatMove(value)}bp`} />
+              label={fixedIncomeTemplate("{tenor} yield +{sessions}d", { tenor: after.cmt!, sessions })} value={value == null ? MISSING_VALUE : `${formatMove(value)}bp`} />
           ))}
         </>}
       </Box>
@@ -288,9 +302,10 @@ export function TreasuryAuctionsPane({ focused, width, height }: PaneProps) {
     (params) => params.view === "auctions" ? params.search ?? "" : null,
     "",
   );
+  const markets = useFixedIncomeOptions(AUCTION_MARKETS);
   const marketFilter = useMemo<QueryBarSelectFilter<string>>(() => ({
-    id: "market", label: "Market", value: market, options: AUCTION_MARKETS, onChange: setMarket, inline: true,
-  }), [market, setMarket]);
+    id: "market", label: "Market", value: market, options: markets, onChange: setMarket, inline: true,
+  }), [market, markets, setMarket]);
   const shared = { focused, width, height, historyDays, filter, setFilter, searchQuery, setSearchQuery, sortValue, setSortValue, marketFilter };
   return market === "hk" ? <HkTendersView {...shared} /> : <UsAuctionsView {...shared} />;
 }
@@ -299,12 +314,18 @@ function UsAuctionsView({
   focused, width, height, historyDays, filter, setFilter, searchQuery, setSearchQuery, sortValue, setSortValue, marketFilter,
 }: Parameters<typeof HkTendersView>[0]) {
   const [viewChoice, setView] = useCommandValue<string>(FIXED_INCOME_PANE_ID, "view", auctionParam("auctionView"), "results");
-  const sortPreference = useMemo(() => readSort(sortValue) ?? DEFAULT_AUCTION_SORT, [sortValue]);
-  const setSortPreference = useCallback((next: AuctionSortPreference | ((current: AuctionSortPreference) => AuctionSortPreference)) => {
-    setSortValue(writeSort(typeof next === "function" ? next(readSort(sortValue) ?? DEFAULT_AUCTION_SORT) : next));
-  }, [setSortValue, sortValue]);
+  const views = useFixedIncomeOptions(VIEW_OPTIONS);
+  const upcoming = viewChoice === "upcoming";
+  const [upcomingSort, setUpcomingSort] = useState(UPCOMING_SORT);
+  const resultSort = useMemo(() => readSort(sortValue) ?? DEFAULT_AUCTION_SORT, [sortValue]);
+  const sortPreference = upcoming ? upcomingSort : resultSort;
+  const setSortPreference = useCallback((next: (current: AuctionSortPreference) => AuctionSortPreference) => {
+    if (upcoming) setUpcomingSort(next);
+    else setSortValue(writeSort(next(readSort(sortValue) ?? DEFAULT_AUCTION_SORT)));
+  }, [setSortValue, sortValue, upcoming]);
   // A sort by an after column shows the after view, as `fn AUCT --sort btc-pctl` does.
-  const view: AuctionView = viewChoice === "after" || isAfterColumn(sortPreference.columnId) ? "after" : "results";
+  const view: AuctionView = !upcoming && (viewChoice === "after" || isAfterColumn(resultSort.columnId)) ? "after" : "results";
+  const shownView: PaneAuctionView = upcoming ? "upcoming" : view;
   // The after view reads more than it lists, until each listed tenor has its 24 before the oldest row
   // (widerAfterWindow); the widening holds for one list, and a new search, group or window starts over.
   const listKey = `${historyDays}|${filter}|${searchQuery}`;
@@ -348,24 +369,28 @@ function UsAuctionsView({
   const after = useMemo(() => view === "after" ? projectAuctionAfter(listed, auctions, curves.data?.curves ?? new Map()) : null,
     [auctions, curves.data, listed, view]);
   const yieldsError = view === "after" ? curves.error ?? curves.data?.errors[0] ?? null : null;
+  // Announced auctions have a view of their own, so the results open on the latest one; a search looks through both.
+  const searching = searchQuery.trim() !== "";
   const rows = useMemo(
-    () => visibleAuctions(listed, { filter: "all", query: "", sort: sortPreference, ...(after ? { after } : {}) }),
-    [after, listed, sortPreference],
+    () => visibleAuctions(listed.filter((auction) => upcoming ? isPendingAuction(auction) : searching || !isPendingAuction(auction)),
+      { filter: "all", query: "", sort: sortPreference, ...(after ? { after } : {}) }),
+    [after, listed, searching, sortPreference, upcoming],
   );
 
   const cycleSort = useCallback((step: 1 | -1) => {
     setSortPreference((current) => {
-      const next = cycleSortPreference<AuctionColumnId>(view === "after" ? AUCTION_AFTER_SORT_COLUMN_IDS : AUCTION_SORT_COLUMN_IDS, current, step);
+      const next = cycleSortPreference<AuctionColumnId>(upcoming ? UPCOMING_COLUMNS : view === "after" ? AUCTION_AFTER_SORT_COLUMN_IDS : AUCTION_SORT_COLUMN_IDS, current, step);
       return { columnId: next.columnId ?? DEFAULT_AUCTION_SORT.columnId, direction: next.direction };
     });
-  }, [setSortPreference, view]);
-  const selectView = useCallback((next: AuctionView) => {
+  }, [setSortPreference, upcoming, view]);
+  const selectView = useCallback((next: PaneAuctionView) => {
     setView(next);
+    if (next === "upcoming") return;
     // A sort the next view has no column for goes back to the newest first.
     const columns = next === "after" ? AUCTION_AFTER_SORT_COLUMN_IDS : AUCTION_SORT_COLUMN_IDS;
-    if (!columns.includes(sortPreference.columnId)) setSortValue(null);
-  }, [setSortValue, setView, sortPreference.columnId]);
-  const toggleView = useCallback(() => selectView(view === "after" ? "results" : "after"), [selectView, view]);
+    if (!columns.includes(resultSort.columnId)) setSortValue(null);
+  }, [resultSort.columnId, setSortValue, setView]);
+  const toggleView = useCallback(() => selectView(shownView === "results" ? "after" : shownView === "after" ? "upcoming" : "results"), [selectView, shownView]);
   const toggleMarket = useCallback(() => marketFilter.onChange("hk"), [marketFilter]);
 
   const shell = useAuctionMarketShell({
@@ -384,9 +409,9 @@ function UsAuctionsView({
     setFilter,
     searchQuery,
     setSearchQuery,
-    searchPlaceholder: "type, 10Y, CUSIP, or date",
+    searchPlaceholder: fixedIncomeText("type, 10Y, CUSIP, or date"),
     marketFilter,
-    viewControl: { value: view, options: VIEW_OPTIONS, onChange: (value) => selectView(value as AuctionView) },
+    viewControl: { value: shownView, options: views, onChange: (value) => selectView(value as PaneAuctionView) },
     reload: () => resource.reload(),
     autoLoad: resource.load,
     cycleSort,
@@ -394,20 +419,24 @@ function UsAuctionsView({
 
   const showYear = useMemo(() => auctionDatesShowYear(rows.map((auction) => auction.auctionDate)), [rows]);
   // A table that scrolls down keeps a cell for its scrollbar.
-  const columns = useMemo(() => buildAuctionColumns({ showYear, view, rows, width: width - 1 }), [rows, showYear, view, width]);
+  const language = useAppLanguage();
+  const dayWidth = fixedIncomeDayWidth(language);
+  const columns = useMemo(() => localizeFixedIncomeColumns(upcoming
+    ? dropColumnsToFit(buildAuctionColumns({ showYear, rows, dayWidth }).filter((column) => UPCOMING_COLUMNS.includes(column.id)), width - 1, ["cusip"])
+    : buildAuctionColumns({ showYear, view, rows, width: width - 1, dayWidth }), language), [dayWidth, language, rows, showYear, upcoming, view, width]);
   const renderAuctionRow = useCallback((
     auction: TreasuryAuction,
     column: AuctionColumn,
     _index: number,
     rowState: { selected: boolean },
-  ) => renderAuctionCell(auction, column, rowState, showYear, after?.get(auction.id)), [after, showYear]);
+  ) => renderAuctionCell(auction, column, rowState, showYear, after?.get(auction.id)), [after, language, showYear]);
 
   const utcDay = useUtcDay();
   usePaneFooter(TREASURY_AUCTIONS_PANE_ID, () => {
     const info = loadingErrorFooterInfo(loading, error);
-    if (yieldsError) info.push({ id: "yields", parts: [{ text: "Treasury yields unavailable", tone: "warning" as const }] });
+    if (yieldsError) info.push({ id: "yields", parts: [{ text: fixedIncomeText("Treasury yields unavailable"), tone: "warning" as const }] });
     if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt]));
-    else if (stale) info.push(STALE_SEGMENT);
+    else if (stale) info.push(staleFooterSegment());
     // Its source and the newest auction listed when it is not today's, as `fn AUCT` ends.
     if (fetchedAt && savedAt == null && rows.length) {
       info.push(...reportFooterInfo(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
@@ -417,9 +446,9 @@ function UsAuctionsView({
       hints: shell.detailOpen || auctions.length === 0
         ? []
         : [
-          { id: "search", key: "/", label: "search", onPress: shell.focusSearch },
-          { id: "filter", key: "f", label: "ilter", onPress: shell.cycleFilter },
-          ...auctionViewHints({ view, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
+          { id: "search", key: "/", label: fixedIncomeHint("Search", "search"), onPress: shell.focusSearch },
+          { id: "filter", key: "f", label: fixedIncomeHint("Filter", "ilter"), onPress: shell.cycleFilter },
+          ...auctionViewHints({ view: shownView, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
         ],
     };
   }, [
@@ -429,7 +458,7 @@ function UsAuctionsView({
     cycleSort,
     toggleMarket,
     toggleView,
-    view,
+    shownView,
     shell.detailOpen,
     error,
     yieldsError,
@@ -439,6 +468,7 @@ function UsAuctionsView({
     rows,
     savedAt,
     stale,
+    language,
     utcDay,
   ]);
 
@@ -466,7 +496,7 @@ function UsAuctionsView({
       detailContent={shell.selected ? <TreasuryAuctionDetail auction={shell.selected} width={width} after={after?.get(shell.selected.id)} /> : null}
       searchQuery={searchQuery}
       historyDays={historyDays}
-      itemPlural="auctions"
+      itemPlural={upcoming ? "announced auctions" : "auctions"}
       searchFields={AUCTION_SEARCH_FIELDS}
     />
   );

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closingPriceTime, hasPublishedSessionCalendar, isRegularSessionTime, latestRegularSessionClose, middayBreakOn, nextRegularSessionOpen } from "./freshness";
+import { closingPriceTime, hasPublishedSessionCalendar, isRegularSessionTime, isVenueTradingDay, latestRegularSessionClose, middayBreakOn, nextRegularSessionOpen } from "./freshness";
 import { latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
 import { barPeriodToDate } from "./bar-period";
 import { venueSessionNow } from "./venue-session";
@@ -176,6 +176,16 @@ describe("weekend weekly and monthly bar finality (barPeriodToDate)", () => {
   });
 });
 
+test("mainland sessions skip the 2027 New Year and Lunar New Year closures", () => {
+  for (const venue of ["SSE", "SZSE"]) {
+    expect(["2026-12-31", "2027-01-01", "2027-01-04"].map((date) => isVenueTradingDay(venue, date))).toEqual([true, false, true]);
+    expect(nextRegularSessionOpen(venue, Date.parse("2026-12-31T15:00:00+08:00"))?.open).toBe(Date.parse("2027-01-04T09:30:00+08:00"));
+    expect(nextRegularSessionOpen(venue, Date.parse("2027-02-04T15:00:00+08:00"))?.date).toBe("2027-02-15");
+    expect(latestRegularSessionClose(venue, Date.parse("2027-02-12T16:00:00+08:00"))?.date).toBe("2027-02-04");
+    expect(venueSessionNow(venue, Date.parse("2027-02-05T10:00:00+08:00"))?.phase).toBe("holiday");
+  }
+});
+
 test("mainland calendars stop at the published year without losing the final session", () => {
   for (const venue of ["SSE", "SZSE"]) {
     let year = 2026;
@@ -183,7 +193,7 @@ test("mainland calendars stop at the published year without losing the final ses
     const end = Date.parse(year + "-12-31T17:00:00+08:00");
     expect(nextRegularSessionOpen(venue, end)).toBeNull();
     expect(venueSessionNow(venue, end)?.opensAt).toBeUndefined();
-    const at = (time: string) => Date.parse(`2026-12-31T${time}+08:00`);
+    const at = (time: string) => Date.parse(`${year}-12-31T${time}+08:00`);
     expect(venueSessionNow(venue, at("14:59"), true)?.phase).toBe("open");
     expect(venueSessionNow(venue, at("15:05"), true)?.phase).toBe("after-hours");
     expect(venueSessionNow(venue, at("15:30"), true)?.phase).toBe("closed");

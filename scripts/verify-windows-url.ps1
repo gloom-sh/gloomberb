@@ -22,7 +22,8 @@ if ([GloomUrlRelay]::IsGloomRegistration("URL:Other", "", $OldCommand) -or
 Write-Host "URL relay argument and registration checks passed."
 
 # Start with no research pane. Saved tickers let both links resolve even if
-# the market data service is offline. Only the link supplies NVDA's venue.
+# the market data service is offline. NVDA is saved as NVDA on NASDAQ and the
+# link says NVDA:XNAS, the same listing: it has to open the saved row.
 function New-LinkProfile {
   $Seed = @'
 import { join } from "node:path";
@@ -164,7 +165,7 @@ $DesktopId = Wait-GloomTicker "AAPL"
 if ($DesktopId -notin $WindowIds) { throw "The focused pane did not come from the installed app" }
 $Warm = Open-GloomLink "gloomberb://ticker/NVDA%3AXNAS?tab=financials"
 if ($Cold -ne $Warm) { throw "The second link opened a different instance" }
-if ((Wait-GloomTicker "NVDA:XNAS" "financials") -ne $DesktopId) { throw "The desktop process changed between links" }
+if ((Wait-GloomTicker "NVDA" "financials") -ne $DesktopId) { throw "The desktop process changed between links" }
 
 Uninstall-Gloom
 if (Test-Path $Protocol) { throw "Uninstall left Gloom's URL handler behind" }

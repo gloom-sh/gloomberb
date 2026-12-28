@@ -38,6 +38,7 @@ import {
 } from "./listing-arg";
 import { listingChangeLine, loadListingFate, noLongerTradingNote, searchRecordedListingEnd, tradingListing } from "../tickers/listing-fate";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../market-data/quotes/delisting";
+import { quoteTradingExchange } from "../market-data/quotes/metadata";
 import { securityInputKey } from "./symbol-args";
 import {
   describeFormerIssuer,
@@ -61,6 +62,7 @@ import { optionContractName, parseOptionTicker } from "../utils/options";
 import { classifyInstrumentKind, normalizeSearchText, normalizeTickerSymbol } from "../tickers/search/ranking";
 import { companyNameQueries, findFormerIssuerOfName, isCompanyNameInput, settledTerminalCode } from "../tickers/company-name-listing";
 import { unreadBloombergCode } from "../tickers/terminal-codes";
+import { portfolioExchange } from "../portfolio/display-ticker";
 
 /** The saved ticker for a symbol (`SAN:EPA`, or `SAN` with `--exchange EPA`), saving it from search first if needed. */
 export async function resolveTickerForCli(
@@ -127,6 +129,14 @@ function searchListingIdentity(row: InstrumentSearchResult): ListingIdentity {
   return { symbol: getSearchResultSymbol(row), exchange: listingExchange(row), name: row.name };
 }
 
+/** A snapshot identifies the listing by its trading venue. Keep the route on
+ * the broker contract without letting it replace the ticker's primary venue.
+ */
+export function upsertSnapshotListing(store: AppTickerRepositoryPort, result: InstrumentSearchResult) {
+  const exchange = listingExchange(result);
+  return upsertTickerFromSearchResult(store, exchange === result.exchange ? result : { ...result, exchange });
+}
+
 function matchesIssuer(name: string | null, other: string | null): boolean {
   return name === other || sameCompanyName(name, other);
 }
@@ -187,6 +197,7 @@ export async function resolveCliTicker(
   }
   const notSymbol = notASymbolError(symbol);
   if (notSymbol) throw notSymbol;
+  const upsert = options.currentSnapshot ? upsertSnapshotListing : upsertTickerFromSearchResult;
   const deps: ListingDeps = { store, dataProvider };
   // A vendor's suffix is the venue it names (GARAN.IS is GARAN:BIST), so the listing is saved under one key. A word that
   // names a company is read below, once the lookup says no listing trades as it (`oneWordCompanyName`).
@@ -237,6 +248,9 @@ export async function resolveCliTicker(
     }
   };
   const resolveSaved = async (ticker: TickerRecord, quote: Quote | null, notes: string[], otherVenues?: string[]) => {
+    if (options.currentSnapshot && portfolioExchange(ticker.metadata) === null) {
+      throw new ListingArgError(`Saved ticker ${ticker.metadata.ticker} has a malformed listing exchange.`);
+    }
     const snapshot = options.currentSnapshot ? await snapshotListing(savedListingName(ticker)) : undefined;
     requireCurrentIssuer(ticker, snapshot);
     const named = options.refreshName === false ? { ticker, quote: null }
@@ -257,7 +271,7 @@ export async function resolveCliTicker(
   if (known) {
     const snapshot = options.currentSnapshot ? await snapshotListing(searchListingIdentity(known.result)) : undefined;
     const result = snapshot?.current && !snapshot.acceptsIssuer(known.result.name) ? snapshot.current : known.result;
-    const { ticker, created } = await upsertTickerFromSearchResult(store, result);
+    const { ticker, created } = await upsert(store, result);
     if (!created) requireCurrentIssuer(ticker, snapshot);
     const named = options.currentSnapshot || created
       ? await nameFromListingQuote(ticker, store, dataProvider, known.quote, snapshot?.acceptsIssuer)
@@ -336,7 +350,7 @@ export async function resolveCliTicker(
   const snapshot = options.currentSnapshot
     ? await snapshotListing(searchListingIdentity(resolved.result), resolved.quote ? undefined : resolved.result) : undefined;
   const result = snapshot?.current ?? resolved.result;
-  const { ticker, created } = await upsertTickerFromSearchResult(store, result);
+  const { ticker, created } = await upsert(store, result);
   if (!created) requireCurrentIssuer(ticker, snapshot);
   // A listing saved before (by an earlier look at a list) is read again too: its quote says whether it still trades.
   const named = options.currentSnapshot || created || !bareQuote
@@ -405,6 +419,9 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
   if (!Number.isFinite(quote.price) || quote.price === 0 || !(quote.lastUpdated > 0)) return null;
   if (quote.delisting || noLongerTradingNote(listing.key, quote)) return null;
   if (UNLISTED_TYPES.has(quote.instrumentType?.trim().toUpperCase() ?? "")) return null;
+  // Save new listings under TPEX only when a quote routed from the legacy TWSE alias to TPEX.
+  const tradingExchange = quoteTradingExchange(quote);
+  const resolvedExchange = !currentSnapshot && exchange === "TWSE" && tradingExchange === "TPEX" ? "TPEX" : exchange;
   const optionName = parseOptionTicker(listing.symbol) ? optionContractName(listing.symbol) : null;
   const quotedName = quote.name?.trim();
   return {
@@ -415,9 +432,9 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
       name: optionName && (!quotedName || quotedName.toUpperCase() === listing.symbol.toUpperCase())
         ? optionName
         : quotedName || listing.symbol,
-      exchange,
+      exchange: resolvedExchange,
       ...quote.currency ? { currency: quote.currency } : {},
-      type: quote.instrumentType || (optionName || exchange === "OPTIONS" || exchange === "OPR" || exchange === "OPRA" ? "OPTION" : ""),
+      type: quote.instrumentType || (optionName || resolvedExchange === "OPTIONS" || resolvedExchange === "OPR" || resolvedExchange === "OPRA" ? "OPTION" : ""),
     },
   };
 }
@@ -470,16 +487,20 @@ async function nameFromListingQuote(
   acceptsSnapshotIssuer?: (name: string | null) => boolean,
 ): Promise<{ ticker: TickerRecord; quote: Quote | null; failed?: true; missing?: true }> {
   const { metadata } = ticker;
+  const savedExchange = portfolioExchange(metadata);
+  if (savedExchange === null) return { ticker, quote: null };
   try {
-    const quote = known ?? await dataProvider.getQuote(metadata.ticker, metadata.exchange);
+    const quote = known ?? await dataProvider.getQuote(metadata.ticker, savedExchange);
     const name = quote.name?.trim();
     const quoteExchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-    const ownExchange = canonicalExchange(metadata.exchange);
+    const tradingExchange = quoteTradingExchange(quote);
+    const ownExchange = canonicalExchange(savedExchange);
+    const isConfirmedTpexAlias = ownExchange === "TPEX" && quoteExchange === "TWSE" && tradingExchange === "TPEX";
     if (acceptsSnapshotIssuer) {
       const quoted = { symbol: quote.symbol ?? "", exchange: quoteExchange };
       if ((!snapshotListingKey(quoted)?.exchange && !quote.delisting) || !matchesSnapshotListing(savedListingName(ticker), quoted)
         || !acceptsSnapshotIssuer(name || null)) return { ticker, quote: null };
-    } else if (quoteExchange !== ownExchange || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
+    } else if ((quoteExchange !== ownExchange && !isConfirmedTpexAlias) || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
     if (!name || name === metadata.name || (isLowQualityTickerName(name, metadata.ticker) && !isLowQualityTickerName(metadata.name, metadata.ticker))) return { ticker, quote };
     const named: TickerRecord = { ...ticker, metadata: { ...metadata, name } };
     await store.saveTicker(named);

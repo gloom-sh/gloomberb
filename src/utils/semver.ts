@@ -98,6 +98,9 @@ export function formatVersion(value: string | null | undefined): string | null {
  * that lacks what it imports.
  */
 export function requiredGloomberb(minGloomberb: string | null | undefined, current: string = VERSION): string | null {
-  const order = compareSemver(current, minGloomberb);
+  // A nightly of the next release already has what that release will export, so it meets a plugin that asks for it.
+  const built = parseSemver(current);
+  const nightly = built?.prerelease?.startsWith("nightly.") && !isPrereleaseVersion(minGloomberb);
+  const order = compareSemver(nightly ? `${built!.major}.${built!.minor}.${built!.patch}` : current, minGloomberb);
   return order !== null && order < 0 ? formatVersion(minGloomberb) : null;
 }

@@ -2,6 +2,16 @@ import { t } from "../../../../i18n";
 import { displayWidth } from "../../../../utils/format";
 import { fitTableCellText, tableColumnLeadGap, tableColumnStarts } from "../../table-layout";
 
+/** A terminal fit can omit supplemental columns. Measurements and moves still use the original order. */
+export function fittedColumnIndexes(
+  columns: readonly { id: string }[],
+  fitted: readonly { id: string }[],
+): number[] | undefined {
+  if (fitted.length === columns.length) return undefined;
+  const indexes = new Map(columns.map((column, index) => [column.id, index]));
+  return fitted.map((column) => indexes.get(column.id)!);
+}
+
 /**
  * Where the viewport cuts a column: `inset` cells hidden on its left (past the scroll, or under a
  * frozen first column), then `width` cells that show (0 when none do).

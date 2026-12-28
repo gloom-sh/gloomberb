@@ -5,13 +5,15 @@ import { useShortcut } from "../../react/input";
 import { isPlainKey } from "../../utils/keyboard";
 import { readableStatus } from "../../utils/reason-codes";
 import { nextHeaderSort, type HeaderSortOptions, type SortPreference } from "../../utils/sort-values";
+import { t } from "../../i18n";
+import { localizedUiError } from "../../utils/ui-error-text";
 
 /** `loading`, and the failure in words: a bare reason code (UPSTREAM_ERROR) reads as what happened. */
 export function loadingErrorFooterInfo(loading: boolean, error: string | null | undefined): PaneFooterSegment[] {
   const message = readableStatus(error?.trim() ?? "");
   return [
-    ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-    ...(message ? [{ id: "error", parts: [{ text: message, tone: "warning" as const }] }] : []),
+    ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("loading"), tone: "muted" as const }] }] : []),
+    ...(message ? [{ id: "error", parts: [{ text: localizedUiError(message), tone: "warning" as const }] }] : []),
   ];
 }
 

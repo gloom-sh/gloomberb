@@ -1,3 +1,6 @@
+import { statName, statText } from "./display";
+import { useAppLanguage } from "../../../../i18n/react";
+import { displayCell, localizeScopedColumns } from "../../../../i18n/scoped-display";
 import { useCallback, useMemo } from "react";
 import { daysInTextCell } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
@@ -60,7 +63,7 @@ function withCategoryHeaders(views: readonly StatViewModel[]): Row[] {
   return rows;
 }
 
-function matchesQuery(view: StatViewModel, query: string): boolean {
+function matchesQuery(view: StatViewModel, query: string, chinese: boolean): boolean {
   if (!query) return true;
   const haystack = [
     view.stat.label,
@@ -68,6 +71,7 @@ function matchesQuery(view: StatViewModel, query: string): boolean {
     view.stat.seriesId,
     categoryLabel(view.stat.category),
     view.stat.note,
+    ...(chinese ? [statName(view.stat, "short"), statName(view.stat, "name"), statText(categoryLabel(view.stat.category))] : []),
     ...view.stat.keywords ?? [],
   ].join(" ").toLowerCase();
   return query.split(/\s+/).every((token) => haystack.includes(token));
@@ -112,8 +116,9 @@ function cellsFor(view: StatViewModel): Record<ColumnId, DataTableCell> {
   // A spread in basis points (2s10s +19bp), as the report reads it.
   const format = statValueText(view.stat);
   const period = daysInTextCell(view.period);
+  const stale = statText(STALE_WORD);
   return {
-    name: { text: view.stat.shortLabel, color: colors.textBright },
+    name: { ...displayCell(view.stat.shortLabel, statName(view.stat, "short")), color: colors.textBright },
     latest: {
       text: format(view.latest.value),
       color: changeColor(view.stat.direction, view.changeOnPrevious),
@@ -125,7 +130,7 @@ function cellsFor(view: StatViewModel): Record<ColumnId, DataTableCell> {
     // A daily or weekly print's day reads day first and exports as its ISO day; a month or quarter stays as named.
     // A row the status line counts stale says so in a word after it, in the warning colour, never by colour alone.
     period: statViewStale(view)
-      ? { ...period, text: `${period.text} ${STALE_WORD}`, keepEnd: ` ${STALE_WORD}`, color: colors.warning }
+      ? { ...period, text: `${period.text} ${stale}`, keepEnd: ` ${stale}`, reportText: `${period.text} ${STALE_WORD}`, value: period.value ?? `${period.text} ${STALE_WORD}`, color: colors.warning }
       : { ...period, color: colors.textMuted },
     percentile: { text: formatNumber(view.percentile, 0), color: colors.textMuted },
   };
@@ -141,7 +146,7 @@ function renderRowCell(row: Row, column: Column): DataTableCell {
 }
 function renderRowSectionHeader(row: Row) {
   return row.kind === "header"
-    ? { text: categoryLabel(row.category), color: colors.textMuted }
+    ? displayCell(categoryLabel(row.category), statText(categoryLabel(row.category)))
     : null;
 }
 
@@ -153,7 +158,16 @@ export function EconStatisticsPane(props: PaneProps) {
 }
 
 function CountryBoard({ focused, width, height, country, setCountry }: PaneProps & { country: string; setCountry: (country: string) => void }) {
-  const filters = [{ id: "country", label: "Country", value: country, options: countryOptions, onChange: setCountry }];
+  const language = useAppLanguage();
+  const chinese = language === "zh-CN";
+  const options = useMemo(() => chinese ? countryOptions.map((option) => ({
+    ...option, labelScope: "ecst:", keywords: option.aliases,
+    short: statText(option.label, language),
+  })) : countryOptions, [chinese, language]);
+  const ranges = useMemo(() => chinese
+    ? RANGE_OPTIONS.map((option) => ({ ...option, label: statText(option.label) }))
+    : RANGE_OPTIONS, [chinese]);
+  const filters = [{ id: "country", label: statText("Country"), value: country, options, onChange: setCountry }];
   const us = country === "US";
   const [statId, setStatId] = usePaneSettingValue<string>(us ? "stat" : "countryStat", DEFAULT_STAT_ID);
   const [range, setRange] = usePaneSettingValue<StatRangeId>("range", "20Y");
@@ -175,21 +189,30 @@ function CountryBoard({ focused, width, height, country, setCountry }: PaneProps
       : bundle.builds;
     return selectStatViews(builds, range);
   }, [bundle, nowcast, previousUpdate, range]);
+  const matches = useCallback((view: StatViewModel, query: string) => matchesQuery(view, query, chinese), [chinese]);
   const list = useSeriesList({
     focused,
     items: views,
     getId: statIdOf,
-    matchesQuery,
+    matchesQuery: matches,
     selectedId: statId,
     onSelect: setStatId,
     reload,
-    range: { value: range, options: RANGE_OPTIONS, onChange: setRange, chartRange: true },
+    range: { value: range, options: ranges, onChange: setRange, chartRange: true },
     shareItem: statShareItem,
   });
   const { selected, searchFocused } = list;
   const rows = useMemo(() => withCategoryHeaders(list.visible), [list.visible]);
   const anyStale = useMemo(() => list.visible.some(statViewStale), [list.visible]);
-  const columns = useCallback((columnWidth: number, stacked: boolean) => buildColumns(columnWidth, stacked, anyStale), [anyStale]);
+  const columns = useCallback((columnWidth: number, stacked: boolean) => {
+    const raw = buildColumns(columnWidth, stacked, anyStale);
+    if (!chinese) return raw;
+    return localizeScopedColumns("ecst:", raw).map((column) =>
+      column.id === "name" ? { ...column, width: 14 }
+        : column.title ? { ...column, title: statText(column.title) } : column);
+  }, [anyStale, chinese]);
+  const cell = useCallback((row: Row, column: Column) => renderRowCell(row, column), [language]);
+  const section = useCallback((row: Row) => renderRowSectionHeader(row), [language]);
 
   const error = resource.error ?? (bundle ? unansweredErrors(bundle)[0] : null) ?? null;
   const footerInfo = useMemo<PaneFooterSegment[]>(() => {
@@ -225,11 +248,11 @@ function CountryBoard({ focused, width, height, country, setCountry }: PaneProps
     const seeding = resource.loading && resource.updatedAt === null && !selected.refreshError;
     const savedAt = selected.cacheSource === "stale-fallback" ? selected.fetchedAt : null;
     if (selected.observationStale || (selected.cacheStale && !seeding && savedAt == null)) {
-      info.push({ id: "stale", parts: [{ text: "STALE", tone: "warning", bold: true }] });
+      info.push({ id: "stale", parts: [{ text: statText("STALE"), tone: "warning", bold: true }] });
     }
     if (savedAt != null) info.push(savedCopyFooterSegment("saved-copy", savedAt));
     return info;
-  }, [resource.loading, resource.updatedAt, selected]);
+  }, [language, resource.loading, resource.updatedAt, selected]);
 
   usePaneStatusFooter({
     registrationId: "econ-statistics",
@@ -275,14 +298,14 @@ function CountryBoard({ focused, width, height, country, setCountry }: PaneProps
       height={height}
       focused={focused}
       listWidth={LIST_WIDTH}
-      searchPlaceholder="filter statistics"
+      searchPlaceholder={statText("filter statistics")}
       columns={columns}
       rows={rows}
       getRowId={rowKey}
-      renderCell={renderRowCell}
+      renderCell={cell}
       isNavigable={isStatRow}
-      renderSectionHeader={renderRowSectionHeader}
-      emptyStateTitle={list.normalizedQuery ? "No statistic matches." : error ?? "No statistics."}
+      renderSectionHeader={section}
+      emptyStateTitle={list.normalizedQuery ? statText("No statistic matches.") : error ?? statText("No statistics.")}
       renderDetail={(size) => <StatDetail view={selected} {...size} />}
     />
   );

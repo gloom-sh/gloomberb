@@ -96,7 +96,10 @@ interface PlacedAxisTick {
   topPercent: number;
 }
 
-/** Tick labels at their exact heights, a line apart. */
+/** Lines of the axis's small text read apart with less than a row between their centres. */
+const TICK_SPACING_ROWS = 0.8;
+
+/** Tick labels at their exact heights, clear of each other and of the badges. */
 export function placeAxisTicks({
   ticks,
   height,
@@ -110,6 +113,7 @@ export function placeAxisTicks({
 }): PlacedAxisTick[] {
   const pixelHeight = Math.max(height * cellHeightPx, 1);
   const halfLabel = Math.min(cellHeightPx / 2, (pixelHeight - 1) / 2);
+  const spacing = cellHeightPx * TICK_SPACING_ROWS;
   const placed = ticks
     .map((tick) => ({
       label: tick.label,
@@ -121,13 +125,13 @@ export function placeAxisTicks({
   const last = placed[placed.length - 1];
   const kept = first ? [first] : [];
   for (const tick of placed.slice(1, -1)) {
-    if (tick.topPx - kept[kept.length - 1]!.topPx >= cellHeightPx && last!.topPx - tick.topPx >= cellHeightPx) {
+    if (tick.topPx - kept[kept.length - 1]!.topPx >= spacing && last!.topPx - tick.topPx >= spacing) {
       kept.push(tick);
     }
   }
-  if (last && last !== first && last.topPx - kept[kept.length - 1]!.topPx >= cellHeightPx) kept.push(last);
+  if (last && last !== first && last.topPx - kept[kept.length - 1]!.topPx >= spacing) kept.push(last);
   return kept
-    .filter((tick) => badgeCentersPx.every((center) => Math.abs(tick.topPx - center) >= cellHeightPx))
+    .filter((tick) => badgeCentersPx.every((center) => Math.abs(tick.topPx - center) >= cellHeightPx * 0.9))
     .map((tick) => ({
       label: tick.label,
       ratio: tick.ratio,
@@ -172,8 +176,13 @@ export function PriceAxisLabels({
     [cellHeightPx, pixelHeight, seriesTags],
   );
   const lanes = Math.max(1, ...placedSeriesTags.map((tag) => tag.lane + 1));
+  // A price at the very top or foot of its panel keeps its whole label inside: a stock near its low showed half of one.
+  const halfLabelPx = Math.min(cellHeightPx, pixelHeight) / 2;
+  const markerScale = pixelHeight / Math.max(height * cellHeightPx - 1, 1);
   // Fixed reference labels yield to observations, never the other way round.
-  const visibleMarkers = extraMarkers?.filter((marker) => placedSeriesTags.every((tag) => Math.abs(tag.centerY - marker.pixelY) >= cellHeightPx));
+  const visibleMarkers = extraMarkers
+    ?.map((marker) => ({ ...marker, pixelY: clamp(marker.pixelY * markerScale, halfLabelPx, pixelHeight - halfLabelPx) }))
+    .filter((marker) => placedSeriesTags.every((tag) => Math.abs(tag.centerY - marker.pixelY) >= cellHeightPx));
   const placedTicks = usePixelTicks
     ? placeAxisTicks({
       ticks: axisTicks,
@@ -254,7 +263,7 @@ export function PriceAxisLabels({
           style={{
             position: "absolute",
             left: 0,
-            top: `${(marker.pixelY / Math.max(height * cellHeightPx - 1, 1)) * 100}%`,
+            top: `${(marker.pixelY / pixelHeight) * 100}%`,
             transform: "translateY(-50%)",
             whiteSpace: "pre",
             pointerEvents: "none",

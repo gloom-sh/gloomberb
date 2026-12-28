@@ -1,14 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { CloudDisclosureItem, CloudDisclosuresRequest } from "../../../../api-client/disclosures";
 import type { HeadlessPaneContext } from "../../../../types/headless";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
+import { createDataTableCsv } from "../../../../components/data-table/export";
+import { reportedRows } from "../../../../components/ui/data-table";
 import { markdownLinks } from "../../../../components/markdown-text";
 import { MARKDOWN_HEADING_RE, markdownPlainText, parseInlineMarkdown } from "../../../../utils/markdown";
 import { disclosuresHeadless } from "./headless";
+import { getLanguage, setLanguage } from "../../../../i18n";
 import {
   ALL_VALUE,
   ALL_WATCHED_SCOPE,
   disclosureDetailBody,
+  disclosureTimeCell,
   disclosureTitle,
   formatDisclosureFullLocalTime,
   formatDisclosureLocalTime,
@@ -55,6 +59,9 @@ const sampleItem = (overrides: Partial<CloudDisclosureItem> = {}): CloudDisclosu
 });
 
 describe("disclosures pane model", () => {
+  const previousLanguage = getLanguage();
+  afterEach(() => setLanguage(previousLanguage));
+
   test("Chinese disclosure labels use the original title and the exchange calendar across midnight", () => {
     const item = sampleItem({
       title: "分红公告",
@@ -71,6 +78,35 @@ describe("disclosures pane model", () => {
     expect(formatDisclosureLocalTime(item, later, "zh-CN")).toBe("11-28 00:05");
     expect(formatDisclosureFullLocalTime(item, "zh-CN")).toBe("2026-11-28 00:05 CST");
     expect(formatDisclosureLocalTime({ ...item, datePrecision: "day" }, later, "zh-CN")).toBe("2026-11-28");
+  });
+
+  test("DISC exports the Shanghai release day beside a minute release at the same instant", async () => {
+    const publishedAt = "2026-11-27T16:05:00.000Z";
+    const now = new Date("2026-11-29T00:00:00Z");
+    const day = sampleItem({ country: "CN", marketTimezone: "Asia/Shanghai", publishedAt, datePrecision: "day" });
+    const releases = [day, { ...day, id: day.id + 1, datePrecision: "minute" as const }];
+    const context = { apiClient: { getCloudDisclosures: async () => ({ items: releases, markets: [] }) } } as unknown as HeadlessPaneContext;
+
+    for (const [language, dayText, minuteText] of [
+      ["en", "28 Nov 2026", "28 Nov 00:05"],
+      ["zh-CN", "2026-11-28", "11-28 00:05"],
+      ["zh-TW", "2026年11月28日", "11月28日 00:05"],
+    ] as const) {
+      setLanguage(language);
+      const table = {
+        columns: [{ id: "time", label: "Local Time", width: 14, align: "left" as const }],
+        items: releases,
+        renderCell: (item: CloudDisclosureItem) => disclosureTimeCell(item, language, now),
+      };
+      expect(createDataTableCsv(table).trim().split(/\r?\n/).slice(1)).toEqual(["2026-11-28", publishedAt]);
+      const rows = reportedRows({ ...table, getItemKey: (item: CloudDisclosureItem) => String(item.id), isSelected: () => false } as never);
+      expect(rows[0]!.cells[0]).toMatchObject({ text: dayText, rawDate: "2026-11-28" });
+      expect(rows[0]!.cells[0]).not.toHaveProperty("instant");
+      expect(rows[1]!.cells[0]).toMatchObject({ text: minuteText, instant: publishedAt });
+      expect(disclosureTimeCell(releases[1]!, language, new Date(publishedAt))).toEqual({ text: "00:05 CST", value: publishedAt });
+      const report = await disclosuresHeadless.load({ rawArgument: "", argument: "", symbols: [], options: {} }, context);
+      expect(report.rows[0]).toMatchObject({ releasedLocal: "28 Nov 2026", publishedAt });
+    }
   });
 
   test("formats local intraday, prior-day, and day-only exchange timestamps accurately", () => {
@@ -95,6 +131,32 @@ describe("disclosures pane model", () => {
         new Date("2026-11-27T10:00:00.000Z"),
       ),
     ).toBe("27 Nov 2026");
+  });
+
+  test("localizes disclosure dates on Chinese surfaces while preserving the timezone abbreviation", () => {
+    setLanguage("en");
+    expect(formatDisclosureLocalTime(sampleItem(), new Date("2026-11-27T16:00:00.000Z"), "zh-TW")).toBe("11月27日 15:30");
+    expect(formatDisclosureFullLocalTime(sampleItem(), "zh-TW")).toBe("2026年11月27日 15:30 JST");
+  });
+
+  test("exchange dates follow the explicit locale across New Year and fall back to UTC for unknown zones", () => {
+    const item = sampleItem({ publishedAt: "2026-12-31T16:05:00Z" });
+    const now = new Date("2027-01-01T15:00:00Z");
+    setLanguage("zh-CN");
+    expect(formatDisclosureLocalTime(item, now, "zh-TW")).toBe("1月01日 01:05");
+    expect(formatDisclosureFullLocalTime(item, "en")).toMatch(/^01 Jan 2027(?:,| at) 01:05 JST$/);
+    const unknown = { ...item, marketTimezone: "Invalid/Zone" };
+    expect(formatDisclosureLocalTime(unknown, now, "zh-TW")).toBe("12-31 16:05");
+    expect(formatDisclosureLocalTime({ ...unknown, datePrecision: "day" }, now, "zh-TW")).toBe("2026-12-31");
+    expect(formatDisclosureFullLocalTime(unknown, "zh-TW")).toBe("2026-12-31T16:05:00.000Z");
+  });
+
+  test("DISC headless keeps its original release text and instant in a Chinese UI", async () => {
+    const item = sampleItem({ datePrecision: "day" });
+    const context = { apiClient: { getCloudDisclosures: async () => ({ items: [item], markets: [] }) } } as unknown as HeadlessPaneContext;
+    setLanguage("zh-TW");
+    const report = await disclosuresHeadless.load({ rawArgument: "", argument: "", symbols: [], options: {} }, context);
+    expect(report.rows[0]).toMatchObject({ releasedLocal: "27 Nov 2026", publishedAt: item.publishedAt });
   });
 
   test("parses DISC command-bar arguments for markets, watchlists, portfolios, and explicit tickers", () => {

@@ -1,6 +1,8 @@
 import { useRegularMarketSession } from "../../test-support/market-session";
 import { describe, expect, it } from "bun:test";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
+import { resolveHeaderMarket } from "../market/header-market";
+import { resolveHeaderQuote } from "../../components/layout/market-summary";
 import { MarketDataCoordinator, savedCopyEntryAt } from "./index";
 import { ApiRequestError } from "../../api-client/errors";
 import { MemoryResourceStore } from "../../data/memory-resource-store";
@@ -1102,6 +1104,45 @@ describe("MarketDataCoordinator", () => {
     }
   });
 
+  it("keeps the header benchmark and its stale marker across stream frames until a current price arrives", async () => {
+    Date.now = () => Date.parse("2026-12-27T12:00Z");
+    const target = resolveHeaderMarket({ benchmark: "sp500" }, null);
+    const instrument = { symbol: target.symbol, exchange: target.exchange };
+    const stale: Quote = {
+      symbol: instrument.symbol, instrumentType: "INDEX", marketState: "CLOSED", listingExchangeName: "SNP",
+      price: 6000, currency: "USD", change: 5, changePercent: 0.08, stale: true, lastUpdated: Date.parse("2026-12-24T21:00Z"),
+    };
+    let send!: (target: QuoteSubscriptionTarget, quote: Quote) => void;
+    const provider = createProvider({
+      getQuote: async () => stale,
+      subscribeQuotes: (_targets, onQuote) => { send = onQuote; return () => {}; },
+    });
+    const coordinator = new MarketDataCoordinator(provider, { frames: streamFrames });
+    const stop = coordinator.subscribeQuotes([{ instrument, priority: { visible: true, surface: "monitor", weight: 20 } }]);
+    const fallback = { ...coordinator.getQuoteEntry(target.fallback!), phase: "ready" as const,
+      data: { ...stale, symbol: "SPY", instrumentType: "ETF", price: 600, stale: false } };
+    const primary = coordinator.getQuoteEntry(instrument);
+    // A retry still follows the benchmark and shows the available listing until the benchmark answers.
+    expect(resolveHeaderQuote(target, { ...primary, phase: "error" }, fallback)).toMatchObject({ quoteLabel: "SPY", fallingBack: true });
+    expect(resolveHeaderQuote(target, { ...primary, phase: "loading" }, fallback)).toMatchObject({
+      quoteLabel: "SPY", quote: { price: 600 }, fallingBack: false, followedQuote: null,
+    });
+    const header = () => resolveHeaderQuote(target, coordinator.getQuoteEntry(instrument), fallback);
+    await coordinator.loadQuote(instrument);
+    send(instrument, { ...stale, price: 5999 });
+    streamClock.advance(250);
+    expect(header()).toMatchObject({ quoteLabel: "S&P 500", fallingBack: false, quote: { price: 6000, stale: true } });
+    expect(coordinator.getQuoteEntry(instrument).data).toMatchObject({ price: 6000, stale: true });
+    const close = { ...stale, price: 6001, stale: false, lastUpdated: Date.parse("2026-12-24T18:41:06Z") };
+    send(instrument, close);
+    streamClock.advance(250);
+    expect(header().quote).toMatchObject({ price: 6001, stale: false });
+    await coordinator.loadQuote(instrument, { forceRefresh: true });
+    expect(coordinator.getQuoteEntry(instrument).data).toMatchObject({ price: 6001, stale: false });
+    expect(coordinator.getTickerFinancialsSync(instrument)?.quote?.price).toBe(6001);
+    stop();
+  });
+
   it("shows the last known price, flagged stale, when no source has a current quote", async () => {
     const fixedNow = Date.parse("2026-10-12T14:00:00Z");
     const realDateNow = Date.now;
@@ -1334,6 +1375,38 @@ describe("MarketDataCoordinator", () => {
     expect(batchSymbols).toEqual([["AAPL", "MSFT"]]);
     expect(coordinator.getTickerFinancialsSync({ symbol: "AAPL", exchange: "NASDAQ" })?.quote?.price).toBe(150);
     expect(coordinator.getTickerFinancialsSync({ symbol: "MSFT", exchange: "NASDAQ" })?.fundamentals?.trailingPE).toBe(30);
+  });
+
+  it("shows every batched price while the rows a batch left incomplete are still asked for alone", async () => {
+    const price = (symbol: string, value: number) =>
+      ({ symbol, price: value, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.now(), marketState: "REGULAR" as const, sessionConfidence: "explicit" as const });
+    const financialsOf = (symbol: string, value: number) => createTestFinancials({ quote: price(symbol, value), fundamentals: { trailingPE: value } });
+    type Listing = { symbol: string; exchange: string };
+    const single = Promise.withResolvers<void>();
+    const batched = (symbol: string) => ({ AAPL: 150, SPY: 600, GONE: 5 })[symbol]!;
+    const provider = createProvider({
+      getTickerFinancialsBatch: async (targets, options) => targets.map((target) => ({
+        target,
+        financials: financialsOf(target.symbol, batched(target.symbol)),
+        ...(target.symbol !== "AAPL" && options?.deferFollowUps ? { followUp: "default" as const } : {}),
+      })),
+      getTickerFinancials: async (symbol) => {
+        await single.promise;
+        if (symbol === "GONE") throw new Error("unavailable");
+        return financialsOf(symbol, 601);
+      },
+    });
+    const coordinator = new MarketDataCoordinator(provider);
+    const [aapl, spy, gone] = ["AAPL", "SPY", "GONE"].map((symbol) => ({ symbol, exchange: "NASDAQ" })) as [Listing, Listing, Listing];
+    const loading = coordinator.loadSnapshotsBatch([aapl, spy, gone]);
+    await Bun.sleep(0);
+    expect([aapl, spy, gone].map((instrument) => coordinator.getQuoteEntry(instrument).data?.price)).toEqual([150, 600, 5]);
+
+    single.resolve();
+    const entries = await loading;
+    // The row's own read completes it; one that brings nothing leaves what the batch held.
+    expect(entries.map((entry) => entry.data?.fundamentals?.trailingPE)).toEqual([150, 601, 5]);
+    expect(coordinator.getQuoteEntry(gone).data?.price).toBe(5);
   });
 
   it("does not repeat one by one a snapshot the provider batch reported failing", async () => {

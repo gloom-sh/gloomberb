@@ -554,9 +554,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
     return { id: pluginId, name: this.plugins.get(pluginId)?.name ?? pluginId };
   }
 
-  getBrokerPluginId(brokerType: string): string | undefined {
-    return this.contributions.brokersMap.owners.get(brokerType);
-  }
+  getBrokerPluginId = (brokerType: string): string | undefined => this.contributions.brokersMap.owners.get(brokerType);
 
   /** The logo of the plugin that registered `brokerType` (its gloom.json `icon`), for lists of brokers. */
   getBrokerLogo = (brokerType: string): string | null => {

@@ -1,3 +1,4 @@
+import { noteCloudOffMiss } from "../../api-client/cloud-switch";
 import { logFailure } from "../../utils/log-failure";
 import type { PriceHistoryResult } from "../../types/price-history";
 import type { AppResourceStorePort } from "../../core/app-service-ports";
@@ -20,6 +21,7 @@ import type {
   SecFilingItem,
   SecFilingsPage,
   SecFilingsPageQuery,
+  TickerFinancialsBatchOptions,
   TickerFinancialsBatchResult,
 } from "../../types/data-provider";
 import type { CapabilityRouteSource } from "../../types/capability-route-source";
@@ -282,10 +284,10 @@ export class AssetDataRouter implements DataProvider {
 
   async getTickerFinancialsBatch(
     targets: CachedFinancialsTarget[],
-    options: { forceRefresh?: boolean; datesChangeBasis?: boolean } = {},
+    options: TickerFinancialsBatchOptions = {},
   ): Promise<TickerFinancialsBatchResult[]> {
     const mapped = mapListingTargets(targets, (target) => this.resolvePublicExchange(target.symbol, target.exchange, contextFromCachedTarget(target)));
-    const answered = await this.batchRoutes.getTickerFinancialsBatch(mapped.valid, { forceRefresh: options.forceRefresh });
+    const answered = await this.batchRoutes.getTickerFinancialsBatch(mapped.valid, { forceRefresh: options.forceRefresh, deferFollowUps: options.deferFollowUps });
     const listingOfResult = (result: TickerFinancialsBatchResult) => listingOf(result.target, contextFromCachedTarget(result.target));
     const quoted = answered.flatMap((result) => result.financials?.quote ? [{ quote: result.financials.quote, listing: listingOfResult(result) }] : []);
     const dated = await this.datedAnswers(quoted, options.datesChangeBasis);
@@ -751,6 +753,7 @@ export class AssetDataRouter implements DataProvider {
     if (fallbackProvider && !providers.some((provider) => provider.id === fallbackProvider.id)) {
       providers.push(fallbackProvider);
     }
+    if (providers.length === 0) noteCloudOffMiss();
     if (!this.connectionHealth) return providers;
     return providers.map((provider) => {
       const existing = this.healthyProviders.get(provider);

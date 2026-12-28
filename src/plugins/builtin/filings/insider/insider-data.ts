@@ -1,5 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { decodeHtmlEntities } from "../../../../utils/html-entities";
+import type { SecFilingItem } from "../../../../types/data-provider";
+import { isOrdinaryShareTitle, readPriceBasis } from "./price-basis";
 
 export interface InsiderTransaction {
   /** Transaction date, distinct from the enclosing SEC filing date. */
@@ -9,7 +11,11 @@ export interface InsiderTransaction {
   transactionType: string;
   shares: number | null;
   pricePerShare: number | null;
+  /** The currency of the price and value when it is not dollars; null when the filing does not settle it. */
+  priceCurrency?: string | null;
   totalValue: number | null;
+  /** Why there is no value though there are shares and a price: a depositary receipt's price beside ordinary shares. */
+  valueNote?: string;
   sharesOwned: number | null;
   form: string;
   transactionIndex?: number;
@@ -101,6 +107,17 @@ function reportingOwners(xml: string): InsiderFilingDisclosure["reportingOwners"
     }));
 }
 
+/** The document's footnotes, by the id a line cites. */
+function footnotes(xml: string): InsiderFilingDisclosure["footnotes"] {
+  return [...xml.matchAll(/<(?:[\w.-]+:)?footnote\s[^>]*\bid\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?footnote\s*>/gi)]
+    .map((match) => ({ id: match[1]!, text: disclosureText(match[2]!) }));
+}
+
+/** The footnotes a part of a line cites, each once. */
+function citedFootnotes(xml: string): string[] {
+  return [...new Set([...xml.matchAll(/<(?:[\w.-]+:)?footnoteId\s[^>]*\bid\s*=\s*["']([^"']+)["']/gi)].map((note) => note[1]!))];
+}
+
 function disclosureText(xml: string): string {
   return decodeHtmlEntities(xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
 }
@@ -123,8 +140,7 @@ export function parseForm4Disclosure(xml: string): InsiderFilingDisclosure | nul
     form: tagText(xml, "documentType") || "4",
     originalFilingDate: date && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === original ? original : null,
     reportingOwners: reportingOwners(xml),
-    footnotes: [...xml.matchAll(/<(?:[\w.-]+:)?footnote\s[^>]*\bid\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?footnote\s*>/gi)]
-      .map((match) => ({ id: match[1]!, text: disclosureText(match[2]!) })),
+    footnotes: footnotes(xml),
     remarks: disclosureText(tagContent(xml, "remarks") ?? "") || null,
     hasTransactionLines: /<(?:[\w.-]+:)?(?:nonDerivative|derivative)Transaction(?:\s|>)/i.test(xml),
   };
@@ -136,6 +152,7 @@ export function parseForm4Xml(xml: string): InsiderTransaction[] {
   const blocks = [...xml.matchAll(/<(?:[\w.-]+:)?(nonDerivativeTransaction|derivativeTransaction)(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w.-]+:)?\1\s*>/gi)];
   // One box for the whole form, so it covers every line on it.
   const rule10b51 = optionalFlag(xml, "aff10b5One");
+  const notes = new Map(footnotes(xml).map(({ id, text }) => [id, text]));
   return blocks.map((match, transactionIndex) => {
     const block = match[2]!;
     const amounts = tagContent(block, "transactionAmounts") ?? "";
@@ -143,27 +160,45 @@ export function parseForm4Xml(xml: string): InsiderTransaction[] {
     const price = numberValue(amounts, "transactionPricePerShare");
     const dateText = tagText(tagContent(block, "transactionDate") ?? "", "value");
     const date = /^\d{4}-\d{2}-\d{2}$/.test(dateText) ? new Date(`${dateText}T00:00:00Z`) : null;
+    const securityTitle = tagText(tagContent(block, "securityTitle") ?? "", "value");
+    const priceNotes = citedFootnotes(tagContent(amounts, "transactionPricePerShare") ?? "").map((id) => notes.get(id) ?? "").join(" ");
+    const basis = readPriceBasis(securityTitle, priceNotes, price);
     return {
       filingDate: date && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === dateText ? date : null,
       reportedName: owners.map(({ name }) => name).join("; "),
       title: [...new Set(owners.map(({ title }) => title).filter(Boolean))].join("; "),
       reportingOwners: owners,
       transactionType: tagText(tagContent(block, "transactionCoding") ?? "", "transactionCode"),
-      securityTitle: tagText(tagContent(block, "securityTitle") ?? "", "value"),
+      securityTitle,
       isDerivative: match[1]!.toLowerCase() === "derivativetransaction",
       transactionIndex,
       shares,
       pricePerShare: price,
-      totalValue: shares != null && price != null ? shares * price : null,
+      totalValue: shares != null && price != null && !basis.valueNote ? shares * price : null,
+      ...basis,
       sharesOwned: numberValue(tagContent(block, "postTransactionAmounts") ?? "", "sharesOwnedFollowingTransaction"),
       acquiredDisposed: tagText(tagContent(amounts, "transactionAcquiredDisposedCode") ?? "", "value"),
       ownershipType: tagText(tagContent(tagContent(block, "ownershipNature") ?? "", "directOrIndirectOwnership") ?? "", "value"),
       ownershipNature: tagText(tagContent(tagContent(block, "ownershipNature") ?? "", "natureOfOwnership") ?? "", "value"),
       form: tagText(xml, "documentType") || "4",
-      footnoteIds: [...new Set([...block.matchAll(/<(?:[\w.-]+:)?footnoteId\s[^>]*\bid\s*=\s*["']([^"']+)["']/gi)].map((note) => note[1]!))],
+      footnoteIds: citedFootnotes(block),
       ...(rule10b51 === undefined ? {} : { rule10b51 }),
     };
   });
+}
+
+/**
+ * The lines of a filing in a list. Where the list's summary says that its
+ * shares and price are on two bases, its lines have no value either: the
+ * service can tell from what the receipt traded at when no note says so.
+ */
+export function parseForm4Filing(filing: Pick<SecFilingItem, "form4">, content: string): InsiderTransaction[] {
+  const transactions = parseForm4Xml(content);
+  const { code, valueNote } = filing.form4 ?? {};
+  if (!valueNote) return transactions;
+  return transactions.map((transaction) => transaction.transactionType === code && transaction.pricePerShare && !transaction.isDerivative
+    && transaction.priceCurrency === undefined && isOrdinaryShareTitle(transaction.securityTitle ?? "")
+    ? { ...transaction, totalValue: null, valueNote } : transaction);
 }
 
 export function transactionTypeLabel(type: InsiderTransaction["transactionType"]): string {

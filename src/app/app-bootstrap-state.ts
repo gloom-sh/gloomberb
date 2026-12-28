@@ -55,7 +55,12 @@ export function resolveInitialAppConfig({
   // profile starts directly in Research. Preserve any customized layout.
   if (desktopSnapshot || config.onboardingComplete || config.onboardingProgress) return config;
   const ready = { ...config, onboardingComplete: true };
-  return config.activeLayoutIndex === 0 && config.layouts[0]?.name === "Home"
+  const home = config.layouts[0];
+  // Desktop saves tab identity, focus and pane state separately from the dock.
+  // Replacing an otherwise default Home would lose them on the next launch.
+  if (hasDesktopWindowBridge && (home?.id || home?.origin || home?.nameIsDefault === false
+    || home?.focusedPaneId || Object.keys(home?.paneState ?? {}).length)) return ready;
+  return config.activeLayoutIndex === 0 && home?.name === "Home"
     && stableStringify(JSON.parse(JSON.stringify(config.layout))) === stableStringify(DEFAULT_LAYOUT)
     ? withResearchWorkspace(ready, screen) : ready;
 }

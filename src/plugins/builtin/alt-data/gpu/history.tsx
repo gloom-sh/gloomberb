@@ -14,8 +14,9 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes } from "../../../../ui";
 import { SeriesListDetail, useSeriesList } from "../../shared/series-list-detail";
 import { getCachedGpuHistoryGroup, getCachedGpuReferences, loadGpuHistoryGroup, loadGpuReferences } from "./client";
+import { gpuTermText } from "./terms";
 import {
-  GPU_MODELS, gpuBasisLabel, gpuBoardSections, gpuChange, gpuChangeColor, gpuHeadline, gpuHistoryChart, gpuHistoryViewport, gpuProvenanceLabel, gpuMatches, gpuPricePeriods, gpuPrice, gpuReferenceRows, gpuShortSource,
+  GPU_MODELS, gpuBasisLabel, gpuBoardSections, gpuChange, gpuChangeColor, gpuHeadline, gpuHistoryChart, gpuHistoryViewport, gpuListIndex, gpuProvenanceLabel, gpuMatches, gpuPricePeriods, gpuPrice, gpuReferenceRows, gpuShortSource,
   gpuTime, gpuVariant, type GpuPricePeriod,
 } from "./model";
 
@@ -36,21 +37,25 @@ const PERIOD_COLUMNS: DataTableColumn[] = [
 /** The selected series and the medians it is read against; never the whole board. */
 const MAX_PLOTTED = 5;
 
+/** Every reading of the opened series, and a day at a time for the ones it is read against. */
+const historyReads = (ids: string) => ids.split("\n").map((id, index) => ({ id, daily: index > 0 }));
+
 function HistoryDetail({ row, peers, width, height, refreshVersion, availability }: {
   availability: boolean;
   row: GpuBoardRow; peers: readonly GpuBoardRow[]; width: number; height: number; refreshVersion: number;
 }) {
   const colors = useThemeColors();
+  // The list indexes of the same form, since an SXM board and a PCIe card are priced apart.
   const plotted = useMemo(() => availability ? [row] : [row,
-    ...peers.filter((peer) => peer.id !== row.id && peer.basis === "list" && gpuHeadline(peer)),
+    ...peers.filter((peer) => peer.id !== row.id && peer.basis === "list" && gpuHeadline(peer) && (!row.formFactor || peer.formFactor === row.formFactor)),
     ...peers.filter((peer) => peer.id !== row.id && peer.basis === "reference"),
     ...peers.filter((peer) => peer.id !== row.id && peer.basis === row.basis && gpuHeadline(peer) && peer.basis !== "list"),
   ].slice(0, MAX_PLOTTED), [row, peers, availability]);
   const ids = plotted.map((entry) => entry.id).join("\n");
-  const loader = useCallback((force: boolean) => loadGpuHistoryGroup(ids.split("\n"), force || refreshVersion > 0), [ids, refreshVersion]);
+  const loader = useCallback((force: boolean) => loadGpuHistoryGroup(historyReads(ids), force || refreshVersion > 0), [ids, refreshVersion]);
   const scope = useCloudDisplayScope();
   const resource = useAsyncResource(scope ? loader : null, {
-    initialData: () => getCachedGpuHistoryGroup(ids.split("\n")), clearOnError: isAccessDenied, keepPreviousData: scope,
+    initialData: () => getCachedGpuHistoryGroup(historyReads(ids)), clearOnError: isAccessDenied, keepPreviousData: scope,
   });
   useAutoRefresh(resource.updatedAt, resource.load);
   const points = useMemo(() => resource.data?.histories.flatMap((history) => history.payload.points) ?? [], [resource.data]);
@@ -117,16 +122,19 @@ export function GpuHistory({ availability = false, rows, models: boardModels, mo
   useAutoRefresh(references.updatedAt, references.load);
   usePaneNoticeFooter({ registrationId: "gpu:reference-notice", focused,
     notices: [references.error, references.data?.refreshError].filter((value): value is string => !!value) });
-  const allRows = useMemo(() => availability ? rows.filter(r => r.basis === "ask" || /^(un)?available$/.test(r.availability ?? "")) : [...rows, ...gpuReferenceRows(references.data?.payload.points ?? [])], [rows, references.data, availability]);
+  const allRows = useMemo(() => availability ? rows.filter((row) => /^(un)?available$/.test(row.availability ?? "")) : [...rows, ...gpuReferenceRows(references.data?.payload.points ?? [])], [rows, references.data, availability]);
   // History always reads one model: the one picked on the board, else the selected series\' model.
   const models = useMemo(() => [...new Set([...boardModels, ...allRows.map((row) => row.gpuModel)])].sort(), [boardModels, allRows]);
   const activeModel = model || allRows.find((row) => row.id === selectedId)?.gpuModel || (models.includes("H100") ? "H100" : models[0] ?? GPU_MODELS[0]!);
   const sections = useMemo(() => gpuBoardSections(allRows, activeModel).filter((section) => basis === "all" || section.basis === basis), [allRows, activeModel, basis]);
+  const modelBases = useMemo(() => new Set<string>(allRows.filter((row) => row.gpuModel === activeModel).map((row) => row.basis)), [allRows, activeModel]);
   const ordered = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
   const modelRows = useMemo(() => allRows.filter((row) => row.gpuModel === activeModel), [allRows, activeModel]);
   const refresh = useCallback(() => { reloadBoard(); setRefreshVersion(refreshVersion + 1); }, [reloadBoard, refreshVersion, setRefreshVersion]);
+  // Until one is picked, the GPU's list index: its history moves, where the first row by name may never have.
+  const openingId = useMemo(() => (gpuListIndex(ordered, activeModel) ?? ordered[0])?.id ?? "", [ordered, activeModel]);
   const list = useSeriesList({ focused, items: ordered, getId: (row) => row.id, matchesQuery: gpuMatches,
-    selectedId, onSelect, reload: refresh, range: { value: basis, options: availability ? BASES.filter(b => b.value !== "reference") : BASES, onChange: setBasis } });
+    selectedId: ordered.some((row) => row.id === selectedId) ? selectedId : openingId, onSelect, reload: refresh, range: { value: basis, options: BASES.filter(({ value }) => value === "all" || value === basis || modelBases.has(value)), onChange: setBasis } });
   const visibleIds = useMemo(() => new Set(list.visible.map((row) => row.id)), [list.visible]);
   const listRows = useMemo(() => buildSectionedRows(sections.map((section) => ({ label: section.label, items: section.rows.filter((row) => visibleIds.has(row.id)) })),
     (row) => row.id), [sections, visibleIds]);
@@ -135,8 +143,9 @@ export function GpuHistory({ availability = false, rows, models: boardModels, mo
     const row = item.item;
     const headline = gpuHeadline(row);
     if (column.id === "price") return { text: gpuPrice(row.pricePerGpuHr), value: row.pricePerGpuHr, color: headline ? colors.textBright : colors.text };
-    const name = gpuShortSource(row) + (availability ? " " + row.region : "");
-    const variant = row.basis === "reference" ? "" : gpuVariant(row).join(" ");
+    const name = gpuShortSource(row);
+    const region = availability && !/^(global|unspecified|mixed)$/.test(row.region) ? row.region : "";
+    const variant = row.basis === "reference" ? "" : [...gpuVariant(row), gpuTermText(row), region].filter(Boolean).join(" ");
     return { text: `${name} ${variant}`, content: <Box flexDirection="row" height={1} overflow="hidden">
       <Text fg={state.selected ? colors.selectedText : headline ? colors.textBright : colors.text} attributes={headline ? TextAttributes.BOLD : 0}>{name}</Text>
       <Text fg={state.selected ? colors.selectedText : colors.textDim}>{variant ? `  ${variant}` : ""}</Text>

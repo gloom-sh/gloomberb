@@ -11,6 +11,7 @@ import { reportDateLabel, ACTUAL_PENDING, actualPending, epsBasisName, estimateE
 import { listingAbroadVenue } from "../../../../utils/sec";
 import type { BoardKind, BoardReport, BoardRow, BoardSort } from "./board-model";
 import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL, shortDate, type Surprise } from "./format";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 type BoardColumnId =
   | "owned" | "symbol" | "name" | "when" | "status" | "cap" | "epsEstimate" | "analysts" | "epsActual" | "basis"
@@ -39,7 +40,7 @@ const ALL_COLUMNS: BoardColumn[] = [
   { id: "analysts", label: "ESTS", width: 4, align: "right" },
   // A report out without its actual yet says it is pending.
   { id: "epsActual", label: "EPS ACT", width: 7, align: "right", mayBeBlank: true },
-  { id: "basis", label: "ACT/EST BASIS", width: 15, align: "left", mayBeBlank: true },
+  { id: "basis", label: "ACT/EST BASIS", displayLabel: "EPS BASIS", width: 16, align: "left", mayBeBlank: true, omitWhenEmpty: true },
   { id: "epsSurprise", label: "EPS SURP", width: 8, align: "right", mayBeBlank: true },
   { id: "revenueEstimate", label: "SALES EST", width: 9, align: "right" },
   { id: "cap", label: "MKT CAP", width: 8, align: "right", omitWhenEmpty: "visible" },
@@ -150,13 +151,14 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
       return report.owned === "held" ? { text: "●", color: colors.borderFocused, keepColorWhenSelected: true }
         : report.owned === "watched" ? { text: "○", color: dim } : { text: "" };
     case "symbol":
-      return { text: report.symbol, color: colors.text, attributes: TextAttributes.BOLD };
+      return { text: report.symbol, listing: publicTickerKey(report.symbol, report.exchange), color: colors.text, attributes: TextAttributes.BOLD };
     case "name":
       return withCompanyLogo({ text: report.name, color: colors.text }, report, context.logos === true);
     case "when": {
-      const timing = report.timing ? TIMING_LABEL[report.timing] : MISSING_VALUE;
-      const original = row.showDay ? `${shortDate(report.date)} ${timing}` : timing;
-      const prefix = row.showDay ? `${earningsDate(report.date)} ` : "";
+      // A day with no time stated stands alone; a dash after it read as a range left open.
+      const timing = report.timing ? TIMING_LABEL[report.timing] : row.showDay ? "" : MISSING_VALUE;
+      const original = row.showDay ? [shortDate(report.date), timing].filter(Boolean).join(" ") : timing;
+      const prefix = row.showDay ? `${earningsDate(report.date)}${timing ? " " : ""}` : "";
       // An expected time, from the company's last reports, reads quieter than an announced one; so does a projected
       // date once no STATUS column says it is.
       const quiet = report.expectedTiming || (!context.statusShown && report.dateStatus === "projected");

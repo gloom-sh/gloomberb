@@ -1,4 +1,5 @@
 import type { AppPersistence } from "../data/app-persistence";
+import { cloudOffMissed, CloudOffError } from "../api-client/cloud-switch";
 import { ApiRequestError, wasAskedTwice } from "../api-client/errors";
 import { DEFAULT_CLI_OPTIONS, type CliGlobalOptions } from "./options";
 import { serializeCliError, type CliErrorObject } from "./result";
@@ -118,6 +119,9 @@ function cliErrorObject(error: unknown): CliErrorObject {
       ...error.fields,
     };
   }
+  if (error instanceof CloudOffError) {
+    return { code: "cloud_off", message: "Gloom Cloud is off.", details: CLOUD_OFF_HINT };
+  }
   // A symbol or name search was too busy to look up: not a miss, and asking again may find it.
   if (isProviderBusy(error)) {
     return { code: SEARCH_BUSY_CODE, message: SEARCH_BUSY_MESSAGE, retryable: true };
@@ -148,6 +152,14 @@ function cliErrorObject(error: unknown): CliErrorObject {
       : { code: SOURCE_UNAVAILABLE_CODE, message, retryable: true };
   }
   return { code: "unexpected_error", message };
+}
+
+const CLOUD_OFF_HINT = "Turn it on with: gloom plugin enable gloomberb-cloud";
+
+/** After a text report or error that went without Gloom Cloud's data because it is off: how to turn it on. */
+export function printCloudOffHint(options: CliGlobalOptions): void {
+  if (options.format !== "text" || options.quiet || !cloudOffMissed()) return;
+  console.error(cliStyles.muted(`Gloom Cloud is off, so this command could not use its data. ${CLOUD_OFF_HINT}`));
 }
 
 /** The reason codes that say the data service has nothing, as opposed to a source that failed. */
@@ -213,4 +225,5 @@ export function printCliError(error: unknown, options: CliGlobalOptions, context
   console.error(options.format === "text"
     ? formatCliErrorText(hintedError(errorObject, context.args ?? [], context.isFredSeries), context)
     : serializeCliError(errorObject, options));
+  if (!(error instanceof CloudOffError)) printCloudOffHint(options);
 }

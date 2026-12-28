@@ -43,8 +43,6 @@ interface ViewBundleOptions {
    * and a page audit can say which one drew an element (`scripts/pane-chrome/ui-audit.ts`).
    */
   keepNames?: boolean;
-  /** Script text emitted ahead of everything else in the bundle. */
-  banner?: string;
 }
 
 /** Bun's minify setting: everything, or everything but identifiers when names are kept. */
@@ -58,19 +56,22 @@ function minifyOption(keepNames: boolean | undefined) {
 const ELECTROBUN_VIEW_DIR = join(import.meta.dir, "..", "electrobun", "view");
 const DOM_RENDERER_DIR = import.meta.dir;
 
-/** Array methods that browsers before Chrome 110 and Firefox 115 lack, which `es2023-array-methods.ts` installs. */
-export const ES2023_ARRAY_METHODS = ["toSorted", "toReversed", "toSpliced", "with", "findLast", "findLastIndex"] as const;
+/** What `builtin-polyfills.ts` installs where an engine lacks it, as a script calls it. */
+export const POLYFILLED_BUILTINS = [
+  ".toSorted", ".toReversed", ".toSpliced", ".with", ".findLast", ".findLastIndex",
+  "Map.groupBy", "AbortSignal.any", "URL.canParse", "Promise.withResolvers",
+] as const;
 
-/** The array polyfill as a script for the top of a page bundle: bundled module code is not laid out in run order, so only the first line is certain to run first. */
-export async function es2023ArrayMethodsScript(): Promise<string> {
+/** The polyfills as a script for the top of a page bundle: bundled module code is not laid out in run order, so only the first line is certain to run first. */
+export async function builtinPolyfillScript(): Promise<string> {
   const result = await Bun.build({
-    entrypoints: [join(DOM_RENDERER_DIR, "es2023-array-methods.ts")],
+    entrypoints: [join(DOM_RENDERER_DIR, "builtin-polyfills.ts")],
     target: "browser",
     format: "iife",
     minify: true,
   });
   const script = result.outputs[0];
-  if (!result.success || !script) throw new Error("Failed to build the array polyfill");
+  if (!result.success || !script) throw new Error("Failed to build the built-in polyfills");
   return script.text();
 }
 
@@ -83,8 +84,9 @@ function withTitlebarOverlayHeight(css: string): string {
 }
 
 /**
- * Bundles a DOM renderer entry for the browser. Returns the emitted script and,
- * when the entry imports styles, the stylesheet, already sized for the titlebar.
+ * Bundles a DOM renderer entry for the browser, the built-in polyfills first.
+ * Returns the emitted script and, when the entry imports styles, the
+ * stylesheet, already sized for the titlebar.
  */
 export async function buildViewBundle({
   entrypoint,
@@ -95,7 +97,6 @@ export async function buildViewBundle({
   failureMessage,
   missingEntryMessage,
   keepNames,
-  banner,
 }: ViewBundleOptions): Promise<{ script: string; stylesheet: string | null }> {
   const chunks = new Map<string, string>();
   const result = await Bun.build({
@@ -106,7 +107,7 @@ export async function buildViewBundle({
     splitting: false,
     sourcemap,
     minify: minifyOption(keepNames),
-    banner,
+    banner: await builtinPolyfillScript(),
     define: {
       "process.env.NODE_ENV": "\"production\"",
       ...define,
@@ -167,9 +168,12 @@ export function pageBootFrameScript(bootFrame: PageBootFrame & { build: string }
   return bootFrameScript({ ...bootFrame, shellStyle });
 }
 
-/** The DOM renderer's stylesheet, sized for the titlebar, which a view page inlines. */
+/** The DOM renderer's stylesheet, sized for the titlebar and with its fonts in it, which a view page inlines. */
 export async function readViewStylesheet(): Promise<string> {
-  return withTitlebarOverlayHeight(await readFile(join(DOM_RENDERER_DIR, "styles.css"), "utf8"));
+  const css = await readFile(join(DOM_RENDERER_DIR, "styles.css"), "utf8");
+  const files = [...new Set([...css.matchAll(/url\("(\.\/fonts\/[^"]+)"\)/g)].map((match) => match[1]!))];
+  const fonts = await Promise.all(files.map(async (file) => [file, (await readFile(join(DOM_RENDERER_DIR, file))).toString("base64")] as const));
+  return withTitlebarOverlayHeight(fonts.reduce((sheet, [file, data]) => sheet.replaceAll(`"${file}"`, `"data:font/woff2;base64,${data}"`), css));
 }
 
 /**

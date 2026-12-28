@@ -1,5 +1,6 @@
 import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
-import { sortTickers } from "./pane/data";
+import { getCollectionTickersFromConfig, sortTickers } from "./pane/data";
+import { sectionWatchlistItems, watchlistGroups } from "../../../../portfolio/watchlist-groups";
 import counterPairs from "../../../../tickers/search/hk-counter-pairs.json";
 import { getRowAsOfIso } from "../../../../portfolio/column-values";
 import { portfolioQuote } from "../../../../portfolio/valuation-quote";
@@ -17,7 +18,6 @@ import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
-import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/render";
 import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
@@ -42,6 +42,13 @@ import { positionsImportCost } from "../../../../portfolio/positions-import/desc
 import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 import { withBaseCurrency } from "../../../../utils/base-currency";
+import {
+  costBasisFxLabel,
+  costBasisFxNotes,
+  costFxColumns,
+  directFxFields,
+  valuePortfolioPositions,
+} from "./cli/valuation";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
@@ -399,6 +406,26 @@ describe("portfolio-metrics", () => {
     } satisfies CollectionSortPreference);
   });
 
+  test("a watchlist put in order shows that order inside each group, and a column sort leaves it as it was", () => {
+    const list = { id: "list", name: "List", order: ["TSLA", "RSP/SPY", "MSFT", "AAPL"], groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }] };
+    const config = { ...createDefaultConfig("/tmp/gloomberb-order"), watchlists: [list] };
+    const rows = new Map(["AAPL", "AMD", "MSFT", "TSLA", "ZM"].map((symbol, index) => [
+      symbol, createTestTicker(symbol, `${9 - index} ${symbol}`, { watchlists: ["list"] }),
+    ]));
+    const shown = (sort: CollectionSortPreference) => {
+      const { tickers } = sortTickers(getCollectionTickersFromConfig(config, rows, "list"), new Map(), sort, {} as ColumnContext,
+        [{ id: "name", label: "NAME", width: 10, align: "left" }]);
+      return sectionWatchlistItems(watchlistGroups(list), tickers, (ticker) => ticker.metadata.ticker)!
+        .map(({ name, items }) => [name, items.map((ticker) => ticker.metadata.ticker)]);
+    };
+    // The tickers the order does not name follow it by symbol; its key with no row keeps its place and shows nowhere.
+    const ordered = [["Big", ["MSFT", "AAPL"]], [null, ["TSLA", "AMD", "ZM"]]];
+    expect(shown({ columnId: null, direction: "asc" })).toEqual(ordered);
+    expect(shown({ columnId: "name", direction: "asc" })).toEqual([["Big", ["MSFT", "AAPL"]], [null, ["ZM", "TSLA", "AMD"]]]);
+    expect(shown({ columnId: null, direction: "asc" })).toEqual(ordered);
+    expect(config.watchlists[0]!.order).toEqual(["TSLA", "RSP/SPY", "MSFT", "AAPL"]);
+  });
+
   test("shows broker mark price when no live quote is available", () => {
     expect(resolvePortfolioPriceValue(null, 382.5)).toEqual({
       text: "382.5",
@@ -559,6 +586,7 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+7.9k",
+      value: getSortValue(pnlColumn, ticker, financials, defaultColumnContext),
       color: expect.any(String),
     });
   });
@@ -613,12 +641,14 @@ describe("portfolio-metrics", () => {
 
     expect(getColumnValue(dayPnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "+50.00",
+      value: 50,
       color: expect.any(String),
     });
     expect(getSortValue(dayPnlColumn, ticker, financials, defaultColumnContext)).toBe(50);
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+200.00",
+      value: 200,
       color: expect.any(String),
     });
     expect(getSortValue(pnlColumn, ticker, financials, defaultColumnContext)).toBe(200);
@@ -644,6 +674,7 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+200.00",
+      value: 200,
       color: expect.any(String),
     });
     expect(calculatePortfolioSummaryTotals(
@@ -1556,6 +1587,26 @@ test("US portfolio exports preserve provider names, separate lots and original d
     expect(row).toMatchObject({ symbol: "AAPL", name: "Apple", avgCost: 100, positionCurrency: "USD", priceCurrency: "USD" });
     expect(row).not.toHaveProperty("costFxRate");
   }
+});
+
+test("a watchlist report cut short by its limit still quotes every listing of the ratios it shows, each once", async () => {
+  const leg = (symbol: string) => ({ symbol, exchange: "ARCA" });
+  const watchlist = { id: "macro", name: "Macro", order: ["SPY", "RSP:ARCA/SPY:ARCA", "RSP", "IWM:ARCA/HYG:ARCA"], formulas: {
+    "RSP:ARCA/SPY:ARCA": { expression: "RSP/SPY", legs: [leg("RSP"), leg("SPY")] },
+    "IWM:ARCA/HYG:ARCA": { expression: "IWM/HYG", legs: [leg("IWM"), leg("HYG")] },
+  } };
+  const tickers = ["RSP", "SPY"].map((symbol) => createTestTicker(symbol, symbol, { exchange: "ARCA", watchlists: ["macro"] }));
+  const quoted: string[] = [];
+  const result = await collectionHoldingsHeadless.load({ rawArgument: "macro", argument: "macro", symbols: [], options: { limit: 2 } }, {
+    config: { ...createDefaultConfig("/unused-list"), watchlists: [watchlist] }, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+    resolveWatchlist: async () => tickers,
+    marketData: createTestDataProvider({ getQuote: async (symbol) => {
+      quoted.push(symbol);
+      return createTestQuote({ symbol, price: symbol === "SPY" ? 800 : 200, exchangeName: "ARCA", listingExchangeName: "ARCA" });
+    } }),
+  });
+  expect(result.rows.map(({ symbol, price }) => [symbol, price])).toEqual([["SPY", 800], ["RSP/SPY", 0.25]]);
+  expect(quoted.sort()).toEqual(["RSP", "SPY"]);
 });
 
 test("headless net and gross values add fractional longs and shorts in holding order", async () => {

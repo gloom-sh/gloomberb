@@ -18,7 +18,7 @@ import type { CliServicesContext } from "../types";
 import { CLI_COMMAND_GROUPS } from "../help";
 import { dryRunNote, formatBytes, formatStatusCell } from "../helpers";
 import { cliStyles, cliTerminalWidth, renderSection, renderTable, wrapText } from "../../utils/cli-output";
-import { getThemeIds } from "../../theme/themes";
+import { getThemeIds, matchSystemThemes, pickTheme } from "../../theme/themes";
 import { requireArg } from "./command-utils";
 import { fail } from "../errors";
 import { describeThemeId, requireThemeId, themeListNote, themeListRows, themeName } from "./themes";
@@ -64,6 +64,8 @@ const UPDATE_CHANNEL_CONFIG_KEY = "updates.channel";
 const CSV_DECIMAL_CONFIG_KEY = "csvDecimal";
 /** The side of a table with a column per period that the newest period is on. */
 const NEWEST_PERIOD_CONFIG_KEY = "newestPeriod";
+/** The app matching the system's dark and light looks, with the theme it shows in each. */
+const SYSTEM_THEMES_CONFIG_KEY = "systemThemes";
 const EDITABLE_CONFIG_KEYS = [
   "baseCurrency",
   "refreshIntervalMinutes",
@@ -75,6 +77,7 @@ const EDITABLE_CONFIG_KEYS = [
   UPDATE_CHANNEL_CONFIG_KEY,
   CSV_DECIMAL_CONFIG_KEY,
   NEWEST_PERIOD_CONFIG_KEY,
+  SYSTEM_THEMES_CONFIG_KEY,
 ];
 
 function isTelemetryConfigKey(key: string): key is TelemetryConfigKey {
@@ -151,6 +154,11 @@ function describeNewestPeriod(value: unknown): string {
   return value === "right"
     ? "right: periods run oldest to newest, the newest on the right"
     : "left: periods run newest to oldest, the newest on the left";
+}
+
+function describeSystemThemes(value: unknown): string {
+  const themes = value as AppConfig["systemThemes"] | null;
+  return themes ? `on: ${describeThemeId(themes.dark)} in dark, ${describeThemeId(themes.light)} in light` : "off: the app keeps one theme";
 }
 
 function withTimezone(config: AppConfig, timezone: string | null): AppConfig {
@@ -287,6 +295,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
         "config set updates.channel stable|nightly",
         "config set csvDecimal comma|dot",
         "config set newestPeriod left|right",
+        "config set systemThemes on|off",
         "config get keybindings",
         "config set keybindings.actions.<action> <keys>|null|default",
         "config set keybindings.commands.<keys> <command>|null",
@@ -318,6 +327,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
         title: "Themes",
         lines: [
           `theme takes one of these ids, or its name as config themes lists it: ${getThemeIds().join(", ")}.`,
+          "systemThemes on shows a dark theme while the system is dark and a light one while it is light, starting from the current theme and its counterpart; a theme set after that takes its own look's place. Match system in the theme picker (TH) does the same.",
         ],
       }, {
         title: "Release channel",
@@ -378,6 +388,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
           [UPDATE_CHANNEL_CONFIG_KEY]: context.config.updates?.channel ?? "stable",
           [CSV_DECIMAL_CONFIG_KEY]: context.config.csvDecimal ?? "dot",
           [NEWEST_PERIOD_CONFIG_KEY]: context.config.newestPeriod ?? "left",
+          [SYSTEM_THEMES_CONFIG_KEY]: context.config.systemThemes ?? null,
         };
 
         if (action === "list") {
@@ -390,6 +401,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
               ...(key === TIMEZONE_CONFIG_KEY ? { format: describeTimezone } : {}),
               ...(key === CSV_DECIMAL_CONFIG_KEY ? { format: describeCsvDecimal } : {}),
               ...(key === NEWEST_PERIOD_CONFIG_KEY ? { format: describeNewestPeriod } : {}),
+              ...(key === SYSTEM_THEMES_CONFIG_KEY ? { format: describeSystemThemes } : {}),
               ...(key === "baseCurrency" ? { format: describeBaseCurrency } : {}),
             })),
           });
@@ -412,6 +424,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
               : key === TIMEZONE_CONFIG_KEY ? describeTimezone(data.value)
                 : key === CSV_DECIMAL_CONFIG_KEY ? describeCsvDecimal(data.value)
                 : key === NEWEST_PERIOD_CONFIG_KEY ? describeNewestPeriod(data.value)
+                : key === SYSTEM_THEMES_CONFIG_KEY ? describeSystemThemes(data.value)
                 : key === "baseCurrency" ? describeBaseCurrency(data.value)
                   : describeConfigValue(data.value),
           });
@@ -455,6 +468,9 @@ export function createSystemCliCommands(): CliCommandDef[] {
           if (key === NEWEST_PERIOD_CONFIG_KEY && value !== "left" && value !== "right") {
             ctx.fail(`Usage: gloom config set ${key} left|right`);
           }
+          if (key === SYSTEM_THEMES_CONFIG_KEY && value !== "on" && value !== "off") {
+            ctx.fail(`Usage: gloom config set ${key} on|off`);
+          }
           // A display name may come unquoted: config set theme White Phosphor.
           const parsedValue = key === "theme"
             ? requireThemeId(args.slice(2).join(" "))
@@ -483,6 +499,10 @@ export function createSystemCliCommands(): CliCommandDef[] {
                     ? withCsvDecimal(context.config, parsedValue as CsvDecimal)
                     : key === NEWEST_PERIOD_CONFIG_KEY
                       ? withNewestPeriod(context.config, parsedValue as NewestPeriodSide)
+                      : key === SYSTEM_THEMES_CONFIG_KEY
+                      ? matchSystemThemes(context.config, value === "on", null)
+                      : key === "theme"
+                      ? pickTheme(context.config, String(parsedValue), null)
                       : { ...context.config, [key]: parsedValue };
           if (!ctx.cliOptions.dryRun) await saveConfig(nextConfig);
           ctx.printResult({

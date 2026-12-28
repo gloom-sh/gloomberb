@@ -43,10 +43,15 @@ export function filesAsForeignPrivateIssuer(filings: readonly FiledForm[]): bool
 /**
  * What the pane, `fn INS` and `insider` say when a company has no Form 4 of its own, and beside it,
  * for a company from abroad, that its insiders' reports at home are not covered either (`homeInsiderReportsNote`).
+ *
+ * Since 18 March 2026 the directors and officers of a foreign private issuer with SEC-registered shares file
+ * Form 4 as a domestic company's do (Holding Foreign Insiders Accountable Act). The SEC exempts those who report
+ * under a home regime it accepts: Canada, Chile, the EEA, South Korea, Switzerland and the UK, then Australia,
+ * India and Singapore. So such a company can have Form 4s, and having none does not mean that no insider traded.
  */
 export function insiderEmptyNotice(foreignPrivateIssuer: boolean, home: string | null = null): string {
   const notice = foreignPrivateIssuer
-    ? "No Form 4 insiders: foreign private issuers file none."
+    ? "No Form 4 insider filings. Some foreign companies' insiders are exempt and report at home, and before 18 March 2026 they were not required to file."
     : "No Form 4 insider filings.";
   return home ? `${notice} ${home}` : notice;
 }

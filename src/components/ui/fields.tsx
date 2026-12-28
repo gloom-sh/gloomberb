@@ -1,6 +1,6 @@
 import { Box, Input, Span, Text, TextAttributes, useUiCapabilities, useUiHost, type InputRenderable } from "../../ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
-import { placeInputCaret } from "../../ui/host";
+import { placeInputCaret, textIndexAtCaret } from "../../ui/host";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
@@ -9,6 +9,8 @@ import { truncateWithEllipsis } from "../../utils/text-wrap";
 import { Button } from "./button";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { stepNumber } from "./number-step";
+import { useAppLanguage } from "../../i18n/react";
+import { scopedText, zhOnlyTemplate } from "../../i18n/scoped-display";
 
 export interface FieldLabelProps {
   label: string;
@@ -237,13 +239,19 @@ function TextFieldControl({
   const maskedDisplay = maskedValue.length > 0 ? maskedValue : (placeholder ?? "");
   const maskedTextColor = maskedValue.length > 0 ? textColor : placeholderFg;
 
+  // The masked copy of a password is drawn one character a string unit, so it takes the caret as an index.
+  const caretIndex = (fallbackValue: string) => {
+    const input = resolvedInputRef.current;
+    return input?.cursorOffset === undefined ? fallbackValue.length : textIndexAtCaret(input, input.cursorOffset);
+  };
+
   useEffect(() => {
     currentValueRef.current = currentValue;
-    setCursorOffset(resolvedInputRef.current?.cursorOffset ?? currentValue.length);
+    setCursorOffset(caretIndex(currentValue));
   }, [currentValue, resolvedInputRef]);
 
   const syncCursorOffset = (fallbackValue = currentValueRef.current) => {
-    setCursorOffset(resolvedInputRef.current?.cursorOffset ?? fallbackValue.length);
+    setCursorOffset(caretIndex(fallbackValue));
   };
 
   const maskedCursorOffset = currentValue.length > 0
@@ -369,6 +377,7 @@ export function NumberField({
   max,
   ...props
 }: NumberFieldProps) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const well = props.variant === "well";
@@ -417,7 +426,7 @@ export function NumberField({
     }}
   />;
   if (!stepping) return field;
-  const name = props.accessibleLabel ?? props.label ?? "value";
+  const name = scopedText("field:", props.accessibleLabel ?? props.label ?? "value", language);
   return <Box flexDirection="column" width={props.width}>
     {props.label ? <FieldLabel label={props.label} active={props.active} /> : null}
     <Box flexDirection="row" alignItems="center" gap={1} backgroundColor={well ? colors.panel : undefined}
@@ -429,8 +438,8 @@ export function NumberField({
       advance(event.scroll?.direction === "up" ? 1 : -1);
     }}>
       {field}
-      <Button label={`Decrease ${name}`} displayLabel="-" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(-1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(-1); }} />
-      <Button label={`Increase ${name}`} displayLabel="+" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(1); }} />
+      <Button label={zhOnlyTemplate("Decrease {label}", { label: name }, language)} displayLabel="-" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(-1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(-1); }} />
+      <Button label={zhOnlyTemplate("Increase {label}", { label: name }, language)} displayLabel="+" variant={well ? "plain" : undefined} width={3} compact disabled={props.disabled || next(1) === undefined} onPress={() => { inputRef.current?.focus?.(); advance(1); }} />
     </Box>
   </Box>;
 }

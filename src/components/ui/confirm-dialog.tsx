@@ -14,6 +14,7 @@ import { DialogFrame, fitDialogWidth } from "./frame";
 import { ListView, listCursorMove, type ListViewItem } from "./list-view";
 import { logFailure } from "../../utils/log-failure";
 import { sliceWholeCharacters } from "../../utils/untrusted-text";
+import { useAppLanguage } from "../../i18n/react";
 
 /** An optional question a confirm asks under its body, such as why: one of a few choices and a short note. */
 export interface ConfirmDialogQuestion {
@@ -90,6 +91,7 @@ export function ConfirmDialog({
   escapeLeaves = false,
   wrapButtons = false,
 }: ConfirmDialogProps) {
+  useAppLanguage();
   const enterCancels = defaultAction === "cancel";
   const desktop = useUiHost().kind === "desktop-web";
   // The terminal's dialog box is the window less its border and padding: a
@@ -229,8 +231,12 @@ function isTabKey(event: KeyEventLike): boolean {
 }
 
 function useQuestionAnswer(question: ConfirmDialogQuestion | undefined): QuestionAnswer {
+  const language = useAppLanguage();
   const navigation = useKeybindings();
-  const items = useMemo<ListViewItem[]>(() => (question?.choices ?? []).map(({ id, label }) => ({ id, label: t(label) })), [question?.choices]);
+  const items = useMemo<ListViewItem[]>(
+    () => (question?.choices ?? []).map(({ id, label }) => ({ id, label: t(label) })),
+    [language, question?.choices],
+  );
   const [choiceIndex, setChoiceIndex] = useState(-1);
   const [note, setNoteState] = useState("");
   const [noteFocused, setNoteFocused] = useState(false);

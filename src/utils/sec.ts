@@ -205,7 +205,7 @@ function countryName(code: string): string | null {
  * New York is Royal Bank of Canada), else its listing's venue abroad (RY:TSX).
  * A foreign private issuer placed by neither gets its home market unnamed.
  * Null for a US company, and for a US listing of a company that files as a
- * domestic one, whose insiders file Form 4.
+ * domestic one, all of whose insiders file Form 4.
  */
 export function homeInsiderReportsNote({ country, exchange, foreignPrivateIssuer = false }: {
   /** The company's country, ISO 3166 alpha-2, when known. */

@@ -136,7 +136,10 @@ export function groupInsiderFilings(filings: readonly NewsInsiderFiling[]): Insi
 
 /** `18 Sep 2026`; a span `31 Aug–2 Sep 2026`, the year once when both days share it. */
 function tradeDaySpan(first: string, last: string): string {
-  if (getLanguage() === "zh-CN") return first === last ? first : first + " 至 " + last;
+  if (getLanguage() === "zh-CN") {
+    const day = (date: string) => formatShortDate(`${date}T00:00:00Z`, { utc: true });
+    return first === last ? day(first) : `${day(first)} 至 ${day(last)}`;
+  }
   const day = (date: string, year: boolean) => formatShortDate(`${date}T00:00:00Z`, { utc: true, year: year ? "numeric" : false });
   if (first === last) return day(first, true);
   // The month once too when both days are in it: 3–4 Sep 2026.

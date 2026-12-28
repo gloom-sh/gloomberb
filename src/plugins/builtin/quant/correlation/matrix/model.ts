@@ -206,7 +206,7 @@ export function buildStatusSummary(
   if (insufficient.length > 0) parts.push(`Need history: ${formatSeriesSymbolList(insufficient, seriesBySymbol, true)}`);
 
   if (sampleMin != null && sampleMax != null) {
-    parts.push(sampleMin === sampleMax ? `obs ${sampleMin}` : `obs ${sampleMin}-${sampleMax}`);
+    parts.push(sampleMin === sampleMax ? `${sampleMin} daily returns` : `${sampleMin} to ${sampleMax} daily returns`);
   } else if (symbols.length >= 2) {
     parts.push("No paired dates yet");
   }

@@ -84,7 +84,6 @@ export function AnswerPane({
       live = false;
     };
     // The command is its words.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blockId, words]);
 
   const keep = useCallback((instance: PaneInstanceConfig, paneState: PaneRuntimeState) => {

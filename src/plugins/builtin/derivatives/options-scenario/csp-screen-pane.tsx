@@ -227,7 +227,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (state) return state;
     switch (id) {
       case "rank": return { text: row.rank == null ? "" : String(row.rank), color: colors.textDim };
-      case "symbol": return { text: row.symbol, color: colors.textBright };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
       case "expiry": return { ...dayCell(row.expiry), color: colors.textDim };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
       case "spot": return { text: priceText(row.spot) };
@@ -250,7 +250,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (state) return state;
     switch (id) {
       case "rank": return { text: row.rank == null ? "" : String(row.rank), color: colors.textDim };
-      case "symbol": return { text: row.symbol, color: colors.textBright };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
       case "trade": return { text: row.trade ?? MISSING_VALUE };
       case "net": return { text: row.net == null ? MISSING_VALUE : moneyText(row.net) };
@@ -323,7 +323,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       ? `Spot ${priceText(row.spot)}${row.spotBasis ? ` (${scenarioSpotStamp(row.spotBasis, row.source.quoteTimes?.underlying ?? Date.now())})` : ""}`
       : null;
     const parts = [spotPart, row.source.quoteTimes ? scenarioQuoteTimesLabel(row.source.quoteTimes) : null].filter(Boolean);
-    return parts.length ? `${row.symbol}: ${parts.join(" · ")}` : null;
+    return parts.length ? { text: `${row.symbol}: ${parts.join(" · ")}`, tone: "muted" as const } : null;
   };
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}

@@ -1,4 +1,3 @@
-import { DEFAULT_SEC_FROM, DEFAULT_SEC_USER_AGENT } from "../../../../sources/sec-edgar/identity";
 import type { SecFilingItem } from "../../../../types/data-provider";
 import { recordOrNull as asRecord } from "../../../../utils/guards";
 import { decodeHtmlEntities } from "../../../../utils/html-entities";
@@ -11,6 +10,7 @@ import type {
   CommentLetterPage,
 } from "./types";
 import { logFailure } from "../../../../utils/log-failure";
+import { VERSION } from "../../../../version";
 
 const EFTS_URL = "https://efts.sec.gov/LATEST/search-index";
 const FETCH_TIMEOUT_MS = 15_000;
@@ -28,8 +28,8 @@ const lettersFetch = createThrottledFetch({
   backoffBaseMs: 500,
   dedupeGetRequests: true,
   defaultHeaders: {
-    "User-Agent": DEFAULT_SEC_USER_AGENT,
-    From: DEFAULT_SEC_FROM,
+    // EDGAR asks a client to name itself and a contact: the app's own, never anything about who runs it.
+    "User-Agent": `Gloomberb/${VERSION} (hello@gloom.sh)`,
     Accept: "application/json",
   },
   transport: (url: string, init?: RequestInit) => httpFetch(url, init),

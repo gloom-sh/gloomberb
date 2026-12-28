@@ -163,13 +163,12 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
         checkout.onEntitled?.();
         return;
       }
-      continueUpgrade({ ...checkout, recordIntent: false });
+      return continueUpgrade({ ...checkout, recordIntent: false });
     };
     if (requestAuthDialog({
       mode: "signup",
       placement: checkout.placement ? `upgrade-${checkout.placement}` : "upgrade",
       onSignedIn: continueSignedIn,
-      checkout: true,
       offer: { plan: checkout.plan ?? "pro", placement: checkout.placement, interval: checkout.interval },
     })) {
       if (checkout.recordIntent !== false) recordUpgradeIntent(checkout.placement);

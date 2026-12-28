@@ -6,6 +6,7 @@ import { compareConversationActivity, isPeopleConversation, sortByConversationAc
 /** What the chat controller holds about one conversation, read without a request. */
 export interface ChatConversationState {
   channel: ChatChannel;
+  /** The unread messages it shows (see shownUnreadCount). */
   unreadCount: number;
   /** When the conversation last had a message (see conversationActivityAt); -Infinity when unknown. */
   lastActivityAt: number;

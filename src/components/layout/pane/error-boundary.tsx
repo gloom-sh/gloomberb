@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { tf } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 import { getSharedRegistry } from "../../../plugins/registry/shared";
 import { reportCrash } from "../../../telemetry/crash-reports";
 import { debugLog } from "../../../utils/debug-log";
@@ -73,21 +75,37 @@ export class PaneErrorBoundary extends Component<PaneErrorBoundaryProps, PaneErr
   override render(): ReactNode {
     const { error } = this.state;
     if (!error) return this.props.children;
-    return (
-      <FallbackGuard>
-        <PaneStatusBody
-          error={failureMessage(error.value)}
-          errorTitle={tf("{title} stopped working.", { title: this.props.title })}
-          actions={(
-            <>
-              <Button label="Reload pane" variant="primary" compact onPress={this.reload} />
-              {this.props.onClose && <Button label="Close pane" variant="secondary" compact onPress={this.props.onClose} />}
-            </>
-          )}
-        />
-      </FallbackGuard>
-    );
+    return <PaneErrorFallback error={error.value} title={this.props.title} onClose={this.props.onClose} reload={this.reload} />;
   }
+}
+
+function PaneErrorFallback({
+  error,
+  title,
+  onClose,
+  reload,
+}: {
+  error: unknown;
+  title: string;
+  onClose?: () => void;
+  reload: () => void;
+}) {
+  const language = useAppLanguage();
+  const message = failureMessage(error);
+  return (
+    <FallbackGuard>
+      <PaneStatusBody
+        error={message === "Unknown error" ? zhOnlyText(message, language) : message}
+        errorTitle={tf("{title} stopped working.", { title })}
+        actions={(
+          <>
+            <Button label="Reload pane" variant="primary" compact onPress={reload} />
+            {onClose && <Button label="Close pane" variant="secondary" compact onPress={onClose} />}
+          </>
+        )}
+      />
+    </FallbackGuard>
+  );
 }
 
 /** A card that cannot render leaves the body empty rather than taking the app down with it. */

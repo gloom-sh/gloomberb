@@ -22,7 +22,7 @@ import {
 import { useAppLanguage } from "../../../../i18n/react";
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import { CLOUD_PLAN_KEY, useCloudPromptsActive } from "../../../../plugins/cloud-prompts";
-import { paneViewKeyOwners, type ViewKeyClaim } from "../view-navigation";
+import { paneViewKeyOwners, paneViewMarkers, type ViewKeyClaim, type ViewKeyLevel, type ViewMarkerClaim } from "../view-navigation";
 
 const usePaneFooterRegistrationEffect =
   typeof document === "undefined" ? useEffect : useLayoutEffect;
@@ -55,7 +55,7 @@ export function PaneFooterProvider({
 
   const register = useCallback((registrationId: string, registration: PaneFooterRegistration | null) => {
     setRegistrations((current) => {
-      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0);
+      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0 || (registration.said?.length ?? 0) > 0);
       if (hasContent ? current.get(registrationId) === registration : !current.has(registrationId)) return current;
       const next = new Map(current);
       if (hasContent) {
@@ -95,26 +95,20 @@ export function PaneFooterProvider({
   }, []);
   const [strips, setStrip] = useMemberSet();
   const [holds, setArrowHold] = useMemberSet();
-  const [viewKeyClaims, setViewKeyClaims] = useState<ReadonlyMap<string, ViewKeyClaim>>(() => new Map());
-  const setViewKeysClaim = useCallback((id: string, claim: ViewKeyClaim | null) => {
-    setViewKeyClaims((current) => {
-      if (claim ? current.get(id) === claim : !current.has(id)) return current;
-      const next = new Map(current);
-      if (claim) next.set(id, claim);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
+  const [viewKeyClaims, setViewKeysClaim] = useClaimMap<ViewKeyClaim>();
+  const [viewMarkerClaims, setViewMarkerClaim] = useClaimMap<ViewMarkerClaim>();
   const arrowValue = useMemo<PaneArrowState>(() => ({
     arrowOwner: [...arrowClaims].find(([, active]) => active)?.[0],
     strip: strips.size > 0,
     held: holds.size > 0,
     viewKeyOwners: paneViewKeyOwners(viewKeyClaims, strips.size > 0),
+    viewMarkers: paneViewMarkers(viewMarkerClaims, strips.size > 0),
     setArrowClaim,
     setStrip,
     setArrowHold,
     setViewKeysClaim,
-  }), [arrowClaims, holds, setArrowClaim, setArrowHold, setStrip, setViewKeysClaim, strips, viewKeyClaims]);
+    setViewMarkerClaim,
+  }), [arrowClaims, holds, setArrowClaim, setArrowHold, setStrip, setViewKeysClaim, setViewMarkerClaim, strips, viewKeyClaims, viewMarkerClaims]);
 
   return (
     <PaneFooterContext.Provider value={value}>
@@ -154,6 +148,20 @@ function useMemberSet(): [ReadonlySet<string>, (id: string, member: boolean) => 
   return [members, setMember];
 }
 
+function useClaimMap<C>(): [ReadonlyMap<string, C>, (id: string, claim: C | null) => void] {
+  const [claims, setClaims] = useState<ReadonlyMap<string, C>>(() => new Map());
+  const setClaim = useCallback((id: string, claim: C | null) => {
+    setClaims((current) => {
+      if (claim ? current.get(id) === claim : !current.has(id)) return current;
+      const next = new Map(current);
+      if (claim) next.set(id, claim);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  return [claims, setClaim];
+}
+
 /** Taken by each strip on its first render, which runs a parent before its children. */
 let nextViewKeysRank = 0;
 
@@ -165,10 +173,13 @@ interface PaneArrowState {
   /** Content the user moved into (a chart) holds the strip's keys until Esc. */
   held: boolean;
   viewKeyOwners: string[];
+  /** The pair that moves each strip on screen, the same with the pane focused or not. */
+  viewMarkers: ReadonlyMap<string, ViewKeyLevel>;
   setArrowClaim(id: string, active: boolean | null): void;
   setStrip(id: string, present: boolean): void;
   setArrowHold(id: string, held: boolean): void;
   setViewKeysClaim(id: string, claim: ViewKeyClaim | null): void;
+  setViewMarkerClaim(id: string, claim: ViewMarkerClaim | null): void;
 }
 
 const PaneArrowContext = createContext<PaneArrowState | null>(null);
@@ -204,19 +215,40 @@ export function usePaneTabStripKeys(navigates: boolean, focused: boolean): { act
   return { active, held: navigates && held, advertise: active && context?.arrowOwner === id };
 }
 
-export function usePaneViewKeys(wanted: boolean, depth: number, kind: ViewKeyClaim["kind"]): number {
+/** A strip's view keys: which pair it has now, and its place among the pane's strips. */
+export function usePaneViewKeys(wanted: boolean, depth: number, kind: ViewKeyClaim["kind"]): { slot: number; claim: ViewKeyClaim } {
   const context = useContext(PaneArrowContext);
   const active = usePaneFooterScopeActive();
   const id = useId();
   const rank = useRef<number | null>(null);
   if (rank.current === null) rank.current = ++nextViewKeysRank;
+  const claim = useMemo<ViewKeyClaim>(() => ({ depth, kind, rank: rank.current! }), [depth, kind]);
   const set = context?.setViewKeysClaim;
   useEffect(() => {
     if (!set || !active || !wanted) return;
-    set(id, { depth, kind, rank: rank.current! });
+    set(id, claim);
     return () => set(id, null);
-  }, [active, depth, id, kind, set, wanted]);
-  return active && wanted ? context?.viewKeyOwners.indexOf(id) ?? -1 : -1;
+  }, [active, claim, id, set, wanted]);
+  return { slot: active && wanted ? context?.viewKeyOwners.indexOf(id) ?? -1 : -1, claim };
+}
+
+/**
+ * The pair that moves a strip on screen, for the marker on its open option. Asked for by the strip as it
+ * draws, focused or not, so the marker holds still while the keys come and go with the focus.
+ */
+export function usePaneViewMarker(claim: ViewMarkerClaim | null): ViewKeyLevel | undefined {
+  const context = useContext(PaneArrowContext);
+  const active = usePaneFooterScopeActive();
+  const id = useId();
+  const set = context?.setViewMarkerClaim;
+  const shown = active ? claim : null;
+  // Before the frame, so a strip is never drawn once with the wrong marker.
+  useLayoutEffect(() => {
+    if (!set || !shown) return;
+    set(id, shown);
+    return () => set(id, null);
+  }, [id, set, shown]);
+  return shown ? context?.viewMarkers.get(id) : undefined;
 }
 
 /** Whether a tab strip in this pane owns Left and Right. */
@@ -310,7 +342,6 @@ export function usePaneFooter(
         ))
         : undefined,
     } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [context, language, registrationId, ...deps]);
 }
 

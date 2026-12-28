@@ -1,6 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { formatDay } from "../../../../utils/day-format";
 import { isoDayEntries } from "../../shared/day-entries";
+import { countOf, freePreviewNote } from "../../shared/free-preview";
 import { enumOption, intOption } from "../../shared/headless-options";
 import type {
   HeadlessBundleResult,
@@ -270,10 +271,12 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
     const line = history instanceof Error || !history ? null : history;
     if (history instanceof Error) errors.push("5Y spread history unavailable.");
     const trades = tradesForEntity(activity.trades, line?.issuer ?? activity.issuer, Boolean(line?.issuer));
+    // A plan without the trades gets their count, and the line's latest day alone.
+    const preview = activity.preview ?? null;
     // A name that matched no covered issuer, with no trades and no line under it on the tape either.
-    const unmatched = activity.unmatched && !trades.length && line && !line.issuer ? activity.unmatched : null;
+    const unmatched = activity.unmatched && !trades.length && !preview?.lockedRows && line && !line.issuer ? activity.unmatched : null;
     const empty = noTradesMessage({ query: activity.query, issuer: activity.issuer, days: activity.days, unmatched });
-    const entries = line ? spreadEntries(line, trades) : [];
+    const entries = line ? spreadEntries(line, trades).filter((entry) => !line.preview || !String(entry.key).startsWith("change")) : [];
     // The name the tape was queried for heads the figures, as in the pane, so a ticker says what it became;
     // a name sent as typed takes the one the tape answered with.
     const name = displayIssuerName((activity.unmatched ? line?.issuer : null) ?? activity.issuer ?? line?.issuer ?? activity.query);
@@ -282,6 +285,15 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
     else if (unmatched) {
       if (!unmatched.nearest.length) notes.push("fn CDS lists the covered issuers.");
     } else if (line && entries.length === 0) notes.push(`No 5Y spread level for ${name} in the last two years.`);
+    if (preview && !unmatched) {
+      // "Carnival Corporation Ltd." ends the sentence itself.
+      const sentenceName = name.replace(/\.$/, "");
+      errors.push(freePreviewNote({
+        shows: entries.length ? `the latest 5Y level of ${sentenceName}` : `whether ${sentenceName} has a 5Y level`,
+        adds: `${preview.lockedRows ? `its ${countOf(preview.lockedRows, "trade")} of the last ${activity.days} days and ` : ""}the 1W and 1M moves`,
+        historyFrom: line?.preview?.historyStart,
+      }));
+    }
     const coupon = line && spreadSummary(line)?.unit === "pts" ? null : sharedTradeCoupon(trades);
     if (coupon != null) notes.push(`Every trade is on a ${formatBp(coupon)} running coupon.`);
     // The 5Y figures are dated by their level's day, each trade and each daily level by its own.
@@ -294,7 +306,7 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
         spreadBp: null, reason: history instanceof Error ? "The spread history check failed." : unmatched ? empty : why ?? `No traded 5Y level on file for ${name} in the last two years.` }] }] : []),
       // The figures' days read first in the text; JSON and CSV keep them in ISO.
       ...(entries.length ? [{ title: name, ...isoDayEntries(entries), symbol: name, ...(levelDate ? { asOf: levelDate } : {}) }] : []),
-      {
+      ...(preview ? [] : [{
         title: "Trades",
         columns: tradeColumns(hasPointsQuotes(trades)),
         // As the pane: one upfront currency for every print heads the column instead of trailing each amount.
@@ -307,13 +319,14 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
         rowSymbolKey: "issuer",
         rowUnitKey: "currency",
         rowAsOfKey: "eventAt",
-      },
-      ...(line?.points.length ? [dailySection(line, days, name)] : []),
+      }]),
+      ...(line?.points.length && !line.preview ? [dailySection(line, days, name)] : []),
     ];
     return {
       sections,
       metadata: {
         ...metadata,
+        ...(preview ? { access: "preview", lockedTrades: preview.lockedRows } : {}),
         ...(line?.noLevelReason ? { noLevelReason: line.noLevelReason } : {}),
         ...(line?.points.length ? { quote: spreadSummary(line)!.unit === "pts" ? "upfront" : "spread" } : {}),
         // The level is stale beside a newer print: when, on which contract, and its quote in the level's unit.
@@ -332,12 +345,18 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
     };
   }
   const empty = noTradesMessage({ query: null, issuer: null, days: activity.days });
-  if (levels instanceof Error) errors.push("5Y spreads unavailable.");
-  const issuers = withSpreadLevels(summarizeIssuers(activity.trades), levels instanceof Error ? null : levels ?? null);
+  const preview = activity.preview ?? null;
+  if (preview) {
+    errors.push(freePreviewNote({
+      shows: `${countOf(preview.issuers.length, "issuer")} with the latest 5Y level`,
+      adds: `the other ${preview.lockedRows}, the 1W and 1M moves, every trade and the daily levels`,
+    }));
+  } else if (levels instanceof Error) errors.push("5Y spreads unavailable.");
+  const issuers = preview?.issuers ?? withSpreadLevels(summarizeIssuers(activity.trades), levels instanceof Error ? null : levels ?? null);
   return {
     sections: [{
       title: "Issuers",
-      columns: ISSUER_COLUMNS,
+      columns: preview ? ISSUER_COLUMNS.filter((column) => column.key !== "change1W" && column.key !== "change1M") : ISSUER_COLUMNS,
       rows: sortIssuers(issuers, issuerListSort(sort)).map(issuerRow),
       empty,
       // Each row is its issuer's, in the unit it is quoted in (bp, or pts upfront), on its own day.
@@ -345,8 +364,8 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
       rowUnitKey: "unit",
       rowAsOfKey: "asOf",
     }],
-    metadata: { ...metadata, sort: issuerListSort(sort).columnId },
-    freshness: cdsFreshness(lastTradeOf(activity.trades)),
+    metadata: { ...metadata, sort: issuerListSort(sort).columnId, ...(preview ? { access: "preview", lockedRows: preview.lockedRows } : {}) },
+    freshness: cdsFreshness(lastTradeOf(preview ? issuers.map((row) => ({ eventAt: row.lastTradeAt })) : activity.trades)),
     ...(errors.length ? { errors } : {}),
   };
 }

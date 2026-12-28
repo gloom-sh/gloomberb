@@ -524,7 +524,7 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
       : result.warnings.length > 0
         ? [{ id: "warning", parts: [{ text: result.warnings[0]!, tone: "warning" as const }] }]
         : result.clipReasons.length > 0
-          ? [{ id: "clip", parts: [{ text: `clip ${result.clipReasons.join(", ")}`, tone: "muted" as const }] }]
+          ? [{ id: "clip", parts: [{ text: `Clipped by the ${result.clipReasons.map((reason) => reason === "max loss" ? "loss cap" : "name cap").join(" and the ")}`, tone: "muted" as const }] }]
           : [],
     hints: [
       // Names the cell Enter or `e` edits, which the grid does not mark.

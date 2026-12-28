@@ -8,6 +8,7 @@ import {
   formatPercentRaw,
   formatTradeSize,
 } from "../utils/format";
+import { getLanguage } from "../i18n";
 import { formatMarketChangeWithCurrency, formatMarketPriceRange, formatMarketPriceWithCurrency, type MarketFormatOptions } from "../market-data/market/format";
 import { changeBasisLabel, changeBasisNote, printPredatesChangeBasis, quoteChangeBasis } from "../market-data/market/change-basis";
 import type { FuturesContractTermsPayload } from "../api-client/futures-curve";
@@ -19,6 +20,7 @@ import type { Watchlist, TickerRecord } from "../types/ticker";
 import { isFiniteNumber } from "../utils/guards";
 import { formatReaderTime } from "../utils/utc-time";
 import { findNamedCollection } from "../portfolio/collection-name";
+import { watchlistFormulas } from "../portfolio/watchlist-formulas";
 import { formatBasisPoints } from "../utils/basis-points";
 
 /** A signed amount with its sign ($), or with `code` its code (+12.50 CAD) as a report for another base currency writes it. */
@@ -83,7 +85,7 @@ export function formatCountCell(value: unknown): string {
 
 /** A large amount in compact form: 4.96T, 128.9B. */
 export function formatCompactCell(value: unknown): string {
-  return isFiniteNumber(value) ? formatCompact(value) : "";
+  return isFiniteNumber(value) ? formatCompact(value, { locale: getLanguage() }) : "";
 }
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
@@ -169,6 +171,11 @@ export function countCollectionTickers(
   id: string,
 ): number {
   return tickers.filter((ticker) => ticker.metadata[field].includes(id)).length;
+}
+
+/** A watchlist's rows: its tickers, and its ratios and spreads. */
+export function countWatchlistRows(tickers: TickerRecord[], watchlist: Watchlist): number {
+  return countCollectionTickers(tickers, "watchlists", watchlist.id) + Object.keys(watchlistFormulas(watchlist)).length;
 }
 
 export function findWatchlist(config: AppConfig, rawName: string): Watchlist | null {

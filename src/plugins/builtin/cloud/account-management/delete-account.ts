@@ -1,3 +1,4 @@
+import { accountFailureText } from "../../../../account/failure-text";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { t } from "../../../../i18n";
 
@@ -43,7 +44,7 @@ export async function deleteAccountConfirmingSession(steps: DeleteAccountSteps):
       ? null
       : refusal === "log_in"
         ? logInAgain()
-        : { tone: "error", text: error instanceof Error ? error.message : t("Failed to delete account.") });
+        : { tone: "error", text: accountFailureText(error, t("Failed to delete account.")) });
   } finally {
     steps.setBusy(false);
   }

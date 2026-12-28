@@ -2,6 +2,7 @@ import type { BalanceSheetRate, EnterpriseValueCheck, FinancialStatement, Ticker
 import { cashAndShortTermInvestments, holdsShortTermInvestments } from "../../utils/cash-runway";
 import { formatShortDate } from "../../utils/datetime-format";
 import { formatCompact } from "../../utils/format";
+import { getLanguage } from "../../i18n";
 import {
   checkCashBasis, enterpriseValueCheck, enterpriseValueNotMeaningful, enterpriseValueWithdrawn, reportedEnterpriseValue, withFinancialEnterpriseValue,
 } from "../../utils/fundamentals";
@@ -302,16 +303,17 @@ export function enterpriseValueBridgeBasis(bridge: EnterpriseValueBridge): strin
  * provider's 104.9B, which failed validation against it." A sheet without the
  * minority interest lines says none was added.
  */
-export function enterpriseValueBridgeNote(listing: Extract<ListingEnterpriseValue, { kind: "value" }>): string | null {
+export function enterpriseValueBridgeNote(listing: Extract<ListingEnterpriseValue, { kind: "value" }>, locale: string = getLanguage()): string | null {
+  const compact = (value: number) => formatCompact(value, { locale });
   const bridge = listing.bridge;
   if (listing.basis !== "computed" || !bridge) return null;
-  const leases = bridge.leases > 0 ? ` + leases ${formatCompact(bridge.leases)}` : "";
-  const minority = bridge.minority ? ` + minority interest and preferred equity ${formatCompact(bridge.minority)}` : "";
+  const leases = bridge.leases > 0 ? ` + leases ${compact(bridge.leases)}` : "";
+  const minority = bridge.minority ? ` + minority interest and preferred equity ${compact(bridge.minority)}` : "";
   const noMinority = bridge.minority != null ? ""
     : bridge.sheetNotOnFile ? "; that balance sheet is not among the statements here, so its minority interest is not added"
     : "; the balance sheet has no minority interest line, so none is added";
   const failed = bridge.convertedTwice ? `converts ${bridge.convertedTwice} to ${listing.currency} twice` : "failed validation against it";
-  const source = bridge.source != null ? `, in place of the provider's ${formatCompact(bridge.source)}, which ${failed}` : ", the source's EV being withdrawn";
-  return `EV ${formatCompact(listing.value)} ${listing.currency} is market cap ${formatCompact(bridge.marketCap)} + total debt ${formatCompact(bridge.totalDebt)}`
-    + `${leases} - ${bridge.cashBasis} ${formatCompact(bridge.cash)}${minority} (balance sheet ${sheetText(bridge)})${source}${noMinority}.`;
+  const source = bridge.source != null ? `, in place of the provider's ${compact(bridge.source)}, which ${failed}` : ", the source's EV being withdrawn";
+  return `EV ${compact(listing.value)} ${listing.currency} is market cap ${compact(bridge.marketCap)} + total debt ${compact(bridge.totalDebt)}`
+    + `${leases} - ${bridge.cashBasis} ${compact(bridge.cash)}${minority} (balance sheet ${sheetText(bridge)})${source}${noMinority}.`;
 }

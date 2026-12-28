@@ -14,7 +14,7 @@ export const policyChange = (row: CentralBankRow) => row.changeBps == null ? MIS
  * the new level was first observed.
  */
 export const policyChangeDate = (row: CentralBankRow) => row.lastDecision?.date ?? row.lastChangeDate;
-/** Members with no policy rate to publish, kept out of the board and the notices; docs/research-data.md explains them. */
+/** Members with no policy rate to publish, kept out of the board and the notices. */
 export const hasNoPolicyRate = (row: CentralBankRow) => row.status === "unavailable"
   && (row.unavailableReason === "no-policy-rate" || row.unavailableReason === "no-unified-rate");
 /**

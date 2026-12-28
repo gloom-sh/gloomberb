@@ -1,7 +1,7 @@
 import { usePaneMenuItems } from "../../../components";
 import { choiceDialog, textPromptDialog } from "../../../components/ui";
 import { createFormCollectionActions } from "../../../components/form-modal/deps";
-import { t, tf } from "../../../i18n";
+import { t, tc, tf } from "../../../i18n";
 import { usePluginAppActions } from "../../../public/react";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../state/app/context";
 import { formatTickerListInput, MAX_TICKER_LIST_SIZE } from "../../../tickers/list";
@@ -96,6 +96,11 @@ function memberDestinationChoices(symbols: readonly string[], destinations: read
   });
 }
 
+/** The plural the dialogs call the members by (members, a screen's matches), in the app's language. */
+function memberNoun(list: Pick<MemberList, "noun">): string {
+  return tc("member list:", list.noun ?? "members");
+}
+
 /**
  * The dialog text for `count` distinct members. A search says what it matched
  * and how many members the whole list has, so a saved or opened subset never
@@ -103,7 +108,7 @@ function memberDestinationChoices(symbols: readonly string[], destinations: read
  * one (`total`), as a screen's loaded matches are.
  */
 function memberListText(list: Pick<MemberList, "title" | "search" | "noun" | "total">, count: number) {
-  const noun = list.noun ?? "members";
+  const noun = memberNoun(list);
   const query = list.search?.query.trim();
   const search = query ? { query, total: list.search!.total } : null;
   const saved = Math.min(count, MEMBER_WATCHLIST_LIMIT);
@@ -219,7 +224,7 @@ export function useMembersMenu(registrationId: string, list: MemberList | null) 
     ));
     const choices = list.openIn === false ? [] : memberDestinationChoices(symbols, destinations);
     const text = memberListText(list, symbols.length);
-    const noun = list.noun ?? "members";
+    const noun = memberNoun(list);
     const openIn = () => {
       void choiceDialog(dialog, {
         title: text.openTitle,

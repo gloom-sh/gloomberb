@@ -7,6 +7,8 @@ import {
   providerForKey,
   providerReturnAddress,
   resumeProviderSignIn,
+  takeLogInDue,
+  takeProviderRefusal,
   takeProviderReturn,
 } from "./provider-sign-in";
 
@@ -84,6 +86,39 @@ describe("Google and GitHub in the account dialog", () => {
     resumeProviderSignIn({ id: "account-back" }, true);
     expect(heardFromDueAccount()).toBe("account-back");
     expect(takeHeardFromDue("account-back")).toBe(true);
+    takeLogInDue();
+  });
+
+  test("a tab that comes back with nobody signed in is due the Log in form, once", () => {
+    expect(takeLogInDue()).toBeNull();
+    // Not back from a provider's page: nothing opens by itself.
+    resumeProviderSignIn(null, false);
+    expect(takeLogInDue()).toBeNull();
+    // Back signed in: the account is in, no form.
+    resumeProviderSignIn({ id: "account-in" }, true);
+    expect(takeLogInDue()).toBeNull();
+    takeHeardFromDue("account-in");
+    resumeProviderSignIn(null, true);
+    expect(takeLogInDue()).toBe("returned");
+    expect(takeLogInDue()).toBeNull();
+  });
+
+  test("an email the provider was refused for gets the form without the provider buttons, once", () => {
+    let href = "https://term.gloom.sh/?ticker=NVDA&provider_refused=google";
+    const page = {
+      get location() { return { href }; },
+      history: { state: null, replaceState: (_state: unknown, _title: string, next: string) => { href = next; } },
+    } as unknown as Window;
+    expect(takeProviderRefusal(page)).toBe(true);
+    expect(href).toBe("https://term.gloom.sh/?ticker=NVDA");
+    expect(takeProviderRefusal(page)).toBe(false);
+    // The refusal says more than the return, and stands without it (a tab reopened, storage blocked).
+    for (const returned of [true, false]) {
+      resumeProviderSignIn(null, returned, true);
+      expect(takeLogInDue()).toBe("refused");
+    }
+    resumeProviderSignIn({ id: "account-in" }, false, true);
+    expect(takeLogInDue()).toBeNull();
   });
 });
 

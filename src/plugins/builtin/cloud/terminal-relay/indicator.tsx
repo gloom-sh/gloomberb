@@ -79,7 +79,7 @@ export function TerminalRelayStatusWidget() {
     <Box paddingRight={1} flexShrink={0}>
       <Button
         label={acting ? tf("{name} is acting", { name: activity.name }) : tf("{name} connected", { name: activity.name })}
-        title={t("A remote assistant controls this terminal. Open Agents to revoke it.")}
+        title={t("A remote assistant controls this app. Open Agents to revoke it.")}
         variant="plain"
         active={acting}
         compact

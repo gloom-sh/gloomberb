@@ -58,6 +58,12 @@ interface PaneTemplateShortcut {
   openWithoutArg?: boolean;
   /** Named values the argument accepts, for an argument mostly drawn from a small set (a statistic, a futures root). */
   argOptions?: () => readonly ShortcutArgOption[];
+  /**
+   * Home exchange for bare numeric codes typed without a venue (e.g. `HKEX`
+   * for HK-only functions such as `CCASS` and `CBBC` so `CCASS 3317` resolves
+   * to `3317:HKEX` without prompting across venues).
+   */
+  defaultNumericExchange?: string;
   /** Why a typed argument opens nothing, or null when it opens the view: `PF Nope` names no portfolio or watchlist. */
   argError?: (arg: string, context: PaneTemplateContext) => ShortcutArgError | null;
 }

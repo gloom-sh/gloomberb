@@ -255,7 +255,7 @@ export function compareFloatingPromises(
   const failures: string[] = [];
   if (added.length) failures.push(`New floating promises:\n${added.join("\n")}\n`
     + "Await the promise, return it, or end it with `.catch(handler)` that records the failure; `void` alone does not "
-    + "handle it. See \"Silent catches and floating promises\" in CONTRIBUTING.md.");
+    + "handle it. See \"Floating promises and errors\" in CONTRIBUTING.md.");
   if (stale.length) failures.push(`Stale floating promise allowlist entries:\n${stale.join("\n")}\nRun \`${UPDATE}\` to remove them.`);
   if (!stale.length && text !== formatFloatingPromiseAllowlist(allowlist)) failures.push(`${ALLOWLIST} is out of order. Run \`${UPDATE}\`.`);
   return failures;

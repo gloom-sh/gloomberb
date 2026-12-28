@@ -34,6 +34,33 @@ export function sameVisibleRange(a: DataTableVisibleRange, b: DataTableVisibleRa
   return a.start === b.start && a.end === b.end && a.wholeStart === b.wholeStart && a.wholeEnd === b.wholeEnd;
 }
 
+/** A pane's scroll request (`scrollToIndex`) as the body last placed it. */
+export interface PlacedScrollRequest {
+  key: string;
+  /** The rows the body showed when it was placed. */
+  viewportRows: number;
+  /** The reader has scrolled since: the request is done, whatever size the body takes. */
+  released: boolean;
+}
+
+/**
+ * Whether the body has to scroll for a request: once when it is new, and again when the body shows another number of
+ * rows under it (a pane resized, a band above the table arriving late), until the reader scrolls.
+ */
+export function scrollRequestDue(placed: PlacedScrollRequest | null, key: string, viewportRows: number): boolean {
+  if (placed?.key !== key) return true;
+  return !placed.released && placed.viewportRows !== viewportRows;
+}
+
+/**
+ * Whether a body moved because its layout did: the offset it had is past the new end, and it landed on that end. The
+ * reader did not scroll it.
+ */
+export function isLayoutScroll(previousTop: number, top: number, maxTop: number): boolean {
+  // A pixel of subpixel layout is still the end.
+  return previousTop > maxTop && top < previousTop && top >= maxTop - 1;
+}
+
 /** The first visible row, in rows, that brings `targetIndex` into view. */
 export function resolveDataTableScrollTop(
   targetIndex: number,

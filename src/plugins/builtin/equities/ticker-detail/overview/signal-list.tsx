@@ -1,6 +1,8 @@
 import { Button, Icon } from "../../../../../components";
+import { signedMoveColor } from "../../../../../components/market-board";
 import { t } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
+import type { AppLanguage } from "../../../../../i18n";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { shortCompanyName } from "../../../../../tickers/company-name";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
@@ -18,11 +20,11 @@ function companyLabel(card: AskFeedCard) {
 
 /** A comparison needs the same metric, reporting month and publication day.
  * Keep the feed's rank within each group. Never mix history with current data. */
-function groupsFor(cards: AskFeedCard[], historical: boolean) {
+function groupsFor(cards: AskFeedCard[], historical: boolean, language: AppLanguage) {
   const groups = new Map<string, Group>();
   for (const card of cards) {
     const { about, relation, day } = card;
-    const summary = signalObservation(card);
+    const summary = signalObservation(card, language);
     const role = RELATION_WORDS[relation];
     const sales = !!(about && role && summary && "figure" in summary && card.research?.action?.kind === "monthly");
     const title = sales && summary ? summary.topic : companyLabel(card);
@@ -64,7 +66,9 @@ function SignalFact({ item, width, sales, pick }: {
     .replace(/^Shares (up|down) ([\d,.]+%) over (\d+) months? to /, (_, move, pct, months) =>
       "Shares " + (move === "up" ? "+" : "−") + pct + " · " + months + "M to ")
     .replace(/ in ([\d.]+) years?$/, " in $1y");
-  const ink = figure.startsWith("+") ? colors.positive : /^[−-]/.test(figure) ? colors.negative : colors.textBright;
+  const sign = figure.startsWith("+") ? 1 : /^[−-]/.test(figure) ? -1 : 0;
+  // A wider spread is worse credit, and the CDS pane colours it so.
+  const ink = sign ? signedMoveColor(sign, card.research?.action?.kind === "cds" ? "up" : "down", colors) : colors.textBright;
   const role = RELATION_WORDS[card.relation];
   const reading = native ? { fontFamily: "var(--gloom-font-reading)", lineHeight: 1.4, minWidth: 0 } : undefined;
   // Reserve the ticker, relationship, figure and comparison before laying out the name.
@@ -109,8 +113,8 @@ export function SignalGroups({ cards, width, pick, historical = false }: {
 }) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
-  useAppLanguage();
-  const groups = groupsFor(cards, historical);
+  const language = useAppLanguage();
+  const groups = groupsFor(cards, historical, language);
   const section = ({ title, day, caption, sales, items }: Group, space: number) => (
     <Box key={items[0]!.card.id} flexDirection="column" flexShrink={0} marginBottom={1}
       style={native ? { gap: "var(--gloom-space-xs)", marginBottom: "var(--gloom-space-lg)" } : undefined}>

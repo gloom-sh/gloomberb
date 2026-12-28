@@ -1,5 +1,7 @@
 import type { MarketNewsItem } from "../../../../../../types/news-source";
 import { SECTOR_NEWS_SECTORS, sectorNewsLabel } from "../../../../../../news/query-presets";
+import { getLanguage } from "../../../../../../i18n";
+import { newsLabel } from "../news-labels";
 
 export const BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY = "breakingNewsNotificationsEnabled";
 export const BREAKING_NEWS_SCOPE_KEY = "breakingNewsScope";
@@ -35,10 +37,28 @@ export const BREAKING_SCOPE_OPTIONS = [
   { value: "all", label: "Everything", description: "Every breaking story." },
 ];
 
-export const BREAKING_MUTED_SECTOR_OPTIONS = SECTOR_NEWS_SECTORS.map((sector) => ({
-  value: sector,
-  label: sectorNewsLabel(sector),
-}));
+/** Each sector in the news vocabulary, which the short labels (Tech, Cons disc) are not part of. */
+const MUTED_SECTOR_NEWS_LABELS: Record<(typeof SECTOR_NEWS_SECTORS)[number], string> = {
+  information_technology: "Technology",
+  energy: "Energy",
+  financials: "Financials",
+  health_care: "Health care",
+  industrials: "Industrials",
+  consumer_discretionary: "Consumer discretionary",
+  consumer_staples: "Consumer staples",
+  communication_services: "Communication services",
+  materials: "Materials",
+  utilities: "Utilities",
+};
+
+/** The muted-sector choices, named here because the multi-select dialog draws labels as given; saved values stay the sector ids. */
+export function breakingMutedSectorOptions(): { value: string; label: string }[] {
+  const chinese = getLanguage() === "zh-CN";
+  return SECTOR_NEWS_SECTORS.map((sector) => ({
+    value: sector,
+    label: chinese ? newsLabel(MUTED_SECTOR_NEWS_LABELS[sector]) : sectorNewsLabel(sector),
+  }));
+}
 
 export function parseBreakingScope(value: unknown): BreakingScope {
   return BREAKING_SCOPES.includes(value as BreakingScope)

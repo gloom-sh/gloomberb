@@ -401,10 +401,18 @@ export function capitalColumns(data: CreditDocumentsPayload, width: number): Dat
   const plain = fit(columns);
   return labelled.length >= plain.length ? labelled : plain;
 }
+/** "4.250% Notes due 2028 (NVIDIA Corporation)" without the name every row of the table ends in. */
+function withoutSharedIssuer(name: string, rows: readonly Pick<CreditInstrument, "name">[]): string {
+  const issuer = / \([^()]+\)$/.exec(name)?.[0];
+  return issuer && rows.length > 1 && rows.every((row) => row.name.endsWith(issuer)) ? name.slice(0, -issuer.length) : name;
+}
 export function capitalCell(row: CreditInstrument, column: string, data: CreditDocumentsPayload): string {
   const control = data.changeOfControl.find((entry) => entry.instrumentId === row.id);
   switch (column) {
-    case "name": return isClosed(row) ? `${row.name} (${row.lifecycle})` : row.name;
+    case "name": {
+      const name = withoutSharedIssuer(row.name, data.instruments);
+      return isClosed(row) ? `${name} (${row.lifecycle})` : name;
+    }
     case "principal": return creditFigure(instrumentOutstanding(row));
     case "commitment": return creditFigure(row.commitment);
     case "currency": return row.currency ?? NO_VALUE;

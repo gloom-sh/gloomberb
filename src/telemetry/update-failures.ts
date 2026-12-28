@@ -1,6 +1,6 @@
 import type { UpdateFailureReport } from "../api-client";
 import type { UpdateChannel } from "../types/config";
-import type { UpdateFailure } from "../updater/failure";
+import { notAppliedCode, type InstallStep, type InstallTrigger, type UpdateFailure } from "../updater/failure";
 import { logFailure } from "../utils/log-failure";
 import { compareSemver } from "../utils/semver";
 import { VERSION } from "../version";
@@ -25,7 +25,7 @@ export type UpdateInstallKind =
   | "terminal-source"
   | "unknown";
 
-/** One update the app downloaded or started installing, and when. */
+/** One update the app downloaded, and when. */
 export interface UpdateAttempt {
   from: string;
   to: string;
@@ -33,14 +33,18 @@ export interface UpdateAttempt {
   at: number;
 }
 
+/** One install since the last launch: what started it, and the step it stopped at. */
+export interface InstallAttempt extends UpdateAttempt {
+  trigger: InstallTrigger;
+  outcome: "installed" | InstallStep;
+}
+
 /** What the host keeps on disk between launches. */
 export interface UpdateReportState {
   /** When each step, code and app version was last reported, in ms. */
   sent: Record<string, number>;
-  /** A downloaded update waiting for the user's Restart. */
+  /** A downloaded update that is installed when the app closes. */
   staged?: UpdateAttempt;
-  /** An install the user started; the next launch says whether it took. */
-  applying?: UpdateAttempt;
 }
 
 export interface UpdateFailureReporterHost {
@@ -200,8 +204,6 @@ export function reportUpdateFailure(failure: UpdateFailure, context: UpdateFailu
   try {
     const now = current.now?.() ?? Date.now();
     const state = loadState(current);
-    // An install that failed in this run is reported here, not again at the next launch.
-    if (failure.phase === "apply" || failure.phase === "relaunch") delete state.applying;
     sendIfDue(current, state, failure, context, now);
     saveState(current, state);
   } catch (error) {
@@ -209,27 +211,16 @@ export function reportUpdateFailure(failure: UpdateFailure, context: UpdateFailu
   }
 }
 
-function recordAttempt(field: "staged" | "applying", to: string, channel: UpdateChannel): void {
+/** A downloaded update is waiting for the app to close. */
+export function noteUpdateStaged(to: string, channel: UpdateChannel): void {
   const current = host;
   if (!current) return;
   const state = loadState(current);
-  const attempt: UpdateAttempt = { from: current.appVersion ?? VERSION, to, channel, at: current.now?.() ?? Date.now() };
-  if (field === "applying") delete state.staged;
-  state[field] = attempt;
+  state.staged = { from: current.appVersion ?? VERSION, to, channel, at: current.now?.() ?? Date.now() };
   saveState(current, state);
 }
 
-/** A downloaded update is waiting for the user's Restart. */
-export function noteUpdateStaged(to: string, channel: UpdateChannel): void {
-  recordAttempt("staged", to, channel);
-}
-
-/** The user pressed Restart: the next launch should be `to`. */
-export function noteUpdateApplying(to: string, channel: UpdateChannel): void {
-  recordAttempt("applying", to, channel);
-}
-
-/** The waiting update was taken back (a channel switch); quitting without it is no longer news. */
+/** The waiting update was taken back (a channel switch), or the app closed with its say on it: the old version at the next launch is no news. */
 export function forgetStagedUpdate(): void {
   const current = host;
   if (!current) return;
@@ -240,34 +231,36 @@ export function forgetStagedUpdate(): void {
 }
 
 /**
- * Run once at launch: what came of the last update this app started.
+ * Run once at launch: what came of the last update.
  *
- * - Restarted into the new version: nothing to report, unless the new version
- *   only came up long after, which is the app failing to reopen itself.
- * - Still the old version after an install: it never took.
- * - Still the old version with a download waiting: the app was quit without
- *   restarting into it, which the stuck installs may come down to.
+ * - The new version runs: nothing to report, unless the user's Restart put it
+ *   in and it only came up long after, which is the app failing to reopen itself.
+ *   After a quit it opens whenever the user does.
+ * - Still the old version after installs: none took. Each is named, by what
+ *   started it and where it stopped.
+ * - Still the old version with a download waiting and no quit since: the app was
+ *   cut off. A quit that left the update waiting, its tries spent, is no news.
  */
-export function reviewLastUpdateAttempt(): void {
+export function reviewLastUpdateAttempt(installs: InstallAttempt[]): void {
   const current = host;
   if (!current) return;
   const currentVersion = current.appVersion ?? VERSION;
   try {
     const state = loadState(current);
-    const { applying, staged } = state;
-    if (!applying && !staged) return;
-    delete state.applying;
+    const { staged } = state;
+    if (!staged && !installs.length) return;
     delete state.staged;
     const now = current.now?.() ?? Date.now();
-    const fresh = (attempt: UpdateAttempt | undefined) => !!attempt && now - attempt.at < ATTEMPT_MAX_AGE_MS && attempt.at <= now;
-    if (applying && fresh(applying)) {
-      const context = { targetVersion: applying.to, channel: applying.channel };
-      if (applying.from === currentVersion) {
-        sendIfDue(current, state, { phase: "apply", code: "not_applied" }, context, now);
-      } else if ((compareSemver(currentVersion, applying.to) ?? -1) >= 0 && now - applying.at > RELAUNCH_GRACE_MS) {
+    const fresh = (attempt: UpdateAttempt) => now - attempt.at < ATTEMPT_MAX_AGE_MS && attempt.at <= now;
+    for (const { trigger, from, to, channel, at, outcome } of installs.filter(fresh)) {
+      const context = { targetVersion: to, channel };
+      if (from === currentVersion && outcome !== "installed") {
+        sendIfDue(current, state, { phase: "apply", code: notAppliedCode(trigger, outcome) }, context, now);
+      } else if (trigger === "restart" && outcome === "installed" && (compareSemver(currentVersion, to) ?? -1) >= 0 && now - at > RELAUNCH_GRACE_MS) {
         sendIfDue(current, state, { phase: "relaunch", code: "relaunch_missed" }, context, now);
       }
-    } else if (staged && fresh(staged) && staged.from === currentVersion) {
+    }
+    if (!installs.length && staged && fresh(staged) && staged.from === currentVersion) {
       sendIfDue(current, state, { phase: "apply", code: "not_restarted" }, { targetVersion: staged.to, channel: staged.channel }, now);
     }
     saveState(current, state);

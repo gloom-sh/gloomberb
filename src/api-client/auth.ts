@@ -1,5 +1,6 @@
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import { ApiRequestError, isHardSessionInvalidMessage } from "./errors";
+import type { SessionOutcome } from "./session-outcome";
 import type {
   AccountProfile,
   AccountProfileUpdate,
@@ -23,6 +24,8 @@ interface CloudAuthApiOptions {
   getSessionToken(): string | null;
   hasSessionCredential(): boolean;
   isCookieSessionMode(): boolean;
+  getSessionOutcome(): SessionOutcome | null;
+  noteSessionOutcome(outcome: SessionOutcome): void;
   request: CloudApiRequest;
   requireCapturedSession(message: string): void;
   setCurrentUser(user: AuthUser | null, confirmSession?: boolean): void;
@@ -88,6 +91,7 @@ export class CloudAuthApi {
     this.options.requireCapturedSession(
       "Account created, but Gloom could not save the login session. Please try logging in again.",
     );
+    this.options.noteSessionOutcome("signed-in");
     this.options.setCurrentUser(result.user);
     return result.user;
   }
@@ -105,6 +109,7 @@ export class CloudAuthApi {
     this.options.requireCapturedSession(
       "Logged in, but Gloom could not save the login session. Please try again.",
     );
+    this.options.noteSessionOutcome("signed-in");
     this.options.setCurrentUser(result.user);
     return result.user;
   }
@@ -155,16 +160,18 @@ export class CloudAuthApi {
       if (credentialChanged()) return this.getSession(isCurrent);
       if (this.options.getCurrentUser() !== previousUser) return retainedSession();
       const user = result?.user ?? null;
+      // A native session keeps its token through a null answer until another endpoint refuses it.
+      if (user) this.options.noteSessionOutcome("signed-in");
+      else if (this.options.isCookieSessionMode()) this.options.noteSessionOutcome("ended");
       this.options.setCurrentUser(user);
       return { user, validated: true };
     } catch (error) {
       if (!isCurrent()) return retainedSession();
       if (credentialChanged()) return this.getSession(isCurrent);
       if (this.options.getCurrentUser() !== previousUser) return retainedSession();
-      if (
-        error instanceof ApiRequestError &&
-        ((error.status === 401 && this.options.isCookieSessionMode()) || isHardSessionInvalidMessage(error.message))
-      ) {
+      const accountGone = error instanceof ApiRequestError && isHardSessionInvalidMessage(error.message);
+      if (accountGone || (error instanceof ApiRequestError && error.status === 401 && this.options.isCookieSessionMode())) {
+        this.options.noteSessionOutcome(accountGone ? "account-deleted" : "ended");
         this.options.setSessionToken(null);
         return { user: null, validated: true };
       }
@@ -314,10 +321,20 @@ export class CloudAuthApi {
 
   /** A session signed in more than a day ago sends the account's password. */
   async deleteAccount(password?: string): Promise<void> {
-    await this.options.request("/account", {
-      method: "DELETE",
-      body: JSON.stringify(password ? { password } : {}),
-    });
+    // Said before it is asked: a request without an answer may have deleted it, and an earlier one that had none still may.
+    const asked = this.options.getSessionOutcome() === "account-deleted";
+    this.options.noteSessionOutcome("account-deleted");
+    try {
+      await this.options.request("/account", {
+        method: "DELETE",
+        body: JSON.stringify(password ? { password } : {}),
+      });
+    } catch (error) {
+      const refused = error instanceof ApiRequestError && error.status !== undefined && error.status < 500;
+      // Unless the person logged out meanwhile.
+      if (refused && !asked && this.options.getSessionOutcome() === "account-deleted") this.options.noteSessionOutcome("signed-in");
+      throw error;
+    }
     this.options.setSessionToken(null);
     this.options.setCurrentUser(null);
   }

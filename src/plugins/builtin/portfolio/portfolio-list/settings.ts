@@ -3,6 +3,13 @@ import type { PaneSettingOption, PaneSettingsDef, PaneTemplateContext } from "..
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type AppConfig, type ColumnConfig } from "../../../../types/config";
 import { PRICE_SPARKLINE_COLUMN_ID, PRICE_SPARKLINE_PERIOD_LABEL } from "../../../../components/price-sparkline/view";
 import { t, tc } from "../../../../i18n";
+import {
+  applyPortfolioPaneSetting,
+  isPortfolioNameDisplay,
+  portfolioNameColumn,
+  resolvePortfolioNameDisplay,
+  type PortfolioNameDisplay,
+} from "./name-column";
 import type { SinceLastSeenAfter } from "./since-last-seen";
 
 type CollectionScope = "all" | "portfolios" | "watchlists" | "custom";
@@ -10,6 +17,8 @@ export type PortfolioViewMode = "table" | "grid";
 
 export interface PortfolioPaneSettings {
   columnIds: string[];
+  /** Whether the Name column is automatic, always shown, or hidden. */
+  nameDisplay: PortfolioNameDisplay;
   collectionScope: CollectionScope;
   visibleCollectionIds: string[];
   viewMode: PortfolioViewMode;
@@ -35,7 +44,7 @@ export interface CollectionEntry {
 const PORTFOLIO_COLUMN_DEFS: ColumnConfig[] = [
   ...DEFAULT_COLUMNS,
   { id: PRICE_SPARKLINE_COLUMN_ID, label: PRICE_SPARKLINE_PERIOD_LABEL, width: 6, align: "left" },
-  { id: "name", label: "NAME", width: 16, align: "left" },
+  portfolioNameColumn(),
   { id: "asset_type", label: "TYPE", width: 5, align: "left" },
   { id: "exchange", label: "EXCH", width: 8, align: "left" },
   { id: "currency", label: "CCY", width: 4, align: "left" },
@@ -146,6 +155,24 @@ const SINCE_LAST_SEEN_OPTIONS: PaneSettingOption[] = [
   { value: "10m", label: "After 10 Minutes" },
 ];
 
+const NAME_DISPLAY_OPTIONS: PaneSettingOption[] = [
+  {
+    value: "auto",
+    label: "Automatic",
+    description: "Show a verified Chinese name in its own column when this pane holds a watchlist or manual portfolio in Chinese.",
+  },
+  {
+    value: "always",
+    label: "Always Show",
+    description: "Keep a separate Name column in this pane’s table.",
+  },
+  {
+    value: "hidden",
+    label: "Hidden",
+    description: "Hide the Name column and show only the listing code.",
+  },
+];
+
 function isSinceLastSeenAfter(value: unknown): value is SinceLastSeenAfter {
   return SINCE_LAST_SEEN_OPTIONS.some((option) => option.value === value);
 }
@@ -224,6 +251,7 @@ export function getPortfolioPaneSettings(settings: Record<string, unknown> | und
 
   return {
     columnIds: columnIds.length > 0 ? columnIds : DEFAULT_PORTFOLIO_COLUMN_IDS,
+    nameDisplay: resolvePortfolioNameDisplay(settings, columnIds.length > 0 ? columnIds : DEFAULT_PORTFOLIO_COLUMN_IDS),
     collectionScope: isCollectionScope(settings?.collectionScope) ? settings.collectionScope : "all",
     visibleCollectionIds,
     viewMode: isPortfolioViewMode(settings?.viewMode) ? settings.viewMode : "table",
@@ -241,6 +269,9 @@ export function cleanPortfolioPaneSettings(settings: Record<string, unknown>): R
   delete nextSettings.hideTabs;
   delete nextSettings.lockedCollectionId;
   delete nextSettings.showSparklines;
+  if (nextSettings.nameDisplay !== undefined && !isPortfolioNameDisplay(nextSettings.nameDisplay)) {
+    delete nextSettings.nameDisplay;
+  }
   if (nextSettings.collectionScope !== "custom") {
     delete nextSettings.visibleCollectionIds;
   }
@@ -352,6 +383,14 @@ export function buildPortfolioPaneSettingsDef(
       })),
     },
     {
+      key: "nameDisplay",
+      label: "Name Column",
+      description: "Keep codes visible while showing a verified Chinese short name beside them. The automatic column is added to the table only and is never saved into the column order.",
+      type: "select",
+      defaultValue: settings.nameDisplay,
+      options: NAME_DISPLAY_OPTIONS,
+    },
+    {
       key: "collectionScope",
       label: "Collections",
       type: "select",
@@ -428,6 +467,7 @@ export function buildPortfolioPaneSettingsDef(
       viewMode: settings.viewMode,
     },
     fields,
+    applyValue: (rawSettings, field, value) => applyPortfolioPaneSetting(rawSettings, field.key, value),
   };
 }
 

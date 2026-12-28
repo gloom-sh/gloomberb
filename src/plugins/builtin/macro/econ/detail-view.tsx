@@ -107,6 +107,20 @@ function formatLevelAxis(value: number, domain: CompositeAxisDomain): string {
   return `${(value / divisor).toFixed(digits)}${suffix}`;
 }
 
+/** Units that already count in a scale: "Level in Thousands", "Thousands of Units", "Millions of Dollars". */
+function countsInScale(units: string): boolean {
+  return /\b(?:thousand|million|billion|trillion)s?\b/i.test(units);
+}
+
+/**
+ * Levels in units that already count in a scale, in full as the legend and the table read them: 7,739
+ * job openings in thousands, never 7.7K, which reads as thousands of openings.
+ */
+function formatScaledLevelAxis(value: number, domain: CompositeAxisDomain): string {
+  const digits = spanDigits(domain);
+  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
 /**
  * The publisher's calendar the row was read from, on the detail's last row,
  * named and linked like a statistic's series under its chart (ECST), never as
@@ -322,7 +336,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
         chart={projected.length >= 2 ? {
           series,
           formatValue: (value) => formatHistoryValue(value, units),
-          formatAxisValue: isPercent(units) ? formatPercentAxis : formatLevelAxis,
+          formatAxisValue: isPercent(units) ? formatPercentAxis : countsInScale(units) ? formatScaledLevelAxis : formatLevelAxis,
           remoteKind: "econ-fred-history",
           ...link,
         } : null} />}

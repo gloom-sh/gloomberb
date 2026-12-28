@@ -1,9 +1,9 @@
 import { Box, Span, Text, TextAttributes, useShortcutLabel, useUiCapabilities } from "../../../../ui";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { colors, blendHex } from "../../../../theme/colors";
 import { t } from "../../../../i18n";
 import { ShortcutHint } from "../../../ui/shortcut-hint";
-import { keyHintWords } from "../../../ui/key-hint-words";
+import { keyHintWords, TEXT_CHAR_CELLS } from "../../../ui/key-hint-words";
 import { Button } from "../../../ui/button";
 import { ChoiceDialog } from "../../../ui/choice-dialog";
 import { Icon, IconButton } from "../../../ui/icon";
@@ -18,9 +18,13 @@ import {
   separatesPaneFooterSegments,
   layoutPaneFooterHintRow,
   paneFooterInfoWidth,
+  paneFooterRow,
+  readFooterStatus,
   paneHintTitle,
   terminalHintMetrics,
   totalHintsWidth,
+  withoutBareSeparator,
+  withWarningWords,
   type CombinedPaneFooter,
   type PaneFooterPart,
   type PaneFooterSegment,
@@ -35,6 +39,7 @@ export {
   delayedFooterSegment,
   footerTimeText,
   hasPaneFooterContent,
+  paneDelayClock,
   savedCopyFooterInfo,
   savedCopyFooterSegment,
   splitDelayedStatus,
@@ -53,6 +58,9 @@ export {
 
 /** Terminal: blank cells between a framed footer's last hint and the frame's end. */
 const FOOTER_FRAME_GAP = 1;
+
+/** Cells an icon button takes in the row of the desktop and the web. */
+const NATIVE_ICON_CELLS = 3;
 
 function footerToneColor(part: PaneFooterPart): string {
   if (part.color) return part.color;
@@ -88,11 +96,12 @@ function terminalSegmentKey(segment: PaneFooterSegment, focused: boolean): strin
 /** Columns an icon segment keeps when hints crowd the footer: in the terminal, what it draws (`◷15m`, `⚠[!]`). */
 function iconSegmentReserve(segment: PaneFooterSegment, focused: boolean, nativePaneChrome: boolean): number {
   if (!segment.icon) return 0;
-  if (nativePaneChrome) return 3;
+  if (nativePaneChrome) return NATIVE_ICON_CELLS;
   return Math.max(3, paneFooterInfoWidth([segment]) + terminalSegmentKey(segment, focused).length);
 }
 
-function SegmentView({ segment, focused }: { segment: PaneFooterSegment; focused: boolean }) {
+/** One status in the footer row, and the delay clock in the title bar (`paneDelayClock`). */
+export function PaneFooterSegmentView({ segment, focused }: { segment: PaneFooterSegment; focused: boolean }) {
   const { nativePaneChrome } = useUiCapabilities();
   const interactive = !!segment.onPress && !segment.disabled;
   const keyText = nativePaneChrome ? "" : terminalSegmentKey(segment, focused);
@@ -262,7 +271,7 @@ function FooterOverflowMenu({ hints, width, label, nativePaneChrome }: { hints: 
 }
 
 function FooterContent({
-  footer,
+  footer: given,
   focused,
   width,
   showBackground = true,
@@ -277,6 +286,7 @@ function FooterContent({
   /** Blank cells of the band after the hints, past `width`, so they never touch the frame. */
   trailingGap?: number;
 }) {
+  const footer = useMemo(() => ({ ...given, info: readFooterStatus(given.info) }), [given]);
   const hasInfo = footer.info.length > 0;
   const actionableHints = focused ? footer.hints.filter((hint) => !hint.disabled) : [];
   const dividerColor = focused ? colors.borderFocused : colors.border;
@@ -300,7 +310,16 @@ function FooterContent({
   const infoWidth = availableWidth !== null && hasInfo
     ? (row?.infoWidth ?? Math.max(0, availableWidth - hintsWidth))
     : undefined;
-  const info = infoWidth != null ? fitPaneFooterInfo(footer.info, infoWidth - keysWidth, { besideHints: hasHints, terminal: !nativePaneChrome }) : footer.info;
+  // Status text is fitted in letters, which are a little narrower than the desktop's cells.
+  const fitInfo = (segments: PaneFooterSegment[], cells: number) => {
+    if (!nativePaneChrome) return fitPaneFooterInfo(segments, cells, { terminal: true });
+    const room = Math.floor(cells / TEXT_CHAR_CELLS);
+    return withoutBareSeparator(fitPaneFooterInfo(segments, room), room);
+  };
+  const info = withWarningWords(
+    infoWidth != null ? fitInfo(footer.info, infoWidth - keysWidth) : footer.info,
+    infoWidth != null ? infoWidth - keysWidth - (nativePaneChrome ? NATIVE_ICON_CELLS - 1 : 0) : undefined,
+  );
   const lastTextIndex = info.findLastIndex((segment) => !segment.icon);
 
   if (!hasInfo && !hasHints) {
@@ -341,7 +360,7 @@ function FooterContent({
                 marginLeft={index > 0 && !separated ? 1 : 0}
               >
                 {separated && <Box flexShrink={0}><Text fg={colors.textMuted}>{PANE_FOOTER_SEPARATOR}</Text></Box>}
-                <SegmentView segment={segment} focused={focused} />
+                <PaneFooterSegmentView segment={segment} focused={focused} />
               </Box>
             );
           })}
@@ -393,9 +412,10 @@ export function PaneFooterBar({
   showBorder?: boolean;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
-  const resolvedFooter = footer ?? EMPTY_FOOTER;
+  const resolvedFooter = paneFooterRow(footer ?? EMPTY_FOOTER, nativePaneChrome);
   // Progress alone takes no row of its own (hasPaneFooterContent), but a row the terminal keeps still says it.
-  const empty = resolvedFooter.info.length === 0 && !resolvedFooter.hints.some((hint) => !hint.disabled);
+  // Hints show with the focus: without it their row keeps its place (the body must not jump) but draws nothing.
+  const empty = resolvedFooter.info.length === 0 && !((focused || !nativePaneChrome) && resolvedFooter.hints.some((hint) => !hint.disabled));
   const borderColor = focused ? colors.borderFocused : colors.border;
   const nativeBackgroundColor = empty
     ? "transparent"

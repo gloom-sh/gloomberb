@@ -1,23 +1,22 @@
 import { useEffect, useRef } from "react";
+import type { FormulaRow } from "../portfolio/formula-rows/row";
 import type { TickerFinancials } from "../types/financials";
 import { getActiveQuoteDisplay } from "../market-data/market/status";
+import { useAppSelector } from "../state/app/context";
+import { TICK_MS, type PriceTick } from "./ui/tick";
 import { useDataFrameWake } from "../market-data/frame-wake";
 
-export type QuoteFlashDirection = "up" | "down" | "flat";
+export type QuoteFlashDirection = PriceTick;
 
-/** How long a changed price stays flashed. */
-const FLASH_DURATION_MS = 300;
 /** Quiet time after a flash before the same symbol may flash again. */
-const FLASH_GAP_MS = 300;
+const FLASH_GAP_MS = 400;
 
 function resolveFlashPrice(financials: TickerFinancials | null | undefined): number | null {
   return getActiveQuoteDisplay(financials?.quote)?.price ?? financials?.quote?.price ?? null;
 }
 
 function resolveFlashDirection(previousPrice: number, nextPrice: number): QuoteFlashDirection {
-  if (nextPrice > previousPrice) return "up";
-  if (nextPrice < previousPrice) return "down";
-  return "flat";
+  return nextPrice > previousPrice ? "up" : "down";
 }
 
 interface FlashState {
@@ -34,7 +33,7 @@ class QuoteFlashTracker {
   private readonly flashes = new Map<string, FlashState>();
 
   constructor(
-    private readonly durationMs = FLASH_DURATION_MS,
+    private readonly durationMs = TICK_MS,
     private readonly gapMs = FLASH_GAP_MS,
   ) {}
 
@@ -144,12 +143,23 @@ function useFlashTracker(
 export function useQuoteFlashMap(
   financialsMap: Map<string, TickerFinancials>,
   enabled: boolean,
+  /** Rows worked out from the quotes, by key, which flash as their own value moves. */
+  formulaRows?: ReadonlyMap<string, FormulaRow>,
 ): Map<string, QuoteFlashDirection> {
   return useFlashTracker((tracker, now) => {
     for (const [symbol, financials] of financialsMap) {
       tracker.observe(symbol, resolveFlashPrice(financials), now);
     }
-  }, enabled, [financialsMap]);
+    for (const [key, { value }] of formulaRows ?? []) tracker.observe(key, value.value, now);
+  }, enabled, [financialsMap, formulaRows]);
+}
+
+/** The wash of one price wherever it stands alone: up or down for a moment after it moves, if the user has flashing on. */
+export function usePriceTick(symbol: string, price: number | null | undefined): PriceTick | undefined {
+  const enabled = useAppSelector((state) => state.config.valueFlashingEnabled);
+  return useFlashTracker((tracker, now) => {
+    tracker.observe(symbol, price ?? null, now);
+  }, enabled, [symbol, price]).get(symbol);
 }
 
 const SINGLE_SYMBOL = "";

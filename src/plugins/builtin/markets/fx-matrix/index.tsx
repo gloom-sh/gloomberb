@@ -34,6 +34,7 @@ import type { PluginModule } from "../../plugin-module";
 import { fxRateObservations } from "../../shared/fx-rate-freshness";
 import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { useAutoRefresh, useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { fxBoardMoveDay, fxLegMoveReference, fxLegQuoteKey, fxLegReferenceRate, fxLegSavedAt, fxLegTargets, fxLegs, fxLegsBehind, liveFxLegEntry } from "./live-legs";
@@ -282,7 +283,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const columns: DataTableColumn[] = [
       { id: "base", label: "", width: flagged ? FLAGGED_BASE_COLUMN_WIDTH : BASE_COLUMN_WIDTH, align: "left" },
       ...amount ? [{ id: "amount", label: "Amount", width: amountWidth, align: "right" as const }] : [],
-      { id: "move", label: "1D in USD", width: MOVE_COLUMN_WIDTH, align: "right",
+      { id: "move", label: "1D in USD", width: MOVE_COLUMN_WIDTH, align: "right", omitWhenEmpty: true,
         title: "Each currency's value in US dollars, its move since its dollar pair's previous daily close: JPY -0.51% is the yen 0.51% weaker against the dollar" },
       ...currencies.map((currency) => ({
         id: currency,
@@ -357,6 +358,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
 
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
 
   usePaneFooter(FX_MATRIX_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
@@ -376,7 +378,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const control = controlledSpotRate(currencies);
     if (control) info.push({ id: "rate-kind", parts: [{ text: `${control.currency}: ${control.kind}`, tone: "muted" }] });
     return { info };
-  }, [amountError, currencies, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
+  }, [amountError, currencies, language, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
 
   const queryBar = (
     <QueryBar

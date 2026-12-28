@@ -26,6 +26,8 @@ import { doeSeriesOption } from "../../plugins/builtin/commodities/doe/model";
 import { getHeadlessPaneDefinition, normalizeCapabilityOptions } from "./capabilities";
 import { buildHeadlessPaneLoadArgs } from "./headless";
 import { readCodeRegistry } from "./plugin-code";
+import { tickerQuestion } from "./ticker-question";
+import { EXTRACTED_PLUGINS } from "../../plugins/extracted-plugin-catalog";
 import { AppPersistence } from "../../data/app-persistence";
 import { createTempDbPath, removeTempDbFiles } from "../../test-support/temp-db";
 
@@ -240,10 +242,11 @@ test("the morning's European words lead to the index board, a question asked sig
     expect((await ask("How did the airline sector do last week?"))[0]).toEqual(["gloom fn BI", null]);
     expect(await ask("Tell me about DAL")).toEqual([["gloom fn DES DAL", "DES DAL"], ["gloom fn CN DAL", "CN DAL"], ["gloom fn ANR DAL", "ANR DAL"]]);
     // "implied" took HIVG, implied volatility's history, for MSFT alone: the growth a price implies is RDCF's, each ticker's, ranked in RV.
-    expect(await ask("Rank MSFT and META on implied FCF growth")).toEqual([
-      ["gloom fn RDCF MSFT", "RDCF MSFT"], ["gloom fn RV MSFT,META", "RV MSFT,META"], ["gloom fn RDCF META", "RDCF META"],
-    ]);
-    expect(await ask("Is NVDA expensive on P/E?")).toEqual([["gloom fn RV NVDA", "RV NVDA"], ["gloom fn RDCF NVDA", "RDCF NVDA"]]);
+    const implied = "Rank MSFT and META on implied FCF growth";
+    expect((await tickerQuestion(implied))?.functions.map(({ code, input }) => `${code} ${input}`)).toEqual(["RDCF MSFT", "RV MSFT,META", "RDCF META"]);
+    // RDCF is a plugin's: without it the question keeps the function that is there.
+    expect(await ask(implied)).toEqual([["gloom fn RV MSFT,META", "RV MSFT,META"]]);
+    expect(await ask("Is NVDA expensive on P/E?")).toEqual([["gloom fn RV NVDA", "RV NVDA"]]);
     // A ranking by a price move stays the price functions'.
     expect((await ask("Rank DAL and UAL by returns this year"))[0]?.[0]).toStartWith("gloom fn CMP DAL,UAL");
     // A question no function answers gets none, not the closest noise (ECO, ATS and DOE; Time and Sales).
@@ -253,10 +256,8 @@ test("the morning's European words lead to the index board, a question asked sig
     // A bank, an index or an indicator in capitals took the price functions as a ticker; RSI took the one-ticker functions from NVDA.
     expect(await ask("How has the RBNZ cash rate moved?")).toEqual([["gloom fn CBR", null], ["gloom fn GC --tab world", null], ["gloom fn ECO NZ", "ECO NZ"]]);
     expect(await ask("How did DXY do?")).toEqual([["gloom fn WEI", null]]);
-    // The functions "rsi" names (alerts, backtests) run for NVDA, and none for RSI.
-    const rsi = (await ask("What does the RSI of NVDA say?")).map(([command]) => command!);
-    expect(rsi.some((command) => command.endsWith(" NVDA"))).toBe(true);
-    expect(rsi.some((command) => /\bRSI\b/.test(command))).toBe(false);
+    // "rsi" names alerts, and is never read as a ticker beside NVDA.
+    expect(await ask("What does the RSI of NVDA say?")).toEqual([["gloom fn ALRT", null]]);
     expect(await ask("What does the KST of NVDA say?")).toEqual([["gloom fn DES NVDA", "DES NVDA"], ["gloom fn CN NVDA", "CN NVDA"], ["gloom fn ANR NVDA", "ANR NVDA"]]);
     // "time" asks about nothing alone, but "time and sales" is the function's name.
     expect((await ask("time and sales"))[0]).toEqual(["gloom fn TAS <ticker>", null]);
@@ -347,7 +348,7 @@ test("a function with no code is listed by its name when the command line runs i
     const uncoded = (await buildPaneCatalogEntries(registry, context)).filter((entry) => entry.templateId && !entry.shortcut);
     // Left out: New Portfolio Pane and New Watchlist Pane create what PF lists, Debug Log, Team and Unread are the app's.
     expect(uncoded.map((entry) => [entry.token, entry.templateId])).toEqual([
-      ["gloom-trending", "attention-trending-pane"], ["story", "news-story-pane"],
+      ["story", "news-story-pane"],
     ]);
     for (const { token, templateId } of uncoded) expect(findPaneFunction(registry, token)?.template?.id).toBe(templateId);
     // The UI audits still picture the panes left out for a user, under the template ids an older catalog listed them by.
@@ -542,8 +543,8 @@ test("a risk term a function shows reaches it from catalog, fn's hint and the co
   const registry = await createPaneCatalog(context, getLoadablePlugins());
   try {
     const entries = await buildPaneCatalogEntries(registry, context);
-    // Every function a glossary term names is one the catalog lists, so a term never points nowhere.
-    const tokens = new Set(entries.flatMap((entry) => [entry.token, ...entry.aliases]));
+    // Every function a glossary term names is one the catalog lists or a plugin that left the app adds, so a term never points nowhere.
+    const tokens = new Set<string>([...entries.flatMap((entry) => [entry.token, ...entry.aliases]), ...EXTRACTED_PLUGINS.flatMap((plugin) => plugin.codes)]);
     for (const entry of GLOSSARY) for (const code of entry.functions) expect(tokens.has(code), `${entry.term}: ${code}`).toBe(true);
     const leading = (query: string) => filterPaneCatalogEntries(entries, query).slice(0, 2).map((entry) => entry.token).sort();
     for (const query of ["VAR", "value at risk", "expected shortfall", "cvar", "stress test"]) expect(leading(query), query).toEqual(["MARS", "PORT"]);

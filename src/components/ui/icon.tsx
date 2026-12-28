@@ -243,7 +243,7 @@ export function IconButton({
     >
       {/* Pressed takes the colour the desktop and the terminal pane header give an active toggle, and the
           brackets a chosen tab takes in the blanks' cells, so a plain copy of the screen says it too. */}
-      <Text fg={disabled ? colors.textMuted : color ?? (pressed ? colors.warning : colors.textDim)} selectable={false}>
+      <Text fg={disabled ? colors.textMuted : color ?? (pressed ? colors.borderFocused : colors.textDim)} selectable={false}>
         {pressed ? `[${ICON_GLYPHS[icon]}]` : ` ${ICON_GLYPHS[icon]} `}
       </Text>
     </Box>

@@ -308,7 +308,8 @@ export function WebTextField({
   const comfortable = large || size === "comfortable";
 
   return (
-    <Box flexDirection="column" gap={plain || comfortable ? 0 : 1} style={comfortable ? { gap: 6 } : undefined}>
+    // The label belongs to the box under it: closer to it than to the field before.
+    <Box flexDirection="column" style={plain ? undefined : { gap: comfortable ? 6 : "var(--gloom-space-xs)" }}>
       {label && (
         <Box height={comfortable ? undefined : 1} style={comfortable ? { height: 16 } : undefined}>
           <Text

@@ -153,7 +153,6 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
   const { pinTicker } = usePluginTickerActions();
   const loader = useCallback(
     (force: boolean) => loadMnaDeal(id, pro, force),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [id, pro, session.requestKey],
   );
   const resource = useAsyncResource(loader, { initialData: () => cachedMnaDeal(id, pro), clearOnError: isAccessDenied });

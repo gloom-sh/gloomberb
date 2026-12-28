@@ -1,4 +1,4 @@
-import type { DesktopPaneShotRenderedRow } from "./desktop-pane-shot";
+import type { DesktopPaneShotRenderedRow } from "./desktop-pane-shot-state";
 
 /** A column as the table's own node names it (`metadata.columns`), read loosely: it crosses the page boundary. */
 interface RenderedTableColumn {
@@ -54,6 +54,7 @@ export function readRenderedTableRows(
       ) {
         clipped = true;
       }
+      const rawDate = cell.getAttribute("data-gloom-cell-date");
       const instant = cell.getAttribute("data-gloom-cell-instant");
       const exact = Number(cell.getAttribute("data-gloom-cell-value") || "NaN");
       return {
@@ -66,6 +67,7 @@ export function readRenderedTableRows(
           ? normalize(semanticColumn.label)
           : headers[cellIndex] || (values.length === 1 ? "Row" : String(cellIndex + 1)),
         text,
+        ...(rawDate ? { rawDate } : {}),
         ...(instant ? { instant } : {}),
         ...(Number.isFinite(exact) ? { value: exact } : {}),
       };

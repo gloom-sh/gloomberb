@@ -3,6 +3,7 @@ import type { AppConfig, KeybindingsConfig, LayoutConfig, LayoutOrigin, Onboardi
 import type { DesktopSharedStateSnapshot } from "../../../types/desktop-window";
 import type { Quote, TickerFinancials } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
+import type { ThemeAppearance } from "../../../theme/themes";
 import type { ReleaseInfo, UpdateProgress } from "../../../updater";
 import type { TickerSearchPayload } from "./command-bar-launch";
 
@@ -106,6 +107,8 @@ export interface AppState {
     | CommandBarAddListingLaunchRequest
     | null;
   themePreview: string | null;
+  /** The system's look, which `config.systemThemes` follows; null while nothing says. */
+  systemAppearance: ThemeAppearance | null;
   refreshing: Set<string>;
   initialized: boolean;
   statusBarVisible: boolean;
@@ -167,6 +170,8 @@ export type AppAction =
   | { type: "SET_INITIALIZED" }
   | { type: "TOGGLE_STATUS_BAR" }
   | { type: "SET_THEME"; theme: string }
+  | { type: "MATCH_SYSTEM_THEME"; on: boolean }
+  | { type: "SET_SYSTEM_APPEARANCE"; appearance: ThemeAppearance | null }
   | { type: "PREVIEW_THEME"; theme: string | null }
   | { type: "SET_UPDATE_AVAILABLE"; release: ReleaseInfo | null }
   | { type: "SET_UPDATE_PROGRESS"; progress: UpdateProgress | null }

@@ -27,7 +27,7 @@ type CashHistory = Pick<CorporateActionsData, "currency" | "dividends" | "declar
 export function cashInMajorUnits<T extends CashHistory>(actions: T): T {
   const unit = resolveCurrencyUnit(actions.currency);
   if (!unit.currency) return actions;
-  const major = <Row extends { amount: number }>(row: Row): Row =>
+  const major = <Row extends { amount?: number }>(row: Row): Row =>
     typeof row?.amount === "number" && Number.isFinite(row.amount)
       ? { ...row, amount: atSourcePrecision(row.amount / unit.divisor) } : row;
   return {

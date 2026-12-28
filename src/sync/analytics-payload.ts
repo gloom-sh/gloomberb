@@ -17,9 +17,11 @@ import {
 } from "../portfolio/return-metrics";
 import {
   getSyncedProfileAnalytics,
+  readAgainAt,
   setSyncedProfileAnalytics,
 } from "./profile-analytics";
-import { isRecord } from "../utils/guards";
+import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
+import { isManualPortfolio } from "../portfolio/mutations";
 import { positionContractMultiplier } from "../portfolio/position-metrics";
 import { logFailure } from "../utils/log-failure";
 import { historyMemo, pricePointTimeOrNull } from "./history-memo";
@@ -129,23 +131,43 @@ export function collectAnalyticsByPortfolio(
   return output;
 }
 
+/**
+ * Each broker portfolio's account value: the later of the reading here and the one in `pulled`, the cloud's copy. A
+ * device that has read none, or an older one, would otherwise take the later one out of the cloud at each write.
+ */
 export function collectAccountsByPortfolio(
   config: AppConfig,
   brokerAccounts: Record<string, BrokerAccount[]>,
+  pulled?: unknown,
 ) {
-  const output: Record<string, Record<string, string | number>> = {};
+  const output: Record<string, unknown> = {};
+  const copy = recordOrNull(pulled);
+  const copiedPortfolios = Array.isArray(copy?.portfolios) ? copy.portfolios.filter(isRecord) : [];
   for (const portfolio of config.portfolios) {
+    const held = isManualPortfolio(portfolio) ? null : recordOrNull(recordOrNull(copy?.accountsByPortfolio)?.[portfolio.id]);
+    // One without a time cannot be told from one long out of date.
+    const heldAt = isFiniteNumber(held?.updatedAt) ? held.updatedAt : null;
+    if (heldAt !== null) output[portfolio.id] = held;
     if (!portfolio.brokerInstanceId || !portfolio.brokerAccountId) continue;
     const account = brokerAccounts[portfolio.brokerInstanceId]?.find(
       (entry) => entry.accountId === portfolio.brokerAccountId,
     );
     if (!account || !Number.isFinite(account.netLiquidation)) continue;
+    // A broker that dates no reading gave it with a sync here, or later. The time of a pulled sync says nothing of it, so
+    // that counts only while the sync is still to be sent, as it does for one a broker dates like the one before.
+    const syncedAt = portfolio.lastSyncedAt ?? 0;
+    const copiedAt = copiedPortfolios.find(({ id }) => id === portfolio.id)?.lastSyncedAt;
+    const isUnsent = syncedAt > (isFiniteNumber(copiedAt) ? copiedAt : 0);
+    const readAt = account.updatedAt
+      || Math.max(isUnsent ? syncedAt : 0, readAgainAt(portfolio.id, [account.netLiquidation, account.dailyPnl, account.unrealizedPnl]));
+    if (heldAt !== null && !(readAt === heldAt ? isUnsent : readAt > heldAt)) continue;
+    const updatedAt = readAt || syncedAt;
     output[portfolio.id] = {
       currency: account.currency ?? portfolio.currency ?? config.baseCurrency,
       netLiquidation: account.netLiquidation!,
       ...(Number.isFinite(account.dailyPnl) ? { dailyPnl: account.dailyPnl! } : {}),
       ...(Number.isFinite(account.unrealizedPnl) ? { unrealizedPnl: account.unrealizedPnl! } : {}),
-      ...(Number.isFinite(account.updatedAt) ? { updatedAt: account.updatedAt! } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
     };
   }
   return output;

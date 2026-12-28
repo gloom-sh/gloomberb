@@ -85,9 +85,8 @@ function useTickerInstrument(symbol: string | null | undefined, ticker: TickerRe
   return useMemo(() => instrumentFromTicker(ticker, symbol ?? null), [symbol, ticker]);
 }
 
-export function useTickerFinancials(symbol: string | null | undefined, ticker: TickerRecord | null | undefined): TickerFinancials | null {
-  const trackLoad = useContext(TickerSnapshotLoadTracker);
-  const instrument = useTickerInstrument(symbol, ticker);
+/** What the market data store holds of an instrument, as it changes; loads nothing itself. */
+export function useInstrumentFinancials(instrument: InstrumentRef | null): TickerFinancials | null {
   const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
   const keys = useMemo(() => (
     instrument
@@ -100,9 +99,17 @@ export function useTickerFinancials(symbol: string | null | undefined, ticker: T
   ), [instrumentKey]);
   useCoordinatorKeysVersion(keys);
   const coordinator = getSharedMarketDataCoordinator();
-  const financials = coordinator && instrument
+  return coordinator && instrument
     ? coordinator.getTickerFinancialsSync(instrument)
     : null;
+}
+
+export function useTickerFinancials(symbol: string | null | undefined, ticker: TickerRecord | null | undefined): TickerFinancials | null {
+  const trackLoad = useContext(TickerSnapshotLoadTracker);
+  const instrument = useTickerInstrument(symbol, ticker);
+  const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
+  const financials = useInstrumentFinancials(instrument);
+  const coordinator = getSharedMarketDataCoordinator();
   const snapshot = coordinator && instrument ? coordinator.getSnapshotEntry(instrument) : null;
   useSavedCopyFooter(snapshot?.savedCopyAt, snapshot?.error == null);
 

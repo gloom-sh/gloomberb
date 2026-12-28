@@ -6,7 +6,8 @@ import type {
   ShortcutArgError,
 } from "../../../types/plugin";
 import { glossaryNamesFunction } from "../../../cli/glossary";
-import { t } from "../../../i18n";
+import { getLanguage, t } from "../../../i18n";
+import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
@@ -59,6 +60,11 @@ export function canPromptForPaneTemplateArg(template: PaneTemplateDef): boolean 
     || argKind === "query";
 }
 
+/** Whether the ticker in focus is only the start of what the template takes: a comparison is of two or more. */
+export function needsMoreThanFocusedTicker(template: PaneTemplateDef): boolean {
+  return getPaneTemplateArgKind(template) === "ticker-list" && (template.headless?.argument.minimum ?? 1) > 1;
+}
+
 export function buildPaneTemplateContext(options: {
   config: PaneTemplateContext["config"];
   focusedPaneId: string | null;
@@ -93,7 +99,7 @@ export function getAvailablePaneTemplatesForState(options: {
         if (canCreate) return true;
         return !!options.includePromptableTickerTemplates
           && !options.createOptions?.arg
-          && !options.context.activeTicker
+          && (!options.context.activeTicker || needsMoreThanFocusedTicker(template))
           && canPromptForPaneTemplateArg(template);
       } catch (error) {
         options.logError?.("Pane template canCreate failed", {
@@ -170,7 +176,7 @@ function matchingShortcutTemplates(
       // or more) is still that function: its row opens the form or says why,
       // where dropping it would leave the text to search and Ask AI.
       if (arg) return canPromptForPaneTemplateArg(template);
-      return !options.context.activeTicker && canPromptForPaneTemplateArg(template);
+      return (!options.context.activeTicker || needsMoreThanFocusedTicker(template)) && canPromptForPaneTemplateArg(template);
     } catch (error) {
       options.logError?.("Pane shortcut canCreate failed", {
         templateId: template.id,
@@ -202,7 +208,9 @@ export function buildPaneTemplateItem(options: {
   const pluginId = options.pluginRegistry.getPaneTemplatePluginId(options.template.id);
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const displayLabel = getPaneTemplateDisplayLabel(options.template);
-  const translated = t(displayLabel);
+  const literal = getLanguage() === "zh-CN" && isThirdPartyPlugin(pluginId);
+  const translated = literal ? displayLabel : t(displayLabel);
+  const description = options.template.description ?? "";
   const shortcutLabel = options.template.shortcut
     ? [options.template.shortcut.prefix, options.template.shortcut.argPlaceholder && `<${options.template.shortcut.argPlaceholder}>`]
       .filter(Boolean)
@@ -256,7 +264,8 @@ export function buildPaneTemplateItem(options: {
   return {
     id: `pane-template:${options.template.id}:${arg || ""}`,
     label: displayLabel,
-    detail: [options.template.description, shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
+    ...(literal ? { translate: false } : {}),
+    detail: [literal ? description : t(description), shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
     category: options.category ?? (pluginName ? `${pluginName} Panes` : "Panes"),
     kind: "action",
     right: options.showShortcut ? options.template.shortcut?.prefix : undefined,

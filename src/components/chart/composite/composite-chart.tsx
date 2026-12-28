@@ -44,10 +44,13 @@ import { themeKeysDirection } from "../../../theme/themes";
 import { assignSeriesLineCues } from "./series-cues";
 import { chartSurfaceBackground, usePaneSurface } from "../../layout/pane/surface";
 import { CHART_WATERMARK_ROLE } from "../../../utils/screenshot-watermark";
+import { displayWidth } from "../../../utils/format";
+import { useAppLanguage } from "../../../i18n/react";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { isIntradayResolution } from "../../../time-series/resolution";
 import { downsampleCompositeChartScene } from "./downsample";
 import { reuseResolvedSeriesList } from "./panel-series";
+import { chartText } from "../chart-text";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
 import { useChartViewResetListener } from "../core/view-reset";
 import { useShowChartTextFallback } from "../native/use-chart-text-fallback";
@@ -123,8 +126,6 @@ function finiteTimestampOrNull(date: Date | null | undefined): number | null {
  */
 const DESKTOP_FULL_ROW = { width: "100%" } as const;
 const DESKTOP_PLOT_COLUMN = { flex: "1 1 0px", width: "auto", minWidth: 0 } as const;
-/** The button on a panel that has the whole plot. */
-const RESTORE_PANELS_LABEL = "All panels";
 /** The time axis row where a drag on it zooms time. */
 const TIME_AXIS_ROW = { ...DESKTOP_FULL_ROW, cursor: "ew-resize" } as const;
 
@@ -223,11 +224,12 @@ function ThemedCompositeChart({
   allowHistoricalBackfill = false,
   axisWidth = 9,
   showLegend = true,
+  plainLines = false,
   showLatestChangePercent = false,
   legendAccessory,
   legendAccessoryWidth,
   showTimeAxis = true,
-  emptyMessage = "No chart data",
+  emptyMessage = chartText("No chart data"),
   emptyDetail,
   formatValue,
   onCursorDateChange,
@@ -326,14 +328,14 @@ function ThemedCompositeChart({
   // Assigned over the legend's list, hidden lines included, so toggling one
   // never restyles the rest.
   const cueSource = legendSeries ?? stableSeries;
-  const cueKey = cueSource.map((entry) => `${entry.id}\u0000${entry.style}\u0000${entry.profile ? 1 : 0}`).join("\u0001");
+  const cueKey = cueSource.map((entry) => `${entry.id}\u0000${entry.style}\u0000${entry.profile ? 1 : 0}\u0000${entry.label}\u0000${entry.color}`).join("\u0001");
   const cueSourceRef = useRef(cueSource);
   cueSourceRef.current = cueSource;
   // Keyed by ids and styles: a live tick hands over new series objects.
   const lineCues = useMemo(() => {
     void cueKey;
-    return assignSeriesLineCues(cueSourceRef.current);
-  }, [cueKey]);
+    return assignSeriesLineCues(plainLines ? [] : cueSourceRef.current);
+  }, [cueKey, plainLines]);
   const {
     navigationFrame, activeUserViewport, effectiveViewport, authoredViewportChanged, authoredGeneration,
     panViewport, panViewportByRatio, zoomViewport, setViewportRange, resetViewport,
@@ -389,6 +391,9 @@ function ThemedCompositeChart({
     textDim: colors?.textDim ?? activeThemeColors.textDim,
     negative: colors?.negative ?? activeThemeColors.negative,
   }), [activeThemeColors, colors, paneSurface]);
+  const language = useAppLanguage();
+  // The button on a panel that has the whole plot.
+  const restorePanelsLabel = chartText("All panels");
   const rangeStatisticsLevels = useMemo(() => {
     void lastTickKey;
     return compositeRangeStatisticsLevels(
@@ -397,7 +402,7 @@ function ThemedCompositeChart({
       resolvedColors.textDim,
       formatValue,
     );
-  }, [effectiveViewport, formatValue, lastTickKey, panelSeries, rangeStatisticsSeriesId, resolvedColors.textDim]);
+  }, [effectiveViewport, formatValue, language, lastTickKey, panelSeries, rangeStatisticsSeriesId, resolvedColors.textDim]);
   const displayedLevels = useMemo(() => (
     levels && rangeStatisticsLevels && levels.seriesId === rangeStatisticsLevels.seriesId
       ? { ...levels, items: [...levels.items, ...rangeStatisticsLevels.items] }
@@ -957,7 +962,7 @@ function ThemedCompositeChart({
   // The axis's ticks do not move with the cursor, so they are laid out once per chart, not per move.
   const timeAxisLayout = useMemo(
     () => baseScene && showTimeAxis ? buildCompositeTimeAxisLayout(baseScene, plotWidth) : null,
-    [baseScene, plotWidth, showTimeAxis],
+    [baseScene, language, plotWidth, showTimeAxis],
   );
   const emptyTimeAxisLayout = !baseScene && showTimeAxis && effectiveViewport
     ? buildCompositeViewportTimeAxisLayout(effectiveViewport, plotWidth)
@@ -1182,9 +1187,9 @@ function ThemedCompositeChart({
         // scaled by hand does at its foot, and that is the way back.
         <Box
           position="absolute"
-          left={leftPadding + Math.max(0, plotWidth - RESTORE_PANELS_LABEL.length - 1)}
+          left={leftPadding + Math.max(0, plotWidth - displayWidth(restorePanelsLabel) - 1)}
           top={legendRows}
-          width={RESTORE_PANELS_LABEL.length}
+          width={displayWidth(restorePanelsLabel)}
           height={1}
           zIndex={30}
           style={isDesktopWeb
@@ -1199,9 +1204,9 @@ function ThemedCompositeChart({
           data-gloom-role="composite-chart-panels-restore"
         >
           <Button
-            label="Show All Panels"
-            displayLabel={RESTORE_PANELS_LABEL}
-            title="One panel has the chart. Show every panel again (or double-click the plot)."
+            label={chartText("Show All Panels")}
+            displayLabel={restorePanelsLabel}
+            title={chartText("One panel has the chart. Show every panel again (or double-click the plot).")}
             variant="secondary"
             compact
             stopPropagation
@@ -1291,6 +1296,7 @@ function ThemedCompositeChart({
           cursorColor={resolvedColors.crosshair}
           cursorBackgroundColor={resolvedColors.background}
           extraMarkers={timeAxisMarkers}
+          endInset={isDesktopWeb && rightPadding === 0 ? 1 : 0}
         />,
         {
           style: isDesktopWeb ? timeAxisGestures ? TIME_AXIS_ROW : DESKTOP_FULL_ROW : undefined,

@@ -53,6 +53,8 @@ export interface AuditTextRun {
   lines: number;
   /** Least distance from the region's left edge to the text, px. */
   left: number;
+  /** The text at `left` is scrolled partly off there (a filter bar in a narrow pane), not placed there. */
+  scrolledOff?: boolean;
   /** Least distance from the text's right end to the region's right edge, px. */
   rightGap: number;
   /** Least distance from the region's top to the text, px. */
@@ -263,7 +265,8 @@ export const UI_AUDIT_MEASURE = (scope: string | null) => `(() => {
     while (block.parentElement && block !== region.box && /^(inline|contents)$/.test(css(block).display)) block = block.parentElement;
     const bs = css(block), br = block.getBoundingClientRect();
     const contentRight = Math.min(clip.right, br.right - (parseFloat(bs.paddingRight) || 0) - (parseFloat(bs.borderRightWidth) || 0));
-    const left = Math.max(clip.left, Math.min(...rects.map((q) => q.left))), right = Math.max(contentRight, Math.min(clip.right, Math.max(...rects.map((q) => q.right)))), top = Math.min(...rects.map((q) => q.top));
+    const start = Math.min(...rects.map((q) => q.left)), scrolledOff = start < clip.left - 0.5;
+    const left = Math.max(clip.left, start), right = Math.max(contentRight, Math.min(clip.right, Math.max(...rects.map((q) => q.right)))), top = Math.min(...rects.map((q) => q.top));
     const lines = new Set(rects.map((q) => Math.round(q.top))).size;
     let g = groups.get(groupKey);
     if (!g) {
@@ -273,7 +276,9 @@ export const UI_AUDIT_MEASURE = (scope: string | null) => `(() => {
     if (!seen.has(el)) { seen.add(el); g.count += 1; }
     g.chars += text.trim().length;
     g.lines = Math.max(g.lines, lines);
-    g.left = Math.min(g.left, round(left - R.left));
+    const from = round(left - R.left);
+    if (from < g.left || (from === g.left && !scrolledOff)) g.scrolledOff = scrolledOff || undefined;
+    g.left = Math.min(g.left, from);
     g.rightGap = Math.min(g.rightGap, round(R.right - right));
     g.top = Math.min(g.top, round(top - R.top));
   }

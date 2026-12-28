@@ -648,8 +648,11 @@ export async function addSymbols({
   dryRun = false,
   member,
   venueWaitMs,
+  other,
 }: BulkSymbolsOptions & {
   dataProvider: DataProvider;
+  /** Adds an entry that is no one listing (a watchlist's `RSP/SPY`) and gives its row; null for one to look up as a symbol. */
+  other?: (input: string) => Promise<SymbolRow | null>;
   /** Told when requests failed and the symbols that failed are about to be looked up again. */
   onRetry?: (count: number, waitMs: number) => void;
   /** Told as the symbols are looked up, with how many are and how many there are. */
@@ -672,7 +675,13 @@ export async function addSymbols({
   const staged = new StagedTickerRepository(store);
   const rejected = new Map(symbols.map((input) => [input, reject?.(input) ?? null] as const));
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
-  const pending = symbols.filter((input) => !rejected.get(input));
+  const others = new Map<string, SymbolRow>();
+  // One after another: a list holds a few at most, and each looks its own listings up.
+  if (other) for (const input of symbols) {
+    const row = rejected.get(input) ? null : await other(input);
+    if (row) others.set(input, row);
+  }
+  const pending = symbols.filter((input) => !rejected.get(input) && !others.has(input));
   const counters: string[] = [];
   const regular: string[] = [];
   for (const input of pending) {
@@ -700,6 +709,11 @@ export async function addSymbols({
   const added = new Set<string>();
   const byListing = new Map(members.map((ticker) => [memberListingKey(ticker), ticker]));
   for (const input of symbols) {
+    const settledRow = others.get(input);
+    if (settledRow) {
+      rows.push(settledRow);
+      continue;
+    }
     const refusal = rejected.get(input);
     const resolution = resolved.get(input);
     if (refusal || !resolution) {

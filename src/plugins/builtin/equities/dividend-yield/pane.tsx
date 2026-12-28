@@ -2,7 +2,7 @@ import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { dayCell, formatDay } from "../../../../components/ui/day-cell";
-import { formatDaysInText } from "../../../../utils/day-format";
+import { formatDaysInText, withoutPaddedDays } from "../../../../utils/day-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import {
@@ -40,7 +40,7 @@ import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/re
 import { fetchDividendData, filedTrailingEpsBasis, reconcileDividendPayout, repriceDividendMetrics, statedForwardRate, type DividendData } from "./client";
 import { dividendReferencePrice } from "../../../../utils/trailing-dividend";
 import { useTickerQuoteStream } from "../../../../state/hooks/live-ticker-financials";
-import { buildTrailingCashChartPoints, convertedFromText, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDividendRowAmount, formatDividendYield, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, type DividendAmountDigits, type DividendRow } from "./view";
+import { buildTrailingCashChartPoints, convertedFromText, declaredDividendRow, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDeclaredAmount, formatDividendRowAmount, formatDividendYield, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, type DividendAmountDigits, type DividendRow } from "./view";
 import {
   DEFAULT_SORT_PREFERENCE,
   SCHEDULE_LINK_LABEL,
@@ -125,14 +125,13 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
   const fwdLabel = bond ? (short ? "Fwd dist" : "Fwd dist yld") : short ? "Fwd yld" : "Fwd yield";
   const sec = bond ? bondFigures(bond).find((figure) => figure.key === "secYield") : undefined;
   return [
-    { id: "ttm-yield", essential: true, label: ttmLabel, value: `${formatDividendYield(metrics.trailingYield)}${metrics.trailingEstimates?.length ? " estimated" : ""}`, color: priceColor(metrics.trailingYield ?? 0),
+    { id: "ttm-yield", essential: true, label: ttmLabel, value: `${formatDividendYield(metrics.trailingYield)}${metrics.trailingEstimates?.length ? " estimated" : ""}`,
       ...(trailingNote ? { detail: trailingNote } : {}) },
     // Dated by the distribution it annualizes, or marked declared (with its stated amount) beside the next ex-date;
     // a dividend that stopped has none, dated by its last ex-date, and a monthly payer's history that ends says so.
-    // docs/research-data.md says how it is built.
     metrics.lapse
       ? { id: "forward-yield", essential: true, label: fwdLabel, value: lapseValue(metrics.lapse), ...(forwardNote ? { detail: forwardNote } : {}) }
-      : { id: "forward-yield", essential: true, label: fwdLabel, value: `${formatDividendYield(metrics.forwardYield)}${metrics.forwardEstimate ? " estimated" : ""}`, color: priceColor(metrics.forwardYield ?? 0),
+      : { id: "forward-yield", essential: true, label: fwdLabel, value: `${formatDividendYield(metrics.forwardYield)}${metrics.forwardEstimate ? " estimated" : ""}`,
         ...(forwardNote ? { detail: forwardNote } : {}) },
     ...(metrics.forwardEstimate ? [{ id: "forward-fx", essential: true, label: metrics.forwardEstimate.fixingDate ? "FX fixing" : "FX basis",
       value: metrics.forwardEstimate.fixingDate ? formatDay(metrics.forwardEstimate.fixingDate) : `${metrics.forwardEstimate.declaredCurrency}, ${metrics.forwardEstimate.declaredAmount != null ? "not fixed" : "FX unknown"}` }] : []),
@@ -154,8 +153,8 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
     ...(metrics.scheduled && !scheduledPay ? [{ id: "scheduled-pay", label: "Scheduled pay", value: formatDay(metrics.scheduled.payDate),
       essential: true, detail: SCHEDULED_DIVIDEND }] : []),
     // A pay date only the company's other listing states names it (from HSBA:LSE).
-    { id: "next-pay", essential: true, label: "Next pay", value: metrics.nextPayDate ? formatDate(metrics.nextPayDate) : t("Unavailable"),
-      ...scheduledPay ? { detail: SCHEDULED_DIVIDEND } : metrics.nextPayDate && metrics.nextPayDateListing ? { detail: `from ${metrics.nextPayDateListing}` } : {} },
+    ...(metrics.nextPayDate ? [{ id: "next-pay", essential: true, label: "Next pay", value: formatDate(metrics.nextPayDate),
+      ...scheduledPay ? { detail: SCHEDULED_DIVIDEND } : metrics.nextPayDateListing ? { detail: `from ${metrics.nextPayDateListing}` } : {} }] : []),
   ];
 }
 
@@ -191,7 +190,7 @@ function renderCell(
         attributes: TextAttributes.BOLD,
       };
     case "declared":
-      return { text: row.declared ? formatDistributionAmount(row.declared.amount, row.declared.currency, digits.declared.get(row.declared.currency)) : "", color: colors.textDim };
+      return { text: row.declared ? formatDeclaredAmount(row.declared, digits.declared) : "", color: colors.textDim };
     case "currency":
       return { text: row.currency, color: colors.textDim };
     case "status":
@@ -302,10 +301,10 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     // The reference price's date when it is not today's, as every footer dates its data; a stale one says so
     // whatever its day. When the history was fetched is not the footer's: a stale history is a notice.
     const stamp = footerStamp(priceAsOf);
-    if (priceStatus === "unknown-time") return { info: [{ id: "source-time", parts: [{ text: "Reference price time unavailable", tone: "warning" }] }] };
+    if (priceStatus === "unknown-time") return { info: [{ id: "source-time", parts: [{ text: t("Reference price time unavailable"), tone: "warning" }] }] };
     const stale = priceStatus === "stale";
     if (!stale && (currentPrice == null || !stamp)) return { info: [] };
-    const label = stale ? "Stale price" : "price as of";
+    const label = stale ? t("Stale price") : t("price as of");
     const tone = stale ? "warning" as const : "muted" as const;
     return { info: [{ id: "source-time", parts: [{ text: stamp ? `${label} ${stamp.full}` : label, tone }],
       variants: stamp && stamp.full !== stamp.day ? [[{ text: `${label} ${stamp.day}`, tone }]] : [] }] };
@@ -342,7 +341,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       // A declaration the history already holds (ex-dated, its cash not fixed yet) is that row: the row keeps the
       // cash the listing and the issuer state and takes the notice. One still ahead of the history is a row of its own.
       if (listedDates.has(dividend.exDate)) notices.set(dividend.exDate, notice);
-      else ahead.push({ key: `declared:${dividend.exDate}`, exDate: dividend.exDate, amount: dividend.amount, currency, cashEstimate: dividend.cashEstimate, ...notice });
+      else ahead.push({ ...declaredDividendRow(dividend, currency), ...notice });
     }
     return [...ahead, ...listed.map((row): DividendRow => ({ ...row, ...notices.get(row.exDate) }))];
   }, [currency, data?.declared, payments]);
@@ -371,14 +370,14 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const selectedId = sortedRows.some((row) => row.key === selectedKey) ? selectedKey : sortedRows[0]?.key ?? null;
   const selectedSchedule = sortedRows.find((row) => row.key === selectedId)?.sourceScheduleUrl;
   usePaneMenuItems("dividend-notice-schedule", () => selectedSchedule ? [{
-    id: "dividend-notice-schedule", label: "Open dividend schedule",
+    id: "dividend-notice-schedule", label: t("Open dividend schedule"),
     onSelect: () => openNotice(selectedSchedule),
-  }] : [], [openNotice, selectedSchedule]);
+  }] : [], [language, openNotice, selectedSchedule]);
   const link = useChartTableSelection({
     rows: sortedRows, getId: rowKey, getDate: rowDate, selectedId, onSelect: setSelectedKey, focused,
   });
   // When the chart cursor is pinned to a selected ex-date, date the legend so it never contradicts current TTM/share above.
-  const legendDate = link.cursorDate ? formatDay(link.cursorDate.toISOString().slice(0, 10)) : null;
+  const legendDate = link.cursorDate ? withoutPaddedDays(formatDay(link.cursorDate.toISOString().slice(0, 10))) : null;
   // A step through the kit, so an annual raise reads as a stair in the legend's units.
   const series = useMemo(() => [staticSeries(
     chartPoints.map((point) => scalarPoint(point.date, point.close)),
@@ -431,7 +430,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       selection={{ kind: "id", selectedId, getId: rowKey, onChange: (id) => setSelectedKey(id) }}
       onActivate={(row) => { if (row.sourceUrl) openNotice(row.sourceUrl); }}
       rowNote={(row) => row.pending && row.payDate && row.payDate !== nextPayDate
-        ? { text: `Payable ${formatDay(row.payDate)}`, tone: "muted" } : null}
+        ? { text: tf("Payable {date}", { date: formatDay(row.payDate) }), tone: "muted" } : null}
       onRootKeyDown={handleKeyDown}
       resetScrollKey={symbol}
       rootWidth={width}

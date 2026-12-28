@@ -5,6 +5,8 @@ import type {
 import { apiClient, type ChatChannel, type ChatMessage, type ChatNotification } from "../../../../../api-client";
 import type { ChannelRuntimeState, MergeMessagesOptions } from "./state";
 import { formatChatPaneTitle } from "../channel-labels";
+import { isPeopleConversation } from "../conversation-recency";
+import { isMutedConversation } from "../muted";
 import type { ChatStatusPreview } from "../status-preview";
 import {
   chatMessageLine,
@@ -86,13 +88,19 @@ export class ChatNotificationAlerts {
     this.options.statusPreview.dismiss();
   }
 
-  /** Read here, or open in front of the reader: nothing to raise, and the server hears it was seen. */
+  /**
+   * Nothing to raise: read here or open in front of the reader, which the server hears as seen, or a message
+   * in a muted DM or group that neither mentions nor replies to the reader, which it hears as delivered.
+   */
   private settledHere(notification: ChatNotification): boolean {
     const channel = this.options.ensureChannelState(notification.channelId);
     const viewing = this.options.getAppActive() && channel.focusedViewCount > 0;
-    if (!viewing && !isReadHere(channel, notification.messageId)) return false;
+    const seen = viewing || isReadHere(channel, notification.messageId);
+    const muted = notification.type === "channel"
+      && isMutedConversation(this.options.getChannel(notification.channelId), channel);
+    if (!seen && !muted) return false;
     this.notifiedMessageIds.add(notification.messageId);
-    acknowledge(notification, true);
+    acknowledge(notification, seen);
     return true;
   }
 
@@ -119,15 +127,17 @@ export class ChatNotificationAlerts {
    * place of the toast when it has room, and the server hears it was seen, as for a toast.
    */
   private presentInStatusBar(notification: ChatNotification, channel: ChatChannel | undefined): boolean {
-    const direct = channel?.kind === "direct" || channel?.kind === "group";
-    if (!this.options.getAppActive() || (notification.type === "channel" && !direct)) return false;
+    const conversation = !!channel && isPeopleConversation(channel);
+    const mentionsYou = notification.type !== "channel";
+    if (!this.options.getAppActive() || (!mentionsYou && !conversation)) return false;
     const { message } = notification;
     const sentAt = Date.parse(message.createdAt);
     const shown = this.options.statusPreview.offer({
       channelId: notification.channelId,
       messageId: notification.messageId,
       senderName: message.user.username?.trim() || message.user.displayName,
-      direct,
+      direct: conversation && !isMutedConversation(channel, this.options.ensureChannelState(notification.channelId)),
+      mentionsYou,
       text: chatMessageLine(message),
       at: Number.isFinite(sentAt) ? sentAt : Date.now(),
     });

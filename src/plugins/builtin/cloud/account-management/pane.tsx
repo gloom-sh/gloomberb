@@ -37,6 +37,7 @@ import { chatController } from "../chat/controller";
 import { SignInWall, useBillingPortalAction, useCloudUpgradeAction } from "../../../cloud-ui";
 import { loadUpgradeOffer } from "../../../../account/upgrade-dialog";
 import { changeAccountPassword } from "../../../../account/auth-model";
+import { accountFailureText } from "../../../../account/failure-text";
 import { openMcpConnectDialog } from "../mcp-connect/dialog";
 import { TeamsAccountTab } from "../team/acm-tab";
 import { AgentsAccountTab } from "../terminal-relay/acm-tab";
@@ -86,8 +87,9 @@ import { useBrokerPortfolioPerformance } from "../../portfolio/analytics/broker-
 import { useCloudSyncStatus } from "../../../../sync/react";
 import { cloudSyncController } from "../../../../sync/controller";
 import { setSyncedProfileAnalytics } from "../../../../sync/profile-analytics";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
+import { accountText } from "./display";
 import { subscribeRequestedAccountManagementTab, type AccountManagementTab } from "./navigation";
 import { resolvePlanAccess, type CloudTier } from "../../../../api-client/plan-access";
 import { usePluginPaneState } from "../../../runtime";
@@ -141,7 +143,7 @@ const ACCOUNT_TAB_FIELD_ORDER: Record<AccountManagementTab, AccountFieldKey[]> =
 const PROFILE_PREVIEW_SAMPLE_MS = 10_000;
 
 const PLAN_COMPARISON_ROWS = [
-  { capability: "US equities", free: "15m delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
+  { capability: "US/HK equities", free: "15m delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
   { capability: "Options data", free: "15m delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
   { capability: "News", free: "12h delay", plus: "Real-time", pro: "Real-time", proTone: "positive" },
   { capability: "AI command bar", free: "Included", plus: "Included", pro: "Included", proTone: "neutral" },
@@ -163,6 +165,7 @@ function PlanComparison({
   width: number;
   activePlan: CloudTier;
 }) {
+  const language = useAppLanguage();
   // Three plans beside the capability, its gaps and the table's padding: narrow enough that a
   // floating pane's default width shows every plan, wide enough for "Real-time".
   const valueWidth = Math.max(9, Math.min(16, Math.floor((width - 20) / 3)));
@@ -171,7 +174,7 @@ function PlanComparison({
     { id: "free", label: t("Free"), width: valueWidth, align: "left" },
     { id: "plus", label: t("Plus"), width: valueWidth, align: "left" },
     { id: "pro", label: t("Pro"), width: valueWidth, align: "left" },
-  ], [valueWidth]);
+  ], [language, valueWidth]);
   const activeCellBg = blendHex(colors.panel, colors.selected, 0.42);
   const proCellBg = activePlan === "pro" ? activeCellBg : blendHex(colors.panel, colors.selected, 0.26);
   const renderCell = useCallback((row: PlanRow, column: PlanColumn): DataTableCell => {
@@ -193,7 +196,7 @@ function PlanComparison({
       color: row.proTone === "positive" ? colors.positive : row.proTone === "muted" ? colors.textMuted : colors.text,
       attributes: row.proTone === "positive" ? TextAttributes.BOLD : 0,
     };
-  }, [activeCellBg, activePlan, proCellBg]);
+  }, [activeCellBg, activePlan, language, proCellBg]);
   const height = PLAN_COMPARISON_ROWS.length + 1;
   const { nativePaneChrome } = useUiCapabilities();
 
@@ -349,7 +352,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     if (trialEnd) {
       return planAccess.tier === "plus"
         ? tf("Plus trial · ends {date}", { date: trialEnd })
-        : tf("Pro trial — ends {date}", { date: trialEnd });
+        : tf("Pro trial · ends {date}", { date: trialEnd });
     }
     // A cancelled paid plan says when it stops, where its Cancel button was.
     if (planAccess.isPayingPro && cancelsOn) return tf("Pro until {date}", { date: cancelsOn });
@@ -361,15 +364,15 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     return [
       {
         id: "plan",
-        label: "Plan",
+        label: accountText("Plan", language),
         value: planStatusLabel,
         tone: planAccess.hasLiveAccess ? "positive" : "neutral",
         detail: profile?.email ?? undefined,
       },
-      { id: "price", label: "Price", value: planPrice },
-      ...(!planAccess.hasLiveAccess && trialAvailable === true ? [{ id: "trial", label: "Trial", value: trialOffer }] : []),
+      { id: "price", label: accountText("Price", language), value: planPrice },
+      ...(!planAccess.hasLiveAccess && trialAvailable === true ? [{ id: "trial", label: accountText("Trial", language), value: trialOffer }] : []),
     ];
-  }, [planAccess.hasLiveAccess, planPrice, planStatusLabel, profile?.email, trialAvailable, trialOffer]);
+  }, [language, planAccess.hasLiveAccess, planPrice, planStatusLabel, profile?.email, trialAvailable, trialOffer]);
 
   const portfolioHoldingCounts = useMemo(() => countPortfolioHoldings(tickers), [tickers]);
   const portfolioChoices = useMemo(
@@ -515,7 +518,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     }).catch((error: unknown) => {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to load account profile."),
+        text: accountFailureText(error, t("Failed to load account profile.")),
       });
     });
   }, []);
@@ -622,7 +625,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
             } catch (error) {
               setMessage({
                 tone: "error",
-                text: error instanceof Error ? error.message : t("Failed to change password."),
+                text: accountFailureText(error, t("Failed to change password.")),
               });
               throw error;
             } finally {
@@ -696,7 +699,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to save account profile."),
+        text: accountFailureText(error, t("Failed to save account profile.")),
       });
     } finally {
       setBusy(null);
@@ -724,7 +727,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to update alert settings."),
+        text: accountFailureText(error, t("Failed to update alert settings.")),
       });
     } finally {
       setBusy(null);
@@ -833,7 +836,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Failed to cancel the trial."),
+        text: accountFailureText(error, t("Failed to cancel the trial.")),
       });
     } finally {
       setBusy(null);
@@ -873,7 +876,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     } catch (error) {
       setMessage({
         tone: "error",
-        text: error instanceof Error ? error.message : t("Cancel failed."),
+        text: accountFailureText(error, t("Cancel failed.")),
       });
     } finally {
       setBusy(null);
@@ -1027,7 +1030,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
 
               <FieldRow twoColumns={twoColumns}>
                 {textField("company", t("Company"), t("Company"))}
-                {textField("title", t("Title"), t("Title"))}
+                {textField("title", tc("account:", "Title"), tc("account:", "Title"))}
               </FieldRow>
 
               <FieldRow twoColumns={twoColumns}>

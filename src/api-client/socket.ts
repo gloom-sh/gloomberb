@@ -14,6 +14,7 @@ import type {
 import { debugLog } from "../utils/debug-log";
 import { canonicalExchange, normalizeSymbol } from "../utils/exchanges";
 import { connectionHealth, type ConnectionHealthRegistry } from "../core/connection-health";
+import { isCloudOff } from "./cloud-switch";
 import { SocketConnection } from "./socket-connection";
 import { SocketFeatures } from "./socket-features";
 import { dispatchSocketFrame, type SocketFrameRoutes, type SocketReadyFrame } from "./socket-frames";
@@ -343,6 +344,7 @@ export class CloudApiSocket {
   }
 
   private shouldKeepSocketOpen(): boolean {
+    if (isCloudOff()) return false;
     if (this.hasMarketStreams()) return true;
     return (
       this.delegate.hasSessionCredential() &&

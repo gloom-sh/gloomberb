@@ -16,6 +16,8 @@ export interface TickerSurfacePaneTemplateOptions {
   shortcut: string;
   /** Other mnemonics that open the same view without a separate command-bar row. */
   shortcutAliases?: readonly string[];
+  /** Home exchange for bare numeric codes typed without a venue (e.g. `HKEX` for HK-only views). */
+  defaultNumericExchange?: string;
   /** Opt in only when this template is available in the hosted browser catalog. */
   publicShare?: boolean;
   titlePrefix?: string;
@@ -123,6 +125,7 @@ export function createTickerSurfacePaneTemplate(
       ...(templateOptions.shortcutAliases?.length ? { aliases: templateOptions.shortcutAliases } : {}),
       argPlaceholder: "ticker",
       argKind: "ticker",
+      ...(templateOptions.defaultNumericExchange ? { defaultNumericExchange: templateOptions.defaultNumericExchange } : {}),
       ...(templateOptions.withoutTickerTitle ? { openWithoutArg: true } : {}),
     },
     canCreate: (context, createOptions) => {

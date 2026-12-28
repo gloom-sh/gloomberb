@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAccountActions } from "../account/had-account";
 import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
 import { useSearchFocusUp } from "../components/input-search-bar";
 import {
@@ -176,6 +177,7 @@ function EntryRow({
 
 function DiscoverStatus({ controller }: { controller: LayoutGalleryController }) {
   const colors = useThemeColors();
+  const accountActions = useAccountActions();
   const { discover } = controller;
 
   if (!controller.signedIn) {
@@ -184,8 +186,9 @@ function DiscoverStatus({ controller }: { controller: LayoutGalleryController })
         <EmptyState title="Log in to browse community layouts." />
         {/* The sidebar is narrow, so the pair wraps instead of running under the divider. */}
         <Box flexDirection="row" flexWrap="wrap" gap={1} marginTop={1}>
-          <Button label={t("Sign up free")} variant="primary" compact onPress={controller.requestSignUp} />
-          <Button label={t("Log in")} variant="secondary" compact onPress={controller.requestSignIn} />
+          {accountActions.map((mode, index) => mode === "signup"
+            ? <Button key={mode} label={t("Sign up free")} variant={index === 0 ? "primary" : "secondary"} compact onPress={controller.requestSignUp} />
+            : <Button key={mode} label={t("Log in")} variant={index === 0 ? "primary" : "secondary"} compact onPress={controller.requestSignIn} />)}
         </Box>
       </SidebarState>
     );

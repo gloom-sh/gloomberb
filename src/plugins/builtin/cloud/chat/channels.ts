@@ -7,6 +7,9 @@ import { describeConversationStartError, knownConversationRefusal } from "./dire
 import { buildChatUserByUsername } from "./content/user-map";
 import { chatConversationRow, chatNewDmRow, openChatConversation, openChatNewDm } from "./command-bar";
 import { buildChatConversations, selectChatConversations } from "./conversations";
+import type { ChannelUnreadPeople } from "./controller/state";
+import { isPeopleConversation } from "./conversation-recency";
+import { isMutedConversation, shownUnreadCount } from "./muted";
 
 export const DEFAULT_CHAT_CHANNEL_ID = "everyone";
 export const LAST_VISITED_CHAT_CHANNEL_KEY = "lastChatChannelId";
@@ -27,20 +30,28 @@ function getLastVisitedChatChannelId(config: { pluginConfig: Record<string, Reco
   return normalizeChannelId(config.pluginConfig["gloomberb-cloud"]?.[LAST_VISITED_CHAT_CHANNEL_KEY] as string | undefined);
 }
 
+/**
+ * The conversation Chat opens on when none is named: the DM or group with the most unread messages, then a
+ * muted one where someone mentioned or replied to you, then the channel with the most, then the last one visited.
+ */
 export function getPreferredChatOpenChannelId(
   config: AppConfig,
-  snapshot?: { channels: ChatChannel[]; channelStates: ChatChannelState[] },
+  snapshot?: { channels: ChatChannel[]; channelStates: ChatChannelState[]; unreadPeople: Record<string, ChannelUnreadPeople> },
 ) {
   if (!snapshot) return getLastVisitedChatChannelId(config);
   const channelById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
-  const unreadStates = snapshot.channelStates
-    .filter((state) => state.unreadCount > 0 && channelById.has(state.channelId))
-    .sort((a, b) => b.unreadCount - a.unreadCount);
-  const unreadConversation = unreadStates.find((state) => {
-    const kind = channelById.get(state.channelId)?.kind ?? "public";
-    return kind === "direct" || kind === "group";
-  });
-  return normalizeChannelId(unreadConversation?.channelId ?? unreadStates[0]?.channelId ?? getLastVisitedChatChannelId(config));
+  const rank = (channel: ChatChannel, state: ChatChannelState) => {
+    if (!isPeopleConversation(channel)) return 2;
+    return isMutedConversation(channel, state) ? 1 : 0;
+  };
+  const [preferred] = snapshot.channelStates
+    .flatMap((state) => {
+      const channel = channelById.get(state.channelId);
+      const unread = shownUnreadCount(channel, state, snapshot.unreadPeople[state.channelId]);
+      return channel && unread > 0 ? [{ channelId: channel.id, rank: rank(channel, state), unread }] : [];
+    })
+    .sort((a, b) => a.rank - b.rank || b.unread - a.unread);
+  return normalizeChannelId(preferred?.channelId ?? getLastVisitedChatChannelId(config));
 }
 
 export function parseDmUsernames(value: string): string[] {

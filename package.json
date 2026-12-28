@@ -1,8 +1,8 @@
 {
   "name": "gloomberb",
-  "version": "0.21.3",
+  "version": "0.21.9",
   "packageManager": "bun@1.4.4",
-  "description": "Market research and portfolio tracker for the terminal",
+  "description": "Open-source market research and portfolio tracking, in your terminal",
   "module": "src/public/index.ts",
   "type": "module",
   "exports": {
@@ -34,6 +34,7 @@
     "./dialog": "./src/ui/dialog.tsx",
     "./broker": "./src/public/broker.ts",
     "./cloud": "./src/public/cloud.ts",
+    "./fundamentals": "./src/public/fundamentals.ts",
     "./map": "./src/public/map.ts"
   },
   "bin": {
@@ -89,8 +90,9 @@
     "typecheck:scripts": "tsc --project tsconfig.scripts.json",
     "typecheck:plugin-tests": "tsc --project tsconfig.plugin-tests.json",
     "knip": "bunx knip@6.39.0",
-    "test": "bun test",
+    "test": "bun test --timeout 15000",
     "test:ci": "bun run scripts/test-parallel.ts",
+    "diagnose:manual-lot-sync": "bun --no-env-file scripts/manual-lot-sync-history.ts",
     "benchmark:tui:navigation": "bun run scripts/benchmark-tui-navigation.ts",
     "benchmark:tui:compare": "bun run scripts/benchmark-tui-compare.ts",
     "benchmark:tui:memory": "bun run scripts/benchmark-tui-memory.ts",
@@ -125,16 +127,18 @@
     "@types/three": "0.165.0",
     "electrobun": "2.0.5",
     "gloom-alt-data": "github:gloom-sh/gloom-alt-data#3c861590544ae3f7012eb88209da1968256199de",
+    "gloom-backtest": "github:gloom-sh/gloom-backtest#9c9b6b8612d5ba028a7d33da002970127ae3a1ef",
     "gloom-bio": "github:gloom-sh/gloom-bio#b70db4ee6aafecba93167401add3a78459c9502c",
     "gloom-buildout": "github:gloom-sh/gloom-buildout#dee7f3062769ca7f1fa2c210313c7b4f890597d6",
     "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#bd18ca7800d5fd9d2adfbd6ec1a743df4cb128e0",
     "gloom-gov": "github:gloom-sh/gloom-gov#977caa4be29152a50cfb85b22cb60c12679bcd6b",
-    "gloom-growthepie": "github:gloom-sh/gloom-growthepie#8703c68f015add5d476893a858063572302133ca",
+    "gloom-growthepie": "github:gloom-sh/gloom-growthepie#33b31fb2414a12455d4ee1e9c5f31cd4a930eadd",
     "gloom-hackernews": "github:gloom-sh/gloom-hackernews#107f050297b1b2174ad93bd0a57a7296c8d0bf47",
     "gloom-map": "github:gloom-sh/gloom-map#20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
     "gloom-polls": "github:gloom-sh/gloom-polls#90a780e7576e9794227bfc2322c9299c0aa5ec60",
     "gloom-power": "github:gloom-sh/gloom-power#fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
     "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#ec548ee9498303a3fa4ba4fba07dc6be118bf978",
+    "gloom-reverse-dcf": "github:gloom-sh/gloom-reverse-dcf#53f1c54bdd30200f565c9607df84661b10178e7f",
     "happy-dom": "^21.0.4",
     "playwright-core": "1.60.0",
     "png-to-ico": "^2.1.8",
@@ -163,6 +167,7 @@
   },
   "patchedDependencies": {
     "@opentui/core@0.3.2": "patches/@opentui%2Fcore@0.3.2.patch",
+    "@opentui/react@0.3.2": "patches/@opentui%2Freact@0.3.2.patch",
     "react-reconciler@0.33.0": "patches/react-reconciler@0.33.0.patch"
   }
 }

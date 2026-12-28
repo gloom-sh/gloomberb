@@ -1,4 +1,7 @@
 import type { ChartResolution } from "../../../../components/chart/core/types";
+import { getLanguage } from "../../../../i18n";
+import { chartTemplate, chartText } from "../../../../components/chart/chart-text";
+import { formatShortDate } from "../../../../utils/datetime-format";
 import { chartBarSizeName, chartBarSizeParts, isManualChartResolution, type ManualChartResolution } from "../../../../time-series/resolution";
 
 const RESOLUTION_LABELS: Record<ManualChartResolution | "auto", string> = {
@@ -25,8 +28,11 @@ export function formatChartResolution(resolution: ChartResolution): string {
 }
 
 export function describeChartResolution(resolution: ChartResolution): string {
-  if (resolution === "auto") return "Choose an interval automatically for the active range.";
-  return `Use ${chartBarSizeName(resolution)} observations.`;
+  if (resolution === "auto") return chartText("Choose an interval automatically for the active range.");
+  const parts = getLanguage() === "zh-CN" ? chartBarSizeParts(resolution) : null;
+  return chartTemplate("Use {size} observations.", {
+    size: parts ? `${parts.count} ${chartText(`bar-size:${parts.unit}`)}` : chartBarSizeName(resolution),
+  });
 }
 
 const viewportDateFormatters = new Map<string, Intl.DateTimeFormat | null>();
@@ -80,6 +86,10 @@ export function formatChartDateWindow(
   const last = calendarParts(end, zone);
   const currentYear = calendarParts(now, zone).year;
   const withYear = first.year !== currentYear || last.year !== currentYear;
-  const label = (entry: typeof first) => withYear ? `${entry.label} ${entry.year}` : entry.label;
-  return first.key === last.key ? `${label(first)} session` : `${label(first)} to ${label(last)}`;
+  const label = (entry: typeof first, date: Date) => getLanguage() === "zh-CN"
+    ? formatShortDate(date, { year: withYear ? "numeric" : false, timeZone: zone })
+    : withYear ? `${entry.label} ${entry.year}` : entry.label;
+  return first.key === last.key
+    ? chartTemplate("{date} session", { date: label(first, start) })
+    : chartTemplate("{start} to {end}", { start: label(first, start), end: label(last, end) });
 }

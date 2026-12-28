@@ -22,7 +22,7 @@ export async function fetchLatestChannelMessages(
 ): Promise<void> {
   const hasIncrementalCursor = !!channel.lastCursor;
   const hadMessages = channel.messages.length > 0;
-  const countIncrementalUnread = hadMessages && hasIncrementalCursor;
+  let countIncrementalUnread = hadMessages && hasIncrementalCursor;
   // The first fetch of a session drops the cursor so anything missed while the socket was connected comes back.
   const readerId = deps.readerId?.() ?? null;
   const backfillGaps = !channel.backfilled || channel.backfilledAs !== readerId;
@@ -36,6 +36,8 @@ export async function fetchLatestChannelMessages(
     if (backfillGaps) {
       channel.backfilled = true;
       channel.backfilledAs = readerId;
+      if (channel.unreadCountedByServer) countIncrementalUnread = false;
+      channel.unreadCountedByServer = false;
     }
     if ((!hasIncrementalCursor || backfillGaps) && messages.length < MESSAGE_PAGE_SIZE) {
       channel.reachedOldestMessage = true;

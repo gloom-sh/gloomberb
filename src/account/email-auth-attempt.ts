@@ -1,10 +1,12 @@
 /**
  * The email/password attempt behind every sign-in form (the cloud auth form and onboarding's account
- * step), without any UI: validation before the network call, one attempt at a time, and a late answer from an abandoned attempt ignored.
+ * step), without any UI: validation before the network call, one attempt at a time, and form updates
+ * only while that attempt is still current.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthUser } from "../api-client";
 import { t } from "../i18n";
+import { wasUnanswered } from "../utils/network-failure";
 import {
   advanceAccountField,
   classifyAccountError,
@@ -30,6 +32,8 @@ export interface EmailAuthAttemptOptions {
   onSwitchToLogin: () => void;
   /** Validation passed and the request is on its way. */
   onAttemptStart?: () => void;
+  /** Reports a successful session even if its arrival already closed the form. */
+  onSessionEstablished?: (user: AuthUser) => void;
   onSignedIn: (user: AuthUser, outcome: AccountOutcome) => void;
   onFailed?: (error: AccountSubmitError, mode: AccountMode, cause: unknown) => void;
 }
@@ -110,12 +114,14 @@ export function useEmailAuthAttempt(options: EmailAuthAttemptOptions): EmailAuth
           attemptedMode = "login";
           user = await performEmailAuth("login", trimmedEmail, password);
         }
+        callbacks.onSessionEstablished?.(user);
         if (attemptRef.current !== attemptId) return;
         setSubmitting(false);
         optionsRef.current.onSignedIn(user, { mode: attemptedMode, email: trimmedEmail });
       } catch (error) {
         if (attemptRef.current !== attemptId) return;
-        const fellThrough = attemptedMode !== mode;
+        // A login nobody answered says nothing of the password: the same press tries both again.
+        const fellThrough = attemptedMode !== mode && !wasUnanswered(error);
         const failure: AccountSubmitError = fellThrough
           ? { kind: "retry", message: t("This email already has an account, and that password did not match.") }
           : classifyAccountError(error, attemptedMode);

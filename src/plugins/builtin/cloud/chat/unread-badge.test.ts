@@ -1,0 +1,270 @@
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { apiClient, type ChatChannel, type ChatChannelState, type ChatMessage, type ChatNotification } from "../../../../api-client";
+import { createDefaultConfig } from "../../../../types/config";
+import type { AppNotificationRequest } from "../../../../types/plugin";
+import { getPreferredChatOpenChannelId } from "./channels";
+import { ChatController } from "./controller";
+import { arrivingForYou, unreadForYou, unreadTotal, watchUnreadBadge } from "./unread-badge";
+
+const ME = { id: "u-me", username: "ada", emailVerified: true };
+const BO = { id: "u-bo", username: "bo", displayName: "Bo" };
+const CY = { id: "u-cy", username: "cy", displayName: "Cy" };
+
+const channel = (id: string, kind: ChatChannel["kind"]): ChatChannel => ({
+  id,
+  name: id,
+  kind,
+  created_at: "2026-01-05T09:00:00.000Z",
+  ...(kind === "direct" ? { dmUser: BO } : {}),
+});
+
+let sequence = 0;
+function message(channelId: string, content: string, extra: Partial<ChatMessage> = {}): ChatMessage {
+  sequence += 1;
+  return {
+    id: `m${sequence}`,
+    channelId,
+    content,
+    replyToId: null,
+    replyTo: null,
+    createdAt: new Date(Date.UTC(2026, 0, 5, 10) + sequence * 1_000).toISOString(),
+    user: BO,
+    ...extra,
+  };
+}
+
+const PLAIN = "lunch at noon";
+const MENTION = "@ada lunch at noon";
+const reply = (channelId: string) => message(channelId, PLAIN, {
+  replyToId: "mine",
+  replyTo: { content: "when?", user: { id: ME.id, username: ME.username } },
+});
+
+const controllers: ChatController[] = [];
+afterEach(() => {
+  for (const controller of controllers.splice(0)) controller.dispose();
+  mock.restore();
+});
+
+/** The app with one conversation, read through its first message, as the account's saved state has it. */
+async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean, options: {
+  /** Written since the account last read it, newest last. */
+  unread?: ChatMessage[];
+  others?: { channel: ChatChannel; unreadCount: number; notificationsEnabled: boolean }[];
+  neverRead?: boolean;
+  /** The app was open before and still holds the conversation up to the last message read. */
+  heldFrom?: ChatMessage[];
+} = {}) {
+  const id = "talk";
+  const readMessage = message(id, "hello", { id: "read", createdAt: "2026-01-05T09:30:00.000Z" });
+  const unread = options.unread ?? [];
+  const history = options.neverRead ? unread : [readMessage, ...unread];
+  const state: ChatChannelState = {
+    channelId: id,
+    notificationsEnabled,
+    lastReadMessageId: options.neverRead ? null : readMessage.id,
+    unreadCount: unread.length,
+  };
+  spyOn(apiClient, "getChatState").mockImplementation(async () => ({
+    channels: [channel("everyone", "public"), channel(id, kind), ...(options.others ?? []).map((entry) => entry.channel)],
+    onlineCount: 1,
+    channelStates: [state, ...(options.others ?? []).map((entry) => ({
+      channelId: entry.channel.id,
+      notificationsEnabled: entry.notificationsEnabled,
+      lastReadMessageId: "read",
+      unreadCount: entry.unreadCount,
+    }))],
+    notifications: [],
+    blockedUserIds: [],
+  }));
+  spyOn(apiClient, "getMessages").mockImplementation(async (channelId, query) => {
+    if (channelId !== id) return [];
+    const after = history.findIndex((entry) => entry.id === query?.after);
+    return after < 0 ? history : history.slice(after + 1);
+  });
+  spyOn(apiClient, "getChatMentionCandidates").mockResolvedValue([]);
+  const connected: string[] = [];
+  spyOn(apiClient, "connectChannel").mockImplementation((channelId) => {
+    connected.push(channelId);
+    return { send: async () => { throw new Error("nothing is sent here"); }, close() {} };
+  });
+  const acknowledged = spyOn(apiClient, "markChatNotificationsDelivered").mockResolvedValue(undefined as never);
+  spyOn(apiClient, "getUnseenChatNotificationIds").mockImplementation(async (ids) => ids);
+
+  const controller = new ChatController();
+  controllers.push(controller);
+  const alerts: AppNotificationRequest[] = [];
+  controller.setNotifier((request) => {
+    alerts.push(request);
+    return { toastVisible: true, desktopRequested: request.desktop === "when-inactive" } as never;
+  });
+  const badges: string[] = [];
+  watchUnreadBadge({
+    controller,
+    log: { get: () => [], subscribe: () => () => {} },
+    setBadge: (label) => { badges.push(label); },
+  });
+  controller["setSessionUser"](ME);
+  if (options.heldFrom) {
+    const held = controller["ensureChannelState"](id);
+    held.messages = options.heldFrom;
+    held.lastCursor = options.heldFrom.at(-1)!.id;
+  }
+  await controller.refreshChatState();
+  await Bun.sleep(0);
+
+  return {
+    controller,
+    alerts,
+    acknowledged,
+    connected,
+    history,
+    /** The message comes in live, as the server announces it to this reader. */
+    receive(type: ChatNotification["type"], incoming: ChatMessage) {
+      controller["handleChatNotification"]({
+        id: `n-${incoming.id}`, type, channelId: id, messageId: incoming.id, createdAt: incoming.createdAt, message: incoming,
+      });
+    },
+    /** What the status bar, the app badge, the Unread list and Chat's own shortcut show. */
+    shown() {
+      const snapshot = controller.getSnapshot();
+      const { latest, people, messages } = unreadForYou(snapshot);
+      const arriving = arrivingForYou(snapshot, controller.statusPreview.get());
+      return {
+        chip: latest && `${latest.direct ? "✉" : "@"} ${latest.senderName}`,
+        people,
+        rest: unreadTotal(snapshot, []) - messages,
+        badge: badges.at(-1) ?? "",
+        arriving: arriving && `${arriving.direct ? "✉" : "@"} ${arriving.senderName}: ${arriving.text}`,
+        inbox: controller.listUnreadInbox().map((item) => [item.channelId, item.unreadCount, item.preview?.content ?? null]),
+        opens: getPreferredChatOpenChannelId(createDefaultConfig("/tmp/unused"), snapshot),
+      };
+    },
+  };
+}
+
+const NOTHING = { chip: null, people: 0, rest: 0, badge: "", arriving: null, inbox: [], opens: "everyone" };
+
+describe("a muted DM or group chat", () => {
+  for (const kind of ["direct", "group"] as const) {
+    test(`${kind}: a plain message shows nowhere and raises nothing, in front or in the background`, async () => {
+      const app = await openApp(kind, false, { unread: [message("talk", PLAIN)] });
+      expect(app.shown()).toEqual(NOTHING);
+
+      app.controller.statusPreview.attach(() => true);
+      app.receive("channel", message("talk", "still there?"));
+      app.controller.setAppActive(false);
+      app.controller["alerts"].backgroundDelayMs = 0;
+      app.receive("channel", message("talk", "hm"));
+      await Bun.sleep(5);
+
+      expect(app.alerts).toEqual([]);
+      expect(app.shown()).toEqual(NOTHING);
+      // The server hears an app has them, so it does not offer them again, and that nobody has seen them.
+      expect(app.acknowledged.mock.calls.map(([, options]) => options)).toEqual([{ seen: false }, { seen: false }]);
+      // The conversation itself still holds them: it is read live and its row in Chat is unread.
+      expect(app.connected).toContain("talk");
+      expect(app.controller.getSnapshot().channelStates.find((state) => state.channelId === "talk")?.unreadCount).toBe(3);
+    });
+
+    test(`${kind}: a mention and a reply still reach you, as from a channel`, async () => {
+      const app = await openApp(kind, false, { unread: [message("talk", PLAIN), message("talk", MENTION), message("talk", "and bring Cy")] });
+      expect(app.shown()).toEqual({
+        chip: "@ bo", people: 1, rest: 0, badge: "1", arriving: null, inbox: [["talk", 1, MENTION]], opens: "talk",
+      });
+
+      app.controller.statusPreview.attach(() => true);
+      app.receive("reply", { ...reply("talk"), user: CY });
+      expect(app.shown()).toEqual({
+        chip: "@ cy", people: 2, rest: 0, badge: "2", arriving: `@ cy: ${PLAIN}`, inbox: [["talk", 2, PLAIN]], opens: "talk",
+      });
+    });
+
+    test(`${kind}: a mention in one never read reaches you too`, async () => {
+      const app = await openApp(kind, false, { neverRead: true });
+      app.receive("channel", message("talk", PLAIN));
+      app.receive("mention", message("talk", MENTION));
+      expect(app.alerts.map((alert) => alert.body)).toEqual([expect.stringContaining("bo")]);
+      expect(app.shown()).toMatchObject({ chip: "@ bo", people: 1, rest: 0, badge: "1", inbox: [["talk", 1, MENTION]] });
+    });
+  }
+
+  test("muting takes down a message just arrived, unless it mentions you", async () => {
+    const answer = Promise.withResolvers<ChatChannelState>();
+    const app = await openApp("group", true);
+    spyOn(apiClient, "updateChatChannelState").mockImplementation(() => answer.promise);
+    app.controller.statusPreview.attach(() => true);
+    app.receive("channel", message("talk", PLAIN));
+    expect(app.shown()).toMatchObject({ chip: "✉ bo", arriving: `✉ bo: ${PLAIN}`, badge: "1" });
+    app.controller.setChannelNotificationsEnabled("talk", false);
+    expect(app.shown()).toEqual(NOTHING);
+
+    app.controller.setChannelNotificationsEnabled("talk", true);
+    app.receive("mention", message("talk", MENTION));
+    expect(app.shown()).toMatchObject({ arriving: `✉ bo: ${MENTION}` });
+    app.controller.setChannelNotificationsEnabled("talk", false);
+    expect(app.shown()).toMatchObject({ chip: "@ bo", rest: 0, arriving: `@ bo: ${MENTION}` });
+  });
+
+  test("a message still waiting for its background banner is dropped once the conversation is muted", async () => {
+    const app = await openApp("direct", true);
+    app.controller.setAppActive(false);
+    app.controller["alerts"].backgroundDelayMs = 5;
+    app.receive("channel", message("talk", PLAIN));
+    app.controller["applyChannelState"]({ channelId: "talk", notificationsEnabled: false, lastReadMessageId: "read", unreadCount: 1 });
+    await Bun.sleep(20);
+    expect(app.alerts).toEqual([]);
+  });
+
+  test("Chat opens on an unread conversation or channel before a muted one", async () => {
+    const others = (kind: ChatChannel["kind"]) => [{ channel: channel("other", kind), unreadCount: 1, notificationsEnabled: kind === "group" }];
+    const plain = [message("talk", PLAIN), message("talk", PLAIN)];
+    expect((await openApp("group", false, { unread: plain, others: others("public") })).shown().opens).toBe("other");
+    const mentioned = [message("talk", MENTION), message("talk", MENTION)];
+    expect((await openApp("group", false, { unread: mentioned, others: others("group") })).shown().opens).toBe("other");
+    expect((await openApp("group", false, { unread: mentioned, others: others("public") })).shown().opens).toBe("talk");
+  });
+});
+
+describe("everywhere else", () => {
+  for (const kind of ["direct", "group"] as const) {
+    test(`${kind} with notifications on: every message is for you`, async () => {
+      const app = await openApp(kind, true, { unread: [message("talk", PLAIN)] });
+      expect(app.shown()).toEqual({
+        chip: "✉ bo", people: 1, rest: 0, badge: "1", arriving: null, inbox: [["talk", 1, PLAIN]], opens: "talk",
+      });
+      app.receive("channel", message("talk", "still there?"));
+      expect(app.alerts).toHaveLength(1);
+      expect(app.shown()).toMatchObject({ chip: "✉ bo", rest: 0, inbox: [["talk", 2, "still there?"]] });
+    });
+
+    test(`${kind}: catching up at launch adds nothing to the server's count`, async () => {
+      const heldFrom = [message("talk", "seen before", { id: "old", createdAt: "2026-01-05T09:00:00.000Z" })];
+      const app = await openApp(kind, true, { heldFrom, unread: [message("talk", PLAIN)] });
+      expect(app.shown()).toMatchObject({ chip: "✉ bo", rest: 0, inbox: [["talk", 1, PLAIN]] });
+      // Read on another device since: "read" is newer than what this one holds.
+      expect((await openApp(kind, true, { heldFrom })).shown()).toEqual(NOTHING);
+    });
+
+    test(`${kind} you just started notifies before the account's state is read again`, async () => {
+      const app = await openApp("public", false);
+      await app.controller["channelCatalog"].openConversation(async () => channel("talk-new", kind), () => true);
+      expect(app.controller.getSnapshot().channelStates.find((state) => state.channelId === "talk-new")?.notificationsEnabled).toBe(true);
+    });
+  }
+
+  for (const kind of ["public", "team"] as const) {
+    test(`${kind} channel with notifications off, as it starts: chatter counts, only a mention is for you`, async () => {
+      const app = await openApp(kind, false, { unread: [message("talk", PLAIN)] });
+      expect(app.shown()).toEqual({
+        chip: null, people: 0, rest: 1, badge: "", arriving: null, inbox: [["talk", 1, null]], opens: "talk",
+      });
+      const mention = message("talk", MENTION);
+      app.history.push(mention);
+      app.receive("mention", mention);
+      // Who it is from is read from the server: this device does not hold the channel's last read message.
+      await Bun.sleep(0);
+      expect(app.shown()).toMatchObject({ chip: "@ bo", people: 1, rest: 1, badge: "1", inbox: [["talk", 2, null]] });
+    });
+  }
+});

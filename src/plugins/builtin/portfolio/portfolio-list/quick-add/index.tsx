@@ -19,8 +19,15 @@ import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
 import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-data/market/format";
 import { localNameQuery, type QuickAddListing } from "../../../../../tickers/collection-listings";
 import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../../tickers/search";
-import type { TickerRecord } from "../../../../../types/ticker";
+import type { TickerRecord, WatchlistFormula } from "../../../../../types/ticker";
 import { addTickerToPortfolio, addTickerToWatchlist, isManualPortfolio } from "../../../../../portfolio/mutations";
+import { formulaName } from "../../../../../portfolio/formula-rows/add";
+import { formulaChangeText, formulaValueText } from "../../../../../portfolio/formula-rows/cells";
+import { formulaRowKey } from "../../../../../portfolio/formula-rows/row";
+import { readFormula } from "../../../../../portfolio/formula-rows/spec";
+import { addWatchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
+import { applyConfig } from "../../../../../state/app/apply-config";
+import { foldTypedText } from "../../../../../utils/typed-text";
 import { offerPortfolioPosition } from "../../../../../components/form-modal/position-offer";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { tickerChangeLine } from "../../../../../tickers/ticker-changes";
@@ -31,6 +38,7 @@ import { symbolInputKey } from "../../../../../cli/symbol-args";
 import { listAddLookups } from "../../../../../tickers/batched-lookups";
 import type { DataProvider } from "../../../../../types/data-provider";
 import {
+  checkQuickAddFormula,
   checkQuickAddList,
   IDLE_VALIDATION,
   isPlausibleListingQuery,
@@ -45,8 +53,11 @@ import {
   type QuickAddValidation,
 } from "./resolution";
 
+/** A ratio or a spread (RSP/SPY), whose listings are looked up one by one. */
+const typedAsFormula = (value: string) => readFormula(foldTypedText(value)) != null;
+
 function needsListingPicker(query: string): boolean {
-  return !!listingChoiceQuery(query) && !localNameQuery(query)?.exchange;
+  return !typedAsFormula(query) && !!listingChoiceQuery(query) && !localNameQuery(query)?.exchange;
 }
 
 const QUICK_ADD_DEBOUNCE_MS = 300;
@@ -104,19 +115,32 @@ function QuickAddPreview({
             ? t("Nothing to add")
             // "of 3" says some are left out even where a narrow row cuts the reasons after it.
             : left.length > 0
-              ? tf("Add {count} of {total}: {symbols}", { count: ready.length, total: validation.rows.length, symbols: ready.map(rowSymbol).join(" ") })
-              : tf("Add {count}: {symbols}", { count: ready.length, symbols: ready.map(rowSymbol).join(" ") })}
+              ? tf("Add {count} of {total}: {symbols}", { count: ready.length, total: validation.rows.length, symbols: joinSymbols(ready.map(rowSymbol)) })
+              : tf("Add {count}: {symbols}", { count: ready.length, symbols: joinSymbols(ready.map(rowSymbol)) })}
         </Text>
         {left.length > 0 ? <Text fg={colors.warning}>{`  ${listLeftOutText(left, collectionKind)}`}</Text> : null}
       </Box>
     );
   }
 
-  if (validation.status === "duplicate") {
+  if (validation.status === "duplicate" || (validation.status === "formula" && validation.listed)) {
     return <Text fg={colors.textMuted}>{tf("{symbol} already in {collection}", {
-      symbol: validation.symbol,
+      symbol: validation.status === "formula" ? validation.found.formula.expression : validation.symbol,
       collection: t(collectionKind === "portfolio" ? "Portfolio" : "Watchlist"),
     })}</Text>;
+  }
+
+  if (validation.status === "formula") {
+    const { formula, value } = validation.found;
+    return (
+      <Box flexDirection="row" overflow="hidden">
+        <Text fg={colors.textDim} flexShrink={0}>{`${formula.expression === validation.query ? "" : `${formula.expression} `}${formulaValueText(value)} `}</Text>
+        <Text fg={value.change == null ? colors.textDim : priceColor(value.change)} flexShrink={0}>
+          {value.changePercent == null ? formulaChangeText(value) : formatPercentRaw(value.changePercent)}
+        </Text>
+        <Text fg={colors.textMuted}>{`  ${t(formulaName(formula))}`}</Text>
+      </Box>
+    );
   }
 
   const quote = validation.quote;
@@ -161,6 +185,9 @@ function rowSymbol(row: SymbolRow): string {
   return row.symbol ?? symbolInputKey(row.input);
 }
 
+/** Symbols on one line, with commas where one of them has spaces of its own (`CL=F - BZ=F`). */
+const joinSymbols = (symbols: readonly string[]) => symbols.join(symbols.some((symbol) => symbol.includes(" ")) ? ", " : " ");
+
 /**
  * What a list leaves out and why, as `watchlist add` names them: `needs a choice: DISH PSKY · not found: ROG.SW ·
  * already in Watchlist: AAPL · not added: GPS · not a symbol: N/A --`.
@@ -176,7 +203,7 @@ function listLeftOutText(left: readonly SymbolRow[], collectionKind: QuickAddCol
     [t("not looked up"), named(["not_looked_up"])],
     [t("not a symbol"), named(["not_a_symbol"])],
   ];
-  return parts.filter(([, symbols]) => symbols.length > 0).map(([label, symbols]) => `${label}: ${symbols.join(" ")}`).join(" · ");
+  return parts.filter(([, symbols]) => symbols.length > 0).map(([label, symbols]) => `${label}: ${joinSymbols(symbols)}`).join(" · ");
 }
 
 interface CollectionQuickAddProps {
@@ -267,8 +294,9 @@ function QuickAddField(props: (CollectionQuickAddProps | {
 
   /** An add is done: the row closes, empty, and `a` opens it again. */
   const closeAfterAdd = useCallback(() => {
-    resetInput();
+    // Blurred first: a browser's field reports its text as it loses focus, which would undo the clearing.
     inputRef.current?.blur?.();
+    resetInput();
     setInputFocused(false);
   }, [resetInput]);
 
@@ -320,6 +348,13 @@ function QuickAddField(props: (CollectionQuickAddProps | {
       financials: financialsRef.current,
     });
   }, [collectionId, collectionKind]);
+  const checkFormula = useCallback(async (text: string): Promise<QuickAddValidation | null> => {
+    const registry = getSharedRegistry();
+    if (!registry || collectionKind === "pane" || !typedAsFormula(text)) return null;
+    return checkQuickAddFormula({
+      text, collection: { kind: collectionKind, id: collectionId }, config: getState().config, store: registry.tickerRepository, dataProvider: registry.marketData,
+    });
+  }, [collectionId, collectionKind, getState]);
   // Words or a pasted list are read and decided as `watchlist add` reads and decides them, in the case typed, every
   // entry of it; one symbol among them is checked as one typed alone.
   const validateInput = useCallback(async (
@@ -327,8 +362,10 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     onProgress?: (looked: number, total: number) => void,
   ): Promise<QuickAddValidation> => {
     const query = normalizeQuickAddQuery(value);
-    if (collectionKind === "pane" || !mayBeQuickAddList(value)) return validateQuery(query);
     try {
+      const formula = await checkFormula(value);
+      if (formula) return formula;
+      if (collectionKind === "pane" || !mayBeQuickAddList(value)) return await validateQuery(query);
       if (await isSpacedListingName(value)) return validateQuery(query);
       const registry = getSharedRegistry();
       const lookups = listLookups();
@@ -337,18 +374,19 @@ function QuickAddField(props: (CollectionQuickAddProps | {
         value,
         collectionId,
         collectionKind,
+        config: getState().config,
         dataProvider: await lookups,
         tickerRepository: registry.tickerRepository,
         getTickers: () => tickersRef.current,
         onProgress,
       });
-      if ("entry" in checked) return validateQuery(normalizeQuickAddQuery(checked.entry));
+      if ("entry" in checked) return await checkFormula(checked.entry) ?? await validateQuery(normalizeQuickAddQuery(checked.entry));
       return { status: "list", query, ...checked };
     } catch (error) {
-      logFailure("portfolio-list.quick-add", "Check a pasted list failed")(error);
+      logFailure("portfolio-list.quick-add", "Check what was typed failed")(error);
       return { status: "error", query, message: "Ticker lookup failed" };
     }
-  }, [collectionId, collectionKind, listLookups, validateQuery]);
+  }, [checkFormula, collectionId, collectionKind, getState, listLookups, validateQuery]);
 
   useEffect(() => {
     const query = normalizeQuickAddQuery(inputValue);
@@ -371,7 +409,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     }
 
     // A pasted list's separators are no symbol's: each entry is checked on its own.
-    if (!mayBeQuickAddList(inputValue) && !isPlausibleListingQuery(query)) {
+    if (!mayBeQuickAddList(inputValue) && !isPlausibleListingQuery(query) && (picking || !typedAsFormula(inputValue))) {
       setValidation({ status: "missing", query, message: QUICK_ADD_REFUSAL });
       return;
     }
@@ -440,22 +478,30 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     if (!registry || !lookups) throw new Error("Ticker lookup unavailable.");
     if (collectionKind === "pane") return;
     const before = new Map(tickersRef.current);
+    let formulas: Readonly<Record<string, WatchlistFormula>> = {};
     const { rows } = await addSymbolList({
       list: list.list,
       collection: { kind: collectionKind, id: collectionId },
+      config: getState().config,
       dataProvider: await lookups,
       tickerRepository: registry.tickerRepository,
       getTickers: () => tickersRef.current,
-      onSaved: (saved) => {
+      onSaved: (saved, found) => {
         dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(getState().tickers, saved) });
         for (const ticker of saved) {
           const previous = before.get(ticker.metadata.ticker);
           if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
         }
+        formulas = found;
+        if (Object.keys(found).length > 0) {
+          const current = getState();
+          applyConfig(current, dispatch, addWatchlistFormulas(current.config, collectionId, found, current.tickers.values()));
+        }
       },
     });
     const added = rows.filter((row) => row.status === "added");
-    if (added.length > 0) onAdded(added[added.length - 1]!.symbol ?? symbolInputKey(added[added.length - 1]!.input));
+    const last = added.at(-1);
+    if (last) onAdded(last.listing && formulas[last.listing] ? formulaRowKey(last.listing) : last.symbol ?? symbolInputKey(last.input));
     const report = describeListAdd(rows, { kind: collectionKind, name: collectionName }, list.list.repeated, list.list.notes);
     notify({ type: report.type, body: report.body, ...report.duration ? { duration: report.duration } : {} });
     // Something added, or nothing left to fix: done. Entries left out keep the row open on what to fix.
@@ -466,6 +512,22 @@ function QuickAddField(props: (CollectionQuickAddProps | {
       queueMicrotask(() => inputRef.current?.focus?.());
     }
   }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, getState, listLookups, notify, onAdded]);
+
+  /** A ratio or a spread joins the list itself, not the saved tickers. */
+  const submitFormula = useCallback(({ found, listed }: Extract<QuickAddValidation, { status: "formula" }>) => {
+    if (collectionKind === "pane") return;
+    const { key, formula, notes } = found;
+    const { config, tickers: loaded } = getState();
+    const next = listed ? config : addWatchlistFormulas(config, collectionId, { [key]: formula }, loaded.values());
+    const named = { symbol: formula.expression, collection: collectionName };
+    if (next === config) notify({ type: "info", body: tf("{symbol} is already in {collection}.", named) });
+    else {
+      applyConfig(getState(), dispatch, next);
+      onAdded(formulaRowKey(key));
+      notify({ type: "success", body: [tf("Added {symbol} to {collection}.", named), ...notes].join("\n") });
+    }
+    closeAfterAdd();
+  }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, getState, notify, onAdded]);
 
   useEffect(() => () => { validationSeqRef.current += 1; }, [collectionKind, collectionId]);
 
@@ -485,12 +547,16 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     try {
       let currentValidation = (
         validation.query === query
-        && (validation.status === "ready" || validation.status === "duplicate" || validation.status === "list" || validation.status === "choose")
+        && ["ready", "duplicate", "formula", "list", "choose"].includes(validation.status)
       )
         ? validation
         : await validateInput(value);
       if (currentValidation.status === "list") {
         await submitList(currentValidation);
+        return;
+      }
+      if (currentValidation.status === "formula") {
+        submitFormula(currentValidation);
         return;
       }
       if (currentValidation.status === "choose") {
@@ -513,7 +579,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
         if (selected.verify) selectionTickers = tickersRef.current;
         currentValidation = await validateQuery(selected.key, selected);
         if (sequence !== validationSeqRef.current) return;
-        if (currentValidation.status === "list" || currentValidation.status === "choose") return;
+        if (currentValidation.status === "list" || currentValidation.status === "choose" || currentValidation.status === "formula") return;
       }
       setValidation(currentValidation);
 
@@ -603,6 +669,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     inputValue,
     notify,
     onAdded,
+    submitFormula,
     submitList,
     submitting,
     validateInput,

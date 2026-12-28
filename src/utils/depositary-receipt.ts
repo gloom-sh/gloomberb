@@ -35,12 +35,17 @@ function sharesInReceipts(input: ListingEvidence & { shareBasis?: ShareBasis | n
 /**
  * Whether a listing's shares outstanding are counted in receipts: the fundamentals' basis, else the
  * listing's flag (the fundamentals' or the quote's), else what the quote and profile say.
+ * When a receipt's cap was withheld because the source priced ordinary shares at the receipt price
+ * and no receipt share basis is verified, shares outstanding are on the ordinary basis.
  */
 export function sharesOutstandingInReceipts(
   quote: Pick<Quote, "isDepositaryReceipt" | "instrumentType" | "name" | "currency"> | null | undefined,
-  fundamentals: Pick<Fundamentals, "isDepositaryReceipt" | "shareBasis"> | null | undefined,
+  fundamentals: Pick<Fundamentals, "isDepositaryReceipt" | "shareBasis" | "marketCapUnavailable"> | null | undefined,
   description?: string | null,
 ): boolean {
+  if (!fundamentals?.shareBasis && fundamentals?.marketCapUnavailable === "receipt-priced-as-ordinary") {
+    return false;
+  }
   return sharesInReceipts({
     instrumentType: quote?.instrumentType,
     name: quote?.name,

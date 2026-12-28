@@ -10,7 +10,8 @@ import { type DialogApi, type PromptContext, useDialogKeyboard } from "../../../
 import type { AssistantDecision } from "./grants";
 import { CONFIRM_WINDOW_MS, type ApprovalAnswer, type ConfirmationAnswer, type RelayCaller, type RelayPrompts } from "./engine";
 import { RELAY_PROMPT_SCOPE } from "./policy";
-import { APPROVAL_KEYS, CONFIRMATION_KEYS, KEY_GRACE_MS, relayPromptKeyAnswer } from "./prompt-keys";
+import { KEY_GRACE_MS } from "../../../../utils/keyboard";
+import { APPROVAL_KEYS, CONFIRMATION_KEYS, relayPromptKeyAnswer } from "./prompt-keys";
 import type { CallSummary } from "./summary";
 import { logFailure } from "../../../../utils/log-failure";
 
@@ -110,7 +111,7 @@ function AssistantApprovalDialog({
   const deny = useCallback(() => resolve("deny"), [resolve]);
   return (
     <RelayPromptFrame
-      title={tf("{name} wants to control this terminal", { name: caller.name })}
+      title={tf("{name} wants to control this app", { name: caller.name })}
       footer={t("S this session · A always · N or Esc deny")}
       signal={signal}
       keyGraceMs={keyGraceMs}
@@ -126,7 +127,7 @@ function AssistantApprovalDialog({
       )}
     >
       <Text fg={colors.text} wrapText>
-        {t("It connected through Gloom Cloud with Terminal control. It can read what is on screen, open and arrange panes and switch layouts.")}
+        {t("It connected through Gloom Cloud with App control. It can read what is on screen, open and arrange panes and switch layouts.")}
       </Text>
       <Box height={1} />
       <Text fg={colors.textDim} wrapText>

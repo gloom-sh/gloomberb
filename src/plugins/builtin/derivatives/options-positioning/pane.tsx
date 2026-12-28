@@ -41,7 +41,7 @@ import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box, Text } from "../../../../ui";
 import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
-import { formatStrikeLabel } from "../../../../utils/options";
+import { formatExpDate, formatExpDay, formatStrikeLabel } from "../../../../utils/options";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
@@ -67,8 +67,8 @@ import {
   ALL_EXPIRIES,
   axisRatioOfDate,
   chartWindow,
+  dateSeconds,
   expiryAxis,
-  expiryLabel,
   expiryWithTimeLabel,
   formatContracts,
   gammaCoverageNotice,
@@ -110,7 +110,9 @@ type Sort = { columnId: string; direction: SortDirection };
 const strikeKey = (row: { strike: number }) => String(row.strike);
 const expiryKey = (row: ExpiryOpenInterest) => row.date;
 /** Sep 29: the OI session is days old, so the footer leaves out its year. */
-const shortDate = (date: string) => expiryLabel(date).replace(/ '\d\d$/, "");
+/** An expiry in a label: its year only when it is about a year away or more. */
+const expiryLabel = (date: string) => formatExpDay(dateSeconds(date));
+const shortDate = (date: string) => formatExpDate(dateSeconds(date), { year: false });
 const expirySize = (row: { callOI: number; putOI: number }) => row.callOI + row.putOI;
 const reportedOpenInterest = (row: { callOI: number | null; putOI: number | null }) =>
   (row.callOI == null ? 0 : row.callOI) + (row.putOI == null ? 0 : row.putOI);
@@ -402,7 +404,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
         : index === options.findIndex((entry) => entry.value === value) + 1 ? nextExpiryKey : undefined,
     })),
   });
-  const expiryOptions = useMemo(() => expiries.map((row) => ({ value: row.date, label: expiryWithTimeLabel(row) })), [expiries]);
+  const expiryOptions = useMemo(() => expiries.map((row) => ({ value: row.date, label: [expiryLabel(row.date), settlementTime(row.expiresAt)].filter(Boolean).join(" ") })), [expiries]);
 
   // ---- Strikes ----
   const strikes = data?.strikes ?? [];
@@ -430,7 +432,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
   ] : [], [colors.negative, colors.positive, strikeChart, strikeWindow]);
   const callTotal = expiries.find((row) => row.date === shownExpiry);
   const strikeFigures = useMemo<StatItem[]>(() => !callTotal ? [] : [
-    { id: "max-pain", label: "Max pain", value: maxPain == null ? MISSING_VALUE : formatStrikeLabel(maxPain), color: colors.warning,
+    { id: "max-pain", label: "Max pain", value: maxPain == null ? MISSING_VALUE : formatStrikeLabel(maxPain), color: colors.borderFocused,
       detail: maxPain == null ? undefined : `${formatDistance(maxPain, spot)} vs spot` },
     { id: "spot", label: "Spot", value: formatLevel(spot), ...spotStamp },
     { id: "pc", label: "P/C OI", value: formatRatio(callTotal.putCallRatio) },
@@ -440,7 +442,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
       detail: callTotal.putChange == null ? undefined : formatCountChange(callTotal.putChange) },
     ...(settlementTime(callTotal.expiresAt) ? [{ id: "settles", label: "Settles", value: settlementTime(callTotal.expiresAt)!,
       detail: expiryLabel(callTotal.date) }] : []),
-  ], [callTotal, colors.negative, colors.positive, colors.warning, maxPain, spot, spotStamp, unit]);
+  ], [callTotal, colors.negative, colors.positive, colors.borderFocused, maxPain, spot, spotStamp, unit]);
   const selectedStrikeRow = strikes.find((row) => strikeKey(row) === strikeSelectedId) ?? null;
   const strikeStrip = useMemo<ChartStripSpec | null>(() => strikeWindow.length < 3 ? null : {
     label: "Open interest by strike",
@@ -455,7 +457,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     switch (column.id) {
       case "strike": return {
         text: formatStrikeLabel(row.strike), value: row.strike,
-        color: row.strike === maxPain ? colors.warning : colors.textBright,
+        color: row.strike === maxPain ? colors.borderFocused : colors.textBright,
       };
       case "callOI": return { text: count(row.callOI), value: row.callOI, color: colors.positive };
       case "putOI": return { text: count(row.putOI), value: row.putOI, color: colors.negative };
@@ -532,7 +534,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
         return { text: formatCountChange(change), value: change,
           color: change == null || change === 0 ? colors.textMuted : change > 0 ? colors.positive : colors.negative };
       }
-      case "maxPain": return { text: row.maxPain == null ? MISSING_VALUE : formatStrikeLabel(row.maxPain), value: row.maxPain, color: colors.warning };
+      case "maxPain": return { text: row.maxPain == null ? MISSING_VALUE : formatStrikeLabel(row.maxPain), value: row.maxPain, color: colors.text };
       case "distance": return {
         text: formatDistance(row.maxPain, spot),
         value: row.maxPain == null || spot == null ? null : Number(((row.maxPain / spot - 1) * 100).toFixed(4)),
@@ -586,7 +588,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
       detail: strike == null ? undefined : `${formatDistance(strike, gammaSpot)} vs spot`,
     })),
     ...(band ? [{ id: "band", label: "Dealer range", value: `${formatGamma(band.low)} to ${formatGamma(band.high)}`,
-      detail: `${shares} with dealers${gammaData.boxes?.length ? ", boxes out" : ""}` }] : []),
+      detail: `${shares} with dealers${gammaData.boxes?.length ? ", boxes out" : ""}`, detailVariants: [shares] }] : []),
     { id: "spot", label: "Spot", value: formatLevel(gammaSpot),
       ...positioningSpotDetail(gammaSpot, gammaData.spotAsOf, gammaData.venue, gammaData.spotBasis) },
     // Gamma is evaluated at the spot's time; before the open its volatilities are the last session's.
@@ -643,7 +645,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
             ticks={strikeChart.ticks}
             markers={[
               { id: "spot", ratio: spot == null ? null : strikeChart.ratio(spot), label: "spot", color: markerColor },
-              { id: "max-pain", ratio: maxPain == null ? null : strikeChart.ratio(maxPain), label: "max pain", color: colors.warning },
+              { id: "max-pain", ratio: maxPain == null ? null : strikeChart.ratio(maxPain), label: "max pain", color: colors.borderFocused },
             ]}
             formatCursor={(ratio) => formatStrikeLabel(nearestStrike(strikeWindow, strikeChart.at(ratio)))}
             formatValue={(value) => count(Math.abs(value))}
@@ -712,7 +714,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
                   ticks={gammaChart.ticks}
                   markers={[
                     { id: "spot", ratio: gammaSpot == null ? null : gammaChart.ratio(gammaSpot), label: "spot", color: markerColor },
-                    { id: "flip", ratio: gammaData.flip == null ? null : gammaChart.ratio(gammaData.flip), label: "flip", color: colors.warning },
+                    { id: "flip", ratio: gammaData.flip == null ? null : gammaChart.ratio(gammaData.flip), label: "flip", color: colors.borderFocused },
                   ]}
                   formatCursor={(ratio) => formatStrikeLabel(nearestStrike(gammaWindow, gammaChart.at(ratio)))}
                   formatValue={formatGamma} formatAxisValue={formatCompactAxis}

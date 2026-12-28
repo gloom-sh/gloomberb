@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { CloudQuotePayload } from "../../api-client/types";
+import { europeanLine } from "./europe-listings";
+import { europeanMinutes, europeanOverviewQuote, europeanSession, europeanTarget } from "./europe-minute";
 import type { Quote } from "../../types/financials";
 import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
@@ -31,6 +34,74 @@ function quote(overrides: Partial<Quote>): Quote {
     ...overrides,
   };
 }
+
+describe("European minute prices on a delayed home listing", () => {
+  const end = Date.parse("2026-12-18T15:00:00Z");
+  const home = quote({ symbol: "SAP", price: 180, currency: "EUR", listingExchangeName: "XETRA", providerId: "gloomberb-cloud",
+    exchangeName: "XETRA", marketState: "REGULAR", lastUpdated: end - 900_000 });
+  const line = europeanTarget("SAP:XETR", "XETRA", home)!;
+  const bar: CloudQuotePayload = { ...home, symbol: "SAPD", price: 181, listingExchangeName: "CBOE",
+    exchangeName: "CBOE", lastUpdated: end - 60_000, dataSource: "live", providerId: "gloomberb-cloud" };
+
+  test("requires a matching listing, currency and class, and keeps direct prices", () => {
+    expect(line).toEqual({ symbol: "SAPD", currency: "EUR", venue: "XETRA" });
+    expect(europeanLine("SAN:XMAD", "MCE", "EUR")?.symbol).toBe("SANE");
+    expect(europeanLine("SAN:XPAR", "EPA", "EUR")?.symbol).toBe("SANP");
+    expect(europeanLine("SAN:XMAD", "EPA", "EUR")).toBeNull();
+    expect(europeanLine("NOVO-B", "CPH", "DKK")?.symbol).toBe("NOVOBC");
+    expect(europeanLine("HSBA", "LSE", "GBX")).toBeNull();
+    expect(europeanLine("UNKNOWN", "XETRA", "EUR")).toBeNull();
+    for (const change of [{ providerId: "broker" }, { symbol: "SIE" }, { listingExchangeName: "NYSE" }, { currency: "USD" },
+      { stale: true }, { marketState: "CLOSED" }, { dataSource: "live" }] as const) {
+      expect(europeanTarget("SAP", "XETRA", { ...home, ...change })).toBeNull();
+    }
+  });
+
+  test("the minute move uses the listing's adjusted close for this session only", () => {
+    const minute = { price: 181, end };
+    const delayed = { ...home, previousClose: 182, change: -2, changePercent: -1.1, bid: 179.99 };
+    const shown = europeanOverviewQuote(delayed, minute);
+    expect(shown).toMatchObject({ price: 181, change: -1, lastUpdated: end, previousClose: 182 });
+    expect(shown.changePercent).toBeCloseTo(-100 / 182);
+    expect(shown.bid).toBeUndefined();
+    expect(delayed.price).toBe(180);
+    for (const update of [{ changeSessionDate: "2026-12-17" }, { previousClose: undefined },
+      { previousClose: 0 }, { changeBasis: "none" }] as const) {
+      expect(europeanOverviewQuote({ ...delayed, ...update }, minute)).toMatchObject({ price: 181, changeBasis: "none" });
+    }
+  });
+
+  test("timestamps the completed minute, ignores old snapshots, and expires a silent stream", () => {
+    const prices = europeanMinutes(line);
+    for (const change of [{ price: NaN }, { stale: true }, { currency: "USD" }, { symbol: "SAP" },
+      { listingExchangeName: "NYSE" }, { dataSource: "delayed" }, { marketState: "CLOSED" },
+      { lastUpdated: end }, { lastUpdated: end - 1 }] as const) {
+      prices.add({ ...bar, ...change }, end + 10_000, home.price);
+      expect(prices.current(end + 10_000, home.lastUpdated)).toBeNull();
+    }
+    prices.add(bar, end + 10_000, home.price);
+    prices.add({ ...bar, price: 179, lastUpdated: end - 120_000 }, end + 11_000, home.price);
+    expect(prices.current(end + 11_000, home.lastUpdated)).toEqual({ end, price: 181 });
+    expect(prices.current(end + 11_000, end)).toBeNull();
+    expect(prices.current(end + 85_000, home.lastUpdated)).toBeNull();
+    expect(europeanSession(line.venue, Date.parse("2026-12-18T16:30:00Z"))).toBe(false);
+    expect(europeanSession(line.venue, Date.parse("2026-12-19T13:00:00Z"))).toBe(false);
+  });
+
+  test("isolated spikes disappear until a return or a second minute confirms the move", () => {
+    const prices = europeanMinutes(line);
+    const read = (offset: number, price: number) => {
+      const now = end + offset * 60_000 + 10_000;
+      prices.add({ ...bar, price, lastUpdated: bar.lastUpdated + offset * 60_000 }, now, home.price);
+      return prices.current(now, home.lastUpdated)?.price;
+    };
+    expect(read(0, 181)).toBe(181);
+    expect(read(1, 176)).toBeUndefined();
+    expect(read(2, 181)).toBe(181);
+    expect(read(3, 184)).toBeUndefined();
+    expect(read(4, 184.5)).toBe(184.5);
+  });
+});
 
 test.each(["OTC", "OQX", "OTC MARKETS OTCQX", "OTCQB", "PINK", "OTC MARKETS OTCID", "PINX", "OTHER OTC"])(
   "%s respects the US full closure without clearing an explicit stale flag", (venue) => {
@@ -462,6 +533,29 @@ describe("quote freshness", () => {
     expect(isQuoteStaleForCurrentSession({ ...close, marketState: "REGULAR" }, Date.parse("2026-10-27T03:00:00Z"))).toBe(true);
   });
 
+  test("keeps the last close current through the closures around New Year and Lunar New Year 2027, until a session is missed", () => {
+    // Mainland: 31 Dec 2026 trades, 1 Jan is shut, 4 Jan trades; 4 Feb trades, 5 to 12 Feb are shut, 15 Feb
+    // trades. TWSE: 1 Feb trades, 2 to 10 Feb are shut (2 and 3 Feb clear but do not trade), 11 Feb trades.
+    const mainland = [
+      { last: "2026-12-31T07:00:00Z", current: ["2027-01-01T02:00:00Z", "2027-01-04T01:00:00Z"], missed: "2027-01-05T02:00:00Z" },
+      { last: "2027-02-04T07:00:00Z", current: ["2027-02-05T02:00:00Z", "2027-02-12T02:00:00Z", "2027-02-15T01:00:00Z"], missed: "2027-02-16T02:00:00Z" },
+    ];
+    const cases = [
+      ...["SSE", "SZSE"].flatMap((venue) => mainland.map((days) => ({ venue, ...days }))),
+      { venue: "TWSE", last: "2027-02-01T05:30:00Z", current: ["2027-02-02T02:00:00Z", "2027-02-10T02:00:00Z"], missed: "2027-02-12T02:00:00Z" },
+    ];
+    for (const { venue, last, current, missed } of cases) {
+      const close = quote({ listingExchangeName: venue, exchangeName: venue, lastUpdated: Date.parse(last) });
+      for (const time of current) {
+        // Also under a label the source left on an open market.
+        for (const marketState of ["CLOSED", "REGULAR"] as const) {
+          expect(isQuoteStaleForCurrentSession({ ...close, marketState }, Date.parse(time)), `${venue} ${time}`).toBe(false);
+        }
+      }
+      expect(isQuoteStaleForCurrentSession(close, Date.parse(missed)), `${venue} ${missed}`).toBe(true);
+    }
+  });
+
   test("a stale quote in an open session with nothing printed in it says since when, in the ticket's age wording", () => {
     // Thursday 8 Oct 2026, 11:00 in Taipei: Wednesday's close is all the feed has.
     const quiet = quote({ symbol: "2330", marketState: "REGULAR", lastUpdated: Date.parse("2026-10-07T05:30:09Z") });
@@ -750,6 +844,18 @@ describe("an index's verified close", () => {
     const wednesday = vix({ lastUpdated: Date.parse("2026-11-25T21:15:00Z"), changeSessionDate: "2026-11-25" }, { fetchedAt: "2026-11-25T23:00:00Z" });
     expect(verified({ ...wednesday, indexSession: { ...wednesday.indexSession!, current: window("2026-11-25"), regular: [window("2026-11-24"), window("2026-11-25")] } },
       Date.parse("2026-11-25T23:05:00Z"))).toBe(true);
+  });
+
+  test("a full-day boundary on a short day cannot verify a stale close", () => {
+    for (const time of ["21:00", "21:15"]) {
+      expect(verified(vix({ lastUpdated: Date.parse(`2026-11-27T${time}:00Z`) }))).toBe(false);
+    }
+    const dow = (time: string) => vix({
+      symbol: "^DJI", listingExchangeName: "DJI", exchangeName: "DJI",
+      lastUpdated: Date.parse(`2026-11-27T${time}Z`),
+    });
+    expect(verified(dow("21:00:00"))).toBe(false);
+    expect(verified(dow("18:50:51"))).toBe(true);
   });
 
   test("a print before the index's close, an unconfirmed or old CLOSED answer, a session since and other quotes stay stale", () => {

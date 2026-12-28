@@ -22,7 +22,7 @@ export function WallBar({ bar, width, reserve, selected }: {
       <RatioBar
         ratio={bar.capped ? 1 : bar.ratio}
         width={Math.max(1, width - reserve)}
-        color={colors.warning}
+        color={colors.borderFocused}
         resolution="eighth"
       />
       {bar.capped ? <Text fg={selected ? colors.selectedText : colors.text}>{` ${CAP}`}</Text> : null}

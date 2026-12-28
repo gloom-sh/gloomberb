@@ -16,6 +16,7 @@ import type { RendererHost } from "../../../../ui";
 import { capturePaneScreenshotPngBase64 } from "../../../../utils/dom-screenshot";
 import { fireAndForget } from "../../../../utils/fire-and-forget";
 import { createOneShots } from "../../../../utils/one-shot";
+import { localizedUiError } from "../../../../utils/ui-error-text";
 import {
   exportPaneTableCsv,
   hasPaneTableExporter,
@@ -24,9 +25,18 @@ import { getDesktopWindows } from "../../../../state/desktop-windows";
 import { getTopFloatingPaneId } from "../../../../core/state/app/layout";
 import { paneHoldsUnsentWork } from "../../../../state/pane-unsent-work";
 import { adjacentStackTabId } from "../../pane/cycle-order";
+import { closedPaneNotice } from "../../pane/closed-notice";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
+
+/** Copies the pane's picture. A renderer with no image clipboard is refused in English; what shows it translates it. */
+export async function copyPanePicture(rendererHost: Pick<RendererHost, "copyPngImage">, paneId: string): Promise<void> {
+  if (!rendererHost.copyPngImage) throw new Error("Image clipboard is unavailable.");
+  const screenshot = await capturePaneScreenshotPngBase64(paneId);
+  await rendererHost.copyPngImage(screenshot.pngBase64);
+}
 
 function notifyPaneLocked(pluginRegistry: PluginRegistry): void {
-  pluginRegistry.notify({ body: "Pane is locked. Unlock it in pane settings.", type: "info" });
+  pluginRegistry.notify({ body: zhOnlyText("Pane is locked. Unlock it in pane settings."), type: "info" });
 }
 
 function removedFocusRestoreOptions(
@@ -44,6 +54,7 @@ interface UseShellPaneActionsOptions {
   desktopWindowBridge?: DesktopWindowBridge;
   focusedPaneId: string | null;
   focusPane: (paneId: string) => void;
+  getPaneTitle: (pane: ResolvedPane) => string;
   nativePaneChrome: boolean;
   paneMap: Map<string, ResolvedPane>;
   persistLayout: (nextLayout: LayoutConfig, options?: { pushHistory?: boolean; focusedPaneId?: string | null }) => void;
@@ -60,6 +71,7 @@ export function useShellPaneActions({
   desktopWindowBridge,
   focusedPaneId,
   focusPane,
+  getPaneTitle,
   nativePaneChrome,
   paneMap,
   persistLayout,
@@ -85,14 +97,10 @@ export function useShellPaneActions({
     shot.start();
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!rendererHost.copyPngImage) {
-        throw new Error("Image clipboard is unavailable.");
-      }
-      const screenshot = await capturePaneScreenshotPngBase64(paneId);
-      await rendererHost.copyPngImage(screenshot.pngBase64);
-      pluginRegistry.notify({ body: "Pane screenshot copied", type: "success" });
+      await copyPanePicture(rendererHost, paneId);
+      pluginRegistry.notify({ body: zhOnlyText("Pane screenshot copied"), type: "success" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not copy pane screenshot.";
+      const message = error instanceof Error ? localizedUiError(error.message) : zhOnlyText("Could not copy pane screenshot.");
       pluginRegistry.notify({ body: message, type: "error" });
     } finally {
       shot.end();
@@ -128,6 +136,17 @@ export function useShellPaneActions({
     return true;
   }, [canExportPaneCsv, exportPaneCsv, focusedPaneId]);
 
+  /** Closes a pane, leaving a short notice that puts it back where it was. */
+  const closePane = useCallback((paneId: string, { focusNextFloating = false }: { focusNextFloating?: boolean } = {}) => {
+    const pane = paneMap.get(paneId);
+    const nextLayout = removePane(visibleLayout, paneId);
+    const nextFloatingPaneId = focusNextFloating ? getTopFloatingPaneId(nextLayout) : null;
+    persistLayout(nextLayout, nextFloatingPaneId
+      ? { focusedPaneId: nextFloatingPaneId }
+      : removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
+    if (pane) pluginRegistry.notify(closedPaneNotice(getPaneTitle(pane), () => persistLayout(visibleLayout, { focusedPaneId: paneId })));
+  }, [focusedPaneId, getPaneTitle, paneMap, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
+
   const closeFocusedPane = useCallback(({ focusNextFloating = false }: { focusNextFloating?: boolean } = {}) => {
     if (!focusedPaneId || !isPaneInLayout(visibleLayout, focusedPaneId)) return false;
     if (isPaneLockedInLayout(visibleLayout, focusedPaneId)) {
@@ -135,13 +154,9 @@ export function useShellPaneActions({
       // Handled, so the keypress never reaches the host's own close shortcut.
       return true;
     }
-    const nextLayout = removePane(visibleLayout, focusedPaneId);
-    const nextFloatingPaneId = focusNextFloating ? getTopFloatingPaneId(nextLayout) : null;
-    persistLayout(nextLayout, nextFloatingPaneId
-      ? { focusedPaneId: nextFloatingPaneId }
-      : removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
+    closePane(focusedPaneId, { focusNextFloating });
     return true;
-  }, [focusedPaneId, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
+  }, [closePane, focusedPaneId, pluginRegistry, visibleLayout]);
 
   /**
    * Esc Esc closes the focused pane, as Ctrl+W does, except one holding work an Esc must not throw away
@@ -181,6 +196,8 @@ export function useShellPaneActions({
     }
     const nextLayout = removeFloatingPanes(visibleLayout, { keepInstanceIds: lockedIds });
     persistLayout(nextLayout, removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
+    pluginRegistry.notify(closedPaneNotice({ count: visibleLayout.floating.length - lockedIds.size },
+      () => persistLayout(visibleLayout, { focusedPaneId })));
     return true;
   }, [focusedPaneId, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
 
@@ -240,11 +257,6 @@ export function useShellPaneActions({
     return true;
   }, [contentHeight, persistLayout, pluginRegistry, visibleLayout, width]);
 
-  const handleFloatingClose = useCallback((paneId: string) => {
-    const nextLayout = removePane(visibleLayout, paneId);
-    persistLayout(nextLayout, removedFocusRestoreOptions(nextLayout, focusedPaneId, previousFocusedPaneId));
-  }, [focusedPaneId, persistLayout, previousFocusedPaneId, visibleLayout]);
-
   return {
     canExportPaneCsv,
     closeAllFloatingPanes,
@@ -256,7 +268,7 @@ export function useShellPaneActions({
     exportFocusedPaneCsv,
     exportPaneCsv,
     gridlockVisiblePanes,
-    handleFloatingClose,
+    closePane,
     openFocusedPaneSettings,
     openPaneSettings,
     popOutFocusedPane,

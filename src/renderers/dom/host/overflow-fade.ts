@@ -58,7 +58,6 @@ export function useHorizontalScrollEdges(ref: RefObject<HTMLElement | null>, dep
       observer?.disconnect();
       stopListening();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
   return edges;

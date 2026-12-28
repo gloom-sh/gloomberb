@@ -1,4 +1,6 @@
 import { t } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { displayWidth } from "../../../utils/format";
 import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
@@ -72,6 +74,8 @@ export interface MultiSelectRowChoice {
 
 export interface MultiSelectDialogContentProps extends AlertContext {
   title: string;
+  /** False when the title and options are already in the reader's language, or a plugin's own words. */
+  translate?: boolean;
   options: MultiSelectOption[];
   selectedValues: string[];
   onChange: (values: string[]) => Promise<void> | void;
@@ -212,7 +216,7 @@ function DesktopMultiSelectMenu({
       await onChange(next);
     } catch (nextError) {
       setSelectedValues(previous);
-      setError(nextError instanceof Error ? nextError.message : "Could not update selection.");
+      setError(nextError instanceof Error ? nextError.message : zhOnlyText("Could not update selection."));
     }
   };
 
@@ -255,6 +259,7 @@ export function MultiSelectDialogContent({
   dismiss,
   dialogId,
   title,
+  translate,
   options,
   selectedValues: selectedValuesProp,
   onChange,
@@ -264,6 +269,7 @@ export function MultiSelectDialogContent({
   rowChoice,
   searchable = false,
 }: MultiSelectDialogContentProps) {
+  useAppLanguage();
   const navigation = useKeybindings();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const optionByValue = useMemo(() => new Map(options.map((option) => [option.value, option])), [options]);
@@ -333,7 +339,7 @@ export function MultiSelectDialogContent({
   const toggleItems = visibleOptions.map((option) => {
     const order = knownSelectedValues.indexOf(option.value);
     const orderDescription = ordered && order >= 0
-      ? `Order ${order + 1} of ${knownSelectedValues.length}.`
+      ? zhOnlyTemplate("Order {order} of {total}.", { order: order + 1, total: knownSelectedValues.length })
       : null;
 
     return {
@@ -341,9 +347,11 @@ export function MultiSelectDialogContent({
       label: labelOverrides[option.value] ?? option.label,
       disabled: option.disabled,
       enabled: selectedValues.includes(option.value),
-      description: searchable
+      translate,
+      // Joined with its place in the order, the description is no longer a sentence the list can look up.
+      description: searchable || !orderDescription
         ? option.description
-        : [option.description, orderDescription].filter((entry): entry is string => !!entry).join(" "),
+        : [option.description && (translate === false ? option.description : zhOnlyText(option.description)), orderDescription].filter(Boolean).join(" "),
       detail: searchable && ordered && order >= 0 ? String(order + 1) : undefined,
     };
   });
@@ -449,7 +457,7 @@ export function MultiSelectDialogContent({
   }, searchable ? { scope: dialogId, allowEditable: true } : dialogId);
 
   return (
-    <DialogFrame title={title} showTitleDivider={!isDesktopWeb}>
+    <DialogFrame title={title} translateTitle={translate} showTitleDivider={!isDesktopWeb}>
       <Box
         flexDirection="column"
         gap={1}

@@ -5,6 +5,7 @@ import {
 } from "../../../../state/persist-scheduler";
 import { backendRequest, getElectrobunBackendInitSnapshot, onBackendMessage } from "../backend-rpc";
 import type { DesktopCloudSession } from "../../shared/protocol";
+import { apiClient, type SessionOutcome } from "../../../../api-client";
 import { applyExternalAccountSession } from "../../../../account/session";
 import { WriteThroughResourceStore } from "../../../../data/memory-resource-store";
 import { createBatchedResourceSink, isViewResourceKey } from "../../../../data/durable-resources";
@@ -79,19 +80,20 @@ export class RemotePersistence {
       initialCloudSessionVersion: getElectrobunBackendInitSnapshot()?.cloudSessionVersion ?? 0,
       transport: {
         setMany: (payload) => backendRequest("pluginState.setMany", payload),
-        delete: (payload) => backendRequest("pluginState.delete", payload),
+        delete: (payload) => backendRequest("pluginState.delete", payload.cloudSessionVersion === undefined
+          ? payload : { ...payload, sessionOutcome: apiClient.getSessionOutcome() ?? undefined }),
       },
-      onRejectedCloudSession: (session, version) => this.applyCloudSessionUpdate(session, version),
+      onRejectedCloudSession: (session, version, outcome) => this.applyCloudSessionUpdate(session, version, outcome),
     },
   );
   readonly sessions = new RemoteSessionStore();
-  private readonly stopCloudSessionSync = onBackendMessage("desktop.cloudSession", ({ session, version }) => {
-    this.applyCloudSessionUpdate(session, version);
+  private readonly stopCloudSessionSync = onBackendMessage("desktop.cloudSession", ({ session, version, outcome }) => {
+    this.applyCloudSessionUpdate(session, version, outcome);
   });
 
-  private applyCloudSessionUpdate(session: DesktopCloudSession | null, version: number): void {
+  private applyCloudSessionUpdate(session: DesktopCloudSession | null, version: number, outcome?: SessionOutcome): void {
     if (!this.pluginState.applyExternalCloudSession(session, version)) return;
-    applyExternalAccountSession(session?.sessionToken ?? null, session?.user ?? null);
+    applyExternalAccountSession(session?.sessionToken ?? null, session?.user ?? null, outcome);
   }
 
   close(): void {

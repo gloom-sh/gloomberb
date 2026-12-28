@@ -3,6 +3,7 @@ import type { TickerFinancials } from "../types/financials";
 import type { CliReportEntry } from "./report-tables";
 import { isForeignIssuerForm, type StatementReportSources } from "./statement-filings";
 import { formatCompact, formatPercent } from "../utils/format";
+import { getLanguage } from "../i18n";
 import { logFailure } from "../utils/log-failure";
 import { nonUsSecListingVenue } from "../utils/sec";
 import { parsePublicTickerKey } from "../utils/exchanges";
@@ -20,7 +21,7 @@ export interface BankSection {
   notes: string[];
 }
 
-const money = (value: number) => `${formatCompact(value)} USD`;
+const money = (value: number) => `${formatCompact(value, { locale: getLanguage() })} USD`;
 const share = (value: number) => `${(value * 100).toFixed(1)}%`;
 const day = (stamp: string | null) => stamp?.slice(0, 10) ?? null;
 
@@ -94,7 +95,7 @@ export function bankSection(bank: BankFiguresPayload, symbol: string, { latestSt
     const { uninsuredShare, uninsuredDeposits, insuredDeposits } = callReport;
     const estimated = uninsuredDeposits != null && insuredDeposits != null ? uninsuredDeposits + insuredDeposits : null;
     lines.push(["Uninsured Deposits", uninsuredShare != null && uninsuredDeposits != null && estimated != null
-      ? `${share(uninsuredShare)} of estimated insured plus uninsured deposits (${formatCompact(uninsuredDeposits)} of ${money(estimated)}; ${report})`
+      ? `${share(uninsuredShare)} of estimated insured plus uninsured deposits (${formatCompact(uninsuredDeposits, { locale: getLanguage() })} of ${money(estimated)}; ${report})`
       : `not reported: banks under $1B in assets do not file the estimate (${report})`]);
     if (uninsuredShare != null) entries.push({ label: "Uninsured Share of Insured plus Uninsured Deposits", value: uninsuredShare * 100, unit: "%" });
     if (uninsuredDeposits != null) entries.push({ label: "Uninsured Deposits", value: uninsuredDeposits, unit: "USD" });

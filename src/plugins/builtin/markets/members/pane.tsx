@@ -82,7 +82,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
             : feed.kind === "close" ? feed.date === today ? [] : [{ id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }]
             : [delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true })]),
           ...(date && !dateSaid && date !== today ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
-            parts: [{ text: width < 60 && dates.length === 1 ? date.slice(5) : date, tone: "muted" as const }] }] : []),
+            parts: [{ text: width < 60 && dates.length === 1 ? formatDay(date, "no-year") : date, tone: "muted" as const }] }] : []),
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.
       ...(nport ? [{ id: "holdings-date", capture: true, title: holdingsText,
@@ -102,7 +102,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
   const renderCell = useCallback((item: SectionedRow<FundMember>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;
-    if (column.id === "symbol") return { text: row.symbol ?? MISSING_VALUE, color: colors.textBright };
+    if (column.id === "symbol") return { text: row.symbol ?? MISSING_VALUE, listing: row.symbol ?? undefined, color: colors.textBright };
     if (column.id === "name" || column.id === "sector") return { text: row[column.id] ?? MISSING_VALUE, color: colors.text };
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     if (column.id === "shares") return { text: decimal(row.shares, 0), value: row.shares };
@@ -199,10 +199,13 @@ function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" 
   const resource = useAsyncResource(loadFunds, { initialData: cachedFunds });
   const [selected, setSelected] = useState<string | null>(null);
   usePaneRefreshKey(() => resource.reload(), { focused });
-  usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale });
+  const days = [...new Set(resource.data?.payload.funds.map((fund) => fund.asOf?.slice(0, 10) ?? "") ?? [])];
+  usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale,
+    // One day for every fund is said once, here; funds of several days bring their column back.
+    info: days.length === 1 && days[0] ? [{ id: "holdings-date", asOf: true, parts: [{ text: `holdings as of ${formatDay(days[0])}`, tone: "muted" as const }] }] : [] });
   return <PaneStatusBody subject="covered funds" loading={!resource.data && resource.loading} error={!resource.data ? resource.error : null}>
     {resource.data && <DataTableView items={resource.data.payload.funds} emptyStateTitle="No covered funds." rootWidth={width} rootHeight={height} focused={focused}
-      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }],
+      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16, omitWhenSame: true }],
         tickerCells(resource.data.payload.funds.map((fund) => fund.ticker)), width)}
       getItemKey={(row) => row.ticker} selection={{ kind: "id", selectedId: selected, getId: (row) => row.ticker, onChange: (id) => setSelected(String(id)) }}
       onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => col.id === "asOf" ? dayCell(row.asOf) : ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}
@@ -229,7 +232,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const renderCell = useCallback((item: SectionedRow<StockFund>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;
-    if (column.id === "ticker") return { text: row.ticker, color: colors.textBright };
+    if (column.id === "ticker") return { text: row.ticker, listing: row.ticker, color: colors.textBright };
     if (column.id === "name") return { text: row.name, color: colors.text };
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     return { text: stockFundAsOf(row, !stockFundAsOfFits(width)), color: colors.textMuted };

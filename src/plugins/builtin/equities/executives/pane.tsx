@@ -28,7 +28,8 @@ import {
 import { isPermanentClientError } from "../../../../api-client/errors";
 import type { IssuerListingParams } from "../../../../api-client/paths";
 import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
-import { proUpgradeHints, useCloudUpgradeAction, UpgradeLabel, useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../../../cloud-ui";
+import { useCloudPromptsActive } from "../../../cloud-prompts";
+import { Blurred, LockedOverlay, proUpgradeHints, useCloudUpgradeAction, UpgradeLabel, useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../../../cloud-ui";
 import { useFilingYearReader } from "../../shared/filing-year-reader";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { useBoundTicker, useIssuerListing } from "../../shared/ticker-request";
@@ -54,6 +55,10 @@ const PAY_PARTS: Array<{ key: keyof CloudExecutiveRowPayload; label: string }> =
     { key: "pensionAndDeferred", label: "Pension" },
     { key: "allOther", label: "Other" },
   ];
+
+function payMixTitle(ceo: Pick<CloudExecutiveRowPayload, "name">): string {
+  return `How ${ceo.name.trim().split(/\s+/).pop() || "the CEO"} Was Paid`;
+}
 
 /** How the chief executive's pay was made up, as one bar. */
 function PayMixBar({
@@ -94,6 +99,46 @@ function PayMixBar({
             </Text>
           </Box>
         ))}
+      </Box>
+    </Box>
+  );
+}
+
+/** What the locked pay mix draws under its blur: the same for every company, so it says nothing of this one. */
+const LOCKED_PARTS = [7, 58, 24, 11];
+const LOCKED_LINES = ["Hidden 00%  Hidden 00%  Hidden 00%  Hidden 00%", "Hidden line of what changed in the proxy", "Hidden line of what the company says"];
+const LOCKED_TEXT = "Upgrade for the pay breakdown and earlier years";
+
+/**
+ * Where Pro shows how the chief executive was paid: the bar and its lines out of focus with the upgrade over
+ * them, as the revenue table draws the rows it holds back. A terminal has no blur: a shaded bar, then the label.
+ */
+export function LockedPayMix({ width, onUpgrade }: { width: number; onUpgrade: () => void }) {
+  const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
+  const barWidth = Math.max(10, Math.min(width, 60));
+  if (!isDesktopWeb) {
+    return (
+      <Box flexDirection="column">
+        <Box height={1} flexShrink={0}><Text fg={colors.textMuted}>{"░".repeat(Math.max(1, Math.min(barWidth, width)))}</Text></Box>
+        <UpgradeLabel text={LOCKED_TEXT} onPress={onUpgrade} role="exec-upgrade" />
+      </Box>
+    );
+  }
+  const rows = LOCKED_LINES.length + 1;
+  return (
+    <Box flexDirection="column" width={barWidth} style={{ maxWidth: "100%" }}>
+      <Box height={rows} flexDirection="column">
+        <Box height={1}>
+          <Blurred>
+            <SplitBar parts={LOCKED_PARTS.map((value, index) => ({ id: String(index), value, color: getChartIndicatorColor(index) }))} width={barWidth} />
+          </Blurred>
+        </Box>
+        {LOCKED_LINES.map((line) => (
+          <Box key={line} height={1}><Blurred><Text fg={colors.textDim}>{line.slice(0, barWidth)}</Text></Blurred></Box>
+        ))}
+      </Box>
+      <Box height={0} style={{ position: "relative" }}>
+        <LockedOverlay rows={rows} text={LOCKED_TEXT} onPress={onUpgrade} role="exec-upgrade" />
       </Box>
     </Box>
   );
@@ -277,6 +322,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   const nativePaneChrome = useUiCapabilities().nativePaneChrome === true;
   const openFilingLink = useOpenFilingLink();
   const openUpgrade = useCloudUpgradeAction("exec");
+  const cloudPrompts = useCloudPromptsActive();
   const [selectedYear, setYear] = usePaneStateValue<number | null>("proxyYear", null);
   const scope = useCloudDisplayScope();
   const options = useMemo(() => ({ listing, tier, displayIdentity: [scope, exchange] }), [listing, tier, scope, exchange]);
@@ -409,7 +455,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
             {statement.ceo && !preview && (
               <Box flexDirection="column">
                 <SectionHeading marginTop={figures.length > 0 ? 1 : 0}
-                  title={`How ${statement.ceo.name.trim().split(/\s+/).pop() || "the CEO"} Was Paid`}
+                  title={payMixTitle(statement.ceo)}
                 />
                 <PayMixBar row={statement.ceo} width={proseWidth} />
               </Box>
@@ -424,11 +470,16 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
                 />
               </Box>
             )}
-            {preview && (
-              <Box marginTop={1}>
-                <UpgradeLabel text="Upgrade for the pay breakdown and earlier years" onPress={openUpgrade} role="exec-upgrade" />
+            {preview && (statement.ceo && cloudPrompts ? (
+              <Box flexDirection="column">
+                <SectionHeading marginTop={1} title={payMixTitle(statement.ceo)} />
+                <LockedPayMix width={proseWidth} onUpgrade={openUpgrade} />
               </Box>
-            )}
+            ) : (
+              <Box marginTop={1}>
+                <UpgradeLabel text={LOCKED_TEXT} onPress={openUpgrade} role="exec-upgrade" />
+              </Box>
+            ))}
             {statement.highlights && (
               <Box flexDirection="column">
                 <SectionHeading marginTop={1} title="What Changed" />

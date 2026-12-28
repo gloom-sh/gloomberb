@@ -20,6 +20,9 @@ export const EXTRACTED_PLUGINS = [
   { id: "gov", name: "Government Awards & Congress", repo: "gloom-sh/gloom-gov", directory: "gloom-gov", codes: ["AWARDS", "CG"], previousAllOwnerIds: ["gloomberb-cloud", "alt-data"] },
   { id: "alt-data-feeds", name: "Alternative Data Feeds", repo: "gloom-sh/gloom-alt-data", directory: "gloom-alt-data", codes: ["HIRE", "APPS", "BUZZ", "STORES", "AKPI"], previousOwnerIds: ["alt-data"] },
   { id: "power", name: "Power & Grid", repo: "gloom-sh/gloom-power", directory: "gloom-power", codes: ["POWER", "EPWR"], previousOwnerIds: ["alt-data", "market-overview"] },
+  // Only a saved layout that has the pane gets these back by itself; the command bar offers them to anyone who types the code.
+  { id: "backtest", name: "Backtest", repo: "gloom-sh/gloom-backtest", directory: "gloom-backtest", codes: ["BT", "BTST"], previousOwnerIds: ["quant"], whenPaneIds: ["backtest"] },
+  { id: "reverse-dcf", name: "Reverse DCF", repo: "gloom-sh/gloom-reverse-dcf", directory: "gloom-reverse-dcf", codes: ["RDCF"], previousOwnerIds: ["ticker-core"], whenPaneIds: ["reverse-dcf"] },
 ] as const;
 
 export type ExtractedPlugin = (typeof EXTRACTED_PLUGINS)[number];

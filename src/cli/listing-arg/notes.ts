@@ -23,6 +23,7 @@ import { isCurrencyCode } from "../../utils/currency-pair";
 import { notTheCoinNote, coinElsewhereNote } from "../commands/crypto-hints";
 import { commandWord } from "../../utils/shell-word";
 import { type CliListing, type ListingArg, type ListingDataRequest, type ListingForLoad, MAX_OTHER_LISTINGS, type OtherListingsMessage, UNLISTED_TYPES, failIfNotTraded, isNoProviderError, listingIdentity, loadListingQuote, venueKey } from "./parse";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 
 type BareListing = Pick<CliListing, "symbol" | "exchange"> & Partial<Pick<CliListing, "saved">>;
 
@@ -327,7 +328,8 @@ export async function bareListingVenues(
     if (failTransient && (isTransientServiceFailure(error) || isRateLimited(error))) throw error;
     return logFailure("cli.listing-arg", "Read listing venues failed", [] as ListingVenue[])(error);
   });
-  const savedExchange = canonicalExchange(listing.saved?.metadata.exchange);
+  const rawSavedExchange = listing.saved ? portfolioExchange(listing.saved.metadata) : "";
+  const savedExchange = rawSavedExchange ? canonicalExchange(rawSavedExchange) : "";
   if (!savedExchange && listsSeveralCompanies(listing.symbol, venues)) return { exchange: "", resolved: null, others: venues, choose: true };
   const resolved = venues.find((venue) => venue.exchange === savedExchange) ?? (savedExchange ? null : homeVenue(listing.symbol, venues));
   const exchange = resolved?.exchange ?? savedExchange;

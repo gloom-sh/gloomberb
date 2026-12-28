@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { Box } from "../../../../ui";
 import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState } from "../../../../public/react";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { ChartTableHeader, CompositeChart, CurveSurface, curveGhostColors, EmptyState, formatPercentAxis, MarketBoardStack, PaneStatusBody, useChartTableSelection, usePaneNoticeFooter, usePaneStatusLinkFooter, usePaneTabs, type ChartTableChart, type MarketBoardRow, type StatItem } from "../../../../components";
 import { curveStrip, curveSurfaceMinRows } from "../../../../components/chart/curve";
 import { colors } from "../../../../theme/colors";
@@ -135,12 +136,13 @@ export function MoneyMarketsPane({ width, height, focused }: PaneProps) {
   const figures = billsTab ? billsItems : [];
   // The footer dates the rates once they are not today's, so the line is read again when the UTC day turns.
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   const sourceLine = useMemo(() => {
     if (!shown) return [];
     const report = moneyMarketReport(hongKong ? hongKongData?.rows ?? [] : data ? moneyMarketRows(data, tab) : [], hongKong);
     return reportFooterInfo(moneyMarketsHeadless, { ...report.freshness ? { freshness: report.freshness } : {},
       sections: [{ title: "", columns: [], rows: report.rows }] });
-  }, [data, hongKong, hongKongData, shown, tab, utcDay]);
+  }, [data, hongKong, hongKongData, language, shown, tab, utcDay]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
   const bodyHeight = Math.max(3, height - tabRows);
   useAutoRefresh(active.updatedAt, active.load);

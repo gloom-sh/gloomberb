@@ -52,6 +52,7 @@ import {
 import { promptText, promptThesisScope } from "./prompts";
 import { subscribeRequestedThesis, type ThesisPaneRequest } from "./pane-request";
 import { thesisStore } from "./store";
+import { getCurrencySymbol } from "../../../../market-data/market/format";
 
 export const THESIS_PANE_ID = "thesis-board";
 /** The scope select's value for the whole book, whose collection id is null. */
@@ -332,7 +333,7 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
         return { text: `${pct(row.weight)}${row.hasOptions ? "*" : ""}`, color: colors.text };
       case "value":
         // A thesis can be worth under 1000, where formatCompactCurrency would trim the cents as prices move.
-        return { text: `${formatCompactAmount(row.value)} ${exposure.baseCurrency}`, color: colors.textDim };
+        return { text: `${getCurrencySymbol(exposure.baseCurrency)}${formatCompactAmount(row.value)}`, color: colors.textDim };
       case "gap": {
         const text = row.gap > 0 ? "under-sized" : row.gap < 0 ? "grew big" : "in line";
         const color = row.gap > 0 ? colors.warning : row.gap < 0 ? colors.negative : colors.textDim;
@@ -478,7 +479,7 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
       selectedTextOverridesCellColor
       isNavigable={(item) => item.kind !== "header"}
       renderSectionHeader={(item) => (item.kind === "header"
-        ? { text: item.group === "untracked" ? "Positions without a thesis" : groupLabel(item.group), color: colors.textDim, attributes: TextAttributes.BOLD }
+        ? { text: item.group === "untracked" ? "Positions without a thesis" : groupLabel(item.group) }
         : null)}
       emptyStateTitle={query ? "Nothing matches." : "No theses yet."}
       emptyStateHint={query ? undefined : "Start one here or from a ticker's Thesis tab."}

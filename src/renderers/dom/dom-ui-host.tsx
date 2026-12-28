@@ -18,6 +18,7 @@ import {
 import { WebAudioPlayer } from "./desktop/audio-player";
 import { WebDialogActions, WebKeyHint, WebKeyHintsLine } from "./desktop/dialog-actions";
 import { WebPopover } from "./desktop/popover";
+import { TickerHoverCards } from "./ticker-hover-card";
 import { WebQueryBar } from "./desktop/query-bar";
 import { WebMenu } from "./desktop/menu";
 import { WebIcon, WebIconButton } from "./desktop/icons";
@@ -81,6 +82,7 @@ export function createDomUiHost(
     Button: WebButton,
     Checkbox: WebCheckbox,
     Popover: WebPopover,
+    TickerHoverCards,
     QueryBar: WebQueryBar,
     Menu: WebMenu,
     Icon: WebIcon,
@@ -107,16 +109,22 @@ export function createDomUiHost(
       <span
         {...cleanDomProps(props)}
         aria-hidden="true"
+        // A ring turning about its own centre, centred on the first line of the words beside it.
         style={{
           color,
           display: "inline-block",
-          width: "1ch",
-          animation: "gloom-spin 0.9s steps(8) infinite",
+          boxSizing: "border-box",
+          flexShrink: 0,
+          width: 10,
+          height: 10,
+          translate: "0 calc((1lh - 10px) / 2)",
+          border: "1.5px solid currentColor",
+          borderTopColor: "transparent",
+          borderRadius: "var(--gloom-radius-full)",
+          animation: "gloom-spin 0.8s linear infinite",
           ...(props.style as CSSProperties | undefined),
         }}
-      >
-        *
-      </span>
+      />
     ),
     AsciiText: (props) => <WebAsciiText {...props} desktopPlatform={desktopPlatform} />,
   };

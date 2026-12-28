@@ -28,12 +28,15 @@ import {
   useCommandBarPromptBinding,
   type CommandBarPromptBinding,
 } from "../command-bar/panel/prompt-binding";
-import { placeInputCaret } from "../../ui/host";
+import { caretAtTextIndex, placeInputCaret } from "../../ui/host";
 import { useAppDispatch, useAppSelector, type AppState } from "../../state/app/context";
 import { useViewport } from "../../react/input";
 import { canRetryUpdate } from "../../updater";
 import { updateFailureReason } from "../../updater/failure";
+import { packageSwitchText } from "../../updater/package-switch";
 import { t, tf } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { ariaKeyShortcut } from "../../app/keybindings/chord";
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { ClippedText, NATIVE_CLIP_STYLE } from "../ui/display";
@@ -54,7 +57,7 @@ const UPDATE_TEXT_MIN_COLUMNS = 8;
 /** Left padding of the update status's slot, in cells; the desktop's title-bar layout also pads its right. */
 const UPDATE_SLOT_PADDING_COLUMNS = 2;
 /** The Help pill's own props, shared by its button and the width the update status leaves it. */
-const helpButtonProps = () => ({ label: "Open Help", displayLabel: t("Help"), shortcut: "?", compact: true });
+const helpButtonProps = () => ({ label: "Open Help", displayLabel: t("Help"), shortcut: "?", compact: true, variant: "quiet" as const });
 /** The terminal pads the pill's right edge by a cell; the desktop pads it in px. */
 const TERMINAL_HELP_PADDING_COLUMNS = 1;
 
@@ -144,6 +147,7 @@ function HeaderPromptInput({
   nativePaneChrome: boolean;
   width: number;
 }) {
+  useAppLanguage();
   const colors = useThemeColors();
   const formatKey = useShortcutLabel();
   const inputRef = useRef<InputRenderable | null>(null);
@@ -167,7 +171,7 @@ function HeaderPromptInput({
     const caret = takeCommandBarPromptCaret(query);
     if (input.editBuffer.getText() !== query) input.editBuffer.setText?.(query);
     else if (caret === null) return;
-    placeInputCaret(input, caret ?? query.length);
+    placeInputCaret(input, caretAtTextIndex(input, caret ?? query.length));
   }, [query, screenKey]);
 
   const ghostLeft = Math.max(0, Math.min(query.length, width - 1));
@@ -412,7 +416,7 @@ function resolveUpdateStatusView({
       // grow the header.
       const error = updateProgress.failure
         ? t(updateFailureReason(updateProgress.failure))
-        : (updateProgress.error ?? "Unknown error").replace(/\s+/g, " ").trim();
+        : (updateProgress.error ?? zhOnlyText("Unknown error")).replace(/\s+/g, " ").trim();
       return {
         kind: "failed",
         message: tf("Update failed: {error}", { error }),
@@ -426,6 +430,18 @@ function resolveUpdateStatusView({
     return { kind: "busy", text, parts: [{ text, cut: true }] };
   }
   if (updateAvailable) {
+    const switchText = packageSwitchText(updateAvailable);
+    if (switchText) {
+      // Too long for most terminals; the command bar's row has it in full.
+      return {
+        kind: "text",
+        text: switchText,
+        compact: tf("v{version} available, see {command}", {
+          version: updateAvailable.version,
+          command: t("Check for Updates"),
+        }),
+      };
+    }
     if (updateAvailable.updateAction.kind === "manual") {
       return {
         kind: "text",
@@ -817,7 +833,7 @@ function HeaderMarketSummary({ nativePaneChrome, width }: { nativePaneChrome: bo
   return (
     <Box paddingRight={1} flexShrink={0} data-gloom-role="header-market">
       <Button variant="plain" compact flush label="Choose Header Market" title={t("Choose the market the header shows")} onPress={openPicker} stopPropagation>
-        <Box flexDirection="row" alignItems="center" gap={1}>
+        <Box flexDirection="row" alignItems="center" gap={nativePaneChrome ? 2 : 1}>
           {fit.state ? (
             <Box flexDirection="row" flexShrink={0}>
               <Text fg={summary.marketColor} {...(nativePaneChrome ? { attributes: TextAttributes.BOLD } : {})}>
@@ -865,6 +881,7 @@ export function Header({
   /** Applies a downloaded desktop update and relaunches; the header offers Restart only when it is given. */
   onRestartForUpdate?: () => void;
 }) {
+  useAppLanguage();
   const colors = useThemeColors();
   const rendererHost = useRendererHost();
   const dispatch = useAppDispatch();

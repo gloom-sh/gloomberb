@@ -2,6 +2,7 @@ import type { PluginRegistry, WindowEditMode } from "../../../plugins/registry";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import type { ResultItem } from "../list/model";
 import type { CloseAll } from "./types";
+import { zhSearchText } from "../../../i18n/scoped-display";
 
 export const WINDOW_MODE_COMMAND_OPTIONS: Array<{
   mode: WindowEditMode;
@@ -51,7 +52,7 @@ export function buildWindowModeResultItems({
     ? WINDOW_MODE_COMMAND_OPTIONS.filter((option) => (
       option.mode === exactMode
       || option.mode.startsWith(normalized)
-      || fuzzyFilter([option], normalized, (item) => `${item.label} ${item.detail} ${item.searchText}`).length > 0
+      || fuzzyFilter([option], normalized, (item) => `${zhSearchText(item.label)}${item.label} ${item.detail} ${item.searchText}`).length > 0
     ))
     : WINDOW_MODE_COMMAND_OPTIONS;
 

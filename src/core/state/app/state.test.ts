@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { appReducer, createInitialState, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
-import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance } from "../../../types/config";
+import { appReducer, createInitialState, getFocusedTickerSymbol, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
+import { resolvePaneTickerReadKey } from "./instrument";
+import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance, removePaneInstances } from "../../../types/config";
 import { getLanguage, setLanguage } from "../../../i18n";
 import { withResearchWorkspace } from "../../../layout/research-workspace";
+import { commandPromptTicker } from "../../../layout/selected-ticker";
+import { holdsActiveTicker } from "../../../shares/pane-image";
+import { panePersonalData } from "../../../shares/personal-pane";
 import { collectionDisplayName, layoutDisplayName } from "../../../i18n/workspace-names";
 import { createManualWatchlist } from "../../../portfolio/mutations";
 import { RECENT_COMMANDS_LIMIT } from "./layout";
@@ -11,7 +15,8 @@ import type { AppSessionSnapshot } from "../session-persistence";
 import { addPaneFloating, layoutWindowCounts, removePane } from "../../../layout/pane-manager";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../../../data/config/store/normalize";
 import { describeArrangement } from "../../../layout-marketplace/model";
-import type { AppConfig } from "../../../types/config";
+import type { AppConfig, DockLayoutNode, LayoutConfig, PaneBinding, SavedLayout } from "../../../types/config";
+import type { TickerMetadata } from "../../../types/ticker";
 import { EMBEDDED_PANE_ID_PREFIX, withoutEmbeddedPanes } from "../../../layout/embedded-pane-id";
 import { createEmbeddedPaneStore } from "../../../state/app/embedded-pane-store";
 
@@ -19,6 +24,27 @@ import { createEmbeddedPaneStore } from "../../../state/app/embedded-pane-store"
 const loadedConfig = (config: AppConfig): AppConfig => normalizeLoadedConfig(JSON.parse(JSON.stringify(config)), config.dataDir).config;
 import { buildBrokerPortfolioId } from "../../../utils/broker-instances";
 import { createTestFinancials } from "../../../test-support/data-provider";
+import { createTestTicker } from "../../../test-support/ticker";
+
+test("a ticker added to a watchlist the user put in order goes to its end, one taken off starts there if it comes back, and other lists stay as they are", () => {
+  const config = createDefaultConfig("/tmp/gloomberb-test");
+  const plain = config.watchlists[0]!;
+  config.watchlists = [plain, { id: "mine", name: "Mine", order: ["MSFT", "AAPL"] }];
+  const listed = (symbol: string, ...watchlists: string[]) => createTestTicker(symbol, symbol, { watchlists });
+  const both = [plain.id, "mine"];
+  let state = createInitialState(config);
+  const launched = state.config;
+  const run = (action: Parameters<typeof appReducer>[1]) => { state = appReducer(state, action); return state.config.watchlists; };
+  // Loading the rows at launch is no change to the list.
+  run({ type: "SET_TICKERS", tickers: new Map(["AAPL", "AMD", "MSFT"].map((symbol) => [symbol, listed(symbol, ...both)])) });
+  expect(state.config).toBe(launched);
+
+  expect(run({ type: "UPDATE_TICKER", ticker: listed("ZM", ...both) })[1]!.order).toEqual(["MSFT", "AAPL", "AMD", "ZM"]);
+  expect(run({ type: "UPDATE_TICKER", ticker: listed("COIN", ...both) })[1]!.order).toEqual(["MSFT", "AAPL", "AMD", "ZM", "COIN"]);
+  expect(run({ type: "UPDATE_TICKER", ticker: listed("MSFT", plain.id) })[1]!.order).toEqual(["AAPL", "AMD", "ZM", "COIN"]);
+  expect(run({ type: "SET_TICKERS", tickers: new Map(state.tickers).set("MSFT", listed("MSFT", ...both)) })[1]!.order).toEqual(["AAPL", "AMD", "ZM", "COIN", "MSFT"]);
+  expect(run({ type: "REMOVE_TICKER", symbol: "ZM" })).toEqual([plain, { id: "mine", name: "Mine", order: ["AAPL", "AMD", "COIN", "MSFT"] }]);
+});
 
 describe("resolveTickerForPane", () => {
   test("uses a portfolio pane cursor for inspector follow panes", () => {
@@ -117,6 +143,84 @@ describe("resolveTickerForPane", () => {
 
     const state = createInitialState(config);
     expect(resolveTickerForPane(state, instance.instanceId)).toBe("MSFT");
+  });
+
+  describe("a pane whose layout and saved row spell one listing differently", () => {
+    const lot = { portfolio: "main", shares: 100, avgCost: 10, currency: "CNY", broker: "manual" };
+    const listing = { name: "Listing", exchange: "SSE", currency: "CNY", type: "Common Stock" };
+    /** A row as someone saved it: held, with nothing said but what `overrides` adds. */
+    const saved = (key: string, overrides: Partial<TickerMetadata> = {}) => createTestTicker(key, key, {
+      exchange: "", currency: "", portfolios: ["main"], positions: [lot], ...overrides,
+    });
+    function restored(binding: Omit<Extract<PaneBinding, { kind: "fixed" }>, "kind">, ...rows: ReturnType<typeof saved>[]) {
+      const config = createDefaultConfig("/tmp/gloomberb-test");
+      const pane = findPaneInstance(config.layout, "ticker-detail:main")!;
+      pane.binding = { kind: "fixed", ...binding };
+      return {
+        ...createInitialState(config),
+        focusedPaneId: pane.instanceId,
+        tickers: new Map(rows.map((row) => [row.metadata.ticker, row])),
+      };
+    }
+    const reads = (...source: Parameters<typeof restored>) => resolvePaneTickerReadKey(restored(...source), "ticker-detail:main");
+
+    test("reads that row, and what it does not say is no conflict", () => {
+      for (const [bound, row] of [
+        [{ symbol: "688825:XSHG" }, saved("688825:SSE")],
+        [{ symbol: "688825:SSE" }, saved("688825:XSHG")],
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { exchange: "SSE", currency: "CNY" })],
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { assetCategory: "STK" })],
+        [{ symbol: "510300:XSHG", listing: { ...listing, type: "ETF" } }, saved("510300:SSE", { assetCategory: "FUND" })],
+        [{ symbol: "900901:XSHG" }, saved("900901:SSE", { currency: "USD", assetCategory: "EQUITY" })],
+        [{ symbol: "0700:XHKG" }, saved("0700:HKEX", { isin: "kyg875721634" })],
+        // A file import saves the bare code with its venue beside it.
+        [{ symbol: "688825:XSHG" }, saved("688825", { exchange: "SSE" })],
+        [{ symbol: "000001:XSHE" }, saved("000001", { exchange: "SZSE" })],
+      ] as const) {
+        expect([bound.symbol, reads(bound, row)]).toEqual([bound.symbol, row.metadata.ticker]);
+      }
+    });
+
+    test("never reads a row that contradicts it, names another venue or counter, or holds a broker's lots", () => {
+      for (const [bound, row] of [
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { assetCategory: "ETF" })],
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { currency: "USD" })],
+        [{ symbol: "688825:XSHG" }, saved("688825:SSE", { exchange: "NASDAQ" })],
+        // The Shanghai index and the Shenzhen bank share their six digits.
+        [{ symbol: "000001:XSHG" }, saved("000001", { exchange: "SZSE" })],
+        [{ symbol: "688825:XSHG" }, saved("688825")],
+        [{ symbol: "0700:XHKG" }, saved("80700:HKEX", { currency: "CNY" })],
+        [{ symbol: "80700:XHKG" }, saved("0700:HKEX", { currency: "HKD" })],
+        [{ symbol: "0700:XHKG" }, saved("0700:HKEX", { currency: "CNY" })],
+        [{ symbol: "80700:XHKG" }, saved("80700:HKEX", { currency: "HKD" })],
+        [{ symbol: "0700:XHKG" }, saved("0700:HKEX", { currency: "HKD", isin: "US0378331005" })],
+        [{ symbol: "000660:XSHE" }, saved("000660", { exchange: "SZSE", positions: [lot, { ...lot, broker: "ibkr", brokerInstanceId: "ibkr-1" }] })],
+        [{ symbol: "688825:XSHG" }, saved("688825:SSE", { broker_contracts: [{ brokerId: "ibkr", conId: 7, symbol: "688825" }] })],
+      ] as const) {
+        expect([row.metadata.ticker, reads(bound, row)]).toEqual([row.metadata.ticker, bound.symbol]);
+      }
+      // With both spellings saved, each layout keeps its own row.
+      const both = [saved("688825:SSE"), saved("688825:XSHG"), saved("688825", { exchange: "SSE" })];
+      for (const symbol of ["688825:SSE", "688825:XSHG", "688825"]) expect(reads({ symbol }, ...both)).toBe(symbol);
+    });
+
+    test("prompts, forms and the sharing warning act on the row, from a follower in another window too", () => {
+      const state = restored({ symbol: "688825:XSHG" }, saved("688825:SSE"));
+      const pane = findPaneInstance(state.config.layout, "ticker-detail:main")!;
+      expect(getFocusedTickerSymbol(state)).toBe("688825:SSE");
+      expect(commandPromptTicker(state)).toEqual({ symbol: "688825:SSE", rootInstanceId: pane.instanceId });
+      const def = { id: pane.paneId, name: "Research", component: () => null, defaultPosition: "right" as const,
+        personalData: (context: Parameters<typeof holdsActiveTicker>[0]) => (holdsActiveTicker(context) ? "holdings" as const : null) };
+      expect(panePersonalData({
+        registry: { brokers: new Map(), getPanePluginId: () => null, getBrokerPluginId: () => null } as never,
+        state, layout: state.config.layout, pane: { instance: pane, def },
+      })).toBe("holdings");
+
+      pane.binding = { kind: "follow", sourceInstanceId: "ticker-detail:elsewhere" };
+      const elsewhere = { ...state, linkedTickers: { "ticker-detail:elsewhere": "688825:XSHG" } };
+      expect(resolveTickerForPane(elsewhere, pane.instanceId)).toBe("688825:XSHG");
+      expect(resolvePaneTickerReadKey(elsewhere, pane.instanceId)).toBe("688825:SSE");
+    });
   });
 
   test("hydrates remembered pane-local tab and sort state from the previous session", () => {
@@ -843,6 +947,164 @@ describe("layout history", () => {
   });
 });
 
+describe("a ticker pane whose source is gone", () => {
+  const LIST = "portfolio-list:main";
+  const pane = (paneId: string, instanceId: string, binding: PaneBinding, title?: string) => (
+    createPaneInstance(paneId, { instanceId, binding, title })
+  );
+  const follow = (sourceInstanceId: string): PaneBinding => ({ kind: "follow", sourceInstanceId });
+  /** A list, a quote monitor and research following it, options following the quote monitor, and floating news. */
+  const desk = (): LayoutConfig => ({
+    dockRoot: {
+      kind: "split", axis: "horizontal", ratio: 0.3,
+      first: { kind: "pane", instanceId: LIST },
+      second: {
+        kind: "split", axis: "vertical", ratio: 0.4,
+        first: { kind: "pane", instanceId: "quote-monitor:q" },
+        second: {
+          kind: "split", axis: "horizontal", ratio: 0.5,
+          first: { kind: "pane", instanceId: "options:o" },
+          second: { kind: "pane", instanceId: "ticker-research:r" },
+        },
+      },
+    },
+    instances: [
+      createPaneInstance("portfolio-list", { instanceId: LIST, binding: { kind: "none" }, params: { collectionId: "main" } }),
+      pane("quote-monitor", "quote-monitor:q", follow(LIST)),
+      pane("options", "options:o", follow("quote-monitor:q")),
+      pane("ticker-research", "ticker-research:r", follow(LIST)),
+      pane("ticker-news", "ticker-news:n", follow(LIST), "CN AAPL"),
+    ],
+    floating: [{ instanceId: "ticker-news:n", x: 20, y: 6, width: 60, height: 14 }],
+    detached: [],
+  });
+  const deskState = (layouts: Array<Partial<SavedLayout> & { layout: LayoutConfig }>, cursorSymbol?: string): AppState => {
+    const config = createDefaultConfig("/tmp/gloomberb-orphan-test");
+    config.layout = cloneLayout(layouts[0]!.layout);
+    config.layouts = layouts.map((entry, index) => ({ name: `Desk ${index + 1}`, ...entry }));
+    config.activeLayoutIndex = 0;
+    const state = createInitialState(config);
+    return cursorSymbol ? { ...state, paneState: { ...state.paneState, [LIST]: { ...state.paneState[LIST], cursorSymbol } } } : state;
+  };
+  const closeList = (state: AppState): AppState => (
+    appReducer(state, { type: "UPDATE_LAYOUT", layout: removePane(state.config.layout, LIST) })
+  );
+  const bindings = (layout: LayoutConfig) => Object.fromEntries(layout.instances.map((entry) => [entry.instanceId, entry.binding]));
+  const followersInPlace = (layout: LayoutConfig) => {
+    const root = desk().dockRoot;
+    expect(layout.dockRoot).toEqual(root?.kind === "split" ? root.second : null);
+    expect(layout.floating).toEqual([expect.objectContaining({ instanceId: "ticker-news:n", x: 20, y: 6, width: 60, height: 14 })]);
+  };
+  const unlinked = {
+    "quote-monitor:q": { kind: "none" },
+    "options:o": follow("quote-monitor:q"),
+    "ticker-research:r": { kind: "none" },
+    "ticker-news:n": { kind: "none" },
+  };
+
+  test("stays where it was when the list closed had nothing selected, through a reload, and undo links it again", () => {
+    const open = appReducer(deskState([{ layout: desk() }]), { type: "PUSH_LAYOUT_HISTORY" });
+    const closed = closeList(open);
+    expect(bindings(closed.config.layout)).toEqual(unlinked);
+    followersInPlace(closed.config.layout);
+    // It names no ticker it no longer shows.
+    expect(findPaneInstance(closed.config.layout, "ticker-news:n")).toMatchObject({
+      title: "CN",
+      unlinkedFrom: { instanceId: LIST, paneId: "portfolio-list", auto: true },
+    });
+
+    const reloaded = loadedConfig(normalizeConfigForSave(closed.config));
+    expect(bindings(reloaded.layout)).toEqual(unlinked);
+    expect(bindings(reloaded.layouts[0]!.layout)).toEqual(unlinked);
+    followersInPlace(reloaded.layout);
+
+    const undone = appReducer(closed, { type: "UNDO_LAYOUT" });
+    expect(undone.config.layout.dockRoot).toEqual(desk().dockRoot);
+    expect(undone.config.layout.instances.map(({ instanceId, binding, title, unlinkedFrom }) => ({ instanceId, binding, title, unlinkedFrom })))
+      .toEqual(desk().instances.map(({ instanceId, binding, title }) => ({ instanceId, binding, title, unlinkedFrom: undefined })));
+  });
+
+  test("is pinned on the list's ticker when it had one", () => {
+    expect(bindings(closeList(deskState([{ layout: desk() }], "NVDA")).config.layout)).toEqual({
+      "quote-monitor:q": { kind: "fixed", symbol: "NVDA" },
+      "options:o": follow("quote-monitor:q"),
+      "ticker-research:r": { kind: "fixed", symbol: "NVDA" },
+      "ticker-news:n": { kind: "fixed", symbol: "NVDA" },
+    });
+  });
+
+  test("stays unlinked on reload beside another list, where a pane saved without a link joins that list", () => {
+    const layout = desk();
+    layout.instances.push(createPaneInstance("portfolio-list", { instanceId: "portfolio-list:other", binding: { kind: "none" }, params: { collectionId: "main" } }));
+    layout.floating.push({ instanceId: "portfolio-list:other", x: 0, y: 0, width: 40, height: 12 });
+    const closed = closeList(deskState([{ layout }]));
+    const saved = normalizeConfigForSave(closed.config);
+    expect(bindings(loadedConfig(saved).layout)).toMatchObject(unlinked);
+    const old = structuredClone(saved);
+    for (const entry of old.layouts[0]!.layout.instances) delete entry.unlinkedFrom;
+    expect(bindings(loadedConfig(old).layouts[0]!.layout)).toMatchObject({
+      "quote-monitor:q": follow("portfolio-list:other"),
+      "ticker-news:n": follow("portfolio-list:other"),
+    });
+  });
+
+  // A layout copied from another keeps its pane ids, so the tab just left can hold the same ids on other tickers.
+  test("opening a saved layout whose source is missing takes the ticker from that layout, never from the one before it", () => {
+    const orphaned = desk();
+    orphaned.dockRoot = desk().dockRoot?.kind === "split" ? (desk().dockRoot as Extract<DockLayoutNode, { kind: "split" }>).second : null;
+    orphaned.instances = orphaned.instances.filter((entry) => entry.instanceId !== LIST);
+    const target = { layout: orphaned, paneState: { "ticker-news:n": { cursorSymbol: "MSFT" } } };
+    const expected = { ...unlinked, "ticker-news:n": { kind: "fixed", symbol: "MSFT" } };
+
+    const before = deskState([{ layout: desk() }, target], "NVDA");
+    const switched = appReducer(before, { type: "SWITCH_LAYOUT", index: 1 });
+    expect(bindings(switched.config.layout)).toEqual(expected);
+    followersInPlace(switched.config.layout);
+    // The saved copy says the same, and coming back finds the first tab untouched.
+    expect(bindings(switched.config.layouts[1]!.layout)).toEqual(expected);
+    const back = appReducer(switched, { type: "SWITCH_LAYOUT", index: 0 });
+    expect(bindings(back.config.layout)).toEqual(bindings(desk()));
+
+    const opened = [
+      appReducer(before, { type: "DUPLICATE_LAYOUT", index: 1 }),
+      appReducer(before, { type: "DELETE_LAYOUT", index: 0 }),
+      appReducer(before, { type: "INSTALL_LAYOUT_COPY", name: "Shared", ...target }),
+      appReducer(before, { type: "REPLACE_LAYOUT_CONTENT", index: 0, ...target }),
+    ];
+    for (const state of opened) expect(bindings(state.config.layout)).toEqual(expected);
+  });
+
+  test("a damaged pane in a saved layout loads as an empty one", () => {
+    const config = deskState([{ layout: desk() }]).config;
+    const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(config)));
+    const { layout } = saved.layouts[0];
+    layout.instances = [
+      ...[null, "options", {}, { instanceId: "holders:no-type" }],
+      { instanceId: "quote-monitor:q", paneId: "quote-monitor", binding: { kind: "fixed", symbol: 7 }, settings: "x", params: 3 },
+      { instanceId: "options:o", paneId: "options", binding: { kind: "follow" }, title: 4, placementMemory: "x", unlinkedFrom: [] },
+      { instanceId: "ticker-research:r", paneId: "ticker-research", binding: "AAPL" },
+      { instanceId: "ticker-news:n", paneId: "ticker-news", binding: { kind: "fixed", symbol: "  " } },
+    ];
+    saved.layout = layout;
+    const state = createInitialState(loadedConfig(saved));
+    expect(bindings(state.config.layout)).toEqual({
+      "quote-monitor:q": { kind: "none" }, "options:o": { kind: "none" }, "ticker-research:r": { kind: "none" }, "ticker-news:n": { kind: "none" },
+    });
+    followersInPlace(state.config.layout);
+  });
+
+  test("a config from another device keeps panes whose source it no longer has", () => {
+    const state = deskState([{ layout: desk() }]);
+    const layout = removePaneInstances(desk(), [LIST]);
+    const adopted = appReducer(state, {
+      type: "SET_CONFIG",
+      config: { ...state.config, layout, layouts: [{ ...state.config.layouts[0]!, layout }] },
+    });
+    expect(bindings(adopted.config.layout)).toEqual(unlinked);
+    followersInPlace(adopted.config.layout);
+  });
+});
+
 describe("saved layouts", () => {
   test("the Layouts window is never saved into a layout, and LAY and `gloom layout` count the same windows", () => {
     // LAY, New, "Metals Macro", quit, relaunch, Alt+1: Default reopened with the Layouts window on top,
@@ -921,7 +1183,9 @@ describe("saved layouts", () => {
       setLanguage("zh-CN");
       const config = createDefaultConfig("/tmp/gloomberb-labels");
       const home = config.layouts[0]!;
-      const legacy = { name: home.name, layout: home.layout };
+      // The Home that shipped before tabs were marked also had Gloom Trending.
+      const legacy = { name: home.name, layout: { ...home.layout, instances: [...home.layout.instances,
+        createPaneInstance("attention-trending", { instanceId: "attention-trending:home", binding: { kind: "none" } })] } };
       expect(layoutDisplayName(legacy, config.layouts)).not.toBe(home.name);
       expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() }, config.layouts)).toBe(home.name);
       expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" }, config.layouts)).not.toBe("Options");

@@ -17,7 +17,8 @@ import { historyRows } from "./history-model";
 import { resetEarningsCalendarPersistence } from "./data/cache";
 import { noteReportedEarnings, reportedEarningsSnapshot, reportedFromBoard, reportedFromCalendar } from "./data/reported";
 import { reportsSince } from "../../../../app/since-last-visit/model";
-import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts, type ListAlertName } from "./list-alerts";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { listAlertNames, listAlertsConfirm, localizedListAlertRefusal, nothingToAddText, planListAlerts, saveListAlerts, type ListAlertName } from "./list-alerts";
 
 const report = (symbol: string, date: string, marketCap: number | null = null) => ({ key: `${symbol}:${date}`, symbol, name: symbol, date, marketCap }) as BoardReport;
 const results = (symbol: string, exchange?: string) => createResearchAlert("earnings_date", earningsResultsAlertValues(symbol, exchange));
@@ -109,6 +110,42 @@ test.each<{ saved: number; added: string[]; over: string[] }>([
   }
 });
 
+test("zh-CN list alert confirmations and empty summaries keep names and counts while English stays intact", () => {
+  const previous = getLanguage();
+  setLanguage("zh-CN");
+  try {
+    const names: ListAlertName[] = [
+      ...us("AAPL", "MSFT"),
+      { name: "0700:HKEX", listing: null },
+    ];
+    const plan = planListAlerts(names, []);
+    expect(listAlertsConfirm(plan)).toEqual({
+      title: "设置 2 个财报提醒？",
+      body: ["财报公布时：AAPL, MSFT", "非美股上市标的：0700:HKEX"],
+      confirmLabel: "设置 2 个提醒",
+    });
+    expect(listAlertsConfirm(planListAlerts([
+      { name: "AAPL", listing: { symbol: "AAPL", exchange: "NASDAQ" } },
+      { name: "0700:HKEX", listing: null },
+    ], []))).toEqual({
+      title: "设置 1 个财报提醒？",
+      body: ["财报公布时：AAPL", "非美股上市标的：0700:HKEX"],
+      confirmLabel: "设置提醒",
+    });
+    expect(nothingToAddText({
+      add: [],
+      already: ["AAPL", "MSFT"],
+      abroad: ["0700:HKEX"],
+      overLimit: ["TSLA"],
+    })).toBe("没有可设置的财报提醒。已设置提醒：AAPL, MSFT；非美股上市标的：0700:HKEX；超过 40 个事件提醒上限：TSLA。");
+    expect(nothingToAddText({ add: [], already: [], abroad: [], overLimit: [] })).toBe("该列表暂无待公布财报。");
+    expect(listAlertsConfirm(planListAlerts(us("A", "B", "C", "D", "E", "F", "G", "H"), []))?.body[0])
+      .toBe("财报公布时：A, B, C, D, E, F…另有 2 项");
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 let registries: PluginRegistry[] = [];
 let pluginConfig: Map<string, unknown>;
 let notified: AppNotificationRequest[];
@@ -185,6 +222,77 @@ test("Add Event Alert saves a list's over-the-counter lines it was offered on OT
   const names = listAlertNames([createTestTicker("TCEHY", "Tencent ADR", { exchange: "OTC MARKETS OTCPK" })], [report("TCEHY", "2026-12-03")]);
   expect(await saveListAlerts(names, writer)).toEqual({ body: "1 earnings alert saved.", type: "success" });
   expect(stored().map((rule) => rule.value)).toEqual([results("TCEHY", "OTC").value]);
+});
+
+test("zh-CN list alerts localize saved counts and known refusals but keep writer text it does not know", async () => {
+  const previous = getLanguage();
+  setLanguage("zh-CN");
+  try {
+    const names = us("MSFT", "NVDA", "AMZN");
+    const writer = {
+      read: () => ({ rules: [], error: null }),
+      add: async (): Promise<EventAlertAddResult[]> => [
+        { rule: results("MSFT", "NASDAQ") },
+        { error: "Keep at most 40 event alerts." },
+        { error: "Writer refused for provider reasons." },
+      ],
+    };
+    expect(await saveListAlerts(names, writer)).toEqual({
+      body: "已保存 1 个财报提醒。未保存：NVDA：最多保留 40 个事件提醒；AMZN：Writer refused for provider reasons.",
+      type: "info",
+    });
+    const successWriter = {
+      read: () => ({ rules: [], error: null }),
+      add: async (): Promise<EventAlertAddResult[]> => [{ rule: results("MSFT", "NASDAQ") }],
+    };
+    expect(await saveListAlerts(us("MSFT"), successWriter)).toEqual({
+      body: "已保存 1 个财报提醒。",
+      type: "success",
+    });
+    await expect(saveListAlerts(names, null)).rejects.toThrow("提醒功能已关闭。");
+    await expect(saveListAlerts(us("MSFT"), {
+      read: () => ({ rules: [], error: "Saved event alerts could not be read." }),
+      add: async () => [],
+    })).rejects.toThrow("无法读取已保存的事件提醒。");
+    await expect(saveListAlerts(us("AAPL", "MSFT"), {
+      read: () => ({ rules: [], error: null }),
+      add: async () => [
+        { error: "Custom upstream refusal" },
+        { error: "Custom upstream refusal" },
+      ],
+    })).rejects.toThrow("未保存任何财报提醒。AAPL, MSFT：Custom upstream refusal。");
+  } finally {
+    setLanguage(previous);
+  }
+});
+
+test("every refusal Add Event Alert gives a list reads in zh-CN as it is really worded", async () => {
+  const { writer, store } = await startAlerts([results("AAPL", "NASDAQ"), ...others(37)]);
+  const refused = async (symbol: string, exchange: string) => outcome(await writer.add([earningsResultsAlertValues(symbol, exchange)]))[0] as string;
+  const refusals = [await refused("AAPL", "NASDAQ"), await refused("D05", "US")];
+  store(others(40));
+  refusals.push(await refused("TSLA", "NASDAQ"));
+  pluginConfig.set(`alerts\0${EVENT_ALERTS_KEY}`, "{not json");
+  refusals.push(writer.read().error!);
+  expect(refusals).toEqual([
+    "This event is already followed.",
+    "Earnings alerts follow US listings, such as CRWV or AAPL:NASDAQ. D05:SGX is not one.",
+    "Keep at most 40 event alerts.",
+    "Saved event alerts could not be read.",
+  ]);
+  const previous = getLanguage();
+  setLanguage("zh-CN");
+  try {
+    expect(refusals.map(localizedListAlertRefusal)).toEqual([
+      "此事件已有提醒。",
+      "财报提醒仅支持美股上市标的，例如 CRWV 或 AAPL:NASDAQ；D05:SGX 不在支持范围内。",
+      "最多保留 40 个事件提醒。",
+      "无法读取已保存的事件提醒。",
+    ]);
+    expect(localizedListAlertRefusal("Enter a symbol.")).toBe("Enter a symbol.");
+  } finally {
+    setLanguage(previous);
+  }
 });
 
 test("each registry's Add Event Alert brings its own writer, which leaves with it and with nothing else", async () => {

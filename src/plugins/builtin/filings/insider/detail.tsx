@@ -75,7 +75,8 @@ function detailFields(row: InsiderTableRow): DetailField[] {
 function detailText(row: InsiderTableRow): string {
   const { entry } = row;
   const disclosureText = buildInsiderDisclosureText(entry);
-  if (entry.transaction) return disclosureText;
+  // Why there is no value, above the note it was read from.
+  if (entry.transaction) return [entry.transaction.valueNote, disclosureText].filter(Boolean).join("\n\n");
   if (entry.isLoading) return "Loading filing content...";
   if (disclosureText) return disclosureText;
   return isInsiderDisclosureOnly(entry)

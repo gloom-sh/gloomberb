@@ -26,7 +26,7 @@ import { notMeaningfulColor } from "../../../../../components/ui/not-meaningful"
 import { isNotMeaningful } from "../../../../../utils/growth";
 import { useRemoteUiNode } from "../../../../../remote/semantic-tree";
 import { fiscalYearEndMonth } from "../../../../../utils/fiscal-period";
-import { displayWidth } from "../../../../../utils/format";
+import { chineseFinancialLocale, displayWidth } from "../../../../../utils/format";
 import { FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, stalePeriodNote } from "../../../../../utils/financial-statements";
 import { filedFigureSource } from "../../../../../utils/filed-figure-source";
 import { logFailure } from "../../../../../utils/log-failure";
@@ -36,7 +36,6 @@ import {
   financialLabelWidth,
   financialPeriodWidth,
   FINANCIAL_SUB_TABS,
-  buildFinancialRows,
   collectDefaultCollapsedGroupIds,
   collectGroupIds,
   financialCellParts,
@@ -44,6 +43,8 @@ import {
   financialColumnMonths,
   financialColumnPeriod,
   financialGrowthBasis,
+  financialGrowthHeading,
+  financialTableRows,
   financialPeriodEnd,
   financialPeriodFiling,
   financialPeriodHeaderLabel,
@@ -61,7 +62,6 @@ import {
   resolveFinancialPeriodOption,
   semanticGrowthValue,
   selectFinancialStatements,
-  shareFinancialUnit,
   type FinancialPeriod,
   type FinancialTableRow,
 } from "./model";
@@ -137,10 +137,9 @@ function financialGroupNameCell(
     // A report reads the line's name; the marker is a control drawn beside it. A folded group says which line its
     // figures are (Per Share (Diluted EPS)), which the row drawn closed leaves to the eye.
     reportText: row.summaryLabel ? `${row.unitLabel} (${row.summaryLabel})` : row.unitLabel,
-    contentWidth: Math.max(1, displayWidth(indent)) + 1 + displayWidth(marker) + 1 + displayWidth(label),
+    contentWidth: displayWidth(indent) + displayWidth(marker) + 1 + displayWidth(label),
     content: (
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <Text fg={color}>{indent}</Text>
+      <Box flexDirection="row" alignItems="center" gap={1} paddingLeft={displayWidth(indent)}>
         {row.toggleable ? <DisclosureMarker expanded={!!row.expanded} color={color} /> : <Text> </Text>}
         <Text fg={color} attributes={attributes}>{label}</Text>
       </Box>
@@ -413,6 +412,7 @@ export function ResolvedFinancialsTab({
   const previousStatementMap = selected.previousStatementMap;
   const growthBases = useMemo(() => displayStatements.map((statement) => financialGrowthBasis(statement, previousStatementMap.get(statement.date))),
     [displayStatements, previousStatementMap]);
+  const growthHeading = useMemo(() => financialGrowthHeading(growthBases), [growthBases]);
   const growthBasis = [...new Set(growthBases.filter(Boolean))].join(" / ");
   useRemoteUiNode(!showExchange && !ratioTab && growthBasis ? {
     role: "report-notice",
@@ -423,14 +423,18 @@ export function ResolvedFinancialsTab({
   const annualDates = useMemo(() => new Set(annualStatements.map(({ date }) => date)), [annualStatements]);
   const periodFilings = financials?.periodFilings;
   const { rows, unit } = useMemo(
-    () => shareFinancialUnit(buildFinancialRows(subTab.rows, displayStatements, collapsedGroups)),
-    [collapsedGroups, displayStatements, subTab.rows],
+    () => financialTableRows(subTab.rows, displayStatements, collapsedGroups, language),
+    [collapsedGroups, displayStatements, language, subTab.rows],
   );
   // The money unit most rows share heads the line names, so it is never cut with the query bar's text; rows in
   // another unit say theirs ("Interest Exp (mn)"), which the header says it leaves to them.
-  const moneyUnit = [comparisonCurrency, unit].filter(Boolean).join(" ");
+  const chineseDisplay = chineseFinancialLocale(language) !== null;
+  const hasMoneyRows = rows.some((row) => row.format === "compact" && row.moneyUnit !== null);
+  const moneyUnit = hasMoneyRows ? [comparisonCurrency, unit].filter(Boolean).join(" ") : "";
   const unitMarked = !!unit && rows.some((row) => row.unitLabel !== row.label);
-  const metricHeader = moneyUnit ? `${moneyUnit}${unitMarked ? " unless marked" : ""}` : "Metric";
+  const metricHeader = moneyUnit
+    ? `${moneyUnit}${!chineseDisplay && unitMarked ? " unless marked" : ""}`
+    : chineseDisplay ? financialText("Metric") : "Metric";
   // The annual balance sheet leads with a newer quarter-end position.
   const periodHeaders = useMemo(() => displayStatements.map((statement) => financialColumnHeader(
     statement,
@@ -447,12 +451,12 @@ export function ResolvedFinancialsTab({
   // are.
   const periodWidth = useMemo(() => {
     if (ratioTab) return Math.max(FINANCIAL_COL_W, financialPeriodWidth([], periodHeaders, periodEnds.map((end) => end && financialDay(end))));
-    const everyRow = shareFinancialUnit(buildFinancialRows(subTab.rows, displayStatements, NO_COLLAPSED_GROUPS)).rows;
+    const everyRow = financialTableRows(subTab.rows, displayStatements, NO_COLLAPSED_GROUPS, language).rows;
     const values = [...everyRow, ...rows].flatMap((row) => displayStatements.map((statement) => (
-      financialValueText(formatFinancialCellValue(row, statement))
+      financialValueText(formatFinancialCellValue(row, statement, language))
     )));
-    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && displayedPeriodEnd(end, growthBases[index])));
-  }, [language, displayStatements, growthBases, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
+    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && displayedPeriodEnd(end, growthHeading.columns[index])));
+  }, [language, displayStatements, growthHeading, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
   const tableRows = useMemo<StatementTableRow[]>(() => datedPeriods ? [PERIOD_END_ROW, ...rows] : rows, [datedPeriods, rows]);
   // Newest first, or oldest first with the newest on the right (`newestPeriod`): each column keeps its place among
   // the periods newest first (`index`), which its growth, period end and filing are read at.
@@ -462,7 +466,9 @@ export function ResolvedFinancialsTab({
       id: "metric",
       kind: "metric",
       label: metricHeader,
-      displayLabel: unitMarked ? tf("{unit} unless marked", { unit: moneyUnit }) : moneyUnit || financialText("Metric"),
+      displayLabel: chineseDisplay
+        ? metricHeader
+        : unitMarked ? tf("{unit} unless marked", { unit: moneyUnit }) : moneyUnit || financialText("Metric"),
       width: financialLabelWidth(width, periodWidth, displayStatements.length, nativePaneChrome),
       align: "left",
     },
@@ -542,13 +548,13 @@ export function ResolvedFinancialsTab({
   ): DataTableCell => {
     if (column.kind === "growth") {
       if (row.kind === "period-end" || (row.kind === "group" && !row.summaryKey)) return { text: "" };
-      const { growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency);
+      const { growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency, language);
       const text = formatFinancialCell("", growth).growthText.trim();
       return { text, value: typeof growth === "number" && Number.isFinite(growth) ? growth * 100 : null, reportValueUnit: "%" };
     }
     if (row.kind === "period-end") {
-      if (column.kind === "metric") return periodEndNameCell();
-      return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl, growthBases[column.index]);
+      if (column.kind === "metric") return periodEndNameCell(growthHeading.shared);
+      return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl, growthHeading.columns[column.index]);
     }
     if (column.kind === "metric") {
       if (row.kind === "group") {
@@ -581,11 +587,11 @@ export function ResolvedFinancialsTab({
       text: "",
     };
 
-    const { formattedValue, growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency);
+    const { formattedValue, growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency, language);
     const cell = formatFinancialCell(financialValueText(formattedValue), growth, column.width);
     const growthColorValue = semanticGrowthValue(growth, row.growthDirection);
     // The CSV reads the figure alone, as a number in its unit; its growth is a column of its own (growthColumns).
-    const figure = financialReportFigure(row, column.statement, comparisonCurrency ?? column.statement.currency);
+    const figure = financialReportFigure(row, column.statement, comparisonCurrency ?? column.statement.currency, language);
     // Pressing a figure read from the company's filings opens its source, as `o` does the line's.
     const filed = filedEntries(row, [column]);
 
@@ -620,7 +626,7 @@ export function ResolvedFinancialsTab({
         </Box>
       ),
     };
-  }, [language, comparisonCurrency, filedEntries, growthBases, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
+  }, [language, comparisonCurrency, filedEntries, growthHeading, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
   useEffect(() => {
     if (rows.length === 0) {
       if (selectedRowId !== null) setSelectedRowId(null);
@@ -655,10 +661,10 @@ export function ResolvedFinancialsTab({
     const todays = (statement: FinancialTableStatement) =>
       isValuation && financials && currencies ? todaysRatioPricing(financials, currencies, statement) : undefined;
     return buildRatioTableModel(ratioTab, ratioPeriods(displayStatements, openings, resolvedPeriod, price, { annual: annualStatements, quarterly: quarterlyStatements }, todays), expanded, financials?.profile,
-      runwayPeriodEnd ? { periodEnd: runwayPeriodEnd, filings: runwayFilings } : undefined);
+      runwayPeriodEnd ? { periodEnd: runwayPeriodEnd, filings: runwayFilings } : undefined, language, comparisonCurrency);
   }, [
     annualStatements, collapsedGroups, currencies, displayStatements, history.data, history.error, history.loading,
-    isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials, runwayPeriodEnd, runwayFilings,
+    language, comparisonCurrency, isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials, runwayPeriodEnd, runwayFilings,
   ]);
   const translationRevision = useTranslationRevision();
   // The model's periods, in the order the statement columns are drawn: a column the tab has nothing for is left out
