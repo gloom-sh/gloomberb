@@ -5,6 +5,7 @@ import { AppPersistence } from "../data/app-persistence";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { TickerRepository } from "../data/ticker-repository";
 import { getLoadablePlugins } from "../plugins/catalog";
+import { readRecords } from "../portfolio/positions-import/cells";
 import { latestFilingRows, localFilingRows } from "../plugins/builtin/filings/sec/exchange-filings";
 import { noProviderError } from "../sources/provider-errors";
 import { resolveTickerOpenTarget } from "../tickers/open-target";
@@ -23,6 +24,7 @@ import { resolveCliListing } from "./listing-arg";
 import { moneyMarketReport } from "../plugins/builtin/macro/money-markets/headless";
 import { runPaneFunction } from "./pane-functions";
 import { DEFAULT_CLI_OPTIONS } from "./options";
+import { splitCsvFooter } from "./report-tables";
 import { serializeCliResult } from "./result";
 import type { MarketContext } from "./types";
 import { setReaderClockZone } from "../utils/utc-time";
@@ -344,7 +346,8 @@ test("the command bar and a $O8A link open the code on the listing search finds 
 // `quote AAPL aapl --json` printed one row, and D05.SI's repeat of D05:SGX could drop out of an export: every entry
 // keeps its row, a repeat naming the entry it repeats, in JSON and in CSV.
 test("quote exports a row for every repeated entry, naming the entry each repeats", async () => {
-  const D05 = createTestQuote({ symbol: "D05", name: "DBS Group Holdings Ltd", price: 41.2, currency: "SGD", listingExchangeName: "SGX", exchangeName: "SGX" });
+  // Exercise a quoted comma even on days without a holiday note.
+  const D05 = createTestQuote({ symbol: "D05", name: "DBS Group Holdings, Ltd", price: 41.2, currency: "SGD", listingExchangeName: "SGX", exchangeName: "SGX" });
   const asked: string[] = [];
   const { dataProvider } = frankfurtOnly({
     getQuotesBatch: async (targets) => targets.map((target) => {
@@ -364,13 +367,13 @@ test("quote exports a row for every repeated entry, naming the entry each repeat
 
   const csv = await run("csv", ["D05:SGX", "D05.SI", "AAPL"]);
   expect(asked.slice(1)).toEqual(["D05:SGX SGX", "AAPL"]);
-  const [header, ...lines] = serializeCliResult(csv.result, { ...DEFAULT_CLI_OPTIONS, format: "csv", color: false }, csv.options).trim().split("\n");
-  const cells = header!.split(",");
-  const column = (name: string) => cells.indexOf(name);
-  expect(column("input")).toBeGreaterThan(-1);
-  expect(column("duplicate_of")).toBeGreaterThan(-1);
-  const rows = lines.filter((line) => /^[A-Z"]/.test(line)).map((line) => line.split(","));
-  expect(rows.map((row) => [row[column("input")], row[column("duplicate_of")]]))
+  const output = serializeCliResult(csv.result, { ...DEFAULT_CLI_OPTIONS, format: "csv", color: false }, csv.options);
+  const [header, ...rows] = readRecords(splitCsvFooter(output).csv, ",");
+  const input = header!.cells.indexOf("input");
+  const duplicate = header!.cells.indexOf("duplicate_of");
+  expect(input).toBeGreaterThan(-1);
+  expect(duplicate).toBeGreaterThan(-1);
+  expect(rows.map(({ cells }) => [cells[input], cells[duplicate]]))
     .toEqual([["D05:SGX", ""], ["D05.SI", "D05:SGX"], ["AAPL", ""]]);
 });
 
