@@ -1,4 +1,4 @@
-import type { CreditLevelKind } from "../credit-boards";
+import type { CloudCreditAccess, CreditLevelKind } from "../credit-boards";
 
 /** One publicly disseminated single-name CDS transaction report. */
 export interface CloudCdsTradePayload {
@@ -28,10 +28,21 @@ export interface CloudCdsTradePayload {
   upfrontCurrency: string | null;
 }
 
-export interface CloudCdsResponse {
+/** A row of the issuer list the free preview shows: its trades counted, and its latest 5Y level without the moves. */
+export interface CloudCdsIssuerPreview {
+  issuer: string;
+  trades: number;
+  lastTradeAt: string;
+  level: CloudCdsLevelPayload | null;
+}
+
+export interface CloudCdsResponse extends CloudCreditAccess {
   source: string;
   asOf: string | null;
+  /** Empty in the free preview, which counts them in `lockedRows`. */
   trades: CloudCdsTradePayload[];
+  /** The free preview of the market-wide list: its first issuers. */
+  issuers?: CloudCdsIssuerPreview[];
 }
 
 /** One New York trade date of an issuer's on-the-run 5Y spread. */
@@ -60,13 +71,16 @@ interface CloudCdsUpfrontQuote {
   change1MPts?: number | null;
 }
 
-export interface CloudCdsHistoryResponse extends CloudCdsUpfrontQuote {
+export interface CloudCdsHistoryResponse extends CloudCdsUpfrontQuote, CloudCreditAccess {
   source: string;
   /** The matched reference entity, or null when nothing on the tape matched. */
   issuer: string | null;
   tenor: string;
   currency: string | null;
   asOf: string | null;
+  /** The line's first day on file, which the free preview names. Absent from a server that predates it. */
+  historyStart?: string | null;
+  /** The latest day alone in the free preview. */
   points: CloudCdsHistoryPointPayload[];
   /**
    * The last point's move over a week and a month in bp, on one contract and chained through the
@@ -85,7 +99,7 @@ export interface CloudCdsHistoryResponse extends CloudCdsUpfrontQuote {
 export interface CloudCdsLevelPayload extends CloudCdsUpfrontQuote {
   /** The reference entity as the history response names it. */
   issuer: string;
-  /** Null where only the points upfront place the level. */
+  /** Null where only the points upfront place the level, and in the free preview, which names who has one. */
   spreadBp: number | null;
   date: string;
   /** As the history response's last point. */
@@ -95,7 +109,7 @@ export interface CloudCdsLevelPayload extends CloudCdsUpfrontQuote {
   change1M?: number | null;
 }
 
-export interface CloudCdsLevelsResponse {
+export interface CloudCdsLevelsResponse extends CloudCreditAccess {
   source: string;
   tenor: string;
   asOf: string | null;

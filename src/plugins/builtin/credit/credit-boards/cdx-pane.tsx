@@ -1,8 +1,9 @@
 import { MISSING_VALUE } from "../../../../utils/format";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { StatItem } from "../../../../components";
 import { usePaneResource } from "../../shared/pane-resource";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
+import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { signedMoveColor, StatChartDetail } from "../../../../components/market-board";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
@@ -11,8 +12,10 @@ import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../../shared/command-tab";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useAppLanguage } from "../../../../i18n/react";
+import { proUpgradeHints } from "../../../cloud-prompts";
+import { useCloudUpgradeAction } from "../../../cloud-ui";
 import { fixedIncomeRank, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeStats } from "../fixed-income/display";
-import { contractMonth, CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
+import { contractMonth, CreditBoardView, CreditHistoryChart, creditFooterInfo, lockedCreditHistory, withoutHistory, type CreditBoardPreview, type CreditHistoryTarget } from "./board-shared";
 import { getCachedCdxBoard, loadCdxBoard } from "./client";
 import { cdxHeadless } from "./headless";
 import {
@@ -39,19 +42,19 @@ function soFar(lastPrintAt: string | null): string {
   return time ? fixedIncomeTemplate("so far, last {time}", { time }) : fixedIncomeText(words!);
 }
 
-function IndexDetail({ row, width, height, focused }: { row: CdxRow; width: number; height: number; focused: boolean }) {
+function IndexDetail({ row, width, height, focused, preview }: { row: CdxRow; width: number; height: number; focused: boolean; preview: CreditBoardPreview | null }) {
   const { index, year, day, rank } = row;
   // While today trades the moves are intraday so far; if an older server dates them to an earlier day, name it.
   const through = day.partial
     ? day.changeDate && day.changeDate !== index.date ? fixedIncomeTemplate("to {date}", { date: day.changeDate }) : fixedIncomeText("so far")
     : undefined;
   // The rank sits beside what it ranks: HY and EM's spread equivalent, not their price.
-  const rankOnSpreadEq = rank.basis === "spread-eq";
+  const rankOnSpreadEq = !preview && rank.basis === "spread-eq";
   const spreadDetail = [...(rankOnSpreadEq ? [fixedIncomeRank(formatSpreadRank(rank))] : []),
     ...(index.recovery != null ? [fixedIncomeTemplate("{percent}% recovery", { percent: Math.round(index.recovery * 100) })] : [])].join(" · ");
   const items: StatItem[] = [
     { id: "level", label: index.quote === "spread" ? "5Y spread" : "5Y price", value: formatLevel(index.quote, index.level),
-      detail: [...(rankOnSpreadEq ? [] : [fixedIncomeRank(formatSpreadRank(rank))]), index.date ?? MISSING_VALUE, ...(index.kind === "settlement" ? [fixedIncomeText(SETTLEMENT_TEXT)] : [])].join(" · ") },
+      detail: [...(rankOnSpreadEq || preview ? [] : [fixedIncomeRank(formatSpreadRank(rank))]), index.date ?? MISSING_VALUE, ...(index.kind === "settlement" ? [fixedIncomeText(SETTLEMENT_TEXT)] : [])].join(" · ") },
     ...(index.quote === "price" && index.spreadBp !== undefined ? [{ id: "spread", label: "Spread eq", value: formatLevel("spread", index.spreadBp ?? null),
       ...(spreadDetail ? { detail: spreadDetail } : {}) }] : []),
     { id: "1d", label: "1D", value: formatMove(index.quote, day.change1D), ...(through ? { detail: through } : {}) },
@@ -65,17 +68,24 @@ function IndexDetail({ row, width, height, focused }: { row: CdxRow; width: numb
   ];
   const target = useMemo(() => historyTarget(row), [row]);
   return (
-    <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={index.points.length < 3}
+    <StatChartDetail items={localizeFixedIncomeStats(preview ? withoutHistory(items) : items)} width={width} height={height} empty={!preview && index.points.length < 3}
       emptySubject="index history" emptyTitle={fixedIncomeText("No history available.")}
-      renderChart={(chartHeight) => <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
+      renderChart={(chartHeight) => preview ? lockedCreditHistory(preview.onUpgrade).render({ width, height: chartHeight }) : <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
   );
 }
 
 export function CdxPane({ focused, width, height }: PaneProps) {
   const theme = useThemeColors();
-  const resource = usePaneResource(loadCdxBoard, { focused, initialData: getCachedCdxBoard, refreshKey: { skipWhileLoading: true } });
+  // Another account or plan reads another board.
+  const scope = useCloudDisplayScope();
+  const loader = useCallback((force: boolean) => loadCdxBoard(force), [scope]);
+  const resource = usePaneResource(loader, { focused, initialData: getCachedCdxBoard, refreshKey: { skipWhileLoading: true } });
   const { loading } = resource;
   const payload = resource.data?.payload ?? null;
+  const openUpgrade = useCloudUpgradeAction("cdx");
+  const lockedRows = payload?.access === "preview" ? payload.lockedRows ?? 0 : null;
+  const preview: CreditBoardPreview | null = lockedRows === null ? null
+    : { lockedRows, moreText: fixedIncomeTemplate("Upgrade to see {count} more indexes", { count: lockedRows }), onUpgrade: openUpgrade };
   const rows = useMemo(() => payload ? cdxRows(payload.indexes, payload.asOf) : EMPTY_ROWS, [payload]);
   // `CDX HY` opens on that index, named as `fn CDX HY` names it; a later `CDX IG` replaces it.
   const [selectedId, setSelectedId] = useCommandValue<string | null>(
@@ -104,6 +114,7 @@ export function CdxPane({ focused, width, height }: PaneProps) {
     loading,
     error: resource.error ?? resource.data?.refreshError ?? null,
     info,
+    hints: proUpgradeHints(preview, openUpgrade),
   });
 
   // The 1W and 1M moves, HY and EM's price as a spread and the print count ride beside the board's own 1D column.
@@ -151,7 +162,7 @@ export function CdxPane({ focused, width, height }: PaneProps) {
     <CreditBoardView rows={rows} width={width} height={height} focused={focused} loading={loading} error={resource.error}
       loadingLabel="Loading index CDS..." subject="Index CDS"
       selectedId={selectedId} namedId={named?.id} onSelectedIdChange={setSelectedId} openId={openId} onOpenIdChange={setOpenId}
-      labelHeader="INDEX" labelWidth={16} valueLabel="5Y" valueWidth={9} extraColumns={extraColumns} historyTarget={historyTarget}
-      renderDetail={(row, detailHeight) => <IndexDetail row={row} width={width} height={detailHeight} focused={focused} />} />
+      labelHeader="INDEX" labelWidth={16} valueLabel="5Y" valueWidth={9} extraColumns={extraColumns} historyTarget={historyTarget} preview={preview}
+      renderDetail={(row, detailHeight) => <IndexDetail row={row} width={width} height={detailHeight} focused={focused} preview={preview} />} />
   );
 }
