@@ -86,6 +86,7 @@ export function buildPaneTemplateWorkflowRoute({
     },
     payloadMeta: {
       argPlaceholder: template.shortcut?.argPlaceholder,
+      tickerListMaximum: template.headless?.argument.maximum,
     },
   });
 }

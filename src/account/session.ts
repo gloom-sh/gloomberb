@@ -4,7 +4,8 @@ import { apiClient, type PersistedAuthUser, type SessionOutcome } from "../api-c
 interface AccountSession {
   adoptSession(sessionToken: string, user: PersistedAuthUser): void;
   applyExternalSession(sessionToken: string | null, user: PersistedAuthUser | null): void;
-  refreshSession(): Promise<void>;
+  /** `afterRefusal`: another service refused the session (401), which asks about it far less often than every time. */
+  refreshSession(options?: { afterRefusal?: boolean }): Promise<void>;
   refreshExternalSession(): Promise<void>;
 }
 

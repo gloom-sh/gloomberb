@@ -1,4 +1,4 @@
-import { tf } from "../../../i18n";
+import { getLanguage, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
@@ -275,10 +275,20 @@ export async function applyCollectionMembershipChange(
   return { changed: true, ticker: saved };
 }
 
-/** How a function reads a list argument that names a watchlist: at most `maximum` symbols, its note pushed to `notes`. */
+/** Only interactive QQ reads localize the note. Other commands keep the same text as fn. */
 export interface TickerListReading {
   maximum?: number;
+  paneId?: string;
   notes?: string[];
+  onTruncated?: (note: string) => void;
+}
+
+/** Empty watchlists fall through to ordinary ticker input. */
+export function findPopulatedWatchlist(rawInput: string, state: AppState) {
+  const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
+  if (!watchlist) return null;
+  const members = [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id));
+  return members.length ? { watchlist, members } : null;
 }
 
 export async function resolveTickerListInput(
@@ -289,18 +299,24 @@ export async function resolveTickerListInput(
   reading?: TickerListReading,
 ): Promise<string[]> {
   // A watchlist's name stands for its symbols, as `fn` reads it (`SIW HY3`), with the note saying so.
-  const state = deps.getState();
-  const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
-  const members = watchlist
-    ? orderWatchlistItems(
-      watchlist,
-      [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id)),
-      (ticker) => ticker.metadata.ticker,
-    ).map((ticker) => watchlistMemberSymbol(ticker.metadata))
-    : [];
-  if (watchlist && members.length > 0) {
+  const named = findPopulatedWatchlist(rawInput, deps.getState());
+  if (named) {
+    const { watchlist } = named;
+    const members = orderWatchlistItems(watchlist, named.members, (ticker) => ticker.metadata.ticker)
+      .map((ticker) => watchlistMemberSymbol(ticker.metadata));
     const read = readWatchlistArgument(rawInput, watchlist, members, reading?.maximum);
-    reading?.notes?.push(read.note);
+    const total = members.length;
+    const limit = read.symbols.length;
+    const truncated = limit < total;
+    let note = read.note;
+    if (reading?.paneId === "quote-monitor" && getLanguage() === "zh-CN") {
+      const name = watchlist.name;
+      note = truncated
+        ? tf("Using the first {limit} of {total} tickers from watchlist {name}.", { limit, total, name })
+        : tf("Using {total} tickers from watchlist {name}.", { total, name });
+    }
+    reading?.notes?.push(note);
+    if (truncated) reading?.onTruncated?.(note);
     return read.symbols;
   }
 
