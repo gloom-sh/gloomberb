@@ -19,6 +19,7 @@ import {
   type PaneFooterSegment,
   type StatItem
 } from "../../../../components";
+import { isLockedRow, lockedRowsOf, type LockedRow } from "../../../../components/data-table/locked-rows";
 import type { CloudCdsHistoryPointPayload } from "../../../../api-client";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { signedMoveColor } from "../../../../components/market-board";
@@ -26,8 +27,10 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import { usePaneSettingValue } from "../../../../public/react";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
-import { TextAttributes } from "../../../../ui";
+import { TextAttributes, useUiCapabilities } from "../../../../ui";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
+import { proUpgradeHints } from "../../../cloud-prompts";
+import { lockedTableOverlay, useCloudUpgradeAction } from "../../../cloud-ui";
 import { usePluginPaneState } from "../../../runtime";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
@@ -44,6 +47,8 @@ import {
   type CdsSpreadHistoryLoader,
   type CdsSpreadLevelsLoader,
 } from "./client";
+import { PRO_CDS_HISTORY } from "../credit-boards/model";
+import { creditLockedCell, lockedHistoryChart } from "../preview";
 import {
   DEFAULT_ISSUER_SORT,
   DEFAULT_TRADE_SORT,
@@ -93,6 +98,9 @@ import {
   cdsDisplayUpfront,
   cdsNoLevelMessage,
   cdsNoTradesMessage,
+  cdsLockedHistoryText,
+  cdsLockedRowsShort,
+  cdsLockedRowsText,
   cdsSpreadFigures,
   cdsText,
   localizeCdsColumns,
@@ -137,8 +145,8 @@ function moveCell(unit: CdsQuoteUnit, value: number | null): DataTableCell {
 
 // Table-shaped adapters live at module level so memoized rows keep their
 // identity between pane renders.
-const issuerKey = (row: CdsIssuerSummary) => row.key;
-const tradeKey = (trade: CdsTrade) => trade.id;
+const issuerKey = (row: CdsIssuerSummary | LockedRow) => isLockedRow(row) ? row.id : row.key;
+const tradeKey = (trade: CdsTrade | LockedRow) => trade.id;
 /**
  * Trades on another contract than the one the 5Y line follows are dimmed, so
  * the headline, the line and the bright rows describe the same instrument.
@@ -191,6 +199,8 @@ function renderDisplayTradeCell(
 
 function CdsTradeTable({
   trades,
+  lockedTrades,
+  onUpgrade,
   focused,
   width,
   height,
@@ -205,6 +215,9 @@ function CdsTradeTable({
   language,
 }: {
   trades: CdsTrade[];
+  /** How many trades the free preview leaves out. */
+  lockedTrades: number;
+  onUpgrade: () => void;
   focused: boolean;
   width: number;
   height?: number;
@@ -227,11 +240,17 @@ function CdsTradeTable({
     () => localizeCdsColumns(buildTradeColumns(width, points, upfrontCurrency), language),
     [language, points, upfrontCurrency, width],
   );
-  const renderTradeRow = useCallback((trade: CdsTrade, column: TradeColumn) => (
-    renderDisplayTradeCell(trade, column, lineMaturity, upfrontCurrency, language)
-  ), [language, lineMaturity, upfrontCurrency]);
+  const desktop = !!useUiCapabilities().nativePaneChrome;
+  const lockedText = cdsLockedRowsText("trades", lockedTrades, language);
+  const lockedShort = cdsLockedRowsShort("trades", lockedTrades, language);
+  const items = useMemo<(CdsTrade | LockedRow)[]>(() => [...trades, ...lockedRowsOf(lockedTrades)], [lockedTrades, trades]);
+  const renderTradeRow = useCallback((row: CdsTrade | LockedRow, column: TradeColumn) => (
+    isLockedRow(row)
+      ? creditLockedCell({ desktop, label: row.lockedIndex === 0 && column.id === "time", text: lockedText, short: lockedShort, dimColor: colors.textDim, onUpgrade })
+      : renderDisplayTradeCell(row, column, lineMaturity, upfrontCurrency, language)
+  ), [desktop, language, lineMaturity, lockedShort, lockedText, onUpgrade, upfrontCurrency]);
   return (
-    <DataTableView<CdsTrade, TradeColumn>
+    <DataTableView<CdsTrade | LockedRow, TradeColumn>
       focused={focused}
       rootWidth={width}
       rootHeight={height}
@@ -240,15 +259,17 @@ function CdsTradeTable({
         kind: "id",
         selectedId,
         getId: (trade) => trade.id,
-        onChange: (id) => onSelect(id),
+        onChange: (id, row) => { if (!isLockedRow(row)) onSelect(id); },
       }}
+      onActivate={lockedTrades ? (row) => { if (isLockedRow(row)) onUpgrade(); } : undefined}
       onRootKeyDown={onKeyDown}
       columns={columns}
-      items={trades}
+      items={items}
       sortColumnId={sort.columnId}
       sortDirection={sort.direction}
       onHeaderClick={(columnId) => onSort(columnId as TradeColumnId)}
       getItemKey={tradeKey}
+      bodyAfter={lockedTableOverlay(lockedRowsOf(lockedTrades).length, desktop, lockedText, onUpgrade, "cds-trades-upgrade")}
       renderCell={renderTradeRow}
       // The file keeps the English columns and figures, in the order the reader gave the columns.
       exportCsv={(inReaderOrder) => createDataTableCsv({
@@ -295,17 +316,20 @@ const tradeDate = (trade: CdsTrade) =>
  * table layout. The selected trade is the chart's cursor. A name without a
  * level says why in the chart's band, when the server can say.
  */
-function IssuerHeader({ issuer, line, trades, width, height, focused, loading, selectedId, onSelect, language }: {
+function IssuerHeader({ issuer, line, trades, tableRows = trades.length, width, height, focused, loading, selectedId, onSelect, onUpgrade, language }: {
   /** Left out in the stack detail, whose title already names the issuer. */
   issuer?: string;
   line: CdsSpreadHistory;
   trades: readonly CdsTrade[];
+  /** The rows the table under it draws, the free preview's locked ones included. */
+  tableRows?: number;
   width: number;
   height: number;
   focused: boolean;
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onUpgrade: () => void;
   language: AppLanguage;
 }) {
   // The level and its moves, as the index board heads its detail, then whose
@@ -341,9 +365,10 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
     onSelect, focused,
   });
   return (
-    <ChartTableHeader width={width} height={height} tableRows={trades.length} figures={figures}
+    <ChartTableHeader width={width} height={height} tableRows={tableRows} figures={figures}
       tableColumns={localizeCdsColumns(buildTradeColumns(width, hasPointsQuotes(trades), sharedUpfrontCurrency(trades)), language)}
-      chart={points.length >= 2 || loading || why ? {
+      chart={line.preview && !why ? lockedHistoryChart(cdsLockedHistoryText(line.preview.historyStart, language), cdsText(PRO_CDS_HISTORY, language), onUpgrade)
+        : points.length >= 2 || loading || why ? {
         series,
         formatValue: (value: number) => formatQuoted(unit, value),
         formatAxisValue: unit === "pts" ? formatPointsAxis : formatSpreadAxis,
@@ -390,6 +415,8 @@ export function CdsPane({
   const entity = givenEntity ?? (params?.cdsEntityOf === symbol ? params?.cdsEntity : undefined);
   const issuerQuery = useMemo(() => entity ?? resolveIssuerQuery(symbol, ticker), [entity, symbol, ticker]);
   const scope = useCloudDisplayScope();
+  const desktop = !!useUiCapabilities().nativePaneChrome;
+  const openUpgrade = useCloudUpgradeAction("cds");
 
   // `CDS --sort 1m` (and its shot) opens the list on that order; the headers re-sort it from there, and a reload keeps theirs.
   const [openingSort] = usePaneSettingValue<string>("sort", "trades");
@@ -410,18 +437,20 @@ export function CdsPane({
     [entity, issuerQuery],
   );
   const { data: activity, status, error, updatedAt: fetchedAt, load } = useAsyncResource(request, {
-    savedCopy: scope !== null ? { key: ["cds-activity", scope, issuerQuery, symbol, ticker?.metadata.exchange] } : null,
+    savedCopy: scope !== null ? { key: ["cds-activity", scope, issuerQuery, symbol, ticker?.metadata.exchange], version: 2 } : null,
   });
   useAutoRefresh(fetchedAt, load);
 
   const trades = activity?.trades ?? NO_TRADES;
-  const summaries = useMemo(() => (issuerQuery ? NO_ISSUERS : summarizeIssuers(trades)), [issuerQuery, trades]);
+  // A plan without the trades lists the first issuers, each with its latest level, and counts the rest.
+  const preview = activity?.preview ?? null;
+  const summaries = useMemo(() => (issuerQuery ? NO_ISSUERS : preview?.issuers ?? summarizeIssuers(trades)), [issuerQuery, preview, trades]);
   // Every listed issuer's latest 5Y level, one request beside the trades, so the list ranks by it as `fn CDS` does.
   const loadLevelsRef = useRef(loadLevels);
   loadLevelsRef.current = loadLevels;
   const levelsRequest = useCallback(() => loadLevelsRef.current(), []);
   const levels = useAsyncResource(issuerQuery ? null : levelsRequest, {
-    savedCopy: scope !== null ? { key: ["cds-levels", scope] } : null,
+    savedCopy: scope !== null ? { key: ["cds-levels", scope], version: 2 } : null,
   });
   useAutoRefresh(levels.updatedAt, levels.load);
   const issuers = useMemo(
@@ -439,7 +468,7 @@ export function CdsPane({
   loadHistoryRef.current = loadHistory;
   const historyRequest = useCallback(() => loadHistoryRef.current(historyIssuer!), [historyIssuer]);
   const history = useAsyncResource(historyIssuer ? historyRequest : null, {
-    savedCopy: scope !== null ? { key: ["cds-history", scope, historyIssuer] } : null,
+    savedCopy: scope !== null ? { key: ["cds-history", scope, historyIssuer], version: 2 } : null,
   });
   useAutoRefresh(history.updatedAt, history.load);
   const resolvedEntity = history.data?.issuer ?? activity?.issuer ?? null;
@@ -449,6 +478,7 @@ export function CdsPane({
       : selectedIssuerKey ? tradesForIssuer(trades, selectedIssuerKey) : [],
     tradeSort,
   ), [entity, history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
+  const lockedTrades = !preview ? 0 : issuerQuery ? preview.lockedRows : selectedSummary?.trades ?? 0;
   const spreadLine = history.data ?? NO_LINE;
   const spreadPoints = spreadLine.points;
   // The band holds its rows while the first history loads, so the trades do not jump.
@@ -526,7 +556,7 @@ export function CdsPane({
   // Dated by the last trade of what is in front: the issuer's, or the whole tape's.
   const lastTrade = tradesInFront
     ? lastTradeOf(visibleTrades, spreadPoints)
-    : activity ? lastTradeOf(trades) : null;
+    : activity ? lastTradeOf(preview ? preview.issuers.map((row) => ({ eventAt: row.lastTradeAt })) : trades) : null;
   const observation = cdsObservationOf(lastTrade, tradesInFront ? spreadPoints : undefined);
   const footerInfo = useMemo(() => cdsStatusSegments(lastTrade, observation, language), [language, lastTrade, observation]);
   usePaneStatusFooter({
@@ -536,7 +566,19 @@ export function CdsPane({
       || (!issuerQuery && levels.loading && !levels.data),
     error: error && cdsText(error, language),
     info: footerInfo,
+    hints: proUpgradeHints(preview || history.data?.preview, openUpgrade),
   });
+  const lockedIssuers = preview?.lockedRows ?? 0;
+  const lockedText = cdsLockedRowsText("issuers", lockedIssuers, language);
+  const lockedShort = cdsLockedRowsShort("issuers", lockedIssuers, language);
+  const issuerRows = useMemo<(CdsIssuerSummary | LockedRow)[]>(() => [...issuers, ...lockedRowsOf(lockedIssuers)], [issuers, lockedIssuers]);
+  // The free preview has no moves, and counts the issuers it leaves out.
+  const hidesMoves = !!preview;
+  const renderIssuerRow = useCallback((row: CdsIssuerSummary | LockedRow, column: IssuerColumn) => (
+    isLockedRow(row) || (hidesMoves && (column.id === "1w" || column.id === "1m"))
+      ? creditLockedCell({ desktop, label: isLockedRow(row) && row.lockedIndex === 0 && column.id === "issuer", text: lockedText, short: lockedShort, dimColor: colors.textDim, onUpgrade: openUpgrade })
+      : renderIssuerCell(row, column)
+  ), [desktop, hidesMoves, lockedShort, lockedText, openUpgrade]);
   const emptyMessage = cdsNoTradesMessage(noTradesMessage({
     query: issuerQuery ? activity?.query ?? issuerQuery : selectedSummary?.issuer ?? null,
     issuer: issuerQuery ? activity?.issuer ?? null : selectedSummary?.issuer ?? null,
@@ -561,12 +603,15 @@ export function CdsPane({
     // company name once instrument search has resolved a bare symbol.
     const header = (
       <IssuerHeader issuer={activity.issuer ?? issuerQuery} line={spreadLine} trades={visibleTrades}
+        tableRows={visibleTrades.length + lockedRowsOf(lockedTrades).length} onUpgrade={openUpgrade}
         width={width} height={height} focused={focused} loading={historyLoading}
         selectedId={selectedTradeId} onSelect={setSelectedTradeId} language={language} />
     );
     return (
       <CdsTradeTable
         trades={visibleTrades}
+        lockedTrades={lockedTrades}
+        onUpgrade={openUpgrade}
         focused={focused}
         width={width}
         height={height}
@@ -585,7 +630,7 @@ export function CdsPane({
 
   const issuerColumns = localizeCdsColumns(buildIssuerColumns(), language);
   return (
-    <DataTableStackView<CdsIssuerSummary, IssuerColumn>
+    <DataTableStackView<CdsIssuerSummary | LockedRow, IssuerColumn>
       focused={focused}
       detailOpen={detailOpen && !!selectedSummary}
       onBack={() => setDetailOpen(false)}
@@ -593,10 +638,13 @@ export function CdsPane({
       detailContent={selectedSummary ? (
         <CdsTradeTable
           trades={visibleTrades}
+          lockedTrades={lockedTrades}
+          onUpgrade={openUpgrade}
           focused={focused && detailOpen}
           width={width}
           before={spreadPoints.length || historyLoading || spreadLine.noLevelReason ? (
             <IssuerHeader line={spreadLine} trades={visibleTrades} width={width}
+              tableRows={visibleTrades.length + lockedRowsOf(lockedTrades).length} onUpgrade={openUpgrade}
               height={Math.max(0, height - 1)} focused={focused && detailOpen} loading={historyLoading}
               selectedId={selectedTradeId} onSelect={setSelectedTradeId} language={language} />
           ) : undefined}
@@ -616,24 +664,26 @@ export function CdsPane({
       selection={{
         kind: "id",
         selectedId: selectedIssuerKey,
-        getId: (row) => row.key,
-        onChange: (id) => setSelectedIssuerKey(id),
+        getId: issuerKey,
+        onChange: (id, row) => { if (!isLockedRow(row)) setSelectedIssuerKey(id); },
       }}
       onActivate={(row) => {
+        if (isLockedRow(row)) return openUpgrade();
         setSelectedIssuerKey(row.key);
         setSelectedTradeId(null);
         setDetailOpen(true);
       }}
       onRootKeyDown={handleIssuerKey}
       columns={issuerColumns}
-      items={issuers}
+      items={issuerRows}
       sortColumnId={issuerSort.columnId}
       sortDirection={issuerSort.direction}
       onHeaderClick={(columnId) => setIssuerSort((current) => (
         nextHeaderSort(current, columnId as IssuerColumnId, { resetTo: DEFAULT_ISSUER_SORT })
       ))}
       getItemKey={issuerKey}
-      renderCell={renderIssuerCell}
+      renderCell={renderIssuerRow}
+      bodyAfter={lockedTableOverlay(lockedRowsOf(lockedIssuers).length, desktop, lockedText, openUpgrade, "cds-issuers-upgrade")}
       selectedTextOverridesCellColor
       emptyStateTitle={error ? cdsText("CDS activity unavailable.", language) : emptyMessage}
     />

@@ -1,3 +1,6 @@
+import { priceSelectorText } from "../../../../../components/price-selector-display";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import type { ReactNode } from "react";
 import { ActionRow, ColumnGrid, ColumnGridPair, RangeTrack, usePaneLinkMenuEntry, type ColumnGridCell, type ColumnGridColumn } from "../../../../../components";
 import { getLanguage, t, tf } from "../../../../../i18n";
@@ -189,15 +192,18 @@ export function CompactRangeBar({
 }
 
 /** The quote book's columns: its labels, then the value right-aligned in the rest. */
-function bookColumns(width: number): ColumnGridColumn[] {
+function bookColumns(width: number, gap: number): ColumnGridColumn[] {
   return [
     { width: BOOK_LABEL_WIDTH },
     // Right-aligned, so a size changing length does not slide the price.
-    { width: Math.max(0, width - BOOK_LABEL_WIDTH), growFrom: 0, align: "right" },
+    { width: Math.max(0, width - BOOK_LABEL_WIDTH - gap), gapBefore: gap, growFrom: 0, align: "right" },
   ];
 }
 
-const undatedInWords = (part: string) => part === QUOTE_BOOK_UNDATED ? t("not dated") : part;
+function bookPart(part: string, index: number): string {
+  if (getLanguage() === "zh-CN" && (index !== 0 || part === QUOTE_BOOK_UNDATED)) return priceSelectorText(part);
+  return part === QUOTE_BOOK_UNDATED ? t("not dated") : part;
+}
 
 /**
  * The lines of the book's Time row in a book `width` cells wide. `parts` is
@@ -253,13 +259,15 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
   desktopWidth?: string;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
+  const language = useAppLanguage();
+  const gap = language === "zh-CN" ? 1 : 0;
   const { bidPrice, askPrice, spreadText } = quoteBookPrices(quote, liveQuoteFormatOptions(quote, quote.currency, assetCategory));
 
   // The book's own time, or that its source sent none: never the trade's time in the header beside it.
-  const parts = quoteBookTimeParts(quote).map(undatedInWords);
+  const parts = quoteBookTimeParts(quote).map(bookPart);
   const { clockLines, contextLines } = sharedTime && parts[0] === sharedTime
       ? { clockLines: [], contextLines: [parts.slice(1).join(" · ")].filter(Boolean) }
-      : quoteBookTimeLines(parts, quoteBookTimeParts(quote, undefined, { weekday: false }).map(undatedInWords), width);
+      : quoteBookTimeLines(parts, quoteBookTimeParts(quote, undefined, { weekday: false }).map(bookPart), width);
   const row = (label: string, value: string, color: string): ColumnGridCell[] => [{ text: label, color: colors.textDim }, { text: value, color }];
   const side = (label: string, price: string, size: number | undefined) => {
     const quantity = price !== MISSING_VALUE && size != null && size > 0 ? formatTradeSize(size) : null;
@@ -289,9 +297,9 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
     }
   }
   const bookRows = ({ label, price, size, quantity, combined }: ReturnType<typeof side>): ColumnGridCell[][] => {
-    const room = Math.max(1, width - BOOK_LABEL_WIDTH);
+    const room = Math.max(1, width - BOOK_LABEL_WIDTH - gap);
     if (displayWidth(combined) <= room) return [row(label, combined, colors.textBright)];
-    const compact = quantity ? `${formatTradeSize(size, { compact: true, locale: getLanguage() })} × ${price}` : null;
+    const compact = quantity && language !== "zh-CN" ? `${formatTradeSize(size, { compact: true, locale: getLanguage() })} × ${price}` : null;
     if (compact && displayWidth(compact) <= room) return [row(label, compact, colors.textBright)];
     return [
       ...wrapTextLines(price, room).map((line, index) => row(index === 0 ? label : "", line, colors.textBright)),
@@ -301,14 +309,14 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
   return (
     <Box flexDirection="column" width={nativePaneChrome ? undefined : width} flexShrink={0} style={nativePaneChrome ? { width: desktopWidth } : undefined}>
       <ColumnGrid
-        columns={bookColumns(width)}
+        columns={bookColumns(width, gap)}
         width={width}
         role="quote-book"
         rows={[
           // Neutral: a red ask would read as a loss.
           ...bookRows(bid),
           ...bookRows(ask),
-          row(t("Spr"), spreadText, colors.textDim),
+          ...(gap ? wrapTextLines(spreadText, Math.max(1, width - BOOK_LABEL_WIDTH - gap)) : [spreadText]).map((line, index) => row(index ? "" : t("Spr"), line, colors.textDim)),
           ...clockLines.map((line, index) => row(index === 0 ? t("Time") : "", line, colors.textDim)),
         ]}
       />
@@ -430,6 +438,7 @@ function shownStatDetail(field: StatField, colWidth: number, nativePaneChrome: b
   // ColumnGridPair cuts it, and its detail, in cells or by CSS. This is the room the cut value leaves.
   const valueCells = nativePaneChrome ? Math.min(displayWidth(field.value), valueWidth) : displayWidth(truncateToDisplayWidth(field.value, valueWidth));
   const detailRoom = valueWidth - valueCells - 1;
+  if (field.label === "Board Lot" && getLanguage() === "zh-CN") return detailRoom >= 2 ? scopedText("book:", "shares") : "";
   const details = typeof field.detail === "string" ? [field.detail] : field.detail ?? [];
   // A cut "in 4..." misleads; a title cut to "Semicond..." still names it.
   return details.find((text) => displayWidth(text) <= detailRoom)
@@ -486,6 +495,7 @@ export function FundamentalsGrid({
   onOpenListing?: (ticker: string) => void;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
+  useAppLanguage();
   const colWidths = fundamentalsGridWidths(width, columns, columnGap);
   const columnCount = colWidths.length;
   const baseColWidth = colWidths[0]!;

@@ -31,6 +31,17 @@ function Close-App {
     Start-Sleep -Milliseconds 500
   }
 }
+# An update that goes in as the app quits would put the app back
+# (windows-update-swap.cs). With this mutex, or without its record, none begins;
+# one at work is done in a moment.
+$Setup = New-Object System.Threading.Mutex($false, "GloomSetup")
+Remove-Item -LiteralPath (Join-Path (Split-Path -Parent $App) "self-extraction\gloom-update.json") -Force -ErrorAction SilentlyContinue
+$Swap = $null
+$SwapBy = (Get-Date).AddSeconds(90)
+while ((Get-Date) -lt $SwapBy -and [System.Threading.Mutex]::TryOpenExisting("GloomUpdateSwap", [ref]$Swap)) {
+  $Swap.Dispose()
+  Start-Sleep -Milliseconds 250
+}
 Close-App $App
 
 $Arguments = @("--uninstall")

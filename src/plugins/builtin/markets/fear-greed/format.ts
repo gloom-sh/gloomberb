@@ -1,5 +1,8 @@
 import type { SpeedometerSegment } from "../../../../components";
+import { getLanguage } from "../../../../i18n";
+import { scopedTemplate, scopedText } from "../../../../i18n/scoped-display";
 import { colors, type ThemeColors } from "../../../../theme/colors";
+import { formatZonedMoment } from "../../../../utils/datetime-format";
 import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 import type {
   FearGreedRating,
@@ -8,11 +11,11 @@ import type {
 import { readerClockZone, readerZoneLabel } from "../../../../utils/utc-time";
 
 export const fearGreedGaugeSegments = (colors: ThemeColors): SpeedometerSegment[] => [
-  { from: 0, to: 24.999, label: "EXTREME FEAR", color: colors.negative },
+  { from: 0, to: 24.999, label: "EXTREME FEAR", shortLabel: "FEAR", color: colors.negative },
   { from: 25, to: 44.999, label: "FEAR", color: colors.warning },
   { from: 45, to: 55, label: "NEUTRAL", color: colors.neutral },
   { from: 55.001, to: 75, label: "GREED", color: colors.positive },
-  { from: 75.001, to: 100, label: "EXTREME GREED", color: colors.positive },
+  { from: 75.001, to: 100, label: "EXTREME GREED", shortLabel: "GREED", color: colors.positive },
 ];
 
 export function ratingLabel(rating: FearGreedRating): string {
@@ -93,8 +96,14 @@ function updatedAtFormatter(timeZone: string): Intl.DateTimeFormat {
 
 /** `Last updated 5 Dec at 07:59 SGT`: when the index was published, on the reader's clock. */
 export function formatUpdatedAt(date: Date | null): string {
+  if (getLanguage() === "zh-CN") return scopedTemplate("fng:", "Last updated {when}", { when: formatZonedMoment(date) });
   if (!date || !Number.isFinite(date.getTime())) return `Last updated ${MISSING_VALUE}`;
   const parts = updatedAtFormatter(readerClockZone()).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
   return `Last updated ${part("day")} ${part("month")} at ${part("hour")}:${part("minute")} ${readerZoneLabel(date.getTime())}`;
+}
+
+/** Only the pane calls this; reports keep the data source's labels. */
+export function sentimentText(text: string): string {
+  return scopedText("fng:", text);
 }
