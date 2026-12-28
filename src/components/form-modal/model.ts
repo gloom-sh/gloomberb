@@ -44,11 +44,14 @@ export function displayFormField(route: FormRoute, field: CommandBarWorkflowFiel
   return {
     ...field,
     ...text,
-    options: field.options.map((option) => ({
-      ...option,
-      label: fieldText(option.label),
-      description: option.description && fieldText(option.description),
-    })),
+    options: field.options.map((option) => {
+      if (option.displayLabel) return { ...option, label: option.displayLabel() };
+      return {
+        ...option,
+        label: fieldText(option.label),
+        description: option.description && fieldText(option.description),
+      };
+    }),
   };
 }
 
