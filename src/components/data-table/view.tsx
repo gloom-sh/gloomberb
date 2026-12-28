@@ -23,6 +23,7 @@ import { useDataTableColumnMenuItems } from "./column-menu";
 import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollEnd, tableScrollStep } from "../ui/table-layout";
 import { pageCursorTarget } from "../ui/page-cursor";
 import { useDataTableColumnOrder } from "../ui/data-table/use-column-order";
+import { withFoldedColumns } from "../ui/data-table/column-order";
 import { rowMove, rowSectionAt, withRowMoved } from "../ui/data-table/row-order";
 import {
   TableViewFrame,
@@ -249,6 +250,7 @@ export function DataTableView<
     { menu: false },
   );
   const columns = columnOrder.columns;
+  const listedColumns = useMemo(() => withFoldedColumns(columns), [columns]);
   const onColumnMove = tableProps.onColumnMove ?? columnOrder.onColumnMove;
   const anchoredColumns = tableProps.onColumnMove ? tableProps.anchoredColumns ?? 1 : columnOrder.anchoredColumns;
   const columnItems = useDataTableColumnMenuItems({
@@ -261,7 +263,7 @@ export function DataTableView<
   });
   useDataTableSortMenu({
     enabled: focused && keyboardNavigation && !!onHeaderClick && (sortable ?? true),
-    columns: isColumnSortable ? columns.filter(isColumnSortable) : columns,
+    columns: isColumnSortable ? listedColumns.filter(isColumnSortable) : listedColumns,
     sortColumnId: tableProps.sortColumnId ?? null,
     sortDirection: tableProps.sortDirection ?? "asc",
     onHeaderClick: onHeaderClick ?? ignoreHeaderClick,
@@ -726,7 +728,7 @@ export function DataTableView<
     const item = tableProps.items[index];
     if (item === undefined || tableProps.renderSectionHeader?.(item, index)) return false;
     const cell = figureColumnCells(tableProps.renderCell);
-    const text = tableRowText(columns.map((column) => cell(item, column, index, { selected: false }).text));
+    const text = tableRowText(listedColumns.map((column) => cell(item, column, index, { selected: false }).text));
     if (!text) return false;
     const notify = (body: string, type: "success" | "error") =>
       getSharedRegistry()?.notify({ body, type, duration: type === "success" ? ROW_COPIED_MS : undefined, key: "row-copied" });

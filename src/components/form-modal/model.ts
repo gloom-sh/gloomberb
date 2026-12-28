@@ -26,6 +26,7 @@ export type FormRoute = CommandBarWorkflowRoute & {
   titleParams?: Record<string, string | number>;
   /** The fields of a third-party plugin's own wizard, drawn as the plugin wrote them. Set only for its templates, empty when it has no wizard. */
   externalWizardFields?: readonly string[];
+  requiredFieldId?: string;
 };
 
 export function displayFormField(route: FormRoute, field: CommandBarWorkflowField): CommandBarWorkflowField {
@@ -59,17 +60,19 @@ export function displayFormField(route: FormRoute, field: CommandBarWorkflowFiel
 
 /** Derive the visible copy from the original route on each language change. */
 export function displayFormRoute(route: FormRoute): FormRoute {
+  const fields = route.fields.map((field) => displayFormField(route, field));
+  const missing = route.requiredFieldId && fields.find((field) => field.id === route.requiredFieldId);
   const literal = getLanguage() === "zh-CN" && route.externalWizardFields !== undefined;
   const pendingLabel = route.pendingLabel ?? (route.payload.kind === "pane-template"
     ? zhOnlyTemplate("Creating {name}...", { name: literal ? route.title : commandWords(route.title) })
     : undefined);
   return {
     ...route,
-    error: route.error && translatedUiError(route.error),
+    error: missing ? tf("{label} is required.", { label: missing.label }) : route.error && translatedUiError(route.error),
     title: literal ? route.title : route.titleParams ? tf(route.title, route.titleParams) : t(route.title),
     subtitle: literal || !route.subtitle ? route.subtitle : t(route.subtitle),
     description: literal ? route.description : route.description?.map((line) => t(line)),
-    fields: route.fields.map((field) => displayFormField(route, field)),
+    fields,
     pendingLabel,
   };
 }
@@ -129,7 +132,7 @@ export function applyFormValue(route: FormRoute, fieldId: string, value: Command
   const activeFieldId = route.activeFieldId && visible.some((field) => field.id === route.activeFieldId)
     ? route.activeFieldId
     : getFirstVisibleFieldId(fields, values);
-  return { ...route, fields, values, activeFieldId, error: null };
+  return { ...route, fields, values, activeFieldId, requiredFieldId: undefined, error: null };
 }
 
 /** The stops of the focus ring: every visible field, then the primary button. */

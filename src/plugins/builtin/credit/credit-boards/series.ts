@@ -3,6 +3,7 @@ import type { SeriesDefinition, SeriesLoadRequest, SeriesLoadResult, SeriesPoint
 import { logFailure } from "../../../../utils/log-failure";
 import { cachedSeriesNote } from "../../shared/series-warning";
 import { boardPublisher, loadCdxBoard, loadFullCdxHistory, loadSovrBoard } from "./client";
+import { PRO_CDS_HISTORY } from "./model";
 
 /** The five on-the-run 5Y index contracts the CDX tab lists; IG and iTraxx quote spread, HY and EM price. */
 const INDEXES = [
@@ -61,6 +62,7 @@ const BOARD_YEAR_ONLY = "The full history did not load; showing the last year.";
  */
 async function cdxIndexes(request: SeriesLoadRequest): Promise<{ indexes: readonly CdxBoardIndex[]; source: string; resource: CdxSeriesResource; warning?: string }> {
   const resource = await loadCdxBoard();
+  if (resource.payload.access === "preview") throw new Error(PRO_CDS_HISTORY);
   const first = Math.min(...resource.payload.indexes.flatMap((index) => index.points.slice(0, 1).map((point) => Date.parse(`${point.date}T00:00:00Z`))));
   if (!request.start || request.start.getTime() < first - BOARD_SLACK_MS) {
     const full = await loadFullCdxHistory().catch(logFailure("credit-boards", "Read the full index CDS history failed", null));
@@ -127,6 +129,7 @@ export const CREDIT_BOARD_SERIES: readonly SeriesDefinition[] = [
     tags: ["CDS", "sovereign", code, "credit default swap"],
     load: async () => {
       const resource = await loadSovrBoard();
+      if (resource.payload.access === "preview") throw new Error(PRO_CDS_HISTORY);
       return { ...boardPoints(resource.payload.sovereigns, code, name, resource), ...boardAttribution(resource.payload.source) };
     },
   })),

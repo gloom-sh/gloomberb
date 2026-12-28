@@ -12,7 +12,8 @@ type Directory = "shares" | "exchange";
 type Entry = Pick<SnapshotListing, "name" | "currency" | "type"> & { simplified: string };
 const indexes = new Map<Directory, Promise<Map<string, Entry>>>();
 
-function listingKey(ticker: string, exchange: string) {
+/** Exact directory key, including a known venue, only when the symbol and metadata agree. */
+export function collectionListingKey(ticker: string, exchange: string) {
   if (typeof ticker !== "string" || typeof exchange !== "string") return null;
   const parsed = parsePublicTickerKey(ticker);
   const suffix = listingSuffixVenue(parsed.symbol);
@@ -74,7 +75,7 @@ export function nameDirectories(tickers: readonly TickerRecord[]) {
   const needed = new Set<Directory>();
   for (const { metadata } of tickers) {
     if (metadata.broker_contracts?.length) continue;
-    const key = listingKey(metadata.ticker, metadata.exchange);
+    const key = collectionListingKey(metadata.ticker, metadata.exchange);
     if (key) needed.add(directory(key));
   }
   return { shares: needed.has("shares"), exchange: needed.has("exchange") };
@@ -84,7 +85,7 @@ export async function collectionNames(language: string, shares: boolean, exchang
   if (language !== "zh-CN" && language !== "zh-TW") return undefined;
   const [stocks, listings] = await Promise.all([shares && load("shares"), exchange && load("exchange")]);
   return ({ metadata }: TickerRecord, quote?: Quote | null) => {
-    const key = listingKey(metadata.ticker, metadata.exchange);
+    const key = collectionListingKey(metadata.ticker, metadata.exchange);
     if (!key || metadata.broker_contracts?.length) return;
     const index = directory(key) === "shares" ? stocks : listings;
     const row = index && index.get(key);
@@ -96,7 +97,7 @@ export async function collectionNames(language: string, shares: boolean, exchang
     }
     if (quote) {
       const venue = quote.listingExchangeName || quote.exchangeName || key.split(":")[1]!;
-      if (listingKey(quote.symbol, venue) !== key) return;
+      if (collectionListingKey(quote.symbol, venue) !== key) return;
       // Some feeds use EQUITY for an ETF between full quotes. Only trust that
       // broader label when the saved listing and the exchange both say ETF.
       const genericEquity = row.type === "ETF" && metadata.assetCategory?.toUpperCase() === "ETF"

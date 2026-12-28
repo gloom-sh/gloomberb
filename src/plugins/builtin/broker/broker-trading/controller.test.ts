@@ -3,6 +3,7 @@ import type { BrokerAccount, BrokerOrderPreview, BrokerOrderRequest } from "../.
 import { ApiRequestError } from "../../../../api-client/errors";
 import { BrokerTradingController, type BrokerOrderOutcome, type BrokerTradingContext } from "./controller";
 import { brokerOrderFeed } from "./order-feed";
+import { ticketWarnings } from "./display";
 import { createDemoBroker, DEMO_LIVE_ACCOUNT, DEMO_SIM_ACCOUNT, type DemoBrokerOptions } from "./test-fixture";
 
 function setup(options: DemoBrokerOptions = {}) {
@@ -959,4 +960,39 @@ describe("brackets, OCO pairs and trailing stops", () => {
       globalThis.clearTimeout = origClearTimeout;
     }
   });
+});
+
+test("a broker message identical to local quote validation keeps its origin", async () => {
+  const f = setup();
+  const message = "The broker returned no usable quote for this instrument.";
+  f.demo.adapter.getQuote = async () => f.demo.quote("MSFT");
+  await expect(f.controller.loadQuote()).rejects.toThrow(message);
+  expect(f.controller.getSnapshot()).toMatchObject({ error: message, clientError: true });
+  f.demo.adapter.getQuote = async () => { throw new Error(message); };
+  await expect(f.controller.loadQuote()).rejects.toThrow(message);
+  expect(f.controller.getSnapshot()).toMatchObject({ error: message, clientError: false });
+  expect(f.count("placeOrder")).toBe(0);
+});
+
+test("a preview the broker refuses, blocks or warns about keeps its words, and the ticket's own checks stay the ticket's", async () => {
+  const f = setup();
+  const preview = f.demo.adapter.previewOrder!;
+  // "Settings" is also a menu word in every dictionary; the other is the ticket's own fallback.
+  for (const message of ["Settings", "The broker could not preview this order."]) {
+    f.demo.adapter.previewOrder = async () => { throw Object.assign(new Error(message), { refused: true }); };
+    await expect(f.controller.review()).rejects.toThrow(message);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: "editing", error: message, clientError: false });
+  }
+  f.demo.adapter.previewOrder = async () => { throw { status: 403, body: "<html>private</html>" }; };
+  await expect(f.controller.review()).rejects.toBeDefined();
+  expect(f.controller.getSnapshot()).toMatchObject({ error: "The broker could not preview this order.", clientError: true });
+
+  const delayed = "The broker quote is delayed.";
+  f.demo.adapter.previewOrder = async (...args) => ({ ...await preview(...args), warnings: undefined, warningText: delayed, errors: ["Settings"] });
+  await f.controller.review();
+  const review = f.controller.getSnapshot().review!;
+  expect(ticketWarnings(review.warnings, review.preview)).toEqual([delayed, "The broker quote is stale. Prices may have changed."]);
+  expect(f.controller.getSnapshot()).toMatchObject({ error: "The broker preview has blocking errors.", clientError: true, review: { preview: { errors: ["Settings"] } } });
+  await expect(f.controller.confirm()).rejects.toThrow("Resolve the broker preview errors before submitting.");
+  expect(f.count("placeOrder")).toBe(0);
 });

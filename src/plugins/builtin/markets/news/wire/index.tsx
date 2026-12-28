@@ -272,8 +272,8 @@ export const newsWireModule: PluginModule = {
           key: "category",
           label: "Category",
           type: "select",
-          // Read when the form opens, so the names follow the language without registering the command again.
-          options: NEWS_FEED_CATEGORIES.map(({ value, label }) => ({ value, get label() { return newsLabel(label); } })),
+          optionLabelContext: "news:",
+          options: [...NEWS_FEED_CATEGORIES],
         },
       ],
       async execute(values) {

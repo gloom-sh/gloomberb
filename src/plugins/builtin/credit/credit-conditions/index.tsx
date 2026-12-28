@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef, type RefObject } from "react";
 import {
   ChartTableHeader,
   CompositeChart,
@@ -6,25 +6,29 @@ import {
   formatBpAxis,
   MarketBoardStack,
   PaneStatusBody,
+  statGridRows,
   usePaneFooter,
   usePaneNoticeFooter,
   type MarketBoardRow,
   type PaneFooterSegment,
   type StatItem,
 } from "../../../../components";
+import { consumeChartMouseEvent, type ChartMouseEvent } from "../../../../components/chart/core/pointer";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { StatChartDetail } from "../../../../components/market-board";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
-import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
+import { MISSING_VALUE, displayWidth, formatPercentileRank } from "../../../../utils/format";
 import { usePaneSettingValue } from "../../../../state/app/context";
 import { usePluginPaneState } from "../../../runtime";
+import { Box, ScrollBox, type ScrollBoxRenderable, Text } from "../../../../ui";
 import { useAppLanguage } from "../../../../i18n/react";
 import type { PluginModule } from "../../plugin-module";
 import { fixedIncomeRank, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeStats } from "../fixed-income/display";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
 import { usePaneResource } from "../../shared/pane-resource";
+import { creditIndexName, creditLoadError } from "./display";
 import { CREDIT_SPREAD_SERIES } from "./series";
 import { getCachedCreditConditions, loadCreditConditions } from "./client";
 import { creditConditionsHeadless } from "./headless";
@@ -42,9 +46,9 @@ function formatBp(value: number | null, signed = false): string {
 
 interface CreditBoardRow extends MarketBoardRow { spread: CreditConditionRow }
 
-function boardRow(row: CreditConditionRow): CreditBoardRow {
+function boardRow(row: CreditConditionRow, name?: string): CreditBoardRow {
   return {
-    id: row.seriesId, label: row.label, value: row.oasBp, valueText: formatBp(row.oasBp),
+    id: row.seriesId, label: row.label, labelDetail: name, value: row.oasBp, valueText: formatBp(row.oasBp),
     change: row.dailyChangeBp, changeText: formatBp(row.dailyChangeBp, true),
     percentile: row.percentile1Y, asOf: row.date, status: row.stale ? "stale" : "available",
     history: row.history.map((point) => ({ date: new Date(point.date), close: point.valueBp })),
@@ -52,18 +56,21 @@ function boardRow(row: CreditConditionRow): CreditBoardRow {
   };
 }
 
-function spreadHistorySeries(row: CreditConditionRow) {
+function spreadHistorySeries(row: CreditConditionRow, label = row.label) {
   return [staticSeries(row.history.map((point) => ({
     date: new Date(point.date), observedAt: new Date(point.date), value: point.valueBp,
-  })), { id: row.seriesId, label: `${row.label} OAS`, color: colors.positive, calendarSpaced: true })];
+  })), { id: row.seriesId, label: `${label} OAS`, color: colors.positive, calendarSpaced: true })];
 }
 
-function spreadChart(row: CreditConditionRow) {
+function spreadChart({ spread: row, labelDetail }: CreditBoardRow, width: number) {
+  // Reserve the compact strip's sparkline, marker and spacing before adding the explanation.
+  const full = labelDetail ? `${row.label} · ${labelDetail}` : row.label;
+  const label = displayWidth(`${full} OAS ${formatBp(row.oasBp)}`) + 13 <= width ? full : row.label;
   return {
-    series: spreadHistorySeries(row), formatValue: (value: number) => formatBp(value),
+    series: spreadHistorySeries(row, label), formatValue: (value: number) => formatBp(value),
     formatAxisValue: formatBpAxis, remoteKind: "credit-spread-history",
     // An index without a history keeps the band, so the board does not jump under the cursor.
-    empty: fixedIncomeTemplate("No history for {label}", { label: row.label }),
+    empty: fixedIncomeTemplate("No history for {label}", { label }),
   };
 }
 
@@ -73,7 +80,17 @@ function SpreadChart({ row, width, height, focused }: { row: CreditConditionRow;
     navigable={false} showTimeAxis formatAxisValue={formatBpAxis} remoteKind="credit-spread-history" />;
 }
 
-function SpreadDetail({ row, width, height, focused }: { row: CreditConditionRow; width: number; height: number; focused: boolean }) {
+interface PanePropsForSpread {
+  row: CreditConditionRow;
+  width: number;
+  height: number;
+  focused: boolean;
+  scrollRef: RefObject<ScrollBoxRenderable | null>;
+}
+
+function SpreadDetail({ row, width, height, focused, scrollRef }: PanePropsForSpread) {
+  const language = useAppLanguage();
+  const name = creditIndexName(row.seriesId, language);
   // The chart shows the year the rank and range come from.
   const items: StatItem[] = [
     { id: "oas", label: "OAS", value: formatBp(row.oasBp),
@@ -82,15 +99,49 @@ function SpreadDetail({ row, width, height, focused }: { row: CreditConditionRow
     { id: "range", label: "1Y range", value: fixedIncomeTemplate("{low} to {high}", { low: formatBp(row.rangeLowBp), high: formatBp(row.rangeHighBp) }) },
     { id: "series", label: "FRED", value: row.seriesId, detail: fixedIncomeText(row.frequency) },
   ];
-  return (
-    <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={row.history.length < 2}
+  const explanation = fixedIncomeText("OAS: option-adjusted spread · bp: basis points", language);
+  const stats = localizeFixedIncomeStats(items);
+  // StatChartDetail reserves three rows for the plot. Budget the wrapped
+  // observation date before deciding whether the detail can stop scrolling.
+  const available = name ? height - 2 : height;
+  const minimum = statGridRows(stats, width) + 3;
+  const compact = !!name && (available < minimum || width < Math.max(displayWidth(name), displayWidth(explanation)) + 2);
+  const contentHeight = compact ? Math.max(minimum, available) : available;
+  const content = (
+    <StatChartDetail items={stats} width={width} height={contentHeight} empty={row.history.length < 2}
       emptySubject="spread history" emptyTitle="No spread history available."
-      renderChart={(chartHeight) => <SpreadChart row={row} width={width} height={chartHeight} focused={focused} />} />
+      renderChart={(chartHeight) => <SpreadChart row={row} width={width} height={chartHeight} focused={focused && !compact} />} />
   );
+  if (!name) return content;
+  // The plot contains wheel events. Keep vertical motion on the detail even
+  // when scrolling brings the plot under a stationary pointer.
+  const scrollDetail = (event: ChartMouseEvent) => {
+    const box = scrollRef.current;
+    const wheel = event.scroll;
+    if (!box?.scrollToPixels || box.scrollTopPx == null || !wheel?.deltaY || event.modifiers.ctrl) return;
+    if (wheel.direction !== "up" && wheel.direction !== "down") return;
+    consumeChartMouseEvent(event);
+    box.scrollToPixels(box.scrollTopPx + wheel.deltaY);
+  };
+  const detail = (
+    <Box width={width} flexShrink={0} flexDirection="column" onMouseScroll={compact ? scrollDetail : undefined}>
+      <Box paddingX={1} flexShrink={0} flexDirection="column">
+        <Text fg={colors.textBright}>{name}</Text>
+        <Text fg={colors.textMuted}>{explanation}</Text>
+      </Box>
+      {content}
+    </Box>
+  );
+  return compact ? (
+    <ScrollBox ref={scrollRef} scrollY focusable={false} flexGrow={1} flexBasis={0} minHeight={0}>
+      {detail}
+    </ScrollBox>
+  ) : detail;
 }
 
 export function CreditConditionsPane({ paneId, focused, width, height }: PaneProps) {
   const language = useAppLanguage();
+  const detailScrollRef = useRef<ScrollBoxRenderable>(null);
   const [regionSetting] = usePaneSettingValue<unknown>("region", "all");
   const series = useMemo(() => creditSeriesIn(creditRegion(regionSetting)), [regionSetting]);
   const load = useCallback((force: boolean) => loadCreditConditions(force, undefined, series), [series]);
@@ -101,9 +152,9 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
   });
   const { loading } = resource;
   const stale = resource.data?.stale ?? false;
-  const error = resource.error ?? resource.data?.errors[0] ?? null;
+  const error = creditLoadError(resource.error ?? null, series.length, language) ?? resource.data?.errors[0] ?? null;
   const rows = resource.data?.rows ?? EMPTY_ROWS;
-  const boardRows = useMemo(() => rows.map(boardRow), [rows]);
+  const boardRows = useMemo(() => rows.map((row) => boardRow(row, creditIndexName(row.seriesId, language))), [rows, language]);
   const mixedDates = new Set(rows.map((row) => row.date)).size > 1;
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selected", null);
   const [openId, setOpenId] = usePluginPaneState<string | null>("open", null);
@@ -140,10 +191,12 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
   return (
     <MarketBoardStack rows={boardRows} width={width} height={height} focused={focused}
       rootBefore={({ columns }) => <ChartTableHeader width={width} height={height} tableRows={boardRows.length}
-        tableColumns={columns} chart={selected ? spreadChart(selected.spread) : null} />}
+        tableColumns={columns} chart={selected ? spreadChart(selected, width) : null} />}
       selectedId={selectedId} onSelectedIdChange={setSelectedId} openId={openId} onOpenIdChange={setOpenId}
+      labelDetailHeader="Credit index" labelDetailWidth={32} labelDetailDisplayOnly
       displayText={fixedIncomeText} labelHeader="INDEX" labelWidth={10} valueLabel="OAS" valueWidth={10}
-      renderDetail={(row) => <SpreadDetail row={row.spread} width={width} height={Math.max(5, height - 2)} focused={focused} />} />
+      detailScrollRef={detailScrollRef}
+      renderDetail={(row) => <SpreadDetail scrollRef={detailScrollRef} row={row.spread} width={width} height={Math.max(5, height - 2)} focused={focused} />} />
   );
 }
 

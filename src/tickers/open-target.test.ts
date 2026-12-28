@@ -3,8 +3,13 @@ import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { publicListingTarget } from "../sources/listing-target";
 import { createTestDataProvider } from "../test-support/data-provider";
 import { AmbiguousTickerError } from "./search";
-import { resolveTickerOpenTarget } from "./open-target";
+import { resolvedTickerOpenKey, resolveTickerOpenTarget } from "./open-target";
 import { createTestTicker } from "../test-support/ticker";
+
+test("a resolved listing abroad opens under its venue's key, which its bare symbol would lose to the US listing", () => {
+  expect(resolvedTickerOpenKey(createTestTicker("VOD", "Vodafone", { exchange: "LSE" }))).toBe("VOD:XLON");
+  expect(resolvedTickerOpenKey(createTestTicker("AAPL"))).toBe("AAPL");
+});
 
 test("opening validated venue links hydrates their exact key without changing another listing's holdings", async () => {
   for (const query of ["VOD:XLON", "VOD.L"]) {

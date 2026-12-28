@@ -30,8 +30,13 @@ import {
 import { debtIssuingEntity } from "../../shared/debt-issuers";
 import { cdxDay, levelKinds } from "../credit-boards/model";
 import { cdsModule } from "./index";
-import { loadCdsSpreadHistory, loadEntityCdsActivity } from "./client";
+import { loadCdsActivity, loadCdsLevels, loadCdsSpreadHistory, loadEntityCdsActivity } from "./client";
 import { cdsCoverageOf } from "./coverage";
+import { cdsHeadless } from "./headless";
+import { SINGLE_NAME_CDS_SERIES } from "./series";
+import { loadSovrBoard } from "../credit-boards/client";
+import { apiClient, setCloudApiFetchTransport } from "../../../../api-client";
+import { verifiedUser } from "../../../../test-support/cloud-api";
 import { buildOverviewCds } from "../../equities/ticker-detail/overview/model";
 import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../../api-client/paths";
 import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
@@ -491,8 +496,104 @@ describe("CDS coverage of a listing", () => {
     expect(at(level(issuer, { spreadBp: null, change1W: null, change1M: null, quote: "upfront", couponBp: 500, upfrontPts: 40.19, change1WPts: -0.5 })))
       .toMatchObject({ value: "40.2 pts", detail: ["-0.5 pts 1W · 22 Dec", "-0.5 pts 1W", "22 Dec"] });
     expect(at(level(issuer, { change1W: null }))?.detail).toEqual(["22 Dec"]);
-    // No level at all is no coverage, as an uncovered company.
-    expect(at(level(issuer, { spreadBp: null }))).toBeNull();
+  });
+
+  test("only the free preview covers a company without a level; a full answer looks on to its quote's name", () => {
+    const listing = { metadata: { ticker: "ABC", exchange: "NYSE", name: "Old Name Inc.", currency: "USD", positions: [] } } as never;
+    const quoted = { quote: { name: "New Name Inc." } } as never;
+    const list = [level("Old Name Inc.", { spreadBp: null }), level("New Name Inc.")];
+    expect(cdsCoverageOf(listing, quoted, list)).toMatchObject({ issuer: "New Name Inc.", level: { spreadBp: 174.9 } });
+    expect(cdsCoverageOf(listing, null, list)).toBeNull();
+    expect(cdsCoverageOf(listing, quoted, list, true)).toEqual({ issuer: "Old Name Inc.", level: null });
+  });
+});
+
+describe("the free preview of CDS", () => {
+  const list = {
+    source: "DTCC PPD", asOf: "2026-12-24T20:00:00Z", access: "preview" as const, trades: [], lockedRows: 124,
+    issuers: [
+      { issuer: "Stellantis N.V.", trades: 12, lastTradeAt: "2026-12-24T08:56:00Z",
+        level: { issuer: "STELLANTIS NV", spreadBp: 426, date: "2026-12-24", change1W: null, change1M: null, quote: "spread" as const } },
+      { issuer: "CSC Holdings, LLC", trades: 10, lastTradeAt: "2026-12-23T21:51:00Z",
+        level: { issuer: "CSC Holdings LLC", spreadBp: null, date: "2026-12-23", change1W: null, change1M: null, quote: "upfront" as const, couponBp: 500, upfrontPts: 83.6 } },
+      { issuer: "Oracle Corporation", trades: 9, lastTradeAt: "2026-12-23T18:00:00Z", level: null },
+    ],
+  };
+  const ford = {
+    source: "DTCC PPD", issuer: "Ford Motor Company", tenor: "5Y", currency: "USD", asOf: "2026-12-24T20:00:00Z", access: "preview" as const,
+    historyStart: "2024-09-18", change1W: null, change1M: null, noLevelReason: null,
+    points: [{ date: "2026-12-24", spreadBp: 174, prints: 0, reported: 0, maturity: "2031-12-20", kind: "settlement" as const }],
+  };
+  const client = {
+    getCloudCds: async ({ issuer }: { issuer?: string }) => issuer ? { ...list, issuers: undefined, lockedRows: 3 } : list,
+    getCloudCdsHistory: async () => ford,
+    getCloudCdsLevels: async () => ({ source: "DTCC PPD", tenor: "5Y", asOf: null, access: "preview" as const,
+      levels: [{ issuer: "Ford Motor Company", spreadBp: null, date: "2026-12-24", change1W: null }] }),
+    searchInstruments: async () => [],
+  };
+  const report = (argument?: string) => cdsHeadless.load(
+    { argument, options: {} } as never, { apiClient: client, signal: new AbortController().signal } as never);
+
+  test("keeps the sample's levels under the names the tape traded, and reports what it leaves out", async () => {
+    const { preview, trades } = await loadCdsActivity(null, async () => list);
+    expect(trades).toEqual([]);
+    expect(preview?.lockedRows).toBe(124);
+    expect(preview?.issuers.map((row) => [row.issuer, row.trades, row.spread5yBp, row.upfrontPts])).toEqual([
+      ["Stellantis N.V.", 12, 426, null], ["CSC Holdings, LLC", 10, null, 83.6], ["Oracle Corporation", 9, null, null],
+    ]);
+    const { sections, errors } = await report();
+    expect(sections.map((section) => section.title)).toEqual(["Issuers"]);
+    expect("columns" in sections[0]! && sections[0].columns?.map((column) => column.key)).not.toContain("change1W");
+    expect(errors).toEqual([
+      "Free shows 3 issuers with the latest 5Y level. Gloom Pro adds the other 124, the 1W and 1M moves, every trade and the daily levels.",
+    ]);
+  });
+
+  test("one company's report is its latest level, with no empty table standing in for trades or history", async () => {
+    const { sections, errors, metadata } = await report("Ford Motor Company");
+    expect(sections.map((section) => section.title)).toEqual(["Ford Motor Company"]);
+    expect(JSON.stringify(sections)).toContain("174");
+    expect(JSON.stringify(sections)).not.toContain("change1W");
+    expect(metadata).toMatchObject({ access: "preview", lockedTrades: 3 });
+    expect(errors).toEqual([
+      "Free shows the latest 5Y level of Ford Motor Company. Gloom Pro adds its 3 trades of the last 5 days and the 1W and 1M moves, with history from 18 Sep 2024.",
+    ]);
+  });
+
+  test("a plan change never reads the other plan's levels or board, and a chart asks for Pro instead of drawing one day", async () => {
+    const asked: string[] = [];
+    let pro = false;
+    const brazil = { id: "BR", name: "Brazil", currency: "BRL", date: "2026-12-24", maturity: "2031-12-20", level: 130, prints: 2, change1W: null, change1M: null, points: [] };
+    setCloudApiFetchTransport(async (url) => {
+      const path = new URL(String(url)).pathname;
+      asked.push(path);
+      const access = pro ? "full" : "preview";
+      if (path.endsWith("/cds/levels")) return Response.json({ source: "DTCC PPD", tenor: "5Y", asOf: null, access, levels: [{ issuer: "Ford Motor Company", spreadBp: pro ? 174 : null, date: "2026-12-24", change1W: null }] });
+      if (path.endsWith("/cds/history")) return Response.json(ford);
+      if (path.endsWith("/credit/sovr")) return Response.json({ source: "DTCC PPD", asOf: null, tenor: "5Y", access, sovereigns: [{ ...brazil, change1M: pro ? 4 : null }] });
+      return Response.json([]);
+    });
+    const signIn = (plan: "free" | "pro") => {
+      pro = plan === "pro";
+      apiClient.setSessionToken("token");
+      apiClient.restoreCachedUser({ ...verifiedUser, plan });
+    };
+    try {
+      for (const plan of ["pro", "free", "pro"] as const) {
+        signIn(plan);
+        const { levels: [covered], preview } = await loadCdsLevels();
+        expect([covered?.spreadBp, preview], plan).toEqual(plan === "pro" ? [174, false] : [null, true]);
+        expect((await loadSovrBoard()).payload.sovereigns[0]?.change1M, plan).toBe(plan === "pro" ? 4 : null);
+      }
+      // Each plan read its own once; going back to Pro reuses Pro's.
+      expect(asked.filter((path) => path.endsWith("/cds/levels"))).toHaveLength(2);
+      signIn("free");
+      await expect(SINGLE_NAME_CDS_SERIES[0]!.load!({ ticker: "Ford Motor Company" } as never)).rejects.toThrow("CDS history requires Gloom Pro.");
+    } finally {
+      setCloudApiFetchTransport(null);
+      apiClient.restoreCachedUser(null);
+      apiClient.setSessionToken(null);
+    }
   });
 });
 

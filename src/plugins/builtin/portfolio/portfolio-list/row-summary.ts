@@ -44,7 +44,7 @@ export function portfolioRowSummary({
   const currency = listingCurrency(ticker, quote).trim();
   const identity = [symbol, currency].filter(Boolean).join(SUMMARY_SEPARATOR);
   if (!identity) return name ? clipToDisplayWidth(name, budget) : null;
-  if (!name) return clipToDisplayWidth(identity, budget);
+  if (!name || name === symbol || name === metadata.ticker) return clipToDisplayWidth(identity, budget);
   const full = `${name}${SUMMARY_SEPARATOR}${identity}`;
   if (displayWidth(full) <= budget) return full;
   const identityWidth = displayWidth(identity);

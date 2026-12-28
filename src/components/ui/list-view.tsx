@@ -16,6 +16,7 @@ export interface ListViewItem {
   translate?: boolean;
   id: string;
   label: string;
+  displayLabel?: string;
   description?: string;
   detail?: string;
   category?: string;
@@ -169,7 +170,7 @@ function DefaultRow({
           flexShrink={1}
           minWidth={0}
         >
-          {shown(item.label)}
+          {item.displayLabel ?? shown(item.label)}
         </Text>
       </Box>
       {item.detail && (

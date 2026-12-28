@@ -4,9 +4,9 @@ import { tickerSelectionFromSearchResult } from "../../../../tickers/selection";
 import type { AppState } from "../../../../state/app/context";
 import type { AppTickerRepositoryPort } from "../../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../../plugins/registry";
+import type { HostPinTickerOptions } from "../../../../plugins/registry/host-actions";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
-import type { PinTickerOptions } from "../../../../types/plugin";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import { getSearchResultSymbol } from "../../../../tickers/search/result";
@@ -24,7 +24,7 @@ import {
 import { t, tf } from "../../../../i18n";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
-import { savedTickerOpenKey } from "../../../../tickers/open-target";
+import { resolvedTickerOpenKey } from "../../../../tickers/open-target";
 import {
   buildTickerSearchCacheKey,
   createQuickLookTickerCandidates,
@@ -33,10 +33,10 @@ import {
 
 interface UseCommandBarTickerSearchActionsOptions {
   /** Ticker search's Enter: the focused pane, or its linked group, takes the ticker. */
-  changePaneTicker?: (symbol: string, options?: PinTickerOptions) => void;
+  changePaneTicker?: (symbol: string, options?: HostPinTickerOptions) => void;
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   dispatch: (action: any) => void;
-  focusTicker: (symbol: string, options?: PinTickerOptions) => void;
+  focusTicker: (symbol: string, options?: HostPinTickerOptions) => void;
   pluginRegistry: Pick<PluginRegistry, "events" | "notify">;
   tickerRepository: AppTickerRepositoryPort;
   tickers: AppState["tickers"];
@@ -65,7 +65,7 @@ export function useCommandBarTickerSearchActions({
     return ticker;
   }, [dispatch, pluginRegistry.events, tickerRepository]);
 
-  const pickTicker = useCallback((symbol: string, selection: PinTickerOptions, how: TickerPick) => {
+  const pickTicker = useCallback((symbol: string, selection: HostPinTickerOptions, how: TickerPick) => {
     if (how === "pane" && changePaneTicker) changePaneTicker(symbol, selection);
     else focusTicker(symbol, how === "new" ? { forceNewPane: true, ...selection } : selection);
     closeAll({ revertThemePreview: false });
@@ -74,7 +74,7 @@ export function useCommandBarTickerSearchActions({
   const openTickerResearch = useCallback((result: InstrumentSearchResult, how: TickerPick, hint?: string) => {
     (async () => {
       const ticker = await resolveSearchTicker(result);
-      pickTicker(savedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
+      pickTicker(resolvedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
       if (hint) pluginRegistry.notify({ body: hint, type: "info" });
     })();
   }, [pickTicker, pluginRegistry, resolveSearchTicker]);
@@ -119,7 +119,7 @@ export function useCommandBarTickerSearchActions({
 
     const pick: (how: TickerPick) => void = candidate.kind === "ticker" && candidate.ticker
       ? (how) => {
-        pickTicker(savedTickerOpenKey(candidate.ticker!), tickerSelectionFromSearchResult(candidate.result), how);
+        pickTicker(candidate.ticker!.metadata.ticker, { ...tickerSelectionFromSearchResult(candidate.result), savedRow: true }, how);
         if (candidate.nameCollisionHint) pluginRegistry.notify({ body: candidate.nameCollisionHint, type: "info" });
       }
       : (how) => openTickerResearch(candidate.result!, how, candidate.nameCollisionHint);

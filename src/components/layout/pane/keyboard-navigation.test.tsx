@@ -21,9 +21,10 @@ import { createTestDataProvider } from "../../../test-support/data-provider";
 import { createDefaultConfig } from "../../../types/config";
 import type { FinancialStatement, OptionsChain, TickerFinancials } from "../../../types/financials";
 import type { MarketNewsItem } from "../../../types/news-source";
+import { getComposerCursorOffset, moveComposerCursorToOffset } from "../../../plugins/builtin/cloud/chat/content/composer-cursor";
 import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
-import type { RendererHost } from "../../../ui/host";
-import { Box, Text } from "../../../ui";
+import type { InputRenderable, RendererHost, TextareaRenderable } from "../../../ui/host";
+import { Box, Input, Text, Textarea } from "../../../ui";
 import { formatExpDay } from "../../../utils/options";
 import { CommandBar } from "../../command-bar/surface";
 import { DataTableStackView } from "../../data-table/stack-view";
@@ -276,6 +277,18 @@ test.each(["command bar", "pane search", "query bar", "order ticket"] as const)(
   if (editor !== "command bar") expect(tui.frame()).toContain("{Results}");
 });
 
+test("reopening a query with wide characters places the caret at the end", async () => {
+  await renderWorkspace("query bar");
+  await press("/");
+  await press("A", "股", "B");
+  const field = () => tui.setup().renderer.currentFocusedEditor;
+  expect(field()?.editBuffer.getText()).toBe("A股B");
+  await press("\r");
+  await press("/");
+  await press("\x15"); // Ctrl+U deletes through the caret.
+  expect(field()?.editBuffer.getText()).toBe("");
+});
+
 test("the order quantity editor receives navigation keys without changing any view", async () => {
   const { switches } = await renderWorkspace("order quantity");
   const field = tui.setup().renderer.currentFocusedEditor;
@@ -520,4 +533,38 @@ describe("periods with the newest on the right", () => {
     await pressKey("ArrowRight");
     expect(headers()).toEqual(fitted);
   });
+});
+
+// A terminal edit buffer counts its caret in cells, two for a wide character, so a string index is not an offset.
+test("the command bar cuts at the caret after wide characters", async () => {
+  await renderWorkspace();
+  await tui.clickFrameText("Search or run a command");
+  await tui.renderFrames();
+  const field = () => tui.setup().renderer.currentFocusedEditor!;
+  await press("股", "市", "行", "情");
+  await press("\x1b[D"); // Left
+  await press("\x15"); // Ctrl+U deletes up to the caret.
+  expect(field().editBuffer.getText()).toBe("情");
+  expect(field().cursorOffset).toBe(0);
+});
+
+test("a prefilled field and a composer draft put the caret after the same wide characters", async () => {
+  let input = null as InputRenderable | null;
+  let composer = null as TextareaRenderable | null;
+  const fields = (value: string) => <Box flexDirection="column">
+    <Input ref={(node: InputRenderable | null) => { input = node; }} value={value} />
+    <Textarea ref={(node: TextareaRenderable | null) => { composer = node; }} />
+  </Box>;
+  await tui.render(fields("股市"));
+  await tui.renderFrames();
+  expect(input!.cursorOffset).toBe(4);
+  await act(async () => tui.render(fields("股市行情")));
+  await tui.renderFrames();
+  expect(input!.cursorOffset).toBe(8);
+
+  const draft = "股市\n行情 @al 再";
+  composer!.setText!(draft);
+  moveComposerCursorToOffset(composer!, draft, draft.indexOf(" 再"));
+  expect(composer!.cursorOffset).toBe(13); // four cells, a line break, four cells, then " @al"
+  expect(getComposerCursorOffset(composer!, draft)).toBe(draft.indexOf(" 再"));
 });

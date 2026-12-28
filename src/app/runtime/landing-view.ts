@@ -1,8 +1,12 @@
-import type { AppAction } from "../../state/app/context";
-import type { AppConfig } from "../../types/config";
+import { resolvePaneTickerReadKey } from "../../core/state/app/instrument";
+import { resolveTickerForPane } from "../../core/state/app/layout";
+import { isPaneInLayout } from "../../layout/pane-manager";
+import type { AppAction, AppState } from "../../state/app/context";
+import { TICKER_RESEARCH_PANE_ID, type AppConfig } from "../../types/config";
 import type { LandingLinkStore } from "../../types/desktop-deeplink";
 import { createListenerSet } from "../../utils/listeners";
 import { logFailure } from "../../utils/log-failure";
+import { researchLinkSymbol } from "./research-entry";
 
 /**
  * The view a link opened, kept through the sign-in that follows it.
@@ -106,4 +110,28 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
     },
     settle,
   };
+}
+
+/**
+ * The research pane a reloaded page's address was written from, when its layout and its saved row name the listing
+ * differently: the address carries the row's key (ticker-detail/pane.tsx), and a bare row's with its venue. The
+ * focused pane comes first. Null when the pane and its row both have the address's own key, which opening the link
+ * finds by itself, or when no pane shows the listing.
+ */
+export function restoredListingPane(
+  state: Pick<AppState, "config" | "focusedPaneId" | "paneState" | "tickers">,
+  symbol: string,
+): string | null {
+  const { layout } = state.config;
+  const showing = layout.instances.flatMap(({ paneId, instanceId }) => {
+    if (paneId !== TICKER_RESEARCH_PANE_ID || !isPaneInLayout(layout, instanceId)) return [];
+    const key = resolvePaneTickerReadKey(state, instanceId);
+    const row = key ? state.tickers.get(key)?.metadata : undefined;
+    // A row with a broker's contract writes no address.
+    if (!row || row.broker_contracts?.length || researchLinkSymbol(row.ticker, row.exchange) !== symbol) return [];
+    return [{ instanceId, exact: key === symbol && resolveTickerForPane(state as AppState, instanceId) === symbol }];
+  });
+  const pane = showing.find(({ instanceId }) => instanceId === state.focusedPaneId)
+    ?? showing.find(({ exact }) => exact) ?? showing[0];
+  return pane && !pane.exact ? pane.instanceId : null;
 }

@@ -1,12 +1,16 @@
 import { useMemo, type ReactNode } from "react";
 import type { CreditBoardPoint, CreditIndexQuote } from "../../../../api-client/credit-boards";
-import { ChartTableHeader, CompositeChart, delayedFooterSegment, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment } from "../../../../components";
+import { ChartTableHeader, CompositeChart, delayedFooterSegment, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment, type StatItem } from "../../../../components";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import { formatMonthYear } from "../../../../utils/datetime-format";
+import { lockedRowsOf } from "../../../../components/data-table/locked-rows";
+import { useUiCapabilities } from "../../../../ui";
+import { lockedTableOverlay } from "../../../cloud-ui";
 import { fixedIncomeTemplate, fixedIncomeText } from "../fixed-income/display";
-import { formatContract, formatLevel } from "./model";
+import { creditLockedCell, lockedHistoryChart } from "../preview";
+import { formatContract, formatLevel, PRO_CDS_HISTORY } from "./model";
 
 const PANELS = [{ id: "main" }];
 
@@ -35,6 +39,25 @@ export function CreditHistoryChart({ target, width, height, focused }: { target:
   return <CompositeChart series={series} panels={PANELS} width={width} height={height} focused={focused} showLegend={false}
     navigable={false} showTimeAxis formatAxisValue={target.formatAxisValue} remoteKind={target.remoteKind} />;
 }
+
+/** A board on a plan without its history: how many rows it leaves out, what they are, and the way to Pro. */
+export interface CreditBoardPreview {
+  lockedRows: number;
+  /** `Upgrade to see {count} more indexes`, to be read on its own. */
+  moreText: string;
+  onUpgrade: () => void;
+}
+
+/** The band an index's or a country's history stands in on Pro. */
+export const lockedCreditHistory = (onUpgrade: () => void) =>
+  lockedHistoryChart(fixedIncomeText("Upgrade for moves and daily history"), fixedIncomeText(PRO_CDS_HISTORY), onUpgrade);
+
+/** The columns read from a history: the moves, the 1Y rank and the 1Y line. */
+const HISTORY_COLUMNS: ReadonlySet<string> = new Set(["change", "week", "month", "percentile", "history"]);
+const HISTORY_FIGURES: ReadonlySet<string> = new Set(["1d", "1w", "1m", "range"]);
+
+/** An opened row's figures on a plan without its history. */
+export const withoutHistory = (items: readonly StatItem[]): StatItem[] => items.filter(({ id }) => !id || !HISTORY_FIGURES.has(id));
 
 /** The contract a level is quoted on: `Dec 2031`, `2031年12月`. */
 export const contractMonth = (maturity: string | null): string =>
@@ -71,6 +94,7 @@ export function CreditBoardView<TRow extends MarketBoardRow>({
   extraColumns,
   historyTarget,
   renderDetail,
+  preview = null,
 }: {
   rows: readonly TRow[];
   width: number;
@@ -97,7 +121,9 @@ export function CreditBoardView<TRow extends MarketBoardRow>({
   }[];
   historyTarget: (row: TRow) => CreditHistoryTarget;
   renderDetail: (row: TRow, detailHeight: number) => ReactNode;
+  preview?: CreditBoardPreview | null;
 }) {
+  const desktop = !!useUiCapabilities().nativePaneChrome;
   if (rows.length === 0) {
     return (
       <PaneStatusBody loading={loading} error={error} empty={!loading && !error}
@@ -109,11 +135,19 @@ export function CreditBoardView<TRow extends MarketBoardRow>({
     ?? rows[0];
   return (
     <MarketBoardStack rows={[...rows]} width={width} height={height} focused={focused}
-      rootBefore={({ columns }) => <ChartTableHeader width={width} height={height} tableRows={rows.length}
-        tableColumns={columns} chart={selected ? creditHistoryChart(historyTarget(selected)) : null} />}
+      rootBefore={({ columns }) => <ChartTableHeader width={width} height={height} tableRows={rows.length + lockedRowsOf(preview?.lockedRows ?? 0).length}
+        tableColumns={columns} chart={preview ? lockedCreditHistory(preview.onUpgrade) : selected ? creditHistoryChart(historyTarget(selected)) : null} />}
       selectedId={selected?.id ?? null} onSelectedIdChange={onSelectedIdChange} openId={openId} onOpenIdChange={onOpenIdChange}
       labelHeader={labelHeader} labelWidth={labelWidth} valueLabel={valueLabel} valueWidth={valueWidth}
       changeLabel={changeLabel} displayText={fixedIncomeText} signedChange extraColumns={[...extraColumns]}
-      renderDetail={(row) => renderDetail(row, Math.max(5, height - 2))} />
+      renderDetail={(row) => renderDetail(row, Math.max(5, height - 2))}
+      {...(preview ? { locked: {
+        count: preview.lockedRows,
+        withheld: HISTORY_COLUMNS,
+        renderCell: (column, lockedIndex) => creditLockedCell({ desktop, label: lockedIndex === 0 && column.id === "label", text: preview.moreText,
+          short: fixedIncomeTemplate("Pro: {count} more", { count: preview.lockedRows }), dimColor: colors.textDim, onUpgrade: preview.onUpgrade }),
+        onActivate: preview.onUpgrade,
+        after: lockedTableOverlay(lockedRowsOf(preview.lockedRows).length, desktop, preview.moreText, preview.onUpgrade, "credit-board-upgrade"),
+      } } : {})} />
   );
 }

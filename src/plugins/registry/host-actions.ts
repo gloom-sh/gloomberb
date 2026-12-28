@@ -20,6 +20,15 @@ import type { TickerRecord } from "../../types/ticker";
 
 export type WindowEditMode = "move" | "resize";
 
+/** How the host's own UI pins a ticker. Not on the plugin API. */
+export interface HostPinTickerOptions extends PinTickerOptions {
+  /**
+   * The symbol is the key of the saved row the user picked, which opens as it is. Read as typed text,
+   * the key could name another listing (VOD on LSE is the US line) or save a new row (7203:TSE as 7203:JPX).
+   */
+  savedRow?: boolean;
+}
+
 /** What the app does on behalf of plugins and the host UI. */
 export interface PluginHostActions {
   getTicker(symbol: string): TickerRecord | null;
@@ -67,7 +76,7 @@ export interface PluginHostActions {
   openPortablePaneShareAsync(layout: LayoutMarketplacePayload, options?: { placement?: "floating" | "docked" }): Promise<void>;
   hidePane(paneId: string): void;
   focusPane(paneId: string, layout?: LayoutConfig): void;
-  pinTicker(symbol: string, options?: PinTickerOptions): void;
+  pinTicker(symbol: string, options?: HostPinTickerOptions): void;
   navigateTicker(symbol: string, options?: NavigateTickerOptions): void;
 
   getLayout(): LayoutConfig;
