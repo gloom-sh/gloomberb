@@ -901,6 +901,7 @@ describe("how a session ended", () => {
       session: accountA as AuthUser | null,
       /** Answers in place of the server, whatever is asked. */
       down: null as ((path: string) => Response | Promise<Response> | null) | null,
+      asked: [] as string[],
       cloud: new Map<string, { snapshot: SyncSnapshot | null; revision: number }>([
         ["account-a", { snapshot: null, revision: 0 }],
         ["account-b", { snapshot: null, revision: 0 }],
@@ -912,6 +913,9 @@ describe("how a session ended", () => {
     installTestWebSocket();
     setCloudApiFetchTransport(async (url, init) => {
       const path = new URL(String(url)).pathname;
+      server.asked.push(`${init?.method ?? "GET"} ${path}`);
+      // Stops an app that asks in circles, so that its test fails on the count instead of never ending.
+      if (server.asked.length > 1_000) return Response.json({ message: "Asked too often" }, { status: 500 });
       const instead = server.down?.(path);
       if (instead) return instead;
       const user = surface === "browser" || new Headers(init?.headers).has("cookie") ? server.session : null;
@@ -997,6 +1001,13 @@ describe("how a session ended", () => {
           registerAccountSession(previousOwner);
           chat.dispose();
         };
+        app.live = async (seconds) => {
+          for (let passed = 0; passed < seconds; passed += 15) {
+            jest.advanceTimersByTime(15_000);
+            run(false);
+            await app.rest();
+          }
+        };
         app.sync = async () => {
           run(false);
           // A refused sync has the session asked about after it.
@@ -1019,6 +1030,12 @@ describe("how a session ended", () => {
       check: async () => {},
       /** The app's own poll of the cloud. */
       sync: async () => {},
+      /** The app left open, on fake timers: it polls every 15 seconds, and what each poll leads to is carried out. */
+      live: async (_seconds: number) => {},
+      /** Until nothing more is asked. */
+      rest: async () => {
+        for (let before = -1; before !== server.asked.length;) { before = server.asked.length; await app.settle(); }
+      },
       settle: async () => { await flushSessionWork(); await work; },
       /** What the person is shown now. */
       notice: () => {
@@ -1267,6 +1284,78 @@ describe("how a session ended", () => {
       await next();
       expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: "account-a", symbols: ["KO"], notice: null });
     }
+  });
+
+  describe("while sync is refused and the rest cannot tell", () => {
+    const refusals: Record<string, { surface: Surface; token?: string; session?: () => Response; chat?: () => Response }> = {
+      "the session names nobody, chat is down": { surface: "native", session: () => Response.json(null), chat: unavailable(503) },
+      // A browser signed in by QR code holds the token itself, as the apps do.
+      "the session names nobody, chat is down (browser with a token)": { surface: "browser", token: "token-account-a", session: () => Response.json(null), chat: unavailable(503) },
+      // Nothing failed that would be retried, so only the refusals go on asking.
+      "the session names nobody, chat works": { surface: "native", session: () => Response.json(null), chat: () => Response.json({ channels: [] }) },
+      "the session cannot be checked (native)": { surface: "native", session: unavailable(503), chat: unavailable(503) },
+      "the session cannot be checked (browser)": { surface: "browser", session: unavailable(503), chat: unavailable(503) },
+      "the session is confirmed (native)": { surface: "native" },
+      "the session is confirmed (browser)": { surface: "browser" },
+    };
+    const begin = async (what: string) => {
+      const { surface, token, session, chat } = refusals[what]!;
+      const app = await signedIn(surface);
+      if (token) accountSession.adoptSession(token, accountA);
+      await app.settle();
+      jest.useFakeTimers();
+      app.server.down = (path) => path === "/sync/snapshot" ? Response.json({ message: "Unauthorized" }, { status: 401 })
+        : path === "/auth/get-session" ? session?.() ?? null
+        : path === "/chat/state" ? chat?.() ?? null : null;
+      return app;
+    };
+    const kept = (app: ReturnType<typeof install>) => ({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() });
+
+    test.each(Object.keys(refusals))("%s: asked at a steady pace, usable throughout, synced once it answers, and over once it says so", async (what) => {
+      const app = await begin(what);
+      const start = app.server.asked.length;
+      const count = (request: string) => app.server.asked.slice(start).filter((asked) => asked === request).length;
+      if (refusals[what]!.surface === "native") await app.open();
+      await app.live(15);
+      await app.add("TSM");
+      await app.live(285);
+      // A check every half minute, by its own retry or a refusal; a sync at each poll and two around each check.
+      expect(count("GET /auth/get-session")).toBeWithin(10, 13);
+      expect(count("GET /sync/snapshot")).toBeWithin(20, 46);
+      expect(count("PUT /sync/snapshot")).toBe(0);
+      expect(kept(app)).toEqual({ owner: "account-a", symbols: ["KO", "TSM"], notice: null });
+
+      app.server.down = null;
+      await app.live(15);
+      expect(pushed(app, "account-a").symbols.sort()).toEqual(["KO", "TSM"]);
+      expect(kept(app)).toEqual({ owner: "account-a", symbols: ["KO", "TSM"], notice: null });
+
+      app.server.session = null;
+      await app.live(45);
+      expect(kept(app)).toEqual({ owner: null, symbols: visitorSymbols, notice: line });
+      const ended = app.server.asked.length;
+      await app.live(120);
+      expect(app.notice()).toBeNull();
+      expect(app.server.asked.slice(ended)).toEqual([]);
+    });
+
+    test("another account signing in meanwhile gets nothing of the first one's, and its own refusal is looked into at once", async () => {
+      const app = await begin("the session names nobody, chat is down");
+      await app.open();
+      await app.add("TSM");
+      await app.live(15);
+      const before = app.server.cloud.get("account-a");
+      app.server.down = null;
+      await app.signIn(accountB);
+      await app.rest();
+      expect({ owner: app.workspaces.owner(), symbols: app.symbols() }).toEqual({ owner: "account-b", symbols: [] });
+      expect(pushed(app, "account-b").symbols).toEqual([]);
+      expect(app.server.cloud.get("account-a")).toBe(before!);
+
+      app.server.session = null;
+      await app.live(15);
+      expect(app.notice()).toEqual(line);
+    });
   });
 
   test("by itself on an install from before workspaces had an owner: said once, and everything is back on signing in", async () => {

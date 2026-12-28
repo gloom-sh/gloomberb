@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_CHAT_CHANNEL_ID,
   normalizeChannelId,
+  SESSION_RETRY_MS,
   type ChannelRuntimeState,
   type ChatControllerSnapshot,
   type MergeMessagesOptions,
@@ -231,7 +232,9 @@ export class ChatController {
   private setComposerAccount(accountId: string | null): void {
     const previous = this.storage.getComposerAccount();
     this.storage.setComposerAccount(accountId);
-    if (this.storage.getComposerAccount() !== previous) this.closeAllConnections();
+    if (this.storage.getComposerAccount() === previous) return;
+    this.closeAllConnections();
+    this.refusalCheckedAt = null;
   }
 
   private outgoingScope(scope: object) {
@@ -466,9 +469,9 @@ export class ChatController {
     return this.storage.ensureChannelState(channelId);
   }
 
-  /** Single-flight: every open chat pane calls this on mount. */
-  /** Reads the signed-in user again. */
-  async refreshSession(options: { reuseCheckWithinMs?: number } = {}): Promise<void> {
+  /** Reads the signed-in user again. Single-flight: every open chat pane calls this on mount. */
+  async refreshSession(options: { reuseCheckWithinMs?: number; afterRefusal?: boolean } = {}): Promise<void> {
+    if (options.afterRefusal && !this.mayCheckAfterRefusal()) return;
     if (this.sessionRefreshPromise) return this.sessionRefreshPromise;
     this.realtime.stopSessionRetry();
     const generation = this.sessionRefreshGeneration;
@@ -492,6 +495,27 @@ export class ChatController {
     return this.refreshSession();
   }
 
+  /**
+   * Whether a refusal by another service has the session asked about. The first one does, at once. A check that cannot
+   * tell whether the session ended gives the account back, and that starts the next sync: if its refusal led straight to
+   * another check, the two would go round for as long as the outage lasts. So a check that will be retried is left to
+   * its retry, and otherwise the next one waits as long as a retry would. A sync that works in between does not shorten
+   * the wait, since a service can refuse only some requests.
+   */
+  private mayCheckAfterRefusal(): boolean {
+    // A refusal that arrives once the session is gone has nothing left to settle.
+    if (!apiClient.isSignedIn()) return false;
+    const now = Date.now();
+    if (!this.sessionRefreshPromise) {
+      if (this.realtime.isSessionRetryScheduled()) return false;
+      if (this.refusalCheckedAt !== null && Math.abs(now - this.refusalCheckedAt) < SESSION_RETRY_MS) return false;
+    }
+    this.refusalCheckedAt = now;
+    return true;
+  }
+
+  /** When a refusal last had this account's session asked about. */
+  private refusalCheckedAt: number | null = null;
   private sessionRefreshPromise: Promise<void> | null = null;
   private sessionRefreshGeneration = 0;
 
