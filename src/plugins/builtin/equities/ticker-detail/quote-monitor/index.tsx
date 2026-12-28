@@ -1,5 +1,7 @@
 import { useAppLanguage } from "../../../../../i18n/react";
 import { scopedText } from "../../../../../i18n/scoped-display";
+import { useAsyncResource } from "../../../../../react/async-resource";
+import { collectionListingKey, collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -175,6 +177,23 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     return targets;
   }, [boardEntries, fallbackSymbol]);
   const boardTickers = useMemo(() => boardEntries.flatMap(({ ticker }) => ticker ? [ticker] : []), [boardEntries]);
+  const language = useAppLanguage();
+  // Old boards can store a suffix or a venue alias. Resolve it only for the name,
+  // without changing the subscription, event target or exported listing.
+  const nameRecords = useMemo(() => {
+    const records = new Map<string, TickerRecord>();
+    if (language !== "zh-CN") return records;
+    for (const { symbol, ticker } of boardEntries) {
+      const key = collectionListingKey(symbol, ticker?.metadata.exchange ?? "");
+      if (!key) continue;
+      const record = tickersBySymbol.get(symbol) ?? tickersBySymbol.get(key) ?? tickersBySymbol.get(publicTickerKey(key));
+      if (record) records.set(symbol, record);
+    }
+    return records;
+  }, [boardEntries, language, tickersBySymbol]);
+  const { shares, exchange } = useMemo(() => nameDirectories([...nameRecords.values()]), [nameRecords]);
+  const loadNames = useCallback(() => collectionNames(language, shares, exchange), [language, shares, exchange]);
+  const { data: lookup } = useAsyncResource(shares || exchange ? loadNames : null);
   const observedFinancials = useTickerFinancialsMap(boardTickers);
   const cachedFinancials = (entry: BoardEntry) => observedFinancials.get(entry.ticker?.metadata.ticker ?? entry.symbol)
     ?? financialsBySymbol.get(entry.symbol) ?? null;
@@ -221,7 +240,6 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const openTicker = useCallback((nextSymbol: string) => {
     pinTicker(nextSymbol, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
   }, [pinTicker]);
-  const language = useAppLanguage();
   const editTickers = useCallback(() => openPaneSettings(paneId), [openPaneSettings, paneId]);
   usePaneFooter("quote-monitor", () => ({
     hints: [{ id: "tickers", key: "t", label: language === "zh-CN" ? ` ${scopedText("quote-monitor:", "tickers", language)}` : "ickers",
@@ -297,6 +315,8 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
       key={entry.symbol}
       symbol={entry.symbol}
       label={entry.label}
+      nameRecord={nameRecords.get(entry.symbol) ?? null}
+      lookup={lookup}
       ticker={entry.ticker}
       cachedFinancials={cachedFinancials(entry)}
       quoteEntry={entry.quoteKey ? quoteEntries.get(entry.quoteKey) ?? null : null}
