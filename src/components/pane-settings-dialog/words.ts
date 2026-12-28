@@ -8,6 +8,7 @@ import type { PaneSettingField } from "../../types/plugin";
 const PANE_WORDS: Record<string, (text: string) => string> = {
   "chart-composer": chartSettingText,
   "fixed-income": fixedIncomeText,
+  "market-valuation": (text) => scopedText("val:", text),
   "time-sales": (text) => scopedText("tape:", text),
   "treasury-auctions": fixedIncomeText,
 };
