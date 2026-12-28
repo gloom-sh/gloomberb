@@ -27,6 +27,14 @@ const INSIDER: StatItem[] = [
     detailVariants: ["of shares sold, 10b5-1 · trades since 27 Sep", "of shares sold, 10b5-1"] },
 ];
 
+/** Four short figures: in a pane under 34 cells the second of each row was laid out past its edge. */
+const PAST_SCORES: StatItem[] = [
+  { id: "close", label: "Prev close", value: "55" },
+  { id: "week", label: "1 week ago", value: "100" },
+  { id: "month", label: "1 month ago", value: "—" },
+  { id: "year", label: "1 year ago", value: "78" },
+];
+
 describe("a grid whose pane sets no column count", () => {
   test("gives a long figure several columns, so the short ones share rows", async () => {
     const drawn = await lines(DIVIDEND, 78);
@@ -53,8 +61,8 @@ describe("a grid whose pane sets no column count", () => {
   });
 
   test("the rows it counts are the rows it draws, with every value whole, at every width", async () => {
-    for (const items of [DIVIDEND, INSIDER]) {
-      for (let width = 30; width <= 140; width += 5) {
+    for (const { items, from } of [{ items: DIVIDEND, from: 30 }, { items: INSIDER, from: 30 }, { items: PAST_SCORES, from: 17 }]) {
+      for (let width = from; width <= 140; width += width < 45 ? 1 : 5) {
         const drawn = await lines(items, width);
         expect(drawn).toHaveLength(statGridRows(items, width));
         for (const item of items) expect(drawn.join("\n")).toContain(item.value);

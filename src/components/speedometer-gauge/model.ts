@@ -6,6 +6,8 @@ export interface SpeedometerSegment {
   from: number;
   to: number;
   label: string;
+  /** The name on a dial with no room for both ends' whole ones; the label's last word when not given. */
+  shortLabel?: string;
   color: string;
 }
 

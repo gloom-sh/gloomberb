@@ -21,6 +21,8 @@ import { historyColumns, renderHistoryCell } from "../plugins/builtin/equities/e
 import { earningsModule } from "../plugins/builtin/equities/earnings";
 import { listAlertsConfirm, nothingToAddText } from "../plugins/builtin/equities/earnings/list-alerts";
 import { scopedSymbolsFromSettings } from "../plugins/builtin/equities/earnings/model";
+import { fearGreedGaugeSegments, formatUpdatedAt, sentimentText } from "../plugins/builtin/markets/fear-greed/format";
+import { fearGreedReport } from "../plugins/builtin/markets/fear-greed/headless";
 import { BREAKING_SCOPE_OPTIONS, breakingMutedSectorOptions } from "../plugins/builtin/markets/news/wire/breaking/filters";
 import { formatNewsCategory, formatNewsCategoryForColumn } from "../plugins/builtin/markets/news/wire/categories";
 import {
@@ -42,6 +44,7 @@ import type { AppState } from "../state/app/context";
 import { appendPaneTicker, parseTickerListInput } from "../tickers/list";
 import { createPaneInstance } from "../types/config";
 import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../types/plugin";
+import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
@@ -1320,6 +1323,30 @@ test("an app error is thrown in English and drawn in Chinese, a plugin's or serv
 test("a button passes its own label in Simplified Chinese alone, so the kit translates it in the other languages", () => {
   const label = (language: "en" | "zh-CN" | "ja") => ownLabel("Add alert", alertsText("Add alert", language));
   expect([label("zh-CN"), label("en"), label("ja")]).toEqual(["添加提醒", undefined, undefined]);
+});
+
+test("the Fear & Greed dial reads in Simplified Chinese alone, and its report keeps the source's words", () => {
+  const updatedAt = new Date("2026-03-06T12:00:00Z");
+  const report = () => JSON.stringify(fearGreedReport({
+    data: {
+      overall: { score: 100, rating: "extreme greed", updatedAt, previousClose: 55, previousWeek: 41, previousMonth: null, previousYear: 78, history: [] },
+      indicators: [{
+        definition: { id: "volatility", title: "Market Volatility", subtitle: "", primaryKey: "market_volatility_vix", primaryLabel: "VIX", secondaryLabel: "50-day moving average", valueFormat: "number" },
+        score: 24.6, rating: "extreme fear", updatedAt, points: [], secondaryPoints: [], latestValue: 17, latestSecondaryValue: 18,
+      }],
+    },
+    fetchedAt: updatedAt.getTime(), stale: false,
+  }));
+  const dial = () => fearGreedGaugeSegments(colors).map(({ label, shortLabel }) => [label, shortLabel ?? label].map(sentimentText));
+  const [english, words] = [report(), dial()];
+  for (const language of ["zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    expect(report()).toBe(english);
+    expect(dial()).toEqual(language === "zh-CN"
+      ? [["极度恐惧", "恐惧"], ["恐惧", "恐惧"], ["中性", "中性"], ["贪婪", "贪婪"], ["极度贪婪", "贪婪"]]
+      : words);
+    expect(formatUpdatedAt(updatedAt)).toMatch(language === "zh-CN" ? /^更新时间：.*3月6日 \d\d:\d\d / : /^Last updated 6 Mar at \d\d:\d\d /);
+  }
 });
 
 test("series searches match the Chinese names beside the English ones, in Simplified Chinese only", () => {
