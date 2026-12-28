@@ -53,16 +53,18 @@ export function useDataTableSortMenu({
     const chooseColumn = async () => {
       const current = latest.current;
       const arrow = current.sortDirection === "asc" ? "▲" : "▼";
-      const columnId = await choose(dialog, (name) => ({
+      // An automatic column can appear or disappear. Keep a filter typed under the opening headers useful.
+      const labels = new Map(current.columns.map((column) => [column.id, column.label]));
+      const columnId = await choose(dialog, (name, headers) => ({
         title: t("Sort by"),
         selectedChoiceId: current.sortColumnId ?? undefined,
-        choices: current.columns
+        choices: headers
           .filter((column) => column.label.trim().length > 0)
           .map((column) => ({
             id: column.id,
             label: name(column),
             translate: false,
-            keywords: [column.label],
+            keywords: [labels.get(column.id) ?? column.label, column.label],
             detail: column.id === current.sortColumnId ? arrow : undefined,
           })),
       }));

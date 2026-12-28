@@ -37,7 +37,7 @@ function columnSource(initial: readonly Column[]) {
   };
 }
 
-type BuildPrompt = (name: (column: Column) => string) => ColumnPrompt;
+type BuildPrompt = (name: (column: Column) => string, columns: readonly Column[]) => ColumnPrompt;
 
 function ColumnDialog({ source, build, context }: {
   source: ReturnType<typeof columnSource>;
@@ -46,9 +46,9 @@ function ColumnDialog({ source, build, context }: {
 }) {
   useAppLanguage();
   const columns = useSyncExternalStore(source.subscribe, source.read);
-  // Keep the original choices and their order. Only their display names follow the table.
+  // Move targets keep their original numbers, but their names follow the current headers.
   const byId = new Map(columns.map((column) => [column.id, column]));
-  const prompt = build((column) => columnName(byId.get(column.id) ?? column));
+  const prompt = build((column) => columnName(byId.get(column.id) ?? column), columns);
   return <ChoiceDialog {...context} {...prompt} />;
 }
 

@@ -43,7 +43,7 @@ export function useDataTableColumnMenuItems({
       const current = latest.current;
       const columnId = await choose(dialog, (name) => ({
         title: t("Move Column"),
-        choices: current.columns.slice(current.anchoredColumns).map((column) => ({
+        choices: current.columns.slice(current.anchoredColumns).filter((column) => !column.displayOnly).map((column) => ({
           id: column.id,
           label: name(column),
           translate: false,
@@ -60,12 +60,12 @@ export function useDataTableColumnMenuItems({
         selectedChoiceId: String(from),
         choices: [
           ...current.anchoredColumns === 0 ? [{ id: "0", label: t("First") }] : [],
-          ...others.slice(start).map((column, index) => ({
+          ...others.slice(start).flatMap((column, index) => column.displayOnly ? [] : [{
             id: String(start + index + 1),
             label: tf("After {column}", { column: name(column) }),
             translate: false,
             keywords: [column.label],
-          })),
+          }]),
         ],
       }));
       if (!target) return;
