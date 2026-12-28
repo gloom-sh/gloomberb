@@ -1,6 +1,6 @@
 {
   "name": "gloomberb",
-  "version": "0.21.9",
+  "version": "0.21.10",
   "packageManager": "bun@1.4.4",
   "description": "Open-source market research and portfolio tracking, in your terminal",
   "module": "src/public/index.ts",
