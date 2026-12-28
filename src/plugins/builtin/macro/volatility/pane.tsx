@@ -69,6 +69,17 @@ const number = (value: number | null | undefined, signed = false) => value == nu
   ? MISSING_VALUE : `${signed && value > 0 ? "+" : ""}${value.toFixed(2)}`;
 const percentile = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(0);
 
+/**
+ * The chosen row's place when the board last changed height, for the table to bring it back into view. Nothing once the
+ * row moves without a resize: a live level that ranks it elsewhere leaves the board where the reader scrolled it.
+ */
+function useIndexAtResize(index: number, height: number): number | undefined {
+  const asked = useRef<{ height: number; index?: number }>({ height, index });
+  if (asked.current.height !== height) asked.current = { height, index };
+  else if (asked.current.index !== index) asked.current.index = undefined;
+  return asked.current.index;
+}
+
 /** Desktop and web: the hairline between the board and the chart of the row chosen in it. */
 const RULE_ABOVE = { boxShadow: "inset 0 1px 0 var(--gloom-hairline)" };
 
@@ -215,6 +226,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   const caption = volatilityText(CURVE_CAPTION);
   // The board needs only its rows; the selected index history takes the rest.
   const boardHeight = Math.max(5, Math.min(rows.length + 2, Math.floor(contentHeight * 0.62)));
+  const indexAtResize = useIndexAtResize(selectedIndex, boardHeight);
   const curve = data?.curve;
   // The week- and month-back curves come from the histories the board already loaded.
   const lookbacks = useMemo(() => data ? volatilityCurveLookbacks(data) : [], [data]);
@@ -272,7 +284,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
       {data && tab === "history" && <VolatilityHistoryChart term={data.term} width={width} height={contentHeight} focused={focused} />}
       {data && tab === "board" && <>
         <DataTableView<VolatilityBoardRow> focused={focused} columns={boardColumns} items={rows} rootWidth={width} rootHeight={boardHeight}
-          scrollToIndex={selected ? selectedIndex : undefined} scrollToIndexVersion={boardHeight}
+          scrollToIndex={selected ? indexAtResize : undefined} scrollToIndexVersion={boardHeight}
           emptyStateTitle="Volatility indices unavailable." getItemKey={(row) => row.id} selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (row) => row.id, onChange: setSelectedId }}
           onActivate={(row) => setSelectedId(row.id)} sortable
           rowNote={(row) => row.warnings.length ? `${row.label}: ${row.warnings.join("; ")}.` : null}

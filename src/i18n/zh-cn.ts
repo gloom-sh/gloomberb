@@ -3579,7 +3579,7 @@ export const zhCN: Record<string, string> = {
   "volatility:Index": "指数",
   "volatility:Covers": "覆盖对象",
   "volatility:Level": "点位",
-  "volatility:1D pts": "1日点差",
+  "volatility:1D pts": "1日涨跌",
   "volatility:1D %": "1日涨跌幅",
   "volatility:1Y pctl": "1年分位",
   "volatility:As of": "截至",
