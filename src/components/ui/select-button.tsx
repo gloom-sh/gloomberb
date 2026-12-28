@@ -1,3 +1,4 @@
+import { scopedText } from "../../i18n/scoped-display";
 import { useCallback, useImperativeHandle, useRef, type Ref } from "react";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { useFocusOwningPane } from "../../state/app/context";
@@ -22,6 +23,8 @@ export interface SelectControl {
 export interface SelectButtonOption<T extends string = string> {
   /** False for names supplied by the user. */
   translate?: boolean;
+  /** Display scope for built-in options. Remote metadata keeps the original label. */
+  labelScope?: string;
   value: T;
   label: string;
   /** Heading for a contiguous group of choices; never selectable itself. */
@@ -128,6 +131,7 @@ export function SelectButton<T extends string = string>({
         id: option.value,
         label: option.label,
         translate: option.translate,
+        labelScope: option.labelScope,
         group: option.group,
         description: option.description,
         keywords: option.keywords,
@@ -165,7 +169,7 @@ export function SelectButton<T extends string = string>({
           selectRef={(element) => { selectFieldRef.current = element; }}
           onFocus={onFocus}
           value={value}
-          options={options.map((option) => ({ value: option.value, label: option.label, group: option.group, disabled: option.disabled }))}
+          options={options.map((option) => ({ value: option.value, label: option.labelScope && option.translate !== false ? scopedText(option.labelScope, option.label) : option.label, group: option.group, disabled: option.disabled }))}
           disabled={disabled}
           onChange={selectValue}
         />

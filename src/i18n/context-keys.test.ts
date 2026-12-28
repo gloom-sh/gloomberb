@@ -43,6 +43,8 @@ import { localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
 import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
+import { countryOptions, countryStats } from "../plugins/builtin/macro/econ-statistics/countries";
+import { statName, statText } from "../plugins/builtin/macro/econ-statistics/display";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
 import { getLanguage, setLanguage, t, tc, tf } from ".";
@@ -1223,6 +1225,35 @@ test("the Plus offer is translated in every language and its features keep to on
     setLanguage(language);
     for (const { value } of [...planFeatureRows("plus"), ...planFeatureRows("pro")]) {
       expect(`${value}: ${displayWidth(value) <= 48}`).toBe(`${value}: true`);
+    }
+  }
+});
+
+test("economic statistics keep regional measures distinct across language changes", () => {
+  const boards = countryOptions.flatMap(({ value }) => countryStats(value));
+  const labels = new Map(boards.map((stat) => [stat.seriesId, statName(stat, "name", "zh-CN")]));
+  expect(boards.length).toBe(72);
+  const references = new Map(boards.map((stat) => [stat.seriesId, stat.reference?.label]));
+  for (const [code, label] of [
+    ["NFCI", "长期平均水平"], ["STLFSI4", "长期平均水平"], ["T10Y2Y", "倒挂分界"],
+    ["DFII10", "零值"], ["BOPGSTB", "收支平衡"],
+  ] as const) {
+    const reference = references.get(code)!;
+    expect(statText(reference, "zh-CN")).toBe(label);
+    expect(statText(reference, "en")).toBe(reference);
+    expect(label).not.toBe(statText("mean", "zh-CN"));
+  }
+  expect(labels.get("GDPC1")).toBe("实际GDP季环比折年率");
+  expect(labels.get("macro:cn-gdp-qoq")).toBe("实际GDP季环比");
+  expect(labels.get("macro:cn-unemployment")).toBe("城镇调查失业率");
+  expect(labels.get("macro:hk-cpi-yoy")).toBe("综合CPI同比");
+  expect(labels.get("macro:hk-policy-rate")).toBe("基本利率");
+  expect(labels.get("macro:cn-lpr")).toContain("LPR");
+  for (const stat of boards) {
+    expect(displayWidth(statName(stat, "short", "zh-CN"))).toBeLessThanOrEqual(14);
+    expect(statName(stat, "name", "zh-CN")).not.toBe(stat.label);
+    for (const language of ["en", "zh-TW", "ja", "ko", "es"] as const) {
+      expect(statName(stat, "short", language)).toBe(stat.shortLabel);
     }
   }
 });

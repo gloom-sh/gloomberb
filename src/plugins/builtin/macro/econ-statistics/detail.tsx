@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { statName, statText } from "./display";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useMemo } from "react";
 import { ExternalLinkText, type StatItem } from "../../../../components/ui";
@@ -33,14 +35,17 @@ export function StatDetail({
   height: number;
   focused?: boolean;
 }) {
+  const language = useAppLanguage();
   const stat = view.stat;
   const visible = view.visible;
   // A spread in basis points, as its row and the report read it.
   const format = statValueText(stat);
+  const chartName = statName(stat, "name");
+  const chartTitle = `${chartName} · ${stat.seriesId}`;
   const stats = useMemo<StatItem[]>(() => [
-    { id: "year-ago", label: "1Y ago", value: view.yearAgo ? format(view.yearAgo.value) : MISSING_VALUE },
-    { id: "high", label: "High", value: format(view.high.value), detail: view.highPeriod },
-    { id: "low", label: "Low", value: format(view.low.value), detail: view.lowPeriod },
+    { id: "year-ago", label: statText("1Y ago"), value: view.yearAgo ? format(view.yearAgo.value) : MISSING_VALUE },
+    { id: "high", label: statText("High"), value: format(view.high.value), detail: view.highPeriod },
+    { id: "low", label: statText("Low"), value: format(view.low.value), detail: view.lowPeriod },
     // A range longer than the history shows all of it, from where it starts.
     ...[historySpanStat(view.span)].filter((item): item is StatItem => item !== null),
     // A daily rate's last moves, in bp, and how big each was against every one since the series began.
@@ -48,10 +53,10 @@ export function StatDetail({
       id: `move-${move.horizon}`, label: move.horizon, value: formatBasisPoints(move.change),
       ...(formatMoveRank(move) ? { detail: formatMoveRank(move)! } : {}),
     })),
-  ], [format, view.high, view.low, view.moves, view.span, view.yearAgo]);
+  ], [format, language, view.high, view.low, view.moves, view.span, view.yearAgo]);
   const lines = useMemo(
-    () => [scalarLine(statAxis(stat), stat.id, stat.shortLabel, colors.textBright, visible)],
-    [stat, visible],
+    () => [scalarLine(statAxis(stat), stat.id, statName(stat, "short"), colors.textBright, visible)],
+    [language, stat, visible],
   );
 
   return (
@@ -64,7 +69,14 @@ export function StatDetail({
       lines={lines}
       axis={statAxis(stat)}
       mean={view.mean}
-      reference={stat.reference}
+      meanLabel={statText("mean")}
+      reference={stat.reference && { ...stat.reference, label: statText(stat.reference.label) }}
+      aboveChartRows={language === "zh-CN" ? 1 : 0}
+      aboveChart={language === "zh-CN" ? () => (
+        <Box height={1} paddingX={1}>
+          <Text fg={colors.textBright} wrapMode="none" truncate>{chartTitle}</Text>
+        </Box>
+      ) : undefined}
       resetKey={`${stat.id}:${view.range}`}
       formatValue={format}
       formatAxisValue={format}
