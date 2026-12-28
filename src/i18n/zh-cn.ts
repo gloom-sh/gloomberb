@@ -7717,6 +7717,7 @@ export const zhCN: Record<string, string> = {
   "fixed-income:1Y range": "1年区间",
   "fixed-income:settlement": "结算价",
   "fixed-income:STALE": "已过期",
+  "market-board:so far": "盘中",
   "fixed-income:so far": "截至目前",
   "fixed-income:so far, last {time}": "截至目前，最近成交 {time}",
   "fixed-income:to {date}": "至 {date}",
