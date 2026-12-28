@@ -10,6 +10,7 @@ import { useDoubleClickActivation } from "../../../../../components/use-double-c
 import { FigureText } from "../../../../../components/ui/figure";
 import { tickTextProps, type PriceTick } from "../../../../../components/ui/tick";
 import { colors, priceColor } from "../../../../../theme/colors";
+import { TYPE } from "../../../../../theme/ui-tokens";
 import { displayWidth, formatPercentRaw } from "../../../../../utils/format";
 import { formatBasisPoints } from "../../../../../utils/basis-points";
 import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
@@ -156,6 +157,9 @@ function squeezedPrint(
 
 const DESKTOP_DETAIL_TEXT_STYLE = { fontSize: "var(--gloom-type-ui)", lineHeight: "14px", whiteSpace: "nowrap" };
 
+/** The card colour left of the desktop price, over the sparkline. */
+const PRICE_BACKING_INSET = "var(--gloom-space-xs)";
+
 /** A desktop card row: its line's height at least, more only as its line needs. */
 const CARD_LINE_ROW = "minmax(min-content, auto)";
 
@@ -217,6 +221,18 @@ function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quo
   if (isQuoteStaleForDisplay(quote)) return { failed: true, text: monitorText("Stale quote"), stale: true };
   if (entry?.phase === "ready") return { failed: false, text: monitorText("No quote data") };
   return { failed: false, text: monitorText("Loading quote...") };
+}
+
+/**
+ * The desktop price: the title's size, or the symbol's where the two do not fit side by side on the card. Both are set
+ * in one monospace face, so CSS picks the size from their characters (`ch` of the title's) and the card's own width
+ * (`cqi`): nothing is measured, whatever a tick or a resize brings.
+ */
+function headlineFontSize(label: string, price: string, gap: string): string {
+  const symbol = `${displayWidth(label) * TYPE.heading / TYPE.title}ch * var(--gloom-font-scale)`;
+  const needed = `${symbol} + ${gap} + ${PRICE_BACKING_INSET} + ${displayWidth(price)}ch`;
+  // Steep enough to be a step between the two sizes, with the larger one where the room is exact.
+  return `clamp(${TYPE.heading}px, (100cqi - (${needed}) + 0.02px) * 1000, ${TYPE.title}px)`;
 }
 
 export function QuoteMonitorCard({
@@ -430,8 +446,12 @@ export function QuoteMonitorCard({
   // not have the keys; the desktop rings the card.
   const symbolFg = selected && !nativePaneChrome && selectionFill.lit ? colors.selectedText : colors.textBright;
   const symbolBg = selected && !nativePaneChrome ? selectionFill.bg : undefined;
+  const headerGap = localName ? "var(--gloom-space-sm)" : "var(--gloom-space-md)";
+  const headlineStyle = nativePaneChrome
+    ? { ...figureHalo, fontSize: headlineFontSize(label, priceText, headerGap) }
+    : figureHalo;
   const renderHeadline = (headline: string) => (
-    <FigureText fg={changeColor} tick={headlineTick} style={figureHalo}>{headline}</FigureText>
+    <FigureText fg={changeColor} tick={headlineTick} style={headlineStyle}>{headline}</FigureText>
   );
   const renderChange = (alignEnd: boolean) => (
     <Box flexDirection="row" gap={1} justifyContent={alignEnd ? "flex-end" : undefined}>
@@ -491,61 +511,54 @@ export function QuoteMonitorCard({
             position: "relative",
             zIndex: 1,
             display: "grid",
-            // The price keeps its natural width; the symbol/name column absorbs width pressure without pushing price or range off-card.
-            gridTemplateColumns: "minmax(0, 1fr) auto",
+            gridTemplateColumns: "minmax(0, 1fr)",
             // The symbol and price, what the price is as of, an extended print, the range, a perpetual. Each row
             // keeps its line's height however short the card: a line cut for width (overflow hidden) counts for
             // no height in an `auto` row, and on a narrow board the as-of, after-hours and range lines drew over
             // one another ("After-Hours $155.90 -0." under the range, the as-of half hidden). The board gives the
             // card that height (QuoteMonitorPane).
             gridTemplateRows: `${CARD_LINE_ROW} ${CARD_LINE_ROW} minmax(min-content, 1fr) ${CARD_LINE_ROW} ${CARD_LINE_ROW}`,
-            columnGap: localName ? "var(--gloom-space-sm)" : "var(--gloom-space-md)",
+            containerType: "inline-size",
             width: "100%",
             height: "100%",
           }}
         >
-          <Box
-            flexDirection="column"
-            minWidth={0}
-            style={{
-              gridColumn: "1",
-              gridRow: extendedParts || endedRow || desktopAsOf ? "1" : "1 / span 3",
-              minWidth: 0,
-              overflow: "hidden",
-            }}
-          >
-            <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={{ ...desktopSymbolStyle, whiteSpace: "nowrap" }}>
-              {label}
-            </Text>
-            {quoteFailed && !endedRow && (
-              <Text fg={quoteStatus.ended ? colors.warning : colors.negative} style={{ fontSize: "var(--gloom-type-ui)", lineHeight: "14px" }}>
-                {quoteStatus.text}
+          {/* The price goes under the symbol only where the two do not fit side by side. What else stands under the
+              symbol is cut to the room beside the price, so a long name or error never moves it. */}
+          <Box flexDirection="row" flexWrap="wrap" style={{ gridRow: "1", columnGap: headerGap }}>
+            <Box flexDirection="column" flexGrow={1} style={{ maxWidth: "100%", overflow: "hidden" }}>
+              <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={{ ...desktopSymbolStyle, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                {label}
               </Text>
-            )}
-            {!quoteFailed && displayName && (
-              // No width of its own: the column is the symbol's, and the name is cut to it.
-              <Text fg={colors.textDim} title={localName} style={{ ...DESKTOP_META_LINE_STYLE, contain: "inline-size" }}>
-                {displayName}
-              </Text>
-            )}
-          </Box>
-
-          <Box
-            flexDirection="column"
-            alignItems="flex-end"
-            data-gloom-role="quote-monitor-price"
-            style={{
-              gridColumn: "2",
-              gridRow: "1",
-              justifySelf: "end",
-              backgroundColor: colors.bg,
-              borderRadius: "var(--gloom-radius-sm)",
-              boxShadow: `0 0 0 2px ${colors.bg}`,
-              paddingLeft: "var(--gloom-space-xs)",
-              paddingBottom: 1,
-            }}
-          >
-            {renderPriceBlock(priceText, true)}
+              {quoteFailed && !endedRow && (
+                <Text fg={quoteStatus.ended ? colors.warning : colors.negative} style={{ fontSize: "var(--gloom-type-ui)", lineHeight: "14px", contain: "inline-size" }}>
+                  {quoteStatus.text}
+                </Text>
+              )}
+              {!quoteFailed && displayName && (
+                <Text fg={colors.textDim} title={localName} style={{ ...DESKTOP_META_LINE_STYLE, contain: "inline-size" }}>
+                  {displayName}
+                </Text>
+              )}
+            </Box>
+            <Box
+              flexDirection="column"
+              alignItems="flex-end"
+              data-gloom-role="quote-monitor-price"
+              style={{
+                marginLeft: "auto",
+                flexShrink: 0,
+                // One title-size character is a `ch` for the price inside (headlineFontSize).
+                fontSize: `${TYPE.title}px`,
+                backgroundColor: colors.bg,
+                borderRadius: "var(--gloom-radius-sm)",
+                boxShadow: `0 0 0 2px ${colors.bg}`,
+                paddingLeft: PRICE_BACKING_INSET,
+                paddingBottom: 1,
+              }}
+            >
+              {renderPriceBlock(priceText, true)}
+            </Box>
           </Box>
 
           {desktopAsOf && (
