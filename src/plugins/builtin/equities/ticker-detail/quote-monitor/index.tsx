@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../../i18n/react";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import { logFailure } from "../../../../../utils/log-failure";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -219,10 +221,12 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const openTicker = useCallback((nextSymbol: string) => {
     pinTicker(nextSymbol, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
   }, [pinTicker]);
+  const language = useAppLanguage();
   const editTickers = useCallback(() => openPaneSettings(paneId), [openPaneSettings, paneId]);
   usePaneFooter("quote-monitor", () => ({
-    hints: [{ id: "tickers", key: "t", label: "ickers", title: "Edit Tickers", onPress: editTickers }],
-  }), [editTickers]);
+    hints: [{ id: "tickers", key: "t", label: language === "zh-CN" ? ` ${scopedText("quote-monitor:", "tickers", language)}` : "ickers",
+      title: scopedText("quote-monitor:", "Edit Tickers", language), onPress: editTickers }],
+  }), [editTickers, language]);
 
   // A keyboard cursor over the cards: arrows or h/j/k/l move it, Enter opens
   // the symbol in Ticker Research the way a double-click does.

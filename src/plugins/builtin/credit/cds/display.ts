@@ -109,6 +109,23 @@ export function cdsSpreadFigures(
   ];
 }
 
+/** What Pro draws in place of the preview's one level: `Upgrade for moves and daily history since 18 Sep 2024`. */
+export function cdsLockedHistoryText(historyStart: string | null, language: AppLanguage = getLanguage()): string {
+  return historyStart
+    ? cdsTemplate("Upgrade for moves and daily history since {date}", { date: formatDay(historyStart) }, language)
+    : cdsText("Upgrade for moves and daily history", language);
+}
+
+/** What Pro adds under the preview's rows, counted. */
+export function cdsLockedRowsText(rows: "issuers" | "trades", count: number, language: AppLanguage = getLanguage()): string {
+  return cdsTemplate(rows === "issuers" ? "Upgrade to see {count} more issuers" : count === 1 ? "Upgrade to see {count} trade" : "Upgrade to see {count} trades", { count }, language);
+}
+
+/** The same in a terminal table's first column. */
+export function cdsLockedRowsShort(rows: "issuers" | "trades", count: number, language: AppLanguage = getLanguage()): string {
+  return cdsTemplate(rows === "issuers" ? "Pro: {count} more" : count === 1 ? "Pro: {count} trade" : "Pro: {count} trades", { count }, language);
+}
+
 /** Why a name has no level, or none since `lastLevel`. */
 export function cdsNoLevelMessage(
   reason: Parameters<typeof noLevelMessage>[0],

@@ -1,3 +1,8 @@
+import { displayBookCell, displayQuoteBookTime } from "../components/price-selector-display";
+import { ticketAge, ticketText, ticketWarnings } from "../plugins/builtin/broker/broker-trading/display";
+import { createTestQuote } from "../test-support/data-provider";
+import { shownPaneSettings } from "../components/pane-settings-dialog/words";
+import { buildQuoteMonitorSettingsDef } from "../plugins/builtin/equities/ticker-detail/settings";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { planFeatureRows } from "../account/upgrade-dialog";
 import { planPitch } from "../account/upgrade-pitch";
@@ -16,6 +21,8 @@ import { historyColumns, renderHistoryCell } from "../plugins/builtin/equities/e
 import { earningsModule } from "../plugins/builtin/equities/earnings";
 import { listAlertsConfirm, nothingToAddText } from "../plugins/builtin/equities/earnings/list-alerts";
 import { scopedSymbolsFromSettings } from "../plugins/builtin/equities/earnings/model";
+import { fearGreedGaugeSegments, formatUpdatedAt, sentimentText } from "../plugins/builtin/markets/fear-greed/format";
+import { fearGreedReport } from "../plugins/builtin/markets/fear-greed/headless";
 import { BREAKING_SCOPE_OPTIONS, breakingMutedSectorOptions } from "../plugins/builtin/markets/news/wire/breaking/filters";
 import { formatNewsCategory, formatNewsCategoryForColumn } from "../plugins/builtin/markets/news/wire/categories";
 import {
@@ -37,6 +44,7 @@ import type { AppState } from "../state/app/context";
 import { appendPaneTicker, parseTickerListInput } from "../tickers/list";
 import { createPaneInstance } from "../types/config";
 import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../types/plugin";
+import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
@@ -48,7 +56,11 @@ import { financialTemplate, financialText } from "../plugins/builtin/equities/ti
 import { getLanguage, setLanguage, t, tc, tf } from ".";
 import { validateTape } from "../plugins/builtin/equities/time-sales/client";
 import { tapeConditionWords } from "../plugins/builtin/equities/time-sales/model";
+import { extendedLineParts, QuoteMonitorCard, terminalQuoteHeader } from "../plugins/builtin/equities/ticker-detail/quote-monitor/card";
 import { shownTapeConditions, tapeColumns, tapeFieldLayout, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { act, createElement } from "react";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { sessionQuotes } from "../test-support/test-fixture-session-quotes";
 import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
@@ -106,7 +118,7 @@ import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-compos
 import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
 import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
 import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
-import { choiceMatches } from "../components/ui/choice-dialog";
+import { choiceIndex, choiceList, choiceMatches } from "../components/ui/choice-dialog";
 import { queryBarFilterSummary } from "../components/ui/query-bar-keys";
 import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
 import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
@@ -156,6 +168,8 @@ const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: stri
 ];
 
 afterEach(() => setLanguage("en"));
+
+const tui = createOpenTuiTestHarness();
 
 test("filing and statement lookups follow a runtime language switch without drawing their context", () => {
   for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
@@ -555,6 +569,48 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
   expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
 });
 
+test("a long symbol leaves a visible overnight heading and the print's own clock", () => {
+  for (const [language, width, symbol, closeWidth, clock, price, change] of [
+    ["zh-CN", 28, "LONGNAME:XNAS", 14, "22:47 ET", "$131.23", -2.8],
+    ["ja", 34, "LONGSYMBOL12345:XNAS", 12, "11:47 Shanghai", "$103.02", 1],
+    ["es", 34, "LONGSYMBOL12345:XNAS", 12, "11:47 Shanghai", "$103.02", 1],
+  ] as const) {
+    setLanguage(language);
+    const header = terminalQuoteHeader(width, symbol.length, closeWidth, true);
+    expect(header.stacked).toBe(true);
+    for (const kind of ["mark", "trade"] as const) {
+      const line = extendedLineParts({
+        session: "OVERNIGHT", price: Number(price.slice(1)), mark: kind === "mark" ? true : undefined, changePercent: change,
+      }, price, [clock], width - 2, kind, { headingRoom: header.room });
+      expect(line?.label).toContain(clock);
+      expect(line?.figures).toContain(price);
+      expect(line?.heading).toMatch(kind === "mark" ? /中间价|mid|仲値|medio/ : /成交价|trade|trd/);
+    }
+  }
+});
+
+test("a short overnight quote keeps its kind and the print's clock, even when the heading moves up", () => {
+  const overnight = { session: "OVERNIGHT", price: 103 } as const;
+  for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    for (const clock of ["15:29 UTC", "23:29 上海", "10:29 ET"]) {
+      for (const room of [26, 28, 32, 62]) {
+        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", [clock], room, "mark", { headingRoom: 13 });
+        const trade = extendedLineParts(overnight, "$103.00", [clock], room, "trade", { headingRoom: 13 });
+        expect(mark).not.toEqual(trade);
+        for (const line of [mark, trade]) {
+          expect(line?.label).toContain(clock);
+          expect(line?.figures).toBe("$103.00 —");
+        }
+      }
+    }
+    expect(extendedLineParts(overnight, "$103.00", [], 12, undefined)?.label).toBe("ON");
+    const web = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", ["23:29 Shanghai"], 28, "mark", { wrapFigures: true });
+    expect(web?.stacked).toBe(true);
+    expect(web?.label).toContain("23:29 Shanghai");
+  }
+});
+
 test("a tape detail breaks before the venue or stamp instead of clipping its last cells", () => {
   const stamp = "2026-07-15 15:30:00.123456789 UTC";
   expect(tapeFieldLayout(120, "记录时间", stamp)).toMatchObject({ inline: true, labelWidth: 14 });
@@ -562,6 +618,60 @@ test("a tape detail breaks before the venue or stamp instead of clipping its las
   expect(tapeFieldLayout(28, "卖价", "101.00", "29 整手 · N").inline).toBe(true);
   expect(tapeFieldLayout(28, "Conditions", "regular sale", "I F ?")).toMatchObject({ inline: false, labelWidth: 11 });
   expect(tapeFieldLayout(28, "e\u0301", "12345678901234567890123").inline).toBe(true);
+});
+
+test("a stale or failed quote on a short card keeps the overnight kind and price with the warning and the close's clock", async () => {
+  const at = Date.parse("2026-10-13T02:47:00Z");
+  const quote = {
+    ...sessionQuotes("AAPL").overnight, regularCloseSessionDate: "2026-10-12", changeSessionDate: "2026-10-13",
+    previousClose: 133.83, regularClose: 135.03, regularChange: 1.2, regularChangePercent: 0.9, change: 1.2, changePercent: 0.9,
+    price: 131.23, overnightPrice: 131.23, overnightChange: -3.8, overnightChangePercent: -2.81, lastUpdated: at, lastTradeTime: at,
+  };
+  const history = Array.from({ length: 12 }, (_, day) => ({ date: new Date(at - (12 - day) * 86_400_000), close: 128 + day / 2 }));
+  const zone = readerClockSetting();
+  const now = spyOn(Date, "now").mockReturnValue(at + 1_000);
+  setReaderClockZone("America/New_York");
+  const drawn = async (symbol: string, width: number, height: number, state: "stale" | "error", overnightPriceKind: "mark" | "trade") => {
+    const data = { ...quote, symbol, overnightPriceKind, stale: state === "stale" };
+    const card = createElement(QuoteMonitorCard, {
+      symbol, ticker: null, cachedFinancials: null, width, height, chartPeriod: "1M", valueFlashingEnabled: false,
+      showRightDivider: false, showBottomDivider: false, onOpen: () => {},
+      quoteEntry: state === "stale"
+        ? { phase: "ready", data, lastGoodData: data, error: null }
+        : { phase: "error", data: null, lastGoodData: data, error: { reasonCode: "NETWORK", message: "Error quote" } },
+      chartEntry: { phase: "ready", data: history, lastGoodData: history, error: null },
+    } as unknown as Parameters<typeof QuoteMonitorCard>[0]);
+    await act(async () => { await tui.render(card, { width, height }); });
+    await tui.setup().renderOnce();
+    return tui.frame().trimEnd().split("\n").map((line) => line.trimEnd());
+  };
+  try {
+    for (const kind of ["mark", "trade"] as const) {
+      const label = kind === "mark" ? /\b(ON|Overnight) mid\b/ : /\b(ON|Overnight) (trade|trd)\b/;
+      for (const state of ["stale", "error"] as const) {
+        for (const width of [32, 33, 34, 35]) {
+          for (const height of [3, 4, 5]) {
+            const lines = await drawn("AAPL", width, height, state, kind);
+            const print = lines.find((line) => line.includes("$131.23 -2.81%"));
+            expect(print).toMatch(label);
+            expect(lines.join("\n")).toMatch(/AAPL[^]*\$135\.03[^]*\+1\.20 \+0\.90%/);
+            expect(lines.join("\n")).toMatch(height === 3 ? /STALE|ERROR/ : state === "stale" ? /Stale quote/ : /Error quote/);
+            if (height === 4) expect(lines[3]).toMatch(state === "stale" ? /^ 16:00 ET · ON .*22:47 ET$/ : /^ real-time · 16:00 ET$/);
+            else expect(print).toContain("22:47 ET");
+          }
+        }
+        // No line holds this symbol or the regular move beside the whole print: only its percent goes.
+        const long = await drawn("LONGSYMBOL12345:XNAS", 34, 4, state, kind);
+        expect(long[0]).toBe(" LONGSYMBOL12345:XNAS     $135.03");
+        expect(long[1]).toMatch(kind === "mark" ? /^ ON mid \$131\.23 +\+1\.20 \+0\.90%$/ : /^ ON trade \$131\.23 +\+1\.20 \+0\.90%$/);
+        expect(long[3]).toContain("16:00 ET");
+      }
+    }
+  } finally {
+    await tui.destroy();
+    setReaderClockZone(zone);
+    now.mockRestore();
+  }
 });
 
 test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {
@@ -1099,6 +1209,49 @@ test("a long choice list is searched by the Chinese it draws beside its English,
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "ja"))).toEqual([false, true]);
 });
 
+test("a filtered choice follows its id when translated matches change above two identical labels", () => {
+  const choices = [
+    { id: "extra", label: "All" },
+    { id: "first", label: "全部", translate: false },
+    { id: "second", label: "全部", translate: false },
+  ];
+  for (const language of ["en", "zh-CN", "en"] as const) {
+    const matches = choices.filter((choice) => choiceMatches(choice, "全部", language));
+    expect(matches.map((item) => item.id)).toEqual(language === "en" ? ["first", "second"] : ["extra", "first", "second"]);
+    expect(matches[choiceIndex(matches, "second")]?.id).toBe("second");
+  }
+  expect(choiceIndex([], "second")).toBe(-1);
+  expect(choiceIndex([{ id: "heading", label: "", disabled: true }, choices[1]!], "second")).toBe(1);
+});
+
+test("an open sort filter still blocks Enter when the automatic name column disappears", () => {
+  const columns = Array.from({ length: 12 }, (_, i) => ({ id: String(i), label: `Column ${i}` }));
+  const withName = [{ id: "name", label: "名称" }, ...columns];
+  expect(choiceList(columns, null, "en").searchable).toBe(false);
+  expect(choiceList(withName, null, "zh-CN").searchable).toBe(true);
+  const filtered = choiceList(withName, "zzz", "zh-CN");
+  const switched = choiceList(columns, "zzz", "en");
+  for (const list of [filtered, switched]) {
+    expect(list.searchable).toBe(true);
+    expect(list.items[choiceIndex(list.items, "0")]).toBeUndefined();
+  }
+  expect(choiceList(columns, "", "en").searchable).toBe(true);
+  const edited = choiceList(columns, "column 7", "en");
+  expect(edited.items[edited.firstIndex]?.id).toBe("7");
+});
+
+test("clearing a filter and immediately pressing Enter skips group headings and disabled choices", () => {
+  const choices = Array.from({ length: 13 }, (_, i) => ({
+    id: String(i), label: `Item ${i}`, group: "Group", disabled: i === 0,
+  }));
+  const empty = choiceList(choices, "zzz", "en");
+  expect(empty.firstIndex).toBe(-1);
+  const cleared = choiceList(choices, "", "en");
+  expect(cleared.items[0]?.kind).toBe("heading");
+  expect(cleared.items[cleared.firstIndex]?.id).toBe("1");
+  expect(cleared.firstIndex).toBe(choiceIndex(cleared.items, undefined));
+});
+
 test("a filter's option is looked up in every language, unless it is marked as someone's own name", () => {
   const summary = (translate?: boolean) => queryBarFilterSummary({
     id: "view", label: "View", value: "settings", options: [{ value: "settings", label: "Settings", translate }], onChange() {},
@@ -1226,6 +1379,30 @@ test("a button passes its own label in Simplified Chinese alone, so the kit tran
   expect([label("zh-CN"), label("en"), label("ja")]).toEqual(["添加提醒", undefined, undefined]);
 });
 
+test("the Fear & Greed dial reads in Simplified Chinese alone, and its report keeps the source's words", () => {
+  const updatedAt = new Date("2026-03-06T12:00:00Z");
+  const report = () => JSON.stringify(fearGreedReport({
+    data: {
+      overall: { score: 100, rating: "extreme greed", updatedAt, previousClose: 55, previousWeek: 41, previousMonth: null, previousYear: 78, history: [] },
+      indicators: [{
+        definition: { id: "volatility", title: "Market Volatility", subtitle: "", primaryKey: "market_volatility_vix", primaryLabel: "VIX", secondaryLabel: "50-day moving average", valueFormat: "number" },
+        score: 24.6, rating: "extreme fear", updatedAt, points: [], secondaryPoints: [], latestValue: 17, latestSecondaryValue: 18,
+      }],
+    },
+    fetchedAt: updatedAt.getTime(), stale: false,
+  }));
+  const dial = () => fearGreedGaugeSegments(colors).map(({ label, shortLabel }) => [label, shortLabel ?? label].map(sentimentText));
+  const [english, words] = [report(), dial()];
+  for (const language of ["zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    expect(report()).toBe(english);
+    expect(dial()).toEqual(language === "zh-CN"
+      ? [["极度恐惧", "恐惧"], ["恐惧", "恐惧"], ["中性", "中性"], ["贪婪", "贪婪"], ["极度贪婪", "贪婪"]]
+      : words);
+    expect(formatUpdatedAt(updatedAt)).toMatch(language === "zh-CN" ? /^更新时间：.*3月6日 \d\d:\d\d / : /^Last updated 6 Mar at \d\d:\d\d /);
+  }
+});
+
 test("series searches match the Chinese names beside the English ones, in Simplified Chinese only", () => {
   const entries = [
     { id: "field:valuation.trailingPE", pluginId: "charts", name: "Trailing P/E", group: "Valuation", unit: "x", frequency: "daily" as const, expression: "{ticker}:valuation.trailingPE", input: "ticker" as const },
@@ -1278,5 +1455,53 @@ test("the Plus offer is translated in every language and its features keep to on
     for (const { value } of [...planFeatureRows("plus"), ...planFeatureRows("pro")]) {
       expect(`${value}: ${displayWidth(value) <= 48}`).toBe(`${value}: true`);
     }
+  }
+});
+
+test("the book uses its own clock and closed-market deviation, while monitor settings keep period ids", () => {
+  const quote = createTestQuote({ price: 100, bid: 95, ask: 101, bidAskTime: undefined, marketState: "CLOSED", dataSource: "live" });
+  const fields = buildQuoteMonitorSettingsDef({}).fields;
+  for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    const zh = language === "zh-CN";
+    expect(displayQuoteBookTime(quote)).toBe(zh ? "时间未知 · 最后报价 · 实时" : "not dated · last quote · real-time");
+    expect(displayQuoteBookTime({ ...quote, bid: 94 })).toContain(zh ? "偏离最新成交价" : "off-market");
+    expect(displayBookCell("◷AH not dated", language)).toBe(zh ? "◷盘后 时间未知" : "◷AH not dated");
+    const [columns] = shownPaneSettings("portfolio-list", [{
+      type: "ordered-multi-select", key: "columnIds", label: "Columns",
+      options: [{ value: "book_time", label: "BOOK UTC" }, { value: "spread_pct", label: "SPR%" }],
+    }]);
+    if (columns?.type !== "ordered-multi-select") throw new Error("Missing column options");
+    expect(columns.options.map(option => option.label)).toEqual(zh ? ["盘口时间", "价差%"] : ["BOOK UTC", "SPR%"]);
+    const period = shownPaneSettings("quote-monitor", fields).find(field => field.key === "chartPeriod");
+    if (period?.type !== "select") throw new Error("Missing chart period");
+    expect(period.options.map(option => option.value)).toEqual(["1D", "1W", "1M", "1Y"]);
+    expect(period.options[2]?.label).toBe(zh ? "1个月" : "1M");
+  }
+});
+
+test("ticket quote warnings combine only host messages, preserving broker text and order", () => {
+  const delayed = "The broker quote is delayed.";
+  const stale = "The broker quote is stale. Prices may have changed.";
+  const combined = "Delayed, stale broker quote. Execution prices may differ.";
+  for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    const zh = language === "zh-CN";
+    expect(["Bid", "Mid", "Ask", "Last"].map(word => ticketText(word))).toEqual(
+      zh ? ["买价", "中间价", "卖价", "最新价"] : ["Bid", "Mid", "Ask", "Last"]);
+    expect(["Age unknown", "45s old", "12m old", "10h 0m old"].map(age => ticketAge(age))).toEqual(
+      zh ? ["时间未知", "45秒前", "12分钟前", "10小时0分钟前"] : ["Age unknown", "45s old", "12m old", "10h 0m old"]);
+    const ownStale = zh ? "券商报价已过期，价格可能已变。" : stale;
+    const ownDelayed = zh ? "券商报价有延迟。" : delayed;
+    const ownCombined = zh ? "券商报价延迟且已过期，成交价可能不同。" : combined;
+    expect(ticketWarnings([delayed, stale])).toEqual([ownCombined]);
+    expect(ticketWarnings(["Settings", delayed, stale], { warnings: ["Settings"] })).toEqual(["Settings", ownCombined]);
+    // A broker's own delayed or stale line is never rewritten, whichever field it came in and whatever the ticket adds.
+    expect(ticketWarnings([delayed, stale], { warnings: [delayed, stale] })).toEqual([delayed, stale]);
+    expect(ticketWarnings([delayed, stale], { warnings: [delayed] })).toEqual([delayed, ownStale]);
+    expect(ticketWarnings([stale, delayed], { warningText: stale })).toEqual([stale, ownDelayed]);
+    expect(ticketWarnings([combined, delayed, stale], { warnings: [combined] })).toEqual([combined]);
+    expect(ticketWarnings(["This order exceeds 25% of the account's buying power."])).toEqual([
+      zh ? "此订单超过账户购买力的 25%。" : "This order exceeds 25% of the account's buying power."]);
   }
 });

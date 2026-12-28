@@ -1,7 +1,7 @@
 import { getLanguage, type AppLanguage } from "../i18n";
 import { scopedTemplate, scopedText } from "../i18n/scoped-display";
 import { formatMarketPrice } from "../market-data/market/format";
-import { formatQuoteBookTime } from "../market-data/quotes/time";
+import { QUOTE_BOOK_UNDATED, quoteBookTimeParts } from "../market-data/quotes/time";
 import { formatTradeSize } from "../utils/format";
 import type { Quote } from "../types/financials";
 
@@ -46,7 +46,20 @@ export function priceSelectorContext(
       spread: formatMarketPrice(quote.ask - quote.bid, { assetCategory }),
     }, language));
   }
-  const book = formatQuoteBookTime(quote)?.split(" · ").map((part) => priceSelectorText(part, language)).join(" · ");
+  const book = displayQuoteBookTime(quote, language);
   if (book) parts.push(priceSelectorTemplate("Book {book}", { book }, language));
   return parts.join(" · ");
+}
+
+/** Translate qualifiers only. A clock is already in the reader's time zone. */
+export function displayQuoteBookTime(quote: Quote | undefined, language = getLanguage()): string {
+  return quoteBookTimeParts(quote).map((part, index) =>
+    index === 0 && part !== QUOTE_BOOK_UNDATED ? part : priceSelectorText(part, language)
+  ).join(" · ");
+}
+
+export function displayBookCell(text: string, language: AppLanguage): string {
+  if (language !== "zh-CN") return text;
+  return text.replace(/\b(?:not dated|snap|lunch|closed|PM|AH)\b/g, (mark) =>
+    mark === QUOTE_BOOK_UNDATED ? priceSelectorText(mark, language) : scopedText("book:", mark, language));
 }

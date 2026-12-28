@@ -5,6 +5,8 @@ export interface CommandBarMainSnapshot {
 }
 
 export interface CommandBarFieldOption {
+  /** When supplied, the caller owns the visible option text. Remote control reads the definition. */
+  displayLabel?: () => string;
   label: string;
   value: string;
   description?: string;

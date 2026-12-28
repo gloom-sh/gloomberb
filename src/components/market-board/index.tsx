@@ -5,6 +5,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import type { PricePoint } from "../../types/financials";
 import { Box, type ScrollBoxRenderable, useUiCapabilities } from "../../ui";
 import { compareSortValues, nextHeaderSort, type SortPreference } from "../../utils/sort-values";
+import { isLockedRow, lockedRowsOf, type LockedRow } from "../data-table/locked-rows";
 import { DataTableStackView } from "../data-table/stack-view";
 import { PriceSparkline } from "../price-sparkline/view";
 import { PaneStatusBody, StatGrid, statGridRows, type DataTableColumn, type DataTableCell, type StatItem } from "../ui";
@@ -92,6 +93,16 @@ export interface MarketBoardStackProps<T extends MarketBoardRow> {
   emptyTitle?: string;
   /** What concerns one row (it has no figure, its figure is old), under the board while it is selected (DataTableView `rowNote`). */
   rowNote?: (row: T) => string | null;
+  /** A free preview of the board: how many rows it leaves out, and the columns it withholds from the ones it shows. */
+  locked?: {
+    count: number;
+    withheld: ReadonlySet<string>;
+    /** A cell of a locked row by its index, or of a withheld column of a shown row. */
+    renderCell: (column: DataTableColumn, lockedIndex: number | null) => DataTableCell;
+    onActivate: () => void;
+    /** Over the locked rows. */
+    after?: ReactNode;
+  };
 }
 
 /**
@@ -159,17 +170,20 @@ function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth
 export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height, focused,
   selectedId, onSelectedIdChange, openId, onOpenIdChange, detailScrollRef, renderDetail, changeLabel = "1D", displayText = (text) => text, valueWidth = 12,
   labelWidth = 18, labelHeader = "INSTRUMENT", labelDetailHeader = "DETAIL", labelDetailWidth = 22, labelDetailDisplayOnly, valueLabel = "LEVEL", percentileLabel = "PCTL 1Y", asOfWidth = 11, signedChange = false, extraColumns,
-  rootBefore, emptyTitle = "No observations.", rowNote }: MarketBoardStackProps<T>) {
+  rootBefore, emptyTitle = "No observations.", rowNote, locked }: MarketBoardStackProps<T>) {
   const colors = useThemeColors();
   // A board of countries leads each name with its flag where one is drawn.
   const flagged = useUiCapabilities().nativePaneChrome === true && rows.some((row) => row.country !== undefined);
   const [sort, setSort] = useState<SortPreference<string>>({ columnId: null, direction: "asc" });
-  const items = useMemo(() => sort.columnId ? [...rows].sort((a, b) => {
+  const sorted = useMemo(() => sort.columnId ? [...rows].sort((a, b) => {
     const key = sort.columnId as "label" | "labelDetail" | "value" | "change" | "percentile" | "asOf" | "changeAsOf";
     const extra = extraColumns?.find((item) => item.column.id === sort.columnId);
     const left = extra ? extra.sortValue(a) : a[key], right = extra ? extra.sortValue(b) : b[key];
     return compareSortValues(left, right, sort.direction);
   }) : rows, [rows, sort, extraColumns]);
+  const lockedCount = locked?.count ?? 0;
+  // Locked rows stay under the shown ones, whatever the sort.
+  const items = useMemo<(T | LockedRow)[]>(() => [...sorted, ...lockedRowsOf(lockedCount)], [sorted, lockedCount]);
   const open = rows.find((row) => row.id === openId);
   const statusWord = (row: T, shown = displayText) => {
     const word = row.status && STATUS_WORDS[row.status];
@@ -201,7 +215,9 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     const displayLabel = displayText(column.label);
     return displayLabel === column.label ? column : { ...column, displayLabel };
   });
-  const renderCell = (row: T, column: DataTableColumn): DataTableCell => {
+  const renderCell = (row: T | LockedRow, column: DataTableColumn): DataTableCell => {
+    if (isLockedRow(row)) return locked!.renderCell(column, row.lockedIndex);
+    if (locked?.withheld.has(column.id)) return locked.renderCell(column, null);
     const extra = extraColumns?.find((item) => item.column.id === column.id);
     if (extra) return extra.renderCell(row);
     const muted = row.status === "unavailable" ? colors.textDim : colors.text;
@@ -223,14 +239,16 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   };
   const canSort = (id: string) => id !== "history" && !(labelDetailDisplayOnly && id === "labelDetail");
   return <DataTableStackView columns={columns} items={items} getItemKey={(row) => row.id} renderCell={renderCell}
-    focused={focused} selection={{ kind: "id", selectedId, getId: (row) => row.id, onChange: onSelectedIdChange }}
-    onActivate={(row) => onOpenIdChange(row.id)} detailOpen={!!open} onBack={() => onOpenIdChange(null)}
+    focused={focused} selection={{ kind: "id", selectedId, getId: (row) => row.id,
+      onChange: (id, row) => { if (!isLockedRow(row)) onSelectedIdChange(id); } }}
+    onActivate={(row) => isLockedRow(row) ? locked!.onActivate() : onOpenIdChange(row.id)} detailOpen={!!open} onBack={() => onOpenIdChange(null)}
     detailScrollRef={detailScrollRef} detailTitle={open?.label} detailContent={open ? renderDetail(open) : null}
     sortable isColumnSortable={(column) => canSort(column.id)}
     sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={(id) => {
       if (canSort(id)) setSort((current) => nextHeaderSort(current, id));
     }} rootWidth={width} rootHeight={Math.max(3, height)} rootBefore={typeof rootBefore === "function" ? rootBefore({ columns: fitted.columns }) : rootBefore}
-    freezeFirstColumn emptyStateTitle={emptyTitle} {...(rowNote ? { rowNote: (row: T) => rowNote(row) } : {})} />;
+    freezeFirstColumn emptyStateTitle={emptyTitle} bodyAfter={locked?.after}
+    {...(rowNote ? { rowNote: (row: T | LockedRow) => isLockedRow(row) ? null : rowNote(row) } : {})} />;
 }
 
 export interface StatChartDetailProps {

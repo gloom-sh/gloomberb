@@ -1,9 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../api-client";
 import { CapabilityRegistry } from "../capabilities/registry";
 import { registeredSeriesCapability, resolveRegisteredSeries } from "./capability";
 import { SeriesRegistry, seriesExpression, seriesNamedBy } from "./registry";
 import { normalizeSeriesPoints, resolveLoadedSeries, seriesLoadWindow } from "./resolve";
 import { chartSeriesResolveOutputSchema } from "../capabilities/chart-series";
+import { verifiedUser } from "../test-support/cloud-api";
 import { hostLabelWords, isValidSeriesUnit, validateSeriesDefinition } from "./validate";
 import type { SeriesDefinition, SeriesLoadRequest } from "./types";
 
@@ -248,6 +250,14 @@ describe("a series with lines", () => {
     expect(up.points.map((point) => point.value)).toEqual([12]);
     expect(mid.color).not.toBe(up.color);
     expect(chartSeriesResolveOutputSchema.parse(mid).priceOf).toBe("AAPL");
+    // A load just shared is not another account's: the next one to sign in asks for itself.
+    const session = spyOn(apiClient, "getCurrentUser").mockReturnValue({ ...verifiedUser, plan: "pro" });
+    try {
+      await resolveLoadedSeries(definition as never, { viewport, ticker: "aapl", line: definition.lines[0] }, now);
+    } finally {
+      session.mockRestore();
+    }
+    expect(requests).toHaveLength(2);
   });
 
   test("a line keeps its own colour, and a line filled to another spans to it as a band", async () => {

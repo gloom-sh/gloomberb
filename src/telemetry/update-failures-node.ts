@@ -33,8 +33,7 @@ export function createNodeUpdateFailureHost(options: {
       empty: () => ({ sent: {} }),
       parse: (record) => {
         const staged = readAttempt(record.staged);
-        const applying = readAttempt(record.applying);
-        return { sent: readSentMap(record.sent), ...(staged ? { staged } : {}), ...(applying ? { applying } : {}) };
+        return { sent: readSentMap(record.sent), ...(staged ? { staged } : {}) };
       },
       privateFile: false,
     }),

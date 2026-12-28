@@ -1,6 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../types/plugin";
 import type { CdxBoardIndex, CreditIndexQuote } from "../../../../api-client/credit-boards";
+import { countOf, freePreviewNote } from "../../shared/free-preview";
 import { boardPublisher, CDX_MAX_DAYS, fetchCdxBoard, fetchSovrBoard, loadCurrencyMoves } from "./client";
 import { readsInBatches } from "../../../../market-data/batched-reads";
 import {
@@ -98,6 +99,15 @@ function historySection(index: CdxBoardIndex, days: number, now: number) {
   };
 }
 
+/** The columns read from a history, which the free preview does not have. */
+const HISTORY_KEYS: ReadonlySet<string> = new Set(["change1D", "change1W", "change1M", "percentile"]);
+const previewColumns = (columns: HeadlessPaneColumn[], preview: boolean) =>
+  preview ? columns.filter((column) => !HISTORY_KEYS.has(column.key)) : columns;
+
+/** Why a name the full board may have is not in the rows a free preview sends. */
+const notInPreview = (query: string, names: readonly string[]) =>
+  new Error(`${query} is not in the free preview, which shows ${names.join(", ")}. The full board requires Gloom Pro.`);
+
 const CDX_COLUMNS: HeadlessPaneColumn[] = [
   { key: "name", header: "Index" },
   levelColumn,
@@ -131,6 +141,8 @@ export const cdxHeadless: HeadlessPaneDefinition<"bundle"> = {
     const payload = await fetchCdxBoard(ctx.apiClient, Math.max(days, 365));
     const query = typeof args.argument === "string" ? args.argument.trim() : "";
     const index = query ? findIndex(payload.indexes, query) : null;
+    const preview = payload.access === "preview";
+    if (query && !index && preview) throw notInPreview(query, payload.indexes.map((entry) => entry.name));
     if (query && !index) throw new Error(`No index ${query}. Use one of: ${payload.indexes.map((entry) => entry.id).join(", ")}.`);
     const publisher = boardPublisher(payload.source);
     const now = Date.now();
@@ -164,13 +176,15 @@ export const cdxHeadless: HeadlessPaneDefinition<"bundle"> = {
     return {
       sections: [
         {
-          title: "On the run, 5Y", columns: [...CDX_COLUMNS.filter((column) => spreads || column !== spreadColumn), ...(anyPartial ? [dayColumn] : []), ...kinds.columns], rows,
+          title: "On the run, 5Y", columns: [...previewColumns(CDX_COLUMNS, preview).filter((column) => spreads || column !== spreadColumn), ...(anyPartial ? [dayColumn] : []), ...kinds.columns], rows,
           rowUnitKey: "unit", rowSymbolKey: "series", rowAsOfKey: "date", interval: "daily",
         },
-        ...(index ? [historySection(index, days, now)] : []),
+        ...(index && !preview ? [historySection(index, days, now)] : []),
       ],
+      ...(preview ? { errors: [freePreviewNote({ shows: index ? `the latest level of ${index.name}` : `${countOf(rows.length, "index", "indexes")} with the latest level`,
+        adds: `${index ? "" : `the other ${payload.lockedRows ?? 0}, `}the moves, the 1Y percentile and the daily levels` })] } : {}),
       ...(anyPartial ? { notes: ["Today's New York trade date is still trading: its level, moves and prints are so far."] } : {}),
-      metadata: { asOf: payload.asOf },
+      metadata: { asOf: payload.asOf, ...(preview ? { access: "preview", lockedRows: payload.lockedRows ?? 0 } : {}) },
       ...(publisher ? { freshness: { publisher } } : {}),
     };
   },
@@ -199,6 +213,8 @@ export const sovrHeadless: HeadlessPaneDefinition<"rows"> = {
     const payload = await fetchSovrBoard(ctx.apiClient);
     const query = typeof args.argument === "string" ? args.argument.trim() : "";
     const country = query ? findSovereign(payload.sovereigns, query) : null;
+    const preview = payload.access === "preview";
+    if (query && !country && preview) throw notInPreview(query, payload.sovereigns.map((entry) => entry.name));
     if (query && !country) throw new Error(`No sovereign ${query}. Use one of: ${payload.sovereigns.map((entry) => entry.name).join(", ")}.`);
     const sovereigns = country ? [country] : payload.sovereigns;
     const batch = await readsInBatches(ctx.marketData, "getPriceHistory");
@@ -207,7 +223,9 @@ export const sovrHeadless: HeadlessPaneDefinition<"rows"> = {
     const publisher = boardPublisher(payload.source);
     const kinds = levelKinds(sovereigns, (row) => row.kind);
     return {
-      ...(kinds.columns.length ? { columns: [...SOVR_COLUMNS, ...kinds.columns] } : {}),
+      ...(kinds.columns.length || preview ? { columns: [...previewColumns(SOVR_COLUMNS, preview), ...kinds.columns] } : {}),
+      ...(preview ? { errors: [freePreviewNote({ shows: country ? `the latest level of ${country.name}` : `${countOf(sovereigns.length, "country", "countries")} with the latest level`,
+        adds: `${country ? "" : `the other ${payload.lockedRows ?? 0}, `}the 1M move, the 1Y percentile and the daily levels` })] } : {}),
       rows: sovrRows(sovereigns, payload.asOf, moves).map((row) => ({
         name: row.label,
         series: sovereignSeries(row.sovereign.id),
@@ -223,7 +241,7 @@ export const sovrHeadless: HeadlessPaneDefinition<"rows"> = {
       rowSymbolKey: "series",
       rowAsOfKey: "date",
       interval: "daily",
-      metadata: { asOf: payload.asOf },
+      metadata: { asOf: payload.asOf, ...(preview ? { access: "preview", lockedRows: payload.lockedRows ?? 0 } : {}) },
       ...(publisher ? { freshness: { publisher } } : {}),
     };
   },

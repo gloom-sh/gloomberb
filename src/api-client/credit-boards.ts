@@ -9,6 +9,13 @@
  */
 export type CreditLevelKind = "traded" | "settlement";
 
+/** What a plan reads of a CDS answer: all of it on Pro, a preview otherwise. Absent from a server that predates the preview. */
+export interface CloudCreditAccess {
+  access?: "full" | "preview";
+  /** The rows the preview leaves out. */
+  lockedRows?: number;
+}
+
 export interface CreditBoardPoint {
   date: string;
   level: number;
@@ -56,11 +63,11 @@ export interface CdxBoardIndex {
   change1W: number | null;
   /** Absent from a server that predates it. */
   change1M?: number | null;
-  /** Oldest first, the on-the-run 5Y contract each day. */
+  /** Oldest first, the on-the-run 5Y contract each day. Empty in the free preview, as the moves are null. */
   points: CreditBoardPoint[];
 }
 
-export interface CdxBoardPayload {
+export interface CdxBoardPayload extends CloudCreditAccess {
   source: string;
   asOf: string | null;
   tenor: "5Y";
@@ -85,7 +92,7 @@ export interface SovrBoardSovereign {
   points: CreditBoardPoint[];
 }
 
-export interface SovrBoardPayload {
+export interface SovrBoardPayload extends CloudCreditAccess {
   source: string;
   asOf: string | null;
   tenor: "5Y";

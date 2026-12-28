@@ -1,3 +1,4 @@
+import { ticketText } from "./display";
 import { FigureText } from "../../../../components/ui/figure";
 import type { ReactNode } from "react";
 import { KeyValueRow, Notice, RatioBar, SectionHeading } from "../../../../components";
@@ -44,7 +45,7 @@ export function ticketOrderTotal(
 }
 /** A preview figure: "Not available" when the broker said it gives none for this order, never a zero. */
 export const ticketImpactMoney = (preview: TicketViewModel["preview"], value: number | undefined, currency = "USD") =>
-  value === undefined && preview?.impactSource === "unavailable" ? "Not available" : ticketMoney(value, currency);
+  value === undefined && preview?.impactSource === "unavailable" ? ticketText("Not available") : ticketMoney(value, currency);
 /** The figures' source for a broker that names it: "Brokerage preview" or "Not available". */
 export const ticketImpactSource = (preview: TicketViewModel["preview"]) =>
   preview?.impactSource === "broker" ? "Brokerage preview" : preview?.impactSource === "unavailable" ? "Not available" : undefined;
