@@ -914,8 +914,8 @@ describe("how a session ended", () => {
     setCloudApiFetchTransport(async (url, init) => {
       const path = new URL(String(url)).pathname;
       server.asked.push(`${init?.method ?? "GET"} ${path}`);
-      // An app that asks in circles gets no more answers, so that its test fails instead of never ending.
-      if (server.asked.length > 1_000) return new Promise<Response>(() => {});
+      // Stops an app that asks in circles, so that its test fails on the count instead of never ending.
+      if (server.asked.length > 1_000) return Response.json({ message: "Asked too often" }, { status: 500 });
       const instead = server.down?.(path);
       if (instead) return instead;
       const user = surface === "browser" || new Headers(init?.headers).has("cookie") ? server.session : null;
@@ -1313,17 +1313,16 @@ describe("how a session ended", () => {
 
     test.each(Object.keys(refusals))("%s: asked at a steady pace, usable throughout, synced once it answers, and over once it says so", async (what) => {
       const app = await begin(what);
-      const count = (request: string) => app.server.asked.filter((asked) => asked === request).length;
       const start = app.server.asked.length;
+      const count = (request: string) => app.server.asked.slice(start).filter((asked) => asked === request).length;
       if (refusals[what]!.surface === "native") await app.open();
       await app.live(15);
       await app.add("TSM");
-      const [session, sync] = [count("GET /auth/get-session"), count("GET /sync/snapshot")];
-      await app.live(300);
+      await app.live(285);
       // A check every half minute, by its own retry or a refusal; a sync at each poll and two around each check.
-      expect(count("GET /auth/get-session") - session).toBeWithin(1, 12);
-      expect(count("GET /sync/snapshot") - sync).toBeWithin(20, 42);
-      expect(app.server.asked.slice(start)).not.toContain("PUT /sync/snapshot");
+      expect(count("GET /auth/get-session")).toBeWithin(10, 13);
+      expect(count("GET /sync/snapshot")).toBeWithin(20, 46);
+      expect(count("PUT /sync/snapshot")).toBe(0);
       expect(kept(app)).toEqual({ owner: "account-a", symbols: ["KO", "TSM"], notice: null });
 
       app.server.down = null;
