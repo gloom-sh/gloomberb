@@ -1,5 +1,6 @@
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -152,7 +153,9 @@ export function useHeaderListing(title: string, code: string, name: string | und
   const setListing = useContext(PaneHeaderTabsContext)?.setListing;
   useLayoutEffect(() => {
     if (!name || !setListing) return;
-    setListing({ title, code, name });
+    // A transition, so a size observer that flushes its own render never commits the name with it: the
+    // header would move inside that delivery, a page error in the browser that fails a rendered report.
+    startTransition(() => setListing({ title, code, name }));
     return () => setListing(null);
   }, [setListing, title, code, name]);
 }

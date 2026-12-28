@@ -480,22 +480,25 @@ function PaneTitleTicker({ symbol, color, onPress }: {
 /** Test the complete line with the real ticker button, including its padding and chevron. */
 function ListingName({ name }: { name: string }) {
   const id = useId();
-  useLayoutEffect(() => {
+  const fit = useCallback(() => {
     if (typeof document === "undefined") return;
     const node = document.querySelector<HTMLElement>(`[data-listing-name="${id}"]`);
     const title = node?.parentElement;
-    const header = title?.closest('[data-gloom-role="pane-header"]');
-    if (!node || !title || !header) return;
-    const fit = () => {
-      node.style.display = "inline";
-      if (title.scrollWidth > title.clientWidth) node.style.display = "none";
-    };
-    fit();
+    if (!node || !title) return;
+    node.style.display = "inline";
+    if (title.scrollWidth > title.clientWidth) node.style.display = "none";
+  }, [id]);
+  // The delay clock and the tabs take or free room beside the title while the header keeps its width,
+  // so the line is measured on every header render. The observer covers a resize that renders nothing.
+  useLayoutEffect(fit);
+  useLayoutEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
+    const header = document.querySelector(`[data-listing-name="${id}"]`)?.closest('[data-gloom-role="pane-header"]');
+    if (!header) return;
     const observer = new ResizeObserver(fit);
     observer.observe(header);
     return () => observer.disconnect();
-  }, [id, name]);
+  }, [fit, id]);
   return <Text data-listing-name={id}>{name} </Text>;
 }
 
