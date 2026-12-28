@@ -1,11 +1,11 @@
 import { MISSING_VALUE, displayWidth } from "../../utils/format";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode, type RefObject } from "react";
 import { t } from "../../i18n";
 import { scopedText } from "../../i18n/scoped-display";
 import { useAppLanguage } from "../../i18n/react";
 import { useThemeColors } from "../../theme/theme-context";
 import type { PricePoint } from "../../types/financials";
-import { Box, useUiCapabilities } from "../../ui";
+import { Box, type ScrollBoxRenderable, useUiCapabilities } from "../../ui";
 import { compareSortValues, nextHeaderSort, type SortPreference } from "../../utils/sort-values";
 import { isLockedRow, lockedRowsOf, type LockedRow } from "../data-table/locked-rows";
 import { DataTableStackView } from "../data-table/stack-view";
@@ -70,6 +70,7 @@ export interface MarketBoardStackProps<T extends MarketBoardRow> {
   onSelectedIdChange: (id: string) => void;
   openId: string | null;
   onOpenIdChange: (id: string | null) => void;
+  detailScrollRef?: RefObject<ScrollBoxRenderable | null>;
   renderDetail: (row: T) => ReactNode;
   /** Domain-specific interval, such as 1D or previous published observation. */
   changeLabel?: string;
@@ -82,6 +83,8 @@ export interface MarketBoardStackProps<T extends MarketBoardRow> {
   /** Header over `labelDetail`, shown when any row carries one. */
   labelDetailHeader?: string;
   labelDetailWidth?: number;
+  /** A local explanation of the existing label, excluded from exports and sorting. */
+  labelDetailDisplayOnly?: boolean;
   valueLabel?: string;
   percentileLabel?: string;
   asOfWidth?: number;
@@ -175,8 +178,8 @@ export function fitBoardColumns(candidates: DataTableColumn[], width: number, wo
 /** Funding, policy, volume and price boards share sorting, date context,
  * native sparklines, stable selection and a mouse/keyboard detail stack. */
 export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height, focused,
-  selectedId, onSelectedIdChange, openId, onOpenIdChange, renderDetail, changeLabel = "1D", displayText = (text) => text, valueWidth = 12,
-  labelWidth = 18, labelHeader = "INSTRUMENT", labelDetailHeader = "DETAIL", labelDetailWidth = 22, valueLabel = "LEVEL", percentileLabel = "PCTL 1Y", asOfWidth = 11, signedChange = false, extraColumns,
+  selectedId, onSelectedIdChange, openId, onOpenIdChange, detailScrollRef, renderDetail, changeLabel = "1D", displayText = (text) => text, valueWidth = 12,
+  labelWidth = 18, labelHeader = "INSTRUMENT", labelDetailHeader = "DETAIL", labelDetailWidth = 22, labelDetailDisplayOnly, valueLabel = "LEVEL", percentileLabel = "PCTL 1Y", asOfWidth = 11, signedChange = false, extraColumns,
   rootBefore, emptyTitle = "No observations.", rowNote, locked }: MarketBoardStackProps<T>) {
   const colors = useThemeColors();
   // A board of countries leads each name with its flag where one is drawn.
@@ -217,7 +220,7 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   const fitted = fitBoardColumns([
     withFlagRoom({ id: "label", label: labelHeader, width: labelWidth, align: "left" }, flagged),
     ...(rows.some((row) => row.labelDetail !== undefined)
-      ? [{ id: "labelDetail", label: labelDetailHeader, width: labelDetailWidth, align: "left" as const }] : []),
+      ? [{ id: "labelDetail", label: labelDetailHeader, width: labelDetailWidth, displayOnly: labelDetailDisplayOnly, align: "left" as const }] : []),
     { id: "value", label: valueLabel, width: valueWidth, align: "right" },
     { id: "change", label: changeLabel, width: 10, align: "right" },
     ...(rows.some((row) => row.changeAsOf !== undefined) ? [{ id: "changeAsOf", label: "LAST CHANGE", width: 11, align: "left" as const }] : []),
@@ -274,14 +277,15 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     return { text, ...(text === reportText ? {} : { reportText }), ...(row.asOf ? { value: row.asOf } : {}),
       color: row.status === "stale" ? colors.warning : colors.textDim };
   };
+  const canSort = (id: string) => id !== "history" && !(labelDetailDisplayOnly && id === "labelDetail");
   return <DataTableStackView columns={columns} items={items} getItemKey={(row) => row.id} renderCell={renderCell}
     focused={focused} selection={{ kind: "id", selectedId, getId: (row) => row.id,
       onChange: (id, row) => { if (!isLockedRow(row)) onSelectedIdChange(id); } }}
     onActivate={(row) => isLockedRow(row) ? locked!.onActivate() : onOpenIdChange(row.id)} detailOpen={!!open} onBack={() => onOpenIdChange(null)}
-    detailTitle={open?.label} detailContent={open ? renderDetail(open) : null}
-    sortable isColumnSortable={(column) => column.id !== "history"}
+    detailScrollRef={detailScrollRef} detailTitle={open?.label} detailContent={open ? renderDetail(open) : null}
+    sortable isColumnSortable={(column) => canSort(column.id)}
     sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={(id) => {
-      if (id !== "history") setSort((current) => nextHeaderSort(current, id));
+      if (canSort(id)) setSort((current) => nextHeaderSort(current, id));
     }} rootWidth={width} rootHeight={Math.max(3, height)} rootBefore={typeof rootBefore === "function" ? rootBefore({ columns: fitted.columns }) : rootBefore}
     freezeFirstColumn emptyStateTitle={emptyTitle} bodyAfter={locked?.after}
     {...(rowNote ? { rowNote: (row: T | LockedRow) => isLockedRow(row) ? null : rowNote(row) } : {})} />;
