@@ -53,7 +53,11 @@ import { financialTemplate, financialText } from "../plugins/builtin/equities/ti
 import { getLanguage, setLanguage, t, tc, tf } from ".";
 import { validateTape } from "../plugins/builtin/equities/time-sales/client";
 import { tapeConditionWords } from "../plugins/builtin/equities/time-sales/model";
-import { shownTapeConditions, tapeColumns, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { extendedLineParts, QuoteMonitorCard, terminalQuoteHeader } from "../plugins/builtin/equities/ticker-detail/quote-monitor/card";
+import { shownTapeConditions, tapeColumns, tapeFieldLayout, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { act, createElement } from "react";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { sessionQuotes } from "../test-support/test-fixture-session-quotes";
 import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
@@ -108,7 +112,7 @@ import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-compos
 import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
 import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
 import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
-import { choiceMatches } from "../components/ui/choice-dialog";
+import { choiceIndex, choiceList, choiceMatches } from "../components/ui/choice-dialog";
 import { queryBarFilterSummary } from "../components/ui/query-bar-keys";
 import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
 import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
@@ -158,6 +162,8 @@ const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: stri
 ];
 
 afterEach(() => setLanguage("en"));
+
+const tui = createOpenTuiTestHarness();
 
 test("filing and statement lookups follow a runtime language switch without drawing their context", () => {
   for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
@@ -555,6 +561,111 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
   expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)[0]).toBe("C BID,C ASK,STRIKE,P ASK,P BID");
   expect(OPTION_FIELD_DEFS.find((field) => field.id === "last")?.label).toBe("Last");
   expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
+});
+
+test("a long symbol leaves a visible overnight heading and the print's own clock", () => {
+  for (const [language, width, symbol, closeWidth, clock, price, change] of [
+    ["zh-CN", 28, "LONGNAME:XNAS", 14, "22:47 ET", "$131.23", -2.8],
+    ["ja", 34, "LONGSYMBOL12345:XNAS", 12, "11:47 Shanghai", "$103.02", 1],
+    ["es", 34, "LONGSYMBOL12345:XNAS", 12, "11:47 Shanghai", "$103.02", 1],
+  ] as const) {
+    setLanguage(language);
+    const header = terminalQuoteHeader(width, symbol.length, closeWidth, true);
+    expect(header.stacked).toBe(true);
+    for (const kind of ["mark", "trade"] as const) {
+      const line = extendedLineParts({
+        session: "OVERNIGHT", price: Number(price.slice(1)), mark: kind === "mark" ? true : undefined, changePercent: change,
+      }, price, [clock], width - 2, kind, { headingRoom: header.room });
+      expect(line?.label).toContain(clock);
+      expect(line?.figures).toContain(price);
+      expect(line?.heading).toMatch(kind === "mark" ? /中间价|mid|仲値|medio/ : /成交价|trade|trd/);
+    }
+  }
+});
+
+test("a short overnight quote keeps its kind and the print's clock, even when the heading moves up", () => {
+  const overnight = { session: "OVERNIGHT", price: 103 } as const;
+  for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    for (const clock of ["15:29 UTC", "23:29 上海", "10:29 ET"]) {
+      for (const room of [26, 28, 32, 62]) {
+        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", [clock], room, "mark", { headingRoom: 13 });
+        const trade = extendedLineParts(overnight, "$103.00", [clock], room, "trade", { headingRoom: 13 });
+        expect(mark).not.toEqual(trade);
+        for (const line of [mark, trade]) {
+          expect(line?.label).toContain(clock);
+          expect(line?.figures).toBe("$103.00 —");
+        }
+      }
+    }
+    expect(extendedLineParts(overnight, "$103.00", [], 12, undefined)?.label).toBe("ON");
+    const web = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", ["23:29 Shanghai"], 28, "mark", { wrapFigures: true });
+    expect(web?.stacked).toBe(true);
+    expect(web?.label).toContain("23:29 Shanghai");
+  }
+});
+
+test("a tape detail breaks before the venue or stamp instead of clipping its last cells", () => {
+  const stamp = "2026-07-15 15:30:00.123456789 UTC";
+  expect(tapeFieldLayout(120, "记录时间", stamp)).toMatchObject({ inline: true, labelWidth: 14 });
+  expect(tapeFieldLayout(30, "记录时间", stamp)).toMatchObject({ inline: false, labelWidth: 0 });
+  expect(tapeFieldLayout(28, "卖价", "101.00", "29 整手 · N").inline).toBe(true);
+  expect(tapeFieldLayout(28, "Conditions", "regular sale", "I F ?")).toMatchObject({ inline: false, labelWidth: 11 });
+  expect(tapeFieldLayout(28, "e\u0301", "12345678901234567890123").inline).toBe(true);
+});
+
+test("a stale or failed quote on a short card keeps the overnight kind and price with the warning and the close's clock", async () => {
+  const at = Date.parse("2026-10-13T02:47:00Z");
+  const quote = {
+    ...sessionQuotes("AAPL").overnight, regularCloseSessionDate: "2026-10-12", changeSessionDate: "2026-10-13",
+    previousClose: 133.83, regularClose: 135.03, regularChange: 1.2, regularChangePercent: 0.9, change: 1.2, changePercent: 0.9,
+    price: 131.23, overnightPrice: 131.23, overnightChange: -3.8, overnightChangePercent: -2.81, lastUpdated: at, lastTradeTime: at,
+  };
+  const history = Array.from({ length: 12 }, (_, day) => ({ date: new Date(at - (12 - day) * 86_400_000), close: 128 + day / 2 }));
+  const zone = readerClockSetting();
+  const now = spyOn(Date, "now").mockReturnValue(at + 1_000);
+  setReaderClockZone("America/New_York");
+  const drawn = async (symbol: string, width: number, height: number, state: "stale" | "error", overnightPriceKind: "mark" | "trade") => {
+    const data = { ...quote, symbol, overnightPriceKind, stale: state === "stale" };
+    const card = createElement(QuoteMonitorCard, {
+      symbol, ticker: null, cachedFinancials: null, width, height, chartPeriod: "1M", valueFlashingEnabled: false,
+      showRightDivider: false, showBottomDivider: false, onOpen: () => {},
+      quoteEntry: state === "stale"
+        ? { phase: "ready", data, lastGoodData: data, error: null }
+        : { phase: "error", data: null, lastGoodData: data, error: { reasonCode: "NETWORK", message: "Error quote" } },
+      chartEntry: { phase: "ready", data: history, lastGoodData: history, error: null },
+    } as unknown as Parameters<typeof QuoteMonitorCard>[0]);
+    await act(async () => { await tui.render(card, { width, height }); });
+    await tui.setup().renderOnce();
+    return tui.frame().trimEnd().split("\n").map((line) => line.trimEnd());
+  };
+  try {
+    for (const kind of ["mark", "trade"] as const) {
+      const label = kind === "mark" ? /\b(ON|Overnight) mid\b/ : /\b(ON|Overnight) (trade|trd)\b/;
+      for (const state of ["stale", "error"] as const) {
+        for (const width of [32, 33, 34, 35]) {
+          for (const height of [3, 4, 5]) {
+            const lines = await drawn("AAPL", width, height, state, kind);
+            const print = lines.find((line) => line.includes("$131.23 -2.81%"));
+            expect(print).toMatch(label);
+            expect(lines.join("\n")).toMatch(/AAPL[^]*\$135\.03[^]*\+1\.20 \+0\.90%/);
+            expect(lines.join("\n")).toMatch(height === 3 ? /STALE|ERROR/ : state === "stale" ? /Stale quote/ : /Error quote/);
+            if (height === 4) expect(lines[3]).toMatch(state === "stale" ? /^ 16:00 ET · ON .*22:47 ET$/ : /^ real-time · 16:00 ET$/);
+            else expect(print).toContain("22:47 ET");
+          }
+        }
+        // No line holds this symbol or the regular move beside the whole print: only its percent goes.
+        const long = await drawn("LONGSYMBOL12345:XNAS", 34, 4, state, kind);
+        expect(long[0]).toBe(" LONGSYMBOL12345:XNAS     $135.03");
+        expect(long[1]).toMatch(kind === "mark" ? /^ ON mid \$131\.23 +\+1\.20 \+0\.90%$/ : /^ ON trade \$131\.23 +\+1\.20 \+0\.90%$/);
+        expect(long[3]).toContain("16:00 ET");
+      }
+    }
+  } finally {
+    await tui.destroy();
+    setReaderClockZone(zone);
+    now.mockRestore();
+  }
 });
 
 test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {
@@ -1039,6 +1150,49 @@ test("a long choice list is searched by the Chinese it draws beside its English,
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "zh-CN"))).toEqual([true, true]);
   expect(["全部", "all"].map((needle) => choiceMatches(own, needle, "zh-CN"))).toEqual([false, true]);
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "ja"))).toEqual([false, true]);
+});
+
+test("a filtered choice follows its id when translated matches change above two identical labels", () => {
+  const choices = [
+    { id: "extra", label: "All" },
+    { id: "first", label: "全部", translate: false },
+    { id: "second", label: "全部", translate: false },
+  ];
+  for (const language of ["en", "zh-CN", "en"] as const) {
+    const matches = choices.filter((choice) => choiceMatches(choice, "全部", language));
+    expect(matches.map((item) => item.id)).toEqual(language === "en" ? ["first", "second"] : ["extra", "first", "second"]);
+    expect(matches[choiceIndex(matches, "second")]?.id).toBe("second");
+  }
+  expect(choiceIndex([], "second")).toBe(-1);
+  expect(choiceIndex([{ id: "heading", label: "", disabled: true }, choices[1]!], "second")).toBe(1);
+});
+
+test("an open sort filter still blocks Enter when the automatic name column disappears", () => {
+  const columns = Array.from({ length: 12 }, (_, i) => ({ id: String(i), label: `Column ${i}` }));
+  const withName = [{ id: "name", label: "名称" }, ...columns];
+  expect(choiceList(columns, null, "en").searchable).toBe(false);
+  expect(choiceList(withName, null, "zh-CN").searchable).toBe(true);
+  const filtered = choiceList(withName, "zzz", "zh-CN");
+  const switched = choiceList(columns, "zzz", "en");
+  for (const list of [filtered, switched]) {
+    expect(list.searchable).toBe(true);
+    expect(list.items[choiceIndex(list.items, "0")]).toBeUndefined();
+  }
+  expect(choiceList(columns, "", "en").searchable).toBe(true);
+  const edited = choiceList(columns, "column 7", "en");
+  expect(edited.items[edited.firstIndex]?.id).toBe("7");
+});
+
+test("clearing a filter and immediately pressing Enter skips group headings and disabled choices", () => {
+  const choices = Array.from({ length: 13 }, (_, i) => ({
+    id: String(i), label: `Item ${i}`, group: "Group", disabled: i === 0,
+  }));
+  const empty = choiceList(choices, "zzz", "en");
+  expect(empty.firstIndex).toBe(-1);
+  const cleared = choiceList(choices, "", "en");
+  expect(cleared.items[0]?.kind).toBe("heading");
+  expect(cleared.items[cleared.firstIndex]?.id).toBe("1");
+  expect(cleared.firstIndex).toBe(choiceIndex(cleared.items, undefined));
 });
 
 test("a filter's option is looked up in every language, unless it is marked as someone's own name", () => {

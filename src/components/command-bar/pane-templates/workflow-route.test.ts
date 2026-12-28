@@ -9,6 +9,7 @@ import { buildPaneTemplateFormRoute } from "../../form-modal/routes";
 import { parseRootShortcutIntent, shortcutActionLabel } from "../routes/root/shortcuts";
 import { getRowPresentation } from "../view-model";
 import { summarizeWorkflowFieldValue } from "../workflow/fields";
+import { buildLayoutNameWorkflowRoute } from "../workflow/builtin";
 import { validateRequiredWorkflowFields } from "../workflow/submit";
 import { buildPaneTemplateItem } from "./items";
 
@@ -72,12 +73,11 @@ test("template display follows its registered owner across language changes and 
       expect(shown.fields[2]?.label).toBe(t("Ticker"));
     }
     const required = validateRequiredWorkflowFields({
-      externalWizardFields: route.externalWizardFields,
       fields: [{ ...route.fields[0]!, required: true }],
       values: {},
       getFieldStringValue: () => "",
     });
-    expect(required?.message).toBe("Settings不能为空。");
+    expect(displayFormRoute({ ...route, requiredFieldId: required?.fieldId }).error).toBe("Settings不能为空。");
     // Our own words: a built-in's, and those of a plugin of ours that installs like any other.
     for (const official of [false, true]) {
       owner = official ? plugin.id : "application";
@@ -91,6 +91,27 @@ test("template display follows its registered owner across language changes and 
     }
   } finally {
     removeExternalPlugin(plugin.id);
+    setLanguage(previous);
+  }
+});
+
+test("a layout's required error follows the open form and clears on edit", () => {
+  const previous = getLanguage();
+  try {
+    const route = buildLayoutNameWorkflowRoute("new-layout", [], 0);
+    const missing = validateRequiredWorkflowFields({
+      fields: route.fields, values: route.values, getFieldStringValue: () => "  ",
+    });
+    expect(missing?.fieldId).toBe("name");
+    const invalid = { ...route, requiredFieldId: missing?.fieldId };
+    for (const language of ["en", "zh-CN", "en"] as const) {
+      setLanguage(language);
+      expect(displayFormRoute(invalid).error).toBe(language === "en" ? "Layout Name is required." : "布局名称不能为空。");
+      const edited = displayFormRoute(applyFormValue(invalid, "name", "Settings"));
+      expect(edited.values.name).toBe("Settings");
+      expect(edited.error).toBeNull();
+    }
+  } finally {
     setLanguage(previous);
   }
 });
