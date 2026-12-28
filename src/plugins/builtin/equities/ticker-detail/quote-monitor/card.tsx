@@ -23,9 +23,10 @@ import {
   extendedSessionLineLabel,
   type ExtendedSessionDisplay,
 } from "../../../../../market-data/market/status";
-import { t } from "../../../../../i18n";
+import { getLanguage, t } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { scopedTemplate, scopedText } from "../../../../../i18n/scoped-display";
+import { formatReaderTime } from "../../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import { isQuoteStaleForDisplay } from "../../../../../market-data/quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../../../../../market-data/quotes/delisting";
@@ -82,22 +83,74 @@ const DESKTOP_DETAIL_CHAR_PX = 12 * 0.6;
  * The extended print's line, "After-Hours Sat 00:34 UTC $70.60 +1.35%": the full label where the room
  * allows, else "AH", "PM" or "ON" as the heat map marks them, each with the print's own time (the close above is dated at the close), then without it (`dated` false: the as-of line says it instead), and no line where even that does not fit.
  */
-function extendedLineParts(
+export function extendedLineParts(
   extended: ExtendedSessionDisplay,
   priceText: string,
   times: readonly (string | null | undefined)[],
-  fits: (text: string) => boolean,
-): { label: string; figures: string; dated: boolean } | null {
+  room: number,
+  kind: Quote["overnightPriceKind"],
+  { headingRoom = 0, wrapFigures = false, percent = true }: { headingRoom?: number; wrapFigures?: boolean; percent?: boolean } = {},
+): { label: string; figures: string; dated: boolean; heading?: string; stacked?: boolean } | null {
   // 盘后 is two cells wider than AH: where only the letters leave room for the print's time, the time stays.
   const mark = EXTENDED_SESSION_MARKS[extended.session];
-  const labels = [extendedSessionLineLabel(extended, t), monitorText(mark), mark];
-  const figures = `${priceText} ${formatPercentRaw(extended.changePercent)}`;
+  const full = extendedSessionLineLabel(extended, t);
+  // A bare ON cannot distinguish an indicative midpoint from a trade. Never infer a trade
+  // from missing provenance: older quotes only carried the session.
+  const trade = getLanguage() === "zh-CN" ? monitorText("Overnight trade") : `${full} trade`;
+  const labels = kind === "mark" ? [full, "ON mid"]
+    : kind === "trade" ? [trade, "ON trade", "ON trd"]
+    : [full, monitorText(mark), mark];
+  const figures = percent ? `${priceText} ${formatPercentRaw(extended.changePercent)}` : priceText;
   const uniqueTimes = [...new Set(times.filter((value): value is string => !!value))];
-  const candidates = [
-    ...uniqueTimes.flatMap((time) => labels.map((label) => ({ label: `${label} ${time}`, figures, dated: true }))),
-    ...labels.map((label) => ({ label, figures, dated: false })),
-  ];
-  return candidates.find(({ label }) => fits(`${label} ${figures}`)) ?? null;
+  const labelRoom = room - displayWidth(figures) - 1;
+  const short = labels.find((label) => displayWidth(label) <= labelRoom);
+  const heading = kind && labels.find((label) => displayWidth(label) <= headingRoom);
+  for (const time of uniqueTimes) {
+    const timeWidth = displayWidth(time);
+    const label = labels.find((text) => displayWidth(text) + 1 + timeWidth <= labelRoom);
+    if (label) return { label: `${label} ${time}`, figures, dated: true };
+    // The left of the change row is free above a full-width print. Keep the
+    // print's clock with its figures even if the session needs that space.
+    if (heading && timeWidth <= labelRoom) return { heading, label: time, figures, dated: true };
+  }
+  // A web grid row or a spare terminal line can hold a clock above the figures.
+  if (wrapFigures && kind && displayWidth(figures) <= room) {
+    for (const time of uniqueTimes) {
+      const label = labels.find((text) => displayWidth(`${text} ${time}`) <= room);
+      if (label) return { label: `${label} ${time}`, figures, dated: true, stacked: true };
+    }
+  }
+  if (short && heading) {
+    const stamp = uniqueTimes.find((time) => displayWidth(`${mark} ${time}`) <= headingRoom);
+    if (stamp) return { heading: `${mark} ${stamp}`, label: short, figures, dated: true };
+  }
+  if (short) return { label: short, figures, dated: false };
+  return heading && displayWidth(mark) <= labelRoom ? { heading, label: mark, figures, dated: false } : null;
+}
+
+/** The overnight heading sits after the symbol when stacked, below it otherwise.
+ * Leave both insets and the gap so a wrapping symbol cannot push the heading out. */
+export function terminalQuoteHeader(width: number, symbolWidth: number, figuresWidth: number, overnight: boolean) {
+  const available = width - 3;
+  const stacked = overnight ? symbolWidth + figuresWidth > available : width < 31;
+  return { stacked, room: Math.max(0, available - (stacked ? symbolWidth : figuresWidth)) };
+}
+
+/**
+ * A known overnight print on a short terminal card whose spare rows hold the warning and the close's time: beside
+ * the change, else after the symbol with the regular figures on one line below. Its percent goes only where neither holds it.
+ */
+function squeezedPrint(
+  rooms: { change: number; symbol: number },
+  fit: (room: number, percent: boolean) => ReturnType<typeof extendedLineParts>,
+) {
+  for (const percent of [true, false]) {
+    for (const line of ["change", "symbol"] as const) {
+      const parts = fit(rooms[line], percent);
+      if (parts) return { line, parts };
+    }
+  }
+  return null;
 }
 
 const DESKTOP_DETAIL_TEXT_STYLE = { fontSize: "var(--gloom-type-ui)", lineHeight: "14px", whiteSpace: "nowrap" };
@@ -126,7 +179,7 @@ function ExtendedSessionLine({
   tick,
   desktopStyle,
 }: {
-  parts: { label: string; figures: string; dated: boolean };
+  parts: { label: string; figures: string; stacked?: boolean };
   color: string;
   tick?: PriceTick;
   /** Placement on the desktop card's grid; the terminal gives the line one row. */
@@ -134,7 +187,7 @@ function ExtendedSessionLine({
 }) {
   const textStyle = desktopStyle ? DESKTOP_DETAIL_TEXT_STYLE : undefined;
   return (
-    <Box flexDirection="row" gap={1} height={desktopStyle ? undefined : 1} overflow="hidden" style={desktopStyle}>
+    <Box flexDirection={parts.stacked ? "column" : "row"} gap={parts.stacked ? 0 : 1} height={desktopStyle ? undefined : parts.stacked ? 2 : 1} overflow="hidden" style={desktopStyle}>
       <Text fg={colors.textDim} style={textStyle}>{parts.label}</Text>
       <Text fg={color} {...tickTextProps(tick, desktopStyle !== undefined, colors, textStyle)}>{parts.figures}</Text>
     </Box>
@@ -242,15 +295,9 @@ export function QuoteMonitorCard({
   const changeColor = quoteFailed ? colors.textDim : priceColor(display?.change ?? 0);
   const headlineTick = headlineHolds ? undefined : flashDirection;
   const currency = quote?.currency || ticker?.metadata.currency || "USD";
-  const stacked = width < 31;
-  const compactQuoteFailure = quoteFailed && stacked && height <= 3;
-  const compactNavAsOf = navAsOf && stacked && height <= 3;
   // One decimal count per instrument, so streamed ticks never narrow or widen the price column.
   const priceOptions = liveQuoteFormatOptions(quote, currency, assetCategory, cachedFinancials?.quoteMetadata?.instrumentType);
   const priceText = display ? formatMarketPriceWithCurrency(display.price, currency, priceOptions) : "";
-  const compactPrice = compactQuoteFailure
-    ? `${priceText} · ${monitorText(quoteStatus.ended ?? (quoteStatus.stale ? "STALE" : "ERROR"))}`
-    : priceText;
   const missingLabel = quoteMonitorMissingChangeLabel(quote);
   const missingChange = missingLabel && monitorText(missingLabel);
   // A listing that no longer trades shows its last close alone: no move, not even a dash for one.
@@ -260,19 +307,30 @@ export function QuoteMonitorCard({
   const yieldMove = isYieldIndexSymbol(symbol) && move != null && Number.isFinite(move) ? formatBasisPoints(move, 1) : null;
   const changePercentText = display && !noMove && !missingChange && !yieldMove ? formatPercentRaw(display.changePercent) : "";
   const changeValueText = display && !noMove ? missingChange ?? yieldMove ?? formatSignedMarketPrice(display.change, priceOptions) : "";
-  const priceColumnWidth = Math.max(displayWidth(priceText), displayWidth(changePercentText) + displayWidth(changeValueText) + 1);
+  const changeWidth = displayWidth(changePercentText) + displayWidth(changeValueText) + 1;
+  const priceColumnWidth = Math.max(displayWidth(priceText), changeWidth);
+  const kind = extended?.session === "OVERNIGHT" ? quote?.overnightPriceKind : undefined;
+  const compactQuoteFailure = quoteFailed && height <= 3 && (width < 31 || (!!kind && !nativePaneChrome));
+  const compactNavAsOf = navAsOf && width < 31 && height <= 3;
+  const compactPrice = compactQuoteFailure
+    ? `${priceText} · ${monitorText(quoteStatus.ended ?? (quoteStatus.stale ? "STALE" : "ERROR"))}`
+    : priceText;
+  const headerWidth = Math.max(priceColumnWidth, displayWidth(compactPrice));
+  const header = terminalQuoteHeader(width, displayWidth(label), headerWidth, !!kind && !nativePaneChrome && !compactNavAsOf);
   const nameMaxWidth = Math.max(10, width - priceColumnWidth - (nativePaneChrome ? 5 : 3));
   // The terminal sets the line beside the change, under the symbol (or after it in a
   // stacked card); the desktop gives it a row of its own under the name.
   const extendedRoom = nativePaneChrome
     ? (width * cellWidthPx - 24) / DESKTOP_DETAIL_CHAR_PX
-    : stacked ? width - 3 - displayWidth(label) : width - 3 - priceColumnWidth;
+    : header.room;
   const extendedTime = formatExtendedPrintAsOf(quote);
-  const extendedClock = formatQuoteObservationClock(extendedPrintTime(quote));
-  const extendedTimes = [extendedTime, extendedClock];
+  const printTime = extendedPrintTime(quote);
+  const extendedClock = formatQuoteObservationClock(printTime);
+  const compactDate = kind && printTime != null ? formatReaderTime(Math.min(printTime, Date.now())) : null;
+  const extendedTimes = [extendedTime, compactDate, extendedClock];
   const extendedPriceText = extended ? formatMarketPriceWithCurrency(extended.price, currency, priceOptions) : "";
   const besideParts = display && extended
-    ? extendedLineParts(extended, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= extendedRoom)
+    ? extendedLineParts(extended, extendedPriceText, extendedTimes, extendedRoom, kind, { wrapFigures: nativePaneChrome })
     : null;
   const sparklineRange = resolvePriceSparklineRange(priceHistory, chartPeriod);
   // A price in 32nds already has a hyphen (104-16½), so its range reads "to".
@@ -282,33 +340,56 @@ export function QuoteMonitorCard({
     : "";
   const sparklineWidth = Math.max(8, width - (nativePaneChrome ? rangeLabel.length + 5 : 2));
   const trend = quoteTrend(display?.change);
-  const terminalSparklineHeight = !nativePaneChrome && !stacked && height >= 4 ? 2 : 1;
+  const preferredSparklineHeight = !nativePaneChrome && width >= 31 && height >= 4 ? 2 : 1;
   const statusRows = (quoteFailed && !compactQuoteFailure ? 1 : 0) + (navAsOf && !compactNavAsOf ? 1 : 0);
-  const headerRows = stacked ? 3 : 2;
+  // A long symbol can keep its own line if the regular figures fit together below it.
+  const closeFitsOneLine = kind && !nativePaneChrome && !compactNavAsOf
+    && displayWidth(compactPrice) + 1 + changeWidth <= width - 2;
+  const headerRows = header.stacked && !closeFitsOneLine ? 3 : 2;
   // In three stacked rows a sparkline can paint over the first wide character of the change label.
   const protectChange = simplified && missingChange && height <= headerRows;
-  const showTerminalSparkline = (!quoteFailed && !navAsOf && !protectChange)
-    || height >= headerRows + statusRows + terminalSparklineHeight;
-  const terminalRowsUsed = headerRows + statusRows + (perpetuals ? 1 : 0) + (showTerminalSparkline ? terminalSparklineHeight : 0);
-  // The terminal gives the as-of line a row only where the card has one to spare: the sparkline keeps its rows.
-  const showTerminalSessionAsOf = !!sessionAsOf && height >= terminalRowsUsed + 1;
-  // A terminal print whose time does not fit beside the change takes a row of its own across the card, with its
-  // time, where the card has one more to spare: `AH Sat 00:34 UTC $70.60 +1.35%` under `CLOSED · Fri 21:00 UTC`.
-  const rowParts = !nativePaneChrome && display && extended && extendedTimes.some(Boolean) && !besideParts?.dated
-    && height >= terminalRowsUsed + (showTerminalSessionAsOf ? 1 : 0) + 1
-    ? extendedLineParts(extended, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= width - 2)
+  const fixedRows = headerRows + statusRows + (perpetuals ? 1 : 0);
+  const spareRows = height - fixedRows;
+  const canDrawSparkline = (!quoteFailed && !navAsOf && !protectChange)
+    || height >= headerRows + statusRows + preferredSparklineHeight;
+  const sparkRows = canDrawSparkline ? preferredSparklineHeight : 0;
+  const showTerminalSessionAsOf = !!sessionAsOf && spareRows > sparkRows;
+  const available = spareRows - (showTerminalSessionAsOf ? 1 : 0);
+  const rowPrint = (percent: boolean) => extended && extendedLineParts(extended, extendedPriceText, extendedTimes, width - 2, kind, {
+    headingRoom: compactNavAsOf ? 0 : extendedRoom,
+    wrapFigures: available > 1,
+    percent,
+  });
+  // A known overnight price takes priority over a sparkline row, but never the close's
+  // own timestamp. Other sessions keep their existing row budget.
+  const rowParts = !nativePaneChrome && display && extended && !besideParts?.dated
+    && (extendedTimes.some(Boolean) || !besideParts)
+    && available > (kind ? 0 : sparkRows)
+    ? rowPrint(true) ?? (kind && !besideParts ? rowPrint(false) : null)
     : null;
-  const extendedRowParts = rowParts?.dated ? rowParts : null;
-  const extendedParts = extendedRowParts ? null : besideParts;
-  // Else a print whose line had no room for its time is dated on the as-of line only when it fits without clipping.
-  const sessionRoom = nativePaneChrome ? extendedRoom : simplified ? width - 2 : Infinity;
-  const appendedExtended = sessionAsOf && extended && extendedParts && !extendedParts.dated
+  const extendedRowParts = rowParts?.dated || (kind && !besideParts) ? rowParts : null;
+  const squeezed = kind && !nativePaneChrome && !compactNavAsOf && display && extended && !extendedRowParts && !besideParts
+    ? squeezedPrint({
+        change: displayWidth(label) + 1 + displayWidth(compactPrice) <= width - 2 ? width - 3 - changeWidth : 0,
+        symbol: closeFitsOneLine ? width - 3 - displayWidth(label) : 0,
+      }, (room, percent) => extendedLineParts(extended, extendedPriceText, extendedTimes, room, kind, { percent }))
+    : null;
+  const stacked = header.stacked || squeezed?.line === "symbol";
+  const inlineClose = stacked && closeFitsOneLine;
+  const extendedParts = extendedRowParts ? null : besideParts ?? squeezed?.parts;
+  const printRows = extendedRowParts?.stacked ? 2 : 1;
+  const terminalSparklineHeight = extendedRowParts ? Math.min(sparkRows, available - printRows) : sparkRows;
+  const showTerminalSparkline = terminalSparklineHeight > 0;
+  // Else a print whose line had no room for its time is dated on the as-of line.
+  const datedSessionLines = sessionAsOf && extended && extendedParts && !extendedParts.dated
     ? [extendedTime, extendedClock]
         .filter((value): value is string => !!value)
         .map((stamp) => `${sessionAsOf} · ${monitorText(EXTENDED_SESSION_MARKS[extended.session])} ${stamp}`)
-        .find((line) => displayWidth(line) <= sessionRoom)
-    : null;
-  const sessionAsOfLine = appendedExtended ?? sessionAsOf;
+    : [];
+  const wholeSessionLine = datedSessionLines.find((line) => displayWidth(line) <= (nativePaneChrome ? extendedRoom : width - 2));
+  // Outside Simplified Chinese a terminal card cuts the longest stamp, unless a known print's clock fits whole.
+  const cutsSessionLine = !nativePaneChrome && !simplified && !squeezed && !(kind && wholeSessionLine);
+  const sessionAsOfLine = (cutsSessionLine ? datedSessionLines[0] : wholeSessionLine) ?? sessionAsOf;
   const desktopAsOf = nativePaneChrome ? navAsOf ?? sessionAsOfLine : null;
   // A desktop card says a listing no longer trades on a row of its own.
   const endedRow = nativePaneChrome && quoteFailed && !!quoteStatus.ended && !extendedParts;
@@ -332,13 +413,19 @@ export function QuoteMonitorCard({
   // not have the keys; the desktop rings the card.
   const symbolFg = selected && !nativePaneChrome && selectionFill.lit ? colors.selectedText : colors.textBright;
   const symbolBg = selected && !nativePaneChrome ? selectionFill.bg : undefined;
+  const renderHeadline = (headline: string) => (
+    <FigureText fg={changeColor} tick={headlineTick} style={figureHalo}>{headline}</FigureText>
+  );
+  const renderChange = (alignEnd: boolean) => (
+    <Box flexDirection="row" gap={1} justifyContent={alignEnd ? "flex-end" : undefined}>
+      <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changeValueText}</FigureText>
+      <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changePercentText}</FigureText>
+    </Box>
+  );
   const renderPriceBlock = (headline: string, alignEnd: boolean) => (
     <>
-      <FigureText fg={changeColor} tick={headlineTick} style={figureHalo}>{headline}</FigureText>
-      <Box flexDirection="row" gap={1} justifyContent={alignEnd ? "flex-end" : undefined}>
-        <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changeValueText}</FigureText>
-        <FigureText part="sub" fg={changeColor} tick={headlineTick} style={figureHalo}>{changePercentText}</FigureText>
-      </Box>
+      {renderHeadline(headline)}
+      {renderChange(alignEnd)}
     </>
   );
 
@@ -540,16 +627,29 @@ export function QuoteMonitorCard({
         </Box>
       ) : (
         <Box flexDirection="column" flexGrow={1} justifyContent="flex-start">
-          {stacked ? (
+          {squeezed?.line === "change" ? (
+            // Line by line, not in columns: a long symbol wider than the room beside the change still has the price's line.
+            <>
+              <Box flexDirection="row" gap={1} height={1} justifyContent="space-between" overflow="hidden">
+                <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg}>{label}</Text>
+                {renderHeadline(compactPrice)}
+              </Box>
+              <Box flexDirection="row" gap={1} height={1} justifyContent="space-between" overflow="hidden">
+                <ExtendedSessionLine parts={squeezed.parts} color={extendedColor} tick={extendedTick} />
+                {renderChange(true)}
+              </Box>
+            </>
+          ) : stacked ? (
             <Box flexDirection="column">
               <Box flexDirection="row" gap={1} height={1} overflow="hidden">
                 <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={desktopSymbolStyle}>
                   {label}
                 </Text>
                 {compactNavAsOf && <Text fg={colors.textDim}>{navAsOf}</Text>}
+                {extendedRowParts?.heading && <Text fg={colors.textDim}>{extendedRowParts.heading}</Text>}
                 {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} tick={extendedTick} />}
               </Box>
-              <Box flexDirection="column">
+              <Box flexDirection={inlineClose ? "row" : "column"} justifyContent={inlineClose ? "space-between" : undefined}>
                 {renderPriceBlock(compactPrice, false)}
               </Box>
             </Box>
@@ -564,6 +664,7 @@ export function QuoteMonitorCard({
                 <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={desktopSymbolStyle}>
                   {label}
                 </Text>
+                {extendedRowParts?.heading && <Text fg={colors.textDim}>{extendedRowParts.heading}</Text>}
                 {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} tick={extendedTick} />}
                 {nativePaneChrome && ticker?.metadata.name && width >= 36 && (
                   <Text
@@ -582,11 +683,12 @@ export function QuoteMonitorCard({
                 )}
               </Box>
               <Box flexDirection="column" alignItems="flex-end">
-                {renderPriceBlock(priceText, true)}
+                {renderPriceBlock(compactPrice, true)}
               </Box>
             </Box>
           )}
 
+          {extendedRowParts?.heading && <ExtendedSessionLine parts={extendedRowParts} color={extendedColor} tick={extendedTick} />}
           {quoteFailed && !compactQuoteFailure && (
             <Box height={1} overflow="hidden"><Text fg={quoteStatus.ended ? colors.warning : colors.negative}>{quoteStatus.text}</Text></Box>
           )}
@@ -603,7 +705,7 @@ export function QuoteMonitorCard({
               />
             </Box>
           )}
-          {extendedRowParts && <ExtendedSessionLine parts={extendedRowParts} color={extendedColor} tick={extendedTick} />}
+          {extendedRowParts && !extendedRowParts.heading && <ExtendedSessionLine parts={extendedRowParts} color={extendedColor} tick={extendedTick} />}
           {perpetuals}
           {showTerminalSparkline && <Box height={terminalSparklineHeight} flexDirection="row" alignItems="center" gap={1}>
             <PriceSparkline

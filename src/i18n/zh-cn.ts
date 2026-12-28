@@ -9755,4 +9755,5 @@ export const zhCN: Record<string, string> = {
   "quote-monitor:PM": "盘前",
   "quote-monitor:AH": "盘后",
   "quote-monitor:ON": "夜盘",
+  "quote-monitor:Overnight trade": "夜盘 成交价",
 };
