@@ -148,7 +148,11 @@ export function withPortfolioNameColumn(
 /** A listing must keep its entire code. Clip only the name, retaining
  * counter and listing suffixes such as -R and -W. */
 export function inlineListingName(name: string, code: string, width: number): string | null {
-  const room = width - displayWidth(code) - 3; // status dot, two spaces
+  return clipListingName(name, width - displayWidth(code) - 3); // status dot, two spaces
+}
+
+/** A name cut to `room` cells with its counter and listing suffixes kept, or null when what is left names nothing. */
+export function clipListingName(name: string, room: number): string | null {
   if (displayWidth(name) <= room) return name;
   const suffix = name.match(/(?:[-－][A-Za-zＡ-Ｚａ-ｚ]+)+$/u)?.[0] ?? "";
   const body = name.slice(0, name.length - suffix.length);

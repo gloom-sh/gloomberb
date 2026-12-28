@@ -4,12 +4,13 @@ import { withFoldedColumns } from "../../../../components/ui/data-table/column-o
 import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { collectionNames } from "../../../../tickers/collection-names";
-import { fitPortfolioColumns, portfolioListingColumns } from "./table";
+import { fitPortfolioColumns, portfolioListingColumns, stacksListingNames } from "./table";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { displayWidth } from "../../../../utils/format";
 import {
   applyPortfolioPaneSetting,
+  clipListingName,
   inlineListingName,
   resolvePortfolioNameDisplay,
   withPortfolioNameColumn,
@@ -157,23 +158,58 @@ test("only automatic names share the ticker column; mixed books retain their lis
   }
 });
 
+const chineseBook = (price = 10) => withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
+  mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
+}).map(column => {
+  if (column.id === "ticker") return { ...column, width: 13 };
+  if (column.id === "currency") return { ...column, label: "币种" };
+  if (column.id === "price") return { ...column, displayLabel: "最新价", width: price };
+  if (column.id === "mkt_value") return { ...column, label: "市值 (USD)" };
+  if (column.id === "pnl") return { ...column, label: "盈亏 (USD)" };
+  return column;
+});
+/** `● 贵州茅台 600519:SSE` for a name of 8 cells. */
+const listingWidth = (name: number) => 2 + name + 1 + 10;
+const fitBook = (width: number, names: number[], priceWidth = 8) => fitPortfolioColumns(chineseBook(), width, false,
+  Math.min(32, listingWidth(Math.max(...names))), null,
+  stacksListingNames(chineseBook(), width, names.map(listingWidth)) ? { nameWidth: Math.max(...names), priceWidth } : undefined);
+
 test("a two-line holding keeps its listing, currency, price and book totals together", () => {
-  const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
-    mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
-  }).map(column => {
-    if (column.id === "ticker") return { ...column, width: 13 };
-    if (column.id === "currency") return { ...column, label: "币种" };
-    if (column.id === "price") return { ...column, displayLabel: "最新价" };
-    if (column.id === "mkt_value") return { ...column, label: "市值 (USD)" };
-    if (column.id === "pnl") return { ...column, label: "盈亏 (USD)" };
-    return column;
-  });
-  const fit = (width: number) => fitPortfolioColumns(columns, width, false, 31, null, { nameWidth: 18, priceWidth: 8 });
-  expect(fit(60)[0]).toMatchObject({ stacked: true, width: 18, foldedColumn: { id: "name" } });
-  expect(ids(fit(60))).toEqual(["ticker", "price", "currency", "mkt_value", "pnl"]);
-  expect(fit(80)[0]?.stacked).toBeUndefined();
-  expect(fit(320)).toEqual(columns);
-  expect(fit(60).find(column => column.id === "pnl")?.label).toBe("盈亏 (USD)");
+  const names = [8, 18];
+  expect(fitBook(60, names)[0]).toMatchObject({ stacked: true, width: 18, foldedColumn: { id: "name" } });
+  expect(ids(fitBook(60, names))).toEqual(["ticker", "price", "currency", "mkt_value", "pnl"]);
+  expect(fitBook(80, names)[0]?.stacked).toBeUndefined();
+  expect(fitBook(320, names)).toEqual(chineseBook());
+  expect(fitBook(60, names).find(column => column.id === "pnl")?.label).toBe("盈亏 (USD)");
+});
+
+test("rows take two lines only where one line would show at most half of the names whole", () => {
+  for (const names of [[8, 8, 8, 18], [8, 8, 18, 18], [8, 10, 12, 14, 16, 18, 21], [21, 21]]) {
+    let changes = 0;
+    for (let width = 40; width <= 320; width++) {
+      const stacked = stacksListingNames(chineseBook(), width, names.map(listingWidth));
+      if (width > 40 && stacked !== stacksListingNames(chineseBook(), width - 1, names.map(listingWidth))) changes++;
+      const line = fitPortfolioColumns(chineseBook(), width, false, Math.min(32, listingWidth(Math.max(...names))))[0]!;
+      const whole = line.foldedColumn ? names.filter((name) => listingWidth(name) <= line.width).length : 0;
+      if (stacked) expect(whole * 2).toBeLessThanOrEqual(names.length);
+      // A wider price is cut out of the name column, never out of the codes or the book's totals.
+      if (stacked) for (const price of [8, 13]) expect(getTableWidth(fitBook(width, names, price)
+        .map((column) => ({ ...column, label: column.displayLabel ?? column.label })))).toBeLessThanOrEqual(width);
+    }
+    // One line, two lines, one line: a pane dragged wider changes its rows once at each end.
+    expect(changes).toBe(2);
+  }
+});
+
+test("one long name does not decide how a whole list is drawn", () => {
+  const stocks = Array<number>(20).fill(8);
+  for (let width = 40; width <= 320; width++) {
+    expect(stacksListingNames(chineseBook(), width, [...stocks, 28].map(listingWidth)))
+      .toBe(stacksListingNames(chineseBook(), width, stocks.map(listingWidth)));
+  }
+  expect(fitBook(60, [...stocks, 28])[0]).toMatchObject({ stacked: true, width: 18 });
+  expect(clipListingName("港股通信息技术ETF华安", 18)).toBe("港股通信息技术ETF…");
+  expect(clipListingName("腾讯控股测试长名称公司-R", 18)).toBe("腾讯控股测试长…-R");
 });
 
 test("a book too narrow for names keeps its value and P&L on screen", () => {
