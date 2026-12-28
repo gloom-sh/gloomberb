@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { tcInLanguage } from "../../../../i18n";
+import { groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, researchViewLabel, tickerResearchGroupView } from "./research-groups";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
 import { buildVisibleTickerResearchTabs } from "./settings";
 import { cdsModule } from "../../credit/cds";
@@ -90,4 +91,25 @@ test("equities without statements keep Statements visible instead of falling to 
 
   // 5-digit ARS 52W range (ARS8,280.00 to ARS16,240.00 = 12 cells) fits within RANGE_ENDPOINT_WIDTH without dropping commas.
   expect(rangeEndpointWidth([[8280, 16240]], "ARS", { minimumFractionDigits: 2 })).toBe(12);
+});
+
+test("research view labels keep English aliases and stay scoped to their view", () => {
+  const views = [
+    ["revenue", "Revenue", "营收构成"],
+    ["equity-diagnostic", "Diagnostic", "个股诊断"],
+    ["earnings-calls", "Calls", "业绩电话会"],
+    ["sec", "All Filings", "全部披露文件"],
+    ["thesis", "Thesis", "投资观点"],
+  ] as const;
+  const choices = researchTabChoices(views.map(([id, name]) => ({ id, name })));
+  for (const [id, name, label] of views) {
+    expect(researchViewLabel(id, name, "zh-CN")).toBe(label);
+    expect(researchViewLabel("plugin-view", name, "zh-CN")).toBe(name);
+    for (const language of ["en", "zh-TW", "ko", "ja", "es"] as const) {
+      expect(researchViewLabel(id, name, language)).toBe(tcInLanguage(language, "", name));
+    }
+    for (const alias of [id, name, label]) expect(matchOptionChoice(choices, alias)?.value).toBe(id);
+  }
+  expect(matchOptionChoice(choices, "SEC")?.value).toBe("sec");
+  expect(researchViewLabel("revenue", "Settings Inc.", "zh-CN")).toBe("Settings Inc.");
 });
