@@ -67,6 +67,8 @@ const TICKER_DOT_WIDTH = 2;
 const MAX_TICKER_COLUMN_WIDTH = 22;
 // The automatic name and a full listing share one cell on a narrow board.
 const MAX_INLINE_LISTING_WIDTH = 32;
+/** A dot, a four-character name and a full listing (`● 水晶光电 002273:SZSE`): a watchlist's day change stays beside it. */
+const SHORT_INLINE_LISTING_WIDTH = 22;
 /** WEIGHT's header on a book that holds a short: its weights are shares of gross exposure. As wide as WEIGHT. */
 const GROSS_WEIGHT_LABEL = "GROSS WT";
 /** P&L%'s header over a period: each position's P&L as a share of the book at the start. */
@@ -91,6 +93,14 @@ const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "shares", "pnl_pct", "weight"
 const NARROW_BOOK_DROP_ORDER = [...SECONDARY_COLUMNS, ...NARROW_BOOK_COLUMN_DROP_ORDER];
 // A period's contribution belongs next to P&L, ahead of today's price and change.
 const NARROW_PERIOD_DROP_ORDER = [...SECONDARY_COLUMNS, "day_pnl", "change_pct", "avg_cost", "shares", "currency", "as_of", "price"];
+
+/**
+ * What a watchlist with names beside its codes gives up on the desktop and the web, where columns leave rather than
+ * scroll: its price and currency stay, and its day change leaves last.
+ */
+const INLINE_WATCHLIST_DROP_ORDER: readonly string[] = [
+  PRICE_SPARKLINE_COLUMN_ID, "forward_pe", "pe", "dividend_yield", "market_cap", "as_of", "latency", "change_pct",
+];
 
 /** Columns of a held position: a list that shows one is a book, whose value outranks its valuation. */
 const POSITION_COLUMN_IDS: ReadonlySet<string> = new Set(["shares", "avg_cost", "cost_basis", "mkt_value", "weight", "day_pnl", "pnl", "pnl_pct"]);
@@ -149,33 +159,40 @@ export function portfolioListingColumns(
 }
 
 export function fitPortfolioColumns(
-  eligible: PortfolioNameColumn[], width: number | undefined, period = false, inlineWidth = 0,
-): ColumnConfig[] {
+  eligible: PortfolioNameColumn[], width: number | undefined, period = false, inlineWidth = 0, sortColumnId: string | null = null,
+): PortfolioNameColumn[] {
   if (width == null) return eligible;
   const book = eligible.some((column) => POSITION_COLUMN_IDS.has(column.id));
-  const order = period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER;
-  const inline = inlineWidth > 0 && eligible.some((column) => column.id === "name" && column.showOnlyWhenItFits)
-    && getTableWidth(eligible) > width - 1;
+  const order: readonly string[] = period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER;
+  let dropOrder = order;
   // The automatic column is display-only. A compact list still exports the
   // original fields and keeps its quote currency beside the price.
-  if (inline) {
-    const heading = tc("table-header", "SECURITY");
-    // Price and its listing currency are a pair. Spend only the room left
-    // beside them and the book's value and P&L on a long name.
-    const core = eligible.filter((column) => column.id !== "name" && (
-      column.id === "price" || column.id === "currency" || !order.includes(column.id)
-    ));
-    const tickerWidth = core.find((column) => column.id === "ticker")?.width ?? 0;
-    const room = tickerWidth + width - 1 - getTableWidth(core);
-    eligible = eligible.filter((column) => column.id !== "name").map((column) =>
-      column.id === "ticker" ? {
+  const name = eligible.find((column) => column.id === "name" && column.showOnlyWhenItFits);
+  if (name && inlineWidth > 0 && getTableWidth(eligible) > width - 1) {
+    const listed = eligible.filter((column) => column !== name);
+    const leaves = book ? order : INLINE_WATCHLIST_DROP_ORDER;
+    const roomBeside = (...kept: (string | null)[]) => width - 1 - getTableWidth(
+      listed.filter((column) => kept.includes(column.id) || !leaves.includes(column.id)));
+    // Price and its listing currency are a pair. Spend only the room left beside
+    // them and the book's value and P&L, or the watchlist's day change and sort, on a long name.
+    let room = book ? roomBeside("price", "currency") : roomBeside("price", "currency", "change_pct", sortColumnId);
+    const listingWidth = listed.find((column) => column.id === "ticker")?.width ?? 0;
+    if (!book && listingWidth + room < Math.min(inlineWidth, SHORT_INLINE_LISTING_WIDTH)) {
+      room = roomBeside("price", "currency", sortColumnId);
+    }
+    // Without room for the pair, the list narrows as one without names does.
+    if (room >= 0) {
+      const heading = tc("table-header", "SECURITY");
+      dropOrder = order.filter((id) => id !== "currency" && id !== "price");
+      eligible = listed.map((column) => column.id === "ticker" ? {
         ...column,
-        width: Math.max(column.width, Math.min(room, inlineWidth)),
+        width: Math.max(column.width, Math.min(column.width + room, inlineWidth)),
         displayLabel: heading === "SECURITY" ? column.displayLabel : heading,
+        foldedColumn: name,
       } : column);
+    }
   }
-  if (!book) return inline ? dropColumnsToFit(eligible, width - 1, [PRICE_SPARKLINE_COLUMN_ID]) : eligible;
-  const dropOrder = inline ? order.filter((id) => id !== "currency" && id !== "price") : order;
+  if (!book) return eligible;
   const fitted = dropColumnsToFit(eligible, width - 1, dropOrder);
   if (fitted.length === eligible.length) return eligible;
   const shownIds = new Set(fitted.map((column) => column.id));
@@ -454,9 +471,9 @@ export function PortfolioTickerTable({
   const displayColumns = useMemo(() => {
     const hidden = new Set(ineligibleColumnIds.split(","));
     const eligible = ineligibleColumnIds ? sizedColumns.filter((column) => !hidden.has(column.id)) : sizedColumns;
-    return fitPortfolioColumns(eligible, width, period, inlineWidth);
-  }, [ineligibleColumnIds, inlineWidth, period, sizedColumns, width]);
-  const inlineNames = inlineWidth > 0 && !displayColumns.some((column) => column.id === "name");
+    return fitPortfolioColumns(eligible, width, period, inlineWidth, sortColumnId);
+  }, [ineligibleColumnIds, inlineWidth, period, sizedColumns, sortColumnId, width]);
+  const inlineNames = displayColumns.some((column) => column.foldedColumn);
   // Decorate outside the raw cell cache: both the available width and the
   // language-specific directory can change without a quote update.
   const resolveListingCell = useCallback((column: ColumnConfig, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
@@ -533,7 +550,7 @@ export function PortfolioTickerTable({
       columnReorder={columnReorder}
       rowMove={rowMove}
       onClearSort={onClearSort}
-      columnDropOrder={book ? NARROW_BOOK_COLUMN_DROP_ORDER : undefined}
+      columnDropOrder={book ? NARROW_BOOK_COLUMN_DROP_ORDER : inlineNames ? INLINE_WATCHLIST_DROP_ORDER : undefined}
       groups={groups}
       onToggleGroup={onToggleGroup}
       rowMenuItems={rowMenuItems}

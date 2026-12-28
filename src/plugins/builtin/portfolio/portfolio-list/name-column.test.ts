@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../i18n";
+import { withFoldedColumns } from "../../../../components/ui/data-table/column-order";
 import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { collectionNames } from "../../../../tickers/collection-names";
@@ -153,6 +154,35 @@ test("only automatic names share the ticker column; mixed books retain their lis
       expect(narrow).toEqual(fitPortfolioColumns(columns, 78));
     }
     expect(ids(fitPortfolioColumns(columns, 320, false, 22))).toEqual(ids(columns));
+  }
+});
+
+test("a book too narrow for names keeps its value and P&L on screen", () => {
+  const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
+    mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
+  }).map((column) => ["mkt_value", "pnl"].includes(column.id) ? { ...column, width: 14 } : column);
+  for (let width = 40; width <= 58; width++) {
+    const shown = fitPortfolioColumns(columns, width, false, 32);
+    expect(ids(shown)).toEqual(ids(fitPortfolioColumns(columns, width)));
+    expect(ids(shown)).toEqual(expect.arrayContaining(["ticker", "mkt_value", "pnl"]));
+  }
+});
+
+test("names beside a watchlist's codes leave its price, currency, day change and sorted column in view", () => {
+  const base = resolveVisibleColumns(portfolioDefault, false, { otherCurrencies: true });
+  const columns = withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true });
+  for (let width = 54; width <= 90; width++) {
+    for (const sorted of [null, "market_cap"]) {
+      if (sorted && width < 66) continue;
+      const listed = fitPortfolioColumns(columns, width, false, 32, sorted);
+      // The terminal scrolls a watchlist sideways: nothing leaves it, the sparkline included.
+      expect(ids(listed)).toEqual(ids(base));
+      expect(listed[0]!.width).toBeGreaterThanOrEqual(22);
+      const kept = listed.filter((column) => ["ticker", "price", "currency", "change_pct", sorted].includes(column.id));
+      expect(getTableWidth(kept)).toBeLessThanOrEqual(width - 1);
+      // The Name column has no place of its own, and a copied row and "Sort by…" still have it.
+      expect(ids(withFoldedColumns(listed))).toEqual(["ticker", "name", ...ids(base).slice(1)]);
+    }
   }
 });
 

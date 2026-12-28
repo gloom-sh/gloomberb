@@ -5,6 +5,8 @@ export type PortfolioNameDisplay = "auto" | "always" | "hidden";
 export type PortfolioNameColumn = ColumnConfig & {
   showOnlyWhenItFits?: boolean;
   displayOnly?: boolean;
+  /** The automatic Name column, on the listing column whose cells draw it (`DataTableColumn.foldedColumn`). */
+  foldedColumn?: ColumnConfig;
 };
 
 const WATCHLIST_DEFAULT_COLUMN_IDS = DEFAULT_COLUMNS.map((column) => column.id);
