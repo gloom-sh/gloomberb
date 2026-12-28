@@ -1,3 +1,4 @@
+import { rateLimitText } from "../rate-limit";
 import { collectionListingKey, type collectionNames } from "../../../../../tickers/collection-names";
 import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
@@ -215,6 +216,8 @@ function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quo
   const error = entry?.error;
   if (error) {
     if (simplified) {
+      const retry = rateLimitText(error);
+      if (retry) return { failed: true, text: retry };
       switch (quoteFailureKind(error)) {
         case "offline": return { failed: true, text: t("Gloom couldn't reach its data service") };
         case "TIMEOUT": return { failed: true, text: monitorText("Quote request timed out") };
