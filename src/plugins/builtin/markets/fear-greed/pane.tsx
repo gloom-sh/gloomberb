@@ -15,6 +15,7 @@ import {
   type StatItem,
 } from "../../../../components";
 import { savedCopyFooterSegment } from "../../../../components/layout/pane/footer";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
 import { isTransientFailure } from "../../../../api-client/errors";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../../react/async-resource";
@@ -80,7 +81,9 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   }, [surface, theme]);
   const language = useAppLanguage();
   const segments = useMemo(() => fearGreedGaugeSegments(palette).map((segment) => ({
-    ...segment, label: sentimentText(segment.label),
+    ...segment,
+    label: sentimentText(segment.label),
+    ...(segment.shortLabel ? { shortLabel: sentimentText(segment.shortLabel) } : {}),
   })), [language, palette]);
   const resource = useAsyncResource<FearGreedLoadResult>(loadFearGreedResource, { initialData: getCachedFearGreedData });
   const { loading, reload: refresh } = resource;
@@ -108,7 +111,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     // a saved copy says when it was saved instead.
     ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [
       ...(loaded?.data ? reportFooterInfo(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false })) : []),
-      ...(stale ? [{ id: "stale", parts: [{ text: sentimentText("stale"), tone: "warning" as const }] }] : []),
+      ...(stale ? [staleFooterSegment()] : []),
     ]),
   ], [data, language, loaded, savedAt, stale, utcDay, palette]);
   usePaneStatusFooter({ registrationId: paneId, loading, error, info: footerInfo });

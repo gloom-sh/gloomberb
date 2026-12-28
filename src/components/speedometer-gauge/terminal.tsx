@@ -1,4 +1,3 @@
-import { clipToDisplayWidth, displayWidth } from "../../utils/format";
 import { useMemo } from "react";
 import { Box, ChartSurface, Span, Text, TextAttributes, useNativeRenderer, useUiCapabilities } from "../../ui";
 import type { NativeChartBitmap } from "../chart/native/chart-rasterizer";
@@ -6,6 +5,7 @@ import { resolveNativeBitmapSize, shouldRenderNativeBitmap } from "../chart/nati
 import { drawCircle, drawLine, parseHex } from "../chart/native/raster/primitives";
 import { useThemeColors } from "../../theme/theme-context";
 import type { ThemeColors } from "../../theme/colors";
+import { clipToDisplayWidth, displayWidth } from "../../utils/format";
 import {
   compactSegmentLabel,
   formatGaugeValue,
@@ -73,12 +73,8 @@ function labelForSegment(segment: SpeedometerSegment, gaugeWidth: number): strin
   return compact === "NEUTRAL" ? "NEUT" : compact;
 }
 
-/** A label's last word ("EXT FEAR" is FEAR), for a dial with no room for both ends' whole names. */
-function lastWord(label: string): string {
-  return label.split(" ").at(-1) ?? label;
-}
-
-function renderLabelRow(width: number, min: number, max: number, segments: SpeedometerSegment[]): GaugeChunk[] {
+/** A dial's captions: every segment's where they all fit, else the two ends', in whole words. */
+export function renderLabelRow(width: number, min: number, max: number, segments: SpeedometerSegment[]): GaugeChunk[] {
   const cells = blankGaugeLine(width);
   const labels = segments.map((segment) => ({
     segment,
@@ -100,8 +96,17 @@ function renderLabelRow(width: number, min: number, max: number, segments: Speed
   const [first, last] = [ends[0], ends[ends.length - 1]];
   const endsMeet = !fit && first && last && first !== last
     && textSpan(width, first.label, first.center).start + displayWidth(first.label) + 1 > textSpan(width, last.label, last.center).start;
-  const shown = endsMeet ? ends.map((entry) => ({ ...entry, label: lastWord(entry.label) })) : ends;
-  for (const { segment, label, center } of shown) placeText(cells, label, center, segment.color);
+  const shown = endsMeet
+    ? ends.map((entry) => ({ ...entry, label: entry.segment.shortLabel ?? entry.label.split(" ").at(-1)! }))
+    : ends;
+  let taken = -2;
+  for (const { segment, label, center } of shown) {
+    const { text, start } = textSpan(width, label, center);
+    // One that would still meet the caption before it is left out: written over half of a wide character, it pushed the row past the dial.
+    if (start <= taken + 1) continue;
+    placeText(cells, label, center, segment.color);
+    taken = start + displayWidth(text) - 1;
+  }
   return cellsToChunks(cells);
 }
 
@@ -311,7 +316,8 @@ export function TerminalSpeedometerGauge({
       </ChartSurface>
       <GaugeLine chunks={tickRow} />
       <Box flexDirection="row" marginTop={1}>
-        <Text fg={colors.textDim}>{currentLabel} </Text>
+        {/* The reading is never what gives way: a pane too narrow for both, beside its scrollbar, drops the words before it. */}
+        {displayWidth(`${currentLabel} ${valueLabel}`) <= width - 1 ? <Text fg={colors.textDim}>{currentLabel} </Text> : null}
         <Text fg={segmentColorForScore(value, segments)} attributes={TextAttributes.BOLD}>{valueLabel}</Text>
       </Box>
     </Box>

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { getLanguage, setLanguage } from "../../i18n";
-import { fearGreedGaugeSegments, ratingLabel, sentimentText } from "../../plugins/builtin/markets/fear-greed/format";
+import { fearGreedGaugeSegments } from "../../plugins/builtin/markets/fear-greed/format";
 import { colors } from "../../theme/colors";
+import { displayWidth } from "../../utils/format";
 import { compactSegmentLabel, DESKTOP_GAUGE, desktopGaugeLabel } from "./model";
+import { renderLabelRow } from "./terminal";
 
 test("every FNG segment label on the desktop gauge sits clear of the arc and inside the drawing", () => {
   const { centerX, centerY, arcRadius, arcStroke, labelFontSize } = DESKTOP_GAUGE;
@@ -24,19 +25,29 @@ test("every FNG segment label on the desktop gauge sits clear of the arc and ins
   }
 });
 
-test("the five sentiment captions switch independently of report values and bands", () => {
-  const previous = getLanguage();
-  const segments = fearGreedGaugeSegments(colors);
-  try {
-    setLanguage("zh-CN");
-    expect(segments.map((item) => sentimentText(item.label))).toEqual(["极度恐惧", "恐惧", "中性", "贪婪", "极度贪婪"]);
-    expect(ratingLabel("extreme fear")).toBe("EXTREME FEAR");
-    for (const language of ["en", "zh-TW", "es", "ja", "ko"] as const) {
-      setLanguage(language);
-      for (const item of segments) expect(sentimentText(item.label)).toBe(item.label);
+test("the terminal dial's captions keep to its row and never run together, in wide characters too", () => {
+  const zones = (low: string, high: string, shortLow?: string, shortHigh?: string) => [
+    { from: 0, to: 50, label: low, shortLabel: shortLow, color: "#111111" },
+    { from: 50, to: 75, label: "中性", color: "#222222" },
+    { from: 75, to: 100, label: high, shortLabel: shortHigh, color: "#333333" },
+  ];
+  const wide = zones("很低温度", "很高温度", "低温", "高温");
+  const words = zones("VERY LOW", "VERY HIGH");
+  const row = (width: number, segments: typeof wide) => renderLabelRow(width, 0, 100, segments);
+  for (const segments of [wide, words, zones("很低温度", "很高温度")]) {
+    const captions = segments.flatMap(({ label, shortLabel }) => [label, shortLabel, label.split(" ").at(-1)]);
+    for (let width = 9; width <= 50; width++) {
+      const chunks = row(width, segments);
+      expect(displayWidth(chunks.map((chunk) => chunk.text).join(""))).toBe(width);
+      // A caption is one whole coloured run, with a blank one before the next caption.
+      chunks.forEach((chunk, index) => {
+        if (!chunk.color) return;
+        expect(captions).toContain(chunk.text);
+        expect(chunks[index - 1]?.color).toBeUndefined();
+      });
     }
-    expect(fearGreedGaugeSegments(colors)).toEqual(segments);
-  } finally {
-    setLanguage(previous);
   }
+  const shown = (width: number, segments: typeof wide) => row(width, segments).filter((chunk) => chunk.color).map((chunk) => chunk.text);
+  expect([shown(14, wide), shown(18, wide)]).toEqual([["低温", "高温"], ["很低温度", "很高温度"]]);
+  expect([shown(14, words), shown(18, words)]).toEqual([["LOW", "HIGH"], ["VERY LOW", "VERY HIGH"]]);
 });

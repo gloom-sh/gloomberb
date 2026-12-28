@@ -15,8 +15,8 @@ import {
   formatUpdatedAt,
   ratingColor,
   ratingLabel,
-  sentimentText,
   ratingTrend,
+  sentimentText,
 } from "./format";
 
 const CHART_META_STACK_WIDTH = 84;
@@ -223,7 +223,7 @@ function ChartStats({
       ) : null}
       {secondaryLabel && secondaryValue != null ? (
         <>
-          <Text fg={colors.textDim}>  avg </Text>
+          <Text fg={colors.textDim}>{"  "}{sentimentText("avg")} </Text>
           <Text fg={colors.text}>{formatIndicatorValue(secondaryValue, valueFormat)}</Text>
         </>
       ) : null}
