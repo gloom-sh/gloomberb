@@ -48,8 +48,11 @@ import { financialTemplate, financialText } from "../plugins/builtin/equities/ti
 import { getLanguage, setLanguage, t, tc, tf } from ".";
 import { validateTape } from "../plugins/builtin/equities/time-sales/client";
 import { tapeConditionWords } from "../plugins/builtin/equities/time-sales/model";
-import { extendedLineParts, terminalQuoteHeader } from "../plugins/builtin/equities/ticker-detail/quote-monitor/card";
+import { extendedLineParts, QuoteMonitorCard, terminalQuoteHeader } from "../plugins/builtin/equities/ticker-detail/quote-monitor/card";
 import { shownTapeConditions, tapeColumns, tapeFieldLayout, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { act, createElement } from "react";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { sessionQuotes } from "../test-support/test-fixture-session-quotes";
 import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
@@ -154,6 +157,8 @@ const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: stri
 ];
 
 afterEach(() => setLanguage("en"));
+
+const tui = createOpenTuiTestHarness();
 
 test("filing and statement lookups follow a runtime language switch without drawing their context", () => {
   for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
@@ -602,6 +607,60 @@ test("a tape detail breaks before the venue or stamp instead of clipping its las
   expect(tapeFieldLayout(28, "卖价", "101.00", "29 整手 · N").inline).toBe(true);
   expect(tapeFieldLayout(28, "Conditions", "regular sale", "I F ?")).toMatchObject({ inline: false, labelWidth: 11 });
   expect(tapeFieldLayout(28, "e\u0301", "12345678901234567890123").inline).toBe(true);
+});
+
+test("a stale or failed quote on a short card keeps the overnight kind and price with the warning and the close's clock", async () => {
+  const at = Date.parse("2026-10-13T02:47:00Z");
+  const quote = {
+    ...sessionQuotes("AAPL").overnight, regularCloseSessionDate: "2026-10-12", changeSessionDate: "2026-10-13",
+    previousClose: 133.83, regularClose: 135.03, regularChange: 1.2, regularChangePercent: 0.9, change: 1.2, changePercent: 0.9,
+    price: 131.23, overnightPrice: 131.23, overnightChange: -3.8, overnightChangePercent: -2.81, lastUpdated: at, lastTradeTime: at,
+  };
+  const history = Array.from({ length: 12 }, (_, day) => ({ date: new Date(at - (12 - day) * 86_400_000), close: 128 + day / 2 }));
+  const zone = readerClockSetting();
+  const now = spyOn(Date, "now").mockReturnValue(at + 1_000);
+  setReaderClockZone("America/New_York");
+  const drawn = async (symbol: string, width: number, height: number, state: "stale" | "error", overnightPriceKind: "mark" | "trade") => {
+    const data = { ...quote, symbol, overnightPriceKind, stale: state === "stale" };
+    const card = createElement(QuoteMonitorCard, {
+      symbol, ticker: null, cachedFinancials: null, width, height, chartPeriod: "1M", valueFlashingEnabled: false,
+      showRightDivider: false, showBottomDivider: false, onOpen: () => {},
+      quoteEntry: state === "stale"
+        ? { phase: "ready", data, lastGoodData: data, error: null }
+        : { phase: "error", data: null, lastGoodData: data, error: { reasonCode: "NETWORK", message: "Error quote" } },
+      chartEntry: { phase: "ready", data: history, lastGoodData: history, error: null },
+    } as unknown as Parameters<typeof QuoteMonitorCard>[0]);
+    await act(async () => { await tui.render(card, { width, height }); });
+    await tui.setup().renderOnce();
+    return tui.frame().trimEnd().split("\n").map((line) => line.trimEnd());
+  };
+  try {
+    for (const kind of ["mark", "trade"] as const) {
+      const label = kind === "mark" ? /\b(ON|Overnight) mid\b/ : /\b(ON|Overnight) (trade|trd)\b/;
+      for (const state of ["stale", "error"] as const) {
+        for (const width of [32, 33, 34, 35]) {
+          for (const height of [3, 4, 5]) {
+            const lines = await drawn("AAPL", width, height, state, kind);
+            const print = lines.find((line) => line.includes("$131.23 -2.81%"));
+            expect(print).toMatch(label);
+            expect(lines.join("\n")).toMatch(/AAPL[^]*\$135\.03[^]*\+1\.20 \+0\.90%/);
+            expect(lines.join("\n")).toMatch(height === 3 ? /STALE|ERROR/ : state === "stale" ? /Stale quote/ : /Error quote/);
+            if (height === 4) expect(lines[3]).toMatch(state === "stale" ? /^ 16:00 ET · ON .*22:47 ET$/ : /^ real-time · 16:00 ET$/);
+            else expect(print).toContain("22:47 ET");
+          }
+        }
+        // No line holds this symbol or the regular move beside the whole print: only its percent goes.
+        const long = await drawn("LONGSYMBOL12345:XNAS", 34, 4, state, kind);
+        expect(long[0]).toBe(" LONGSYMBOL12345:XNAS     $135.03");
+        expect(long[1]).toMatch(kind === "mark" ? /^ ON mid \$131\.23 +\+1\.20 \+0\.90%$/ : /^ ON trade \$131\.23 +\+1\.20 \+0\.90%$/);
+        expect(long[3]).toContain("16:00 ET");
+      }
+    }
+  } finally {
+    await tui.destroy();
+    setReaderClockZone(zone);
+    now.mockRestore();
+  }
 });
 
 test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {
