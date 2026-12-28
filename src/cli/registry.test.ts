@@ -13,6 +13,7 @@ import {
 import { renderCliHelp, renderCommandHelp } from "./help";
 import { dispatchCli } from "./index";
 import { captureConsole } from "../test-support/console";
+import { colorBySign, setCliColorEnabledOverride } from "../utils/cli-output";
 
 const tempDirs: string[] = [];
 const originalHome = process.env.HOME;
@@ -251,6 +252,9 @@ describe("CLI dispatch", () => {
       expect(await read()).toEqual(["theme", undefined, undefined]);
       await config("set", "marketDirectionColors", "red-up-green-down");
       expect(await read()).toEqual(on);
+      // The commands print gains in red from here on too, in ANSI's own red and green.
+      setCliColorEnabledOverride(true);
+      expect([1, -1, 0].map((move) => colorBySign("x", move))).toEqual(["\x1b[31mx\x1b[0m", "\x1b[32mx\x1b[0m", "x"]);
       const refused = await config("set", "marketDirectionColors", "red");
       expect([refused.exitCode, refused.stderr.includes("theme|red-up-green-down")]).toEqual([1, true]);
       expect(await read()).toEqual(on);

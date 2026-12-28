@@ -7,7 +7,7 @@ import { resetCrashReporterForTests } from "../telemetry/crash-reports";
 import { resetCloudSwitchForTests } from "../api-client/cloud-switch";
 import { resetCloudPromptsForTests } from "../plugins/cloud-prompts";
 import { resetCloudPromptUiForTests } from "../plugins/cloud-ui";
-import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliRedUp, setCliWidthOverride } from "../utils/cli-output";
 import { setClockHeaderCheckForTests, setReaderClockZone } from "../utils/utc-time";
 
 // Every text table a test draws checks that a column headed in UTC prints UTC, not the reader's clock.
@@ -26,6 +26,7 @@ beforeEach(() => {
   installMarketDataFrameDriver(createTimerFrameDriver(0));
   setCliAsciiLocaleOverride(null);
   setCliColorEnabledOverride(null);
+  setCliRedUp(false);
   setCliPlainOverride(null);
   setCliWidthOverride(null);
   // A test that set the timezone setting leaves it on: every test starts on the host's zone.

@@ -200,7 +200,7 @@ People can change these keys, so use the shared navigation actions, never a chec
 | `bun run check:pane-chrome` | Dragging, resizing, charts, selection or the top bar break |
 | `bun run ui:benchmark --base origin/main` | Never. It shows which views your change altered. Attach the sheet to the pull request. |
 
-A justified exception goes in `src/architecture/ui-tokens-allowlist.json` or `ui-literals-allowlist.json`, with a reason.
+A justified exception goes in `src/architecture/ui-tokens-allowlist.json` or `ui-literals-allowlist.json`, with a reason. `bun run test` also holds every use of `positive` and `negative` to `status-colors-allowlist.json`: run `bun scripts/update-status-colors-allowlist.ts` after you add one for a state, and take `marketUp` and `marketDown` for anything else.
 
 ## New pane checklist
 

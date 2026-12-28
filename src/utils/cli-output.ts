@@ -437,9 +437,17 @@ export const cliStyles = {
   negative: (text: string) => applyAnsi(text, "31"),
 };
 
+/** Gains red and losses green, as the profile's Market Colors say. */
+let cliRedUp = false;
+
+export function setCliRedUp(redUp: boolean): void {
+  cliRedUp = redUp;
+}
+
+/** A figure in the colour of its sign: a gain green and a loss red, or the other way round (`setCliRedUp`). */
 export function colorBySign(text: string, value: number | undefined | null): string {
   if (value == null || value === 0) return text;
-  return value > 0 ? cliStyles.positive(text) : cliStyles.negative(text);
+  return value > 0 !== cliRedUp ? cliStyles.positive(text) : cliStyles.negative(text);
 }
 
 export function renderSection(title: string): string {
