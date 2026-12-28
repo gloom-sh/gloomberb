@@ -1,6 +1,8 @@
 import { MISSING_VALUE, displayWidth } from "../../utils/format";
 import { useMemo, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
+import { scopedText } from "../../i18n/scoped-display";
+import { useAppLanguage } from "../../i18n/react";
 import { useThemeColors } from "../../theme/theme-context";
 import type { PricePoint } from "../../types/financials";
 import { Box, useUiCapabilities } from "../../ui";
@@ -10,6 +12,7 @@ import { DataTableStackView } from "../data-table/stack-view";
 import { PriceSparkline } from "../price-sparkline/view";
 import { PaneStatusBody, StatGrid, statGridRows, type DataTableColumn, type DataTableCell, type StatItem } from "../ui";
 import { withCountryFlag, withFlagRoom } from "../ui/country-flag";
+import { isoDay } from "../../utils/day-format";
 import { formatDay } from "../ui/day-cell";
 import { getTableWidth } from "../ui/table-layout";
 import { usePaneFooter } from "../layout/pane/footer";
@@ -115,6 +118,7 @@ const MIN_LABEL_WIDTH = 6;
 const BOARD_COLUMN_IDS = new Set(["label", "labelDetail", "value", "change", "changeAsOf", "percentile", "history", "asOf"]);
 /** An as-of date without its year ("17 Sep"). */
 const SHORT_AS_OF_WIDTH = 6;
+const MONTH_DAY_WIDTH = 5; // MM-DD
 /** The word a stale or partial row's date carries: "17 Sep 2026 stale", "19 Oct 2026 so far". */
 const STATUS_WORDS: Partial<Record<NonNullable<MarketBoardRow["status"]>, string>> = { stale: "stale", partial: "so far" };
 
@@ -127,17 +131,26 @@ function sharedAsOf(rows: readonly MarketBoardRow[]): string | null {
 }
 
 /** Fit the board to the pane rather than cut its right edge mid-value. */
-function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth: number): { columns: DataTableColumn[]; shortAsOf: boolean } {
+export function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth: number, shortDateWidth: number): { columns: DataTableColumn[]; shortAsOf: boolean } {
   const withAsOfWidth = (list: DataTableColumn[], asOfWidth: number | null) => asOfWidth === null
     ? list
     : list.map((column) => column.id === "asOf" ? { ...column, width: asOfWidth } : column);
+  // The detail name, when it survives, is the column that grows, and the one
+  // that gives way when the board is still too wide, so the date and its word are never cut.
+  const growing = (list: DataTableColumn[]) => {
+    const id = list.some((column) => column.id === "labelDetail") ? "labelDetail" : "label";
+    const floor = list.length <= 3 ? MIN_LABEL_WIDTH : MIN_GROW_WIDTH;
+    return { id, floor, spare: Math.max(0, (list.find((column) => column.id === id)?.width ?? 0) - floor) };
+  };
   let columns = candidates;
   let shortAsOf = false;
   for (const step of FIT_STEPS) {
-    if (getTableWidth(columns) <= width) break;
+    // A localized day can be wider than "17 Sep". The name gives up the difference before a column goes.
+    const dayRoom = shortAsOf ? Math.min(shortDateWidth - SHORT_AS_OF_WIDTH, growing(columns).spare) : 0;
+    if (getTableWidth(columns) - dayRoom <= width) break;
     if (step === "shortAsOf") {
       shortAsOf = true;
-      columns = withAsOfWidth(columns, SHORT_AS_OF_WIDTH + wordWidth);
+      columns = withAsOfWidth(columns, shortDateWidth + wordWidth);
     } else if (step === "extra") {
       columns = columns.filter((column) => BOARD_COLUMN_IDS.has(column.id));
     } else {
@@ -150,11 +163,8 @@ function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth
     shortAsOf = false;
     columns = withAsOfWidth(columns, fullAsOf);
   }
-  // The detail name, when it survives, is the column that grows, and the one
-  // that gives way when the board is still too wide, so the date and its word are never cut.
-  const growId = columns.some((column) => column.id === "labelDetail") ? "labelDetail" : "label";
+  const { id: growId, floor } = growing(columns);
   const excess = Math.max(0, getTableWidth(columns) - width);
-  const floor = columns.length <= 3 ? MIN_LABEL_WIDTH : MIN_GROW_WIDTH;
   return {
     columns: columns.map((column) => column.id === growId
       ? { ...column, width: Math.max(Math.min(floor, column.width), column.width - excess), flexGrow: 1 } : column),
@@ -170,7 +180,8 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   rootBefore, emptyTitle = "No observations.", rowNote, locked }: MarketBoardStackProps<T>) {
   const colors = useThemeColors();
   // A board of countries leads each name with its flag where one is drawn.
-  const flagged = useUiCapabilities().nativePaneChrome === true && rows.some((row) => row.country !== undefined);
+  const { nativePaneChrome } = useUiCapabilities();
+  const flagged = nativePaneChrome === true && rows.some((row) => row.country !== undefined);
   const [sort, setSort] = useState<SortPreference<string>>({ columnId: null, direction: "asc" });
   const sorted = useMemo(() => sort.columnId ? [...rows].sort((a, b) => {
     const key = sort.columnId as "label" | "labelDetail" | "value" | "change" | "percentile" | "asOf" | "changeAsOf";
@@ -189,6 +200,15 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   // A stale or partial row's date carries a word, so the column has room for both and the date is never cut.
   const wordWidth = Math.max(0, ...rows.map((row) => displayWidth(statusWord(row))));
   const boardDay = sharedAsOf(rows);
+  const language = useAppLanguage();
+  // Measure localized days without changing the terminal’s column drop order.
+  const shortDateWidth = useMemo(() => {
+    if (boardDay || (!nativePaneChrome && language !== "zh-CN")) return SHORT_AS_OF_WIDTH;
+    return rows.reduce((widest, row) => {
+      if (!row.asOf || row.asOfText !== undefined) return widest;
+      return Math.max(widest, displayWidth(formatDay(row.asOf, "no-year")));
+    }, SHORT_AS_OF_WIDTH);
+  }, [boardDay, language, nativePaneChrome, rows]);
   usePaneFooter("market-board-day", () => {
     const day = boardDay ? timestampFooterSegment("board-day", t("as of"), boardDay) : null;
     return day ? { info: [day] } : null;
@@ -205,8 +225,26 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     { id: "percentile", label: percentileLabel, width: 8, align: "right" },
     { id: "history", label: "1Y", width: 14, align: "left" },
     ...(boardDay ? [] : [asOfColumn]),
-  ], width, wordWidth);
+  ], width, wordWidth, nativePaneChrome ? shortDateWidth : SHORT_AS_OF_WIDTH);
   const { shortAsOf } = fitted;
+  // Once only name, quote and date remain, spend unused quote
+  // padding first, then use MM-DD so the status stays with its observation.
+  const compactStatus = (row: T) => row.status === "partial" ? ` ${scopedText("market-board:", "so far", language)}` : statusWord(row);
+  let compactDay = false;
+  if (language === "zh-CN" && shortAsOf && wordWidth > 0 && fitted.columns.length === 3) {
+    const quoteWidth = rows.reduce((max, row) => Math.max(max, displayWidth(row.valueText)), displayWidth(displayText(valueLabel)));
+    fitted.columns = fitted.columns.map((column) => {
+      if (column.id === "value") return { ...column, width: Math.min(column.width, quoteWidth) };
+      if (column.id === "asOf") return { ...column, width: shortDateWidth + wordWidth };
+      return column;
+    });
+    if (getTableWidth(fitted.columns) > width && rows.every((row) => row.asOfText === undefined && (!row.asOf || isoDay(row.asOf)))) {
+      compactDay = true;
+      const statusWidth = rows.reduce((max, row) => Math.max(max, displayWidth(compactStatus(row))), 0);
+      fitted.columns = fitted.columns.map((column) => column.id === "asOf"
+        ? { ...column, width: MONTH_DAY_WIDTH + statusWidth } : column);
+    }
+  }
   // Left off the screen, an export still dates every row.
   const columns = (boardDay ? [...fitted.columns, { ...asOfColumn, omitWhenSame: true }] : fitted.columns).map((column) => {
     const displayLabel = displayText(column.label);
@@ -230,7 +268,9 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     const asOfText = row.asOfText ?? formatDay(row.asOf, shortAsOf ? "no-year" : "full");
     // A narrow board drops the year; the export keeps the full date. The word
     // stays with the color, so a stale row is not color alone.
-    const text = `${asOfText}${statusWord(row)}`, reportText = `${asOfText}${statusWord(row, (word) => word)}`;
+    const day = compactDay ? isoDay(row.asOf)?.slice(5) : undefined;
+    const text = `${day ?? asOfText}${compactDay ? compactStatus(row) : statusWord(row)}`;
+    const reportText = `${asOfText}${statusWord(row, (word) => word)}`;
     return { text, ...(text === reportText ? {} : { reportText }), ...(row.asOf ? { value: row.asOf } : {}),
       color: row.status === "stale" ? colors.warning : colors.textDim };
   };
