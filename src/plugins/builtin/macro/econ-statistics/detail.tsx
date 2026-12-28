@@ -41,7 +41,8 @@ export function StatDetail({
   // A spread in basis points, as its row and the report read it.
   const format = statValueText(stat);
   const chartName = statName(stat, "name");
-  const chartTitle = `${chartName} · ${stat.seriesId}`;
+  // A country's series has only an internal id; its publisher is named under the chart.
+  const chartTitle = stat.macro ? chartName : `${chartName} · ${stat.seriesId}`;
   const stats = useMemo<StatItem[]>(() => [
     { id: "year-ago", label: statText("1Y ago"), value: view.yearAgo ? format(view.yearAgo.value) : MISSING_VALUE },
     { id: "high", label: statText("High"), value: format(view.high.value), detail: view.highPeriod },
