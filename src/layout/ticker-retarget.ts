@@ -43,14 +43,17 @@ export interface TickerRetargetSelection {
   listing?: TickerListingRef;
 }
 
-/** The layout with `target` (from `resolveTickerRetargetPane`) pinned on `symbol`. */
+/**
+ * The layout with `target` (from `resolveTickerRetargetPane`) pinned on `symbol`. A saved row's key need not
+ * read as its listing (VOD on LSE, `VOD:LSE:LSE`), so `listingKey` names it for what the pane draws of it.
+ */
 export function retargetTickerPane(
   layout: LayoutConfig,
   target: PaneInstanceConfig,
   symbol: string,
-  options: TickerRetargetSelection & { previous: string | null; paneDef?: PaneDef },
+  options: TickerRetargetSelection & { previous: string | null; paneDef?: PaneDef; listingKey?: string },
 ): LayoutConfig {
-  const { instrument, listing, previous, paneDef } = options;
+  const { instrument, listing, previous, paneDef, listingKey = symbol } = options;
   const binding: PaneBinding = {
     kind: "fixed",
     symbol,
@@ -63,7 +66,7 @@ export function retargetTickerPane(
   const title = research ? tickerInstrumentLabel(symbol, instrument) : pinnedTitle(target, symbol);
   const unlinkedFrom = userUnlinkedFrom(target, layout);
   const pinned: PaneInstanceConfig = { ...target, binding, ...(title ? { title } : {}), ...(unlinkedFrom ? { unlinkedFrom } : {}) };
-  const next = paneDef?.retargetTicker?.(pinned, symbol, previous) ?? pinned;
+  const next = paneDef?.retargetTicker?.(pinned, listingKey, previous) ?? pinned;
   return {
     ...layout,
     instances: layout.instances.map((instance) => (instance.instanceId === target.instanceId ? next : instance)),

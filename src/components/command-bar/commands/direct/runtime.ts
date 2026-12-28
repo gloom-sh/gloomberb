@@ -12,7 +12,7 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { resolveTickerInput, type SharedWorkflowDeps } from "../../workflow/ops";
 import type { CommandBarRoute } from "../../workflow/types";
 import { logFailure } from "../../../../utils/log-failure";
-import { savedTickerOpenKey } from "../../../../tickers/open-target";
+import { resolvedTickerOpenKey } from "../../../../tickers/open-target";
 import { tf } from "../../../../i18n";
 import { useToastHost } from "../../../../ui/toast";
 
@@ -115,7 +115,7 @@ export function useCommandBarDirectCommandRuntime({
         return () => { if (toastId != null) toast.dismiss(toastId); };
       },
       open: (resolvedTicker) => {
-        focusTicker(savedTickerOpenKey(resolvedTicker.ticker), {
+        focusTicker(resolvedTickerOpenKey(resolvedTicker.ticker), {
           ...options,
           instrument: resolvedTicker.instrument,
           listing: resolvedTicker.listing,
