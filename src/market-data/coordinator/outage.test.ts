@@ -7,6 +7,16 @@ import { createBaselineChartRequest } from "./chart";
 import { MarketDataCoordinator } from "./index";
 import type { QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { Quote } from "../../types/financials";
+import { quoteFailureKind } from "./quotes";
+import { OperationTimeoutError } from "../../utils/async-deadline";
+import {
+  createProviderMiss,
+  isNoDataAnswer,
+  isNotFoundProviderMiss,
+  noProviderError,
+  noteProviderMiss,
+  type ProviderMissNote,
+} from "../../sources/provider-errors";
 import { DataServiceUnreachableError } from "../../utils/network-failure";
 import { ApiRequestError } from "../../api-client/errors";
 
@@ -271,6 +281,63 @@ describe("MarketDataCoordinator while the quote stream is down", () => {
 // A retired listing's filings read answered 404 "Unknown ticker STPP": nothing on record, which the SEC pane says as
 // such. An outage whose message reads alike, an auth wall or a timeout is a failure to answer and keeps its error.
 describe("a failed read's answer", () => {
+  it("keeps the origin of single and batched quote failures out of the serialized response", async () => {
+    const offline = new DataServiceUnreachableError(new Error("offline"));
+    const failures = [
+      offline, new Error(offline.message), new OperationTimeoutError("Request timed out"), new Error("TIMEOUT"),
+      createProviderMiss("Unknown symbol", undefined, { notFound: true }), new Error("503 Service unavailable"),
+      noProviderError("No quote provider available for TEST6", {}), new Error("No quote provider available for TEST7"),
+    ];
+    const targets = failures.map((_, index) => ({ symbol: "TEST" + index, exchange: "NASDAQ" }));
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => { throw offline; },
+      getQuotesBatch: async (targets) => targets.map((target, index) => ({ target, quote: null, error: failures[index] })),
+    }));
+    try {
+      const single = await coordinator.loadQuote(targets[0]!);
+      const batch = await coordinator.loadQuotesBatch(targets, { forceRefresh: true });
+      expect(single.error).toEqual(batch[1]!.error);
+      expect(quoteFailureKind(single.error!)).toBe("offline");
+      expect(batch.map((entry) => quoteFailureKind(entry.error!))).toEqual([
+        "offline", "provider", "TIMEOUT", "provider", "unknown-symbol", "provider", "empty", "provider",
+      ]);
+      expect(JSON.parse(JSON.stringify(single.error))).toEqual({ reasonCode: "UPSTREAM_ERROR", message: offline.message });
+      for (const entry of batch) {
+        expect(quoteFailureKind(JSON.parse(JSON.stringify(entry.error)))).toBe("provider");
+      }
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
+  it("reads a not-found answer worded by the service as unrecognized only where those words do", async () => {
+    // What the router ends in when a source answers not found and explains itself.
+    const worded = (symbol: string, words: string, notFound: boolean) => {
+      const note: ProviderMissNote = {};
+      noteProviderMiss(note, createProviderMiss("NOT_FOUND", words, { notFound }));
+      return noProviderError("No quote provider available for " + symbol, note, symbol);
+    };
+    const answers = [
+      worded("TEST1", "Unknown symbol TEST1.", true),
+      worded("XAUUSD", "Spot gold is not quoted; GC=F is the front-month future.", true),
+      // No answer that the listing is unknown, however the words read.
+      worded("TEST2", "Unknown symbol TEST2.", false),
+      new ApiRequestError("Symbol service unavailable", 503),
+    ];
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuotesBatch: async (targets) => targets.map((target, index) => ({ target, quote: null, error: answers[index] })),
+    }));
+    try {
+      const entries = await coordinator.loadQuotesBatch(answers.map((_, index) => ({ symbol: "TEST" + index, exchange: "" })));
+      expect(entries.map((entry) => quoteFailureKind(entry.error!))).toEqual(["unknown-symbol", "provider", "provider", "provider"]);
+      // Only the Quote Monitor hears of it: the other readers of a miss see what they did.
+      expect(isNotFoundProviderMiss(answers[0])).toBe(false);
+      expect(isNoDataAnswer(answers[0])).toBe(true);
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
   it("keeps the service's status, so a 404 is told from a 503 or an auth wall", async () => {
     const failures: Record<string, unknown> = {
       STPP: new ApiRequestError("Unknown ticker STPP", 404),
