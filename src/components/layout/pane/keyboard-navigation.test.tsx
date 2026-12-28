@@ -276,6 +276,18 @@ test.each(["command bar", "pane search", "query bar", "order ticket"] as const)(
   if (editor !== "command bar") expect(tui.frame()).toContain("{Results}");
 });
 
+test("reopening a query with wide characters places the caret at the end", async () => {
+  await renderWorkspace("query bar");
+  await press("/");
+  await press("A", "股", "B");
+  const field = () => tui.setup().renderer.currentFocusedEditor;
+  expect(field()?.editBuffer.getText()).toBe("A股B");
+  await press("\r");
+  await press("/");
+  await press("\x15"); // Ctrl+U deletes through the caret.
+  expect(field()?.editBuffer.getText()).toBe("");
+});
+
 test("the order quantity editor receives navigation keys without changing any view", async () => {
   const { switches } = await renderWorkspace("order quantity");
   const field = tui.setup().renderer.currentFocusedEditor;
