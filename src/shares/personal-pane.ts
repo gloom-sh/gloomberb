@@ -1,7 +1,8 @@
 import type { LayoutBounds, ResolvedPane } from "../layout/pane-manager";
 import { getPaneSettings } from "../pane-settings";
 import type { PluginRegistry } from "../plugins/registry";
-import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../state/app/context";
+import { resolvePaneTickerReadKey } from "../core/state/app/instrument";
+import { resolveCollectionForPane, type AppState } from "../state/app/context";
 import type { LayoutConfig } from "../types/config";
 import type { PanePersonalData, PanePersonalDataContext } from "../types/plugin";
 import { resolvePanePersonalData } from "./pane-image";
@@ -25,7 +26,7 @@ function personalDataContext({ state, layout, pane }: Omit<PanePersonalDataSourc
     pane: pane.instance,
     settings: getPaneSettings(pane.instance),
     paneState: state.paneState[paneId] ?? {},
-    activeTicker: resolveTickerForPane(state, paneId),
+    activeTicker: resolvePaneTickerReadKey(state, paneId),
     activeCollectionId: resolveCollectionForPane(state, paneId),
     tickers: state.tickers,
   };

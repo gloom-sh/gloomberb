@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { appReducer, createInitialState, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
+import { appReducer, createInitialState, getFocusedTickerSymbol, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
+import { resolvePaneTickerReadKey } from "./instrument";
 import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance, removePaneInstances } from "../../../types/config";
 import { getLanguage, setLanguage } from "../../../i18n";
 import { withResearchWorkspace } from "../../../layout/research-workspace";
+import { commandPromptTicker } from "../../../layout/selected-ticker";
+import { holdsActiveTicker } from "../../../shares/pane-image";
+import { panePersonalData } from "../../../shares/personal-pane";
 import { collectionDisplayName, layoutDisplayName } from "../../../i18n/workspace-names";
 import { createManualWatchlist } from "../../../portfolio/mutations";
 import { RECENT_COMMANDS_LIMIT } from "./layout";
@@ -12,6 +16,7 @@ import { addPaneFloating, layoutWindowCounts, removePane } from "../../../layout
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../../../data/config/store/normalize";
 import { describeArrangement } from "../../../layout-marketplace/model";
 import type { AppConfig, DockLayoutNode, LayoutConfig, PaneBinding, SavedLayout } from "../../../types/config";
+import type { TickerMetadata } from "../../../types/ticker";
 import { EMBEDDED_PANE_ID_PREFIX, withoutEmbeddedPanes } from "../../../layout/embedded-pane-id";
 import { createEmbeddedPaneStore } from "../../../state/app/embedded-pane-store";
 
@@ -138,6 +143,84 @@ describe("resolveTickerForPane", () => {
 
     const state = createInitialState(config);
     expect(resolveTickerForPane(state, instance.instanceId)).toBe("MSFT");
+  });
+
+  describe("a pane whose layout and saved row spell one listing differently", () => {
+    const lot = { portfolio: "main", shares: 100, avgCost: 10, currency: "CNY", broker: "manual" };
+    const listing = { name: "Listing", exchange: "SSE", currency: "CNY", type: "Common Stock" };
+    /** A row as someone saved it: held, with nothing said but what `overrides` adds. */
+    const saved = (key: string, overrides: Partial<TickerMetadata> = {}) => createTestTicker(key, key, {
+      exchange: "", currency: "", portfolios: ["main"], positions: [lot], ...overrides,
+    });
+    function restored(binding: Omit<Extract<PaneBinding, { kind: "fixed" }>, "kind">, ...rows: ReturnType<typeof saved>[]) {
+      const config = createDefaultConfig("/tmp/gloomberb-test");
+      const pane = findPaneInstance(config.layout, "ticker-detail:main")!;
+      pane.binding = { kind: "fixed", ...binding };
+      return {
+        ...createInitialState(config),
+        focusedPaneId: pane.instanceId,
+        tickers: new Map(rows.map((row) => [row.metadata.ticker, row])),
+      };
+    }
+    const reads = (...source: Parameters<typeof restored>) => resolvePaneTickerReadKey(restored(...source), "ticker-detail:main");
+
+    test("reads that row, and what it does not say is no conflict", () => {
+      for (const [bound, row] of [
+        [{ symbol: "688825:XSHG" }, saved("688825:SSE")],
+        [{ symbol: "688825:SSE" }, saved("688825:XSHG")],
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { exchange: "SSE", currency: "CNY" })],
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { assetCategory: "STK" })],
+        [{ symbol: "510300:XSHG", listing: { ...listing, type: "ETF" } }, saved("510300:SSE", { assetCategory: "FUND" })],
+        [{ symbol: "900901:XSHG" }, saved("900901:SSE", { currency: "USD", assetCategory: "EQUITY" })],
+        [{ symbol: "0700:XHKG" }, saved("0700:HKEX", { isin: "kyg875721634" })],
+        // A file import saves the bare code with its venue beside it.
+        [{ symbol: "688825:XSHG" }, saved("688825", { exchange: "SSE" })],
+        [{ symbol: "000001:XSHE" }, saved("000001", { exchange: "SZSE" })],
+      ] as const) {
+        expect([bound.symbol, reads(bound, row)]).toEqual([bound.symbol, row.metadata.ticker]);
+      }
+    });
+
+    test("never reads a row that contradicts it, names another venue or counter, or holds a broker's lots", () => {
+      for (const [bound, row] of [
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { assetCategory: "ETF" })],
+        [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { currency: "USD" })],
+        [{ symbol: "688825:XSHG" }, saved("688825:SSE", { exchange: "NASDAQ" })],
+        // The Shanghai index and the Shenzhen bank share their six digits.
+        [{ symbol: "000001:XSHG" }, saved("000001", { exchange: "SZSE" })],
+        [{ symbol: "688825:XSHG" }, saved("688825")],
+        [{ symbol: "0700:XHKG" }, saved("80700:HKEX", { currency: "CNY" })],
+        [{ symbol: "80700:XHKG" }, saved("0700:HKEX", { currency: "HKD" })],
+        [{ symbol: "0700:XHKG" }, saved("0700:HKEX", { currency: "CNY" })],
+        [{ symbol: "80700:XHKG" }, saved("80700:HKEX", { currency: "HKD" })],
+        [{ symbol: "0700:XHKG" }, saved("0700:HKEX", { currency: "HKD", isin: "US0378331005" })],
+        [{ symbol: "000660:XSHE" }, saved("000660", { exchange: "SZSE", positions: [lot, { ...lot, broker: "ibkr", brokerInstanceId: "ibkr-1" }] })],
+        [{ symbol: "688825:XSHG" }, saved("688825:SSE", { broker_contracts: [{ brokerId: "ibkr", conId: 7, symbol: "688825" }] })],
+      ] as const) {
+        expect([row.metadata.ticker, reads(bound, row)]).toEqual([row.metadata.ticker, bound.symbol]);
+      }
+      // With both spellings saved, each layout keeps its own row.
+      const both = [saved("688825:SSE"), saved("688825:XSHG"), saved("688825", { exchange: "SSE" })];
+      for (const symbol of ["688825:SSE", "688825:XSHG", "688825"]) expect(reads({ symbol }, ...both)).toBe(symbol);
+    });
+
+    test("prompts, forms and the sharing warning act on the row, from a follower in another window too", () => {
+      const state = restored({ symbol: "688825:XSHG" }, saved("688825:SSE"));
+      const pane = findPaneInstance(state.config.layout, "ticker-detail:main")!;
+      expect(getFocusedTickerSymbol(state)).toBe("688825:SSE");
+      expect(commandPromptTicker(state)).toEqual({ symbol: "688825:SSE", rootInstanceId: pane.instanceId });
+      const def = { id: pane.paneId, name: "Research", component: () => null, defaultPosition: "right" as const,
+        personalData: (context: Parameters<typeof holdsActiveTicker>[0]) => (holdsActiveTicker(context) ? "holdings" as const : null) };
+      expect(panePersonalData({
+        registry: { brokers: new Map(), getPanePluginId: () => null, getBrokerPluginId: () => null } as never,
+        state, layout: state.config.layout, pane: { instance: pane, def },
+      })).toBe("holdings");
+
+      pane.binding = { kind: "follow", sourceInstanceId: "ticker-detail:elsewhere" };
+      const elsewhere = { ...state, linkedTickers: { "ticker-detail:elsewhere": "688825:XSHG" } };
+      expect(resolveTickerForPane(elsewhere, pane.instanceId)).toBe("688825:XSHG");
+      expect(resolvePaneTickerReadKey(elsewhere, pane.instanceId)).toBe("688825:SSE");
+    });
   });
 
   test("hydrates remembered pane-local tab and sort state from the previous session", () => {
