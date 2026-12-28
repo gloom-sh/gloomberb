@@ -183,7 +183,8 @@ import { useQuoteDelayFooter } from "../../../cloud-ui";
 import { editPriceLevels, parsePriceLevels, PRICE_LEVELS_KEY, priceLevelTickerKey } from "./price-levels";
 import { resolveInstrumentForPane } from "../../../../core/state/app/instrument";
 import { CHART_FOLLOW_SERIES_SETTING_KEY, rebindFollowChartSpec, resolveFollowSeriesIds } from "./follow-binding";
-import { retitledChart } from "./chart-title";
+import { useListingTitle } from "../../../../tickers/use-header-listing";
+import { gpListingKey, retitledChart } from "./chart-title";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import type { TickerRecord } from "../../../../types/ticker";
 
@@ -1622,7 +1623,7 @@ const sameTicker = (left: string, right: string) => (
 );
 
 export function ChartComposerPane({ paneId, focused, width, height }: PaneProps) {
-  const { symbol, error } = usePaneTicker();
+  const { symbol, error, financials } = usePaneTicker();
   const instance = usePaneInstance();
   const follows = instance?.binding?.kind === "follow";
   const selectTarget = useMemo(() => {
@@ -1666,6 +1667,9 @@ export function ChartComposerPane({ paneId, focused, width, height }: PaneProps)
     () => follows ? rebindFollowChartSpec(stored, previousTarget.current, target, ownedIds) : unlinkedFrom ?? stored,
     [follows, ownedIds, stored, target, unlinkedFrom],
   );
+  const listing = useMemo(() => instance?.settings?.[CHART_SPEC_SETTING_KEY]
+    ? gpListingKey(instance.title, instance.binding, spec) : null, [instance, spec]);
+  useListingTitle(error ? null : listing, financials?.quote, "GP ");
   const setSpec = useCallback((next: ChartSpec, retitle?: (title: string | undefined) => string | null) => updateSettings({
     [CHART_SPEC_SETTING_KEY]: next,
     ...(follows ? { [CHART_FOLLOW_SERIES_SETTING_KEY]: resolveFollowSeriesIds(next, target, target, ownedIds) } : {}),
