@@ -17,7 +17,7 @@ function factColor(fact: InsiderSignalFact, side: InsiderSignalSide, colors: The
   const sideSign = side === "sell" ? -1 : 1;
   const sign = fact.sign ?? sideSign;
   if (oneSide && sign === sideSign) return colors.text;
-  return sign < 0 ? colors.negative : colors.positive;
+  return sign < 0 ? colors.marketDown : colors.marketUp;
 }
 
 /**

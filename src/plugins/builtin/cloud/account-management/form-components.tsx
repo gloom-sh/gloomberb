@@ -66,8 +66,8 @@ export function CheckboxRow({
 }
 
 function metricColor(tone: ProfileAnalyticsPreview["metrics"][number]["tone"]): string {
-  if (tone === "positive") return colors.positive;
-  if (tone === "negative") return colors.negative;
+  if (tone === "marketUp") return colors.marketUp;
+  if (tone === "marketDown") return colors.marketDown;
   if (tone === "muted") return colors.textMuted;
   return colors.text;
 }

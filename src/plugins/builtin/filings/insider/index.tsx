@@ -160,7 +160,7 @@ function summaryItems(figures: InsiderSummaryFigures, typeFilter: InsiderTypeFil
           securities.size > 1 ? total.security : null,
           hidden ? "not in this view" : null,
         ].filter(Boolean).join(" · "),
-        tone: total.unreconciled || hidden ? "muted" : side === "P" ? "positive" : "negative",
+        tone: total.unreconciled || hidden ? "muted" : side === "P" ? "marketUp" : "marketDown",
       });
     }
   }

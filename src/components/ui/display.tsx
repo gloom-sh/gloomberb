@@ -193,7 +193,7 @@ function TerminalKeyValueRow({ label, value, detail, tone, color, width, labelWi
 
 export interface BadgeProps {
   label: string;
-  tone?: "neutral" | "accent" | "positive" | "negative" | "warning";
+  tone?: "neutral" | "accent" | "marketUp" | "marketDown" | "positive" | "negative" | "warning";
   /** For a domain scale, such as a sentiment score or chart series. */
   color?: string;
   variant?: "subtle" | "solid";

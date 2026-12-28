@@ -164,7 +164,7 @@ function formatOpenRolesAxisValue(value: number, domain: CompositeAxisDomain): s
 
 function openRolesColor(summary: CloudJobsSummaryPayload): string {
   const tone = changeTone(summary.change30d?.count ?? summary.change90d?.count);
-  return tone === "positive" ? colors.positive : tone === "negative" ? colors.negative : colors.borderFocused;
+  return tone === "marketUp" ? colors.marketUp : tone === "marketDown" ? colors.marketDown : colors.borderFocused;
 }
 
 /**

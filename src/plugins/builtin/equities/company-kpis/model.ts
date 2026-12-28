@@ -140,12 +140,12 @@ function unitSuffix(row: Pick<CompanyRow, "unit" | "currency" | "dimensions">, m
   return "";
 }
 /** Raised reads as good news, a cut as bad, a reiteration as no news, and a New guide as itself whichever way the service reached it. */
-export const directionTone = (guide: Pick<KpiGuidance, "direction" | "previousId">) => guide.direction === "raised" ? "positive" as const : guide.direction === "cut" ? "negative" as const
+export const directionTone = (guide: Pick<KpiGuidance, "direction" | "previousId">) => guide.direction === "raised" ? "marketUp" as const : guide.direction === "cut" ? "marketDown" as const
   : guide.direction === "withdrawn" ? "warning" as const : directionLabel(guide) === "New" ? "text" as const : "muted" as const;
 /** A change is good when it moves the way the metric's owner wants it to. An N/M change takes N/M's tone, as every pane draws it. */
 export const changeTone = (row: KpiObservation, value: number | null, notMeaningful?: boolean) => notMeaningful ? NOT_MEANINGFUL_TONE
   : value === null || value === 0 || row.metric.favorable === "neutral" ? "muted" as const
-  : (value > 0) === (row.metric.favorable === "higher") ? "positive" as const : "negative" as const;
+  : (value > 0) === (row.metric.favorable === "higher") ? "marketUp" as const : "marketDown" as const;
 /**
  * What a guide did against the one before it for the same period, in plain
  * words. A guide with no earlier one to set it against is New, whether it is

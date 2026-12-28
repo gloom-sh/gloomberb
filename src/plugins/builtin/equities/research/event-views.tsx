@@ -193,7 +193,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
         const surprise = quarter.surprisePercent;
         return { text: surprise == null ? MISSING_VALUE : formatPercentRaw(surprise), ...(surprise != null ? { value: surprise } : {}),
           mayBeBlank: surprise == null,
-          color: surprise == null ? colors.textDim : surprise > 0 ? colors.positive : surprise < 0 ? colors.negative : colors.textDim };
+          color: surprise == null ? colors.textDim : surprise > 0 ? colors.marketUp : surprise < 0 ? colors.marketDown : colors.textDim };
       }
       case "revenue": return { text: quarter.upcoming ? "" : metric(quarter.revenue, quarter.revenueCurrency, revenueUnit, "revenue"), ...(quarter.revenue != null ? { value: quarter.revenue } : {}), color: colors.text };
       case "detail": return { text: quarter.detail, color: colors.textDim };
@@ -337,7 +337,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
       case "payments": return { text: year.payments ? String(year.payments) : "", value: year.payments, color: colors.textDim };
       case "detail": return { text: dividendYearDetail(year), color: colors.textDim };
       case "change": return year.change == null ? { text: "" }
-        : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.positive : year.change < 0 ? colors.negative : colors.textDim };
+        : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.marketUp : year.change < 0 ? colors.marketDown : colors.textDim };
     }
   }, [amount, yearTotal]);
 

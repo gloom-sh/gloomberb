@@ -22,7 +22,7 @@ export const missingCell = (colors: ThemeColors): DataTableCell => ({ text: NO_V
 export function signedColor(value: number | null | undefined, colors: ThemeColors, decimals?: number): string {
   if (value == null || !Number.isFinite(value)) return colors.textMuted;
   if (decimals != null && !/[1-9]/.test(formatNumber(Math.abs(value), decimals))) return colors.textMuted;
-  return value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative;
+  return value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown;
 }
 
 /** `6758:JPX` reads as the symbol, with the venue after it in a quieter colour. */
@@ -78,7 +78,7 @@ export function PartsBar({ parts, width, desktop }: { parts: Array<{ id: string;
 }
 
 /** A state word in its tone: the same status reads the same in every pane. */
-export type StateTone = "positive" | "negative" | "warning" | "accent" | "muted" | "text";
+export type StateTone = "marketUp" | "marketDown" | "positive" | "negative" | "warning" | "accent" | "muted" | "text";
 export function toneColor(tone: StateTone, colors: ThemeColors): string {
   return tone === "accent" ? colors.borderFocused : tone === "muted" ? colors.textMuted : tone === "text" ? colors.text : colors[tone];
 }

@@ -6,40 +6,28 @@ import {
   syncTheme,
   type ThemeColors,
 } from "./colors";
-import { effectiveMarketDirectionColors } from "./market-direction-colors";
 import type { MarketDirectionColors } from "../types/config";
 
 interface ThemeContextValue {
   themeId: string;
   colors: ThemeColors;
-  marketDirectionColors: MarketDirectionColors;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export function ThemeProvider({
-  themeId,
-  marketDirectionColors = "theme",
-  children,
-}: {
+export function ThemeProvider({ themeId, marketDirectionColors = "theme", children }: {
   themeId: string;
   marketDirectionColors?: MarketDirectionColors;
   children: ReactNode;
 }) {
-  syncTheme(themeId);
-  const effectiveDirectionColors = effectiveMarketDirectionColors(marketDirectionColors, themeId);
-  // Callers memoize colours and chart scales by palette identity. A fresh
-  // frozen palette when direction colours change invalidates those caches
-  // without making system status tokens follow the market preference.
-  const themeColors = useMemo(() => getThemeColors(themeId), [themeId, effectiveDirectionColors]);
-  const value = useMemo(
-    () => ({ themeId, colors: themeColors, marketDirectionColors: effectiveDirectionColors }),
-    [themeColors, themeId, effectiveDirectionColors],
-  );
-  const paintedTheme = useRef(themeId);
+  syncTheme(themeId, marketDirectionColors);
+  // Views memoize charts and tints by the palette, so a new preference has to hand them a new one.
+  const themeColors = useMemo(() => getThemeColors(themeId, marketDirectionColors), [themeId, marketDirectionColors]);
+  const value = useMemo(() => ({ themeId, colors: themeColors }), [themeColors, themeId]);
+  const paintedColors = useRef(themeColors);
   useLayoutEffect(() => {
-    if (paintedTheme.current === themeId) return;
-    paintedTheme.current = themeId;
+    if (paintedColors.current === themeColors) return;
+    paintedColors.current = themeColors;
     // Hover transitions should not interpolate between two theme palettes.
     // Finish just color transitions after this commit's styles have landed,
     // before paint. Motion (including tab reorder and pane drag) is untouched.
@@ -49,7 +37,7 @@ export function ThemeProvider({
     for (const transition of documentLike?.getAnimations?.() ?? []) {
       if (transition.transitionProperty && /color|fill|stroke|shadow/.test(transition.transitionProperty)) transition.finish();
     }
-  }, [themeId]);
+  }, [themeColors]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

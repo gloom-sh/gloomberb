@@ -29,7 +29,7 @@ export interface GridField {
   onText?: (value: string) => void;
   onClear?: () => void;
   onPress?: () => void;
-  tone?: "neutral" | "positive" | "negative";
+  tone?: "neutral" | "marketUp" | "marketDown" | "positive" | "negative";
   /** False for a cell Tab never lands on, such as a text cell that applies when it is left: Tab leaves it like Esc. */
   tabStop?: boolean;
 }
@@ -217,11 +217,7 @@ export function GridFieldView({
       // Intentional ignore: a focus queued before renderer teardown has no input left to focus.
     }
   }, [text]);
-  const toneColor = field.tone === "positive"
-    ? colors.positive
-    : field.tone === "negative"
-      ? colors.negative
-      : colors.text;
+  const toneColor = field.tone && field.tone !== "neutral" ? colors[field.tone] : colors.text;
   const fg = active && !nativePaneChrome ? colors.selectedText : toneColor;
 
   const commitText = useCallback((nextText: string): string | null => {

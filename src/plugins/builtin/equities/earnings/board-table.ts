@@ -139,7 +139,7 @@ const NO_CONTEXT: BoardCellContext = { statusShown: true, move: () => null };
 export function signedSurpriseCell(value: Surprise): DataTableCell {
   // N/M (a surprise against a loss or zero estimate) as every pane draws it; a missing figure dim.
   if (isNotMeaningful(value)) return notMeaningfulCell();
-  return { text: signedPercent(value), color: typeof value !== "number" || value === 0 ? colors.textDim : value > 0 ? colors.positive : colors.negative };
+  return { text: signedPercent(value), color: typeof value !== "number" || value === 0 ? colors.textDim : value > 0 ? colors.marketUp : colors.marketDown };
 }
 
 export function renderBoardCell(row: BoardRow, column: BoardColumn, context: BoardCellContext = NO_CONTEXT): DataTableCell {

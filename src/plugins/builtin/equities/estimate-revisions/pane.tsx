@@ -196,7 +196,7 @@ function EstimateDetail({
       id: "change",
       label: "Change",
       value: percent(period.change.percent),
-      tone: period.change.percent == null || period.change.percent === 0 ? "neutral" : period.change.percent > 0 ? "positive" : "negative",
+      tone: period.change.percent == null || period.change.percent === 0 ? "neutral" : period.change.percent > 0 ? "marketUp" : "marketDown",
       detail: `${estimateDay(period.change.fromDate)} to ${estimateDay(period.change.toDate)}`,
     },
     {
@@ -346,7 +346,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
       case "percentile": return { text: estimatePercentile(row.percentile.percentile), value: row.percentile.percentile, color: colors.textDim };
       case "change": {
         const change = row.change.percent;
-        return { text: percent(change), value: change, color: change == null || change === 0 ? colors.textDim : change > 0 ? colors.positive : colors.negative };
+        return { text: percent(change), value: change, color: change == null || change === 0 ? colors.textDim : change > 0 ? colors.marketUp : colors.marketDown };
       }
       case "breadth":
         return { text: breadth?.up == null && breadth?.down == null ? MISSING_VALUE : `${count(breadth?.up)}/${count(breadth?.down)}`, color: colors.textDim };
@@ -392,7 +392,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
         if (isNotMeaningful(rate)) return { text: NOT_MEANINGFUL_TEXT, color: colors.textDim };
         if (rate == null) return { text: MISSING_VALUE, color: colors.textDim };
         const value = rate * 100;
-        return { text: formatPercentRaw(value), value, color: value > 0 ? colors.positive : value < 0 ? colors.negative : colors.textDim };
+        return { text: formatPercentRaw(value), value, color: value > 0 ? colors.marketUp : value < 0 ? colors.marketDown : colors.textDim };
       }
       case "difference": {
         const difference = estimateDifference(row);

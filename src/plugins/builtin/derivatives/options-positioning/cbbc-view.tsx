@@ -160,9 +160,9 @@ export function CbbcPositioningView({
           bullPct == null
             ? undefined
             : bullPct >= 55
-              ? "positive"
+              ? "marketUp"
               : bullPct <= 45
-                ? "negative"
+                ? "marketDown"
                 : undefined,
       },
       {
@@ -171,7 +171,7 @@ export function CbbcPositioningView({
         label: "Heavy Bull",
         value: fmtCbbcLevel(summary.heavyBullCallLow, summary.isIndex),
         detail: fmtCbbcEquiv(summary.heavyBullEquiv, summary.isIndex),
-        tone: "positive",
+        tone: "marketUp",
       },
       {
         id: "heavy-bear",
@@ -179,7 +179,7 @@ export function CbbcPositioningView({
         label: "Heavy Bear",
         value: fmtCbbcLevel(summary.heavyBearCallLow, summary.isIndex),
         detail: fmtCbbcEquiv(summary.heavyBearEquiv, summary.isIndex),
-        tone: "negative",
+        tone: "marketDown",
       },
       {
         id: "turnover",
@@ -194,11 +194,11 @@ export function CbbcPositioningView({
     () =>
       data && summary
         ? buildCbbcChartModel(summary, data.bullZones, data.bearZones, {
-            bull: colors.positive,
-            bear: colors.negative,
+            bull: colors.marketUp,
+            bear: colors.marketDown,
           }, spot?.level ?? summary.spotLevel)
         : { series: [], orderedZones: [], spotRatio: null },
-    [data, summary, spot, colors.positive, colors.negative],
+    [data, summary, spot, colors.marketUp, colors.marketDown],
   );
 
   const zoneRows = useMemo<HkCbbcZoneBucket[]>(() => {
@@ -354,12 +354,12 @@ export function CbbcPositioningView({
                   return {
                     text: row.bullRatioPct != null ? `${formatNumber(row.bullRatioPct, 1)}%` : MISSING_VALUE,
                     value: row.bullRatioPct ?? undefined,
-                    color: (row.bullRatioPct ?? 50) >= 55 ? colors.positive : (row.bullRatioPct ?? 50) <= 45 ? colors.negative : colors.text,
+                    color: (row.bullRatioPct ?? 50) >= 55 ? colors.marketUp : (row.bullRatioPct ?? 50) <= 45 ? colors.marketDown : colors.text,
                   };
                 case "heavyBull":
-                  return { text: fmtCbbcLevel(row.heavyBullCallLow, row.isIndex), color: colors.positive };
+                  return { text: fmtCbbcLevel(row.heavyBullCallLow, row.isIndex), color: colors.marketUp };
                 case "heavyBear":
-                  return { text: fmtCbbcLevel(row.heavyBearCallLow, row.isIndex), color: colors.negative };
+                  return { text: fmtCbbcLevel(row.heavyBearCallLow, row.isIndex), color: colors.marketDown };
                 default:
                   return { text: fmtHkd(row.totalTurnoverHkd), value: row.totalTurnoverHkd, color: colors.textDim };
               }
@@ -404,7 +404,7 @@ export function CbbcPositioningView({
                 onRootKeyDown={(key) => handleRefreshKey(key, activeRes.reload, { stopPropagation: true })}
                 renderCell={(row, col): DataTableCell => {
                   const isBull = row.direction === "bull";
-                  const sideColor = isBull ? colors.positive : colors.negative;
+                  const sideColor = isBull ? colors.marketUp : colors.marketDown;
                   switch (col.id) {
                     case "zone":
                       return {
@@ -456,7 +456,7 @@ export function CbbcPositioningView({
                 onRootKeyDown={(key) => handleRefreshKey(key, activeRes.reload, { stopPropagation: true })}
                 renderCell={(row, col): DataTableCell => {
                   const isBull = row.direction === "bull";
-                  const sideColor = isBull ? colors.positive : colors.negative;
+                  const sideColor = isBull ? colors.marketUp : colors.marketDown;
                   switch (col.id) {
                     case "code":
                       return { text: row.cbbcCode, color: colors.textBright, attributes: TextAttributes.BOLD };

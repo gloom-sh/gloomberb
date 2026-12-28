@@ -93,5 +93,5 @@ export function changeColor(direction: StatDirection, change: number | null): st
   if (change == null || !Number.isFinite(change) || change === 0) return colors.textMuted;
   if (direction === "neutral") return colors.text;
   const good = direction === "higher-is-good" ? change > 0 : change < 0;
-  return good ? colors.positive : blendHex(colors.negative, "#000000", 0.1);
+  return good ? colors.marketUp : blendHex(colors.marketDown, "#000000", 0.1);
 }

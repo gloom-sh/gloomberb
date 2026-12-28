@@ -84,7 +84,7 @@ function columnsFor(release: string, rows: readonly MacroDayEvent[], basis: Macr
 /** By the sign the text shows: an average that rounds to 0.00% (or 0.0bp) is neither up nor down. */
 const moveTone = (value: number | null, basis: MacroDayMoveBasis = "return") =>
   value == null || !/[1-9]/.test((value * 100).toFixed(macroDayMoveDecimals(basis))) ? undefined
-    : value > 0 ? "positive" as const : "negative" as const;
+    : value > 0 ? "marketUp" as const : "marketDown" as const;
 
 /** The figures over the days a surprise filter keeps: the same four as one release's. */
 function surpriseFigures(model: MacroDayModel, rows: readonly MacroDayEvent[]): StatItem[] {
@@ -253,8 +253,8 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
     if (column.id === "date") return { text: event.session === event.date ? formatDay(event.date) : `${formatDay(event.date)} → ${formatDay(event.session, "no-year")}`, value: event.date };
     if (column.id === "release") return { text: release === "all" ? macroDayEventLabel(event) : macroDayEventNote(event) };
     // The print colored against the consensus, as the economic calendar colors it.
-    if (column.id === "actual") return { text: event.figures?.actual ?? "", color: event.figures?.surprise === "hot" ? colors.positive
-      : event.figures?.surprise === "cool" ? colors.negative : undefined };
+    if (column.id === "actual") return { text: event.figures?.actual ?? "", color: event.figures?.surprise === "hot" ? colors.marketUp
+      : event.figures?.surprise === "cool" ? colors.marketDown : undefined };
     if (column.id === "forecast") return { text: event.figures?.forecast ?? "" };
     if (column.id === "surprise") return { text: macroSurpriseText(event) };
     if (column.id === "prior") return { text: event.figures?.prior ?? "" };

@@ -1,17 +1,14 @@
 import type { MarketDirectionColors } from "../types/config";
-import { themeKeysDirection } from "./themes";
+import { themeKeysDirection, type Theme } from "./themes";
 
 /**
- * Shared groundwork for market direction colours. Existing market views keep
- * following their theme tones until every quote, chart and holding surface
- * adopts this resolver together in follow-up changes.
+ * The colours of a market move: `marketUp` for a gain, a buy, a call, a beat, `marketDown` for the other side.
+ * They are the theme's `positive` and `negative`, the other way round once a person asks for red up and green
+ * down, so `positive` and `negative` themselves always mean good and bad: connected, saved, failed.
  */
-
-/** The colour roles market direction reads; any theme palette satisfies this. */
-export interface MarketDirectionPalette {
-  readonly positive: string;
-  readonly negative: string;
-  readonly neutral: string;
+export interface MarketTones {
+  marketUp: string;
+  marketDown: string;
 }
 
 /** The stored value to keep in config.json; the default `"theme"` is omitted. */
@@ -20,39 +17,23 @@ export function storedMarketDirectionColors(value: unknown): MarketDirectionColo
 }
 
 /**
- * The convention a theme actually uses for market direction. Colour-blind-safe
- * themes keep their blue and vermilion tones even when the preference asks for
- * red-up/green-down, so a display preference cannot silently make them unsafe.
+ * The convention a theme draws the market in. The colour-blind-safe themes keep their blue and vermilion: a
+ * person who reads red as a gain picked those two apart from red and green, and a chart keys them with ▲▼.
  */
 export function effectiveMarketDirectionColors(
   preference: MarketDirectionColors | undefined,
   themeId: string,
 ): MarketDirectionColors {
-  if (preference !== "red-up-green-down") return "theme";
-  return themeKeysDirection(themeId) ? "theme" : "red-up-green-down";
+  return preference === "red-up-green-down" && !themeKeysDirection(themeId) ? "red-up-green-down" : "theme";
 }
 
-/**
- * A move's colour when a surface explicitly supplies the preference: theme
- * tones by default, swapped for market direction when chosen. Zero stays
- * neutral. System state colours continue to read the theme's positive/negative
- * tokens directly.
- */
-export function marketDirectionColor(
-  value: number,
-  palette: MarketDirectionPalette,
-  preference: MarketDirectionColors | undefined,
+/** A theme's market tones under a preference: the one place the two are put together. */
+export function marketTones(
+  theme: Pick<Theme, "positive" | "negative">,
   themeId: string,
-): string {
-  if (value > 0) {
-    return effectiveMarketDirectionColors(preference, themeId) === "red-up-green-down"
-      ? palette.negative
-      : palette.positive;
-  }
-  if (value < 0) {
-    return effectiveMarketDirectionColors(preference, themeId) === "red-up-green-down"
-      ? palette.positive
-      : palette.negative;
-  }
-  return palette.neutral;
+  preference: MarketDirectionColors | undefined,
+): MarketTones {
+  return effectiveMarketDirectionColors(preference, themeId) === "red-up-green-down"
+    ? { marketUp: theme.negative, marketDown: theme.positive }
+    : { marketUp: theme.positive, marketDown: theme.negative };
 }

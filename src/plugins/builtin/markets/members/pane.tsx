@@ -148,8 +148,8 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
   const renderCell = useCallback((row: FundChange, column: DataTableColumn): DataTableCell => {
     if (column.id === "effectiveDate") return { text: row.effectiveDate ?? MISSING_VALUE };
     if (column.id === "daysToGo") return { text: row.daysToGo === null ? MISSING_VALUE : `${row.daysToGo}${column.label === "In" ? "d" : ""}`, value: row.daysToGo, color: row.daysToGo === null ? colors.textMuted : colors.warning, keepColorWhenSelected: row.daysToGo !== null };
-    if (column.id === "added") return { text: row.added ?? MISSING_VALUE, color: colors.positive };
-    if (column.id === "removed") return { text: row.removed ?? MISSING_VALUE, color: colors.negative };
+    if (column.id === "added") return { text: row.added ?? MISSING_VALUE, color: colors.marketUp };
+    if (column.id === "removed") return { text: row.removed ?? MISSING_VALUE, color: colors.marketDown };
     if (column.id === "estimate") { const value = row.estimates.length === 1 ? row.estimates[0]!.days : null; return { text: percent(value, ""), value }; }
     return { text: changeReason(row), color: colors.text };
   }, [colors]);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  applyMarketDirectionColors,
   applyTheme,
   clearTransientThemePreview,
   colors,
@@ -10,100 +11,96 @@ import {
   shownPriceColor,
   syncTheme,
 } from "./colors";
+import { resolveHeatCellColors, resolveHeatmapTileColors } from "./heat-colors";
 import {
   effectiveMarketDirectionColors,
   storedMarketDirectionColors,
 } from "./market-direction-colors";
+import { listThemes } from "./themes";
 
+const COLOUR_BLIND_SAFE = ["colorblind", "colorblind-light", "high-contrast"];
 const originalTheme = getCurrentThemeId();
 
 afterEach(() => {
+  clearTransientThemePreview();
+  applyMarketDirectionColors("theme");
   applyTheme(originalTheme);
 });
 
 describe("market direction colour preference", () => {
-  test("the theme convention keeps each theme's directional tones", () => {
-    const palette = getThemeColors("white");
-    expect(priceColor(1, palette, "theme", "white")).toBe(palette.positive);
-    expect(priceColor(-1, palette, "theme", "white")).toBe(palette.negative);
-    expect(priceColor(0, palette, "theme", "white")).toBe(palette.neutral);
-    expect(priceColor(Number.NaN, palette, "theme", "white")).toBe(palette.neutral);
-  });
-
-  test("red-up-green-down swaps the market tones on regular themes", () => {
-    for (const id of ["white", "paper", "dracula", "nord"]) {
+  test("a theme draws the market in its own positive and negative by default", () => {
+    for (const { id } of listThemes()) {
       const palette = getThemeColors(id);
-      expect(priceColor(1, palette, "red-up-green-down", id), `${id} gains`).toBe(palette.negative);
-      expect(priceColor(-1, palette, "red-up-green-down", id), `${id} losses`).toBe(palette.positive);
-      expect(priceColor(0, palette, "red-up-green-down", id), `${id} zero`).toBe(palette.neutral);
+      expect([palette.marketUp, palette.marketDown], id).toEqual([palette.positive, palette.negative]);
+      expect([priceColor(1, palette), priceColor(-1, palette)], id).toEqual([palette.positive, palette.negative]);
+      expect([priceColor(0, palette), priceColor(Number.NaN, palette)], id).toEqual([palette.neutral, palette.neutral]);
     }
   });
 
-  test("colour-blind-safe themes retain their safe blue and vermilion tones", () => {
-    for (const id of ["colorblind", "colorblind-light", "high-contrast"]) {
-      const palette = getThemeColors(id);
-      expect(effectiveMarketDirectionColors("red-up-green-down", id), id).toBe("theme");
-      expect(priceColor(1, palette, "red-up-green-down", id), `${id} gains`).toBe(palette.positive);
-      expect(priceColor(-1, palette, "red-up-green-down", id), `${id} losses`).toBe(palette.negative);
+  test("red up and green down swaps the market's tones and leaves good and bad news alone", () => {
+    for (const { id } of listThemes()) {
+      const own = getThemeColors(id, "theme");
+      const palette = getThemeColors(id, "red-up-green-down");
+      const swapped = !COLOUR_BLIND_SAFE.includes(id);
+      expect([palette.marketUp, palette.marketDown], id).toEqual(swapped ? [own.negative, own.positive] : [own.positive, own.negative]);
+      expect([palette.positive, palette.negative, palette.neutral], id).toEqual([own.positive, own.negative, own.neutral]);
+      expect(effectiveMarketDirectionColors("red-up-green-down", id), id).toBe(swapped ? "red-up-green-down" : "theme");
     }
-    expect(effectiveMarketDirectionColors("red-up-green-down", "white")).toBe("red-up-green-down");
-    expect(effectiveMarketDirectionColors("theme", "white")).toBe("theme");
   });
 
-  test("an explicit palette keeps its own theme identity instead of inheriting the active theme", () => {
+  test("a spread copy of a palette keeps the tones it was made with, whatever theme is on screen", () => {
     applyTheme("white");
-    for (const id of ["colorblind", "colorblind-light", "high-contrast"]) {
-      const palette = getThemeColors(id);
-      expect(priceColor(1, palette, "red-up-green-down"), id).toBe(palette.positive);
-      expect(priceColor(-1, palette, "red-up-green-down"), id).toBe(palette.negative);
-      expect(shownPriceColor(0.005, 2, palette, "red-up-green-down"), id).toBe(palette.positive);
-    }
-    const white = getThemeColors("white");
-    expect(priceColor(1, white, "red-up-green-down")).toBe(white.negative);
-    expect(priceColor(1, getThemeColors("colorblind"), "theme")).toBe(getThemeColors("colorblind").positive);
+    applyMarketDirectionColors("red-up-green-down");
+    const safe = { ...getThemeColors("colorblind"), text: "#123456" };
+    expect([priceColor(1, safe), priceColor(-1, safe)]).toEqual([safe.positive, safe.negative]);
+    const white = { ...getThemeColors("white") };
+    applyTheme("colorblind");
+    expect([priceColor(1, white), priceColor(-1, white)]).toEqual([white.negative, white.positive]);
   });
 
-  test("theme preview, cancel and commit keep colour-blind-safe tones", () => {
+  test("switching it repaints the theme on screen, a previewed one included, and comes back", () => {
     applyTheme("white");
+    const white = getThemeColors("white", "theme");
+    syncTheme("white", "red-up-green-down");
+    expect([colors.marketUp, colors.marketDown]).toEqual([white.negative, white.positive]);
 
     previewTheme("colorblind");
     const safe = getThemeColors("colorblind");
-    expect(priceColor(1, colors, "red-up-green-down")).toBe(safe.positive);
-    expect(priceColor(1, safe, "red-up-green-down")).toBe(safe.positive);
+    expect([colors.marketUp, colors.marketDown]).toEqual([safe.positive, safe.negative]);
+    // The config still says white while the picker shows another theme.
+    syncTheme("white", "red-up-green-down");
+    expect([colors.bg, colors.marketUp]).toEqual([safe.bg, safe.positive]);
+
+    previewTheme("nord");
+    const nord = getThemeColors("nord", "theme");
+    expect([colors.marketUp, colors.marketDown]).toEqual([nord.negative, nord.positive]);
+    syncTheme("white", "theme");
+    expect([colors.bg, colors.marketUp, colors.marketDown]).toEqual([nord.bg, nord.positive, nord.negative]);
 
     clearTransientThemePreview();
-    applyTheme("white");
-    const white = getThemeColors("white");
-    expect(priceColor(1, colors, "red-up-green-down")).toBe(white.negative);
-    expect(priceColor(-1, colors, "red-up-green-down")).toBe(white.positive);
-
-    previewTheme("colorblind-light");
-    const safeLight = getThemeColors("colorblind-light");
-    expect(priceColor(1, colors, "red-up-green-down")).toBe(safeLight.positive);
-    clearTransientThemePreview();
-    syncTheme("colorblind-light");
-    expect(priceColor(1, colors, "red-up-green-down")).toBe(safeLight.positive);
-    expect(priceColor(-1, colors, "red-up-green-down")).toBe(safeLight.negative);
+    syncTheme("white", "theme");
+    expect([colors.marketUp, colors.marketDown]).toEqual([white.positive, white.negative]);
   });
 
-  test("display rounding chooses the sign before applying the preference", () => {
-    const palette = getThemeColors("white");
-    expect(shownPriceColor(-0.004, 2, palette, "red-up-green-down", "white")).toBe(palette.neutral);
-    expect(shownPriceColor(0.004, 2, palette, "red-up-green-down", "white")).toBe(palette.neutral);
-    expect(shownPriceColor(-0.005, 2, palette, "red-up-green-down", "white")).toBe(palette.positive);
-    expect(shownPriceColor(0.005, 2, palette, "red-up-green-down", "white")).toBe(palette.negative);
+  test("a move that prints as zero is neutral either way round", () => {
+    const palette = getThemeColors("white", "red-up-green-down");
+    expect([-0.004, 0.004, -0.005, 0.005].map((value) => shownPriceColor(value, 2, palette)))
+      .toEqual([palette.neutral, palette.neutral, palette.marketDown, palette.marketUp]);
   });
 
-  test("unadopted callers keep the theme convention until a surface opts in", () => {
+  test("heat colours trade their two ends and keep the flat middle", () => {
+    for (const { id } of listThemes()) {
+      const own = getThemeColors(id, "theme");
+      const swapped = getThemeColors(id, "red-up-green-down");
+      const flip = COLOUR_BLIND_SAFE.includes(id) ? 1 : -1;
+      for (const move of [3, 0.8, 0, -0.8, -3]) {
+        expect(resolveHeatmapTileColors(move, swapped), `${id} ${move}`).toEqual(resolveHeatmapTileColors(move * flip + 0, own));
+      }
+    }
     applyTheme("white");
-    const white = getThemeColors("white");
-    expect(priceColor(1)).toBe(white.positive);
-    expect(priceColor(-1)).toBe(white.negative);
-    expect(shownPriceColor(0.005, 2)).toBe(white.positive);
-    expect(effectiveMarketDirectionColors("red-up-green-down", "white")).toBe("red-up-green-down");
-    expect(priceColor(1, white, "red-up-green-down", "white")).toBe(white.negative);
-    expect(colors.positive).toBe(white.positive);
-    expect(colors.negative).toBe(white.negative);
+    const [gain, loss] = [0.7, -0.7].map((value) => resolveHeatCellColors(value));
+    applyMarketDirectionColors("red-up-green-down");
+    expect([-0.7, 0.7].map((value) => resolveHeatCellColors(value))).toEqual([gain!, loss!]);
   });
 
   test("only the explicit non-default choice is stored", () => {

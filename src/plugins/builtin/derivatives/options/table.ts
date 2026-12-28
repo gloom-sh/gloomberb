@@ -268,9 +268,9 @@ function optionCellRole(column: Pick<OptionColumn, "field">): OptionColorRole {
 function optionRoleThemeColor(role: OptionColorRole): string {
   switch (role) {
     case "call":
-      return colors.positive;
+      return colors.marketUp;
     case "put":
-      return colors.negative;
+      return colors.marketDown;
     case "last":
       return colors.textBright;
     case "figure":

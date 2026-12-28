@@ -290,8 +290,8 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
         <Box width={SWATCH_WIDTH} backgroundColor={theme.bg}>
           <Text>
             <Span fg={theme.textBright}>{" Aa "}</Span>
-            <Span fg={theme.positive}>{"▲"}</Span>
-            <Span fg={theme.negative}>{"▼"}</Span>
+            <Span fg={theme.marketUp}>{"▲"}</Span>
+            <Span fg={theme.marketDown}>{"▼"}</Span>
             <Span fg={theme.borderFocused}>{"━ "}</Span>
           </Text>
         </Box>

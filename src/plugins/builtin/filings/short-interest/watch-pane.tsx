@@ -64,7 +64,7 @@ const rowSetup = (row: ShortWatchRow) => row.error ?? (row.return1M == null ? "N
 
 const day = (iso: string | null) => iso ? formatShortDate(`${iso}T00:00:00Z`, { year: false, utc: true, fallback: MISSING_VALUE }) : MISSING_VALUE;
 const signed = (value: number | null, digits = 1) => value == null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${formatNumber(value, digits)}%`;
-const signColor = (value: number | null) => value == null || value === 0 ? colors.textDim : value > 0 ? colors.positive : colors.negative;
+const signColor = (value: number | null) => value == null || value === 0 ? colors.textDim : value > 0 ? colors.marketUp : colors.marketDown;
 
 export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const [scope, setScope] = usePaneSettingValue("scope", "mine");

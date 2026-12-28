@@ -874,7 +874,7 @@ export function actualColor(actual: string | null, forecast: string | null): str
   const a = parseEconFigure(actual)?.value ?? null;
   const f = parseEconFigure(forecast)?.value ?? null;
   if (a === null || f === null) return colors.text;
-  if (a > f) return colors.positive;
-  if (a < f) return colors.negative;
+  if (a > f) return colors.marketUp;
+  if (a < f) return colors.marketDown;
   return colors.text;
 }

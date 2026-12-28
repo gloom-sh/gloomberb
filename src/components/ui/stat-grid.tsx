@@ -8,11 +8,14 @@ import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { SplitBar, type SplitBarPart } from "./split-bar";
 import { formatDaysInText, withoutPaddedDays } from "../../utils/day-format";
 
-export type StatTone = "neutral" | "positive" | "negative" | "warning" | "accent" | "muted";
+/** `marketUp` and `marketDown` say which way a figure went; `positive` and `negative` say it is good or bad news about a state. */
+export type StatTone = "neutral" | "marketUp" | "marketDown" | "positive" | "negative" | "warning" | "accent" | "muted";
 
 /** A figure's tone as a theme colour; undefined for `neutral`, which keeps the component's own text colour. */
 export function statToneColor(tone: StatTone | undefined, colors: ThemeColors): string | undefined {
   switch (tone) {
+    case "marketUp": return colors.marketUp;
+    case "marketDown": return colors.marketDown;
     case "positive": return colors.positive;
     case "negative": return colors.negative;
     case "warning": return colors.warning;

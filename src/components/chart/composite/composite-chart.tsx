@@ -389,7 +389,7 @@ function ThemedCompositeChart({
     crosshair: colors?.crosshair ?? activeThemeColors.borderFocused,
     text: colors?.text ?? activeThemeColors.text,
     textDim: colors?.textDim ?? activeThemeColors.textDim,
-    negative: colors?.negative ?? activeThemeColors.negative,
+    negative: colors?.negative ?? activeThemeColors.marketDown,
   }), [activeThemeColors, colors, paneSurface]);
   const language = useAppLanguage();
   // The button on a panel that has the whole plot.

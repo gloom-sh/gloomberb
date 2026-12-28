@@ -1,18 +1,18 @@
 import { blendForContrast, blendForContrastOnSurfaces, blendHex, higherContrast, relativeLuminance } from "./color-utils";
 import { getTheme, DEFAULT_THEME, type Theme } from "./themes";
-import { marketDirectionColor } from "./market-direction-colors";
+import { marketTones, type MarketTones } from "./market-direction-colors";
 import { hoverColour, inactiveSelectionColour, inactiveSelectionTextColour, placeholderColour, themeCssVariables } from "./ui-tokens";
 import type { MarketDirectionColors } from "../types/config";
 
-export type ThemeColors = Readonly<Omit<Theme, "name" | "description">>;
+/** A theme as it is drawn: its own colours, and the two a market move takes under the reader's preference. */
+export type ThemeColors = Readonly<Omit<Theme, "name" | "description"> & MarketTones>;
 
-const paletteThemeIds = new WeakMap<ThemeColors, string>();
+/** Which way round every palette puts the market's up and down, until `syncTheme` or `applyMarketDirectionColors` says otherwise. */
+let currentMarketDirection: MarketDirectionColors = "theme";
 
-export function getThemeColors(id: string): ThemeColors {
+export function getThemeColors(id: string, marketDirection: MarketDirectionColors = currentMarketDirection): ThemeColors {
   const { name: _name, description: _description, ...palette } = getTheme(id);
-  const frozen = Object.freeze(palette);
-  paletteThemeIds.set(frozen, id);
-  return frozen;
+  return Object.freeze({ ...palette, ...marketTones(palette, id, marketDirection) });
 }
 
 /** Soft violet the AI section is tinted with, before per-theme contrast fixup. */
@@ -54,7 +54,15 @@ export function clearTransientThemePreview(): void {
   transientPreviewThemeId = null;
 }
 
-export function syncTheme(id: string): void {
+/** Puts the market's up and down the other way round in the theme on screen, a previewed one included. */
+export function applyMarketDirectionColors(marketDirection: MarketDirectionColors): void {
+  if (marketDirection === currentMarketDirection) return;
+  currentMarketDirection = marketDirection;
+  currentColors = getThemeColors(currentThemeId);
+}
+
+export function syncTheme(id: string, marketDirection: MarketDirectionColors = currentMarketDirection): void {
+  applyMarketDirectionColors(marketDirection);
   if (
     transientPreviewThemeId
     && currentThemeId === transientPreviewThemeId
@@ -316,39 +324,19 @@ export function paneTitleText(focused: boolean, floating = false, palette: Theme
   return blendForContrast(preferred, background, fallback, focused ? 5.2 : 4.5);
 }
 
-function themeIdForPalette(palette: ThemeColors, themeId?: string): string {
-  if (themeId) return themeId;
-  if (palette === colors) return currentThemeId;
-  return paletteThemeIds.get(palette) ?? currentThemeId;
-}
-
-/**
- * Returns the market direction colour for a move when the calling surface
- * supplies a preference. Omitting it keeps the theme's positive (green) for
- * gains and negative (red) for losses, so existing views stay consistent until
- * they adopt the preference together. Zero is neutral.
- */
-export function priceColor(
-  value: number,
-  palette: ThemeColors = colors,
-  preference: MarketDirectionColors = "theme",
-  themeId?: string,
-): string {
-  return marketDirectionColor(value, palette, preference, themeIdForPalette(palette, themeId));
+/** The market's colour for a move: `marketUp` for a gain, `marketDown` for a loss, neutral for zero. */
+export function priceColor(value: number, palette: ThemeColors = colors): string {
+  if (value > 0) return palette.marketUp;
+  if (value < 0) return palette.marketDown;
+  return palette.neutral;
 }
 
 /**
  * `priceColor` for a figure as it is printed, to `digits` decimals: a move that
  * rounds to zero (0.00%, never -0.00%) is neutral, not red or green.
  */
-export function shownPriceColor(
-  value: number,
-  digits: number,
-  palette: ThemeColors = colors,
-  preference: MarketDirectionColors = "theme",
-  themeId?: string,
-): string {
-  return priceColor(Number(value.toFixed(digits)), palette, preference, themeId);
+export function shownPriceColor(value: number, digits: number, palette: ThemeColors = colors): string {
+  return priceColor(Number(value.toFixed(digits)), palette);
 }
 
 const TONE_TINT = 0.18;

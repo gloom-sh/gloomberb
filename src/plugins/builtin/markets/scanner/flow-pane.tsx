@@ -133,13 +133,13 @@ const STRIKE_COLUMNS: Array<DataTableColumn & { id: FlowStrikeSort }> = [
 const STRIKE_DROP_ORDER: FlowStrikeSort[] = ["putPremium", "callPremium"];
 
 function sideColor(side: ScannerFlowEvent["side"]): string {
-  if (side === "ask") return colors.positive;
-  if (side === "bid") return colors.negative;
+  if (side === "ask") return colors.marketUp;
+  if (side === "bid") return colors.marketDown;
   return side === "mid" ? colors.text : colors.textDim;
 }
 
 function signedColor(value: number): string {
-  return value > 0 ? colors.positive : value < 0 ? colors.negative : colors.textDim;
+  return value > 0 ? colors.marketUp : value < 0 ? colors.marketDown : colors.textDim;
 }
 
 // Stable table adapters so memoized rows survive feed ticks.
@@ -153,7 +153,7 @@ function renderCell(
   event: ScannerFlowEvent,
   column: DataTableColumn,
 ): DataTableCell {
-  const rightColor = event.right === "C" ? colors.positive : colors.negative;
+  const rightColor = event.right === "C" ? colors.marketUp : colors.marketDown;
   switch (column.id) {
     case "time":
       // Drawn on the reader's clock; an export writes the instant under `TIME UTC`.
@@ -214,7 +214,7 @@ function renderStrikeCell(row: FlowStrikeRow, column: DataTableColumn): DataTabl
       return {
         text: value > 0 ? formatFlowPremium(value) : MISSING_VALUE,
         value,
-        color: value <= 0 ? colors.textDim : total ? (call ? colors.positive : colors.negative) : colors.text,
+        color: value <= 0 ? colors.textDim : total ? (call ? colors.marketUp : colors.marketDown) : colors.text,
       };
     }
   }
@@ -239,8 +239,8 @@ function tideSeries(rows: readonly FlowTideRow[], bucketMs: number): ResolvedSer
   // Named as the table's columns are; the net line is the tide itself.
   return [
     line("flow-net", "Net prem", colors.textBright, (point) => point.net),
-    line("flow-net-calls", "Net calls", colors.positive, (point) => point.netCalls),
-    line("flow-net-puts", "Net puts", colors.negative, (point) => point.netPuts),
+    line("flow-net-calls", "Net calls", colors.marketUp, (point) => point.netCalls),
+    line("flow-net-puts", "Net puts", colors.marketDown, (point) => point.netPuts),
   ];
 }
 

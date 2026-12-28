@@ -86,7 +86,7 @@ function growthCell(estimate: AnalystEstimateRecord | undefined): DataTableCell 
   const rate = estimateRate(estimate);
   if (isNotMeaningful(rate)) return { text: NOT_MEANINGFUL_TEXT, color: colors.textDim };
   if (rate == null) return { text: MISSING_VALUE, color: colors.textDim };
-  return { text: formatPercent(rate), value: rate * 100, color: rate > 0 ? colors.positive : rate < 0 ? colors.negative : colors.textDim };
+  return { text: formatPercent(rate), value: rate * 100, color: rate > 0 ? colors.marketUp : rate < 0 ? colors.marketDown : colors.textDim };
 }
 
 /**
