@@ -75,6 +75,14 @@ export function isNotFoundProviderMiss(error: unknown): boolean {
   return isProviderMiss(error) && error.notFound === true;
 }
 
+/** Misses in the service's own words for listings it also answered it cannot find. `notFound` stays off them. */
+const wordedNotFound = new WeakSet<Error>();
+
+/** Whether the service answered that it found no listing, with words of its own or without. */
+export function answeredNotFound(error: unknown): boolean {
+  return isNotFoundProviderMiss(error) || (error instanceof Error && wordedNotFound.has(error));
+}
+
 /**
  * A source that could not answer just now (rate limited, overloaded, timed
  * out) and may if asked again shortly. Unlike a miss, it says nothing about
@@ -193,7 +201,11 @@ export function isQuoteProviderFallback(error: unknown, symbol: string): boolean
 
 /** The router's final error when no provider answered. */
 export function noProviderError(message: string, note: ProviderMissNote | undefined, symbol?: string): Error {
-  if (note?.reason) return createProviderMiss(note.reason, note.reason);
+  if (note?.reason) {
+    const miss = createProviderMiss(note.reason, note.reason);
+    if (note.notFound === true) wordedNotFound.add(miss);
+    return miss;
+  }
   if (note?.notFound === true && symbol) return createProviderMiss(notATickerMessage(symbol), undefined, { notFound: true });
   if (isNetworkFailure(note?.failure)) {
     return note!.failure instanceof DataServiceUnreachableError ? note!.failure : new DataServiceUnreachableError(note!.failure);

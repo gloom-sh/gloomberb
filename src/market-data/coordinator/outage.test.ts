@@ -9,7 +9,14 @@ import type { QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { Quote } from "../../types/financials";
 import { quoteFailureKind } from "./quotes";
 import { OperationTimeoutError } from "../../utils/async-deadline";
-import { createProviderMiss, noProviderError } from "../../sources/provider-errors";
+import {
+  createProviderMiss,
+  isNoDataAnswer,
+  isNotFoundProviderMiss,
+  noProviderError,
+  noteProviderMiss,
+  type ProviderMissNote,
+} from "../../sources/provider-errors";
 import { DataServiceUnreachableError } from "../../utils/network-failure";
 import { ApiRequestError } from "../../api-client/errors";
 
@@ -298,6 +305,34 @@ describe("a failed read's answer", () => {
       for (const entry of batch) {
         expect(quoteFailureKind(JSON.parse(JSON.stringify(entry.error)))).toBe("provider");
       }
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
+  it("reads a not-found answer worded by the service as unrecognized only where those words do", async () => {
+    // What the router ends in when a source answers not found and explains itself.
+    const worded = (symbol: string, words: string, notFound: boolean) => {
+      const note: ProviderMissNote = {};
+      noteProviderMiss(note, createProviderMiss("NOT_FOUND", words, { notFound }));
+      return noProviderError("No quote provider available for " + symbol, note, symbol);
+    };
+    const answers = [
+      worded("TEST1", "Unknown symbol TEST1.", true),
+      worded("XAUUSD", "Spot gold is not quoted; GC=F is the front-month future.", true),
+      // No answer that the listing is unknown, however the words read.
+      worded("TEST2", "Unknown symbol TEST2.", false),
+      new ApiRequestError("Symbol service unavailable", 503),
+    ];
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuotesBatch: async (targets) => targets.map((target, index) => ({ target, quote: null, error: answers[index] })),
+    }));
+    try {
+      const entries = await coordinator.loadQuotesBatch(answers.map((_, index) => ({ symbol: "TEST" + index, exchange: "" })));
+      expect(entries.map((entry) => quoteFailureKind(entry.error!))).toEqual(["unknown-symbol", "provider", "provider", "provider"]);
+      // Only the Quote Monitor hears of it: the other readers of a miss see what they did.
+      expect(isNotFoundProviderMiss(answers[0])).toBe(false);
+      expect(isNoDataAnswer(answers[0])).toBe(true);
     } finally {
       coordinator.destroy();
     }
