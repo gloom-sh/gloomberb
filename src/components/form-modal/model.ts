@@ -10,7 +10,8 @@ import type {
   CommandBarWorkflowRoute,
 } from "../command-bar/workflow/types";
 import type { ReactNode } from "react";
-import { wrapTextLines } from "../../utils/text-wrap";
+import { displayWidth } from "../../utils/format";
+import { splitLongTextSegmentByDisplayWidth, wrapTextLines } from "../../utils/text-wrap";
 import { positionQuantityLabel } from "../../portfolio/mutations";
 import { getLanguage, t, tc, tf } from "../../i18n";
 import { zhOnlyTemplate } from "../../i18n/scoped-display";
@@ -174,8 +175,27 @@ export function isLastVisibleField(route: FormRoute, fieldId: string): boolean {
 
 export const FORM_TEXTAREA_ROWS = 6;
 
+/** Text up to where the terminal's word wrap can break a line: after a space or punctuation, never inside a run of Chinese. */
+const WRAP_RUN = /[^\s!()\-,./:;?[\]{}、。，：！？]*[\s!()\-,./:;?[\]{}、。，：！？]?/gu;
+
+/** Rows a hint takes. A run that does not fit moves to the next line whole, so Chinese takes more rows than its width alone. */
 function wrappedRows(text: string, width: number): number {
-  return Math.max(1, wrapTextLines(text, Math.max(1, width)).length);
+  const columns = Math.max(1, width);
+  let rows = 0;
+  for (const line of text.split("\n")) {
+    rows += 1;
+    let used = 0;
+    for (const run of line.match(WRAP_RUN) ?? []) {
+      const pieces = splitLongTextSegmentByDisplayWidth(run, columns);
+      if (used > 0 && used + displayWidth(run) > columns) {
+        rows += 1;
+        used = 0;
+      }
+      rows += pieces.length - 1;
+      used = (pieces.length > 1 ? 0 : used) + displayWidth(pieces.at(-1)!);
+    }
+  }
+  return Math.max(rows, wrapTextLines(text, columns).length);
 }
 
 /**

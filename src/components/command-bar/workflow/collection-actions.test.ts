@@ -46,7 +46,7 @@ import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./
 import { buildAddToPortfolioFormRoute, buildPortfolioPositionOfferRoute } from "../../form-modal/routes";
 import { createFormCollectionActions, createLiveCollectionActions } from "../../form-modal/deps";
 import { resolveFormRequest } from "../../form-modal/host";
-import { applyFormValue, displayFormRoute } from "../../form-modal/model";
+import { applyFormValue, displayFormRoute, formBodyRows } from "../../form-modal/model";
 import { sanitizeNumberInput } from "../../ui/fields";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
 import { activeUsExtendedHoursSession } from "../../../market-data/market/freshness";
@@ -467,10 +467,14 @@ describe("command-bar collection workflow actions", () => {
       const route = buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: holding })!;
       for (const language of ["zh-CN", "en"] as const) {
         setLanguage(language);
-        const { fields } = displayFormRoute(route);
+        const shown = displayFormRoute(route);
+        const { fields } = shown;
         const label = language === "zh-CN" ? "主投资组合" : "Main Portfolio";
         expect(fields.find((field) => field.id === "portfolioId")).toMatchObject({ options: [{ value: "main", label }] });
-        expect(fields.find((field) => field.id === "shares")?.description).toContain(label);
+        const shares = fields.find((field) => field.id === "shares")!;
+        expect(shares.description).toContain(label);
+        // Label, input and the three rows a 50-column terminal draws the summary on: one fewer hides the last field's hint.
+        expect(formBodyRows({ ...shown, fields: [shares] }, 42)).toBe(5);
       }
     } finally {
       setLanguage(previous);
