@@ -1,25 +1,30 @@
 import type { BrokerContractRef } from "../types/instrument";
 import { FINANCIAL_VINTAGE_NOTICE } from "../utils/financial-statements";
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
-import { apiClient } from "../api-client";
+import { act, createElement, useEffect } from "react";
+import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError } from "../api-client/errors";
 import { markSavedCopy } from "../data/saved-copies";
 import type { CloudHistoryParams } from "../api-client/paths";
+import { useCloudDisplayScope } from "../api-client/plan-access";
 import { AssetDataRouter } from "../sources/provider-router";
 import { GloomberbCloudProvider } from "../sources/gloomberb-cloud";
 import { chartSeriesSourceKey } from "../capabilities";
 import type { FredSeriesData, FredSeriesLoadResult } from "../sources/gloomberb-cloud/fred-series";
 import { buildCustomChartPreset, buildPriceChartPreset } from "../plugins/builtin/equities/chart-composer/presets";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { verifiedUser } from "../test-support/cloud-api";
 import { createTestDataProvider, createTestFinancials } from "../test-support/data-provider";
 import type { TickerFinancials } from "../types/financials";
 import { chartQuoteOverrideKeyForSource } from "./live-quotes";
 import { resolveChartSpecData } from "./resolve";
-import { ChartResolveCache } from "./resolve-context";
+import { ChartResolveCache, type ChartResolveSources } from "./resolve-context";
 import { FormingPeriodCache } from "./forming-period-cache";
 import { seedChartResolutionResult } from "./chart-seed";
 import { INTRADAY_FALLBACK_MAX_AGE_MS, mergePriceHistoryWindows, priceHistoryWindowsAgree } from "./history-acquisition";
 import { CHART_SPEC_VERSION, type ChartSeriesSpec, type ChartSpec } from "./types";
 import type { TimeRange } from "./range";
+import { useChartResolution, type UseChartResolutionResult } from "./use-chart-resolution";
 import firstSessionBars from "./fixtures/first-session-bars.json";
 
 function chartSeries(input: Pick<ChartSeriesSpec, "source"> & Partial<ChartSeriesSpec>): ChartSeriesSpec {
@@ -2303,5 +2308,98 @@ describe("Auto charts a listing in its first session from its intraday bars", ()
       apiClient.getCloudHistory = original;
       setSystemTime();
     }
+  });
+});
+
+describe("an open chart when the account or its plan changes", () => {
+  const tui = createOpenTuiTestHarness();
+  const free: AuthUser = { ...verifiedUser, plan: "free" };
+  const pro = (id: string): AuthUser => ({ ...verifiedUser, id, plan: "pro" });
+  const PRO_ONLY = "CDS history requires Gloom Pro.";
+  const price = chartSeries({ source: { kind: "security", instrument: { symbol: "TEST", exchange: "NASDAQ" }, fieldId: "market.close" } });
+  const plugin = chartSeries({ id: "cds", source: { kind: "capability", capabilityId: "cds", seriesId: "single-name-5y/F" } });
+
+  /** One chart, kept open: `as` signs an account in, or out, and answers what it then shows, without a reload. */
+  async function openChart(series: ChartSeriesSpec[], run: (chart: {
+    as: (user: AuthUser | null) => Promise<{ values: (number | null)[]; errors: string[] }>;
+    asked: { plugin: (string | null)[]; history: number };
+  }) => Promise<void>) {
+    let signedIn: AuthUser | null = null;
+    let shown: UseChartResolutionResult | undefined;
+    let mounts = 0;
+    const listeners = new Set<() => void>();
+    const asked = { plugin: [] as (string | null)[], history: 0 };
+    const spec = chartSpec({ viewport: { range: "1M", resolution: "1d" }, series });
+    const sources: ChartResolveSources = {
+      dataProvider: createTestDataProvider({
+        getPriceHistoryForResolution: async () => { asked.history += 1; return [{ date: new Date("2026-01-15T21:00:00Z"), close: 100 }]; },
+      }),
+      loadFredSeries: async () => fredLoad(),
+      now: new Date("2026-01-16T22:00:00Z"),
+      // Each Pro account reads a value of its own, and an account without Pro is refused.
+      resolveCapabilitySeries: async () => {
+        const user = signedIn;
+        asked.plugin.push(user?.id ?? null);
+        if (user?.plan !== "pro") throw new Error(PRO_ONLY);
+        const date = new Date("2026-01-15T00:00:00Z");
+        return { id: "cds", label: "CDS", color: "#fff", unit: "bp", unitGroup: "bp", nativeFrequency: "daily", dataShape: "scalar", style: "line",
+          transform: "raw", axis: "left", panelId: "main", interpolation: "none", points: [{ date, observedAt: date, value: Number(user.id) }] };
+      },
+    };
+    function Chart() {
+      useEffect(() => { mounts += 1; }, []);
+      shown = useChartResolution(spec, sources, { savedCopyScope: useCloudDisplayScope() });
+      return null;
+    }
+    const session = spyOn(apiClient, "getCurrentUser").mockImplementation(() => signedIn);
+    const changes = spyOn(apiClient, "subscribeCurrentUser").mockImplementation((listener) => {
+      listeners.add(listener as () => void);
+      return () => { listeners.delete(listener as () => void); };
+    });
+    try {
+      const { root } = await tui.createRoot();
+      await run({ asked, as: async (user) => {
+        signedIn = user;
+        await act(async () => { if (mounts === 0) root.render(createElement(Chart)); else for (const listener of [...listeners]) listener(); });
+        for (let turn = 0; turn < 50 && shown!.loading; turn++) await act(async () => { await Bun.sleep(1); });
+        expect([shown!.loading, mounts]).toEqual([false, 1]);
+        return { values: shown!.series.flatMap((entry) => entry.points.map((point) => point.value)), errors: shown!.errors };
+      } });
+    } finally {
+      await tui.destroy();
+      session.mockRestore();
+      changes.mockRestore();
+    }
+  }
+
+  const drawn = (value: number) => ({ values: [value], errors: [] });
+  const refused = { values: [], errors: [expect.stringContaining(PRO_ONLY)] };
+  test.each([
+    ["Pro to Free says it needs Pro, with no points", pro("1"), { ...free, id: "1" }, drawn(1), refused],
+    ["Pro to signed out says it needs Pro, with no points", pro("1"), null, drawn(1), refused],
+    ["Free to Pro draws the series without a reload", { ...free, id: "1" }, pro("1"), refused, drawn(1)],
+    ["one Pro account to another reads the second's own", pro("1"), pro("2"), drawn(1), drawn(2)],
+  ])("%s", async (_name, from, to, before, after) => {
+    await openChart([plugin], async ({ as, asked }) => {
+      expect(await as(from)).toEqual(before);
+      expect(await as(to)).toEqual(after);
+      expect(asked.plugin).toEqual([from?.id ?? null, to?.id ?? null]);
+    });
+  });
+
+  test("price history stays where it is, beside a plugin series or alone", async () => {
+    await openChart([price, plugin], async ({ as, asked }) => {
+      expect((await as(pro("1"))).values).toEqual([100, 1]);
+      const { history } = asked;
+      expect(await as(free)).toEqual({ values: [100], errors: [expect.stringContaining(PRO_ONLY)] });
+      expect((await as(pro("2"))).values).toEqual([100, 2]);
+      expect(asked.history).toBe(history);
+    });
+    await openChart([price], async ({ as, asked }) => {
+      expect(await as(pro("1"))).toEqual({ values: [100], errors: [] });
+      const { history } = asked;
+      expect(await as(free)).toEqual({ values: [100], errors: [] });
+      expect(asked).toEqual({ plugin: [], history });
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { appendFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Jimp } from "jimp";
@@ -574,6 +574,9 @@ async function serveUpdate(app: string, work: string): Promise<{ stop(): void; b
   const archive = `stable-win-x64-${name}.tar.zst`;
   const tar = join(work, "update.tar");
   const started = Date.now();
+  const update = { version: newerVersion(String(info.version)), hash: UPDATE_HASH };
+  // The app checks that the archive holds the release its manifest names. The installed copy is on `dev`, which looks for no updates.
+  await writeFile(join(app, "Resources", "version.json"), JSON.stringify({ ...info, ...update, channel: "stable" }));
   let result = Bun.spawnSync(["tar", "-cf", tar, "-C", dirname(app), basename(app)], { stdout: "inherit", stderr: "inherit" });
   if (result.exitCode !== 0) throw new Error("tar could not pack the app");
   // Level 3: the default takes minutes on a build this size.
@@ -583,9 +586,8 @@ async function serveUpdate(app: string, work: string): Promise<{ stop(): void; b
   // Electrobun 1 reads version.json's fields, Electrobun 2 its own manifest's.
   await writeFile(join(release, "stable-win-x64-update.json"), JSON.stringify({
     ...info,
+    ...update,
     channel: "stable",
-    version: newerVersion(String(info.version)),
-    hash: UPDATE_HASH,
     schemaVersion: 1,
     platform: "win",
     arch: "x64",
@@ -637,10 +639,12 @@ async function updateAtLaunch(session: Session, installed: string, out: string):
       const reason = error instanceof Error ? error.message : String(error);
       return { id: "update", title, holds: 0, heldMs: 0, longestWaitMs: 0, p95WaitMs: 0, questions: 0, stalls: [], notes: [reason] };
     }
-    const downloaded = join(extraction, `${UPDATE_HASH}.tar`);
-    const done = await waitUntil(240_000, () => existsSync(downloaded));
-    if (!done) notes.push("the app did not download and unpack the update");
+    // Written once the update is unpacked and checked. Without it, closing the app installs nothing.
+    const waiting = join(extraction, "gloom-update.json");
+    const done = await waitUntil(240_000, () => existsSync(waiting));
+    if (!done) notes.push(`the app did not download and unpack the update; ${extraction} holds ${existsSync(extraction) ? readdirSync(extraction).join(", ") : "nothing"}`);
     await sleep(3_000);
+    await rm(waiting, { force: true });
     const from = server.requestedAt() || running.readyAt;
     const to = Date.now();
     const stalls = await stallsBetween(running.dataDir, from, to);

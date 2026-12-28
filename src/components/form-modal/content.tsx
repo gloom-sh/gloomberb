@@ -306,7 +306,6 @@ export function FormModalContent({
     const current = routeToSubmit ?? routeRef.current;
     const visibleFields = getVisibleWorkflowFields(current.fields, current.values);
     const missing = validateRequiredWorkflowFields({
-      externalWizardFields: current.externalWizardFields,
       fields: visibleFields,
       values: current.values,
       getFieldStringValue: (_field, value) => coerceFieldString(value),
@@ -315,14 +314,14 @@ export function FormModalContent({
       // Straight to the empty field, which may be scrolled out of view.
       onSubmitStopRef.current = false;
       setOnSubmitStop(false);
-      updateRoute((latest) => ({ ...latest, activeFieldId: missing.fieldId, error: missing.message }));
+      updateRoute((latest) => ({ ...latest, activeFieldId: missing.fieldId, requiredFieldId: missing.fieldId, error: null }));
       // A click on the button took the focus, even when that field was already the active one.
       requestInputFocus();
       return;
     }
 
     pendingRef.current = true;
-    updateRoute((latest) => ({ ...latest, pending: true, error: null }));
+    updateRoute((latest) => ({ ...latest, pending: true, requiredFieldId: undefined, error: null }));
     const deps = runtime.getDeps();
     let notified = false;
     const notify = (body: string, options?: { type?: "info" | "success" | "error" }) => {

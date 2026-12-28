@@ -321,7 +321,8 @@ export function useChartResolution(
     spec: ChartSpec | null;
     sources: ChartResolveSources | null;
     revision: number;
-  }>({ spec: null, sources: null, revision: -1 });
+    scope: string | null | undefined;
+  }>({ spec: null, sources: null, revision: -1, scope });
   const autoViewportStart = options.autoViewport?.start.getTime();
   const autoViewportEnd = options.autoViewport?.end.getTime();
   const validAutoViewport = typeof autoViewportStart === "number"
@@ -564,8 +565,12 @@ export function useChartResolution(
     const resetCache = cacheIdentity.sources !== sources || isExplicitReload;
     if (resetCache) {
       resolveCacheRef.current = new ChartResolveCache();
+    } else if (cacheIdentity.scope !== scope) {
+      // What a plugin series answered one account and plan, a refusal included, is not another's.
+      // Prices stay, so a chart of them alone loads nothing again.
+      resolveCacheRef.current.capabilitySeriesByRequest.clear();
     }
-    cacheIdentityRef.current = { spec, sources, revision };
+    cacheIdentityRef.current = { spec, sources, revision, scope };
     const cache = resolveCacheRef.current;
     const dataRevision = cache.revision;
     const opening = resultRef.current;

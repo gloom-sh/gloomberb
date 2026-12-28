@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { placeWatchlistRows, setWatchlistOrder } from "../../../portfolio/watchlist-order";
 import { createTestTicker } from "../../../test-support/ticker";
 import { createDefaultConfig } from "../../../types/config";
-import { columnDropIndex } from "./column-order";
+import { columnDropIndex, columnMoveIndex, moveColumnId } from "./column-order";
 import { rowDropBoundary, rowMove, rowPressMoves, rowSectionAt, withRowMoved } from "./row-order";
 
 describe("moving a table's row", () => {
@@ -51,4 +51,18 @@ describe("moving a table's row", () => {
     expect(rowPressMoves(1, 400)).toBe(true);
     expect(rowPressMoves(2, 60)).toBe(true);
   });
+});
+
+test("a column moves after the chosen id even when a display column appears or disappears", () => {
+  for (const extra of [[], ["name"]]) {
+    const ids = ["ticker", ...extra, "m1", "m2", "b1", "b2"];
+    const columns = ids.map((id) => ({ id }));
+    const to = columnMoveIndex(columns, "m2", "b2", 1);
+    expect(moveColumnId(ids, "m2", to!, 1)).toEqual(["ticker", ...extra, "m1", "b1", "b2", "m2"]);
+    expect(columnMoveIndex(columns, "b2", "m1", 1)).toBe(2 + extra.length);
+    expect(columnMoveIndex(columns, "b2", "missing", 1)).toBeNull();
+    expect(columnMoveIndex(columns, "missing", "b2", 1)).toBeNull();
+    expect(columnMoveIndex(columns, "ticker", "b2", 1)).toBeNull();
+    expect(columnMoveIndex(columns, "b2", undefined, 0)).toBe(0);
+  }
 });

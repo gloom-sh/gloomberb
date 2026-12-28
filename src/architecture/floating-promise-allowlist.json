@@ -149,7 +149,6 @@
   "src/renderers/dom/desktop/controls.tsx": ["void:renderer.showContextMenu()"],
   "src/renderers/dom/host/input.tsx": ["void:renderer.showContextMenu()"],
   "src/renderers/electrobun/bun/desktop/backend-requests.ts": ["void:desktopUpdater.apply()"],
-  "src/renderers/electrobun/bun/desktop/backend.ts": ["void:removeUpdateAsides()"],
   "src/renderers/electrobun/bun/desktop/http-stream.ts": ["void:this.pump()"],
   "src/renderers/electrobun/bun/index.ts": ["void:ensureInstallRecords()"],
   "src/renderers/electrobun/view/context-menu.ts": ["void:action()"],

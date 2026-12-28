@@ -1390,7 +1390,8 @@ export class CloudDataApi {
   }
   getCloudRatePath(): Promise<RatePathPayload> { return this.request("/cloud/econ/rate-path", timeoutInit(45_000)); }
   getCloudCds(params: CloudCdsParams = {}): Promise<CloudCdsResponse> {
-    return this.request(queryPath("/cloud/credit/cds", { issuer: params.issuer?.trim() || undefined, days: params.days, limit: params.limit }));
+    // `preview`: a plan without the trades is answered with the free preview instead of a refusal.
+    return this.request(queryPath("/cloud/credit/cds", { issuer: params.issuer?.trim() || undefined, days: params.days, limit: params.limit, preview: 1 }));
   }
   getCloudCdsHistory(params: CloudCdsHistoryParams): Promise<CloudCdsHistoryResponse> { return this.request(cloudCdsHistoryPath(params), timeoutInit(30_000)); }
   /** Every listed issuer's latest 5Y level in one request. */
