@@ -1,5 +1,5 @@
 import { useKeybindings } from "../../app/keybindings";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import { type DialogAnchor, type DialogApi, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
 import { useThemeColors } from "../../theme/theme-context";
@@ -84,10 +84,10 @@ function firstChoiceIndex(items: ListViewItem[]): number {
   return items.findIndex((item) => item.kind !== "heading" && !item.disabled);
 }
 
-function getInitialChoiceIndex(choices: ListViewItem[], selectedChoiceId: string | undefined): number {
-  if (!selectedChoiceId) return choices.findIndex((choice) => !choice.disabled);
-  const selectedIndex = choices.findIndex((choice) => choice.id === selectedChoiceId && choice.kind !== "heading");
-  return selectedIndex >= 0 ? selectedIndex : choices.findIndex((choice) => choice.kind !== "heading");
+/** A language change can add or remove matches above the cursor without changing the filter. */
+export function choiceIndex(items: ListViewItem[], id: string | undefined): number {
+  const index = id === undefined ? -1 : items.findIndex((item) => item.id === id && item.kind !== "heading" && !item.disabled);
+  return index < 0 ? firstChoiceIndex(items) : index;
 }
 
 function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[], language: AppLanguage): number {
@@ -121,25 +121,24 @@ export function ChoiceDialog({
   const filterRef = useRef<InputRenderable | null>(null);
   const needle = searchable ? filterNeedle(filter) : "";
   const items = useMemo(() => choiceItems(choices, needle, language), [choices, language, needle]);
-  const [index, setIndex] = useState(() =>
-    clampIndex(getInitialChoiceIndex(items, selectedChoiceId), items.length, -1)
-  );
-  const selectedIndex = clampIndex(index, items.length, -1);
+  const [choiceId, setChoiceId] = useState(() => items[choiceIndex(items, selectedChoiceId)]?.id);
+  const selectedIndex = choiceIndex(items, choiceId);
   const selectedChoice = selectedIndex >= 0 ? items[selectedIndex] : undefined;
   // Terminal input can deliver navigation and Enter before React renders, so
   // the keys read the rows and the cursor as last set, not as last drawn.
   const cursor = useRef(selectedIndex);
   const shown = useRef(items);
   shown.current = items;
-  const selectIndex = (next: number) => { cursor.current = next; setIndex(next); };
+  cursor.current = selectedIndex;
+  const selectIndex = (next: number) => {
+    cursor.current = next;
+    setChoiceId(shown.current[next]?.id);
+  };
   const width = useMemo(() => choiceDialogWidth(title, choices, language), [choices, language, title]);
   // The line under the list is kept only by a dialog whose choices say something there, so it is never a blank
   // row; read off every choice, so the dialog keeps its height when a filter matches none.
   const described = useMemo(() => choices.some((choice) => !!getChoiceDescription(choice)), [choices]);
 
-  useEffect(() => {
-    selectIndex(clampIndex(cursor.current, items.length, -1));
-  }, [items.length]);
   // A narrowed list starts on its first match, from the keystroke on: Enter
   // straight after typing takes it, never the row the cursor was on before.
   const changeFilter = (next: string) => {

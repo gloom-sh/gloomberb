@@ -103,7 +103,7 @@ import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-compos
 import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
 import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
 import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
-import { choiceMatches } from "../components/ui/choice-dialog";
+import { choiceIndex, choiceMatches } from "../components/ui/choice-dialog";
 import { queryBarFilterSummary } from "../components/ui/query-bar-keys";
 import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
 import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
@@ -1034,6 +1034,21 @@ test("a long choice list is searched by the Chinese it draws beside its English,
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "zh-CN"))).toEqual([true, true]);
   expect(["全部", "all"].map((needle) => choiceMatches(own, needle, "zh-CN"))).toEqual([false, true]);
   expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "ja"))).toEqual([false, true]);
+});
+
+test("a filtered choice follows its id when translated matches change above two identical labels", () => {
+  const choices = [
+    { id: "extra", label: "All" },
+    { id: "first", label: "全部", translate: false },
+    { id: "second", label: "全部", translate: false },
+  ];
+  for (const language of ["en", "zh-CN", "en"] as const) {
+    const matches = choices.filter((choice) => choiceMatches(choice, "全部", language));
+    expect(matches.map((item) => item.id)).toEqual(language === "en" ? ["first", "second"] : ["extra", "first", "second"]);
+    expect(matches[choiceIndex(matches, "second")]?.id).toBe("second");
+  }
+  expect(choiceIndex([], "second")).toBe(-1);
+  expect(choiceIndex([{ id: "heading", label: "", disabled: true }, choices[1]!], "second")).toBe(1);
 });
 
 test("a filter's option is looked up in every language, unless it is marked as someone's own name", () => {

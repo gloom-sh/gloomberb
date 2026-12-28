@@ -5,6 +5,7 @@ import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog } from "../../ui/dialog";
 import { logFailure } from "../../utils/log-failure";
 import { useColumnDialog } from "./column-dialog";
+import { columnMoveIndex } from "../ui/data-table/column-order";
 import type { DataTableColumn } from "../ui";
 
 const NO_ITEMS: readonly ContextMenuItem[] = [];
@@ -67,7 +68,12 @@ export function useDataTableColumnMenuItems({
           })),
         ],
       }));
-      if (target) latest.current.onColumnMove?.(columnId, Number(target));
+      if (!target) return;
+      // The numeric choice belongs to the original list. The table may now include an automatic Name column.
+      const afterId = others[Number(target) - 1]?.id;
+      const table = latest.current;
+      const to = columnMoveIndex(table.columns, columnId, afterId, table.anchoredColumns);
+      if (to !== null) table.onColumnMove?.(columnId, to);
     };
     return [
       ...dialog ? [{
