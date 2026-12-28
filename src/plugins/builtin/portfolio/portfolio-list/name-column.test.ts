@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { getLanguage, setLanguage } from "../../../../i18n";
 import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { collectionNames } from "../../../../tickers/collection-names";
@@ -321,4 +322,22 @@ test("the fallback keeps a mixed watchlist's exact option key even when the tick
   const key = "NVDA  261218C00500000";
   const ticker = createTestTicker(key, "Call", { assetCategory: "OPT", currency: "USD" });
   expect(portfolioRowSummary({ ticker, homeMarket: "US", width: 43 })).toBe(`Call · ${key} · USD`);
+});
+
+test("the same watchlist order supplies fresh book labels without changing the column keys", () => {
+  const previous = getLanguage();
+  const order = ["ticker", "bid", "ask", "spread", "spread_pct", "bid_ask_size", "book_time"];
+  const original = [...order];
+  try {
+    for (const language of ["zh-CN", "en", "zh-CN"] as const) {
+      setLanguage(language);
+      const columns = resolveVisibleColumns(order, false);
+      expect(ids(columns)).toEqual(original);
+      expect(columns.slice(1, 4).map((column) => column.label))
+        .toEqual(language === "zh-CN" ? ["买价", "卖价", "价差"] : ["BID", "ASK", "SPREAD"]);
+    }
+    expect(order).toEqual(original);
+  } finally {
+    setLanguage(previous);
+  }
 });

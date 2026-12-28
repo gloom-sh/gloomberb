@@ -110,7 +110,7 @@ const ADR_PAIR: OverviewFunctionLink = { name: "Cross-Listings", tabId: ADR_PAIR
 
 /** The latest 5Y CDS level as the CDS views quote it, in bp or points upfront, with its 1W move and its day. */
 export function buildOverviewCds(coverage: CdsCoverage | null, language: AppLanguage = getLanguage()): StatField | null {
-  if (!coverage) return null;
+  if (!coverage?.level) return null;
   const { spreadBp, date, ...quote } = coverage.level;
   const { unit, level, change1w } = quotedLevel({ ...quote, spread5yBp: spreadBp });
   const day = formatDay(date, "no-year");

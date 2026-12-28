@@ -37,7 +37,7 @@ import { PaneLinkMenu } from "../../../../../components";
 import { FunctionLinkRow } from "./components";
 import { OVERVIEW_CHART_SCALE_SETTING, parseOverviewChartScaleChoice } from "./chart-scale";
 import { useCoinOverview } from "./coin";
-import { useCdsCoverage } from "../../../credit/cds/coverage";
+import { useCdsLevel } from "../../../credit/cds/coverage";
 import { buildOverviewBeta, buildOverviewCds, overviewBetaRequest } from "./model";
 import { useRelationshipHistories } from "../../../quant/correlation/relationship/history";
 import { buildRelationshipAnalysis, DEFAULT_RELATIONSHIP_CORRELATION_WINDOW, DEFAULT_RELATIONSHIP_RANGE } from "../../../quant/correlation/relationship/model";
@@ -60,7 +60,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
     if (betaError || !benchmark || !left || right?.symbol !== benchmark) return null;
     return buildOverviewBeta(buildRelationshipAnalysis(left.points, right.points, DEFAULT_RELATIONSHIP_CORRELATION_WINDOW).stats, benchmark);
   }, [benchmark, betaError, betaHistory]);
-  const cds = buildOverviewCds(useCdsCoverage(ticker, financials).coverage, language);
+  const cds = buildOverviewCds(useCdsLevel(ticker, financials), language);
   const coin = useCoinOverview(ticker, financials, focused);
   const snapshot = useTickerSnapshotState(symbol, ticker);
   const dispatch = useAppDispatch();

@@ -1,6 +1,6 @@
 import { formatDay, formatDayTime } from "../../../../utils/day-format";
 import { debtIssuingEntity } from "../../shared/debt-issuers";
-import type { CloudCdsHistoryPointPayload, CloudCdsLevelPayload, CloudCdsTradePayload } from "../../../../api-client";
+import type { CloudCdsHistoryPointPayload, CloudCdsIssuerPreview, CloudCdsLevelPayload, CloudCdsTradePayload } from "../../../../api-client";
 import type { DataTableColumn, StatItem } from "../../../../components";
 import type { TimeSeriesPoint } from "../../../../time-series/types";
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
@@ -620,6 +620,22 @@ export function spreadLevelsOf(levels: readonly CloudCdsLevelPayload[]): CdsSpre
   return new Map([...byKey].map(([key, { level }]) => [key, level]));
 }
 
+/** The free preview's issuers as the list's own rows. */
+export function previewIssuers(issuers: readonly CloudCdsIssuerPreview[]): CdsIssuerSummary[] {
+  return issuers.flatMap((row) => {
+    const issuer = displayIssuerName(row.issuer);
+    const lastTradeAt = Date.parse(row.lastTradeAt);
+    if (!issuer || !Number.isFinite(lastTradeAt)) return [];
+    const summary: CdsIssuerSummary = {
+      key: issuerGroupKey(issuer), issuer, trades: row.trades, lastTradeAt, latestSpreadBp: null,
+      spread5yBp: null, spread5yDate: null, change1wBp: null, change1mBp: null, ...NO_UPFRONT,
+    };
+    // The server matched the level to the row, whichever spelling its line goes by.
+    const [level] = row.level ? spreadLevelsOf([row.level]).values() : [];
+    return level ? withSpreadLevels([summary], new Map([[summary.key, level]])) : [summary];
+  });
+}
+
 /** Each issuer with the latest level of its 5Y line and its moves, where it has one, so the list ranks by them. */
 export function withSpreadLevels(rows: readonly CdsIssuerSummary[], levels: CdsSpreadLevels | null): CdsIssuerSummary[] {
   if (!levels?.size) return [...rows];
@@ -1016,6 +1032,17 @@ export function quotedPoints(line: CdsSpreadLine): CdsQuotedPoint[] {
 /** Each day's level in bp, leaving out a day only points upfront read (no spread). */
 export function spreadPoints(points: readonly CloudCdsHistoryPointPayload[]): CdsQuotedPoint[] {
   return points.flatMap((point) => point.spreadBp == null ? [] : [{ date: point.date, value: point.spreadBp }]);
+}
+
+/** The latest level of an issuer's line, as the list of covered issuers holds one. */
+export function latestLevelOf(line: CdsSpreadLine): CdsSpreadLevel | null {
+  const latest = line.points.at(-1);
+  if (!latest) return null;
+  const { quote, couponBp, upfrontPts } = line;
+  return {
+    spreadBp: latest.spreadBp, date: latest.date, change1wBp: line.change1W, change1mBp: line.change1M,
+    quote, couponBp, upfrontPts, change1wPts: line.change1WPts, change1mPts: line.change1MPts,
+  };
 }
 
 /** The figures of an issuer's 5Y line, the ones the pane heads its chart with and a report carries. */

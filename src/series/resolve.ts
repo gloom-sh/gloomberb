@@ -16,6 +16,7 @@ import {
   type ManualChartResolution,
 } from "../time-series/resolution";
 import { futuresSessionOpenMinute } from "../market-data/market/trading-sessions";
+import { cloudDisplayScope } from "../api-client/plan-access";
 import { SERIES_COLORS } from "../theme/series-colors";
 import type {
   LoadedSeriesDefinition,
@@ -167,7 +168,8 @@ const sharedLoads = new WeakMap<LoadedSeriesDefinition, Map<string, SharedLoad>>
 
 /**
  * Loads a series once for all of its lines: a chart asks for each line on its
- * own, at the same time and for the same dates, and the loader runs once. The
+ * own, at the same time and for the same dates, and the loader runs once. An
+ * account or plan that changes in between asks for itself. The
  * loader's signal aborts when every request sharing the load has.
  */
 function loadSeries(definition: LoadedSeriesDefinition, request: SeriesLoadRequest): Promise<SeriesLoadOutput> {
@@ -177,7 +179,7 @@ function loadSeries(definition: LoadedSeriesDefinition, request: SeriesLoadReque
   // A window measured back from now moves by milliseconds between the lines' requests.
   const minute = (date: Date | undefined) => date ? Math.floor(date.getTime() / 60_000) : null;
   const key = JSON.stringify([shared.ticker ?? null, minute(shared.start), minute(shared.end), shared.resolution ?? null, shared.barSize ?? null,
-    shared.extendedHours === true]);
+    shared.extendedHours === true, cloudDisplayScope()]);
   let byKey = sharedLoads.get(definition);
   if (!byKey) sharedLoads.set(definition, byKey = new Map());
   let load = byKey.get(key);

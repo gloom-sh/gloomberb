@@ -42,6 +42,7 @@ import { formulaKeyOfRow, formulaRowOf } from "../../portfolio/formula-rows/row"
 import { usePaneFooter } from "../layout/pane/footer";
 
 export interface TickerTableCell {
+  reportText?: string;
   text: string;
   /** Visual listing identity only. Copy, remote control and reports use text/value. */
   listingLabel?: { mark: string; name: string; code: string; width: number };
@@ -442,10 +443,11 @@ export function TickerListTableView({
       };
     }
 
-    const { text, note, color, onPress, value, valueUnit, backgroundColor, listingLabel } = resolveCellRef.current.resolve(column, ticker, financials);
+    const { text, reportText, note, color, onPress, value, valueUnit, backgroundColor, listingLabel } = resolveCellRef.current.resolve(column, ticker, financials);
     const tick = flashesOnQuoteTick(column.id, financials?.quote) ? flashSymbolsRef.current.get(ticker.metadata.ticker) : undefined;
     return {
       text,
+      ...(reportText !== undefined ? { reportText } : {}),
       ...(listingLabel ? {
         contentWidth: listingLabel.width,
         content: (

@@ -1,3 +1,5 @@
+import { displayQuoteBookTime } from "../../../../../components/price-selector-display";
+import { useAppLanguage } from "../../../../../i18n/react";
 import { useState, type ReactNode } from "react";
 import { Button, ExternalLinkText, PaneLinkMenu } from "../../../../../components";
 import { CompanyLogo } from "../../../../../components/company-logo";
@@ -8,7 +10,7 @@ import { t, tf } from "../../../../../i18n";
 import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, type MarketFormatOptions } from "../../../../../market-data/market/format";
 import { quoteFeedDelayMinutes } from "../../../../../market-data/market/freshness";
 import { getRegularSessionDisplay, quoteHeadlineTime } from "../../../../../market-data/market/status";
-import { formatDatedReaderClock, formatQuoteBookTime } from "../../../../../market-data/quotes/time";
+import { formatDatedReaderClock } from "../../../../../market-data/quotes/time";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { shortCompanyName } from "../../../../../tickers/company-name";
 import type { Quote } from "../../../../../types/financials";
@@ -155,6 +157,7 @@ export function quoteFiguresWidth(props: QuoteLayoutProps, native: boolean): num
 }
 
 export function CompanyQuote(props: QuoteProps) {
+  const language = useAppLanguage();
   useReaderClockZone();
   const { ticker, width, name, venue, quoteCurrency, quote, volume, feature, session } = props;
   const { nativePaneChrome: native, cellHeightPx = 18, cellWidthPx = 8 } = useUiCapabilities();
@@ -219,7 +222,7 @@ export function CompanyQuote(props: QuoteProps) {
   const mid = quote.bid != null && quote.ask != null && quote.ask >= quote.bid ? (quote.ask + quote.bid) / 2 : undefined;
   // The midpoint of a one-tick spread needs another decimal place.
   const detailPrice = (value: number) => formatCurrency(value, quote.currency, 8);
-  const bookTime = formatQuoteBookTime(quote);
+  const bookTime = displayQuoteBookTime(quote, language) || null;
   const fields: StatField[] = [
     ...(headline.previousClose != null ? [{ label: props.referenceLabel, value: price(headline.previousClose) }] : []),
     ...(quote.open != null ? [{ label: quoteText("Open"), value: detailPrice(quote.open) }] : []),
