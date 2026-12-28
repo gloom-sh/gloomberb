@@ -40,6 +40,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { tickerInstrumentLabel } from "../../tickers/instrument-label";
+import { savedListingKey } from "../../core/state/app/instrument";
 import { markTickerPaneOpening } from "../../state/opening-ticker-panes";
 import { stableStringify } from "../../utils/hash";
 import { errorMessage } from "../../utils/errors";
@@ -433,7 +434,10 @@ export function useAppTickerOpenRuntime({
   const openPinnedTicker = useCallback(async (rawSymbol: string, options?: HostPinTickerOptions) => {
     // Before resolving, so a refused open adds no ticker either.
     if (refuseWhileOwnerOff(rawSymbol, options, () => { void openPinnedTicker(rawSymbol, options); })) return;
-    const savedRow = options?.savedRow ? stateRef.current.tickers.get(rawSymbol) : undefined;
+    const { tickers } = stateRef.current;
+    // A row saved under the symbol itself still reads as typed: a card for VOD is the US line, not the London row under it.
+    const savedRow = options?.savedRow ? tickers.get(rawSymbol)
+      : options?.savedListing && !tickers.has(rawSymbol) ? tickers.get(savedListingKey(tickers, rawSymbol)) : undefined;
     let selected = savedRow || (options?.instrument !== undefined && (options.instrument || options.listing))
       ? { ticker: savedRow ?? await tickerRepository.loadTicker(rawSymbol), created: false } : null;
     // A listing the caller chose, such as one contract of an options chain,
