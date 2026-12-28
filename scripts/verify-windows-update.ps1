@@ -23,8 +23,7 @@ $env:DO_NOT_TRACK = "1"
 #    uninstaller runs), and the Start menu and Desktop shortcuts, the `gloom`
 #    command on PATH and the Apps & features entry all lead to Electrobun's
 #    folder.
-# 2. From this build to a newer one, in Electrobun's folder, with Electrobun
-#    2's own update manager.
+# 2. From this build to a newer one, in Electrobun's folder.
 # 3. Electrobun's uninstall entry removes the running app, its shortcuts and
 #    its entry.
 #
@@ -372,8 +371,10 @@ function Open-App {
 function Restart-IntoUpdate {
   param([string]$Folder, [string]$Hash, [string]$Label)
 
+  # This build unpacks the archive and keeps a record of what waits in its place.
   $Downloaded = Join-Path $ChannelRoot "self-extraction\$Hash.tar"
-  if (-not (Wait-Until 300 { Test-Path -LiteralPath $Downloaded })) {
+  $Waiting = Join-Path $ChannelRoot "self-extraction\gloom-update.json"
+  if (-not (Wait-Until 300 { (Test-Path -LiteralPath $Downloaded) -or ((Get-Content -LiteralPath $Waiting -Raw -ErrorAction SilentlyContinue) -match $Hash) })) {
     Save-InstallState "$Label-no-download" | Out-Null
     Write-Host "The release copy was asked for:"
     Get-Content (Join-Path $EvidenceDir "release-server.err.log") -ErrorAction SilentlyContinue | Select-Object -Last 30
@@ -579,9 +580,8 @@ try {
     Assert-LeadsToElectrobunFolder "installed" $false
   }
 
-  # 2. This build updates to a newer one in place, with Electrobun 2's own
-  #    update manager. The release changes under the running app, which
-  #    checks again when it opens.
+  # 2. This build updates to a newer one in place. The release changes under
+  #    the running app, which checks again when it opens.
   Close-App $AppDir
   $UpdateVersion = Get-NewerVersion (Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json).version
   $null = Write-Release -ReleaseDir $ReleaseDir -Hash $UpdateHash -Version $UpdateVersion
@@ -590,7 +590,7 @@ try {
   $Updated = Wait-Until 240 {
     ((Get-ProcessesUnder $AppDir).Count -gt 0) -and ((Get-BuildHash $AppDir) -eq $UpdateHash) -and
       (Test-Path -LiteralPath (Join-Path $AppDir "Resources\verify-added-by-update.txt")) -and
-      (-not (Test-Path -LiteralPath "$AppDir.previous"))
+      (-not (Test-Path -Path (Join-Path $ChannelRoot "self-extraction\previous-*")))
   }
   $State = Save-InstallState "updated"
   if (-not $Updated) {
@@ -620,7 +620,7 @@ try {
   # What went wrong above, if anything did, is the failure to report.
   try { Stop-ProcessesUnder @($AppDir, $EarlierDir) } catch { Write-Host "The cleanup could not stop the app: $($_.Exception.Message)" }
   if ($Server) { Stop-Process -Id $Server.Id -Force -ErrorAction SilentlyContinue }
-  Get-ChildItem -Path $ChannelRoot -Filter "*.log" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $EvidenceDir -ErrorAction SilentlyContinue
+  Get-ChildItem -Path $ChannelRoot, (Join-Path $ChannelRoot "self-extraction") -Filter "*.log" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $EvidenceDir -ErrorAction SilentlyContinue
   foreach ($Key in @($InstallerKey, $ElectrobunKey)) { Remove-Item -Path $Key -Recurse -Force -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $ChannelRoot, $EarlierDir -ErrorAction SilentlyContinue
   Remove-Item -Force $StartMenuShortcut, $DesktopShortcut -ErrorAction SilentlyContinue

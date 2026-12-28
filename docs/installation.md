@@ -87,7 +87,7 @@ On Windows, use the [PowerShell script](#windows). The package's command needs `
 
 | Installed with | Updates |
 |---|---|
-| Script, installer or disk image | Downloads by itself. The desktop app installs when you press **Restart**, the terminal at its next start. |
+| Script, installer or disk image | Downloads by itself. The desktop app installs when you close it or press **Restart**, the terminal at its next start. |
 | Homebrew | `brew upgrade --cask gloom` |
 | Bun or npm | Run the install command again. On Windows, run the [PowerShell script](#windows), then remove the package |
 
