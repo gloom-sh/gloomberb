@@ -3,6 +3,7 @@ import { t } from "../../i18n";
 import { listingChoiceQuery } from "../../tickers/search";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Command } from "./commands/registry";
+import { commandBarPromptBlurred } from "./panel/prompt-binding";
 import { resolveCommandBarMode } from "./view-model";
 import { isDefaultSelectable, type ResultItem } from "./list/model";
 import type { CommandBarActionRuntime } from "./action-runtime";
@@ -354,7 +355,7 @@ export function useCommandBarSelectionRuntime({
   useEffect(() => {
     const pending = pendingEnterRef.current;
     if (!pending) return;
-    if (currentRoute || rootQueryRef.current !== pending.query || rootSelectionNavigatedRef.current) {
+    if (currentRoute || commandBarPromptBlurred() || rootQueryRef.current !== pending.query || rootSelectionNavigatedRef.current) {
       pendingEnterRef.current = null;
       return;
     }

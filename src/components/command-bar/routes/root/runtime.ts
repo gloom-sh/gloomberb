@@ -20,6 +20,7 @@ import { buildRootResultModel, type RootResultModel } from "./results";
 import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
+import { shortcutLookupText } from "./ticker-first";
 import { commandShortcutQuery, isBareCapitalCode, type ShortcutIntent } from "./shortcuts";
 import {
   isChineseReadOnlyRequest,
@@ -263,9 +264,10 @@ export function useCommandBarRootRuntime({
     && !(rootShortcutIntent.kind !== "none" && rootShortcutIntent.plainLanguage)
     ? (endsInLegalForm(activeMatch.arg) ? null : readTerminalListingCode(activeMatch.arg)?.key) ?? readNearMissListing(activeMatch.arg)?.symbol ?? activeMatch.arg
     : null;
+  const lookupQuery = shortcutLookupText(rootQuery);
   const shortcutTickerQuery = !chineseActive && !currentRoute && isBareCapitalCode(rootQuery)
-    && ((rootShortcutIntent.kind !== "none" && rootQuery.trim() === rootShortcutIntent.prefix)
-      || (isThreeLetterTickerQuery(rootQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? rootQuery.trim() : null;
+    && ((rootShortcutIntent.kind !== "none" && lookupQuery.trim() === rootShortcutIntent.prefix)
+      || (isThreeLetterTickerQuery(lookupQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? lookupQuery.trim() : null;
   // Free text that no prefix claims also goes to symbol search, so "nvidia" finds NVDA without the backtick.
   const rootListingChoice = useMemo(() => {
     if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
@@ -503,7 +505,7 @@ export function useCommandBarRootRuntime({
   const rootGhostCompletion = !currentRoute && rootShortcutIntent.kind === "inferred-complete"
     ? rootShortcutIntent.completionQuery
     : null;
-  const rootGhostSuffix = rootGhostCompletion && rootGhostCompletion.startsWith(rootQuery)
+  const rootGhostSuffix = rootGhostCompletion && rootGhostCompletion.startsWith(lookupQuery)
     ? rootGhostCompletion.slice(rootQuery.length)
     : null;
   const listingLeadsShortcut = !chineseActive && shortcutTickerQuery !== null && (rootSymbolAnswerPending ||

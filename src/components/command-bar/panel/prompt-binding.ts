@@ -33,6 +33,11 @@ export function attachCommandBarPromptInput(input: RefObject<InputRenderable | n
   };
 }
 
+/** Only a host that reports lost focus can disqualify a pending keyboard choice. */
+export function commandBarPromptBlurred(): boolean {
+  return promptInput?.current?.focused === false;
+}
+
 /** Where the prompt's caret is now, as an index into its text, or null with no prompt open. */
 export function commandBarPromptCaret(): number | null {
   const input = promptInput?.current;

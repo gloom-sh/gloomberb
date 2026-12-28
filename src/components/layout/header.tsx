@@ -157,7 +157,8 @@ function HeaderPromptInput({
   // The placeholder role, lifted for the command surface this input sits on.
   const placeholderColor = placeholderText(colors, nativePaneChrome ? commandBarPanelBg(colors) : commandBarBg(colors));
   // What the field already shows, which the keys at its end must stay clear of.
-  const shownColumns = query ? displayWidth(query) + displayWidth(ghostSuffix ?? "") : displayWidth(placeholder);
+  const queryColumns = displayWidth(query);
+  const shownColumns = query ? queryColumns + displayWidth(ghostSuffix ?? "") : displayWidth(placeholder);
   const hintColumns = keyHints ? displayWidth(keyHintsText(keyHints, formatKey)) : 0;
 
   useLayoutEffect(() => attachCommandBarPromptInput(inputRef), []);
@@ -174,7 +175,7 @@ function HeaderPromptInput({
     placeInputCaret(input, caretAtTextIndex(input, caret ?? query.length));
   }, [query, screenKey]);
 
-  const ghostLeft = Math.max(0, Math.min(query.length, width - 1));
+  const ghostLeft = Math.max(0, Math.min(queryColumns, width - 1));
   return (
     // The desktop field takes what the prompt has left after its caret: a window
     // too narrow for Help and the market summary beside the open prompt squeezes
@@ -208,7 +209,7 @@ function HeaderPromptInput({
       {ghostSuffix && (nativePaneChrome ? (
         // The desktop sets the suggestion right after the typed text, one
         // character per `ch` of the field's font, and cuts it where the field ends.
-        <Box position="absolute" top={0} height={1} flexDirection="row" style={{ left: `${displayWidth(query)}ch`, right: 0 }}>
+        <Box position="absolute" top={0} height={1} flexDirection="row" style={{ left: `${queryColumns}ch`, right: 0 }}>
           <ClippedText fg={subtleColor} text={ghostSuffix} width={0} />
         </Box>
       ) : (

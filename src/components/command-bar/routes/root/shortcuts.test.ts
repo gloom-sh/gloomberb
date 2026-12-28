@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
 import { functionLinkPlan, resolveDesktopDeepLinkAction } from "../../../../app/runtime/deeplink-action";
-import { parseRootShortcutIntent, shortcutArgument } from "./shortcuts";
+import { commandShortcutQuery, isBareCapitalCode, leadingShortcutCode, parseRootShortcutIntent, shortcutArgument } from "./shortcuts";
 
 function tickerTemplate(id: string, prefix: string): PaneTemplateDef {
   return {
@@ -89,6 +89,32 @@ function parse(query: string, activeTicker: string | null = null) {
     activeTicker,
   });
 }
+
+describe("command bar width variants", () => {
+  test("a mixed code and an explicit venue resolve in either order without inferring the focused ticker", () => {
+    const query = "ＦA　６００５１９：ＳＳＥ";
+    expect(leadingShortcutCode({ query, commands: [], paneTemplates })).toBe("FA");
+    expect(isBareCapitalCode("QＱ")).toBe(true);
+    expect(isBareCapitalCode("Ｑｑ")).toBe(false);
+    expect(parse(query, "AAPL")).toEqual(parse("FA 600519:SSE", "AAPL"));
+    expect(parse("６００５１９：ＳＳＥ ＦＡ")).toEqual(parse("600519:SSE FA"));
+    const intent = parseRootShortcutIntent({
+      query: "ＤＥＳ　６００５１９：ＳＳＥ", activeTicker: "AAPL", paneTemplates: [],
+      commands: [{ id: "security-description", prefix: "DES", label: "Description", description: "", category: "Search", argPlaceholder: "ticker" }],
+    });
+    expect(commandShortcutQuery("ＤＥＳ　６００５１９：ＳＳＥ", intent)).toBe("DES 600519:SSE");
+  });
+
+  test("collection names, URLs, compatibility characters and plugin arguments stay literal", () => {
+    for (const argText of ['"ＡＢ　① ㍿"', "https://example.invalid/Ａ：Ｂ?q=ａ", "ＡＢＣ", "腾讯控股－Ｒ"]) {
+      expect(parse(`ＥＭ　${argText}`)).toMatchObject({ source: "plugin-command", argText });
+      expect(parse(`ＳＲＣＨ　${argText}`)).toMatchObject({ prefix: "SRCH", argText });
+      expect(parse(`ＧＦ　${argText}`)).toMatchObject({ prefix: "GF", argText });
+    }
+    expect(parse("ＦＡ？")).toEqual({ kind: "none" });
+    expect(parse("ＦＡＢＣ not a code")).toEqual({ kind: "none" });
+  });
+});
 
 describe("ticker data root shortcuts", () => {
   test.each([

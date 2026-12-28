@@ -20,6 +20,7 @@ import {
   getAvailablePaneShortcutTemplatesForQuery,
   getAvailablePaneTemplatesForState,
   getPaneTemplateDisplayLabel,
+  needsMoreThanFocusedTicker,
   paneTemplateArgError,
   recentPaneTemplateArg,
 } from "./items";
@@ -187,6 +188,12 @@ export function useCommandBarPaneTemplateActions({
       }
       if (!trimmedList || /[,\n]\s*$/.test(trimmedList)) {
         openPaneTemplateWorkflow(template, { arg: trimmedArg });
+        return;
+      }
+      // A single inferred ticker cannot complete a comparison. Let the form collect
+      // the next symbol before resolving or saving any of its listings.
+      if (!trimmedArg && needsMoreThanFocusedTicker(template)) {
+        openPaneTemplateWorkflow(template, { arg: `${trimmedList}, ` });
         return;
       }
       try {

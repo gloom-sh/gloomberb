@@ -1,7 +1,7 @@
 import { getLanguage, t } from "../../../../i18n";
 import { isThirdPartyPlugin } from "../../../../plugins/external-runtime";
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
-import { plainPaneQuery, tickerFirstQuery } from "./ticker-first";
+import { plainPaneQuery, shortcutLookupText, shortcutTickerArgument, tickerFirstQuery } from "./ticker-first";
 import { kindFromListingSyntax } from "../../../../tickers/instrument-kind";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
@@ -57,7 +57,7 @@ export function shortcutActionLabel(intent: Exclude<ShortcutIntent, { kind: "non
 }
 
 export function isBareCapitalCode(query: string): boolean {
-  return /^[A-Z0-9]*[A-Z][A-Z0-9]*$/.test(query.trim());
+  return /^[A-Z0-9]*[A-Z][A-Z0-9]*$/.test(shortcutLookupText(query.trim()));
 }
 
 /**
@@ -65,9 +65,8 @@ export function isBareCapitalCode(query: string): boolean {
  * (`DES MC:EPA`), so it lists, searches and opens on Enter as the code typed first does, as a pane's code typed after its ticker does (`MC FP Equity GP`).
  */
 export function commandShortcutQuery(query: string, intent: ShortcutIntent): string {
-  return intent.kind !== "none" && intent.source === "command" && intent.tickerFirst && intent.argText
-    ? `${intent.prefix} ${intent.argText}`
-    : query;
+  if (intent.kind === "none" || intent.source !== "command") return query;
+  return intent.argText ? `${intent.prefix} ${intent.argText}` : intent.prefix;
 }
 
 interface ShortcutParseCandidate {
@@ -169,7 +168,7 @@ export function leadingShortcutCode({
   pluginCommands?: CommandDef[];
   paneTemplates: PaneTemplateDef[];
 }): string | null {
-  const first = query.trim().split(/\s+/)[0]?.toUpperCase();
+  const first = shortcutLookupText(query.trim()).split(/\s+/)[0]?.toUpperCase();
   if (!first) return null;
   return buildShortcutCandidates(commands, pluginCommands, paneTemplates)
     .find((candidate) => candidate.prefix === first)?.prefix ?? null;
@@ -226,7 +225,8 @@ export function parseRootShortcutIntent({
       return !!candidate.argKind && upper.startsWith(`${candidate.prefix} `);
     });
   };
-  let trimmed = typed;
+  const lookup = shortcutLookupText(typed);
+  let trimmed = lookup;
   let match = leading(trimmed);
   let plainLanguage = false;
   if (!match) {
@@ -240,7 +240,8 @@ export function parseRootShortcutIntent({
     trimmed = reordered;
   }
 
-  const argText = trimmed.slice(match.prefix.length).trim();
+  const rawArg = trimmed.slice(match.prefix.length).trim();
+  const argText = match.source === "plugin-command" ? rawArg : shortcutTickerArgument(rawArg, match.argKind);
   // A pane that requires a ticker takes the one already in the prompt, and so
   // does one that takes an issuer (CDS, TRACE). Another optional ticker stays
   // unbound, and other commands keep the focused ticker.
@@ -273,7 +274,7 @@ export function parseRootShortcutIntent({
     argText,
     completionQuery,
     ...(kind === "inferred-complete" && inferredArg && issuer ? { inferredArg } : {}),
-    ...(trimmed !== typed ? { tickerFirst: true as const } : {}),
+    ...(trimmed !== lookup ? { tickerFirst: true as const } : {}),
     ...(plainLanguage ? { plainLanguage: true as const } : {}),
   };
 
