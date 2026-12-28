@@ -2543,7 +2543,7 @@ export const zhCN: Record<string, string> = {
   "ecst:Inflation": "通胀",
   "ecst:Labor": "就业",
   "ecst:Growth": "增长",
-  "ecst:Nowcasts & conditions": "即时预测与经济状况",
+  "ecst:Nowcasts & conditions": "即时预测与金融状况",
   "ecst:Consumer": "消费",
   "ecst:Housing": "住房",
   "ecst:Rates & Money": "利率与货币",
