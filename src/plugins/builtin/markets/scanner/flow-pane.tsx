@@ -172,7 +172,7 @@ function renderCell(
     case "expiry":
       return { text: formatFlowExpiry(event.expiry), color: colors.textDim };
     case "side":
-      // Bought at the ask reads green, sold at the bid red, as on every tape; the word stays.
+      // Bought at the ask takes the up colour, sold at the bid the down one, as on every tape; the word stays.
       return { text: formatFlowSide(event.side), color: sideColor(event.side) };
     case "size":
       return { text: formatCompact(event.size, { locale: getLanguage() }) };

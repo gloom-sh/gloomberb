@@ -61,7 +61,7 @@ export function formatFlowAmount(millions: number | null | undefined): string {
   return text.replace(/^([+-]?)/, "$1$");
 }
 
-/** Inflows green, outflows red; a day with no flow recedes, so the funds that moved stand out in a wide table. */
+/** Inflows in the up colour, outflows in the down one; a day with no flow recedes, so the funds that moved stand out in a wide table. */
 export const flowColor = (value: number | null | undefined, colors: { marketUp: string; marketDown: string; textMuted: string }) =>
   value == null || value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown;
 

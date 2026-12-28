@@ -131,8 +131,8 @@ function TicketNumberInput({ value, focused, onChange, ...props }: {
 }
 
 /**
- * The docked quote: last price and change first, then bid in green and ask in
- * red with their sizes, as a broker's quote panel reads. A delayed quote shows
+ * The docked quote: last price and change first, then bid in the up and ask in
+ * the down colour with their sizes, as a broker's quote panel reads. A delayed quote shows
  * a clock whose tooltip names the source and its age; a stale one says its age
  * beside the price, so the last session's book never reads as the market.
  */

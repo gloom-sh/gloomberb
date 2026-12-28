@@ -18,7 +18,7 @@ export const NO_VALUE = MISSING_VALUE;
 
 export const missingCell = (colors: ThemeColors): DataTableCell => ({ text: NO_VALUE, value: null, color: colors.textMuted });
 
-/** A move or a change: green up, red down, quiet at zero. Pass `decimals` so values formatting as zero stay quiet. */
+/** A move or a change in the market's up or down colour, quiet at zero. Pass `decimals` so values formatting as zero stay quiet. */
 export function signedColor(value: number | null | undefined, colors: ThemeColors, decimals?: number): string {
   if (value == null || !Number.isFinite(value)) return colors.textMuted;
   if (decimals != null && !/[1-9]/.test(formatNumber(Math.abs(value), decimals))) return colors.textMuted;
