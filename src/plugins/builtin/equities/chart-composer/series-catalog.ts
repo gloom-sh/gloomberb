@@ -15,6 +15,8 @@ import {
   parsePublicTickerKey,
   publicTickerKey,
 } from "../../../../utils/exchanges";
+import { getLanguage } from "../../../../i18n";
+import { chineseSeriesWords } from "./series-display";
 import { parseSeriesExpression, type ParsedSeriesExpression } from "./series-expression";
 import { parseFormulaExpression } from "./formula";
 import { currencyCodeLabel } from "../../../../utils/currency-units";
@@ -71,10 +73,13 @@ const PREFERRED_FIELD_IDS = [
   "valuation.evEbitda",
 ] as const;
 
+/** Other everyday names for a field. The Chinese ones match in Simplified Chinese only: `words` drops them elsewhere. */
 const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  "market.ohlcv": ["stock price", "share price"],
+  "market.ohlcv": ["stock price", "share price", "股价"],
   "market.volume": ["trading volume"],
-  "fundamental.totalRevenue": ["sales"],
+  "fundamental.totalRevenue": ["sales", "营收", "营业收入", "销售额"],
+  "fundamental.totalAssets": ["总资产"],
+  "fundamental.totalDebt": ["总债务"],
   "fundamental.operatingCashFlow": ["cash from operations", "cfo"],
   "valuation.trailingPE": ["price earnings", "price to earnings"],
   "valuation.forwardPE": ["forward price earnings"],
@@ -84,16 +89,20 @@ const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze
   "valuation.priceFcf": ["price free cash flow"],
 });
 
+/** A search in Simplified Chinese reads the Chinese names too, so it keeps their characters. */
+const readsChinese = () => getLanguage() === "zh-CN";
+
 function words(value: string): string[] {
+  const dropped = readsChinese() ? /[^a-z0-9\p{Script=Han}^:._=-]+/gu : /[^a-z0-9^:._=-]+/g;
   return value
     .trim()
     .split(/\s+/)
-    .map((token) => token.toLowerCase().replace(/[^a-z0-9^:._=-]+/g, ""))
+    .map((token) => token.toLowerCase().replace(dropped, ""))
     .filter(Boolean);
 }
 
 function compact(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return value.toLowerCase().replace(readsChinese() ? /[^a-z0-9\p{Script=Han}]+/gu : /[^a-z0-9]+/g, "");
 }
 
 function splitCamelCase(value: string): string {
@@ -108,6 +117,8 @@ function fieldPhrases(field: TimeSeriesFieldDefinition): string[][] {
     splitCamelCase(suffix),
     field.id.replaceAll(".", " "),
     ...(FIELD_ALIASES[field.id] ?? []),
+    ...chineseSeriesWords(field.label),
+    ...chineseSeriesWords(field.shortLabel),
   ]);
   const phrases = [...values].flatMap((value) => {
     const normal = words(value);
@@ -128,23 +139,28 @@ function findContiguousWords(haystack: readonly string[], needle: readonly strin
   return -1;
 }
 
+/** The words of a query that name a metric, and the name the fields are ranked by. */
 function matchedMetricSpan(queryWords: readonly string[]): {
-  field: TimeSeriesFieldDefinition;
+  name: string;
   start: number;
   length: number;
 } | null {
-  let best: { field: TimeSeriesFieldDefinition; start: number; length: number; weight: number } | null = null;
+  let best: { name: string; start: number; length: number; weight: number } | null = null;
   for (const field of listTimeSeriesFields()) {
     for (const phrase of fieldPhrases(field)) {
       const start = findContiguousWords(queryWords, phrase);
       if (start < 0) continue;
       const weight = phrase.join("").length;
       if (!best || phrase.length > best.length || (phrase.length === best.length && weight > best.weight)) {
-        best = { field, start, length: phrase.length, weight };
+        best = { name: field.label, start, length: phrase.length, weight };
       }
     }
   }
-  return best;
+  if (best) return best;
+  // Chinese has no spaces to split a name at: a part of one (市盈率 in 滚动市盈率) means every field that has it.
+  const part = queryWords.findIndex((word) => /\p{Script=Han}/u.test(word)
+    && listTimeSeriesFields().some((field) => fieldPhrases(field).some((phrase) => phrase.join("").includes(word))));
+  return part < 0 ? null : { name: queryWords[part]!, start: part, length: 1 };
 }
 
 function explicitInstrument(value: string): SeriesCatalogInstrument | null {
@@ -182,7 +198,7 @@ export function analyzeSeriesSearchQuery(query: string): SeriesSearchAnalysis {
       directInstrument,
       instrumentQuery: "",
       metricQuery: metric
-        ? metric.field.label
+        ? metric.name
         : remaining.slice(1).join(" "),
     };
   }
@@ -191,7 +207,7 @@ export function analyzeSeriesSearchQuery(query: string): SeriesSearchAnalysis {
     return {
       directInstrument: null,
       instrumentQuery: remainingText,
-      metricQuery: metric.field.label,
+      metricQuery: metric.name,
     };
   }
 
@@ -289,10 +305,10 @@ function exactExpressionSuggestion(query: string): SeriesCatalogSuggestion | nul
   };
 }
 
-function matchesAliasQuery(query: string, ...values: string[]): boolean {
+function matchesAliasQuery(query: string, values: string[], chinese: string[]): boolean {
   const tokens = words(query).map(compact);
-  const searchable = compact(values.join(" "));
-  return tokens.length > 0 && tokens.every((token) => searchable.includes(token));
+  const searchable = [compact(values.join(" ")), ...chinese.map(compact)];
+  return tokens.length > 0 && tokens.every((token) => searchable.some((text) => text.includes(token)));
 }
 
 function suggestionId(expression: ParsedSeriesExpression): string {
@@ -304,10 +320,10 @@ function suggestionId(expression: ParsedSeriesExpression): string {
 }
 
 function registeredMatchRank(entry: SeriesCatalogEntry, query: string): number {
-  const name = compact(entry.name);
+  const names = [entry.name, ...chineseSeriesWords(entry.name)].map(compact);
   const needle = compact(query);
-  if (name === needle || compact(entry.expression) === needle) return 0;
-  if (name.startsWith(needle)) return 1;
+  if (names.includes(needle) || compact(entry.expression) === needle) return 0;
+  if (names.some((name) => name.startsWith(needle))) return 1;
   return 2;
 }
 
@@ -344,7 +360,8 @@ function registeredSeriesSuggestions(
       template = fill(template);
       text = tickerQuery;
     }
-    if (!matchesAliasQuery(text, entry.name, entry.expression, entry.id, entry.group ?? "", ...(entry.tags ?? []))) continue;
+    if (!matchesAliasQuery(text, [entry.name, entry.expression, entry.id, entry.group ?? "", ...(entry.tags ?? [])],
+      chineseSeriesWords(entry.name, entry.group ?? ""))) continue;
     const prefix = symbol ? `${canonicalTickerKey(instrument.symbol, instrument.exchange)} · ` : "";
     if (entry.lines?.length) {
       const lines = entry.lines.flatMap((line) => {

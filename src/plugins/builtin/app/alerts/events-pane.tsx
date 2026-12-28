@@ -4,6 +4,8 @@ import { getTableWidth } from "../../../../components/ui/table-layout";
 import { displayWidth } from "../../../../utils/format";
 import type { SortDirection } from "../../../../utils/sort-values";
 import { useCallback, useMemo, useState } from "react";
+import { useAppLanguage } from "../../../../i18n/react";
+import { ownLabel } from "../../../../i18n/scoped-display";
 import {
   Button,
   confirmDialog,
@@ -24,7 +26,6 @@ import {
   IPO_ALERTS_KEY,
   IV_LEVEL_ALERTS_KEY,
   eventAlertStoreKey,
-  eventAlertTarget,
   readEventAlertStores,
   toggleEventAlert,
   updateEventAlerts,
@@ -32,7 +33,6 @@ import {
 } from "./events";
 import { ruleState, ruleTarget, type RuleState } from "./event-rows";
 import { checksProRules, proRuleStatus } from "./pro-rules";
-import { relativeTime } from "./format";
 import { alertKindLabel, fetchAlertHistory, ruleStateText } from "./history";
 import { isResearchAlertKind } from "./research-rules";
 import { useAsyncResource } from "../../../../public/react";
@@ -52,6 +52,17 @@ import { AlertStarterButtons } from "./starter-buttons";
 import { useAlertRowSelection } from "./focus";
 import { eventRuleNextLevel } from "./next-level";
 import { openPluginCommandForm } from "../../../../ui/context-menu";
+import {
+  displayAlertError,
+  displayAlertKindLabel,
+  displayCatalystStatus,
+  displayEventAlertTarget,
+  displayIvLevelCheckText,
+  displayRelativeTime,
+  displayRuleStateText,
+  displayRuleTarget,
+} from "./display";
+import { alertsCell, alertsHint, alertStateText, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
 
 const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
@@ -60,11 +71,12 @@ const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null
     ? [{ id: "last", label: "Last check", width: 34, align: "left" as const }]
     : []),
   // Wide enough to say "Needs sign-in" or "Needs Pro" only when a row does.
-  { id: "status", label: "State", width: Math.max(8, waiting?.length ?? 0), align: "left" },
+  { id: "status", label: "State", width: Math.max(8, waiting ? displayWidth(alertStateText(waiting)) : 0), align: "left" },
   { id: "created", label: "Since", width: 10, align: "left" },
 ];
 
 export function EventAlertsPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   // A release's print time is on the reader's clock too, as ECO shows it.
   // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
   const readerZone = readerTimeZone(useReaderClockZone());
@@ -167,7 +179,8 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
     [history.data],
   );
   // An IV level is read by this app, so its last reading needs no session.
-  const columns = columnsFor(width, (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level"), waiting);
+  const lastCheck = (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level");
+  const columns = useMemo(() => localizeAlertColumns(columnsFor(width, lastCheck, waiting), language), [language, lastCheck, waiting, width]);
   // The reader's clock after a release's UTC time only where every row it fits without it still fits with it: in a
   // narrow pane what each alert follows comes first, as ECO keeps its figures before that column. Its room is at
   // least what the other columns leave as set, and at most what they leave narrowed to their headers and the kinds
@@ -175,12 +188,12 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   // unless it surely fits with it.
   const others = columns.filter((column) => column.id !== "target");
   const followingRoom = (set: readonly DataTableColumn[]) => width - 1 - getTableWidth(set) - 1;
-  const kindWidth = Math.max(1, ...rules.map((rule) => displayWidth(alertKindLabel(rule.kind))));
+  const kindWidth = Math.max(1, ...rules.map((rule) => displayWidth(displayAlertKindLabel(rule.kind, language))));
   const leastRoom = followingRoom(others);
   const mostRoom = followingRoom(others.map((column) => ({ ...column, width: column.id === "kind" ? Math.min(column.width, kindWidth) : 1 })));
   const clockZone = readerZone && rules.every((rule) => {
-    const plain = ruleTarget(rule, null);
-    const clocked = ruleTarget(rule, readerZone);
+    const plain = displayRuleTarget(rule, null, language);
+    const clocked = displayRuleTarget(rule, readerZone, language);
     return clocked === plain || displayWidth(plain) > mostRoom || displayWidth(clocked) <= leastRoom;
   }) ? readerZone : null;
   const add = useCallback(
@@ -218,62 +231,66 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
     if (!selectedRule) return;
     const rule = selectedRule;
     const confirmed = await confirmDialog(dialog, {
-      title: "Delete event alert?",
-      body: [eventAlertTarget(rule)],
-      confirmLabel: "Delete",
+      title: alertsText("Delete event alert?", language),
+      body: [displayEventAlertTarget(rule, language)],
+      confirmLabel: alertsText("Delete", language),
     });
     if (!confirmed) return;
     updateRules(rule, (rules) => rules.filter((entry) => entry.id !== rule.id));
     setAlertLog((saved: unknown) => withAlertChange(saved, "deleted", rule));
-  }, [dialog, selectedRule, setAlertLog, updateRules]);
+  }, [dialog, language, selectedRule, setAlertLog, updateRules]);
+  const errorText = error ? displayAlertError(error, language) : null;
   const status =
-    error ??
+    errorText ??
     // A Pro rule nothing checks says so while it is selected, and what is free beside it.
-    (selectedRule && ruleState(selectedRule, now, signedIn, pro) === "Needs Pro" ? proRuleStatus(selectedRule) : null) ??
-    (selectedRule?.kind === "catalyst" ? catalystStatus : null) ??
+    (selectedRule && ruleState(selectedRule, now, signedIn, pro) === "Needs Pro" ? alertsText(proRuleStatus(selectedRule), language) : null) ??
+    (selectedRule?.kind === "catalyst" ? displayCatalystStatus(catalystStatus, language) : null) ??
     sync.error ??
     (sync.phase === "disabled"
-      ? "Cloud sync disabled"
+      ? alertsText("Cloud sync disabled", language)
       : sync.phase === "syncing"
-        ? "Syncing alert rules"
+        ? alertsText("Syncing alert rules", language)
         : sync.lastSyncAt
-          ? `Synced ${relativeTime(Date.parse(sync.lastSyncAt))}`
-          : "Waiting for Cloud sync");
+          ? alertsTemplate("Synced {age}", { age: displayRelativeTime(Date.parse(sync.lastSyncAt), language) }, language)
+          : alertsText("Waiting for Cloud sync", language));
   usePaneFooter(
     "event-alerts",
     () => ({
       info: [
         ...(selectedRule?.kind === "iv_level" ? [{ id: "iv-check", parts: [{
-          text: width < 96 ? `${IV_LEVEL_DELIVERY} · ${ivLevelCheckText(selectedRule, checks[selectedRule.id])}` : IV_LEVEL_DELIVERY, tone: "muted" as const,
+          text: width < 96
+            ? `${alertsText(IV_LEVEL_DELIVERY, language)} · ${displayIvLevelCheckText(selectedRule, checks[selectedRule.id], language)}`
+            : alertsText(IV_LEVEL_DELIVERY, language),
+          tone: "muted" as const,
         }] }] : []),
         { id: "sync", parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }] },
       ],
       hints: [
         // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
         ...(selectedFired
-          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
+          ? [{ id: "rearm", key: "m", label: alertsHint("Re-arm", "re-arm", language), title: alertsText("Re-arm", language), onPress: () => rearm(selectedRule) }]
           : []),
-        ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
-        { id: "add", key: "a", label: "dd event", onPress: add, disabled: !!error },
+        ...(nextLevel ? [{ id: "next-level", key: "n", label: alertsHint("Next level", "ext level", language), title: alertsText("Next level", language), onPress: setNextLevel }] : []),
+        { id: "add", key: "a", label: alertsHint("Add event alert", "dd event", language), onPress: add, disabled: !!error },
         ...alertViewHints(selectedTarget, openTarget),
         {
           id: "toggle",
           key: "p",
-          label: selectedRule?.status === "paused" ? "resume" : "ause",
-          title: selectedRule?.status === "paused" ? "Resume" : "Pause",
+          label: alertsHint(selectedRule?.status === "paused" ? "Resume" : "Pause", selectedRule?.status === "paused" ? "resume" : "ause", language),
+          title: alertsText(selectedRule?.status === "paused" ? "Resume" : "Pause", language),
           onPress: () => toggle(selectedRule),
           disabled: !selectedRule,
         },
         {
           id: "delete",
           key: "d",
-          label: "elete",
+          label: alertsHint("Delete alert", "elete", language),
           onPress: () => void remove(),
           disabled: !selectedRule,
         },
       ],
     }),
-    [status, error, selectedRule, selectedFired, selectedTarget, checks, width, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
+    [status, error, errorText, selectedRule, selectedFired, selectedTarget, checks, width, language, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
   );
   return (
     <DataTableView<EventAlertRule, DataTableColumn>
@@ -299,20 +316,19 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
         const waits = (state === "Needs sign-in" || state === "Needs Pro") && column.id === "status";
         return {
           ...(column.id === "last" && rule.kind !== "iv_level" && !isResearchAlertKind(rule.kind) ? { mayBeBlank: true } : {}),
-          text:
-            column.id === "kind"
-              ? alertKindLabel(rule.kind)
-              : column.id === "last"
-                ? rule.kind === "iv_level"
-                  ? ivLevelCheckText(rule, check)
-                  : isResearchAlertKind(rule.kind)
-                    ? ruleStateText(states.get(rule.id))
-                    : ""
-                : column.id === "target"
-                ? ruleTarget(rule, clockZone)
+          ...(column.id === "kind"
+            ? alertsCell(alertKindLabel(rule.kind))
+            : column.id === "last"
+              ? rule.kind === "iv_level"
+                ? alertsCell(ivLevelCheckText(rule, check), displayIvLevelCheckText(rule, check, language))
+                : isResearchAlertKind(rule.kind)
+                  ? alertsCell(ruleStateText(states.get(rule.id)), displayRuleStateText(states.get(rule.id), language))
+                  : { text: "" }
+              : column.id === "target"
+                ? alertsCell(ruleTarget(rule, clockZone), displayRuleTarget(rule, clockZone, language))
                 : column.id === "status"
-                  ? unread ? "No data" : state
-                  : new Date(rule.createdAt).toISOString().slice(0, 10),
+                  ? alertsCell(unread ? "No data" : state, alertStateText(unread ? "No data" : state, language))
+                  : { text: new Date(rule.createdAt).toISOString().slice(0, 10) }),
           color: row.selected
             ? colors.selectedText
             : unread && (column.id === "status" || column.id === "last")
@@ -324,14 +340,14 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
                 : colors.text,
         };
       }}
-      emptyStateTitle={error ?? "No event alerts"}
+      emptyStateTitle={errorText ?? alertsText("No event alerts", language)}
       emptyContent={error ? undefined : (
         <PaneStatusBody
           empty
-          emptyTitle="No event alerts"
-          emptyMessage="Follow earnings and CPI or FOMC dates, filings, news, IV levels, members, funds or market moves."
+          emptyTitle={alertsText("No event alerts", language)}
+          emptyMessage={alertsText("Follow earnings and CPI or FOMC dates, filings, news, IV levels, members, funds or market moves.", language)}
           actions={<>
-            <Button label="Add event alert" compact onPress={add} />
+            <Button label="Add event alert" displayLabel={ownLabel("Add event alert", alertsText("Add event alert", language))} compact onPress={add} />
             {/* A few US companies the user holds or watches, each opening the form on its earnings results. */}
             <AlertStarterButtons kind="earnings" />
           </>}

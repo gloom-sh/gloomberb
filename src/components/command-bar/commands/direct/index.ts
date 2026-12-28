@@ -7,6 +7,7 @@ import {
   t,
   tf,
 } from "../../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
 import { exportConfig, importConfig, resetAllData } from "../../../../data/config/store";
 import type { PluginRegistry } from "../../../../plugins/registry";
 import {
@@ -272,17 +273,17 @@ export function runDirectCommandAction(options: {
         confirmId: "export-config",
         title: "Export Config",
         body: [
-          `This saves your layouts, portfolios, watchlists, settings and recent commands to ${exportPath}, replacing any copy there.`,
+          zhOnlyTemplate("This saves your layouts, portfolios, watchlists, settings and recent commands to {path}, replacing any copy there.", { path: exportPath }),
         ],
         confirmLabel: "Export",
         cancelLabel: "Back",
         onConfirm: async () => {
           try {
             await exportConfig(getState().config, exportPath);
-            notify(`Config exported to ${exportPath}`, { type: "success" });
+            notify(zhOnlyTemplate("Config exported to {path}", { path: exportPath }), { type: "success" });
             closeAll({ revertThemePreview: false });
           } catch (error) {
-            notify(error instanceof Error ? error.message : "Export failed.", { type: "error" });
+            notify(error instanceof Error ? error.message : zhOnlyText("Export failed."), { type: "error" });
           }
         },
       });
@@ -296,7 +297,7 @@ export function runDirectCommandAction(options: {
         confirmId: "import-config",
         title: "Import Config",
         body: [
-          `This replaces your layouts, portfolios, watchlists and settings with the ones saved in ${importPath}.`,
+          zhOnlyTemplate("This replaces your layouts, portfolios, watchlists and settings with the ones saved in {path}.", { path: importPath }),
           "What you have now is not kept unless you export it first.",
         ],
         confirmLabel: "Import",
@@ -311,9 +312,9 @@ export function runDirectCommandAction(options: {
             clearTransientThemePreview();
             dispatch({ type: "PREVIEW_THEME", theme: null });
             dispatch({ type: "SET_CONFIG", config: imported });
-            notify(`Imported config from ${importPath}.`, { type: "success" });
+            notify(zhOnlyTemplate("Imported config from {path}.", { path: importPath }), { type: "success" });
           } catch (error) {
-            notify(error instanceof Error ? error.message : "Import failed.", { type: "error" });
+            notify(error instanceof Error ? error.message : zhOnlyText("Import failed."), { type: "error" });
           }
         },
       });
@@ -437,14 +438,14 @@ export function runDirectCommandAction(options: {
       const current = clampFontSize(state.config.fontSize);
       const next = clampFontSize(current + delta);
       if (next === current) {
-        notify(`Font size already at ${next === MIN_FONT_SIZE_PX ? "minimum" : "maximum"} (${next}px)`, { type: "info" });
+        notify(zhOnlyTemplate(next === MIN_FONT_SIZE_PX ? "Font size already at minimum ({px}px)" : "Font size already at maximum ({px}px)", { px: next }), { type: "info" });
         closeAll({ revertThemePreview: false });
         return;
       }
       const nextConfig = { ...state.config, fontSize: next };
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       persistConfig(nextConfig);
-      notify(`Font size: ${next}px`, { type: "success" });
+      notify(zhOnlyTemplate("Font size: {px}px", { px: next }), { type: "success" });
       closeAll({ revertThemePreview: false });
       return;
     }
@@ -468,7 +469,7 @@ export function runDirectCommandAction(options: {
         const nextConfig = withUpdateChannel(getState().config, channel);
         dispatch({ type: "SET_CONFIG", config: nextConfig });
         persistConfig(nextConfig);
-        notify(`${t(command.label)}: ${channel}`, { type: "success" });
+        notify(`${t(command.label)}: ${zhOnlyText(channel)}`, { type: "success" });
       };
       // The saved setting flips; GLOOMBERB_UPDATE_CHANNEL still wins for the run it is set on.
       // Back to stable asks too, to say a nightly build already running stays.
@@ -492,7 +493,7 @@ export function runDirectCommandAction(options: {
         confirmId: "switch-to-nightly",
         title: "Switch to Nightly?",
         body: [
-          `Nightly is ${NIGHTLY_CHANNEL_SUMMARY}. Stable releases still reach you when they are newer.`,
+          zhOnlyTemplate("Nightly is {summary}. Stable releases still reach you when they are newer.", { summary: zhOnlyText(NIGHTLY_CHANNEL_SUMMARY) }),
           isPrereleaseVersion(VERSION)
             ? "Switch back to Stable at any time."
             : "Switch back to Stable at any time: the nightly build stays until a newer stable release is out.",

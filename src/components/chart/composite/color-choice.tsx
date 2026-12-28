@@ -8,6 +8,7 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { isPlainKey } from "../../../utils/keyboard";
 import { Button } from "../../ui/button";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
+import { chartText } from "../chart-text";
 
 interface PressEventLike {
   key?: string;
@@ -184,7 +185,7 @@ export function ChartColorChoice({
             attributes={auto ? TextAttributes.BOLD : 0}
           >
             {/* Chosen, between brackets in the blanks' cells, as a segmented control writes its choice. */}
-            {auto ? "[Auto]" : " Auto "}
+            {auto ? `[${chartText("Auto")}]` : ` ${chartText("Auto")} `}
           </Text>
         </Box>
       )}
@@ -196,7 +197,7 @@ export function ChartColorChoice({
           disabled={disabled}
           segment={!isDesktopWeb}
           isDesktopWeb={isDesktopWeb}
-          label={`${label}: ${chartPaletteColorName(color)}`}
+          label={`${label}: ${chartText(chartPaletteColorName(color))}`}
           onPress={() => onChange(color)}
         />
       ))}

@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Box, Text } from "../../../ui";
 import { clamp } from "../../../utils/math";
+import { chartText } from "../chart-text";
 import type { SeriesAxisTag } from "./panel-labels";
 
 /** Keep every tag. */
@@ -49,7 +50,7 @@ export const SeriesAxisTags = memo(function SeriesAxisTags({ placed, pixelHeight
         data-side={tag.side}
         data-value={tag.value}
         data-carried={tag.carried ? "true" : undefined}
-        aria-label={`${tag.seriesLabel}: ${tag.label}${tag.carried ? " (carried)" : ""}`}
+        aria-label={`${tag.seriesLabel}: ${tag.label}${tag.carried ? ` (${chartText("carried")})` : ""}`}
         style={{
           // A pixel clear of the panel's own rules, which would draw over the box's edge.
           position: "absolute", [edge]: inset, top: `clamp(.75em + 1px, ${percent(tag.centerY)}, 100% - .75em - 1px)`, transform: "translateY(-50%)",

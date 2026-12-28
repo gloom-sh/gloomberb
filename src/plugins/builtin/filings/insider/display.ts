@@ -1,5 +1,6 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { InsiderReportingOwner, InsiderTransaction } from "./insider-data";
+import { isOrdinaryShareTitle } from "./price-basis";
 
 /**
  * How the Insider table reads a Form 4: names first-name-first, a short role,
@@ -235,14 +236,24 @@ function isCommonStock(title: string): boolean {
   return /\bcommon\b|\bordinary\s+shares?\b|^(?:shares|stock|capital stock)$/i.test(title.trim());
 }
 
+/** "Class A Ordinary Shares, par value $0.0001" as the table has room for it: "Class A ord."; "Ordinary" or "Common" without a class. */
+function ordinaryShareTag(title: string): string {
+  const ordinary = /\bordinary\b/i.test(title);
+  const shareClass = /\bclass\s+([a-z0-9]+)\b/i.exec(title)?.[1];
+  return shareClass ? `Class ${shareClass.toUpperCase()}${ordinary ? " ord." : ""}` : ordinary ? "Ordinary" : "Common";
+}
+
 /**
  * The security in a word when a line is not plain common stock (an RSU, an
  * option, phantom units); null for common stock, which nearly every buy and
- * sale is.
+ * sale is. `besideReceipt` names the shares themselves too, for a company
+ * whose US listing is a depositary receipt: neither their count nor their
+ * price is the receipt's.
  */
-export function insiderSecurityTag(transaction: Pick<InsiderTransaction, "securityTitle" | "isDerivative">): string | null {
+export function insiderSecurityTag(transaction: Pick<InsiderTransaction, "securityTitle" | "isDerivative">, besideReceipt = false): string | null {
   const title = (transaction.securityTitle ?? "").trim();
   if (!title) return transaction.isDerivative ? "Derivative" : null;
+  if (besideReceipt && !transaction.isDerivative && isOrdinaryShareTitle(title)) return ordinaryShareTag(title);
   if (!transaction.isDerivative && isCommonStock(title)) return null;
   if (/restricted\s+stock\s+units?|\brsus?\b/i.test(title)) return "RSU";
   if (/performance\b.*\bunits?|\bpsus?\b|performance\s+shares?/i.test(title)) return "PSU";

@@ -35,7 +35,7 @@ import {
   setPairStudies,
 } from "../studies";
 import { appendCatalogSuggestion, buildEmptyChartPreset } from "../presets";
-import { seriesDisplayName } from "../series-display";
+import { chartLabel, chartMessage, chartWords, seriesDisplayName } from "../series-display";
 import type { SeriesCatalogInstrument, SeriesCatalogSuggestion } from "../series-catalog";
 import { useSeriesCatalogSuggestions } from "../use-series-catalog";
 import type {
@@ -463,7 +463,7 @@ export function useSeriesEditorController({
     const next = pruneSpec(draft);
     const validation = validateChartSpec(next);
     if (!validation.valid) {
-      setError(validation.errors.map((issue) => issue.message).join(" "));
+      setError(validation.errors.map((issue) => chartMessage(issue.message)).join(" "));
       return;
     }
     resolve(next);
@@ -587,13 +587,13 @@ export function useSeriesEditorController({
       titleCaseSeriesEditorValue(series.transform),
       `${titleCaseSeriesEditorValue(series.axis)} axis`,
       series.panelId,
-    ].filter(Boolean).join(" · "),
+    ].flatMap((part) => part ? [chartLabel(part)] : []).join(" · "),
   })), [draft.series, language]);
   const quickAddItems = useMemo<ListViewItem[]>(() => quickAddSuggestions.map((suggestion) => ({
     id: suggestion.id,
     label: seriesDisplayName(suggestion.label, language),
-    description: suggestion.description,
-    detail: suggestion.detail,
+    description: chartWords(suggestion.description),
+    detail: chartWords(suggestion.detail),
   })), [language, quickAddSuggestions]);
   const fields = buildSeriesEditorFields({
     draft,
@@ -613,6 +613,10 @@ export function useSeriesEditorController({
       }) : series),
       setTimestampMode: setSelectedTimestampMode,
     },
+  }).map((field) => language !== "zh-CN" ? field : {
+    ...field,
+    label: chartLabel(field.label),
+    options: field.options.map((option) => ({ ...option, label: chartLabel(option.label) })),
   });
   const actions = buildSeriesEditorActions({
     draft,

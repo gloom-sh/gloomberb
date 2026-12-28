@@ -5,7 +5,7 @@ import type { HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../types/
 import { formatReaderTime, parseReportTime } from "../../../../utils/utc-time";
 import { fetchGpuBoard, fetchGpuEvents, fetchGpuHistory, fetchGpuIndex, fetchGpuModelPreviews, gpuPreviewModels, loadGpuEquityHistory } from "./client";
 import {
-  GPU_TABS, gpuBasisLabel, gpuBoardSections, gpuChange, gpuChangesLocked, gpuEquityGap, gpuEquityModels, gpuEquityRows, gpuEventDate, gpuFamilies, gpuFamily,
+  GPU_TABS, gpuBasisLabel, gpuBoardSections, gpuChange, gpuChangesLocked, gpuEquityGap, gpuEquityModels, gpuEquityRows, gpuEventDate, gpuFamilies, gpuFamily, gpuIndexPrice,
   gpuLabel, gpuNoMatch, gpuPrice, gpuProvenanceLabel, gpuRows, gpuSettleRows, gpuSource, gpuTab, gpuVariant, GPU_SETTLE_SECTION, isGpuDailyStamp,
 } from "./model";
 import { gpuIndexLine, gpuIndexRows } from "./price-index";
@@ -93,8 +93,8 @@ export const gpuHeadless: HeadlessPaneDefinition<"bundle"> = {
     if (tab === "index") {
       const index = await fetchGpuIndex(model ? { gpuModel: model, limit: 20_000 } : {}, ctx.apiClient);
       const rows = gpuIndexRows(index.latest, board.rows).map((row) => ({ gpu: [row.name, ...gpuVariant(row)].join(" "), date: row.lead.date,
-        onDemand: row.onDemand?.pricePerGpuHr ?? null, level: row.lead.level, change1d: row.lead.change1d, change7d: row.lead.change7d, change30d: row.lead.change30d,
-        change90d: row.lead.change90d, change1y: row.lead.change1y, spot: row.spot?.pricePerGpuHr ?? null, spotLevel: row.spot?.level ?? null, spotGap: row.spotGap,
+        onDemand: row.onDemand && gpuIndexPrice(row.onDemand), level: row.lead.level, change1d: row.lead.change1d, change7d: row.lead.change7d, change30d: row.lead.change30d,
+        change90d: row.lead.change90d, change1y: row.lead.change1y, spot: row.spot && gpuIndexPrice(row.spot), spotLevel: row.spot?.level ?? null, spotGap: row.spotGap,
         yearGap: row.yearGap, low: row.lead.low, high: row.lead.high, providers: row.lead.providers, historyStart: row.lead.historyStart }));
       const daily = index.latest.flatMap((latest) => {
         const points = index.points.filter((point) => point.seriesId === latest.seriesId).sort((a, b) => a.date.localeCompare(b.date));

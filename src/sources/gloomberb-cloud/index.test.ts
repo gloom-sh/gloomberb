@@ -230,6 +230,9 @@ describe("GloomberbCloudProvider", () => {
       ["ABC.V:XTSX", "", "ABC.V", "TSXV"], ["EQNR.OL:XOSL", "", "EQNR.OL", "OSL"],
       ["CEZ.PR:XPRA", "", "CEZ.PR", "PSE"], ["AC.PS", "", "AC.PS", ""],
       ["BRK.B:XNYS", "", "BRK.B", "NYSE"], ["BTC-USD", "CCC", "BTC-USD", "CCC"],
+      // A preferred share's and a voting class's own last letters are no venue suffix (.L, .F, .PR and .V are).
+      ["BAC.PR.L", "NYSE", "BAC.PR.L", "NYSE"], ["MET.PR.F:XNYS", "", "MET.PR.F", "NYSE"], ["PSA.PR.H", "NYSE", "PSA.PR.H", "NYSE"],
+      ["TY.PR.", "NYSE", "TY.PR.", "NYSE"], ["TY.PR:NYSE", "", "TY.PR", "NYSE"], ["MKC.V", "NYSE", "MKC.V", "NYSE"], ["MKC.V", "", "MKC.V", ""],
       ["EURUSD=X", "CCY", "EURUSD=X", "CCY"], ["ES=F", "CME", "ES=F", "CME"],
       // A bare suffix remains authoritative over generic/stale exchange metadata.
       ["7203.T", "NASDAQ", "7203.T", "JPX"], ["AIR.NZ:UNKNOWN", "", "AIR.NZ", "UNKNOWN"],

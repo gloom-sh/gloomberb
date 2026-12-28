@@ -3,6 +3,7 @@ import { Box, Text } from "../../../../../ui";
 import { Button, Checkbox } from "../../../../../components/ui";
 import { SelectField } from "../../../../../components/ui/select-field";
 import { colors } from "../../../../../theme/colors";
+import { chartText } from "../../../../../components/chart/chart-text";
 import { ChartColorChoice } from "../../../../../components/chart/composite/color-choice";
 import {
   SERIES_EDITOR_AUTO_COLOR,
@@ -83,7 +84,7 @@ export function DesktopSeriesEditorFields({ fields }: { fields: SeriesEditorFiel
             {field.kind === "visibility" ? (
               <Box height="28px" justifyContent="center">
                 <Checkbox
-                  label="Show series"
+                  label={chartText("Show series")}
                   checked={field.value === "shown"}
                   variant="desktop"
                   onChange={(checked) => field.onChange(checked ? "shown" : "hidden")}
@@ -98,7 +99,7 @@ export function DesktopSeriesEditorFields({ fields }: { fields: SeriesEditorFiel
             ) : field.kind === "panel" ? (
               <Box flexDirection="row" width="100%" style={{ gap: 6 }}>
                 <Box flexGrow={1} minWidth={0}>{select}</Box>
-                <Button label="New Panel" shortcut="N" onPress={field.onAddPanel} />
+                <Button label={chartText("New Panel")} shortcut="N" onPress={field.onAddPanel} />
               </Box>
             ) : select}
           </DesktopEditorField>

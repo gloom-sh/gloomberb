@@ -1,3 +1,4 @@
+import { zhSearchText } from "../../i18n/scoped-display";
 import { layoutDisplayName } from "../../i18n/workspace-names";
 import type { PluginRegistry } from "../../plugins/registry";
 import { getLayoutPreview } from "../../layout/pane-manager";
@@ -70,7 +71,7 @@ export function buildLayoutResultItems({
 
   return query
     ? fuzzyFilter(layoutItems, query, (item) => {
-      const text = `${item.label} ${item.detail} ${item.right || ""}`;
+      const text = `${zhSearchText(item.label)}${item.label} ${item.detail} ${item.right || ""}`;
       return item.searchAliases ? `${text} ${item.searchAliases.join(" ")}` : text;
     })
     : layoutItems;

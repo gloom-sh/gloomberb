@@ -13,7 +13,7 @@ Most functions open signed out, with limits. Chat, teams and sync need a free ac
 Sign in with an email and password, or with **Google** or **GitHub**.
 
 - An account made with Google or GitHub has no password. In the desktop app and the terminal, choose **Sign in with the browser instead**.
-- If your email already has a password, use it. You can connect Google or GitHub from your account page afterwards.
+- If your email already has a password, use it. Google and GitHub are refused for it: you come back to the Log in form, where you can also reset the password. You can connect Google or GitHub from your account page afterwards.
 
 ## Links
 

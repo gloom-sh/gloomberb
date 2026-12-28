@@ -8,7 +8,6 @@ import { isKnownExchangeCode, typedExchangeVenue } from "../../../../utils/excha
 import { matchPrefix, type Command } from "../../commands/registry";
 import {
   getCollectionCommandAction,
-  getCollectionCommandVerb,
   isCollectionCommand,
   SECURITY_DESCRIPTION_SEARCH,
   type CollectionCommandId,
@@ -20,6 +19,7 @@ import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 import { isNamedListingRow } from "../ticker-search/results";
+import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 
 export function rootEnterSelection({
   query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
@@ -264,7 +264,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
     return {
       id: `shortcut:${commandId}:${displayTicker || ""}`,
       label: displayTicker
-        ? `${getCollectionCommandVerb(getCollectionCommandAction(commandId))} ${displayTicker}`
+        ? zhOnlyTemplate(getCollectionCommandAction(commandId) === "add" ? "Add {symbol}" : "Remove {symbol}", { symbol: displayTicker })
         : match.command.label,
       detail: displayTicker ? "Resolve the ticker and apply it inline" : "Choose a ticker",
       category: match.command.category,

@@ -15,7 +15,7 @@ import { retargetTickerPane } from "../layout/ticker-retarget";
 import { applyFirstRunLayout, buildFirstRunLayout, onboardingDeskLayoutId } from "../components/onboarding/first-run-workspace";
 import * as configStore from "../data/config/store";
 import { createBrowserConfigStore } from "../renderers/browser/config-host";
-import { createSharedCloud } from "../test-support/sync-cloud";
+import { asServed, createSharedCloud } from "../test-support/sync-cloud";
 import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
@@ -47,6 +47,8 @@ import { addWatchlistFormulas, removeWatchlistFormulas } from "../portfolio/watc
 import { setWatchlistOrder } from "../portfolio/watchlist-order";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { baselineNativeLotsFromPayload, collectionsBaselineDigest } from "./ticker-merge";
+import { configPayloadEdits } from "./plugin-config-merge";
+import { clearSyncedProfileAnalytics, setSyncedProfileAnalytics } from "./profile-analytics";
 import type { collectWatchlistFormulas } from "./sanitize";
 import { sanitizeTickerMetadata } from "./ticker-payload";
 import { defaultWatchlistTickers } from "../tickers/starter-symbols";
@@ -1789,6 +1791,7 @@ function contributorWithoutRows(): SyncContributor {
   };
   return {
     ...coreConfigSyncContributor,
+    edits: configPayloadEdits,
     collect: async (context) => without(await coreConfigSyncContributor.collect(context)),
     apply: (payload, context) => coreConfigSyncContributor.apply!(without(payload), { ...context, snapshot: undefined }),
   };
@@ -3088,7 +3091,8 @@ describe("lists and portfolios two devices changed apart", () => {
   function collectionsDevice(cloud: ReturnType<typeof createSharedCloud>, name: string) {
     const persistence = new AppPersistence(":memory:");
     stores.push(persistence);
-    const device = createDevice(cloud, name, { repository: new TickerRepository(persistence.tickers) });
+    const repository = new TickerRepository(persistence.tickers);
+    const device = createDevice(cloud, name, { repository });
     const change = <K extends "watchlists" | "portfolios">(key: K, next: (rows: AppState["config"][K]) => AppState["config"][K]) => {
       device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, [key]: next(device.state.config[key]) } });
     };
@@ -3098,6 +3102,7 @@ describe("lists and portfolios two devices changed apart", () => {
     };
     return Object.assign(device, {
       change,
+      repository,
       watch: (symbol: string, list: string) => file(symbol, ({ watchlists }) => ({ watchlists: [...watchlists, list] })),
       unwatch: (symbol: string, list: string) => file(symbol, ({ watchlists }) => ({ watchlists: watchlists.filter((id) => id !== list) })),
       buy: (symbol: string, portfolio: string, shares: number) => file(symbol, ({ portfolios, positions }) => ({
@@ -3105,12 +3110,12 @@ describe("lists and portfolios two devices changed apart", () => {
       })),
       ids: (key: "watchlists" | "portfolios") => device.state.config[key].map(({ id }) => id),
       /** What a symbol is filed in, with its lots. */
-      filed: (symbol: string) => {
-        const { watchlists = [], positions = [] } = device.state.tickers.get(symbol)?.metadata ?? {};
-        return [...watchlists, ...positions.map(({ portfolio, shares }) => `${portfolio}:${shares}`)].sort();
-      },
+      filed: (symbol: string) => filedIn(device.state.tickers.get(symbol)?.metadata),
     });
   }
+  const filedIn = ({ watchlists = [], positions = [] }: Partial<TickerMetadata> = {}) => (
+    [...watchlists, ...positions.map(({ portfolio, shares }) => `${portfolio}:${shares}`)].sort()
+  );
 
   test("a device back after weeks loses none of what either side made, renamed or filed", async () => {
     const cloud = createSharedCloud();
@@ -3176,6 +3181,298 @@ describe("lists and portfolios two devices changed apart", () => {
       expect(device.ids("portfolios")).toEqual(["growth", "main"]);
       expect(device.filed("AAPL")).toEqual(["growth:10", "main:3", "mine", "tech"]);
     }
+  });
+
+  /** Two devices with the same lists, portfolios, broker holding and alert, one keeping its tickers as the browser does and one as SQLite, on an `older` build if given. */
+  async function openPair(older?: SyncContributor) {
+    const cloud = createSharedCloud();
+    const [web, terminal] = [collectionsDevice(cloud, "web"), collectionsDevice(cloud, "terminal")];
+    if (older) terminal.contributor = older;
+    for (const device of [web, terminal]) {
+      if (device === web || !older) device.moreContributors = [watchlistOrdersSyncContributor, watchlistFormulasSyncContributor];
+      device.restart();
+    }
+    web.change("watchlists", (rows) => [...rows, { id: "tech", name: "Tech", order: ["NVDA"] }]);
+    web.change("portfolios", (rows) => [
+      ...rows, { id: "growth", name: "Growth", currency: "USD" }, { id: "broker:x:U1", name: "Broker", currency: "USD", brokerId: "ibkr", lastSyncedAt: 100 },
+    ]);
+    for (const symbol of ["NVDA", "GOOGL", "AAPL"]) web.watch(symbol, "watchlist");
+    web.watch("NVDA", "tech");
+    web.buy("NVDA", "main", 1);
+    web.buy("NVDA", "growth", 2);
+    const hold = (device: typeof web, symbol: string, markPrice: number) => {
+      const ticker = device.state.tickers.get(symbol) ?? createTestTicker(symbol);
+      device.dispatch({ type: "UPDATE_TICKER", ticker: { metadata: { ...ticker.metadata,
+        portfolios: ["broker:x:U1"], positions: [{ portfolio: "broker:x:U1", broker: "ibkr", shares: 4, avgCost: 90, currency: "USD", markPrice }],
+      } } });
+    };
+    hold(web, "IBM", 100);
+    await web.sync("startup");
+    await terminal.sync("startup");
+    // The terminal opens again: its store reads the tickers back by symbol, where the browser keeps them as they came. The
+    // lists and portfolios of one stand in the order they were filed on each.
+    const persistence = new AppPersistence(":memory:");
+    stores.push(persistence);
+    for (const { metadata } of terminal.state.tickers.values()) {
+      persistence.tickers.save(metadata.ticker, { ...metadata, portfolios: metadata.portfolios.toReversed(), watchlists: metadata.watchlists.toReversed() });
+    }
+    const stored = await new TickerRepository(persistence.tickers).loadAllTickers();
+    terminal.restart();
+    terminal.dispatch({ type: "SET_TICKERS", tickers: new Map(stored.map((ticker) => [ticker.metadata.ticker, ticker])) });
+    expect([web, terminal].map(({ state }) => [...state.tickers.keys()])).toEqual([["NVDA", "GOOGL", "AAPL", "IBM"], ["AAPL", "GOOGL", "IBM", "NVDA"]]);
+
+    let price = 250;
+    /** Both, or the `open` ones, check an alert and poll a few times over; returns how often they wrote. A write that only holds a check waits minutes. */
+    const leftOpen = async (meanwhile?: (price: number) => void, open = [web, terminal]) => {
+      const poll = async () => {
+        for (const device of open) {
+          price += 1;
+          device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, pluginConfig: { ...device.state.config.pluginConfig, alerts: { alerts: JSON.stringify([
+            { id: "a", symbol: "NVDA", condition: "above", targetPrice: 900, createdAt: 1, status: "active", lastCheckedPrice: price, lastCheckedAt: Date.now() },
+          ]) } } } });
+          meanwhile?.(price);
+          await device.sync("poll");
+        }
+      };
+      for (let round = 0; round < 3; round += 1) await poll();
+      const revision = cloud.revision();
+      for (let round = 0; round < 3; round += 1) await poll();
+      return cloud.revision() - revision;
+    };
+    return { cloud, web, terminal, hold, leftOpen };
+  }
+
+  test("two apps that hold the same symbols in different orders leave the cloud's copy alone, and an edit still goes out at once", async () => {
+    const { cloud, web, terminal, leftOpen } = await openPair();
+    expect(await leftOpen()).toBe(0);
+    const edits = [() => web.watch("AMZN", "tech"), () => terminal.unwatch("NVDA", "tech"), () => web.buy("GOOGL", "main", 3), () => terminal.buy("NVDA", "main", 5)];
+    for (const [index, edit] of edits.entries()) {
+      const [from, to] = index % 2 ? [terminal, web] : [web, terminal];
+      const revision = cloud.revision();
+      edit();
+      await from.sync("state-change");
+      expect(cloud.revision()).toBe(revision + 1);
+      await to.sync("poll");
+    }
+    for (const device of [web, terminal]) {
+      expect(["AMZN", "GOOGL", "NVDA"].map(device.filed)).toEqual([["tech"], ["main:3", "watchlist"], ["growth:2", "main:1", "main:5", "watchlist"]]);
+    }
+    for (const open of [[web, terminal], [web], [terminal]]) expect(await leftOpen(undefined, open)).toBe(0);
+  });
+
+  test("a list put in the user's own order on one of them reaches the other at once, and stays", async () => {
+    const { cloud, web, terminal, leftOpen } = await openPair();
+    const arrange = (device: typeof web, order: string[]) => device.dispatch({ type: "SET_CONFIG", config: setWatchlistOrder(device.state.config, "watchlist", order) });
+    const orders = () => [web, terminal].map(({ state }) => state.config.watchlists[0]!.order);
+    await leftOpen();
+    for (const [from, to, order] of [[web, terminal, ["GOOGL", "NVDA", "AAPL"]], [terminal, web, ["AAPL", "GOOGL", "NVDA"]]] as const) {
+      const revision = cloud.revision();
+      arrange(from, [...order]);
+      await from.sync("state-change");
+      expect(cloud.revision()).toBe(revision + 1);
+      await to.sync("poll");
+      expect(orders()).toEqual([[...order], [...order]]);
+      expect(await leftOpen()).toBe(0);
+    }
+  });
+
+  test("an older app that leaves the lists' orders out of each copy it pushes is not answered each time", async () => {
+    const { cloud, web, terminal, leftOpen } = await openPair(contributorWithoutRows());
+    expect(await leftOpen()).toBe(0);
+    terminal.watch("AAPL", "tech");
+    await terminal.sync("state-change");
+    expect(cloud.config()).not.toHaveProperty("watchlistOrders");
+    expect(await leftOpen()).toBe(0);
+    expect(web.state.config.watchlists[1]!.order).toContain("NVDA");
+    expect(web.filed("AAPL")).toEqual(["tech", "watchlist"]);
+  });
+
+  /** The terminal alone has the connection that reads the broker account. */
+  function connectAccount({ cloud, terminal }: Awaited<ReturnType<typeof openPair>>) {
+    terminal.dispatch({ type: "SET_CONFIG", config: { ...terminal.state.config, brokerInstances: [{ id: "x", brokerType: "ibkr", label: "Broker", config: {}, enabled: true }] } });
+    terminal.change("portfolios", (rows) => rows.map((row) => (row.id === "broker:x:U1" ? { ...row, brokerInstanceId: "x", brokerAccountId: "U1" } : row)));
+    return {
+      read: (netLiquidation: number, updatedAt?: number) => terminal.dispatch({
+        type: "SET_BROKER_ACCOUNTS", instanceId: "x", accounts: [{ accountId: "U1", name: "U1", currency: "USD", netLiquidation, updatedAt }],
+      }),
+      sent: () => (cloud.payload("core.collections") as { accountsByPortfolio: unknown }).accountsByPortfolio,
+      value: (netLiquidation: number, updatedAt: number) => ({ "broker:x:U1": { currency: "USD", netLiquidation, updatedAt } }),
+    };
+  }
+
+  test("what each app reads for itself is no reason to write over the other's: a quote, an account value, a beta, one broker sync's figures", async () => {
+    const pair = await openPair();
+    const { web, terminal, hold, leftOpen } = pair;
+    const quote = (device: typeof web, price: number) => device.dispatch({
+      type: "MERGE_QUOTE", symbol: "AAPL", quote: { symbol: "AAPL", price, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.now() },
+    });
+    quote(web, 200);
+    quote(terminal, 201);
+    // The same broker sync, saved differently: other figures on one, no row at all on the other.
+    hold(web, "IBM", 101);
+    hold(terminal, "ORCL", 50);
+    const { read, sent, value } = connectAccount(pair);
+    read(1_000, 100);
+    expect(await leftOpen()).toBe(0);
+    // Nothing says which of the two is right, so each keeps what it has.
+    expect([web, terminal].map(({ filed }) => filed("ORCL"))).toEqual([[], ["broker:x:U1:4"]]);
+    // A write by the app that reads no account leaves the value the other sent.
+    terminal.watch("AAPL", "tech");
+    await terminal.sync("state-change");
+    web.watch("GOOGL", "tech");
+    await web.sync("state-change");
+    expect(sent()).toEqual(value(1_000, 100));
+    expect(await leftOpen((price) => setSyncedProfileAnalytics("main", { oneYearReturn: price, spyBeta: 1 / price, basis: "holdings" }))).toBe(0);
+    clearSyncedProfileAnalytics();
+  });
+
+  test("an account value follows the latest reading, whether or not the broker dates it", async () => {
+    const time = (minute: number) => Date.parse("2026-10-14T09:00:00Z") + minute * 60_000;
+    try {
+      setSystemTime(time(0));
+      const pair = await openPair();
+      const { web, terminal } = pair;
+      const { read, sent, value } = connectAccount(pair);
+      const syncBroker = (device: typeof web) => device.change("portfolios", (rows) => rows.map((row) => (row.brokerId ? { ...row, lastSyncedAt: Date.now() } : row)));
+      /** Any edit carries the account value along. */
+      const send = async (device: typeof web, symbol: string) => { device.watch(symbol, "watchlist"); await device.sync("state-change"); };
+      read(1_000);
+      await terminal.sync("state-change");
+      read(1_100, time(1));
+      await send(terminal, "AMZN");
+      expect(sent()).toEqual(value(1_100, time(1)));
+      // Undated, it is as old as the last sync here.
+      setSystemTime(time(2));
+      syncBroker(terminal);
+      read(1_200);
+      await terminal.sync("state-change");
+      expect(sent()).toEqual(value(1_200, time(2)));
+      // A sync elsewhere does not make it later.
+      await web.sync("poll");
+      setSystemTime(time(3));
+      syncBroker(web);
+      await web.sync("state-change");
+      await send(terminal, "MSFT");
+      expect(sent()).toEqual(value(1_200, time(2)));
+      // One read since does, under whatever sync.
+      setSystemTime(time(4));
+      read(1_300);
+      await send(terminal, "META");
+      expect(sent()).toEqual(value(1_300, time(4)));
+      setSystemTime(time(5));
+      await send(terminal, "INTC");
+      expect(sent()).toEqual(value(1_300, time(4)));
+      // Nor does a broker that dates two readings alike hold back the second.
+      read(1_400, time(6));
+      await send(terminal, "TSLA");
+      setSystemTime(time(7));
+      syncBroker(terminal);
+      read(1_500, time(6));
+      await terminal.sync("state-change");
+      expect(sent()).toEqual(value(1_500, time(6)));
+      await send(web, "ORCL");
+      expect(sent()).toEqual(value(1_500, time(6)));
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  const book = "broker:x:U1";
+  /** What a broker sync that `device` completes leaves of the broker's lots. */
+  function brokerSync(device: ReturnType<typeof collectionsDevice>, held: Record<string, number>, lastSyncedAt: number) {
+    for (const symbol of ["KO", "IBM", "ORCL"]) {
+      const { metadata } = device.state.tickers.get(symbol) ?? createTestTicker(symbol);
+      const positions = metadata.positions.filter(({ broker }) => broker === "manual");
+      if (held[symbol]) positions.unshift({ portfolio: book, broker: "ibkr", shares: held[symbol], avgCost: 90, currency: "USD" });
+      device.dispatch({ type: "UPDATE_TICKER", ticker: { metadata: { ...metadata, positions, portfolios: positions.length ? [book] : [] } } });
+    }
+    device.change("portfolios", (rows) => [...rows.filter(({ id }) => id !== book), { id: book, name: "Broker", currency: "USD", brokerId: "ibkr", lastSyncedAt }]);
+  }
+  /** A pull whose rows the disk refuses once the settings are saved, after which the app opens again. */
+  async function stoppedPull(device: ReturnType<typeof collectionsDevice>) {
+    const save = device.repository.saveTicker;
+    device.repository.saveTicker = async () => { throw new Error("The disk is full."); };
+    await device.sync("poll");
+    expect(device.phase()).toBe("error");
+    device.repository.saveTicker = save;
+    const rows = await device.repository.loadAllTickers();
+    device.restartFromDisk();
+    device.dispatch({ type: "SET_TICKERS", tickers: new Map(rows.map((ticker) => [ticker.metadata.ticker, ticker])) });
+  }
+
+  // An older build saves the time of a broker sync with the settings, so once stopped it holds the rows from before under it.
+  describe.each([["this build", undefined], ["v0.21.8", contributorWithoutRows]] as const)("a broker sync stops between the settings and the rows on %s", (_build, older) => {
+    test.each([
+      ["one sold", { KO: 5 }, false],
+      ["one sold that is still on a watchlist", { KO: 5 }, true],
+      ["part of one sold", { KO: 5, IBM: 3 }, false],
+      ["another one bought", { KO: 5, IBM: 10, ORCL: 7 }, false],
+    ] as Array<[string, Record<string, number>, boolean]>)("%s: only the right holdings spread", async (_name, held, watched) => {
+      for (const stoppedFirst of [true, false]) {
+        const cloud = createSharedCloud();
+        const [synced, stopped] = [collectionsDevice(cloud, "synced"), collectionsDevice(cloud, "stopped")];
+        if (older) stopped.contributor = older();
+        stopped.restart();
+        const filedAt = (filed: (symbol: string) => string[]) => ["KO", "IBM", "ORCL"].map(filed);
+        const holdings = () => {
+          const { tickers } = cloud.payload("core.collections") as { tickers: TickerMetadata[] };
+          return [synced.filed, stopped.filed, (symbol: string) => filedIn(tickers.find(({ ticker }) => ticker === symbol))].map(filedAt);
+        };
+
+        brokerSync(synced, { KO: 5, IBM: 10 }, 100);
+        synced.buy("KO", book, 2);
+        if (watched) synced.watch("IBM", "watchlist");
+        for (const device of [synced, stopped]) await device.sync("startup");
+        const before = filedAt(stopped.filed);
+        const right = [
+          [`${book}:2`, `${book}:5`], [...held.IBM ? [`${book}:${held.IBM}`] : [], ...watched ? ["watchlist"] : []], held.ORCL ? [`${book}:7`] : [],
+        ];
+        const revision = cloud.revision();
+        brokerSync(synced, held, 200);
+        await synced.sync("state-change");
+        expect(cloud.revision()).toBe(revision + 1);
+        await stoppedPull(stopped);
+        expect(holdings()).toEqual([right, before, right]);
+
+        let writes = 0;
+        synced.beforePush = async () => { writes += 1; };
+        for (let round = 1; round <= 4; round += 1) {
+          for (const device of stoppedFirst ? [stopped, synced] : [synced, stopped]) {
+            device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, pluginConfig: { ...device.state.config.pluginConfig, alerts: { alerts: JSON.stringify([
+              { id: "a", symbol: "KO", condition: "above", targetPrice: 900, createdAt: 1, status: "active", lastCheckedPrice: round, lastCheckedAt: Date.now() },
+            ]) } } } });
+            await device.sync("poll");
+          }
+        }
+        // An older build sends the rows it kept. Nobody takes them, and the one write is for the alert.
+        expect(holdings()).toEqual(older ? [right, before, before] : [right, right, right]);
+        expect(writes).toBeLessThanOrEqual(1);
+
+        brokerSync(stopped, held, 300);
+        for (const device of [stopped, synced]) await device.sync("poll");
+        expect(holdings()).toEqual([right, right, right]);
+      }
+    });
+  });
+
+  test("an app stopped in its first pull of a broker's holdings keeps none that is sold before the next", async () => {
+    const cloud = createSharedCloud();
+    const [synced, stopped] = [collectionsDevice(cloud, "synced"), collectionsDevice(cloud, "stopped")];
+    for (const device of [stopped, synced]) await device.sync("startup");
+    brokerSync(synced, { KO: 5, IBM: 10 }, 100);
+    await synced.sync("state-change");
+    const save = stopped.repository.saveTicker;
+    // One of the two rows is saved before the disk refuses the next.
+    stopped.repository.saveTicker = async (ticker) => {
+      if (ticker.metadata.ticker !== "KO") throw new Error("The disk is full.");
+      return save.call(stopped.repository, ticker);
+    };
+    await stopped.sync("poll");
+    stopped.repository.saveTicker = save;
+    expect([stopped.phase(), ...["KO", "IBM"].map(stopped.filed)]).toEqual(["error", [`${book}:5`], []]);
+    brokerSync(synced, { IBM: 10 }, 200);
+    for (const device of [synced, stopped, synced]) await device.sync("poll");
+    for (const device of [synced, stopped]) expect(["KO", "IBM"].map(device.filed)).toEqual([[], [`${book}:10`]]);
   });
 });
 
@@ -3727,7 +4024,7 @@ test.each(SUFFIXED_PAIRS.flatMap((pair) => (
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -3796,7 +4093,7 @@ test.each(SUFFIXED_PAIRS.flatMap((pair) => (
         }
         throw new Error("rejected before accepting upload");
       }
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -3862,7 +4159,7 @@ test("real sales of a migrated lot stay intact across peer tag edits and legacy 
       isAvailable: () => true,
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal) => {
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -3915,7 +4212,7 @@ test("real sales of a migrated lot stay intact across peer tag edits and legacy 
       isAvailable: () => true,
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal) => {
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -3974,7 +4271,7 @@ test("real sales of a migrated lot stay intact across peer tag edits and legacy 
       isAvailable: () => true,
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal) => {
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -4060,7 +4357,7 @@ test.each([
       expect(options?.baseRevision).toBe(revision);
       const proposed = (proposal.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
       pushedShares.push(proposed.flatMap((entry) => entry.positions.map((lot) => lot.shares)));
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4140,7 +4437,7 @@ test.each(["manual", "mixed-broker"] as const)("receipt-only offline migrate-and
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4239,7 +4536,7 @@ test.each(["manual", "mixed-broker"] as const)("local purchase winning over peer
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal, options) => {
         expect(options?.baseRevision).toBe(revision);
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -4297,7 +4594,7 @@ test.each(["manual", "mixed-broker"] as const)("local purchase winning over peer
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal, options) => {
         expect(options?.baseRevision).toBe(revision);
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -4355,7 +4652,7 @@ test("offline sale of a migrated lot survives a legacy pull even without a saved
         rejectFirst = false;
         throw new Error("rejected before accepting first upload");
       }
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4430,7 +4727,7 @@ test("legacy peer edit on the listing without an alias retains the migration rec
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4516,7 +4813,7 @@ test("reconciles supplied and covered copies per alias so one alias receipt cann
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal, options) => {
         expect(options?.baseRevision).toBe(revision);
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -4566,7 +4863,7 @@ test("reconciles supplied and covered copies per alias so one alias receipt cann
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal, options) => {
         expect(options?.baseRevision).toBe(revision);
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -4619,7 +4916,7 @@ test("first pull carrying both a legacy 5->3 listing edit and stale alias keeps 
       pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
       pushSnapshot: async (proposal, options) => {
         expect(options?.baseRevision).toBe(revision);
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -4715,7 +5012,7 @@ test("explicit pulled receipt from another alias is not treated as an edit of a 
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4787,7 +5084,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4912,7 +5209,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -4990,7 +5287,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5074,7 +5371,7 @@ test("repeated same-alias full sale and unlink keeps both receipts across partia
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5143,7 +5440,7 @@ test.each([
         rejectFirst = false;
         throw new Error("rejected before accepting first upload");
       }
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5244,7 +5541,7 @@ test("identical native and migrated lots stay idempotent across rejected push, r
         rejectFirst = false;
         throw new Error("rejected before accepting first upload");
       }
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5459,7 +5756,7 @@ test.each([
       expect(options?.baseRevision).toBe(revision);
       proposals.push(structuredClone(extractTickers(proposal)));
       if (proposals.length === 1) throw new Error("rejected before accepting first upload");
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5562,7 +5859,7 @@ test("same-revision fixed point holds for canonical [10,5,5] + A:[5] + B:[5] fro
       expect(options?.baseRevision).toBe(revision);
       proposals.push(structuredClone(extractTickers(proposal)));
       if (proposals.length === 1) throw new Error("rejected before accepting first upload");
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5734,7 +6031,7 @@ test("same-revision fixed-point matrix across canonical migrated copies and inde
         expect(options?.baseRevision).toBe(revision);
         proposals.push(structuredClone(extractTickers(proposal)));
         if (proposals.length === 1) throw new Error("rejected before accepting first upload");
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -5819,7 +6116,7 @@ test("saved-baseline unchanged retry with a new alias reconciles canonical cover
       expect(options?.baseRevision).toBe(revision);
       proposals.push(structuredClone(extractTickers(proposal)));
       if (proposals.length === 1) throw new Error("rejected before accepting first upload");
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -5949,7 +6246,7 @@ test("saved-baseline fixed-point matrix with new aliases and varied canonical/al
         expect(options?.baseRevision).toBe(revision);
         proposals.push(structuredClone(extractTickers(proposal)));
         if (proposals.length === 1) throw new Error("rejected before accepting first upload");
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -6080,7 +6377,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -6200,7 +6497,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -6282,7 +6579,7 @@ test("local-wins rejected push retry with offline native purchase stays idempote
       expect(options?.baseRevision).toBe(revision);
       proposals.push(structuredClone(extractTickers(proposal)));
       if (proposals.length === 1) throw new Error("rejected before accepting first upload");
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -6395,7 +6692,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       acceptedPushes.push(structuredClone(extractTickers(proposal)));
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
@@ -6529,7 +6826,7 @@ test("accepted baseline native provenance still leaves a peer new live alias pur
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -6664,7 +6961,7 @@ test.each([
           pushEntered.resolve();
           await releasePush.promise;
         }
-        cloud = structuredClone(proposal);
+        cloud = asServed(proposal);
         return { revision: ++revision, updatedAt: proposal.createdAt };
       },
     };
@@ -6745,7 +7042,7 @@ test.each([
     pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -6844,7 +7141,7 @@ test("pull-only no-op baseline commit preserves accepted native provenance acros
     pushSnapshot: async (proposal, options) => {
       expect(options?.baseRevision).toBe(revision);
       pushes += 1;
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };
@@ -7023,7 +7320,7 @@ test("same-controller accepted baseline digest matches persisted SQLite JSON acr
         throw new Error("rejected before accepting upload");
       }
       if (revision > 0) proposals.push(tickers);
-      cloud = structuredClone(proposal);
+      cloud = asServed(proposal);
       return { revision: ++revision, updatedAt: proposal.createdAt };
     },
   };

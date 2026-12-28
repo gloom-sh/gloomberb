@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
+import { useAppLanguage } from "../../../i18n/react";
 import { t, tf } from "../../../i18n";
-import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
+import { alertsText, displayFxRateBasis } from "../../../plugins/builtin/app/alerts/words";
+import { AlertListingRefusal, resolveAlertListing, type AlertListing } from "../../../cli/alert-listing";
 import { extendedSessionLineLabel, getCompletedRegularSessionDisplay, getLatestPrintDisplay, quoteHeadlineTime, type SessionPriceDisplay } from "../../../market-data/market/status";
 import type { ListingDeps } from "../../../tickers/listing-venues";
 import type { Quote } from "../../../types/financials";
@@ -61,8 +63,8 @@ function formatAlertWorkflowCurrentPrice(print: SessionPriceDisplay, quote: Quot
   const session = regularClosed ? undefined : print.session;
   const stamp = regularClosed ? quoteHeadlineTime(quote) : quote.lastUpdated;
   const time = Number.isFinite(stamp) && stamp > 0
-    ? formatReaderMoment(stamp) : "time unavailable";
-  return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? "(closed)" : "",
+    ? formatReaderMoment(stamp) : alertsText("time unavailable");
+  return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? alertsText("(closed)") : "",
     `· ${time}`].filter(Boolean).join(" ");
 }
 
@@ -93,8 +95,8 @@ function formatAlertWorkflowQuote(quote: Quote): string {
   const exchange = quote.fullExchangeName || quote.exchangeName || quote.listingExchangeName || "";
   const name = quote.name || quote.symbol;
   const fxControl = fxSymbolSpotRate(quote.symbol, quote.listingExchangeName || quote.exchangeName);
-  const rateBasis = fxControl ? `${fxControl.kind[0]!.toUpperCase()}${fxControl.kind.slice(1)} rate` : "";
-  const source = quote.dataSource === "delayed" ? "delayed" : quote.dataSource || "";
+  const rateBasis = fxControl ? displayFxRateBasis(fxControl) : "";
+  const source = alertsText(quote.dataSource || "");
   return [quote.symbol, name, exchange, rateBasis, source].filter(Boolean).join("  ");
 }
 
@@ -131,7 +133,7 @@ function updateAlertWorkflowFieldDescriptions(
     const own = descriptions[field.id];
     const description = field.id === "price" && priceNote ? [own, priceNote].filter(Boolean).join("\n") : own;
     const currency = quote && (isPenceQuotedLine(quote) ? "GBp" : quote.currency);
-    const label = field.id === "price" ? `${t("Target Price")}${quote && currency ? ` (${currency}${isSharePriceQuote(quote) ? "/share" : ""})` : ""}` : field.label;
+    const label = field.id === "price" ? `${t("Target Price")}${quote && currency ? ` (${currency}${isSharePriceQuote(quote) ? alertsText("/share") : ""})` : ""}` : field.label;
     return field.description === description && field.label === label ? field : { ...field, description, label };
   });
 }
@@ -149,115 +151,78 @@ export function useAlertWorkflowQuoteSync({
   route: CommandBarWorkflowRoute;
   updateRoute: (updater: (route: CommandBarWorkflowRoute) => CommandBarWorkflowRoute) => void;
 }): void {
-  const quoteRequestRef = useRef(0);
+  const language = useAppLanguage();
+  const [reading, setReading] = useState<{
+    symbol: string;
+    result?: AlertListing;
+    failure?: unknown;
+  } | null>(null);
   const alertWorkflowActive = isSetAlertWorkflow(route);
   const alertWorkflowSymbol = alertWorkflowActive
     ? normalizeAlertWorkflowSymbol(route.values.symbol)
     : "";
 
+  // Changing language redraws the same observation. Only a new quote may prefill the target.
+  const session = route.values["price:session"];
+  useEffect(() => {
+    setReading(null);
+    if (!alertWorkflowSymbol) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void resolveAlertListing(alertWorkflowSymbol, null, listingDeps).then(
+        (result) => { if (active) setReading({ symbol: alertWorkflowSymbol, result }); },
+        (failure: unknown) => { if (active) setReading({ symbol: alertWorkflowSymbol, failure }); },
+      );
+    }, ALERT_WORKFLOW_READ_DELAY_MS);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [alertWorkflowSymbol, listingDeps, session]);
+
   useEffect(() => {
     if (!alertWorkflowActive) return;
-
-    const requestId = quoteRequestRef.current + 1;
-    quoteRequestRef.current = requestId;
-
-    if (!alertWorkflowSymbol) {
-      updateRoute((route) => {
-        if (!isSetAlertWorkflow(route)) return route;
+    updateRoute((current) => {
+      if (!isSetAlertWorkflow(current) || normalizeAlertWorkflowSymbol(current.values.symbol) !== alertWorkflowSymbol) return current;
+      const meta = { ...current.payloadMeta, alertQuoteSymbol: alertWorkflowSymbol };
+      if (!reading || reading.symbol !== alertWorkflowSymbol) {
         return {
-          ...route,
-          fields: updateAlertWorkflowFieldDescriptions(route.fields, {
-            symbol: "Enter a symbol to validate it.",
+          ...current,
+          fields: updateAlertWorkflowFieldDescriptions(current.fields, {
+            symbol: alertWorkflowSymbol ? tf("Checking {symbol}...", { symbol: alertWorkflowSymbol }) : "Enter a symbol to validate it.",
             price: "Target fills from the current price after the symbol resolves.",
-          }, route.values),
-          payloadMeta: {
-            ...(route.payloadMeta ?? {}),
-            alertQuoteSymbol: "",
-            alertQuoteStatus: "idle",
-          },
+          }, current.values),
+          payloadMeta: { ...meta, alertQuoteStatus: alertWorkflowSymbol ? "checking" : "idle" },
         };
-      });
-      return;
-    }
+      }
+      const quote = reading.result?.quote;
+      const print = quote && getLatestPrintDisplay(quote);
+      if (!reading.result || !quote || !print || !Number.isFinite(print.price)) {
+        const message = summarizeAlertWorkflowQuoteError(alertWorkflowSymbol, reading.failure);
+        return {
+          ...current,
+          fields: updateAlertWorkflowFieldDescriptions(current.fields, { symbol: message }, current.values),
+          payloadMeta: { ...meta, alertQuoteStatus: "invalid", alertQuoteError: message },
+        };
+      }
 
-    updateRoute((route) => {
-      if (!isSetAlertWorkflow(route)) return route;
-      if (normalizeAlertWorkflowSymbol(route.values.symbol) !== alertWorkflowSymbol) return route;
+      const regularOnly = current.values["price:session"] === "regular";
+      const { waiting, targetPrice, currentPriceText } = resolveAlertWorkflowPrice(quote, print, regularOnly);
+      const price = coerceFieldString(current.values.price).trim();
+      const previous = String(current.payloadMeta?.alertAutoPrice ?? "");
+      const prefill = current.payloadMeta?.alertQuoteStatus === "checking"
+        && isPriceAlertKind(current) && (!price || price === previous);
+      const values = prefill ? { ...current.values, price: targetPrice } : current.values;
       return {
-        ...route,
-        fields: updateAlertWorkflowFieldDescriptions(route.fields, {
-          symbol: tf("Checking {symbol}...", { symbol: alertWorkflowSymbol }),
-          price: "Target fills from the current price after the symbol resolves.",
-        }, route.values),
-        payloadMeta: {
-          ...(route.payloadMeta ?? {}),
-          alertQuoteSymbol: alertWorkflowSymbol,
-          alertQuoteStatus: "checking",
-        },
+        ...current,
+        values,
+        fields: updateAlertWorkflowFieldDescriptions(current.fields, {
+          symbol: [formatAlertWorkflowQuote(quote), ...reading.result.fate].join("\n"),
+          price: waiting || !currentPriceText ? "Enter a target. The alert waits for a regular-hours quote."
+            : tf("Current price {price}; edit to set the target.", { price: currentPriceText }),
+        }, values, quote),
+        payloadMeta: { ...meta, alertQuoteStatus: "valid", alertAutoPrice: targetPrice },
       };
     });
-
-    const read = () => void resolveAlertListing(alertWorkflowSymbol, null, listingDeps)
-      .then(({ quote, fate }) => {
-        if (quoteRequestRef.current !== requestId) return;
-        const print = getLatestPrintDisplay(quote);
-        if (!quote || !print || !Number.isFinite(print.price)) {
-          throw new Error(tf('No quote found for "{symbol}".', { symbol: alertWorkflowSymbol }));
-        }
-
-        updateRoute((route) => {
-          if (!isSetAlertWorkflow(route)) return route;
-          if (normalizeAlertWorkflowSymbol(route.values.symbol) !== alertWorkflowSymbol) return route;
-
-          const currentPrice = coerceFieldString(route.values.price).trim();
-          const previousAutoPrice = String(route.payloadMeta?.alertAutoPrice ?? "");
-          const shouldPrefill = isPriceAlertKind(route) && (currentPrice.length === 0 || currentPrice === previousAutoPrice);
-          const regularOnly = route.values["price:session"] === "regular";
-          const { waiting, targetPrice: quotePrice, currentPriceText } = resolveAlertWorkflowPrice(quote, print, regularOnly);
-          const nextValues = shouldPrefill
-            ? { ...route.values, price: quotePrice }
-            : route.values;
-
-          return {
-            ...route,
-            values: nextValues,
-            fields: updateAlertWorkflowFieldDescriptions(route.fields, {
-              // What became of the symbol goes under its quote, which names the listing: FB is a fund now, and Meta trades as META.
-              symbol: [formatAlertWorkflowQuote(quote), ...fate].join("\n"),
-              price: waiting || !currentPriceText ? "Enter a target. The alert waits for a regular-hours quote."
-                : tf("Current price {price}; edit to set the target.", { price: currentPriceText }),
-            }, nextValues, quote),
-            payloadMeta: {
-              ...(route.payloadMeta ?? {}),
-              alertQuoteSymbol: alertWorkflowSymbol,
-              alertQuoteStatus: "valid",
-              alertAutoPrice: quotePrice,
-            },
-          };
-        });
-      })
-      .catch((error) => {
-        if (quoteRequestRef.current !== requestId) return;
-        const message = summarizeAlertWorkflowQuoteError(alertWorkflowSymbol, error);
-        updateRoute((route) => {
-          if (!isSetAlertWorkflow(route)) return route;
-          if (normalizeAlertWorkflowSymbol(route.values.symbol) !== alertWorkflowSymbol) return route;
-          return {
-            ...route,
-            fields: updateAlertWorkflowFieldDescriptions(route.fields, {
-              symbol: message,
-              price: undefined,
-            }, route.values),
-            payloadMeta: {
-              ...(route.payloadMeta ?? {}),
-              alertQuoteSymbol: alertWorkflowSymbol,
-              alertQuoteStatus: "invalid",
-              alertQuoteError: message,
-            },
-          };
-        });
-      });
-    const timer = setTimeout(read, ALERT_WORKFLOW_READ_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [alertWorkflowActive, alertWorkflowSymbol, route.values["price:session"], listingDeps, updateRoute]);
+  }, [alertWorkflowActive, alertWorkflowSymbol, language, reading, updateRoute]);
 }

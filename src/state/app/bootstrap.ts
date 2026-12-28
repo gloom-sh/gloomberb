@@ -386,14 +386,14 @@ export async function initializeAppState({
       refreshTickersBatch(financialEntries.map((entry) => ({ ticker: entry.ticker, priority: entry.priority, instrument: entry.instrument })));
     } else {
       for (const entry of financialEntries) {
-        refreshTicker(entry.ticker.metadata.ticker, entry.ticker.metadata.exchange, entry.ticker, entry.priority, entry.instrument);
+        refreshTicker(entry.ticker.metadata.ticker, entry.instrument.exchange, entry.ticker, entry.priority, entry.instrument);
       }
     }
     if (refreshQuotesBatch) {
       refreshQuotesBatch(quoteEntries.map((entry) => ({ ticker: entry.ticker, priority: entry.priority, instrument: entry.instrument })));
     } else {
       for (const entry of quoteEntries) {
-        refreshQuote(entry.ticker.metadata.ticker, entry.ticker.metadata.exchange, entry.ticker, entry.priority, entry.instrument);
+        refreshQuote(entry.ticker.metadata.ticker, entry.instrument.exchange, entry.ticker, entry.priority, entry.instrument);
       }
     }
   }, { count: refreshPlan.length });

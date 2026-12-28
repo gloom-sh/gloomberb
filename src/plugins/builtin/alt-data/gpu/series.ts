@@ -32,7 +32,7 @@ function indexSeries(id: string, name: string, market: string, composite = false
     tags: [...TAGS, "index", market, name],
     description: composite
       ? `What data center GPUs rent for ${marketText(market)}, one vote per GPU, as a level that starts at 100. The last 30 days are free, all of it needs Pro.`
-      : `What one ${name} rents for ${marketText(market)} on average across providers, like for like in today's dollars: each provider is compared only with its own earlier prices. The last 30 days are free, all of it needs Pro.`,
+      : `What one ${name} rents for ${marketText(market)} on average across providers, like for like: each provider is compared only with its own earlier prices. The last 30 days are free, all of it needs Pro.`,
     load: async () => {
       const index = await loadGpuIndexSeries(seriesId);
       const latest = index.payload.latest[0];

@@ -34,6 +34,7 @@ import {
 import { buildChineseWriteActionItems, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
+import { useAppLanguage } from "../../../../i18n/react";
 
 /** Written the way a symbol is: up to five letters and a share class (AAPL, nvda, BRK.B). */
 const SYMBOL_SHAPED_QUERY = /^[A-Za-z]{1,5}(?:[.\-/][A-Za-z]{1,2})?$/;
@@ -121,6 +122,7 @@ export function useCommandBarRootRuntime({
     skipTickerSearchDebounceRef,
     state,
   } = env;
+  const language = useAppLanguage();
   const {
     currentRoute,
     rootModeInfo: { kind: rootModeKind },
@@ -253,6 +255,7 @@ export function useCommandBarRootRuntime({
     state,
     tickerActionItems,
     chineseActive,
+    language,
   ]);
 
   // `DES VOD LN` searches the listing the code names, as Enter opens it; `DES SAP SE` the company.
@@ -511,7 +514,7 @@ export function useCommandBarRootRuntime({
     currentRoute,
     rootShortcutIntent,
     state,
-  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, listingLeadsShortcut, rootShortcutIntent, state]);
+  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, language, listingLeadsShortcut, rootShortcutIntent, state]);
 
   return {
     activeMatch,

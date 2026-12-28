@@ -4,6 +4,8 @@ import { PageStackView } from "../../../../../components/ui";
 import { choiceDialog } from "../../../../../components/ui/choice-dialog";
 import { useOptionalDialog } from "../../../../../ui/dialog";
 import { useAnyDialogOpen } from "../../../../../ui/dialog-context";
+import { chatEmoteText } from "../emotes";
+import { ChatEmotePicture } from "../message/emotes";
 import { canReactToMessage, terminalReactionChoices } from "../reactions";
 import { useAppDispatch, useAppSelector } from "../../../../../state/app/context";
 import { useInlineTickers } from "../../../../../state/hooks/inline-tickers";
@@ -76,6 +78,7 @@ import {
   filterMentionSuggestions,
 } from "./mentions";
 import { applyCommandSuggestion, detectChatCommandTrigger, filterCommandSuggestions } from "./command-suggestions";
+import { applyEmoteSuggestion, detectChatEmoteTrigger, filterEmoteSuggestions, insertChatEmoji } from "./emote-suggestions";
 import { getComposerCursorOffset } from "./composer-cursor";
 import { ChatHandlePrompt, chatHandlePromptRows, handleSavedMessage, useChatHandlePrompt } from "./handle-prompt";
 import { SignInWall } from "../../../../cloud-ui";
@@ -412,13 +415,29 @@ function ChatConversation({
     if (!commandTrigger || commandTriggerKey === dismissedMentionKey) return [];
     return filterCommandSuggestions(functions, commandTrigger.query);
   }, [commandTrigger, commandTriggerKey, dismissedMentionKey, functions]);
-  // One list at a time: people after @, functions after a backtick.
-  const suggestionTriggerKey = mentionTriggerKey ?? commandTriggerKey;
-  const suggestionCount = mentionSuggestions.length + commandSuggestions.length;
-  const composerSuggestions = useMemo(() => mentionSuggestions.length > 0
-    ? mentionSuggestions.map((suggestion) => ({ id: suggestion.username, label: `@${suggestion.username}` }))
-    : commandSuggestions.map((suggestion) => ({ id: suggestion.code, label: suggestion.code, detail: suggestion.name })),
-  [commandSuggestions, mentionSuggestions]);
+  const emoteTrigger = useMemo(() => (
+    mentionTrigger || commandTrigger ? null : detectChatEmoteTrigger(composerDraft, composerCursorOffset)
+  ), [commandTrigger, composerCursorOffset, composerDraft, mentionTrigger]);
+  const emoteTriggerKey = emoteTrigger ? `${channelId}:emote:${emoteTrigger.start}:${emoteTrigger.query}` : null;
+  const emoteSuggestions = useMemo(() => (
+    !emoteTrigger || emoteTriggerKey === dismissedMentionKey ? [] : filterEmoteSuggestions(emoteTrigger.query)
+  ), [dismissedMentionKey, emoteTrigger, emoteTriggerKey]);
+  // One list at a time: people after @, functions after a backtick, emotes after a colon.
+  const suggestionTriggerKey = mentionTriggerKey ?? commandTriggerKey ?? emoteTriggerKey;
+  const suggestionCount = mentionSuggestions.length + commandSuggestions.length + emoteSuggestions.length;
+  const composerSuggestions = useMemo(() => {
+    if (mentionSuggestions.length > 0) {
+      return mentionSuggestions.map((suggestion) => ({ id: suggestion.username, label: `@${suggestion.username}` }));
+    }
+    if (commandSuggestions.length > 0) {
+      return commandSuggestions.map((suggestion) => ({ id: suggestion.code, label: suggestion.code, detail: suggestion.name }));
+    }
+    return emoteSuggestions.map((emote) => ({
+      id: emote,
+      label: chatEmoteText(emote),
+      ...(nativePaneChrome ? { leading: <ChatEmotePicture emote={emote} /> } : {}),
+    }));
+  }, [commandSuggestions, emoteSuggestions, mentionSuggestions, nativePaneChrome]);
   const mentionSelectedIndexSafe = suggestionCount > 0
     ? Math.min(mentionSelectedIndex, suggestionCount - 1)
     : 0;
@@ -955,6 +974,8 @@ function ChatConversation({
     } else if (commandTrigger && commandSuggestions.length > 0) {
       const suggestion = commandSuggestions[index] ?? commandSuggestions[0]!;
       replacement = applyCommandSuggestion(composerDraft, commandTrigger, suggestion);
+    } else if (emoteTrigger && emoteSuggestions.length > 0) {
+      replacement = applyEmoteSuggestion(composerDraft, emoteTrigger, emoteSuggestions[index] ?? emoteSuggestions[0]!);
     }
     if (!replacement) return false;
     replaceComposerDraft(replacement.draft, replacement.cursorOffset);
@@ -966,6 +987,8 @@ function ChatConversation({
     commandSuggestions,
     commandTrigger,
     composerDraft,
+    emoteSuggestions,
+    emoteTrigger,
     focusInput,
     mentionSelectedIndexSafe,
     mentionSuggestions,
@@ -973,6 +996,13 @@ function ChatConversation({
     replaceComposerDraft,
     suggestionTriggerKey,
   ]);
+
+  const insertComposerEmoji = useCallback((emoji: string) => {
+    const at = Math.min(composerCursorOffset, composerDraft.length);
+    const next = insertChatEmoji(composerDraft, { start: at, end: at }, emoji);
+    replaceComposerDraft(next.draft, next.cursorOffset);
+    queueMicrotask(() => focusInput());
+  }, [composerCursorOffset, composerDraft, focusInput, replaceComposerDraft]);
 
   const {
     atBottom,
@@ -1329,6 +1359,7 @@ function ChatConversation({
         mentionSelectedIndex={mentionSelectedIndexSafe}
         onMentionCursorChange={syncComposerCursor}
         onMentionSelect={commitMentionSelection}
+        onInsertEmoji={insertComposerEmoji}
         user={user}
         draftAttachments={draftAttachments}
         canAttach={canAttach}

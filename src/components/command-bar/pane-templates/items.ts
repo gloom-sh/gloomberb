@@ -6,7 +6,8 @@ import type {
   ShortcutArgError,
 } from "../../../types/plugin";
 import { glossaryNamesFunction } from "../../../cli/glossary";
-import { t } from "../../../i18n";
+import { getLanguage, t } from "../../../i18n";
+import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
@@ -207,8 +208,9 @@ export function buildPaneTemplateItem(options: {
   const pluginId = options.pluginRegistry.getPaneTemplatePluginId(options.template.id);
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const displayLabel = getPaneTemplateDisplayLabel(options.template);
-  const translated = t(displayLabel);
-  const description = options.template.description ? t(options.template.description) : "";
+  const literal = getLanguage() === "zh-CN" && isThirdPartyPlugin(pluginId);
+  const translated = literal ? displayLabel : t(displayLabel);
+  const description = options.template.description ?? "";
   const shortcutLabel = options.template.shortcut
     ? [options.template.shortcut.prefix, options.template.shortcut.argPlaceholder && `<${options.template.shortcut.argPlaceholder}>`]
       .filter(Boolean)
@@ -262,7 +264,8 @@ export function buildPaneTemplateItem(options: {
   return {
     id: `pane-template:${options.template.id}:${arg || ""}`,
     label: displayLabel,
-    detail: [description, shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
+    ...(literal ? { translate: false } : {}),
+    detail: [literal ? description : t(description), shortcutLabel, aliases.length ? `also ${aliases.join(", ")}` : ""].filter(Boolean).join(" · "),
     category: options.category ?? (pluginName ? `${pluginName} Panes` : "Panes"),
     kind: "action",
     right: options.showShortcut ? options.template.shortcut?.prefix : undefined,

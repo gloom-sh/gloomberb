@@ -3,6 +3,7 @@ import { Box, Text } from "../../../../../ui";
 import { SegmentedControl } from "../../../../../components";
 import { Button } from "../../../../../components/ui";
 import { colors } from "../../../../../theme/colors";
+import { chartText } from "../../../../../components/chart/chart-text";
 import { ChartColorChoice } from "../../../../../components/chart/composite/color-choice";
 import {
   SERIES_EDITOR_AUTO_COLOR,
@@ -83,7 +84,7 @@ export function OpenTuiSeriesEditorFields({
             ) : field.kind === "panel" ? (
               <Box flexDirection="row" width="100%" minWidth={0} gap={1} overflow="hidden">
                 <Box flexGrow={1} minWidth={0} overflow="hidden">{segmented}</Box>
-                <Button label="New Panel" shortcut="N" onPress={field.onAddPanel} />
+                <Button label={chartText("New Panel")} shortcut="N" onPress={field.onAddPanel} />
               </Box>
             ) : segmented}
           </TuiEditorField>

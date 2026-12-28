@@ -4,6 +4,7 @@ import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { useShortcut } from "../../../react/input";
 import { translatedHintLabel } from "../../ui/key-hint-words";
+import { chartHint, chartText } from "../chart-text";
 import {
   usePaneArrowHold,
   usePaneArrowsClaimed,
@@ -11,7 +12,7 @@ import {
   usePaneHasTabStrip,
 } from "../../layout/pane/footer/registration";
 import type { PaneHint } from "../../layout/pane/footer/model";
-import type { ContextMenuItem } from "../../../types/context-menu";
+import type { ContextMenuActionItem } from "../../../types/context-menu";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { isPlainKey } from "../../../utils/keyboard";
 import { keepEscapeFromClosing } from "../../../utils/double-escape-close";
@@ -740,8 +741,8 @@ export function useCompositeChartKeyboard({
   // behind More; on the strip there is nothing to say.
   const leaveHint = keyboardActive && inside;
   usePaneFooter(`${keyboardId}:leave`, () => leaveHint
-    ? { order: -2, hints: [{ id: "chart-leave", key: "Esc", label: "tabs", title: "Back to Tabs", onPress: () => chartActionsRef.current.leave() }] }
-    : null, [leaveHint]);
+    ? { order: -2, hints: [{ id: "chart-leave", key: "Esc", label: chartHint("tabs"), title: chartText("Back to Tabs"), onPress: () => chartActionsRef.current.leave() }] }
+    : null, [language, leaveHint]);
   const armedHints = armedTool ? KEYBOARD_TOOL_HINTS[armedTool] : null;
   const placing = !!keyboardPlacement;
   const legendEntryVisible = !!legendEntry && visibleSeriesIds.has(legendEntry.id);
@@ -775,17 +776,17 @@ export function useCompositeChartKeyboard({
     if (!keyboardActive) return pinKeysActive && pinHint ? { order: 10, hints: [pinHint] } : null;
     const hints: PaneHint[] = [];
     if (timePickLabel) {
-      hints.push({ id: "chart-pick", key: "Enter", label: timePickLabel, onPress: () => pickingPrice ? chartActionsRef.current.pickPrice() : chartActionsRef.current.pick() });
+      hints.push({ id: "chart-pick", key: "Enter", label: language === "zh-CN" ? ` ${chartText(timePickLabel)}` : timePickLabel, onPress: () => pickingPrice ? chartActionsRef.current.pickPrice() : chartActionsRef.current.pick() });
     } else if (toolsActive && armedHints) {
       hints.push(placing
-        ? { id: "chart-tool", key: "Enter", label: armedHints.finish, title: armedHints.finishTitle, onPress: () => chartActionsRef.current.finish() }
-        : { id: "chart-tool", key: "Enter", label: armedHints.start, title: armedHints.startTitle, onPress: () => chartActionsRef.current.start() });
+        ? { id: "chart-tool", key: "Enter", label: chartHint(armedHints.finish), title: armedHints.finishTitle, onPress: () => chartActionsRef.current.finish() }
+        : { id: "chart-tool", key: "Enter", label: chartHint(armedHints.start), title: armedHints.startTitle, onPress: () => chartActionsRef.current.start() });
     }
     if (toolsActive && levelActionHint) {
       hints.push({
         id: "chart-level-action",
         key: "Shift+A",
-        label: levelActionHint.label,
+        label: chartHint(levelActionHint.label),
         title: levelActionHint.title,
         onPress: () => chartActionsRef.current.levelAction(),
       });
@@ -795,12 +796,12 @@ export function useCompositeChartKeyboard({
       hints.push({
         id: "chart-series",
         key: "Space",
-        label: legendEntryVisible ? "hide" : "show",
+        label: chartHint(legendEntryVisible ? "hide" : "show"),
         title: legendEntryVisible ? "Hide Series" : "Show Series",
         onPress: () => chartActionsRef.current.toggleLegend(),
       });
     }
-    const menu: ContextMenuItem[] = [];
+    const menu: ContextMenuActionItem[] = [];
     if (toolsActive) {
       for (const tool of CHART_TOOL_MENU.filter((entry) => entry.kind !== "level" || levelsEditable)) {
         menu.push({
@@ -868,7 +869,11 @@ export function useCompositeChartKeyboard({
         { id: "chart-series-next", label: "Next Series", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLegend(1) },
       );
     }
-    return { order: 10, hints, menu };
+    return {
+      order: 10,
+      hints: hints.map((hint) => hint.title ? { ...hint, title: chartText(hint.title) } : hint),
+      menu: menu.map((item) => ({ ...item, label: chartText(item.label) })),
+    };
   }, [
     armedHints,
     anyLegendToggleable,

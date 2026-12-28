@@ -87,8 +87,9 @@ import { useBrokerPortfolioPerformance } from "../../portfolio/analytics/broker-
 import { useCloudSyncStatus } from "../../../../sync/react";
 import { cloudSyncController } from "../../../../sync/controller";
 import { setSyncedProfileAnalytics } from "../../../../sync/profile-analytics";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
+import { accountText } from "./display";
 import { subscribeRequestedAccountManagementTab, type AccountManagementTab } from "./navigation";
 import { resolvePlanAccess, type CloudTier } from "../../../../api-client/plan-access";
 import { usePluginPaneState } from "../../../runtime";
@@ -164,6 +165,7 @@ function PlanComparison({
   width: number;
   activePlan: CloudTier;
 }) {
+  const language = useAppLanguage();
   // Three plans beside the capability, its gaps and the table's padding: narrow enough that a
   // floating pane's default width shows every plan, wide enough for "Real-time".
   const valueWidth = Math.max(9, Math.min(16, Math.floor((width - 20) / 3)));
@@ -172,7 +174,7 @@ function PlanComparison({
     { id: "free", label: t("Free"), width: valueWidth, align: "left" },
     { id: "plus", label: t("Plus"), width: valueWidth, align: "left" },
     { id: "pro", label: t("Pro"), width: valueWidth, align: "left" },
-  ], [valueWidth]);
+  ], [language, valueWidth]);
   const activeCellBg = blendHex(colors.panel, colors.selected, 0.42);
   const proCellBg = activePlan === "pro" ? activeCellBg : blendHex(colors.panel, colors.selected, 0.26);
   const renderCell = useCallback((row: PlanRow, column: PlanColumn): DataTableCell => {
@@ -194,7 +196,7 @@ function PlanComparison({
       color: row.proTone === "positive" ? colors.positive : row.proTone === "muted" ? colors.textMuted : colors.text,
       attributes: row.proTone === "positive" ? TextAttributes.BOLD : 0,
     };
-  }, [activeCellBg, activePlan, proCellBg]);
+  }, [activeCellBg, activePlan, language, proCellBg]);
   const height = PLAN_COMPARISON_ROWS.length + 1;
   const { nativePaneChrome } = useUiCapabilities();
 
@@ -362,15 +364,15 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     return [
       {
         id: "plan",
-        label: "Plan",
+        label: accountText("Plan", language),
         value: planStatusLabel,
         tone: planAccess.hasLiveAccess ? "positive" : "neutral",
         detail: profile?.email ?? undefined,
       },
-      { id: "price", label: "Price", value: planPrice },
-      ...(!planAccess.hasLiveAccess && trialAvailable === true ? [{ id: "trial", label: "Trial", value: trialOffer }] : []),
+      { id: "price", label: accountText("Price", language), value: planPrice },
+      ...(!planAccess.hasLiveAccess && trialAvailable === true ? [{ id: "trial", label: accountText("Trial", language), value: trialOffer }] : []),
     ];
-  }, [planAccess.hasLiveAccess, planPrice, planStatusLabel, profile?.email, trialAvailable, trialOffer]);
+  }, [language, planAccess.hasLiveAccess, planPrice, planStatusLabel, profile?.email, trialAvailable, trialOffer]);
 
   const portfolioHoldingCounts = useMemo(() => countPortfolioHoldings(tickers), [tickers]);
   const portfolioChoices = useMemo(
@@ -1028,7 +1030,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
 
               <FieldRow twoColumns={twoColumns}>
                 {textField("company", t("Company"), t("Company"))}
-                {textField("title", t("Title"), t("Title"))}
+                {textField("title", tc("account:", "Title"), tc("account:", "Title"))}
               </FieldRow>
 
               <FieldRow twoColumns={twoColumns}>

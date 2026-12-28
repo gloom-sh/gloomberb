@@ -19,6 +19,7 @@ import { takeCommandBarExample } from "./prompt-example";
 import { useAppSelector } from "../../../state/app/context";
 import { showsCommandBarIntro } from "../../../app/command-bar-intro";
 import type { CommandBarPanelProps } from "./types";
+import { useAppLanguage } from "../../../i18n/react";
 
 const COMMAND_BAR_OVERLAY_Z_INDEX = 2_147_483_646;
 const COMMAND_BAR_PANEL_Z_INDEX = 2_147_483_647;
@@ -79,6 +80,7 @@ export function CommandBarPanel({
   selectionKeyHints = null,
   visibleListState,
 }: CommandBarPanelProps) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const newPaneColumns = terminalButtonColumns({ label: NEW_PANE_LABEL, shortcut: "Shift+Enter", compact: true });
   const palette = useCommandBarPalette(nativePaneChrome);
@@ -114,7 +116,7 @@ export function CommandBarPanel({
       keyHints: selectionKeyHints,
       onQueryChange,
     });
-  }, [example, onQueryChange, rootGhostSuffix, selectionKeyHints, visibleListState]);
+  }, [example, language, onQueryChange, rootGhostSuffix, selectionKeyHints, visibleListState]);
   useLayoutEffect(() => () => publishCommandBarPrompt(null), []);
 
   useLayoutEffect(() => {

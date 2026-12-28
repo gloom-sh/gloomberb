@@ -83,7 +83,7 @@ export function getListingSymbol(ticker: string, exchange: string): string {
   const qualified = parsePublicTickerKey(ticker);
   ticker = qualified.symbol;
   exchange = qualified.exchange || exchange;
-  if (tickerHasListingSuffix(ticker)) return ticker;
+  if (tickerHasListingSuffix(ticker, exchange)) return ticker;
   const canonical = canonicalExchange(exchange) || exchange;
   return `${normalizeListingTicker(ticker, canonical)}${listingSuffix(canonical, exchange) ?? ""}`;
 }
@@ -103,7 +103,7 @@ export function getListingSymbolsToTry(
     ? HOST_SUFFIX_ENTRIES.find(([venue]) => venue === canonical)?.[1]
     : undefined;
   if (options.exactExchange && exactSuffix === undefined) return [];
-  if (tickerHasListingSuffix(ticker)) {
+  if (tickerHasListingSuffix(ticker, exchange)) {
     if (options.exactExchange && !HOST_SUFFIX_ENTRIES.some(([venue, suffix]) => venue === canonical && suffix && ticker.endsWith(suffix))) return [];
     return [ticker];
   }
@@ -141,10 +141,27 @@ export function getListingSymbolsToTry(
   return [primary];
 }
 
-export function tickerHasListingSuffix(ticker: string): boolean {
+/**
+ * US listings whose own last letters are also a venue's suffix: McCormick's voting class (.V is TSX Venture's)
+ * and the preferred shares without a series letter (.PR is Prague's). Add a new listing of that kind here.
+ */
+const US_SYMBOLS_ON_A_VENUE_SUFFIX: ReadonlySet<string> = new Set([
+  "MKC.V", "DCOM.PR", "ETI.PR", "PHXE.PR", "TFIN.PR", "TY.PR",
+]);
+
+/** A preferred share with its series: BAC.PR.L is not on London, nor MET.PR.F on Frankfurt. Toronto's are written so too. */
+const PREFERRED_SERIES = /^[A-Z]{1,6}\.PR\.[A-Z]$/;
+
+/**
+ * Whether a symbol ends in a venue's suffix: VOD.L, 7203.T, CEZ.PR. The last letters of MKC.V, TY.PR and
+ * BAC.PR.L are their own, so they end in none, unless `exchange` is the venue those letters name.
+ */
+export function tickerHasListingSuffix(ticker: string, exchange?: string): boolean {
   const dot = ticker.lastIndexOf(".");
-  if (dot < 0) return false;
-  return KNOWN_SUFFIXES.has(ticker.slice(dot));
+  if (dot < 0 || !KNOWN_SUFFIXES.has(ticker.slice(dot))) return false;
+  const symbol = ticker.toUpperCase();
+  if (!US_SYMBOLS_ON_A_VENUE_SUFFIX.has(symbol) && !PREFERRED_SERIES.test(symbol)) return true;
+  return !!exchange && listingSuffixMatchesExchange(symbol, exchange);
 }
 
 /** Positive venue evidence for a stored listing, including suffixes shared by several venues. */
@@ -158,7 +175,7 @@ export function listingSuffixMatchesExchange(ticker: string, exchange: string): 
 
 /** Unknown venue mappings cannot establish a suffix conflict. */
 export function listingSuffixConflictsWithExchange(ticker: string, exchange: string): boolean {
-  if (!tickerHasListingSuffix(ticker)) return false;
+  if (!tickerHasListingSuffix(ticker, exchange)) return false;
   const canonical = canonicalExchange(exchange);
   const suffixes = HOST_SUFFIX_ENTRIES
     .filter(([venue]) => venue === canonical)
@@ -168,18 +185,19 @@ export function listingSuffixConflictsWithExchange(ticker: string, exchange: str
 
 /**
  * The venue a vendor's suffix names, whatever else it could be: GARAN.IS is
- * GARAN on BIST, 7203.T 7203 on JPX, and MKC.V reads as MKC on TSXV, though it
- * is McCormick's voting class on NYSE. For a caller that confirms it, by a row
+ * GARAN on BIST, 7203.T 7203 on JPX, and ABC.V reads as ABC on TSXV, though it
+ * may be a class on NYSE. For a caller that confirms it, by a row
  * saved on that venue or the listing's own quote (`listingSuffixVenue`). Null
- * for a symbol without a venue suffix (BRK.B) and a suffix several venues share.
+ * for a symbol without a venue suffix (BRK.B, MKC.V unless sent with TSXV) and
+ * a suffix several venues share.
  */
-export function listingSuffixCandidate(ticker: string): { symbol: string; exchange: string } | null {
-  if (!tickerHasListingSuffix(ticker)) return null;
+export function listingSuffixCandidate(ticker: string, exchange?: string): { symbol: string; exchange: string } | null {
+  if (!tickerHasListingSuffix(ticker, exchange)) return null;
   const dot = ticker.lastIndexOf(".");
   const suffix = ticker.slice(dot);
   // The one host venue the suffix names, else the one venue the table names for it (BIST, which the host table lacks).
   const venues = new Set(HOST_SUFFIX_ENTRIES.filter(([, entry]) => entry === suffix).map(([venue]) => venue));
-  const venue = listingSuffixExchange(ticker) ?? (venues.size === 1 ? [...venues][0] : undefined);
+  const venue = listingSuffixExchange(ticker, exchange) ?? (venues.size === 1 ? [...venues][0] : undefined);
   return venue ? { symbol: ticker.slice(0, dot), exchange: venue } : null;
 }
 
@@ -188,7 +206,7 @@ export function resolvedListingKey(key: string, exchange?: string): string {
   const parsed = parsePublicTickerKey(key);
   const rawVenue = parsed.exchange || canonicalExchange(exchange);
   const venue = rawVenue === "IOB" ? "LSE" : rawVenue;
-  const suffix = listingSuffixCandidate(parsed.symbol);
+  const suffix = listingSuffixCandidate(parsed.symbol, venue);
   const matchedSuffix = suffix && (!venue || canonicalExchange(suffix.exchange) === venue) ? suffix : null;
   const market = venue || canonicalExchange(matchedSuffix?.exchange);
   const symbol = hongKongListingCode(matchedSuffix?.symbol ?? parsed.symbol, market);
@@ -202,13 +220,13 @@ export function resolvedListingKey(key: string, exchange?: string): string {
  * The listing a suffixed symbol stands for, when that is settled:
  * GARAN.IS is GARAN on BIST, VOD.L and SMSN.IL on LSE are VOD and SMSN there.
  * A venue the table knows settles it, either way: its own suffix maps, another's
- * (MKC.V on NYSE, McCormick's voting class) does not. With no venue, or one the
+ * (ABC.V on NYSE, a share class) does not. With no venue, or one the
  * table does not know (IST, JNB, IOB), the suffix's own venue is read for a suffix
- * of two letters or more; a one-letter suffix is also a US class letter (MKC.V,
- * BRK.B), so it maps only when a venue agrees. Null when it does not map.
+ * of two letters or more; a one-letter suffix is also a US class letter (BRK.B),
+ * so it maps only when a venue agrees. Null when it does not map.
  */
 export function listingSuffixVenue(ticker: string, exchange?: string): { symbol: string; exchange: string } | null {
-  const candidate = listingSuffixCandidate(ticker);
+  const candidate = listingSuffixCandidate(ticker, exchange);
   if (!candidate) return null;
   const suffix = ticker.slice(ticker.lastIndexOf("."));
   const rawGiven = canonicalExchange(exchange);
@@ -220,8 +238,8 @@ export function listingSuffixVenue(ticker: string, exchange?: string): { symbol:
 }
 
 /** Infer a venue only when the suffix names one recognized host exchange. */
-export function listingSuffixExchange(ticker: string): string | undefined {
-  if (!tickerHasListingSuffix(ticker)) return undefined;
+export function listingSuffixExchange(ticker: string, exchange?: string): string | undefined {
+  if (!tickerHasListingSuffix(ticker, exchange)) return undefined;
   const suffix = ticker.slice(ticker.lastIndexOf("."));
   const venues = new Set(HOST_SUFFIX_ENTRIES
     .filter(([, candidate]) => candidate === suffix)

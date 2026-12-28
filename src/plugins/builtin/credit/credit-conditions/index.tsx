@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from "react";
 import {
-  DELAYED_SEGMENT,
   ChartTableHeader,
   CompositeChart,
+  delayedFooterSegment,
   formatBpAxis,
   MarketBoardStack,
   PaneStatusBody,
@@ -20,7 +20,9 @@ import type { PaneProps } from "../../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
 import { usePaneSettingValue } from "../../../../state/app/context";
 import { usePluginPaneState } from "../../../runtime";
+import { useAppLanguage } from "../../../../i18n/react";
 import type { PluginModule } from "../../plugin-module";
+import { fixedIncomeRank, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeStats } from "../fixed-income/display";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
 import { usePaneResource } from "../../shared/pane-resource";
 import { CREDIT_SPREAD_SERIES } from "./series";
@@ -61,7 +63,7 @@ function spreadChart(row: CreditConditionRow) {
     series: spreadHistorySeries(row), formatValue: (value: number) => formatBp(value),
     formatAxisValue: formatBpAxis, remoteKind: "credit-spread-history",
     // An index without a history keeps the band, so the board does not jump under the cursor.
-    empty: `No history for ${row.label}`,
+    empty: fixedIncomeTemplate("No history for {label}", { label: row.label }),
   };
 }
 
@@ -75,19 +77,20 @@ function SpreadDetail({ row, width, height, focused }: { row: CreditConditionRow
   // The chart shows the year the rank and range come from.
   const items: StatItem[] = [
     { id: "oas", label: "OAS", value: formatBp(row.oasBp),
-      detail: `${formatPercentileRank(row.percentile1Y, "1Y")} · ${row.date}` },
+      detail: `${fixedIncomeRank(formatPercentileRank(row.percentile1Y, "1Y"))} · ${row.date}` },
     { id: "change", label: "1D", value: formatBp(row.dailyChangeBp, true) },
-    { id: "range", label: "1Y range", value: `${formatBp(row.rangeLowBp)} to ${formatBp(row.rangeHighBp)}` },
-    { id: "series", label: "FRED", value: row.seriesId, detail: row.frequency },
+    { id: "range", label: "1Y range", value: fixedIncomeTemplate("{low} to {high}", { low: formatBp(row.rangeLowBp), high: formatBp(row.rangeHighBp) }) },
+    { id: "series", label: "FRED", value: row.seriesId, detail: fixedIncomeText(row.frequency) },
   ];
   return (
-    <StatChartDetail items={items} width={width} height={height} empty={row.history.length < 2}
+    <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={row.history.length < 2}
       emptySubject="spread history" emptyTitle="No spread history available."
       renderChart={(chartHeight) => <SpreadChart row={row} width={width} height={chartHeight} focused={focused} />} />
   );
 }
 
 export function CreditConditionsPane({ paneId, focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const [regionSetting] = usePaneSettingValue<unknown>("region", "all");
   const series = useMemo(() => creditSeriesIn(creditRegion(regionSetting)), [regionSetting]);
   const load = useCallback((force: boolean) => loadCreditConditions(force, undefined, series), [series]);
@@ -117,11 +120,11 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
     ],
   });
   const footerInfo = useMemo<PaneFooterSegment[]>(() => [
-    ...(rows.length > 0 ? [DELAYED_SEGMENT] : []),
-    ...(partial ? [{ id: "partial", parts: [{ text: `PARTIAL ${rows.length}/${series.length}`, tone: "warning" as const, bold: true }] }] : []),
-    ...(stale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
+    ...(rows.length > 0 ? [delayedFooterSegment({ id: "delayed", detail: "Delayed market data" })] : []),
+    ...(partial ? [{ id: "partial", parts: [{ text: fixedIncomeTemplate("PARTIAL {shown}/{total}", { shown: rows.length, total: series.length }), tone: "warning" as const, bold: true }] }] : []),
+    ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
     ...loadingErrorFooterInfo(loading, error),
-  ], [error, loading, partial, rows.length, series.length, stale]);
+  ], [error, language, loading, partial, rows.length, series.length, stale]);
   usePaneFooter(paneId, () => ({ info: footerInfo }), [footerInfo, paneId]);
 
   if (rows.length === 0) {
@@ -139,7 +142,7 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
       rootBefore={({ columns }) => <ChartTableHeader width={width} height={height} tableRows={boardRows.length}
         tableColumns={columns} chart={selected ? spreadChart(selected.spread) : null} />}
       selectedId={selectedId} onSelectedIdChange={setSelectedId} openId={openId} onOpenIdChange={setOpenId}
-      labelHeader="INDEX" labelWidth={10} valueLabel="OAS" valueWidth={10}
+      displayText={fixedIncomeText} labelHeader="INDEX" labelWidth={10} valueLabel="OAS" valueWidth={10}
       renderDetail={(row) => <SpreadDetail row={row.spread} width={width} height={Math.max(5, height - 2)} focused={focused} />} />
   );
 }

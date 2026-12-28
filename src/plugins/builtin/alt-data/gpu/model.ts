@@ -445,11 +445,14 @@ export interface GpuEquityGauge {
   locked: boolean;
 }
 
+/** What the index prices a day at. The day's plain average stands in on an answer from before the fixed base. */
+export const gpuIndexPrice = (row: Pick<GpuIndexLatest, "pricePerGpuHr" | "indexPricePerGpuHr">): number | null => row.indexPricePerGpuHr ?? row.pricePerGpuHr;
+
 /** The on-demand index of a GPU's main variant, SXM first. */
 function gpuIndexGauge(index: readonly GpuIndexLatest[], model: string): GpuEquityGauge | null {
-  const row = index.filter((entry) => entry.gpuModel === model && entry.market === "on-demand" && entry.pricePerGpuHr != null)
+  const row = index.filter((entry) => entry.gpuModel === model && entry.market === "on-demand" && gpuIndexPrice(entry) !== null)
     .sort((a, b) => Number(b.formFactor === "SXM") - Number(a.formFactor === "SXM") || b.providers - a.providers)[0];
-  return row ? { source: "Gloom index", gpuModel: model, formFactor: row.formFactor, memoryGb: row.memoryGb, price: row.pricePerGpuHr!, change30d: row.change30d, locked: false } : null;
+  return row ? { source: "Gloom index", gpuModel: model, formFactor: row.formFactor, memoryGb: row.memoryGb, price: gpuIndexPrice(row)!, change30d: row.change30d, locked: false } : null;
 }
 
 const gpuListGauge = (row: GpuBoardRow | null | undefined): GpuEquityGauge | null => row ? { source: gpuShortSource(row), gpuModel: row.gpuModel,

@@ -1,6 +1,6 @@
 {
   "name": "gloomberb",
-  "version": "0.21.7",
+  "version": "0.21.9",
   "packageManager": "bun@1.4.4",
   "description": "Open-source market research and portfolio tracking, in your terminal",
   "module": "src/public/index.ts",
@@ -167,6 +167,7 @@
   },
   "patchedDependencies": {
     "@opentui/core@0.3.2": "patches/@opentui%2Fcore@0.3.2.patch",
+    "@opentui/react@0.3.2": "patches/@opentui%2Freact@0.3.2.patch",
     "react-reconciler@0.33.0": "patches/react-reconciler@0.33.0.patch"
   }
 }

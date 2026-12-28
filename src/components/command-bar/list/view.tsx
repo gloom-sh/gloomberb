@@ -17,6 +17,7 @@ import { Icon, Spinner } from "../../ui";
 import { NATIVE_CLIP_STYLE } from "../../ui/clip-style";
 import { ClippedText } from "../../ui/display";
 import { useCommandBarPalette } from "../panel/palette";
+import { useAppLanguage } from "../../../i18n/react";
 import { getRowPresentation } from "../view-model";
 import {
   BADGE_COLUMN_WIDTH,
@@ -119,6 +120,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   onListScroll,
   onRowMouseDown,
 }: CommandBarListItemRowProps) {
+  useAppLanguage();
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
   const badge = resolveRowBadge(item);
@@ -358,6 +360,7 @@ export const CommandBarListBody = memo(function CommandBarListBody({
   onListScroll,
   onRowMouseDown,
 }: CommandBarListBodyProps) {
+  useAppLanguage();
   const palette = useCommandBarPalette(nativePaneChrome);
   // Headings, messages and the spinner sit on the label edge: the badge column
   // is a gutter for the rows, not an indent for everything else.

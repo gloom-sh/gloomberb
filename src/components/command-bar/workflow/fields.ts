@@ -102,6 +102,7 @@ function fieldOptionLabel(field: CommandBarWorkflowField, value: string): string
 export function summarizeWorkflowFieldValue(
   field: CommandBarWorkflowField,
   value: CommandBarFieldValue | undefined,
+  emptyLabel: (text: string) => string = (text) => text,
 ): string {
   switch (field.type) {
     case "toggle":
@@ -118,12 +119,12 @@ export function summarizeWorkflowFieldValue(
     }
     case "select": {
       const selected = coerceFieldString(value);
-      return selected ? fieldOptionLabel(field, selected) : "Choose…";
+      return selected ? fieldOptionLabel(field, selected) : emptyLabel("Choose…");
     }
     case "multi-select":
     case "ordered-multi-select": {
       const selected = coerceFieldValues(value);
-      if (selected.length === 0) return "None";
+      if (selected.length === 0) return emptyLabel("None");
       const labels = selected.map((entry) => fieldOptionLabel(field, entry)).slice(0, 3);
       const suffix = selected.length > 3 ? ` +${selected.length - 3}` : "";
       return `${labels.join(", ")}${suffix}`;

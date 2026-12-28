@@ -7,7 +7,7 @@ import type {
   CloudDisclosureSummaryPayload,
 } from "../../../../api-client/disclosures";
 import { useAsyncResource } from "../../../../public/react";
-import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT, showsAllFilings } from "./exchange-filings";
+import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT, sharedFilingSource, showsAllFilings } from "./exchange-filings";
 import { useNoQuoteEnding, useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../../tickers/listing-fate";
 import { registeredName } from "../../../../tickers/company-name";
@@ -23,10 +23,11 @@ import { FILL_REST } from "../../../../components/ui/fill";
 import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { EmptyState, ExternalLinkText, FeedDataTableStackView, PaneLinkMenu, QueryBar, Spinner, TickerBadgeList, usePaneNoticeFooter, useTableLoadMore, type FeedDataTableItem, type FeedDataTableTimeColumn, type PaneHint, type QueryBarFilter } from "../../../../components";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { useCompanyDataFooter, usePaneStatusLinkFooter } from "../../../../components/layout/pane/status-footer";
 import { displayWidth } from "../../../../utils/format";
 import { formatFilingDate } from "../../../../utils/datetime-format";
-import { formatDaysInText, isoDaysInText } from "../../../../utils/day-format";
+import { formatDayTime, formatDaysInText, isoDaysInText } from "../../../../utils/day-format";
 import type { DetailFact } from "../../../../components/reader/detail-reader";
 import type { ThemeColors } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -44,7 +45,7 @@ import { formatExchangeReleaseDate, listingAnnouncementsPage, type ExchangeAnnou
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../../utils/sec-filings";
 import { formatInsiderName } from "../insider/display";
 import { filingStorySource, useFilingStories, type FilingStory } from "../insider/filing-stories";
-import { parseForm4Xml } from "../insider/insider-data";
+import { parseForm4Filing } from "../insider/insider-data";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import {
   buildInsiderTransactionDetailBody,
@@ -166,7 +167,7 @@ function buildDetailBodyWithDocuments({
 
 function buildForm4Detail(content: string | null, filing: SecFilingItem): string {
   if (!content) return buildDetailBody(filing);
-  const transactions = parseForm4Xml(content);
+  const transactions = parseForm4Filing(filing, content);
   const tx = transactions[0];
   if (!tx) return buildDetailBody(filing);
 
@@ -176,6 +177,7 @@ function buildForm4Detail(content: string | null, filing: SecFilingItem): string
   for (const [index, transaction] of transactions.entries()) {
     if (transactions.length > 1) lines.push("", `Transaction ${index + 1}`);
     lines.push(buildInsiderTransactionDetailBody(transaction));
+    if (transaction.valueNote) lines.push(transaction.valueNote);
   }
   return lines.join("\n");
 }
@@ -293,6 +295,7 @@ function toFeedItems(
 /** `paneType` is set for the standalone pane and absent in the DES tab, whose header already names the security. */
 function SecView({ width, height, focused, paneType }: { width: number; height: number; focused: boolean; paneType?: string }) {
   const { ticker } = usePaneTickerIdentity();
+  const clockZone = useReaderClockZone();
   const language = useAppLanguage();
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
@@ -922,6 +925,8 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     storyLinks,
   );
   let items = secItems;
+  let timed = false;
+  let dateWidth = FILED_COLUMN.width;
   if (localRows.length) {
     const byId = new Map(secItems.map(item => [item.id, item]));
     for (const row of localRows) {
@@ -946,7 +951,11 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
         document: docEntry,
       });
       const releaseLabel = formatExchangeReleaseDate(row.releasedAt);
-      byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, timestampDisplay: { text: releaseLabel, value: row.releasedAt }, eyebrow: row.source,
+      const hasTime = row.releasedAt.includes("T");
+      const text = hasTime ? formatDayTime(row.releasedAt, clockZone) : releaseLabel;
+      timed ||= hasTime;
+      dateWidth = Math.max(dateWidth, displayWidth(text));
+      byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, timestampDisplay: { text, value: row.releasedAt }, eyebrow: row.source,
         detailTitle: displayTitle,
         detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Released", value: releaseLabel },
           { label: "Document", value: row.source, link: { label: tc("sec:", "Open filing"), onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
@@ -970,11 +979,13 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       prefetchDetail={prefetchDocuments}
       rootBefore={factsSummary ? <Box flexDirection="column" flexShrink={0}>{queryBar}{factsSummary}</Box> : queryBar}
       sourceLabel={localRows.length ? "Source / form" : "Form"}
+      sharedSource={loading || localLoading || (hasOlderLocalFilings && !readOlderFilings) ? undefined : sharedFilingSource(localRows, filings.length)}
       titleLabel="Filing"
       timeColumn={localRows.length ? {
         ...FILED_COLUMN,
         label: "Date",
-        width: localRows.some(row => row.releasedAt.includes("T")) ? 21 : FILED_COLUMN.width,
+        width: dateWidth,
+        readerClock: timed,
       } : FILED_COLUMN}
       emptyStateTitle={presentations
         ? localLoading ? "Loading presentations..."

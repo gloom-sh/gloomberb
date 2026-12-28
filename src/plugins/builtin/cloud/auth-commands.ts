@@ -5,6 +5,7 @@ import { requestAuthDialog } from "../../../account/auth-dialog";
 import { requestDeviceSignInDialog } from "../../../account/device-signin-dialog";
 import { accountFailureText } from "../../../account/failure-text";
 import { cloudSyncController } from "../../../sync/controller";
+import { zhOnlyText } from "../../../i18n/scoped-display";
 
 export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
@@ -21,7 +22,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
         onSignedIn: () => ctx.showPane("chat"),
       });
       if (!opened) {
-        ctx.notify({ body: "Sign-in is not available right now.", type: "error" });
+        ctx.notify({ body: zhOnlyText("Sign-in is not available right now."), type: "error" });
       }
     },
   });
@@ -38,7 +39,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
         onSignedIn: () => ctx.showPane("chat"),
       });
       if (!opened) {
-        ctx.notify({ body: "QR sign-in is not available right now.", type: "error" });
+        ctx.notify({ body: zhOnlyText("QR sign-in is not available right now."), type: "error" });
       }
     },
   });
@@ -57,7 +58,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
         onSignedIn: () => ctx.showPane("chat"),
       });
       if (!opened) {
-        ctx.notify({ body: "Sign-up is not available right now.", type: "error" });
+        ctx.notify({ body: zhOnlyText("Sign-up is not available right now."), type: "error" });
       }
     },
   });
@@ -78,7 +79,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       } catch (error) {
         throw new Error(accountFailureText(error, "Couldn't send the email. Try again."), { cause: error });
       }
-      ctx.notify({ body: "Verification email sent.", type: "success" });
+      ctx.notify({ body: zhOnlyText("Verification email sent."), type: "success" });
     },
   });
 
@@ -100,7 +101,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
     category: "config",
     execute: async () => {
       if (!apiClient.isSignedIn()) {
-        ctx.notify({ body: "Not logged in.", type: "error" });
+        ctx.notify({ body: zhOnlyText("Not logged in."), type: "error" });
         return;
       }
       let signOutError: unknown = null;
@@ -112,7 +113,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
       await chatController.refreshSession();
       await chatController.refreshMessages();
       ctx.notify({
-        body: signOutError ? "Logged out locally. Cloud sign-out did not complete." : "Logged out.",
+        body: zhOnlyText(signOutError ? "Logged out locally. Cloud sign-out did not complete." : "Logged out."),
         type: "info",
       });
     },

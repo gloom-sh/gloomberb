@@ -209,7 +209,7 @@ export type OnboardingStage =
   | "portfolio"
   | "add-ticker"
   | "desks"
-  /** "Which tickers do you follow?", after the desks, in the `tickers` arm of first_run_tickers. */
+  /** Retired step after the desks. Profiles saved on it go on from the desks they picked. */
   | "tickers"
   /** Preselected official plugin packs to install in the background on desktop and terminal. */
   | "plugins"
@@ -236,8 +236,6 @@ export interface OnboardingProgress {
    * step can be left, and the layouts are rebuilt in place.
    */
   rerun?: boolean;
-  /** This first run left "What do you hold?" holding nothing on a build that asks "Which tickers do you follow?". */
-  asksTickers?: boolean;
 }
 
 /** User key overrides. */

@@ -47,6 +47,5 @@ One switch, `telemetry.usage`, covers all of these.
 | **Command bar searches** (signed in only) | Finished searches: the text, the suggestions and the row you chose. Never single keystrokes. | Your account, and deleted with it |
 | **Milestones** (signed in, or any visit to the browser app) | Broad steps once a session, such as "workspace opened", the research tab, setup choices, or which upgrade button was used. Never tickers or content. | Your account, or a visitor id |
 | **How you arrived** (browser app, or a desktop app opened from a gloom.sh link) | The first page you opened, the site that sent you and any campaign name in the link, sent with the milestones. Kept for 30 days. | Your account, or a visitor id |
-| **First-run experiments** | Asks which version of the setup screens to show | Install id |
 
 The visitor id is random too. The browser app makes one, and a gloom.sh link can pass it to the desktop app. The terminal app never has one.

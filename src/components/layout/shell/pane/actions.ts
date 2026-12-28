@@ -16,6 +16,7 @@ import type { RendererHost } from "../../../../ui";
 import { capturePaneScreenshotPngBase64 } from "../../../../utils/dom-screenshot";
 import { fireAndForget } from "../../../../utils/fire-and-forget";
 import { createOneShots } from "../../../../utils/one-shot";
+import { localizedUiError } from "../../../../utils/ui-error-text";
 import {
   exportPaneTableCsv,
   hasPaneTableExporter,
@@ -25,9 +26,17 @@ import { getTopFloatingPaneId } from "../../../../core/state/app/layout";
 import { paneHoldsUnsentWork } from "../../../../state/pane-unsent-work";
 import { adjacentStackTabId } from "../../pane/cycle-order";
 import { closedPaneNotice } from "../../pane/closed-notice";
+import { zhOnlyText } from "../../../../i18n/scoped-display";
+
+/** Copies the pane's picture. A renderer with no image clipboard is refused in English; what shows it translates it. */
+export async function copyPanePicture(rendererHost: Pick<RendererHost, "copyPngImage">, paneId: string): Promise<void> {
+  if (!rendererHost.copyPngImage) throw new Error("Image clipboard is unavailable.");
+  const screenshot = await capturePaneScreenshotPngBase64(paneId);
+  await rendererHost.copyPngImage(screenshot.pngBase64);
+}
 
 function notifyPaneLocked(pluginRegistry: PluginRegistry): void {
-  pluginRegistry.notify({ body: "Pane is locked. Unlock it in pane settings.", type: "info" });
+  pluginRegistry.notify({ body: zhOnlyText("Pane is locked. Unlock it in pane settings."), type: "info" });
 }
 
 function removedFocusRestoreOptions(
@@ -88,14 +97,10 @@ export function useShellPaneActions({
     shot.start();
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!rendererHost.copyPngImage) {
-        throw new Error("Image clipboard is unavailable.");
-      }
-      const screenshot = await capturePaneScreenshotPngBase64(paneId);
-      await rendererHost.copyPngImage(screenshot.pngBase64);
-      pluginRegistry.notify({ body: "Pane screenshot copied", type: "success" });
+      await copyPanePicture(rendererHost, paneId);
+      pluginRegistry.notify({ body: zhOnlyText("Pane screenshot copied"), type: "success" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not copy pane screenshot.";
+      const message = error instanceof Error ? localizedUiError(error.message) : zhOnlyText("Could not copy pane screenshot.");
       pluginRegistry.notify({ body: message, type: "error" });
     } finally {
       shot.end();

@@ -3,7 +3,7 @@ import { staticSeries } from "../../../../components/chart/static/series";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PricePoint } from "../../../../types/financials";
 import type { SortComparableValue } from "../../../../utils/sort-values";
-import { gpuBasisColor, gpuModelOrder } from "./model";
+import { gpuBasisColor, gpuIndexPrice, gpuModelOrder } from "./model";
 import { gpuTermSheet } from "./terms";
 
 /** One GPU of Gloom's index: on demand and spot on one line. */
@@ -23,6 +23,8 @@ export interface GpuIndexRow {
   yearGap: number | null;
 }
 
+type IndexPrice = Pick<GpuIndexPoint, "pricePerGpuHr" | "indexPricePerGpuHr">;
+
 /** The composite across the data center GPUs; it has a level, no price. */
 const COMPOSITE_NAME = "All data center GPUs";
 
@@ -39,10 +41,12 @@ export function gpuIndexRows(latest: readonly GpuIndexLatest[], board: readonly 
     const onDemand = markets.find((row) => row.market === "on-demand") ?? null;
     const spot = markets.find((row) => row.market === "spot") ?? null;
     const lead = onDemand ?? spot!;
+    const onDemandPrice = onDemand && gpuIndexPrice(onDemand);
+    const spotPrice = spot && gpuIndexPrice(spot);
     return {
       id, name: lead.gpuModel ?? COMPOSITE_NAME, gpuModel: lead.gpuModel, formFactor: lead.formFactor, memoryGb: lead.memoryGb,
       onDemand, spot, lead,
-      spotGap: onDemand?.pricePerGpuHr && spot?.pricePerGpuHr ? (spot.pricePerGpuHr / onDemand.pricePerGpuHr - 1) * 100 : null,
+      spotGap: onDemandPrice && spotPrice ? (spotPrice / onDemandPrice - 1) * 100 : null,
       yearGap: lead.gpuModel ? yearDiscount(board, lead.gpuModel, lead.formFactor) : null,
     };
   }).sort((a, b) => Number(a.gpuModel !== null) - Number(b.gpuModel !== null) || gpuModelOrder(a.name, b.name)
@@ -50,7 +54,7 @@ export function gpuIndexRows(latest: readonly GpuIndexLatest[], board: readonly 
 }
 
 /** A series' newest figure: dollars an hour for a GPU, points for the composite. */
-export const gpuIndexFigure = (row: Pick<GpuIndexLatest, "pricePerGpuHr" | "level">) => row.pricePerGpuHr ?? row.level;
+export const gpuIndexFigure = (row: IndexPrice & Pick<GpuIndexLatest, "level">) => gpuIndexPrice(row) ?? row.level;
 export const formatGpuIndexFigure = (value: number, composite: boolean) => composite ? value.toFixed(1) : `$${value.toFixed(2)}`;
 
 export type GpuIndexChangeKey = "change1d" | "change7d" | "change30d" | "change1y";
@@ -59,8 +63,8 @@ export type GpuIndexChangeKey = "change1d" | "change7d" | "change30d" | "change1
 export function gpuIndexSortValue(row: GpuIndexRow, column: string): SortComparableValue {
   switch (column) {
     case "gpu": return row.name;
-    case "price": return row.onDemand?.pricePerGpuHr;
-    case "spot": return row.spot?.pricePerGpuHr;
+    case "price": return row.onDemand && gpuIndexPrice(row.onDemand);
+    case "spot": return row.spot && gpuIndexPrice(row.spot);
     case "spotGap": return row.spotGap;
     case "yearGap": return row.yearGap;
     case "range": return row.lead.high;
@@ -74,12 +78,13 @@ export function gpuIndexSortValue(row: GpuIndexRow, column: string): SortCompara
 const indexInstant = (date: string) => new Date(`${date}T20:00:00Z`);
 
 /**
- * The like-for-like line in today's dollars: the newest price carried back by the level, so a cheap provider joining
- * draws no fall. The composite has no price and reads as its level.
+ * The like-for-like line in dollars, so a cheap provider joining draws no fall and moves no earlier day. An answer
+ * without the index's own prices carries the newest one back by the level. The composite reads as its level.
  */
-export function gpuIndexLine(latest: Pick<GpuIndexLatest, "pricePerGpuHr" | "level">, points: readonly GpuIndexPoint[]): { date: Date; value: number }[] {
-  const scale = latest.pricePerGpuHr == null ? 1 : latest.pricePerGpuHr / latest.level;
-  return [...points].sort((a, b) => a.date.localeCompare(b.date)).map((point) => ({ date: indexInstant(point.date), value: point.level * scale }));
+export function gpuIndexLine(latest: IndexPrice & Pick<GpuIndexLatest, "level">, points: readonly GpuIndexPoint[]): { date: Date; value: number }[] {
+  const newest = gpuIndexPrice(latest);
+  const scale = newest === null ? 1 : newest / latest.level;
+  return [...points].sort((a, b) => a.date.localeCompare(b.date)).map((point) => ({ date: indexInstant(point.date), value: point.indexPricePerGpuHr ?? point.level * scale }));
 }
 
 export function gpuIndexTrail(row: GpuIndexLatest): PricePoint[] {

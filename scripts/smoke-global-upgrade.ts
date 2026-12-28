@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { OPEN_TUI_RUNTIME_SMOKE_COMMAND } from "../src/cli/native-smoke";
-import { testAppEnv } from "./test-app-env";
+import { testAppEnv, writeProjectBunSettings } from "./test-app-env";
 
 const rootDir = join(import.meta.dir, "..");
 const smokeDir = mkdtempSync(join(tmpdir(), "gloomberb-global-upgrade-"));
@@ -102,10 +102,14 @@ try {
     throw new Error(`Current package still depends on incompatible OpenTUI add-ons: ${retained.join(", ")}`);
   }
 
+  // Started in a project with Bun settings of its own, which the launcher keeps Bun from reading.
+  const projectDir = join(smokeDir, "project");
+  mkdirSync(projectDir);
+  writeProjectBunSettings(projectDir, {});
   // 0.5.0 installed only `gloomberb`; the upgrade adds `gloom` and keeps it.
   for (const command of ["gloom", "gloomberb"]) {
     const executable = join(installDir, "bin", process.platform === "win32" ? `${command}.exe` : command);
-    await run([executable, OPEN_TUI_RUNTIME_SMOKE_COMMAND], smokeDir);
+    await run([executable, OPEN_TUI_RUNTIME_SMOKE_COMMAND], projectDir);
   }
   console.log("Global upgrade smoke passed: gloomberb 0.5.0 to the current package loaded the OpenTUI runtime graph as gloom and gloomberb.");
 } finally {

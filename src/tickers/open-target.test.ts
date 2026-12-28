@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
+import { publicListingTarget } from "../sources/listing-target";
 import { createTestDataProvider } from "../test-support/data-provider";
 import { AmbiguousTickerError } from "./search";
 import { resolveTickerOpenTarget } from "./open-target";
@@ -36,6 +37,30 @@ test("opening an ordinary query keeps the provider ticker instead of persisting 
   });
   expect(target?.symbol).toBe("BRK.B");
   expect(await tickerRepository.loadTicker("BRKB")).toBeNull();
+});
+
+test("a US preferred share and a voting class open from their own search row, not as a listing on the venue their last letters name", async () => {
+  const row = (symbol: string, type: string, name: string) => ({ providerId: "cloud", symbol, exchange: "NYSE", currency: "USD", name, type });
+  const rows = [
+    row("MKC", "Common Stock", "McCormick"), row("MKC.V", "Common Stock", "McCormick Voting"),
+    row("BAC", "Common Stock", "Bank of America"), row("BAC.PR.L", "Preferred Stock", "Bank of America"),
+    row("MET.PR.F", "Preferred Stock", "MetLife"), row("PSA.PR.H", "Preferred Stock", "Public Storage"),
+    row("TY", "Common Stock", "Tri-Continental"), row("TY.PR.", "Preferred Stock", "Tri-Continental"),
+  ];
+  // Search writes a preferred without a series with a last dot; people type it without one.
+  for (const [symbol, listed] of [["MKC.V"], ["BAC.PR.L"], ["MET.PR.F"], ["PSA.PR.H"], ["TY.PR."], ["TY.PR", "TY.PR."]] as const) {
+    for (const query of [symbol, `${symbol}:NYSE`, `${symbol}:XNYS`]) {
+      const target = await resolveTickerOpenTarget({
+        query, tickerRepository: new JsonTickerRepository(), tickers: new Map(),
+        dataProvider: createTestDataProvider({ search: async () => rows }),
+      });
+      const metadata = target!.ticker.metadata;
+      expect([query, metadata.name]).toEqual([query, rows.find((entry) => entry.symbol === (listed ?? symbol))!.name]);
+      // What the pane asks its quote and chart for.
+      const asked = publicListingTarget(target!.symbol, metadata.exchange);
+      expect([query, asked]).toEqual([query, { symbol: query === symbol ? listed ?? symbol : symbol, exchange: "NYSE" }]);
+    }
+  }
 });
 
 test("a Hong Kong suffix opens the qualified listing even if its saved row has a bare key", async () => {

@@ -846,6 +846,18 @@ describe("an index's verified close", () => {
       Date.parse("2026-11-25T23:05:00Z"))).toBe(true);
   });
 
+  test("a full-day boundary on a short day cannot verify a stale close", () => {
+    for (const time of ["21:00", "21:15"]) {
+      expect(verified(vix({ lastUpdated: Date.parse(`2026-11-27T${time}:00Z`) }))).toBe(false);
+    }
+    const dow = (time: string) => vix({
+      symbol: "^DJI", listingExchangeName: "DJI", exchangeName: "DJI",
+      lastUpdated: Date.parse(`2026-11-27T${time}Z`),
+    });
+    expect(verified(dow("21:00:00"))).toBe(false);
+    expect(verified(dow("18:50:51"))).toBe(true);
+  });
+
   test("a print before the index's close, an unconfirmed or old CLOSED answer, a session since and other quotes stay stale", () => {
     // After the bell but before ^VIX's own close: a stalled feed, not the close.
     expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }))).toBe(false);

@@ -112,6 +112,12 @@ export function classifyAccountError(error: unknown, mode: AccountMode): Account
   if (mode === "login" && /(invalid|incorrect|wrong)/i.test(message)) {
     return { message: t("Email or password is incorrect."), kind: "retry", passwordAsked: true };
   }
+  if (message === "Another sign-in replaced this request.") {
+    return { message: t("Another sign-in replaced this request."), kind: "retry" };
+  }
+  if (message === "Could not reach Gloom Cloud.") {
+    return { message: t("Could not reach Gloom Cloud."), kind: "retry" };
+  }
 
   return {
     message: message || (mode === "signup" ? t("Could not create your account.") : t("Could not sign you in.")),

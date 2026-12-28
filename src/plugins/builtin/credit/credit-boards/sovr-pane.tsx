@@ -13,13 +13,13 @@ import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../../shared/command-tab";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useAppLanguage } from "../../../../i18n/react";
-import { CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
+import { fixedIncomeRank, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeStats } from "../fixed-income/display";
+import { contractMonth, CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
 import { getCachedSovrBoard, loadCurrencyMoves, loadSovrBoard } from "./client";
 import { sovrHeadless } from "./headless";
 import { readsInBatches } from "../../../../market-data/batched-reads";
 import {
   findSovereign,
-  formatContract,
   formatCurrencyMove,
   formatLevel,
   formatMove,
@@ -39,18 +39,18 @@ function SovereignDetail({ row, width, height, focused }: { row: SovrRow; width:
   const { sovereign, year } = row;
   const items: StatItem[] = [
     { id: "level", label: "5Y spread", value: formatLevel("spread", sovereign.level),
-      detail: [formatPercentileRank(year.percentile, "1Y"), sovereign.date, ...(sovereign.kind === "settlement" ? [SETTLEMENT_TEXT] : [])].join(" · ") },
+      detail: [fixedIncomeRank(formatPercentileRank(year.percentile, "1Y")), sovereign.date, ...(sovereign.kind === "settlement" ? [fixedIncomeText(SETTLEMENT_TEXT)] : [])].join(" · ") },
     { id: "1m", label: "1M", value: formatMove("spread", sovereign.change1M) },
     { id: "1w", label: "1W", value: formatMove("spread", sovereign.change1W) },
     { id: "fx", label: "Currency 1M", value: formatCurrencyMove(sovereign.currency, row.currencyMove) },
-    { id: "range", label: "1Y range", value: `${formatLevel("spread", year.low)} to ${formatLevel("spread", year.high)}` },
-    { id: "contract", label: "Contract", value: formatContract(sovereign.maturity),
-      detail: `${sovereign.prints} prints, ${sovereign.reported} with spread` },
+    { id: "range", label: "1Y range", value: fixedIncomeTemplate("{low} to {high}", { low: formatLevel("spread", year.low), high: formatLevel("spread", year.high) }) },
+    { id: "contract", label: "Contract", value: contractMonth(sovereign.maturity),
+      detail: fixedIncomeTemplate("{prints} prints, {reported} with spread", { prints: sovereign.prints, reported: sovereign.reported }) },
   ];
   const target = useMemo(() => historyTarget(row), [row]);
   return (
-    <StatChartDetail items={items} width={width} height={height} empty={sovereign.points.length < 3}
-      emptySubject="spread history" emptyTitle="No history available."
+    <StatChartDetail items={localizeFixedIncomeStats(items)} width={width} height={height} empty={sovereign.points.length < 3}
+      emptySubject="spread history" emptyTitle={fixedIncomeText("No history available.")}
       renderChart={(chartHeight) => <CreditHistoryChart target={target} width={width} height={chartHeight} focused={focused} />} />
   );
 }

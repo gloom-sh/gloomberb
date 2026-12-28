@@ -112,6 +112,8 @@ export interface SecForm4Trade {
   derivative?: boolean;
   /** The security title as reported on the main transaction ("Class A Common Stock", "Common Stock"). */
   securityTitle?: string | null;
+  /** Why shares times the filed price is not the trade's value, when it is not; `price` is then null. */
+  valueNote?: string;
 }
 
 export interface SecFilingDocument {

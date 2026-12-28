@@ -1,3 +1,4 @@
+import { displayExchange } from "../../../../portfolio/display-ticker";
 import type { TickerRecord } from "../../../../types/ticker";
 import {
   buildTickerSearchCandidates,
@@ -62,7 +63,7 @@ export function formatInstrumentBadge(
     instrumentClass: candidate.instrumentClass,
     instrumentType: rawInstrumentType(candidate),
     symbol: candidate.symbol ?? candidate.result?.symbol ?? candidate.ticker?.metadata.ticker ?? "",
-    exchange: candidate.exchangeLabel ?? candidate.result?.exchange ?? candidate.ticker?.metadata.exchange,
+    exchange: candidate.exchangeLabel ?? candidate.result?.exchange ?? displayExchange(candidate.ticker),
   });
   if (code) return code;
   switch (candidate.instrumentClass) {

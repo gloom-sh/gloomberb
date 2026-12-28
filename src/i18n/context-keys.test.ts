@@ -1,6 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { planFeatureRows } from "../account/upgrade-dialog";
 import { planPitch } from "../account/upgrade-pitch";
+import { apiClient } from "../api-client";
 import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";
 import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
@@ -40,10 +41,15 @@ import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
+import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
-import { setLanguage, t, tc, tf } from ".";
+import { getLanguage, setLanguage, t, tc, tf } from ".";
+import { validateTape } from "../plugins/builtin/equities/time-sales/client";
+import { tapeConditionWords } from "../plugins/builtin/equities/time-sales/model";
+import { shownTapeConditions, tapeColumns, tapeFieldLayout, tapeText } from "../plugins/builtin/equities/time-sales/display";
+import { displayCell } from "./scoped-display";
 import { createDataTableCsv } from "../components/data-table/export";
 import { reportedRows } from "../components/ui/data-table";
 import {
@@ -63,6 +69,10 @@ import {
 } from "../plugins/builtin/credit/cds/display";
 import { cdsModule } from "../plugins/builtin/credit/cds";
 import { SINGLE_NAME_CDS_SERIES } from "../plugins/builtin/credit/cds/series";
+import { chartText } from "../components/chart/chart-text";
+import { catalogRowsFromEntries, filterCatalogRows } from "../plugins/builtin/equities/chart-composer/catalog-inventory";
+import { buildSeriesCatalogSuggestions } from "../plugins/builtin/equities/chart-composer/series-catalog";
+import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../plugins/builtin/credit/fixed-income/display";
 import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/model";
 import {
   localizeOptionColumns,
@@ -88,7 +98,32 @@ import { STRIKE_WINDOW_PRESETS, strikeWindowShortLabel } from "../plugins/builti
 import { optionsModule } from "../plugins/builtin/derivatives/options";
 import { optionContractFields } from "../plugins/builtin/equities/ticker-detail/overview/option-contract";
 import { buildOverviewCds } from "../plugins/builtin/equities/ticker-detail/overview/model";
-import { seriesDisplayName, seriesNameCell } from "../plugins/builtin/equities/chart-composer/series-display";
+import { chartLabel, chartMessage, seriesDisplayName, seriesNameCell } from "../plugins/builtin/equities/chart-composer/series-display";
+import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-composer/chart-spec";
+import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
+import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
+import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
+import { choiceMatches } from "../components/ui/choice-dialog";
+import { queryBarFilterSummary } from "../components/ui/query-bar-keys";
+import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
+import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
+import type { ConfirmModalOptions } from "../components/form-modal/request";
+import { copyPanePicture } from "../components/layout/shell/pane/actions";
+import { capturePaneCells, paneToCapture } from "../components/layout/shell/pane/capture";
+import { registerCloudAuthCommands } from "../plugins/builtin/cloud/auth-commands";
+import type { PluginRegistry } from "../plugins/registry";
+import { reportPaneBug } from "../shares/bug-report-flow";
+import { registerPaneChatSharing } from "../shares/chat";
+import { sharePaneLink } from "../shares/flow";
+import type { CommandDef, GloomPluginContext } from "../types/plugin";
+import { createManualWatchlist } from "../portfolio/mutations";
+import { createDefaultConfig } from "../types/config";
+import { accountText } from "../plugins/builtin/cloud/account-management/display";
+import { alertsText } from "../plugins/builtin/app/alerts/words";
+import { ambiguousNumberMessage, parseTypedNumber } from "../utils/decimal-comma";
+import { ownLabel, scopedText } from "./scoped-display";
+import { collectionDisplayName } from "./workspace-names";
+import type { ChartSpec } from "../time-series/types";
 import { signalText } from "../plugins/builtin/shared/signals/signal-display";
 import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
 import { signalGraphic } from "../plugins/builtin/shared/signals/signal-graphic";
@@ -287,7 +322,7 @@ test("error text localizes counts and known failures while preserving provider d
   expect(localizedUiError(CLOUD_OFF_MESSAGE)).toBe("Gloom Cloud 已关闭。请在插件中启用后重新加载。");
   expect(localizedUiError(provider)).toBe(provider);
 
-  // What the ticker lists throw, as they throw it: English, and translated only where a pane shows it.
+  // What the ticker lists and the tape throw, as they throw it: English, and translated only where a pane shows it.
   const thrown = (run: () => unknown) => {
     try { run(); } catch (error) { return (error as Error).message; }
     return null;
@@ -297,12 +332,15 @@ test("error text localizes counts and known failures while preserving provider d
     thrown(() => parseTickerListInput(",")),
     thrown(() => appendPaneTicker(["AAPL", "MSFT", "NVDA"], "AMZN", 3)),
     scopedSymbolsFromSettings({ symbolsText: "A B C D E F G H I J K" }).error,
+    thrown(() => validateTape({} as never, "AAPL", "NASDAQ")),
   ];
   expect(refusals).toEqual([
     "You can compare up to 10 tickers.", "Enter at least one ticker.", "This pane accepts up to 3 tickers.", "You can compare up to 10 tickers.",
+    "The server returned an invalid tape snapshot",
   ]);
   expect(refusals.map((message) => localizedUiError(message!))).toEqual([
     "最多可比较 10 只股票。", "请至少输入一只股票。", "此面板最多可添加 3 只股票。", "最多可比较 10 只股票。",
+    "服务器返回的逐笔行情快照无效。",
   ]);
 });
 
@@ -514,17 +552,54 @@ test("options and CDS domain labels stay scoped and switch language at runtime",
   expect(STRIKE_WINDOW_PRESETS[0]?.label).toBe("All strikes");
 });
 
+test("a tape detail breaks before the venue or stamp instead of clipping its last cells", () => {
+  const stamp = "2026-07-15 15:30:00.123456789 UTC";
+  expect(tapeFieldLayout(120, "记录时间", stamp)).toMatchObject({ inline: true, labelWidth: 14 });
+  expect(tapeFieldLayout(30, "记录时间", stamp)).toMatchObject({ inline: false, labelWidth: 0 });
+  expect(tapeFieldLayout(28, "卖价", "101.00", "29 整手 · N").inline).toBe(true);
+  expect(tapeFieldLayout(28, "Conditions", "regular sale", "I F ?")).toMatchObject({ inline: false, labelWidth: 11 });
+  expect(tapeFieldLayout(28, "e\u0301", "12345678901234567890123").inline).toBe(true);
+});
+
+test("the tape translates conditions by code, and leaves its raw columns and trade text in exports", () => {
+  const codes = ["@", "I", "open", "O", "F", "?"];
+  const raw = tapeConditionWords(codes);
+  const columns = [
+    { id: "bidSize", label: "LOTS", width: 8 },
+    { id: "askSize", label: "LOTS", width: 8 },
+  ];
+  for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    const shown = shownTapeConditions(codes);
+    const chinese = language === "zh-CN";
+    // A code the source sends as a word stays that code; only the words the app has for a code are translated.
+    expect(shown).toBe(chinese ? "零股 · open · 开盘成交 · ISO · ?" : raw);
+    // Prints on a tape. The plain word is the profile field for what a member trades.
+    expect(tapeText("Trades")).toBe(chinese ? "成交" : "Trades");
+    // Both columns are LOTS in an export; on screen each names its side.
+    const headings = tapeColumns(columns, language);
+    expect(new Set(headings.map((column) => column.displayLabel ?? column.label)).size).toBe(chinese ? 2 : 1);
+    expect(headings.map((column) => [column.id, column.label])).toEqual([["bidSize", "LOTS"], ["askSize", "LOTS"]]);
+    const table = {
+      columns: [{ id: "conditions", label: "CONDITIONS", width: 12 }],
+      items: [codes],
+      renderCell: () => displayCell(raw, shown),
+    };
+    expect(createDataTableCsv(table).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["CONDITIONS", raw]);
+  }
+});
+
 test("table cells drawn in Chinese keep the English in the CSV and the pane's report", () => {
   setLanguage("zh-CN");
   const reported = (table: object) => reportedRows({ ...table, getItemKey: String, isSelected: () => false } as never)[0]!.cells;
 
   const catalog = {
     columns: [{ id: "series", label: "SERIES", width: 18, align: "left" as const }],
-    items: ["5Y CDS spread", "Volume"],
+    items: ["5Y CDS spread", "Turnover days"],
     renderCell: (name: string) => seriesNameCell(name),
   };
-  expect(catalog.items.map((name) => catalog.renderCell(name).text)).toEqual(["5年期 CDS 利差", "Volume"]);
-  expect(createDataTableCsv(catalog).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["SERIES", "5Y CDS spread", "Volume"]);
+  expect(catalog.items.map((name) => catalog.renderCell(name).text)).toEqual(["5年期 CDS 利差", "Turnover days"]);
+  expect(createDataTableCsv(catalog).replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toEqual(["SERIES", "5Y CDS spread", "Turnover days"]);
   expect(reported(catalog)[0]!.text).toBe("5Y CDS spread");
 
   // A last trade outside today's quotes, and counts that Chinese groups by ten thousand.
@@ -850,7 +925,7 @@ test("options templates, settings, series and contract fields preserve machine v
   expect(seriesDisplayName("AAPL · 5Y CDS spread", "zh-CN")).toBe("AAPL · 5年期 CDS 利差");
   expect(seriesDisplayName("AAPL 5Y CDS spread", "zh-CN")).toBe("AAPL 5年期 CDS 利差");
   // Only a series the dictionary names: no other word of a chart's label is touched.
-  expect(seriesDisplayName("AAPL Volume", "zh-CN")).toBe("AAPL Volume");
+  expect(seriesDisplayName("AAPL Turnover days", "zh-CN")).toBe("AAPL Turnover days");
   expect(seriesDisplayName("AAPL · 5Y CDS spread", "zh-TW")).toBe("AAPL · 5Y CDS spread");
   expect(SINGLE_NAME_CDS_SERIES[0]!).toMatchObject({ id: "cds:single-name-5y", name: "5Y CDS spread", unit: "bp", frequency: "daily", group: "Credit" });
 
@@ -861,6 +936,268 @@ test("options templates, settings, series and contract fields preserve machine v
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("C买价");
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
+});
+
+test("Fixed Income and chart text is drawn from the English it was written in, and only in Simplified Chinese", async () => {
+  const header = [{ id: "outstanding", label: "Outstanding USD", width: 18, align: "right" as const }];
+  const window = { start: "2026-09-17T13:30:00Z", end: "2026-09-24T00:30:00Z" };
+  const read = () => [
+    fixedIncomeSentence("2Y unavailable: feed said {x}"),
+    fixedIncomeSentence("A sentence the dictionary does not have."),
+    localizeFixedIncomeColumns(header)[0]!.displayLabel,
+    chartMessage("AAPL Volume: Volume unit unknown: AAPL Volume."),
+    chartMessage("AAPL Volume: the source's own words."),
+    chartMessage(dateOptionError("1/11/2026", "", { subject: "a date" })),
+    chartLabel("Bollinger Bands (20)"),
+    // The window's days are the exchange's, not the reader's or UTC's.
+    formatChartDateWindow(window, "America/New_York", new Date("2026-12-26T00:00:00Z")),
+    describeChartResolution("4h"),
+    describeChartResolution("3mo"),
+  ];
+  const english = read();
+  expect(english).toEqual([
+    "2Y unavailable: feed said {x}",
+    "A sentence the dictionary does not have.",
+    undefined,
+    "AAPL Volume: Volume unit unknown: AAPL Volume.",
+    "AAPL Volume: the source's own words.",
+    "Use a date as YYYY-MM-DD, DD.MM.YYYY, Oct 14 2026 or 14 October 2026: 1/11/2026 is 1 Nov or 11 Jan; type 2026-11-01 for 1 Nov or 2026-01-11 for 11 Jan.",
+    "Bollinger Bands (20)",
+    "Sep 17 to Sep 23",
+    "Use 4-hour observations.",
+    "Use 3-month observations.",
+  ]);
+  setLanguage("zh-TW");
+  expect(read()).toEqual(english);
+  setLanguage("zh-CN");
+  expect(read()).toEqual([
+    "2Y不可用：feed said {x}",
+    "A sentence the dictionary does not have.",
+    "未偿金额 USD",
+    "AAPL 成交量：成交量单位未知：AAPL 成交量。",
+    "AAPL Volume: the source's own words.",
+    "请按 YYYY-MM-DD 格式输入日期：“1/11/2026”可能是 2026-11-01 或 2026-01-11，请输入其中一个。",
+    "布林带（20）",
+    "9月17日 至 9月23日",
+    "使用 4 小时数据。",
+    "使用 3 个月数据。",
+  ]);
+  expect(localizeFixedIncomeColumns(header)[0]!.label).toBe("Outstanding USD");
+
+  // The settings row accepts the window as the Chinese header writes it.
+  const settings = buildChartComposerPaneSettingsDef({}, "AAPL");
+  const row = settings.fields.find((field) => field.label === "Date Window")!;
+  const dates = async (value: string) => {
+    const saved = await settings.applyValue!({}, row, value, { activeTicker: "AAPL" } as never);
+    return (saved[CHART_SPEC_SETTING_KEY] as ChartSpec).viewport.dateWindow;
+  };
+  for (const typed of ["2026-09-17 to 2026-09-23", "2026-09-17 至 2026-09-23", "2026年9月17日至2026年9月23日"]) {
+    expect(await dates(typed)).toEqual({ start: "2026-09-17", end: "2026-09-23" });
+  }
+});
+
+test("bond and chart meanings stay out of the other panes in Simplified Chinese", () => {
+  setLanguage("zh-CN");
+  // The kit looks a label up without a scope: money markets says how often a rate is published, index members when a change takes effect.
+  const bond = { Frequency: "付息频率", Effective: "生效日", Modified: "修正久期", Confidence: "置信度", Valuation: "估值" };
+  const chart = { Series: "序列", Resolution: "周期", Roll: "展期", POINTS: "散点" };
+  for (const [word, meaning] of Object.entries(bond)) expect([t(word), fixedIncomeText(word)]).toEqual([word, meaning]);
+  for (const [word, meaning] of Object.entries(chart)) expect([t(word), chartText(word)]).toEqual([word, meaning]);
+});
+
+test("a word one part of the app needs stays out of the other panes in Simplified Chinese", () => {
+  const fieldText = (text: string) => tc("form:", text);
+  const scoped: ReadonlyArray<[read: (text: string) => string, meanings: Record<string, string>]> = [
+    [fieldText, {
+      Kind: "类型", Event: "事件", Direction: "方向", Up: "上涨", Down: "下跌", Enters: "进入", Release: "数据发布", Measure: "指标", Agency: "机构",
+      above: "高于", below: "低于", high: "创新高", low: "创新低", any: "不限", either: "不限", buy: "买入", sell: "卖出", calls: "认购期权", puts: "认沽期权",
+      "52-week range": "52 周新高或新低", Crossing: "穿越方向", "RSI level": "RSI 阈值", "Days before": "提前天数", "any print": "不限",
+      increase: "增加", decrease: "减少", started: "开始回购", stopped: "停止回购", Owner: "归属", Me: "我", "Short interest": "空头持仓",
+    }],
+    [alertsText, { Up: "上涨", Down: "下跌", Neutral: "中性", Catalyst: "催化事件", Measure: "指标", From: "比较基准", Alerted: "提醒时间", Checked: "上次检查", "52-week range": "52 周新高或新低" }],
+    [(text) => scopedText("notifications:", text), { Blocked: "已阻止", From: "来自", Catalyst: "催化事件" }],
+    [(text) => scopedText("window mode:", text), { left: "左侧", right: "右侧", above: "上方", below: "下方" }],
+    // An insider's 10b5-1 plan is a 计划, never a subscription.
+    [accountText, { Plan: "方案", Billing: "计费周期" }],
+  ];
+  setLanguage("zh-CN");
+  for (const [read, meanings] of scoped) {
+    for (const [word, meaning] of Object.entries(meanings)) expect([word, t(word), read(word)]).toEqual([word, word, meaning]);
+  }
+  // Read by any label, and left out: these say something else in the panes that have them.
+  for (const word of ["Security", "Focus", "Data", "Command", "Pane"]) expect(t(word)).toBe(word);
+  // A move of a price, not moving a window; a column of senders, not a button.
+  expect([t("Move"), alertsText("Move"), t("Message"), scopedText("notifications:", "Message")]).toEqual(["移动", "涨跌幅", "发私信", "消息"]);
+
+  for (const language of ["en", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    for (const [read, meanings] of scoped.slice(1)) {
+      for (const word of Object.keys(meanings)) expect(read(word)).toBe(word);
+    }
+  }
+});
+
+test("a long choice list is searched by the Chinese it draws beside its English, never by a user's own names", () => {
+  const all = { id: "all", label: "All" };
+  const own = { id: "own", label: "All", translate: false };
+  expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "zh-CN"))).toEqual([true, true]);
+  expect(["全部", "all"].map((needle) => choiceMatches(own, needle, "zh-CN"))).toEqual([false, true]);
+  expect(["全部", "all"].map((needle) => choiceMatches(all, needle, "ja"))).toEqual([false, true]);
+});
+
+test("a filter's option is looked up in every language, unless it is marked as someone's own name", () => {
+  const summary = (translate?: boolean) => queryBarFilterSummary({
+    id: "view", label: "View", value: "settings", options: [{ value: "settings", label: "Settings", translate }], onChange() {},
+  });
+  for (const language of ["zh-CN", "zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    expect(t("Settings")).not.toBe("Settings");
+    expect([summary(), summary(false)]).toEqual([`${t("View")}: ${t("Settings")}`, `${t("View")}: Settings`]);
+  }
+});
+
+test("the first run's Starters list is named in Chinese, and one the user called Starters is not", () => {
+  const base = createDefaultConfig("/tmp/gloomberb-starters");
+  const own = { ...base, watchlists: [{ id: "watchlist", name: "Watchlist", nameIsDefault: false }] };
+  const { config, watchlistId } = firstRunWatchlist(own, new Map());
+  const setup = applyFirstRunLayout(config, buildFirstRunLayout({ symbol: "AAPL", portfolioId: "main", watchlistId, hasPane: () => true }));
+  const starters = setup.watchlists.find((list) => list.id === watchlistId)!;
+  const typed = createManualWatchlist("Starters");
+  // Neither says which it is where it is saved: the name alone, as every other language reads it.
+  expect([starters, typed]).toEqual([{ id: watchlistId, name: "Starters" }, { id: "starters", name: "Starters" }]);
+  const names = () => [collectionDisplayName(starters, setup), collectionDisplayName(typed, { ...base, watchlists: [...base.watchlists, typed] })];
+  expect(names()).toEqual(["Starters", "Starters"]);
+  setLanguage("zh-CN");
+  expect(names()).toEqual(["初始列表", "Starters"]);
+  setLanguage("ja");
+  expect(names()).toEqual(["Starters", "Starters"]);
+});
+
+test("form and price errors keep their figures in Chinese and their English elsewhere", () => {
+  const read = parseTypedNumber("1,234");
+  const typedOneWay = read.kind === "ambiguous" ? `Average cost ${ambiguousNumberMessage("1,234", read)}.` : "";
+  const lots = "Shares 1.250 could be 1250 (thousands) or 1.25 (decimal point), and NVDA:NASDAQ trades in whole shares; type 1250 or 1.2500.";
+  const errors: ReadonlyArray<[english: string, chinese: string]> = [
+    ['The quote for "AAPL" is stale.', "AAPL 的行情已过期。"],
+    ["Waiting for the 2026-11-20 daily close of SPY.", "正在等待 SPY 在 2026-11-20 的日收盘。"],
+    [lots, "股数 1.250 既可读作 1250（千分位），也可读作 1.25（小数点），且 NVDA:NASDAQ 只能按整股交易；请输入 1250 或 1.2500。"],
+    ['Unknown broker "IBKR".', "未知券商“IBKR”。"],
+    ['Watchlist "Tech" already exists.', "自选列表“Tech”已存在。"],
+    ["provider said: rate limited", "provider said: rate limited"],
+  ];
+  setLanguage("zh-CN");
+  expect(localizedUiError(typedOneWay)).toMatch(/^平均成本 1,234 既可读作 1234（千分位），也可读作 1\.234（小数逗号）/);
+  for (const [english, chinese] of errors) expect(localizedUiError(english)).toBe(chinese);
+  for (const language of ["en", "zh-TW", "es", "ko"] as const) {
+    setLanguage(language);
+    for (const [english] of errors.slice(0, 3)) expect(localizedUiError(english)).toBe(english);
+  }
+});
+
+test("an app error is thrown in English and drawn in Chinese, a plugin's or server's own words as they came", async () => {
+  const thrown = async (run: () => unknown) => {
+    try {
+      await run();
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error("Nothing was thrown.");
+  };
+  const notices: string[] = [];
+  const notify = (notice: { body?: string }) => { notices.push(notice.body ?? ""); };
+  const spies = [spyOn(apiClient, "isSignedIn").mockReturnValue(true), spyOn(apiClient, "isVerified").mockReturnValue(true),
+    spyOn(apiClient, "sendVerification").mockRejectedValue(new Error(""))];
+  const leaveChat = registerPaneChatSharing({ prepare: async () => {}, post: async () => ({ messageId: "" }), openMessage: () => {} });
+
+  const gone = () => paneToCapture(new Map(), "gone");
+  const hidden = () => capturePaneCells({ requestRender: () => {} }, undefined, 1);
+  const share = () => sharePaneLink({ notify, promptDialog: async () => undefined, copyText: async () => {}, readShareView: async () => gone() as never }, "gone");
+  const report = () => reportPaneBug({ notify, capturePaneImage: hidden } as unknown as PluginRegistry, "gone");
+
+  // The install row's confirm, on a manager that fails the way `outcome` says.
+  const install = (outcome: { failed: string } | { broken: string }) => {
+    let confirm: Pick<ConfirmModalOptions, "onConfirm"> | undefined;
+    const plugin = { id: "tool", name: "Example Tool", repo: "example/tool", tier: "official", targets: ["tui"], hosts: [], shortcuts: [] };
+    const shortcut = { code: "TOOL", name: "Tool", description: "" };
+    buildPluginInstallItem({ plugin, shortcut, argText: "" } as never, "TOOL", {
+      target: "tui",
+      manager: {
+        install: async () => ("failed" in outcome ? { ok: false, error: outcome.failed } : { ok: true, directory: "tool" }),
+        load: async () => ({ plugin: { id: "tool", name: "Example Tool" }, error: "broken" in outcome ? outcome.broken : undefined }),
+      } as never,
+      host: { activate: async () => {} } as never,
+      openInlineConfirm: (options) => { confirm = options; },
+      runQuery: () => {}, notify: () => {}, openUrl: () => {}, language: getLanguage(),
+    }).action?.();
+    return confirm!.onConfirm();
+  };
+
+  const commands = new Map<string, CommandDef>();
+  registerCloudAuthCommands({ registerCommand: (command: CommandDef) => { commands.set(command.id, command); } } as unknown as GloomPluginContext);
+  const resend = commands.get("auth-resend-verification")!;
+  const runResend = () => runPluginCommandDirect({ command: resend, pluginRegistry: {} as PluginRegistry, closeAll: () => {}, notify: (body) => notify({ body }) });
+
+  const cases: ReadonlyArray<[run: () => unknown, english: string, chinese: string, show?: () => Promise<void>]> = [
+    [gone, "Focus a pane to share it.", "请先聚焦要分享的面板。", share],
+    [hidden, "Show the pane on screen to share it.", "请先将面板显示在屏幕上，再分享。", report],
+    [() => copyPanePicture({}, "gone"), "Image clipboard is unavailable.", "无法将图片复制到剪贴板。"],
+    [() => resend.execute(), "Couldn't send the email. Try again.", "邮件发送失败，请重试。", runResend],
+    [() => install({ failed: "fatal: could not read from remote" }), "Could not install Example Tool: fatal: could not read from remote",
+      "无法安装 Example Tool：fatal: could not read from remote"],
+    [() => install({ failed: CLOUD_OFF_MESSAGE }), `Could not install Example Tool: ${CLOUD_OFF_MESSAGE}`, "无法安装 Example Tool：Gloom Cloud 已关闭。请在插件中启用后重新加载。"],
+    [() => install({ broken: "Unexpected token\n  at index.ts:3" }), "Example Tool installed but did not load: Unexpected token\n  at index.ts:3",
+      "Example Tool 已安装，但未能加载：Unexpected token\n  at index.ts:3"],
+  ];
+  try {
+    for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko"] as const) {
+      setLanguage(language);
+      for (const [run, english, chinese, show] of cases) {
+        expect(await thrown(run)).toBe(english);
+        const drawn = language === "zh-CN" ? chinese : english;
+        expect(localizedUiError(english)).toBe(drawn);
+        if (!show) continue;
+        notices.length = 0;
+        await show();
+        expect(notices).toEqual([drawn]);
+      }
+    }
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    leaveChat();
+  }
+});
+
+test("a button passes its own label in Simplified Chinese alone, so the kit translates it in the other languages", () => {
+  const label = (language: "en" | "zh-CN" | "ja") => ownLabel("Add alert", alertsText("Add alert", language));
+  expect([label("zh-CN"), label("en"), label("ja")]).toEqual(["添加提醒", undefined, undefined]);
+});
+
+test("series searches match the Chinese names beside the English ones, in Simplified Chinese only", () => {
+  const entries = [
+    { id: "field:valuation.trailingPE", pluginId: "charts", name: "Trailing P/E", group: "Valuation", unit: "x", frequency: "daily" as const, expression: "{ticker}:valuation.trailingPE", input: "ticker" as const },
+    { ...SINGLE_NAME_CDS_SERIES[0]!, pluginId: "cds", expression: "CAP:cds:5y~{ticker}" },
+  ];
+  const catalog = (query: string) => filterCatalogRows(catalogRowsFromEntries(entries), "all", query).map((row) => row.label);
+  const added = (query: string) => buildSeriesCatalogSuggestions(query, { symbol: "AAPL" }, [], 8, entries).map((row) => row.label);
+  const english = () => [catalog("trailing p/e"), catalog("credit"), added("trailing p/e"), added("MSFT gross margin"), added("cds spread")];
+  const found = english();
+  expect(found).toEqual([["Trailing P/E"], ["5Y CDS spread"], ["AAPL · Trailing P/E"], ["MSFT · Gross Margin"], ["AAPL · 5Y CDS spread"]]);
+  const unread = added("市盈率");
+  expect([catalog("市盈率"), unread[0]]).toEqual([[], "AAPL · Price (OHLCV)"]);
+
+  setLanguage("ja");
+  expect([english(), catalog("市盈率"), added("市盈率"), added("股价")]).toEqual([found, [], unread, unread]);
+
+  setLanguage("zh-CN");
+  expect(english()).toEqual(found);
+  expect([catalog("市盈率"), catalog("信用")]).toEqual([["Trailing P/E"], ["5Y CDS spread"]]);
+  // A whole name finds its metric, a part of one every metric that has it, and either takes a ticker beside it.
+  expect([added("滚动市盈率"), added("MSFT 毛利率"), added("利差")]).toEqual([["AAPL · Trailing P/E"], ["MSFT · Gross Margin"], ["AAPL · 5Y CDS spread"]]);
+  // The everyday word for a field finds it, not only the ratios that have the word in their name.
+  expect(["股价", "MSFT 营收", "MSFT 营业收入", "MSFT 销售额", "总资产", "总债务"].map((query) => added(query)[0])).toEqual([
+    "AAPL · Price (OHLCV)", "MSFT · Revenue", "MSFT · Revenue", "MSFT · Revenue", "AAPL · Total Assets", "AAPL · Total Debt",
+  ]);
+  expect(added("MSFT 市盈率")).toEqual(["MSFT · Forward P/E", "MSFT · Realized NTM P/E", "MSFT · Trailing P/E"]);
 });
 
 test("the full browser storage notice is translated in every language", async () => {

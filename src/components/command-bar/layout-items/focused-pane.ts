@@ -9,6 +9,7 @@ import { resolveTickerForPane } from "../../../state/app/context";
 import { findPaneInstance, type LayoutConfig } from "../../../types/config";
 import { closedPaneNotice } from "../../layout/pane/closed-notice";
 import { tf } from "../../../i18n";
+import { zhOnlyTemplate } from "../../../i18n/scoped-display";
 import type { ResultItem } from "../list/model";
 import { WINDOW_MODE_COMMAND_OPTIONS } from "./window-mode";
 import { getDesktopWindows, windowMoveTargets } from "../../../state/desktop-windows";
@@ -204,7 +205,7 @@ export function buildFocusedPaneLayoutItems({
           openInlineConfirm({
             confirmId: "layout-close-pane",
             title: "Close Pane",
-            body: [`Close "${focusedPane.title || focusedPaneDef.name || focusedPane.instanceId}"?`],
+            body: [zhOnlyTemplate('Close "{name}"?', { name: focusedPane.title || focusedPaneDef.name || focusedPane.instanceId })],
             confirmLabel: "Close Pane",
             cancelLabel: "Back",
             tone: "danger",

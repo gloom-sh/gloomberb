@@ -2,6 +2,7 @@ import { isListingName, listingSnapshot, namedListings, verifiedAddWithChoice } 
 import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
@@ -21,7 +22,6 @@ import {
 import {
   getCollectionCommandAction,
   getCollectionCommandKind,
-  getCollectionCommandVerb,
   type CollectionCommandId,
 } from "../helpers";
 import type { CommandBarRoute } from "../workflow/types";
@@ -282,7 +282,7 @@ export async function executeCollectionCommandAction(options: {
   if (kind === "portfolio" && action === "add" && !options.directMembership) {
     const manualPortfolios = stateForCommand.config.portfolios.filter(isManualPortfolio);
     if (manualPortfolios.length === 0) {
-      options.notify("Create a manual portfolio first.", { type: "info" });
+      options.notify(zhOnlyText("Create a manual portfolio first."), { type: "info" });
       return;
     }
 
@@ -305,7 +305,7 @@ export async function executeCollectionCommandAction(options: {
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
-        title: `Add ${resolvedTicker.symbol} to Portfolio`,
+        title: zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: resolvedTicker.symbol }),
         query: "",
         selectedIdx: 0,
         hoveredIdx: null,
@@ -391,7 +391,7 @@ export async function executeCollectionCommandAction(options: {
         action === "add" && kind === "watchlist" && resolvedTicker.ticker.metadata.watchlists.length > 0
           ? tf("{symbol} is already on your watchlist.", { symbol: resolvedTicker.symbol })
           : action === "add" ? tf(kind === "watchlist" ? "No watchlists are available for {symbol}." : "No portfolios are available for {symbol}.", { symbol: resolvedTicker.symbol })
-          : `${resolvedTicker.symbol} is not in any ${kind}.`,
+          : zhOnlyTemplate(kind === "watchlist" ? "{symbol} is not in any watchlist." : "{symbol} is not in any portfolio.", { symbol: resolvedTicker.symbol }),
         { type: "info" },
       );
       return;
@@ -401,7 +401,11 @@ export async function executeCollectionCommandAction(options: {
       pickerId: "collection-target",
       title: options.commandId === "add-watchlist"
         ? tf("Add {symbol} to Watchlist", { symbol: resolvedTicker.symbol })
-        : `${getCollectionCommandVerb(action)} ${resolvedTicker.symbol} ${action === "add" ? "to" : "from"} ${kind === "watchlist" ? "Watchlist" : "Portfolio"}`,
+        : zhOnlyTemplate(action === "add"
+          ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
+          : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", {
+          symbol: resolvedTicker.symbol,
+        }),
       query: "",
       selectedIdx: 0,
       hoveredIdx: null,
@@ -441,7 +445,7 @@ export async function executeCollectionCommandAction(options: {
   } else {
     const portfolio = stateForCommand.config.portfolios.find((entry) => entry.id === targetId);
     if (!portfolio || !isManualPortfolio(portfolio)) {
-      options.notify("Choose a manual portfolio.", { type: "error" });
+      options.notify(zhOnlyText("Choose a manual portfolio."), { type: "error" });
       return;
     }
 
@@ -467,7 +471,7 @@ export async function executeCollectionCommandAction(options: {
     options.notify(
       action === "add"
         ? tf("Added {symbol} to {collection}.", { symbol: resolvedTicker.symbol, collection })
-        : `Removed ${resolvedTicker.symbol} from "${targetName}".`,
+        : zhOnlyTemplate('Removed {symbol} from "{name}".', { symbol: resolvedTicker.symbol, name: targetName }),
       { type: "success" },
     );
     if (action === "add") {
@@ -479,7 +483,7 @@ export async function executeCollectionCommandAction(options: {
     options.notify(
       action === "add"
         ? tf("{symbol} is already in {collection}.", { symbol: resolvedTicker.symbol, collection })
-        : `${resolvedTicker.symbol} is not in "${targetName}".`,
+        : zhOnlyTemplate('{symbol} is not in "{name}".', { symbol: resolvedTicker.symbol, name: targetName }),
       { type: "info" },
     );
   }

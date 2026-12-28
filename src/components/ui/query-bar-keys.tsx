@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
 import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import { useShortcut } from "../../react/input";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog, type AlertContext } from "../../ui/dialog";
@@ -31,6 +32,7 @@ export function useQueryBarKeys({
   resetAll: () => void;
   focusSearch: () => void;
 }) {
+  const language = useAppLanguage();
   const dialog = useOptionalDialog();
   const resetChartView = useChartViewReset();
   const registrationId = `query-bar:${useId()}`;
@@ -184,7 +186,7 @@ export function useQueryBarKeys({
       items.push({ id: "clear-filters", label: t("Clear Filters"), onSelect: () => latest.current.resetAll() });
     }
     return items;
-  }, [dialog, signature]);
+  }, [dialog, signature, language]);
 
   return { openFilters };
 }

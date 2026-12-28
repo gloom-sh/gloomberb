@@ -33,7 +33,10 @@ import { useAppDispatch, useAppSelector, type AppState } from "../../state/app/c
 import { useViewport } from "../../react/input";
 import { canRetryUpdate } from "../../updater";
 import { updateFailureReason } from "../../updater/failure";
+import { packageSwitchText } from "../../updater/package-switch";
 import { t, tf } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { ariaKeyShortcut } from "../../app/keybindings/chord";
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { ClippedText, NATIVE_CLIP_STYLE } from "../ui/display";
@@ -144,6 +147,7 @@ function HeaderPromptInput({
   nativePaneChrome: boolean;
   width: number;
 }) {
+  useAppLanguage();
   const colors = useThemeColors();
   const formatKey = useShortcutLabel();
   const inputRef = useRef<InputRenderable | null>(null);
@@ -412,7 +416,7 @@ function resolveUpdateStatusView({
       // grow the header.
       const error = updateProgress.failure
         ? t(updateFailureReason(updateProgress.failure))
-        : (updateProgress.error ?? "Unknown error").replace(/\s+/g, " ").trim();
+        : (updateProgress.error ?? zhOnlyText("Unknown error")).replace(/\s+/g, " ").trim();
       return {
         kind: "failed",
         message: tf("Update failed: {error}", { error }),
@@ -426,6 +430,18 @@ function resolveUpdateStatusView({
     return { kind: "busy", text, parts: [{ text, cut: true }] };
   }
   if (updateAvailable) {
+    const switchText = packageSwitchText(updateAvailable);
+    if (switchText) {
+      // Too long for most terminals; the command bar's row has it in full.
+      return {
+        kind: "text",
+        text: switchText,
+        compact: tf("v{version} available, see {command}", {
+          version: updateAvailable.version,
+          command: t("Check for Updates"),
+        }),
+      };
+    }
     if (updateAvailable.updateAction.kind === "manual") {
       return {
         kind: "text",
@@ -865,6 +881,7 @@ export function Header({
   /** Applies a downloaded desktop update and relaunches; the header offers Restart only when it is given. */
   onRestartForUpdate?: () => void;
 }) {
+  useAppLanguage();
   const colors = useThemeColors();
   const rendererHost = useRendererHost();
   const dispatch = useAppDispatch();

@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-24",
+ "updatedAt": "2026-12-25",
  "categories": [
   {
    "id": "research",
@@ -3238,7 +3238,7 @@
     "KPI",
     "earnings"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-25",
    "blocks": [
     {
      "type": "heading",
@@ -3293,6 +3293,7 @@
      "type": "list",
      "items": [
       "Each metric keeps the company's own definition, so similar names are not comparable across companies.",
+      "Casino operators (LVS, WYNN, MGM, MLCO) read by property and quarter from 2022: rolling chip volume, drop, slot handle, win and hold rates, table and slot counts, occupancy and room rates.",
       "A guide is matched to an actual only when period, units and basis agree. Otherwise it shows unavailable, not a miss."
      ]
     },
@@ -4411,7 +4412,7 @@
     "filings",
     "Asia"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-25",
    "blocks": [
     {
      "type": "paragraph",
@@ -4466,6 +4467,10 @@
     {
      "type": "paragraph",
      "text": "Press Enter on a row to read it in the app: a summary with key takeaways, an English translation of a short notice when one is available, then the full document and the original-language title. `n` and `p` read the next and previous filing, `o` opens the original filing (a US one opens in [SEC](/docs/functions#sec)) and `d` opens the company in [DES](/docs/functions#des)."
+    },
+    {
+     "type": "paragraph",
+     "text": "Over [MCP](/docs/mcp), a filing can be searched for a phrase in its own language, or read page by page to its end, without a summary."
     },
     {
      "type": "paragraph",

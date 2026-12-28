@@ -31,6 +31,8 @@ import type { StatField } from "./types";
 const SIGNAL_BESIDE_QUOTE_MIN = 84;
 /** The watch control beside a name, with its gap: "✓ Watching". */
 const WATCH_CELLS = 13;
+/** Between the company and its prices. */
+const pairGap = (width: number) => width < 60 ? 2 : 4;
 
 interface QuoteProps {
   ticker: TickerRecord;
@@ -55,6 +57,10 @@ interface QuoteProps {
   source?: { url: string; publisher: string } | null;
   feature?: AskFeedCard;
   openSignals: () => void;
+  /** The figures that stand under the name, beside the prices (quoteFiguresWidth). */
+  figures?: ReactNode;
+  /** The day and 52-week ranges, under the prices when the figures stand beside them. */
+  ranges?: (width: number) => ReactNode;
 }
 
 /** About starts with the business. The full profile also includes identifiers and filing metadata. */
@@ -100,18 +106,13 @@ function CompanyProfile({ profile, description, source, width, name, originalNam
   </Box>;
 }
 
-export function CompanyQuote(props: QuoteProps) {
-  useReaderClockZone();
-  const { ticker, width, name, venue, quoteCurrency, quote, options, volume, feature, session, close } = props;
-  const { nativePaneChrome: native, cellHeightPx = 18, cellWidthPx = 8 } = useUiCapabilities();
-  const [showProfile, setShowProfile] = useState(false);
-  // One local preference across company Overviews, independent of the current ticker and About.
-  const [detailed, setDetailed] = usePluginState("overview:price-breakdown", false);
-  const toggleBreakdown = () => setDetailed((open) => !open);
-  const { minute, eligible } = props.europe;
+type QuoteLayoutProps = Pick<QuoteProps, "ticker" | "width" | "quote" | "options" | "feature" | "close" | "europe">;
+
+/** The header's texts and column widths: the prices on the right, and the company, its figures or a signal beside them. */
+function companyQuoteLayout({ ticker, width, quote, options, feature, close, europe }: QuoteLayoutProps, native: boolean) {
+  const { minute, eligible } = europe;
   const headline = minute ?? quote;
   const regular = getRegularSessionDisplay(headline)!;
-  const tick = usePriceTick(ticker.metadata.ticker, regular.price);
   const book = !minute && (quote.ask != null || quote.bid != null);
   const { askPrice, bidPrice, spreadText } = quoteBookPrices(quote, options);
   const price = (value: number | undefined) => formatMarketPriceWithCurrency(value, quote.currency, options);
@@ -141,13 +142,37 @@ export function CompanyQuote(props: QuoteProps) {
   const sideRoom = bookWidth - priceCells - labelCells - 2;
   const move = [change, percent || amount].find((text) => displayWidth(text) <= sideRoom) ?? "";
   const quantity = (size?: number) => [sizeText(size), sizeText(size, true)].find((text) => displayWidth(text) <= sideRoom) ?? "";
+  return { minute, headline, regular, book, askPrice, bidPrice, spreadText, price, last, change, homeLabel, label, priceCells,
+    beside, pair, bookWidth, featureWidth, move, sizeText, quantity, askSize, bidSize, identityWidth: pair ? width - bookWidth - pairGap(width) : 0 };
+}
+
+/** Narrower than this (a phone) the ranges and figures would lose digits beside each other, so they keep their own rows. */
+const FIGURES_BESIDE_QUOTE_MIN = 60;
+
+/** Cells beside the prices for the company's own figures; 0 where the header has no room for them. */
+export function quoteFiguresWidth(props: QuoteLayoutProps, native: boolean): number {
+  return props.width >= FIGURES_BESIDE_QUOTE_MIN ? companyQuoteLayout(props, native).identityWidth : 0;
+}
+
+export function CompanyQuote(props: QuoteProps) {
+  useReaderClockZone();
+  const { ticker, width, name, venue, quoteCurrency, quote, volume, feature, session } = props;
+  const { nativePaneChrome: native, cellHeightPx = 18, cellWidthPx = 8 } = useUiCapabilities();
+  const [showProfile, setShowProfile] = useState(false);
+  // One local preference across company Overviews, independent of the current ticker and About.
+  const [detailed, setDetailed] = usePluginState("overview:price-breakdown", false);
+  const toggleBreakdown = () => setDetailed((open) => !open);
+  const layout = companyQuoteLayout(props, native === true);
+  const { minute, headline, regular, book, askPrice, bidPrice, spreadText, price, last, change, homeLabel, label, priceCells,
+    beside, pair, bookWidth, featureWidth, move, sizeText, quantity, askSize, bidSize, identityWidth } = layout;
+  const tick = usePriceTick(ticker.metadata.ticker, regular.price);
   const logoRows = width < 60 ? 1.3 : 1.6;
   const at = quoteHeadlineTime(headline);
   const stamp = Number.isFinite(at) && at > 0 ? formatDay(readerDate(at)) + " · " + formatReaderClockLabel(at, true) : "";
   const hasProfile = !!props.description || props.profile.length > 0;
   const compact = pair && width - bookWidth < 45;
   const venueLabel = [venue, quoteCurrency].filter(Boolean).join(" · ");
-  const nameRoom = width - (pair ? bookWidth + 2 : 0)
+  const nameRoom = width - (pair ? bookWidth + pairGap(width) : 0)
     - (native ? Math.ceil(logoRows * cellHeightPx / cellWidthPx) + 1 : 0)
     - (compact || !hasProfile ? 0 : displayWidth(t("About")) + 4)
     - (pair ? 0 : width >= 60 ? Math.max(14, displayWidth(ticker.metadata.ticker) + 11) : 13);
@@ -237,11 +262,13 @@ export function CompanyQuote(props: QuoteProps) {
   return <PaneLinkMenu>
     <Box flexDirection="column" flexShrink={0} style={native ? { gap: "var(--gloom-space-md)" } : undefined}>
       {!pair && <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>{identity}{watch}</Box>}
-      <Box flexDirection="row" gap={beside ? 5 : 1} justifyContent="space-between" alignItems="flex-start">
+      <Box flexDirection="row" gap={beside ? 5 : pairGap(width)} justifyContent="space-between" alignItems="flex-start">
         {beside && <Box flexDirection="column" flexGrow={1} flexBasis={0} minWidth={0}>{signal}</Box>}
         {pair && <Box flexDirection="column" flexGrow={1} flexBasis={0} alignItems="flex-start" minWidth={0}
-          style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>{identity}{!compact && !watchBeside && watch}</Box>}
-        {ladder}
+          style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>{identity}{!compact && !watchBeside && watch}
+          {props.figures && <Box width={native ? "100%" : identityWidth}>{props.figures}</Box>}</Box>}
+        {props.ranges ? <Box flexDirection="column" flexShrink={0} width={bookWidth}
+          style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>{ladder}{props.ranges(bookWidth)}</Box> : ladder}
       </Box>
       {hasDetails && detailed && <Box flexDirection="column" data-gloom-role="quote-details"
         style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>
@@ -257,7 +284,7 @@ export function CompanyQuote(props: QuoteProps) {
         </Box>
       </Box>}
       {showProfile && <CompanyProfile {...props} />}
-      {!beside && signal}
+      {!beside && signal && <Box flexDirection="column" marginTop={!native && props.figures ? 1 : 0}>{signal}</Box>}
     </Box>
   </PaneLinkMenu>;
 }

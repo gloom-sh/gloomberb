@@ -4,6 +4,7 @@ import type { HostQueryBarItem, HostQueryBarProps } from "../../ui/host";
 import { assignRef } from "../../react/assign-ref";
 import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyText } from "../../i18n/scoped-display";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { useThemeColors } from "../../theme/theme-context";
 import { InputSearchBar } from "../input-search-bar";
@@ -432,12 +433,18 @@ const contextLine = (text: string) => sentenceStart(withoutPlainYears(formatDays
  * same everywhere. The desktop draws soft chips with menus; the terminal keeps
  * text controls and the choice dialogs.
  */
-export function QueryBar({ width, search, filters: rawFilters = [], view: rawView, meta: givenMeta, asOf: givenAsOf, leading }: QueryBarProps) {
+export function QueryBar({ width, search: rawSearch, filters: rawFilters = [], view: rawView, meta: givenMeta, asOf: givenAsOf, leading }: QueryBarProps) {
   const language = useAppLanguage();
+  const rawPlaceholder = rawSearch?.placeholder;
+  const placeholder = useMemo(() => typeof rawPlaceholder === "string"
+    ? zhOnlyText(rawPlaceholder, language)
+    : rawPlaceholder?.map((text) => zhOnlyText(text, language)) ?? "", [rawPlaceholder, language]);
+  const search = rawSearch && { ...rawSearch, placeholder };
   // Measure and render the same captions. Option labels can be symbols or user names.
   const filters = useMemo(() => rawFilters.map((filter) => ({
     ...filter,
     label: t(filter.label),
+    ...(filter.kind === "text" ? { placeholder: zhOnlyText(filter.placeholder, language) } : {}),
   })), [rawFilters, language]);
   const view = rawView && { ...rawView, label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")) };
   const viewClaim = usePaneViewNavigation(rawView && rawView.navigation === undefined ? rawView : null, "view");

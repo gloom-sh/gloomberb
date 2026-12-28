@@ -12,10 +12,13 @@ import { chatDeskChoices } from "../chat/people";
 import { Box, Text, TextAttributes, type BoxRenderable } from "../../../../ui";
 import { colors } from "../../../../theme/colors";
 import { truncateWithEllipsis } from "../../../../utils/text-wrap";
+import { displayWidth } from "../../../../utils/format";
 import type { SelectControl } from "../../../../components/ui/select-button";
 import type { ProfileAnalyticsPreview } from "./model";
 import { t } from "../../../../i18n";
 import { ClippedText } from "../../../../components/ui/display";
+import { useAppLanguage } from "../../../../i18n/react";
+import { accountText } from "./display";
 
 export function accountFieldLabelWidth(width: number) {
   const preferred = width >= 28 ? 16 : Math.max(10, Math.floor(width * 0.42));
@@ -94,6 +97,7 @@ export function PublicAnalyticsGroup({
   onFocus: () => void;
   onSelect: (value: string) => void;
 }) {
+  const language = useAppLanguage();
   const contentWidth = Math.max(1, width - 2);
   const labelWidth = Math.min(accountFieldLabelWidth(width), Math.max(1, contentWidth));
   const buttonWidth = Math.max(8, Math.min(24, contentWidth - labelWidth - 1));
@@ -129,11 +133,12 @@ export function PublicAnalyticsGroup({
           onChange={onSelect}
         />
         {metrics.length > 0 ? metrics.map((metric) => {
-          const labelTextWidth = Math.max(1, Math.min(metric.label.length, metricWidth - 2));
+          const label = accountText(metric.label, language);
+          const labelTextWidth = Math.max(1, Math.min(displayWidth(label), metricWidth - 2));
           const valueWidth = Math.max(1, metricWidth - labelTextWidth - 1);
           return (
             <Box key={metric.id} width={metricWidth} height={1} flexDirection="row" gap={1}>
-              <ClippedText fg={colors.textDim} text={metric.label} width={labelTextWidth} cut={truncateWithEllipsis} />
+              <ClippedText fg={colors.textDim} text={label} width={labelTextWidth} cut={truncateWithEllipsis} />
               <ClippedText fg={metricColor(metric.tone)} attributes={TextAttributes.BOLD} text={metric.value} width={valueWidth} cut={truncateWithEllipsis} />
             </Box>
           );
