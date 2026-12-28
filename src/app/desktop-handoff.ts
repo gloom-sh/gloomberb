@@ -1,5 +1,5 @@
-import { resolveInstrumentForPane, resolveListingForPane } from "../core/state/app/instrument";
-import { resolveTickerForPane, type AppState } from "../core/state/app/state";
+import { resolveInstrumentForPane, resolveListingForPane, resolvePaneTickerReadKey } from "../core/state/app/instrument";
+import type { AppState } from "../core/state/app/state";
 import { TICKER_RESEARCH_PANE_ID, type PaneInstanceConfig } from "../types/config";
 import { tickerDeepLink } from "./runtime/deeplink-action";
 import { researchLinkSymbol, researchLinkTab } from "./runtime/research-entry";
@@ -31,7 +31,7 @@ function researchPaneTab(state: HandoffState, pane: PaneInstanceConfig): string 
 
 /** The listing a pane shows, as a link names it. */
 function paneListing(state: HandoffState, paneId: string): { ticker: string; symbol: string } | null {
-  const ticker = resolveTickerForPane(state as AppState, paneId);
+  const ticker = resolvePaneTickerReadKey(state, paneId);
   const instrument = ticker ? resolveInstrumentForPane(state, paneId) : null;
   if (!ticker || !instrument || instrument.instrument) return null;
   const symbol = researchLinkSymbol(
@@ -51,7 +51,7 @@ export function desktopHandoff(state: HandoffState): DesktopHandoff | null {
   for (const paneId of sources) {
     const listing = paneListing(state, paneId);
     if (!listing) continue;
-    const shows = (pane: PaneInstanceConfig) => resolveTickerForPane(state as AppState, pane.instanceId) === listing.ticker;
+    const shows = (pane: PaneInstanceConfig) => resolvePaneTickerReadKey(state, pane.instanceId) === listing.ticker;
     const pane = research.find((candidate) => candidate.instanceId === paneId) ?? research.find(shows);
     const tab = pane ? researchPaneTab(state, pane) : null;
     return { ...listing, tab, link: tickerDeepLink(listing.symbol, tab) };

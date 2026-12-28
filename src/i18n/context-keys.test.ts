@@ -3,6 +3,10 @@ import { ticketAge, ticketText, ticketWarnings } from "../plugins/builtin/broker
 import { createTestQuote } from "../test-support/data-provider";
 import { shownPaneSettings } from "../components/pane-settings-dialog/words";
 import { buildQuoteMonitorSettingsDef } from "../plugins/builtin/equities/ticker-detail/settings";
+import { INDICATORS } from "../plugins/builtin/macro/market-valuation/indicators";
+import { higherIsExpensive } from "../plugins/builtin/macro/market-valuation/defs";
+import { zoneScaleGeometry } from "../plugins/builtin/macro/market-valuation/zone-scale/model";
+import { buildValuationSettingsDef } from "../plugins/builtin/macro/market-valuation/settings";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { planFeatureRows } from "../account/upgrade-dialog";
 import { planPitch } from "../account/upgrade-pitch";
@@ -12,6 +16,9 @@ import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
 import { combinePaneFooterRegistrations } from "../components/layout/pane/footer/model";
 import { buildPaneStatusInfo, STALE_SEGMENT, staleFooterSegment } from "../components/layout/pane/status-footer";
+import { volatilityModule } from "../plugins/builtin/macro/volatility";
+import { boardName, shownTermState } from "../plugins/builtin/macro/volatility/display";
+import { VOLATILITY_INDICES } from "../plugins/builtin/shared/volatility-indices";
 import { getBasePaneDisplayTitle } from "../components/layout/pane/title";
 import { pinnedMomentFooterSegment } from "../components/use-pinned-moment";
 import { earningsText } from "../plugins/builtin/equities/earnings/display";
@@ -21,6 +28,8 @@ import { historyColumns, renderHistoryCell } from "../plugins/builtin/equities/e
 import { earningsModule } from "../plugins/builtin/equities/earnings";
 import { listAlertsConfirm, nothingToAddText } from "../plugins/builtin/equities/earnings/list-alerts";
 import { scopedSymbolsFromSettings } from "../plugins/builtin/equities/earnings/model";
+import { fearGreedGaugeSegments, formatUpdatedAt, sentimentText } from "../plugins/builtin/markets/fear-greed/format";
+import { fearGreedReport } from "../plugins/builtin/markets/fear-greed/headless";
 import { BREAKING_SCOPE_OPTIONS, breakingMutedSectorOptions } from "../plugins/builtin/markets/news/wire/breaking/filters";
 import { formatNewsCategory, formatNewsCategoryForColumn } from "../plugins/builtin/markets/news/wire/categories";
 import {
@@ -42,12 +51,15 @@ import type { AppState } from "../state/app/context";
 import { appendPaneTicker, parseTickerListInput } from "../tickers/list";
 import { createPaneInstance } from "../types/config";
 import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../types/plugin";
+import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
 import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
+import { countryOptions, countryStats } from "../plugins/builtin/macro/econ-statistics/countries";
+import { statName, statText } from "../plugins/builtin/macro/econ-statistics/display";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
 import { getLanguage, setLanguage, t, tc, tf } from ".";
@@ -82,6 +94,9 @@ import { chartText } from "../components/chart/chart-text";
 import { catalogRowsFromEntries, filterCatalogRows } from "../plugins/builtin/equities/chart-composer/catalog-inventory";
 import { buildSeriesCatalogSuggestions } from "../plugins/builtin/equities/chart-composer/series-catalog";
 import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../plugins/builtin/credit/fixed-income/display";
+import { creditIndexName, creditLoadError } from "../plugins/builtin/credit/credit-conditions/display";
+import { CREDIT_SERIES, creditRegion, creditSeriesIn, normalizeCreditSeries } from "../plugins/builtin/credit/credit-conditions/model";
+import { creditConditionsModule } from "../plugins/builtin/credit/credit-conditions";
 import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/model";
 import {
   localizeOptionColumns,
@@ -164,6 +179,28 @@ const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: stri
 afterEach(() => setLanguage("en"));
 
 const tui = createOpenTuiTestHarness();
+
+test("valuation settings and inverted zones use display names while keeping the source identifiers", () => {
+  const settings = buildValuationSettingsDef();
+  const fields = settings.fields;
+  const original = JSON.stringify(fields);
+  setLanguage("zh-CN");
+  const shown = shownPaneSettings("market-valuation", fields);
+  const choices = shown.find((field) => field.key === "indicator");
+  if (!choices || !("options" in choices)) throw new Error("Missing indicator choices");
+  expect(choices.options.map((item) => item.value)).toEqual(INDICATORS.map((item) => item.id));
+  expect(choices.options[0]?.label).toBe("巴菲特指标");
+  for (const indicator of INDICATORS) {
+    const scale = zoneScaleGeometry(indicator, 1, 72);
+    expect(scale.leftLabel).toBe(higherIsExpensive(indicator) ? "低估" : "高估");
+    expect(scale.fairLabel).toBe("合理");
+  }
+  expect(JSON.stringify(fields)).toBe(original);
+  for (const language of ["en", "zh-TW", "ja", "ko", "es"] as const) {
+    setLanguage(language);
+    expect(shownPaneSettings("market-valuation", fields)).toBe(fields);
+  }
+});
 
 test("filing and statement lookups follow a runtime language switch without drawing their context", () => {
   for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
@@ -293,6 +330,42 @@ test("text added for Simplified Chinese alone stays English in every other langu
   for (const language of ["zh-TW", "es", "ja", "ko"] as const) {
     setLanguage(language);
     expect(read(), language).toEqual(english);
+  }
+});
+
+test("volatility keeps the listing, command and source label across language changes", () => {
+  const definition = volatilityModule.panes![0]!;
+  const title = (name: string, initialTab: string) => getBasePaneDisplayTitle(
+    {} as Pick<AppState, "config" | "paneState">,
+    createPaneInstance(definition.id, { title: name, settings: { initialTab } }), definition,
+  );
+  for (const language of ["en", "zh-CN", "ja", "ko", "es", "zh-TW", "zh-CN"] as const) {
+    setLanguage(language);
+    const cn = language === "zh-CN";
+    expect(title("Settings", "board")).toBe("Settings");
+    expect(title("VIX", "board")).toBe("VIX");
+    for (const template of volatilityModule.paneTemplates!) {
+      const curve = template.shortcut!.prefix === "VIX";
+      const code = curve ? "VIX" : "VOLS";
+      const tab = curve ? "curve" : "board";
+      expect(template.createInstance!({} as never)).toMatchObject({ title: code, settings: { initialTab: tab } });
+      expect(title(code, tab)).toBe(cn ? curve ? "VIX 期限曲线" : "VOLS 跨资产波动率" : code);
+    }
+    const names = VOLATILITY_INDICES.map((row) => boardName(row, language));
+    expect(new Set(names).size).toBe(22);
+    expect(names[VOLATILITY_INDICES.findIndex((row) => row.symbol === "^HSIL")]).toBe(cn ? "恒生指数" : "Hang Seng");
+    expect(names.at(-1)).toBe(cn ? "标普500隐含相关性（3个月）" : "S&P 500 corr 3M");
+    for (const row of VOLATILITY_INDICES) {
+      const raw = "measures" in row ? row.measures : row.label;
+      const shown = boardName(row, language);
+      expect(displayWidth(shown)).toBeLessThanOrEqual(28);
+      expect(displayCell(raw, shown).reportText ?? shown).toBe(raw);
+      if (!cn) expect(shown).toBe(raw);
+    }
+    expect(shownTermState("partial", language)).toBeNull();
+    expect(shownTermState("flat", language)).toBe(cn ? "平坦" : "Flat");
+    expect(shownTermState("contango", language)).toBe(cn ? "升水" : "Contango");
+    expect(shownTermState("backwardation", language)).toBe(cn ? "贴水" : "Backwardation");
   }
 });
 
@@ -1112,6 +1185,57 @@ test("bond and chart meanings stay out of the other panes in Simplified Chinese"
   for (const [word, meaning] of Object.entries(chart)) expect([t(word), chartText(word)]).toEqual([word, meaning]);
 });
 
+test("CRD names each spread by series id without changing the rating or regional membership", () => {
+  const template = creditConditionsModule.paneTemplates![0]!;
+  expect(template.shortcut?.prefix).toBe("CRD");
+  expect(template.createInstance!({ layout: { instances: [] } } as never)).toMatchObject({
+    instanceId: "fixed-income", params: { tab: "credit", view: "spreads" },
+  });
+  const original = JSON.stringify(CREDIT_SERIES);
+  for (const [region, count] of Object.entries({ all: 16, us: 9, euro: 1, em: 6, asia: 1, "em,asia": 6, "asia,us": 10 })) {
+    const rows = creditSeriesIn(creditRegion(region));
+    expect(rows).toHaveLength(count);
+    expect(new Set(rows.map((row) => row.seriesId)).size).toBe(count);
+  }
+  for (const language of ["zh-CN", "en", "es", "ja", "ko", "zh-TW", "zh-CN"] as const) {
+    setLanguage(language);
+    const labels = CREDIT_SERIES.map((row) => creditIndexName(row.seriesId, language));
+    if (language === "zh-CN") {
+      expect(new Set(labels).size).toBe(16);
+      expect(labels.every((name) => name && displayWidth(name) <= 32)).toBe(true);
+      expect(creditIndexName("BAMLH0A3HYC", language)).toContain("CCC 及以下");
+      expect(creditIndexName("BAMLHE00EHYIOAS", language)).toBe("欧元高收益债");
+      expect(creditIndexName("Settings", language)).toBeUndefined();
+    } else {
+      expect(labels.every((name) => name === undefined)).toBe(true);
+    }
+    expect(JSON.stringify(CREDIT_SERIES)).toBe(original);
+  }
+});
+
+test("only the credit loader's own outage summary is translated", () => {
+  const message = "Gloom couldn't reach its data service";
+  const summary = `${message} (16 series)`;
+  expect(creditLoadError(summary, 16, "zh-CN")).toBe("Gloom 无法连接数据服务（16 个序列）");
+  expect(creditLoadError(message, 1, "zh-CN")).toBe("Gloom 无法连接数据服务");
+  expect(creditLoadError(summary, 16, "en")).toBe(summary);
+  expect(creditLoadError(summary, 6, "zh-CN")).toBe(summary);
+  expect(creditLoadError("Provider: Settings (16 series)", 16, "zh-CN")).toBe("Provider: Settings (16 series)");
+});
+
+test("an isolated spread observation has no daily change or rank and retains the publisher limit", () => {
+  const definition = CREDIT_SERIES[0]!;
+  const payload = {
+    info: { id: definition.seriesId, title: "Option-Adjusted Spread", units: "Percent", frequency: "Daily",
+      notes: "Starting in April 2026, this series will only include 3 years of observations." },
+    observations: [{ date: "2026-12-24", value: 1.399 }],
+  };
+  const row = normalizeCreditSeries(definition, payload as Parameters<typeof normalizeCreditSeries>[1], true);
+  expect(row).toMatchObject({ oasBp: 139.9, dailyChangeBp: null, percentile1Y: null, stale: true, date: "2026-12-24" });
+  expect(row.historyLimit).toBe("History limited to 3 years by the publisher.");
+  expect(row.history).toHaveLength(1);
+});
+
 test("a word one part of the app needs stays out of the other panes in Simplified Chinese", () => {
   const fieldText = (text: string) => tc("form:", text);
   const scoped: ReadonlyArray<[read: (text: string) => string, meanings: Record<string, string>]> = [
@@ -1322,6 +1446,30 @@ test("a button passes its own label in Simplified Chinese alone, so the kit tran
   expect([label("zh-CN"), label("en"), label("ja")]).toEqual(["添加提醒", undefined, undefined]);
 });
 
+test("the Fear & Greed dial reads in Simplified Chinese alone, and its report keeps the source's words", () => {
+  const updatedAt = new Date("2026-03-06T12:00:00Z");
+  const report = () => JSON.stringify(fearGreedReport({
+    data: {
+      overall: { score: 100, rating: "extreme greed", updatedAt, previousClose: 55, previousWeek: 41, previousMonth: null, previousYear: 78, history: [] },
+      indicators: [{
+        definition: { id: "volatility", title: "Market Volatility", subtitle: "", primaryKey: "market_volatility_vix", primaryLabel: "VIX", secondaryLabel: "50-day moving average", valueFormat: "number" },
+        score: 24.6, rating: "extreme fear", updatedAt, points: [], secondaryPoints: [], latestValue: 17, latestSecondaryValue: 18,
+      }],
+    },
+    fetchedAt: updatedAt.getTime(), stale: false,
+  }));
+  const dial = () => fearGreedGaugeSegments(colors).map(({ label, shortLabel }) => [label, shortLabel ?? label].map(sentimentText));
+  const [english, words] = [report(), dial()];
+  for (const language of ["zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
+    setLanguage(language);
+    expect(report()).toBe(english);
+    expect(dial()).toEqual(language === "zh-CN"
+      ? [["极度恐惧", "恐惧"], ["恐惧", "恐惧"], ["中性", "中性"], ["贪婪", "贪婪"], ["极度贪婪", "贪婪"]]
+      : words);
+    expect(formatUpdatedAt(updatedAt)).toMatch(language === "zh-CN" ? /^更新时间：.*3月6日 \d\d:\d\d / : /^Last updated 6 Mar at \d\d:\d\d /);
+  }
+});
+
 test("series searches match the Chinese names beside the English ones, in Simplified Chinese only", () => {
   const entries = [
     { id: "field:valuation.trailingPE", pluginId: "charts", name: "Trailing P/E", group: "Valuation", unit: "x", frequency: "daily" as const, expression: "{ticker}:valuation.trailingPE", input: "ticker" as const },
@@ -1422,5 +1570,34 @@ test("ticket quote warnings combine only host messages, preserving broker text a
     expect(ticketWarnings([combined, delayed, stale], { warnings: [combined] })).toEqual([combined]);
     expect(ticketWarnings(["This order exceeds 25% of the account's buying power."])).toEqual([
       zh ? "此订单超过账户购买力的 25%。" : "This order exceeds 25% of the account's buying power."]);
+  }
+});
+
+test("economic statistics keep regional measures distinct across language changes", () => {
+  const boards = countryOptions.flatMap(({ value }) => countryStats(value));
+  const labels = new Map(boards.map((stat) => [stat.seriesId, statName(stat, "name", "zh-CN")]));
+  expect(boards.length).toBe(72);
+  const references = new Map(boards.map((stat) => [stat.seriesId, stat.reference?.label]));
+  for (const [code, label] of [
+    ["NFCI", "长期平均水平"], ["STLFSI4", "长期平均水平"], ["T10Y2Y", "倒挂分界"],
+    ["DFII10", "零值"], ["BOPGSTB", "收支平衡"],
+  ] as const) {
+    const reference = references.get(code)!;
+    expect(statText(reference, "zh-CN")).toBe(label);
+    expect(statText(reference, "en")).toBe(reference);
+    expect(label).not.toBe(statText("mean", "zh-CN"));
+  }
+  expect(labels.get("GDPC1")).toBe("实际GDP季环比折年率");
+  expect(labels.get("macro:cn-gdp-qoq")).toBe("实际GDP季环比");
+  expect(labels.get("macro:cn-unemployment")).toBe("城镇调查失业率");
+  expect(labels.get("macro:hk-cpi-yoy")).toBe("综合CPI同比");
+  expect(labels.get("macro:hk-policy-rate")).toBe("基本利率");
+  expect(labels.get("macro:cn-lpr")).toContain("LPR");
+  for (const stat of boards) {
+    expect(displayWidth(statName(stat, "short", "zh-CN"))).toBeLessThanOrEqual(14);
+    expect(statName(stat, "name", "zh-CN")).not.toBe(stat.label);
+    for (const language of ["en", "zh-TW", "ja", "ko", "es"] as const) {
+      expect(statName(stat, "short", language)).toBe(stat.shortLabel);
+    }
   }
 });

@@ -19,6 +19,7 @@ import { maxTimeZoneLabelLength, timeZoneHasSeasonLabels } from "../../../utils/
 import { useReaderClockZone } from "../../use-reader-clock-zone";
 import { figureColumnCells, reportCellTime } from "./render-cell";
 import { mutedRowCells } from "./muted-row";
+import { withFoldedColumns } from "./column-order";
 import { useDataTableColumnOrder } from "./use-column-order";
 import { dataTableDisplayColumns, dataTableReportTextColumns } from "./display-columns";
 import { sameVisibleRange } from "./visible-range";
@@ -414,7 +415,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
           : input && typeof input === "object" && typeof (input as { columnId?: unknown }).columnId === "string"
             ? (input as { columnId: string }).columnId
             : null;
-        if (columnId && props.columns.some((column) => column.id === columnId)) {
+        if (columnId && withFoldedColumns(props.columns).some((column) => column.id === columnId)) {
           props.onHeaderClick?.(columnId);
         }
       },

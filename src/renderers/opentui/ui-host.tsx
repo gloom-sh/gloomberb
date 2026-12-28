@@ -166,12 +166,18 @@ const OpenTuiInput = forwardRef<InputRenderable, OpenTuiPrimitiveProps>(function
   const initialValue = useRef(value);
   const syncingValue = useRef(false);
   useImperativeHandle(ref, () => inputRef.current!, []);
+  // OpenTUI leaves the caret at a filled-in value's string length, but counts it in cells, which
+  // is short of the end after wide characters. Effects of the field's owner run after these.
+  useLayoutEffect(() => {
+    inputRef.current?.gotoBufferEnd();
+  }, []);
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input || typeof value !== "string" || input.value === value) return;
     syncingValue.current = true;
     try {
       input.value = value;
+      input.gotoBufferEnd();
     } finally {
       syncingValue.current = false;
     }

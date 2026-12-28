@@ -59,6 +59,8 @@ const MAX_COLUMNS = 4;
 const MAX_LABEL_CHARS = 18;
 /** Terminal gap between cells. */
 const CELL_GAP = 2;
+/** The narrowest a cell is laid out, whatever the column count. */
+const MIN_CELL_WIDTH = 8;
 /** Cells a split bar takes after its value. */
 const SPLIT_BAR_CELLS = 12;
 
@@ -119,7 +121,7 @@ function layoutRows(items: StatItem[], columns: number): StatItem[][] {
 function gridGeometry(items: StatItem[], width: number, columns: number, nativePaneChrome: boolean) {
   const labels = labelChars(items);
   const innerWidth = Math.max(1, width - (nativePaneChrome ? 0 : 2));
-  const cellWidth = Math.max(8, Math.floor((innerWidth - CELL_GAP * (columns - 1)) / columns));
+  const cellWidth = Math.max(MIN_CELL_WIDTH, Math.floor((innerWidth - CELL_GAP * (columns - 1)) / columns));
   const widestValue = Math.max(0, ...items.filter((item) => !item.wide && cellSpan(item, columns) === 1).map((item) => displayWidth(item.value)));
   return { labels, innerWidth, cellWidth, widestValue };
 }
@@ -360,12 +362,15 @@ function spannedItems(items: StatItem[], width: number, columns: number, today: 
  * The layout a grid takes when its pane sets no column count. Its columns are sized by the widest figure, so one
  * long note (`75% of shares sold, 10b5-1`) would leave the short figures alone on their rows: where giving that
  * figure several columns saves rows, with no figure showing less, it takes them and the others share rows.
+ * Never more columns than the narrowest cells leave room for: past that a row runs out of the pane, its last figures with it.
  */
 function autoLayout(items: StatItem[], width: number, maxLines?: number): { items: StatItem[]; columns: number } {
   const columns = statGridColumns(items, width);
   let best = { items, columns, lines: planStatGrid(items, width, columns, maxLines).lines };
   if (items.some((item) => item.span)) return best;
-  for (let count = columns + 1; count <= Math.min(MAX_COLUMNS, items.length); count++) {
+  const { innerWidth } = gridGeometry(items, width, columns, false);
+  const room = Math.floor((innerWidth + CELL_GAP) / (MIN_CELL_WIDTH + CELL_GAP));
+  for (let count = columns + 1; count <= Math.min(MAX_COLUMNS, items.length, room); count++) {
     const packed = spannedItems(items, width, count, columns);
     const lines = planStatGrid(packed, width, count, maxLines).lines;
     if (lines < best.lines) best = { items: packed, columns: count, lines };

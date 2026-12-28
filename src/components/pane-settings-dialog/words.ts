@@ -8,6 +8,7 @@ import type { PaneSettingField } from "../../types/plugin";
 const PANE_WORDS: Record<string, (text: string) => string> = {
   "chart-composer": chartSettingText,
   "fixed-income": fixedIncomeText,
+  "market-valuation": (text) => scopedText("val:", text),
   "quote-monitor": (text) => {
     const max = /^Enter up to (\d+) tickers separated by commas\.$/.exec(text)?.[1];
     return max ? scopedTemplate("quote-monitor:", "Enter up to {max} tickers separated by commas.", { max })

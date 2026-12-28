@@ -30,6 +30,16 @@ export function rowAnchorColumnCount(columns: readonly OrderedColumn[]): number 
   return count;
 }
 
+/** The columns, each followed by the one its cells draw as well (`DataTableColumn.foldedColumn`): what a copied row holds and "Sort by…" lists. */
+export function withFoldedColumns<C extends object>(columns: C[]): C[] {
+  const foldedInto = (column: C) => (column as { foldedColumn?: C }).foldedColumn;
+  if (!columns.some(foldedInto)) return columns;
+  return columns.flatMap((column) => {
+    const folded = foldedInto(column);
+    return folded ? [column, folded] : [column];
+  });
+}
+
 /** The columns in the remembered order. */
 export function orderColumns<C extends { id: string }>(
   columns: readonly C[],

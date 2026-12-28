@@ -9,6 +9,7 @@ import {
   removePane,
 } from "../../layout/pane-manager";
 import type { PluginRegistry } from "../../plugins/registry";
+import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import { PluginOffError, notifyPluginOff } from "../../plugins/plugin-off";
 import { findFixedTickerPaneForSymbol } from "../../layout/ticker-navigation";
 import { gridDockTarget, utilityWindowsOf } from "./layout-placement";
@@ -429,11 +430,12 @@ export function useAppTickerOpenRuntime({
     return true;
   }, [dispatch, focusVisiblePane, persistLayout, publishTickerOpenTarget, stateRef]);
 
-  const openPinnedTicker = useCallback(async (rawSymbol: string, options?: PinTickerOptions) => {
+  const openPinnedTicker = useCallback(async (rawSymbol: string, options?: HostPinTickerOptions) => {
     // Before resolving, so a refused open adds no ticker either.
     if (refuseWhileOwnerOff(rawSymbol, options, () => { void openPinnedTicker(rawSymbol, options); })) return;
-    let selected = options?.instrument !== undefined && (options.instrument || options.listing)
-      ? { ticker: await tickerRepository.loadTicker(rawSymbol), created: false } : null;
+    const savedRow = options?.savedRow ? stateRef.current.tickers.get(rawSymbol) : undefined;
+    let selected = savedRow || (options?.instrument !== undefined && (options.instrument || options.listing))
+      ? { ticker: savedRow ?? await tickerRepository.loadTicker(rawSymbol), created: false } : null;
     // A listing the caller chose, such as one contract of an options chain,
     // opens as given: no search could name it better than its own chain.
     if (selected && !selected.ticker && options?.listing) {

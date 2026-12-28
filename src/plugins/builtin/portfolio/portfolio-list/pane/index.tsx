@@ -475,7 +475,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       fxDayMoves,
     ),
     [financialsMap],
-    [activeCollectionId, exchangeRates, futuresTerms.terms, fxDayMoves, isPortfolioTab, tickers, totalsCurrency, valuationBasis],
+    [activeCollectionId, exchangeRates, futuresTerms.terms, fxDayMoves, isPortfolioTab, language, tickers, totalsCurrency, valuationBasis],
     FOOTER_TOTALS_THROTTLE_MS,
   );
 

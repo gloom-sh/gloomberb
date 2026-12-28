@@ -85,6 +85,7 @@ export interface ChartVectorShape {
 
 interface TextEditBuffer {
   getText(): string;
+  getEOL?(): { offset: number };
   setText?(text: string): void;
 }
 
@@ -204,6 +205,33 @@ export interface InputRenderable {
 export function placeInputCaret(input: InputRenderable, offset: number): void {
   if (input.setCursorOffset) input.setCursorOffset(offset);
   else input.cursorOffset = offset;
+}
+
+/** Reads only the terminal's edit buffer has: its caret offsets count cells, two for a wide character. */
+type CellOffsetBuffer = TextEditBuffer & {
+  offsetToPosition?(offset: number): object | null;
+  getTextRange?(startOffset: number, endOffset: number): string;
+};
+
+/** The index into a field's text where the caret offset `offset` stands. A desktop field's offset is that index. */
+export function textIndexAtCaret(input: InputRenderable, offset: number): number {
+  return (input.editBuffer as CellOffsetBuffer).getTextRange?.(0, offset).length ?? offset;
+}
+
+/** The caret offset just after the first `index` units of a field's text. */
+export function caretAtTextIndex(input: InputRenderable, index: number): number {
+  const buffer = input.editBuffer as CellOffsetBuffer;
+  if (!buffer.getTextRange || !buffer.offsetToPosition) return index;
+  // The last offset inside the text with no more than `index` units before it (an offset inside a wide
+  // character already counts it). No character, tab or line break takes more than 8 cells a unit.
+  let low = 0;
+  let high = buffer.getText().length * 8;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (buffer.offsetToPosition(middle) && buffer.getTextRange(0, middle).length <= index) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 export interface TextareaRenderable extends InputRenderable {

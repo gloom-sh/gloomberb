@@ -129,6 +129,19 @@ describe("what the web app hands to the desktop app", () => {
     expect(shown(createTestTicker("EUR/USD", "Euro", { exchange: "" }))).toMatchObject({ type: "open-ticker", symbol: "EUR/USD" });
   });
 
+  test("a restored pane hands over its saved row, on the tab of the research pane beside it", () => {
+    const state = workspace({
+      instances: [
+        { instanceId: "chart", paneId: "chart-composer", binding: { kind: "fixed", symbol: "688825:XSHG" } },
+        research("research", { kind: "fixed", symbol: "688825:SSE" }),
+      ],
+      focusedPaneId: "chart",
+      paneState: { research: { activeTabId: "financials" } },
+      tickers: [createTestTicker("688825:SSE", "Test Shanghai", { exchange: "SSE", currency: "CNY" })],
+    });
+    expect(desktopHandoff(state)).toMatchObject({ ticker: "688825:SSE", symbol: "688825:SSE", tab: "financials" });
+  });
+
   test("nothing with no ticker on screen, for a broker's contract, or for a symbol no link carries", () => {
     expect(desktopHandoff(workspace({
       instances: [{ instanceId: "calendar", paneId: "econ-calendar", binding: { kind: "none" } }],

@@ -187,10 +187,13 @@ export function SeriesListDetail<Row, Column extends DataTableColumn, R extends 
   const columns = buildColumns(listWidth, !split);
   // Everything under the query bar. The split table fills it to the footer.
   const bodyHeight = Math.max(1, height - 1);
-  // Stacked: header plus every row, and one more line for the horizontal scrollbar.
-  const tableHeight = split
-    ? Math.max(3, bodyHeight)
+  // An empty table needs room for the heading, the inset and the message.
+  // The web header takes slightly more than one row.
+  const emptyRows = nativePaneChrome ? 4 : 3;
+  const stackedHeight = rows.length === 0
+    ? Math.min(bodyHeight, emptyRows)
     : Math.min(rows.length + 2, Math.max(3, height - 12 - extraDetailRows));
+  const tableHeight = split ? Math.max(3, bodyHeight) : stackedHeight;
   // The stacked table consumes real rows. Giving its detail scroller the whole
   // pane height leaves its lower content clipped outside the scroll viewport.
   const detailHeight = split ? bodyHeight : Math.max(1, bodyHeight - tableHeight);
