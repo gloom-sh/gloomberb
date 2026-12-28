@@ -304,6 +304,12 @@ function rateLimitRefusal(error: unknown, depth = 0): ApiRequestError | null {
   return rateLimitRefusal((error as { cause?: unknown }).cause, depth + 1);
 }
 
+/** Only a typed 429 carries a retry hint. A missing delay still identifies a refusal. */
+export function rateLimitHint(error: unknown): { retryAfterMs?: number } | undefined {
+  const refusal = rateLimitRefusal(error);
+  return refusal ? { retryAfterMs: refusal.retryAfterMs } : undefined;
+}
+
 /**
  * Whether a read was refused for the data service's request limit, including
  * one whose message alone crossed a bridge ("... at its request limit for

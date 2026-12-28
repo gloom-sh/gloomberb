@@ -16,7 +16,7 @@ import {
   SNAPSHOT_CACHE_TTL_MS,
   classifyError,
   createAttempt,
-  errorEntry,
+  marketErrorEntry,
   hasFreshQuoteEntry,
   loadingEntry,
   readyQuoteEntry,
@@ -150,7 +150,7 @@ function storeQuoteFailure(
   }
   if (isQuoteProviderFallback(error, symbol)) kind = "empty";
   return quoteStore.update(key, (current) => {
-    const entry = errorEntry(current, attempt);
+    const entry = marketErrorEntry(current, attempt, error);
     if (entry.error && kind !== "provider") failureKinds.set(entry.error, kind);
     return entry;
   });

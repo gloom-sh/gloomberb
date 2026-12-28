@@ -7,6 +7,7 @@ import { createBaselineChartRequest } from "./chart";
 import { MarketDataCoordinator } from "./index";
 import type { QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { Quote } from "../../types/financials";
+import { entryRateLimit } from "./entries";
 import { quoteFailureKind } from "./quotes";
 import { OperationTimeoutError } from "../../utils/async-deadline";
 import {
@@ -281,6 +282,28 @@ describe("MarketDataCoordinator while the quote stream is down", () => {
 // A retired listing's filings read answered 404 "Unknown ticker STPP": nothing on record, which the SEC pane says as
 // such. An outage whose message reads alike, an auth wall or a timeout is a failure to answer and keeps its error.
 describe("a failed read's answer", () => {
+  it("retains a typed retry hint for quote and snapshot failures without trusting a copied message", async () => {
+    const limited = new ApiRequestError("Too many requests", 429, 12500);
+    const refusal = noProviderError("No quote provider available for ABC", { failure: limited }, "ABC");
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => { throw limited; },
+      getTickerFinancials: async () => { throw refusal; },
+      getQuotesBatch: async targets => targets.map(target => ({ target, quote: null, error: new Error(refusal.message) })),
+    }));
+    try {
+      const instrument = { symbol: "ABC", exchange: "NASDAQ" };
+      const single = await coordinator.loadQuote(instrument);
+      const snapshot = await coordinator.loadSnapshot(instrument);
+      const [external] = await coordinator.loadQuotesBatch([instrument], { forceRefresh: true });
+      expect(entryRateLimit(single.error!)).toEqual({ retryAfterMs: 12500 });
+      expect(entryRateLimit(snapshot.error!)).toEqual({ retryAfterMs: 12500 });
+      expect(entryRateLimit(external!.error!)).toBeUndefined();
+      expect(entryRateLimit(JSON.parse(JSON.stringify(snapshot.error)))).toBeUndefined();
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
   it("keeps the origin of single and batched quote failures out of the serialized response", async () => {
     const offline = new DataServiceUnreachableError(new Error("offline"));
     const failures = [
