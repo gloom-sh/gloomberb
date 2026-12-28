@@ -225,11 +225,12 @@ function ResolvedOverviewTab({
   const trade = useResearchTrading();
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
   const portfolios = useAppSelector((state) => state.config.portfolios);
+  const watchlists = useAppSelector((state) => state.config.watchlists);
   const brokerInstances = useAppSelector((state) => state.config.brokerInstances);
   const brokerAccounts = useAppSelector((state) => state.brokerAccounts);
   const accountNames = useMemo(
-    () => ({ portfolios, brokerInstances, brokerAccounts }),
-    [brokerAccounts, brokerInstances, portfolios],
+    () => ({ portfolios, watchlists, brokerInstances, brokerAccounts }),
+    [brokerAccounts, brokerInstances, portfolios, watchlists],
   );
   const positionCurrencyGroups = useMemo(() => {
     const groups = new Map<string, TickerRecord["metadata"]["positions"]>();

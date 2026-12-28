@@ -434,8 +434,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     selectResearchGroup(groups[(index + 1) % groups.length]!.id);
   }, [activeGroup?.id, groups, selectResearchGroup]);
   usePaneFooter("ticker-research-tabs", () => showTabs && stripFocused && groups.length > 1 ? {
-    hints: [{ id: "research-tabs", key: "←→", label: " tabs", title: "Next Tab", onPress: stepGroup }],
-  } : null, [groups.length, showTabs, stepGroup, stripFocused]);
+    hints: [{ id: "research-tabs", key: "←→", label: language === "zh-CN" ? ` ${t("Tabs")}` : " tabs", title: "Next Tab", onPress: stepGroup }],
+  } : null, [groups.length, language, showTabs, stepGroup, stripFocused]);
   // Remember a view shown by any route (a choice, a link from Overview, the
   // pane menu, `--tab`) when it is not the one its group would open on, so the
   // group opens on it again. Landing on a group's own choice writes nothing.
