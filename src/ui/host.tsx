@@ -85,6 +85,7 @@ export interface ChartVectorShape {
 
 interface TextEditBuffer {
   getText(): string;
+  getEOL?(): { offset: number };
   setText?(text: string): void;
 }
 
