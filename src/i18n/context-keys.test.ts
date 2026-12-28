@@ -3,6 +3,10 @@ import { ticketAge, ticketText, ticketWarnings } from "../plugins/builtin/broker
 import { createTestQuote } from "../test-support/data-provider";
 import { shownPaneSettings } from "../components/pane-settings-dialog/words";
 import { buildQuoteMonitorSettingsDef } from "../plugins/builtin/equities/ticker-detail/settings";
+import { INDICATORS } from "../plugins/builtin/macro/market-valuation/indicators";
+import { higherIsExpensive } from "../plugins/builtin/macro/market-valuation/defs";
+import { zoneScaleGeometry } from "../plugins/builtin/macro/market-valuation/zone-scale/model";
+import { buildValuationSettingsDef } from "../plugins/builtin/macro/market-valuation/settings";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { planFeatureRows } from "../account/upgrade-dialog";
 import { planPitch } from "../account/upgrade-pitch";
@@ -167,6 +171,28 @@ const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: stri
 afterEach(() => setLanguage("en"));
 
 const tui = createOpenTuiTestHarness();
+
+test("valuation settings and inverted zones use display names while keeping the source identifiers", () => {
+  const settings = buildValuationSettingsDef();
+  const fields = settings.fields;
+  const original = JSON.stringify(fields);
+  setLanguage("zh-CN");
+  const shown = shownPaneSettings("market-valuation", fields);
+  const choices = shown.find((field) => field.key === "indicator");
+  if (!choices || !("options" in choices)) throw new Error("Missing indicator choices");
+  expect(choices.options.map((item) => item.value)).toEqual(INDICATORS.map((item) => item.id));
+  expect(choices.options[0]?.label).toBe("巴菲特指标");
+  for (const indicator of INDICATORS) {
+    const scale = zoneScaleGeometry(indicator, 1, 72);
+    expect(scale.leftLabel).toBe(higherIsExpensive(indicator) ? "低估" : "高估");
+    expect(scale.fairLabel).toBe("合理");
+  }
+  expect(JSON.stringify(fields)).toBe(original);
+  for (const language of ["en", "zh-TW", "ja", "ko", "es"] as const) {
+    setLanguage(language);
+    expect(shownPaneSettings("market-valuation", fields)).toBe(fields);
+  }
+});
 
 test("filing and statement lookups follow a runtime language switch without drawing their context", () => {
   for (const language of ["zh-CN", "en", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {

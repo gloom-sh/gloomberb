@@ -1,3 +1,4 @@
+import { displayWidth } from "../../../../../utils/format";
 import { Box, Text } from "../../../../../ui";
 import { colors } from "../../../../../theme/colors";
 import { zoneScaleColumnValue } from "../defs";
@@ -23,10 +24,15 @@ function blankRow(width: number): Cell[] {
 }
 
 function placeText(row: Cell[], label: string, start: number, color: string): void {
-  for (let index = 0; index < label.length; index += 1) {
-    const column = start + index;
-    if (column < 0 || column >= row.length) continue;
-    row[column] = { char: label[index]!, color };
+  let column = start;
+  for (const char of label) {
+    const size = displayWidth(char);
+    if (column + size > row.length) break;
+    if (column >= 0) {
+      row[column] = { char, color };
+      for (let i = 1; i < size; i++) row[column + i] = { char: "", color };
+    }
+    column += size;
   }
 }
 
@@ -49,16 +55,16 @@ export function TerminalZoneColorScale({ indicator, value, width, markerColor }:
   const captions = blankRow(scaleWidth);
   if (geometry.leftLabel) placeText(captions, geometry.leftLabel, 0, colors.textDim);
   if (geometry.rightLabel) {
-    placeText(captions, geometry.rightLabel, scaleWidth - geometry.rightLabel.length, colors.textDim);
+    placeText(captions, geometry.rightLabel, scaleWidth - displayWidth(geometry.rightLabel), colors.textDim);
   }
   const fairBand = geometry.bands.find((band) => band.id === "fair");
   if (geometry.fairLabel && fairBand) {
     const center = Math.round(
       ((fairBand.startFraction + fairBand.endFraction) / 2) * (scaleWidth - 1),
     );
-    const start = center - Math.floor((geometry.fairLabel.length - 1) / 2);
-    const overStart = scaleWidth - geometry.rightLabel.length;
-    if (start >= geometry.leftLabel.length + 1 && start + geometry.fairLabel.length <= overStart - 1) {
+    const start = center - Math.floor((displayWidth(geometry.fairLabel) - 1) / 2);
+    const overStart = scaleWidth - displayWidth(geometry.rightLabel);
+    if (start >= displayWidth(geometry.leftLabel) + 1 && start + displayWidth(geometry.fairLabel) <= overStart - 1) {
       placeText(captions, geometry.fairLabel, start, colors.textDim);
     }
   }

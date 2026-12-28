@@ -1,3 +1,4 @@
+import { scopedText } from "../../../../../i18n/scoped-display";
 import {
   zoneScaleBands,
   zoneScaleFraction,
@@ -60,8 +61,8 @@ export function zoneScaleGeometry(
       label: indicator.formatValue(tick),
       fraction: zoneScaleFraction(indicator, tick),
     })),
-    leftLabel: inverted ? overLabel : underLabel,
-    rightLabel: inverted ? underLabel : overLabel,
-    fairLabel: width >= 64 ? "fair" : "",
+    leftLabel: scopedText("val:", inverted ? overLabel : underLabel),
+    rightLabel: scopedText("val:", inverted ? underLabel : overLabel),
+    fairLabel: width >= 64 ? scopedText("val:", "fair") : "",
   };
 }
