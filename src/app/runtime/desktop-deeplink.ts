@@ -22,7 +22,7 @@ import { openPaneShare } from "../../shares/pane";
 import { PluginOffError, notifyPluginOff } from "../../plugins/plugin-off";
 import { materializeMarketplaceLayout } from "../../shares/portable-layout";
 import { settleTypedListingKey } from "../../tickers/listing-venues";
-import { parsePublicTickerKey } from "../../utils/exchanges";
+import { isSharedExchangeCode, parsePublicTickerKey, typedExchangeCode } from "../../utils/exchanges";
 import { functionLinkPlan, resolveDesktopDeepLinkAction, type DesktopDeepLinkAction } from "./deeplink-action";
 import { createLandingViewKeeper, restoredListingPane, subscribeWorkspaceSwapped, type LandingViewKeeper } from "./landing-view";
 import { cloudSyncController } from "../../sync/controller";
@@ -138,7 +138,8 @@ function handleOpenTicker(
     paneType: TICKER_RESEARCH_PANE_ID,
     tabId: tabId ?? undefined,
     // The venue in a link's key finds the row saved for that listing under another key, instead of saving a second one.
-    exchange: parsePublicTickerKey(action.symbol).exchange,
+    // A code several venues share (SAN:EURONEXT) names none of them: what the symbol trades on settles it.
+    exchange: isSharedExchangeCode(typedExchangeCode(action.symbol)) ? undefined : parsePublicTickerKey(action.symbol).exchange,
   });
   if (unavailableTab) {
     pluginRegistry.notify({ body: `Ticker tab "${action.tabId}" is unavailable. Opening ${action.symbol} overview.`, type: "info" });

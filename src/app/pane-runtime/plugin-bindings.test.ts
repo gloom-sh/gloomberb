@@ -644,6 +644,20 @@ describe("a ticker address over a workspace that already shows the listing", () 
       expect(follow(address, { bound: { research: "688825:XSHG" }, rows: [["688825:SSE", "SSE"]], focused: "research", restoring: false }))
         .toEqual([["open", address.slice("?ticker=".length), "SSE"]]);
     }
+    expect(follow("?ticker=MSFT:XNAS", { bound: { research: "MSFT" }, rows: [["MSFT", "NASDAQ"]], restoring: false }))
+      .toEqual([["open", "MSFT:XNAS", "NASDAQ"]]);
+    expect(follow("?ticker=MSFT", { bound: {}, rows: [["MSFT", "NASDAQ"]], restoring: false })).toEqual([["open", "MSFT", undefined]]);
+  });
+
+  test("a link whose code names several venues picks none of them, even with a row saved on the first", () => {
+    for (const [address, link, saved, venue] of [
+      ["?ticker=SAN:EURONEXT", "SAN:EURONEXT", "SAN", "AMS"],
+      ["?ticker=SAN&exchange=EURONEXT", "SAN:EURONEXT", "SAN", "AMS"],
+      ["?ticker=7203:TSE", "7203:TSE", "7203", "TSX"],
+      ["?ticker=005930:KRX", "005930:KRX", "005930", "KRX"],
+    ] as const) {
+      expect(follow(address, { bound: { research: saved }, rows: [[saved, venue]], restoring: false })).toEqual([["open", link, undefined]]);
+    }
   });
 });
 
