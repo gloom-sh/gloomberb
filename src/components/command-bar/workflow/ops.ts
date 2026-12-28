@@ -27,9 +27,8 @@ import {
   RELATIONSHIP_GRAPH_PANE_ID,
   buildRelationshipGraphPaneTitle,
 } from "../../../plugins/builtin/quant/correlation/relationship/model";
-import { getLanguage, tf } from "../../../i18n";
 import { QUOTE_MONITOR_MAX_TICKERS } from "../../../tickers/list";
-import { buildQuoteMonitorPaneTitle, hasQuoteMonitorOverflow, getQuoteMonitorPaneSettings } from "../../../plugins/builtin/equities/ticker-detail/settings";
+import { buildQuoteMonitorPaneTitle, matchesQuoteMonitorSymbols } from "../../../plugins/builtin/equities/ticker-detail/settings";
 import { getPaneTemplateDisplayLabel, paneTemplateArgError } from "../pane-templates/items";
 import { automationActive, describeUsageFunction, recordFunctionOpen } from "../../../telemetry/usage-counts";
 import { keysClearedByChange } from "./fields";
@@ -72,12 +71,6 @@ interface CreatePaneTemplateDeps extends SharedWorkflowDeps {
     paneDef: NonNullable<ReturnType<PluginRegistry["panes"]["get"]>>,
     options?: PaneTemplateInstanceConfig,
   ) => void;
-}
-
-function quoteMonitorLimitNote(note: string, name: string, total: number): string {
-  return getLanguage() === "zh-CN"
-    ? tf("Using the first {limit} of {total} tickers from watchlist {name}.", { limit: QUOTE_MONITOR_MAX_TICKERS, total, name })
-    : note;
 }
 
 interface ApplyPaneSettingDeps extends SharedWorkflowDeps {
@@ -236,9 +229,10 @@ async function resolvePaneTemplateOptions(
       : await resolveTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
         {
           maximum: template.headless?.argument.maximum,
+          paneId: template.paneId,
           // The command bar already announced the list when it passed resolved symbols.
           onTruncated: template.paneId === "quote-monitor" && !listed
-            ? (...args) => { nameCollisionHint = quoteMonitorLimitNote(...args); }
+            ? (note) => { nameCollisionHint = note; }
             : undefined,
         });
     resolvedOptions = {
@@ -463,13 +457,12 @@ export async function applyPaneSettingFieldValue(
 
   if (descriptor.pane.paneId === "quote-monitor" && (field.key === "symbol" || field.key === "symbolsText")) {
     const rawQuery = typeof value === "string" ? value.trim() : "";
-    // Accepting the visible prefix of an old oversized board must not erase its hidden entries.
-    const saved = descriptor.pane.settings;
-    if (hasQuoteMonitorOverflow(saved) && rawQuery === getQuoteMonitorPaneSettings(saved).symbolsText) return;
+    if (matchesQuoteMonitorSymbols(descriptor.pane.settings, rawQuery)) return;
     let notice: string | undefined;
     const symbols = await resolveTickerListInput(rawQuery, null, deps, undefined, {
       maximum: QUOTE_MONITOR_MAX_TICKERS,
-      onTruncated: (...args) => { notice = quoteMonitorLimitNote(...args); },
+      paneId: descriptor.pane.paneId,
+      onTruncated: (note) => { notice = note; },
     });
     const primarySymbol = symbols[0]!;
     const nextLayout = updateTickerListPane(state.config.layout, targetId, {

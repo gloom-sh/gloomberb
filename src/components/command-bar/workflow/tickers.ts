@@ -1,4 +1,4 @@
-import { tf } from "../../../i18n";
+import { getLanguage, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
@@ -275,11 +275,12 @@ export async function applyCollectionMembershipChange(
   return { changed: true, ticker: saved };
 }
 
-/** How a function reads a list argument that names a watchlist: at most `maximum` symbols, its note pushed to `notes`. */
+/** Only interactive QQ reads localize the note. Other commands keep the same text as fn. */
 export interface TickerListReading {
   maximum?: number;
+  paneId?: string;
   notes?: string[];
-  onTruncated?: (note: string, name: string, total: number) => void;
+  onTruncated?: (note: string) => void;
 }
 
 export async function resolveTickerListInput(
@@ -301,8 +302,18 @@ export async function resolveTickerListInput(
     : [];
   if (watchlist && members.length > 0) {
     const read = readWatchlistArgument(rawInput, watchlist, members, reading?.maximum);
-    reading?.notes?.push(read.note);
-    if (read.symbols.length < members.length) reading?.onTruncated?.(read.note, watchlist.name, members.length);
+    const total = members.length;
+    const limit = read.symbols.length;
+    const truncated = limit < total;
+    let note = read.note;
+    if (reading?.paneId === "quote-monitor" && getLanguage() === "zh-CN") {
+      const name = watchlist.name;
+      note = truncated
+        ? tf("Using the first {limit} of {total} tickers from watchlist {name}.", { limit, total, name })
+        : tf("Using {total} tickers from watchlist {name}.", { total, name });
+    }
+    reading?.notes?.push(note);
+    if (truncated) reading?.onTruncated?.(note);
     return read.symbols;
   }
 

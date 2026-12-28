@@ -117,9 +117,14 @@ function savedQuoteSymbols(input: unknown): string[] {
   return /[^,\s]/.test(text) ? parseTickerListInput(text, Infinity) : [];
 }
 
-export function hasQuoteMonitorOverflow(settings: Record<string, unknown> | undefined): boolean {
-  return [settings?.symbols, settings?.symbolsText, settings?.symbol]
-    .some((input) => savedQuoteSymbols(input).length > QUOTE_MONITOR_MAX_TICKERS);
+function sameQuoteSymbols(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((symbol, i) => symbol === right[i]);
+}
+
+/** A change of separators or case alone must not replace the board with its visible prefix. */
+export function matchesQuoteMonitorSymbols(settings: Record<string, unknown> | undefined, input: string): boolean {
+  const submitted = savedQuoteSymbols(input);
+  return submitted.length > 0 && sameQuoteSymbols(submitted, getQuoteMonitorPaneSettings(settings).symbols);
 }
 
 /**
@@ -145,8 +150,8 @@ export function getQuoteMonitorPaneSettings(
   if (!saved.length) saved = savedQuoteSymbols(settings?.symbol);
   if (!saved.length && fallbackSymbol) saved = [fallbackSymbol.toUpperCase()];
   const symbols = saved.slice(0, QUOTE_MONITOR_MAX_TICKERS);
-  const keepText = textSymbols.length > 0 && textSymbols.length <= QUOTE_MONITOR_MAX_TICKERS
-    && saved.length <= QUOTE_MONITOR_MAX_TICKERS;
+  // Older saves can have shorter, stale text alongside the actual board membership.
+  const keepText = textSymbols.length > 0 && sameQuoteSymbols(textSymbols, symbols);
 
   return {
     symbols,

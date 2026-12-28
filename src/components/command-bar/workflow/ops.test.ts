@@ -25,6 +25,7 @@ import type { TickerRecord } from "../../../types/ticker";
 import { addPaneFloating, bringToFront } from "../../../layout/pane-manager/floating-actions";
 import { JsonTickerRepository } from "../../../data/json-ticker-repository";
 import { createTestTicker } from "../../../test-support/ticker";
+import { sanitizeLayout } from "../../../data/config/layout";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { PluginRegistry } from "../../../plugins/registry";
@@ -1117,18 +1118,21 @@ describe("createPaneTemplateOrThrow pane reuse", () => {
 
 describe("Quote Monitor ticker lists", () => {
   const symbols = "AAPL MSFT NVDA AMD AMZN META GOOG TSLA NFLX IBM INTC ORCL CRM QCOM AVGO JPM V MA KO DIS CAT".split(" ");
+  const template = tickerDetailModule.paneTemplates!.find((item) => item.id === "quote-monitor-pane")!;
   function board(settings: Record<string, unknown> = { chartPeriod: "1W" }) {
     const state = createInitialState({ ...createDefaultConfig(":memory:"), watchlists: [{ id: "board", name: "Board" }] });
     const pane = createPaneInstance("quote-monitor", { settings });
-    state.config.layout.instances = [pane];
+    state.config.layout = addPaneFloating({ dockRoot: null, floating: [], detached: [], instances: [] }, pane, 120, 40);
     for (const symbol of symbols) state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["board"] }));
     const writes: LayoutConfig[] = [];
     const notices: string[] = [];
     const deps = {
       ...workflowDeps(state, {
-        resolvePaneSettings: () => ({
-          pane, rawSettings: settings, settingsDef: buildQuoteMonitorSettingsDef(settings), context: { settings },
-        }),
+        resolvePaneSettings: () => {
+          const settingsDef = buildQuoteMonitorSettingsDef(settings);
+          return { pane, rawSettings: settings, settingsDef, context: { settings: { ...settings, ...settingsDef.values } } };
+        },
+        events: { emit: () => {} },
         notify: ({ body }: { body: string }) => notices.push(body),
       }),
       persistLayout: (layout: LayoutConfig) => writes.push(layout),
@@ -1143,7 +1147,6 @@ describe("Quote Monitor ticker lists", () => {
       const { save, writes, notices, deps } = board();
       await expect(save(" ", key)).rejects.toThrow("at least one ticker");
       await expect(save(symbols.join(" "), key)).rejects.toThrow("20 tickers");
-      await expect(resolveTickerListInput(symbols.slice(0, 11).join(" "), null, deps)).rejects.toThrow("10 tickers");
       expect(writes).toHaveLength(0);
       for (const size of [10, 11, 20]) {
         const list = symbols.slice(0, size).reverse();
@@ -1158,17 +1161,52 @@ describe("Quote Monitor ticker lists", () => {
     }
   });
 
-  test("a named watchlist saves only its first twenty and announces the limit once", async () => {
+  test("a generic ticker list still accepts ten and rejects eleven", async () => {
+    const { deps } = board();
+    const ten = symbols.slice(0, 10);
+    expect(await resolveTickerListInput(ten.join(" "), null, deps)).toEqual(ten);
+    await expect(resolveTickerListInput(symbols.slice(0, 11).join(" "), null, deps)).rejects.toThrow("10 tickers");
+  });
+
+  test("QQ reads a named watchlist in saved order and announces truncation once per entry point", async () => {
     const previous = getLanguage();
     try {
       for (const language of ["en", "zh-CN"] as const) {
         setLanguage(language);
-        const { save, writes, notices } = board();
+        const { save, writes, notices, deps } = board();
+        const state = deps.getState();
+        const order = [...symbols].reverse();
+        state.config.watchlists[0]!.order = [...order];
+        const expected = language === "zh-CN" ? "自选列表“Board”共 21 只证券，已取前 20 只。"
+          : "Read Board as watchlist Board (21 symbols); the first 20 are read.";
         await save("Board");
         expect(writes).toHaveLength(1);
-        expect(writes[0]!.instances[0]!.settings?.symbols).toEqual(symbols.slice(0, 20));
-        expect(notices).toEqual([language === "zh-CN" ? "自选列表“Board”共 21 只证券，已取前 20 只。"
-          : "Read Board as watchlist Board (21 symbols); the first 20 are read."]);
+        expect(writes[0]!.instances[0]!.settings?.symbols).toEqual(order.slice(0, 20));
+        expect(notices.splice(0)).toEqual([expected]);
+
+        const open = templateDeps(state, {
+          template: { ...template }, pane: { id: template.paneId },
+          registry: { notify: deps.pluginRegistry.notify },
+          buildPaneInstance: createPaneInstance,
+          placePaneInstance: (pane) => { expect(pane.settings?.symbols).toEqual(order.slice(0, 20)); },
+        });
+        const read = (paneId: string) => resolveTickerListInput("Board", null, deps, undefined, {
+          maximum: template.headless!.argument.maximum, paneId, notes: notices,
+        });
+        const listed = await read(template.paneId);
+        await createPaneTemplateOrThrow(template.id, { arg: "Board", symbols: listed }, open);
+        expect(notices.splice(0)).toEqual([expected]);
+        await createPaneTemplateOrThrow(template.id, { values: { tickers: "Board" } }, open);
+        expect(notices.splice(0)).toEqual([expected]);
+        expect(state.config.watchlists[0]!.order).toEqual(order);
+        expect([...state.tickers.values()].filter((item) => item.metadata.watchlists.includes("board"))).toHaveLength(21);
+
+        state.tickers.delete("AAPL");
+        expect(await read(template.paneId)).toEqual(order.slice(0, 20));
+        expect(notices.splice(0)).toEqual([language === "zh-CN" ? "已读取自选列表“Board”中的 20 只证券。"
+          : "Read Board as watchlist Board (20 symbols)."]);
+        await read("another-pane");
+        expect(notices).toEqual(["Read Board as watchlist Board (20 symbols)."]);
       }
     } finally {
       setLanguage(previous);
@@ -1177,16 +1215,23 @@ describe("Quote Monitor ticker lists", () => {
 
   test("opening or accepting an oversized board preserves the original until its membership is edited", async () => {
     const text = symbols.join(", ");
-    for (const settings of [{ symbols, symbolsText: text }, { symbolsText: text }, { symbol: text }, { symbols }]) {
+    const shownText = symbols.slice(0, 20).join(", ");
+    for (const settings of [
+      { symbols, symbolsText: text }, { symbolsText: text }, { symbol: text }, { symbols },
+      { symbols: symbols.slice(0, 20), symbolsText: shownText, symbol: text },
+      { symbols: symbols.slice(0, 20), symbolsText: symbols.slice(0, 10).join(", ") },
+    ]) {
       const original = structuredClone(settings);
       const { save, writes, deps, pane } = board(settings);
       const shown = buildQuoteMonitorSettingsDef(settings).values!.symbolsText;
-      expect(shown).toBe(symbols.slice(0, 20).join(", "));
+      expect(shown).toBe(shownText);
       expect(getQuoteMonitorPaneSettings(settings).symbols).toEqual(symbols.slice(0, 20));
       await save(String(shown));
+      await save(shownText.toLowerCase().replaceAll(",", ""), "symbol");
       expect(writes).toHaveLength(0);
       await applyPaneSettingFieldValue(pane.instanceId, { key: "chartPeriod", type: "select", options: [], label: "Period" }, "1Y", deps);
-      expect(writes[0]!.instances[0]!.settings).toEqual({ ...original, chartPeriod: "1Y" });
+      const reloaded = sanitizeLayout(JSON.parse(JSON.stringify(writes[0])), createDefaultConfig(":memory:").layout);
+      expect(findPaneInstance(reloaded, pane.instanceId)?.settings).toEqual({ ...original, chartPeriod: "1Y" });
       await save("IBM, AAPL");
       expect(writes[1]!.instances[0]!.settings?.symbols).toEqual(["IBM", "AAPL"]);
       expect(settings).toEqual(original);
@@ -1194,21 +1239,25 @@ describe("Quote Monitor ticker lists", () => {
   });
 
   test("a listing choice rewrites just the ambiguous symbol up to the template's maximum", async () => {
-    const template = tickerDetailModule.paneTemplates!.find((item) => item.id === "quote-monitor-pane")!;
-    const { deps, writes } = board();
+    const { deps, writes, save } = board();
     deps.dataProvider = createTestDataProvider({ search: async () => [
       { providerId: "cloud", symbol: "COST", exchange: "NASDAQ", name: "Costco", type: "Common Stock" },
       { providerId: "cloud", symbol: "COST", exchange: "LSE", name: "Costain", type: "Common Stock" },
     ] });
     const error = await resolveTickerInputOrThrow("COST", null, null, deps).catch((reason: unknown) => reason);
     for (const size of [10, 11, 20, 21]) {
-      const list = [...symbols.slice(0, size - 1), "COST"];
+      const index = Math.min(12, size - 1);
+      const list = symbols.slice(0, size).with(index, "COST");
       const arg = list.join(", ");
       const route = buildPaneTemplateWorkflowRoute({ template, activeTicker: null, arg });
       const picker = buildTickerListingPicker(route, error, () => arg);
+      if (size === 20) {
+        await save(picker!.options[1]!.id);
+        expect(writes.pop()!.instances[0]!.settings?.symbols).toEqual(list.with(index, "COST:XLON"));
+      }
       if (size <= 20) {
         expect(picker?.options.map((choice) => choice.id))
-          .toEqual(["COST:XNAS", "COST:XLON"].map((key) => [...list.slice(0, -1), key].join(", ")));
+          .toEqual(["COST:XNAS", "COST:XLON"].map((key) => list.with(index, key).join(", ")));
       } else {
         expect(picker).toBeNull();
       }
