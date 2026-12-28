@@ -120,14 +120,23 @@ function sharedAsOf(rows: readonly MarketBoardRow[]): string | null {
 }
 
 /** Fit the board to the pane rather than cut its right edge mid-value. */
-function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth: number, shortDateWidth: number): { columns: DataTableColumn[]; shortAsOf: boolean } {
+export function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth: number, shortDateWidth: number): { columns: DataTableColumn[]; shortAsOf: boolean } {
   const withAsOfWidth = (list: DataTableColumn[], asOfWidth: number | null) => asOfWidth === null
     ? list
     : list.map((column) => column.id === "asOf" ? { ...column, width: asOfWidth } : column);
+  // The detail name, when it survives, is the column that grows, and the one
+  // that gives way when the board is still too wide, so the date and its word are never cut.
+  const growing = (list: DataTableColumn[]) => {
+    const id = list.some((column) => column.id === "labelDetail") ? "labelDetail" : "label";
+    const floor = list.length <= 3 ? MIN_LABEL_WIDTH : MIN_GROW_WIDTH;
+    return { id, floor, spare: Math.max(0, (list.find((column) => column.id === id)?.width ?? 0) - floor) };
+  };
   let columns = candidates;
   let shortAsOf = false;
   for (const step of FIT_STEPS) {
-    if (getTableWidth(columns) <= width) break;
+    // A localized day can be wider than "17 Sep". The name gives up the difference before a column goes.
+    const dayRoom = shortAsOf ? Math.min(shortDateWidth - SHORT_AS_OF_WIDTH, growing(columns).spare) : 0;
+    if (getTableWidth(columns) - dayRoom <= width) break;
     if (step === "shortAsOf") {
       shortAsOf = true;
       columns = withAsOfWidth(columns, shortDateWidth + wordWidth);
@@ -143,11 +152,8 @@ function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth
     shortAsOf = false;
     columns = withAsOfWidth(columns, fullAsOf);
   }
-  // The detail name, when it survives, is the column that grows, and the one
-  // that gives way when the board is still too wide, so the date and its word are never cut.
-  const growId = columns.some((column) => column.id === "labelDetail") ? "labelDetail" : "label";
+  const { id: growId, floor } = growing(columns);
   const excess = Math.max(0, getTableWidth(columns) - width);
-  const floor = columns.length <= 3 ? MIN_LABEL_WIDTH : MIN_GROW_WIDTH;
   return {
     columns: columns.map((column) => column.id === growId
       ? { ...column, width: Math.max(Math.min(floor, column.width), column.width - excess), flexGrow: 1 } : column),
