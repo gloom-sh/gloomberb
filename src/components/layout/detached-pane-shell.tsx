@@ -76,7 +76,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
   } = useUiCapabilities();
   const showWindowControls = nativeWindowChrome && windowControls === "windows";
   // The pane's primary tabs sit in the title bar, as they do in the main window.
-  const { headerTabs, contextValue: headerTabsContext } = usePaneHeaderTabsHost(nativePaneChrome === true);
+  const { headerTabs, listing, contextValue: headerTabsContext } = usePaneHeaderTabsHost(nativePaneChrome === true);
   const windowFullscreen = useWindowFullscreen();
   const titlebarLeadingInset = titleBarOverlay && nativeWindowChrome
     ? getTitlebarLeadingInset({ windowFullscreen })
@@ -417,7 +417,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
                 active: setting.value,
                 onMouseDown: () => toggleQuickSetting(setting.key),
               }))}
-              tabs={headerTabs}
+              tabs={headerTabs} listing={listing}
               delayClock={paneDelayClock(footer)}
               bodyBackground={background}
               titleBar={{

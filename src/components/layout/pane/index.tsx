@@ -52,7 +52,7 @@ export function PaneWrapper({
   const { nativePaneChrome } = useUiCapabilities();
   // A header too narrow for its stack's tabs and the pane's own strip keeps
   // the stack's: the pane draws its strip in its body.
-  const { headerTabs, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
+  const { headerTabs, listing, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
     nativePaneChrome === true && !!title && !paneHeaderHoldsOneStrip(stack, width),
   );
   // This frame can sit below a memoized layer. The body surface feeds canvas
@@ -98,7 +98,7 @@ export function PaneWrapper({
           width={width}
           focused={focused}
           windowModeSelected={windowModeSelected}
-          tabs={headerTabs}
+          tabs={headerTabs} listing={listing}
           stack={stack}
           delayClock={paneDelayClock(footer)}
           bodyBackground={bg}

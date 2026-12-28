@@ -1,3 +1,4 @@
+import { useListingTitle } from "../../../../tickers/use-header-listing";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import { matchOptionChoice, optionChoiceNames } from "../../../../utils/option-choice";
 import { Box } from "../../../../ui";
@@ -284,6 +285,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
       proOnly: (tabId) => proOnlyTabIds.has(tabId),
       fallback: allTabs.find((tab) => !proOnlyTabIds.has(tab.id))?.id ?? savedTabId,
     });
+  useListingTitle(resolvedTabId === "overview" || instrumentError || !ticker ? null : symbol, financials?.quote);
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
   const askedTab = matchOptionChoice(researchTabChoices(tickerResearchTabs.map((tab) => ({
