@@ -13,6 +13,9 @@ import type { HeadlessPaneColumn } from "../../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
 import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 
+/** What a chart of a CDS level says on a plan that reads the latest day alone. */
+export const PRO_CDS_HISTORY = "CDS history requires Gloom Pro.";
+
 const YEAR_DAYS = 365;
 /** A level older than this is not the current market. */
 const STALE_DAYS = 5;

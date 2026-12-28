@@ -329,7 +329,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const otherCurrencies = holdsOtherCurrencies(tickers, financialsMap, totalsCurrency);
   const baseColumns = useMemo(
     () => resolveVisibleColumns(paneSettings.columnIds, isPortfolioTab, { targetWeights: hasTargetWeights(currentPortfolio), otherCurrencies }),
-    [currentPortfolio, isPortfolioTab, otherCurrencies, paneSettings.columnIds],
+    [currentPortfolio, isPortfolioTab, language, otherCurrencies, paneSettings.columnIds],
   );
   const paneVisible = usePaneVisible();
   const personalTable = !isPortfolioTab || (!!currentPortfolio && isManualPortfolio(currentPortfolio));

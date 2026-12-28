@@ -1,3 +1,6 @@
+import type { AppLanguage } from "../../../../i18n";
+import { displayBookCell } from "../../../../components/price-selector-display";
+import { scopedText } from "../../../../i18n/scoped-display";
 import { useCallback, useMemo, useRef, type ReactNode } from "react";
 import {
   TickerListTableView,
@@ -38,9 +41,10 @@ export type { QuoteFlashDirection };
 const BOOK_CURRENCY_COLUMN_IDS: ReadonlySet<string> = new Set(["market_cap", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]);
 
 /** Translate the final heading before appending the currency shared by the book. */
-function portfolioHeader(column: ColumnConfig, currency: string): ColumnConfig {
+function portfolioHeader(column: ColumnConfig, currency: string, language: AppLanguage): ColumnConfig {
   const heading = column.clockLabel ?? column.label;
-  const translated = tc("table-header", heading);
+  const translated = language === "zh-CN" && ["book_time", "spread_pct", "bid_ask_size"].includes(column.id)
+    ? scopedText("book:", heading, language) : tc("table-header", heading);
   const suffix = BOOK_CURRENCY_COLUMN_IDS.has(column.id) ? ` (${currency})` : "";
   if (!suffix && translated === heading) return column;
 
@@ -311,6 +315,7 @@ export function PortfolioTickerTable({
   const { noteColumnId, listingColumns } = useMemo(() => portfolioListingColumns(
     columns, sortedTickers, columnContext.homeMarket, columnContext.futuresTerms, summaryLabels,
   ), [columns, sortedTickers, columnContext.homeMarket, columnContext.futuresTerms, summaryLabels]);
+  const language = useAppLanguage();
   const resolveCell = useCallback(
     (column: ColumnConfig, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
       const key = `${ticker.metadata.ticker}:${column.id}`;
@@ -322,6 +327,9 @@ export function PortfolioTickerTable({
         const marketId = PERPETUAL_COLUMN_IDS.has(column.id) ? columnContext.perpetuals?.get(ticker.metadata.ticker)?.marketId : undefined;
         return marketId ? { ...cell, onPress: () => openPerpetualRef.current?.(marketId) } : cell;
       });
+      if (column.id === "book_time" && language === "zh-CN") {
+        return { ...cached, text: displayBookCell(cached.text, language), reportText: cached.text, value: cached.value ?? cached.text };
+      }
       const note = column.id === noteColumnId ? futuresFrontNotes?.get(ticker.metadata.ticker) : undefined;
       const cell = note ? { ...cached, note } : cached;
       // LAST keeps its price: a move since the user last looked only tints the cell.
@@ -329,7 +337,7 @@ export function PortfolioTickerTable({
       const move = sinceLastSeen.moves.get(ticker.metadata.ticker);
       return move == null ? cell : { ...cell, backgroundColor: sinceLastSeenTint(move, sinceLastSeen.fading) };
     },
-    [columnContext, futuresFrontNotes, noteColumnId, sinceLastSeen],
+    [columnContext, futuresFrontNotes, language, noteColumnId, sinceLastSeen],
   );
   const pnlColumn = columns.find((column) => column.id === "pnl" || column.id === "pnl_pct");
   const period = !!columnContext.periodPnl;
@@ -373,7 +381,6 @@ export function PortfolioTickerTable({
   const grossWeights = columnContext.portfolioWeightBasis === "gross";
   // Market caps, values and P&L read in the book's currency, which their headers name (MKT VAL (CAD)), as the CLI's do.
   const capCurrency = columnContext.baseCurrency;
-  const language = useAppLanguage();
   const automaticNameColumn = columns.some((column) => column.id === "name" && column.showOnlyWhenItFits);
   const sizedColumns = useMemo(() => listingColumns.map((column) => column.id === "shares" && hasNonShareQuantity
     ? { ...column, label: "QTY", ...(sharesWidth > column.width ? { width: sharesWidth } : {}) }
@@ -385,7 +392,7 @@ export function PortfolioTickerTable({
     : pnlLabel !== "P&L" && (column.id === "pnl" || column.id === "pnl_pct") ? {
     ...column,
     label: column.id === "pnl_pct" ? pnlLabel.replace("P&L", "%") : pnlLabel,
-  } : column).map((column) => portfolioHeader(column, capCurrency)),
+  } : column).map((column) => portfolioHeader(column, capCurrency, language)),
   [bookWidth, capCurrency, grossWeights, hasNonShareQuantity, language, listingColumns, period, pnlLabel, priceWidth, rangeWidth, sharesWidth]);
   // Read again as the rows' data moves, from the cells the rows show; the columns change only when what is hidden does.
   // The company columns hidden last time, per list, stay hidden while a row added since settles.

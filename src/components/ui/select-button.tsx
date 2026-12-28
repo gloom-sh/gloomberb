@@ -126,7 +126,8 @@ export function SelectButton<T extends string = string>({
       selectedChoiceId: value,
       choices: options.map((option) => ({
         id: option.value,
-        label: option.label,
+        // A stacked dialog outlives the render that opened it. Read localized getters as it redraws.
+        get label() { return option.label; },
         translate: option.translate,
         group: option.group,
         description: option.description,

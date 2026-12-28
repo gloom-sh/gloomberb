@@ -1,3 +1,4 @@
+import { tc } from "../../../i18n";
 import type {
   PaneTemplateDef,
   WizardStep,
@@ -11,11 +12,13 @@ import type {
 
 export function normalizeFieldOptions(
   options: Array<{ label: string; value: string; description?: string }> | undefined,
+  context?: string,
 ): CommandBarFieldOption[] {
-  return (options ?? []).map((option) => ({
-    label: option.label,
-    value: option.value,
-    description: option.description,
+  return (options ?? []).map(({ label, value, description }) => ({
+    label,
+    value,
+    description,
+    ...(context ? { displayLabel: () => tc(context, label) } : {}),
   }));
 }
 
@@ -174,7 +177,7 @@ export function normalizeWizardFields(steps: WizardStep[]): {
         id: step.key,
         label: step.label,
         type,
-        options: normalizeFieldOptions(step.options),
+        options: normalizeFieldOptions(step.options, step.optionLabelContext),
         placeholder: step.placeholder,
         description: step.body?.[0],
         required: step.required !== false,
