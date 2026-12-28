@@ -141,7 +141,11 @@ export interface TickerSnapshotState {
 }
 
 /** The snapshot load behind `useTickerFinancials`, as its entry stands. */
-export function useTickerSnapshotState(symbol: string | null | undefined, ticker: TickerRecord | null | undefined): TickerSnapshotState {
+export function useTickerSnapshotState(
+  symbol: string | null | undefined,
+  ticker: TickerRecord | null | undefined,
+  displayError?: (error: NonNullable<QueryEntry<TickerFinancials>["error"]>) => string | undefined,
+): TickerSnapshotState {
   const instrument = useTickerInstrument(symbol, ticker);
   const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
   const keys = useMemo(() => (instrument ? [buildSnapshotKey(instrument)] : []), [instrumentKey]);
@@ -156,7 +160,7 @@ export function useTickerSnapshotState(symbol: string | null | undefined, ticker
   return {
     // Idle is a load the hook is about to start.
     loading: !!entry && entry.savedCopyAt == null && (entry.phase === "idle" || entry.phase === "loading" || entry.phase === "refreshing"),
-    error: failed ? entry.error!.message : null,
+    error: failed ? displayError?.(entry.error!) ?? entry.error!.message : null,
     retry,
   };
 }

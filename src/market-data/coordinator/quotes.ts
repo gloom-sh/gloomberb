@@ -9,13 +9,14 @@ import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from ".
 import { measurePerf } from "../../utils/perf-marks";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
+import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
 import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import {
   failureStatus,
   SNAPSHOT_CACHE_TTL_MS,
   classifyError,
   createAttempt,
-  errorEntry,
+  marketErrorEntry,
   hasFreshQuoteEntry,
   loadingEntry,
   readyQuoteEntry,
@@ -115,21 +116,44 @@ export async function loadQuoteEntry({
       const attempts = [createAttempt(source, startedAt, "success")];
       return quoteStore.update(key, (current) => readyQuoteEntry(current, resolvedQuote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true }));
     } catch (error) {
-      return storeQuoteFailure(quoteStore, key, dataProvider.id, startedAt, error);
+      return storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, error);
     }
   });
+}
+
+// The serialized reason is inferred from text. Keep proof of a local failure
+// with this particular error object, without changing the query or wire format.
+type QuoteFailure = NonNullable<QueryEntry<Quote>["error"]>;
+type QuoteFailureKind = NonNullable<ReturnType<typeof quoteRequestFailure>> | "unknown-symbol" | "empty" | "provider";
+const failureKinds = new WeakMap<QuoteFailure, QuoteFailureKind>();
+
+export function quoteFailureKind(error: QuoteFailure) {
+  // Copies and older entries lack this evidence. Their reasonCode may
+  // describe a retry heuristic rather than a provider's explicit answer.
+  return failureKinds.get(error) ?? "provider";
 }
 
 function storeQuoteFailure(
   quoteStore: QueryStore<Quote>,
   key: string,
+  symbol: string,
   providerId: string,
   startedAt: number,
   error: unknown,
 ): QueryEntry<Quote> {
   const classified = classifyError(error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-  return quoteStore.update(key, (current) => errorEntry(current, attempt));
+  let kind: QuoteFailureKind = quoteRequestFailure(error) ?? "provider";
+  // A service's own words stay unless they already read as an unknown symbol: a note on why a listing is not quoted is not one.
+  if (answeredNotFound(error) && (!providerMissReason(error) || classified.reasonCode === "NOT_FOUND" || classified.reasonCode === "BAD_MAPPING")) {
+    kind = "unknown-symbol";
+  }
+  if (isQuoteProviderFallback(error, symbol)) kind = "empty";
+  return quoteStore.update(key, (current) => {
+    const entry = marketErrorEntry(current, attempt, error);
+    if (entry.error && kind !== "provider") failureKinds.set(entry.error, kind);
+    return entry;
+  });
 }
 
 interface LoadQuoteBatchEntriesOptions {
@@ -179,7 +203,7 @@ export async function loadQuoteBatchEntries({
         // The batch already asked for this one, one by one where the batch
         // answer fell short, and says why it failed. Asking again here would
         // only send the same request a second time.
-        if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, dataProvider.id, startedAt, item.error));
+        if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error));
         return;
       }
       const quote = withSavedCopyMarkOf(resolveQuote?.(instrument, item.quote) ?? item.quote, item.quote);

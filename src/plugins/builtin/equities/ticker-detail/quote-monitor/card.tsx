@@ -1,3 +1,4 @@
+import { rateLimitText } from "../rate-limit";
 import { collectionListingKey, type collectionNames } from "../../../../../tickers/collection-names";
 import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
@@ -5,6 +6,7 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui"
 import type { PricePoint, Quote, TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import type { QueryEntry } from "../../../../../market-data/result-types";
+import { quoteFailureKind } from "../../../../../market-data/coordinator/quotes";
 import { resolveEntryData } from "../../../../../market-data/selectors";
 import { useDoubleClickActivation } from "../../../../../components/use-double-click-activation";
 import { FigureText } from "../../../../../components/ui/figure";
@@ -210,9 +212,21 @@ interface QuoteStatus {
   ended?: string;
 }
 
-function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quote: Quote | null | undefined): QuoteStatus {
+function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quote: Quote | null | undefined, simplified: boolean): QuoteStatus {
   const error = entry?.error;
   if (error) {
+    if (simplified) {
+      const retry = rateLimitText(error);
+      if (retry) return { failed: true, text: retry };
+      switch (quoteFailureKind(error)) {
+        case "offline": return { failed: true, text: t("Gloom couldn't reach its data service") };
+        case "TIMEOUT": return { failed: true, text: monitorText("Quote request timed out") };
+        case "UPSTREAM_ERROR": return { failed: true, text: monitorText("The source did not answer") };
+        case "empty": return { failed: true, text: monitorText("No quote provider available") };
+        case "unknown-symbol": return { failed: true, text: scopedTemplate("quote-monitor:", "{symbol} not recognized", { symbol }) };
+        case "provider": return { failed: true, text: error.message || monitorText("Quote unavailable") };
+      }
+    }
     return UNKNOWN_SYMBOL_REASONS.has(error.reasonCode)
       ? { failed: true, text: scopedTemplate("quote-monitor:", "{symbol} not recognized", { symbol }) }
       : { failed: true, text: error.message || monitorText("Quote unavailable") };
@@ -306,7 +320,7 @@ export function QuoteMonitorCard({
   const extended = getExtendedSessionDisplay(quote);
   // Once the close is in, a tick moves only the extended print, so only that line flashes.
   const headlineHolds = getCompletedRegularSessionDisplay(quote) != null;
-  const quoteStatus = resolveQuoteStatus(quoteEntry, symbol, quote);
+  const quoteStatus = resolveQuoteStatus(quoteEntry, symbol, quote, simplified);
   const quoteFailed = quoteStatus.failed && !!display;
   const navAsOf = formatQuoteNavAsOf(quote);
   // Each card says what its own price is as of (`CLOSED · 08:09 UTC` beside `CLOSED · Fri 21:00 UTC`, a close

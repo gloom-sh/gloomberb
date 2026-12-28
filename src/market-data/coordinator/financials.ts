@@ -19,7 +19,7 @@ import {
   SNAPSHOT_FAILURE_RETRY_MS,
   classifyError,
   createAttempt,
-  errorEntry,
+  marketErrorEntry,
   hasCachedSnapshotData,
   hasFreshEntryData,
   hasRecentFailedAttempt,
@@ -137,7 +137,7 @@ function storeFinancialsFailure(
 ): QueryEntry<TickerFinancials> {
   const classified = classifyError(error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-  return stores.snapshotStore.update(key, (current) => errorEntry(current, attempt));
+  return stores.snapshotStore.update(key, (current) => marketErrorEntry(current, attempt, error));
 }
 
 type CoordinatorSingleFlight = <T>(key: string, task: () => Promise<T>) => Promise<T>;

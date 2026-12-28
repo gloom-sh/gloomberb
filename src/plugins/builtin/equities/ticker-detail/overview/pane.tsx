@@ -1,3 +1,4 @@
+import { rateLimitText } from "../rate-limit";
 import { classifyInstrumentType, resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
 import { publicTickerKey } from "../../../../../utils/exchanges";
 import { useAsyncResource } from "../../../../../react/async-resource";
@@ -62,7 +63,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   }, [benchmark, betaError, betaHistory]);
   const cds = buildOverviewCds(useCdsLevel(ticker, financials), language);
   const coin = useCoinOverview(ticker, financials, focused);
-  const snapshot = useTickerSnapshotState(symbol, ticker);
+  const snapshot = useTickerSnapshotState(symbol, ticker, language === "zh-CN" ? rateLimitText : undefined);
   const dispatch = useAppDispatch();
   const paneId = useOptionalPaneInstanceId();
   const paneInstance = usePaneInstance();
