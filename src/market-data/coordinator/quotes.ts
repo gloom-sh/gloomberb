@@ -9,7 +9,7 @@ import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from ".
 import { measurePerf } from "../../utils/perf-marks";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
-import { isNotFoundProviderMiss, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
+import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
 import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import {
   failureStatus,
@@ -144,7 +144,10 @@ function storeQuoteFailure(
   const classified = classifyError(error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
   let kind: QuoteFailureKind = quoteRequestFailure(error) ?? "provider";
-  if (isNotFoundProviderMiss(error) && !providerMissReason(error)) kind = "unknown-symbol";
+  // A service's own words stay unless they already read as an unknown symbol: a note on why a listing is not quoted is not one.
+  if (answeredNotFound(error) && (!providerMissReason(error) || classified.reasonCode === "NOT_FOUND" || classified.reasonCode === "BAD_MAPPING")) {
+    kind = "unknown-symbol";
+  }
   if (isQuoteProviderFallback(error, symbol)) kind = "empty";
   return quoteStore.update(key, (current) => {
     const entry = marketErrorEntry(current, attempt, error);
