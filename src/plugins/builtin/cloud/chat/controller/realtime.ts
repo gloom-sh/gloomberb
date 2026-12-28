@@ -71,6 +71,10 @@ export class ChatControllerRealtime {
     this.sessionRetryTimer.unref?.();
   }
 
+  isSessionRetryScheduled(): boolean {
+    return this.sessionRetryTimer !== null;
+  }
+
   stopSessionRetry(): void {
     if (!this.sessionRetryTimer) return;
     clearTimeout(this.sessionRetryTimer);
