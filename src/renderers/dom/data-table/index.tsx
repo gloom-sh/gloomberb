@@ -216,7 +216,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     onActivate?.(item, index);
   }, [onActivate]);
 
-  const rowPx = WEB_CELL_HEIGHT * (columns.some(column => column.stacked) ? 2 : 1);
+  const rowLines = columns.some((column) => column.stacked) ? 2 : 1;
+  const rowPx = WEB_CELL_HEIGHT * rowLines;
   const reportVisibleRange = useVisibleRangeEmitter({
     itemCount: items.length,
     visibleRangeKey,
@@ -248,33 +249,36 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   const controlledScrollOffsetRef = useRef<{ top: number; left: number } | null>(null);
 
   const headerPx = tableHeaderPx();
+  // A new key reader makes the virtualizer read the row height again, in the render that changes it.
+  const getRowKey = useMemo(() => (index: number) => index, [rowLines]);
   const rowVirtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => bodyElementRef.current,
     estimateSize: () => rowPx,
+    getItemKey: getRowKey,
     overscan,
     paddingStart: headerPx,
     scrollPaddingStart: headerPx,
   });
 
-  const previousRowPx = useRef(rowPx);
+  const placedRowsRef = useRef({ lines: rowLines, px: rowPx });
   // A wider table may temporarily fit every row, even after the reader
   // scrolled away from the selection. Remember that position for the return.
-  const manualAnchor = useRef<{ key: string | number; first: number } | null>(null);
+  const manualAnchor = useRef<{ key: string | number | null; first: number } | null>(null);
+  // Rows that grow to two lines, or shrink back to one, keep the same rows in view; a new text size alone does not
+  // move the table. A manual scroll away from the cursor must not pull that cursor back onto the screen.
   useLayoutEffect(() => {
-    const previous = previousRowPx.current;
-    previousRowPx.current = rowPx;
-    if (previous === rowPx) return;
+    const previous = placedRowsRef.current;
+    placedRowsRef.current = { lines: rowLines, px: rowPx };
     const body = bodyElementRef.current;
-    rowVirtualizer.measure();
-    if (!body) return;
-    // Keep the same rows in view across a change of density. A manual scroll
-    // away from the cursor must not pull that cursor back onto the screen.
-    const first = Math.floor(body.scrollTop / previous);
+    if (previous.lines === rowLines || !body) return;
+    // Where the body last was: its own offset is already cut to the new height, and reads 0 in a hidden tab.
+    const last = lastScrollRef.current;
+    const first = Math.floor(last.top / previous.px + 0.05);
     const available = body.clientHeight - headerPx;
     // At the scroll limit the first row can be clipped. Rounding its index
     // and the viewport separately would omit the fully visible last row.
-    const end = Math.min(items.length, Math.ceil((body.scrollTop + available) / previous));
+    const end = Math.min(items.length, Math.ceil((last.top + available) / previous.px));
     const selected = items.findIndex(isSelected);
     const selectedKey = selected < 0 ? null : getItemKey(items[selected]!, selected);
     const anchor = manualAnchor.current;
@@ -284,16 +288,17 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
       top = anchor.first;
     } else if (selected >= first && selected < end) {
       top = Math.max(first, selected + 1 - Math.max(1, Math.floor(available / rowPx)));
-    } else if (selectedKey != null && rowPx < previous) {
+    } else if (rowLines < previous.lines) {
       manualAnchor.current = { key: selectedKey, first };
     }
-    const frame = requestAnimationFrame(() => {
-      body.scrollTop = top * rowPx;
-      controlledScrollOffsetRef.current = { top: body.scrollTop, left: body.scrollLeft };
-      scheduleVisibleRangeMeasure();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [getItemKey, headerPx, isSelected, items, rowPx, rowVirtualizer, scheduleVisibleRangeMeasure]);
+    last.top = top * rowPx;
+    // A hidden body takes its offset when its tab shows it again.
+    if (body.clientHeight === 0) return;
+    body.scrollTop = last.top;
+    last.top = body.scrollTop;
+    controlledScrollOffsetRef.current = { top: body.scrollTop, left: body.scrollLeft };
+    scheduleVisibleRangeMeasure();
+  }, [getItemKey, headerPx, isSelected, items, rowLines, rowPx, scheduleVisibleRangeMeasure]);
   const allRows = useMemo<VirtualRow[]>(
     () => {
       if (virtualize) return [];
@@ -396,12 +401,11 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   // then converted to pixels. Letting the virtualizer scroll by pixels landed
   // mid-row and clipped the first and last visible rows into slivers.
   // Its height too: a new text size shows another number of them in the same body.
-
   const placeScrollRequest = useCallback(() => {
     const element = bodyElementRef.current;
     if (!element || lastScrollRef.current.hidden || scrollToIndex == null || items.length === 0) return;
     const viewportRows = Math.max(1, Math.floor((element.clientHeight - tableHeaderPx()) / rowPx));
-    const key = `${rowPx}:${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
+    const key = `${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
     // A row only brought into view keeps its place in a body that changes height.
     const placedRows = scrollToIndexAlign === "nearest" ? 0 : viewportRows;
     if (!scrollRequestDue(placedScrollRef.current, key, placedRows)) return;
