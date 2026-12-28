@@ -11,6 +11,11 @@ import type {
   TimeSeriesPoint,
 } from "../../../time-series/types";
 
+/** Display hint on a legend copy only. The plotted series retains its source unit. */
+export interface CompositeLegendSeries extends ResolvedSeries {
+  legendVolumeUnit?: "equity" | "fund";
+}
+
 export type CompositeAxisSide = "left" | "right";
 
 export interface CompositeChartColors {
@@ -281,7 +286,7 @@ interface CompositeCursorLink {
 export interface CompositeChartProps {
   series: ResolvedSeries[];
   /** Optional legend model; can include hidden series that are not plotted. */
-  legendSeries?: ResolvedSeries[];
+  legendSeries?: CompositeLegendSeries[];
   /** Optional hidden market series used to preserve session-time navigation. */
   timelineSeries?: ResolvedSeries[];
   panels: ChartPanelSpec[];
