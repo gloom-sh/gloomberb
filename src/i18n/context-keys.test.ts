@@ -7,6 +7,9 @@ import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
 import { combinePaneFooterRegistrations } from "../components/layout/pane/footer/model";
 import { buildPaneStatusInfo, STALE_SEGMENT, staleFooterSegment } from "../components/layout/pane/status-footer";
+import { volatilityModule } from "../plugins/builtin/macro/volatility";
+import { boardName, shownTermState } from "../plugins/builtin/macro/volatility/display";
+import { VOLATILITY_INDICES } from "../plugins/builtin/shared/volatility-indices";
 import { getBasePaneDisplayTitle } from "../components/layout/pane/title";
 import { pinnedMomentFooterSegment } from "../components/use-pinned-moment";
 import { earningsText } from "../plugins/builtin/equities/earnings/display";
@@ -282,6 +285,42 @@ test("text added for Simplified Chinese alone stays English in every other langu
   for (const language of ["zh-TW", "es", "ja", "ko"] as const) {
     setLanguage(language);
     expect(read(), language).toEqual(english);
+  }
+});
+
+test("volatility keeps the listing, command and source label across language changes", () => {
+  const definition = volatilityModule.panes![0]!;
+  const title = (name: string, initialTab: string) => getBasePaneDisplayTitle(
+    {} as Pick<AppState, "config" | "paneState">,
+    createPaneInstance(definition.id, { title: name, settings: { initialTab } }), definition,
+  );
+  for (const language of ["en", "zh-CN", "ja", "ko", "es", "zh-TW", "zh-CN"] as const) {
+    setLanguage(language);
+    const cn = language === "zh-CN";
+    expect(title("Settings", "board")).toBe("Settings");
+    expect(title("VIX", "board")).toBe("VIX");
+    for (const template of volatilityModule.paneTemplates!) {
+      const curve = template.shortcut!.prefix === "VIX";
+      const code = curve ? "VIX" : "VOLS";
+      const tab = curve ? "curve" : "board";
+      expect(template.createInstance!({} as never)).toMatchObject({ title: code, settings: { initialTab: tab } });
+      expect(title(code, tab)).toBe(cn ? curve ? "VIX 期限曲线" : "VOLS 跨资产波动率" : code);
+    }
+    const names = VOLATILITY_INDICES.map((row) => boardName(row, language));
+    expect(new Set(names).size).toBe(22);
+    expect(names[VOLATILITY_INDICES.findIndex((row) => row.symbol === "^HSIL")]).toBe(cn ? "恒生指数" : "Hang Seng");
+    expect(names.at(-1)).toBe(cn ? "标普500隐含相关性（3个月）" : "S&P 500 corr 3M");
+    for (const row of VOLATILITY_INDICES) {
+      const raw = "measures" in row ? row.measures : row.label;
+      const shown = boardName(row, language);
+      expect(displayWidth(shown)).toBeLessThanOrEqual(28);
+      expect(displayCell(raw, shown).reportText ?? shown).toBe(raw);
+      if (!cn) expect(shown).toBe(raw);
+    }
+    expect(shownTermState("partial", language)).toBeNull();
+    expect(shownTermState("flat", language)).toBe(cn ? "平坦" : "Flat");
+    expect(shownTermState("contango", language)).toBe(cn ? "升水" : "Contango");
+    expect(shownTermState("backwardation", language)).toBe(cn ? "贴水" : "Backwardation");
   }
 });
 
