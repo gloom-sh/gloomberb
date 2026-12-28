@@ -229,6 +229,7 @@ async function resolvePaneTemplateOptions(
       ? []
       : await resolveTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
         {
+          minimum: template.headless?.argument.minimum,
           maximum: template.headless?.argument.maximum,
           paneId: template.paneId,
           // The command bar already announced the list when it passed resolved symbols.

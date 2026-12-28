@@ -102,7 +102,7 @@ test("a list argument that names a watchlist, AI also a ticker, reads its symbol
   for (const symbol of ["NVDA", "AMD", "AVGO"]) state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["ai"] }));
   state.tickers.set("AI", createTestTicker("AI", "C3.ai"));
   const notes: string[] = [];
-  expect(await resolveTickerListInput("ai", null, workflowDeps(state, {}), undefined, { maximum: 2, notes })).toEqual(["NVDA", "AMD"]);
+  expect(await resolveTickerListInput("ai", null, workflowDeps(state, {}), undefined, { minimum: 2, maximum: 2, notes })).toEqual(["NVDA", "AMD"]);
   expect(notes).toEqual(["Read ai as watchlist AI (3 symbols); the first 2 are read."]);
 });
 
@@ -130,7 +130,11 @@ test("qualified command inputs persist each selected venue without copying exist
         currency: exchange === "NASDAQ" ? "USD" : "EUR", type: "EQUITY",
       })) }),
     };
-    expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps))
+    for (const input of ["ASML:XNAS", "ASML:XNAS, asml:xnas"]) {
+      await expect(resolveTickerListInput(input, null, deps, undefined, { minimum: 2 })).rejects.toThrow("at least 2");
+      expect(await tickerRepository.loadTicker("ASML:XNAS")).toBeNull();
+    }
+    expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps, undefined, { minimum: 2 }))
       .toEqual(["ASML:XNAS", "ASML:XAMS"]);
     const selected = await resolveTickerInput("ASML:XNAS", null, null, deps, { preserveListingKey: true });
     expect(selected?.symbol).toBe("ASML:XNAS");

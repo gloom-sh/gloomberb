@@ -277,6 +277,7 @@ export async function applyCollectionMembershipChange(
 
 /** Only interactive QQ reads localize the note. Other commands keep the same text as fn. */
 export interface TickerListReading {
+  minimum?: number;
   maximum?: number;
   paneId?: string;
   notes?: string[];
@@ -322,6 +323,10 @@ export async function resolveTickerListInput(
 
   // A function that takes more than ten (QQ) reads its own cap, as `fn` does.
   const tokens = parseTickerListInput(rawInput, reading?.maximum ?? MAX_TICKER_LIST_SIZE);
+  // Resolving a listing can persist a new ticker. Incomplete comparisons are still drafts.
+  if (reading?.minimum && tokens.length < reading.minimum) {
+    throw new Error(tf("Enter at least {minimum} tickers.", { minimum: reading.minimum }));
+  }
   const symbols: string[] = [];
   const seen = new Set<string>();
 
