@@ -260,7 +260,6 @@ function FeedEditorDialog({
             options={NEWS_FEED_CATEGORIES.map(({ value, label }) => ({
               value,
               get label() { return newsLabel(label); },
-              translate: false,
             }))}
             emphasized={activeField === "category"}
             width={fieldWidth}
