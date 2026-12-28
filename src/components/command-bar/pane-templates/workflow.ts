@@ -197,7 +197,7 @@ export function useCommandBarPaneTemplateActions({
           activeCollectionId,
           buildWorkflowDeps(),
           template.shortcut?.keepArgToken,
-          { maximum: template.headless?.argument.maximum, notes },
+          { maximum: template.headless?.argument.maximum, paneId: template.paneId, notes },
         );
         const createOptions = {
           arg: trimmedList,

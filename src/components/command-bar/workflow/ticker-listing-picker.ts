@@ -22,7 +22,10 @@ export function buildTickerListingPicker(
   if ((fieldId !== "ticker" && fieldId !== "tickers") || !route.fields.some((field) => field.id === fieldId)) return null;
   let tokens: string[];
   try {
-    tokens = fieldId === "tickers" ? parseTickerListInput(readValue(fieldId)) : [readValue(fieldId).trim().toUpperCase()];
+    const maximum = route.payloadMeta?.tickerListMaximum;
+    tokens = fieldId === "tickers"
+      ? parseTickerListInput(readValue(fieldId), typeof maximum === "number" ? maximum : undefined)
+      : [readValue(fieldId).trim().toUpperCase()];
   } catch {
     // Intentional ignore: a field value the list parser rejects offers no listing choice, so the submit error stands.
     return null;
