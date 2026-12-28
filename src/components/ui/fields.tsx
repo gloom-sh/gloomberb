@@ -1,6 +1,6 @@
 import { Box, Input, Span, Text, TextAttributes, useUiCapabilities, useUiHost, type InputRenderable } from "../../ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
-import { placeInputCaret } from "../../ui/host";
+import { placeInputCaret, textIndexAtCaret } from "../../ui/host";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
@@ -239,13 +239,19 @@ function TextFieldControl({
   const maskedDisplay = maskedValue.length > 0 ? maskedValue : (placeholder ?? "");
   const maskedTextColor = maskedValue.length > 0 ? textColor : placeholderFg;
 
+  // The masked copy of a password is drawn one character a string unit, so it takes the caret as an index.
+  const caretIndex = (fallbackValue: string) => {
+    const input = resolvedInputRef.current;
+    return input?.cursorOffset === undefined ? fallbackValue.length : textIndexAtCaret(input, input.cursorOffset);
+  };
+
   useEffect(() => {
     currentValueRef.current = currentValue;
-    setCursorOffset(resolvedInputRef.current?.cursorOffset ?? currentValue.length);
+    setCursorOffset(caretIndex(currentValue));
   }, [currentValue, resolvedInputRef]);
 
   const syncCursorOffset = (fallbackValue = currentValueRef.current) => {
-    setCursorOffset(resolvedInputRef.current?.cursorOffset ?? fallbackValue.length);
+    setCursorOffset(caretIndex(fallbackValue));
   };
 
   const maskedCursorOffset = currentValue.length > 0
