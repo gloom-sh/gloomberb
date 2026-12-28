@@ -1,4 +1,6 @@
-import { canonicalTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import type { PaneInstanceConfig } from "../../../../types/config";
+import { rawPriceEntry } from "./intervention-events";
+import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { tickerInstrumentLabel } from "../../../../tickers/instrument-label";
 import { paneTitleMnemonic } from "../../../../layout/pane-follow";
 import type { ChartSpec } from "../../../../time-series/types";
@@ -105,4 +107,18 @@ export function retitledChart(title: string | undefined, previous: ChartSpec, ne
   const command = prefix && CHART_TITLE_PREFIXES.has(prefix) ? prefix : "G";
   const retitled = chartTitle(next, command);
   return retitled === chartTitle(previous, command) || retitled === current ? null : retitled;
+}
+
+/** A GP template uses the public venue. Ticker search can save the same default using its storage key. */
+export function gpListingKey(title: string | undefined, binding: PaneInstanceConfig["binding"], spec: ChartSpec): string | null {
+  if (binding?.kind !== "fixed" || binding.instrument || spec.series.length !== 1 || !title?.startsWith("GP ")) return null;
+  const instrument = rawPriceEntry(spec)?.source.instrument;
+  if (!instrument || instrument.instrument) return null;
+  const { symbol, exchange } = instrument;
+  const venue = parsePublicTickerKey(symbol).exchange;
+  if (venue && exchange && venue !== canonicalExchange(exchange)) return null;
+  const key = canonicalTickerKey(symbol, exchange);
+  if (key !== canonicalTickerKey(binding.symbol)) return null;
+  if (title !== chartTitle(spec, "GP") && title !== `GP ${binding.symbol}`) return null;
+  return binding.symbol;
 }

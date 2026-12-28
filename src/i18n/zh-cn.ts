@@ -1,5 +1,7 @@
 /** Simplified Chinese dictionary, keyed by the original English UI text. */
 export const zhCN: Record<string, string> = {
+  "overview:shares": "股",
+  "overview:fund units": "份",
   "overview:Board Lot": "每手股数",
   "book:shares": "股",
   "book:snap": "快照",
@@ -1031,6 +1033,11 @@ export const zhCN: Record<string, string> = {
   "Historical Prices": "历史价格",
   "Intraday Price Graph": "盘中价格图",
   "Overview": "概览",
+  "research-view:revenue:Revenue": "营收构成",
+  "research-view:equity-diagnostic:Diagnostic": "个股诊断",
+  "research-view:earnings-calls:Calls": "业绩电话会",
+  "research-view:sec:All Filings": "全部披露文件",
+  "research-view:thesis:Thesis": "投资观点",
   "overview": "概览",
   "financials": "财务",
   "Events": "事件",
@@ -8958,6 +8965,8 @@ export const zhCN: Record<string, string> = {
   "chart:Exponential moving average": "指数移动平均线",
   "chart:Bollinger Bands": "布林带",
   "chart:Anchored VWAP": "锚定 VWAP",
+  "chart:shares": "股",
+  "chart:fund units": "份",
   "chart:Volume profile": "成交量分布",
   "chart:Relative strength index": "相对强弱指数",
   "chart:Average true range": "平均真实波幅",

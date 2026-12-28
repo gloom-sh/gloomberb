@@ -1,5 +1,5 @@
 import { Box, Text, useActionShortcut, useNativeRenderer, useRendererHost, useUiCapabilities } from "../../../ui";
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PaneQuickSettingIcon } from "../../../types/plugin";
 import { colors, floatingPaneTitleBg, paneTitleBg, paneTitleText } from "../../../theme/colors";
 import { paneTitleTone } from "../../../theme/tone-contrast";
@@ -13,7 +13,7 @@ import { TerminalHoverLabel, terminalHoverLabelSide } from "../../ui/terminal-ho
 import { Button } from "../../ui/button";
 import { t } from "../../../i18n";
 import { PaneFooterSegmentView, type PaneFooterSegment } from "./footer";
-import type { PaneHeaderTabsRegistration } from "./header-tabs";
+import type { HeaderListing, PaneHeaderTabsRegistration } from "./header-tabs";
 import { nativePaneHeaderRows } from "./sizing";
 import { paneTitleWithoutLink } from "./link-note";
 import { findTitleTicker } from "./title";
@@ -288,6 +288,7 @@ export interface PaneHeaderChromeProps {
 }
 
 interface PaneHeaderProps extends PaneHeaderChromeProps {
+  listing?: HeaderListing | null;
   title: string;
   width: number;
   focused: boolean;
@@ -476,8 +477,34 @@ function PaneTitleTicker({ symbol, color, onPress }: {
   );
 }
 
+/** Test the complete line with the real ticker button, including its padding and chevron. */
+function ListingName({ name }: { name: string }) {
+  const id = useId();
+  const fit = useCallback(() => {
+    if (typeof document === "undefined") return;
+    const node = document.querySelector<HTMLElement>(`[data-listing-name="${id}"]`);
+    const title = node?.parentElement;
+    if (!node || !title) return;
+    node.style.display = "inline";
+    if (title.scrollWidth > title.clientWidth) node.style.display = "none";
+  }, [id]);
+  // The delay clock and the tabs take or free room beside the title while the header keeps its width,
+  // so the line is measured on every header render. The observer covers a resize that renders nothing.
+  useLayoutEffect(fit);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const header = document.querySelector(`[data-listing-name="${id}"]`)?.closest('[data-gloom-role="pane-header"]');
+    if (!header) return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [fit, id]);
+  return <Text data-listing-name={id}>{name} </Text>;
+}
+
 export function PaneHeader({
   title: fullTitle,
+  listing,
   titleTicker = null,
   onTitleTickerPress,
   width,
@@ -520,6 +547,7 @@ export function PaneHeader({
   const backgroundColor = floating ? floatingPaneTitleBg(visuallyFocused) : paneTitleBg(visuallyFocused);
   const baseTitle = paneTitleWithoutLink(fullTitle);
   const title = nativePaneChrome || width < 60 ? baseTitle : fullTitle;
+  const name = !stack && listing?.title === baseTitle ? listing.name : undefined;
   const actionText = onActionMouseDown ? PANE_HEADER_ACTION : "     ";
   const helpText = onHelpMouseDown ? (showActions ? PANE_HEADER_HELP : "   ") : "";
   const closeText = fullscreen ? PANE_HEADER_RESTORE : floating ? PANE_HEADER_CLOSE : "";
@@ -669,6 +697,7 @@ export function PaneHeader({
               {tickerAt && onTitleTickerPress ? (
                 <>
                   {title.slice(0, tickerAt.start)}
+                  {name && <ListingName key={baseTitle} name={name} />}
                   <PaneTitleTicker
                     symbol={title.slice(tickerAt.start, tickerAt.end)}
                     color={textColor}
@@ -676,7 +705,7 @@ export function PaneHeader({
                   />
                   {title.slice(tickerAt.end)}
                 </>
-              ) : title}
+              ) : name && listing ? <>{baseTitle.slice(0, -listing.code.length)}<ListingName key={baseTitle} name={name} />{listing.code}</> : title}
             </Text>
           </Box>
         )}
@@ -827,7 +856,9 @@ export function PaneHeader({
   const framed = visuallyFocused || floating || fullscreen;
   const borderColor = visuallyFocused ? colors.borderFocused : colors.border;
   const titleWidth = terminalHeaderTitleWidth(width, { framed, corner: closeText.length > 0, trailing: terminalQuickSettingsWidth });
-  const clippedTitle = truncateToDisplayWidth(title, titleWidth);
+  const named = name && listing ? baseTitle.slice(0, -listing.code.length) + name + " " + listing.code : null;
+  const shown = named && displayWidth(named) <= titleWidth ? named + title.slice(baseTitle.length) : title;
+  const clippedTitle = truncateToDisplayWidth(shown, titleWidth);
   const spans = stack ? terminalStackTabSpans(stack.tabs.map((tab) => tab.title), stackActiveIndex(stack), titleWidth) : null;
   const titleShown = spans ? Math.min(titleWidth, stackSpansWidth(spans)) : displayWidth(clippedTitle);
   const fill = framed

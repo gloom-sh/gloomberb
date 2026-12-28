@@ -16,7 +16,7 @@ import {
   formatCompositeSeriesValue,
   seriesPriceReference,
 } from "./format";
-import type { CompositeChartProps, CompositeChartScene } from "./types";
+import type { CompositeChartProps, CompositeChartScene, CompositeLegendSeries } from "./types";
 import { DIRECTION_MARKER, seriesColorsDirection, seriesCueCssBackground, type SeriesLineCue } from "./series-cues";
 import { DisclosureMarker as KitDisclosureMarker } from "../../ui/disclosure-marker";
 import { usePaneCapture } from "../../layout/pane/capture-status";
@@ -32,13 +32,19 @@ const DOM_LINE_CELLS = 3;
 
 /** A series' value as the legend prints it, in the series' own unit. */
 function formatLegendSeriesValue(
-  series: ResolvedSeries,
+  series: CompositeLegendSeries,
   value: number | null,
   formatValue: CompositeChartProps["formatValue"],
   scene: CompositeChartScene | null,
 ): string {
   if (value === null) return MISSING_VALUE;
-  return formatValue ? formatValue(value, series) : formatCompositeSeriesValue(value, series, axisPriceReference(scene, series));
+  if (formatValue) return formatValue(value, series);
+  const reference = axisPriceReference(scene, series);
+  if (series.legendVolumeUnit && getLanguage() === "zh-CN") {
+    const unit = chartText(series.legendVolumeUnit === "fund" ? "fund units" : "shares");
+    return formatCompositeSeriesValue(value, { ...series, unit: "" }, reference) + unit;
+  }
+  return formatCompositeSeriesValue(value, series, reference);
 }
 
 /** The reference the axis holding a series keeps for its asset, so an average

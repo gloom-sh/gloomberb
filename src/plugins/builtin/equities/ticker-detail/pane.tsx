@@ -1,3 +1,4 @@
+import { useListingTitle } from "../../../../tickers/use-header-listing";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import { matchOptionChoice, optionChoiceNames } from "../../../../utils/option-choice";
 import { Box } from "../../../../ui";
@@ -35,7 +36,7 @@ import {
   resolveLockedTabId,
 } from "./settings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
-import { findTickerResearchGroup, groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { findTickerResearchGroup, groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, researchViewLabel, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { useCloudAccessFooter } from "../../../cloud-ui";
@@ -263,7 +264,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
   const tabChoices = useMemo(() => [
     // A name in any language the app ships opens a tab, as the check before a pane opens accepts it (researchTabNames).
-    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name, tab.otherNames), viewId: tab.id })),
+    ...allTabs.map((tab) => ({ value: tab.id, label: researchViewLabel(tab.id, tab.name), aliases: researchTabNames(tab.id, tab.name, tab.otherNames), viewId: tab.id })),
     ...groups.filter((group) => !group.id.startsWith("tab:") && !allTabs.some((tab) => tab.id === group.id))
       .map((group) => ({ value: group.id, label: t(group.name), aliases: researchTabNames(group.id, group.name), viewId: tickerResearchGroupView(group, undefined) })),
     ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
@@ -284,6 +285,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
       proOnly: (tabId) => proOnlyTabIds.has(tabId),
       fallback: allTabs.find((tab) => !proOnlyTabIds.has(tab.id))?.id ?? savedTabId,
     });
+  useListingTitle(resolvedTabId === "overview" || instrumentError || !ticker ? null : symbol, financials?.quote);
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
   const askedTab = matchOptionChoice(researchTabChoices(tickerResearchTabs.map((tab) => ({
@@ -391,7 +393,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // body is never an untitled table under a strip that promised statements.
   const groupViewItems = useMemo(
     () => activeGroup && (activeGroup.views.length > 1 || activeGroup.views[0]!.name !== activeGroup.name)
-      ? activeGroup.views.map((view) => ({ label: t(view.name), value: view.id }))
+      ? activeGroup.views.map((view) => ({ label: researchViewLabel(view.id, view.name), value: view.id }))
       : null,
     [activeGroup, language],
   );
@@ -434,8 +436,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     selectResearchGroup(groups[(index + 1) % groups.length]!.id);
   }, [activeGroup?.id, groups, selectResearchGroup]);
   usePaneFooter("ticker-research-tabs", () => showTabs && stripFocused && groups.length > 1 ? {
-    hints: [{ id: "research-tabs", key: "←→", label: " tabs", title: "Next Tab", onPress: stepGroup }],
-  } : null, [groups.length, showTabs, stepGroup, stripFocused]);
+    hints: [{ id: "research-tabs", key: "←→", label: language === "zh-CN" ? ` ${t("Tabs")}` : " tabs", title: "Next Tab", onPress: stepGroup }],
+  } : null, [groups.length, language, showTabs, stepGroup, stripFocused]);
   // Remember a view shown by any route (a choice, a link from Overview, the
   // pane menu, `--tab`) when it is not the one its group would open on, so the
   // group opens on it again. Landing on a group's own choice writes nothing.
@@ -476,7 +478,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
         void choiceDialog(dialog, {
           title: t("Go to Tab"),
           selectedChoiceId: resolvedTabId,
-          choices: groups.flatMap((group) => group.views.map((view) => ({ id: view.id, label: t(view.name), group: t(group.name) }))),
+          choices: groups.flatMap((group) => group.views.map((view) => {
+            const label = researchViewLabel(view.id, view.name);
+            // Typing in the list searches its labels, so a view named only here is still found by its English name, id and former names.
+            const keywords = label === t(view.name) ? undefined : [view.id, ...researchTabNames(view.id, view.name)];
+            return { id: view.id, label, group: t(group.name), keywords };
+          })),
           logSource: "ticker-detail.pane",
           logMessage: "Open research tab choices failed",
         }).then((tabId) => {

@@ -1,4 +1,4 @@
-import { everyTranslation } from "../../../../i18n";
+import { everyTranslation, getLanguage, tcInLanguage } from "../../../../i18n";
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
 import { PHARMA_SIGNALS_TAB_ID } from "./pharma-signals/eligibility";
 
@@ -52,12 +52,20 @@ const VIEW_FUNCTIONS: Readonly<Record<string, readonly string[]>> = {
   "credit-documents": ["CRDOC"],
 };
 
+/** A research view can share its English label with a metric or an unrelated plugin tab. */
+export function researchViewLabel(id: string, name: string, language = getLanguage()): string {
+  return tcInLanguage(language, `research-view:${id}:`, name);
+}
+
 /**
  * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends by besides its id: its
  * name in every language the app ships, as the pane labels it in any of them (`Resumen` is Overview), and the view's former names and function.
  */
 export function researchTabNames(id: string, name: string, otherNames: readonly string[] = []): string[] {
-  return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? [], ...VIEW_FUNCTIONS[id] ?? []];
+  const names = everyTranslation(name);
+  const simplified = researchViewLabel(id, name, "zh-CN");
+  if (!names.includes(simplified)) names.push(simplified);
+  return [...names, ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? [], ...VIEW_FUNCTIONS[id] ?? []];
 }
 
 /**

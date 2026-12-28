@@ -1,3 +1,4 @@
+import { gpListingKey } from "./chart-title";
 import { describe, expect, test } from "bun:test";
 import {
   formatSeriesExpression,
@@ -21,7 +22,11 @@ import type { MarketDataRequestContext } from "../../../../types/data-provider";
 import type { BrokerContractRef } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
 import { CHART_SPEC_SETTING_KEY } from "./chart-spec";
-import type { ChartSpec } from "../../../../time-series/types";
+import type { ChartSpec, ResolvedSeries } from "../../../../time-series/types";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { createTestTicker } from "../../../../test-support/ticker";
+import { resolveVolume } from "../../../../time-series/studies/indicators";
+import { volumeLegend } from "./volume-legend";
 import { catalogRowsForResolvedInstruments, catalogRowsFromEntries, rankCatalogMatches } from "./catalog-inventory";
 
 test("an exact named series precedes fields synthesized for the same ticker", () => {
@@ -32,6 +37,49 @@ test("an exact named series precedes fields synthesized for the same ticker", ()
   const synthesized = catalogRowsForResolvedInstruments(rows, [{ symbol: "SORA", name: "AsiaStrategy", assetCategory: "EQUITY" }]);
   expect(synthesized).toHaveLength(1);
   expect(rankCatalogMatches([...synthesized, rows[1]!], "SORA").map(({ id }) => id)).toEqual(["rate:sora", "close@SORA"]);
+});
+
+test("a volume legend follows its input ID, preserving a custom name and the raw unit", () => {
+  const lang = getLanguage();
+  const price = buildPriceChartPreset("510300:SSE");
+  const source = price.series[0]!;
+  const input: ResolvedSeries = {
+    id: source.id, label: "Close", color: "#fff", unit: "CNY/share", unitGroup: "price:CNY",
+    nativeFrequency: "daily", dataShape: "scalar", style: "line", transform: "raw", axis: "left",
+    panelId: "main", interpolation: "none", points: [], priceAssetCategory: "ETF", volumeUnit: "shares",
+  };
+  const other = { ...input, id: "other", priceAssetCategory: "EQUITY" };
+  const study = price.studies.find((item) => item.kind === "volume")!;
+  const entry = resolveVolume(study, input, input.color, true)[0]!;
+  const tickers = new Map<string, TickerRecord>();
+  const label = () => volumeLegend(entry, [{ ...source, label: "Close" }], [study], [other, input], tickers, new Map());
+  try {
+    setLanguage("zh-CN");
+    expect(label()).toMatchObject({ label: "Close 成交量", legendVolumeUnit: "fund", unit: "shares" });
+    expect(entry.label).toBe("Volume Close");
+    expect(volumeLegend(entry, price.series, [], [input], tickers, new Map())).toBeUndefined();
+    tickers.set("510300:SSE", createTestTicker("510300:SSE", "Settings", { exchange: "SSE", assetCategory: "EQUITY" }));
+    expect(label()?.legendVolumeUnit).toBeUndefined();
+    // Each type a listing can carry: its quote's, the saved one and its broker contract's.
+    const unit = (quoted?: string, savedType?: string, secType?: string) => {
+      const typed = { ...input, priceAssetCategory: quoted };
+      const contract = secType === undefined ? undefined : { brokerId: "test", symbol: "510300", secType };
+      const spec = { ...source, source: { ...source.source, instrument: { symbol: "510300:SSE", exchange: "SSE", instrument: contract } } };
+      return volumeLegend(entry, [spec as typeof source], [study], [typed],
+        new Map([["510300:SSE", createTestTicker("510300:SSE", "Settings", { exchange: "SSE", assetCategory: savedType })]]), new Map())?.legendVolumeUnit;
+    };
+    for (const type of ["ETF", "ETN", "ETP", "Closed-end Fund", "MUTUALFUND", "Mutual Fund", "Money Market"]) {
+      expect([type, unit(type, type), unit(type), unit(type, " ")]).toEqual([type, "fund", "fund", "fund"]);
+    }
+    expect([unit("Common Stock", "STK"), unit("REIT", ""), unit("ETF", "ETF", "STK")]).toEqual(["equity", "equity", "fund"]);
+    // A missing or unknown type, or two that disagree, keeps the unit as it was.
+    expect([unit(), unit("Structured Product"), unit("ETF", "Structured Product"), unit("ETN", "STK"), unit("Closed-end Fund", "Common Stock"),
+      unit("Common Stock", "ETF"), unit("Common Stock", "STK", "ETF"), unit("ETF", "ETF", "OPT")]).toEqual(Array(8).fill(undefined));
+    setLanguage("en");
+    expect(label()).toBeUndefined();
+  } finally {
+    setLanguage(lang);
+  }
 });
 
 describe("chart composer expressions", () => {
@@ -603,4 +651,18 @@ describe("chart composer expressions", () => {
       });
     }
   });
+});
+
+test("a GP name requires the original title and a matching single price listing after retargeting", () => {
+  const spec = buildPriceChartPreset("688825:SSE");
+  const binding = { kind: "fixed", symbol: "688825:XSHG" } as const;
+  for (const title of ["GP 688825:SSE", "GP 688825:XSHG"]) {
+    expect(gpListingKey(title, binding, spec)).toBe(binding.symbol);
+    expect(gpListingKey(title, { ...binding, symbol: "688825:SZSE" }, spec)).toBeNull();
+    expect(gpListingKey(title, binding, { ...spec, series: [...spec.series, ...spec.series] })).toBeNull();
+    expect(gpListingKey(title, { kind: "follow", sourceInstanceId: "watch" }, spec)).toBeNull();
+  }
+  for (const title of ["Settings", "GP 长鑫科技 688825:SSE", "CMP 688825:SSE", "GP 688825:SZSE"]) {
+    expect(gpListingKey(title, binding, spec)).toBeNull();
+  }
 });
