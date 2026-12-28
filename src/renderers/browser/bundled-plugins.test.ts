@@ -105,7 +105,7 @@ test("startup recovery preserves the incoming research tab without changing manu
 
     fakeWindow.location.reload();
     // A reload shows the address the workspace wrote: nobody arrived on it.
-    expect(getLink()).toEqual({ url: "gloomberb://ticker/GPC", landing: false });
+    expect(getLink()).toEqual({ url: "gloomberb://ticker/GPC", landing: false, restoring: true });
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");

@@ -1,3 +1,4 @@
+import counters from "../../../tickers/search/hk-counter-pairs.json";
 import type { AppState } from "./types";
 import { findPaneInstance, type PaneBinding } from "../../../types/config";
 import type { Quote } from "../../../types/financials";
@@ -8,7 +9,7 @@ import { heldOnListing, sameBrokerContract } from "../../../utils/instrument-ide
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
-import { canonicalExchange, exchangeCodeVenues } from "../../../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
 import { displayExchange, portfolioDisplayTicker } from "../../../portfolio/display-ticker";
 
@@ -115,9 +116,54 @@ export function resolveListingForPane(state: InstrumentState, paneId: string): T
   return fixedSelection(state, paneId)?.listing;
 }
 
+// Only these labels describe the same share class. Broader equity
+// classifications also include ADRs and preferred shares.
+function restoredListingType(value?: string): "stock" | "ETF" | undefined {
+  const type = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (type === "ETF") return type;
+  return /^(EQUITY|STK|STOCK|COMMON STOCK)$/.test(type) ? "stock" : undefined;
+}
+
+/** Only pane data reads can use the other spelling. Navigation, recents and
+ * persisted bindings keep the exact symbol selected in the layout. */
+export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string): string | null {
+  const key = resolveTickerForPane(state as AppState, paneId);
+  if (!key || state.tickers.has(key)) return key;
+  const fixed = fixedSelection(state, paneId);
+  if (!fixed || fixed.symbol !== key || fixed.instrument) return key;
+
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  const mainland = (exchange === "SSE" || exchange === "SZSE") && /^\d{6}$/.test(symbol);
+  const hongKong = exchange === "HKEX" && /^\d{4,5}$/.test(symbol);
+  if (!mainland && !hongKong) return key;
+  const display = `${symbol}:${exchange}`;
+  const mic = publicTickerKey(symbol, exchange);
+  if (key !== display && key !== mic) return key;
+  const alternate = key === display ? mic : display;
+  const row = state.tickers.get(alternate);
+  if (!row || row.metadata.ticker !== alternate || canonicalExchange(displayExchange(row)) !== exchange) return key;
+
+  const meta = row.metadata;
+  if (meta.broker_contracts?.length || meta.positions.some(position =>
+    position.broker !== "manual" || position.brokerAccountId || position.brokerInstanceId
+    || position.brokerContractId != null || position.brokerContractIdentity || isBrokerPortfolioId(position.portfolio)
+  )) return key;
+  const listing = fixed.listing;
+  if (listing?.exchange && canonicalExchange(listing.exchange) !== exchange) return key;
+  if (listing?.currency && listing.currency !== meta.currency) return key;
+  const type = restoredListingType(meta.assetCategory);
+  if (!type || (listing?.type && restoredListingType(listing.type) !== type)) return key;
+
+  if (mainland) return meta.currency === "CNY" ? alternate : key;
+  const pair = counters.pairs.find(([hkd, rmb]) => hkd === symbol || rmb === symbol);
+  if (pair && meta.isin && meta.isin !== pair[2]) return key;
+  const currency = pair?.[1] === symbol ? "CNY" : "HKD";
+  return meta.currency === currency ? alternate : key;
+}
+
 /** Resolve the same instrument for a pane, its followers and restored caches. */
 export function resolveInstrumentForPane(state: InstrumentState, paneId: string): InstrumentRef | null {
-  const symbol = resolveTickerForPane(state as AppState, paneId);
+  const symbol = resolvePaneTickerReadKey(state, paneId);
   if (!symbol) return null;
   const ticker = state.tickers.get(symbol);
   const selection = fixedSelection(state, paneId);

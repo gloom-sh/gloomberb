@@ -10,13 +10,53 @@ import { createTestTicker } from "../../test-support/ticker";
 import { createTempDbPath, removeTempDbFiles } from "../../test-support/temp-db";
 import { hydrateTickerMetadata } from "../../tickers/metadata";
 import { trackedListings } from "../../app/since-last-visit/model";
-import { resolveInstrumentForPane, tickerForInstrument } from "../../core/state/app/instrument";
+import { resolveInstrumentForPane, resolvePaneTickerReadKey, tickerForInstrument } from "../../core/state/app/instrument";
 import { getPortfolioPositionMetrics, hasUnknownOptionMultiplier } from "../../portfolio/position-metrics";
 import { collectCoreCollectionsPayload } from "../../sync/collections-contributor";
 
 afterEach(removeTempDbFiles);
 
 describe("initializeAppState", () => {
+  test("restored panes and followers read the saved listing without rewriting their binding", () => {
+    const config = createDefaultConfig("/tmp/gloomberb-read-listing");
+    const [source, follower] = config.layout.instances;
+    const symbol = "0700:XHKG";
+    const saved = "0700:HKEX";
+    source!.binding = { kind: "fixed", symbol };
+    follower!.binding = { kind: "follow", sourceInstanceId: source!.instanceId };
+    source!.binding.listing = { name: "Tencent", exchange: "HKEX", currency: "HKD", type: "Common Stock" };
+    const row = createTestTicker(saved, "Tencent", {
+      exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", isin: "KYG875721634",
+    });
+    const tickers = new Map([[saved, row]]);
+    const state = { config, tickers, paneState: {} };
+    for (const pane of [source!, follower!]) {
+      expect(resolvePaneTickerReadKey(state, pane.instanceId)).toBe(saved);
+      expect(resolveInstrumentForPane(state, pane.instanceId)?.symbol).toBe(saved);
+    }
+    expect(source!.binding.symbol).toBe(symbol);
+    expect([...tickers.keys()]).toEqual([saved]);
+    const read = () => resolvePaneTickerReadKey(state, source!.instanceId);
+    for (const type of ["Common Stock", "STK", "STOCK", "EQUITY"]) {
+      row.metadata.assetCategory = type;
+      expect(read()).toBe(saved);
+    }
+    source!.binding.listing.type = "ETF";
+    expect(read()).toBe(symbol);
+    source!.binding.listing.type = "Common Stock";
+    tickers.set(symbol, createTestTicker(symbol));
+    expect(read()).toBe(symbol);
+    tickers.delete(symbol);
+    row.metadata.currency = "CNY";
+    expect(read()).toBe(symbol);
+    row.metadata.currency = "HKD";
+    row.metadata.isin = "wrong";
+    expect(read()).toBe(symbol);
+    row.metadata.isin = undefined;
+    source!.binding.symbol = "80700:XHKG";
+    expect(read()).toBe("80700:XHKG");
+  });
+
   test("a damaged venue on the initial cursor leaves all saved rows available for startup and sync", async () => {
     const path = createTempDbPath("app-bootstrap-venues");
     const persistence = new AppPersistence(path);

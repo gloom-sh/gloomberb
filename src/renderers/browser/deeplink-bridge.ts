@@ -112,7 +112,11 @@ export function createBrowserDeepLinkBridge(navigationType: () => string | undef
         }
         const entry = researchEntryFromSearch(search);
         if (!entry) return;
-        listener({ url: tickerDeepLink(entry.symbol, restoring && first ? null : entry.tab), landing });
+        if (restoring && first) {
+          listener({ url: tickerDeepLink(entry.symbol), landing, restoring: true });
+        } else {
+          listener({ url: tickerDeepLink(entry.symbol, entry.tab), landing });
+        }
       };
       emit();
       window.addEventListener("popstate", emit);

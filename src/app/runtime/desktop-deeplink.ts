@@ -1,6 +1,8 @@
 import { logFailure } from "../../utils/log-failure";
 import { useEffect, useRef, type Dispatch } from "react";
 import { apiClient } from "../../api-client";
+import { resolvePaneTickerReadKey } from "../../core/state/app/instrument";
+import { resolveTickerForPane } from "../../core/state/app/layout";
 import { getDockedPaneIds } from "../../layout/pane-manager";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { AppAction, AppState } from "../../state/app/context";
@@ -341,7 +343,18 @@ function opensViewToKeep(rawUrl: string, pluginRegistry: PluginRegistry): boolea
   return action.type === "open-function" && functionLinkPlan(pluginRegistry.paneTemplates.values(), action).kind === "run";
 }
 
-function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOptions): void {
+// The browser writes the saved record key to the address, while an older
+// workspace can still bind its pane to the other spelling of that listing.
+function showsRestoredListing(state: AppState, symbol: string): boolean {
+  const visible = visiblePaneIds(state);
+  return state.config.layout.instances.some(({ paneId, instanceId }) =>
+    paneId === TICKER_RESEARCH_PANE_ID && visible.has(instanceId)
+    && resolveTickerForPane(state, instanceId) !== symbol
+    && resolvePaneTickerReadKey(state, instanceId) === symbol
+  );
+}
+
+function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOptions, restoring = false): void {
   const action = resolveDesktopDeepLinkAction(rawUrl);
   if (action.type === "unsupported") {
     notifyError(options.pluginRegistry, action.message);
@@ -367,6 +380,7 @@ function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOp
       notifySuccess(options.pluginRegistry, action.message);
       return;
     case "open-ticker":
+      if (restoring && showsRestoredListing(options.stateRef.current, action.symbol)) return;
       handleOpenTicker(action, options.pluginRegistry);
       return;
     case "open-function":
@@ -465,7 +479,7 @@ export function useDesktopDeepLinkRuntime({
     const stopSwaps = subscribeWorkspaceSwapped(keeper.workspaceSwapped);
     const stopSync = cloudSyncController.subscribe(keeper.settle);
     const stopLinks = desktopDeepLinkBridge.subscribe((deeplink) => {
-      handleDesktopDeepLink(deeplink.url, options);
+      handleDesktopDeepLink(deeplink.url, options, deeplink.restoring);
       if (deeplink.landing) keeper.landed(opensViewToKeep(deeplink.url, pluginRegistry) ? deeplink.url : null);
     });
     return () => {
