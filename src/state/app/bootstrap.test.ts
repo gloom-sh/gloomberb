@@ -6,17 +6,56 @@ import type { AppAction } from "./context";
 import { initializeAppState } from "./bootstrap";
 import type { InstrumentRef } from "../../market-data/request-types";
 import { reconcileAppSessionSnapshot, type AppSessionSnapshot } from "../../core/state/session-persistence";
+import { createTestQuote } from "../../test-support/data-provider";
 import { createTestTicker } from "../../test-support/ticker";
 import { createTempDbPath, removeTempDbFiles } from "../../test-support/temp-db";
+import { verifiedEtfKey } from "../../tickers/collection-names";
 import { hydrateTickerMetadata } from "../../tickers/metadata";
 import { trackedListings } from "../../app/since-last-visit/model";
-import { resolveInstrumentForPane, resolvePaneTickerReadKey, tickerForInstrument } from "../../core/state/app/instrument";
+import { resolveInstrumentForPane, resolvePaneTickerReadKey, savedChinaListingKey, tickerForInstrument } from "../../core/state/app/instrument";
 import { getPortfolioPositionMetrics, hasUnknownOptionMultiplier } from "../../portfolio/position-metrics";
 import { collectCoreCollectionsPayload } from "../../sync/collections-contributor";
 
 afterEach(removeTempDbFiles);
 
 describe("initializeAppState", () => {
+  test("a monitor pick distinguishes an absent listing from a conflicting alias and prefers an exact row", () => {
+    const symbol = "0700:HKEX";
+    const other = "0700:XHKG";
+    const ticker = createTestTicker(other, "Tencent", { exchange: "HKEX", currency: "HKD", assetCategory: "STK" });
+    const rows = new Map([[other, ticker]]);
+    const quote = createTestQuote({ symbol: "0700.HK", exchangeName: "HKEX", currency: "HKD", instrumentType: "EQUITY" });
+    expect(savedChinaListingKey(rows, symbol, undefined, quote)).toBe(other);
+    expect(savedChinaListingKey(rows, symbol, undefined, { ...quote, symbol: "00700.HK" })).toBe(other);
+    expect(savedChinaListingKey(rows, "80700:HKEX")).toBe("80700:HKEX");
+    for (const conflict of [{ symbol: "80700.HK" }, { currency: "CNY" }, { instrumentType: "ETF" }, { listingExchangeName: "SSE" }]) {
+      expect(savedChinaListingKey(rows, symbol, undefined, { ...quote, ...conflict })).toBeNull();
+    }
+    ticker.metadata.currency = "USD";
+    expect(savedChinaListingKey(rows, symbol)).toBeNull();
+    rows.set(symbol, createTestTicker(symbol));
+    expect(savedChinaListingKey(rows, symbol)).toBe(symbol);
+  });
+
+  test("a generic equity quote needs a matching exchange ETF entry", async () => {
+    for (const [code, exchange, mic] of [["510300", "SSE", "XSHG"], ["159919", "SZSE", "XSHE"]] as const) {
+      const key = `${code}:${exchange}`;
+      const other = `${code}:${mic}`;
+      const fund = createTestTicker(other, "ETF", { exchange, currency: "CNY", assetCategory: "ETF" });
+      const rows = new Map([[other, fund]]);
+      const quote = createTestQuote({ symbol: code, exchangeName: exchange, currency: "CNY", instrumentType: "EQUITY" });
+      const verified = await verifiedEtfKey(fund);
+      expect(verified).toBe(key);
+      expect(savedChinaListingKey(rows, key, undefined, quote)).toBeNull();
+      expect(savedChinaListingKey(rows, key, undefined, quote, verified)).toBe(other);
+      for (const conflict of [{ instrumentType: "STK" }, { currency: "HKD" }, { symbol: "600519" }, { exchangeName: "HKEX" }]) {
+        expect(savedChinaListingKey(rows, key, undefined, { ...quote, ...conflict }, verified)).toBeNull();
+      }
+    }
+    const fake = createTestTicker("600519:XSHG", "ETF", { exchange: "SSE", currency: "CNY", assetCategory: "ETF" });
+    expect(await verifiedEtfKey(fake)).toBeUndefined();
+  });
+
   test("restored panes and followers read the saved listing without rewriting their binding", () => {
     const config = createDefaultConfig("/tmp/gloomberb-read-listing");
     const [source, follower] = config.layout.instances;

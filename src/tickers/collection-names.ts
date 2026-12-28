@@ -1,7 +1,7 @@
 import { hongKongWorkingCode, listingSuffixVenue } from "../sources/listing-symbols";
 import type { Quote } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
-import { parsePublicTickerKey } from "../utils/exchanges";
+import { displayTickerKey, parsePublicTickerKey } from "../utils/exchanges";
 import { logFailure } from "../utils/log-failure";
 import { portfolioVenue } from "../utils/portfolio-venue";
 import { readExchangeNames } from "./search/mainland-names";
@@ -106,4 +106,14 @@ export async function collectionNames(language: string, shares: boolean, exchang
     }
     return language === "zh-CN" ? row.simplified : row.name;
   };
+}
+
+// An EQUITY feed alone cannot establish that a saved fund is an ETF.
+export async function verifiedEtfKey(ticker: TickerRecord) {
+  const { metadata } = ticker;
+  if (metadata.assetCategory?.toUpperCase() !== "ETF" || metadata.broker_contracts?.length) return;
+  const key = displayTickerKey(metadata.ticker);
+  if (!key || directory(key) !== "exchange") return;
+  const row = (await load("exchange")).get(key);
+  return row?.type === "ETF" && compatible(row, metadata.currency, metadata.assetCategory) ? key : undefined;
 }

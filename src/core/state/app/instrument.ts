@@ -1,3 +1,4 @@
+import { hongKongWorkingCode, listingSuffixVenue } from "../../../sources/listing-symbols";
 import counters from "../../../tickers/search/hk-counter-pairs.json";
 import type { AppState } from "./types";
 import { findPaneInstance, type PaneBinding } from "../../../types/config";
@@ -132,6 +133,19 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   const fixed = fixedSelection(state, paneId);
   if (!fixed || fixed.symbol !== key || fixed.instrument) return key;
 
+  return savedChinaListingKey(state.tickers, key, fixed.listing) ?? key;
+}
+
+/** Keep the requested key for a new listing. A conflicting saved alias must
+ * not fall through to an open that would create a second, empty record. */
+export function savedChinaListingKey(
+  tickers: ReadonlyMap<string, TickerRecord>,
+  key: string,
+  listing?: TickerListingRef,
+  quote?: Quote | null,
+  verifiedEtf?: string,
+): string | null {
+  if (tickers.has(key)) return key;
   const { symbol, exchange } = parsePublicTickerKey(key);
   const mainland = (exchange === "SSE" || exchange === "SZSE") && /^\d{6}$/.test(symbol);
   const hongKong = exchange === "HKEX" && /^\d{4,5}$/.test(symbol);
@@ -140,25 +154,39 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   const mic = publicTickerKey(symbol, exchange);
   if (key !== display && key !== mic) return key;
   const alternate = key === display ? mic : display;
-  const row = state.tickers.get(alternate);
-  if (!row || row.metadata.ticker !== alternate || canonicalExchange(displayExchange(row)) !== exchange) return key;
+  const row = tickers.get(alternate);
+  if (!row) return key;
+  if (row.metadata.ticker !== alternate || canonicalExchange(displayExchange(row)) !== exchange) return null;
 
   const meta = row.metadata;
   if (meta.broker_contracts?.length || meta.positions.some(position =>
     position.broker !== "manual" || position.brokerAccountId || position.brokerInstanceId
     || position.brokerContractId != null || position.brokerContractIdentity || isBrokerPortfolioId(position.portfolio)
-  )) return key;
-  const listing = fixed.listing;
-  if (listing?.exchange && canonicalExchange(listing.exchange) !== exchange) return key;
-  if (listing?.currency && listing.currency !== meta.currency) return key;
+  )) return null;
+  if (listing?.exchange && canonicalExchange(listing.exchange) !== exchange) return null;
+  if (listing?.currency && listing.currency !== meta.currency) return null;
   const type = restoredListingType(meta.assetCategory);
-  if (!type || (listing?.type && restoredListingType(listing.type) !== type)) return key;
+  if (!type || (listing?.type && restoredListingType(listing.type) !== type)) return null;
 
-  if (mainland) return meta.currency === "CNY" ? alternate : key;
-  const pair = counters.pairs.find(([hkd, rmb]) => hkd === symbol || rmb === symbol);
-  if (pair && meta.isin && meta.isin !== pair[2]) return key;
-  const currency = pair?.[1] === symbol ? "CNY" : "HKD";
-  return meta.currency === currency ? alternate : key;
+  const code = hongKong ? hongKongWorkingCode(symbol) : symbol;
+  if (!code) return null;
+  if (quote) {
+    const reported = parsePublicTickerKey(quote.symbol);
+    const suffix = listingSuffixVenue(reported.symbol);
+    const quoted = suffix?.symbol ?? reported.symbol;
+    if ((hongKong ? hongKongWorkingCode(quoted) : quoted) !== code) return null;
+    const venues = [reported.exchange, suffix?.exchange, quote.listingExchangeName || quote.exchangeName];
+    if (venues.some(venue => venue && canonicalExchange(venue) !== exchange)) return null;
+    if (quote.currency && quote.currency !== meta.currency) return null;
+    const genericEtf = type === "ETF" && quote.instrumentType === "EQUITY" && verifiedEtf === `${code}:${exchange}`;
+    if (quote.instrumentType && !genericEtf && restoredListingType(quote.instrumentType) !== type) return null;
+  }
+
+  if (mainland) return meta.currency === "CNY" ? alternate : null;
+  const pair = counters.pairs.find(([hkd, rmb]) => hkd === code || rmb === code);
+  if (pair && meta.isin && meta.isin !== pair[2]) return null;
+  const currency = pair?.[1] === code ? "CNY" : "HKD";
+  return meta.currency === currency ? alternate : null;
 }
 
 /** Resolve the same instrument for a pane, its followers and restored caches. */

@@ -15,7 +15,7 @@ import { instrumentFromTicker, quoteSubscriptionTargetFromTicker } from "../../.
 import { getSharedMarketDataCoordinator } from "../../../../../market-data/coordinator";
 import { buildChartKey, buildQuoteKey, resolveEntryData } from "../../../../../market-data/selectors";
 import { DEFAULT_LIVE_CHART_REFRESH_INTERVAL_MS, useChartQueries, useTickerFinancialsMap } from "../../../../../market-data/hooks";
-import { useAppSelector, usePaneInstance, usePaneTicker, useUpdateTickerListPane } from "../../../../../state/app/context";
+import { useAppGetState, useAppSelector, usePaneInstance, usePaneTicker, useUpdateTickerListPane } from "../../../../../state/app/context";
 import { useLiveQuoteEntries } from "../../../../../state/hooks/quote-streaming";
 import { usePluginAppActions, usePluginTickerActions } from "../../../../runtime";
 import { colors } from "../../../../../theme/colors";
@@ -31,6 +31,9 @@ import { listingAbroadVenue } from "../../../../../utils/sec";
 import { useLiveStreamingSetting } from "../../../../../state/hooks/live-streaming";
 import { registerPaneTableExporter } from "../../../../../state/pane-table-export-registry";
 import { quoteMonitorCsv } from "./export";
+import { t } from "../../../../../i18n";
+import { verifiedEtfKey } from "../../../../../tickers/collection-names";
+import { savedChinaListingKey } from "../../../../../core/state/app/instrument";
 import { getSharedRegistry } from "../../../../registry";
 
 /**
@@ -235,11 +238,36 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     }));
   }, [paneId, renderer]);
   const { pinTicker } = usePluginTickerActions();
-  const { openPaneSettings } = usePluginAppActions();
+  const { openPaneSettings, notify } = usePluginAppActions();
+  const getState = useAppGetState();
   const { nativePaneChrome } = useUiCapabilities();
+  const openRequest = useRef(0);
+  useEffect(() => () => { openRequest.current++; }, [paneId, boardInstrumentKey]);
+  const currentQuote = useRef(quoteEntries);
+  currentQuote.current = quoteEntries;
   const openTicker = useCallback((nextSymbol: string) => {
-    pinTicker(nextSymbol, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
-  }, [pinTicker]);
+    const request = ++openRequest.current;
+    const entry = boardEntries.find(item => item.symbol === nextSymbol);
+    const readQuote = () => (entry?.quoteKey ? resolveEntryData(currentQuote.current.get(entry.quoteKey)) : null)
+      ?? getState().financials.get(nextSymbol)?.quote;
+    const open = (verifiedEtf?: string) => {
+      if (request !== openRequest.current) return;
+      const target = savedChinaListingKey(getState().tickers, nextSymbol, undefined, readQuote(), verifiedEtf);
+      if (!target) {
+        notify({ type: "error", body: t("Could not verify listing") });
+        return;
+      }
+      pinTicker(target, { paneType: TICKER_RESEARCH_PANE_ID, floating: true });
+    };
+    const { tickers } = getState();
+    const alias = savedChinaListingKey(tickers, nextSymbol);
+    const row = alias && alias !== nextSymbol ? tickers.get(alias) : undefined;
+    if (row?.metadata.assetCategory?.toUpperCase() === "ETF" && readQuote()?.instrumentType === "EQUITY") {
+      void verifiedEtfKey(row).then(open).catch(logFailure("quote-monitor", "Verify ETF listing failed"));
+    } else {
+      open();
+    }
+  }, [boardEntries, getState, notify, pinTicker]);
   const editTickers = useCallback(() => openPaneSettings(paneId), [openPaneSettings, paneId]);
   usePaneFooter("quote-monitor", () => ({
     hints: [{ id: "tickers", key: "t", label: language === "zh-CN" ? ` ${scopedText("quote-monitor:", "tickers", language)}` : "ickers",
