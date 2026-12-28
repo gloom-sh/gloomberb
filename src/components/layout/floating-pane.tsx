@@ -79,7 +79,7 @@ export function FloatingPaneWrapper({
 }: FloatingPaneWrapperProps) {
   const { nativePaneChrome } = useUiCapabilities();
   // As a docked pane: a header too narrow for two strips keeps its stack's.
-  const { headerTabs, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
+  const { headerTabs, listing, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
     nativePaneChrome === true && !paneHeaderHoldsOneStrip(stack, width),
   );
   const palette = useThemeColors();
@@ -121,7 +121,7 @@ export function FloatingPaneWrapper({
         focused={focused}
         windowModeSelected={windowModeSelected}
         floating
-        tabs={headerTabs}
+        tabs={headerTabs} listing={listing}
         stack={stack}
         delayClock={paneDelayClock(footer)}
         bodyBackground={bg}
