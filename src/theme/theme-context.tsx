@@ -22,7 +22,7 @@ export function ThemeProvider({ themeId, marketDirectionColors = "theme", childr
 }) {
   syncTheme(themeId, marketDirectionColors);
   // Views memoize charts and tints by the palette, so a new preference has to hand them a new one.
-  const themeColors = useMemo(() => getThemeColors(themeId, marketDirectionColors), [themeId, marketDirectionColors]);
+  const themeColors = useMemo(() => getThemeColors(themeId), [themeId, marketDirectionColors]);
   const value = useMemo(() => ({ themeId, colors: themeColors }), [themeColors, themeId]);
   const paintedColors = useRef(themeColors);
   useLayoutEffect(() => {

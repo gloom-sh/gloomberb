@@ -7,12 +7,12 @@ import type { MarketDirectionColors } from "../types/config";
 /** A theme as it is drawn: its own colours, and the two a market move takes under the reader's preference. */
 export type ThemeColors = Readonly<Omit<Theme, "name" | "description"> & MarketTones>;
 
-/** Which way round every palette puts the market's up and down, until `syncTheme` or `applyMarketDirectionColors` says otherwise. */
+/** Which way round every palette puts the market's up and down: the reader's preference, as `syncTheme` last heard it. */
 let currentMarketDirection: MarketDirectionColors = "theme";
 
-export function getThemeColors(id: string, marketDirection: MarketDirectionColors = currentMarketDirection): ThemeColors {
+export function getThemeColors(id: string): ThemeColors {
   const { name: _name, description: _description, ...palette } = getTheme(id);
-  return Object.freeze({ ...palette, ...marketTones(palette, id, marketDirection) });
+  return Object.freeze({ ...palette, ...marketTones(palette, id, currentMarketDirection) });
 }
 
 /** Soft violet the AI section is tinted with, before per-theme contrast fixup. */
@@ -54,15 +54,12 @@ export function clearTransientThemePreview(): void {
   transientPreviewThemeId = null;
 }
 
-/** Puts the market's up and down the other way round in the theme on screen, a previewed one included. */
-export function applyMarketDirectionColors(marketDirection: MarketDirectionColors): void {
-  if (marketDirection === currentMarketDirection) return;
-  currentMarketDirection = marketDirection;
-  currentColors = getThemeColors(currentThemeId);
-}
-
 export function syncTheme(id: string, marketDirection: MarketDirectionColors = currentMarketDirection): void {
-  applyMarketDirectionColors(marketDirection);
+  if (marketDirection !== currentMarketDirection) {
+    currentMarketDirection = marketDirection;
+    // The theme on screen takes it at once, a previewed one included.
+    currentColors = getThemeColors(currentThemeId);
+  }
   if (
     transientPreviewThemeId
     && currentThemeId === transientPreviewThemeId

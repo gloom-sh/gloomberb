@@ -31,7 +31,7 @@ test("a public formatter handed to map or to a column's format(value, row) reads
 test("public number formatters and signedColor round before picking sign and tone", async () => {
   const { formatNumber, formatPercentRaw, signedFixed } = await import("./utils");
   const { signedColor } = await import("../components");
-  const colors = { positive: "green", negative: "red", textMuted: "neutral" } as never;
+  const colors = { marketUp: "green", marketDown: "red", textMuted: "neutral" } as never;
 
   expect(formatNumber(-0.004, 2)).toBe("0.00");
   expect(formatNumber(-0.005, 2)).toBe("-0.01");
