@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { expect, test } from "bun:test";
 import type { MnaDeal } from "../../../../api-client/mna";
 import type { Quote } from "../../../../types/financials";
-import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, formatDealValue, formatListDate, formatPercentShort, inQuoteCurrency, legsApart, mnaLockedError, mnaLockedNotice, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
+import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, expectsDealSpread, formatDealValue, formatListDate, formatPercentShort, inQuoteCurrency, legsApart, mnaLockedError, mnaLockedNotice, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
 import { loadDeals, mnaHeadless } from "./headless";
 import { errorsAccessGate, isProLock } from "../../../../cli/pane-functions/access-gate";
 import { renderHeadlessPaneText } from "../../../../cli/pane-functions/headless";
@@ -93,6 +93,17 @@ test("an expected close reads as the last day of its period", () => {
 test("a private deal nobody has reported on for months says so", () => {
   const quiet = deal({ target: { name: "Quiet Co", symbol: null, country: "US" }, stale: true, lastReported: "2025-11-04" });
   expect(stageLabel(quiet)).toBe("No news since Nov 2025");
+  expect(stageLabel(quiet, 16)).toBe("Last news Nov'25");
+  expect(stageLabel(quiet, 22)).toBe(stageLabel(quiet));
+  expect(expectsDealSpread(quiet)).toBe(false);
+});
+
+test("only a pending listed target with per-share terms needs spread columns, regardless of quote availability", () => {
+  expect(expectsDealSpread(deal())).toBe(true);
+  expect(expectsDealSpread(deal({ status: "completed" }))).toBe(false);
+  expect(expectsDealSpread(deal({ status: "talks" }))).toBe(false);
+  expect(expectsDealSpread(deal({}, { cashPerShare: null }))).toBe(false);
+  expect(expectsDealSpread(deal({}, { consideration: "stock", cashPerShare: null, exchangeRatio: 0.5 }))).toBe(true);
 });
 
 test("a missing deal currency stays blank, and an explicit code still prints", () => {

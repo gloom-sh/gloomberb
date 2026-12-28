@@ -89,6 +89,21 @@ export function columnDropIndex(from: number, boundary: number): number | null {
   return boundary > from ? boundary - 1 : boundary;
 }
 
+/** Locate the chosen predecessor again after a column appears or disappears while the menu is open. */
+export function columnMoveIndex(
+  columns: readonly { id: string }[],
+  columnId: string,
+  afterId: string | undefined,
+  anchored: number,
+): number | null {
+  const from = columns.findIndex((column) => column.id === columnId);
+  if (from < anchored) return null;
+  if (afterId === undefined) return anchored === 0 ? 0 : null;
+  const after = columns.findIndex((column) => column.id === afterId);
+  if (after < 0 || after < anchored - 1) return null;
+  return from < after ? after : after + 1;
+}
+
 /** The ids with `columnId` moved to `toIndex`, or null when that is no move (an anchored column, the same place). */
 export function moveColumnId(
   ids: readonly string[],

@@ -45,6 +45,7 @@ import {
   dealsSymbol,
   emptyDealsTitle,
   expectedCloseDate,
+  expectsDealSpread,
   formatDealValue,
   formatExpectedClose,
   formatListDate,
@@ -66,6 +67,8 @@ import {
   type MnaTermsView,
 } from "./model";
 import type { ThemeColors } from "../../../../theme/colors";
+import { dropColumnsToFit, getTableWidth } from "../../../../components/ui/table-layout";
+import { displayWidth } from "../../../../utils/format";
 import { formatReaderStamp, readerZoneLabel } from "../../../../utils/utc-time";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { logFailure } from "../../../../utils/log-failure";
@@ -123,19 +126,39 @@ const COLUMNS_BY_STATUS: Record<ColumnSet, ColumnId[]> = {
 /** What goes first when the pane is too narrow for every column. */
 const DROP_ORDER: ColumnId[] = ["outside", "latest", "price", "date", "close", "value", "annualized", "terms", "stage", "acquirer", "spread"];
 
-/** Columns that fit `width`; `targetWidth` widens the target column, e.g. for the unlock prompt. */
-function mnaColumns(status: ColumnSet, width: number, targetWidth = COLUMNS.target.width): DataTableColumn[] {
-  const widthOf = (id: ColumnId) => (id === "target" ? Math.max(COLUMNS.target.width, targetWidth) : COLUMNS[id].width);
-  let ids = [...COLUMNS_BY_STATUS[status]];
-  const need = (list: ColumnId[]) => list.reduce((sum, id) => sum + widthOf(id) + 1, 0);
+/** A complete list of private targets or past deals has no prices to compare. Keep the
+ * spread and its timestamp together on paged lists and while waiting for a quote. */
+function mnaColumns(status: ColumnSet, width: number, complete: readonly MnaDeal[]): DataTableColumn[] {
+  const ids = COLUMNS_BY_STATUS[status];
+  const noSpread = complete.length > 0 && ids.includes("spread") && !complete.some(expectsDealSpread);
+  if (noSpread) {
+    // Without a spread, keep the announcement date ahead of the terms and deadlines.
+    const fit = (id: "target" | "acquirer" | "terms", text: (deal: MnaDeal) => string) => ({
+      ...COLUMNS[id],
+      width: Math.min(COLUMNS[id].width, complete.reduce((w, deal) => Math.max(w, displayWidth(text(deal))), 1)),
+    });
+    const columns = dropColumnsToFit([
+      COLUMNS.date,
+      fit("target", (deal) => partyCell(deal.target, true)),
+      fit("acquirer", (deal) => deal.acquirer?.name ?? "Undisclosed"),
+      fit("terms", (deal) => termsLabel(deal.terms)),
+      COLUMNS.value, COLUMNS.close, COLUMNS.outside, COLUMNS.stage,
+    ], width, ["outside", "close", "terms", "value", "date", "stage", "acquirer"]);
+    // The longest stale label is "No news since Nov 2025". Never drop another column to fit it.
+    const spare = width - getTableWidth(columns);
+    if (spare > 0 && complete.some((deal) => deal.stale)) {
+      return columns.map((col) => col.id === "stage" ? { ...col, width: Math.min(22, col.width + spare) } : col);
+    }
+    return columns;
+  }
+  let shown = ids;
   for (const drop of DROP_ORDER) {
-    if (need(ids) <= width) break;
-    ids = ids.filter((id) => id !== drop && !(drop === "spread" && id === "basis"));
+    if (shown.reduce((sum, id) => sum + COLUMNS[id].width + 1, 0) <= width) break;
+    shown = shown.filter((id) => id !== drop && !(drop === "spread" && id === "basis"));
   }
   const ended = status === "completed" || status === "terminated";
-  return ids.map((id) => ({
+  return shown.map((id) => ({
     ...COLUMNS[id],
-    width: widthOf(id),
     ...(id === "close" && ended ? { label: "CLOSED" } : {}),
     // The zone once, in the header, as PERP's OBSERVED has it.
     ...(id === "basis" ? { label: `AS OF ${readerZoneLabel(Date.now())}` } : {}),
@@ -146,13 +169,13 @@ function mnaColumns(status: ColumnSet, width: number, targetWidth = COLUMNS.targ
 /** One cell of a deal, at the spread its quotes give (null with no quote, or for a deal that has none to read). */
 function mnaDealCell(
   deal: MnaDeal,
-  column: Pick<DataTableColumn, "id">,
+  column: DataTableColumn,
   spread: DealSpread | null,
   colors: ThemeColors,
   selected = false,
   now = Date.now(),
 ): DataTableCell {
-  const expectsSpread = deal.status === "pending" && !!deal.target.symbol && mnaTermsView(deal) === "priced";
+  const expectsSpread = expectsDealSpread(deal);
   const agreed = deal.status !== "talks";
   const base = selected ? colors.selectedText : colors.text;
   const muted = selected ? colors.selectedText : colors.textMuted;
@@ -209,7 +232,8 @@ function mnaDealCell(
             : deal.status === "talks" || deal.stale ? colors.textMuted
               : deal.hostile ? colors.warning
                 : colors.text;
-      return { text: stageLabel(deal), color: tone };
+      const full = stageLabel(deal);
+      return { text: deal.stale ? stageLabel(deal, column.width) : full, color: tone, value: full, reportText: full };
     }
     default: return { text: "" };
   }
@@ -423,8 +447,8 @@ function MnaDealsView({ focused, width, height, symbol, autoOpenSingle = false }
   const delayDays = data?.delayDays || 7;
   const lockedNotice = mnaLockedNotice(locked, delayDays);
   const columns = useMemo(
-    () => mnaColumns(split && termsView === "unpriced" ? "unpriced" : status, width),
-    [split, status, termsView, width],
+    () => mnaColumns(split && termsView === "unpriced" ? "unpriced" : status, width, data?.hasMore ? NO_DEALS : deals),
+    [split, status, termsView, width, data?.hasMore, deals],
   );
   // Export CSV keeps the columns an earlier export had where they were: AS OF, drawn beside the spread, comes last.
   const exportColumns = useMemo(
