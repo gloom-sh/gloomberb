@@ -7,6 +7,9 @@ import { createBaselineChartRequest } from "./chart";
 import { MarketDataCoordinator } from "./index";
 import type { QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { Quote } from "../../types/financials";
+import { quoteFailureKind } from "./quotes";
+import { OperationTimeoutError } from "../../utils/async-deadline";
+import { createProviderMiss, noProviderError } from "../../sources/provider-errors";
 import { DataServiceUnreachableError } from "../../utils/network-failure";
 import { ApiRequestError } from "../../api-client/errors";
 
@@ -271,6 +274,35 @@ describe("MarketDataCoordinator while the quote stream is down", () => {
 // A retired listing's filings read answered 404 "Unknown ticker STPP": nothing on record, which the SEC pane says as
 // such. An outage whose message reads alike, an auth wall or a timeout is a failure to answer and keeps its error.
 describe("a failed read's answer", () => {
+  it("keeps the origin of single and batched quote failures out of the serialized response", async () => {
+    const offline = new DataServiceUnreachableError(new Error("offline"));
+    const failures = [
+      offline, new Error(offline.message), new OperationTimeoutError("Request timed out"), new Error("TIMEOUT"),
+      createProviderMiss("Unknown symbol", undefined, { notFound: true }), new Error("503 Service unavailable"),
+      noProviderError("No quote provider available for TEST6", {}), new Error("No quote provider available for TEST7"),
+    ];
+    const targets = failures.map((_, index) => ({ symbol: "TEST" + index, exchange: "NASDAQ" }));
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => { throw offline; },
+      getQuotesBatch: async (targets) => targets.map((target, index) => ({ target, quote: null, error: failures[index] })),
+    }));
+    try {
+      const single = await coordinator.loadQuote(targets[0]!);
+      const batch = await coordinator.loadQuotesBatch(targets, { forceRefresh: true });
+      expect(single.error).toEqual(batch[1]!.error);
+      expect(quoteFailureKind(single.error!)).toBe("offline");
+      expect(batch.map((entry) => quoteFailureKind(entry.error!))).toEqual([
+        "offline", "provider", "TIMEOUT", "provider", "unknown-symbol", "provider", "empty", "provider",
+      ]);
+      expect(JSON.parse(JSON.stringify(single.error))).toEqual({ reasonCode: "UPSTREAM_ERROR", message: offline.message });
+      for (const entry of batch) {
+        expect(quoteFailureKind(JSON.parse(JSON.stringify(entry.error)))).toBe("provider");
+      }
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
   it("keeps the service's status, so a 404 is told from a 503 or an auth wall", async () => {
     const failures: Record<string, unknown> = {
       STPP: new ApiRequestError("Unknown ticker STPP", 404),

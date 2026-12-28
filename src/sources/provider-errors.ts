@@ -175,6 +175,22 @@ class NoProviderError extends Error {
   }
 }
 
+/** A client deadline or a failed listing read wrapped by the router. Keep the provider's words out of this decision. */
+export function quoteRequestFailure(error: unknown): "offline" | "TIMEOUT" | "UPSTREAM_ERROR" | undefined {
+  if (error instanceof DataServiceUnreachableError) return "offline";
+  const failure = error instanceof NoProviderError ? error.failure : error;
+  if (failure instanceof OperationTimeoutError) return "TIMEOUT";
+  if (error instanceof NoProviderError && wasAskedTwice(failure)) {
+    return serviceSourceTimedOut(failure) ? "TIMEOUT" : "UPSTREAM_ERROR";
+  }
+  return undefined;
+}
+
+/** Only the router can certify that this text is its own fallback for this symbol. */
+export function isQuoteProviderFallback(error: unknown, symbol: string): boolean {
+  return error instanceof NoProviderError && error.failure === undefined && error.message === `No quote provider available for ${symbol}`;
+}
+
 /** The router's final error when no provider answered. */
 export function noProviderError(message: string, note: ProviderMissNote | undefined, symbol?: string): Error {
   if (note?.reason) return createProviderMiss(note.reason, note.reason);
