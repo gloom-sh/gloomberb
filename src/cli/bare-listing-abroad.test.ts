@@ -6,7 +6,7 @@ import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { TickerRepository } from "../data/ticker-repository";
 import { getLoadablePlugins } from "../plugins/catalog";
 import { readRecords } from "../portfolio/positions-import/cells";
-import { latestFilingRows, localFilingRows } from "../plugins/builtin/filings/sec/exchange-filings";
+import { latestFilingRows, localFilingRows, sharedFilingSource } from "../plugins/builtin/filings/sec/exchange-filings";
 import { noProviderError } from "../sources/provider-errors";
 import { resolveTickerOpenTarget } from "../tickers/open-target";
 import { createDefaultConfig } from "../types/config";
@@ -150,6 +150,15 @@ test("quote, history stdin and CMP keep exchange suffixes attached to their list
 
 afterEach(() => {
   process.exitCode = 0;
+});
+
+test("only a repeated publisher can head an exchange filing list", () => {
+  const page = Array.from({ length: 50 }, () => ({ source: "HKEXnews" }));
+  expect(sharedFilingSource(page, 0)).toBe("HKEXnews");
+  expect(sharedFilingSource(page, 1)).toBeUndefined();
+  expect(sharedFilingSource([...page, { source: "SGX" }], 0)).toBeUndefined();
+  expect(sharedFilingSource(page.slice(0, 1), 0)).toBeUndefined();
+  expect(sharedFilingSource([], 0)).toBeUndefined();
 });
 
 test("exchange filings keep the publisher's date or instant across text, exports and the pane", async () => {
