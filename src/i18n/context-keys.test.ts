@@ -103,7 +103,7 @@ import { CHART_SPEC_SETTING_KEY } from "../plugins/builtin/equities/chart-compos
 import { buildChartComposerPaneSettingsDef } from "../plugins/builtin/equities/chart-composer/settings";
 import { describeChartResolution, formatChartDateWindow } from "../plugins/builtin/equities/chart-composer/viewport-labels";
 import { firstRunWatchlist, applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
-import { choiceIndex, choiceMatches } from "../components/ui/choice-dialog";
+import { choiceIndex, choiceList, choiceMatches } from "../components/ui/choice-dialog";
 import { queryBarFilterSummary } from "../components/ui/query-bar-keys";
 import { runPluginCommandDirect } from "../components/command-bar/commands/plugin/items";
 import { buildPluginInstallItem } from "../components/command-bar/routes/root/plugin-install";
@@ -1049,6 +1049,34 @@ test("a filtered choice follows its id when translated matches change above two 
   }
   expect(choiceIndex([], "second")).toBe(-1);
   expect(choiceIndex([{ id: "heading", label: "", disabled: true }, choices[1]!], "second")).toBe(1);
+});
+
+test("an open sort filter still blocks Enter when the automatic name column disappears", () => {
+  const columns = Array.from({ length: 12 }, (_, i) => ({ id: String(i), label: `Column ${i}` }));
+  const withName = [{ id: "name", label: "名称" }, ...columns];
+  expect(choiceList(columns, null, "en").searchable).toBe(false);
+  expect(choiceList(withName, null, "zh-CN").searchable).toBe(true);
+  const filtered = choiceList(withName, "zzz", "zh-CN");
+  const switched = choiceList(columns, "zzz", "en");
+  for (const list of [filtered, switched]) {
+    expect(list.searchable).toBe(true);
+    expect(list.items[choiceIndex(list.items, "0")]).toBeUndefined();
+  }
+  expect(choiceList(columns, "", "en").searchable).toBe(true);
+  const edited = choiceList(columns, "column 7", "en");
+  expect(edited.items[edited.firstIndex]?.id).toBe("7");
+});
+
+test("clearing a filter and immediately pressing Enter skips group headings and disabled choices", () => {
+  const choices = Array.from({ length: 13 }, (_, i) => ({
+    id: String(i), label: `Item ${i}`, group: "Group", disabled: i === 0,
+  }));
+  const empty = choiceList(choices, "zzz", "en");
+  expect(empty.firstIndex).toBe(-1);
+  const cleared = choiceList(choices, "", "en");
+  expect(cleared.items[0]?.kind).toBe("heading");
+  expect(cleared.items[cleared.firstIndex]?.id).toBe("1");
+  expect(cleared.firstIndex).toBe(choiceIndex(cleared.items, undefined));
 });
 
 test("a filter's option is looked up in every language, unless it is marked as someone's own name", () => {
