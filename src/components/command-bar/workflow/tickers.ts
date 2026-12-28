@@ -283,6 +283,14 @@ export interface TickerListReading {
   onTruncated?: (note: string) => void;
 }
 
+/** Empty watchlists fall through to ordinary ticker input. */
+export function findPopulatedWatchlist(rawInput: string, state: AppState) {
+  const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
+  if (!watchlist) return null;
+  const members = [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id));
+  return members.length ? { watchlist, members } : null;
+}
+
 export async function resolveTickerListInput(
   rawInput: string,
   collectionId: string | null,
@@ -291,16 +299,11 @@ export async function resolveTickerListInput(
   reading?: TickerListReading,
 ): Promise<string[]> {
   // A watchlist's name stands for its symbols, as `fn` reads it (`SIW HY3`), with the note saying so.
-  const state = deps.getState();
-  const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
-  const members = watchlist
-    ? orderWatchlistItems(
-      watchlist,
-      [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id)),
-      (ticker) => ticker.metadata.ticker,
-    ).map((ticker) => watchlistMemberSymbol(ticker.metadata))
-    : [];
-  if (watchlist && members.length > 0) {
+  const named = findPopulatedWatchlist(rawInput, deps.getState());
+  if (named) {
+    const { watchlist } = named;
+    const members = orderWatchlistItems(watchlist, named.members, (ticker) => ticker.metadata.ticker)
+      .map((ticker) => watchlistMemberSymbol(ticker.metadata));
     const read = readWatchlistArgument(rawInput, watchlist, members, reading?.maximum);
     const total = members.length;
     const limit = read.symbols.length;

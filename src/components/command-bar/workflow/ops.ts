@@ -38,6 +38,7 @@ import { qualifyBareNumericForExchange } from "../../../sources/listing-symbols"
 import {
   resolveTickerInputOrThrow,
   resolveTickerListInput,
+  findPopulatedWatchlist,
   type SharedWorkflowDeps,
   type ResolvedTickerInput,
 } from "./tickers";
@@ -457,7 +458,10 @@ export async function applyPaneSettingFieldValue(
 
   if (descriptor.pane.paneId === "quote-monitor" && (field.key === "symbol" || field.key === "symbolsText")) {
     const rawQuery = typeof value === "string" ? value.trim() : "";
-    if (matchesQuoteMonitorSymbols(descriptor.pane.settings, rawQuery)) return;
+    // Removing a comma can turn the same ticker tokens into a watchlist name.
+    const shown = descriptor.settingsDef.values?.symbolsText;
+    if (rawQuery && typeof shown === "string" && rawQuery === shown.trim()) return;
+    if (matchesQuoteMonitorSymbols(descriptor.pane.settings, rawQuery) && !findPopulatedWatchlist(rawQuery, state)) return;
     let notice: string | undefined;
     const symbols = await resolveTickerListInput(rawQuery, null, deps, undefined, {
       maximum: QUOTE_MONITOR_MAX_TICKERS,

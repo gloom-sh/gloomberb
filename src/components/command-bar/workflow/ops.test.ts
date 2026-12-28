@@ -1168,6 +1168,38 @@ describe("Quote Monitor ticker lists", () => {
     await expect(resolveTickerListInput(symbols.slice(0, 11).join(" "), null, deps)).rejects.toThrow("10 tickers");
   });
 
+  test("editing AAPL, MSFT to AAPL MSFT reads the populated watchlist before comparing ticker tokens", async () => {
+    const name = "AAPL MSFT";
+    const current = { symbols: ["AAPL", "MSFT"], symbolsText: "AAPL, MSFT" };
+    const { save, writes, notices, deps } = board(current);
+    const state = deps.getState();
+    const order = [...symbols.slice(2), "COST", "PEP"].reverse();
+    state.config.watchlists = [{ id: "picks", name, order }];
+
+    // An empty list still reads as tickers, so only the separators have changed.
+    await save(name);
+    expect(writes).toHaveLength(0);
+    for (const symbol of order.toReversed()) {
+      state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["picks"] }));
+    }
+    await save(current.symbolsText);
+    expect(writes).toHaveLength(0);
+    await save(name);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.instances[0]).toMatchObject({
+      binding: { kind: "fixed", symbol: order[0] },
+      settings: { symbols: order.slice(0, 20), symbolsText: order.slice(0, 20).join(", ") },
+    });
+    expect(notices).toEqual(["Read AAPL MSFT as watchlist AAPL MSFT (21 symbols); the first 20 are read."]);
+
+    // A previously saved space-separated field is unchanged, even when it now names a list.
+    const unchanged = board({ ...current, symbolsText: name });
+    unchanged.deps.getState().config.watchlists[0]!.name = name;
+    await unchanged.save(name);
+    expect(unchanged.writes).toHaveLength(0);
+    expect(unchanged.notices).toEqual([]);
+  });
+
   test("QQ reads a named watchlist in saved order and announces truncation once per entry point", async () => {
     const previous = getLanguage();
     try {
