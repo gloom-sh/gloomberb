@@ -476,7 +476,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
         void choiceDialog(dialog, {
           title: t("Go to Tab"),
           selectedChoiceId: resolvedTabId,
-          choices: groups.flatMap((group) => group.views.map((view) => ({ id: view.id, label: researchViewLabel(view.id, view.name), group: t(group.name) }))),
+          choices: groups.flatMap((group) => group.views.map((view) => {
+            const label = researchViewLabel(view.id, view.name);
+            // Typing in the list searches its labels, so a view named only here is still found by its English name, id and former names.
+            const keywords = label === t(view.name) ? undefined : [view.id, ...researchTabNames(view.id, view.name)];
+            return { id: view.id, label, group: t(group.name), keywords };
+          })),
           logSource: "ticker-detail.pane",
           logMessage: "Open research tab choices failed",
         }).then((tabId) => {
