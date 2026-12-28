@@ -203,10 +203,11 @@ function positionAccountName(position: TickerPosition, names: PositionAccountNam
   };
   if (portfolio?.id === "main" && getLanguage() === "zh-CN" && position.broker === "manual"
     && !accountId && !position.brokerInstanceId) {
-    return collectionDisplayName(portfolio, {
+    const displayName = collectionDisplayName(portfolio, {
       portfolios: [...names.portfolios],
       watchlists: [...(names.watchlists ?? [])],
     });
+    if (displayName !== portfolio.name) return displayName;
   }
   const portfolioName = named(portfolio?.name);
   if (portfolioName) return portfolioName;
