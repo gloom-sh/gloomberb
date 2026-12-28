@@ -1,3 +1,4 @@
+import { collectionListingKey, type collectionNames } from "../../../../../tickers/collection-names";
 import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
@@ -235,11 +236,15 @@ export function QuoteMonitorCard({
   onOpen,
   perpetuals,
   label = symbol,
+  nameRecord = ticker,
+  lookup,
 }: {
   perpetuals?: ReactNode;
   symbol: string;
   /** What the card is headed with, when not the symbol as saved: one form across the board (8058:JPX). */
   label?: string;
+  nameRecord?: TickerRecord | null;
+  lookup?: Awaited<ReturnType<typeof collectionNames>> | null;
   ticker: TickerRecord | null;
   cachedFinancials: TickerFinancials | null;
   quoteEntry: QueryEntry<Quote> | null;
@@ -390,6 +395,18 @@ export function QuoteMonitorCard({
   // Outside Simplified Chinese a terminal card cuts the longest stamp, unless a known print's clock fits whole.
   const cutsSessionLine = !nativePaneChrome && !simplified && !squeezed && !(kind && wholeSessionLine);
   const sessionAsOfLine = (cutsSessionLine ? datedSessionLines[0] : wholeSessionLine) ?? sessionAsOf;
+  const metadata = nameRecord?.metadata;
+  const key = simplified && lookup && metadata && display && !quoteStatus.failed
+    ? collectionListingKey(symbol, metadata.exchange) : null;
+  const localName = key && nameRecord && collectionListingKey(nameRecord.metadata.ticker, nameRecord.metadata.exchange) === key
+    ? lookup?.(nameRecord, quote) : undefined;
+  const displayName = localName ?? ticker?.metadata.name;
+  // Use only free cells. An extended print or a compact NAV date owns its existing line.
+  const room = stacked ? width - 2 : width - 3 - priceColumnWidth;
+  const name = !nativePaneChrome && !extendedParts && !extendedRowParts?.heading && !compactNavAsOf ? localName : undefined;
+  const beside = name && displayWidth(label) + 1 + displayWidth(name) <= room;
+  const heading = beside ? `${label} ${name}` : label;
+  const below = name && !stacked && !beside && displayWidth(name) <= room;
   const desktopAsOf = nativePaneChrome ? navAsOf ?? sessionAsOfLine : null;
   // A desktop card says a listing no longer trades on a row of its own.
   const endedRow = nativePaneChrome && quoteFailed && !!quoteStatus.ended && !extendedParts;
@@ -482,7 +499,7 @@ export function QuoteMonitorCard({
             // one another ("After-Hours $155.90 -0." under the range, the as-of half hidden). The board gives the
             // card that height (QuoteMonitorPane).
             gridTemplateRows: `${CARD_LINE_ROW} ${CARD_LINE_ROW} minmax(min-content, 1fr) ${CARD_LINE_ROW} ${CARD_LINE_ROW}`,
-            columnGap: "var(--gloom-space-md)",
+            columnGap: localName ? "var(--gloom-space-sm)" : "var(--gloom-space-md)",
             width: "100%",
             height: "100%",
           }}
@@ -505,10 +522,10 @@ export function QuoteMonitorCard({
                 {quoteStatus.text}
               </Text>
             )}
-            {!quoteFailed && ticker?.metadata.name && (
+            {!quoteFailed && displayName && (
               // No width of its own: the column is the symbol's, and the name is cut to it.
-              <Text fg={colors.textDim} style={{ ...DESKTOP_META_LINE_STYLE, contain: "inline-size" }}>
-                {ticker.metadata.name}
+              <Text fg={colors.textDim} title={localName} style={{ ...DESKTOP_META_LINE_STYLE, contain: "inline-size" }}>
+                {displayName}
               </Text>
             )}
           </Box>
@@ -643,7 +660,7 @@ export function QuoteMonitorCard({
             <Box flexDirection="column">
               <Box flexDirection="row" gap={1} height={1} overflow="hidden">
                 <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={desktopSymbolStyle}>
-                  {label}
+                  {heading}
                 </Text>
                 {compactNavAsOf && <Text fg={colors.textDim}>{navAsOf}</Text>}
                 {extendedRowParts?.heading && <Text fg={colors.textDim}>{extendedRowParts.heading}</Text>}
@@ -662,11 +679,12 @@ export function QuoteMonitorCard({
             >
               <Box flexDirection="column" flexGrow={1} minWidth={0}>
                 <Text attributes={TextAttributes.BOLD} fg={symbolFg} bg={symbolBg} style={desktopSymbolStyle}>
-                  {label}
+                  {heading}
                 </Text>
                 {extendedRowParts?.heading && <Text fg={colors.textDim}>{extendedRowParts.heading}</Text>}
                 {extendedParts && <ExtendedSessionLine parts={extendedParts} color={extendedColor} tick={extendedTick} />}
-                {nativePaneChrome && ticker?.metadata.name && width >= 36 && (
+                {below && <Text fg={colors.textDim}>{name}</Text>}
+                {nativePaneChrome && displayName && width >= 36 && (
                   <Text
                     fg={colors.textDim}
                     style={{
@@ -678,7 +696,7 @@ export function QuoteMonitorCard({
                     }}
                     maxWidth={nameMaxWidth}
                   >
-                    {ticker.metadata.name}
+                    {displayName}
                   </Text>
                 )}
               </Box>
