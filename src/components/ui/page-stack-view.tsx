@@ -22,6 +22,8 @@ export interface PageStackViewProps {
   rootContent: ReactNode;
   detailContent: ReactNode;
   detailTitle?: string;
+  /** Localized heading. Shared links retain detailTitle. */
+  displayDetailTitle?: string;
   /** @deprecated Omit it; the back control will always read "Back". */
   backLabel?: string;
   /** @deprecated Omit it; stack headers will not draw a trailing hint. */
@@ -35,6 +37,7 @@ export function PageStackView({
   rootContent,
   detailContent,
   detailTitle,
+  displayDetailTitle,
   backLabel,
   backHint,
 }: PageStackViewProps) {
@@ -49,7 +52,7 @@ export function PageStackView({
     rootContent,
     detailContent,
     // An ISO day is written day first, as every date in a pane.
-    detailTitle: detailTitle && formatDaysInText(detailTitle),
+    detailTitle: displayDetailTitle ?? (detailTitle && formatDaysInText(detailTitle)),
     backLabel: backLabel ?? t("Back"),
     backHint,
   };

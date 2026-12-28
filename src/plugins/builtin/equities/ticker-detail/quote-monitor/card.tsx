@@ -334,11 +334,11 @@ export function QuoteMonitorCard({
     : null;
   const sparklineRange = resolvePriceSparklineRange(priceHistory, chartPeriod);
   // A price in 32nds already has a hyphen (104-16½), so its range reads "to".
-  const rangeSeparator = priceOptions.priceBasis === "thirty-seconds" ? " to " : " – ";
+  const rangeSeparator = priceOptions.priceBasis === "thirty-seconds" ? ` ${monitorText("to")} ` : " – ";
   const rangeLabel = sparklineRange
-    ? `${chartPeriod} ${formatMarketPriceWithCurrency(sparklineRange.min, currency, priceOptions)}${rangeSeparator}${formatMarketPriceWithCurrency(sparklineRange.max, currency, priceOptions)}`
+    ? `${monitorText(chartPeriod)} ${formatMarketPriceWithCurrency(sparklineRange.min, currency, priceOptions)}${rangeSeparator}${formatMarketPriceWithCurrency(sparklineRange.max, currency, priceOptions)}`
     : "";
-  const sparklineWidth = Math.max(8, width - (nativePaneChrome ? rangeLabel.length + 5 : 2));
+  const sparklineWidth = Math.max(8, width - (nativePaneChrome ? displayWidth(rangeLabel) + 5 : 2));
   const trend = quoteTrend(display?.change);
   const preferredSparklineHeight = !nativePaneChrome && width >= 31 && height >= 4 ? 2 : 1;
   const statusRows = (quoteFailed && !compactQuoteFailure ? 1 : 0) + (navAsOf && !compactNavAsOf ? 1 : 0);
