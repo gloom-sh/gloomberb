@@ -15,7 +15,6 @@ import {
   getChosenThemeId,
   getEffectiveThemeId,
   getFocusedCollectionId,
-  getFocusedTickerSymbol,
   getPaneOrder,
   getPanelFocusTarget,
   getTopFloatingPaneId,
@@ -41,12 +40,12 @@ export {
   getChosenThemeId,
   getEffectiveThemeId,
   getFocusedCollectionId,
-  getFocusedTickerSymbol,
   linkedSourceIds,
   resolveCollectionForPane,
   resolveTickerForPane,
   syncConfigActiveLayoutState,
 };
+export { getFocusedTickerSymbol } from "./instrument";
 export type { AppAction, AppState, CollectionSortPreference, PaneRuntimeState };
 
 const defaultInputCaptureOwner = {};

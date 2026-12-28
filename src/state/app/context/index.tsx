@@ -26,7 +26,7 @@ import {
 import type { DesktopSharedStateSnapshot, DesktopThemePreviewState, DesktopWindowBridge } from "../../../types/desktop-window";
 import { setPaneSetting, setPaneSettings, updatePaneInstance, updateTickerListPane } from "../../../pane-settings";
 import { useTickerFinancials } from "../../../market-data/hooks";
-import { hasAmbiguousTickerContracts, resolveInstrumentForPane, resolveListingForPane, tickerForInstrument } from "../../../core/state/app/instrument";
+import { hasAmbiguousTickerContracts, resolveInstrumentForPane, resolvePaneTickerReadKey, resolveListingForPane, tickerForInstrument } from "../../../core/state/app/instrument";
 import { materializeDetachedLayouts } from "../../../core/state/app/layout";
 import { isPaneChoice, withAllPaneChoices } from "../../../core/state/app/pane-choices";
 import {
@@ -41,7 +41,6 @@ import {
   getEffectiveThemeId,
   type PaneRuntimeState,
   resolveCollectionForPane,
-  resolveTickerForPane,
   syncConfigActiveLayoutState,
 } from "../../../core/state/app/state";
 import type { AppAction, AppState } from "../../../core/state/app/state";
@@ -272,7 +271,7 @@ export function usePaneTicker(paneId?: string) {
 
 function useScopedTicker(scopedPaneId: string | null) {
   const symbol = useAppSelector((state) => (
-    scopedPaneId ? resolveTickerForPane(state, scopedPaneId) : null
+    scopedPaneId ? resolvePaneTickerReadKey(state, scopedPaneId) : null
   ));
   const savedTicker = useAppSelector((state) => (
     symbol ? state.tickers.get(symbol) ?? null : null
