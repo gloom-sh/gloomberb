@@ -145,7 +145,7 @@ export function CreditBoardView<TRow extends MarketBoardRow>({
         count: preview.lockedRows,
         withheld: HISTORY_COLUMNS,
         renderCell: (column, lockedIndex) => creditLockedCell({ desktop, label: lockedIndex === 0 && column.id === "label", text: preview.moreText,
-          dimColor: colors.textDim, onUpgrade: preview.onUpgrade }),
+          short: fixedIncomeTemplate("Pro: {count} more", { count: preview.lockedRows }), dimColor: colors.textDim, onUpgrade: preview.onUpgrade }),
         onActivate: preview.onUpgrade,
         after: lockedTableOverlay(lockedRowsOf(preview.lockedRows).length, desktop, preview.moreText, preview.onUpgrade, "credit-board-upgrade"),
       } } : {})} />

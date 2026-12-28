@@ -4,16 +4,19 @@ import { Box, Text } from "../../../ui";
 import { useCloudPromptsActive } from "../../cloud-prompts";
 import { lockedTableCell, UpgradeLabel } from "../../cloud-ui";
 
-/** What a locked cell of a credit table draws; the first row's name says what an upgrade adds. */
-export function creditLockedCell({ desktop, label, text, dimColor, onUpgrade }: {
+/** What a locked cell of a credit table draws; in the terminal the first row's name says what Pro adds. */
+export function creditLockedCell({ desktop, label, text, short, dimColor, onUpgrade }: {
   desktop: boolean;
   /** Whether this is the first locked row's name. */
   label: boolean;
+  /** `Upgrade to see 124 more issuers`, as a report reads it. */
   text: string;
+  /** `Pro: 124 more`, which fits the narrowest first column. */
+  short: string;
   dimColor: string;
   onUpgrade: () => void;
 }): DataTableCell {
-  return lockedTableCell({ desktop, isLabelCell: label, upgradeText: text, dimColor, onUpgrade, onMouseDown: onUpgrade });
+  return lockedTableCell({ desktop, isLabelCell: label, upgradeText: short, labelText: text, dimColor, onUpgrade, onMouseDown: onUpgrade });
 }
 
 function LockedHistory({ text, plain, width, height, onUpgrade }: { text: string; plain: string; width: number; height: number; onUpgrade: () => void }) {

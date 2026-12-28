@@ -7594,6 +7594,9 @@ export const zhCN: Record<string, string> = {
   "cds:Upgrade to see {count} more issuers": "升级以查看另外 {count} 家发行人",
   "cds:Upgrade to see {count} trade": "升级以查看 {count} 笔成交",
   "cds:Upgrade to see {count} trades": "升级以查看 {count} 笔成交",
+  "cds:Pro: {count} more": "Pro：另外 {count} 家",
+  "cds:Pro: {count} trade": "Pro：{count} 笔成交",
+  "cds:Pro: {count} trades": "Pro：{count} 笔成交",
   "cds:CDS history requires Gloom Pro.": "CDS 历史需要 Gloom Pro。",
 
   // Signal cards: evidence controls and the CDS story.
@@ -8121,6 +8124,7 @@ export const zhCN: Record<string, string> = {
   "fixed-income:Upgrade for moves and daily history": "升级以查看变动和每日历史",
   "fixed-income:Upgrade to see {count} more indexes": "升级以查看另外 {count} 个指数",
   "fixed-income:Upgrade to see {count} more countries": "升级以查看另外 {count} 个国家",
+  "fixed-income:Pro: {count} more": "Pro：另外 {count} 个",
   "fixed-income:CDS history requires Gloom Pro.": "CDS 历史需要 Gloom Pro。",
   "fixed-income:Financials": "财务",
   "fixed-income:Price chart": "价格图表",

@@ -99,6 +99,7 @@ import {
   cdsNoLevelMessage,
   cdsNoTradesMessage,
   cdsLockedHistoryText,
+  cdsLockedRowsShort,
   cdsLockedRowsText,
   cdsSpreadFigures,
   cdsText,
@@ -241,12 +242,13 @@ function CdsTradeTable({
   );
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const lockedText = cdsLockedRowsText("trades", lockedTrades, language);
+  const lockedShort = cdsLockedRowsShort("trades", lockedTrades, language);
   const items = useMemo<(CdsTrade | LockedRow)[]>(() => [...trades, ...lockedRowsOf(lockedTrades)], [lockedTrades, trades]);
   const renderTradeRow = useCallback((row: CdsTrade | LockedRow, column: TradeColumn) => (
     isLockedRow(row)
-      ? creditLockedCell({ desktop, label: row.lockedIndex === 0 && column.id === "time", text: lockedText, dimColor: colors.textDim, onUpgrade })
+      ? creditLockedCell({ desktop, label: row.lockedIndex === 0 && column.id === "time", text: lockedText, short: lockedShort, dimColor: colors.textDim, onUpgrade })
       : renderDisplayTradeCell(row, column, lineMaturity, upfrontCurrency, language)
-  ), [desktop, language, lineMaturity, lockedText, onUpgrade, upfrontCurrency]);
+  ), [desktop, language, lineMaturity, lockedShort, lockedText, onUpgrade, upfrontCurrency]);
   return (
     <DataTableView<CdsTrade | LockedRow, TradeColumn>
       focused={focused}
@@ -568,14 +570,15 @@ export function CdsPane({
   });
   const lockedIssuers = preview?.lockedRows ?? 0;
   const lockedText = cdsLockedRowsText("issuers", lockedIssuers, language);
+  const lockedShort = cdsLockedRowsShort("issuers", lockedIssuers, language);
   const issuerRows = useMemo<(CdsIssuerSummary | LockedRow)[]>(() => [...issuers, ...lockedRowsOf(lockedIssuers)], [issuers, lockedIssuers]);
   // The free preview has no moves, and counts the issuers it leaves out.
   const hidesMoves = !!preview;
   const renderIssuerRow = useCallback((row: CdsIssuerSummary | LockedRow, column: IssuerColumn) => (
     isLockedRow(row) || (hidesMoves && (column.id === "1w" || column.id === "1m"))
-      ? creditLockedCell({ desktop, label: isLockedRow(row) && row.lockedIndex === 0 && column.id === "issuer", text: lockedText, dimColor: colors.textDim, onUpgrade: openUpgrade })
+      ? creditLockedCell({ desktop, label: isLockedRow(row) && row.lockedIndex === 0 && column.id === "issuer", text: lockedText, short: lockedShort, dimColor: colors.textDim, onUpgrade: openUpgrade })
       : renderIssuerCell(row, column)
-  ), [desktop, hidesMoves, lockedText, openUpgrade]);
+  ), [desktop, hidesMoves, lockedShort, lockedText, openUpgrade]);
   const emptyMessage = cdsNoTradesMessage(noTradesMessage({
     query: issuerQuery ? activity?.query ?? issuerQuery : selectedSummary?.issuer ?? null,
     issuer: issuerQuery ? activity?.issuer ?? null : selectedSummary?.issuer ?? null,
@@ -665,10 +668,7 @@ export function CdsPane({
         onChange: (id, row) => { if (!isLockedRow(row)) setSelectedIssuerKey(id); },
       }}
       onActivate={(row) => {
-        if (isLockedRow(row)) {
-          void openUpgrade();
-          return;
-        }
+        if (isLockedRow(row)) return openUpgrade();
         setSelectedIssuerKey(row.key);
         setSelectedTradeId(null);
         setDetailOpen(true);
