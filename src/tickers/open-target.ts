@@ -35,17 +35,11 @@ export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }
 
-/** A saved selection already identifies its record. Re-encoding its venue
- * can open a different row with its own holdings, or create an empty one. */
-export function savedTickerOpenKey(ticker: TickerRecord): string {
-  const key = ticker.metadata.ticker;
-  const { symbol, exchange } = parsePublicTickerKey(key);
-  if (exchange && exchange === canonicalExchange(displayExchange(ticker)) && key === `${symbol}:${exchange}`) {
-    return key;
-  }
-  return resolvedTickerOpenKey(ticker);
-}
-
+/**
+ * The key a typed command or a search result opens its ticker under: with the venue of a listing abroad,
+ * which its bare symbol would lose to the US one. A saved row picked from a list opens as it is instead
+ * (`HostPinTickerOptions.savedRow`): its key with a venue added can be another row, or a new empty one.
+ */
 export function resolvedTickerOpenKey(ticker: TickerRecord): string {
   const key = ticker.metadata.ticker;
   const venue = canonicalExchange(displayExchange(ticker));

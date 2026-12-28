@@ -34,6 +34,7 @@ import {
   removePane,
 } from "../../layout/pane-manager";
 import type { PluginRegistry } from "../../plugins/registry";
+import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import { PluginOffError, notifyPluginOff } from "../../plugins/plugin-off";
 import { reportCrash } from "../../telemetry/crash-reports";
 import { recordFunctionOpen, usageFunctionForPane } from "../../telemetry/usage-counts";
@@ -90,7 +91,7 @@ interface BindAppPanePluginRegistryOptions {
   focusVisiblePane: (paneId: string, layout?: LayoutConfig) => void;
   isDetachedWindow: boolean;
   openPaneSettings: (paneId?: string, options?: { fieldKey?: string }) => Promise<void>;
-  openPinnedTicker: (rawSymbol: string, options?: PinTickerOptions) => Promise<void>;
+  openPinnedTicker: (rawSymbol: string, options?: HostPinTickerOptions) => Promise<void>;
   persistConfig: (nextConfig: AppState["config"]) => void;
   persistLayout: (layout: LayoutConfig, options?: { pushHistory?: boolean }) => void;
   placePaneInstance: (
