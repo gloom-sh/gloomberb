@@ -496,11 +496,15 @@ describe("CDS coverage of a listing", () => {
     expect(at(level(issuer, { spreadBp: null, change1W: null, change1M: null, quote: "upfront", couponBp: 500, upfrontPts: 40.19, change1WPts: -0.5 })))
       .toMatchObject({ value: "40.2 pts", detail: ["-0.5 pts 1W · 22 Dec", "-0.5 pts 1W", "22 Dec"] });
     expect(at(level(issuer, { change1W: null }))?.detail).toEqual(["22 Dec"]);
-    // The free list names the company and withholds its level: still covered, with no figure of its own.
-    const named = [level(issuer, { spreadBp: null, change1W: null, change1M: null })];
-    expect(at(named[0]!)).toBeNull();
-    expect(cdsCoverageOf({ metadata: { ticker: "CYH", exchange: "NYSE", name: issuer, currency: "USD", positions: [] } } as never, null, named))
-      .toEqual({ issuer, level: null });
+  });
+
+  test("only the free preview covers a company without a level; a full answer looks on to its quote's name", () => {
+    const listing = { metadata: { ticker: "ABC", exchange: "NYSE", name: "Old Name Inc.", currency: "USD", positions: [] } } as never;
+    const quoted = { quote: { name: "New Name Inc." } } as never;
+    const list = [level("Old Name Inc.", { spreadBp: null }), level("New Name Inc.")];
+    expect(cdsCoverageOf(listing, quoted, list)).toMatchObject({ issuer: "New Name Inc.", level: { spreadBp: 174.9 } });
+    expect(cdsCoverageOf(listing, null, list)).toBeNull();
+    expect(cdsCoverageOf(listing, quoted, list, true)).toEqual({ issuer: "Old Name Inc.", level: null });
   });
 });
 
@@ -577,7 +581,8 @@ describe("the free preview of CDS", () => {
     try {
       for (const plan of ["pro", "free", "pro"] as const) {
         signIn(plan);
-        expect((await loadCdsLevels())[0]?.spreadBp ?? null, plan).toBe(plan === "pro" ? 174 : null);
+        const { levels: [covered], preview } = await loadCdsLevels();
+        expect([covered?.spreadBp, preview], plan).toEqual(plan === "pro" ? [174, false] : [null, true]);
         expect((await loadSovrBoard()).payload.sovereigns[0]?.change1M, plan).toBe(plan === "pro" ? 4 : null);
       }
       // Each plan read its own once; going back to Pro reuses Pro's.

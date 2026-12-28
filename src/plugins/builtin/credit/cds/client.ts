@@ -96,9 +96,10 @@ function fetchCachedCloudCdsLevels(): Promise<CloudCdsLevelsResponse> {
   return key === null ? apiClient.getCloudCdsLevels() : cdsLevelsCache.load(key, () => apiClient.getCloudCdsLevels());
 }
 
-/** Every covered issuer with its latest 5Y level, from the one list all CDS views share. */
-export async function loadCdsLevels(): Promise<readonly CloudCdsLevelPayload[]> {
-  return (await fetchCachedCloudCdsLevels()).levels ?? [];
+/** Every covered issuer with its latest 5Y level, from the one list all CDS views share. The free preview withholds the levels. */
+export async function loadCdsLevels(): Promise<{ levels: readonly CloudCdsLevelPayload[]; preview: boolean }> {
+  const { levels, access } = await fetchCachedCloudCdsLevels();
+  return { levels: levels ?? [], preview: access === "preview" };
 }
 
 /** The covered issuers' names, from the same request as their levels. */
