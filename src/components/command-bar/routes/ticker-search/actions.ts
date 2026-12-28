@@ -24,7 +24,7 @@ import {
 import { t, tf } from "../../../../i18n";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
-import { savedTickerOpenKey } from "../../../../tickers/open-target";
+import { resolvedTickerOpenKey, savedTickerOpenKey } from "../../../../tickers/open-target";
 import {
   buildTickerSearchCacheKey,
   createQuickLookTickerCandidates,
@@ -74,7 +74,7 @@ export function useCommandBarTickerSearchActions({
   const openTickerResearch = useCallback((result: InstrumentSearchResult, how: TickerPick, hint?: string) => {
     (async () => {
       const ticker = await resolveSearchTicker(result);
-      pickTicker(savedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
+      pickTicker(resolvedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
       if (hint) pluginRegistry.notify({ body: hint, type: "info" });
     })();
   }, [pickTicker, pluginRegistry, resolveSearchTicker]);

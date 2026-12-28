@@ -3,8 +3,30 @@ import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { publicListingTarget } from "../sources/listing-target";
 import { createTestDataProvider } from "../test-support/data-provider";
 import { AmbiguousTickerError } from "./search";
-import { resolveTickerOpenTarget } from "./open-target";
+import { resolveTickerOpenTarget, savedTickerOpenKey } from "./open-target";
 import { createTestTicker } from "../test-support/ticker";
+
+test("a saved listing pick retains its own repository key even when both spellings exist", async () => {
+  const repo = new JsonTickerRepository();
+  for (const [symbol, venue, mic] of [
+    ["600519", "SSE", "XSHG"], ["600519", "SZSE", "XSHE"],
+    ["0700", "HKEX", "XHKG"], ["80700", "HKEX", "XHKG"],
+  ] as const) {
+    const rows = [];
+    for (const code of [venue, mic]) {
+      const key = `${symbol}:${code}`;
+      rows.push(await repo.createTicker(createTestTicker(key, symbol, {
+        exchange: venue, watchlists: [key], currency: symbol === "0700" ? "HKD" : "CNY",
+      }).metadata));
+    }
+    for (const row of rows) {
+      const key = savedTickerOpenKey(row);
+      expect((await repo.loadTicker(key))?.metadata.watchlists).toEqual([row.metadata.ticker]);
+    }
+  }
+  expect(savedTickerOpenKey(createTestTicker("VOD", "Vodafone", { exchange: "LSE" }))).toBe("VOD:XLON");
+  expect(savedTickerOpenKey(createTestTicker("AAPL"))).toBe("AAPL");
+});
 
 test("opening validated venue links hydrates their exact key without changing another listing's holdings", async () => {
   for (const query of ["VOD:XLON", "VOD.L"]) {

@@ -35,7 +35,18 @@ export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }
 
+/** A saved selection already identifies its record. Re-encoding its venue
+ * can open a different row with its own holdings, or create an empty one. */
 export function savedTickerOpenKey(ticker: TickerRecord): string {
+  const key = ticker.metadata.ticker;
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  if (exchange && exchange === canonicalExchange(displayExchange(ticker)) && key === `${symbol}:${exchange}`) {
+    return key;
+  }
+  return resolvedTickerOpenKey(ticker);
+}
+
+export function resolvedTickerOpenKey(ticker: TickerRecord): string {
   const key = ticker.metadata.ticker;
   const venue = canonicalExchange(displayExchange(ticker));
   return venue && !isUsListingExchange(venue) ? publicTickerKey(key, venue) : key;
