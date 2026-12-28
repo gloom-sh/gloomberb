@@ -3629,7 +3629,7 @@ export const zhCN: Record<string, string> = {
   "val:Shiller CAPE": "席勒周期调整市盈率（CAPE）",
   "val:CAPE": "席勒 CAPE",
   "val:Excess CAPE Yield": "超额 CAPE 收益率",
-  "val:ERP (ECY)": "超额 ECY",
+  "val:ERP (ECY)": "股权溢价ECY",
   "val:S&P 500 Dividend Yield": "标普500股息率",
   "val:Div yield": "股息率",
   "val:Investor Equity Allocation": "投资者股票配置比例",
