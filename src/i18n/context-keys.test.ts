@@ -73,6 +73,9 @@ import { chartText } from "../components/chart/chart-text";
 import { catalogRowsFromEntries, filterCatalogRows } from "../plugins/builtin/equities/chart-composer/catalog-inventory";
 import { buildSeriesCatalogSuggestions } from "../plugins/builtin/equities/chart-composer/series-catalog";
 import { fixedIncomeSentence, fixedIncomeText, localizeFixedIncomeColumns } from "../plugins/builtin/credit/fixed-income/display";
+import { creditIndexName, creditLoadError } from "../plugins/builtin/credit/credit-conditions/display";
+import { CREDIT_SERIES, creditRegion, creditSeriesIn, normalizeCreditSeries } from "../plugins/builtin/credit/credit-conditions/model";
+import { creditConditionsModule } from "../plugins/builtin/credit/credit-conditions";
 import { FIXED_INCOME_SECTIONS } from "../plugins/builtin/credit/fixed-income/model";
 import {
   localizeOptionColumns,
@@ -1003,6 +1006,57 @@ test("bond and chart meanings stay out of the other panes in Simplified Chinese"
   const chart = { Series: "序列", Resolution: "周期", Roll: "展期", POINTS: "散点" };
   for (const [word, meaning] of Object.entries(bond)) expect([t(word), fixedIncomeText(word)]).toEqual([word, meaning]);
   for (const [word, meaning] of Object.entries(chart)) expect([t(word), chartText(word)]).toEqual([word, meaning]);
+});
+
+test("CRD names each spread by series id without changing the rating or regional membership", () => {
+  const template = creditConditionsModule.paneTemplates![0]!;
+  expect(template.shortcut?.prefix).toBe("CRD");
+  expect(template.createInstance!({ layout: { instances: [] } } as never)).toMatchObject({
+    instanceId: "fixed-income", params: { tab: "credit", view: "spreads" },
+  });
+  const original = JSON.stringify(CREDIT_SERIES);
+  for (const [region, count] of Object.entries({ all: 16, us: 9, euro: 1, em: 6, asia: 1, "em,asia": 6, "asia,us": 10 })) {
+    const rows = creditSeriesIn(creditRegion(region));
+    expect(rows).toHaveLength(count);
+    expect(new Set(rows.map((row) => row.seriesId)).size).toBe(count);
+  }
+  for (const language of ["zh-CN", "en", "es", "ja", "ko", "zh-TW", "zh-CN"] as const) {
+    setLanguage(language);
+    const labels = CREDIT_SERIES.map((row) => creditIndexName(row.seriesId, language));
+    if (language === "zh-CN") {
+      expect(new Set(labels).size).toBe(16);
+      expect(labels.every((name) => name && displayWidth(name) <= 32)).toBe(true);
+      expect(creditIndexName("BAMLH0A3HYC", language)).toContain("CCC 及以下");
+      expect(creditIndexName("BAMLHE00EHYIOAS", language)).toBe("欧元高收益债");
+      expect(creditIndexName("Settings", language)).toBeUndefined();
+    } else {
+      expect(labels.every((name) => name === undefined)).toBe(true);
+    }
+    expect(JSON.stringify(CREDIT_SERIES)).toBe(original);
+  }
+});
+
+test("only the credit loader's own outage summary is translated", () => {
+  const message = "Gloom couldn't reach its data service";
+  const summary = `${message} (16 series)`;
+  expect(creditLoadError(summary, 16, "zh-CN")).toBe("Gloom 无法连接数据服务（16 个序列）");
+  expect(creditLoadError(message, 1, "zh-CN")).toBe("Gloom 无法连接数据服务");
+  expect(creditLoadError(summary, 16, "en")).toBe(summary);
+  expect(creditLoadError(summary, 6, "zh-CN")).toBe(summary);
+  expect(creditLoadError("Provider: Settings (16 series)", 16, "zh-CN")).toBe("Provider: Settings (16 series)");
+});
+
+test("an isolated spread observation has no daily change or rank and retains the publisher limit", () => {
+  const definition = CREDIT_SERIES[0]!;
+  const payload = {
+    info: { id: definition.seriesId, title: "Option-Adjusted Spread", units: "Percent", frequency: "Daily",
+      notes: "Starting in April 2026, this series will only include 3 years of observations." },
+    observations: [{ date: "2026-12-24", value: 1.399 }],
+  };
+  const row = normalizeCreditSeries(definition, payload as Parameters<typeof normalizeCreditSeries>[1], true);
+  expect(row).toMatchObject({ oasBp: 139.9, dailyChangeBp: null, percentile1Y: null, stale: true, date: "2026-12-24" });
+  expect(row.historyLimit).toBe("History limited to 3 years by the publisher.");
+  expect(row.history).toHaveLength(1);
 });
 
 test("a word one part of the app needs stays out of the other panes in Simplified Chinese", () => {
