@@ -137,7 +137,7 @@ Source: Gloom Cloud · US Wed 23 Dec 2026 close · 15 min delayed · US opens 09
 | `not-a-feed` | Filings, financial statements and other published data, dated by their period |
 | `unreported` | The source gives no time |
 
-When something is wrong with a pane's data, its footer shows a `⚠`: press it, or `!`, to read what. It is yellow until you have. Reports and pictures print the same warnings in words.
+When something is wrong with a pane's data, its footer shows a `⚠`: press it, or `!`, to read what. It is yellow until you have, and gray where it only holds notes on how to read the pane. Reports and pictures print the same warnings in words.
 
 With `--json`, the same facts are in `metadata.freshness`, including whether the market is `open`, `lunch`, `pre-market`, `after-hours` or `closed`, and when it reopens. A partial report also carries `complete: false`.
 

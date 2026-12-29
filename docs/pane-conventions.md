@@ -97,12 +97,22 @@ A hint spells its function code in the terminal (`[d]es`). Give it `words` and t
 
 ### Warnings
 
-A pane has one `⚠`, at the end of its footer. It holds every warning: a data limitation, stale or saved data, a refresh that failed. It is yellow until its warnings have been read, in the dialog a press or `!` opens or in its tooltip, then muted. It turns yellow again for a new warning, not for a count or a date that changed inside one already read.
+A pane has one `⚠`, at the end of its footer. It holds every warning (a data limitation, stale or saved data, a refresh that failed) and, after them, the notes that say how to read the pane.
 
-The footer folds them itself. Notes from `usePaneNoticeFooter` go in, and so does any segment with a part in the `warning` or `negative` tone, from however many registrations. Pictures, `gloom fn` and exports have no pointer, so they print the words.
+Only a warning is yellow. The `⚠` is yellow until its warnings have been read, in the dialog a press or `!` opens or in its tooltip, then muted. It turns yellow again for a new warning, not for a count or a date that changed inside one already read. A note never lights it: a pane with notes alone has a muted `⚠` from the start, and its dialog is called Notes.
+
+The footer folds them itself, from however many registrations, and pictures, `gloom fn` and exports, which have no pointer, print the words:
+
+| What the pane sends | In the `⚠` |
+|---|---|
+| A segment with a part in the `warning` or `negative` tone | A warning |
+| A segment in a plain tone with a `notice` (`~ IV filled`) | A note |
+| Notices from `usePaneNoticeFooter` | Warnings, except those also in `explains`: how the figures are made, never what is missing |
+| A saved copy (`savedCopyFooterInfo`) | A note while its refresh runs, a warning once it failed. Pass `refreshing`, so that opening a pane never says that it could not refresh |
 
 - Give a segment a `notice`: one plain sentence that stands alone and names what is affected (`Price history is out of date.`, not `stale`). `usePaneStatusFooter` takes `errorNotice` for its error.
 - `row` is what stays in the footer beside the notice, such as the data's date.
+- A sentence that asks the reader to sign in or upgrade, a server's too, leaves the part that asks in the footer, once, and is a note behind the `⚠`. `prompt` gives `usePaneNoticeFooter` a shorter form (`First 1,000 lines · Sign in for all`).
 - An empty or failed body still says why, and a row's message stays on its row.
 
 Words stay in the footer only when the segment says why, with `inWords`:
