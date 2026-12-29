@@ -13,7 +13,7 @@ import type { DataProvider } from "../../../types/data-provider";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { AmbiguousTickerError, resolveTickerSearch, upsertTickerFromSearchResult } from "../../../tickers/search";
 import { MAX_TICKER_LIST_SIZE, parseTickerListInput, TICKER_LIST_SEPARATOR } from "../../../tickers/list";
-import { resolveTickerOpenTarget, type TickerOpenTarget } from "../../../tickers/open-target";
+import { resolveTickerOpenTarget, type ExpectedListing, type TickerOpenTarget } from "../../../tickers/open-target";
 import { resolvedTickerOpenKey } from "../../../tickers/saved-listing";
 import { settleTypedListingKey } from "../../../tickers/listing-venues";
 import { StagedTickerRepository } from "../../../cli/staged-tickers";
@@ -167,7 +167,12 @@ export async function resolveTickerInput(
   activeTicker: string | null,
   collectionId: string | null,
   deps: TickerInputDeps,
-  options: { throwUnresolved?: boolean; preserveListingKey?: boolean; includeNameCollisionHint?: boolean } = {},
+  options: {
+    expectedListing?: ExpectedListing;
+    throwUnresolved?: boolean;
+    preserveListingKey?: boolean;
+    includeNameCollisionHint?: boolean;
+  } = {},
 ): Promise<ResolvedTickerInput | null> {
   const state = deps.getState();
   let resolvedTicker;
@@ -191,6 +196,7 @@ export async function resolveTickerInput(
       // key, including when the repository already stores a bare-symbol holding.
       const target = await resolveTickerOpenTarget({
         query: state.tickers.has(query.toUpperCase()) ? query : publicTickerKey(query),
+        expectedListing: options.expectedListing,
         tickers: state.tickers,
         dataProvider: deps.dataProvider,
         tickerRepository: deps.tickerRepository,

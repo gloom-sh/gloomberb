@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { logFailure } from "../../../../utils/log-failure";
 import type { TickerRecord } from "../../../../types/ticker";
 import { t, tf } from "../../../../i18n";
-import { isCounterName, equityListingKey } from "../../../../tickers/search/mainland-names";
+import { conflictsWithCounter, equityListingKey, isCounterName, savedRowConflictsWithCounter } from "../../../../tickers/search/mainland-names";
 import { namesCounter, readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
-import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID } from "./results";
+import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID, searchRetryLines } from "./results";
 
 export interface LocalNames {
   matches: ListingMatches | null;
@@ -73,11 +73,6 @@ function unverified(query: string | null): ListingMatches | null {
   return query && isCounterName(query) ? { listings: [], exact: false } : null;
 }
 
-/** Another currency than the RMB line's. A missing one says nothing, and brokers file these lines under CNH. */
-function conflictsWithCounter(currency: string | undefined): boolean {
-  return !!currency && currency !== "CNY" && currency !== "CNH";
-}
-
 /**
  * The note for an RMB line saved in another currency. The saved row need not match the typed name, and search
  * results can omit its currency. The other rows stay, with none of them the default.
@@ -90,8 +85,7 @@ export function counterConflictItem(
   if (listings.length !== 1 || line?.exchange !== "HKEX" || line.currency !== "CNY") return null;
   for (const { metadata } of tickers.values()) {
     if (equityListingKey(metadata.ticker, metadata.exchange) !== line.key) continue;
-    if (![metadata.currency, ...(metadata.broker_contracts ?? []).map((contract) => contract.currency)]
-      .some(conflictsWithCounter)) continue;
+    if (!savedRowConflictsWithCounter(metadata)) continue;
     return {
       id: "counter-conflict:" + line.key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
       label: t("Could not verify listing") + " · " + line.key, detail: "", disabled: true, action: () => {},
@@ -190,7 +184,9 @@ export function appendEquityRows(
   if (status) {
     merged.push({
       ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,
-      label: status.id === SEARCH_BUSY_ITEM_ID ? "Online search busy · local matches only" : "Online search failed · local matches only",
+      ...(count && !rows.some(row => row.kind === "search" || row.kind === "ticker") && status.label === "Search failed"
+        ? { label: "Online search failed · local matches" } : {}),
+      lines: count ? searchRetryLines(true) : status.lines,
     });
   }
   return merged;
