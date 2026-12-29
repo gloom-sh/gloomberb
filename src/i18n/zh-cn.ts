@@ -5936,6 +5936,7 @@ export const zhCN: Record<string, string> = {
   "v{version} available — run {command}": "v{version} 可用 — 执行 {command}",
   "v{version} available. In PowerShell run {command}, then quit Gloom and run {remove}": "v{version} 可用。请在 PowerShell 中执行 {command}，然后退出 Gloom 并执行 {remove}",
   "v{version} available, see {command}": "v{version} 可用，请查看“{command}”",
+  "v{version} available": "v{version} 可用",
   "Update in PowerShell": "在 PowerShell 中更新",
   "Quit, then {command}": "退出 Gloom 后执行 {command}",
   "v{version} available, update through the package manager that installed Gloom": "v{version} 可用，请通过安装 Gloom 的包管理器更新",

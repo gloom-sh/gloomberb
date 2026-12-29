@@ -95,16 +95,37 @@ let updateHost: UpdateHost | null = null;
  */
 let stagedSwap: { execPath: string; previousPath: string } | null = null;
 
+type PackageManager = "bun" | "npm" | "pnpm" | "yarn";
+
+const PACKAGE_COMMANDS: Record<PackageManager, { install: string; remove: string }> = {
+  bun: { install: "bun install -g", remove: "bun remove -g" },
+  npm: { install: "npm install -g", remove: "npm uninstall -g" },
+  pnpm: { install: "pnpm add -g", remove: "pnpm remove -g" },
+  yarn: { install: "yarn global add", remove: "yarn global remove" },
+};
+
+/**
+ * What installed the package, by the folder it is in: its command runs on Bun
+ * whichever it was, so the running program does not tell. `otherwise` is for a
+ * folder none of them has.
+ */
+function packageManagerOf(entrypoint: string, otherwise: PackageManager): PackageManager {
+  if (entrypoint.includes("/install/global/")) return "bun";
+  if (/\/\.pnpm(-store)?\/|\/pnpm\/(global|store)\//.test(entrypoint)) return "pnpm";
+  if (/\/yarn\/(data\/)?global\//.test(entrypoint)) return "yarn";
+  if (entrypoint.includes("/lib/node_modules/")) return "npm";
+  return otherwise;
+}
+
 /**
  * The command that updates a global package install. One of an earlier
  * package name switches to the current one, removing the old one first: both
- * install the `gloom` command, and installing over it fails with EEXIST.
+ * install the `gloom` command, and npm refuses to install over it (EEXIST).
  */
-export function packageUpdateCommand(manager: "bun" | "npm", installed: string = PACKAGE_NAME): string {
-  if (installed === NPM_PACKAGE) return `${manager} install -g ${NPM_PACKAGE}@latest`;
-  return manager === "bun"
-    ? `bun remove -g ${installed} && bun install -g ${NPM_PACKAGE}`
-    : `npm uninstall -g ${installed} && npm install -g ${NPM_PACKAGE}`;
+export function packageUpdateCommand(manager: PackageManager, installed: string = PACKAGE_NAME): string {
+  const { install, remove } = PACKAGE_COMMANDS[manager];
+  if (installed === NPM_PACKAGE) return `${install} ${NPM_PACKAGE}@latest`;
+  return `${remove} ${installed} && ${install} ${NPM_PACKAGE}`;
 }
 
 export function setUpdateHost(host: UpdateHost | null): void {
@@ -268,13 +289,7 @@ export function describeUnwritableInstall(execPath: string): string | null {
  * build there. Two steps, never one line: PowerShell would go on to the removal after a download that failed.
  */
 function windowsPackageUpdate(entrypoint: string): UpdateAction {
-  const remove = entrypoint.includes("/install/global/")
-    ? "bun remove -g"
-    : /\/\.pnpm(-store)?\/|\/pnpm\/(global|store)\//.test(entrypoint)
-      ? "pnpm remove -g"
-      : entrypoint.includes("/yarn/data/global/")
-        ? "yarn global remove"
-        : "npm uninstall -g";
+  const { remove } = PACKAGE_COMMANDS[packageManagerOf(entrypoint, "npm")];
   return { kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: `${remove} ${PACKAGE_NAME}` };
 }
 
@@ -300,42 +315,8 @@ export function detectUpdateAction(
 
   if (platform === "win32") return windowsPackageUpdate(entrypoint);
 
-  if (
-    execBase === "bun"
-    || execBase === "bun.exe"
-    || execBase === "bunx"
-    || execBase === "bunx.exe"
-    || normalizedExecPath.includes("/.bun/bin/")
-    || entrypoint.includes("/.bun/install/")
-    || entrypoint.includes("/install/global/")
-  ) {
-    return { kind: "manual", command: packageUpdateCommand("bun") };
-  }
-
-  if (
-    execBase === "node"
-    || execBase === "node.exe"
-    || execBase === "nodejs"
-    || execBase === "nodejs.exe"
-    || execBase === "npm"
-    || execBase === "npm.cmd"
-    || execBase === "npm.exe"
-    || execBase === "npx"
-    || execBase === "npx.cmd"
-    || execBase === "npx.exe"
-    || execBase === "pnpm"
-    || execBase === "pnpm.cmd"
-    || execBase === "pnpm.exe"
-    || execBase === "yarn"
-    || execBase === "yarn.cmd"
-    || execBase === "yarn.exe"
-    || entrypoint.includes("/lib/node_modules/")
-    || entrypoint.includes("/node_modules/")
-  ) {
-    return { kind: "manual", command: packageUpdateCommand("npm") };
-  }
-
-  return null;
+  const runsOnBun = /^bunx?(\.exe)?$/.test(execBase) || normalizedExecPath.includes("/.bun/bin/");
+  return { kind: "manual", command: packageUpdateCommand(packageManagerOf(entrypoint, runsOnBun ? "bun" : "npm")) };
 }
 
 export function canSelfUpdate(release: Pick<ReleaseInfo, "updateAction"> | null | undefined): boolean {

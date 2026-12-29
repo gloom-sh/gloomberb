@@ -346,7 +346,8 @@ function HeaderCommandPrompt({
  */
 type UpdateStatusView =
   | { kind: "busy"; text: string; parts: StatusPart[] }
-  | { kind: "text"; text: string; compact?: string; clip?: boolean }
+  /** `shorter`: other wordings for a terminal without the room, longest first. */
+  | { kind: "text"; text: string; shorter?: string[]; clip?: boolean }
   | { kind: "restart"; text: string; version: string }
   | { kind: "failed"; message: string; parts: StatusPart[]; retry: boolean };
 
@@ -404,7 +405,7 @@ function resolveUpdateStatusView({
       if (updateProgress.canRestart && canRestart) {
         return { kind: "restart", text: t("Update ready"), version: updateAvailable?.version ?? "" };
       }
-      return { kind: "text", text: t("Update ready, restart to apply"), compact: t("Update ready") };
+      return { kind: "text", text: t("Update ready, restart to apply"), shorter: [t("Update ready")] };
     }
     if (updateProgress.phase === "done") {
       return { kind: "text", text: t(updateProgress.message ?? "Update ready, restart to apply") };
@@ -430,17 +431,14 @@ function resolveUpdateStatusView({
     return { kind: "busy", text, parts: [{ text, cut: true }] };
   }
   if (updateAvailable) {
+    // A package install's commands are too long for most terminals; the command bar's row has them in full.
+    const shorter = [
+      tf("v{version} available, see {command}", { version: updateAvailable.version, command: t("Check for Updates") }),
+      tf("v{version} available", { version: updateAvailable.version }),
+    ];
     const switchText = packageSwitchText(updateAvailable);
     if (switchText) {
-      // Too long for most terminals; the command bar's row has it in full.
-      return {
-        kind: "text",
-        text: switchText,
-        compact: tf("v{version} available, see {command}", {
-          version: updateAvailable.version,
-          command: t("Check for Updates"),
-        }),
-      };
+      return { kind: "text", text: switchText, shorter };
     }
     if (updateAvailable.updateAction.kind === "manual") {
       return {
@@ -449,6 +447,7 @@ function resolveUpdateStatusView({
           version: updateAvailable.version,
           command: updateAvailable.updateAction.command,
         }),
+        shorter,
       };
     }
     if (updateAvailable.updateAction.kind === "managed") {
@@ -613,8 +612,8 @@ function terminalUpdateStatusContent({ onRestart, room, updateKey, view }: {
     if (room < UPDATE_TEXT_MIN_COLUMNS) return null;
     return <TerminalTextStatus text={view.text} width={room} />;
   }
-  const text = displayWidth(view.text) <= room ? view.text : view.compact;
-  return text && displayWidth(text) <= room ? <TerminalTextStatus text={text} width={room} /> : null;
+  const text = [view.text, ...(view.shorter ?? [])].find((wording) => displayWidth(wording) <= room);
+  return text ? <TerminalTextStatus text={text} width={room} /> : null;
 }
 
 /**

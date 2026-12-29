@@ -1192,6 +1192,7 @@ export const ko: Record<string, string> = {
   "v{version} available — run {command}": "v{version} 사용 가능 — {command} 실행",
   "v{version} available. In PowerShell run {command}, then quit Gloom and run {remove}": "v{version} 사용 가능. PowerShell에서 {command} 실행 후 Gloom을 종료하고 {remove} 실행",
   "v{version} available, see {command}": "v{version} 사용 가능, {command} 참고",
+  "v{version} available": "v{version} 사용 가능",
   "Update in PowerShell": "PowerShell에서 업데이트",
   "Quit, then {command}": "Gloom 종료 후 {command}",
   "v{version} available, update through the package manager that installed Gloom": "v{version} 사용 가능, Gloom을 설치한 패키지 관리자로 업데이트하세요",

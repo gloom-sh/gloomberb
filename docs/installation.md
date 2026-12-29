@@ -89,7 +89,7 @@ On Windows, use the [PowerShell script](#windows). The package's command needs `
 |---|---|
 | Script, installer or disk image | Downloads by itself. The desktop app installs when you close it or press **Restart**, the terminal at its next start. |
 | Homebrew | `brew upgrade --cask gloom` |
-| Bun or npm | Run the install command again. On Windows, run the [PowerShell script](#windows), then remove the package |
+| Bun or npm | Gloom shows the command when there is an update. On Windows, run the [PowerShell script](#windows), then remove the package |
 
 For early builds, run **Release Channel** in the command bar and pick nightly. They get fixes first and can break.
 
@@ -139,5 +139,7 @@ Gloom fetches a few [official plugins](../PLUGINS.md#official-plugins-that-need-
 On x64, Gloom needs a processor with SSE4.2: Intel from 2008, AMD from 2011, and Intel Macs from 2013.
 
 Before 0.18.4 the command was called `gloomberb`. That name still works everywhere except the PowerShell install.
+
+The Bun and npm package was called `gloomberb`, then `@gloom-sh/terminal`. An install under either name shows how to switch with its next update: remove it with what installed it, then install `@gloom-sh/gloom`. Your settings and data stay.
 
 </details>

@@ -7,7 +7,7 @@ import type { ResultItem } from "../../list/model";
 import { canRestartToApply, type UpdateProgress } from "../../../../updater";
 import { NIGHTLY_CHANNEL_SUMMARY, resolveUpdateChannel } from "../../../../updater/channel";
 import { updateFailureReason } from "../../../../updater/failure";
-import { packageSwitchSteps } from "../../../../updater/package-switch";
+import { PACKAGE_TO_SWITCH_TO, packageUpdateSteps } from "../../../../updater/package-switch";
 import { getLanguage, t, tf, type AppLanguage } from "../../../../i18n";
 import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 import { isPrereleaseVersion } from "../../../../utils/semver";
@@ -102,8 +102,9 @@ export function createRootCommandItemBuilder({
     }
   }
 
-  /** How a package install on Windows gets the update there is. */
-  const switchSteps = state.updateAvailable && !state.updateProgress ? packageSwitchSteps(state.updateAvailable) : null;
+  /** How a package install gets the update there is, and whether that takes PowerShell. */
+  const updateSteps = state.updateAvailable && !state.updateProgress ? packageUpdateSteps(state.updateAvailable) : null;
+  const inPowerShell = updateSteps !== null && state.updateAvailable?.updateAction.kind === "manual" && !!state.updateAvailable.updateAction.remove;
 
   function smartLabel(command: Command, language: AppLanguage = getLanguage()): string {
     switch (command.id) {
@@ -124,7 +125,8 @@ export function createRootCommandItemBuilder({
       case "check-for-updates":
         if (state.updateProgress?.phase === "ready") return "Update ready, restart to apply";
         if (state.updateProgress?.phase === "error") return failedUpdateLabel(state.updateProgress);
-        if (switchSteps) return "Update in PowerShell";
+        if (inPowerShell) return "Update in PowerShell";
+        if (updateSteps && PACKAGE_TO_SWITCH_TO) return tf("Switch to {name}", { name: PACKAGE_TO_SWITCH_TO });
         return command.label;
       default:
         return command.label;
@@ -262,11 +264,11 @@ export function createRootCommandItemBuilder({
       // "update" is a whole word here so it lands on this command before Set
       // Portfolio Position (whose keywords say "update position") and Release
       // Channel, which keeps the word further back.
-      // Ready, failed and a Windows package install rename the row; its own name still finds it.
+      // Ready, failed and a package install rename the row; its own name still finds it.
       case "check-for-updates":
         if (state.updateProgress?.phase === "ready") return "update check for updates restart relaunch";
         if (state.updateProgress?.phase === "error") return "update check for updates retry";
-        if (switchSteps) return "update check for updates";
+        if (updateSteps) return "update check for updates";
         return "update";
       case "release-channel":
         return "nightly stable beta prerelease update updates channel";
@@ -310,8 +312,8 @@ export function createRootCommandItemBuilder({
       commandWords: ["new-portfolio", "new-watchlist", "new-window"].includes(command.id) ? ["new"] : undefined,
       ...(command.id === "check-for-updates" && state.updateProgress?.phase === "error"
         ? { lines: failedUpdateLines(state.updateProgress) }
-        : command.id === "check-for-updates" && switchSteps
-          ? { lines: switchSteps.map((text) => ({ segments: [{ text, emphasis: "muted" as const }] })) }
+        : command.id === "check-for-updates" && updateSteps
+          ? { lines: updateSteps.map((text) => ({ segments: [{ text, emphasis: "muted" as const }] })) }
           : {}),
       // Busy while it checks, downloads or installs; a failed update is retried from here.
       disabled:

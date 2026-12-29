@@ -1176,6 +1176,7 @@ export const es: Record<string, string> = {
   "v{version} available — run {command}": "v{version} disponible — ejecuta {command}",
   "v{version} available. In PowerShell run {command}, then quit Gloom and run {remove}": "v{version} disponible. En PowerShell ejecuta {command}, luego cierra Gloom y ejecuta {remove}",
   "v{version} available, see {command}": "v{version} disponible, mira {command}",
+  "v{version} available": "v{version} disponible",
   "Update in PowerShell": "Actualizar en PowerShell",
   "Quit, then {command}": "Cierra Gloom y ejecuta {command}",
   "v{version} available, update through the package manager that installed Gloom": "v{version} disponible, actualiza con el gestor de paquetes que instaló Gloom",

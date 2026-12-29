@@ -20,6 +20,7 @@ import {
   type ReleaseInfo,
   type UpdateProgress,
 } from "./index";
+import { packageUpdateSteps } from "./package-switch";
 
 const originalFetch = globalThis.fetch;
 
@@ -128,22 +129,31 @@ describe("detectUpdateAction", () => {
     }
   });
 
-  test("uses manual npm updates for node-managed installs", () => {
-    expect(detectUpdateAction(
-      "/opt/homebrew/bin/node",
-      ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
-      "linux",
-    )).toEqual({
-      kind: "manual",
-      command: "npm install -g @gloom-sh/gloom@latest",
-    });
+  // The command runs on Bun whatever installed the package, so only its folder tells; a Bun command on an npm install
+  // updates a second copy, or stops at a package Bun does not have.
+  test("names the package manager that installed the package, not the Bun its command runs on", () => {
+    const bun = "/opt/homebrew/bin/bun";
+    const installs: Array<[string, string]> = [
+      ["/usr/local/lib/node_modules/@gloom-sh/gloom/bin/gloom", "npm install -g"],
+      ["/Users/ada/.nvm/versions/node/v24.1.0/lib/node_modules/@gloom-sh/gloom/bin/gloom", "npm install -g"],
+      ["/Users/ada/Library/pnpm/global/5/.pnpm/@gloom-sh+gloom@0.22.0/node_modules/@gloom-sh/gloom/bin/gloom", "pnpm add -g"],
+      ["/home/ada/.config/yarn/global/node_modules/@gloom-sh/gloom/bin/gloom", "yarn global add"],
+      ["/srv/bun-globals/node_modules/@gloom-sh/gloom/bin/gloom", "bun install -g"],
+    ];
+    for (const [entrypoint, install] of installs) {
+      expect(detectUpdateAction(bun, [bun, entrypoint], "linux"), entrypoint)
+        .toEqual({ kind: "manual", command: `${install} @gloom-sh/gloom@latest` });
+    }
   });
 
   test("moves an install of an earlier package name to @gloom-sh/gloom", () => {
     // Both install the gloom command, so the old package goes first.
+    const move = "npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom";
+    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe(move);
     expect(packageUpdateCommand("bun", "gloomberb")).toBe("bun remove -g gloomberb && bun install -g @gloom-sh/gloom");
-    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe("npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom");
-    expect(packageUpdateCommand("bun", "@gloom-sh/gloom")).toBe("bun install -g @gloom-sh/gloom@latest");
+    // The command bar's row has room for two short lines.
+    expect(packageUpdateSteps({ version: "0.22.1", updateAction: { kind: "manual", command: move } }))
+      .toEqual(["npm uninstall -g @gloom-sh/terminal", "npm install -g @gloom-sh/gloom"]);
   });
 
   test("does not offer self-update for standalone Windows executables", () => {

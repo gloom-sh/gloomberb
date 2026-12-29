@@ -1,4 +1,5 @@
 import { tf } from "../i18n";
+import { NPM_PACKAGE, PACKAGE_NAME } from "../version";
 import type { ReleaseInfo } from "./index";
 
 type PackageRelease = Pick<ReleaseInfo, "version" | "updateAction">;
@@ -17,8 +18,15 @@ export function packageSwitchText(release: PackageRelease): string | null {
   });
 }
 
-/** The same a step to a line, each short enough for the command bar of a 120-column terminal. */
-export function packageSwitchSteps(release: PackageRelease): string[] | null {
+/** The package an install of an earlier name moves to with its next update, or null for one that has it already. */
+export const PACKAGE_TO_SWITCH_TO = PACKAGE_NAME === NPM_PACKAGE ? null : NPM_PACKAGE;
+
+/**
+ * How to update any package install by hand, a step to a line: at most two, which is what a command bar row has, each
+ * short enough for the command bar of a 120-column terminal.
+ */
+export function packageUpdateSteps(release: PackageRelease): string[] | null {
   const commands = packageSwitchCommands(release);
-  return commands && [commands.command, tf("Quit, then {command}", { command: commands.remove })];
+  if (commands) return [commands.command, tf("Quit, then {command}", { command: commands.remove })];
+  return release.updateAction.kind === "manual" ? release.updateAction.command.split(" && ") : null;
 }
