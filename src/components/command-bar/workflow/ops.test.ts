@@ -130,9 +130,10 @@ test("qualified command inputs persist each selected venue without copying exist
         currency: exchange === "NASDAQ" ? "USD" : "EUR", type: "EQUITY",
       })) }),
     };
-    for (const input of ["ASML:XNAS", "ASML:XNAS, asml:xnas"]) {
+    for (const input of ["ASML:XNAS", "ASML:XNAS, asml:xnas", "ASML:NASDAQ, ASML:XNAS", "ASML:XNAS ASML:NASDAQ"]) {
       await expect(resolveTickerListInput(input, null, deps, undefined, { minimum: 2 })).rejects.toThrow("at least 2");
       expect(await tickerRepository.loadTicker("ASML:XNAS")).toBeNull();
+      expect(state.tickers.has("ASML:XNAS")).toBe(false);
     }
     expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps, undefined, { minimum: 2 }))
       .toEqual(["ASML:XNAS", "ASML:XAMS"]);
@@ -261,6 +262,50 @@ describe("createPaneTemplateOrThrow", () => {
 
     expect(buildCalls).toHaveLength(0);
     expect(placeCalls).toHaveLength(0);
+  });
+
+  test("a comparison stages listings until the template accepts two distinct markets or counters", async () => {
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const tickerRepository = new JsonTickerRepository();
+    const added: string[] = [];
+    const updated: string[] = [];
+    const placed: string[][] = [];
+    let cancel = true;
+    const template = {
+      id: "comparison", paneId: "chart", label: "Comparison",
+      shortcut: { prefix: "CMP", argPlaceholder: "tickers" },
+      headless: { argument: { kind: "tickers", minimum: 2 } },
+      createInstance: (_context: unknown, { symbols }: { symbols: string[] }) => cancel ? null : { settings: { symbols } },
+    };
+    for (const [symbol, exchange] of [["600519", "SSE"], ["688825", "SSE"], ["0700", "HKEX"], ["80700", "HKEX"]] as const) {
+      const key = symbol + ":" + exchange;
+      const row = await tickerRepository.createTicker(createTestTicker(key, symbol, {
+        exchange, currency: symbol === "0700" ? "HKD" : "CNY",
+      }).metadata);
+      state.tickers.set(key, row);
+    }
+    const deps = templateDeps(state, {
+      template, tickerRepository,
+      pane: { id: "chart" },
+      dispatch: action => { if (action.type === "UPDATE_TICKER") updated.push(action.ticker.metadata.ticker); },
+      registry: { events: { emit: (_: string, data: { symbol: string }) => added.push(data.symbol) } },
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: pane => { placed.push(pane.settings?.symbols as string[]); },
+    });
+    const open = (tickers: string) => createPaneTemplateOrThrow(template.id, { values: { tickers } }, deps);
+    for (const input of ["600519:SSE, 600519:XSHG", "６００５１９：ＸＳＨＧ，６００５１９：ＳＳＥ", "0700:HKEX, 0700:XHKG"]) {
+      await expect(open(input)).rejects.toThrow("at least 2");
+    }
+    await expect(open("600519:SSE, TOPIX")).rejects.toThrow();
+    await open("600519:SSE, 688825:SSE");
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(4);
+    expect([added, updated, placed]).toEqual([[], [], []]);
+
+    cancel = false;
+    await open("0700:HKEX, 80700:HKEX");
+    expect(placed).toEqual([["0700:XHKG", "80700:XHKG"]]);
+    expect(added).toEqual(placed[0]!);
+    expect(updated).toEqual(placed[0]!);
   });
 
   test("uses an explicit shared symbol instead of the recipient's active ticker", async () => {

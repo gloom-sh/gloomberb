@@ -28,7 +28,7 @@ import type { FormModalRequest } from "../../form-modal";
 import type { CommandBarEnvironment } from "../surface/environment";
 import {
   resolveTickerInput,
-  resolveTickerListInput,
+  prepareTickerListInput,
   type SharedWorkflowDeps,
 } from "../workflow/ops";
 import type { PluginRegistry } from "../../../plugins/registry";
@@ -199,7 +199,7 @@ export function useCommandBarPaneTemplateActions({
       try {
         // A watchlist's name reads as its symbols, at most the function's maximum, and the bar says so.
         const notes: string[] = [];
-        const symbols = await resolveTickerListInput(
+        const { symbols } = await prepareTickerListInput(
           trimmedList,
           activeCollectionId,
           buildWorkflowDeps(),

@@ -37,6 +37,7 @@ import { optionPaneState, optionSettings } from "../../../cli/pane-functions/opt
 import { qualifyBareNumericForExchange } from "../../../sources/listing-symbols";
 import {
   resolveTickerInputOrThrow,
+  prepareTickerListInput,
   resolveTickerListInput,
   findPopulatedWatchlist,
   type SharedWorkflowDeps,
@@ -50,6 +51,7 @@ export {
   resolveSoleCollectionTarget,
   resolveTickerInput,
   resolveTickerInputOrThrow,
+  prepareTickerListInput,
   resolveTickerListInput,
   type CollectionKind,
   type CollectionMembershipAction,
@@ -149,6 +151,7 @@ async function resolvePaneTemplateOptions(
   context: PaneTemplateContext;
   resolvedOptions: PaneTemplateCreateOptions | undefined;
   nameCollisionHint?: string;
+  commitTickers?: () => Promise<void>;
 }> {
   const state = deps.getState();
   const focusedSymbol = getFocusedTickerSymbol(state);
@@ -170,6 +173,7 @@ async function resolvePaneTemplateOptions(
 
   let resolvedOptions = options;
   let nameCollisionHint: string | undefined;
+  let commitTickers: (() => Promise<void>) | undefined;
   // Templates whose ticker is optional (JOBS, CALLS, CDS) open market-wide when
   // nothing was named, so they must not resolve a ticker at all: there is no
   // input to match, and silently falling back to the active ticker would bind a
@@ -225,9 +229,9 @@ async function resolvePaneTemplateOptions(
     };
   } else if (template.shortcut?.argPlaceholder === "tickers") {
     const rawInput = resolvedOptions?.arg ?? resolvedOptions?.values?.tickers ?? "";
-    const symbols = !String(rawInput).trim() && template.shortcut?.openWithoutArg
-      ? []
-      : await resolveTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
+    const list = !String(rawInput).trim() && template.shortcut?.openWithoutArg
+      ? { symbols: [] }
+      : await prepareTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
         {
           minimum: template.headless?.argument.minimum,
           maximum: template.headless?.argument.maximum,
@@ -237,10 +241,11 @@ async function resolvePaneTemplateOptions(
             ? (note) => { nameCollisionHint = note; }
             : undefined,
         });
+    commitTickers = list.commit;
     resolvedOptions = {
       ...resolvedOptions,
       arg: rawInput,
-      symbols,
+      symbols: list.symbols,
     };
   }
 
@@ -277,6 +282,7 @@ async function resolvePaneTemplateOptions(
     context,
     resolvedOptions,
     nameCollisionHint,
+    commitTickers,
   };
 }
 
@@ -318,7 +324,7 @@ export async function createPaneTemplateOrThrow(
   const disabledOwner = deps.pluginRegistry.getDisabledPaneTemplateOwner(templateId, state.config.disabledPlugins);
   if (disabledOwner) throw new PluginOffError(disabledOwner, getPaneTemplateDisplayLabel(template));
 
-  const { context, resolvedOptions, nameCollisionHint } = await resolvePaneTemplateOptions(template, options, deps);
+  const { context, resolvedOptions, nameCollisionHint, commitTickers } = await resolvePaneTemplateOptions(template, options, deps);
   const finishOpen = () => {
     if (!openedByUser) return;
     if (nameCollisionHint) deps.pluginRegistry.notify({ body: nameCollisionHint, type: "info" });
@@ -383,6 +389,7 @@ export async function createPaneTemplateOrThrow(
         existing.instanceId,
         () => retargeted,
       ) : undefined;
+    if (commitTickers) await commitTickers();
     if (nextLayout) deps.pluginRegistry.updateLayout(nextLayout);
     applyPresetState(existing.instanceId);
     // React can batch the layout update and focus. Bringing a floating pane to
@@ -404,6 +411,7 @@ export async function createPaneTemplateOrThrow(
     throw new Error("Open a matching ticker or collection context first.");
   }
 
+  if (commitTickers) await commitTickers();
   applyPresetState(instance.instanceId);
   deps.placePaneInstance(instance, paneDef, spec);
   finishOpen();
