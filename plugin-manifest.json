@@ -1391,7 +1391,7 @@
           {
             "code": "WIRP",
             "name": "US Rate Path",
-            "description": "Fed funds futures implied FOMC path and conditional target probabilities."
+            "description": "Futures-implied Fed rate path and estimated target odds after each meeting."
           },
           {
             "code": "BTMM",
