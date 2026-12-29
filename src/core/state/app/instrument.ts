@@ -8,9 +8,9 @@ import { heldOnListing, sameBrokerContract } from "../../../utils/instrument-ide
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
-import { savedListingKey } from "../../../tickers/saved-listing";
+import { keyForVenue, savedListingKey, savedVenue, selectedVenue } from "../../../tickers/saved-listing";
 import { sharedTickerKey } from "../../../tickers/selection";
-import { canonicalExchange, exchangeCodeVenues } from "../../../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, publicTickerKey } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
 import { displayExchange, portfolioDisplayTicker } from "../../../portfolio/display-ticker";
 
@@ -137,10 +137,13 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   return savedListingKey(state.tickers, key, fixed.listing);
 }
 
-/** The pane's ticker for a reader without the saved rows (a share, a question, the pane's settings): the listing of the row it reads (`sharedTickerKey`). */
+/**
+ * The pane's ticker for a reader without the saved rows (a share, a question, the pane's settings): the listing its
+ * own contract or search result names, else that of the row it reads (`sharedTickerKey`).
+ */
 export function resolveSharedTickerForPane(state: InstrumentState, paneId: string): string | null {
   const key = resolvePaneTickerReadKey(state, paneId);
-  return key && sharedTickerKey(key, state.tickers);
+  return key && sharedTickerKey(key, state.tickers, fixedSelection(state, paneId));
 }
 
 /** The saved ticker the focused pane reads. */
@@ -170,6 +173,17 @@ export function resolveInstrumentForPane(state: InstrumentState, paneId: string)
   ) ? collectionId : undefined;
   if (!portfolioId && hasAmbiguousTickerContracts(ticker)) return null;
   return instrumentFromTicker(ticker, symbol, { portfolioId });
+}
+
+/** The listing a pane shows, always with its venue: a chart of VOD on two of them moves the one the pane's bare key stood for. */
+export function resolveShownListingKey(state: InstrumentState, paneId: string): string | null {
+  const key = resolvePaneTickerReadKey(state, paneId);
+  if (!key) return null;
+  const bound = selectedVenue({ listing: resolveListingForPane(state, paneId), instrument: resolveInstrumentForPane(state, paneId)?.instrument });
+  if (bound) return publicTickerKey(keyForVenue(key, bound), bound);
+  const row = state.tickers.get(key);
+  const venue = row && savedVenue(row);
+  return venue ? publicTickerKey(key, venue) : key;
 }
 
 /** The listing a contract trades on. */

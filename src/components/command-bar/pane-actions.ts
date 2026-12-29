@@ -19,13 +19,11 @@ import type { PluginRegistry } from "../../plugins/registry";
 import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import type { PaneDef } from "../../types/plugin";
 import { instrumentFromTicker } from "../../market-data/request-types";
-import { resolvePaneTickerReadKey } from "../../core/state/app/instrument";
+import { resolveShownListingKey } from "../../core/state/app/instrument";
 import type { AppAction, AppState } from "../../state/app/context";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
 import { resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
-import { resolvedTickerOpenKey } from "../../tickers/saved-listing";
-import { displayExchange } from "../../portfolio/display-ticker";
-import { publicTickerKey } from "../../utils/exchanges";
+import { sharedTickerKey } from "../../tickers/selection";
 import { offerTickerListings, publishTickerOpenTarget } from "../../app/pane-runtime/ticker-open-target";
 import { AmbiguousTickerError } from "../../tickers/search";
 import { errorMessage } from "../../utils/errors";
@@ -117,15 +115,13 @@ export function useCommandBarPaneActions({
       if (target.paneId === TICKER_RESEARCH_PANE_ID) recordFunctionOpen({ shortcut: "DES", externalPluginId: null });
       const instrument = options?.instrument !== undefined ? options.instrument
         : resolved.instrument !== undefined ? resolved.instrument : instrumentFromTicker(resolved.ticker)?.instrument;
-      const shown = resolvePaneTickerReadKey(currentState, target.instanceId);
-      const shownRow = shown ? currentState.tickers.get(shown) : undefined;
+      const listing = options?.listing ?? resolved.listing;
       persistLayoutChange(retargetTickerPane(currentState.config.layout, currentPane, resolved.symbol, {
         instrument,
-        listing: options?.listing ?? resolved.listing,
-        // With its venue: a chart of VOD on two of them moves the one its bare key stood for.
-        previous: shownRow ? publicTickerKey(resolvedTickerOpenKey(shownRow), displayExchange(shownRow)) : shown,
+        listing,
+        previous: resolveShownListingKey(currentState, target.instanceId),
         paneDef: pluginRegistry.panes.get(target.paneId),
-        listingKey: resolvedTickerOpenKey(resolved.ticker),
+        listingKey: sharedTickerKey(resolved.symbol, new Map([[resolved.symbol, resolved.ticker]]), { instrument, listing }),
       }));
       if (target.paneId === TICKER_RESEARCH_PANE_ID && options?.tabId) {
         dispatch({ type: "UPDATE_PANE_STATE", paneId: target.instanceId,

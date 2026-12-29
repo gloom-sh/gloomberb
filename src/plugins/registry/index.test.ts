@@ -7,6 +7,7 @@ import { normalizeConfigForSave, normalizeLoadedConfig } from "../../data/config
 import { TickerRepository } from "../../data/ticker-repository";
 import { createDefaultConfig, createPaneInstance } from "../../types/config";
 import type { DataProvider } from "../../types/data-provider";
+import type { BrokerContractRef } from "../../types/instrument";
 import type { GloomPlugin, GloomPluginContext } from "../../types/plugin";
 import { altDataPlugin } from "../builtin/composite/alt-data";
 import { applicationPlugin } from "../builtin/composite/application";
@@ -727,16 +728,20 @@ describe("PluginRegistry pane settings", () => {
     await registry.register(plugin("tables", (ctx) => {
       ctx.registerPane({ id: "test-pane", name: "Test Pane", defaultPosition: "right", component: () => null, settings: { fields: [] } });
     }));
-    for (const [symbol, row, exchange, named] of [
+    const nyse = { brokerId: "ibkr", conId: 7, symbol: "SHEL", exchange: "NYSE", currency: "USD" };
+    for (const [symbol, row, exchange, named, contract] of [
+      // The row of London's Shell holds NYSE's contract.
+      ["SHEL", "SHEL", "LSE", "SHEL", nyse],
+      ["KALSHI:KXG-29", "KALSHI:KXG-29", "KALSHI", "KALSHI:KXG-29"],
       ["600519:XSHG", "600519:SSE", "SSE", "600519:SSE"],
       ["VOD:LSE", "VOD", "LSE", "VOD:XLON"],
       ["VOD", "VOD", "LSE", "VOD:XLON"],
       ["7203:TSE", "7203:TSE", "JPX", "7203:JPX"],
       ["VOD:NASDAQ", "VOD", "LSE", "VOD:NASDAQ"],
       ["MSFT", "MSFT", "NASDAQ", "MSFT"],
-    ] as const) {
+    ] as Array<[string, string, string, string, BrokerContractRef?]>) {
       bound = symbol;
-      saved = createTestTicker(row, row, { exchange });
+      saved = createTestTicker(row, row, { exchange, broker_contracts: contract ? [contract] : [] });
       expect([symbol, registry.resolvePaneSettings("test-pane:main")?.context.activeTicker]).toEqual([symbol, named]);
     }
   });

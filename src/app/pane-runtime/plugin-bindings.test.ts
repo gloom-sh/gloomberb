@@ -29,7 +29,7 @@ import {
 } from "../../types/config";
 import type { PaneDef } from "../../types/plugin";
 import type { TickerMetadata } from "../../types/ticker";
-import type { InstrumentSearchResult } from "../../types/instrument";
+import type { BrokerContractRef, InstrumentSearchResult } from "../../types/instrument";
 import { subscribeFormModalRequests, type FormModalRequest } from "../../components/form-modal/request";
 import { externalPluginIcon } from "../../plugins/external-runtime";
 import { chartComposerModule } from "../../plugins/builtin/equities/chart-composer";
@@ -690,16 +690,16 @@ describe("a saved ticker picked in the command bar", () => {
   const chartPane = chartComposerModule.panes!.find((pane) => pane.id === "chart-composer")!;
 
   /** Picks the saved row `key` with a chart of MSFT or a research pane on it focused, and says what opened. */
-  async function pick(rows: Array<[string, string]>, key: string, { source, from, how, chart }: {
+  async function pick(rows: Array<[key: string, exchange: string, contract?: BrokerContractRef]>, key: string, { source, from, how, chart }: {
     /** No source answers, one does, or search also found the row's own listing. */
     source: "offline" | "online" | "found"; from: "chart-composer" | typeof TICKER_RESEARCH_PANE_ID; how: "des" | "pane";
     /** A chart of several series that follows one of the saved rows, in place of MSFT's. */
     chart?: { follows: string; series: string[] };
   }) {
     const tickerRepository = new JsonTickerRepository();
-    for (const [index, [ticker, exchange]] of rows.entries()) {
+    for (const [index, [ticker, exchange, contract]] of rows.entries()) {
       await tickerRepository.createTicker(createTestTicker(ticker, ticker, {
-        exchange, portfolios: ["main"],
+        exchange, portfolios: ["main"], broker_contracts: contract ? [contract] : [],
         positions: [{ portfolio: "main", shares: 37 + index, avgCost: 10, broker: "manual" }],
       }).metadata);
     }
@@ -785,6 +785,18 @@ describe("a saved ticker picked in the command bar", () => {
     ] as const) {
       expect(await pick([[key, exchange]], key, { source: "offline", from: "chart-composer", how: "pane" })).toMatchObject({ symbol: key, charted });
     }
+  });
+
+  test("moves a chart to and from the contract a row holds, not the listing the row is saved for", async () => {
+    // A broker's sync filed New York's Shell in the row of London's.
+    const contract: BrokerContractRef = { brokerId: "ibkr", conId: 7, symbol: "SHEL", exchange: "SMART", primaryExchange: "NYSE", currency: "USD" };
+    const rows: Parameters<typeof pick>[0] = [["SHEL", "LSE", contract], ["AAPL", "NASDAQ"]];
+    const from = "chart-composer", how = "pane", source = "offline";
+    expect((await pick(rows, "SHEL", { source, from, how })).charted).toMatchObject({ symbol: "SHEL", exchange: "NYSE", instrument: contract });
+    expect((await pick(rows, "AAPL", { source, from, how, chart: { follows: "SHEL", series: ["SHEL:LSE", "SHEL:NYSE"] } })).charted)
+      .toMatchObject([{ symbol: "SHEL", exchange: "LSE" }, { symbol: "AAPL" }]);
+    // A venue only a quote names is no part of a series' key.
+    expect((await pick([["TCEHY", "OTC MARKETS OTCPK"]], "TCEHY", { source, from, how })).charted).toEqual({ symbol: "TCEHY" });
   });
 
   test("moves the series the chart follows, not another venue's line of the same symbol", async () => {

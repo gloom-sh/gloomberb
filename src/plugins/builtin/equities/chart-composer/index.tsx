@@ -470,7 +470,8 @@ function retargetChartTicker(pane: PaneInstanceConfig, symbol: string, previous:
   const fixed = pane.binding?.kind === "fixed" ? pane.binding : undefined;
   const targetExchange = fixed?.listing?.exchange
     || (fixed?.instrument?.exchange === "SMART" ? fixed.instrument.primaryExchange : fixed?.instrument?.exchange);
-  const nextSymbol = targetExchange ? publicTickerKey(symbol, targetExchange) : symbol;
+  // A prediction market's key has its venue first (KALSHI:KXG-29), a series' has it last.
+  const nextSymbol = publicTickerKey(symbol, targetExchange);
   const rebound = bindResearchChartInstrument(
     rebindResearchChartSpec(spec, previous, nextSymbol),
     fixed

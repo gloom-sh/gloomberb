@@ -107,6 +107,19 @@ export function typedExchangeVenue(value?: string): string | undefined {
   return EXCHANGE_NOTATION.typedAliases[normalized];
 }
 
+/** Gloom Cloud's own venue names among `typedAliases` (JAKARTA, SET), the US venues apart: a US listing's key is its bare symbol. */
+const CLOUD_VENUES: ReadonlySet<string> = new Set(
+  Object.values(EXCHANGE_NOTATION.typedAliases).filter((venue) => venue !== "TXSE" && venue !== "CBOE"),
+);
+
+/**
+ * Whether a key that ends in this code is read as the venue's listing (`ENI:BIT`, `BBCA:JAKARTA`). A broker's or a
+ * feed's own name for a venue (BVME, OTC MARKETS OTCPK) opens nothing.
+ */
+export function isReadableVenue(value?: string): boolean {
+  return isKnownExchangeCode(value) || CLOUD_VENUES.has(canonicalExchange(value));
+}
+
 /** "Warsaw Stock Exchange" for a venue with a name, the canonical code otherwise (NASDAQ, whose name is its code). */
 export function exchangeName(value?: string): string {
   const code = canonicalExchange(value);

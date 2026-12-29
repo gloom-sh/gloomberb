@@ -1,22 +1,25 @@
 import counters from "./search/hk-counter-pairs.json";
-import type { TickerListingRef } from "../types/instrument";
-import type { TickerRecord } from "../types/ticker";
+import type { BrokerContractRef, TickerListingRef } from "../types/instrument";
+import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { displayExchange, portfolioExchange } from "../portfolio/display-ticker";
 import { hongKongWorkingCode, listingSuffixCandidate } from "../sources/listing-symbols";
 import { isBrokerPortfolioId } from "../utils/broker-instances";
 import { resolveCurrencyUnit } from "../utils/currency-units";
+import { futuresGenericListing } from "../utils/futures-generic";
 import {
-  canonicalExchange,
   canonicalTickerKey,
   isPredictionMarketExchange,
+  isReadableVenue,
+  isUsEquityExchange,
   isUsListingExchange,
+  isUsOtcVenue,
   listingKeySpellings,
   listingVenueCode,
   parseListingKey,
   parsePublicTickerKey,
   publicTickerKey,
 } from "../utils/exchanges";
-import { classifyInstrumentType } from "./instrument-kind";
+import { classifyInstrumentType, kindFromListingSyntax } from "./instrument-kind";
 
 /** Two known values that disagree. An older saved row can lack a currency, a type or an ISIN, which rules nothing out. */
 function contradicts(left: string | null | undefined, right: string | null | undefined): boolean {
@@ -34,10 +37,12 @@ function currencyOf(value: string | null | undefined): string {
  * it: a Seoul share joins the Shenzhen row of the same six digits, so the row's venue does not prove what is held.
  */
 function heldAtBroker({ metadata }: TickerRecord): boolean {
-  return !!metadata.broker_contracts?.length || metadata.positions.some((position) => (
-    position.broker !== "manual" || !!position.brokerAccountId || !!position.brokerInstanceId
-    || position.brokerContractId != null || !!position.brokerContractIdentity || isBrokerPortfolioId(position.portfolio)
-  ));
+  return !!metadata.broker_contracts?.length || metadata.positions.some(isBrokerLot);
+}
+
+function isBrokerLot(position: TickerPosition): boolean {
+  return position.broker !== "manual" || !!position.brokerAccountId || !!position.brokerInstanceId
+    || position.brokerContractId != null || !!position.brokerContractIdentity || isBrokerPortfolioId(position.portfolio);
 }
 
 /** The symbol and venue a key names, a vendor's suffix read as its venue (0700.HK is 0700 on HKEX). Null for a bare key. */
@@ -135,16 +140,71 @@ export function savedListingTwins(rows: readonly TickerRecord[]): ReadonlySet<st
   }));
 }
 
+/** What a pane is bound to besides its key: a broker's contract, or a listing picked from search. */
+export interface ListingSelection {
+  instrument?: BrokerContractRef | null;
+  listing?: TickerListingRef;
+}
+
+/** Whether a listing of this venue is read by its bare symbol alone: the US line, over the counter too. */
+function readsBare(venue: string): boolean {
+  return isUsEquityExchange(venue) || isUsOtcVenue(venue);
+}
+
+/** The first of `codes` that is a venue the app reads, a broker's route (SMART) and a feed's own name being none. */
+function readVenue(...codes: Array<string | undefined>): string | undefined {
+  return codes.map(listingVenueCode).find((venue) => isReadableVenue(venue) || readsBare(venue));
+}
+
+/** The venue a pane's own listing or contract is on, a routed contract's its home venue; undefined when neither names one. */
+export function selectedVenue({ instrument, listing }: ListingSelection): string | undefined {
+  return readVenue(listing?.exchange, instrument?.exchange, instrument?.primaryExchange);
+}
+
+/** The venue a row is saved for, where the app reads it. */
+export function savedVenue(row: TickerRecord): string | undefined {
+  return readVenue(displayExchange(row) || parsePublicTickerKey(row.metadata.ticker).exchange);
+}
+
+/** `key` without a venue of its own that is not `venue`: SAN:XPAR bound to a NYSE contract is SAN. */
+export function keyForVenue(key: string, venue: string): string {
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  return exchange && listingVenueCode(exchange) !== venue ? symbol : key;
+}
+
+/** Whether a pane bound to `selection` shows the listing its key is saved for, not NYSE's SHEL filed in the row of London's. */
+export function showsSavedListing(row: TickerRecord, selection: ListingSelection): boolean {
+  const shown = selectedVenue(selection);
+  const saved = savedVenue(row);
+  return shown && saved ? sameVenue(shown, saved) || (readsBare(shown) && readsBare(saved))
+    : !contradicts(currencyOf(selection.instrument?.currency), currencyOf(row.metadata.currency));
+}
+
+/** Whether what a broker's sync filed in a row is another listing than the row's own: a contract's venue or a lot's currency says so. */
+export function holdsAnotherListing(row: TickerRecord): boolean {
+  const { broker_contracts: contracts = [], positions, currency } = row.metadata;
+  return contracts.some((instrument) => !showsSavedListing(row, { instrument }))
+    || positions.some((position) => isBrokerLot(position) && contradicts(currencyOf(position.currency), currencyOf(currency)));
+}
+
 /**
- * The key that names a saved row's listing on its own, for a chart's series or someone else's app: the row's key,
- * with its venue where the key alone names another listing. A bare VOD saved on LSE would read as the US line, and
- * 7203:TSE saved on JPX as Toronto's. A saved row itself opens under its own key (`HostPinTickerOptions.savedRow`).
+ * `key` as it names its listing on `venue` on its own: with the venue where the symbol alone names another listing, as
+ * VOD on LSE reads as the US line and 7203:TSE on JPX as Toronto's. A US line, an index, a coin, a future or an FX pair
+ * needs none, and a venue the app cannot read would open nothing.
+ */
+export function listingOpenKey(key: string, exchange: string | undefined): string {
+  const venue = readVenue(exchange);
+  const kind = kindFromListingSyntax(key, venue);
+  if (!venue || readsBare(venue) || (kind && kind !== "perpetual") || futuresGenericListing(key, venue)) return key;
+  const namesVenue = listingOfKey(key)?.venue === venue;
+  return namesVenue && key.split(":").length <= 2 ? key : publicTickerKey(parsePublicTickerKey(key).symbol, venue);
+}
+
+/**
+ * The key that names a saved row's listing on its own (`listingOpenKey`), for a chart's series or someone else's app.
+ * A saved row itself opens under its own key (`HostPinTickerOptions.savedRow`).
  */
 export function resolvedTickerOpenKey(ticker: TickerRecord): string {
   const key = ticker.metadata.ticker;
-  const { symbol, exchange } = parsePublicTickerKey(key);
-  const venue = canonicalExchange(displayExchange(ticker) || exchange);
-  if (!venue || venue === "SMART" || isUsListingExchange(venue)) return key;
-  const namesVenue = listingOfKey(key)?.venue === listingVenueCode(venue);
-  return namesVenue && key.split(":").length <= 2 ? key : publicTickerKey(symbol, venue);
+  return listingOpenKey(key, displayExchange(ticker) || parsePublicTickerKey(key).exchange);
 }

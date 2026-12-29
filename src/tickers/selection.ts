@@ -1,8 +1,8 @@
 import type { PaneBinding } from "../types/config";
 import type { BrokerContractRef, InstrumentSearchResult, TickerListingRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
-import { publicTickerKey } from "../utils/exchanges";
-import { resolvedTickerOpenKey } from "./saved-listing";
+import { isPredictionMarketExchange, publicTickerKey } from "../utils/exchanges";
+import { holdsAnotherListing, keyForVenue, listingOpenKey, resolvedTickerOpenKey, selectedVenue, type ListingSelection } from "./saved-listing";
 
 export function tickerSelectionFromSearchResult(result?: InstrumentSearchResult): {
   instrument?: BrokerContractRef | null; listing?: TickerListingRef;
@@ -14,16 +14,26 @@ export function tickerSelectionFromSearchResult(result?: InstrumentSearchResult)
   };
 }
 
-/** A key as someone else's app reads it, where the sender's saved row for it is not at hand: a bare VOD on LSE as VOD:XLON. */
-export function sharedTickerKey(key: string, tickers?: ReadonlyMap<string, TickerRecord>): string {
+/**
+ * A key as someone else's app reads it, where the sender's saved row for it is not at hand: a bare VOD on LSE as
+ * VOD:XLON. A pane bound to a contract or a listing (`selection`) is named by that one's venue, never the row's, and a
+ * row that holds another listing's contract keeps its key: a broker's sync files NYSE's SHEL in the row of London's.
+ */
+export function sharedTickerKey(key: string, tickers?: Pick<ReadonlyMap<string, TickerRecord>, "get">, selection: ListingSelection = {}): string {
+  if (selection.instrument || selection.listing?.exchange) {
+    const venue = selectedVenue(selection);
+    return venue ? listingOpenKey(keyForVenue(key, venue), venue) : key;
+  }
   const row = tickers?.get(key);
-  return row ? resolvedTickerOpenKey(row) : key;
+  return row && !holdsAnotherListing(row) ? resolvedTickerOpenKey(row) : key;
 }
 
 /** Public shares carry a listing key; broker routes remain local layout context. */
 export function publicTickerBindingSymbol(binding?: PaneBinding, tickers?: ReadonlyMap<string, TickerRecord>): string | null {
   if (binding?.kind !== "fixed" || binding.instrument || !binding.symbol.trim()) return null;
-  return binding.listing?.exchange
-    ? publicTickerKey(binding.symbol, binding.listing.exchange)
-    : sharedTickerKey(binding.symbol.trim().toUpperCase(), tickers);
+  const { listing } = binding;
+  const key = binding.symbol.trim().toUpperCase();
+  return listing?.exchange && !isPredictionMarketExchange(listing.exchange)
+    ? publicTickerKey(binding.symbol, listing.exchange)
+    : sharedTickerKey(key, tickers, binding);
 }
