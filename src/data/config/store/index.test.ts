@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import { claimReleaseNotes, exportConfig, importConfig, initDataDir, loadConfig, sanitizeLayout, saveConfig } from "./index";
-import { fitResearchGrid } from "../../../layout/research-workspace";
+import { fitResearchGrid, withResearchWorkspace } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
 import { readSavedUpdateChannel } from "./node";
 import { getOnboardingProgress, isOnboardingWorkspaceBuilt, unbuiltDesks } from "../../../components/onboarding/wizard-model";
@@ -13,6 +13,7 @@ import {
   createDefaultConfig,
   DEFAULT_LAYOUT,
   findPaneInstance,
+  removePaneInstances,
   type AppConfig,
 } from "../../../types/config";
 import { getDockedPaneIds } from "../../../layout/pane-manager";
@@ -1627,6 +1628,30 @@ describe("config backup files", () => {
       process.env.HOME = originalHome;
     }
   });
+});
+
+test("only the original Macro grid and stack reopen their saved credit spreads", () => {
+  for (const screen of [undefined, { width: 40, height: 24 }]) {
+    const macro = withResearchWorkspace(createDefaultConfig("test"), screen).layouts.find(tab => tab.name === "Macro")!;
+    const credit = macro.layout.instances.find(pane => pane.instanceId === "credit-conditions:macro")!;
+    expect(credit).toMatchObject({ paneId: "fixed-income", params: { tab: "credit", view: "spreads" } });
+    credit.paneId = "credit-conditions";
+    delete credit.params;
+    const closed = removePaneInstances(macro.layout, new Set([credit.instanceId]));
+    const custom = { ...macro.layout, instances: macro.layout.instances.map(pane => ({ ...pane, title: "Mine" })) };
+    const layouts = [macro, { ...macro, layout: closed }, { ...macro, layout: custom }, { ...macro, nameIsDefault: false }];
+    const saved = createSavedConfig({ configVersion: 28, layout: macro.layout, layouts });
+    const { config } = normalizeLoadedConfig(JSON.parse(JSON.stringify(saved)), "test");
+    expect(config.layout.dockRoot).toEqual(macro.layout.dockRoot);
+    expect(findPaneInstance(config.layout, credit.instanceId)).toMatchObject({
+      paneId: "fixed-income", params: { tab: "credit", view: "spreads" },
+    });
+    expect(config.layouts[0]!.layout).toEqual(config.layout);
+    expect(findPaneInstance(config.layouts[1]!.layout, credit.instanceId)).toBeUndefined();
+    for (const tab of config.layouts.slice(2)) {
+      expect(findPaneInstance(tab.layout, credit.instanceId)?.paneId).toBe("credit-conditions");
+    }
+  }
 });
 
 test("a fresh workspace opens in Research, preserves custom layouts and resumes an interrupted setup", () => {
