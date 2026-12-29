@@ -15,6 +15,8 @@ export type PortfolioNameColumn = ColumnConfig & {
   /** The automatic Name column, on the listing column whose cells draw it (`DataTableColumn.foldedColumn`). */
   foldedColumn?: ColumnConfig;
   stacked?: boolean;
+  /** Leaves a narrow table before its other columns: a name needs the room. */
+  leavesFirst?: boolean;
 };
 
 const WATCHLIST_DEFAULT_COLUMN_IDS = DEFAULT_COLUMNS.map((column) => column.id);
@@ -148,6 +150,14 @@ export function withPortfolioNameColumn(
  * counter and listing suffixes such as -R and -W. */
 export function inlineListingName(name: string, code: string, width: number): string | null {
   return clipListingName(name, width - displayWidth(code) - 3); // status dot, two spaces
+}
+
+/** The fewest cells, from `least` up, in which a listing draws enough of its name to say whose it is. */
+export function shortestListingWidth(name: string, code: string, least: number): number {
+  const whole = displayWidth(name) + displayWidth(code) + 3;
+  let width = Math.min(whole, least);
+  while (width < whole && !inlineListingName(name, code, width)) width++;
+  return width;
 }
 
 /** Words many companies' names open with: "China…" or "Bank of…" could be any of them. */

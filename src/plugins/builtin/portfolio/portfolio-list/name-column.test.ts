@@ -13,6 +13,7 @@ import {
   clipListingName,
   inlineListingName,
   resolvePortfolioNameDisplay,
+  shortestListingWidth,
   withPortfolioNameColumn,
 } from "./name-column";
 import { portfolioRowSummary } from "./row-summary";
@@ -177,6 +178,11 @@ test("a cut name still says which company it is", () => {
     expect(clipListingName(name, room)).toBeNull();
   }
   expect(clipListingName("ソフトバンクグループ", 12)).toBe("ソフトバン…");
+  // The narrowest cell that says so: its least width where that does, more past an opening others share.
+  expect(shortestListingWidth("Tencent Holdings", "0700:HKEX", 22)).toBe(22);
+  expect(shortestListingWidth("China Mobile", "0941:HKEX", 22)).toBe(23);
+  expect(shortestListingWidth("AIA", "1299:HKEX", 22)).toBe(15);
+  expect(shortestListingWidth("Tencent Holdings", "0700:HKEX", 0)).toBe(17);
   for (const name of ["Taiwan Semiconductor Manufacturing", "Tencent Holdings-R", "Coca-Cola Bottlers Japan"]) {
     for (let room = 0; room <= 40; room++) {
       const shown = clipListingName(name, room);
@@ -237,7 +243,7 @@ const chineseBook = (price = 10) => withPortfolioNameColumn(resolveVisibleColumn
 const listingWidth = (name: number) => 2 + name + 1 + 10;
 const fitBook = (width: number, names: number[], priceWidth = 8) => fitPortfolioColumns(chineseBook(), width, false,
   Math.min(32, listingWidth(Math.max(...names))), null,
-  stacksListingNames(chineseBook(), width, names.map(listingWidth), names.length) ? { nameWidth: Math.max(...names), priceWidth } : undefined);
+  stacksListingNames(chineseBook(), width, names.map(listingWidth), names.length) ? { stacked: { nameWidth: Math.max(...names), priceWidth } } : undefined);
 
 test("a two-line holding keeps its listing, currency, price and book totals together", () => {
   const names = [8, 18];
@@ -287,7 +293,7 @@ test("a column that grows with its quotes cannot push price or currency out of a
       if (!stacksListingNames(book(extra, plain).map(quoteFreeColumn), width, [listingWidth(18), listingWidth(18)], 2)) continue;
       checked++;
       for (const grown of [plain, widest]) for (const priceWidth of [8, 13]) {
-        const shown = fitPortfolioColumns(book(extra, grown), width, false, 32, null, { nameWidth: 18, priceWidth });
+        const shown = fitPortfolioColumns(book(extra, grown), width, false, 32, null, { stacked: { nameWidth: 18, priceWidth } });
         expect(shown[0]).toMatchObject({ stacked: true });
         expect(shown[0]!.width).toBeGreaterThanOrEqual(13);
         expect(ids(shown)).toEqual(expect.arrayContaining(["ticker", "price", "currency", "mkt_value", "pnl", extra]));
@@ -298,17 +304,69 @@ test("a column that grows with its quotes cannot push price or currency out of a
   }
 });
 
-test("the names of a few rows cost a book of tickers no figure", () => {
-  const base = resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true });
+/** `● Tencent Holdings 0700:HKEX` in a list of tickers, whole, as its name needs and at the least. */
+const FEW = { whole: 28, needed: 22, least: 17 };
+
+/** The columns a list of tickers draws with the names of its few number-coded rows, against the ones it draws without. */
+function fewNames(columnIds: string[], book: boolean, time: string, sorted: string | null = null) {
+  const base = resolveVisibleColumns(columnIds, book, { otherCurrencies: true });
   const columns = withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: "few" });
+  const drawn = (list: typeof columns, width: number) => fitColumnsToWidth(list, width, {
+    dropOrder: list.filter((column) => column.leavesFirst).map((column) => column.id), identifier: ["ticker"], sorted,
+  });
   let named = 0;
-  for (let width = 40; width <= 320; width++) {
-    const plain = fitPortfolioColumns(base, width), shown = fitPortfolioColumns(columns, width, false, 32);
-    const without = (list: typeof shown) => ids(list).filter((id) => id !== "as_of");
-    expect(without(shown)).toEqual(without(plain));
-    if (shown[0]!.foldedColumn) named++;
+  let timed = 0;
+  for (let width = 30; width <= 320; width++) {
+    const plain = fitPortfolioColumns(base, width, false, 0, sorted);
+    const list = fitPortfolioColumns(columns, width, false, FEW.whole, sorted, { few: FEW });
+    // A table's own width can round to one cell more than the pane's.
+    const seen = drawn(plain, width + 1);
+    const room = (shown: typeof columns) => width + (book ? -1 : 1) - getTableWidth(shown) + shown[0]!.width;
+    const untimed = room(seen.filter((column) => column.id !== time || time === sorted));
+    // The time of the prices goes only for a name that needs its room.
+    const goes = ids(seen).includes(time) && room(seen) < FEW.needed && untimed >= FEW.needed;
+    const cells = Math.min(FEW.whole, goes ? untimed : room(seen));
+    if (cells < FEW.least) expect(list).toEqual(plain);
+    else {
+      expect(list[0]).toMatchObject({ width: cells, foldedColumn: { id: "name" } });
+      named++;
+      if (goes) timed++;
+    }
+    for (const view of [width, width + 1]) {
+      const without = drawn(plain, view), shown = drawn(list, view);
+      // Never a figure, and no scrolling sideways.
+      expect(ids(without).filter((id) => !ids(shown).includes(id))).toEqual(goes && ids(without).includes(time) ? [time] : []);
+      if (getTableWidth(without) <= view + 1) expect(getTableWidth(shown)).toBeLessThanOrEqual(view + 1);
+    }
   }
+  return { named, timed };
+}
+
+test("the names of a few rows cost a book of tickers no figure", () => {
+  const { named, timed } = fewNames(portfolioDefault, true, "as_of");
   expect(named).toBeGreaterThan(240);
+  expect(timed).toBeGreaterThan(0);
+  expect(timed).toBeLessThan(named / 2);
+  expect(fewNames(portfolioDefault, true, "as_of", "as_of").timed).toBe(0);
+});
+
+test("the names of a few rows cost a watchlist of tickers no figure", () => {
+  const { named, timed } = fewNames(watchlistDefault, false, "latency");
+  expect(named).toBeGreaterThan(230);
+  expect(timed).toBeGreaterThan(0);
+  expect(fewNames(watchlistDefault, false, "latency", "latency").timed).toBe(0);
+  expect(fewNames(portfolioDefault, false, "as_of").named).toBeGreaterThan(230);
+  // The terminal draws every column of a watchlist and scrolls: a name waits until all of them fit beside it.
+  const columns = withPortfolioNameColumn(resolveVisibleColumns(watchlistDefault, false, { otherCurrencies: true }), {
+    mode: "auto", viewMode: "table", personalTable: true, automatic: "few",
+  });
+  const all = ids(columns).filter((id) => id !== "name");
+  for (let width = 30; width <= 160; width++) {
+    const shown = fitPortfolioColumns(columns, width, false, FEW.whole, null, { few: FEW, scrolls: true });
+    if (shown[0]!.foldedColumn) expect(getTableWidth(shown)).toBeLessThan(width);
+    else expect(ids(shown)).toEqual(all);
+    expect(all.filter((id) => !ids(shown).includes(id) && id !== "latency")).toEqual([]);
+  }
 });
 
 test("one long name does not decide how a whole list is drawn", () => {
