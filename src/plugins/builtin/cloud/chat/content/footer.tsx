@@ -18,6 +18,8 @@ import { canReactToMessage } from "../reactions";
 /** The chat pane's keys, shown in its footer and listed in its pane menu. */
 export function useChatFooter({
   composing,
+  canParticipate,
+  upgradeToPost,
   canSend,
   selectedIdx,
   selectedMessage,
@@ -53,6 +55,8 @@ export function useChatFooter({
 }: {
   /** The composer or the New DM overlay owns the keyboard. */
   composing: boolean;
+  canParticipate: boolean;
+  upgradeToPost: (() => Promise<void>) | null;
   canSend: boolean;
   selectedIdx: number;
   selectedMessage: ChatMessage | null;
@@ -195,6 +199,7 @@ export function useChatFooter({
   // Actions run whatever the latest render holds, so a footer entry that did
   // not need redrawing never acts on a stale message list.
   const latest = useLatest({
+    upgradeToPost,
     beginEditMessage,
     beginReplyTo,
     retryMessage,
@@ -227,7 +232,10 @@ export function useChatFooter({
       // Every author but a Discord ghost has a card, if only their name and a way to write to them.
       if (author) hints.push({ id: "profile", key: "p", label: "rofile", title: "Show Profile", onPress: () => latest.current.toggleAuthorProfile() });
     }
-    if (canSend && notificationChannelId) {
+    if (upgradeToPost && !composing) {
+      hints.push({ id: "upgrade", key: "u", label: "pgrade", title: "Upgrade to Pro", onPress: () => { void latest.current.upgradeToPost?.(); } });
+    }
+    if (canParticipate && notificationChannelId) {
       const channelId = notificationChannelId;
       hints.push({
         id: "notifications",
@@ -237,7 +245,7 @@ export function useChatFooter({
         onPress: () => latest.current.setChannelNotificationsEnabled(channelId, !notificationsEnabled),
       });
     }
-    if (canSend) {
+    if (canParticipate) {
       const teamId = newChannelTeamId;
       hints.push(teamId
         ? { id: "new", key: "n", label: "ew channel", title: "New Team Channel", onPress: () => latest.current.openTeamChannel(teamId) }
@@ -289,6 +297,8 @@ export function useChatFooter({
     canEdit,
     canReact,
     canFocusSidebar,
+    canParticipate,
+    upgradeToPost,
     canSend,
     composing,
     localScope,

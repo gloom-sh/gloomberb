@@ -15,7 +15,7 @@ interface Reader {
   username: string | null;
 }
 
-/** What the app badge and the status bar need of one unread message. */
+/** What the inbox and the status preview need of one unread message. */
 interface UnreadFact extends Omit<UnreadMessageForYou, "messageId"> {
   messageId: string;
   /** It mentions you, or replies to a message of yours. */
@@ -86,7 +86,7 @@ interface UnreadPeopleOptions {
   onChange: () => void;
 }
 
-/** Who each channel's unread messages are from, for the app badge and the status bar. */
+/** Who each channel's unread messages are from, for the inbox and the status preview. */
 export class ChatControllerUnreadPeople {
   private readonly loaded = new Map<string, LoadedUnread>();
   private readonly inFlight = new Set<string>();

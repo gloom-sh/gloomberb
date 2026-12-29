@@ -23,7 +23,7 @@ export function getSafetyRefreshChannelIds(channelStates: Iterable<[string, Chan
   const entries = [...channelStates];
   const open = entries.filter(([, channel]) => channel.openViewCount > 0);
   const live = entries
-    .filter(([, channel]) => channel.openViewCount === 0 && (channel.notificationsEnabled || channel.wsConnection))
+    .filter(([, channel]) => channel.openViewCount === 0 && (channel.watched || channel.notificationsEnabled || channel.wsConnection))
     .sort(([, a], [, b]) => a.lastRefreshedAt - b.lastRefreshedAt)
     .slice(0, SAFETY_REFRESH_BACKGROUND_LIMIT);
   const active = [...open, ...live].map(([channelId]) => channelId);
@@ -47,7 +47,7 @@ export function markConnectedChannelsForBackfill(channelStates: Iterable<[string
 }
 
 /**
- * The channels to read live: open in a view, with notifications on, or a DM or group, whose muted messages
+ * The channels to read live: open in a view, watched, with notifications on, or a DM or group, whose muted messages
  * come no other way and still move it in the sidebar.
  */
 export function getOpenConnectionChannelIds(
@@ -56,7 +56,7 @@ export function getOpenConnectionChannelIds(
 ): Set<string> {
   const channelIds = new Set<string>([DEFAULT_CHAT_CHANNEL_ID]);
   for (const [channelId, channel] of channelStates) {
-    if (channel.openViewCount > 0 || channel.notificationsEnabled || isConversation(channelId)) {
+    if (channel.openViewCount > 0 || channel.watched || channel.notificationsEnabled || isConversation(channelId)) {
       channelIds.add(channelId);
     }
   }

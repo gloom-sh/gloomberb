@@ -35,6 +35,7 @@ interface MutableRef<T> {
 interface ChatComposerAreaProps {
   /** The first-chat handle prompt, drawn above everything else once you can send. */
   handlePrompt?: ReactNode;
+  upgradeToPost: (() => Promise<void>) | null;
   canSend: boolean;
   cancelEditMessage: () => void;
   clearReplyTarget: () => void;
@@ -116,6 +117,7 @@ function ChatMentionSuggestions({
 
 export function ChatComposerArea({
   handlePrompt,
+  upgradeToPost,
   canSend,
   cancelEditMessage,
   clearReplyTarget,
@@ -152,13 +154,17 @@ export function ChatComposerArea({
   attachPickerRef,
 }: ChatComposerAreaProps) {
   if (!canSend) {
-    // Signed out the pane shows the sign-in wall instead; what reaches here is a saved login to finish or an address to confirm.
+    const prompt = upgradeToPost
+      ? t("Join the conversation with Pro.")
+      : user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.");
     return (
       // Inset like the transcript above it, so the prompt lines up with the messages.
       <Box width={contentWidth + 2} paddingX={1} height={chatAuthPromptRows(nativePaneChrome)} flexDirection="column">
-        <ClippedText fg={colors.positive} text={user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.")} width={contentWidth} />
-        <Box marginTop={1}>
-          <InlineAuthActions showSignup={false} needsVerification={!!user} placement="chat-composer" />
+        <ClippedText fg={colors.positive} text={prompt} width={contentWidth} />
+        <Box marginTop={1} flexDirection="row">
+          {upgradeToPost
+            ? <Button label={t("Upgrade to Pro")} variant="primary" onPress={upgradeToPost} />
+            : <InlineAuthActions showSignup={false} needsVerification={!!user} placement="chat-composer" />}
         </Box>
       </Box>
     );

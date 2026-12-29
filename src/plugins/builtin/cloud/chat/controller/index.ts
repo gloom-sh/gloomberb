@@ -1088,9 +1088,12 @@ export class ChatController {
 
   private applyChannelState(state: ChatChannelState): void {
     const channel = this.ensureChannelState(state.channelId);
+    const wasWatched = channel.watched;
     channel.notificationsEnabled = state.notificationsEnabled;
+    channel.watched = state.watched ?? state.notificationsEnabled;
     channel.unreadCount = state.unreadCount;
     channel.lastViewedMessageId = state.lastReadMessageId ?? channel.lastViewedMessageId;
+    if (channel.watched !== wasWatched) this.ensureOpenChannelConnections();
   }
 
   private closeAllConnections(): void {

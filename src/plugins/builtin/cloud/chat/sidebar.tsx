@@ -247,7 +247,7 @@ export function ChannelSidebar({
               const channel = row.channel;
               const active = channel.id === activeChannelId;
               const channelState = channelStateById.get(channel.id);
-              const notificationsEnabled = channelState?.notificationsEnabled === true;
+              const notificationsEnabled = (channelState?.watched ?? channelState?.notificationsEnabled) === true;
               const unread = (channelState?.unreadCount ?? 0) > 0;
               const label = formatChannelLabel(channel, channel.id);
               const selectChannel = () => {
@@ -273,7 +273,7 @@ export function ChannelSidebar({
                       {canManageNotifications && (
                         <PaneSidebarAction
                           width={notificationWidth}
-                          ariaLabel={`${notificationsEnabled ? "Disable" : "Enable"} notifications for ${label}`}
+                          ariaLabel={`${notificationsEnabled ? "Mute" : "Unmute"} ${label}`}
                           highlightOnHover={false}
                           onPress={toggleNotifications}
                         >
