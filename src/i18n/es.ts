@@ -1729,6 +1729,9 @@ export const es: Record<string, string> = {
   "Your holdings as a heatmap, a watchlist, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "Tus posiciones como mapa de calor, una lista de seguimiento y el gráfico de {ticker}. Tus mesas son pestañas abajo; {shortcut} añade más.",
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "Una lista de seguimiento, las noticias principales y el gráfico de {ticker}. Tus mesas son pestañas abajo; {shortcut} añade más.",
   // ── Upgrade sheet ─────────────────────────────────────────
+  "Try Gloom free for {days} days": "Prueba Gloom gratis durante {days} días",
+  "$0 today. Card required. Cancel before {date} and you pay nothing.": "$0 hoy. Tarjeta necesaria. Cancela antes del {date} y no pagas nada.",
+  "Your account uses the email you enter at checkout.": "Tu cuenta usa el correo que indiques al pagar.",
   "Start free trial": "Iniciar prueba gratis",
   "Your last payment didn't go through": "Tu último pago no se completó",
   "Pro is paused until your open invoice is paid. Pay it with another card and real-time data comes straight back.": "Pro está en pausa hasta que se pague tu factura pendiente. Págala con otra tarjeta y los datos en tiempo real vuelven al instante.",

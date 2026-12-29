@@ -220,6 +220,7 @@ test("billing requests name the plan, and the cancel flow reads its Plus offer",
   try {
     setLanguage("en");
     await apiClient.createCloudCheckout(undefined, "year", "plus");
+    await apiClient.createGuestCheckout("plus", "month", "https://term.gloom.sh/");
     await apiClient.checkCloudTrial("original");
     await apiClient.retryCloudTrial("original");
     await apiClient.switchCloudPlan("pro");
@@ -235,6 +236,7 @@ test("billing requests name the plan, and the cancel flow reads its Plus offer",
   }
   expect(sent).toEqual([
     { path: "/stripe/checkout", body: { interval: "year", lang: "en", plan: "plus" } },
+    { path: "/stripe/cloud/guest-checkout", body: { plan: "plus", interval: "month", returnTo: "https://term.gloom.sh/", lang: "en" } },
     { path: "/stripe/cloud/trial-check", body: { sessionId: "original" } },
     { path: "/stripe/cloud/trial-check/retry", body: { sessionId: "original" } },
     { path: "/stripe/subscription/plan", body: { plan: "pro", source: "plans" } },

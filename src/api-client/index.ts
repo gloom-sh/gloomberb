@@ -820,6 +820,18 @@ class GloomApiClient {
     });
   }
 
+  /**
+   * A trial checkout for someone with no account yet: Stripe asks for the email and the account is made from
+   * it. Only for a page on the web, whose cookie brings that account's sign-in back. Rejects when the server
+   * wants an account first (someone is signed in, an invite was opened, or the server has it turned off).
+   */
+  async createGuestCheckout(plan: PaidCloudPlan, interval: "month" | "year", returnTo: string, visitorId?: string): Promise<{ url: string }> {
+    return this.request<{ url: string }>("/stripe/cloud/guest-checkout", {
+      method: "POST",
+      body: JSON.stringify({ plan, interval, returnTo, lang: getLanguage(), ...(visitorId ? { visitorId } : {}) }),
+    });
+  }
+
   async checkCloudTrial(sessionId: string): Promise<TrialCheck> {
     return this.request("/stripe/cloud/trial-check", { method: "POST", body: JSON.stringify({ sessionId }) });
   }

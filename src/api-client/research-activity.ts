@@ -329,6 +329,11 @@ export function observeDesktopDeepLinks(
   };
 }
 
+/** The visitor's anonymous id, for a checkout opened before there is an account; none when it may not be used. */
+export function researchVisitorId(): string | undefined {
+  return researchTelemetryAllowed() ? anonymousId : undefined;
+}
+
 /** What the server stores against the account: stored touches plus the product marker. */
 function attributionPayload(): Record<string, string> | undefined {
   const target = getCurrentPluginTarget();

@@ -6754,6 +6754,9 @@ export const zhCN: Record<string, string> = {
   "Your holdings as a heatmap, a watchlist, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "持仓热力图、自选列表和 {ticker} 的图表。你的工作台在底部标签页；{shortcut} 可添加更多。",
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "自选列表、头条新闻和 {ticker} 的图表。你的工作台在底部标签页；{shortcut} 可添加更多。",
   // ── Upgrade sheet ─────────────────────────────────────────
+  "Try Gloom free for {days} days": "免费试用 Gloom {days} 天",
+  "$0 today. Card required. Cancel before {date} and you pay nothing.": "今天 $0。需要绑卡。在 {date} 之前取消则无需付费。",
+  "Your account uses the email you enter at checkout.": "你的账户将使用结账时填写的邮箱。",
   "Start free trial": "开始免费试用",
   "Your last payment didn't go through": "上次付款未成功",
   "Pro is paused until your open invoice is paid. Pay it with another card and real-time data comes straight back.": "Pro 已暂停，付清未结账单后恢复。换一张卡付款，实时数据立即恢复。",
