@@ -1,8 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { handleRequest, SECURITY_HEADERS, signedOutProxyLimit, type WorkerEnv } from "./worker";
+import { handleRequest, SECURITY_HEADERS, signedOutApiLimit, signedOutProxyLimit, type WorkerEnv } from "./worker";
+import { DEPLOY_PROBE_PATH } from "./request-guard";
 import { REGISTRY_ORIGIN } from "../../plugins/marketplace/feed";
 import { DOCS_SITE } from "../../docs/content";
 import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER, SESSION_BINDING_META, SESSION_COOKIE_NAMES } from "../../api-client/session-cookie";
+
+const BROWSER_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+function browserRequest(url: string, init: RequestInit = {}): Request {
+  const headers = new Headers(init.headers);
+  if (!headers.has("user-agent")) headers.set("user-agent", BROWSER_UA);
+  return new Request(url, { ...init, headers });
+}
 
 function fixture() {
   const requests: Request[] = [];
@@ -26,19 +36,19 @@ describe("static Cloudflare host", () => {
     const token = "fixture-session-with-opaque-signature";
     const cookie = `${SESSION_COOKIE_NAMES[0]}=${token}`;
     const upstream = () => Promise.resolve(Response.json({ user: { id: "test-user" } }));
-    const session = await handleRequest(new Request(`${origin}/api/auth/get-session`, { headers: { cookie } }), env, upstream);
+    const session = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, { headers: { cookie } }), env, upstream);
     const binding = session.headers.get(SESSION_BINDING_HEADER);
     expect(binding).toMatch(/^[a-f0-9]{64}$/);
     expect(session.headers.get("cache-control")).toBe("private, no-store");
-    const document = await handleRequest(new Request(origin, { headers: { cookie: `theme=dark; ${cookie}` } }), env);
+    const document = await handleRequest(browserRequest(origin, { headers: { cookie: `theme=dark; ${cookie}` } }), env);
     const html = await document.text();
     expect(html).toContain(`name="${SESSION_BINDING_META}" content="${binding}"`);
     expect(html).not.toContain(token);
-    const changed = await handleRequest(new Request(origin, { headers: { cookie: `${cookie}-changed` } }), env);
+    const changed = await handleRequest(browserRequest(origin, { headers: { cookie: `${cookie}-changed` } }), env);
     expect(await changed.text()).not.toContain(binding!);
-    const signedOut = await handleRequest(new Request(origin), env);
+    const signedOut = await handleRequest(browserRequest(origin), env);
     expect(await signedOut.text()).toContain(`name="${SESSION_BINDING_META}" content="${NO_SESSION_COOKIE}"`);
-    const bearer = await handleRequest(new Request(`${origin}/api/auth/get-session`, { headers: { cookie, authorization: "Bearer another-account" } }), env, upstream);
+    const bearer = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, { headers: { cookie, authorization: "Bearer another-account" } }), env, upstream);
     expect(bearer.headers.has(SESSION_BINDING_HEADER)).toBe(false);
   });
 
@@ -52,7 +62,7 @@ describe("static Cloudflare host", () => {
 
   test("serves app assets with an enforced CSP and security headers", async () => {
     const { env } = fixture();
-    const response = await handleRequest(new Request("https://term.example/"), env);
+    const response = await handleRequest(browserRequest("https://term.example/"), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe(SECURITY_HEADERS["content-security-policy"]);
     expect(response.headers.has("content-security-policy-report-only")).toBe(false);
@@ -65,7 +75,7 @@ describe("static Cloudflare host", () => {
     const id = "0123456789abcdef0123456789abcdef";
     for (const prefix of ["s", "l"]) {
       const { env, requests } = fixture();
-      const response = await handleRequest(new Request(`https://term.example/${prefix}/${id}`), env);
+      const response = await handleRequest(browserRequest(`https://term.example/${prefix}/${id}`), env);
       expect(new URL(requests[0]!.url).pathname).toBe("/share.html");
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
       expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
@@ -74,13 +84,13 @@ describe("static Cloudflare host", () => {
 
   test("keeps only the bare root indexable", async () => {
     const { env } = fixture();
-    const root = await handleRequest(new Request("https://term.example/"), env);
+    const root = await handleRequest(browserRequest("https://term.example/"), env);
     expect(root.headers.has("x-robots-tag")).toBe(false);
 
     // Deep links from gloom.sh CTAs were showing up in search as duplicate
     // "Gloomberb" pages.
     for (const path of ["/?ticker=GPC&tab=executives", "/?ticker=AAPL", "/settings"]) {
-      const response = await handleRequest(new Request(`https://term.example${path}`), env);
+      const response = await handleRequest(browserRequest(`https://term.example${path}`), env);
       expect(response.status).toBe(200);
       expect(response.headers.get("x-robots-tag")).toBe("noindex");
     }
@@ -94,7 +104,7 @@ describe("static Cloudflare host", () => {
         },
       },
     };
-    const response = await handleRequest(new Request("https://term.example/assets/app/main.js"), env);
+    const response = await handleRequest(browserRequest("https://term.example/assets/app/main.js"), env);
     expect(response.headers.has("x-robots-tag")).toBe(false);
   });
 
@@ -104,20 +114,20 @@ describe("static Cloudflare host", () => {
     });
     const script = served("export {}", "text/javascript");
     for (const path of ["/assets/app/main-0123456789abcdef.js", "/assets/app/main-0123456789abcdef.css", "/assets/plugins/gloom-polls/index-0123456789abcdef.js"]) {
-      const response = await handleRequest(new Request(`https://term.example${path}`), script);
+      const response = await handleRequest(browserRequest(`https://term.example${path}`), script);
       expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
       expect(response.headers.get("cache-control")).not.toContain("no-transform");
     }
     // Only the build's own hash: a name that merely ends in letters and digits is revalidated.
     for (const path of ["/assets/app/boot-frame-cgqhseqiov4g-tr2eugf187e4.js", "/assets/app/main-0123456789abcdeg.js", "/assets/app/main-0123456789abcd.js"]) {
-      const response = await handleRequest(new Request(`https://term.example${path}`), script);
+      const response = await handleRequest(browserRequest(`https://term.example${path}`), script);
       expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
       expect(response.headers.get("cache-control")).not.toContain("no-transform");
     }
-    const icon = await handleRequest(new Request("https://term.example/favicon.svg"), served("<svg/>", "image/svg+xml"));
+    const icon = await handleRequest(browserRequest("https://term.example/favicon.svg"), served("<svg/>", "image/svg+xml"));
     expect(icon.headers.get("cache-control")).toBe("public, max-age=86400");
     // A lazy chunk keeps its name across builds, so it is still revalidated.
-    const chunk = await handleRequest(new Request("https://term.example/assets/app/natural-earth/index.chunk.js"), script);
+    const chunk = await handleRequest(browserRequest("https://term.example/assets/app/natural-earth/index.chunk.js"), script);
     expect(chunk.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
   });
 
@@ -132,12 +142,12 @@ describe("static Cloudflare host", () => {
     } } };
     const missing = "/assets/plugins/gloom-bio/index-0000000000000000.js";
     for (const method of ["GET", "HEAD"]) {
-      const response = await handleRequest(new Request(`https://term.example${missing}?retry=123`, { method }), env);
+      const response = await handleRequest(browserRequest(`https://term.example${missing}?retry=123`, { method }), env);
       expect(response.status).toBe(404);
       expect(response.headers.get("content-type")).toBeNull();
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
-    const deepLink = await handleRequest(new Request("https://term.example/settings?ticker=GPC"), env);
+    const deepLink = await handleRequest(browserRequest("https://term.example/settings?ticker=GPC"), env);
     expect(deepLink.status).toBe(200);
     expect(deepLink.headers.get("content-type")).toBe("text/html");
     expect(deepLink.headers.get("cache-control")).toBe("no-store, no-transform");
@@ -145,18 +155,22 @@ describe("static Cloudflare host", () => {
     expect(requested).toEqual([missing, missing, "/settings", "/"]);
   });
 
-  test("serves a robots.txt that lets crawlers reach the noindex header", async () => {
+  test("serves a robots.txt that blocks AI bots while letting search crawlers reach noindex", async () => {
     const { env, requests } = fixture();
     const response = await handleRequest(new Request("https://term.example/robots.txt"), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toStartWith("text/plain");
     expect(requests).toHaveLength(0);
 
-    // A Disallow would hide the noindex header from crawlers and leave pages
-    // that are already indexed stuck in the index.
+    // Search engines under `*` must keep `Allow: /` (no `Disallow: /`) so they
+    // still read `x-robots-tag: noindex` on deep links, while AI bots and API
+    // routes are disallowed.
     const body = await response.text();
-    expect(body).toBe("User-agent: *\nAllow: /\n");
-    expect(body).not.toMatch(/disallow/i);
+    const wildcardSection = body.split("User-agent: *\n")[1] ?? "";
+    expect(wildcardSection).toBe("Allow: /\nDisallow: /api/\nDisallow: /http-proxy\n");
+    expect(body).toContain("User-agent: GPTBot\nDisallow: /\n");
+    expect(body).toContain("User-agent: ClaudeBot\nDisallow: /\n");
+    expect(body).toContain("User-agent: PerplexityBot\nDisallow: /\n");
   });
 
   test("serves the Apple app site association without touching static assets", async () => {
@@ -203,11 +217,12 @@ describe("static Cloudflare host", () => {
   test("proxies only the same-origin API path to api.gloom.sh", async () => {
     const { env, requests } = fixture();
     let upstream: Request | undefined;
-    const response = await handleRequest(new Request("https://term.example/api/chat/channels/everyone/messages?limit=1", {
+    const response = await handleRequest(browserRequest("https://term.example/api/chat/channels/everyone/messages?limit=1", {
       method: "POST",
       headers: {
         Cookie: "session=browser-cookie",
         Origin: "https://term.example",
+        "Sec-Fetch-Site": "same-origin",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ content: "hello" }),
@@ -228,9 +243,9 @@ describe("static Cloudflare host", () => {
   test("rejects cross-origin API requests before proxying", async () => {
     const { env } = fixture();
     let proxied = false;
-    const response = await handleRequest(new Request("https://term.example/api/auth/sign-out", {
+    const response = await handleRequest(browserRequest("https://term.example/api/auth/sign-out", {
       method: "POST",
-      headers: { Origin: "https://attacker.example" },
+      headers: { Origin: "https://attacker.example", "Sec-Fetch-Site": "cross-site" },
     }), env, async () => {
       proxied = true;
       return new Response();
@@ -243,8 +258,8 @@ describe("static Cloudflare host", () => {
     const { env } = fixture();
     const proxy = async (path: string) => {
       const upstream: string[] = [];
-      const response = await handleRequest(new Request(`https://term.example${path}`, {
-        headers: { Cookie: "session=browser-cookie" },
+      const response = await handleRequest(browserRequest(`https://term.example${path}`, {
+        headers: { Cookie: "session=browser-cookie", "Sec-Fetch-Site": "same-origin" },
       }), env, async (request) => {
         upstream.push(request.url);
         return Response.json({ ok: true });
@@ -284,10 +299,11 @@ describe("static Cloudflare host", () => {
   test("checks plugin proxy sessions with api.gloom.sh, sending only the session cookie", async () => {
     const { env, requests } = fixture();
     const checks: Request[] = [];
-    const response = await handleRequest(new Request("https://term.example/http-proxy", {
+    const response = await handleRequest(browserRequest("https://term.example/http-proxy", {
       method: "POST",
       headers: {
         Origin: "https://term.example",
+        "Sec-Fetch-Site": "same-origin",
         Cookie: "theme=dark; __Secure-gloomberb.session_token=worker-route-test",
         "Content-Type": "application/json",
       },
@@ -308,7 +324,7 @@ describe("static Cloudflare host", () => {
 
   test("rejects every non-API mutation without invoking assets or outbound fetch", async () => {
     const { env, requests } = fixture();
-    const response = await handleRequest(new Request("https://term.example/shares", {
+    const response = await handleRequest(browserRequest("https://term.example/shares", {
       method: "POST",
       headers: { Origin: "https://term.example" },
     }), env);
@@ -374,5 +390,243 @@ test("a signed-out proxy call is counted by its address and with everyone's, and
     "address:ip6:2001:db8:1:2",
     "total:signed-out",
   ]);
+});
+
+describe("request guard and signed-out API throttling", () => {
+  test("keeps deploy probe, health, robots, and Apple site association open to curl and empty UA", async () => {
+    const { env } = fixture();
+    for (const path of ["/health", "/robots.txt", "/.well-known/apple-app-site-association", `${DEPLOY_PROBE_PATH}?ref=abc`]) {
+      for (const headers of [{}, { "user-agent": "curl/8.7.1" }]) {
+        const response = await handleRequest(new Request(`https://term.example${path}`, { headers }), env);
+        expect(response.status).toBe(200);
+      }
+    }
+  });
+
+  test("blocks scrapers, HTTP clients, headless UAs, and AI bots on pages, /api, and /http-proxy", async () => {
+    const { env, requests } = fixture();
+    let upstreamCalls = 0;
+    const fetchApi = async () => {
+      upstreamCalls += 1;
+      return Response.json({ ok: true });
+    };
+    const blockedAgents = [
+      undefined,
+      "",
+      "curl/8.7.1",
+      "python-requests/2.32.3",
+      "python-httpx/0.27.2",
+      "Scrapy/2.11.2",
+      "Go-http-client/2.0",
+      "Bun/1.3.5",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "Mozilla/5.0 Playwright/1.48",
+      "GPTBot/1.2",
+      "OAI-SearchBot/1.0",
+      "ChatGPT-User/1.0",
+      "ClaudeBot/1.0",
+      "Claude-User/1.0",
+      "PerplexityBot/1.0",
+      "Google-Extended",
+      "Applebot-Extended",
+      "meta-externalagent/1.1",
+      "CustomScraperBot/1.0",
+    ];
+    for (const ua of blockedAgents) {
+      const baseHeaders: Record<string, string> = ua === undefined ? {} : { "user-agent": ua };
+      for (const req of [
+        new Request("https://term.example/", { headers: baseHeaders }),
+        new Request("https://term.example/?ticker=NVDA", { headers: baseHeaders }),
+        new Request("https://term.example/api/market/quote?symbol=NVDA", {
+          headers: { ...baseHeaders, "sec-fetch-site": "same-origin" },
+        }),
+        new Request("https://term.example/http-proxy", {
+          method: "POST",
+          headers: { ...baseHeaders, origin: "https://term.example", "sec-fetch-site": "same-origin" },
+          body: JSON.stringify({ url: "https://api.fda.gov/drug/event.json" }),
+        }),
+      ]) {
+        const response = await handleRequest(req, env, fetchApi);
+        expect(response.status).toBe(403);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+      }
+    }
+    expect(requests).toHaveLength(0);
+    expect(upstreamCalls).toBe(0);
+  });
+
+  test("allows real browsers immediately from gloom.sh and direct opens, including Cubot devices", async () => {
+    const { env } = fixture();
+    const browsers = [
+      BROWSER_UA,
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+      "Mozilla/5.0 (Linux; Android 13; CUBOT P80) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    ];
+    for (const ua of browsers) {
+      const fromSite = await handleRequest(new Request("https://term.example/?ticker=NVDA", {
+        headers: {
+          "user-agent": ua,
+          referer: "https://gloom.sh/",
+          "sec-fetch-site": "same-site",
+        },
+      }), env);
+      expect(fromSite.status).toBe(200);
+    }
+  });
+
+  test("keeps search crawlers on HTML/noindex and link previews on share routes, while blocking both on market API", async () => {
+    const { env } = fixture();
+    const okApi = async () => Response.json({ ok: true });
+    for (const ua of [
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+      "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+      "DuckDuckBot/1.1",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1.1 Safari/605.1.15 (Applebot/0.1)",
+    ]) {
+      const root = await handleRequest(new Request("https://term.example/", { headers: { "user-agent": ua } }), env, okApi);
+      expect(root.status).toBe(200);
+      expect(root.headers.has("x-robots-tag")).toBe(false);
+      const deep = await handleRequest(new Request("https://term.example/?ticker=NVDA", { headers: { "user-agent": ua } }), env, okApi);
+      expect(deep.status).toBe(200);
+      expect(deep.headers.get("x-robots-tag")).toBe("noindex");
+      const api = await handleRequest(new Request("https://term.example/api/market/quote?symbol=NVDA", {
+        headers: { "user-agent": ua, "sec-fetch-site": "same-origin" },
+      }), env, okApi);
+      expect(api.status).toBe(403);
+    }
+
+    const shareId = "0123456789abcdef0123456789abcdef";
+    for (const ua of [
+      "Twitterbot/1.0",
+      "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+      "Discordbot/2.0",
+      "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)",
+      "WhatsApp/2.23.20.0 A",
+      "Google-PageRenderer",
+    ]) {
+      for (const path of [`/s/${shareId}`, `/l/${shareId}`, `/api/shares/${shareId}/open`, "/app-icon-256.png", "/"]) {
+        const response = await handleRequest(new Request(`https://term.example${path}`, { headers: { "user-agent": ua } }), env, okApi);
+        expect(response.status).toBe(200);
+      }
+      const api = await handleRequest(new Request("https://term.example/api/market/quote?symbol=NVDA", {
+        headers: { "user-agent": ua, "sec-fetch-site": "same-origin" },
+      }), env, okApi);
+      expect(api.status).toBe(403);
+    }
+  });
+
+  test("requires same-origin context on /api/* and /http-proxy while keeping top-level auth and share handoffs open", async () => {
+    const { env } = fixture();
+    let upstreamCalls = 0;
+    const okApi = async () => {
+      upstreamCalls += 1;
+      return Response.json({ ok: true });
+    };
+
+    for (const headers of [
+      {},
+      { "sec-fetch-site": "none" },
+      { "sec-fetch-site": "same-site", referer: "https://gloom.sh/" },
+      { "sec-fetch-site": "cross-site", referer: "https://term.example/" },
+      { referer: "https://gloom.sh/" },
+    ]) {
+      const response = await handleRequest(browserRequest("https://term.example/api/market/quote?symbol=NVDA", { headers }), env, okApi);
+      expect(response.status).toBe(403);
+    }
+    const proxyNoContext = await handleRequest(browserRequest("https://term.example/http-proxy", {
+      method: "POST",
+      headers: { "sec-fetch-site": "none" },
+      body: JSON.stringify({ url: "https://api.fda.gov/drug/event.json" }),
+    }), env, okApi);
+    expect(proxyNoContext.status).toBe(403);
+    expect(upstreamCalls).toBe(0);
+
+    // Older browsers without Sec-Fetch-Site fall back to same-origin Referer or WebSocket Origin.
+    const refererFallback = await handleRequest(browserRequest("https://term.example/api/market/quote?symbol=NVDA", {
+      headers: { referer: "https://term.example/?ticker=NVDA" },
+    }), env, okApi);
+    expect(refererFallback.status).toBe(200);
+
+    const wsUpgrade = await handleRequest(browserRequest("https://term.example/api/cloud/ws", {
+      headers: { upgrade: "websocket", origin: "https://term.example" },
+    }), env, okApi);
+    expect(wsUpgrade.status).toBe(200);
+
+    // Top-level navigations from gloom.sh, OAuth callbacks, and share opens stay allowed.
+    for (const path of [
+      "/api/cloud/auth/open-workspace?returnTo=https%3A%2F%2Fterm.gloom.sh%2F",
+      "/api/auth/callback/google?code=test",
+      "/api/shares/0123456789abcdef0123456789abcdef/open",
+    ]) {
+      const response = await handleRequest(browserRequest(`https://term.example${path}`, {
+        headers: { "sec-fetch-site": "same-site", referer: "https://gloom.sh/" },
+      }), env, okApi);
+      expect(response.status).toBe(200);
+    }
+  });
+
+  test("throttles signed-out /api/* bursts while allowing confirmed signed-in sessions and capping forged cookie probes", async () => {
+    const { env } = fixture();
+    expect(signedOutApiLimit(env)).toBeUndefined();
+
+    let sessionChecks = 0;
+    const validCookie = `${SESSION_COOKIE_NAMES[0]}=signed-in-api-limit-token`;
+    const fetchApi = async (request: Request) => {
+      if (request.url === "https://api.gloom.sh/auth/get-session") {
+        sessionChecks += 1;
+        return request.headers.get("cookie")?.includes("signed-in-api-limit-token")
+          ? Response.json({ user: { id: "user-api-limit" } })
+          : new Response(null, { status: 200 });
+      }
+      return Response.json({ ok: true });
+    };
+
+    const spentEnv: WorkerEnv = {
+      ...env,
+      SIGNED_OUT_API_PER_ADDRESS: { async limit() { return { success: false }; } },
+    };
+
+    // Signed-out caller gets 429 with zero session checks.
+    const anon = await handleRequest(browserRequest("https://term.example/api/market/quote?symbol=NVDA", {
+      headers: { "sec-fetch-site": "same-origin", "cf-connecting-ip": "198.51.100.10" },
+    }), spentEnv, fetchApi);
+    expect(anon.status).toBe(429);
+    expect(anon.headers.get("retry-after")).toBe("60");
+    expect(anon.headers.get("cache-control")).toBe("no-store");
+    expect(sessionChecks).toBe(0);
+
+    // Confirmed signed-in user passes and caches the confirmation across requests.
+    for (let i = 0; i < 3; i += 1) {
+      const signedIn = await handleRequest(browserRequest("https://term.example/api/market/quote?symbol=NVDA", {
+        headers: { "sec-fetch-site": "same-origin", "cf-connecting-ip": "198.51.100.11", cookie: validCookie },
+      }), spentEnv, fetchApi);
+      expect(signedIn.status).toBe(200);
+    }
+    expect(sessionChecks).toBe(1);
+
+    // Forged cookies get 429 and stop probing api.gloom.sh after the per-IP failure cap.
+    for (let i = 0; i < 8; i += 1) {
+      const forged = await handleRequest(browserRequest("https://term.example/api/market/quote?symbol=NVDA", {
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "cf-connecting-ip": "198.51.100.12",
+          cookie: `${SESSION_COOKIE_NAMES[0]}=forged-${i}`,
+        },
+      }), spentEnv, fetchApi);
+      expect(forged.status).toBe(429);
+    }
+    expect(sessionChecks).toBe(6);
+
+    // Rate-limit binding failure fails open so an edge runtime glitch does not break the terminal.
+    const brokenEnv: WorkerEnv = {
+      ...env,
+      SIGNED_OUT_API_PER_ADDRESS: { async limit() { throw new Error("binding unavailable"); } },
+    };
+    const failOpen = await handleRequest(browserRequest("https://term.example/api/market/quote?symbol=NVDA", {
+      headers: { "sec-fetch-site": "same-origin", "cf-connecting-ip": "198.51.100.13" },
+    }), brokenEnv, fetchApi);
+    expect(failOpen.status).toBe(200);
+  });
 });
 
