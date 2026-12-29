@@ -993,8 +993,11 @@ export class CloudApiRequestTransport {
 
     const operation = `${options?.method ?? "GET"} ${path.split("?")[0]}`;
     const repeatable = !send && isRepeatableRead(method, path);
+    // A retry carries the original headers, including the session cookie.
+    // Keep it on the transport that accepted the request.
+    const fetch = send ?? this.fetchTransport ?? cloudApiFetchTransport;
     const read = async (signal: AbortSignal | null | undefined): Promise<CloudApiAnswer> => {
-      const sendTry: SendTry = (trySignal, fresh) => (send ?? this.fetchTransport ?? cloudApiFetchTransport)(url, {
+      const sendTry: SendTry = (trySignal, fresh) => fetch(url, {
         ...options,
         headers,
         credentials: "include",

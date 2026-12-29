@@ -241,7 +241,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
       if (!points) return { text: "" };
       const change = observationChange(row as KpiObservation, observations).value;
       const tone = changeTone(row as KpiObservation, change);
-      return { text: "", content: <PriceSparkline priceHistory={points} width={column.width} period="all" trend={tone === "positive" || tone === "negative" ? tone : "neutral"} /> };
+      return { text: "", content: <PriceSparkline priceHistory={points} width={column.width} period="all" trend={tone === "marketUp" ? "positive" : tone === "marketDown" ? "negative" : "neutral"} /> };
     }
     if (column.id === "change") {
       if (guide) return { text: directionLabel(guide), color: toneColor(directionTone(guide), colors), keepColorWhenSelected: guide.direction === "raised" || guide.direction === "cut" };
@@ -262,7 +262,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
       : companyCellText(row, column.id, observations, "sign");
     return { text, ...(column.id === "value" && !guide ? { value: exactObservation(row as KpiObservation) ? (row as KpiObservation).value : observationValue(row as KpiObservation) } : column.id === "actual" ? { value: guide?.actual?.value } : column.id === "issued" || column.id === "published" ? { value: companyCellDay(row, column.id) } : {}),
       color: column.id === "metric" ? colors.textBright : column.id === "value" || column.id === "actual" ? colors.textBright
-        : column.id === "outcome" && guide?.actual ? guide.actual.favorable === "beat" ? colors.positive : guide.actual.favorable === "miss" ? colors.negative : colors.text
+        : column.id === "outcome" && guide?.actual ? guide.actual.favorable === "beat" ? colors.marketUp : guide.actual.favorable === "miss" ? colors.marketDown : colors.text
         : column.id === "period" || column.id === "basis" || column.id === "scope" || column.id === "issued" || column.id === "published" || column.id === "revision" || column.id === "confidence" ? colors.textDim : colors.text,
       keepColorWhenSelected: column.id === "outcome" && (guide?.actual?.favorable === "beat" || guide?.actual?.favorable === "miss") };
   };

@@ -244,8 +244,8 @@ describe("GloomberbCloudProvider", () => {
     }
   });
 
-  test("asks for a Hong Kong listing by its four-digit code, as brokers report it without the zeros", async () => {
-    // IBKR reports Tencent as 700 on SEHK; Cloud only knows 0700.
+  test("asks for a Hong Kong listing by its four-digit code, as brokers report it without the zeros and the exchange with one more", async () => {
+    // IBKR reports Tencent as 700 on SEHK and the exchange as 00700; Cloud names it 0700.
     const requests: Array<[string, string, string | undefined]> = [];
     const quote = (symbol: string) => ({ symbol, price: 424.8, currency: "HKD", change: 0, changePercent: 0, lastUpdated: 1, listingExchangeName: "HKEX" });
     apiClient.getCloudQuote = async (symbol, exchange) => {
@@ -263,15 +263,16 @@ describe("GloomberbCloudProvider", () => {
     };
     const provider = new GloomberbCloudProvider();
     expect((await provider.getQuote("700", "SEHK")).price).toBe(424.8);
-    const targets = [{ symbol: "700", exchange: "SEHK" }, { symbol: "1211", exchange: "HKEX" }, { symbol: "7203", exchange: "TSEJ" }];
+    expect(await provider.getQuote("00700", "HKEX")).toMatchObject({ price: 424.8, currency: "HKD" });
+    const targets = [{ symbol: "700", exchange: "SEHK" }, { symbol: "1211", exchange: "HKEX" }, { symbol: "7203", exchange: "TSEJ" }, { symbol: "09988", exchange: "HKEX" }];
     const batch = await provider.getQuotesBatch(targets);
     // The four-digit answer still lands on the target that asked for 700.
     expect(batch.find((result) => result.target === targets[0])?.quote?.price).toBe(424.8);
     expect(batch.every((result) => result.quote)).toBe(true);
     expect(await provider.getPriceHistory("5", "SEHK", "1M")).toHaveLength(1);
     expect(requests).toEqual([
-      ["quote", "0700", "HKEX"],
-      ["batch", "0700", "HKEX"], ["batch", "1211", "HKEX"], ["batch", "7203", "JPX"],
+      ["quote", "0700", "HKEX"], ["quote", "0700", "HKEX"],
+      ["batch", "0700", "HKEX"], ["batch", "1211", "HKEX"], ["batch", "7203", "JPX"], ["batch", "9988", "HKEX"],
       ["history", "0005", "HKEX"],
     ]);
   });

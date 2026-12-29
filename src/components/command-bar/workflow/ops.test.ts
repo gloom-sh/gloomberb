@@ -2,6 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { cloneLayout, createDefaultConfig, createPaneInstance, findPaneInstance, type LayoutConfig } from "../../../types/config";
 import { AppContext, createInitialState, useFocusedTicker, usePaneTicker, type AppState } from "../../../state/app/context";
 import { usePaneTickerIdentity, type PaneTickerIdentity } from "../../../state/hooks/pane-ticker";
@@ -10,6 +11,7 @@ import { getLanguage, setLanguage } from "../../../i18n";
 import { tickerDetailModule } from "../../../plugins/builtin/equities/ticker-detail";
 import { buildQuoteMonitorSettingsDef, getQuoteMonitorPaneSettings } from "../../../plugins/builtin/equities/ticker-detail/settings";
 import { buildPaneTemplateWorkflowRoute } from "../pane-templates/workflow-route";
+import { useCommandBarPaneTemplateActions } from "../pane-templates/workflow";
 import { buildTickerListingPicker } from "./ticker-listing-picker";
 import { appendPaneTicker } from "../../../tickers/list";
 import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model";
@@ -283,6 +285,62 @@ describe("createPaneTemplateOrThrow", () => {
     }));
 
     expect(createdSymbol).toBe("MSFT");
+  });
+
+  test("HP alone opens the saved row in focus, and adds no second row under another spelling of its venue", async () => {
+    const template = tickerDetailModule.paneTemplates!.find((entry) => entry.id === "historical-prices-pane")!;
+    const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+    const layout = cloneLayout(config.layout);
+    layout.instances = [{ instanceId: "research:1", paneId: "ticker-research", binding: { kind: "fixed", symbol: "600519:SSE" } }] as never;
+    layout.dockRoot = { kind: "pane", instanceId: "research:1" };
+    const state = createInitialState({ ...config, layout });
+    state.focusedPaneId = "research:1";
+    const tickerRepository = new JsonTickerRepository();
+    const saved = await tickerRepository.createTicker(createTestTicker("600519:SSE", "Kweichow Moutai", {
+      exchange: "SSE", currency: "CNY", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 10, avgCost: 1200, broker: "manual", currency: "CNY" }],
+    }).metadata);
+    state.tickers.set("600519:SSE", saved);
+    const before = await tickerRepository.loadAllTickers();
+    const bindings: unknown[] = [];
+    const deps = templateDeps(state, {
+      template: template as never,
+      pane: { id: template.paneId, name: "Historical Prices", component: () => null, defaultPosition: "right" },
+      registry: { getPaneTemplatePluginId: () => "ticker-core", allPlugins: new Map() },
+      buildPaneInstance: (paneId: string, options?: { binding?: unknown }) => {
+        bindings.push(options?.binding);
+        return { instanceId: "hp:1", paneId };
+      },
+      tickerRepository,
+    });
+    const opened = Promise.withResolvers<void>();
+    Object.assign(deps.pluginRegistry, {
+      createPaneFromTemplateAsync: async (id: string, options?: Parameters<typeof createPaneTemplateOrThrow>[1]) => {
+        const opening = createPaneTemplateOrThrow(id, options, deps);
+        opened.resolve(opening);
+        await opening;
+      },
+    });
+    let actions!: ReturnType<typeof useCommandBarPaneTemplateActions>;
+    renderToStaticMarkup(createElement(() => {
+      actions = useCommandBarPaneTemplateActions({
+        env: { activeCollectionId: null, activeTickerSymbol: "600519:SSE", dispatch: () => {}, state } as never,
+        buildWorkflowDeps: () => deps,
+        closeAll: () => {},
+        executeCollectionCommand: () => {},
+        notify: (body) => { opened.reject(new Error(body)); },
+        openForm: () => {},
+        openModeRoute: () => { opened.reject(new Error("asked for a ticker")); },
+        pluginRegistry: deps.pluginRegistry,
+      });
+      return null;
+    }));
+
+    await actions.createPaneTemplateItem(template).action();
+    await opened.promise;
+
+    expect(bindings).toMatchObject([{ kind: "fixed", symbol: "600519:SSE" }]);
+    expect(await tickerRepository.loadAllTickers()).toEqual(before);
   });
 
   // JOBS, CALLS and CDS open market-wide when nothing was named, so an empty

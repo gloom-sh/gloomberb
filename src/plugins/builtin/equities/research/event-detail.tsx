@@ -127,7 +127,7 @@ function earningsInput(value: number | undefined, currency?: string): string {
 }
 
 type EventDetailBlock =
-  | { kind: "row"; label: string; value: string; detail?: string; tone?: "positive" | "negative" }
+  | { kind: "row"; label: string; value: string; detail?: string; tone?: "marketUp" | "marketDown" }
   | { kind: "note"; text: string }
   | { kind: "prose"; text: string };
 
@@ -137,7 +137,7 @@ interface EventDetailSection {
   blocks: EventDetailBlock[];
 }
 
-const detailRow = (label: string, value: string, detail?: string, tone?: "positive" | "negative"): EventDetailBlock => (
+const detailRow = (label: string, value: string, detail?: string, tone?: "marketUp" | "marketDown"): EventDetailBlock => (
   { kind: "row", label, value, ...(detail ? { detail } : {}), ...(tone ? { tone } : {}) }
 );
 const detailNote = (text: string): EventDetailBlock => ({ kind: "note", text });
@@ -180,7 +180,7 @@ function buildEventDetail({
           detailRow("High", amount(estimate.high)),
           detailRow("Prior year", amount(estimate.yearAgo)),
           detailRow("Growth", estimate.growth == null ? MISSING_VALUE : formatPercent(estimate.growth), undefined,
-            estimate.growth == null || estimate.growth === 0 ? undefined : estimate.growth > 0 ? "positive" : "negative"),
+            estimate.growth == null || estimate.growth === 0 ? undefined : estimate.growth > 0 ? "marketUp" : "marketDown"),
           detailRow("Analysts", estimate.analysts == null ? MISSING_VALUE : String(estimate.analysts)),
           ...(estimate.currency ? [] : [detailNote("Currency unavailable.")]),
         ],
@@ -254,7 +254,7 @@ function buildEventDetail({
     comparison.push(detailRow("Surprise", NOT_MEANINGFUL_TEXT, "against a loss or zero estimate"));
   } else if (row.surprisePercent != null) {
     comparison.push(detailRow("Surprise", `${earningsInput(row.surprisePercent)}%`, undefined,
-      row.surprisePercent === 0 ? undefined : row.surprisePercent > 0 ? "positive" : "negative"));
+      row.surprisePercent === 0 ? undefined : row.surprisePercent > 0 ? "marketUp" : "marketDown"));
   }
   if (row.fiscalPeriodEnd) {
     comparison.push(detailRow("Fiscal period", row.fiscalPeriodEnd, row.periodDateSource === "sec" ? "SEC corroborated" : "not SEC corroborated"));
@@ -346,7 +346,7 @@ function EventDetailSections({ sections, width }: { sections: EventDetailSection
                   label={block.label}
                   value={block.value}
                   detail={block.detail}
-                  color={block.tone === "positive" ? colors.positive : block.tone === "negative" ? colors.negative : undefined}
+                  color={block.tone ? colors[block.tone] : undefined}
                   labelWidth={DETAIL_LABEL_WIDTH}
                   width={width}
                 />

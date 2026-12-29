@@ -24,7 +24,7 @@ export interface ButtonProps {
   onPress?: () => void;
   variant?: ButtonVariant;
   /** Semantic fill for a primary action, retained while keyboard focused. */
-  tone?: "positive" | "negative" | "neutral" | "warning";
+  tone?: "marketUp" | "marketDown" | "positive" | "negative" | "neutral" | "warning";
   disabled?: boolean;
   /** The action it started is still running (a retry waiting for its answer). */
   pending?: boolean;

@@ -140,7 +140,7 @@ function History({ market, live = false, venues, venueApr, accessKey, width, hei
   usePaneNoticeFooter({ registrationId: "perps:history-notice", focused, notices: [resource.data?.refreshError,
     data?.truncated ? "History reached the 5,000-observation limit. Narrow the range for all observations." : null].filter((value): value is string => !!value) });
   const periodChange = rows.length > 1 && rows[0]!.value != null && rows.at(-1)!.value != null ? rows.at(-1)!.value! - rows[0]!.value! : null;
-  const tone = (n: number) => n === 0 ? colors.textMuted : n > 0 ? colors.positive : colors.negative;
+  const tone = (n: number) => n === 0 ? colors.textMuted : n > 0 ? colors.marketUp : colors.marketDown;
   // Long/short: the latest reading stays free on the row; history adds its ratio and the day's move once it reaches back a day.
   const reading = market.longShortRatio ?? null;
   const day = metric === "long-short" ? dayChange(rows) : null;
@@ -333,7 +333,7 @@ function Rankings({ accessKey, width, height, focused, onPick, onOpen }: ListTab
     if (column.id !== "value") return perpCell(row, column.id as PerpColumnId, colors);
     const ranking = RANKINGS.find((item) => item.key === list)!;
     const value = row[ranking.field];
-    return { text: percent(value, ranking.digits), value: value == null ? null : value * 100, color: value == null || value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative };
+    return { text: percent(value, ranking.digits), value: value == null ? null : value * 100, color: value == null || value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown };
   };
   const queryBar = <QueryBar width={width} filters={[{ id: "asset", label: "Asset", value: asset, defaultValue: "all", options: ASSET_FILTERS.map((value) => ({ value, label: label(value) })),
     onChange: (value: string) => { setAsset(value); setSelected(null); } }]} />;

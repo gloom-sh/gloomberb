@@ -121,7 +121,7 @@ function renderOrderCell(order: BrokerOrder, column: DataTableColumn, now: numbe
       const tone = status === "Rejected" ? "negative" : status === "Filled" ? "positive" : ["UNKNOWN", "Pending cancel", "Partially filled"].includes(status) ? "warning" : "accent";
       return { text: status, content: <Badge label={status === "Partially filled" ? "Partial fill" : status} variant={status === "Working" ? "solid" : "subtle"} tone={tone} /> };
     }
-    case "side": return { text: order.action, content: <Badge label={order.action} tone={order.action === "BUY" ? "positive" : "negative"} /> };
+    case "side": return { text: order.action, content: <Badge label={order.action} tone={order.action === "BUY" ? "marketUp" : "marketDown"} /> };
     case "quantity": return { text: `${quantity(order.filled)} / ${quantity(order.quantity)}`, content: <Box flexDirection="row" gap={1} alignItems="center" justifyContent="flex-end" width={column.width}>
       <RatioBar ratio={order.quantity > 0 ? order.filled / order.quantity : 0} width={4} color={order.filled > 0 ? colors.positive : colors.textMuted} track thickness={5} />
       <Text fg={colors.text} truncate wrapMode="none">{`${quantity(order.filled)} / ${quantity(order.quantity)}`}</Text>
@@ -163,7 +163,7 @@ function compactOrderState(order: BrokerOrder): string {
 function renderExecutionCell(execution: BrokerExecution, column: DataTableColumn, now: number): DataTableCell {
   switch (column.id) {
     case "symbol": return { text: execution.contract.localSymbol || execution.contract.symbol };
-    case "side": return { text: execution.side, content: <Badge label={execution.side} tone={isBuySide(execution.side) ? "positive" : "negative"} /> };
+    case "side": return { text: execution.side, content: <Badge label={execution.side} tone={isBuySide(execution.side) ? "marketUp" : "marketDown"} /> };
     case "quantity": return { text: quantity(execution.shares), value: execution.shares };
     case "price": return { text: price(execution.price), value: execution.price };
     case "fees": return { text: execution.commission === undefined ? MISSING_VALUE : `${price(execution.commission)} ${execution.commissionCurrency ?? ""}`.trim() };
@@ -480,7 +480,7 @@ export function BrokerOrdersView({
             <Button label={`${order.action} ${quantity(order.quantity)} ${orderInstrumentLabel(order)}, ${state}`} width={native ? undefined : Math.max(10, width - 9)}
               active={focused && picked} variant="quiet" flush onPress={() => { selectedKeyRef.current = key; setSelectedKey(key); setPriceEdit(undefined); }}>
               <Box flexDirection="row" gap={1} alignItems="center" width="100%">
-                <Text fg={order.action === "BUY" ? colors.positive : colors.negative} attributes={TextAttributes.BOLD} flexShrink={0}>{`${order.action === "BUY" ? "Buy" : "Sell"} ${quantity(order.quantity)}`}</Text>
+                <Text fg={order.action === "BUY" ? colors.marketUp : colors.marketDown} attributes={TextAttributes.BOLD} flexShrink={0}>{`${order.action === "BUY" ? "Buy" : "Sell"} ${quantity(order.quantity)}`}</Text>
                 {/* The drawer is the ticker's: a spread names its shape, the stock needs no name. */}
                 {order.legs?.length ? <Text fg={colors.text} truncate wrapMode="none" flexShrink={1} minWidth={0}>{strategyShape(order.legs)}</Text> : null}
                 {/* A bracket's exit or an OCO order says which it is; a trailing stop that it trails. */}

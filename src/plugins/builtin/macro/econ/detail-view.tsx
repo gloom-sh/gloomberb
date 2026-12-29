@@ -94,7 +94,7 @@ function formatHistoryChange(change: number | null, units: string): string {
 
 function changeColor(change: number | null, units: string): string {
   if (!/[1-9]/.test(formatHistoryChange(change, units))) return colors.textDim;
-  return change! > 0 ? colors.positive : colors.negative;
+  return change! > 0 ? colors.marketUp : colors.marketDown;
 }
 
 const COMPACT_UNITS = [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
@@ -356,7 +356,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       renderCell={(row, column) => column.id === "date"
         ? { text: row.date, color: colors.textDim }
         : column.id === "value"
-          ? { text: formatHistoryValue(row.value, units), color: row.value < 0 ? colors.negative : colors.text }
+          ? { text: formatHistoryValue(row.value, units), color: row.value < 0 ? colors.marketDown : colors.text }
           : { text: formatHistoryChange(row.change, units), color: changeColor(row.change, units) }}
       selectedTextOverridesCellColor
       sortColumnId={null}

@@ -373,7 +373,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     }
     if (column.id === "change") {
       const text = curveChangeText(row.change ?? null, root);
-      return { text, color: text.startsWith("+") ? colors.positive : text.startsWith("-") && /[1-9]/.test(text) ? colors.negative : colors.textMuted };
+      return { text, color: text.startsWith("+") ? colors.marketUp : text.startsWith("-") && /[1-9]/.test(text) ? colors.marketDown : colors.textMuted };
     }
     if (column.id === "change1w" || column.id === "change1m") {
       const label = column.id === "change1w" ? "1W" : "1M";

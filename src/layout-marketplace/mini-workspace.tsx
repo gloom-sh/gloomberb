@@ -102,7 +102,7 @@ function PaneBodyImagery({
                   y1={rowY}
                   x2={x + width * (0.62 + hashUnit(seed, row) * 0.3)}
                   y2={rowY}
-                  stroke={row % 2 === 0 ? colors.positive : colors.negative}
+                  stroke={row % 2 === 0 ? colors.marketUp : colors.marketDown}
                   strokeWidth={1.2}
                 />
               </g>
@@ -234,7 +234,7 @@ function PaneBodyImagery({
                 y={y + Math.floor(cell / columns) * cellHeight + 0.75}
                 width={Math.max(2, cellWidth - 1.5)}
                 height={Math.max(2, cellHeight - 1.5)}
-                fill={blendHex(colors.panel, value > 0.5 ? colors.positive : colors.negative, 0.2 + value * 0.4)}
+                fill={blendHex(colors.panel, value > 0.5 ? colors.marketUp : colors.marketDown, 0.2 + value * 0.4)}
               />
             );
           })}

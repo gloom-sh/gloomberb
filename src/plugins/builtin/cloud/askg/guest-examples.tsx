@@ -79,7 +79,7 @@ export function GuestExamples({ width, context, onOpen }: {
         <Box flexDirection="column" style={{ gap: "var(--gloom-space-xs)", paddingTop: "var(--gloom-space-sm)" }}>
           <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1}>
             <Text fg={colors.text} attributes={TextAttributes.BOLD}>{picked.caption}</Text>
-            <Text fg={colors.positive} attributes={TextAttributes.BOLD}>{picked.change}</Text>
+            <Text fg={colors.marketUp} attributes={TextAttributes.BOLD}>{picked.change}</Text>
           </Box>
           {rows.map(({ label, value, current }) => (
             <Box key={label} flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>

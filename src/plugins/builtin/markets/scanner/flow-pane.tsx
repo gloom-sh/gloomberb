@@ -24,6 +24,7 @@ import { useAppSelector, usePaneSettingValue, usePaneStateValue } from "../../..
 import { useSeededPaneState } from "../../shared/pane-resource";
 import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
@@ -133,13 +134,13 @@ const STRIKE_COLUMNS: Array<DataTableColumn & { id: FlowStrikeSort }> = [
 const STRIKE_DROP_ORDER: FlowStrikeSort[] = ["putPremium", "callPremium"];
 
 function sideColor(side: ScannerFlowEvent["side"]): string {
-  if (side === "ask") return colors.positive;
-  if (side === "bid") return colors.negative;
+  if (side === "ask") return colors.marketUp;
+  if (side === "bid") return colors.marketDown;
   return side === "mid" ? colors.text : colors.textDim;
 }
 
 function signedColor(value: number): string {
-  return value > 0 ? colors.positive : value < 0 ? colors.negative : colors.textDim;
+  return value > 0 ? colors.marketUp : value < 0 ? colors.marketDown : colors.textDim;
 }
 
 // Stable table adapters so memoized rows survive feed ticks.
@@ -153,7 +154,7 @@ function renderCell(
   event: ScannerFlowEvent,
   column: DataTableColumn,
 ): DataTableCell {
-  const rightColor = event.right === "C" ? colors.positive : colors.negative;
+  const rightColor = event.right === "C" ? colors.marketUp : colors.marketDown;
   switch (column.id) {
     case "time":
       // Drawn on the reader's clock; an export writes the instant under `TIME UTC`.
@@ -172,7 +173,7 @@ function renderCell(
     case "expiry":
       return { text: formatFlowExpiry(event.expiry), color: colors.textDim };
     case "side":
-      // Bought at the ask reads green, sold at the bid red, as on every tape; the word stays.
+      // Bought at the ask takes the up colour, sold at the bid the down one, as on every tape; the word stays.
       return { text: formatFlowSide(event.side), color: sideColor(event.side) };
     case "size":
       return { text: formatCompact(event.size, { locale: getLanguage() }) };
@@ -214,7 +215,7 @@ function renderStrikeCell(row: FlowStrikeRow, column: DataTableColumn): DataTabl
       return {
         text: value > 0 ? formatFlowPremium(value) : MISSING_VALUE,
         value,
-        color: value <= 0 ? colors.textDim : total ? (call ? colors.positive : colors.negative) : colors.text,
+        color: value <= 0 ? colors.textDim : total ? (call ? colors.marketUp : colors.marketDown) : colors.text,
       };
     }
   }
@@ -239,8 +240,8 @@ function tideSeries(rows: readonly FlowTideRow[], bucketMs: number): ResolvedSer
   // Named as the table's columns are; the net line is the tide itself.
   return [
     line("flow-net", "Net prem", colors.textBright, (point) => point.net),
-    line("flow-net-calls", "Net calls", colors.positive, (point) => point.netCalls),
-    line("flow-net-puts", "Net puts", colors.negative, (point) => point.netPuts),
+    line("flow-net-calls", "Net calls", colors.marketUp, (point) => point.netCalls),
+    line("flow-net-puts", "Net puts", colors.marketDown, (point) => point.netPuts),
   ];
 }
 
@@ -510,7 +511,8 @@ function FlowTideView(props: SessionViewProps) {
   const link = useChartTableSelection({
     rows: tableRows, getId: tideKey, getDate: tideDate, selectedId, onSelect: setSelected, focused,
   });
-  const series = useMemo(() => tideSeries(rows, bucketMs), [bucketMs, rows]);
+  const themeColors = useThemeColors();
+  const series = useMemo(() => tideSeries(rows, bucketMs), [bucketMs, rows, themeColors]);
   const sessionDate = formatFlowSessionDate(session?.session);
   // Two points are not a trend: under three buckets the table has the pane.
   const chart: ChartTableChart | null = rows.length >= 3 ? {

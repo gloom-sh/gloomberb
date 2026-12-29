@@ -478,8 +478,8 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       if (unit === "percent") return numberCell(value, formatPercentRaw, signColor(value));
       if (unit === "multiple") return numberCell(value, formatMultiple);
       // An event's time, in the colour of where it left the price.
-      const tone = condition.kind === "new_high" ? colors.positive
-        : condition.kind === "new_low" ? colors.negative
+      const tone = condition.kind === "new_high" ? colors.marketUp
+        : condition.kind === "new_low" ? colors.marketDown
           : signColor(match.vwapPercent);
       return value == null ? { text: MISSING_VALUE, color: colors.textDim } : { text: formatScanTime(value), value: new Date(value).toISOString(), ...(tone ? { color: tone } : {}) };
     }

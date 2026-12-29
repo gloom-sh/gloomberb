@@ -19,6 +19,8 @@ import { useAppLanguage } from "../../../../i18n/react";
 import type { ColumnConfig } from "../../../../types/config";
 import type { PricePoint, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
+import { useThemeColors } from "../../../../theme/theme-context";
+import type { ThemeColors } from "../../../../theme/colors";
 import { objectVersion } from "../../../../utils/object-version";
 import { columnContextVersion, PERPETUAL_COLUMN_IDS } from "./cell-version";
 import { getColumnValue, type ColumnContext } from "./metrics";
@@ -206,8 +208,9 @@ function buildCellVersion(
   ticker: TickerRecord,
   financials: TickerFinancials | undefined,
   context: ColumnContext,
+  palette: ThemeColors,
 ): string {
-  return `${column.id}|${objectVersion(ticker)}|${objectVersion(financials)}|${columnContextVersion(column.id, context)}`;
+  return `${column.id}|${objectVersion(ticker)}|${objectVersion(financials)}|${objectVersion(palette)}|${columnContextVersion(column.id, context)}`;
 }
 
 interface LiveSparklineEntry {
@@ -361,10 +364,11 @@ export function PortfolioTickerTable({
     columns, sortedTickers, columnContext.homeMarket, columnContext.futuresTerms, summaryLabels,
   ), [columns, sortedTickers, columnContext.homeMarket, columnContext.futuresTerms, summaryLabels]);
   const language = useAppLanguage();
+  const themeColors = useThemeColors();
   const resolveCell = useCallback(
     (column: ColumnConfig, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
       const key = `${ticker.metadata.ticker}:${column.id}`;
-      const version = buildCellVersion(column, ticker, financials, columnContext);
+      const version = buildCellVersion(column, ticker, financials, columnContext, themeColors);
       const cached = cellCacheRef.current.get(key, version, () => {
         const formula = formulaRowOf(financials);
         if (formula) return formulaCell(column, ticker, formula, columnContext);
@@ -382,7 +386,7 @@ export function PortfolioTickerTable({
       const move = sinceLastSeen.moves.get(ticker.metadata.ticker);
       return move == null ? cell : { ...cell, backgroundColor: sinceLastSeenTint(move, sinceLastSeen.fading) };
     },
-    [columnContext, futuresFrontNotes, language, noteColumnId, sinceLastSeen],
+    [columnContext, futuresFrontNotes, language, noteColumnId, sinceLastSeen, themeColors],
   );
   const pnlColumn = columns.find((column) => column.id === "pnl" || column.id === "pnl_pct");
   const period = !!columnContext.periodPnl;
@@ -513,7 +517,7 @@ export function PortfolioTickerTable({
       ...(allocationRows ?? []),
     ].map(labelled);
     return rows.length > 0 ? rows : undefined;
-  }, [allocationRows, displayColumns, periodLines]);
+  }, [allocationRows, displayColumns, periodLines, themeColors]);
   const tableTop = useCallback((shownColumns: readonly ColumnConfig[]) => (
     automaticNameColumn && rowSummary && !shownColumns.some((column) => column.id === "name")
       ? rowSummary

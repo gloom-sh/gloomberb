@@ -402,10 +402,10 @@ function ChartComposerSurface({
   // pin; the chart it opens on is what shows and keeps it.
   const [pinnedMoment, setPinnedMoment] = usePaneSettingValue<unknown>(CHART_PINNED_MOMENT_SETTING_KEY, null);
   const [candleColoursSetting] = usePaneSettingValue<unknown>(CHART_CANDLE_COLOURS_SETTING_KEY, null);
-  const { positive, borderFocused } = useThemeColors();
+  const { marketUp, borderFocused } = useThemeColors();
   const seriesColours = useCallback((list: ResolvedSeries[]) => (
-    chartSeriesColours(list, spec, chartCandleColours(candleColoursSetting), { positive, borderFocused })
-  ), [borderFocused, candleColoursSetting, positive, spec]);
+    chartSeriesColours(list, spec, chartCandleColours(candleColoursSetting), { marketUp, borderFocused })
+  ), [borderFocused, candleColoursSetting, marketUp, spec]);
   const momentLink = useTabCursorLink(paneId ? `${paneId}:moment` : null, { viewer: false });
   useEffect(() => {
     if (pinnedMoment == null || !momentLink?.pin) return;

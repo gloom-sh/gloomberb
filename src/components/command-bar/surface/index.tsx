@@ -422,6 +422,7 @@ export function CommandBar({
     tickerSearchPending,
     tickerSearchResults,
   } = useCommandBarRootRuntime({
+    pluginRegistry,
     env,
     nav,
     actions,

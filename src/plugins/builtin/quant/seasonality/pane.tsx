@@ -116,9 +116,9 @@ function overlaySeries(model: SeasonalityModel, colors: ReturnType<typeof useThe
   ];
 }
 
-/** Green above zero, red below; a figure that rounds to zero is neither. */
+/** The market's up colour above zero and its down colour below; a figure that rounds to zero is neither. */
 const tone = (value: number | null, digits = 1) => value == null || !/[1-9]/.test((value * 100).toFixed(digits)) ? undefined
-  : value > 0 ? "positive" as const : "negative" as const;
+  : value > 0 ? "marketUp" as const : "marketDown" as const;
 
 function weekdayStats(model: WeekdayModel): StatItem[] {
   const figure = (id: string, label: string, stat: DailyReturnStat): StatItem => ({ id, label, value: pct(stat.mean, 2), tone: tone(stat.mean, 2),
@@ -226,7 +226,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
             xAxis={{ ticks: MONTH_LABELS.map((label, month) => ({ ratio: (Date.UTC(OVERLAY_YEAR, month + 1, 0) - Date.UTC(OVERLAY_YEAR, 0, 1)) / (365 * 86_400_000), label })),
               formatCursor: (ratio) => new Date(Date.UTC(OVERLAY_YEAR, 0, 1) + ratio * 365 * 86_400_000).toISOString().slice(5, 10) }}
             colors={{ background: palette.bgColor, grid: palette.gridColor, crosshair: palette.crosshairColor, text: colors.text,
-              textDim: palette.axisColor, negative: colors.negative }} />
+              textDim: palette.axisColor, negative: colors.marketDown }} />
           // January to December: the grid is a calendar.
           : <DataTableView<Row> focused={focused} columns={COLUMNS} columnReorder={false} items={rows} rootWidth={width} rootHeight={contentHeight}
             getItemKey={(row) => row.id} emptyStateTitle="No monthly returns." sortColumnId={null} sortDirection="desc"

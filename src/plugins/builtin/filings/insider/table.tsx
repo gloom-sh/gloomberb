@@ -22,7 +22,7 @@ const SELECTED_TONE_MIN_CONTRAST = 3.6;
 
 /** The theme's gain and loss colours, as every pane draws a buy and a sale. */
 export function insiderToneColor(tone: InsiderTypeTone, plan = false): string {
-  const color = tone === "buy" ? colors.positive : tone === "sell" ? colors.negative : colors.textDim;
+  const color = tone === "buy" ? colors.marketUp : tone === "sell" ? colors.marketDown : colors.textDim;
   return plan && tone !== "neutral" ? blendHex(color, colors.textDim, 0.55) : color;
 }
 

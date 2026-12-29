@@ -1088,9 +1088,12 @@ export class ChatController {
 
   private applyChannelState(state: ChatChannelState): void {
     const channel = this.ensureChannelState(state.channelId);
+    const wasWatched = channel.watched;
     channel.notificationsEnabled = state.notificationsEnabled;
+    channel.watched = state.watched ?? state.notificationsEnabled;
     channel.unreadCount = state.unreadCount;
     channel.lastViewedMessageId = state.lastReadMessageId ?? channel.lastViewedMessageId;
+    if (channel.watched !== wasWatched) this.ensureOpenChannelConnections();
   }
 
   private closeAllConnections(): void {
@@ -1116,9 +1119,20 @@ export class ChatController {
     });
   }
 
+  // A first DM may arrive before this device knows the channel. Refresh
+  // membership and mutes together instead of guessing from the sender.
+  private recoverConversations(): void {
+    const current = this.captureSessionScope();
+    if (!current()) return;
+    void this.channelCatalog.refreshChatState(current).catch(() => {
+      if (current()) this.realtime.scheduleSessionRetry();
+    });
+  }
+
   /** Each channel read live reads its latest page in full, after any read already out. */
   private resyncConnectedChannels(): void {
     this.mentionCandidates.invalidate();
+    this.recoverConversations();
     for (const channelId of markConnectedChannelsForBackfill(this.storage.channelStates)) {
       const inFlight = this.ensureChannelState(channelId).refreshMessagesPromise ?? Promise.resolve();
       void inFlight
@@ -1179,6 +1193,9 @@ export class ChatController {
     options: { countUnread?: boolean } = {},
   ): void {
     this.alerts.handle(notification, options);
+    if (options.countUnread !== false && !this.channelCatalog.getChannels().some((channel) => channel.id === notification.channelId)) {
+      this.recoverConversations();
+    }
   }
 
   private getUnreadMentionCount(channelId: string): number {

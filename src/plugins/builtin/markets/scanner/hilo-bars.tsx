@@ -50,13 +50,13 @@ export function HiloBars({ windows, width }: HiloBarsProps) {
         <Box key={row.key} flexDirection="row" height={1} paddingX={1} alignItems="center">
           <SideName name={index === 0 ? hiloText("LOWS") : null} width={sideNameWidth} align="left" />
           <Box width={halfWidth} flexShrink={0} flexDirection="row" justifyContent="flex-end" alignItems="center">
-            <RatioBar ratio={row.lowRatio} width={barWidth} color={colors.negative} align="end" thickness={11} />
+            <RatioBar ratio={row.lowRatio} width={barWidth} color={colors.marketDown} align="end" thickness={11} />
             <Text fg={colors.textDim}>{String(row.lows).padStart(countWidth)}</Text>
           </Box>
           <RowLabel row={row} />
           <Box width={halfWidth} flexShrink={0} flexDirection="row" alignItems="center">
             <Text fg={colors.textDim}>{String(row.highs).padEnd(countWidth)}</Text>
-            <RatioBar ratio={row.highRatio} width={barWidth} color={colors.positive} thickness={11} />
+            <RatioBar ratio={row.highRatio} width={barWidth} color={colors.marketUp} thickness={11} />
           </Box>
           <SideName name={index === 0 ? hiloText("HIGHS") : null} width={sideNameWidth} align="right" />
         </Box>

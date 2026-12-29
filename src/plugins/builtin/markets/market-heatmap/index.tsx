@@ -781,8 +781,8 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     const legend: PaneFooterSegment = {
       id: "legend",
       parts: [
-        { text: "\u25bc Down", color: colors.negative },
-        { text: "\u25b2 Up", color: colors.positive },
+        { text: "\u25bc Down", color: colors.marketDown },
+        { text: "\u25b2 Up", color: colors.marketUp },
       ],
     };
     // The caption takes the room the rest leaves, with "loading" counted in
@@ -802,7 +802,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
         ...(quoteDelay ? [quoteDelay] : []),
       ],
     };
-  }, [colors.negative, colors.positive, feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, sectorAssets, selectedAsset, shownBoard, width]);
+  }, [colors.marketDown, colors.marketUp, feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, sectorAssets, selectedAsset, shownBoard, width]);
 
   return (
     <Box flexDirection="column" width={width} height={height}>

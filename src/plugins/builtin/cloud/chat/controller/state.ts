@@ -115,10 +115,7 @@ export interface ChatControllerSnapshot {
   draftAttachments: ChatDraftAttachment[];
   replyToId: string | null;
   unreadMentionCount: number;
-  /**
-   * Who sent the unread messages of each channel with any, by channel id: what the app badge counts
-   * people from and the status bar names them from.
-   */
+  /** Unread senders by channel, for the status preview and inbox. */
   unreadPeople: Record<string, ChannelUnreadPeople>;
 }
 
@@ -157,6 +154,7 @@ export interface ChannelRuntimeState {
   lastCursor: string | null;
   lastViewedMessageId: string | null;
   notificationsEnabled: boolean;
+  watched: boolean;
   unreadCount: number;
   /** The server counted `unreadCount` after this session last read the channel: the page that catches it up adds nothing. */
   unreadCountedByServer: boolean;
@@ -209,6 +207,7 @@ export function createEmptyChannelState(): ChannelRuntimeState {
     lastCursor: null,
     lastViewedMessageId: null,
     notificationsEnabled: false,
+    watched: false,
     unreadCount: 0,
     unreadCountedByServer: false,
     wsConnection: null,

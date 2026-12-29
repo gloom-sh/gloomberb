@@ -24,7 +24,7 @@ const axisValue = (value: number) => value.toFixed(1);
 /** x is strength, not time: a custom axis keeps the last point at the right edge. The row below draws it. */
 const STRENGTH_AXIS = { ticks: [] };
 
-type Tone = "text" | "dim" | "muted" | "positive" | "negative" | "warning";
+type Tone = "text" | "dim" | "muted" | "marketUp" | "marketDown" | "warning";
 
 /** One label the overlay draws over the plot, in plot cells. */
 interface TrailOverlayLabel {
@@ -328,16 +328,16 @@ export function ScatterTrailSurface({
         marks, heads, centerX, centerY, cursorX: selected?.x ?? null, anchors, yName: yLabel,
         quadrants: [
           { text: "Improving", tone: "muted", corner: "tl" },
-          { text: "Leading", tone: "positive", corner: "tr" },
-          { text: "Lagging", tone: "negative", corner: "bl" },
+          { text: "Leading", tone: "marketUp", corner: "tr" },
+          { text: "Lagging", tone: "marketDown", corner: "bl" },
           { text: "Weakening", tone: "warning", corner: "br" },
         ],
       }),
     };
   }, [panel, plotWidth, plotHeight, trails, selectedId, yLabel]);
 
-  const toneColor = (tone: Tone | undefined) => tone === "positive" ? colors.positive
-    : tone === "negative" ? colors.negative
+  const toneColor = (tone: Tone | undefined) => tone === "marketUp" ? colors.marketUp
+    : tone === "marketDown" ? colors.marketDown
       : tone === "warning" ? colors.warning
         : tone === "muted" ? colors.textMuted
           : tone === "dim" ? colors.textDim

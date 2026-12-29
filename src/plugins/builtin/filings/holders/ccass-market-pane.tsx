@@ -67,7 +67,7 @@ const fmtSignedPct = (v: number | null | undefined) =>
 const fmtSignedCompact = (v: number | null | undefined) =>
   v == null ? MISSING_VALUE : v === 0 ? "0" : `${v > 0 ? "+" : "-"}${formatCompact(Math.abs(v))}`;
 const signColor = (v: number | null | undefined) =>
-  v == null || v === 0 ? colors.textDim : v > 0 ? colors.positive : colors.negative;
+  v == null || v === 0 ? colors.textDim : v > 0 ? colors.marketUp : colors.marketDown;
 
 export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const { nativePaneChrome } = useUiCapabilities();

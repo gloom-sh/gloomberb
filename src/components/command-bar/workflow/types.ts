@@ -74,6 +74,7 @@ export interface CommandBarPickerRoute extends CommandBarRouteBase {
   kind: "picker";
   pickerId:
     | "layout-swap"
+    | "open-watchlist"
     | "delete-watchlist"
     | "delete-portfolio"
     | "disconnect-broker"

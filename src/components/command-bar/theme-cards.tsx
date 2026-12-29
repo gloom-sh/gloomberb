@@ -108,8 +108,8 @@ function ThemeCard({ option, themeId, current, selected, accent, onPick, nodeRef
       <Box flexDirection="row" alignItems="center" style={{ gap: 8, height: rows(1) }}>
         {option.variants ? <HueDots option={option} themeId={themeId} onPick={onPick} /> : <>
           <Text style={{ ...NATIVE_CLIP_STYLE, flex: "1 1 auto" }}>
-            <Span fg={colors.positive}>+1.2% </Span>
-            <Span fg={colors.negative}>-0.4%</Span>
+            <Span fg={colors.marketUp}>+1.2% </Span>
+            <Span fg={colors.marketDown}>-0.4%</Span>
           </Text>
           <svg width="36" height="12" viewBox="0 0 36 12" aria-hidden="true" style={{ flexShrink: 0 }}>
             <polyline points={SPARK} fill="none" stroke={colors.borderFocused} strokeWidth="1.25" strokeLinejoin="round" />

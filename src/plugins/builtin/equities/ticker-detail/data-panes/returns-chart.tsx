@@ -47,8 +47,8 @@ export function ReturnsChart({ bars, resolution, venue, width, height, focused, 
       }), {
         id: SERIES_ID,
         label: `${BAR_INTERVAL_LABELS[resolution].replace(/^./, (first) => first.toUpperCase())} return`,
-        color: colors.positive,
-        negativeColor: colors.negative,
+        color: colors.marketUp,
+        negativeColor: colors.marketDown,
         style: "columns",
       }),
       unit: "%",
@@ -57,7 +57,7 @@ export function ReturnsChart({ bars, resolution, venue, width, height, focused, 
       // One slot per bar: nights, weekends and holidays take no room.
       timeBasis: { kind: "market", timeZone, cadenceMs: CHART_RESOLUTION_STEP_MS[resolution] },
     }];
-  }, [bars, colors.negative, colors.positive, resolution, venue]);
+  }, [bars, colors.marketDown, colors.marketUp, resolution, venue]);
 
   const levels = useMemo<CompositeChartLevels | null>(() => {
     const { best, worst, latest } = bars;
@@ -75,14 +75,14 @@ export function ReturnsChart({ bars, resolution, venue, width, height, focused, 
     });
     const markFor = (bar: ReturnBar, name?: string) => [name, bar.key === latest?.key ? formingMark : undefined].filter(Boolean).join(" ") || undefined;
     const items: CompositeChartLevel[] = [];
-    if (best) items.push(level("best", best, markFor(best, "Best"), colors.positive));
-    if (worst) items.push(level("worst", worst, markFor(worst, "Worst"), colors.negative));
+    if (best) items.push(level("best", best, markFor(best, "Best"), colors.marketUp));
+    if (worst) items.push(level("worst", worst, markFor(worst, "Worst"), colors.marketDown));
     if (latest && latest.key !== best?.key && latest.key !== worst?.key) {
       const move = latest.move!;
-      items.push(level("latest", latest, markFor(latest), move > 0 ? colors.positive : move < 0 ? colors.negative : colors.textDim));
+      items.push(level("latest", latest, markFor(latest), move > 0 ? colors.marketUp : move < 0 ? colors.marketDown : colors.textDim));
     }
     return items.length ? { seriesId: SERIES_ID, items } : null;
-  }, [bars, colors.negative, colors.positive, colors.textDim, resolution]);
+  }, [bars, colors.marketDown, colors.marketUp, colors.textDim, resolution]);
 
   const latestDate = useMemo(() => bars.latest ? new Date(bars.latest.time) : null, [bars.latest]);
   // A capture counts the bars drawn, as a chart pane's does, not the figures above them.

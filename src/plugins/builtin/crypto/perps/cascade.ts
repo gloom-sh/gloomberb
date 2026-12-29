@@ -11,7 +11,7 @@ import { formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "..
 // Liquidations and order book depth of one base asset across the venues: the Liquidations and Depth tabs, their
 // text report and their charts read these, so the pane and `fn PERP` always agree.
 
-type Colors = Pick<ThemeColors, "positive" | "negative" | "text" | "textBright" | "textMuted" | "textDim">;
+type Colors = Pick<ThemeColors, "marketUp" | "marketDown" | "text" | "textBright" | "textMuted" | "textDim">;
 /** Month to second, or to minute, on the reader's clock: the header names the zone. */
 const stamp = (s: string | null | undefined, seconds = false) => readerStamp(s, seconds);
 const venueOrder = (venue: string) => { const at = ["binance", "bybit", "okx", "hyperliquid"].indexOf(venue); return at < 0 ? 9 : at; };
@@ -68,7 +68,7 @@ export function liquidationCell(row: PerpLiquidationMarket, id: LiquidationColum
   if (id === "lastEventAt") return { text, value: row.lastEventAt, color: colors.textDim };
   if (id === "count24h") return { text, value: row.count24h, color: row.count24h ? colors.text : colors.textMuted };
   const value = row[id];
-  return { text, value, color: !value ? colors.textMuted : id.startsWith("long") ? colors.negative : colors.positive };
+  return { text, value, color: !value ? colors.textMuted : id.startsWith("long") ? colors.marketDown : colors.marketUp };
 }
 
 export type PrintColumnId = "eventAt" | "venue" | "symbol" | "side" | "price" | "priceKind" | "quantity" | "notionalUsd" | "receivedAt";
@@ -102,7 +102,7 @@ export function printCellText(row: PerpLiquidationPrint, id: PrintColumnId): str
 }
 export function printCell(row: PerpLiquidationPrint, id: PrintColumnId, colors: Colors): DataTableCell {
   const text = printCellText(row, id);
-  const tone = row.side === "long" ? colors.negative : colors.positive;
+  const tone = row.side === "long" ? colors.marketDown : colors.marketUp;
   if (id === "eventAt") return { text, value: row.eventAt };
   if (id === "receivedAt") return { text, value: row.receivedAt, color: colors.textDim };
   if (id === "venue") return { text, color: colors.textBright };
@@ -123,16 +123,16 @@ export function liquidationFigures(data: PerpLiquidationsPayload, colors: Colors
   const day = isRecent(data.collectingSince, new Date(Date.parse(data.asOf) - 86_400_000).toISOString()) ? since : undefined;
   // The tab and the chart's legend say these are liquidated positions; the label names the side and the window.
   const figure = (id: "long24h" | "short24h" | "long7d" | "short7d", label: string, detail?: string): StatItem =>
-    ({ id, label, value: usd(data.totals[id]), color: id.startsWith("long") ? colors.negative : colors.positive, ...(detail ? { detail, detailVariants: [""] } : {}) });
+    ({ id, label, value: usd(data.totals[id]), color: id.startsWith("long") ? colors.marketDown : colors.marketUp, ...(detail ? { detail, detailVariants: [""] } : {}) });
   return [figure("long24h", "Longs 24h", day), figure("short24h", "Shorts 24h", day), figure("long7d", "Longs 7d", since), figure("short7d", "Shorts 7d", since)];
 }
 
 /** Hourly liquidations as columns: shorts above zero, longs hanging below it, so the two sides of an hour never cover each other. */
-export function liquidationSeries(data: PerpLiquidationsPayload | null | undefined, colors: Pick<ThemeColors, "positive" | "negative">) {
+export function liquidationSeries(data: PerpLiquidationsPayload | null | undefined, colors: Pick<ThemeColors, "marketUp" | "marketDown">) {
   const hours = data?.hourly ?? [];
   return [
-    staticSeries(hours.map((hour) => scalarPoint(new Date(hour.time), hour.short)), { id: "liquidated-shorts", label: "Shorts liquidated", color: colors.positive, style: "columns", calendarSpaced: true }),
-    staticSeries(hours.map((hour) => scalarPoint(new Date(hour.time), -hour.long)), { id: "liquidated-longs", label: "Longs liquidated", color: colors.negative, style: "columns", calendarSpaced: true }),
+    staticSeries(hours.map((hour) => scalarPoint(new Date(hour.time), hour.short)), { id: "liquidated-shorts", label: "Shorts liquidated", color: colors.marketUp, style: "columns", calendarSpaced: true }),
+    staticSeries(hours.map((hour) => scalarPoint(new Date(hour.time), -hour.long)), { id: "liquidated-longs", label: "Longs liquidated", color: colors.marketDown, style: "columns", calendarSpaced: true }),
   ];
 }
 /** The hour a print falls in, where the chart's column for it stands. */
@@ -210,7 +210,7 @@ export function depthCell(row: PerpDepthRow, id: DepthColumnId, colors: Colors):
   if (id === "mid") return { text, value: row.mid };
   if (id === "reach") return { text, value: depthBookReach(row) * 100, color: colors.textMuted };
   if (id === "observedAt") return { text, value: row.observedAt, color: row.stale ? colors.textMuted : colors.textDim };
-  return { text, value: row[id], color: row.stale ? colors.textMuted : id.startsWith("bid") ? colors.positive : colors.negative };
+  return { text, value: row[id], color: row.stale ? colors.textMuted : id.startsWith("bid") ? colors.marketUp : colors.marketDown };
 }
 
 /**
@@ -234,13 +234,13 @@ export const depthStaleNote = (rows: readonly PerpDepthRow[]) => {
 };
 
 /** One book's hourly bids and asks within 1% of mid, for the chart over the table. */
-export function depthSeries(history: readonly PerpDepthSnapshot[], row: PerpDepthRow | null, colors: Pick<ThemeColors, "positive" | "negative">) {
+export function depthSeries(history: readonly PerpDepthSnapshot[], row: PerpDepthRow | null, colors: Pick<ThemeColors, "marketUp" | "marketDown">) {
   if (!row) return [];
   const points = history.filter((point) => point.marketId === row.marketId).sort((a, b) => a.bucket.localeCompare(b.bucket));
   const name = `${venueName(row.venue)} ${row.symbol}`;
   return [
-    staticSeries(points.map((point) => scalarPoint(new Date(point.bucket), point.bid1)), { id: "depth-bids", label: `${name} bids 1%`, color: colors.positive, calendarSpaced: true }),
-    staticSeries(points.map((point) => scalarPoint(new Date(point.bucket), point.ask1)), { id: "depth-asks", label: "asks 1%", color: colors.negative, calendarSpaced: true }),
+    staticSeries(points.map((point) => scalarPoint(new Date(point.bucket), point.bid1)), { id: "depth-bids", label: `${name} bids 1%`, color: colors.marketUp, calendarSpaced: true }),
+    staticSeries(points.map((point) => scalarPoint(new Date(point.bucket), point.ask1)), { id: "depth-asks", label: "asks 1%", color: colors.marketDown, calendarSpaced: true }),
   ];
 }
 export const depthHistoryCount = (history: readonly PerpDepthSnapshot[], marketId: string | undefined) => history.filter((point) => point.marketId === marketId).length;

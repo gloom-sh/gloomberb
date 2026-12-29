@@ -301,7 +301,7 @@ function RiskDetail({
 }) {
   // Resolved per render so the chart follows the active theme.
   const themeColors = useThemeColors();
-  const chartColors = useMemo(() => resolveChartPalette(themeColors, "positive"), [themeColors]);
+  const chartColors = useMemo(() => resolveChartPalette(themeColors), [themeColors]);
   const items: StatItem[] = [
     {
       id: "value",

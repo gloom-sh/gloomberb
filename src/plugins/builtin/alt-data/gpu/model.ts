@@ -56,8 +56,8 @@ export function gpuChange(value: number | null | undefined): string {
   return `${rounded === 0 ? "" : value > 0 ? "+" : "-"}${rounded.toFixed(1)}%`;
 }
 /** A move's colour; an unchanged rate reads quiet rather than as a figure. */
-export const gpuChangeColor = (value: number, colors: { positive: string; negative: string; textMuted: string }) =>
-  Math.round(Math.abs(value) * 10) === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative;
+export const gpuChangeColor = (value: number, colors: { marketUp: string; marketDown: string; textMuted: string }) =>
+  Math.round(Math.abs(value) * 10) === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown;
 export const gpuLabel = (row: Pick<GpuObservation, "gpuModel" | "memoryGb" | "formFactor">) =>
   [row.gpuModel, row.memoryGb ? `${row.memoryGb}GB` : null, row.formFactor].filter(Boolean).join(" ");
 

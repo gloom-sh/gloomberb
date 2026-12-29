@@ -1,7 +1,7 @@
 import { hongKongWorkingCode, listingSuffixVenue } from "../sources/listing-symbols";
 import type { Quote } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
-import { parsePublicTickerKey } from "../utils/exchanges";
+import { canonicalTickerKey, parsePublicTickerKey } from "../utils/exchanges";
 import { logFailure } from "../utils/log-failure";
 import { portfolioVenue } from "../utils/portfolio-venue";
 import { readExchangeNames } from "./search/mainland-names";
@@ -79,6 +79,15 @@ export function nameDirectories(tickers: readonly TickerRecord[]) {
     if (key) needed.add(directory(key));
   }
   return { shares: needed.has("shares"), exchange: needed.has("exchange") };
+}
+
+/** Whether a saved row is the listing `key` names. A bare symbol names no venue, so the row's own quote has to confirm it. */
+export function savedListingConfirmed(key: string, { metadata }: TickerRecord, quote?: Quote | null): boolean {
+  const saved = canonicalTickerKey(metadata.ticker, metadata.exchange);
+  if (saved === key) return true;
+  if (parsePublicTickerKey(key).exchange || parsePublicTickerKey(saved).symbol !== key || !quote) return false;
+  const listing = collectionListingKey(metadata.ticker, metadata.exchange);
+  return !!listing && listing === collectionListingKey(quote.symbol, quote.listingExchangeName || quote.exchangeName || "");
 }
 
 export async function collectionNames(language: string, shares: boolean, exchange: boolean) {

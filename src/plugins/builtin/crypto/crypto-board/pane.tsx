@@ -311,7 +311,8 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   }, [clockZone, language, now, observations, venueShown]);
 
   // Other is muted against the theme it is drawn on; the coins take the shared series palette, which the chart themes.
-  const otherColor = useThemeColors().textMuted;
+  const themeColors = useThemeColors();
+  const otherColor = themeColors.textMuted;
   const supplySeries = useMemo(() => {
     const stacked = stablecoins ? stackedSupply(supply, supplyRange) : null;
     if (!stacked) return [];
@@ -332,7 +333,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       // Its publisher and where the count starts, as the DeFi tab's source says them: ALL draws from that day's few coins.
       { id: "source", label: cryptoText("Source"), value: STABLECOIN_SUPPLY_PUBLISHER, ...(since ? { detail: tf("daily since {date}", { date: cryptoDay(since) }) } : {}) },
     ];
-  }, [language, stablecoins, supply]);
+  }, [language, stablecoins, supply, themeColors]);
   const supplyError = !supply && supplyResource.error ? supplyResource.error : null;
 
   // Kept between quotes, so the tab strip skips the renders a board update gives the pane.

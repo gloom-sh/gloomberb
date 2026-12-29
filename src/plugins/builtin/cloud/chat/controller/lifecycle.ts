@@ -14,6 +14,7 @@ export function clearSignedOutChannelState(channel: ChannelRuntimeState): void {
   channel.lastViewedMessageId = null;
   channel.unreadCount = 0;
   channel.notificationsEnabled = false;
+  channel.watched = false;
   channel.reachedOldestMessage = false;
   channel.backfilled = false;
   channel.backfilledAs = null;
@@ -35,6 +36,7 @@ function resetChannelRuntimeState(channel: ChannelRuntimeState): void {
   channel.lastViewedMessageId = null;
   channel.unreadCount = 0;
   channel.notificationsEnabled = false;
+  channel.watched = false;
   channel.reachedOldestMessage = false;
   channel.openViewCount = 0;
   channel.focusedViewCount = 0;
