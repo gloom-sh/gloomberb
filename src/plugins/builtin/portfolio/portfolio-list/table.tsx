@@ -198,12 +198,13 @@ const stackedNameRoom = (columns: readonly PortfolioNameColumn[], width: number,
 
 /**
  * Whether a narrow book draws each name above its code: only where one line would show at most half of the names
- * whole, and never for a book most of whose `holdings` have no name to draw. `listings` holds the width of each name
- * beside its code, and `columns` widths no quote can change, so a tick cannot change the row height.
+ * whole, and only for a book where at least three quarters of the `holdings` have a name to draw, so a view of
+ * tickers does not take double rows. `listings` holds the width of each name beside its code, and `columns` widths no
+ * quote can change, so a tick cannot change the row height.
  */
 export function stacksListingNames(columns: readonly PortfolioNameColumn[], width: number, listings: readonly number[], holdings: number): boolean {
   const listing = columns.find((column) => column.id === "ticker");
-  if (!listing || listings.length === 0 || listings.length * 2 < holdings) return false;
+  if (!listing || listings.length === 0 || listings.length * 4 < holdings * 3) return false;
   const oneLine = listing.width + width - 1 - getTableWidth(columns.filter(keptInNarrowBook));
   if (oneLine >= Math.min(MAX_INLINE_LISTING_WIDTH, Math.max(...listings))) return false;
   const whole = oneLine < listing.width ? 0 : listings.filter((needed) => needed <= oneLine).length;

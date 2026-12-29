@@ -266,15 +266,14 @@ test("rows take two lines only where one line would show at most half of the nam
   }
 });
 
-test("rows take two lines only where at least half of the holdings have a name to draw", () => {
+test("rows take two lines only where at least three quarters of the holdings have a name to draw", () => {
   const widths = Array.from({ length: 281 }, (_, index) => index + 40);
   const stacked = (named: number, holdings: number) => widths.filter((width) =>
     stacksListingNames(chineseBook(), width, Array<number>(named).fill(listingWidth(18)), holdings));
   const all = stacked(81, 81);
   expect(all.length).toBeGreaterThan(0);
-  expect(stacked(41, 81)).toEqual(all);
-  expect(stacked(5, 10)).toEqual(all);
-  for (const [named, holdings] of [[40, 81], [4, 9], [1, 81], [0, 81]] as const) expect(stacked(named, holdings)).toEqual([]);
+  for (const [named, holdings] of [[61, 81], [60, 80], [7, 9], [3, 4]] as const) expect(stacked(named, holdings)).toEqual(all);
+  for (const [named, holdings] of [[60, 81], [59, 80], [6, 9], [2, 3], [41, 81], [1, 81], [0, 81]] as const) expect(stacked(named, holdings)).toEqual([]);
 });
 
 test("a column that grows with its quotes cannot push price or currency out of a two-line book", () => {
