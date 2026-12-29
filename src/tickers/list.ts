@@ -12,9 +12,12 @@ function normalizeTickerToken(value: string): string {
   return value.trim().toUpperCase();
 }
 
+/** What separates the tickers of a typed list: blanks, a comma, or the full-width comma of a Chinese keyboard. */
+export const TICKER_LIST_SEPARATOR = /[,，\s]+/;
+
 export function parseTickerListInput(raw: string, maxTickers = MAX_TICKER_LIST_SIZE): string[] {
   const tokens = raw
-    .split(/[,\s]+/)
+    .split(TICKER_LIST_SEPARATOR)
     .map(normalizeTickerToken)
     .filter(Boolean);
 

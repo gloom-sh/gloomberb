@@ -33,6 +33,17 @@ export function attachCommandBarPromptInput(input: RefObject<InputRenderable | n
   };
 }
 
+/**
+ * Whether another text field has the keyboard, on a host that reports lost focus. A press on a heading or an edge of
+ * the results also takes the browser's focus from the prompt, but leaves it nowhere, and the bar still answers the keys.
+ */
+export function commandBarPromptBlurred(): boolean {
+  if (promptInput?.current?.focused !== false) return false;
+  const { document } = globalThis as { document?: { activeElement?: { tagName?: string; isContentEditable?: boolean } | null } };
+  const active = document?.activeElement;
+  return !document || active?.isContentEditable === true || /^(?:INPUT|TEXTAREA)$/i.test(active?.tagName ?? "");
+}
+
 /** Where the prompt's caret is now, as an index into its text, or null with no prompt open. */
 export function commandBarPromptCaret(): number | null {
   const input = promptInput?.current;

@@ -142,7 +142,7 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
 
   const selectedSymbol = rows.find((row) => row.symbol === selected)?.symbol ?? rows[0]?.symbol;
   // Keep the entire input, including names outside the screen's coverage or past its limit.
-  const named = [...new Set(splitSymbolWords([symbolsText.toUpperCase()]))];
+  const named = [...new Set(splitSymbolWords([symbolsText.replaceAll("，", ",").toUpperCase()]))];
   useCustomTickerList(custom && !symbolsActive ? {
     symbols: named, maximum: SHORT_WATCH_LIMIT,
     selected: selectedSymbol && named.find((entry) => customUniverse(entry).symbols[0] === selectedSymbol),

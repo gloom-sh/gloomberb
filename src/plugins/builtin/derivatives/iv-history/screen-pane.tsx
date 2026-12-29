@@ -19,6 +19,7 @@ import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingV
 import { VCA_CLOSE_SURFACE_FALLBACK_LIMIT, VCA_LIMIT, projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, type ScreenCloseSurfaceFallback, screenCloseSurfaceCapNote, screenPaneNotices, type VcaPreset } from "./model";
 import { vcaUniverse } from "./universe";
 import { MovedTickerState } from "../../../../components/layout/pane/ticker-fate-gate";
+import { TICKER_LIST_SEPARATOR } from "../../../../tickers/list";
 import type { MovedTickerChange } from "../../../../tickers/ticker-changes";
 import { resolveOptionScreenListings } from "../../../../market-data/options-listings";
 import { usListingsOnlyNote } from "../../../../utils/sec";
@@ -216,7 +217,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   };
   const custom = scope === "custom";
   const selectedSymbol = rows.find((row) => row.symbol === selected)?.symbol ?? rows[0]?.symbol;
-  const named = [...new Set(symbolsText.toUpperCase().split(/[\s,]+/).filter(Boolean))];
+  const named = [...new Set(symbolsText.toUpperCase().split(TICKER_LIST_SEPARATOR).filter(Boolean))];
   useCustomTickerList(custom && !symbolsActive ? {
     symbols: named, maximum: VCA_LIMIT,
     selected: named.find((entry) => parsePublicTickerKey(entry).symbol === selectedSymbol),

@@ -10138,6 +10138,7 @@ export const zhCN: Record<string, string> = {
   "Command not found.": "未找到命令。",
   "Pane template not found.": "未找到面板模板。",
   "This pane does not expose settings.": "此面板没有设置。",
+  "Enter at least {minimum} tickers.": "请至少输入 {minimum} 个代码。",
   "Enter one or two tickers.": "请输入一个或两个代码。",
   'No ticker match found for "{query}".': "未找到与“{query}”匹配的标的。",
   'Unknown broker "{id}".': "未知券商“{id}”。",

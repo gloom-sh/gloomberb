@@ -7,6 +7,24 @@ import { readTerminalListingCode } from "../../../../tickers/terminal-codes";
  */
 const TICKER_WORD = /^(?:\$?[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|\^[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|[A-Za-z0-9][A-Za-z0-9.\-]{0,11}=[XF])(?::[A-Za-z0-9]{1,8})?$/i;
 
+// Width variants occupy one UTF-16 unit each. Keep the original query for editing,
+// natural language, and arguments such as collection names and plugin text.
+function narrowCode(text: string): string {
+  return text.replace(/[Ａ-Ｚａ-ｚ０-９：]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+}
+
+export function shortcutLookupText(query: string): string {
+  return query.replace(/^[A-Za-z0-9Ａ-Ｚａ-ｚ０-９]+(?=\s|$)\u3000?/, token => narrowCode(token).replace("\u3000", " "));
+}
+
+export function shortcutTickerArgument(text: string, kind: string | null | undefined): string {
+  if (kind !== "ticker" && kind !== "ticker-list") return text;
+  const folded = narrowCode(text);
+  // A list field can also name a saved watchlist. Only an explicit venue distinguishes it.
+  if (kind === "ticker-list" && !folded.includes(":")) return text;
+  return TICKER_WORD.test(folded) ? folded : text;
+}
+
 /**
  * The ticker a query names before a function code: one word, or a terminal code (`NFE US Equity`, `VOD
  * LN`) read as its listing.
@@ -24,9 +42,9 @@ function tickerBeforeCode(text: string): string | null {
 export function tickerFirstQuery(query: string, takesTicker: (code: string) => boolean): string | null {
   const words = query.trim().split(/\s+/);
   if (words.length < 2 || readTerminalListingCode(query) != null) return null;
-  const code = words.at(-1)!.toUpperCase();
+  const code = narrowCode(words.at(-1)!).toUpperCase();
   if (!takesTicker(code)) return null;
-  const ticker = tickerBeforeCode(words.slice(0, -1).join(" "));
+  const ticker = tickerBeforeCode(shortcutTickerArgument(words.slice(0, -1).join(" "), "ticker"));
   return ticker ? `${code} ${ticker}` : null;
 }
 

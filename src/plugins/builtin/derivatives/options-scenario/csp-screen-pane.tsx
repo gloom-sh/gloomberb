@@ -101,7 +101,7 @@ const SYMBOLS_FIELD_WIDTH = 24;
 /** Symbols apply once typing pauses, so a half-typed ticker does not start a screen. */
 const SYMBOLS_DEBOUNCE_MS = 700;
 
-const symbolList = (text: string) => [...new Set(text.split(/[\s,;]+/).map((symbol) => symbol.trim().toUpperCase()).filter(Boolean))];
+const symbolList = (text: string) => [...new Set(text.split(/[\s,，;]+/).map((symbol) => symbol.trim().toUpperCase()).filter(Boolean))];
 const percentText = (value: unknown, digits: number) => typeof value === "number" ? `${formatFixed(value, digits)}%` : MISSING_VALUE;
 const priceText = (value: unknown) => typeof value === "number" ? formatHedgePrice(value) : MISSING_VALUE;
 const moneyText = (value: number) => formatNumber(value, 2);

@@ -193,7 +193,7 @@ const DASHED_CLASS_SHARE = /^([A-Z]{1,5})-([A-Z])$/;
 export function customUniverse(text: string): ShortWatchUniverse {
   const symbols: string[] = [];
   const skipped: { name: string; reason: string }[] = [];
-  for (const entry of splitSymbolWords([text]).map((value) => value.replace(/^\$+/, "").toUpperCase())) {
+  for (const entry of splitSymbolWords([text.replaceAll("，", ",")]).map((value) => value.replace(/^\$+/, "").toUpperCase())) {
     // A listing abroad (SAN:EPA) is not its symbol's US line, which can be another company's.
     if (listingAbroadVenue(entry) != null) {
       skipped.push({ name: entry, reason: NOT_US_LISTED });

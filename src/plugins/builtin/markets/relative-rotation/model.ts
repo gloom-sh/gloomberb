@@ -3,6 +3,7 @@ import { historyStatistics } from "../../../../components/chart/curve/model";
 import type { CloudPricePointPayload } from "../../../../api-client/types";
 import { getSectorCollection } from "../sectors/sector-data";
 import { rotationQuadrant, rotationSeries, type RotationQuadrantName } from "../../app/alerts/metric-model";
+import { TICKER_LIST_SEPARATOR } from "../../../../tickers/list";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import {
   canonicalExchange,
@@ -75,7 +76,7 @@ export const sectorRotationInstruments = () =>
 export const rotationId = (row: RotationInstrument) =>
   `${canonicalExchange(row.exchange)}:${normalizeSymbol(row.symbol)}`;
 export function rotationInstruments(value: string): RotationInstrument[] {
-  const symbols = value.split(/[\s,]+/).filter(Boolean);
+  const symbols = value.split(TICKER_LIST_SEPARATOR).filter(Boolean);
   const values = [...new Set(symbols.map((value) => value.toUpperCase()))];
   const instruments = values.map((value) => {
     const parsed = parsePublicTickerKey(value);
