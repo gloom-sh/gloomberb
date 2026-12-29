@@ -4,9 +4,10 @@ import { isAccessDenied } from "../../../../api-client/errors";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import type { PerpBoardRow, PerpMarketPayload } from "../../../../api-client/perps";
 import { buildSectionedRows, ChartTableHeader, DataTableView, EmptyState, KeyValueRow, SectionHeading, PaneStatusBody, QueryBar, StatGrid, useChartTableSelection,
-  usePaneFooterSubject, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, useQueryBarSearch, type DataTableCell, type KeyValueRowProps, type PaneFooterSegment, type PaneHint, type SectionedRow,
+  usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, useQueryBarSearch, type DataTableCell, type KeyValueRowProps, type PaneFooterSegment, type PaneHint, type SectionedRow,
   type StatItem } from "../../../../components";
 import { openFormModal } from "../../../../components/form-modal";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { tf } from "../../../../i18n";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";

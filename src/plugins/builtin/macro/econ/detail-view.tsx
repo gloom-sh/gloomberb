@@ -13,7 +13,6 @@ import {
   useChartTableSelection,
   useExternalLinkFooter,
   usePaneFooter,
-  usePaneFooterSubject,
   usePaneNoticeFooter,
   type DataTableColumn,
   type StatItem,
@@ -22,6 +21,7 @@ import { spanDigits } from "../../../../components/chart-table";
 import { ClippedText } from "../../../../components/ui/display";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { isPermanentClientError } from "../../../../api-client/errors";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow } from "../../../../components/ui/table-layout";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";

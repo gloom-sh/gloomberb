@@ -1,7 +1,8 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 import { isAccessDenied } from "../../../../api-client/errors";
 import type { PerpDepthRow, PerpLiquidationMarket, PerpLiquidationPrint } from "../../../../api-client/perps";
-import { ChartTableHeader, DataTableView, PaneStatusBody, QueryBar, useChartTableSelection, usePaneFooterSubject, usePaneNoticeFooter, usePaneStatusFooter, useQueryBarSearch } from "../../../../components";
+import { ChartTableHeader, DataTableView, PaneStatusBody, QueryBar, useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, useQueryBarSearch } from "../../../../components";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { usePaneResource } from "../../shared/pane-resource";
 import { usePluginPaneState } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";

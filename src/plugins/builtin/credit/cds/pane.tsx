@@ -12,7 +12,6 @@ import {
   DataTableView,
   EmptyState, PaneStatusBody, spanAxisFormatter, staticSeries,
   useChartTableSelection,
-  usePaneFooterSubject,
   usePaneMenuItems,
   usePaneNoticeFooter,
   type DataTableCell,
@@ -35,6 +34,7 @@ import { lockedTableOverlay, useCloudUpgradeAction } from "../../../cloud-ui";
 import { usePluginPaneState } from "../../../runtime";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { deriveHeadlessFreshness } from "../../../../cli/pane-functions/freshness";
 import {
