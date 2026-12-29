@@ -110,7 +110,7 @@ export function attachSeenPaneNotices(pluginState: Pick<AppPluginStateStorePort,
 }
 
 /** Whether every one of these warnings has been read: false for none at all. */
-function arePaneNoticesSeen(notices: readonly string[]): boolean {
+export function arePaneNoticesSeen(notices: readonly string[]): boolean {
   if (notices.length === 0) return false;
   const known = new Set(seen);
   // A warning opened before ids left the numbers out was kept under its whole text.

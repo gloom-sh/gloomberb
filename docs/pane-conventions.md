@@ -82,11 +82,12 @@ Only what the reader needs and cannot see elsewhere.
 
 | Show | Leave out |
 |---|---|
-| Loading, errors, stale or saved data, a sign-in prompt | "Live", "real-time", market open or closed |
+| Loading, an active state such as `paused`, an upgrade or sign-in prompt | "Live", "real-time", market open or closed |
 | The source, when it is not Gloom Cloud | "Gloom Cloud", internal provider ids |
 | The data's date, when it is not today | Today's date, "updated 2m ago" |
 | The delay (`delayedFooterSegment`), a Pro lock | Row counts, the pane's title |
 | The pane's own actions, as key hints | `Esc`, `Enter`, `j/k` |
+| One `⚠` for everything wrong with the data | A warning in words |
 
 Mark a loading message with `progress: true` so the footer does not jump.
 
@@ -94,7 +95,25 @@ The kit writes the row as a reader takes it in: it opens with a capital, a day w
 
 A hint spells its function code in the terminal (`[d]es`). Give it `words` and the desktop says it whole (`overview`).
 
-Data warnings go through `usePaneNoticeFooter`. Write each one as a sentence that stands alone: a warning with nothing beside it is read out in the footer, and its tooltip says every one.
+### Warnings
+
+A pane has one `⚠`, at the end of its footer. It holds every warning: a data limitation, stale or saved data, a refresh that failed. It is yellow until its warnings have been read, in the dialog a press or `!` opens or in its tooltip, then muted. It turns yellow again for a new warning, not for a count or a date that changed inside one already read.
+
+The footer folds them itself. Notes from `usePaneNoticeFooter` go in, and so does any segment with a part in the `warning` or `negative` tone, from however many registrations. Pictures, `gloom fn` and exports have no pointer, so they print the words.
+
+- Give a segment a `notice`: one plain sentence that stands alone and names what is affected (`Price history is out of date.`, not `stale`). `usePaneStatusFooter` takes `errorNotice` for its error.
+- `row` is what stays in the footer beside the notice, such as the data's date.
+- An empty or failed body still says why, and a row's message stays on its row.
+
+Words stay in the footer only when the segment says why, with `inWords`:
+
+| `inWords` | For |
+|---|---|
+| `act-now` | What the reader must act on: a broker or account disconnected or signed out, the live connection lost, orders that cannot be read or sent, their own work not saved |
+| `plan` | An upgrade prompt, a Pro lock or a delay clock |
+| `answer` | The reply to what was just typed or pressed (`AAPL not found`) |
+| `state` | A state the reader chose or is waited for in (`paused`) |
+| `figure` | No warning: a figure colored by its size |
 
 ## Lists, tables, charts and tabs
 

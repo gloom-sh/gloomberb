@@ -123,7 +123,7 @@ gloom doctor                            # check the install
 
 ## How current a report is
 
-Every pane's footer and the last line of every report say how fresh the data is:
+The last line of every report says how fresh the data is, and a pane's footer names its date, source or delay when that matters:
 
 ```
 Source: Gloom Cloud · US Wed 23 Dec 2026 close · 15 min delayed · US opens 09:30 ET
@@ -136,6 +136,8 @@ Source: Gloom Cloud · US Wed 23 Dec 2026 close · 15 min delayed · US opens 09
 | `stale` | Older than it should be, usually because a refresh failed |
 | `not-a-feed` | Filings, financial statements and other published data, dated by their period |
 | `unreported` | The source gives no time |
+
+When something is wrong with a pane's data, its footer shows a `⚠`: press it, or `!`, to read what. It is yellow until you have. Reports and pictures print the same warnings in words.
 
 With `--json`, the same facts are in `metadata.freshness`, including whether the market is `open`, `lunch`, `pre-market`, `after-hours` or `closed`, and when it reopens. A partial report also carries `complete: false`.
 

@@ -28,7 +28,11 @@ import { STATS } from "../plugins/builtin/macro/econ-statistics/stats";
 import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { fitPaneFooterInfo, footerTimeText, savedCopyFooterSegment, totalHintsWidth } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, delayedFooterSegment, fitPaneFooterInfo, footerTimeText, PANE_WARNINGS_ID, savedCopyFooterSegment, totalHintsWidth, type PaneFooterRegistration } from "../components/layout/pane/footer/model";
+import { captureStampFooter } from "../components/layout/pane/capture-stamp";
+import { staleFooterSegment } from "../components/layout/pane/status-footer";
+import { arePaneNoticesSeen, attachSeenPaneNotices, markPaneNoticesSeen, resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
+import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
 import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatDetailTime, formatShortDate, formatWeekdayDay } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
@@ -349,6 +353,105 @@ test("a future dividend date is not a declaration on its own", () => {
   expect(forwardDividendBasis(asOf, { ...options, declared: [{ exDate: asOf, amount: 70, payDate: "2027-06-08" }] }))
     .toBe("annualized from the declared ¥70 payable 2027-06-08, ex 2027-03-30");
   expect(forwardDividendBasis("2026-09-29", options)).toBe("latest distribution annualized, as of 2026-09-29");
+});
+
+describe("pane warnings", () => {
+  const footerOf = (...registrations: PaneFooterRegistration[]) => (
+    combinePaneFooterRegistrations(new Map(registrations.map((registration, index) => [`part-${index}`, registration])))
+  );
+  const words = (info: readonly PaneFooterSegment[]) => info.map((segment) => segment.parts.map((part) => part.text).join(" "));
+  const warnings = (footer: ReturnType<typeof footerOf>) => footer.info.filter((segment) => segment.icon === "warning");
+  const toned = (id: string, text: string, more: Partial<PaneFooterSegment> = {}): PaneFooterSegment => (
+    { id, parts: [{ text, tone: "warning" }], ...more });
+  const noticeRegistration = (...notes: string[]): PaneFooterRegistration => ({
+    order: -10, info: [{ id: "notices", icon: "warning", label: "Data warnings", notes, parts: [{ text: "⚠", tone: "warning" }] }] });
+
+  test("every registration's warnings fold into one icon at the end of the row, each said once", () => {
+    const footer = footerOf(
+      noticeRegistration("Volume is the primary listing's only.", "Price history is out of date."),
+      { info: [{ id: "source", parts: [{ text: "ICE", tone: "muted" }] }, toned("history", "stale history")] },
+      { info: [staleFooterSegment("Price history is out of date."), toned("gap", "3 of 12 unavailable", { notice: "3 of 12 quotes could not be loaded." })],
+        hints: [{ id: "r", key: "r", label: "efresh" }] },
+    );
+    expect(words(footer.info)).toEqual(["ICE", "⚠"]);
+    expect(footer.info.at(-1)).toMatchObject({ id: PANE_WARNINGS_ID, icon: "warning", shortcut: "!" });
+    expect(footer.info.at(-1)!.notes).toEqual([
+      "Volume is the primary listing's only.", "Price history is out of date.", "3 of 12 quotes could not be loaded."]);
+    expect(footer.hints).toHaveLength(1);
+  });
+
+  test("a warning's words never reach the row unless the segment says why they stay", () => {
+    // Every word in a warning's tone, from a built-in or an external plugin, is a sentence behind the icon.
+    for (const tone of ["warning", "negative"] as const) {
+      for (const text of ["stale", "partial", "cached", "refresh failed", "UPSTREAM_ERROR", "4 funds not read"]) {
+        const footer = footerOf({ info: [{ id: "x", parts: [{ text, tone }] }] });
+        expect(words(footer.info)).toEqual(["⚠"]);
+        const [note = ""] = warnings(footer)[0]!.notes!;
+        expect(note).toMatch(/^[A-Z0-9].* .*\.$/);
+        expect(note).not.toMatch(/[A-Z]{3,}_/);
+      }
+    }
+    // The data's date stays, in the row's own tone; what is wrong with it does not.
+    const dated = footerOf({ info: [toned("as-of", "as of 2026-10-16", { asOf: true })] });
+    expect(dated.info[0]!.parts).toEqual([{ text: "as of 16 Oct 2026", tone: "muted" }]);
+    expect(warnings(dated)[0]!.notes).toEqual(["This pane's data is out of date: as of 16 Oct 2026."]);
+    // The reader must act, or typed something: those keep their words, beside the icon of any other warning.
+    const footer = footerOf({ info: [
+      toned("account", "Accounts unavailable: sign in again", { inWords: "act-now" }),
+      toned("lookup", "ZZZZ not found", { inWords: "answer" }),
+      toned("stale", "stale"),
+    ] });
+    expect(words(footer.info)).toEqual(["Accounts unavailable: sign in again", "ZZZZ not found", "⚠"]);
+    expect(warnings(footer)[0]!.notes).toEqual(["This pane's data is out of date."]);
+  });
+
+  test("upgrade prompts, Pro locks and the delay clock are left as they are", () => {
+    const upgrade = () => {};
+    const info: PaneFooterSegment[] = [
+      delayedFooterSegment({ id: "delay", detail: "Prices are 15 minutes delayed", delay: "15m", onPress: upgrade }),
+      toned("more", "12 more with Pro", { inWords: "plan", onPress: upgrade }),
+      toned("preview", "Pro preview", { onPress: upgrade }),
+      ...loadingErrorFooterInfo(false, "This research requires Gloom Pro."),
+    ];
+    const footer = footerOf({ info });
+    expect(footer.info).toEqual(info);
+    expect(footer.pictureInfo).toBeUndefined();
+  });
+
+  test("a warning read once stays read through a restart and a moved count, and a new one does not", () => {
+    const saved = new Map<string, unknown>();
+    const store = {
+      get: (owner: string, key: string) => (saved.has(`${owner}/${key}`) ? { value: saved.get(`${owner}/${key}`) } : null),
+      set: (owner: string, key: string, value: unknown) => { saved.set(`${owner}/${key}`, JSON.parse(JSON.stringify(value))); },
+    } as unknown as Parameters<typeof attachSeenPaneNotices>[0];
+    const read = ["3 of 12 quotes could not be loaded.", "The options chain is an old snapshot, from 16 Oct.", "The quote for 0700:HKEX is out of date."];
+    attachSeenPaneNotices(store);
+    expect(arePaneNoticesSeen(read)).toBe(false);
+    markPaneNoticesSeen(read);
+    resetSeenPaneNoticesForTest();
+    expect(arePaneNoticesSeen(read)).toBe(false);
+    attachSeenPaneNotices(store);
+    expect(arePaneNoticesSeen(read)).toBe(true);
+    expect(arePaneNoticesSeen(["1 of 12 quotes could not be loaded.", "The options chain is an old snapshot, from 2 Nov."])).toBe(true);
+    expect(arePaneNoticesSeen(["1 quote is out of date."])).toBe(false);
+    markPaneNoticesSeen(["1 quote is out of date."]);
+    expect(arePaneNoticesSeen(["4 quotes are out of date."])).toBe(true);
+    // Another listing, or one new warning among read ones, asks again.
+    expect(arePaneNoticesSeen(["The quote for 0005:HKEX is out of date."])).toBe(false);
+    expect(arePaneNoticesSeen([...read, "Price history is out of date."])).toBe(false);
+  });
+
+  test("pictures and reports of a pane keep each warning in words", () => {
+    const footer = footerOf({ info: [
+      { id: "source", parts: [{ text: "ICE", tone: "muted" }] },
+      toned("gap", "3 of 12 unavailable", { notice: "3 of 12 quotes could not be loaded." }),
+    ] }, noticeRegistration("Volume is the primary listing's only."));
+    const picture = captureStampFooter(footer, "29 Dec 2026 14:00");
+    expect(words(picture.info)).toEqual(["ICE", "3 of 12 unavailable", "29 Dec 2026 14:00", "⚠"]);
+    expect(picture.info.at(-1)!.notes).toEqual(["Volume is the primary listing's only."]);
+    expect(paneFooterLineVariants({ source: "ICE", status: "stale", asOf: "2026-12-02T18:00:00Z", retrievedAt: "2026-12-29T08:00:00Z" })[0])
+      .toContain("stale");
+  });
 });
 
 test("capture footers keep the delay clock without reciting each exchange or naming our feed", () => {
