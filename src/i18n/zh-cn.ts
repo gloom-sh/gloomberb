@@ -1900,6 +1900,7 @@ export const zhCN: Record<string, string> = {
   "{count} quotes are out of date.": "{count} 个报价已过期。",
   "1 quote could not be loaded.": "1 个报价未能加载。",
   "{count} quotes could not be loaded.": "{count} 个报价未能加载。",
+  "No surprise shown: EPS and estimate may differ in basis.": "未显示业绩偏差：EPS 与预期的口径可能不同。",
   "Earnings dates are out of date.": "财报日期已过期。",
   "Treasury cash figures are a saved copy.": "财政部现金数据为已保存的副本。",
   "Treasury debt figures are a saved copy.": "国债余额数据为已保存的副本。",
