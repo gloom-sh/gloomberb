@@ -743,7 +743,7 @@ describe("MarketDataCoordinator key subscriptions", () => {
           ? { target, quote: print(target.symbol) }
           : { target, quote: null, error: Object.assign(new Error("Unable to connect."), { code: "ConnectionRefused" }) });
       },
-    }), { savedQuoteWaitMs: 5 });
+    }), { savedQuoteWaitMs: 200 });
     const shown = (symbols = saved) => symbols.map((symbol) => reopened.getTickerFinancialsSync(listing(symbol))?.quote);
     const settled = async (done: () => boolean) => {
       for (let turn = 0; turn < 200 && !done(); turn++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -763,7 +763,7 @@ describe("MarketDataCoordinator key subscriptions", () => {
       expect(savedCopiesRefreshing(shown(["AAPL"]))).toBe(false);
       expect(savedCopiesRefreshing(shown(["MSFT"]))).toBe(false);
       // A failure is left to its pane's own schedule and to the outage sweep.
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 250));
       expect(asked).toHaveLength(1);
       online = true;
       reopened.reloadAfterOutage();
