@@ -722,6 +722,30 @@ describe("CloudApiRequestTransport reads lost on the way", () => {
     expect(unconnected.health.unreachableSince("gloom-cloud-http")).toBeNull();
   });
 
+  test("a pending profile read keeps its transport when a new one is installed before the retry", async () => {
+    jest.useFakeTimers();
+    const transport = new CloudApiRequestTransport();
+    const originalTransport = jest.fn(async (_url: string, init?: RequestInit) =>
+      init?.keepalive === false ? Response.json({ profile: { id: "original" } }) : never());
+    const replacementTransport = jest.fn(async () => Response.json({ items: [] }));
+    setCloudApiFetchTransport(originalTransport);
+    try {
+      const profile = transport.request("/account/profile");
+      expect(originalTransport).toHaveBeenCalledTimes(1);
+      setCloudApiFetchTransport(replacementTransport);
+      await transport.request("/layouts");
+      jest.advanceTimersByTime(3_000);
+
+      const answer = await profile;
+      expect(replacementTransport).toHaveBeenCalledTimes(1);
+      expect(originalTransport).toHaveBeenCalledTimes(2);
+      expect(answer).toEqual({ profile: { id: "original" } });
+    } finally {
+      setCloudApiFetchTransport(null);
+      transport.dispose();
+    }
+  });
+
   test("a read lost on both tries fails alone: the requests beside it and after it, reads and writes, are sent and answered", async () => {
     jest.useFakeTimers();
     const { lines, health, transport } = transportAnswering((line) => (line.includes("symbol=LOST") ? never() : Response.json({ ok: true })));
