@@ -51,6 +51,7 @@ import {
   type IssuerFilingsLoader,
 } from "./client";
 import { COMMENT_LETTERS_PANE_ID, type CommentLetter } from "./types";
+import { tf } from "../../../../i18n";
 
 const SEARCH_DEBOUNCE_MS = 350;
 /** How the filing text reader ends a document it cut short. */
@@ -160,7 +161,7 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
   const detailUrl = linkLetter ? linkLetter.primaryDocumentUrl ?? linkLetter.filingUrl : null;
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
-    ...(letters.moreError ? [{ id: "more-error", parts: [{ text: letters.moreError.message, tone: "warning" as const }] }] : []),
+    ...(letters.moreError ? [{ id: "more-error", notice: tf("More letters could not be loaded: {reason}", { reason: letters.moreError.message }), parts: [{ text: letters.moreError.message, tone: "warning" as const }] }] : []),
   ], [letters.loadingMore, letters.moreError]);
   // Funds and BDCs file without a ticker; their rows have nothing to open.
   const linkTicker = linkLetter?.tickers[0] ?? null;

@@ -1,6 +1,7 @@
 import { useCallback, type MutableRefObject } from "react";
 import type { PluginRegistry } from "../../../../plugins/registry";
 import type { PinTickerOptions } from "../../../../types/plugin";
+import type { HostPinTickerOptions } from "../../../../plugins/registry/host-actions";
 import { useAppGetState } from "../../../../state/app/context";
 import { normalizeTickerInput } from "../../../../tickers/search";
 import { useRendererHost } from "../../../../ui";
@@ -12,7 +13,6 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { resolveTickerInput, type SharedWorkflowDeps } from "../../workflow/ops";
 import type { CommandBarRoute } from "../../workflow/types";
 import { logFailure } from "../../../../utils/log-failure";
-import { resolvedTickerOpenKey } from "../../../../tickers/open-target";
 import { tf } from "../../../../i18n";
 import { useToastHost } from "../../../../ui/toast";
 
@@ -25,7 +25,7 @@ interface UseCommandBarDirectCommandRuntimeOptions {
     rawInput?: string,
     explicitTargetId?: string | null,
   ) => Promise<void>;
-  focusTicker: (symbol: string, options?: PinTickerOptions) => void;
+  focusTicker: (symbol: string, options?: HostPinTickerOptions) => void;
   notify: (body: string, options?: { type?: "info" | "success" | "error" }) => void;
   onCheckForUpdates?: () => void | Promise<void>;
   /** Settings' Run Setup Again; absent where setup cannot run. */
@@ -93,7 +93,7 @@ export function useCommandBarDirectCommandRuntime({
     if (!trimmed) {
       const inferred = normalizeTickerInput(activeTickerSymbol, query);
       if (inferred) {
-        focusTicker(inferred, options);
+        focusTicker(inferred, { ...options, savedRow: true });
         closeAll({ revertThemePreview: false });
         return;
       }
@@ -115,8 +115,9 @@ export function useCommandBarDirectCommandRuntime({
         return () => { if (toastId != null) toast.dismiss(toastId); };
       },
       open: (resolvedTicker) => {
-        focusTicker(resolvedTickerOpenKey(resolvedTicker.ticker), {
+        focusTicker(resolvedTicker.symbol, {
           ...options,
+          savedRow: true,
           instrument: resolvedTicker.instrument,
           listing: resolvedTicker.listing,
         });

@@ -83,6 +83,7 @@ export function ScreenTickerCheck({
     registrationId: "equity-screener:check-notices",
     focused,
     notices: [...screenNotices(data?.warnings), ...(error ? [error] : [])],
+    states: [error],
   });
   const rawRows = data ? checkRows(data) : [];
   const rows = data && language !== "en" ? checkRows(data, screenText) : rawRows;

@@ -6,7 +6,7 @@ import { cascadeClockLabel, DEPTH_COLUMN_IDS, depthBandTotals, depthBookReach, d
   PRINT_COLUMN_IDS, printCellText, printColumnLabel, type DepthColumnId, type LiquidationColumnId, type PrintColumnId } from "./cascade";
 import { boardSearchText, fetchPerpSelection, fetchPerpsBoard, fetchPerpsCompare, fetchPerpsDepth, fetchPerpsHistory, fetchPerpsLiquidations, fetchPerpsRankings, marketQuery, nearestPerpMarkets } from "./client";
 import { perpFreshness } from "./freshness";
-import { aprFootnote, ASSET_FILTERS, BOARD_COLUMNS, BOARD_SORTS, collectedVenueCount, COMPARE_COLUMNS, compact, exportTime, fundingSpread, HISTORY_METRICS, label, marketLabel, observed, openInterestFields, openingTab, PERP_TABS, perpCellText,
+import { aprFootnote, ASSET_FILTERS, BOARD_COLUMNS, BOARD_SORTS, collectedVenueCount, COMPARE_COLUMNS, compact, exportTime, fundingSpread, HISTORY_METRICS, label, marketLabel, observed, openInterestFields, openingTab, PARITY_FLAG, PERP_TABS, perpCellText,
   perpColumnClock, perpColumnLabel, percent, perpHistoryProText, positioningFields, price, RANKING_COLUMNS, rankingRows, RANKINGS, ratioText, share, time, uncoveredVenueNote, VENUES, venueAprSummary, venueName, venuesOf, IDENTITY_VENUES,
   type PerpColumnId } from "./model";
 import { dayFirstEntries } from "../../shared/day-entries";
@@ -146,7 +146,7 @@ const marketSection = (title: string, columns: HeadlessPaneColumn[], rows: reado
   ({ title, columns: exportColumns(columns), textColumns: columns, rows: citedRows(rows), ...CITED_KEYS });
 /** The stablecoins OI USD counts at one dollar, from the rows whose venue figures were converted so. */
 function parityNote(rows: readonly PerpBoardRow[]): string | null {
-  const coins = [...new Set(rows.filter((row) => row.qualityFlags.includes("stablecoin-usd-parity-assumed")).map((row) => row.quoteCurrency))].sort();
+  const coins = [...new Set(rows.filter((row) => row.qualityFlags.includes(PARITY_FLAG)).map((row) => row.quoteCurrency))].sort();
   return coins.length ? `OI USD values ${coins.join(" and ")} at 1 USD.` : null;
 }
 /** The hour a note names, as JSON and CSV have always written it (`11-26 00:00`); the text writes it day first (`observed`). */

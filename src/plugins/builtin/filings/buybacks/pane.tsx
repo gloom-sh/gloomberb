@@ -64,7 +64,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
   });
   const figures: StatItem[] = data ? figuresFor(data) : [];
   const since = data?.heldFrom ? shortDay(data.heldFrom) : null;
-  usePaneNoticeFooter({ registrationId: "buybacks:notices", focused, notices: [
+  usePaneNoticeFooter({ registrationId: "buybacks:notices", focused, states: [resource.data?.refreshError], notices: [
     // Without Pro the server sends the newest sessions only.
     ...(data?.lockedDays ? [`Newest ${data.days.length} of ${data.totalDays} sessions bought. Gloom Pro shows every one${since ? ` since ${since}` : ""}.`] : []),
     ...(data?.otherClasses.length ? [`Also bought ${data.otherClasses.map((other) => `${shares(other.shares)} ${other.shareType ?? ""} shares on ${other.venue ?? "another exchange"}`.replace("  ", " ")).join(", ")}, not this line.`] : []),
@@ -74,7 +74,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
     label: "next day disclosure return", url: selected?.filing.url ?? data?.mandate?.filing ?? null, showOpenHint: true,
     info: data ? [...(data.asOfSession ? [{ id: "as-of", parts: [{ text: `returns to ${shortDay(data.asOfSession)}`, tone: "muted" as const }] }] : []),
       // Sessions withheld: the chart's buying is blank before the newest sent.
-      ...(data.lockedDays ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])] : [],
+      ...(data.lockedDays ? [{ id: "preview", inWords: "plan" as const, parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])] : [],
     stale: !!data && resource.data?.stale,
   });
   if (!symbol) return <EmptyState title="Hong Kong listings only." message="Buybacks are read from Hong Kong next day disclosure returns." />;

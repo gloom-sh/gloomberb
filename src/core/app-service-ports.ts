@@ -35,6 +35,8 @@ export type AppTickerRepositoryPort = Pick<
   TickerRepository,
   "loadAllTickers" | "loadTicker" | "saveTicker" | "createTicker" | "deleteTicker"
 > & {
+  /** The rows saved under any of these keys, in one read: a desktop window asks its backend once. */
+  loadTickers?(symbols: readonly string[]): Promise<TickerRecord[]>;
   /** The keys of every stored row, one the app does not hold or could not read included; rejects when they cannot be read. */
   storedTickers?(): Promise<StoredTickerKeys>;
   /** Some rows are in memory alone. */

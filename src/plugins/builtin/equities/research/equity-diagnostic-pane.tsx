@@ -10,7 +10,7 @@ import type {
 import { apiClient } from "../../../../api-client";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { Button, EmptyState, PaneStatusBody, SectionHeading, Spinner, usePaneFooter, usePaneMenuItems } from "../../../../components";
-import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
+import { loadFailureNotice, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { choiceDialog, ExternalLinkText, PaneLinkMenu } from "../../../../components/ui";
 import { ClippedText } from "../../../../components/ui/display";
 import { t, tf } from "../../../../i18n";
@@ -540,11 +540,11 @@ export function EquityDiagnosticView({ focused, width, height }: {
   usePaneFooter(FOOTER_ID, () => ({
     info: [
       ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
-      ...(failure ? [{ id: "error", parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
+      ...(failure ? [{ id: "error", notice: loadFailureNotice(failureText(failure)), parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
       ...(report?.access === "full" && report.status === "partial"
-        ? [{ id: "partial", parts: [{ text: t("partial"), tone: "warning" as const }] }]
+        ? [{ id: "partial", notice: t("This report is incomplete: some of its checks could not run."), parts: [{ text: t("partial"), tone: "warning" as const }] }]
         : []),
-      ...(report?.stale ? [{ id: "stale", parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
+      ...(report?.stale ? [{ id: "stale", notice: t("This report is out of date."), parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
       ...(generatedDay ? [{ id: "generated", parts: [{ text: tf("generated {date}", { date: generatedDay }), tone: "muted" as const }] }] : []),
     ],
     hints: sources.length > 0

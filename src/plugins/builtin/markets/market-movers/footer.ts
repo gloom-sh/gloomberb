@@ -6,6 +6,7 @@ import { formatUtcDayTime } from "../../../../utils/utc-time";
 import { shownSessionDay } from "../../../../market-data/market/venue-session";
 import { INDEX_SHORT } from "./model";
 import type { MarketSummaryQuote } from "./screener";
+import { t } from "../../../../i18n";
 
 /** The calendar the lists are of: the US listing venues share one. */
 export const US_LIST_VENUE = "NYSE";
@@ -37,7 +38,7 @@ export function moverFreshnessFooter(asOf: number | string | null | undefined, s
   const today = formatUtcDayTime({ time: Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`), dateOnly: true }, now);
   if (shownSession) return shownSession.startsWith(`${today} `) ? [] : [{ id: "as-of", parts: [{ text: shownSession, tone: "muted" as const }] }];
   const at = typeof asOf === "number" ? asOf : typeof asOf === "string" ? Date.parse(asOf) : Number.NaN;
-  if (!Number.isFinite(at)) return [{ id: "as-of", parts: [{ text: "observation time unavailable", tone: "muted" as const }] }];
+  if (!Number.isFinite(at)) return [{ id: "as-of", notice: t("The source does not say when these figures were observed."), parts: [{ text: "observation time unavailable", tone: "muted" as const }] }];
   const observation = observationFooterSegment(asOf, now);
   return observation ? [observation] : [];
 }

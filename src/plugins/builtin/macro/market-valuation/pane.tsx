@@ -28,6 +28,7 @@ import {
   selectValuationViews,
   type IndicatorViewModel
 } from "./view";
+import { t, tf } from "../../../../i18n";
 
 const loadBundle = (force: boolean) => loadValuationBundle({ force });
 
@@ -198,7 +199,7 @@ export function MarketValuationPane({ focused, width, height }: PaneProps) {
       ...(width >= 80 ? [DELAYED_SEGMENT] : []),
     ];
     if (selectedView.observationStale) {
-      info.push({ id: "stale", parts: [{ text: valuationText("STALE"), tone: "warning", bold: true }] });
+      info.push({ id: "stale", notice: t("The selected indicator is out of date."), parts: [{ text: valuationText("STALE"), tone: "warning", bold: true }] });
     }
     return info;
   }, [language, selectedView, width]);
@@ -207,6 +208,7 @@ export function MarketValuationPane({ focused, width, height }: PaneProps) {
     registrationId: "market-valuation",
     loading: resource.loading,
     error: error && !selectedView ? "Unavailable" : error,
+    ...(!bodyError && unavailableCount ? { errorNotice: unavailableCount === 1 ? t("1 indicator could not be read.") : tf("{count} indicators could not be read.", { count: unavailableCount }) } : {}),
     info: footerInfo,
   });
 

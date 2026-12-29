@@ -165,6 +165,8 @@ export interface IconButtonProps {
   stopPropagation?: boolean;
   /** The pointer moved onto or off it. */
   onHoverChange?: (hovered: boolean) => void;
+  /** Desktop and web: its tooltip, saying `title`, stayed up long enough to be read, not one a pointer passed over. */
+  onTitleRead?: (title: string) => void;
   /**
    * Desktop: while keyboard focus is on it, show its tooltip text beside it in the tooltip surface,
    * since a tooltip shows only under the pointer.
@@ -190,6 +192,7 @@ export function IconButton({
   size = 12,
   stopPropagation = true,
   onHoverChange,
+  onTitleRead,
   focusLabel,
 }: IconButtonProps) {
   const colors = useThemeColors();
@@ -221,6 +224,7 @@ export function IconButton({
         size={size}
         stopPropagation={stopPropagation}
         onHoverChange={onHoverChange}
+        onTitleRead={onTitleRead}
         focusLabel={focusLabel}
       />
     );

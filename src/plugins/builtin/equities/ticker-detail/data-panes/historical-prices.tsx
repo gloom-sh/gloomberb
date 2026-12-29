@@ -464,6 +464,7 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
   usePaneNoticeFooter({
     registrationId: "historical-prices:integrity",
     notices: [...notices, ...displayGaps].filter((notice): notice is string => !!notice),
+    states: [...notices, ...displayGaps],
     focused,
     title: historyText("Price history data"),
   });

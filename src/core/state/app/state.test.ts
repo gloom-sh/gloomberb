@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { appReducer, createInitialState, getFocusedTickerSymbol, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
-import { resolvePaneTickerReadKey } from "./instrument";
+import { paneSubject, resolvePaneTickerReadKey } from "./instrument";
 import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance, removePaneInstances } from "../../../types/config";
 import { getLanguage, setLanguage } from "../../../i18n";
 import { withResearchWorkspace } from "../../../layout/research-workspace";
@@ -145,6 +145,16 @@ describe("resolveTickerForPane", () => {
     expect(resolveTickerForPane(state, instance.instanceId)).toBe("MSFT");
   });
 
+  test("a pane is about the listing it is bound to or follows, and a list about none of its rows", () => {
+    const state = createInitialState(createDefaultConfig("/tmp/gloomberb-test"));
+    state.paneState["portfolio-list:main"] = { collectionId: "main", cursorSymbol: "7203.T" };
+    expect(paneSubject(state, "portfolio-list:main")).toBeNull();
+    const followed = paneSubject(state, "ticker-detail:main");
+    expect(followed).toStartWith("7203");
+    state.paneState["portfolio-list:main"] = { collectionId: "main", cursorSymbol: "MSFT" };
+    expect(paneSubject(state, "ticker-detail:main")).toBe("MSFT");
+  });
+
   describe("a pane whose layout and saved row spell one listing differently", () => {
     const lot = { portfolio: "main", shares: 100, avgCost: 10, currency: "CNY", broker: "manual" };
     const listing = { name: "Listing", exchange: "SSE", currency: "CNY", type: "Common Stock" };
@@ -178,6 +188,35 @@ describe("resolveTickerForPane", () => {
         [{ symbol: "000001:XSHE" }, saved("000001", { exchange: "SZSE" })],
       ] as const) {
         expect([bound.symbol, reads(bound, row)]).toEqual([bound.symbol, row.metadata.ticker]);
+      }
+    });
+
+    test("reads the row a vendor's suffix or another venue code names, on any venue", () => {
+      const lse = { exchange: "LSE", currency: "GBP" };
+      for (const [symbol, row] of [
+        ["0700.HK", saved("0700:HKEX", { exchange: "HKEX", currency: "HKD" })],
+        ["700.HK", saved("0700:HKEX")],
+        ["688825.SS", saved("688825:SSE")],
+        ["688825:SHA", saved("688825:SSE")],
+        ["688825:SHH", saved("688825", { exchange: "SSE" })],
+        ["VOD:LSE", saved("VOD", lse)],
+        ["VOD:XLON", saved("VOD", lse)],
+        ["VOD.L", saved("VOD", lse)],
+        ["VOD:LSE", saved("VOD.L", lse)],
+        ["SAP:XETR", saved("SAP:XETRA", { exchange: "XETRA", currency: "EUR" })],
+        ["MSFT:XNAS", saved("MSFT", { exchange: "NASDAQ", currency: "USD" })],
+      ] as const) {
+        expect([symbol, reads({ symbol }, row)]).toEqual([symbol, row.metadata.ticker]);
+      }
+      for (const [symbol, row] of [
+        // A bare symbol is the US line wherever it is bound, and VOD on Nasdaq is another listing than London's.
+        ["VOD", saved("VOD:LSE", lse)],
+        ["VOD:NASDAQ", saved("VOD", lse)],
+        ["VOD:LSE", saved("VOD", { exchange: "NASDAQ", currency: "USD" })],
+        ["VOD:LSE", saved("VOD", { ...lse, broker_contracts: [{ brokerId: "ibkr", conId: 7, symbol: "VOD" }] })],
+        ["80700.HK", saved("0700:HKEX", { exchange: "HKEX", currency: "HKD" })],
+      ] as const) {
+        expect([symbol, reads({ symbol }, row)]).toEqual([symbol, symbol]);
       }
     });
 

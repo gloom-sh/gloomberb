@@ -7,6 +7,7 @@ import { normalizeConfigForSave, normalizeLoadedConfig } from "../../data/config
 import { TickerRepository } from "../../data/ticker-repository";
 import { createDefaultConfig, createPaneInstance } from "../../types/config";
 import type { DataProvider } from "../../types/data-provider";
+import type { BrokerContractRef } from "../../types/instrument";
 import type { GloomPlugin, GloomPluginContext } from "../../types/plugin";
 import { altDataPlugin } from "../builtin/composite/alt-data";
 import { applicationPlugin } from "../builtin/composite/application";
@@ -26,6 +27,7 @@ import { tickerCorePlugin } from "../builtin/composite/ticker-core";
 import { newsPlugin } from "../builtin/markets/news";
 import { hashString } from "../../news/rss-hash";
 import { createTestArticle } from "../../test-support/news";
+import { createTestTicker } from "../../test-support/ticker";
 import { registeredStateNamespace } from "../test-fixture";
 import { resolveShellVisibleLayout } from "../../components/layout/shell/visible-layout";
 import { expandBuiltinPluginGroups } from "../ownership";
@@ -710,6 +712,38 @@ describe("PluginRegistry pane settings", () => {
     expect(descriptor?.context.settings.columnIds).toEqual(["ticker", "price"]);
     expect(descriptor?.context.settings.collectionScope).toBe("all");
     expect(descriptor?.rawSettings.columnIds).toBeUndefined();
+  });
+
+  test("a pane's settings name the listing of the row it reads, however its layout and the row spell it", async () => {
+    const registry = createRegistry();
+    let bound = "", saved = createTestTicker("AAPL");
+    const config = createDefaultConfig("/tmp/gloomberb-pane-settings-test");
+    config.layout = {
+      dockRoot: { kind: "pane", instanceId: "test-pane:main" },
+      instances: [], floating: [], detached: [],
+    };
+    const shownLayout = () => ({ ...config.layout, instances: [{ instanceId: "test-pane:main", paneId: "test-pane", binding: { kind: "fixed" as const, symbol: bound } }] });
+    registry.bindHost({ getConfig: () => ({ ...config, layout: shownLayout() }), getLayout: shownLayout,
+      getTicker: (key) => (key === saved.metadata.ticker ? saved : null) });
+    await registry.register(plugin("tables", (ctx) => {
+      ctx.registerPane({ id: "test-pane", name: "Test Pane", defaultPosition: "right", component: () => null, settings: { fields: [] } });
+    }));
+    const nyse = { brokerId: "ibkr", conId: 7, symbol: "SHEL", exchange: "NYSE", currency: "USD" };
+    for (const [symbol, row, exchange, named, contract] of [
+      // The row of London's Shell holds NYSE's contract.
+      ["SHEL", "SHEL", "LSE", "SHEL", nyse],
+      ["KALSHI:KXG-29", "KALSHI:KXG-29", "KALSHI", "KALSHI:KXG-29"],
+      ["600519:XSHG", "600519:SSE", "SSE", "600519:SSE"],
+      ["VOD:LSE", "VOD", "LSE", "VOD:XLON"],
+      ["VOD", "VOD", "LSE", "VOD:XLON"],
+      ["7203:TSE", "7203:TSE", "JPX", "7203:JPX"],
+      ["VOD:NASDAQ", "VOD", "LSE", "VOD:NASDAQ"],
+      ["MSFT", "MSFT", "NASDAQ", "MSFT"],
+    ] as Array<[string, string, string, string, BrokerContractRef?]>) {
+      bound = symbol;
+      saved = createTestTicker(row, row, { exchange, broker_contracts: contract ? [contract] : [] });
+      expect([symbol, registry.resolvePaneSettings("test-pane:main")?.context.activeTicker]).toEqual([symbol, named]);
+    }
   });
 
   test("resolves plugin-scoped pane setting values from plugin config", async () => {

@@ -12,6 +12,7 @@ import { readListingNames, type ListingMatches } from "../../../../tickers/searc
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
 import {
+  chineseWritePhrase,
   parseChineseRequest,
   parseChineseReadOnlyRequest,
   parseChineseWriteRequest,
@@ -25,12 +26,15 @@ import {
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
+  buildChineseReadOnlyErrorItem,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
 import {
   buildChineseWriteActionItems,
   chineseListingChoice,
+  chineseWriteFallbackRows,
   chineseWriteTargetPreview,
+  namedAddCandidates,
 } from "./chinese-write-items";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
@@ -148,6 +152,51 @@ describe("Chinese read-only requests", () => {
 
     const misspelling = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest("贵州毛台 财报")!, { search: offlineSearch });
     expect(misspelling).toMatchObject({ kind: "error", error: { kind: "no-listing", security: "贵州毛台" } });
+  });
+
+  test.each([
+    "加入自选 腾讯控股-R", "添加持仓 不存在证券测试", "加入自选 腾讯控股R",
+    "腾讯控股R分红", "公告 腾讯控股R", "腾讯控股R:SSE 财报",
+    "腾讯控股财报", "腾讯控股-R公告", "贵州茅台财报",
+  ])("a required directory failure offers a disabled retry explanation for %s", async (query) => {
+    const result = await resolveChineseRequest(parseChineseRequest(query)!, {
+      readNames: async () => { throw new Error("directory unavailable"); },
+      search: offlineSearch,
+    });
+    if (result.kind !== "error") throw new Error("Expected a directory error");
+    expect(result.error.kind).toBe("lookup");
+    const previous = getLanguage();
+    try {
+      for (const language of ["zh-CN", "en", "zh-TW"] as const) {
+        setLanguage(language);
+        const item = buildChineseReadOnlyErrorItem(result);
+        expect(item).toMatchObject({ disabled: true, defaultSelectable: false, kind: "info" });
+        expect(item.label).toBe(t("Search failed"));
+        expect(item.lines?.[0]?.segments[0]?.text).toBe(t("Try again in a moment"));
+        expect(item.detail).toBe(t("Try again in a moment"));
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("optional lookup failures retain local counters, venue conflicts and genuine misses", async () => {
+    const search = async () => { throw new Error("related listings unavailable"); };
+    const resolve = (query: string) => resolveChineseRequest(parseChineseRequest(query)!, { search });
+    const dual = await resolve("加入自选 腾讯控股");
+    if (dual.kind !== "resolved") throw new Error("Expected both local counters");
+    expect(dual.listings.map(row => row.key)).toEqual(["0700:HKEX", "80700:HKEX"]);
+    for (const [query, expected] of [
+      ["贵州茅台:HKEX 财报", "HKEX"],
+      ["添加持仓 不存在证券测试", "不存在证券测试"],
+    ] as const) {
+      const result = await resolve(query);
+      if (result.kind !== "error") throw new Error("Expected an explanation");
+      const item = buildChineseReadOnlyErrorItem(result);
+      expect(item.label).toContain(expected);
+      expect(item.label).not.toContain(t("Search failed"));
+      expect(item.disabled).toBe(true);
+    }
   });
 
   test("prefers a complete listing name and defers bare or unseparated action-like words", async () => {
@@ -369,6 +418,47 @@ describe("Chinese read-only requests", () => {
     } finally {
       setLanguage(previous);
     }
+  });
+
+  test("bare Chinese add phrases only complete text, with an explicit venue choice for a focused listing", async () => {
+    const focused = createTestTicker("600519:SSE", "贵州茅台", { exchange: "SSE", currency: "CNY" });
+    const edits: string[] = [];
+    const fill = (text: string) => { edits.push(text); };
+    for (const phrase of ["添加到自选列表", "添加自选", "加入自选", "添加到投资组合", "添加持仓", "加入持仓"]) {
+      const query = ` ${phrase}　`;
+      expect(chineseWritePhrase(query)).toBe(phrase);
+      expect(parseChineseRequest(query)).toBeNull();
+      const command = { ...calendarItem("AP", []), id: "add-portfolio", label: phrase };
+      const items = chineseWriteFallbackRows(query, phrase, [command], focused, fill);
+      expect(items.map(row => row.shortcutQuery)).toEqual([phrase, `${phrase} 600519:SSE`]);
+      expect(items[1]?.defaultSelectable).toBe(false);
+      await items[0]!.action();
+      await items[1]!.action();
+      expect(edits.splice(0)).toEqual([phrase + " ", `${phrase} 600519:SSE`]);
+      expect(chineseWriteFallbackRows(query, phrase, [], null, fill)).toHaveLength(1);
+    }
+  });
+
+  test("exact names retain precedence and malformed adds cannot borrow a focused command", () => {
+    const phrase = "添加到投资组合";
+    const plugin = { ...calendarItem("custom", []), kind: "command" as const, label: phrase };
+    const ticker = { ...calendarItem("0700:HKEX", []), kind: "ticker" as const, name: phrase };
+    const add = { ...calendarItem("AP", []), id: "add-portfolio" };
+    const rows = [add, plugin, ticker];
+    expect(chineseWriteFallbackRows(phrase, phrase, rows, null, () => {})).toEqual([plugin, ticker]);
+    for (const query of [phrase + "，", phrase + "的", phrase + "！", phrase + "加入自选", "减仓 " + phrase]) {
+      const match = chineseWritePhrase(query);
+      expect(match).toBeTruthy();
+      expect(chineseWriteFallbackRows(query, match!, [add], null, () => {})).toEqual([]);
+    }
+    for (const query of ["AW", "AP", "自选股", "删除自选", "减仓"]) expect(chineseWritePhrase(query)).toBeNull();
+    // A question keeps the results and the AI's answer any other text gets. An add request keeps only answers that name a security.
+    for (const query of ["怎么添加自选", "如何加入自选列表", "怎样添加持仓", "添加自选是什么意思", "可以加入持仓吗", "加入自选？"]) {
+      expect(chineseWritePhrase(query), query).toBeNull();
+    }
+    expect(chineseWritePhrase("把茅台加入自选")).toBe("加入自选");
+    expect(namedAddCandidates([{ input: "AW" }, { input: "ap " }, { input: "AW 600519" }, { input: "HELP" }]))
+      .toEqual([{ input: "AW 600519" }, { input: "HELP" }]);
   });
 
   test("parses bounded add-to-watchlist and add-to-portfolio sentences without claiming ordinary searches", () => {

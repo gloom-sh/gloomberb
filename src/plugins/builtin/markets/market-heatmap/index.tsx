@@ -725,6 +725,8 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     // A selected tile the server could not price live shows its delayed figures, marked, and when they printed.
     const selected: PaneFooterSegment[] = selectedAsset && delayed ? [{
       id: "selected",
+      // The clock on the tile's print time is the delay it is quoted at.
+      inWords: "plan" as const,
       parts: [
         { text: tileLabel(selectedAsset), tone: "label" as const },
         { text: delayed.changePercent == null ? MISSING_VALUE : formatPercentRaw(delayed.changePercent), tone: "muted" as const, bold: true },
@@ -768,7 +770,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     }))(sizeWeightedMove(sectorAssets))] : [];
     // Without a board the body carries the failure.
     const failed: PaneFooterSegment[] = !portfolioTab && loadError && hasBoard
-      ? [{ id: "error", parts: [{ text: "refresh failed", tone: "warning" as const }] }]
+      ? [{ id: "error", notice: t("The map could not be refreshed."), parts: [{ text: "refresh failed", tone: "warning" as const }] }]
       : [];
     // A live feed needs no word, nor a delayed board, which never streams (its clock says it); a real-time board
     // mixing streamed and polled quotes, or only polling, says so.

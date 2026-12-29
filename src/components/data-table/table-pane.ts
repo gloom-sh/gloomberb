@@ -5,15 +5,37 @@ import { useShortcut } from "../../react/input";
 import { isPlainKey } from "../../utils/keyboard";
 import { readableStatus } from "../../utils/reason-codes";
 import { nextHeaderSort, type HeaderSortOptions, type SortPreference } from "../../utils/sort-values";
-import { t } from "../../i18n";
+import { t, tf } from "../../i18n";
 import { localizedUiError } from "../../utils/ui-error-text";
 
-/** `loading`, and the failure in words: a bare reason code (UPSTREAM_ERROR) reads as what happened. */
-export function loadingErrorFooterInfo(loading: boolean, error: string | null | undefined): PaneFooterSegment[] {
-  const message = readableStatus(error?.trim() ?? "");
+/** A reason that already says what did not load, so it stands alone. */
+const SAYS_WHAT_FAILED = /^(?:could not|couldn't|cannot|no) |\b(?:unavailable|not available|could not|did not load)\b/i;
+
+/** `the source did not answer` as the sentence the footer's ⚠ says: what did not load, then why. */
+export function loadFailureNotice(reason: string): string {
+  if (SAYS_WHAT_FAILED.test(reason)) return localizedUiError(reason);
+  return tf(/^\p{Lu}/u.test(reason)
+    ? "This pane could not load its latest data. {reason}"
+    : "This pane could not load its latest data: {reason}.", { reason: localizedUiError(reason) });
+}
+
+/**
+ * `loading`, and the failure in words: a bare reason code (UPSTREAM_ERROR) reads as what happened. The footer's ⚠
+ * says it as `notice` reads it, by default that the pane's latest data did not load, and why.
+ */
+export function loadingErrorFooterInfo(
+  loading: boolean,
+  error: string | null | undefined,
+  notice: (reason: string) => string = loadFailureNotice,
+): PaneFooterSegment[] {
+  const reason = readableStatus(error?.trim() ?? "");
   return [
     ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("loading"), tone: "muted" as const }] }] : []),
-    ...(message ? [{ id: "error", parts: [{ text: localizedUiError(message), tone: "warning" as const }] }] : []),
+    ...(reason ? [{
+      id: "error",
+      notice: notice(reason),
+      parts: [{ text: localizedUiError(reason), tone: "warning" as const }],
+    }] : []),
   ];
 }
 

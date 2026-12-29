@@ -230,10 +230,10 @@ export function HkTendersView({
       segments.push(...reportFooterInfo(treasuryAuctionsHeadless,
         hkTendersReport(board, { search: searchQuery, filter, window: historyDays, view: "results", sort: null })));
     }
-    if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt]));
+    if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt], resource.loading));
     else if (stale) segments.push(staleFooterSegment());
     return segments;
-  }, [board, error, fetchedAt, filter, historyDays, language, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
+  }, [board, error, fetchedAt, filter, historyDays, language, loading, resource.loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
   const toggleMarket = useCallback(() => marketFilter.onChange("us"), [marketFilter]);
   const hints = useMemo(() => shell.detailOpen || tenders.length === 0 ? [] : [
     { id: "search", key: "/", label: fixedIncomeHint("Search", "search"), onPress: shell.focusSearch },

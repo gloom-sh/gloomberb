@@ -34,8 +34,9 @@ import { lockedTableOverlay, useCloudUpgradeAction } from "../../../cloud-ui";
 import { usePluginPaneState } from "../../../runtime";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
-import { deriveHeadlessFreshness, paneFooterLineVariants } from "../../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness } from "../../../../cli/pane-functions/freshness";
 import {
   CDS_TRADE_DAYS,
   loadCdsActivity,
@@ -47,6 +48,7 @@ import {
   type CdsSpreadHistoryLoader,
   type CdsSpreadLevelsLoader,
 } from "./client";
+import { freshnessFooterSegment } from "../../shared/source-footer";
 import { PRO_CDS_HISTORY } from "../credit-boards/model";
 import { creditLockedCell, lockedHistoryChart } from "../preview";
 import {
@@ -394,8 +396,8 @@ interface CdsPaneProps extends PaneProps {
 function cdsStatusSegments(lastTrade: number | string | null, observation: string, language: AppLanguage): PaneFooterSegment[] {
   if (lastTrade == null) return [];
   const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade, cdsText(observation, language)) });
-  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
-  return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
+  const segment = freshnessFooterSegment(freshness, { id: "cds-freshness" });
+  return segment.parts.length ? [segment] : [];
 }
 
 export function CdsPane({
@@ -487,12 +489,17 @@ export function CdsPane({
   // A level older than the prints after it says why those prints set none; with no level at all the chart band says it.
   const staleLevel = spreadPoints.length ? cdsNoLevelMessage(spreadLine.noLevelReason, spreadPoints.at(-1)!.date, language) : null;
   // Without it a failed request reads as a name with no 5Y line.
+  const issuerNotices = [
+    ...(historyIssuer && history.error && !history.data ? [cdsText("5Y spread history unavailable.", language)] : []),
+    ...(historyIssuer && staleLevel ? [language === "zh-CN" ? `${staleLevel}。` : `${staleLevel}.`] : []),
+  ];
+  usePaneFooterSubject(historyIssuer);
   usePaneNoticeFooter({
     registrationId: `${paneId}:cds-history`,
     focused,
+    states: issuerNotices,
     notices: [
-      ...(historyIssuer && history.error && !history.data ? [cdsText("5Y spread history unavailable.", language)] : []),
-      ...(historyIssuer && staleLevel ? [language === "zh-CN" ? `${staleLevel}。` : `${staleLevel}.`] : []),
+      ...issuerNotices,
       ...(summaries.length && levels.error && !levels.data ? [cdsText("5Y spreads unavailable.", language)] : []),
     ],
   });

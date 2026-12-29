@@ -276,6 +276,8 @@ export interface IvHistoryModel {
   since: string | null;
   /** Where the 1Y series starts and how deep it is, when that differs from the rest or leaves it unranked. */
   oneYearNote: string | null;
+  /** Set while the 1Y series is too short to rank, or not there: the day it starts, or null. */
+  oneYearGap: { since: string | null } | null;
   asOf: string | null;
   warnings: string[];
 }
@@ -451,7 +453,7 @@ export function projectIvHistory(
     skewSince: skew.points[0] ? day(skew.points[0].date) : null, skewNote: skew.note, stats: measured, staleNote: staleText,
     offMarket, offMarketNote: offMarketNote(visible(tradeIv30).filter((point) => offMarket.has(day(point.date)))
       .map((point) => ({ date: day(point.date), value: point.value! }))),
-    since, oneYearNote, asOf: latestDate, warnings,
+    since, oneYearNote, oneYearGap: oneYearNote && oneYear?.percentile == null ? { since: oneYearSince } : null, asOf: latestDate, warnings,
   };
 }
 

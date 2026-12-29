@@ -3,6 +3,7 @@ import { canonicalExchange } from "../../utils/exchanges";
 import { logFailure } from "../../utils/log-failure";
 import { foldTypedText } from "../../utils/typed-text";
 import { isCounterName, readEquityNames, type EquityMatches, type MainlandListing, type HongKongListing } from "./mainland-names";
+import { exchangeNameDirectory } from "./name-directories";
 
 export interface FundListing extends MainlandListing {
   type: "ETF";
@@ -64,7 +65,7 @@ export async function readListingNames(raw: string, { required = false } = {}): 
   const query = fundQuery(input);
   if (!query) return readEquityNames(input, required);
   const stockNames = !query.text.includes("ETF") && !/^\d+$/.test(query.text) ? readEquityNames(input, required) : null;
-  const directory = import("./exchange-names.chunk.js").catch((error) => {
+  const directory = exchangeNameDirectory().catch((error) => {
     if (required) throw error;
     logFailure("tickers-search", "Could not load exchange fund names")(error);
     return null;

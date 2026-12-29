@@ -1,4 +1,6 @@
+import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { ListingCreation, ListingEdit } from "../tickers/collection-ownership";
+import type { TickerRecord } from "../types/ticker";
 
 export type TickerSaveExpectation = ListingCreation | ListingEdit;
 
@@ -24,6 +26,15 @@ export class UnreadableTickerError extends Error {
 export interface StoredTickerKeys {
   symbols: string[];
   unread: Record<string, string>;
+}
+
+/** The rows a store holds under any of `symbols`, in one read where it has one (`loadTickers`). */
+export async function loadTickerRows(
+  store: Pick<AppTickerRepositoryPort, "loadTicker" | "loadTickers">,
+  symbols: readonly string[],
+): Promise<TickerRecord[]> {
+  if (store.loadTickers) return store.loadTickers(symbols);
+  return (await Promise.all(symbols.map((symbol) => store.loadTicker(symbol)))).filter((row) => row !== null);
 }
 
 interface TickerWrites {

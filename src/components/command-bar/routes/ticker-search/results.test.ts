@@ -7,7 +7,7 @@ import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResul
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -563,6 +563,28 @@ test("an exact symbol keeps a row for each security before more exchanges of one
   // Fewer exact rows than the cap leave the rest to looser hits, as before.
   expect(mergePlainRootTickerResults("SAP", [sapSe[0]!, sapSe[1]!, providerItems.at(-1)!], [])
     .map((item) => item.id)).toEqual(["sap:NYSE", "sap:XETRA", "sapr"]);
+});
+
+test("both rows of a listing saved twice are listed, told apart by what they hold, the key typed first", () => {
+  const row = (key: string, shares: number) => createTestTicker(key, "Kweichow Moutai", {
+    exchange: "SSE", currency: "CNY", portfolios: ["main"], positions: [{ portfolio: "main", shares, avgCost: 10, broker: "manual" }],
+  });
+  const tickers = new Map([row("600519:SSE", 37), row("600519:XSHG", 83), createTestTicker("0700:HKEX", "Tencent", { exchange: "HKEX" })]
+    .map((ticker) => [ticker.metadata.ticker, ticker]));
+  const found: InstrumentSearchResult = { providerId: "cloud", symbol: "600519", exchange: "SSE", currency: "CNY", name: "Kweichow Moutai", type: "Common Stock" };
+  for (const providerResults of [[], [found]]) {
+    for (const [query, first, second] of [
+      ["600519:XSHG", "600519:XSHG", "600519:SSE"], ["600519:SSE", "600519:SSE", "600519:XSHG"], ["600519", "600519:SSE", "600519:XSHG"],
+    ] as const) {
+      const listed = buildTickerSearchCandidates({ query, tickers, providerResults });
+      const own = listed.filter((candidate) => candidate.label.startsWith("600519"));
+      expect(own.map((candidate) => candidate.label)).toEqual([first, second]);
+      expect(own.map((candidate) => twinHoldings(listed).get(candidate.id))).toEqual([first, second].map((key) => (key === "600519:SSE" ? "37 held" : "83 held")));
+    }
+  }
+  // A listing saved once says nothing of the kind.
+  const once = buildTickerSearchCandidates({ query: "0700", tickers, providerResults: [] });
+  expect(twinHoldings(once).size).toBe(0);
 });
 
 test("one exchange is one exact row however the listing is spelled", () => {

@@ -9,6 +9,8 @@ import { resolvePlanAccess } from "../../../api-client/plan-access";
 import type { DialogApi } from "../../../ui/dialog";
 import { promptCloudUpgrade } from "../../../account/upgrade-dialog";
 import { isAuthDialogOpen, requestAuthDialog } from "../../../account/auth-dialog";
+import type { AccountMode } from "../../../account/auth-model";
+import { isPlanChoiceOpen, promptPlanChoice } from "../../../account/plan-choice-dialog";
 import { type CheckoutHandoffTarget, promptCheckoutHandoff } from "../../../account/checkout-handoff";
 import { promptMoveToPro } from "../../../account/plan-move-dialog";
 import { isCloudPromptsActive } from "../../cloud-prompts";
@@ -157,20 +159,29 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
     )).catch(logFailure("cloud.upgrade", "Open Cloud upgrade page failed"));
   };
   if (checkout.sheet !== false && !apiClient.isSignedIn()) {
-    if (isAuthDialogOpen()) return;
-    const continueSignedIn = () => {
-      if (hasUpgradePlan(checkout.plan)) {
-        checkout.onEntitled?.();
-        return;
-      }
-      return continueUpgrade({ ...checkout, recordIntent: false });
-    };
-    if (requestAuthDialog({
-      mode: "signup",
-      placement: checkout.placement ? `upgrade-${checkout.placement}` : "upgrade",
-      onSignedIn: continueSignedIn,
-      offer: { plan: checkout.plan ?? "pro", placement: checkout.placement, interval: checkout.interval },
-    })) {
+    if (isAuthDialogOpen() || isPlanChoiceOpen()) return;
+    const openAccountForm = (mode: AccountMode, chosen: CloudUpgradeOptions) => requestAuthDialog({
+      mode,
+      placement: chosen.placement ? `upgrade-${chosen.placement}` : "upgrade",
+      onSignedIn: () => {
+        if (hasUpgradePlan(chosen.plan)) {
+          chosen.onEntitled?.();
+          return;
+        }
+        return continueUpgrade({ ...chosen, recordIntent: false });
+      },
+      offer: { plan: chosen.plan ?? "pro", placement: chosen.placement, interval: chosen.interval },
+    });
+    // In the browser the plans come first, and Stripe's page takes the email. The apps still start with the account.
+    if (dialog && getCurrentPluginTarget() === "web") {
+      if (checkout.recordIntent !== false) recordUpgradeIntent(checkout.placement);
+      const form = await promptPlanChoice(dialog, { plan: checkout.plan ?? "pro", interval: checkout.interval });
+      if (!form) return;
+      const chosen = { ...checkout, plan: form.plan, interval: form.interval, recordIntent: false };
+      if (!openAccountForm(form.mode, chosen)) await openCheckout(chosen);
+      return;
+    }
+    if (openAccountForm("signup", checkout)) {
       if (checkout.recordIntent !== false) recordUpgradeIntent(checkout.placement);
       return;
     }

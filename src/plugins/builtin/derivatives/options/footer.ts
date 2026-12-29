@@ -44,6 +44,10 @@ function optionContractFooterSegments(
   const spreadSegment: PaneFooterSegment | null = spread.kind !== "two-sided"
     ? {
       id: "options-spread",
+      // Of the contract under the cursor, whichever it is, so a move of the cursor is no new warning.
+      notice: spread.kind === "crossed" ? t("The selected contract has a bid above its ask, so its spread means nothing.")
+        : spread.kind === "one-sided" ? t("The selected contract is quoted on one side only, so it has no spread.")
+          : t("The selected contract has no bid and no ask."),
       parts: [{
         text: spread.kind === "crossed" ? t("crossed quote")
           : spread.kind === "one-sided" ? t("one-sided quote") : t("no bid/ask"),
@@ -96,6 +100,7 @@ export function useOptionsAccessFooter({
   quoteCoverage,
   reference,
   savedAt,
+  savedRefreshing = false,
   spreadColumnVisible,
   unserved = false,
 }: {
@@ -114,6 +119,8 @@ export function useOptionsAccessFooter({
   reference?: OptionMarketReference | undefined;
   /** When the chain shown was saved, if a refresh that could not get through left it standing. */
   savedAt?: number | null;
+  /** That chain is being read again, so its refresh has not failed. */
+  savedRefreshing?: boolean;
   /** Set while the chain prints a SPRD column, so the status bar stops repeating it. */
   spreadColumnVisible?: boolean;
   /**
@@ -144,13 +151,17 @@ export function useOptionsAccessFooter({
       const stale = snapshot.status === "stale";
       const title = stale ? `${optionsText("Stale options snapshot", language)}${stamp ? ` · ${stamp}` : ""}`
         : snapshot.note && optionsText(snapshot.note, language);
+      // The plan's clock stays in the row beside the warning; a picture prints the snapshot's words in its place.
       const snapshotStatus: PaneFooterSegment = { ...segment, id: "options-snapshot", title,
+        notice: stale ? stamp ? tf("The options chain is an old snapshot, from {date}.", { date: stamp }) : t("The options chain is an old snapshot.") : title ?? undefined,
+        ...(segment ? { row: { parts: segment.parts } } : {}),
         parts: [{ text: optionsText(stale ? "stale snapshot" : "undated snapshot", language), tone: "warning" }] };
       // Live bids and asks need no word; mixed with the snapshot's, they are said.
       if (quoteCoverage.status === "mixed") {
         return [{
           id: "options-access",
           title: optionsText("Real-time bids/asks mixed with snapshot quotes", language),
+          notice: t("Some bids and asks are real-time and the rest are from a snapshot."),
           parts: [{ text: optionsText("mixed option quotes", language), tone: "warning" }],
         }, snapshotStatus];
       }
@@ -163,7 +174,7 @@ export function useOptionsAccessFooter({
 
   // Rebuilt every render so the quote and trade ages keep counting with the stream.
   const info = [
-    ...(savedAt != null ? [savedCopyFooterSegment("options-saved-copy", savedAt)] : []),
+    ...(savedAt != null ? [savedCopyFooterSegment("options-saved-copy", savedAt, Date.now(), savedRefreshing)] : []),
     ...accessInfo,
     ...(closed && !unserved && snapshot?.status !== "stale"
       ? [{ id: "options-market-closed", parts: [{ text: optionsText("markets closed", language), tone: "muted" as const }] }] : []),

@@ -166,6 +166,7 @@ function EstimatesView({ focused, width, height, footerPaneId }: { focused: bool
       ...(sourceNotice && !sourceNotice.failed ? [sourceNotice.text] : []),
       ...(hasUnstatedCurrency ? [UNSTATED_CURRENCY_NOTE] : []),
     ],
+    states: [sourceNotice?.text],
     focused: focused && !openRow,
     enabled: !authWall && rows.length > 0 && !openRow,
     title: "Event data",

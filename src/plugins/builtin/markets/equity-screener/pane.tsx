@@ -444,7 +444,8 @@ function EquityScreenView({
   const [saveFocus, setSaveFocus] = useState("name");
   const [saveForm, setSaveForm] = useState(false),
     [name, setName] = useState("");
-  const [actionError, setActionError] = useState<string | null>(null);
+  // The reader's own screen not kept is theirs to act on; anything else that failed answers the key just pressed.
+  const [actionError, setActionError] = useState<{ text: string; unsaved?: string } | null>(null);
   const [check, setCheck] = useState<{
     definition: ScreenDefinition;
     snapshotId?: string;
@@ -620,7 +621,7 @@ function EquityScreenView({
       setActionError(null);
       setAutoNote(null);
     } catch (error) {
-      setActionError(errorText(error));
+      setActionError({ text: errorText(error) });
     }
   };
   const applyUpdate = (result: ScreenUpdateResult) => {
@@ -732,7 +733,7 @@ function EquityScreenView({
       await saved.reloadAndWait();
       notify({ body: tf("Saved {name}", { name: entry.name }), type: "success" });
     } catch (error) {
-      setActionError(errorText(error));
+      setActionError({ text: errorText(error), unsaved: "Screen not saved" });
     } finally {
       setSaving(false);
     }
@@ -754,7 +755,7 @@ function EquityScreenView({
       if (currentSavedId === entry.id) setCurrentSavedId(null);
       notify({ body: screenText("Screen deleted"), type: "success" });
     } catch (error) {
-      setActionError(errorText(error));
+      setActionError({ text: errorText(error), unsaved: "Screen not deleted" });
     } finally {
       setSaving(false);
     }
@@ -779,7 +780,7 @@ function EquityScreenView({
       });
       notify({ body: tf("Exported {location}", { location }), type: "success" });
     } catch (error) {
-      setActionError(errorText(error));
+      setActionError({ text: errorText(error) });
     } finally {
       setExporting(false);
     }
@@ -892,6 +893,17 @@ function EquityScreenView({
               },
             ]
           : []),
+        // The save form says it beside its button.
+        ...(actionError && !saveForm
+          ? [
+              {
+                id: "action-error",
+                inWords: actionError.unsaved ? "act-now" as const : "answer" as const,
+                parts: [{ text: actionError.unsaved ? `${screenText(actionError.unsaved)}: ${actionError.text}` : actionError.text, tone: "warning" as const }],
+                ...(actionError.unsaved ? { variants: [[{ text: screenText(actionError.unsaved), tone: "warning" as const }]] } : {}),
+              },
+            ]
+          : []),
         ...(quoteDelay ? [quoteDelay] : []),
       ],
       hints,
@@ -905,6 +917,8 @@ function EquityScreenView({
       exporting,
       hints,
       check,
+      actionError,
+      saveForm,
     ],
   );
   usePaneNoticeFooter({
@@ -919,7 +933,6 @@ function EquityScreenView({
         results.error && screenText(results.error),
         fields.error && screenText(fields.error),
         mode === "saved" ? saved.error : null,
-        actionError,
       ].filter((value): value is string => !!value),
     ],
   });
@@ -1017,7 +1030,7 @@ function EquityScreenView({
         width={Math.min(45, width - 4)}
       />
       {actionError ? (
-        <Notice tone="negative">{actionError}</Notice>
+        <Notice tone="negative">{actionError.text}</Notice>
       ) : null}
       <Box flexDirection="row" gap={1}>
         <Button

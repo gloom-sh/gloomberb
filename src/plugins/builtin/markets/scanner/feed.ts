@@ -8,7 +8,7 @@ import type {
   ScannerPayload,
 } from "../../../../api-client";
 import type { PaneFooterSegment } from "../../../../components";
-import { tc, tf } from "../../../../i18n";
+import { tc, tf, t } from "../../../../i18n";
 import { useCloudAccessFooter } from "../../../cloud-ui";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -131,6 +131,7 @@ export function useScannerStatusFooter(
     if (state.denied) {
       return [{
         id: "scanner-status",
+        inWords: state.deniedReason === "pro_required" ? "plan" : "act-now",
         parts: [{
           text: tc("scan:", state.deniedReason === "pro_required" ? "pro required" : "sign in required"),
           tone: "warning" as const,
@@ -142,7 +143,7 @@ export function useScannerStatusFooter(
     if (!status || status === "starting" || state.savedAt != null && !closed) return [];
     // A live feed needs no word, and the header says when the market is closed.
     if (status === "live" || status === "closed") return [];
-    return [{ id: "scanner-status", parts: [{ text: tc("scan:", "degraded"), tone: "warning" as const }] }];
+    return [{ id: "scanner-status", notice: t("The live scan has fallen behind, so its rows may be out of date."), parts: [{ text: tc("scan:", "degraded"), tone: "warning" as const }] }];
   }, [closed, delayed, language, state.denied, state.deniedReason, state.payload?.status, state.savedAt]);
 
   // The free delay segment stays visible even when focus moves and its shortcut disappears.

@@ -18,6 +18,8 @@ interface TapeState {
   transport: string | null;
   epoch: number;
   savedAt: number | null;
+  /** The tape has been live for this owner: a refresh keeps it, a new session starts over. */
+  wasLive: boolean;
   owner: object;
 }
 
@@ -35,7 +37,7 @@ export function useTape(symbol: string, exchange: string, sessionKey: unknown, r
   const owner = identity.current;
   const open = (nextEpoch: number): TapeState => {
     const saved = key ? readSavedCopy<TapeSnapshot>(key) : null;
-    return { data: saved?.value ?? null, savedAt: saved?.fetchedAt ?? null, loading: true, error: null, transport: null, epoch: nextEpoch, owner };
+    return { data: saved?.value ?? null, savedAt: saved?.fetchedAt ?? null, loading: true, error: null, transport: null, wasLive: false, epoch: nextEpoch, owner };
   };
   const [state, setState] = useState(() => open(0));
   const view = state.owner === owner ? state : open(++epoch.current);
@@ -58,7 +60,8 @@ export function useTape(symbol: string, exchange: string, sessionKey: unknown, r
       if (accepted && Date.parse(data.generatedAt) < Date.parse(accepted.generatedAt)) return;
       accepted = data;
       if (key && (data.trades.length || data.quotes.length)) writeSavedCopy(key, data, Date.now(), 30_000);
-      setState({ data, savedAt: null, loading: false, error: null, transport: null, epoch: epoch.current, owner });
+      setState((current) => ({ data, savedAt: null, loading: false, error: null, transport: null,
+        wasLive: data.connected || current.wasLive, epoch: epoch.current, owner }));
     };
     const bootstrap = (bootstrapEpoch: number) => {
       const controller = abort;
@@ -85,7 +88,7 @@ export function useTape(symbol: string, exchange: string, sessionKey: unknown, r
         const nextEpoch = ++epoch.current;
         accepted = null;
         if (key) deleteSavedCopy(key);
-        setState({ data: null, savedAt: null, loading: true, error: null, transport: event.reason, epoch: nextEpoch, owner });
+        setState({ data: null, savedAt: null, loading: true, error: null, transport: event.reason, wasLive: false, epoch: nextEpoch, owner });
         bootstrap(nextEpoch);
       } else setState((current) => ({ ...current, loading: false, transport: event.reason }));
     });

@@ -1,10 +1,9 @@
 import type { PaneRuntimeState } from "../../core/state/app/state";
-import {
-  resolveCollectionForPane,
-  resolveTickerForPane,
-} from "../../core/state/app/state";
+import { resolveSharedTickerForPane } from "../../core/state/app/instrument";
+import { resolveCollectionForPane } from "../../core/state/app/state";
 import { getPaneSettings, isPaneLocked, PANE_LOCK_SETTING_KEY } from "../../pane-settings";
 import type { AppConfig, LayoutConfig, PaneInstanceConfig } from "../../types/config";
+import type { TickerRecord } from "../../types/ticker";
 import type {
   PaneDef,
   PaneQuickSettingDef,
@@ -77,6 +76,7 @@ export function resolveRegistryPaneSettings({
   config,
   getConfigState,
   getPaneRuntimeState,
+  getTicker,
   layout,
   paneDefs,
   paneOwners,
@@ -86,6 +86,7 @@ export function resolveRegistryPaneSettings({
   config: AppConfig;
   getConfigState: <T = unknown>(pluginId: string, key: string) => T | null;
   getPaneRuntimeState: (paneId: string) => PaneRuntimeState | null;
+  getTicker: (symbol: string) => TickerRecord | null;
   layout: LayoutConfig;
   paneDefs: ReadonlyMap<string, PaneDef>;
   paneOwners: ReadonlyMap<string, string>;
@@ -110,6 +111,7 @@ export function resolveRegistryPaneSettings({
   const stateView = {
     config,
     paneState: paneStateMap,
+    tickers: { get: getTicker, has: (key: string) => getTicker(key) !== null },
   } as any;
   const context: PaneSettingsContext = {
     config,
@@ -119,7 +121,8 @@ export function resolveRegistryPaneSettings({
     pane,
     settings: paneSettings,
     paneState,
-    activeTicker: resolveTickerForPane(stateView, targetPaneId),
+    // Settings have no saved row at hand, so the key names its listing (a chart's first series).
+    activeTicker: resolveSharedTickerForPane(stateView, targetPaneId),
     activeCollectionId: resolveCollectionForPane(stateView, targetPaneId),
     // The settings dialog, which runs these actions, gives them promptSecret.
     canPromptSecret: true,

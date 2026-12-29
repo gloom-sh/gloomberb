@@ -33,6 +33,7 @@ import { CREDIT_SPREAD_SERIES } from "./series";
 import { getCachedCreditConditions, loadCreditConditions } from "./client";
 import { creditConditionsHeadless } from "./headless";
 import { creditRegion, creditSeriesIn, type CreditConditionRow } from "./model";
+import { t, tf } from "../../../../i18n";
 
 
 const EMPTY_ROWS: CreditConditionRow[] = [];
@@ -172,8 +173,8 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
   });
   const footerInfo = useMemo<PaneFooterSegment[]>(() => [
     ...(rows.length > 0 ? [delayedFooterSegment({ id: "delayed", detail: "Delayed market data" })] : []),
-    ...(partial ? [{ id: "partial", parts: [{ text: fixedIncomeTemplate("PARTIAL {shown}/{total}", { shown: rows.length, total: series.length }), tone: "warning" as const, bold: true }] }] : []),
-    ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
+    ...(partial ? [{ id: "partial", notice: tf("Some credit indexes could not be loaded: {shown} of {total} are listed.", { shown: rows.length, total: series.length }), parts: [{ text: fixedIncomeTemplate("PARTIAL {shown}/{total}", { shown: rows.length, total: series.length }), tone: "warning" as const, bold: true }] }] : []),
+    ...(stale ? [{ id: "stale", notice: t("Credit spreads are out of date."), parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
     ...loadingErrorFooterInfo(loading, error),
   ], [error, language, loading, partial, rows.length, series.length, stale]);
   usePaneFooter(paneId, () => ({ info: footerInfo }), [footerInfo, paneId]);
