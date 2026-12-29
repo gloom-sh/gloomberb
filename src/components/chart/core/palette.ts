@@ -23,7 +23,8 @@ export interface ResolvedChartPalette extends ChartColors {
 
 /**
  * The colours of a static chart. `trend` is for a line that says which way its figure went, and takes the
- * market's tones; without one the line is only a series, and keeps the theme's own colour.
+ * market's tones; without one the line is only a series, and keeps the theme's own colour. Bars that say which
+ * way they closed never take the line's colour: they are `candleUp` and `candleDown` (`staticBarColors`).
  */
 export function resolveChartPalette(
   baseColors: ChartPaletteInput,
@@ -53,4 +54,25 @@ export function resolveChartPalette(
     wickUp: blendHex(marketUp, baseColors.text, 0.35),
     wickDown: blendHex(marketDown, baseColors.text, 0.35),
   };
+}
+
+/** What a static chart draws a rising and a falling bar in: its palette's candle colours, else its one line colour. */
+export function staticBarColors(
+  colors: Pick<ResolvedChartPalette, "lineColor"> & Partial<Pick<ResolvedChartPalette, "candleUp" | "candleDown">>,
+): { up: string; down: string } {
+  return { up: colors.candleUp ?? colors.lineColor, down: colors.candleDown ?? colors.lineColor };
+}
+
+type MarketPalette = Required<Pick<ChartPaletteInput, "positive" | "negative" | "marketUp" | "marketDown">>;
+
+/**
+ * A chart whose bars are given the theme's own `positive` and `negative`, as a plugin older than the market tones
+ * gives them, means a rise and a fall by them. Any other colour is the chart's own, and stays.
+ */
+export function risingBarColor(color: string, theme: MarketPalette): string {
+  return color === theme.positive ? theme.marketUp : color;
+}
+
+export function fallingBarColor(color: string | undefined, theme: MarketPalette): string {
+  return color === undefined || color === theme.negative ? theme.marketDown : color;
 }

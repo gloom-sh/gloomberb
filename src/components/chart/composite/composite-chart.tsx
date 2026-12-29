@@ -40,6 +40,7 @@ import { useTabCursorLink } from "../../../state/app/tab-cursor";
 import { useThemeColors, useThemeId } from "../../../theme/theme-context";
 import { themedSeriesColor } from "../../../theme/series-colors";
 import { CHART_PALETTE, chartPaletteColor } from "../../../theme/chart-palette";
+import type { ThemeColors } from "../../../theme/colors";
 import { themeKeysDirection } from "../../../theme/themes";
 import { assignSeriesLineCues } from "./series-cues";
 import { chartSurfaceBackground, usePaneSurface } from "../../layout/pane/surface";
@@ -48,9 +49,11 @@ import { displayWidth } from "../../../utils/format";
 import { useAppLanguage } from "../../../i18n/react";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { isIntradayResolution } from "../../../time-series/resolution";
+import { isOhlcSeriesStyle } from "../../../time-series/spec";
 import { downsampleCompositeChartScene } from "./downsample";
 import { reuseResolvedSeriesList } from "./panel-series";
 import { chartText } from "../chart-text";
+import { fallingBarColor, risingBarColor } from "../core/palette";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
 import { useChartViewResetListener } from "../core/view-reset";
 import { useShowChartTextFallback } from "../native/use-chart-text-fallback";
@@ -129,24 +132,31 @@ const DESKTOP_PLOT_COLUMN = { flex: "1 1 0px", width: "auto", minWidth: 0 } as c
 /** The time axis row where a drag on it zooms time. */
 const TIME_AXIS_ROW = { ...DESKTOP_FULL_ROW, cursor: "ew-resize" } as const;
 
+/** Whether a series draws a bar that fell in the chart's falling colour, beside its own for one that rose. */
+const drawsFallingBars = (series: ResolvedSeries) => isOhlcSeriesStyle(series.style)
+  || (series.style === "columns" && series.points.some((point) => point.fell));
+
 /**
  * Each series in the colour the theme draws it: a default-palette slot in the theme's own palette
- * where it has one, a colour picked from the chart's palette lifted to read on its page.
+ * where it has one, a colour picked from the chart's palette lifted to read on its page, and bars that
+ * rise in the theme's `positive` in the market's up colour.
  */
-function useThemedSeriesList(list: ResolvedSeries[], themeId: string): ResolvedSeries[];
-function useThemedSeriesList(list: ResolvedSeries[] | undefined, themeId: string): ResolvedSeries[] | undefined;
-function useThemedSeriesList(list: ResolvedSeries[] | undefined, themeId: string): ResolvedSeries[] | undefined {
+function useThemedSeriesList(list: ResolvedSeries[], themeId: string, theme: ThemeColors): ResolvedSeries[];
+function useThemedSeriesList(list: ResolvedSeries[] | undefined, themeId: string, theme: ThemeColors): ResolvedSeries[] | undefined;
+function useThemedSeriesList(list: ResolvedSeries[] | undefined, themeId: string, theme: ThemeColors): ResolvedSeries[] | undefined {
   return useMemo(() => {
     if (!list) return list;
     let moved = false;
     const themed = list.map((entry) => {
-      const color = chartPaletteColor(themedSeriesColor(entry.color, themeId), themeId);
+      const risen = risingBarColor(entry.color, theme);
+      const color = risen !== entry.color && drawsFallingBars(entry) ? risen
+        : chartPaletteColor(themedSeriesColor(entry.color, themeId), themeId);
       if (color === entry.color) return entry;
       moved = true;
       return { ...entry, color };
     });
     return moved ? themed : list;
-  }, [list, themeId]);
+  }, [list, theme, themeId]);
 }
 
 /** A line broken between its " · " parts to fit `width` cells, each part kept whole. */
@@ -187,8 +197,9 @@ function LocalChartLayout({ children }: { children: ChartLayoutChild }) {
 
 export function CompositeChart(props: CompositeChartProps) {
   const themeId = useThemeId();
-  const series = useThemedSeriesList(props.series, themeId);
-  const legendSeries = useThemedSeriesList(props.legendSeries, themeId);
+  const theme = useThemeColors();
+  const series = useThemedSeriesList(props.series, themeId, theme);
+  const legendSeries = useThemedSeriesList(props.legendSeries, themeId, theme);
   const paneInstanceId = useOptionalPaneInstanceId();
   const chart: ChartLayoutChild = (layout, update) => (
     <ThemedCompositeChart {...props} series={series} legendSeries={legendSeries} chartLayout={layout} onChartLayoutChange={update} />
@@ -389,7 +400,7 @@ function ThemedCompositeChart({
     crosshair: colors?.crosshair ?? activeThemeColors.borderFocused,
     text: colors?.text ?? activeThemeColors.text,
     textDim: colors?.textDim ?? activeThemeColors.textDim,
-    negative: colors?.negative ?? activeThemeColors.marketDown,
+    negative: fallingBarColor(colors?.negative, activeThemeColors),
   }), [activeThemeColors, colors, paneSurface]);
   const language = useAppLanguage();
   // The button on a panel that has the whole plot.
