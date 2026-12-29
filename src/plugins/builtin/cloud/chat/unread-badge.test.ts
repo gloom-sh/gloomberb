@@ -228,6 +228,23 @@ describe("a muted DM or group chat", () => {
 });
 
 describe("everywhere else", () => {
+  test("a first DM from a new channel reaches both badges and a read elsewhere clears them on reconnect", async () => {
+    const others: { channel: ChatChannel; unreadCount: number; notificationsEnabled: boolean }[] = [];
+    const app = await openApp("public", false, { others });
+    const first = message("new-dm", PLAIN);
+    const dm = { channel: channel(first.channelId, "direct"), unreadCount: 1, notificationsEnabled: true };
+    others.push(dm);
+    app.controller["handleChatNotification"]({
+      id: "new", type: "channel", channelId: first.channelId, messageId: first.id, createdAt: first.createdAt, message: first,
+    });
+    await Bun.sleep(0);
+    expect(app.shown()).toMatchObject({ total: 1, badge: "1" });
+    dm.unreadCount = 0;
+    app.controller["resyncConnectedChannels"]();
+    await Bun.sleep(0);
+    expect(app.shown()).toMatchObject({ total: 0, badge: "" });
+  });
+
   test("both badges count watched rooms and DM partners once, even with many unread messages", async () => {
     const app = await openApp("direct", true, { unread: [message("talk", PLAIN)], others: [
       { channel: channel("duplicate", "direct"), unreadCount: 31, notificationsEnabled: true },
