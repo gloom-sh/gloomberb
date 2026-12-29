@@ -118,6 +118,7 @@ export const ko: Record<string, string> = {
   "Debug": "디버그",
   "Did you mean": "이것을 찾으셨나요",
   "Exact Match": "정확한 일치",
+  "{count} held": "보유 {count}",
   "Focused Pane": "포커스 패널",
   "Funds & Derivatives": "펀드 및 파생상품",
   "Layout": "레이아웃",

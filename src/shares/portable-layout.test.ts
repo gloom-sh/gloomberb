@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { PaneRuntimeState } from "../core/state/app/types";
 import type { PaneDef } from "../types/plugin";
-import type { DockLayoutNode, LayoutConfig } from "../types/config";
+import type { DockLayoutNode, LayoutConfig, LayoutOrigin, PaneBinding } from "../types/config";
+import type { TickerRecord } from "../types/ticker";
+import { createTestTicker } from "../test-support/ticker";
+import { linkedLayoutStatus } from "../layout-marketplace/linked";
 import { buildAskGloomPaneAttachment } from "../ask-gloom/pane-context";
 import { buildDockStack } from "../layout/pane-manager/dock-stack";
 import { getLanguage, setLanguage } from "../i18n";
 import { buildOwnedEntries } from "../layout-marketplace/model";
 import { buildPaneSharePayload } from "./pane";
+import { paneShareItemFor } from "./pane-item";
+import { resolveSharedTickerForPane } from "../core/state/app/instrument";
 import { layoutContentFingerprint } from "../layout-marketplace/cloud";
 import { findReusablePaneInstance } from "../components/command-bar/workflow/pane-reuse";
 import { attachPane, attachedPaneContext } from "../plugins/builtin/cloud/askg/pane-attachment";
@@ -257,6 +262,86 @@ describe("layout marketplace payloads", () => {
     }, {}, panes);
     expect(brokered.layout.instances[0]?.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
     expect(JSON.stringify(brokered)).not.toContain("265598");
+  });
+
+  // A bare VOD saved on LSE is London's line here and the US one in the app of whoever gets the share.
+  test("names a ticker saved abroad under a bare key by its listing, in a pane, a list and a linked layout", () => {
+    const tickers = new Map<string, TickerRecord>([
+      ["VOD", createTestTicker("VOD", "Vodafone", { exchange: "LSE", currency: "GBP" })],
+      ["7203:TSE", createTestTicker("7203:TSE", "Toyota", { exchange: "JPX", currency: "JPY" })],
+      ["600519:SSE", createTestTicker("600519:SSE", "Kweichow Moutai", { exchange: "SSE", currency: "CNY" })],
+      ["MSFT", createTestTicker("MSFT", "Microsoft", { exchange: "NASDAQ", currency: "USD" })],
+    ]);
+    const share = (instance: Omit<PaneInstanceConfig, "instanceId" | "paneId">, saved = tickers) => (
+      publishableMarketplacePane({ instanceId: "pane:1", paneId: "twitter-feed", ...instance }, {}, panes, null, { tickers: saved }).layout.instances[0]
+    );
+    for (const [saved, shared] of [["VOD", "VOD:XLON"], ["7203:TSE", "7203:JPX"], ["600519:SSE", "600519:SSE"], ["MSFT", "MSFT"], ["NVDA", "NVDA"]] as const) {
+      const own: PaneBinding = { kind: "fixed", symbol: saved };
+      expect(share({ binding: own })?.binding).toEqual({ kind: "fixed", symbol: shared });
+      expect(own.symbol).toBe(saved);
+    }
+    expect(share({ settings: { symbols: ["VOD", "MSFT"], symbolsText: "VOD, msft", symbol: "VOD" } })?.settings)
+      .toEqual({ symbols: ["VOD:XLON", "MSFT"], symbolsText: "VOD:XLON, msft", symbol: "VOD:XLON" });
+
+    for (const [bound, context, named] of [
+      // A layout published before its tickers were named for others.
+      [{}, {}, "VOD"],
+      [{ instrument: { brokerId: "ibkr", symbol: "VOD", exchange: "LSE" } }, {}, "VOD"],
+      [{ listing: { name: "Vodafone ADR", exchange: "NASDAQ", type: "ADR" } }, {}, "VOD:XNAS"],
+      [{}, { tickers }, "VOD:XLON"],
+      [{ instrument: { brokerId: "ibkr", symbol: "VOD", exchange: "LSE" } }, { tickers }, "VOD:XLON"],
+      [{ listing: { name: "Vodafone ADR", exchange: "NASDAQ", type: "ADR" } }, { tickers }, "VOD:XNAS"],
+    ] as const) {
+      const layout: LayoutConfig = { dockRoot: { kind: "pane", instanceId: "pane:1" }, floating: [], detached: [],
+        instances: [{ instanceId: "pane:1", paneId: "twitter-feed", binding: { kind: "fixed", symbol: "VOD", ...bound } }] };
+      // Published from here, before or after its tickers were named for others, it holds no edit of its own.
+      const published = publishableMarketplaceLayout(layout, {}, panes, context);
+      expect(published.layout.instances[0]?.binding).toEqual({ kind: "fixed", symbol: named });
+      const contentHash = layoutContentFingerprint(published);
+      const origin = { layoutId: "layout-1", revision: 1, contentHash } as LayoutOrigin;
+      expect(linkedLayoutStatus({ layout, paneState: {}, origin }, panes, 1, { tickers })?.dirty).toBe(false);
+      const edited = { ...layout, instances: [{ ...layout.instances[0]!, binding: { kind: "fixed" as const, symbol: "MSFT" } }] };
+      expect(linkedLayoutStatus({ layout: edited, paneState: {}, origin }, panes, 1, { tickers })?.dirty).toBe(true);
+    }
+  });
+
+  // A broker's sync files a holding in whatever row has the bare symbol: NYSE's Shell in the row saved for London's.
+  test("shares a pane on a broker's contract or another listing by that one's venue, never the row's, in a layout, a pane and Ask Gloom", () => {
+    const contract = (symbol: string, exchange: string, currency: string, primaryExchange?: string) => (
+      { brokerId: "ibkr", brokerInstanceId: "ibkr:1", conId: 900001, symbol, exchange, currency, ...(primaryExchange ? { primaryExchange } : {}) }
+    );
+    const shell = contract("SHEL", "NYSE", "USD"), santander = contract("SAN", "SMART", "USD", "NYSE"), london = contract("VOD", "LSE", "GBP");
+    const row = (symbol: string, name: string, exchange: string, currency: string, held?: typeof shell) => createTestTicker(symbol, name, { exchange, currency,
+      ...(held ? { broker_contracts: [held], positions: [{ portfolio: "ibkr:1:U1234567", shares: 5, broker: "ibkr", brokerInstanceId: "ibkr:1", brokerAccountId: "U1234567", brokerContractId: held.conId }] } : {}) });
+    const def: PaneDef = { ...panes.get("twitter-feed")!, tickerFollower: true, shareItem: { ticker: true } };
+    const registry = { panes: new Map([[def.id, def]]), paneTemplates: new Map(), brokers: new Map(), getPanePluginId: () => "ticker-core", getBrokerPluginId: () => null } as unknown as PluginRegistry;
+    for (const [saved, binding, named, venue] of [
+      [row("SHEL", "Shell", "LSE", "GBP", shell), { symbol: "SHEL", instrument: shell }, "SHEL", "NYSE"],
+      [row("SHEL", "Shell", "LSE", "GBP", shell), { symbol: "SHEL" }, "SHEL", "NYSE"],
+      [row("SAN", "Sanofi", "EPA", "EUR", santander), { symbol: "SAN", instrument: santander }, "SAN", "NYSE"],
+      [row("VOD", "Vodafone", "NASDAQ", "USD"), { symbol: "VOD", instrument: london }, "VOD:XLON", "LSE"],
+      [row("VOD", "Vodafone", "LSE", "GBP", london), { symbol: "VOD" }, "VOD:XLON", "LSE"],
+      [row("VOD", "Vodafone", "LSE", "GBP"), { symbol: "VOD" }, "VOD:XLON", "LSE"],
+      [row("VOD", "Vodafone", "LSE", "GBP"), { symbol: "VOD", listing: { name: "Vodafone ADR", exchange: "NASDAQ", type: "ADR" } }, "VOD", "NASDAQ"],
+    ] as const) {
+      const instance: PaneInstanceConfig = { instanceId: "pane:1", paneId: def.id, binding: { kind: "fixed", ...binding } };
+      const follower: PaneInstanceConfig = { instanceId: "pane:2", paneId: def.id, binding: { kind: "follow", sourceInstanceId: "pane:1" } };
+      const config = createDefaultConfig("/gloom");
+      config.layout = { dockRoot: null, instances: [instance, follower], detached: [], floating: [instance, follower].map(({ instanceId }) => ({ instanceId, x: 0, y: 0, width: 80, height: 24 })) };
+      const state = { ...createInitialState(config), tickers: new Map([[saved.metadata.ticker, saved]]) };
+      const share = (pane: PaneInstanceConfig) => buildPaneSharePayload(registry, pane, {}, resolveSharedTickerForPane(state, pane.instanceId), { tickers: state.tickers },
+        paneShareItemFor({ pane: { instance: pane, def } as never, state, registry, personal: false }))!;
+      const sharedKey = (layout: LayoutConfig) => layout.instances.map((pane) => (pane.binding?.kind === "fixed" ? pane.binding.symbol : null))[0];
+      const layout = publishableMarketplaceLayout(config.layout, {}, registry.panes, { tickers: state.tickers });
+      const attached = buildAskGloomPaneAttachment({ registry, pane: { instance, def }, state, layout: config.layout, title: "DES", visibleText: "" });
+      // A layout names a listing picked from search by its venue's code, a US one too.
+      const own = "listing" in binding ? "VOD:XNAS" : named;
+      expect([sharedKey(layout.layout), sharedKey(share(instance).data.layout!.layout), sharedKey(share(follower).data.layout!.layout), attached?.symbol])
+        .toEqual([own, own, named, named]);
+      expect(share(instance).item?.excerpt).toBe(venue);
+      expect(share(instance).item?.title).not.toContain("Sanofi");
+      expect(JSON.stringify([layout, share(instance), share(follower), attached])).not.toMatch(/ibkr|U1234567|900001/);
+    }
   });
 
   test("lets a pane pin what it resolved locally before it leaves the device", () => {

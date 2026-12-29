@@ -283,6 +283,7 @@ interface DesktopBackendRequestMap {
   "ticker.takeDeletedElsewhere": { request: null; response: string[] };
   "ticker.stored": { request: null; response: StoredTickerKeys };
   "ticker.load": { request: { symbol: string }; response: TickerRecord | null };
+  "ticker.loadMany": { request: { symbols: readonly string[] }; response: TickerRecord[] };
   "ticker.save": { request: { ticker: TickerRecord; snapshot?: TickerSaveExpectation }; response: TickerRecord | null };
   "ticker.delete": { request: { symbol: string }; response: null };
   "config.save": { request: { config: AppConfig; replaceWorkspace?: boolean }; response: null };

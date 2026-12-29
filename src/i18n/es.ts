@@ -117,6 +117,7 @@ export const es: Record<string, string> = {
   "Debug": "Depuración",
   "Did you mean": "Quizás quisiste decir",
   "Exact Match": "Coincidencia exacta",
+  "{count} held": "{count} en cartera",
   "Focused Pane": "Panel activo",
   "Funds & Derivatives": "Fondos y derivados",
   "Layout": "Diseño",

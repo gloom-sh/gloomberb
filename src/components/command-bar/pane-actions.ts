@@ -19,9 +19,11 @@ import type { PluginRegistry } from "../../plugins/registry";
 import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import type { PaneDef } from "../../types/plugin";
 import { instrumentFromTicker } from "../../market-data/request-types";
-import { resolveTickerForPane, type AppAction, type AppState } from "../../state/app/context";
+import { resolveShownListingKey } from "../../core/state/app/instrument";
+import type { AppAction, AppState } from "../../state/app/context";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
-import { resolvedTickerOpenKey, resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
+import { resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
+import { sharedTickerKey } from "../../tickers/selection";
 import { offerTickerListings, publishTickerOpenTarget } from "../../app/pane-runtime/ticker-open-target";
 import { AmbiguousTickerError } from "../../tickers/search";
 import { errorMessage } from "../../utils/errors";
@@ -113,13 +115,13 @@ export function useCommandBarPaneActions({
       if (target.paneId === TICKER_RESEARCH_PANE_ID) recordFunctionOpen({ shortcut: "DES", externalPluginId: null });
       const instrument = options?.instrument !== undefined ? options.instrument
         : resolved.instrument !== undefined ? resolved.instrument : instrumentFromTicker(resolved.ticker)?.instrument;
-      const previous = resolveTickerForPane(currentState, target.instanceId);
+      const listing = options?.listing ?? resolved.listing;
       persistLayoutChange(retargetTickerPane(currentState.config.layout, currentPane, resolved.symbol, {
         instrument,
-        listing: options?.listing ?? resolved.listing,
-        previous,
+        listing,
+        previous: resolveShownListingKey(currentState, target.instanceId),
         paneDef: pluginRegistry.panes.get(target.paneId),
-        listingKey: options?.savedRow ? resolvedTickerOpenKey(resolved.ticker) : undefined,
+        listingKey: sharedTickerKey(resolved.symbol, new Map([[resolved.symbol, resolved.ticker]]), { instrument, listing }),
       }));
       if (target.paneId === TICKER_RESEARCH_PANE_ID && options?.tabId) {
         dispatch({ type: "UPDATE_PANE_STATE", paneId: target.instanceId,

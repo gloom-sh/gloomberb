@@ -21,6 +21,7 @@ import { usePluginAppActions, usePluginTickerActions } from "../../../../runtime
 import { colors } from "../../../../../theme/colors";
 import { EmptyState, usePaneFooter } from "../../../../../components";
 import { QUOTE_MONITOR_MAX_TICKERS } from "../../../../../tickers/list";
+import { savedListingKey } from "../../../../../tickers/saved-listing";
 import { usePaneTickerList } from "../../../shared/pane-ticker-list";
 import { buildQuoteMonitorPaneTitle, getQuoteMonitorPaneSettings } from "../settings";
 import { useShortcut, type KeyEventLike } from "../../../../../react/input";
@@ -166,14 +167,16 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const valueFlashingEnabled = useAppSelector((state) => state.config.valueFlashingEnabled);
   // One board-wide subscription and one board-wide history batch.
   const boardEntries = useMemo<BoardEntry[]>(() => symbols.map((symbol) => {
-    const ticker = tickersBySymbol.get(symbol) ?? (fallbackTicker?.metadata.ticker === symbol ? fallbackTicker : null);
+    const own = tickersBySymbol.get(symbol) ?? (fallbackTicker?.metadata.ticker === symbol ? fallbackTicker : null);
+    const ticker = own ?? tickersBySymbol.get(savedListingKey(tickersBySymbol, symbol)) ?? null;
     const instrument = instrumentFromTicker(ticker, symbol);
     const chartRequest: ChartRequest | null = instrument
       ? { instrument, bufferRange: settings.chartPeriod, granularity: "range" }
       : null;
     return {
       symbol,
-      label: quoteMonitorLabel(symbol, ticker),
+      // A row saved under another spelling names and values the card, which stays headed as it was added.
+      label: quoteMonitorLabel(symbol, own),
       ticker,
       instrument,
       chartRequest,

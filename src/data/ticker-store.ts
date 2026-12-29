@@ -104,6 +104,24 @@ export class TickerStore {
     return row?.metadata ?? null;
   }
 
+  /** The stored rows among `symbols`, by symbol, in one read. */
+  getMany(symbols: readonly string[]): Map<string, string> {
+    const rows = this.access.run("load tickers", () => (
+      this.db
+        .query<StoredTickerRecord, [string]>(
+          "SELECT symbol, metadata FROM tickers WHERE symbol IN (SELECT value FROM json_each(?))",
+        )
+        .all(JSON.stringify(symbols))
+    ));
+    const stored = new Map(rows.map((row) => [row.symbol, row.metadata]));
+    for (const symbol of symbols) {
+      const pending = this.pending.get(symbol);
+      if (pending?.metadata != null) stored.set(symbol, pending.metadata);
+      else if (pending) stored.delete(symbol);
+    }
+    return stored;
+  }
+
   save(symbol: string, metadata: unknown): void {
     this.saveMany([{ symbol, metadata }]);
   }

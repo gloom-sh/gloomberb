@@ -5,6 +5,7 @@ import { t, tc, tf } from "../../../i18n";
 import { usePluginAppActions } from "../../../public/react";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../state/app/context";
 import { formatTickerListInput, MAX_TICKER_LIST_SIZE } from "../../../tickers/list";
+import { savedListingKey } from "../../../tickers/saved-listing";
 import type { TickerMetadata, TickerRecord } from "../../../types/ticker";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { canonicalExchange, publicTickerKey } from "../../../utils/exchanges";
@@ -181,11 +182,14 @@ function planMemberWatchlist(
     seen.add(symbol);
     const exchange = member.exchange?.trim() ?? "";
     let key = symbol;
-    let existing = tickers.get(symbol);
+    const savedRow = (named: string) => tickers.get(savedListingKey(tickers, named, {
+      name: symbol, exchange, currency: member.currency ?? undefined, type: "",
+    }));
+    let existing = savedRow(symbol);
     if (existing && exchange && existing.metadata.exchange
       && canonicalExchange(existing.metadata.exchange) !== canonicalExchange(exchange)) {
       key = publicTickerKey(symbol, exchange);
-      existing = tickers.get(key);
+      existing = savedRow(key);
     }
     if (existing) {
       if (!existing.metadata.watchlists.includes(watchlistId)) {

@@ -119,6 +119,7 @@ export const zhTW: Record<string, string> = {
   "Debug": "除錯",
   "Did you mean": "您是不是要找",
   "Exact Match": "精確符合",
+  "{count} held": "持有 {count}",
   "Focused Pane": "聚焦面板",
   "Funds & Derivatives": "基金與衍生性商品",
   "Layout": "版面設定",

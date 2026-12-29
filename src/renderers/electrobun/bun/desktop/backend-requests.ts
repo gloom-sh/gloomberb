@@ -76,6 +76,8 @@ export async function handleDesktopBackendRequest(
       return await backend.requireServices().tickerRepository.storedTickers?.() ?? { symbols: [], unread: {} };
     case "ticker.load":
       return backend.requireServices().tickerRepository.loadTicker(request.payload.symbol);
+    case "ticker.loadMany":
+      return backend.requireServices().tickerRepository.loadTickers(request.payload.symbols);
     case "ticker.save":
     case "ticker.delete": {
       if (!backend.rpcs.getRpcWindowKey(rpc)) throw new Error("This window is no longer open.");

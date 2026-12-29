@@ -1,38 +1,5 @@
-import { CANONICAL_EXCHANGE_ALIASES, canonicalExchange, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
-
-const EXCHANGE_SUFFIX_MAP: Record<string, string> = {
-  NASDAQ: "", NMS: "", NYSE: "", AMEX: "", ARCA: "", NYSEArca: "", BATS: "", BYX: "", IEX: "", PINK: "", OTC: "",
-  TSX: ".TO", VENTURE: ".V", CSE2: ".CN", CNSX: ".CN",
-  TYO: ".T", JPX: ".T", TSEJ: ".T",
-  HKEX: ".HK", SEHK: ".HK", HKG: ".HK",
-  SSE: ".SS", SHG: ".SS", SZSE: ".SZ", SHE: ".SZ",
-  TWSE: ".TW", TPE: ".TW", TPEX: ".TWO",
-  KRX: ".KS", KSE: ".KS", KOSDAQ: ".KQ",
-  SGX: ".SI", SES: ".SI",
-  IDX: ".JK",
-  NSE: ".NS", BSE: ".BO",
-  ASX: ".AX", NZE: ".NZ",
-  SET: ".BK", BKK: ".BK", KLSE: ".KL", MYX: ".KL", PSE: ".PS", XPHS: "", HOSE: ".VN", HNX: "",
-  LSE: ".L", LSEETF: ".L",
-  XETRA: ".DE", XETR: ".DE", IBIS: ".DE", IBIS2: ".DE", FWB: ".F", FWB2: ".F", GETTEX: ".DE", TGATE: ".DE", SWB: ".SG",
-  EURONEXT: ".AS", AEB: ".AS", AMS: ".AS", SBF: ".PA", EPA: ".PA", "ENEXT.BE": ".BR", BRU: ".BR", BVL: ".LS", LIS: ".LS",
-  // MCE and VIE are Madrid and Vienna as Gloom Cloud names them (REP.MC, OMV.VI).
-  BVME: ".MI", BIT: ".MI", BM: ".MC", MCE: ".MC",
-  SIX: ".SW", EBS: ".SW", SWX: ".SW",
-  SFB: ".ST", Stockholm: ".ST", OMX: ".ST", CPH: ".CO", HEX: ".HE", HEL: ".HE", OSE: ".OL", OSL: ".OL", OMXNO: ".OL", ICEX: ".IC",
-  VSE: ".VI", VIE: ".VI", WSE: ".WA", GPW: ".WA", PRA: ".PR", BUX: ".BD", ATHEX: ".AT", BVB: ".RO", BIST: ".IS",
-  TASE: ".TA",
-  MSX: ".OM",
-  JSE: ".JO",
-  BHB: ".BH",
-  BVMF: ".SA", MEXI: ".MX", BMV: ".MX", BYMA: ".BA", BCS: ".SN",
-  TADAWUL: ".SR", QE: ".QA", DFM: ".AE", KUWAIT: ".KW",
-  EGX: ".CA",
-  // The Pakistan Stock Exchange (OGDC.KA, Karachi).
-  PSX: ".KA",
-  // The Nigerian Exchange (DANGCEM.LG, Lagos).
-  NGX: ".LG",
-};
+import { CANONICAL_EXCHANGE_ALIASES, canonicalExchange, HOST_SUFFIX_ENTRIES, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
+import { ALIAS_SUFFIX_ENTRIES, EXCHANGE_SUFFIX_MAP, LISTING_SUFFIXES } from "../utils/listing-suffixes";
 
 const EXCHANGE_FALLBACKS: Record<string, string[]> = {
   TSE: [".TO", ".T"],
@@ -49,27 +16,12 @@ const GENERIC_SUFFIX_FALLBACKS = [
   ".BK", ".KL", ".NZ", ".JO", ".TA", ".WA", ".VI",
 ];
 
-// Alternate venue suffixes that resolve to an existing canonical venue without replacing its primary suffix
-// (for example .IL for London International Order Book depositary receipts on LSE).
-const ALIAS_SUFFIX_ENTRIES: ReadonlyArray<readonly [string, string]> = [
-  ["LSE", ".IL"],
-];
-
 const KNOWN_SUFFIXES = new Set(
   Object.values(EXCHANGE_SUFFIX_MAP).filter(Boolean)
     .concat(GENERIC_SUFFIX_FALLBACKS.filter(Boolean))
     .concat(ALIAS_SUFFIX_ENTRIES.map(([, suffix]) => suffix)),
 );
 
-// The legacy PSE suffix entry means the Philippines; the host's PSE means Prague (.PR).
-const isLegacyPhilippinesEntry = ([venue, suffix]: readonly [string, string]) => venue === "PSE" && suffix === ".PS";
-const LISTING_SUFFIXES: Record<string, string> = Object.fromEntries(
-  Object.entries(EXCHANGE_SUFFIX_MAP).filter((entry) => !isLegacyPhilippinesEntry(entry)),
-);
-const HOST_SUFFIX_ENTRIES = [
-  ...Object.entries(LISTING_SUFFIXES).map(([venue, suffix]) => [canonicalExchange(venue), suffix] as const),
-  ...ALIAS_SUFFIX_ENTRIES,
-];
 const KNOWN_HOST_VENUES = new Set(Object.values(CANONICAL_EXCHANGE_ALIASES));
 /** A venue's suffix by its canonical code, for a code the table spells another way (B3 for BVMF's .SA, PSE for PRA's .PR). */
 const CANONICAL_SUFFIXES = new Map<string, string>();

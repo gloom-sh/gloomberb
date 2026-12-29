@@ -481,6 +481,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
       config: this.getConfig(),
       getConfigState: (pluginId, key) => this.getConfigState(pluginId, key),
       getPaneRuntimeState: this.getPaneRuntimeState,
+      getTicker: (symbol) => this.getTicker(symbol),
       layout: this.getLayout(),
       paneDefs: this.contributions.panesMap,
       paneOwners: this.contributions.panesMap.owners,

@@ -5,7 +5,8 @@ import type { PluginRegistry } from "../../../../plugins/registry";
 import { paneScreenshotScale, PANE_SCREENSHOT_MIN_WIDTH } from "../../../../remote/pane-screenshot";
 import { base64Bytes, formatCaptureStamp, type PaneImageCapture } from "../../../../shares/pane-image";
 import { capturedPersonalData, panePersonalData } from "../../../../shares/personal-pane";
-import { resolveTickerForPane, useAppStateRef } from "../../../../state/app/context";
+import { resolveSharedTickerForPane } from "../../../../core/state/app/instrument";
+import { useAppStateRef } from "../../../../state/app/context";
 import { pinnedTabTime } from "../../../../state/app/tab-cursor";
 import type { LayoutConfig } from "../../../../types/config";
 import { useRendererHost, useUiCapabilities, type NativeRendererHost } from "../../../../ui";
@@ -98,7 +99,7 @@ export function useShellPaneCapture(options: UseShellPaneCaptureOptions): void {
         pluginRegistry,
         pane.instance,
         state.paneState[paneId] ?? {},
-        resolveTickerForPane(state, paneId),
+        resolveSharedTickerForPane(state, paneId),
         { tickers: state.tickers, pinnedTime: pinnedTabTime(state), config: state.config },
         paneShareItemFor({ pane, state, registry: pluginRegistry, personal: personalData !== null }),
       ) : null,

@@ -1,6 +1,6 @@
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import type { ChartSpec } from "../../../../time-series/types";
-import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { canonicalExchange, parseListingKey, publicTickerKey } from "../../../../utils/exchanges";
 import { instrumentIdentityKey } from "../../../../utils/instrument-identity";
 import { isSameFuturesGeneric } from "../../../../utils/futures-generic";
 import { rebindChartSecuritySymbol, rebindResearchChartSpec } from "./chart-spec-edit";
@@ -8,11 +8,11 @@ import { rebindChartSecuritySymbol, rebindResearchChartSpec } from "./chart-spec
 export const CHART_FOLLOW_SERIES_SETTING_KEY = "chartFollowSeriesIds";
 
 function normalized(instrument: InstrumentRef): InstrumentRef {
-  const parsed = parsePublicTickerKey(instrument.symbol);
+  const parsed = parseListingKey(instrument.symbol, instrument.exchange);
   return {
     ...instrument,
     symbol: parsed.symbol,
-    exchange: parsed.exchange || canonicalExchange(instrument.exchange),
+    exchange: parsed.exchange ?? "",
     brokerId: instrument.brokerId ?? instrument.instrument?.brokerId,
     brokerInstanceId: instrument.brokerInstanceId ?? instrument.instrument?.brokerInstanceId,
   };

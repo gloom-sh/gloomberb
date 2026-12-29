@@ -25,7 +25,6 @@ import type { PaneDef, PinTickerOptions } from "../../types/plugin";
 import type { BrokerContractRef } from "../../types/instrument";
 import {
   resolveTickerOpenTarget,
-  savedListingRow,
   tickerOpenFailureMessage,
   type TickerOpenTarget,
 } from "../../tickers/open-target";
@@ -40,7 +39,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { tickerInstrumentLabel } from "../../tickers/instrument-label";
-import { savedListingKey } from "../../core/state/app/instrument";
+import { savedListingKey, savedListingRow } from "../../tickers/saved-listing";
 import { markTickerPaneOpening } from "../../state/opening-ticker-panes";
 import { stableStringify } from "../../utils/hash";
 import { errorMessage } from "../../utils/errors";
@@ -334,7 +333,7 @@ export function useAppTickerOpenRuntime({
     if (paneType !== TICKER_RESEARCH_PANE_ID || !paneDef || !symbol || options?.instrument || options?.reusePaneId) return null;
     const state = stateRef.current;
     const layout = state.config.layout;
-    if (savedTickerForQuery(rawSymbol, state.tickers)
+    if (savedTickerForQuery(rawSymbol, state.tickers) || state.tickers.has(savedListingKey(state.tickers, symbol))
       || (options?.exchange !== undefined && savedListingRow(rawSymbol, options.exchange, state.tickers))) return null;
     // The key as typed counts too: `700.HK` is read as `0700.HK`, past the pane still waiting on `700.HK`.
     if (!options?.forceNewPane && findWaitingPane(state, layout, paneType, rawSymbol)) return null;
@@ -436,7 +435,7 @@ export function useAppTickerOpenRuntime({
     if (refuseWhileOwnerOff(rawSymbol, options, () => { void openPinnedTicker(rawSymbol, options); })) return;
     const { tickers } = stateRef.current;
     // A row saved under the symbol itself still reads as typed: a card for VOD is the US line, not the London row under it.
-    const savedRow = options?.savedRow ? tickers.get(rawSymbol)
+    const savedRow = options?.savedRow ? tickers.get(rawSymbol) ?? await tickerRepository.loadTicker(rawSymbol)
       : options?.savedListing && !tickers.has(rawSymbol) ? tickers.get(savedListingKey(tickers, rawSymbol)) : undefined;
     let selected = savedRow || (options?.instrument !== undefined && (options.instrument || options.listing))
       ? { ticker: savedRow ?? await tickerRepository.loadTicker(rawSymbol), created: false } : null;

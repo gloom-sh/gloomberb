@@ -1,3 +1,4 @@
+import { resolveSharedTickerForPane } from "../core/state/app/instrument";
 import { logFailure } from "../utils/log-failure";
 import { isRecord } from "../utils/guards";
 import type { ResolvedPane } from "../layout/pane-manager";
@@ -145,7 +146,7 @@ export function buildAskGloomPaneAttachment({
     paneType: instance.paneId,
     title: portableTitle,
     code: functionCode(registry, instance.paneId, portableTitle),
-    symbol,
+    symbol: resolveSharedTickerForPane(state, instance.instanceId),
     args,
     visibleText,
     personal: showsPersonalData({ registry, state, layout, pane }),

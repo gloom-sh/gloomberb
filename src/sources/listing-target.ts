@@ -1,5 +1,5 @@
 import { predictionMarketListing } from "../tickers/prediction-listing";
-import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { canonicalExchange, parseListingKey, parsePublicTickerKey } from "../utils/exchanges";
 import { createProviderMiss } from "./provider-errors";
 import { listingSuffixConflictsWithExchange, listingSuffixExchange } from "./listing-symbols";
 
@@ -14,7 +14,7 @@ export function publicListingTarget(symbol: string, exchange?: string) {
   }
   return {
     symbol: parsed.symbol,
-    exchange: parsed.exchange ?? listingSuffixExchange(parsed.symbol) ?? (exchange ? canonicalExchange(exchange) : exchange),
+    exchange: (parsed.exchange && parseListingKey(symbol, exchange).exchange) ?? listingSuffixExchange(parsed.symbol) ?? (exchange ? canonicalExchange(exchange) : exchange),
   };
 }
 

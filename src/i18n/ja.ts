@@ -118,6 +118,7 @@ export const ja: Record<string, string> = {
   "Debug": "デバッグ",
   "Did you mean": "もしかして",
   "Exact Match": "完全一致",
+  "{count} held": "保有 {count}",
   "Focused Pane": "選択中のペイン",
   "Funds & Derivatives": "ファンド・デリバティブ",
   "Layout": "レイアウト",

@@ -982,6 +982,7 @@ export class DesktopBackend {
       case "ticker.takeDeletedElsewhere":
       case "ticker.stored":
       case "ticker.load":
+      case "ticker.loadMany":
       case "ticker.save":
       case "ticker.delete":
       case "config.save":

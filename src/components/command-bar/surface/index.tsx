@@ -27,6 +27,7 @@ import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { pickTheme, themes } from "../../../theme/themes";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
+import { savedListingKey } from "../../../tickers/saved-listing";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
@@ -190,7 +191,8 @@ export function CommandBar({
   const getTickerSearchTickers = useCallback(() => stateRef.current.tickers, []);
   const hasPaneSettings = useCallback((paneId: string) => pluginRegistry.hasPaneSettings(paneId), [pluginRegistry]);
   const buildRecentTickerItem = useCallback((symbol: string) => {
-    const ticker = state.tickers.get(symbol);
+    // A restored pane's key can spell a saved listing its own way (600519:XSHG for 600519:SSE).
+    const ticker = state.tickers.get(savedListingKey(state.tickers, symbol));
     if (!ticker) return null;
     const candidate = createQuickLookTickerCandidates([ticker])[0];
     return candidate ? mapTickerSearchCandidateToResultItem(candidate) : null;
