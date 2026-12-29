@@ -249,12 +249,12 @@ export function listingSuffixExchange(ticker: string, exchange?: string): string
 }
 
 /**
- * A Hong Kong listing's four-digit code. Brokers such as Interactive Brokers
- * report Tencent as 700 and HSBC as 5; the exchange and market data know
- * them as 0700 and 0005.
+ * A Hong Kong listing's code as market data writes it: 0700 for Tencent and
+ * 0005 for HSBC, which Interactive Brokers reports as 700 and 5 and the
+ * exchange itself as 00700 and 00005. A fifth digit of its own stays (80700).
  */
 export function hongKongListingCode(ticker: string, exchange: string): string {
-  return isHongKongExchange(exchange) && /^\d+$/.test(ticker) ? ticker.padStart(4, "0") : ticker;
+  return isHongKongExchange(exchange) && /^\d+$/.test(ticker) ? ticker.replace(/^0+(?=\d{4})/, "").padStart(4, "0") : ticker;
 }
 
 /** Accept both short and zero-padded Hong Kong codes without dropping a significant fifth digit. */

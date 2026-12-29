@@ -2,7 +2,8 @@ import { getLanguage, t } from "../../../../i18n";
 import type { ChartSeriesSpec, ChartStudySpec, ResolvedSeries } from "../../../../time-series/types";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { CompositeLegendSeries } from "../../../../components/chart/composite/types";
-import { canonicalTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { canonicalTickerKey, parsePublicTickerKey, publicTickerKey, sameListingKey } from "../../../../utils/exchanges";
+import { resolveBoundAssetCategory } from "../../../../core/state/app/instrument";
 import { classifyInstrumentType } from "../../../../tickers/instrument-kind";
 import { seriesDisplayName } from "./series-display";
 
@@ -32,7 +33,9 @@ export function volumeLegend(
   if (!study && (spec.source.fieldId !== "market.volume" || spec.transform !== "raw")) return;
   const { symbol, exchange } = spec.source.instrument;
   const key = canonicalTickerKey(symbol, exchange);
-  if (input.listing && canonicalTickerKey(input.listing.symbol, input.listing.exchange) !== key) return;
+  // A bare symbol is drawn on the venue its quote names.
+  const listing = input.listing ? canonicalTickerKey(input.listing.symbol, input.listing.exchange) : key;
+  if (!sameListingKey(listing, key)) return;
 
   const custom = spec.label?.trim();
   let label = custom || seriesDisplayName(entry.label);
@@ -49,14 +52,16 @@ export function volumeLegend(
 
   const saved = tickers.get(publicTickerKey(symbol, exchange)) ?? tickers.get(key) ?? tickers.get(symbol);
   const metadata = saved?.metadata;
-  const types = [input.priceAssetCategory, quoteTypes.get(id), metadata?.assetCategory].filter((type) => type?.trim());
+  const quoted = [input.priceAssetCategory, quoteTypes.get(id)].filter((type) => type?.trim());
+  // As in DES, a saved stock or unknown type gives way to the fund its quote says it is.
+  const types = [...quoted, resolveBoundAssetCategory(undefined, undefined, metadata?.assetCategory, quoted[0], true)];
   const unit = countUnit(types[0]);
   // Brokers file a fund under a stock contract, so only another contract type contradicts it.
   const contract = spec.source.instrument.instrument?.secType?.trim();
   const contractUnit = countUnit(contract);
   if (!unit || entry.unit !== "shares" || input.volumeUnit !== "shares"
     || types.some((type) => countUnit(type) !== unit)
-    || (metadata && canonicalTickerKey(metadata.ticker, metadata.exchange) !== key)
+    || (metadata && !sameListingKey(canonicalTickerKey(metadata.ticker, metadata.exchange), listing))
     || (contract && contractUnit !== "equity" && contractUnit !== unit)) {
     return { ...entry, label };
   }

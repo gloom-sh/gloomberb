@@ -23,6 +23,10 @@ describe("Listing symbol aliases", () => {
     expect(getListingSymbol("VOD:XLON", "LSE")).toBe("VOD.L");
     expect(getListingSymbolsToTry("AAPL:BYMA", "BYMA")).toEqual(["AAPL.BA"]);
     expect(getListingSymbolsToTry("0700", "XHKG")).toEqual(["0700.HK"]);
+    // The exchange's own five digits name the same listing; a fifth digit of its own is another counter.
+    for (const [code, listed] of [["700", "0700.HK"], ["00700", "0700.HK"], ["09988", "9988.HK"], ["00005", "0005.HK"], ["80700", "80700.HK"]]) {
+      expect(getListingSymbolsToTry(code!, "XHKG", { exactExchange: true }), code).toEqual([listed!]);
+    }
     expect(getListingSymbolsToTry("SHOP", "XTSE")).toEqual(["SHOP.TO"]);
     expect(getListingSymbolsToTry("3105", "TPEX")).toEqual(["3105.TWO", "3105.TW"]);
     expect(getListingSymbolsToTry("HY9H", "FWB2")).toEqual(["HY9H.F", "HY9H.DE"]);

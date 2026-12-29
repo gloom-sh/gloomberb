@@ -59,7 +59,7 @@ test("a volume legend follows its input ID, preserving a custom name and the raw
     expect(entry.label).toBe("Volume Close");
     expect(volumeLegend(entry, price.series, [], [input], tickers, new Map())).toBeUndefined();
     tickers.set("510300:SSE", createTestTicker("510300:SSE", "Settings", { exchange: "SSE", assetCategory: "EQUITY" }));
-    expect(label()?.legendVolumeUnit).toBeUndefined();
+    expect(label()?.legendVolumeUnit).toBe("fund");
     // Each type a listing can carry: its quote's, the saved one and its broker contract's.
     const unit = (quoted?: string, savedType?: string, secType?: string) => {
       const typed = { ...input, priceAssetCategory: quoted };
@@ -72,9 +72,21 @@ test("a volume legend follows its input ID, preserving a custom name and the raw
       expect([type, unit(type, type), unit(type), unit(type, " ")]).toEqual([type, "fund", "fund", "fund"]);
     }
     expect([unit("Common Stock", "STK"), unit("REIT", ""), unit("ETF", "ETF", "STK")]).toEqual(["equity", "equity", "fund"]);
-    // A missing or unknown type, or two that disagree, keeps the unit as it was.
-    expect([unit(), unit("Structured Product"), unit("ETF", "Structured Product"), unit("ETN", "STK"), unit("Closed-end Fund", "Common Stock"),
-      unit("Common Stock", "ETF"), unit("Common Stock", "STK", "ETF"), unit("ETF", "ETF", "OPT")]).toEqual(Array(8).fill(undefined));
+    // As in DES, a saved stock or unknown type gives way to the quote's fund.
+    expect([unit("ETF", "STK"), unit("ETN", "STK", "STK"), unit("Closed-end Fund", "Common Stock"), unit("ETF", "Structured Product")])
+      .toEqual(Array(4).fill("fund"));
+    // A missing or unknown type, or any other two that disagree, keeps the unit as it was.
+    expect([unit(), unit("Structured Product"), unit("Structured Product", "STK"), unit("Common Stock", "Structured Product"), unit("Common Stock", "ETF"),
+      unit("Common Stock", "STK", "ETF"), unit("ETF", "OPT"), unit("ETF", "ETF", "OPT")]).toEqual(Array(8).fill(undefined));
+    // A bare symbol has no venue of its own: the listing its quote was read on is the one drawn, saved or not.
+    const bare = (listing: ResolvedSeries["listing"], quoted?: string, row?: TickerRecord) => volumeLegend(entry,
+      [{ ...source, source: { ...source.source, instrument: { symbol: "PDI" } } } as typeof source], [study], [{ ...input, listing, priceAssetCategory: quoted }],
+      new Map(row ? [["PDI", row]] : []), new Map([[source.id, "Closed-end Fund"]]))?.legendVolumeUnit;
+    const nyse = { symbol: "PDI", exchange: "NYSE" };
+    expect([bare(nyse, "Closed-end Fund"), bare(nyse), bare(nyse, undefined, createTestTicker("PDI", "Fund", { exchange: "NYSE", assetCategory: "STK" }))])
+      .toEqual(["fund", "fund", "fund"]);
+    expect([bare({ symbol: "PDO", exchange: "NYSE" }), bare(nyse, "Common Stock"), bare(nyse, undefined, createTestTicker("PDI", "Other", { exchange: "LSE" }))])
+      .toEqual([undefined, undefined, undefined]);
     setLanguage("en");
     expect(label()).toBeUndefined();
   } finally {

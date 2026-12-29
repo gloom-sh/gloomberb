@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ListingArgError, readBareListing, type ListingChoice } from "../../../../cli/listing-arg";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../../../../data/pane-saved-copies";
+import { quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../../../market-data/quotes/metadata";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { ListingDeps } from "../../../../tickers/listing-venues";
 import { hydrateChartSpecInstruments } from "../../../../time-series/hooks";
 import type { ChartSpec } from "../../../../time-series/types";
 import type { TickerRecord } from "../../../../types/ticker";
 import { useAppSelector } from "../../../../state/app/context";
-import { canonicalTickerKey } from "../../../../utils/exchanges";
 import { logFailure } from "../../../../utils/log-failure";
 import { useAssetData } from "../../../runtime";
 import { bareCatalogCandidate, registryCatalogLookups, withCatalogLabel } from "./catalog-series";
@@ -127,8 +127,7 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
         // A named venue is charted as named; its quote names the company.
         void dataProvider.getQuote(symbol, exchange)
           .then((quote) => {
-            const venue = quote?.listingExchangeName || quote?.exchangeName || exchange;
-            const matches = quote && canonicalTickerKey(quote.symbol, venue) === canonicalTickerKey(symbol, exchange);
+            const matches = quote && quoteMetadataMatchesTarget(quoteMetadataFromQuote(quote), symbol, exchange, { allowUnnamedListing: true });
             settle(key, { status: "read", symbol, exchange, name: quote?.name?.trim() || null,
               instrumentType: matches ? quote.instrumentType : undefined });
           })
@@ -141,7 +140,7 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
         .then((listing) => {
           if (!listing && saved.has(key)) return;
           const result: SeriesListing = listing && !("notATicker" in listing)
-            ? { status: "read", symbol: listing.symbol, exchange: listing.exchange, name: listing.name }
+            ? { status: "read", symbol: listing.symbol, exchange: listing.exchange, name: listing.name, instrumentType: listing.instrumentType }
             : { status: "read", symbol, exchange: "", name: null, ...listing ? { notATicker: true as const } : {} };
           if (scope && listing) writeSavedCopy(savedKey, result);
           settle(key, result);
