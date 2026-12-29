@@ -1,4 +1,4 @@
-import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
+import { collectionNames, nameDirectories, savedListingConfirmed } from "../../../../tickers/collection-names";
 import { getCollectionTickersFromConfig, sortTickers } from "./pane/data";
 import { sectionWatchlistItems, watchlistGroups } from "../../../../portfolio/watchlist-groups";
 import counterPairs from "../../../../tickers/search/hk-counter-pairs.json";
@@ -131,6 +131,18 @@ test("Chinese names distinguish counters, markets, types and known listing confl
   expect(resolve(tencent, createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "CNY" }))).toBeUndefined();
   tencent.metadata.isin = "other";
   expect(resolve(tencent)).toBeUndefined();
+});
+
+test("a bare code takes its saved row's Chinese name only once a quote confirms that listing", () => {
+  const moutai = createTestTicker("600519", "Saved", { exchange: "SSE", currency: "CNY" });
+  const quoted = (symbol: string, exchangeName: string) => createTestQuote({ symbol, exchangeName, currency: "CNY" });
+  expect([savedListingConfirmed("600519:SSE", moutai), savedListingConfirmed("600519", moutai, quoted("600519", "SSE"))]).toEqual([true, true]);
+  expect(savedListingConfirmed("0700", createTestTicker("0700", "Saved", { exchange: "HKEX" }), quoted("0700", "XHKG"))).toBe(true);
+  // No quote yet, one of another venue or none named, another code, or a key that names another venue.
+  expect([savedListingConfirmed("600519", moutai), savedListingConfirmed("600519", moutai, quoted("600519", "SZSE")),
+    savedListingConfirmed("600519", moutai, quoted("600519", "")), savedListingConfirmed("600519", moutai, quoted("600518", "SSE")),
+    savedListingConfirmed("600518", moutai, quoted("600519", "SSE")), savedListingConfirmed("600519:SZSE", moutai, quoted("600519", "SSE")),
+  ]).toEqual(Array(6).fill(false));
 });
 
 describe("portfolio-metrics", () => {

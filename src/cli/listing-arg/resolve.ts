@@ -133,14 +133,16 @@ export async function readBareListing(
       ? listingChangeLine(await loadListingFate(listing, deps.dataProvider, { quote: answer.quote, changes, graceMs: SUCCESSOR_CHANGE_WAIT_MS }))
       : null;
     const ownedNotes = ownedCodeNotes(listing, answer.quote, request.command);
-    return { symbol: listing.symbol, exchange: listing.request.exchange, name: answer.quote.name?.trim() || null, coinNote: coinListingNotes(listing, answer.quote)[0] ?? null,
+    return { symbol: listing.symbol, exchange: listing.request.exchange, name: answer.quote.name?.trim() || null, instrumentType: answer.quote.instrumentType,
+      coinNote: coinListingNotes(listing, answer.quote)[0] ?? null,
       ...successorNote ? { successorNote } : {}, ...ownedNotes.length ? { ownedNotes } : {}, ...listing.readAs ? { readAs: listing.readAs } : {} };
   }
   if (!isNoProviderError(answer.error)) return null;
   const other = await quoteBareListing(listing, deps, request, { refresh });
   if (other?.kind === "quoted") {
     const ownedNotes = ownedCodeNotes(listing, other.quote, request.command);
-    return { symbol: listing.symbol, exchange: other.listing.exchange, name: other.quote.name?.trim() || null, coinNote: coinListingNotes(listing, other.quote)[0] ?? null,
+    return { symbol: listing.symbol, exchange: other.listing.exchange, name: other.quote.name?.trim() || null, instrumentType: other.quote.instrumentType,
+      coinNote: coinListingNotes(listing, other.quote)[0] ?? null,
       ...ownedNotes.length ? { ownedNotes } : {} };
   }
   if (other?.choose) throw new ListingArgError(other.message, other.details, other.choices);
