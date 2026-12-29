@@ -25,6 +25,7 @@ import {
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
+  buildChineseReadOnlyErrorItem,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
 import {
@@ -148,6 +149,51 @@ describe("Chinese read-only requests", () => {
 
     const misspelling = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest("贵州毛台 财报")!, { search: offlineSearch });
     expect(misspelling).toMatchObject({ kind: "error", error: { kind: "no-listing", security: "贵州毛台" } });
+  });
+
+  test.each([
+    "加入自选 腾讯控股-R", "添加持仓 不存在证券测试", "加入自选 腾讯控股R",
+    "腾讯控股R分红", "公告 腾讯控股R", "腾讯控股R:SSE 财报",
+    "腾讯控股财报", "腾讯控股-R公告", "贵州茅台财报",
+  ])("a required directory failure offers a disabled retry explanation for %s", async (query) => {
+    const result = await resolveChineseRequest(parseChineseRequest(query)!, {
+      readNames: async () => { throw new Error("directory unavailable"); },
+      search: offlineSearch,
+    });
+    if (result.kind !== "error") throw new Error("Expected a directory error");
+    expect(result.error.kind).toBe("lookup");
+    const previous = getLanguage();
+    try {
+      for (const language of ["zh-CN", "en", "zh-TW"] as const) {
+        setLanguage(language);
+        const item = buildChineseReadOnlyErrorItem(result);
+        expect(item).toMatchObject({ disabled: true, defaultSelectable: false, kind: "info" });
+        expect(item.label).toBe(t("Search failed"));
+        expect(item.lines?.[0]?.segments[0]?.text).toBe(t("Try again in a moment"));
+        expect(item.detail).toBe(t("Try again in a moment"));
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("optional lookup failures retain local counters, venue conflicts and genuine misses", async () => {
+    const search = async () => { throw new Error("related listings unavailable"); };
+    const resolve = (query: string) => resolveChineseRequest(parseChineseRequest(query)!, { search });
+    const dual = await resolve("加入自选 腾讯控股");
+    if (dual.kind !== "resolved") throw new Error("Expected both local counters");
+    expect(dual.listings.map(row => row.key)).toEqual(["0700:HKEX", "80700:HKEX"]);
+    for (const [query, expected] of [
+      ["贵州茅台:HKEX 财报", "HKEX"],
+      ["添加持仓 不存在证券测试", "不存在证券测试"],
+    ] as const) {
+      const result = await resolve(query);
+      if (result.kind !== "error") throw new Error("Expected an explanation");
+      const item = buildChineseReadOnlyErrorItem(result);
+      expect(item.label).toContain(expected);
+      expect(item.label).not.toContain(t("Search failed"));
+      expect(item.disabled).toBe(true);
+    }
   });
 
   test("prefers a complete listing name and defers bare or unseparated action-like words", async () => {

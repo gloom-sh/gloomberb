@@ -116,17 +116,25 @@ export function buildChineseReadOnlyErrorItem(
   resolution: ChineseErrorResolution,
 ): ResultItem {
   const { error, query, request } = resolution;
-  const label = error.kind === "venue"
-    ? tf("No listing on {venue}", { venue: error.venue })
-    : tf('No matches for "{query}"', { query: error.kind === "no-listing" ? error.security : query });
-  const detail = error.kind === "venue"
-    ? t("Change the exchange or choose a listing on another venue")
-    : t("Try a symbol, company name, or exchange variant");
+  let label: string;
+  let detail: string;
+  if (error.kind === "lookup") {
+    label = t("Search failed");
+    detail = t("Try again in a moment");
+  } else if (error.kind === "venue") {
+    label = tf("No listing on {venue}", { venue: error.venue });
+    detail = t("Change the exchange or choose a listing on another venue");
+  } else {
+    label = tf('No matches for "{query}"', { query: error.security });
+    detail = t("Try a symbol, company name, or exchange variant");
+  }
   const write = request.action === "AW" || request.action === "AP";
   return {
     id: `cn-${write ? "write" : "readonly"}-error:${error.kind}:${query}:${request.action}`,
     label,
     detail,
+    // The compact list hides detail, and the retry hint can exceed the label width.
+    lines: error.kind === "lookup" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
     category: write ? "Portfolio" : "Panes",
     kind: "info",
     translate: false,

@@ -410,6 +410,7 @@ export function useCommandBarRootRuntime({
     createPaneTemplateItem,
     executeCollectionCommand,
     getReadOnlyActionTemplate,
+    language,
     rootQueryRef,
     state,
   ]);
