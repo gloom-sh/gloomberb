@@ -15,6 +15,7 @@ import {
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
+import { tickerLookupText } from "./ticker-first";
 import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
@@ -33,17 +34,18 @@ export function rootEnterSelection({
   resolveTyped: (query: string) => ResultItem | null;
 }): { selected?: ResultItem; typed: boolean; listingHighlighted: boolean; wait: boolean } {
   const queryChanged = query !== renderedQuery;
-  if (queryChanged && isBareCapitalCode(query)) {
+  const lookup = tickerLookupText(query);
+  if (queryChanged && (isBareCapitalCode(query) || /^[a-z]{2}$/i.test(lookup) || listingChoiceQuery(lookup))) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   if (!highlighted && !navigated && searchPending && isBareCapitalCode(query)) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   const tickerArgument = intent.kind !== "none" && intent.argKind === "ticker" ? intent.argText : null;
-  const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? query);
+  const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? lookup);
   const choosingVenue = listing && !isKnownExchangeCode(listing.suffix) && !typedExchangeVenue(listing.suffix);
   const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
-  const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? query);
+  const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? lookup);
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
   // A highlight and any navigation belong to the rendered query, even on the same exchange.
   const staleTicker = isTickerHighlight && queryChanged;

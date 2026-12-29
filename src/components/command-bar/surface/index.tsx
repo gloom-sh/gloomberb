@@ -26,6 +26,7 @@ import { getChosenThemeId, useAppStateRef } from "../../../state/app/context";
 import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { pickTheme, themes } from "../../../theme/themes";
+import { tickerLookupText } from "../routes/root/ticker-first";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
 import { savedListingKey } from "../../../tickers/saved-listing";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
@@ -245,7 +246,7 @@ export function CommandBar({
     });
   }, [availableCommands, getAvailablePluginCommands, pluginRegistry, rootQuery, rootShortcutIntent.kind, state.config.disabledPlugins]);
   const listingChoice = !currentRoute && rootShortcutIntent.kind === "none"
-    ? listingChoiceQuery(rootQuery)
+    ? listingChoiceQuery(tickerLookupText(rootQuery))
     : null;
   const explicitVenue = !currentRoute && rootShortcutIntent.kind === "none"
     ? parseExplicitVenueQuery(rootQuery)

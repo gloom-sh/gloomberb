@@ -1,3 +1,4 @@
+import { tickerLookupText } from "../root/ticker-first";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
@@ -18,7 +19,7 @@ export function resolveTickerSearchRouteQueries(routeQuery: string): {
   rawQuery: string;
   rewrittenQuery: string | null;
 } {
-  const rawQuery = symbolSearchQuery(routeQuery);
+  const rawQuery = symbolSearchQuery(tickerLookupText(routeQuery));
   if (!rawQuery) return { rawQuery: "", rewrittenQuery: null };
   const rewritten = (endsInLegalForm(rawQuery) ? null : readTerminalListingCode(rawQuery)?.key)
     ?? readNearMissListing(rawQuery)?.symbol

@@ -1,3 +1,5 @@
+import { ProviderBusyError } from "../../../../sources/provider-errors";
+import { tickerLookupText } from "../root/ticker-first";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
@@ -7,7 +9,7 @@ import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResul
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { normalizeCommandTickerSearchText, shortSymbolDefaults, tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -24,6 +26,38 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
     action: () => {},
   };
 }
+
+test("short ticker searches keep fuzzy saved rows and translated collection actions out of Enter", () => {
+  const action = resultItem("add", "将 MT 添加到投资组合", "AP", "command");
+  const saved = resultItem("saved", "MT", "NYSE");
+  const fuzzy = [resultItem("msft", "MSFT", "NASDAQ"), resultItem("meta", "META", "NASDAQ")];
+  for (const raw of ["MT", "mt", "ＭＴ", "ｍｔ", "MＴ"]) {
+    const query = tickerLookupText(raw);
+    expect(query.toUpperCase()).toBe("MT");
+    expect(normalizeCommandTickerSearchText(action.label)).not.toBe(normalizeCommandTickerSearchText(query));
+    const defaults = (items: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, items, [action]))
+      .filter(isDefaultSelectable).map(row => row.id);
+    expect(defaults([])).toEqual([]);
+    expect(defaults(fuzzy)).toEqual([]);
+    expect(defaults(tickerSearchFailureItems(new ProviderBusyError(), query, [saved]))).toEqual(["saved"]);
+    expect(defaults([...fuzzy, saved])).toEqual(["saved"]);
+  }
+});
+
+test("standalone width variants preserve listing keys and explicit venue defaults", () => {
+  for (const [raw, expected] of [["ＭＴ：ＮＹＳＥ", "MT:NYSE"], ["０７００：ＨＫＥＸ", "0700:HKEX"],
+    ["ＢＲＫ．Ｂ", "BRK.B"], ["ＭＳＦＴ", "MSFT"], ["ＱＱ：", "QQ:"]] as const) {
+    expect(tickerLookupText(raw)).toBe(expected);
+  }
+  for (const raw of ["ＱＱ ＭＴ", "ＭＴ QQ", "腾讯控股－Ｒ", "Ａ①", "ＥＴＦ 300"]) expect(tickerLookupText(raw)).toBe(raw);
+  const peer = resultItem("peer", "MT", "NASDAQ");
+  const exact = resultItem("exact", "MT", "NYSE");
+  const foreign = resultItem("other", "MT", "AMS");
+  expect(venueDropdownResults("MT", [foreign, peer], "NYSE").some(isDefaultSelectable)).toBe(false);
+  expect(venueDropdownResults("MT", [foreign, peer, exact], "NYSE").filter(isDefaultSelectable)).toEqual([
+    { ...exact, category: "Exact Match" },
+  ]);
+});
 
 test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {
   const opened: string[] = [];
@@ -667,6 +701,11 @@ test("ticker-search route preserves literal US preferreds and company-name looku
   const pref = await searchTickerRouteCandidates({ routeQuery: "USB-PA", tickers, dataProvider });
   expect(pref.effectiveQuery).toBe("USB-PA");
   expect(pref.candidates[0]).toMatchObject({ symbol: "USB-PA", exchangeLabel: "NYSE" });
+  expect(seenQueries[0]).toBe("USB-PA");
+
+  seenQueries.length = 0;
+  const wide = await searchTickerRouteCandidates({ routeQuery: "ＵＳＢ－ＰＡ", tickers, dataProvider });
+  expect(wide.effectiveQuery).toBe(pref.effectiveQuery);
   expect(seenQueries[0]).toBe("USB-PA");
 
   // Existing company-name query `nestle sw` is never rewritten to NESTLE.SW, so the company match leads.

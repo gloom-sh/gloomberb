@@ -95,7 +95,16 @@ export function formatInstrumentBadge(
 
 export function normalizeCommandTickerSearchText(value: string): string {
   const normalized = value.trim().toUpperCase();
-  return isExplicitMarketSymbol(normalized) ? normalized : normalized.replace(/[^A-Z0-9]+/g, "");
+  return isExplicitMarketSymbol(normalized) ? normalized : normalized.replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** A two-letter symbol can occur inside many saved names and translated actions. Keep those rows for navigation. */
+export function shortSymbolDefaults(query: string, rows: ResultItem[]): ResultItem[] {
+  if (!/^[a-z]{2}$/i.test(query) || wordNamesCommand(query, rows)) return rows;
+  return rows.map((row) => (
+    exactFunctionShortcut(query, row) || isExactTickerResultMatch(row, query) || row.category === "Exact Match"
+      ? row : { ...row, defaultSelectable: false }
+  ));
 }
 
 export function isThreeLetterTickerQuery(query: string): boolean {
@@ -571,12 +580,16 @@ export function venueDropdownResults(symbol: string, items: ResultItem[], suffix
     rows.push(item.category === "Exact Match" ? item : { ...item, category: "Exact Match" });
   }
   const exactVenue = suffix ? parseExplicitVenueQuery(`_:${suffix}`)?.exactVenue : undefined;
-  if (exactVenue && rows.length > 1) {
+  if (exactVenue) {
     const isExactVenue = (item: ResultItem) => {
       const fromLabel = parsePublicTickerKey(item.label.trim().toUpperCase()).exchange;
       return canonicalExchange(fromLabel || item.right) === exactVenue;
     };
     rows.sort((left, right) => Number(isExactVenue(right)) - Number(isExactVenue(left)));
+    // Peer US listings stay available, but only the venue typed can take Enter.
+    for (const [index, row] of rows.entries()) {
+      if (!isExactVenue(row) && isUsListingExchange(exactVenue)) rows[index] = { ...row, defaultSelectable: false };
+    }
   }
   return rows.length > 0 ? rows : searchStatusRows(items);
 }

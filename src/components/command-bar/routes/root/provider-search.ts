@@ -17,6 +17,7 @@ import {
   QUICK_LOOK_TICKER_SEARCH_OPTIONS,
   tickerSearchFailureItems,
   underAnotherSymbol,
+  shortSymbolDefaults,
   venueDropdownResults,
   withTypedInstrumentCandidates,
   wordNamesCommand,
@@ -423,8 +424,12 @@ export function useRootProviderSearch(options: {
     return commandNamed ? exactMatchAfterCommands(listings) : listings;
   }, [categoryPriorities, commandNamed, namesListing]);
   const orderedRootResults = useMemo(
-    () => orderListResults(rootResults, { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities }),
-    [rootCategoryPriorities, rootResults, rootSectionOrder],
+    () => {
+      const ordered = orderListResults(rootResults, { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities });
+      return rootPlainTickerSearchArg && listingSuffix == null && !reading
+        ? shortSymbolDefaults(rootPlainTickerSearchArg, ordered) : ordered;
+    },
+    [listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSectionOrder],
   );
   // Only the DES route replaces the list wholesale and so wants the selection reset when the answer lands.
   const activeRootProviderResultsKey = useMemo(() => {
