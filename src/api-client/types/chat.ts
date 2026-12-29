@@ -116,6 +116,8 @@ export interface ChatChannel {
   id: string;
   name: string;
   kind?: "public" | "direct" | "group" | "team";
+  /** Public sidebar placement. Unlisted rooms still open by command or link. */
+  section?: "lobby" | "desks" | "unlisted";
   created_at: string;
   teamId?: string;
   dmUser?: ChatUserSummary | null;

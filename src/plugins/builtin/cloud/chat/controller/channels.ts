@@ -165,13 +165,11 @@ export class ChatControllerChannels {
 
   async resolveRequiredChannelId(channelId: string): Promise<string> {
     const normalizedChannelId = normalizeChannelId(channelId);
-    if (this.isKnownChannelId(normalizedChannelId)) {
-      return normalizedChannelId;
-    }
+    const known = this.resolveChannel(normalizedChannelId);
+    if (known) return known;
     await this.refreshChannels();
-    if (this.isKnownChannelId(normalizedChannelId)) {
-      return normalizedChannelId;
-    }
+    const refreshed = this.resolveChannel(normalizedChannelId);
+    if (refreshed) return refreshed;
     throw new Error(unknownChatChannelMessage(normalizedChannelId, this.channels, this.options.canLoadPrivateState()));
   }
 
@@ -188,6 +186,15 @@ export class ChatControllerChannels {
       return DEFAULT_CHAT_CHANNEL_ID;
     }
     return this.channels[0]?.id ?? DEFAULT_CHAT_CHANNEL_ID;
+  }
+
+  /** Links and old commands use stable IDs. Only public names are aliases. */
+  private resolveChannel(channelId: string): string | undefined {
+    if (this.isKnownChannelId(channelId)) return channelId;
+    const name = channelId.toLowerCase().replace(/\s+/g, " ");
+    return this.channels.find((channel) =>
+      (channel.kind ?? "public") === "public" && channel.name.toLowerCase() === name,
+    )?.id;
   }
 
   private isKnownChannelId(channelId: string): boolean {

@@ -209,10 +209,10 @@ export function ChannelSidebar({
               if (row.kind === "public-header") {
                 return sectionHeader(listWidth, {
                   key: row.key,
-                  label: "Channels",
+                  label: row.section === "desks" ? "Desks" : "Lobby",
                   unread: hasUnread(row.channels),
                   expanded: row.expanded,
-                  onToggle: () => chatSidebarStore.toggleSectionCollapsed("public"),
+                  onToggle: () => chatSidebarStore.toggleSectionCollapsed(row.section),
                 });
               }
               if (row.kind === "team-header") {
