@@ -163,8 +163,17 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
+    return this.readOne(this.data.readLatest(), symbol);
+  }
+
+  async loadTickers(symbols: readonly string[]): Promise<TickerRecord[]> {
+    const stored = this.data.readLatest();
+    return symbols.flatMap((symbol) => this.readOne(stored, symbol) ?? []);
+  }
+
+  private readOne(stored: StoredTickers, symbol: string): TickerRecord | null {
     const key = normalizeSymbol(symbol);
-    const metadata = this.data.readLatest()[key];
+    const metadata = stored[key];
     if (metadata) return this.read(key, metadata);
     if (!hasPendingTickerWrite(this, key)) this.copies.delete(key);
     return null;

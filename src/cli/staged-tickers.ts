@@ -1,7 +1,8 @@
 import type { TickerRepository } from "../data/ticker-repository";
+import { loadTickerRows } from "../data/ticker-writes";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 
-export type TickerSource = Pick<TickerRepository, "loadTicker" | "loadAllTickers" | "saveTicker"> & Partial<Pick<TickerRepository, "saveTickers">>;
+export type TickerSource = Pick<TickerRepository, "loadTicker" | "loadAllTickers" | "saveTicker"> & Partial<Pick<TickerRepository, "saveTickers" | "loadTickers">>;
 
 /**
  * A ticker store that keeps a command's changes in memory until `commit`,
@@ -22,6 +23,13 @@ export class StagedTickerRepository {
     const staged = this.staged.get(symbol);
     if (staged) return staged;
     return this.snapshot ? this.snapshot.get(symbol) ?? null : this.base.loadTicker(symbol);
+  }
+
+  async loadTickers(symbols: readonly string[]): Promise<TickerRecord[]> {
+    const { base, snapshot, staged } = this;
+    const rest = snapshot ? [] : symbols.filter((symbol) => !staged.has(symbol));
+    const stored = new Map((await loadTickerRows(base, rest)).map((row) => [row.metadata.ticker, row]));
+    return symbols.flatMap((symbol) => staged.get(symbol) ?? snapshot?.get(symbol) ?? stored.get(symbol) ?? []);
   }
 
   async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {

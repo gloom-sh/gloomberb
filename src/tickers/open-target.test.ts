@@ -13,6 +13,24 @@ import { publicTickerKey } from "../utils/exchanges";
 test("a resolved listing abroad opens under its venue's key, which its bare symbol would lose to the US listing", () => {
   expect(resolvedTickerOpenKey(createTestTicker("VOD", "Vodafone", { exchange: "LSE" }))).toBe("VOD:XLON");
   expect(resolvedTickerOpenKey(createTestTicker("AAPL"))).toBe("AAPL");
+  // Bank Central Asia on Gloom Cloud's own venue name; bare, BBCA is a US fund.
+  expect(resolvedTickerOpenKey(createTestTicker("BBCA", "Bank Central Asia", { exchange: "JAKARTA" }))).toBe("BBCA:JAKARTA");
+});
+
+test("a key that names its listing alone, or whose venue nobody reads, opens as it is saved", async () => {
+  for (const [key, exchange] of [
+    ["KALSHI:KXG-29", "KALSHI"], ["BTC-USD", "CCC"], ["^N225", "OSA"], ["^GDAXI", "XETRA"], ["ES=F", "CME"], ["ES1", "CME"], ["EURUSD=X", "CCY"],
+    // Over the counter, as search, a quote and a broker name it.
+    ["TCEHY", "OTC"], ["TCEHY", "OTC MARKETS OTCPK"], ["TCEHY", "PINK"],
+    // A broker's code for Milan.
+    ["ENI", "BVME"],
+  ] as const) {
+    expect([key, exchange, resolvedTickerOpenKey(createTestTicker(key, key, { exchange }))]).toEqual([key, exchange, key]);
+  }
+  // The market opened from its shared key is the saved one.
+  const market = createTestTicker("KALSHI:KXG-29", "Greenland", { exchange: "KALSHI" });
+  expect(await openTyped(resolvedTickerOpenKey(market), [["KALSHI:KXG-29", { exchange: "KALSHI" }]], { online: true }))
+    .toEqual({ opened: ["KALSHI:KXG-29 10", "KALSHI:KXG-29 10"], added: [], kept: true });
 });
 
 test("opening validated venue links hydrates their exact key without changing another listing's holdings", async () => {
@@ -140,7 +158,7 @@ test("a typed key opens the row saved for its listing under any spelling, with i
   expect((await openTyped("600519:XSHG", both)).opened).toEqual(["600519:XSHG 20", "600519:XSHG 20"]);
   expect((await openTyped("600519.SS", [["600519:SSE", { ...cn, positions: [] }], ["600519:SHA", cn]])).opened).toEqual(["600519:SHA 20", "600519:SHA 20"]);
   // A bare code keeps its meaning, and means the saved row when that is what it resolves to.
-  expect(await openTyped("600519", [["600519:SSE", cn]], { online: true })).toEqual({ opened: ["600519:SSE 10", "600519:SSE 10"], added: [], kept: true });
+  expect(await openTyped("600519", [["600519:SSE", { ...cn, assetCategory: "EQUITY" }]], { online: true })).toEqual({ opened: ["600519:SSE 10", "600519:SSE 10"], added: [], kept: true });
 });
 
 test("a typed key never opens another listing's row, nor one a broker's sync filed", async () => {
@@ -181,6 +199,15 @@ test("a search result opens the row saved for its listing, whatever its key, and
     const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, found);
     expect([key, ticker.metadata.ticker, created]).toEqual([key, opens, opens !== key]);
     expect(await tickerRepository.loadTicker(key)).toEqual(saved);
+  }
+  // What the row left empty is filled, as in a row under the result's own key; what it says stays.
+  for (const key of ["VOD:LSE", "VOD"]) {
+    const tickerRepository = new JsonTickerRepository();
+    await tickerRepository.createTicker(createTestTicker(key, "", { exchange: "LSE", currency: "", assetCategory: "STK" }).metadata);
+    await upsertTickerFromSearchResult(tickerRepository, { ...result("VOD", "LSE", "GBP"), name: "Vodafone" });
+    expect((await tickerRepository.loadTicker(key))?.metadata).toMatchObject({ name: "Vodafone", exchange: "LSE", currency: "GBP", assetCategory: "STK" });
+    await upsertTickerFromSearchResult(tickerRepository, { ...result("VOD", "LSE", "GBp"), name: "Another name", type: "ADR" });
+    expect((await tickerRepository.loadTicker(key))?.metadata).toMatchObject({ name: "Vodafone", currency: "GBP", assetCategory: "STK" });
   }
 });
 

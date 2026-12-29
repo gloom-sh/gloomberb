@@ -120,7 +120,15 @@ export class TickerRepository {
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
-    const json = this.tickers.get(symbol);
+    return this.readRow(symbol, this.tickers.get(symbol));
+  }
+
+  async loadTickers(symbols: readonly string[]): Promise<TickerRecord[]> {
+    const stored = this.tickers.getMany(symbols);
+    return symbols.flatMap((symbol) => this.readRow(symbol, stored.get(symbol) ?? null) ?? []);
+  }
+
+  private readRow(symbol: string, json: string | null): TickerRecord | null {
     if (!json) {
       this.noteRead(symbol, null);
       return null;
