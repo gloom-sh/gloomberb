@@ -63,6 +63,8 @@ export interface PaneFooterSegment {
    * a plain tone it is a note on how to read the pane, which the ⚠ holds without turning yellow.
    */
   notice?: string;
+  /** The `notice` is a warning though its words are in a plain tone: a source line's `2 of 16 stale`. */
+  warns?: boolean;
   /**
    * What stays in the row beside the `notice`: a source line's date without its `2 of 16 stale`; for `notes`, the short
    * prompt of the one that asks the reader to sign in or upgrade. A picture prints `parts`.
@@ -762,7 +764,7 @@ function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
     titles.add("");
     add(notice ? warningSentence(notice) : (datesPaneData(segment)
       ? tf("This pane's data is out of date: {date}.", { date: words })
-      : warningSentence(segment.title ?? words)), words, prompt ? prompt.reason === "act-now" : toned.length > 0);
+      : warningSentence(segment.title ?? words)), words, prompt ? prompt.reason === "act-now" : !!segment.warns || toned.length > 0);
     if (left && !row.some(({ id }) => id === segment.id)) row.push(left);
   }
   if (folded.length === 0) return row.length === info.length && row.every((segment, index) => segment === info[index]) ? info : row;
@@ -975,6 +977,7 @@ export function samePaneFooterRegistration(
         && segment.disabled === other.disabled
         && segment.savedCopyAt === other.savedCopyAt
         && segment.notice === other.notice
+        && !!segment.warns === !!other.warns
         && segment.inWords === other.inWords
         && segment.age === other.age
         && !!segment.capture === !!other.capture && !!segment.holdsPlace === !!other.holdsPlace

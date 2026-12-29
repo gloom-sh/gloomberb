@@ -20,7 +20,7 @@ import { formatScreenValue } from "../plugins/builtin/markets/equity-screener/mo
 import { formatFractionPercentCell, roundedPercent } from "./helpers";
 import { assessPaneScreenshot, shotExitCode } from "./pane-functions/screenshot-assessment";
 import { CLI_EXIT_CODES } from "./exit-codes";
-import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
+import { freshnessFooterSegment, quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { quarterFallbackFooter } from "../plugins/builtin/filings/thirteenf/signals";
 import { econStatisticsHeadless } from "../plugins/builtin/macro/econ-statistics/headless";
 import { statValueText } from "../plugins/builtin/macro/econ-statistics/defs";
@@ -452,6 +452,17 @@ describe("pane warnings", () => {
     expect(session.info[0]).toMatchObject({ inWords: "act-now" });
     expect(session.info.at(-1)!.parts[0]!.tone).toBe("warning");
     expect(words(footerOf(noticeRegistration("One analyst upgrade to Buy has no date.")).info)).toEqual(["⚠"]);
+  });
+
+  test("rows that are out of date light the icon though a source line says them in plain words", () => {
+    const line = (freshness: Partial<ReportFreshness>) => footerOf({ info: [
+      freshnessFooterSegment({ source: "BIS", asOf: null, ...freshness } as ReportFreshness),
+    ] }).info.at(-1)!;
+    const stale = line({ status: "stale", staleCount: 13, observationCount: 22 });
+    expect(stale).toMatchObject({ notes: ["Out of date rows: 13 of 22."], label: "Data warnings", parts: [{ tone: "warning" }] });
+    expect(stale.explains).toBeUndefined();
+    const nominal = line({ status: "delayed", nominalCount: 2, observationCount: 22 });
+    expect(nominal).toMatchObject({ label: "Notes", parts: [{ tone: "muted" }] });
   });
 
   test("what explains the pane follows the warnings and never turns the icon yellow", () => {

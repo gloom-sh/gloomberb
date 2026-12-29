@@ -51,7 +51,9 @@ export function freshnessFooterSegment(
     return { parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
   };
   const notice = freshnessNotice(freshness);
-  return { id, asOf: true, ...form(true, tone), ...(notice ? { notice, row: form(false, "muted") } : {}) };
+  // Old data is a warning; nominal prices alone are how to read the pane.
+  const warns = !!freshness.savedAt || freshness.status === "stale";
+  return { id, asOf: true, ...form(true, tone), ...(notice ? { notice, row: form(false, "muted"), ...(warns ? { warns } : {}) } : {}) };
 }
 
 /**
