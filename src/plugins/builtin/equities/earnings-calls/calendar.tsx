@@ -229,7 +229,7 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
   const hints = useMemo<PaneHint[]>(() => [{ id: "search", key: "/", label: "search", onPress: focusSearch }], [focusSearch]);
   // A refresh that failed shows the calendar an earlier read saved, and says when that copy is from.
   const savedAt = data?.savedAt ?? null;
-  const savedInfo = useMemo(() => savedCopyFooterInfo([savedAt]), [savedAt]);
+  const savedInfo = useMemo(() => savedCopyFooterInfo([savedAt], resource.loading), [resource.loading, savedAt]);
   usePaneStatusFooter({
     registrationId: "earnings-calls:calendar",
     enabled: !detailOpen && entitled,

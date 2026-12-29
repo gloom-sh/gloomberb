@@ -251,7 +251,7 @@ function CountryBoard({ focused, width, height, country, setCountry }: PaneProps
     if (selected.observationStale || (selected.cacheStale && !seeding && savedAt == null)) {
       info.push({ id: "stale", notice: t("The selected statistic is out of date."), parts: [{ text: statText("STALE"), tone: "warning", bold: true }] });
     }
-    if (savedAt != null) info.push(savedCopyFooterSegment("saved-copy", savedAt));
+    if (savedAt != null) info.push(savedCopyFooterSegment("saved-copy", savedAt, Date.now(), resource.loading));
     return info;
   }, [language, resource.loading, resource.updatedAt, selected]);
 

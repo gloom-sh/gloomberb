@@ -427,9 +427,12 @@ export function fundingSpread(rows: readonly PerpBoardRow[]) {
 }
 
 
+/** The quality flag that says how open interest is counted, rather than what is wrong with it. */
+export const PARITY_FLAG = "stablecoin-usd-parity-assumed";
+
 /** A market's quality flag in plain words. */
 export function qualityNotice(flag: string, coin: string): string {
-  return flag === "stablecoin-usd-parity-assumed"
+  return flag === PARITY_FLAG
     ? tf("Open interest in USD counts {coin} at 1 USD.", { coin })
     : flag.replace(/[-_]/g, " ");
 }

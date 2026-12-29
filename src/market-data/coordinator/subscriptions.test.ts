@@ -8,6 +8,7 @@ import type { Quote } from "../../types/financials";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
 import { MemoryResourceStore } from "../../data/memory-resource-store";
 import { setSavedCopyStore } from "../../data/pane-saved-copies";
+import { oldestSavedCopyAt, savedCopiesRefreshing } from "../../data/saved-copies";
 import {
   QUOTE_SUBSCRIPTION_PRIORITY_UPDATE_DELAY_MS,
   QUOTE_SUBSCRIPTION_REMOVE_GRACE_MS,
@@ -676,6 +677,41 @@ describe("MarketDataCoordinator key subscriptions", () => {
       await flushCoordinator();
       expect(reopened.getQuoteEntry(instrument).data?.price).toBe(100);
       expect(reopened.getQuoteEntry(instrument).savedCopyAt).toBeUndefined();
+    } finally {
+      initial.destroy();
+      reopened.destroy();
+      setSavedCopyStore(previous);
+    }
+  });
+
+  test("a saved quote is awaiting its refresh until a load of it has failed", async () => {
+    const previous = setSavedCopyStore(new MemoryResourceStore());
+    const first = createProvider();
+    const initial = new MarketDataCoordinator(first.provider);
+    let failure: Error | null = Object.assign(new Error("The operation timed out."), { name: "TimeoutError" });
+    const reopened = new MarketDataCoordinator(createTestDataProvider({
+      id: "test-provider",
+      getQuote: async () => {
+        if (failure) throw failure;
+        return createTestQuote({ symbol: "AAPL", price: 101, lastUpdated: Date.now() });
+      },
+    }));
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+    const shown = () => [reopened.getTickerFinancialsSync(instrument)?.quote];
+    try {
+      initial.subscribeQuotes([{ instrument }]);
+      first.emitQuote(instrument, quote("AAPL", 100, { lastUpdated: Date.now(), dataSource: "live", delivery: "stream" }));
+      await flushCoordinator();
+      expect(oldestSavedCopyAt(shown())).toBeNumber();
+      expect(savedCopiesRefreshing(shown())).toBe(true);
+      const loading = reopened.loadQuote(instrument, { forceRefresh: true });
+      expect(savedCopiesRefreshing(shown())).toBe(true);
+      await loading;
+      expect(oldestSavedCopyAt(shown())).toBeNumber();
+      expect(savedCopiesRefreshing(shown())).toBe(false);
+      failure = null;
+      await reopened.loadQuote(instrument, { forceRefresh: true });
+      expect(oldestSavedCopyAt(shown())).toBeNull();
     } finally {
       initial.destroy();
       reopened.destroy();

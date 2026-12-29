@@ -195,7 +195,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   usePaneFooter("volatility", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading volatility", tone: "muted" as const }] }] : []),
     // A saved copy answering a failed refresh says when it was saved; other stale closes say only that.
-    ...savedCopyFooterInfo([result?.savedAt]),
+    ...savedCopyFooterInfo([result?.savedAt], resource.loading),
     ...(result?.stale && result.savedAt == null ? [staleFooterSegment()] : []),
     ...(data ? [{
       id: "source",

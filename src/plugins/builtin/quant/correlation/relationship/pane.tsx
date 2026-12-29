@@ -257,9 +257,9 @@ export function RelationshipGraphPane({ focused, width, height }: PaneProps) {
   // so the footer only reports loading.
   // History kept from before a failed refresh is a saved copy, dated as every pane dates one.
   const rollInfo = useMemo(() => [
-    ...(error && data && updatedAt ? savedCopyFooterInfo([updatedAt]) : []),
+    ...(error && data && updatedAt ? savedCopyFooterInfo([updatedAt], loading) : []),
     ...(analysis?.rollNotes.length ? [{ id: "rolls", parts: [{ text: analysis.rollNotes.join(" · "), tone: "muted" as const }] }] : []),
-  ], [analysis, data, error, updatedAt]);
+  ], [analysis, data, error, loading, updatedAt]);
   usePaneStatusFooter({ registrationId: "relationship-graph", loading, ...(rollInfo.length ? { info: rollInfo } : {}) });
 
   if (!pair) {

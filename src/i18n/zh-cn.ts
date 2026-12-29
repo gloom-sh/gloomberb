@@ -1875,6 +1875,7 @@ export const zhCN: Record<string, string> = {
 
   // Institutional ownership and filings
   "Data warnings": "数据提示",
+  "footer:Notes": "说明",
   "1 note": "1 条提示",
   "{count} notes": "{count} 条提示",
   "+{count} more": "另有 {count} 条",
@@ -2004,6 +2005,8 @@ export const zhCN: Record<string, string> = {
   "{ticker} file": "{ticker} 文件",
   "ownershipNo reporting quarter is loaded for both funds; overlap is unavailable.": "两家机构缺少同一季度的申报数据，无法计算持仓重合度。",
   "ownershipNo share positions or ETF weights to compare.": "缺少可供比较的股票持仓或 ETF 权重。",
+  "First {count} lines": "前 {count} 条",
+  "Sign in for all": "登录后查看全部",
   "Signed out: first {loaded} lines of {period} in filing order (limit {limit}). Sign in for all holdings.": "{period} 按申报顺序显示前 {loaded} 条。未登录时每份申报最多显示 {limit} 条，登录后可查看全部持仓。",
   "Signed out: first {loaded} of {entries} lines of {period} in filing order (limit {limit}). Sign in for all holdings.": "{period} 共 {entries} 条，按申报顺序显示前 {loaded} 条。未登录时每份申报最多显示 {limit} 条，登录后可查看全部持仓。",
   "ownershipOpen Filing": "查看申报",

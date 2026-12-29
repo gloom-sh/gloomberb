@@ -78,6 +78,14 @@ export interface PriceComparison {
   [closedPartialDays]?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/**
+ * Whether a comparison's notice says something is missing (a leg left out, without a close, not converted or on another
+ * basis than the rest) rather than only what its returns are and the dates they run between.
+ */
+export function comparisonNoticeWarns({ start, dropped, incompleteSessions, notice }: PriceComparison): boolean {
+  return start === null || !!dropped?.length || !!incompleteSessions || / not converted to | Price return for /.test(notice);
+}
+
 export interface PriceComparisonOptions {
   /**
    * The chart's untouched preset range; null for authored dates or a view

@@ -51,9 +51,9 @@ type GcTab = "curve" | "world" | "swaps";
 const TABS = [{ label: "Curve", value: "curve" }, { label: "World", value: "world" }, { label: "Swaps", value: "swaps" }];
 const EMPTY_POINTS: YieldPoint[] = [];
 
-/** A tab showing the copy an earlier read saved, its refresh having failed, says when that copy is from. */
-function useSavedCopyInfo(savedAt: number | null | undefined): PaneFooterSegment[] | undefined {
-  return useMemo(() => savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : undefined, [savedAt]);
+/** A tab showing the copy an earlier read saved says when that copy is from; `loading` while it is read again. */
+function useSavedCopyInfo(savedAt: number | null | undefined, loading: boolean): PaneFooterSegment[] | undefined {
+  return useMemo(() => savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), loading)] : undefined, [savedAt, loading]);
 }
 
 /** Axis word for the loaded curve's basis. */
@@ -165,7 +165,7 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
     initialData: () => cachedCurve(curve, requestedDate), clearOnError: isPermanentClientError,
   });
   const data = answer?.data ?? null;
-  const savedInfo = useSavedCopyInfo(answer?.savedAt);
+  const savedInfo = useSavedCopyInfo(answer?.savedAt, loading);
   // A pending curve or date change must never relabel the previous curve as the new one.
   const current = data?.curve === curve && data.requestedDate === requestedDate ? data : null;
   const points = current?.points ?? EMPTY_POINTS;
@@ -444,7 +444,7 @@ function WorldTab({ onOpen, focused, width, height }: {
     registrationId: "yield-curve:world",
     loading,
     error: error || null,
-    info: useSavedCopyInfo(current?.savedAt),
+    info: useSavedCopyInfo(current?.savedAt, loading),
     hints: [
       { id: "date", key: "d", label: "ate", onPress: dateField.focus },
       ...(requestedDate ? [{ id: "latest", key: "c", label: "urrent", title: "Latest Curves", onPress: () => selectDate("") }] : []),

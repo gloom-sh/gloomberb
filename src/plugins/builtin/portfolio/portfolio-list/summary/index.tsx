@@ -2,7 +2,7 @@ import { Box, Text, TextAttributes } from "../../../../../ui";
 import { colors, priceColor, shownPriceColor } from "../../../../../theme/colors";
 import type { AppState } from "../../../../../state/app/context";
 import { savedCopyFooterSegment, type PaneFooterSegment } from "../../../../../components/layout/pane/footer/model";
-import { oldestSavedCopyAt } from "../../../../../data/saved-copies";
+import { oldestSavedCopyAt, savedCopiesRefreshing } from "../../../../../data/saved-copies";
 import type { BrokerConnectionStatus } from "../../../../../types/broker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
@@ -508,7 +508,7 @@ export function buildPortfolioFooterSegments({
   const quotes = sortedTickers.map((ticker) => financialsMap.get(ticker.metadata.ticker)?.quote);
   // Offline, the quotes listed are copies saved when they last refreshed: the footer says when, in place of the quote time.
   const savedAt = refreshingSize > 0 ? null : oldestSavedCopyAt(quotes);
-  if (savedAt != null) return [...accountStatus, savedCopyFooterSegment("refresh", savedAt)];
+  if (savedAt != null) return [...accountStatus, savedCopyFooterSegment("refresh", savedAt, Date.now(), savedCopiesRefreshing(quotes))];
   if (isPortfolioTab ? !totals.hasPositions && !accountStatusText : totals.watchlistCount === 0 && !quotesFormulas) return [];
 
   if (refreshingSize > 0) return [...accountStatus, { id: "refresh", progress: true, parts: [{ text: "Refreshing...", tone: "muted" }] }];

@@ -8,9 +8,6 @@ import { nextHeaderSort, type HeaderSortOptions, type SortPreference } from "../
 import { t, tf } from "../../i18n";
 import { localizedUiError } from "../../utils/ui-error-text";
 
-/** A refusal that names the plan it needs is a Pro lock, not a failure: its words stay in the row. */
-const NAMES_PLAN = /\bGloom (?:Pro|Plus)\b/;
-
 /** A reason that already says what did not load, so it stands alone. */
 const SAYS_WHAT_FAILED = /^(?:could not|couldn't|cannot|no) |\b(?:unavailable|not available|could not|did not load)\b/i;
 
@@ -36,7 +33,7 @@ export function loadingErrorFooterInfo(
     ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("loading"), tone: "muted" as const }] }] : []),
     ...(reason ? [{
       id: "error",
-      ...(NAMES_PLAN.test(reason) ? { inWords: "plan" as const } : { notice: notice(reason) }),
+      notice: notice(reason),
       parts: [{ text: localizedUiError(reason), tone: "warning" as const }],
     }] : []),
   ];

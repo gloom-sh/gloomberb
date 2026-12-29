@@ -436,7 +436,7 @@ function UsAuctionsView({
   usePaneFooter(TREASURY_AUCTIONS_PANE_ID, () => {
     const info = loadingErrorFooterInfo(loading, error);
     if (yieldsError) info.push({ id: "yields", notice: t("Treasury yields could not be loaded."), parts: [{ text: fixedIncomeText("Treasury yields unavailable"), tone: "warning" as const }] });
-    if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt]));
+    if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt], resource.loading));
     else if (stale) info.push(staleFooterSegment());
     // Its source and the newest auction listed when it is not today's, as `fn AUCT` ends.
     if (fetchedAt && savedAt == null && rows.length) {
@@ -466,6 +466,7 @@ function UsAuctionsView({
     fetchedAt,
     shell.focusSearch,
     loading,
+    resource.loading,
     rows,
     savedAt,
     stale,

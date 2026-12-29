@@ -10,7 +10,7 @@ import { markPaneNoticesSeen, noticeSubject, usePaneNoticesSeen } from "../../..
 import { Button } from "../../../ui/button";
 import { DialogFrame } from "../../../ui/frame";
 import { Prose } from "../../../ui/prose";
-import { PANE_WARNINGS_ID, type CombinedPaneFooter } from "./model";
+import { PANE_WARNINGS_ID, unexplainedNotes, type CombinedPaneFooter } from "./model";
 
 function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
   notices: readonly string[];
@@ -63,7 +63,7 @@ function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
 
 const TOOLTIP_NOTICES = 3;
 
-/** What the ⚠ says under the pointer: the warnings themselves, never just that there are some. */
+/** What the ⚠ says under the pointer: the warnings themselves, before any note, never just that there are some. */
 function noticeTooltip(notices: readonly string[]): string {
   const more = notices.length - TOOLTIP_NOTICES;
   return [...notices.slice(0, TOOLTIP_NOTICES), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
@@ -77,17 +77,18 @@ interface OpenedWarnings {
 }
 
 /**
- * A pane's one ⚠ (foldPaneWarnings) with its press: every warning of the pane in one dialog. It is yellow until
- * these warnings have been read, there or in a tooltip that held them all, then muted; a new one turns it yellow again,
- * a changed count or date does not (`noticeSubject`).
+ * A pane's one ⚠ (foldPaneWarnings) with its press: every warning of the pane in one dialog, then what says how to
+ * read it. It is yellow until the warnings have been read, there or in a tooltip that held them all, then muted; a new
+ * one turns it yellow again, a changed count or date does not (`noticeSubject`), and a note never does.
  */
 export function usePaneWarnings(footer: CombinedPaneFooter): CombinedPaneFooter {
   const dialog = useOptionalDialog();
   const folded = footer.info.find((segment) => segment.id === PANE_WARNINGS_ID);
   const title = folded?.label ?? "";
-  const noticeKey = folded ? JSON.stringify(folded.notes) : "";
-  const notices = useMemo<readonly string[]>(() => (noticeKey ? JSON.parse(noticeKey) : NO_NOTICES), [noticeKey]);
-  const seen = usePaneNoticesSeen(notices);
+  const noticeKey = folded ? JSON.stringify([folded.notes, unexplainedNotes(folded)]) : "";
+  const [notices, warnings] = useMemo<readonly [readonly string[], readonly string[]]>(() => (
+    noticeKey ? JSON.parse(noticeKey) : [NO_NOTICES, NO_NOTICES]), [noticeKey]);
+  const seen = usePaneNoticesSeen(warnings);
   const opened = useRef<OpenedWarnings | null>(null);
 
   // A ticker, window or refresh may change while the dialog is open. It closes once none of what it says holds
@@ -100,13 +101,13 @@ export function usePaneWarnings(footer: CombinedPaneFooter): CombinedPaneFooter 
   const tooltip = noticeTooltip(notices);
   // Read under the pointer only when it said every warning, and the ones there are now.
   const readTooltip = useCallback((said: string) => {
-    if (notices.length <= TOOLTIP_NOTICES && said === tooltip) markPaneNoticesSeen(notices);
-  }, [notices, tooltip]);
+    if (warnings.length <= TOOLTIP_NOTICES && said === tooltip) markPaneNoticesSeen(warnings);
+  }, [tooltip, warnings]);
   const open = useCallback(() => {
     if (!dialog || opened.current) return;
     const shown: OpenedWarnings = { subjects: new Set(notices.map(noticeSubject)) };
     opened.current = shown;
-    markPaneNoticesSeen(notices);
+    markPaneNoticesSeen(warnings);
     void dialog.alert({
       size: "large",
       closeOnClickOutside: true,
@@ -117,11 +118,11 @@ export function usePaneWarnings(footer: CombinedPaneFooter): CombinedPaneFooter 
     }).catch(logFailure("pane-warnings", "Open data warnings dialog failed")).finally(() => {
       opened.current = null;
     });
-  }, [dialog, notices, title]);
+  }, [dialog, notices, title, warnings]);
 
   return useMemo(() => {
     if (notices.length === 0) return footer;
-    const tone = seen ? "muted" as const : "warning" as const;
+    const tone = seen || warnings.length === 0 ? "muted" as const : "warning" as const;
     const parts = [{ text: "⚠", tone }];
     return {
       ...footer,
@@ -134,5 +135,5 @@ export function usePaneWarnings(footer: CombinedPaneFooter): CombinedPaneFooter 
       } : segment)),
       pictureInfo: footer.pictureInfo?.map((segment) => (segment.icon === "warning" ? { ...segment, parts } : segment)),
     };
-  }, [dialog, footer, notices, open, readTooltip, seen, tooltip]);
+  }, [dialog, footer, notices, open, readTooltip, seen, tooltip, warnings]);
 }

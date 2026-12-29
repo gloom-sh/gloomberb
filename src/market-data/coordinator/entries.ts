@@ -73,6 +73,14 @@ export function hasFailedLoad<T>(entry: QueryEntry<T>): boolean {
   return entry.phase === "error" && status !== "empty" && status !== "unsupported";
 }
 
+/**
+ * Whether the saved copy an entry shows still waits for its refresh, which runs or has yet to start. One that settled
+ * and left the copy in place failed, whether or not its answer says so.
+ */
+export function awaitsRefresh(entry: QueryEntry<unknown> | null | undefined): boolean {
+  return !!entry && entry.error == null && (entry.phase === "loading" || entry.phase === "refreshing" || entry.attempts.length === 0);
+}
+
 export function hasFreshReadyEntry<T>(entry: QueryEntry<T>, ttlMs: number, now = Date.now()): boolean {
   return entry.savedCopyAt == null && entry.phase === "ready" && entry.fetchedAt != null && now - entry.fetchedAt < ttlMs;
 }

@@ -67,7 +67,7 @@ import {
   sortHoldingRows,
   sortTimelineRows,
 } from "./model";
-import { cappedReadText, filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
+import { cappedReadPrompt, cappedReadText, filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
 import {
   renderBrowserCell,
   renderFilingPositionCell,
@@ -152,7 +152,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
     return [...new Set(notes.filter(Boolean))].join(" ") || null;
   }, [browser.moreError, browser.pages, pagesSettled, reportPaint]);
   // A page a failed refresh answered from a saved copy says when it was saved, as every pane does.
-  const savedInfo = useMemo(() => savedCopyFooterInfo(pagesSettled ? browser.pages.map((page) => page.savedAt) : []),
+  const savedInfo = useMemo(() => savedCopyFooterInfo(pagesSettled ? browser.pages.map((page) => page.savedAt) : [], false),
     [browser.pages, pagesSettled, reportPaint]);
   const [detailSeed, setDetailSeed] = useState<FundSeed | null>(() => (
     initialCik ? { cik: String(initialCik), name: normalizedQuery || String(initialCik) } : null
@@ -627,9 +627,11 @@ export function FundDetailView({
     return warnings.map((warning) => labels.get(warning) ?? warning);
   }, [data, language]);
   const holdingNotices = useMemo(() => [...(filingGap ? [filingGap] : []), ...splitNotices, ...sourceWarnings], [filingGap, splitNotices, sourceWarnings]);
+  const signInPrompt = cappedReadPrompt(data);
   usePaneNoticeFooter({
     registrationId: "thirteenf-holdings-notices",
     notices: holdingNotices,
+    prompt: signInPrompt,
     focused,
     enabled: !openFiling && activeTab !== "overlap",
   });
@@ -641,8 +643,8 @@ export function FundDetailView({
     ? [{ id: "filing", key: "f", ...ownershipHint("Open Filing", "iling"), onPress: openSelectedFilingInPane }]
     : [], [hasHoldingFiling, language, openSelectedFilingInPane]);
   // An open filing and the overlap tab say when their own saved copies are from.
-  const detailSavedInfo = useMemo(() => savedCopyFooterInfo(openFiling || activeTab === "overlap" ? [] : [data?.savedAt]),
-    [activeTab, data?.savedAt, openFiling]);
+  const detailSavedInfo = useMemo(() => savedCopyFooterInfo(openFiling || activeTab === "overlap" ? [] : [data?.savedAt], status === "loading"),
+    [activeTab, data?.savedAt, openFiling, status]);
   usePaneStatusLinkFooter({
     registrationId: "thirteenf-detail",
     focused,
@@ -692,7 +694,7 @@ export function FundDetailView({
           onBack={closeOpenFiling}
           detailTitle={openFiling ? tf("{period} filing", { period: openFiling.periodOfReport }) : ownershipText("13F filing")}
           detailContent={openFiling ? (
-            <FilingDetailView focused={focused} filing={openFiling} width={width} sourceWarnings={sourceWarnings} sourceSavedAt={data?.savedAt} />
+            <FilingDetailView focused={focused} filing={openFiling} width={width} sourceWarnings={sourceWarnings} signInPrompt={signInPrompt} sourceSavedAt={data?.savedAt} />
           ) : (
             <Box flexGrow={1} />
           )}
@@ -761,6 +763,7 @@ function FilingDetailView({
   filing,
   width,
   sourceWarnings,
+  signInPrompt,
   sourceSavedAt,
 }: {
   focused: boolean;
@@ -768,6 +771,7 @@ function FilingDetailView({
   width: number;
   sourceWarnings: string[];
   /** When the fund's saved copy was saved, when a failed refresh left it on screen. */
+  signInPrompt: readonly string[];
   sourceSavedAt?: number;
 }) {
   const { pinTicker } = usePluginTickerActions();
@@ -815,8 +819,8 @@ function FilingDetailView({
     [refresh],
   );
 
-  usePaneNoticeFooter({ registrationId: "thirteenf-filing-notices", notices: [...new Set([...sourceWarnings, ...warnings])], focused });
-  const savedInfo = useMemo(() => savedCopyFooterInfo([sourceSavedAt, ...(pagesSettled ? positions.pages.map((page) => page.savedAt) : [])]),
+  usePaneNoticeFooter({ registrationId: "thirteenf-filing-notices", notices: [...new Set([...sourceWarnings, ...warnings])], prompt: signInPrompt, focused });
+  const savedInfo = useMemo(() => savedCopyFooterInfo([sourceSavedAt, ...(pagesSettled ? positions.pages.map((page) => page.savedAt) : [])], false),
     [pagesSettled, positions.pages, sourceSavedAt]);
   usePaneFooter("thirteenf-filing-saved", () => ({ info: savedInfo }), [savedInfo]);
 

@@ -28,7 +28,7 @@ import { STATS } from "../plugins/builtin/macro/econ-statistics/stats";
 import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, delayedFooterSegment, fitPaneFooterInfo, footerTimeText, PANE_WARNINGS_ID, savedCopyFooterSegment, totalHintsWidth, type PaneFooterRegistration } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, delayedFooterSegment, fitPaneFooterInfo, footerTimeText, PANE_WARNINGS_ID, savedCopyFooterInfo, savedCopyFooterSegment, totalHintsWidth, unexplainedNotes, type PaneFooterRegistration } from "../components/layout/pane/footer/model";
 import { captureStampFooter } from "../components/layout/pane/capture-stamp";
 import { staleFooterSegment } from "../components/layout/pane/status-footer";
 import { arePaneNoticesSeen, attachSeenPaneNotices, markPaneNoticesSeen, resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
@@ -414,8 +414,77 @@ describe("pane warnings", () => {
       ...loadingErrorFooterInfo(false, "This research requires Gloom Pro."),
     ];
     const footer = footerOf({ info });
-    expect(footer.info).toEqual(info);
-    expect(footer.pictureInfo).toBeUndefined();
+    expect(words(footer.info)).toEqual(words(info));
+    expect(footer.info.map((segment) => segment.onPress)).toEqual(info.map((segment) => segment.onPress));
+  });
+
+  test("a sentence that asks for a sign-in or a plan leaves the asking part in the row, once", () => {
+    const cut = "Signed out, Gloom Cloud sends a filing's first 1,000 lines: 30 Sep 2026 is 1,000 of 3,856, in the filing's order, not the largest. Sign in for the whole book.";
+    const short = [{ text: "First 1,000 lines · Sign in for all", tone: "warning" as const }];
+    const notices = noticeRegistration(cut, cut.replace("30 Sep", "30 Jun"), "2 lines could not be matched.");
+    notices.info![0]!.row = { parts: short, variants: [[{ text: "Sign in for all", tone: "warning" }]] };
+    const fund = footerOf(notices);
+    expect(fund.info[0]).toMatchObject({ inWords: "plan", parts: short });
+    expect(words(fund.info)).toEqual(["First 1,000 lines · Sign in for all", "⚠"]);
+    // The whole sentence is a note, after what is wrong.
+    expect(fund.info.at(-1)!.notes).toEqual(["2 lines could not be matched.", cut, cut.replace("30 Sep", "30 Jun")]);
+    expect(fund.info.at(-1)!.explains).toHaveLength(2);
+    // Whoever wrote it: a notice without a short form, a server's refusal, a warning segment, another language.
+    for (const [sentence, row] of [
+      ["Newest 5 of 40 sessions bought. Gloom Pro shows every one since 3 Mar.", "Gloom Pro shows every one since 3 Mar"],
+      ["Pro preview: depth 2. Upgrade for four hops and the full graph.", "Upgrade for four hops and the full graph"],
+      ["Too many 13F reads without signing in: try again in 30 s, or sign in to lift the limit", "sign in to lift the limit"],
+      ["2026年9月30日 按申报顺序显示前 1,000 条。未登录时每份申报最多显示 1,000 条，登录后可查看全部持仓。", "登录后可查看全部持仓"],
+    ] as const) {
+      for (const registration of [noticeRegistration(sentence), { info: loadingErrorFooterInfo(false, sentence) }]) {
+        const footer = footerOf(registration);
+        expect(footer.info[0]).toMatchObject({ inWords: "plan", parts: [{ text: row, tone: "warning" }] });
+        expect(footer.info.at(-1)!.explains).toEqual(footer.info.at(-1)!.notes);
+      }
+    }
+    // The pane already asks: the row does not ask again.
+    expect(words(footerOf(noticeRegistration("Filing cutoff needs Gloom Pro; showing the latest disclosures."),
+      { info: [toned("preview", "Pro preview", { inWords: "plan" })] }).info)).toEqual(["Pro preview", "⚠"]);
+    // A session that ended is for the reader to mend, so it still warns; an analyst's upgrade asks for nothing.
+    const session = footerOf(noticeRegistration("Schwab needs you to sign in again. Reconnect it in Gloom."));
+    expect(session.info[0]).toMatchObject({ inWords: "act-now" });
+    expect(session.info.at(-1)!.parts[0]!.tone).toBe("warning");
+    expect(words(footerOf(noticeRegistration("One analyst upgrade to Buy has no date.")).info)).toEqual(["⚠"]);
+  });
+
+  test("what explains the pane follows the warnings and never turns the icon yellow", () => {
+    const method: PaneFooterSegment = { id: "method", notice: "~ marks a volatility worked out from the bid and ask.", parts: [{ text: "~ IV filled", tone: "muted" }] };
+    const notes = footerOf({ info: [method] });
+    expect(words(notes.info)).toEqual(["⚠"]);
+    expect(notes.info[0]).toMatchObject({ label: "Notes", parts: [{ tone: "muted" }], explains: notes.info[0]!.notes! });
+    // One that the pane sent among its notices, and a warning beside them.
+    const given = noticeRegistration("Returns exclude cash distributions.", "Price history is out of date.");
+    given.info![0]!.explains = ["Returns exclude cash distributions."];
+    const both = footerOf({ info: [method] }, given).info[0]!;
+    expect(both).toMatchObject({ label: "Data warnings", parts: [{ tone: "warning" }] });
+    expect(both.notes).toEqual(["Price history is out of date.", ...both.explains!]);
+    expect(new Set(both.explains)).toEqual(new Set(["Returns exclude cash distributions.", method.notice!]));
+    // Reading the warnings is enough: a note, there or new, leaves the icon as it is.
+    markPaneNoticesSeen(unexplainedNotes(both));
+    const later = footerOf({ info: [method, { ...method, id: "dash", notice: "A dash means that no forecast was published." }] }, given).info[0]!;
+    expect(later.notes).toHaveLength(4);
+    expect(arePaneNoticesSeen(unexplainedNotes(later))).toBe(true);
+    expect(arePaneNoticesSeen(later.notes!)).toBe(false);
+    // The same words with a warning's tone anywhere are a warning.
+    expect(footerOf({ info: [method, toned("method-failed", "~ IV filled", { notice: method.notice })] }).info[0]!.explains).toBeUndefined();
+  });
+
+  test("a saved copy warns only once its refresh has failed", () => {
+    const at = Date.parse("2026-12-28T15:00:00Z");
+    const opening = footerOf({ info: savedCopyFooterInfo([at], true) }).info.at(-1)!;
+    expect(opening.parts[0]!.tone).toBe("muted");
+    expect(opening.notes![0]).toMatch(/^This pane shows a saved copy from .* until it has refreshed\.$/);
+    const failed = footerOf({ info: savedCopyFooterInfo([at], false) }).info.at(-1)!;
+    expect(failed.parts[0]!.tone).toBe("warning");
+    expect(failed.notes![0]).toMatch(/^This pane could not refresh, so it shows a saved copy from /);
+    // Two copies are one sentence: the failed one, however old the other is.
+    const two = footerOf({ info: savedCopyFooterInfo([at - 3_600_000], true) }, { info: savedCopyFooterInfo([at], false) }).info.at(-1)!;
+    expect(two.notes).toEqual(failed.notes!);
   });
 
   test("a warning read once stays read through a restart and a moved count, and a new one does not", () => {

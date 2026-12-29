@@ -100,6 +100,7 @@ export function useOptionsAccessFooter({
   quoteCoverage,
   reference,
   savedAt,
+  savedRefreshing = false,
   spreadColumnVisible,
   unserved = false,
 }: {
@@ -118,6 +119,8 @@ export function useOptionsAccessFooter({
   reference?: OptionMarketReference | undefined;
   /** When the chain shown was saved, if a refresh that could not get through left it standing. */
   savedAt?: number | null;
+  /** That chain is being read again, so its refresh has not failed. */
+  savedRefreshing?: boolean;
   /** Set while the chain prints a SPRD column, so the status bar stops repeating it. */
   spreadColumnVisible?: boolean;
   /**
@@ -171,7 +174,7 @@ export function useOptionsAccessFooter({
 
   // Rebuilt every render so the quote and trade ages keep counting with the stream.
   const info = [
-    ...(savedAt != null ? [savedCopyFooterSegment("options-saved-copy", savedAt)] : []),
+    ...(savedAt != null ? [savedCopyFooterSegment("options-saved-copy", savedAt, Date.now(), savedRefreshing)] : []),
     ...accessInfo,
     ...(closed && !unserved && snapshot?.status !== "stale"
       ? [{ id: "options-market-closed", parts: [{ text: optionsText("markets closed", language), tone: "muted" as const }] }] : []),

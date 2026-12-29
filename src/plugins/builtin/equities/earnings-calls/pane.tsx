@@ -906,7 +906,7 @@ function CallsListView({
       }
       // What a failed refresh left on screen: a saved copy says when it was saved; a list
       // held from an earlier session, still refreshing, is only stale.
-      const savedCopy = savedCopyFooterInfo([listSavedAt, visibleLookup?.savedAt, readerOpen ? selectedTranscript?.savedAt : null]);
+      const savedCopy = savedCopyFooterInfo([listSavedAt, visibleLookup?.savedAt, readerOpen ? selectedTranscript?.savedAt : null], false);
       info.push(...savedCopy);
       if (stale && listSavedAt == null) info.push(staleFooterSegment(t("The list of calls is out of date.")));
       if (listError) {

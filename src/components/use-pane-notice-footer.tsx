@@ -22,7 +22,19 @@ export interface UsePaneNoticeFooterOptions {
   captureNotes?: readonly string[];
   /** What a notice reads as on screen; a report of the pane keeps the notice as it is given. */
   displayNotice?: (notice: string) => string;
+  /** Those of `notices` that only say how the pane's figures are made: the ⚠ holds them after the warnings and stays muted. */
+  explains?: readonly string[];
+  /**
+   * What stays in the row where a notice asks the reader to sign in or upgrade, longest form first; left out, the
+   * asking part of that notice does (`planPrompt`).
+   */
+  prompt?: readonly string[];
 }
+
+const NONE: readonly string[] = [];
+
+/** Said as a reader takes it: a coin's pair without the internal code of the venue it is charted on, and a source's reason code (UPSTREAM_ERROR) as what happened. */
+const readableNotice = (notice: string) => readableStatus(withoutCryptoVenueCode(notice.trim()));
 
 /**
  * A pane's data limitations, one plain sentence each. They open from the footer's one ⚠, together with every other
@@ -35,15 +47,19 @@ export function usePaneNoticeFooter({
   enabled = true,
   captureNotes,
   displayNotice = localizedUiError,
+  explains = NONE,
+  prompt = NONE,
 }: UsePaneNoticeFooterOptions): void {
   const scopeActive = usePaneFooterScopeActive();
   const title = t(rawTitle);
-  // Said as a reader takes it: a coin's pair without the internal code of the venue it is charted on, and a
-  // source's reason code (UPSTREAM_ERROR) as what happened.
-  const noticeKey = JSON.stringify([...new Set(notices.map((notice) => readableStatus(withoutCryptoVenueCode(notice.trim()))).filter(Boolean))]);
+  const noticeKey = JSON.stringify([...new Set(notices.map(readableNotice).filter(Boolean))]);
   const currentNotices = useMemo<readonly string[]>(() => JSON.parse(noticeKey), [noticeKey]);
   const capturedKey = captureNotes ? JSON.stringify(captureNotes.map((note) => readableStatus(note.trim())).filter(Boolean)) : null;
   const capturedNotes = useMemo<readonly string[] | null>(() => (capturedKey ? JSON.parse(capturedKey) : null), [capturedKey]);
+  const explainKey = JSON.stringify(explains.map(readableNotice));
+  const explained = useMemo(() => new Set<string>(JSON.parse(explainKey)), [explainKey]);
+  const promptKey = JSON.stringify(prompt);
+  const promptParts = useMemo(() => (JSON.parse(promptKey) as string[]).map((text) => [{ text, tone: "warning" as const }]), [promptKey]);
   const active = enabled && scopeActive && currentNotices.length > 0;
 
   // A report of the pane (`fn`) says the same warnings under its title, as a picture prints them under the pane.
@@ -59,9 +75,11 @@ export function usePaneNoticeFooter({
       id: "notices",
       icon: "warning",
       notes: currentNotices.map((notice) => displayNotice(notice)),
+      explains: currentNotices.filter((notice) => explained.has(notice)).map((notice) => displayNotice(notice)),
       ...(capturedNotes ? { captureNotes: capturedNotes.map((notice) => displayNotice(notice)) } : {}),
       label: title,
       parts: [{ text: "⚠", tone: "warning" }],
+      ...(promptParts.length ? { row: { parts: promptParts[0]!, variants: promptParts.slice(1) } } : {}),
     }],
-  } : null, [active, title, currentNotices, capturedNotes, displayNotice]);
+  } : null, [active, title, currentNotices, capturedNotes, displayNotice, explained, promptParts]);
 }

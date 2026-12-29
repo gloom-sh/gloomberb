@@ -24,6 +24,7 @@ import {
 } from "../../../../market-data/options-alternatives";
 import { useChartQueries, useOptionsQuery, useResolvedEntryValue, useTickerFinancials } from "../../../../market-data/hooks";
 import { savedCopyEntryAt } from "../../../../market-data/coordinator";
+import { awaitsRefresh } from "../../../../market-data/coordinator/entries";
 import {
   Button,
   DataTableView,
@@ -1160,6 +1161,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     quoteCoverage: optionQuoteCoverage,
     reference: selectedReference,
     savedAt: chainSavedAt,
+    savedRefreshing: (initialSavedAt == null || awaitsRefresh(initialChainEntry)) && (expirationSavedAt == null || awaitsRefresh(expirationChainEntry)),
     spreadColumnVisible: shownFieldIds.includes("spread"),
   });
 

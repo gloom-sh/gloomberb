@@ -4,7 +4,7 @@ import { quoteTradingDay } from "../../../market-data/quotes/day-range";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataTableCell, DataTableVisibleRange, PaneFooterSegment } from "../../../components";
 import { footerTimeText, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
-import { oldestSavedCopyAt } from "../../../data/saved-copies";
+import { oldestSavedCopyAt, savedCopyAt } from "../../../data/saved-copies";
 import { useQuoteEntries } from "../../../market-data/hooks";
 import { getRegularSessionDisplay, quoteDotMarketState, quoteHeadlineTime, quoteSessionColor, quoteSessionLabel, type QuoteSessionState } from "../../../market-data/market/status";
 import type { InstrumentRef } from "../../../market-data/request-types";
@@ -147,6 +147,8 @@ export function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null
   const baseTime = base.quote?.lastUpdated ?? 0;
   const streamedTime = streamed.lastUpdated ?? 0;
   if (base.quote && streamedTime < baseTime) return base;
+  // The feed's entry opens on a saved copy; the board's own answer replaces it, though a closed market has nothing newer.
+  if (base.answeredAt != null && streamedTime === baseTime && savedCopyAt(streamed) != null) return base;
   const baseDay = base.quote ? quoteTradingDay(base.quote) : null;
   const streamedDay = quoteTradingDay(streamed);
   if (streamedTime === baseTime && baseDay != null && streamedDay != null && streamedDay < baseDay) return base;
@@ -589,7 +591,7 @@ export interface QuoteBoardStatus {
   /** Symbols with no quote to show at all. */
   unavailable: number;
   latestTs: number;
-  /** When the oldest quote shown from a saved copy, after its refresh failed, was saved; null when none is. */
+  /** When the oldest quote shown from a saved copy was saved; null when none is. Its refresh has failed once nothing is `loading`. */
   savedAt: number | null;
 }
 
@@ -641,7 +643,7 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
     info.push({ id: "error", notice: unavailableQuotesNotice(status.unavailable), parts: [{ text: `${status.unavailable} unavailable`, tone: "warning" }] });
   }
   if (status.savedAt != null) {
-    info.push(savedCopyFooterSegment("saved-copy", status.savedAt));
+    info.push(savedCopyFooterSegment("saved-copy", status.savedAt, Date.now(), status.loading > 0));
   } else if (status.latestTs > 0 && new Date(status.latestTs).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)) {
     // The newest quote's time when it is not from today, the UTC day a report's footer also counts by: today's board is not dated.
     info.push({ id: "fresh", quoteStatus: true, parts: [{ text: footerTimeText(status.latestTs), tone: "muted" }] });

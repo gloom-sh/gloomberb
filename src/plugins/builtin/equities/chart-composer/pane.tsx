@@ -73,7 +73,7 @@ import { barPeriodToDate } from "../../../../market-data/market/bar-period";
 import { getTimeSeriesField, isMarketFieldId } from "../../../../time-series/field-catalog";
 import { isDatasetChart } from "../../../../time-series/spec";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
+import { comparisonLegCurrencies, comparisonNoticeWarns, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
 import { mixedDailyReadings } from "../../../../time-series/market";
 import { periodDayText } from "../../../../market-data/market/period-return";
 import { t, tf } from "../../../../i18n";
@@ -1272,6 +1272,7 @@ function ChartComposerSurface({
     focused: shortcutActive,
     title: chartText("Chart data"),
     displayNotice: chartMessage,
+    explains: resolution.priceComparison && !comparisonNoticeWarns(resolution.priceComparison) ? [resolution.priceComparison.notice] : undefined,
   });
 
   // Footer registrations compare presentation, so their callbacks must read current actions.
@@ -1351,7 +1352,7 @@ function ChartComposerSurface({
   usePaneFooter(footerId, () => ({
     info: [
       ...(delistingKey ? [{ id: "delisted", notice: delistings?.map(({ notice }) => notice).join(" "), parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
-      ...savedCopyFooterInfo([savedAt]),
+      ...savedCopyFooterInfo([savedAt], loading),
       ...(seriesPublishers ? [{ id: "publishers", parts: [{ text: seriesPublishers, tone: "muted" as const }] }] : []),
       ...(venueStatusText ? [{ id: "bar-venue", asOf: true, parts: [{ text: venueStatusText, tone: "muted" as const }] }] : []),
       ...(loading

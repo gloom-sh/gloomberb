@@ -169,9 +169,12 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   ], [models, rows]);
   const hasEarnings = rows.some((day) => [...day.moves.values()].some((move) => move.earnings));
   const usesNextSession = rows.some((day) => [...day.moves.values()].some((move) => move.session !== day.date));
-  usePaneNoticeFooter({ registrationId: "macro-day-comparison-notices", focused, notices: [
+  const readingNotes = [
     ...(usesNextSession ? ["Where the market was shut, the move uses the next available session."] : []),
     ...(hasEarnings ? ["* Also an earnings reaction session for this instrument."] : []),
+  ];
+  usePaneNoticeFooter({ registrationId: "macro-day-comparison-notices", focused, explains: readingNotes, notices: [
+    ...readingNotes,
     ...[history.data && staleMacroReleasesNotice(history.data.releases), macroSurpriseExclusionNote(scoped, surprise)]
       .filter((note): note is string => !!note),
     ...(history.data?.targets.flatMap(({ symbol, error, earningsNotice }) => [error, earningsNotice]

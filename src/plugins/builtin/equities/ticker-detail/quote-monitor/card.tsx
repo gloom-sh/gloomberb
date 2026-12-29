@@ -6,6 +6,7 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui"
 import type { PricePoint, Quote, TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import type { QueryEntry } from "../../../../../market-data/result-types";
+import { awaitsRefresh } from "../../../../../market-data/coordinator/entries";
 import { quoteFailureKind } from "../../../../../market-data/coordinator/quotes";
 import { resolveEntryData } from "../../../../../market-data/selectors";
 import { useDoubleClickActivation } from "../../../../../components/use-double-click-activation";
@@ -39,7 +40,7 @@ import { ClippedText } from "../../../../../components/ui/display";
 import { useSelectionFill } from "../../../../../components/ui/selection-fill";
 import { useQuoteFlashDirection } from "../../../../../components/quote-flash";
 import { useSavedCopyFooter } from "../../../../../components/layout/pane/footer/registration";
-import { savedCopyAt } from "../../../../../data/saved-copies";
+import { savedCopiesRefreshing, savedCopyAt } from "../../../../../data/saved-copies";
 import { followLiveSparklinePrice } from "../../../../../components/price-sparkline/model";
 import { quoteMonitorMissingChangeLabel } from "./rows";
 import {
@@ -295,7 +296,8 @@ export function QuoteMonitorCard({
   const { nativePaneChrome, cellWidthPx = 8 } = useUiCapabilities();
   const selectionFill = useSelectionFill();
   const quote = resolveEntryData(quoteEntry) ?? cachedFinancials?.quote;
-  useSavedCopyFooter(savedCopyAt(quote), !quoteEntry?.error);
+  const savedAt = savedCopyAt(quote);
+  useSavedCopyFooter(savedAt, savedAt != null && (awaitsRefresh(quoteEntry) || savedCopiesRefreshing([quote])));
   const queriedPriceHistory = resolveEntryData(chartEntry);
   const barHistory = queriedPriceHistory && queriedPriceHistory.length >= 2
     ? queriedPriceHistory

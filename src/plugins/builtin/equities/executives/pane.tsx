@@ -375,7 +375,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
       info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     if (listError) info.push({ id: "list-error", notice: tf("The list of proxy statements could not be loaded: {reason}", { reason: listError }), parts: [{ text: `Proxy list: ${listError}`, tone: "warning" }] });
     if (statementError) info.push({ id: "statement-error", notice: tf("The {year} proxy statement could not be loaded: {reason}", { year: String(year), reason: statementError }), parts: [{ text: `${year} proxy: ${statementError}`, tone: "warning" }] });
-    info.push(...savedCopyFooterInfo([list.data?.data ? list.data.savedAt : null, statement ? detail.data?.savedAt : null]));
+    info.push(...savedCopyFooterInfo([list.data?.data ? list.data.savedAt : null, statement ? detail.data?.savedAt : null], loading));
     if (statement) {
       info.push({ id: "source", capture: true, parts: [{ text: "SEC EDGAR", tone: "muted" }] });
       info.push({

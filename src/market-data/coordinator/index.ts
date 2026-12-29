@@ -53,6 +53,7 @@ import {
   type FxLeg,
 } from "./fx-legs";
 import {
+  awaitsRefresh,
   CHART_CACHE_TTL_MS,
   OPTIONS_CACHE_TTL_MS,
   errorStatus,
@@ -88,7 +89,7 @@ import {
   type QuoteSubscriptionHandle,
   type QuoteSubscriptionRequest,
 } from "./quotes";
-import { quoteServedFromSavedCopy, withSavedCopyMarkOf } from "../../data/saved-copies";
+import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
 import { mergeStreamTickRanges, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
 
@@ -443,6 +444,9 @@ export class MarketDataCoordinator {
     // Marked after the quote is resolved: a stale streamed quote must not hand the price back to an older snapshot's.
     if (financials?.quote && financials.quote.stale !== true && interrupted) {
       financials = { ...financials, quote: { ...financials.quote, stale: true } };
+    }
+    if (financials?.quote && savedCopyAt(financials.quote) != null && awaitsRefresh(quoteEntry) && !snapshotEntry.error) {
+      financials = { ...financials, quote: markSavedCopyRefreshing(financials.quote) };
     }
     this.financialsSnapshotCache.set(key, { snapshotEntry, quoteEntry, chartEntry, streamDownSince, interrupted, financials });
     return financials;

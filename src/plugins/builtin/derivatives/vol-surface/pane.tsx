@@ -515,7 +515,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
         } : {}),
       }) : []),
       // Chains (and a coin's DVOL) kept from an earlier load say when they were saved; anything else old says stale.
-      ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)]
+      ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), active.loading)]
         : snapshot?.expiries.some((entry) => entry.stale) ? [{ id: "stale", notice: t("Some expiries on this surface are out of date."), parts: [{ text: "stale", tone: "warning" as const }] }] : []),
       ...(selectedExpiry?.fit && activeTab === "smile" ? [{ id: "fit", parts: [{ text: `${selectedExpiry.fit.method} · RMSE ${(selectedExpiry.fit.residual * 100).toFixed(3)} vol pts`, tone: "muted" as const }] }] : []),
       ...(selectionStatus ? [{ id: "selection", parts: [{ text: selectionStatus, tone: "muted" as const }] }] : []),
