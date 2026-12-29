@@ -24,7 +24,9 @@ import {
 } from "./index";
 import { createTestTicker } from "../../test-support/ticker";
 import { parsePublicTickerKey } from "../../utils/exchanges";
-import { ProviderBusyError } from "../../sources/provider-errors";
+import { OperationTimeoutError } from "../../utils/async-deadline";
+import { DataServiceUnreachableError } from "../../utils/network-failure";
+import { createProviderMiss, ProviderBusyError } from "../../sources/provider-errors";
 import { majorListings } from "./major-listings";
 import { importChunk } from "./name-directories";
 
@@ -849,6 +851,63 @@ describe("ticker-search utilities", () => {
     expect(await resolve("OMV.VI", quote("OMV.VI", { listingExchangeName: "LSE" }))).toBeNull();
     // A bare symbol is search's to resolve; its quote is never read as a listing.
     expect(await resolve("CEZ", quote("CEZ"))).toBeNull();
+  });
+
+  test("a failed spelling keeps its cause and usable rows, while an optional miss cannot invalidate an empty answer", async () => {
+    const timeout = new OperationTimeoutError("deadline");
+    const busy = new ProviderBusyError("busy", { cause: timeout });
+    const lookup = (search: DataProvider["search"], onIncomplete?: (cause: Error) => void) =>
+      searchTickerCandidates({ query: "ZXQB", tickers: new Map(), dataProvider: createTestDataProvider({ search }), onIncomplete });
+    const failures: Error[] = [];
+    const report = (error: Error) => { failures.push(error); };
+    for (const error of [timeout, busy, new Error("unknown")]) {
+      await expect(lookup(async query => {
+        if (query === "ZXQB") throw error;
+        return [];
+      }, report)).rejects.toBe(error);
+    }
+    for (const miss of [createProviderMiss("missing", undefined, { notFound: true }), createProviderMiss("missing"), new Error("No data found")]) {
+      expect(await lookup(async () => { throw miss; }, report)).toEqual([]);
+    }
+    expect(await lookup(async query => {
+      if (query !== "ZXQB") throw timeout;
+      return [];
+    }, report)).toEqual([]);
+    expect(failures).toEqual([]);
+    const rows = await lookup(async query => {
+      if (query === "ZXQB") throw busy;
+      return [makeSearchResult("ZXQ.B")];
+    }, report);
+    expect(rows[0]?.symbol).toBe("ZXQ.B");
+    expect(failures).toEqual([busy]);
+  });
+
+  test("another spelling that goes unanswered does not mark the rows the typed text found, but none found is still no miss", async () => {
+    const busy = new ProviderBusyError("busy", { cause: new OperationTimeoutError("deadline") });
+    const failures: Error[] = [];
+    const lookup = (rows: InstrumentSearchResult[]) => searchTickerCandidates({
+      query: "ZXR.B", tickers: new Map(), onIncomplete: (error) => failures.push(error),
+      dataProvider: createTestDataProvider({ search: async (query) => {
+        if (query === "ZXR-B") throw busy;
+        return rows;
+      } }),
+    });
+    await expect(lookup([])).rejects.toBe(busy);
+    expect((await lookup([makeSearchResult("ZXR.B")]))[0]?.symbol).toBe("ZXR.B");
+    expect(failures).toEqual([]);
+  });
+
+  test("a caller that cannot show an incomplete answer hears only of a busy or unreachable service, and of neither busy nor slow for a name in another script", async () => {
+    const lookup = (query: string, error: Error) => searchTickerCandidates({
+      query, tickers: new Map(), dataProvider: createTestDataProvider({ search: async () => { throw error; } }),
+    });
+    const busy = new ProviderBusyError("busy", { cause: new OperationTimeoutError("deadline") });
+    const offline = new DataServiceUnreachableError(new Error("refused"));
+    await expect(lookup("ZXQB", busy)).rejects.toBeInstanceOf(ProviderBusyError);
+    await expect(lookup("ZXQB", offline)).rejects.toBe(offline);
+    await expect(lookup("任天堂", offline)).rejects.toBe(offline);
+    expect(await lookup("任天堂", busy)).toEqual([]);
+    expect(await lookup("ZXQB", new Error("refused session"))).toEqual([]);
   });
 
   test("a lookup search was too busy to answer is no miss: it says so, unless a saved ticker or the listing's own quote settles it", async () => {
@@ -2431,6 +2490,40 @@ test("exchange ETF lookup preserves identifiers, official names and independent 
   const mixed = await search("银行");
   expect(mixed.some((listing) => listing.key === "3988:HKEX")).toBe(true);
   expect(mixed.some((listing) => listing.key === "515290:SSE")).toBe(true);
+});
+
+test("ETF manager-first suggestions retain the published listing and respect venue constraints", async () => {
+  for (const [query, key, name] of [
+    ["华泰柏瑞沪深300ETF", "510300:SSE", "沪深300ETF华泰柏瑞"],
+    ["华夏 沪深３００ｅｔｆ.SH", "510330:SSE", "沪深300ETF华夏"],
+    ["易方达沪深300ETF:XSHG", "510310:SSE", "沪深300ETF易方达"],
+    ["华夏科创50ETF", "588000:SSE", "科创50ETF华夏"],
+    ["嘉实沪深300ETF:SZSE", "159919:SZSE", "沪深300ETF嘉实"],
+  ] as const) {
+    const result = await readListingNames(query);
+    expect(result, query).toMatchObject({ exact: false, fundCount: 1 });
+    expect(result?.listings).toEqual((await readListingNames(name))?.listings);
+    expect(result?.listings[0]).toMatchObject({ key, name, type: "ETF" });
+  }
+  for (const query of ["华泰沪深300ETF", "华夏沪深300ET", "华夏沪深300ETF.SZ", "嘉实沪深300ETF:SSE",
+    "华夏沪深300ETF:HKEX", "华夏沪深300ETF:SSE:SZSE", "华夏沪深300ETF联接"]) {
+    expect(await readListingNames(query), query).toBeNull();
+  }
+});
+
+test("manager-first suggestions preserve both venues and never shadow published names", async () => {
+  const matches = await readListingNames("华夏恒生ETF");
+  expect(matches?.exact).toBe(false);
+  expect(matches?.listings.map((row) => row.key)).toEqual(["513660:SSE", "159920:SZSE"]);
+  expect(await readListingNames("华夏恒生ETF.SZ")).toMatchObject({
+    exact: false, fundCount: 1, listings: [{ key: "159920:SZSE" }],
+  });
+  expect(await readListingNames("易方达货币ETF")).toMatchObject({
+    exact: true, fundCount: 1, listings: [{ key: "511800:SSE" }],
+  });
+  expect(await readListingNames("易方达货币ETF.SZ")).toBeNull();
+  expect(await readListingNames("货币ETF易方达")).toMatchObject({ exact: true, listings: [{ key: "159001:SZSE" }] });
+  expect(await readListingNames("中银证券中证500ETF")).toBeNull();
 });
 
 test("read-only equity names combine scripts, venue limits and separate Hong Kong counters", async () => {

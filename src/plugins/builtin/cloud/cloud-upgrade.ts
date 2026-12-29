@@ -143,7 +143,7 @@ export function openCloudUpgradeUrlImpl(placement: string, plan: PaidCloudPlan =
 
 export async function runCloudUpgrade(context: CloudUpgradeActionContext, options?: unknown): Promise<void> {
   if (!isCloudPromptsActive()) return;
-  const { rendererHost, dialog, getViewportWidth, placement, plan, continueUpgrade } = context;
+  const { rendererHost, dialog, getViewport, placement, plan, continueUpgrade } = context;
   const checkout: CloudUpgradeOptions = { placement, plan, ...(isCloudUpgradeOptions(options) ? options : {}) };
   const openCheckout = async (resolved: CloudUpgradeOptions) => {
     if (resolved.recordIntent !== false) recordUpgradeIntent(resolved.placement);
@@ -197,15 +197,14 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
   }
   if (checkout.recordIntent !== false) recordUpgradeIntent(checkout.placement);
   if (resolvePlanAccess(apiClient.getCurrentUser()).tier === "plus") {
-    if (await promptMoveToPro(dialog, { viewportWidth: getViewportWidth() })) checkout.onEntitled?.();
+    if (await promptMoveToPro(dialog, { viewportWidth: getViewport().width })) checkout.onEntitled?.();
     return;
   }
   if (isCloudUpgradeBlocked("checkout")) return;
   const choice = await promptCloudUpgrade(dialog, {
     plan: checkout.plan,
-    placement: checkout.placement,
     interval: checkout.interval,
-    viewportWidth: getViewportWidth(),
+    viewport: getViewport(),
   });
   if (choice) await openCheckout({ ...checkout, ...choice, recordIntent: false });
 }

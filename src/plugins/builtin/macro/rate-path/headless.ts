@@ -3,7 +3,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { RateMeeting, RatePathPayload } from "../../../../api-client/rates";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition } from "../../../../types/plugin";
 import { loadRatePath } from "./client";
-import { meetingMoves, moveOddsText, movesPriced, movesText, ratePathMixedDatesNotice, rateText } from "./model";
+import { meetingMoves, moveOddsText, movesPriced, movesText, probabilityText, ratePathMixedDatesNotice, rateText } from "./model";
 import { finiteOrNull } from "../../../../utils/guards";
 
 const rate = (value: unknown) => rateText(finiteOrNull(value));
@@ -23,10 +23,21 @@ const yesNo = (value: unknown) => value === true ? "yes" : value === false ? "no
 const timestamp = (value: unknown) => typeof value === "string" ? value.replace("T", " ").slice(0, 16) : MISSING_VALUE;
 /** The stamp as the pane writes it, day first; an export keeps `timestamp`. */
 const stampText = (value: unknown) => typeof value !== "string" ? MISSING_VALUE : value.includes("T") ? formatDayTime(value) : formatDay(value);
+const rateOutcomes = (value: unknown): RateMeeting["probabilities"] => Array.isArray(value) ? value : [];
+const exportProbability = new Intl.NumberFormat("en-US", { style: "percent", maximumSignificantDigits: 15 });
 const probabilities = (value: unknown) => {
-  const outcomes = Array.isArray(value) ? value as RateMeeting["probabilities"] : [];
+  const outcomes = rateOutcomes(value);
   return outcomes.length === 0 ? MISSING_VALUE
-    : outcomes.map((outcome) => `${outcome.targetMidpoint.toFixed(3)}% ${(outcome.probability * 100).toFixed(0)}%`).join(" / ");
+    : outcomes.map(({ targetMidpoint, probability }) => `${targetMidpoint.toFixed(3)}% ${exportProbability.format(probability)}`).join(" / ");
+};
+const probabilitySummary = (value: unknown) => {
+  const outcomes = rateOutcomes(value).toSorted((a, b) => b.probability - a.probability);
+  if (outcomes.length === 0) return MISSING_VALUE;
+  const shown = outcomes.slice(0, 2).map(({ targetMidpoint, probability }) =>
+    `${targetMidpoint.toFixed(3)}% ${probabilityText(probability, 0)}`,
+  );
+  const remaining = outcomes.length - shown.length;
+  return `${shown.join(" / ")}${remaining ? ` (+${remaining} more)` : ""}`;
 };
 
 const STALE_COLUMN: HeadlessPaneColumn = { key: "stale", header: "Data stale", stackPriority: 2, format: yesNo };
@@ -63,7 +74,7 @@ const CME_FUTURES_DELAY_MINUTES = 10;
 
 export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
   discovery: { aliases: ["WIRP", "FFIP"], dataRequirements: ["Gloom Cloud rate-path endpoint"],
-    limitations: ["Conditional two-outcome probabilities.", "SR3 history from hourly trades.", "Maintained FOMC schedule and SEP snapshot."] },
+    limitations: ["Estimated target odds combine independent meeting moves in 25 bp steps.", "SR3 history from hourly trades.", "Maintained FOMC schedule and SEP snapshot."] },
   shape: "bundle", argument: { kind: "none" }, options: [], describe: "US rate path",
   // Delayed futures quotes; meetings may carry earlier estimate dates so cite the oldest day too.
   freshness: { source: "CME futures", status: "delayed", delayMinutes: CME_FUTURES_DELAY_MINUTES, oldestAnyDay: true, citeOldest: true },
@@ -94,8 +105,7 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
           rows: Object.entries(data.current).map(([name, metric]) => ({
             name, ...metric, publisher: metric.source === "fred" ? "FRED" : metric.source === "nyfed" ? "New York Fed" : "",
           })) },
-        // A narrow terminal keeps the moves and change, prints the probabilities of the next two meetings
-        // under their rows, and leaves out the rest; a reason a meeting has no rate stays under its row.
+        // A narrow terminal can move the target odds under each meeting. CSV keeps every target.
         { title: "FOMC meetings", rowAsOfKey: "asOf", columns: [
           { key: "date", header: "Date", shrink: false },
           { key: "moves", header: "Moves", align: "right", format: (value) => movesText(finiteOrNull(value)) },
@@ -106,8 +116,9 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
           { key: "percentile", header: "Pctl 1Y", align: "right", stackPriority: 7, stackRows: 0, format: pctl },
           { key: "samples", header: "Samples", align: "right", stackPriority: 8, stackRows: 0 },
           { key: "asOf", header: "As of UTC", clockHeader: "As of", shrink: false, ...(meetingDatesVary ? { stackPriority: 1 } : { stackPriority: 5, stackRows: 0 }), format: timestamp, textFormat: stampText },
-          { key: "probabilities", header: "Probabilities", shrink: false, stackPriority: 4, stackRows: 2, format: probabilities },
-          { key: "method", header: "Method", stackPriority: 9, stackRows: 0 }, { key: "reason", header: "Reason", stackPriority: 10 },
+          { key: "probabilities", header: "Probabilities", shrink: false, stackPriority: 4, format: probabilities, textFormat: probabilitySummary },
+          { key: "method", header: "Method", stackPriority: 9, stackRows: 0 },
+          { key: "reason", header: "Reason", underRow: true },
         ], rows: data.meetings.map((meeting) => ({ ...meeting, moves: movesPriced(meeting), moveOdds: moves.get(meeting.date) ?? null })) },
         { title: "Fed funds contracts", rowAsOfKey: "asOf", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.fedFunds.map((contract) => ({ ...contract })) },
         { title: "SOFR contracts", rowAsOfKey: "asOf", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.sofr.map((contract) => ({ ...contract })) },

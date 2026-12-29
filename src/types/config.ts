@@ -236,6 +236,11 @@ export interface OnboardingProgress {
    * step can be left, and the layouts are rebuilt in place.
    */
   rerun?: boolean;
+  /**
+   * The first launch: Research is already open under the card, so setup is the account and the plans alone,
+   * and leaving either opens the workspace.
+   */
+  atLaunch?: boolean;
 }
 
 /** User key overrides. */

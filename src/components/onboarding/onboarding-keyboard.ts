@@ -7,6 +7,7 @@ import { matchKeybinding, matchesKeybindingAction, matchesNavigationKey, useKeyb
 import { isPlainKey } from "../../utils/keyboard";
 import { keepEscapeFromClosing } from "../../utils/double-escape-close";
 import { isCopyShortcut, isPasteShortcut } from "../../utils/selection-clipboard";
+import type { PaidCloudPlan } from "../../api-client";
 import type { CloudBillingInterval } from "../../account/billing";
 import type { usePlanAccess } from "../../api-client/plan-access";
 import type { ListViewItem } from "../ui";
@@ -107,7 +108,7 @@ export function useOnboardingKeyboard({
   submitAccountField, backPortfolio, continuePortfolio, setPortfolioOptionIdx, activeBrokerFields,
   brokerFieldIdx, setBrokerSelectIdx, brokerChoices, openBrokerGuide, chosenDesks, finishDesks,
   setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
-  setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
+  setBillingInterval, setPlan, skipsAtLaunch = false, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
   inputCaptured = false, positionsButtons = [], positionsButton = null, setPositionsButton = () => {},
   chosenPlugins = [], setChosenPlugins = () => {}, pluginCursor = 0,
   setPluginCursor = () => {}, installedPluginIds = new Set<string>(), finishPlugins = () => {},
@@ -152,8 +153,9 @@ export function useOnboardingKeyboard({
   skipSetup: () => void;
   primaryUpgradeAction: () => void;
   setBillingInterval: Dispatch<SetStateAction<CloudBillingInterval>>;
-  /** Moves the plan step between Plus and Pro; null where it offers one plan. */
-  togglePlan: (() => void) | null;
+  setPlan: (plan: PaidCloudPlan) => void;
+  /** The first launch's account step in the terminal: with no email typed, Esc skips it and Tab leaves the field. */
+  skipsAtLaunch?: boolean;
   keybindings: ResolvedKeybindings;
   dialogOpen: boolean;
   commandBarOpen: boolean;
@@ -302,12 +304,16 @@ export function useOnboardingKeyboard({
       }
 
       if (editingField && (stage === "portfolio" || (stage === "account" && accountForm))) {
+        const nothingTyped = progress.atLaunch === true && account.accountSub === "signup" && !account.accountEmail;
         if (enter) {
           if (stage === "portfolio") submitBrokerField();
           else submitAccountField();
         } else if (!chord && name === "escape") {
           setEditingField(false);
           if (stage === "portfolio") backPortfolio();
+          else if (nothingTyped) skipSetup();
+        } else if (tab && nothingTyped && skipsAtLaunch) {
+          setEditingField(false);
         } else if (stage === "account" && tab) {
           account.focusAccountField(event.shift ? 0 : 1);
         } else {
@@ -383,7 +389,8 @@ export function useOnboardingKeyboard({
           continueAccount();
         } else if (escape) {
           if (account.accountSub === "qr" || account.accountSub === "login") account.returnToAccountForm();
-          else goBack();
+          // Backspace is a way back, never the way past the first launch's account.
+          else if (!progress.atLaunch || name === "escape") goBack();
         } else if (letter(BROWSER_SIGN_IN_KEY) && accountForm) {
           account.beginQrSignIn();
         } else if (letter(SKIP_SETUP_KEY)) {
@@ -400,16 +407,18 @@ export function useOnboardingKeyboard({
         if (enter) {
           primaryUpgradeAction();
         } else if (escape) {
-          goBack();
+          if (!progress.atLaunch || name === "escape") goBack();
         } else if (!planAccess.hasLiveAccess && letter(KEEP_FREE_KEY)) {
           continueFree();
         } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "left", event)) {
-          setBillingInterval("month");
+          // Left and right pick the plan, as on the upgrade sheet; up and down belong to billing.
+          setPlan("plus");
         } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "right", event)) {
+          setPlan("pro");
+        } else if (!planAccess.hasLiveAccess && up()) {
+          setBillingInterval("month");
+        } else if (!planAccess.hasLiveAccess && down()) {
           setBillingInterval("year");
-        } else if (!planAccess.hasLiveAccess && togglePlan && (up() || down())) {
-          // Left and right belong to billing, as on the upgrade sheet; up and down pick the plan.
-          togglePlan();
         } else {
           return false;
         }

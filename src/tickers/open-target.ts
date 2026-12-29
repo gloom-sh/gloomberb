@@ -13,6 +13,7 @@ import {
   upsertTickerFromSearchResult,
 } from "./search";
 import { tickerSelectionFromSearchResult } from "./selection";
+import { conflictsWithCounter, equityListingKey, savedRowConflictsWithCounter } from "./search/mainland-names";
 import { normalizeTickerSymbol } from "./search/ranking";
 import type { TickerOpenTarget } from "./search/types";
 import {
@@ -25,7 +26,8 @@ import {
 } from "../utils/exchanges";
 import { getListingSymbol, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { settleTypedListingKey } from "./listing-venues";
-import { savedListingKey, savedListingRow } from "./saved-listing";
+import { savedListingKey, savedListingRow, savedListingSpellings } from "./saved-listing";
+import { loadTickerRows } from "../data/ticker-writes";
 import { isProviderBusy, type ProviderBusyError } from "../sources/provider-errors";
 
 export type { TickerOpenTarget } from "./search/types";
@@ -35,12 +37,21 @@ export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }
 
+/** An RMB counter as a command row names it. Nothing is saved, and nothing opens, unless search, the quote and the saved rows agree. */
+export interface ExpectedListing {
+  key: string;
+  currency: "CNY";
+  /** Whether the text that named it still asks for it. */
+  isCurrent: () => boolean;
+}
+
 export async function resolveTickerOpenTarget({
   query,
   tickers,
   dataProvider,
   tickerRepository,
   searchContext,
+  expectedListing,
   publicOnly = false,
   exchange,
 }: {
@@ -49,6 +60,7 @@ export async function resolveTickerOpenTarget({
   dataProvider: DataProvider;
   tickerRepository: AppTickerRepositoryPort;
   searchContext?: SearchRequestContext;
+  expectedListing?: ExpectedListing;
   publicOnly?: boolean;
   /**
    * The venue of the listing the caller shows under `query` (a list row's, a
@@ -76,8 +88,8 @@ export async function resolveTickerOpenTarget({
   // opens that row, with its holdings, and adds none.
   const saved = tickers.has(symbol) || isSharedExchangeCode(typedExchangeCode(symbol)) ? undefined
     : tickers.get(savedListingKey(tickers, symbol));
-  if (saved) return { symbol: saved.metadata.ticker, ticker: saved, created: false };
   const requested = parsePublicTickerKey(symbol);
+  if (saved) return expectedListing && !isExpectedRow(saved) ? null : { symbol: saved.metadata.ticker, ticker: saved, created: false };
   const preserveListingKey = (!!requested.exchange && !isSharedExchangeCode(typedExchangeCode(symbol))) || tickerHasListingSuffix(symbol);
 
   let resolved: Awaited<ReturnType<typeof resolveTickerSearch>> | null = null;
@@ -99,17 +111,19 @@ export async function resolveTickerOpenTarget({
     resolved = null;
   }
 
+  if (expectedListing && !expectedListing.isCurrent()) return null;
   if (resolved?.kind === "local") {
     const savedExchange = portfolioExchange(resolved.ticker.metadata);
     const sameVenue = savedExchange !== null && (!requested.exchange || !savedExchange
       || canonicalExchange(savedExchange) === requested.exchange);
+    if (expectedListing && !(isExpectedRow(resolved.ticker) && await mayStoreExpected())) return null;
     if (preserveListingKey && sameVenue && resolved.symbol !== symbol) {
       const metadata = resolved.ticker.metadata;
       const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, {
         providerId: dataProvider.id,
         symbol: resolved.symbol,
         exchange: metadata.exchange,
-        currency: metadata.currency,
+        currency: expectedListing?.currency ?? metadata.currency,
         name: metadata.name,
         type: metadata.assetCategory || "",
         brokerContract: metadata.broker_contracts?.[0],
@@ -127,6 +141,14 @@ export async function resolveTickerOpenTarget({
     // or when a US query matched a peer US listing exchange (e.g. "SPY:NYSE" -> "SPY" on ARCA).
     const resolvedVenue = listingExchange(resolved.result) || requested.exchange;
     const sameVenue = !requested.exchange || !resolvedVenue || canonicalExchange(resolvedVenue) === requested.exchange;
+    if (expectedListing) {
+      const { symbol: listed, currency, brokerContract } = resolved.result;
+      if (!sameVenue || equityListingKey(listed, resolvedVenue) !== expectedListing.key
+        || [currency, brokerContract?.currency].some(conflictsWithCounter)
+        || (brokerContract?.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== requested.exchange)
+        || !await mayStoreExpected()) return null;
+      resolved.result = { ...resolved.result, currency: expectedListing.currency };
+    }
     const preserveAsTyped = preserveListingKey
       && sameVenue
       && (/^[A-Z0-9^][A-Z0-9.\-/=]*$/.test(requested.symbol) || tickerHasListingSuffix(symbol));
@@ -148,6 +170,8 @@ export async function resolveTickerOpenTarget({
     logFailure("tickers-open-target", "Could not load ticker target quote")(error);
   }
   const quoteExchange = quote ? quote.listingExchangeName ?? quote.exchangeName : undefined;
+  if (expectedListing && quote && (conflictsWithCounter(quote.currency)
+    || equityListingKey(quote.symbol, quoteExchange) !== expectedListing.key)) return null;
   // A public open (a board row, a link) skips search for its quote. When the
   // quote cannot vouch for the listing, because no source prices it right now
   // or the one that answers prices another venue, search still lists it as
@@ -164,6 +188,7 @@ export async function resolveTickerOpenTarget({
     const selection = publicOnly ? tickerSelectionFromSearchResult({ providerId: dataProvider.id, symbol: quoteSymbol,
       name: quote.name || quoteSymbol, exchange: quoteVenue, currency: quote.currency, type: quote.instrumentType || "" }) : {};
     const existing = await tickerRepository.loadTicker(quoteSymbol);
+    if (expectedListing && !await mayStoreExpected()) return null;
     if (existing) {
       return { symbol: existing.metadata.ticker, ticker: existing, created: false, ...selection };
     }
@@ -171,7 +196,7 @@ export async function resolveTickerOpenTarget({
     const ticker = await tickerRepository.createTicker({
       ticker: quoteSymbol,
       exchange: quoteVenue,
-      currency: quote.currency || "",
+      currency: expectedListing?.currency ?? (quote.currency || ""),
       name: quote.name || quoteSymbol,
       assetCategory: undefined,
       portfolios: [],
@@ -185,6 +210,19 @@ export async function resolveTickerOpenTarget({
   } catch (error) {
     logFailure("tickers-open-target", "Could not persist ticker target")(error);
     return null;
+  }
+
+  /** A row with no venue saved says nothing against the key, a malformed one does. */
+  function isExpectedRow({ metadata }: TickerRecord): boolean {
+    const venue = portfolioExchange(metadata);
+    return !!expectedListing?.isCurrent() && !savedRowConflictsWithCounter(metadata)
+      && venue !== null && equityListingKey(metadata.ticker, venue || requested.exchange) === expectedListing.key;
+  }
+
+  /** The last check before a write. The store can hold a row the app has not read yet, saved in another window. */
+  async function mayStoreExpected(): Promise<boolean> {
+    const rows = await loadTickerRows(tickerRepository, savedListingSpellings(symbol));
+    return !!expectedListing?.isCurrent() && rows.every(isExpectedRow);
   }
 
   /** Whether the quote answered for the listing the key names, not the same symbol on another venue. */

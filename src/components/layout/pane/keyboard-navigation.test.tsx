@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createRoot } from "react-dom/client";
-import { act, useCallback, useState, type ComponentType, type ReactNode } from "react";
+import { act, useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { KeybindingsProvider, resolveKeybindings } from "../../../app/keybindings";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
@@ -184,6 +184,27 @@ test("h/l switch primary tabs, braces switch the outer nested strip, and Ctrl+Pa
   await press("\x1b[5;5~");
   expect(store.getState().focusedPaneId).toBe("nav");
   expect(switches).toHaveLength(6);
+});
+
+test("a letter and Enter the command bar gets before it can redraw run the row highlighted for the new text", async () => {
+  let typeAhead: (keys: string) => void = noop;
+  // Keys sent from an effect: the bar only draws the letter after it has the Enter too.
+  function Typist() {
+    const [keys, setKeys] = useState("");
+    typeAhead = setKeys;
+    useEffect(() => { if (keys) tui.setup().renderer.stdin.emit("data", Buffer.from(keys)); }, [keys]);
+    return null;
+  }
+  const { store } = await renderWorkspace(undefined, undefined, undefined, Typist);
+  const { fontSize } = store.getState().config;
+  act(() => store.dispatch({ type: "SET_COMMAND_BAR", open: true, query: "" }));
+  await tui.renderFrames();
+  // The highlight moves to Decrease Font Size, the second row. "font" leads with Increase Font Size again.
+  await press("f", "o", "n", "\x1b[B");
+  await act(async () => typeAhead("t\r"));
+  await tui.renderFrames();
+  expect(store.getState().commandBarOpen).toBe(false);
+  expect(store.getState().config.fontSize).toBeGreaterThan(fontSize);
 });
 
 describe("the marker on a strip's open option", () => {

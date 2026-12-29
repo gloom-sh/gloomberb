@@ -1,3 +1,4 @@
+import { useUiCapabilities } from "../../../../ui";
 import type { AppLanguage } from "../../../../i18n";
 import { displayBookCell } from "../../../../components/price-selector-display";
 import { scopedText } from "../../../../i18n/scoped-display";
@@ -30,11 +31,11 @@ import { formulaCell } from "../../../../portfolio/formula-rows/cells";
 import { formulaKeyOfRow, formulaRowOf, listedRowLabel } from "../../../../portfolio/formula-rows/row";
 import { displayWidth } from "../../../../utils/format";
 import { QUOTE_BOOK_CELL_MAX_WIDTH } from "../../../../market-data/quotes/time";
-import { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit, fitColumnsToWidth, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import { sinceLastSeenTint, type SinceLastSeenRecap } from "./since-last-seen";
 import { isOptionTicker, portfolioPnlLabel } from "../../../../portfolio/position-metrics";
 import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
-import { inlineListingName, type PortfolioNameColumn } from "./name-column";
+import { clipListingName, inlineListingName, shortestListingWidth, type PortfolioNameColumn } from "./name-column";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
 
 export type { QuoteFlashDirection };
@@ -69,8 +70,17 @@ const TICKER_DOT_WIDTH = 2;
 const MAX_TICKER_COLUMN_WIDTH = 22;
 // The automatic name and a full listing share one cell on a narrow board.
 const MAX_INLINE_LISTING_WIDTH = 32;
+/** The same cell where the other columns leave room (`● Taiwan Semiconductor Manufacturing 2330:TWSE`). */
+const MAX_ROOMY_LISTING_WIDTH = 48;
 /** A dot, a four-character name and a full listing (`● 水晶光电 002273:SZSE`): a watchlist's day change stays beside it. */
 const SHORT_INLINE_LISTING_WIDTH = 22;
+/** Two-line rows need room for a fund's name (`沪深300ETF华泰柏瑞`) and a price (`1,501.52`), whatever the list holds. */
+const STACKED_NAME_WIDTH = 18;
+const STACKED_PRICE_WIDTH = 8;
+/** The widest a US price gets in extended hours (`AH 10,000.00`), in a book that also holds letter tickers. */
+const MARKED_PRICE_WIDTH = 12;
+/** A value or P&L as a book writes it (`+12,345.67`), whatever its one-line heading takes. */
+const STACKED_FIGURE_WIDTH = 10;
 /** WEIGHT's header on a book that holds a short: its weights are shares of gross exposure. As wide as WEIGHT. */
 const GROSS_WEIGHT_LABEL = "GROSS WT";
 /** P&L%'s header over a period: each position's P&L as a share of the book at the start. */
@@ -103,6 +113,9 @@ const NARROW_PERIOD_DROP_ORDER = [...SECONDARY_COLUMNS, "day_pnl", "change_pct",
 const INLINE_WATCHLIST_DROP_ORDER: readonly string[] = [
   PRICE_SPARKLINE_COLUMN_ID, "forward_pe", "pe", "dividend_yield", "market_cap", "as_of", "latency", "change_pct",
 ];
+
+/** What the names of a few rows may cost a list of tickers: the time of its prices, never a figure. */
+const PRICE_TIME_COLUMN_IDS: ReadonlySet<string> = new Set(["as_of", "latency"]);
 
 /** Columns of a held position: a list that shows one is a book, whose value outranks its valuation. */
 const POSITION_COLUMN_IDS: ReadonlySet<string> = new Set(["shares", "avg_cost", "cost_basis", "mkt_value", "weight", "day_pnl", "pnl", "pnl_pct"]);
@@ -160,8 +173,100 @@ export function portfolioListingColumns(
   return { noteColumnId, listingColumns };
 }
 
+/**
+ * LAST at its plain width and the other columns that grow with a quote at their widest (BOOK UTC with its session and
+ * feed marks, 52W% read from bars), for a choice between one and two lines that no quote can flip.
+ */
+export const quoteFreeColumn = (column: PortfolioNameColumn): PortfolioNameColumn =>
+  column.id === "book_time" ? { ...column, width: Math.max(column.width, QUOTE_BOOK_CELL_MAX_WIDTH) }
+  : column.id === "range_52w" ? { ...column, width: column.width + displayWidth(RANGE_FROM_BARS_NOTE) + 1 } : column;
+
+/** What a narrow book shows whichever way it draws its names: the listing, its price and currency, the value and P&L. */
+const keptInNarrowBook = (column: PortfolioNameColumn) => !column.showOnlyWhenItFits
+  && (column.id === "price" || column.id === "currency" || !NARROW_BOOK_DROP_ORDER.includes(column.id));
+
+/** A two-line book's columns: shorter headings, and a price no wider than it has to be. */
+const compactBookColumns = (columns: readonly PortfolioNameColumn[], priceWidth: number) => columns.map((column) => {
+  if (column.id === "price" && priceWidth) return { ...column, width: Math.min(column.width, priceWidth) };
+  if (column.id !== "mkt_value" && column.id !== "pnl") return column;
+  const displayLabel = (column.displayLabel ?? column.label).replace(/^MKT VAL/, "VAL").replace(/ \(([A-Z]{3})\)$/, " $1");
+  return { ...column, displayLabel, width: Math.min(column.width, Math.max(STACKED_FIGURE_WIDTH, displayWidth(displayLabel))) };
+});
+
+/** The columns under the headings the reader sees, which a translation can make wider. */
+const drawnColumns = (columns: readonly PortfolioNameColumn[]) => columns.map((column) => ({ ...column, label: column.displayLabel ?? column.label }));
+
+/** The room for names above their codes, once the rest of a two-line book has its own. */
+const stackedNameRoom = (columns: readonly PortfolioNameColumn[], width: number, listingWidth: number, priceWidth: number) =>
+  listingWidth + width - getTableWidth(drawnColumns(compactBookColumns(columns.filter(keptInNarrowBook), priceWidth)));
+
+/**
+ * Whether a narrow book draws each name above its code: only where one line would show at most half of the names
+ * whole, and only for a book where at least three quarters of the `holdings` have a name to draw, so a view of
+ * tickers does not take double rows. `listings` holds the width of each name beside its code, and `columns` widths no
+ * quote can change, so a tick cannot change the row height.
+ */
+export function stacksListingNames(columns: readonly PortfolioNameColumn[], width: number, listings: readonly number[], holdings: number): boolean {
+  const listing = columns.find((column) => column.id === "ticker");
+  if (!listing || listings.length === 0 || listings.length * 4 < holdings * 3) return false;
+  const oneLine = listing.width + width - 1 - getTableWidth(columns.filter(keptInNarrowBook));
+  if (oneLine >= Math.min(MAX_INLINE_LISTING_WIDTH, Math.max(...listings))) return false;
+  const whole = oneLine < listing.width ? 0 : listings.filter((needed) => needed <= oneLine).length;
+  if (whole * 2 > listings.length) return false;
+  // Room for a code that is never cut beside the widest price and a scrollbar, as well as for a name.
+  const widestPrice = Math.max(columns.find((column) => column.id === "price")?.width ?? 0, listings.length < holdings ? MARKED_PRICE_WIDTH : 0);
+  const needed = Math.max(STACKED_NAME_WIDTH, listing.width + 1 + Math.max(0, widestPrice - STACKED_PRICE_WIDTH));
+  return stackedNameRoom(columns, width, listing.width, STACKED_PRICE_WIDTH) >= needed;
+}
+
+/** The heading over a name and its code, where the language has a word for both; TICKER stays TICKER elsewhere. */
+function listingHeading(column: PortfolioNameColumn): string | undefined {
+  const heading = tc("table-header", "SECURITY");
+  return heading === "SECURITY" ? column.displayLabel : heading;
+}
+
+/**
+ * The cells a listing takes beside its code in a list of few names: `needed` for a name worth the time of the prices, and
+ * `least` for one cut as far as it still says whose it is, which only takes room no column uses.
+ */
+interface ListingNeeds { needed: number; least: number }
+
+/**
+ * A list of tickers with the names of its few number-coded rows beside their codes: the columns it shows without them
+ * (`shown`), less the time of its prices where a name needs that room. Null where there is no room for a name.
+ */
+function fitFewNames(
+  listed: readonly PortfolioNameColumn[], shown: readonly PortfolioNameColumn[], name: PortfolioNameColumn, width: number,
+  inlineWidth: number, { needed, least }: ListingNeeds, sortColumnId: string | null, tableFits: boolean,
+): PortfolioNameColumn[] | null {
+  const listing = shown.find((column) => column.id === "ticker");
+  if (!listing) return null;
+  // A scrollbar that takes room leaves the table a cell or two narrower than the pane.
+  const roomBeside = (columns: readonly PortfolioNameColumn[]) => listing.width + Math.max(0, Math.floor(width) - 1 - getTableWidth(columns));
+  // The table always draws its first column and the one it is sorted by.
+  const leaves = (column: PortfolioNameColumn) => PRICE_TIME_COLUMN_IDS.has(column.id) && column.id !== sortColumnId && column.id !== listed[0]?.id;
+  const untimed = shown.filter((column) => !leaves(column));
+  // Beside codes and times alone nothing leaves: the table keeps one column of those too.
+  const figures = shown.some((column) => column !== listing && !PRICE_TIME_COLUMN_IDS.has(column.id));
+  const kept = figures && roomBeside(shown) < needed && roomBeside(untimed) >= needed ? untimed : shown;
+  const room = roomBeside(kept);
+  if (room < least) return null;
+  const named = listed.map((column) => column.id !== "ticker" ? column : {
+    ...column, width: Math.max(column.width, Math.min(room, inlineWidth, MAX_ROOMY_LISTING_WIDTH)), displayLabel: listingHeading(column), foldedColumn: name,
+  });
+  // A table that leaves columns out itself still copies a row whole: it only learns which one goes first.
+  if (tableFits) return kept === shown ? named : named.map((column) => leaves(column) ? { ...column, leavesFirst: true } : column);
+  return keepUnfittedTableColumns(named.filter((column) => kept.some(({ id }) => id === column.id)), named);
+}
+
+/**
+ * The columns a list draws in `width` cells, each name beside or above its code where that leaves room. `scrolls` is a
+ * list that keeps every column and scrolls sideways (a watchlist in the terminal) where the desktop and the web leave
+ * some out.
+ */
 export function fitPortfolioColumns(
   eligible: PortfolioNameColumn[], width: number | undefined, period = false, inlineWidth = 0, sortColumnId: string | null = null,
+  { stacked, few, scrolls = false }: { stacked?: { nameWidth: number; priceWidth: number }; few?: ListingNeeds; scrolls?: boolean } = {},
 ): PortfolioNameColumn[] {
   if (width == null) return eligible;
   const book = eligible.some((column) => POSITION_COLUMN_IDS.has(column.id));
@@ -170,8 +275,19 @@ export function fitPortfolioColumns(
   // The automatic column is display-only. A compact list still exports the
   // original fields and keeps its quote currency beside the price.
   const name = eligible.find((column) => column.id === "name" && column.showOnlyWhenItFits);
-  if (name && inlineWidth > 0 && getTableWidth(eligible) > width - 1) {
-    const listed = eligible.filter((column) => column !== name);
+  const listed = name ? eligible.filter((column) => column !== name) : eligible;
+  const beside = name?.automatic !== "column";
+  const roomy = getTableWidth(eligible) <= width - 1;
+  if (beside) eligible = listed;
+  if (name?.automatic === "few") {
+    const plain = drawnColumns(book ? dropColumnsToFit(listed, width - 1, order) : listed);
+    // The table rounds its own width to a whole cell, which can be one more than the pane's.
+    const shown = scrolls ? plain : fitColumnsToWidth(plain, width + 1, {
+      dropOrder: book ? NARROW_BOOK_COLUMN_DROP_ORDER : undefined, identifier: plain.slice(0, 1).map((column) => column.id), sorted: sortColumnId,
+    });
+    const named = few && fitFewNames(listed, shown, name, width, inlineWidth, few, sortColumnId, !book && !scrolls);
+    if (named) return named;
+  } else if (name && inlineWidth > 0 && (beside || !roomy)) {
     const leaves = book ? order : INLINE_WATCHLIST_DROP_ORDER;
     const roomBeside = (...kept: (string | null)[]) => width - 1 - getTableWidth(
       listed.filter((column) => kept.includes(column.id) || !leaves.includes(column.id)));
@@ -179,19 +295,37 @@ export function fitPortfolioColumns(
     // them and the book's value and P&L, or the watchlist's day change and sort, on a long name.
     let room = book ? roomBeside("price", "currency") : roomBeside("price", "currency", "change_pct", sortColumnId);
     const listingWidth = listed.find((column) => column.id === "ticker")?.width ?? 0;
+    const roomBesideAll = (shown: readonly PortfolioNameColumn[]) => Math.floor(width) - 1 - getTableWidth(shown);
     if (!book && listingWidth + room < Math.min(inlineWidth, SHORT_INLINE_LISTING_WIDTH)) {
       room = roomBeside("price", "currency", sortColumnId);
     }
+    if (book && stacked) {
+      // On narrow books spend the second line on the code. Keep the original
+      // headings for exports, sizing only the headers the reader sees. A name
+      // wider than its column is cut, so one long name cannot decide for the list.
+      const nameRoom = stackedNameRoom(listed, width, listingWidth, stacked.priceWidth);
+      const compact = compactBookColumns(listed, stacked.priceWidth).map((column) => column.id !== "ticker" ? column : {
+        ...column, width: Math.max(listingWidth, Math.min(stacked.nameWidth, nameRoom)), displayLabel: listingHeading(column), foldedColumn: name, stacked: true,
+        // Names that leave no room for a scrollbar give it some of theirs, before a column leaves.
+        ...(stacked.nameWidth > nameRoom - 2 ? { flexGrow: 1, fitFloor: listingWidth } : {}),
+      });
+      return keepUnfittedTableColumns(markHiddenTableColumns(compact, compact.filter(keptInNarrowBook)), compact);
+    }
     // Without room for the pair, the list narrows as one without names does.
     if (room >= 0) {
-      const heading = tc("table-header", "SECURITY");
       dropOrder = order.filter((id) => id !== "currency" && id !== "price");
       eligible = listed.map((column) => column.id === "ticker" ? {
         ...column,
-        width: Math.max(column.width, Math.min(column.width + room, inlineWidth)),
-        displayLabel: heading === "SECURITY" ? column.displayLabel : heading,
+        width: Math.max(column.width, Math.min(column.width + room, inlineWidth, MAX_INLINE_LISTING_WIDTH)),
+        displayLabel: listingHeading(column),
         foldedColumn: name,
       } : column);
+      if (beside) {
+        // Room no other column takes goes to the names a list always draws beside its codes.
+        const left = roomBesideAll(book ? dropColumnsToFit(eligible, width - 1, dropOrder) : eligible);
+        if (left > 0) eligible = eligible.map((column) => column.foldedColumn
+          ? { ...column, width: Math.max(column.width, Math.min(column.width + left, inlineWidth, MAX_ROOMY_LISTING_WIDTH)) } : column);
+      }
     }
   }
   if (!book) return eligible;
@@ -430,7 +564,7 @@ export function PortfolioTickerTable({
   const grossWeights = columnContext.portfolioWeightBasis === "gross";
   // Market caps, values and P&L read in the book's currency, which their headers name (MKT VAL (CAD)), as the CLI's do.
   const capCurrency = columnContext.baseCurrency;
-  const automaticNameColumn = columns.some((column) => column.id === "name" && column.showOnlyWhenItFits);
+  const automaticNames = columns.find((column) => column.id === "name" && column.showOnlyWhenItFits)?.automatic;
   const sizedColumns = useMemo(() => listingColumns.map((column) => column.id === "shares" && hasNonShareQuantity
     ? { ...column, label: "QTY", ...(sharesWidth > column.width ? { width: sharesWidth } : {}) }
     : column.id === "weight" && grossWeights ? { ...column, label: GROSS_WEIGHT_LABEL }
@@ -459,40 +593,69 @@ export function PortfolioTickerTable({
     return sizedColumns.filter((column) => !eligible.has(column.id)).map((column) => column.id).join(",");
   }, [answeredSnapshots, resolveCell, sizedColumns, sortedTickers, tableFinancialsMap]);
   hiddenCompanyRef.current.ids = new Set(ineligibleColumnIds ? ineligibleColumnIds.split(",") : []);
-  const inlineWidth = useMemo(() => {
-    if (!automaticNameColumn || !columns.some((column) => column.id === "ticker")) return 0;
-    // Measure verified listings only. A long fund name can use a few extra
+  const desktop = useUiCapabilities().nativePaneChrome;
+  const { listings, inlineWidth, neededWidth, leastWidth, stackedWidth, compactPriceWidth } = useMemo(() => {
+    const listings: number[] = [];
+    if (!automaticNames || !columns.some((column) => column.id === "ticker")) return { listings, inlineWidth: 0, neededWidth: 0, leastWidth: 0, stackedWidth: 0, compactPriceWidth: 0 };
+    // Measure listings with a name only. A long fund name can use a few extra
     // cells, but cannot consume the rest of the table.
-    let widest = 0;
+    let nameWidth = 0;
+    let measuredPrice = 0;
+    let neededWidth = Infinity;
+    let leastWidth = Infinity;
     for (const ticker of sortedTickers) {
-      const name = columnContext.collectionName?.(ticker, tableFinancialsMap.get(ticker.metadata.ticker)?.quote);
+      const financials = tableFinancialsMap.get(ticker.metadata.ticker);
+      if (desktop && priceColumn) {
+        measuredPrice = Math.max(measuredPrice, displayWidth(resolveCell(priceColumn, ticker, financials).text));
+      }
+      const name = columnContext.collectionName?.(ticker, financials?.quote);
       if (!name) continue;
       const label = tickerCellLabel(ticker, columnContext.homeMarket);
-      widest = Math.max(widest, TICKER_DOT_WIDTH + displayWidth(name) + 1 + displayWidth(label));
+      nameWidth = Math.max(nameWidth, displayWidth(name));
+      listings.push(TICKER_DOT_WIDTH + displayWidth(name) + 1 + displayWidth(label));
+      if (automaticNames !== "few") continue;
+      neededWidth = Math.min(neededWidth, shortestListingWidth(name, label, SHORT_INLINE_LISTING_WIDTH));
+      leastWidth = Math.min(leastWidth, shortestListingWidth(name, label, 0));
     }
-    return Math.min(widest, MAX_INLINE_LISTING_WIDTH);
-  }, [automaticNameColumn, columns, columnContext.collectionName, columnContext.homeMarket, sortedTickers, tableFinancialsMap]);
+    return { listings, inlineWidth: Math.max(0, ...listings), neededWidth, leastWidth, stackedWidth: nameWidth, compactPriceWidth: measuredPrice };
+  }, [automaticNames, columns, columnContext.collectionName, columnContext.homeMarket, desktop, priceColumn, resolveCell, sortedTickers, tableFinancialsMap]);
+  // Per list, the width only grows: a price that crosses 10,000 and back must not move the columns each time.
+  const stackedPriceRef = useRef<{ list: string | undefined; width: number }>({ list: undefined, width: 0 });
+  if (stackedPriceRef.current.list !== columnContext.activeTab) stackedPriceRef.current = { list: columnContext.activeTab, width: 0 };
+  const stackedPriceWidth = stackedPriceRef.current.width = Math.max(stackedPriceRef.current.width, compactPriceWidth);
+  const stacks = useMemo(() => desktop && !period && width != null
+    && ["mkt_value", "pnl"].every((id) => sizedColumns.some((column) => column.id === id))
+    && stacksListingNames(sizedColumns.map((column, index) => ["price", "book_time", "range_52w"].includes(column.id)
+      ? portfolioHeader(quoteFreeColumn(listingColumns[index]!), capCurrency, language) : column), width, listings, sortedTickers.length),
+  [capCurrency, desktop, language, listingColumns, listings, period, sizedColumns, sortedTickers.length, width]);
   const displayColumns = useMemo(() => {
     const hidden = new Set(ineligibleColumnIds.split(","));
     const eligible = ineligibleColumnIds ? sizedColumns.filter((column) => !hidden.has(column.id)) : sizedColumns;
-    return fitPortfolioColumns(eligible, width, period, inlineWidth, sortColumnId);
-  }, [ineligibleColumnIds, inlineWidth, period, sizedColumns, sortColumnId, width]);
+    const stacked = stacks ? { nameWidth: stackedWidth, priceWidth: stackedPriceWidth } : undefined;
+    return fitPortfolioColumns(eligible, width, period, inlineWidth, sortColumnId, { stacked, few: { needed: neededWidth, least: leastWidth }, scrolls: !desktop });
+  }, [desktop, ineligibleColumnIds, inlineWidth, leastWidth, neededWidth, period, sizedColumns, sortColumnId, stackedPriceWidth, stackedWidth, stacks, width]);
   const inlineNames = displayColumns.some((column) => column.foldedColumn);
+  // A list that draws its names beside the codes needs no line above for the selected one where it had room for a Name column.
+  const roomy = automaticNames === "beside" && width != null && getTableWidth(sizedColumns) <= width - 1;
   // Decorate outside the raw cell cache: both the available width and the
   // language-specific directory can change without a quote update.
-  const resolveListingCell = useCallback((column: ColumnConfig, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
+  const resolveListingCell = useCallback((column: PortfolioNameColumn, ticker: TickerRecord, financials: TickerFinancials | undefined) => {
     const cell = resolveCell(column, ticker, financials);
     if (column.id !== "ticker" || cell.note || formulaKeyOfRow(ticker.metadata.ticker) != null) return cell;
     const verified = columnContext.collectionName?.(ticker, financials?.quote);
     if (!verified) return cell;
     const code = tickerCellLabel(ticker, columnContext.homeMarket);
-    const name = inlineListingName(verified, code, column.width);
+    const name = column.stacked ? clipListingName(verified, column.width) : inlineListingName(verified, code, column.width);
     if (!name) return cell;
     const mark = cell.text.split(" ", 1)[0]!;
-    return { ...cell, listingLabel: { mark, name, code, width: displayWidth(`${mark} ${name} ${code}`) } };
+    const labelWidth = column.stacked ? Math.max(displayWidth(name), displayWidth(code) + TICKER_DOT_WIDTH)
+      : displayWidth(`${mark} ${name} ${code}`);
+    return { ...cell, listingLabel: { mark, name, code, width: labelWidth, stacked: column.stacked } };
   }, [columnContext.collectionName, columnContext.homeMarket, resolveCell]);
   // A watchlist's day change is what it is for; only a book gives it up before its P&L.
   const book = displayColumns.some((column) => POSITION_COLUMN_IDS.has(column.id));
+  const dropOrder = book ? NARROW_BOOK_COLUMN_DROP_ORDER : inlineNames && automaticNames !== "few" ? INLINE_WATCHLIST_DROP_ORDER
+    : displayColumns.filter((column) => column.leavesFirst).map((column) => column.id);
   // The Export CSV dates each row as its AS OF does: a book at the latest print by the print its LAST is.
   const exportAsOf = useCallback(
     (ticker: TickerRecord) => formulaKeyOfRow(ticker.metadata.ticker) == null ? getRowAsOfIso(ticker, tableFinancialsMap.get(ticker.metadata.ticker), columnContext) : null,
@@ -519,10 +682,10 @@ export function PortfolioTickerTable({
     return rows.length > 0 ? rows : undefined;
   }, [allocationRows, displayColumns, periodLines, themeColors]);
   const tableTop = useCallback((shownColumns: readonly ColumnConfig[]) => (
-    automaticNameColumn && rowSummary && !shownColumns.some((column) => column.id === "name")
+    automaticNames && rowSummary && !roomy && !shownColumns.some((column) => column.id === "name")
       ? rowSummary
       : null
-  ), [automaticNameColumn, rowSummary]);
+  ), [automaticNames, roomy, rowSummary]);
   return (
     <TickerListTableView
       focused={focused}
@@ -554,7 +717,7 @@ export function PortfolioTickerTable({
       columnReorder={columnReorder}
       rowMove={rowMove}
       onClearSort={onClearSort}
-      columnDropOrder={book ? NARROW_BOOK_COLUMN_DROP_ORDER : inlineNames ? INLINE_WATCHLIST_DROP_ORDER : undefined}
+      columnDropOrder={dropOrder.length > 0 ? dropOrder : undefined}
       groups={groups}
       onToggleGroup={onToggleGroup}
       rowMenuItems={rowMenuItems}

@@ -4,35 +4,80 @@ import type { TickerRecord } from "../../../../types/ticker";
 import { t, tf } from "../../../../i18n";
 import { parseExplicitVenueQuery } from "../../../../tickers/search/ranking";
 import { foldTypedText } from "../../../../utils/typed-text";
-import { isCounterName, equityListingKey, readEquityNames } from "../../../../tickers/search/mainland-names";
+import { conflictsWithCounter, equityListingKey, isCounterName, readEquityNames, savedRowConflictsWithCounter } from "../../../../tickers/search/mainland-names";
 import { namesCounter, readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
-import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID } from "./results";
+import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID, searchRetryLines } from "./results";
 
-/** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
-export function useEquityNames(query: string | null): ListingMatches | null {
-  const [answer, setAnswer] = useState<{ query: string; matches: ListingMatches | null } | null>(null);
-  useEffect(() => {
-    if (!query) return;
-    let current = true;
-    const counter = isCounterName(query);
-    // An RMB name needs an answer: a directory that did not load has not ruled the name out.
-    readListingSuggestions(query, counter).then(async (matches) => {
-      // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
-      const answered = matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null);
-      if (current && (answered || counter)) setAnswer({ query, matches: answered });
-    }).catch(logFailure("command-bar", "Could not show local listing matches"));
-    return () => { current = false; };
-  }, [query]);
-  if (answer && answer.query === query) return answer.matches;
-  // Until the directory verifies a typed RMB name, a provider can offer its HKD sibling.
-  return query && (isCounterName(query) || companyQuery(query)) ? { listings: [], exact: false } : null;
+export interface LocalNames {
+  matches: Suggestions | null;
+  /** `failed` is a directory that did not load, or not yet: it has ruled nothing out, and a late answer still shows. */
+  state: "pending" | "failed" | "answered";
 }
 
-/** Another currency than the RMB line's. A missing one says nothing, and brokers file these lines under CNH. */
-function conflictsWithCounter(currency: string | undefined): boolean {
-  return !!currency && currency !== "CNY" && currency !== "CNH";
+/** How long typed text waits for the directory. A slow download still answers first, a hung one no longer holds Enter. */
+const NAMES_WAIT_MS = 5_000;
+
+/** Whether only the directory can settle the typed name, and it has not. */
+export function awaitsLocalNames({ matches, state }: LocalNames): boolean {
+  return state !== "answered" && matches?.listings.length === 0;
+}
+
+/** Reads the local names for `query` and shows what they answer, once or, after a slow load, twice. Returns how to stop. */
+export function followLocalNames(
+  query: string,
+  show: (names: LocalNames) => void,
+  { read = readListingSuggestions, wait = NAMES_WAIT_MS }: { read?: typeof readListingSuggestions; wait?: number } = {},
+): () => void {
+  let current = true;
+  const timer = setTimeout(() => show({ matches: unverified(query), state: "failed" }), wait);
+  const settle = (names: LocalNames) => {
+    clearTimeout(timer);
+    if (current) show(names);
+  };
+  read(query, { required: true }).then(async (matches) => {
+    // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
+    settle({
+      matches: matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null),
+      state: "answered",
+    });
+  }).catch(async (error) => {
+    logFailure("command-bar", "Could not read every local listing name")(error);
+    // One directory can load without the other. An RMB name or a nickname needs both.
+    settle({ matches: unverified(query) ?? await read(query), state: "failed" });
+  }).catch(logFailure("command-bar", "Could not show local listing matches"));
+  return () => {
+    current = false;
+    clearTimeout(timer);
+  };
+}
+
+/** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
+export function useEquityNames(query: string | null): LocalNames {
+  const [answer, setAnswer] = useState<LocalNames & { query: string } | null>(null);
+  useEffect(() => query ? followLocalNames(query, (names) => setAnswer({ query, ...names })) : undefined, [query]);
+  if (answer && answer.query === query) return answer;
+  return { matches: unverified(query), state: query ? "pending" : "answered" };
+}
+
+/** `rows` with why none of them is the default: the local names did not load, which is not the same as no match. */
+export function noteLocalNamesFailed(rows: ResultItem[]): ResultItem[] {
+  if (rows.some(isSearchStatusRow)) return rows;
+  return [...rows.filter((row) => row.id !== "no-results"), {
+    id: "local-names-failed", kind: "info", category: ROOT_INSTRUMENTS_CATEGORY, disabled: true,
+    label: t("Search failed"), detail: "", action: () => {},
+    lines: [{ segments: [{ text: t("Try again in a moment"), emphasis: "muted" }] }],
+  }];
+}
+
+function isSearchStatusRow(row: ResultItem): boolean {
+  return row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID;
+}
+
+/** Until the directory verifies a typed RMB name or nickname, a provider can offer its HKD sibling or another company. */
+function unverified(query: string | null): Suggestions | null {
+  return query && (isCounterName(query) || companyQuery(query)) ? { listings: [], exact: false } : null;
 }
 
 /**
@@ -47,8 +92,7 @@ export function counterConflictItem(
   if (listings.length !== 1 || line?.exchange !== "HKEX" || line.currency !== "CNY") return null;
   for (const { metadata } of tickers.values()) {
     if (equityListingKey(metadata.ticker, metadata.exchange) !== line.key) continue;
-    if (![metadata.currency, ...(metadata.broker_contracts ?? []).map((contract) => contract.currency)]
-      .some(conflictsWithCounter)) continue;
+    if (!savedRowConflictsWithCounter(metadata)) continue;
     return {
       id: "counter-conflict:" + line.key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
       label: t("Could not verify listing") + " · " + line.key, detail: "", disabled: true, action: () => {},
@@ -82,7 +126,7 @@ export function appendEquityRows(
   const hasHK = matches.listings.some((listing) => listing.exchange === "HKEX");
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
   // A late local answer must precede the non-actionable provider status, even in ranked sections.
-  const status = rows.find(row => row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID);
+  const status = rows.find(isSearchStatusRow);
   const merged: ResultItem[] = [];
   for (const row of rows) {
     if (row.id === "no-results" || row === status) continue;
@@ -96,8 +140,8 @@ export function appendEquityRows(
     if (alias) {
       remaining.delete(key);
       const uniqueSaved = !conflict && saved.length === 1 && saved[0] === row;
-      const verified = uniqueSaved && (!listing || matchesSavedCurrency(row, listing, tickers?.get(row.label)));
-      merged.push(verified ? row : { ...row, defaultSelectable: false });
+      const verified = uniqueSaved && !!listing && matchesSavedCurrency(row, listing, tickers?.get(row.label));
+      merged.push(verified ? row : { ...(listing ? labelNicknameRow(row, listing) : row), defaultSelectable: false });
       continue;
     }
     if (!listing) {
@@ -158,10 +202,19 @@ export function appendEquityRows(
   if (status) {
     merged.push({
       ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,
-      label: status.id === SEARCH_BUSY_ITEM_ID ? "Online search busy · local matches only" : "Online search failed · local matches only",
+      ...(count && !rows.some(row => row.kind === "search" || row.kind === "ticker") && status.label === "Search failed"
+        ? { label: "Online search failed · local matches" } : {}),
+      lines: count ? searchRetryLines(true) : status.lines,
     });
   }
   return merged;
+}
+
+/** An online row for a listing the nickname names, with the currency and the name the local rows beside it show. */
+function labelNicknameRow(row: ResultItem, listing: ListingMatches["listings"][number]): ResultItem {
+  const currency = listing.exchange === "HKEX" ? listing.currency : "CNY";
+  if (row.kind !== "search" || [row.listing?.currency, row.instrument?.currency].some((known) => known && known !== currency)) return row;
+  return { ...row, badge: currency, name: row.name?.includes(listing.name) ? row.name : [listing.name, row.name].filter(Boolean).join(" · ") };
 }
 
 function matchesSavedCurrency(row: ResultItem, listing: ListingMatches["listings"][number], saved?: TickerRecord): boolean {
@@ -203,7 +256,7 @@ function companyQuery(raw: string) {
   return { alias, names, suffix };
 }
 
-export async function readListingSuggestions(raw: string, required = false): Promise<Suggestions | null> {
+export async function readListingSuggestions(raw: string, { required = false } = {}): Promise<Suggestions | null> {
   const query = companyQuery(raw);
   const literal = await readListingNames(raw, { required: required || !!query });
   if (!query || literal?.exact) return literal;

@@ -118,7 +118,7 @@ function shotFreshness(
 }
 
 /**
- * A capture's data dated as its `fn` report dates it, from the same loader: COT's weekly report,
+ * A capture's data dated as its `fn` report dates it, from the same loader: COT's positioning report,
  * CHOKE's transits, GPU's prices.
  */
 async function reportShotFreshness(

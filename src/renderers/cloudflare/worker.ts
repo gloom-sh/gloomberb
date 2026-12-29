@@ -249,6 +249,9 @@ function apiUpstreamUrl(url: URL): URL | null {
   return upstream.origin === API_ORIGIN ? upstream : null;
 }
 
+/** The visitor's country, for the API; only this Worker sets it. */
+const COUNTRY_HEADER = "x-gloom-country";
+
 async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): Promise<Response> {
   const url = new URL(request.url);
   if (!API_METHODS.has(request.method)) {
@@ -292,7 +295,12 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
       );
     }
   }
-  const response = await fetchApi(new Request(upstreamUrl, request));
+  const upstream = new Request(upstreamUrl, request);
+  // Where the visitor is, which the API cannot see from a Worker's request: it names their prices.
+  const country = (request as Request & { cf?: { country?: string } }).cf?.country;
+  if (country) upstream.headers.set(COUNTRY_HEADER, country);
+  else upstream.headers.delete(COUNTRY_HEADER);
+  const response = await fetchApi(upstream);
   if (url.pathname !== "/api/auth/get-session" || request.method !== "GET") return response;
   const headers = new Headers(response.headers);
   headers.delete(SESSION_BINDING_HEADER);

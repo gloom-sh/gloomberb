@@ -78,7 +78,7 @@ function Start-Process {
   if ($RedirectStandardOutput -like "*windows-research-stdout.log") {
     Assert-Condition (-not (Test-Path $ConfigPath)) "Research must start with an empty profile"
     New-Item -ItemType Directory -Force $env:GLOOMBERB_HOME | Out-Null
-    '{"layouts":[{"name":"Research"}],"activeLayoutIndex":0,"onboardingComplete":true}' | Set-Content $ConfigPath
+    '{"layouts":[{"name":"Research"}],"activeLayoutIndex":0,"onboardingComplete":false,"onboardingProgress":{"version":1,"stage":"account","atLaunch":true}}' | Set-Content $ConfigPath
   } else {
     $Config = Get-Content $ConfigPath -Raw | ConvertFrom-Json
     Assert-Condition ($Config.layouts[0].name -eq "Research" -and $Config.onboardingProgress.rerun) "Setup must reopen the Research profile"
