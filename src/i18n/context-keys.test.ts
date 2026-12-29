@@ -8,7 +8,7 @@ import { higherIsExpensive } from "../plugins/builtin/macro/market-valuation/def
 import { zoneScaleGeometry } from "../plugins/builtin/macro/market-valuation/zone-scale/model";
 import { buildValuationSettingsDef } from "../plugins/builtin/macro/market-valuation/settings";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { planFeatureRows } from "../account/upgrade-dialog";
+import { planFeatureRows } from "../account/plan-cards";
 import { planPitch } from "../account/upgrade-pitch";
 import { apiClient } from "../api-client";
 import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";

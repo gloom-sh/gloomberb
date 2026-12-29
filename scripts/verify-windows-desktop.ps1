@@ -1694,9 +1694,10 @@ function Capture-ProfileWindow {
     Assert-NativeEventsRead (Join-Path $GuiArtifactDir "windows-$Scenario-stderr.log") "The $Scenario window"
     $Config = Get-Content -LiteralPath (Join-Path $env:GLOOMBERB_HOME "config.json") -Raw | ConvertFrom-Json
     if ($Scenario -eq "research") {
-      if ($Config.onboardingComplete -ne $true -or $Config.onboardingProgress -or
+      if ($Config.onboardingComplete -ne $false -or $Config.onboardingProgress.atLaunch -ne $true -or
+          $Config.onboardingProgress.stage -ne "account" -or
           $Config.layouts[$Config.activeLayoutIndex].name -ne "Research") {
-        throw "The fresh desktop profile did not open Research with setup complete."
+        throw "The fresh desktop profile did not open Research with the account asked over it."
       }
     } elseif ($Config.onboardingComplete -ne $false -or $Config.onboardingProgress.rerun -ne $true -or
               $Config.onboardingProgress.stage -ne "portfolio") {

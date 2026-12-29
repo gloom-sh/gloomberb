@@ -8,21 +8,16 @@ import { apiClient, type CloudPricing, type PaidCloudPlan } from "../api-client"
 import { researchVisitorId } from "../api-client/research-activity";
 import { Button } from "../components/ui/button";
 import { DialogFrame } from "../components/ui/frame";
-import { SegmentedControl } from "../components/ui/toggle";
-import { t, tf } from "../i18n";
+import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
-import { scopedText } from "../i18n/scoped-display";
 import { useThemeColors } from "../theme/theme-context";
-import { Box, Text, TextAttributes } from "../ui";
+import { Box, Text } from "../ui";
 import { type DialogApi, type PromptContext, useDialogKeyboard } from "../ui/dialog";
 import { logFailure } from "../utils/log-failure";
-import { AUTH_ACTION_HEIGHT } from "./auth-form";
 import type { AccountMode } from "./auth-model";
-import { type CloudBillingInterval, formatCloudPrice, formatTrialEnd, monthsFreeYearly, trialDaysOf } from "./billing";
-import { planFeatureRows } from "./upgrade-dialog";
-
-const PLANS: readonly PaidCloudPlan[] = ["plus", "pro"];
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+import type { CloudBillingInterval } from "./billing";
+import { PLAN_CARDS_COLUMNS, PlanCards, PlanIntervalToggle } from "./plan-cards";
+import { trialSheetCopy } from "./upgrade-dialog";
 
 /** The account form to go on with, for the plan picked: to log in, or because this checkout needs an account first. */
 export interface PlanChoiceAccountForm {
@@ -31,61 +26,11 @@ export interface PlanChoiceAccountForm {
   interval: CloudBillingInterval;
 }
 
-function PlanCard({ plan, price, selected, opening, disabled, onStart }: {
-  plan: PaidCloudPlan;
-  price: string;
-  selected: boolean;
-  opening: boolean;
-  disabled: boolean;
-  onStart: () => void;
-}) {
-  const colors = useThemeColors();
-  return (
-    <Box
-      flexDirection="column"
-      style={{
-        flex: "1 1 240px",
-        minWidth: 0,
-        gap: "var(--gloom-space-md)",
-        padding: "var(--gloom-space-lg)",
-        border: `1px solid ${selected ? colors.borderFocused : "var(--gloom-control-border)"}`,
-        borderRadius: "var(--gloom-radius-lg)",
-        boxSizing: "border-box",
-      }}
-    >
-      <Box flexDirection="row" style={{ alignItems: "baseline", justifyContent: "space-between", gap: "var(--gloom-space-sm)" }}>
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={{ fontSize: "var(--gloom-type-heading)" }}>
-          {plan === "plus" ? "Plus" : "Pro"}
-        </Text>
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={{ fontSize: "var(--gloom-type-heading)" }}>{price}</Text>
-      </Box>
-      <Button
-        label="Start free trial"
-        variant={selected ? "primary" : "secondary"}
-        desktopShortcut={selected ? "Enter" : undefined}
-        pending={opening}
-        pendingLabel="Opening checkout..."
-        disabled={disabled}
-        height={AUTH_ACTION_HEIGHT}
-        onPress={onStart}
-      />
-      <Box flexDirection="column" style={{ gap: "var(--gloom-space-sm)" }}>
-        {planFeatureRows(plan).map((feature) => (
-          <Box key={feature.label} flexDirection="column">
-            <Text fg={colors.text} attributes={TextAttributes.BOLD}>{t(feature.label)}</Text>
-            <Text fg={colors.textDim} wrapText>{feature.value}</Text>
-          </Box>
-        ))}
-      </Box>
-    </Box>
-  );
-}
-
 function PlanChoiceDialog({ dialogId, resolve, dismiss, initialPlan, initialInterval }: PromptContext<PlanChoiceAccountForm> & {
   initialPlan: PaidCloudPlan;
   initialInterval: CloudBillingInterval;
 }) {
-  const language = useAppLanguage();
+  useAppLanguage();
   const colors = useThemeColors();
   const [plan, setPlan] = useState<PaidCloudPlan>(initialPlan);
   const [interval, setBillingInterval] = useState<CloudBillingInterval>(initialInterval);
@@ -135,48 +80,32 @@ function PlanChoiceDialog({ dialogId, resolve, dismiss, initialPlan, initialInte
     } else if (event.name === "left" || event.name === "right") {
       event.stopPropagation?.();
       if (!opening) setPlan(event.name === "left" ? "plus" : "pro");
+    } else if (event.name === "up" || event.name === "down") {
+      event.stopPropagation?.();
+      if (!opening) setBillingInterval(event.name === "up" ? "month" : "year");
     } else if (event.name === "escape") {
       event.stopPropagation?.();
       dismiss();
     }
   }, { scope: dialogId });
 
-  const days = trialDaysOf(pricing);
-  const monthsFree = Math.min(...PLANS.map((listed) => monthsFreeYearly(pricing, listed)));
+  const copy = trialSheetCopy(pricing, new Date());
   return (
-    <DialogFrame
-      title={tf("Try Gloom free for {days} days", { days })}
-      translateTitle={false}
-      subtitle={tf("$0 today. Card required. Cancel before {date} and you pay nothing.", { date: formatTrialEnd(new Date(Date.now() + days * MS_PER_DAY)) ?? "" })}
-      onClose={dismiss}
-      desktopFooter={null}
-    >
+    <DialogFrame title={copy.title} translateTitle={false} subtitle={copy.subtitle} onClose={dismiss} desktopFooter={null}>
       <Box data-gloom-role="plan-choice" flexDirection="column" style={{ gap: "var(--gloom-space-md)" }}>
-        <Box flexDirection="row">
-          <SegmentedControl
-            accessibleLabel={scopedText("account:", "Billing", language)}
-            options={[
-              { label: t("Monthly"), value: "month" },
-              { label: monthsFree > 0 ? tf("Yearly, {months} months free", { months: monthsFree }) : t("Yearly"), value: "year" },
-            ]}
-            value={interval}
-            onChange={(value) => { if (!opening) setBillingInterval(value === "year" ? "year" : "month"); }}
-          />
-        </Box>
-        {/* On a phone the cards stack, and the plan that opens what was pressed comes first. */}
-        <Box style={{ display: "flex", flexDirection: "row", flexWrap: initialPlan === "pro" ? "wrap-reverse" : "wrap", gap: "var(--gloom-space-md)" }}>
-          {PLANS.map((listed) => (
-            <PlanCard
-              key={listed}
-              plan={listed}
-              price={formatCloudPrice(pricing, interval, listed)}
-              selected={plan === listed}
-              opening={opening === listed}
-              disabled={!pricing || (!!opening && opening !== listed)}
-              onStart={() => start(listed)}
-            />
-          ))}
-        </Box>
+        <PlanIntervalToggle pricing={pricing} interval={interval} onChange={(next) => { if (!opening) setBillingInterval(next); }} />
+        <PlanCards
+          pricing={pricing}
+          interval={interval}
+          selected={plan}
+          first={initialPlan}
+          actionLabel={t("Start free trial")}
+          opening={opening}
+          disabled={!pricing}
+          columns={PLAN_CARDS_COLUMNS}
+          onSelect={setPlan}
+          onStart={start}
+        />
         <Box flexDirection="row" style={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "var(--gloom-space-sm)" }}>
           <Text fg={colors.textMuted} wrapText>{t("Your account uses the email you enter at checkout.")}</Text>
           <Button label="Log in" variant="ghost" flush height={2} disabled={!!opening} onPress={() => resolve({ mode: "login", plan, interval })} />

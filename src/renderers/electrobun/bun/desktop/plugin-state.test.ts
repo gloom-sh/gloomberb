@@ -144,7 +144,8 @@ describe("desktop workspace startup", () => {
   test("the first shared snapshot and reopened profile agree on Research", async () => {
     const dir = profile();
     const config = await launch(dir);
-    expect(config.onboardingComplete).toBe(true);
+    const setup = { onboardingComplete: false, onboardingProgress: { version: 1, stage: "account", atLaunch: true } };
+    expect(config).toMatchObject(setup);
     expect(config.layouts.map((tab) => tab.name)).toEqual(["Research", "Monitor", "Macro"]);
     const workspace = createDesktopWorkspace(config, null);
     const main = workspace.getWindowSnapshot(MAIN_WINDOW_RPC_KEY)!;
@@ -152,10 +153,10 @@ describe("desktop workspace startup", () => {
     expect(main.focusedPaneId).toBe("ticker-detail:main");
     expect(main.paneState[main.focusedPaneId!]).toEqual({ activeTabId: "overview" });
     const persisted = await loadConfig(dir);
-    expect(persisted.onboardingComplete).toBe(true);
+    expect(persisted).toMatchObject(setup);
     expect(persisted.layouts[0]).toMatchObject({ name: "Research", focusedPaneId: main.focusedPaneId });
     const reopened = await launch(dir);
-    expect(reopened.onboardingComplete).toBe(true);
+    expect(reopened).toMatchObject(setup);
     expect(reopened.layouts).toEqual(persisted.layouts);
     expect(createDesktopWorkspace(reopened, null).getSnapshot().paneState).toEqual(main.paneState);
   });
