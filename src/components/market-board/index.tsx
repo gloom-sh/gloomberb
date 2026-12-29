@@ -1,7 +1,6 @@
 import { MISSING_VALUE, displayWidth } from "../../utils/format";
 import { useMemo, useState, type ReactNode, type RefObject } from "react";
-import { t } from "../../i18n";
-import { scopedText } from "../../i18n/scoped-display";
+import { t, tc } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
 import { useThemeColors } from "../../theme/theme-context";
 import type { PricePoint } from "../../types/financials";
@@ -206,12 +205,12 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   const language = useAppLanguage();
   // Measure localized days without changing the terminal’s column drop order.
   const shortDateWidth = useMemo(() => {
-    if (boardDay || (!nativePaneChrome && language !== "zh-CN")) return SHORT_AS_OF_WIDTH;
+    if (boardDay) return SHORT_AS_OF_WIDTH;
     return rows.reduce((widest, row) => {
       if (!row.asOf || row.asOfText !== undefined) return widest;
       return Math.max(widest, displayWidth(formatDay(row.asOf, "no-year")));
     }, SHORT_AS_OF_WIDTH);
-  }, [boardDay, language, nativePaneChrome, rows]);
+  }, [boardDay, language, rows]);
   usePaneFooter("market-board-day", () => {
     const day = boardDay ? timestampFooterSegment("board-day", t("as of"), boardDay) : null;
     return day ? { info: [day] } : null;
@@ -232,25 +231,27 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   const { shortAsOf } = fitted;
   // Once only name, quote and date remain, spend unused quote
   // padding first, then use MM-DD so the status stays with its observation.
-  const compactStatus = (row: T) => row.status === "partial" ? ` ${scopedText("market-board:", "so far", language)}` : statusWord(row);
+  const compactStatus = (row: T) => statusWord(row, (word) => tc("market-board:", word));
   let compactDay = false;
-  if (language === "zh-CN" && shortAsOf && wordWidth > 0 && fitted.columns.length === 3) {
+  const compact = shortAsOf && wordWidth > 0 && fitted.columns.length === 3;
+  if (compact) {
+    const statusWidth = rows.reduce((max, row) => Math.max(max, displayWidth(compactStatus(row))), 0);
     const quoteWidth = rows.reduce((max, row) => Math.max(max, displayWidth(row.valueText)), displayWidth(displayText(valueLabel)));
     fitted.columns = fitted.columns.map((column) => {
       if (column.id === "value") return { ...column, width: Math.min(column.width, quoteWidth) };
-      if (column.id === "asOf") return { ...column, width: shortDateWidth + wordWidth };
+      if (column.id === "asOf") return { ...column, width: shortDateWidth + statusWidth };
       return column;
     });
     if (getTableWidth(fitted.columns) > width && rows.every((row) => row.asOfText === undefined && (!row.asOf || isoDay(row.asOf)))) {
       compactDay = true;
-      const statusWidth = rows.reduce((max, row) => Math.max(max, displayWidth(compactStatus(row))), 0);
       fitted.columns = fitted.columns.map((column) => column.id === "asOf"
         ? { ...column, width: MONTH_DAY_WIDTH + statusWidth } : column);
     }
   }
   // Left off the screen, an export still dates every row.
   const columns = (boardDay ? [...fitted.columns, { ...asOfColumn, omitWhenSame: true }] : fitted.columns).map((column) => {
-    const displayLabel = displayText(column.label);
+    // A long heading such as JURISDICTION sets a minimum even on a flexible column.
+    const displayLabel = compactDay && column.id === "label" ? tc("market-board:", "Name") : displayText(column.label);
     return displayLabel === column.label ? column : { ...column, displayLabel };
   });
   const renderCell = (row: T | LockedRow, column: DataTableColumn): DataTableCell => {
@@ -272,7 +273,7 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     // A narrow board drops the year; the export keeps the full date. The word
     // stays with the color, so a stale row is not color alone.
     const day = compactDay ? isoDay(row.asOf)?.slice(5) : undefined;
-    const text = `${day ?? asOfText}${compactDay ? compactStatus(row) : statusWord(row)}`;
+    const text = `${day ?? asOfText}${compact ? compactStatus(row) : statusWord(row)}`;
     const reportText = `${asOfText}${statusWord(row, (word) => word)}`;
     return { text, ...(text === reportText ? {} : { reportText }), ...(row.asOf ? { value: row.asOf } : {}),
       color: row.status === "stale" ? colors.warning : colors.textDim };
