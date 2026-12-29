@@ -1,6 +1,7 @@
 import { foldTypedText } from "../../utils/typed-text";
 import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { logFailure } from "../../utils/log-failure";
+import type { TickerMetadata } from "../../types/ticker";
 import { exchangeNameDirectory, mainlandNameDirectory } from "./name-directories";
 
 export interface MainlandListing {
@@ -17,7 +18,7 @@ export interface HongKongListing extends Omit<MainlandListing, "exchange"> {
 
 export type MainlandMatches = NameMatches<MainlandListing>;
 export interface EquityMatches extends NameMatches<MainlandListing | HongKongListing> {
-  /** Search and FA only. Never an exact name for collection writes. */
+  /** Search and read-only requests only. Never an exact name for collection writes. */
   compactCounter?: boolean;
   otherCounters?: Set<string>;
 }
@@ -119,6 +120,16 @@ export function equityListingKey(symbol: string, exchange?: string): string {
   const hk = /^(\d{1,5})(\.HK)?$/.exec(parsed.symbol);
   if (hk && (venue === "HKEX" || (!venue && hk[2]))) return String(Number(hk[1])).padStart(4, "0") + ":HKEX";
   return mainlandListingKey(symbol, exchange);
+}
+
+/** Another currency than an RMB counter's. A missing one says nothing, and brokers file these lines under CNH. */
+export function conflictsWithCounter(currency: string | undefined): boolean {
+  return !!currency && currency !== "CNY" && currency !== "CNH";
+}
+
+/** Whether a row saved for an RMB counter records another currency, itself or in a broker's contract. */
+export function savedRowConflictsWithCounter({ currency, broker_contracts }: Pick<TickerMetadata, "currency" | "broker_contracts">): boolean {
+  return [currency, ...(broker_contracts ?? []).map((contract) => contract.currency)].some(conflictsWithCounter);
 }
 
 export function isCounterName(raw: string): boolean {
