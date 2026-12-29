@@ -417,6 +417,15 @@ describe("createPaneTemplateOrThrow", () => {
     expect((await tickerRepository.loadTicker("600519:SSE"))?.metadata).toMatchObject({ currency: "CNY", positions: [position] });
     expect(await tickerRepository.loadTicker("600519:XSHG")).toBeNull();
 
+    // A row deleted meanwhile stays deleted, one the lookup filled in and one it only read. The new ticker is saved.
+    await tickerRepository.createTicker(createTestTicker("600519:SSE", "Kweichow Moutai", { exchange: "SSE", currency: "" }).metadata);
+    state.tickers.clear();
+    const lateDelete = await prepareTickerListInput("600519:XSHG, VXX:XNAS, IWM:XNAS", null, deps, undefined, { minimum: 2 });
+    for (const key of ["600519:SSE", "VXX:XNAS"]) await tickerRepository.deleteTicker(key);
+    await lateDelete.commit!();
+    expect((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker).sort()).toEqual(["IWM:XNAS", "SPY:XNAS"]);
+    expect([...state.tickers.keys()]).toEqual(["IWM:XNAS"]);
+
     tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
     await expect(createPaneTemplateOrThrow("comparison", { arg: "QQQ:XNAS, TQQQ:XNAS" }, deps)).rejects.toThrow("disk is full");
     expect([placed, state.tickers.has("QQQ:XNAS")]).toEqual([[], false]);
@@ -1345,32 +1354,45 @@ describe("createPaneTemplateOrThrow pane reuse", () => {
 });
 
 describe("ticker lists save their tickers late", () => {
-  const listings = createTestDataProvider({ search: async (query) => query.includes("NOPE") ? [] : [{
-    providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, exchange: "NASDAQ", currency: "USD", type: "EQUITY",
-  }] });
+  const searches: string[] = [];
+  const listings = createTestDataProvider({ search: async (query) => {
+    searches.push(query);
+    return query.includes("NOPE") ? [] : [{
+      providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, exchange: "NASDAQ", currency: "USD", type: "EQUITY",
+    }];
+  } });
 
-  // GF names its argument `tickers`, so opening reads it again. SIW and INS open on the list the bar read.
+  // GF names its argument `tickers`, SIW and INS open on a list of symbols, and INS on one symbol opens on its ticker.
   test.each([
     ["GF", chartComposerModule], ["SIW", shortInterestModule], ["INS", insiderModule],
-  ] as const)("%s saves its list on opening, and nothing when a later ticker or the save fails", async (code, module) => {
+  ] as const)("%s looks its list up once and saves it on opening, and nothing when it is refused or cannot be saved", async (code, module) => {
     const template = module.paneTemplates!.find((entry) => entry.shortcut?.prefix === code)!;
     const state = createInitialState(createDefaultConfig(":memory:"));
     const tickerRepository = new JsonTickerRepository();
     const added: string[] = [];
     let placed = 0;
+    let pluginOff = false;
+    let turnOn = () => {};
+    let builds = true;
     let done = Promise.withResolvers<string>();
     const deps = templateDeps(state, {
       template: template as never,
       pane: { id: template.paneId },
       registry: {
         allPlugins: new Map(),
+        getDisabledPaneTemplateOwner: () => pluginOff ? { id: "owner", name: "Owner" } : null,
+        setPluginEnabled: () => { pluginOff = false; },
+        notify: ({ body, action }: { body: string; action: { onClick: () => void } }) => {
+          turnOn = action.onClick;
+          done.resolve(body);
+        },
         createPaneFromTemplateAsync: (id: string, options?: { symbols?: string[] }) => createPaneTemplateOrThrow(id, options, deps),
         events: { emit: (_: string, data: { symbol: string }) => added.push(data.symbol) },
       },
       dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
       dataProvider: listings,
       tickerRepository,
-      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      buildPaneInstance: (pane, options) => builds ? createPaneInstance(pane, options) : null,
       placePaneInstance: () => { placed += 1; },
     });
     const open = (arg: string) => {
@@ -1385,12 +1407,64 @@ describe("ticker lists save their tickers late", () => {
     const saved = async () => (await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker);
 
     expect([await open("AMD:XNAS, NOPE"), placed, await saved(), state.tickers.size]).toEqual(["form", 0, [], 0]);
-    expect([await open("AMD:XNAS, NVDA:XNAS"), placed, await saved()]).toEqual(["opened", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
+
+    for (const list of ["AMD:XNAS", "AMD:XNAS, NVDA:XNAS"]) {
+      searches.length = 0;
+      await prepareTickerListInput(list, null, deps);
+      const once = searches.splice(0);
+      [builds, pluginOff] = [false, false];
+      expect([await open(list), searches]).toEqual(["Open a matching ticker or collection context first.", once]);
+      [builds, pluginOff] = [true, true];
+      expect(await open(list)).toStartWith("Turn on Owner to open");
+      expect([placed, await saved(), state.tickers.size, added]).toEqual([0, [], 0, []]);
+    }
+    await open("AMD:XNAS, NVDA:XNAS");
+    done = Promise.withResolvers<string>();
+    turnOn();
+    expect([await done.promise, placed, await saved()]).toEqual(["opened", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
     expect([[...state.tickers.keys()], added]).toEqual([["AMD:XNAS", "NVDA:XNAS"], ["AMD:XNAS", "NVDA:XNAS"]]);
     tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
     expect([await open("SPY:XNAS, VXX:XNAS"), placed, await saved()])
       .toEqual(["database or disk is full", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
     expect(state.tickers.has("SPY:XNAS")).toBe(false);
+  });
+
+  test("a pane changed while its tickers are saved keeps the change, and one closed meanwhile opens again", async () => {
+    const pane = createPaneInstance("chart", { instanceId: "chart:compare", settings: { symbols: ["SPY"] } });
+    const other = createPaneInstance("notes", { instanceId: "notes:1", settings: {} });
+    const layoutOf = (...panes: (typeof pane)[]) => panes.reduce<LayoutConfig>(
+      (layout, entry) => addPaneFloating(layout, entry, 120, 40), { dockRoot: null, floating: [], detached: [], instances: [] });
+    const open = async (meanwhile: LayoutConfig) => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      state.config.layout = layoutOf(pane);
+      const tickerRepository = new JsonTickerRepository();
+      const save = tickerRepository.saveTicker.bind(tickerRepository);
+      tickerRepository.saveTicker = async (...args) => {
+        state.config.layout = meanwhile;
+        return await save(...args);
+      };
+      const layouts: LayoutConfig[] = [];
+      const placed: string[] = [];
+      await createPaneTemplateOrThrow("comparison", { arg: "AMD:XNAS, NVDA:XNAS" }, templateDeps(state, {
+        template: {
+          id: "comparison", paneId: "chart", label: "Comparison", shortcut: { prefix: "CMP", argPlaceholder: "tickers" },
+          createInstance: (_context: unknown, { symbols }: { symbols: string[] }) => ({ instanceId: "chart:compare", settings: { symbols } }),
+        },
+        pane: { id: "chart" },
+        registry: { updateLayout: (layout: LayoutConfig) => layouts.push(layout), focusPane: () => {} },
+        dataProvider: listings,
+        tickerRepository,
+        buildPaneInstance: (paneId, options) => createPaneInstance(paneId, options),
+        placePaneInstance: (instance) => { placed.push(instance.instanceId); },
+      }));
+      return { layouts, placed };
+    };
+
+    const added = await open(layoutOf(pane, other));
+    expect([added.placed, added.layouts.map((layout) => layout.instances.map((entry) => [entry.instanceId, entry.settings]))]).toEqual([[], [[
+      ["chart:compare", { symbols: ["AMD:XNAS", "NVDA:XNAS"] }], ["notes:1", {}],
+    ]]]);
+    expect(await open(layoutOf(other))).toEqual({ layouts: [], placed: ["chart:compare"] });
   });
 
   test("a pane setting saves its list only when it takes the whole of it", async () => {

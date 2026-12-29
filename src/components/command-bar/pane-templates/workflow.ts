@@ -34,6 +34,7 @@ import {
   type SharedWorkflowDeps,
 } from "../workflow/ops";
 import type { PluginRegistry } from "../../../plugins/registry";
+import type { HostPaneTemplateCreateOptions } from "../../../plugins/registry/host-actions";
 import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
 import { PluginOffError, notifyPluginOff } from "../../../plugins/plugin-off";
 import { shouldOpenPaneTemplateConfig } from "./workflow-route";
@@ -101,19 +102,17 @@ export function useCommandBarPaneTemplateActions({
 
   const openPaneTemplateDirect = useCallback(async (
     template: PaneTemplateDef,
-    createOptions?: PaneTemplateCreateOptions,
+    createOptions?: HostPaneTemplateCreateOptions,
     nameCollisionHint?: string,
-    commitTickers?: () => Promise<void>,
   ) => {
     recordPaneTemplate(template, createOptions?.arg);
     try {
-      await commitTickers?.();
       await pluginRegistry.createPaneFromTemplateAsync(template.id, createOptions);
       closeAll({ revertThemePreview: false });
       if (nameCollisionHint) notify(nameCollisionHint, { type: "info" });
     } catch (error) {
       if (error instanceof PluginOffError) {
-        notifyPluginOff(pluginRegistry, error, () => { void openPaneTemplateDirect(template, createOptions, nameCollisionHint, commitTickers); });
+        notifyPluginOff(pluginRegistry, error, () => { void openPaneTemplateDirect(template, createOptions, nameCollisionHint); });
         return;
       }
       const displayLabel = getPaneTemplateDisplayLabel(template);
@@ -221,7 +220,7 @@ export function useCommandBarPaneTemplateActions({
       try {
         // A watchlist's name reads as its symbols, at most the function's maximum, and the bar says so.
         const notes: string[] = [];
-        const { symbols, commit } = await prepareTickerListInput(
+        const tickerList = await prepareTickerListInput(
           trimmedList,
           activeCollectionId,
           buildWorkflowDeps(),
@@ -235,7 +234,7 @@ export function useCommandBarPaneTemplateActions({
         );
         const createOptions = {
           arg: trimmedList,
-          symbols,
+          symbols: tickerList.symbols,
           ...preset,
         };
         if (template.canCreate && !template.canCreate(getPaneTemplateContext(), createOptions)) {
@@ -244,9 +243,7 @@ export function useCommandBarPaneTemplateActions({
           return;
         }
         if (notes.length > 0) notify(notes.join(" "), { type: "info" });
-        // Opening reads a `tickers` argument again and saves it then. Any other list is saved here.
-        await openPaneTemplateDirect(template, createOptions, undefined,
-          template.shortcut?.argPlaceholder === "tickers" ? undefined : commit);
+        await openPaneTemplateDirect(template, { ...createOptions, tickerList });
       } catch {
         openPaneTemplateWorkflow(template, { arg: trimmedArg });
       }

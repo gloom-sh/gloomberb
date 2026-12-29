@@ -67,14 +67,15 @@ export class StagedTickerRepository {
   }
 
   /**
-   * Drops the staged copy of every row that was saved again since it was read here, so the commit keeps that later
-   * save: in the app another pane, a sync or a broker writes rows while a list is looked up. Returns their keys.
+   * Drops the staged copy of every row that was saved again or deleted since it was read here, so the commit keeps
+   * that later change: in the app another pane, a sync or a broker writes rows while a list is looked up. Returns
+   * their keys.
    */
   async discardOutdated(): Promise<Set<string>> {
     const outdated = new Set<string>();
     for (const symbol of [...this.staged.keys()]) {
       const saved = await this.base.loadTicker(symbol);
-      if (!saved || JSON.stringify(saved.metadata) === this.read.get(symbol)) continue;
+      if ((saved ? JSON.stringify(saved.metadata) : undefined) === this.read.get(symbol)) continue;
       this.staged.delete(symbol);
       outdated.add(symbol);
     }

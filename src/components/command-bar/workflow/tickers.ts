@@ -30,7 +30,7 @@ export interface SharedWorkflowDeps {
   getState: () => AppState;
 }
 
-type TickerInputDeps = SharedWorkflowDeps & {
+export type TickerInputDeps = SharedWorkflowDeps & {
   pendingTickers?: Map<string, { ticker: TickerRecord; created: boolean }>;
 };
 
@@ -312,14 +312,22 @@ export async function resolveTickerListInput(...args: Parameters<typeof prepareT
   return list.symbols;
 }
 
-/** Reads a list and saves nothing: `commit` saves its tickers, once the pane or setting they are for is accepted. */
+/** A list as read. Nothing of it is saved until `commit`, once the pane or setting it is for is accepted. */
+export interface PreparedTickerList {
+  symbols: string[];
+  /** Reads the list's unsaved tickers as saved ones, and holds back whatever else is saved through it for `commit`. */
+  lookup?: TickerInputDeps;
+  commit?: () => Promise<void>;
+}
+
+/** Reads a list and saves nothing. */
 export async function prepareTickerListInput(
   rawInput: string,
   collectionId: string | null,
   deps: SharedWorkflowDeps,
   keepToken?: (token: string) => boolean,
   reading?: TickerListReading,
-): Promise<{ symbols: string[]; commit?: () => Promise<void> }> {
+): Promise<PreparedTickerList> {
   const minimum = reading?.minimum ?? 1;
   function checkCount(count: number) {
     if (count < minimum) throw new Error(tf("Enter at least {minimum} tickers.", { minimum }));
@@ -406,11 +414,14 @@ export async function prepareTickerListInput(
   checkCount(symbols.length);
   return {
     symbols,
+    lookup,
     async commit() {
       const outdated = await staged.discardOutdated();
       await staged.commit();
-      for (const [symbol, { ticker, created }] of pendingTickers) {
-        publishTicker(deps, await deps.tickerRepository.loadTicker(symbol) ?? ticker, created && !outdated.has(symbol));
+      for (const [symbol, { created }] of pendingTickers) {
+        const saved = await deps.tickerRepository.loadTicker(symbol);
+        // A ticker deleted while the list was looked up stays deleted: the pane reads its symbol without one.
+        if (saved) publishTicker(deps, saved, created && !outdated.has(symbol));
       }
     },
   };
