@@ -1,4 +1,11 @@
+import { ApiRequestError } from "../../../../api-client/errors";
 import { ProviderBusyError } from "../../../../sources/provider-errors";
+import { OperationTimeoutError } from "../../../../utils/async-deadline";
+import { DataServiceUnreachableError } from "../../../../utils/network-failure";
+import { setLanguage, t } from "../../../../i18n";
+import { AssetDataRouter } from "../../../../sources/provider-router";
+import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../../sources/provider-router/test-support";
+import type { BrokerAdapter } from "../../../../types/broker";
 import { tickerLookupText } from "../root/ticker-first";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
@@ -10,7 +17,7 @@ import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
 import { normalizeCommandTickerSearchText, shortSymbolDefaults, tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
-import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
+import { resolveTickerSearchRouteQueries, runTickerRouteSearch, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
 import { createTestTicker } from "../../../../test-support/ticker";
@@ -26,6 +33,94 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
     action: () => {},
   };
 }
+
+test("search status follows typed causes, keeps matches and never selects an unverified counter", () => {
+  const saved = resultItem("saved", "0700", "HKEX");
+  for (const [cause, label] of [
+    [new ApiRequestError("offline", 429), "Search rate limit reached"],
+    [new ApiRequestError("timeout", 503), "Search temporarily unavailable"],
+    [new OperationTimeoutError("timeout"), "Search timed out"],
+    [new DataServiceUnreachableError(new Error()), "Cannot reach data service"],
+    [new ProviderBusyError(), "Search is busy"],
+    [new Error("Failed to fetch"), "Search failed"],
+  ] as const) {
+    const failure = cause instanceof ApiRequestError || cause instanceof OperationTimeoutError
+      ? new ProviderBusyError("busy", { cause }) : cause;
+    const rows = tickerSearchFailureItems(failure, "0700", [saved]);
+    const merged = mergePlainRootTickerResults("0700", rows, []);
+    expect(merged.at(-1)).toMatchObject({ label, disabled: true });
+    expect(merged[0]?.id).toBe("saved");
+    expect(merged.filter(item => item.disabled)).toHaveLength(1);
+    expect(merged.at(-1)?.lines?.map(line => line.segments[0]?.text)).toEqual(["Results may be incomplete", "Try again in a moment"]);
+    const pending = appendEquityRows(merged, { listings: [], exact: false }, () => {});
+    expect(pending.some(isDefaultSelectable)).toBe(false);
+    // The bar draws the label as it is, so a language without one would fall back to English.
+    for (const language of ["es", "zh-CN", "zh-TW", "ja", "ko"] as const) {
+      setLanguage(language);
+      for (const text of [label, "Results may be incomplete"]) expect([language, t(text)]).not.toEqual([language, text]);
+    }
+    setLanguage("en");
+  }
+});
+
+test("a function's ticker search draws a fast broker's rows, and caches only a whole answer that is still wanted", async () => {
+  const broker: BrokerAdapter = {
+    id: "ibkr", name: "IBKR", configSchema: [], validate: async () => true, importPositions: async () => [],
+    searchInstruments: async () => [{ providerId: "ibkr", symbol: "ZX2", name: "Sample", exchange: "NASDAQ", type: "STK" }],
+  };
+  for (const outcome of ["answers", "fails", "is replaced"] as const) {
+    let settle!: () => void;
+    const router = new AssetDataRouter(createTestDataProvider({
+      search: () => new Promise((resolve, reject) => {
+        settle = () => outcome === "fails" ? reject(new Error("catalogue failed"))
+          : resolve([{ providerId: "gloomberb-cloud", symbol: "ZX2A", name: "Sample A", exchange: "NASDAQ", type: "EQUITY" }]);
+      }),
+    }));
+    attachTestRegistry(router, { brokers: [["ibkr", broker]] });
+    setBrokerInstances(router, [brokerInstance()]);
+    const drawn: { symbols: string[]; failure?: string }[] = [];
+    const cached: string[][] = [];
+    let current = true;
+    const search = runTickerRouteSearch({ routeQuery: "ZX2", tickers: new Map(), dataProvider: router }, {
+      isCurrent: () => current,
+      draw: ({ candidates }, failure) => drawn.push({ symbols: candidates.map((row) => row.symbol), failure: failure?.message }),
+      drawFailure: () => drawn.push({ symbols: [], failure: "nothing" }),
+      cache: (candidates) => cached.push(candidates.map((row) => row.symbol)),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(drawn.map((list) => list.symbols)).toEqual([["ZX2"]]);
+    expect(cached).toEqual([]);
+    current = outcome !== "is replaced";
+    settle();
+    await search;
+    if (outcome === "answers") {
+      expect(drawn.at(-1)).toEqual({ symbols: ["ZX2", "ZX2A"], failure: undefined });
+      expect(cached).toEqual([["ZX2", "ZX2A"]]);
+    } else {
+      expect(cached).toEqual([]);
+      expect(drawn.at(-1)).toEqual({ symbols: ["ZX2"], failure: outcome === "fails" ? "catalogue failed" : undefined });
+    }
+  }
+});
+
+test("a rewritten lookup that goes unanswered is no miss, unless the text found the listing itself", async () => {
+  const timeout = new ProviderBusyError("busy", { cause: new OperationTimeoutError("deadline") });
+  const search = async (rawRows: InstrumentSearchResult[]) => {
+    const failures: Error[] = [];
+    const { candidates } = await searchTickerRouteCandidates({
+      routeQuery: "vow3 de", tickers: new Map(), onIncomplete: (error) => failures.push(error),
+      dataProvider: createTestDataProvider({ search: async (query) => {
+        if (query === "VOW3.DE") throw timeout;
+        return rawRows;
+      } }),
+    });
+    return { symbols: candidates.map((row) => row.symbol), failures };
+  };
+  const row = (symbol: string, name: string): InstrumentSearchResult => ({ providerId: "test", symbol, name, exchange: "XETRA", type: "EQUITY" });
+  await expect(search([])).rejects.toBe(timeout);
+  expect(await search([row("ZX9", "Vow3 De Tracker")])).toEqual({ symbols: ["ZX9"], failures: [timeout] });
+  expect(await search([row("VOW3.DE", "Volkswagen AG")])).toEqual({ symbols: ["VOW3.DE"], failures: [] });
+});
 
 test("short ticker searches keep fuzzy saved rows and translated collection actions out of Enter", () => {
   const action = resultItem("add", "将 MT 添加到投资组合", "AP", "command");
@@ -63,9 +158,10 @@ test("a local name can receive Enter after a search failure without picking an a
   const opened: string[] = [];
   const failed = tickerSearchFailureItems(new Error("offline"), "GZMT", []);
   expect(failed.some(isDefaultSelectable)).toBe(false);
+  expect(failed[0]?.lines?.[0]?.segments[0]?.text).toBe("Try again in a moment");
   for (const query of ["guizhoumaotai", "GZMT", "ylgf", "GZM"]) {
     const rows = appendEquityRows(failed, await readMainlandNames(query), key => { if (key) opened.push(key); });
-    expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches only" });
+    expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches" });
     const first = orderListResults(rows).find(isDefaultSelectable);
     if (query === "ylgf" || query === "GZM") expect(first).toBeUndefined();
     else await first!.action();

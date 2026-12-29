@@ -249,6 +249,8 @@ export interface SearchRequestContext {
    * adding contract detail to a symbol the cloud found first.
    */
   onPartial?: (results: InstrumentSearchResult[]) => void;
+  /** Other sources supplied usable rows despite a preferred catalogue failure. */
+  onIncomplete?: (error: Error) => void;
 }
 
 export interface QuoteSubscriptionTarget {

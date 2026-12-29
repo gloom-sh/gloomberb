@@ -112,15 +112,19 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   listTitle,
   listQuery,
   contentPadding,
-  labelWidth,
+  labelWidth: listLabelWidth,
   symbolColumn,
-  trailingWidth,
+  trailingWidth: listTrailingWidth,
   nativePaneChrome,
   onHoverIndex,
   onListScroll,
   onRowMouseDown,
 }: CommandBarListItemRowProps) {
   useAppLanguage();
+  // A note (a failed search, a count) has nothing on the right, so a narrow list gives its text that column too.
+  const isNote = item.kind === "info" && item.disabled === true && !item.right && !item.current;
+  const labelWidth = isNote ? listLabelWidth + listTrailingWidth : listLabelWidth;
+  const trailingWidth = isNote ? 0 : listTrailingWidth;
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
   const badge = resolveRowBadge(item);
@@ -241,7 +245,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
             )}
           </Box>
         )}
-        {!item.lookup && <Box width={trailingWidth}>
+        {!item.lookup && trailingWidth > 0 && <Box width={trailingWidth}>
           <ClippedText
             fg={isSelected
               ? palette.selectedText
