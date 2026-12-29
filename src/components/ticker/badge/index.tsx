@@ -165,5 +165,13 @@ function inlineBadgeStatus(entry: InlineTickerCatalogEntry): TickerBadgeStatus {
  */
 export function InlineTickerBadge({ entry, ...props }: InlineTickerBadgeProps) {
   const liveQuote = useInlineTickerQuote(entry.liveBadge ? props.symbol : null, entry.ticker);
-  return <TickerBadge {...props} status={inlineBadgeStatus(entry)} quote={liveQuote ?? entry.quote} />;
+  return (
+    <TickerBadge
+      {...props}
+      listing={entry.ticker?.metadata.ticker ?? props.listing}
+      status={inlineBadgeStatus(entry)}
+      quote={liveQuote ?? entry.quote}
+      onOpen={() => props.onOpen(props.listing ?? props.symbol)}
+    />
+  );
 }

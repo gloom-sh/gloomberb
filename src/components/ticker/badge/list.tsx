@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Box, Text, TextAttributes } from "../../../ui";
 import { colors } from "../../../theme/colors";
-import { useInlineTickers, type InlineTickerCatalogEntry } from "../../../state/hooks/inline-tickers";
+import { useInlineTickers, useTickerBadgeOpener, type InlineTickerCatalogEntry } from "../../../state/hooks/inline-tickers";
 import { displayWidth } from "../../../utils/format";
 import { TickerBadge } from "./index";
 import { getTickerBadgeText, type TickerBadgeStatus } from "./format";
@@ -87,6 +87,8 @@ export function TickerBadgeList({
     liveQuotes,
     settleMs: BADGE_LIST_SETTLE_MS,
   });
+  const openListedTicker = useTickerBadgeOpener(false);
+  const openBadge = onOpen ?? (listed ? openListedTicker : openTicker);
 
   /**
    * Every symbol keeps its chip; only the spare columns buy prices. The budget
@@ -130,7 +132,7 @@ export function TickerBadgeList({
           <TickerBadge
             key={symbol}
             symbol={symbol}
-            listing={listings?.[symbol] ?? undefined}
+            listing={entry?.ticker?.metadata.ticker ?? listings?.[symbol] ?? undefined}
             status={badgeStatus(entry)}
             quote={liveQuotes ? entry?.quote ?? null : null}
             liveQuote={liveQuotes}
@@ -141,7 +143,7 @@ export function TickerBadgeList({
             onHoverEnd={() => {
               setHoveredSymbol((current) => (current === symbol ? null : current));
             }}
-            onOpen={onOpen ?? openTicker}
+            onOpen={() => openBadge(key)}
           />
         );
       })}

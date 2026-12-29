@@ -164,7 +164,7 @@
   "src/shares/open.ts": ["void:opener()","void:paneOpener()"],
   "src/sources/provider-router/history.ts": ["void:Promise.all().then()","void:pending.then()","void:preferred.then()"],
   "src/sources/provider-router/search.ts": ["void:settled.finally()"],
-  "src/state/hooks/inline-tickers.ts": ["void:request.finally()","void:resolution.finally()"],
+  "src/state/hooks/inline-tickers.ts": ["void:request.finally()"],
   "src/state/hooks/session-snapshot.ts": ["void:schedulerRef.current.flush()"],
   "src/state/persist-scheduler.ts": ["void:drain()"],
   "src/state/ticker-refresh-queue.ts": ["void:measurePerfAsync().finally()"],

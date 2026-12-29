@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSharedRegistry } from "../../plugins/registry";
-import { useAppDispatch, useAppSelector } from "../app/context";
-import {
-  AmbiguousTickerError,
-  resolveTickerSearch,
-  upsertTickerFromSearchResult,
-} from "../../tickers/search";
+import { useAppDispatch, useAppGetState, useAppSelector } from "../app/context";
+import { AmbiguousTickerError } from "../../tickers/search";
 import { collectUniqueTickerSymbols } from "../../tickers/tokenizer";
-import { resolveTickerOpenTarget } from "../../tickers/open-target";
-import { parsePublicTickerKey } from "../../utils/exchanges";
+import { resolveInlineTickerTarget } from "../../tickers/inline-target";
+import { indexSymbolForCashtag } from "../../tickers/terminal-codes";
 import { useQuoteStreaming } from "./quote-streaming";
 import {
   inlineTickerQuoteFailures,
@@ -21,6 +17,7 @@ import { instrumentFromTicker, type InstrumentRef } from "../../market-data/requ
 import { buildQuoteKey } from "../../market-data/selectors";
 import type { QueryEntry } from "../../market-data/result-types";
 import type { AppAction } from "../app/context";
+import { fireAndForget } from "../../utils/fire-and-forget";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Quote, TickerFinancials } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
@@ -58,27 +55,22 @@ export interface UseInlineTickersOptions {
 const INLINE_TICKER_STREAM_WEIGHT = 20;
 
 const NO_INSTRUMENTS: InstrumentRef[] = [];
-const resolutionInFlight = new Map<string, Promise<void>>();
+const resolutionInFlight = new Map<string, Promise<TickerRecord | null>>();
 const quoteInFlight = new Map<string, Promise<void>>();
 /**
- * The ticker a cashtag that names a listing resolved to, when its key differs
- * from the tag: $7203:TSE is the ticker 7203:JPX, as every command reads TSE.
+ * The ticker a cashtag resolved to when the key differs ($7203:TSE opens 7203:JPX),
+ * or when the cashtag had to choose between an index and a stock.
  */
 const listingKeys = new Map<string, string>();
 
-function tickerKey(symbol: string): string {
-  return listingKeys.get(symbol) ?? symbol;
-}
-
-/** Points a badge's symbol at the ticker its lookup settled on. */
-function pointBadgeAt(symbol: string, key: string): void {
-  if (key === symbol) listingKeys.delete(symbol);
-  else listingKeys.set(symbol, key);
+function tickerKey(symbol: string): string | undefined {
+  return listingKeys.get(symbol) ?? (indexSymbolForCashtag(symbol) ? undefined : symbol);
 }
 
 /** The saved ticker a badge's symbol stands for: its own, or the listing its tag resolved to. */
 function badgeTicker(tickers: ReadonlyMap<string, TickerRecord>, symbol: string): TickerRecord | null {
-  return tickers.get(tickerKey(symbol)) ?? null;
+  const key = tickerKey(symbol);
+  return key ? tickers.get(key) ?? null : null;
 }
 
 function normalizeSymbols(texts: readonly string[]): string[] {
@@ -97,6 +89,39 @@ interface InlineTickerContext {
   financials: ReadonlyMap<string, TickerFinancials>;
   dispatch: (action: AppAction) => void;
   registry: PluginRegistry | undefined;
+}
+
+function resolveBadgeTicker(
+  symbol: string,
+  { tickers, dispatch, registry }: Pick<InlineTickerContext, "tickers" | "dispatch" | "registry">,
+): Promise<TickerRecord | null> {
+  if (!registry) return Promise.resolve(null);
+  const pending = resolutionInFlight.get(symbol);
+  if (pending) return pending;
+
+  const resolution = resolveInlineTickerTarget({
+    query: symbol, tickers, dataProvider: registry.marketData, tickerRepository: registry.tickerRepository,
+  }).then((target) => {
+    if (!target) {
+      inlineTickerResolutionFailures.record(symbol, "unknown");
+      return null;
+    }
+    const { ticker, created } = target;
+    const key = ticker.metadata.ticker;
+    if (key !== symbol || indexSymbolForCashtag(symbol)) listingKeys.set(symbol, key);
+    else listingKeys.delete(symbol);
+    if (tickers.get(key) !== ticker) dispatch({ type: "UPDATE_TICKER", ticker });
+    if (created) registry.events.emit("ticker:added", { symbol: key, ticker });
+    inlineTickerResolutionFailures.clear(symbol);
+    return ticker;
+  }).catch((error: unknown) => {
+    inlineTickerResolutionFailures.record(symbol, error instanceof AmbiguousTickerError ? "ambiguous" : "error");
+    return null;
+  }).finally(() => {
+    resolutionInFlight.delete(symbol);
+  });
+  resolutionInFlight.set(symbol, resolution);
+  return resolution;
 }
 
 interface QuoteRequest {
@@ -135,7 +160,7 @@ async function loadInlineQuotes(requests: Map<string, QuoteRequest>): Promise<vo
       const quote = entry ? resolveEntryValue(entry) : null;
       if (quote) {
         inlineTickerQuoteFailures.clear(symbol);
-        request.context.dispatch({ type: "MERGE_QUOTE", symbol: tickerKey(symbol), quote });
+        request.context.dispatch({ type: "MERGE_QUOTE", symbol: request.instrument.symbol, quote });
         return;
       }
       inlineTickerQuoteFailures.record(symbol, quoteFailureKind(entry));
@@ -165,7 +190,7 @@ async function loadInlineQuotes(requests: Map<string, QuoteRequest>): Promise<vo
           : undefined,
       );
       inlineTickerQuoteFailures.clear(symbol);
-      context.dispatch({ type: "MERGE_QUOTE", symbol: tickerKey(symbol), quote });
+      context.dispatch({ type: "MERGE_QUOTE", symbol: instrument.symbol, quote });
     } catch {
       inlineTickerQuoteFailures.record(symbol, "error");
     }
@@ -248,6 +273,24 @@ export function useInlineTickerOpener(): (symbol: string, exchange?: string, tab
   }, [registry]);
 }
 
+/** Opens the listing a cashtag badge uses, including when its lookup is still pending. */
+export function useTickerBadgeOpener(cashtag = true): (symbol: string) => void {
+  const registry = getSharedRegistry();
+  const getState = useAppGetState();
+  const dispatch = useAppDispatch();
+  const openLink = useInlineTickerOpener();
+  return useCallback((symbol: string) => {
+    const { tickers } = getState();
+    const ticker = cashtag ? badgeTicker(tickers, symbol) : tickers.get(symbol);
+    if (ticker) openLink(ticker.metadata.ticker, ticker.metadata.exchange);
+    else if (cashtag && indexSymbolForCashtag(symbol)) {
+      fireAndForget(resolveBadgeTicker(symbol, { tickers, dispatch, registry }).then((resolved) => {
+        if (resolved) openLink(resolved.metadata.ticker, resolved.metadata.exchange);
+      }), "open inline ticker");
+    } else openLink(symbol);
+  }, [cashtag, dispatch, getState, openLink, registry]);
+}
+
 export function useInlineTickers(
   texts: readonly string[],
   options: UseInlineTickersOptions = {},
@@ -284,7 +327,7 @@ export function useInlineTickers(
     if (!liveQuotes) return NO_INSTRUMENTS;
     return symbols.flatMap((symbol) => {
       const ticker = badgeTicker(tickers, symbol);
-      const instrument = ticker ? instrumentFromTicker(ticker, tickerKey(symbol)) : null;
+      const instrument = ticker ? instrumentFromTicker(ticker) : null;
       return instrument ? [instrument] : [];
     });
   }, [badgeKeys, liveQuotes, symbolsKey, tickers]);
@@ -316,7 +359,7 @@ export function useInlineTickers(
   const quotePresence = useQuotePresence(badgeQuotes ? observed : NO_INSTRUMENTS);
   const readStreamedQuote = useCallback((symbol: string): Quote | null => {
     const ticker = badgeTicker(latestRef.current.tickers, symbol);
-    const instrument = ticker ? instrumentFromTicker(ticker, tickerKey(symbol)) : null;
+    const instrument = ticker ? instrumentFromTicker(ticker) : null;
     if (!instrument) return null;
     if (badgeQuotes) return readQuote(instrument);
     const entry = quoteEntries.get(buildQuoteKey(instrument));
@@ -341,8 +384,8 @@ export function useInlineTickers(
     for (const symbol of symbols) {
       const current = latestRef.current;
       const currentTicker = badgeTicker(current.tickers, symbol);
-      const currentQuote = liveQuotes
-        ? readStreamedQuote(symbol) ?? current.financials.get(tickerKey(symbol))?.quote ?? null
+      const currentQuote = liveQuotes && currentTicker
+        ? readStreamedQuote(symbol) ?? current.financials.get(currentTicker.metadata.ticker)?.quote ?? null
         : null;
 
       if (currentTicker && (!liveQuotes || currentQuote)) {
@@ -355,74 +398,7 @@ export function useInlineTickers(
         // With no registry there is nothing to ask: a lookup would settle at
         // once with nothing learnt, wake this effect and start again.
         if (!registry || inlineTickerResolutionFailures.read(symbol, now)) continue;
-        let resolution = resolutionInFlight.get(symbol);
-        if (!resolution) {
-          resolution = (async () => {
-            const current = latestRef.current;
-            const activeRegistry = current.registry;
-            if (!activeRegistry) return;
-            if (parsePublicTickerKey(symbol).exchange) {
-              // $SAN:EPA and $7203:TSE name a listing: it opens as a link to it
-              // would, a shared code read as the venue its symbol trades on.
-              const target = await resolveTickerOpenTarget({
-                query: symbol,
-                tickers: current.tickers,
-                dataProvider: activeRegistry.marketData,
-                tickerRepository: activeRegistry.tickerRepository,
-              });
-              if (!target) {
-                inlineTickerResolutionFailures.record(symbol, "unknown");
-                return;
-              }
-              pointBadgeAt(symbol, target.ticker.metadata.ticker);
-              current.dispatch({ type: "UPDATE_TICKER", ticker: target.ticker });
-              if (target.created) {
-                activeRegistry.events.emit("ticker:added", { symbol: target.symbol, ticker: target.ticker });
-              }
-              inlineTickerResolutionFailures.clear(symbol);
-              return;
-            }
-            const resolved = await resolveTickerSearch({
-              query: symbol,
-              activeTicker: null,
-              tickers: current.tickers,
-              dataProvider: activeRegistry.marketData,
-            });
-
-            if (!resolved) {
-              inlineTickerResolutionFailures.record(symbol, "unknown");
-              return;
-            }
-
-            if (resolved.kind === "local") {
-              // A saved ticker the symbol is another spelling of, already in state.
-              pointBadgeAt(symbol, resolved.ticker.metadata.ticker);
-              inlineTickerResolutionFailures.clear(symbol);
-              return;
-            }
-
-            const { ticker, created } = await upsertTickerFromSearchResult(activeRegistry.tickerRepository, resolved.result);
-            pointBadgeAt(symbol, ticker.metadata.ticker);
-            current.dispatch({ type: "UPDATE_TICKER", ticker });
-            if (created) {
-              activeRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-            }
-            inlineTickerResolutionFailures.clear(symbol);
-          })()
-            .catch((error: unknown) => {
-              // An ambiguous symbol resolved fine, it just named several
-              // listings. The badge stays, and clicking it asks which one.
-              inlineTickerResolutionFailures.record(
-                symbol,
-                error instanceof AmbiguousTickerError ? "ambiguous" : "error",
-              );
-            })
-            .finally(() => {
-              resolutionInFlight.delete(symbol);
-            });
-          resolutionInFlight.set(symbol, resolution);
-        }
-        void resolution.finally(notify);
+        fireAndForget(resolveBadgeTicker(symbol, current).then(notify), "inline ticker resolution");
         continue;
       }
 
@@ -487,21 +463,14 @@ export function useInlineTickers(
     return () => clearTimeout(timer);
   }, [liveQuotes, refreshVersion, settled, symbols, symbolsKey]);
 
-  // A badge opens the listing it shows: the saved row its symbol stands for, on that row's venue, so
-  // $AAA priced as the fund held on ASX opens that fund, not the US one the bare symbol typed means.
-  const openLink = useInlineTickerOpener();
-  const openTicker = useCallback((symbol: string) => {
-    const ticker = badgeTicker(latestRef.current.tickers, symbol);
-    if (ticker) openLink(ticker.metadata.ticker, ticker.metadata.exchange);
-    else openLink(symbol);
-  }, [openLink]);
+  const openTicker = useTickerBadgeOpener();
 
   const catalog = useMemo(() => {
     const entries: Record<string, InlineTickerCatalogEntry> = {};
     for (const symbol of symbols) {
       const ticker = badgeTicker(tickers, symbol);
-      const quote = liveQuotes
-        ? readStreamedQuote(symbol) ?? financials.get(tickerKey(symbol))?.quote ?? null
+      const quote = liveQuotes && ticker
+        ? readStreamedQuote(symbol) ?? financials.get(ticker.metadata.ticker)?.quote ?? null
         : null;
       const resolutionFailure = ticker ? null : inlineTickerResolutionFailures.read(symbol);
       // A ticker the provider cannot price is still a ticker: it keeps its badge and simply shows no change.
