@@ -26,6 +26,7 @@ import { createTestTicker } from "../../test-support/ticker";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { ProviderBusyError } from "../../sources/provider-errors";
 import { majorListings } from "./major-listings";
+import { importChunk } from "./name-directories";
 
 function makeSearchResult(
   symbol: string,
@@ -2344,6 +2345,19 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
   expect(byKey.get("159919:SZSE")).toMatchObject({ type: "ETF", name: "沪深300ETF嘉实", manager: "嘉实基金管理有限公司" });
   expect(byKey.has("000300:SSE")).toBe(false);
   expect(byKey.has("2800:HKEX")).toBe(false);
+});
+
+test("a name directory that failed to load is asked for again, and the answer is kept", async () => {
+  let asked = 0;
+  // The runtime answers a failed import from memory, so the same address keeps failing.
+  const remembered = async (): Promise<typeof import("./exchange-names.chunk.js")> => { asked += 1; throw new Error("offline"); };
+  await expect(importChunk("./no-such-directory.chunk.js", remembered)).rejects.toThrow("offline");
+  await expect(importChunk("./no-such-directory.chunk.js", remembered)).rejects.toThrow("offline");
+  expect(asked).toBe(2);
+  const directory = await importChunk("./exchange-names.chunk.js", remembered);
+  expect(directory.findHongKongNames("腾讯控股", true)?.listings.length).toBe(2);
+  expect(await importChunk("./exchange-names.chunk.js", remembered)).toBe(directory);
+  expect(asked).toBe(3);
 });
 
 test("exchange spellings keep punctuation and take precedence over character folding", async () => {

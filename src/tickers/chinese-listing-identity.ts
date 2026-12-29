@@ -5,6 +5,7 @@ import { candidateExchange, parseExplicitVenueQuery, searchTickerCandidates } fr
 import { classifyInstrumentKind } from "./search/ranking";
 import { equityListingKey } from "./search/mainland-names";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
+import { exchangeNameDirectory, mainlandNameDirectory } from "./search/name-directories";
 
 /** A listing the Chinese request runner may offer for a read-only action. */
 export interface ResolvedChineseListing {
@@ -64,10 +65,7 @@ function simplifiedDisplayName(name: string, simplified: Record<string, string>)
 async function loadLocalIndex(): Promise<Map<string, LocalDirectoryEntry>> {
   if (!localIndexPromise) {
     localIndexPromise = (async () => {
-      const [shares, exchange] = await Promise.all([
-        import("./search/mainland-names.chunk.js"),
-        import("./search/exchange-names.chunk.js"),
-      ]);
+      const [shares, exchange] = await Promise.all([mainlandNameDirectory(), exchangeNameDirectory()]);
       const simplified = exchange.directory.simplified as Record<string, string>;
       const index = new Map<string, LocalDirectoryEntry>();
       const add = (row: (typeof shares.directory.names)[number]) => {
