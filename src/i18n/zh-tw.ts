@@ -2172,10 +2172,10 @@ export const zhTW: Record<string, string> = {
   "Name Column": "名稱欄",
   "Automatic": "自動",
   "Always Show": "始終顯示",
-  "Show a verified Chinese name in its own column when this pane holds a watchlist or manual portfolio in Chinese.": "當此面板顯示中文自選清單或手工投資組合時，在獨立欄中顯示已驗證的中文名稱。",
+  "Show the company name with codes that are numbers, such as 0700 or 7203, in watchlists and manual portfolios.": "在自選清單和手工投資組合中，為數字代碼（如 0700、7203）顯示公司名稱。",
   "Keep a separate Name column in this pane’s table.": "在此面板的表格中始終保留獨立的名稱欄。",
   "Hide the Name column and show only the listing code.": "隱藏名稱欄，只顯示證券代碼。",
-  "Keep codes visible while showing a verified Chinese short name beside them. The automatic column is added to the table only and is never saved into the column order.": "保留證券代碼，同時在旁邊顯示已驗證的中文簡稱。自動欄只加入表格，不會寫入儲存的欄位順序。",
+  "Keep the listing code visible and show the company name with it. An automatic name is added to the table only and is never saved into the column order.": "保留證券代碼，並同時顯示公司名稱。自動名稱只加入表格，不會寫入儲存的欄位順序。",
 
   // The review of portfolio lots two devices changed.
   "Sync conflict": "同步衝突",
