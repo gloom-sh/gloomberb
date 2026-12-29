@@ -29,7 +29,7 @@ import { pickTheme, themes } from "../../../theme/themes";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
-import { useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
+import { chineseWritePhrase, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
 import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
@@ -211,6 +211,8 @@ export function CommandBar({
     activeTicker: activeTickerSymbol,
     promptTicker: promptTickerSymbol,
   }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, language, pluginRegistry, promptTickerSymbol, rootQuery]);
+  const writePhrase = language === "zh-CN" && !currentRoute && rootShortcutIntent.kind === "none"
+    ? chineseWritePhrase(rootQuery) : null;
   const chineseRequest = useChineseRequest({
     query: rootQuery,
     enabled: !currentRoute && rootShortcutIntent.kind === "none",
@@ -282,6 +284,7 @@ export function CommandBar({
     && !listingChoice
     && !explicitVenue
     && !chineseRequest.active
+    && !writePhrase
     && planAccess.emailVerified
     && shouldAutoAskAssist({ query: rootQuery, hasShortcutIntent: rootShortcutIntent.kind !== "none" });
   // The server keeps a question unless told not to, so the answer always
@@ -441,6 +444,7 @@ export function CommandBar({
     providerSearching,
     rootShortcutIntent,
     chineseRequest,
+    writePhrase,
     getReadOnlyActionTemplate,
   });
   // The row plain Enter runs: the best match while the list is untouched. Not

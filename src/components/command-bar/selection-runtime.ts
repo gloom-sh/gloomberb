@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
-import { t } from "../../i18n";
+import { getLanguage, t } from "../../i18n";
 import { listingChoiceQuery } from "../../tickers/search";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Command } from "./commands/registry";
@@ -13,6 +13,7 @@ import {
   buildImmediateRootSelection,
   rootEnterSelection,
 } from "./routes/root/selection";
+import { chineseWritePhrase } from "./routes/root/chinese-request";
 import { activatePickerSelectionAction } from "./picker-activation";
 import { applyBaseCurrency } from "./routes/base-currency";
 import { getChosenThemeId } from "../../state/app/context";
@@ -90,13 +91,14 @@ export function useCommandBarSelectionRuntime({
     const listState = visibleListStateRef.current;
     if (listState?.kind !== "root") return false;
 
+    if (rootQueryRef.current !== rootQuery) return false;
     const selected = listState.results[listState.selectedIdx];
     const shortcutQuery = selected?.shortcutQuery?.trim();
     if (!shortcutQuery) return false;
 
     setRootQuery(`${shortcutQuery} `);
     return true;
-  }, [setRootQuery, visibleListStateRef]);
+  }, [rootQuery, rootQueryRef, setRootQuery, visibleListStateRef]);
 
   const rootSelectionOptions = useMemo(() => ({
     activeTickerSymbol,
@@ -230,6 +232,9 @@ export function useCommandBarSelectionRuntime({
   const activateListSelection = useCallback((options?: { secondary?: boolean; item?: ResultItem }) => {
     const listState = visibleListStateRef.current;
     if (!listState) return;
+    // A rapid edit to a Chinese add request must not activate a previous focused AW/AP row.
+    if (!currentRoute && rootQueryRef.current !== rootQuery && getLanguage() === "zh-CN"
+      && chineseWritePhrase(rootQueryRef.current)) return;
     // Enter opens exactly the highlighted row. The typed command runs as typed
     // only while no listing for it is highlighted: before its search answers
     // (`DES HFC` then opens the listing `quote HFC` reads), or while the rows

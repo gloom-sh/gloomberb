@@ -58,6 +58,13 @@ const WRITE_PHRASES = phraseEntries(CHINESE_WRITE_ACTIONS);
 const ALL_PHRASES = phraseEntries(ALL_ACTIONS);
 const ALL_PHRASE_SEGMENTS = new Set(ALL_PHRASES.map((entry) => entry.phrase));
 
+/** Only the whole phrase can offer completion. Longer rejected requests must
+ * never fall through to a fuzzy add command that borrows the focused ticker. */
+export function chineseWritePhrase(raw: string): string | null {
+  const text = raw.trim();
+  return WRITE_PHRASES.find(({ phrase }) => text.includes(phrase))?.phrase ?? null;
+}
+
 interface ChineseRequestBase {
   query: string;
   actionLabelKey: string;

@@ -27,6 +27,9 @@ function shouldReleaseFocus(active: unknown, target: unknown): boolean {
   if (!isEditableTarget(active) || !target || active === target) return false;
   if (asFocusable(target)?.closest?.(DIALOG_CLASS_SELECTOR)) return false;
   const element = asFocusable(active)!;
+  // The command bar renders its input in the header and its results in a sibling overlay.
+  if (element.closest?.('[data-gloom-role="header-command-prompt"]')
+    && asFocusable(target)?.closest?.('[data-gloom-role="command-bar-panel"]')) return false;
   const scope = element.closest?.(`[${FOCUS_SCOPE_ATTRIBUTE}]`) ?? element;
   return !scope?.contains?.(target);
 }
