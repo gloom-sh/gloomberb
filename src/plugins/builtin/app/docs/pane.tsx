@@ -371,7 +371,7 @@ export function DocsPane({ focused, width, height }: PaneProps) {
   }, [rendererHost, topic]);
 
   const footerInfo = useMemo<PaneFooterSegment[]>(() => (
-    offline ? [{ id: "docs-offline", parts: [{ text: bundled ? "offline, bundled documentation" : "offline, saved copy", tone: "warning" }] }] : []
+    offline ? [{ id: "docs-offline", notice: bundled ? t("The documentation could not be updated: this is the copy that came with the app.") : t("The documentation could not be updated: this is a saved copy."), parts: [{ text: bundled ? "offline, bundled documentation" : "offline, saved copy", tone: "warning" }] }] : []
   ), [offline, bundled]);
   const footerHints = useMemo<PaneHint[]>(() => {
     const hints: PaneHint[] = [];

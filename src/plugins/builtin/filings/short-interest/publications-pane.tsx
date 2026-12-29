@@ -59,7 +59,7 @@ export function ShortSidePublicationPane({ kind, width, height, focused }: Pick<
   } : null, [kind, link, series]);
   // The footer dates the data once it is not today's, so the pane draws again when the UTC day turns.
   useUtcDay();
-  usePaneNoticeFooter({ registrationId: `${kind}:notices`, focused,
+  usePaneNoticeFooter({ registrationId: `${kind}:notices`, focused, states: [resource.data?.refreshError],
     notices: [...(data?.warnings ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneStatusLinkFooter({ registrationId: kind, focused, loading: resource.loading, error: resource.error,
     url: selected?.sourceUrl ?? data?.source.url ?? null, showOpenHint: true,

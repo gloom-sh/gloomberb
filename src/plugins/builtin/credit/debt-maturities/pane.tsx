@@ -663,6 +663,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
       ...(data ? debtNotices(data) : []),
       ...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ],
+    states: [resource.data?.refreshError],
     displayNotice: noticeText,
   });
   usePaneStatusLinkFooter({

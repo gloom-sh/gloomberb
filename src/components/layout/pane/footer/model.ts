@@ -1,6 +1,6 @@
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import type { NavigationAction } from "../../../../app/keybindings/navigation";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { type CompanyFrom, companyFromLabel } from "../../../../types/company-from";
 import { displayWidth } from "../../../../utils/format";
 import { readerStampParts } from "../../../../utils/datetime-format";
@@ -12,6 +12,7 @@ import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
 import { formatDaysInText, withoutPaddedDays, withoutPlainYears } from "../../../../utils/day-format";
 import { sentenceStart } from "../../../ui/header-case";
+import { planPrompt, planRequired, type PlanPrompt } from "./plan-prompt";
 
 export interface PaneFooterRegistration {
   order?: number;
@@ -23,7 +24,29 @@ export interface PaneFooterRegistration {
   keys?: PaneHint[];
   /** What the pane's body already says of a failure or of why it is empty: the footer does not say it again. */
   said?: string[];
+  /** What the pane is showing: its listing, else the kind of pane it is. Its warnings are read for that. */
+  about?: string;
 }
+
+/** One warning behind the ⚠, as it is read or unread (`pane-notice-seen`). */
+export interface PaneWarning {
+  text: string;
+  /** The listing, else the kind of pane, it is said of. */
+  about?: string;
+  /** What is wrong with that one's data now. Another's says the same words, so it is read for this one alone. */
+  state?: boolean;
+}
+
+/**
+ * The only reasons for words in the warning or negative tone in a footer's row:
+ * - `act-now`: the reader must act. A broker or an account disconnected or signed out, the live connection lost,
+ *   orders that cannot be read or sent, their own work not saved.
+ * - `plan`: an upgrade prompt, a Pro lock or a delay clock.
+ * - `answer`: the reply to what was just typed or pressed (`AAPL not found`).
+ * - `state`: a state the reader chose or is waited for in (`paused`, `Waiting for approval`).
+ * - `figure`: no warning at all, a figure colored by its size.
+ */
+type PaneFooterWordsReason = "act-now" | "plan" | "answer" | "state" | "figure";
 
 export interface PaneFooterSegment {
   id: string;
@@ -40,6 +63,34 @@ export interface PaneFooterSegment {
   holdsPlace?: boolean;
   /** Full warning notes opened by the icon in-app, or printed inline in pane captures. */
   notes?: readonly string[];
+  /** The notes a picture of the pane prints instead of `notes`. */
+  captureNotes?: readonly string[];
+  /** Those of `notes` that say how to read the pane rather than what is wrong with it: they never turn the ⚠ yellow. */
+  explains?: readonly string[];
+  /** Those of `notes` that say what is wrong with this listing's data now: read for each listing on its own. */
+  states?: readonly string[];
+  /** On the folded ⚠ alone: its warnings, with what each is said of. */
+  warnings?: readonly PaneWarning[];
+  /**
+   * What the footer's ⚠ says of this warning: one plain sentence that stands alone and names what is affected
+   * (`Price history is out of date.`). Words in the warning or negative tone never reach the row (see
+   * {@link foldPaneWarnings}); without a `notice` the ⚠ reads the segment's `title`, else those words. Beside words in
+   * a plain tone it is a note on how to read the pane, which the ⚠ holds without turning yellow.
+   */
+  notice?: string;
+  /** The `notice` is a warning though its words are in a plain tone: a source line's `2 of 16 stale`. */
+  warns?: boolean;
+  /** The listing the `notice` is about (`listingSubject`), where that is not the one the pane is on. */
+  about?: string;
+  /** The `notice` is a limit that holds for every listing alike, so reading it once is enough. */
+  standing?: boolean;
+  /**
+   * What stays in the row beside the `notice`: a source line's date without its `2 of 16 stale`; for `notes`, the short
+   * prompt of the one that asks the reader to sign in or upgrade. A picture prints `parts`.
+   */
+  row?: Pick<PaneFooterSegment, "parts" | "variants">;
+  /** Why a warning keeps its words in the row; without a reason it is folded into the ⚠. */
+  inWords?: PaneFooterWordsReason;
   /** Load-age segment (`5m ago`); hidden from footers per pane conventions. */
   age?: boolean;
   /** In-progress status (`loading`, `refreshing`); shown in an existing footer row, never creates one alone. */
@@ -52,6 +103,8 @@ export interface PaneFooterSegment {
   title?: string;
   shortcut?: string;
   onPress?: () => void;
+  /** Desktop and web: the tooltip of an icon segment, saying `title`, stayed up long enough to be read. */
+  onTitleRead?: (title: string) => void;
   disabled?: boolean;
 }
 
@@ -81,6 +134,7 @@ export function delayedFooterSegment({
     ...(showLabel ? {} : { icon: "clock" }),
     label: detail,
     title: detail,
+    inWords: "plan",
     parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ? "" : " "}${shortDelay}`, tone: "warning" }],
     ...(onPress ? { onPress } : {}),
     ...(quoteStatus ? { quoteStatus } : {}),
@@ -93,23 +147,36 @@ export function footerTimeText(at: number, now = Date.now()): string {
   return `${day ? `${day} ${time}` : time} ${readerZoneLabel(at)}`;
 }
 
-/** Warning segment for offline/fallback cached data (`saved copy from 14:37 SGT`). */
+/** What the ⚠ says of data shown from a saved copy; `time` names its zone. */
+export function savedCopyNotice(time: string, refreshing = false): string {
+  return refreshing
+    ? tf("This pane shows a saved copy from {time} until it has refreshed.", { time })
+    : tf("This pane could not refresh, so it shows a saved copy from {time}.", { time });
+}
+
+/**
+ * Offline/fallback cached data (`saved copy from 14:37 SGT`): a warning once its refresh has failed, a note while the
+ * refresh is still running (`refreshing`).
+ */
 export function savedCopyFooterSegment(id: string, savedAt: number, now = Date.now(), refreshing = false): PaneFooterSegment {
-  const text = `${t("saved copy from")} ${footerTimeText(savedAt, now)}`;
+  const time = footerTimeText(savedAt, now);
+  const text = `${t("saved copy from")} ${time}`;
+  const tone = refreshing ? "muted" as const : "warning" as const;
   return {
     id,
+    notice: savedCopyNotice(time, refreshing),
     quoteStatus: true,
     savedCopyAt: savedAt,
     title: refreshing ? text : `${t("Couldn't refresh")}: ${text}`,
-    parts: [{ text, tone: "warning" }],
-    variants: [[{ text: t("saved copy"), tone: "warning" }]],
+    parts: [{ text, tone }],
+    variants: [[{ text: t("saved copy"), tone }]],
   };
 }
 
-/** Returns a single saved-copy segment for the oldest valid timestamp in `savedAts`. */
-export function savedCopyFooterInfo(savedAts: readonly (number | null | undefined)[], id = "saved-copy"): PaneFooterSegment[] {
+/** One saved-copy segment for the oldest valid time in `savedAts`; `refreshing` while what replaces the copies is on its way. */
+export function savedCopyFooterInfo(savedAts: readonly (number | null | undefined)[], refreshing: boolean): PaneFooterSegment[] {
   const times = savedAts.filter((at): at is number => typeof at === "number" && Number.isFinite(at));
-  return times.length > 0 ? [savedCopyFooterSegment(id, Math.min(...times))] : [];
+  return times.length > 0 ? [savedCopyFooterSegment("saved-copy", Math.min(...times), Date.now(), refreshing)] : [];
 }
 
 /** Provenance segment when company data comes from a home/primary listing rather than this listing. */
@@ -187,7 +254,10 @@ export interface PaneHint {
 }
 
 export interface CombinedPaneFooter {
+  /** The row's status, its warnings folded into one ⚠ at the end. */
   info: PaneFooterSegment[];
+  /** The same status with each warning in its own words: what a picture of the pane prints, having no pointer. */
+  pictureInfo?: PaneFooterSegment[];
   hints: PaneHint[];
   menu: ContextMenuItem[];
   keys: PaneHint[];
@@ -502,8 +572,9 @@ export function layoutPaneFooterHintRow(
   const width = Math.max(0, Math.floor(contentWidth));
   const hints = footer.hints.filter((hint) => !hint.disabled);
   // A warning icon keeps its room after it has been read and turned muted.
-  const warning = footer.info.some((segment) => segment.icon === "warning"
-    || segment.parts.some((part) => part.tone === "warning" || part.tone === "negative"));
+  const warns = (segment: PaneFooterSegment) => segment.icon === "warning"
+    || segment.parts.some((part) => part.tone === "warning" || part.tone === "negative");
+  const warning = footer.info.some(warns);
   const infoChars = infoTextWidth(footer.info);
   const textFloor = footer.info.length === 0 ? 0
     : warning || infoChars <= WARNING_FLOOR_CHARS ? Math.min(WARNING_FLOOR_CHARS, infoChars)
@@ -514,8 +585,16 @@ export function layoutPaneFooterHintRow(
     Math.ceil(metrics.width(hints[0]!) + metrics.gap + moreControl(Number.POSITIVE_INFINITY).width),
   );
   const wholeStatus = terminal && status > 0 && status + (leastHints > 0 ? HINT_GAP + leastHints : 0) <= width;
-  const infoFloor = Math.min(width, wholeStatus ? status : Math.max(iconReserve, textFloor));
-  const hintBudget = Math.max(0, width - infoFloor - (infoFloor > 0 && hints.length > 0 ? HINT_GAP : 0));
+  const budgetFor = (floor: number) => {
+    const infoFloor = Math.min(width, wholeStatus ? status : Math.max(iconReserve, floor));
+    return Math.max(0, width - infoFloor - (infoFloor > 0 && hints.length > 0 ? HINT_GAP : 0));
+  };
+  let hintBudget = budgetFor(textFloor);
+  // Quiet notes behind a ⚠ take no more of a phone's row from its first key than their own words did. The desktop's clock is in the title bar.
+  if (hintBudget < leastHints && warning && footer.pictureInfo && !footer.pictureInfo.some((segment) => warns(segment) && (terminal || segment.icon !== "clock"))) {
+    const icons = infoTextWidth(footer.info.filter((segment) => segment.icon === "warning"));
+    hintBudget = Math.min(leastHints, budgetFor(Math.min(textFloor, INFO_FLOOR_CHARS + icons + 1)));
+  }
   const more = moreControl(hintBudget);
   let visible = hints;
   let overflow: PaneHint[] = [];
@@ -573,24 +652,204 @@ export function readFooterStatus(info: PaneFooterSegment[]): PaneFooterSegment[]
   });
 }
 
-/** A warning in fewer cells than this says less than its icon does. */
-const WARNING_WORDS_MIN = 14;
+/** The id of the footer's one ⚠. */
+export const PANE_WARNINGS_ID = "data-warnings";
+const PANE_WARNINGS_TITLE = "Data warnings";
+
+/** Words of plugins released before `inWords`: Pro locks, a sign-in and an order being changed. */
+const RELEASED_PLUGIN_WORDS = /^(?:Pro preview|partial list|login required|modifying order \S+)$/;
+
+/** What a pane's bare word means, as the sentence the ⚠ says for it. */
+const BARE_WARNINGS: Readonly<Record<string, string>> = {
+  stale: "This pane's data is out of date.",
+  "stale history": "Price history is out of date.",
+  "stale fundamentals": "Fundamentals are out of date.",
+  cached: "This pane shows a saved copy of its data.",
+  partial: "Some of this pane's data is missing.",
+  error: "This pane could not load its data.",
+  "load failed": "This pane could not load its data.",
+  "refresh failed": "This pane could not refresh its data.",
+};
+
+/** Says no more than a failed refresh or a saved copy beside it already does. */
+const BARE_STALE = BARE_WARNINGS.stale!;
+
+const isToned = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
+const partsText = (parts: readonly PaneFooterPart[]) => parts.map((part) => part.text).join(" ").trim();
+/** Without the code a refused request's message ends on: `This needs Gloom Pro. pro_required`. */
+const withoutCode = (text: string) => text.replace(/(?<=[.!?]) [a-z]+(?:_[a-z0-9]+)+\.?$/, "");
+
+/** Warning text as a sentence of its own: a capital to open it, a full stop to close it, never a raw reason code. */
+function warningSentence(text: string): string {
+  const words = formatDaysInText(localizedUiError(readableStatus(withoutCode(text.trim()))));
+  const bare = BARE_WARNINGS[words.toLowerCase()];
+  if (bare) return t(bare);
+  const opened = sentenceStart(words);
+  if (/[.!?…。！？]["”’)）]?$/.test(opened)) return opened;
+  return `${opened}${/\p{Script=Han}$/u.test(opened) ? "。" : "."}`;
+}
+
+function keepsWords(segment: PaneFooterSegment): boolean {
+  return !!segment.inWords || RELEASED_PLUGIN_WORDS.test(partsText(segment.parts.filter(isToned)));
+}
+
+/** What a folded warning leaves in the row: its `row`, its date in a plain tone, or its parts that are no warning. */
+function wordsLeftInRow(segment: PaneFooterSegment): PaneFooterSegment | null {
+  const { notice: _notice, row, variants, ...rest } = segment;
+  const left = row ?? (datesPaneData(segment)
+    ? { parts: segment.parts.map(plainPart), variants: variants?.map((parts) => parts.map(plainPart)) }
+    // A plain-toned note with a notice moves whole; beside a toned word its other parts stay.
+    : !segment.parts.some(isToned) ? { parts: [] }
+    : { parts: segment.parts.filter((part) => !isToned(part)), variants: variants?.map((parts) => parts.filter((part) => !isToned(part))) });
+  if (!partsText(left.parts)) return null;
+  const shorter = left.variants?.filter((parts) => partsText(parts));
+  return { ...rest, parts: left.parts, ...(shorter?.length ? { variants: shorter } : {}) };
+}
+
+const plainPart = (part: PaneFooterPart): PaneFooterPart => (isToned(part) ? { ...part, tone: "muted" } : part);
 
 /**
- * A warning with nothing written beside it is read out in the row, in the room its hints leave: a lone ⚠
- * only says that something is off. Its press still opens every warning whole. Beside other words it comes
- * after them: before them it read as their mark, a plain date as something wrong.
+ * Folds a footer's warnings into its one ⚠, after everything else in the row, whatever registered them: every
+ * segment with words in the warning or negative tone or with a `notice`, and the notes of every
+ * `usePaneNoticeFooter`. The row is for where the data stands and what the keys do; the ⚠ opens what is wrong with it.
+ * Words stay only for an `inWords` reason, for the delay clock, and for the part of a sentence that asks the reader to
+ * sign in or upgrade (`planPrompt`). What says how to read the pane, a segment without a toned word, comes after the
+ * warnings and leaves the ⚠ muted.
  */
-export function withWarningWords(info: PaneFooterSegment[], width = Number.POSITIVE_INFINITY): PaneFooterSegment[] {
-  const warning = info.find((segment) => segment.icon === "warning" && segment.notes?.length);
-  if (!warning) return info;
-  if (info.some((segment) => !segment.icon)) return [...info.filter((segment) => segment !== warning), warning];
-  const room = width - infoTextWidth(info) - 1;
-  const [notice] = warning.notes!;
-  const text = displayWidth(notice!) <= room ? notice! : cutAtWord(notice!, room);
-  if (!text || room < WARNING_WORDS_MIN) return info;
-  const at = info.indexOf(warning) + 1;
-  return [...info.slice(0, at), { id: `${warning.id}:words`, title: warning.title, parts: [{ text, tone: "muted" }] }, ...info.slice(at)];
+function foldPaneWarnings(info: PaneFooterSegment[], paneAbout?: string): PaneFooterSegment[] {
+  const row: PaneFooterSegment[] = [];
+  const folded: FoldedNote[] = [];
+  const titles = new Set<string>();
+  // One failure can reach the footer as a status and as a notice: it is said once, in the fuller sentence of the two.
+  // Two sentences that only share their short words (`stale`) are two warnings.
+  const sentenceAt = new Map<string, number>();
+  const wordsAt = new Map<string, number>();
+  const add = (text: string, words: string, { warns, about = paneAbout, state = false, dates = false }: FoldedAs) => {
+    if (!text.trim()) return;
+    const sentence = statusWords(text);
+    const short = statusWords(words || text);
+    const place = sentenceAt.get(sentence) ?? wordsAt.get(sentence) ?? sentenceAt.get(short) ?? folded.length;
+    sentenceAt.set(sentence, place);
+    wordsAt.set(short, place);
+    const known = folded[place];
+    folded[place] = {
+      text: known && known.text.length >= text.length ? known.text : text,
+      warns: warns || !!known?.warns,
+      state: state || !!known?.state,
+      dates: dates || !!known?.dates,
+      about: new Set([...known?.about ?? [], about]),
+    };
+  };
+  // A question is asked in the row once, by the pane's own segment where there is one. What the row does not say in
+  // full stays behind the icon, so none is lost.
+  const asked = new Set<PlanPrompt["reason"]>();
+  const saidInRow = new Set<string>();
+  const say = (segment: PaneFooterSegment) => {
+    row.push(segment);
+    saidInRow.add(statusWords(partsText(segment.parts)));
+  };
+  for (const segment of info) {
+    if (segment.icon) continue;
+    const words = partsText(keepsWords(segment) ? segment.parts : segment.parts.filter(isToned));
+    const prompt = planPrompt(withoutCode(words));
+    if (prompt || (keepsWords(segment) && planRequired(words))) asked.add(prompt?.reason ?? "plan");
+    if (prompt || keepsWords(segment)) saidInRow.add(statusWords(keepsWords(segment) ? words : prompt!.text));
+  }
+  const ask = ({ reason }: PlanPrompt, segment: PaneFooterSegment) => {
+    if (asked.has(reason)) return;
+    asked.add(reason);
+    say({ ...segment, inWords: reason });
+  };
+  for (const segment of info) {
+    if (segment.icon === "warning") {
+      titles.add(!segment.label || segment.label === t(PANE_WARNINGS_TITLE) ? "" : segment.label);
+      for (const note of segment.notes ?? [segment.title ?? segment.label ?? partsText(segment.parts)]) {
+        const text = warningSentence(note);
+        const prompt = planPrompt(text);
+        if (prompt) {
+          const short = prompt.reason === "plan" && segment.row || { parts: [{ text: prompt.text, tone: "warning" as const }] };
+          ask(prompt, { id: `${segment.id}:prompt`, ...short });
+          if (saidInRow.has(statusWords(text))) continue;
+        }
+        add(text, note, {
+          warns: prompt ? prompt.reason === "act-now" : segment.parts.some(isToned) && !segment.explains?.includes(note),
+          about: segment.about,
+          state: segment.states?.includes(note),
+        });
+      }
+      continue;
+    }
+    const { notice } = segment;
+    const toned = segment.parts.filter(isToned);
+    if (keepsWords(segment) || (!notice && (segment.icon || toned.length === 0))) {
+      row.push(segment);
+      continue;
+    }
+    const words = withoutCode(partsText(notice && toned.length === 0 ? segment.parts : toned));
+    const own = planPrompt(words);
+    const prompt = own ?? (notice ? planPrompt(notice) : null);
+    const left = wordsLeftInRow(segment);
+    if (own) {
+      // A segment's own prompt always stays: whole when it is all the segment says, else its asking part.
+      const { notice: _notice, row: _row, variants, ...rest } = segment;
+      const whole = own.text === words;
+      say({ ...rest, ...(whole && variants ? { variants } : {}), inWords: own.reason,
+        parts: [...(left?.parts ?? []), { text: own.text, tone: (toned[0] ?? segment.parts[0])?.tone }] });
+      if (whole && !(notice && !statusWords(warningSentence(notice)).includes(statusWords(words)))) continue;
+    } else if (prompt) ask(prompt, { id: segment.id, parts: [...(left?.parts ?? []), { text: prompt.text, tone: "warning" }] });
+    titles.add("");
+    add(notice ? warningSentence(notice) : (datesPaneData(segment)
+      ? tf("This pane's data is out of date: {date}.", { date: words })
+      : warningSentence(segment.title ?? words)), words, {
+      warns: prompt ? prompt.reason === "act-now" : !!segment.warns || toned.length > 0,
+      about: segment.about,
+      state: !segment.standing,
+      dates: segment.savedCopyAt != null || segment.id === "error",
+    });
+    if (left && !row.some(({ id }) => id === segment.id)) row.push(left);
+  }
+  if (folded.length === 0) return row.length === info.length && row.every((segment, index) => segment === info[index]) ? info : row;
+  // A failed refresh says that the data is old; a copy still being refreshed is no warning, so it does not stand in for one.
+  const bare = folded.findIndex(({ text }) => text === t(BARE_STALE));
+  if (bare >= 0 && folded.some(({ dates, warns }, index) => index !== bare && dates && warns)) folded.splice(bare, 1);
+  // A row that ended on a warning with a shorter form took its short words before it dropped any: it still does.
+  const last = row.at(-1);
+  const shortens = info.findLast((segment) => segment.variants?.length);
+  if (last && !last.variants?.length && shortens && !row.some((segment) => segment.id === shortens.id)) {
+    row[row.length - 1] = { ...last, variants: [last.parts] };
+  }
+  const warnings = folded.filter(({ warns }) => warns);
+  const explains = folded.filter(({ warns }) => !warns).map(({ text }) => text);
+  const [title] = titles;
+  return [...row, {
+    id: PANE_WARNINGS_ID,
+    icon: "warning",
+    notes: [...warnings.map(({ text }) => text), ...explains],
+    ...(explains.length ? { explains } : {}),
+    warnings: warnings.flatMap(({ text, about, state }) => [...about].map((of): PaneWarning => ({
+      text, ...(of ? { about: of } : {}), ...(state ? { state } : {}) }))),
+    label: titles.size === 1 && title ? title : warnings.length ? t(PANE_WARNINGS_TITLE) : tc("footer:", "Notes"),
+    shortcut: "!",
+    parts: [{ text: "⚠", tone: warnings.length ? "warning" : "muted" }],
+  }];
+}
+
+interface FoldedAs {
+  warns: boolean;
+  about?: string;
+  state?: boolean;
+  /** Says that the data is old because a refresh failed, or that it did not load. */
+  dates?: boolean;
+}
+
+interface FoldedNote extends Required<Omit<FoldedAs, "about">> {
+  text: string;
+  about: ReadonlySet<string | undefined>;
+}
+
+/** What is wrong with the pane, of all its ⚠ holds: the part that is read or unread, and lights the icon. */
+export function paneWarnings(segment: Pick<PaneFooterSegment, "notes" | "explains" | "warnings"> | null | undefined): readonly PaneWarning[] {
+  return segment?.warnings ?? (segment?.notes ?? []).filter((note) => !segment?.explains?.includes(note)).map((text) => ({ text }));
 }
 
 /** Desktop and web: the delay clock of a pane's title bar, the one a press upgrades where a pane has several. */
@@ -639,7 +898,7 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   }
   const said = new Set(ordered.flatMap(([, registration]) => (registration.said ?? []).map(statusWords)));
   const told = said.size > 0 ? info.flatMap((segment): PaneFooterSegment[] => {
-    if (said.has(statusWords(segment.parts.map((part) => part.text).join(" ")))) return [];
+    if (said.has(statusWords(partsText(segment.parts))) || (segment.notice && said.has(statusWords(segment.notice)))) return [];
     const notes = segment.notes?.filter((note) => !said.has(statusWords(note)));
     if (!notes || notes.length === segment.notes!.length) return [segment];
     return notes.length ? [{ ...segment, notes }] : [];
@@ -648,7 +907,9 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   const shown = kept.some((hint) => !hint.besideOthers && !hint.disabled) ? kept : kept.filter((hint) => !hint.besideOthers);
 
   if (told.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
-  return { info: distinctSegments(savedCopyFirst(told.map(readableFailure))), hints: shown, menu, keys };
+  const pictureInfo = distinctSegments(savedCopyFirst(told.map(readableFailure)));
+  const folded = foldPaneWarnings(pictureInfo, ordered.find(([, registration]) => registration.about)?.[1].about);
+  return { info: folded, ...(folded === pictureInfo ? {} : { pictureInfo }), hints: shown, menu, keys };
 }
 
 /**
@@ -674,14 +935,12 @@ function drawn(segment: PaneFooterSegment): boolean {
   return !segment.age && (!!segment.icon || segment.parts.some((part) => part.text.trim() !== ""));
 }
 
-const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
-
 /** Expands raw error reason codes in warning/negative parts only, and writes any ISO day day first, as every date in a pane. */
 function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   const read = (parts: PaneFooterPart[]) => {
     let changed = false;
     const next = parts.map((part) => {
-      const readable = failureTone(part) ? readableStatus(part.text) : part.text;
+      const readable = isToned(part) ? readableStatus(part.text) : part.text;
       const text = formatDaysInText(segment.id === "error" || segment.progress ? t(readable) : readable);
       if (text === part.text) return part;
       changed = true;
@@ -695,13 +954,13 @@ function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   return same ? segment : { ...segment, parts, ...(variants ? { variants } : {}) };
 }
 
-/** Deduplicates saved-copy segments to the oldest timestamp and places it first. */
+/** Deduplicates saved-copy segments to the oldest one and places it first: a copy whose refresh failed before one still refreshing. */
 function savedCopyFirst(info: PaneFooterSegment[]): PaneFooterSegment[] {
-  let oldest: PaneFooterSegment | undefined;
-  for (const segment of info) {
-    if (segment.savedCopyAt != null && (oldest?.savedCopyAt == null || segment.savedCopyAt < oldest.savedCopyAt)) oldest = segment;
-  }
-  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null)] : info;
+  const copies = info.filter((segment) => segment.savedCopyAt != null);
+  if (copies.length === 0) return info;
+  const failed = copies.filter((segment) => segment.parts.some(isToned));
+  const oldest = (failed.length ? failed : copies).reduce((first, segment) => segment.savedCopyAt! < first.savedCopyAt! ? segment : first);
+  return [oldest, ...info.filter((segment) => segment.savedCopyAt == null)];
 }
 
 function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boolean {
@@ -713,6 +972,17 @@ function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boole
       && part.color === other.color
       && part.bold === other.bold;
   });
+}
+
+const sameTexts = (left: readonly string[] = [], right: readonly string[] = []) => (
+  left.length === right.length && left.every((text, index) => text === right[index])
+);
+
+function sameWording(left: PaneFooterSegment["row"], right: PaneFooterSegment["row"]): boolean {
+  if (!left || !right) return left === right;
+  return sameFooterParts(left.parts, right.parts)
+    && (left.variants?.length ?? 0) === (right.variants?.length ?? 0)
+    && (left.variants ?? []).every((variant, index) => sameFooterParts(variant, right.variants![index]!));
 }
 
 function sameMenuItems(left: ContextMenuItem[], right: ContextMenuItem[]): boolean {
@@ -744,6 +1014,7 @@ export function samePaneFooterRegistration(
   const rightKeys = right.keys ?? [];
   return (left.order ?? 0) === (right.order ?? 0)
     && (left.said ?? []).join("\n") === (right.said ?? []).join("\n")
+    && left.about === right.about
     && sameMenuItems(left.menu ?? [], right.menu ?? [])
     && leftKeys.length === rightKeys.length
     && leftKeys.every((key, index) => key.id === rightKeys[index]!.id && key.key === rightKeys[index]!.key && key.disabled === rightKeys[index]!.disabled && key.navigationAction === rightKeys[index]!.navigationAction)
@@ -760,14 +1031,19 @@ export function samePaneFooterRegistration(
         && !!segment.onPress === !!other.onPress
         && segment.disabled === other.disabled
         && segment.savedCopyAt === other.savedCopyAt
+        && segment.notice === other.notice
+        && !!segment.warns === !!other.warns
+        && segment.about === other.about
+        && !!segment.standing === !!other.standing
+        && segment.inWords === other.inWords
         && segment.age === other.age
         && !!segment.capture === !!other.capture && !!segment.holdsPlace === !!other.holdsPlace
-        // The icon reads the same whatever its notes say; a picture of the pane prints them.
-        && (segment.notes ?? []).length === (other.notes ?? []).length
-        && (segment.notes ?? []).every((note, noteIndex) => note === other.notes![noteIndex])
-        && sameFooterParts(segment.parts, other.parts)
-        && (segment.variants?.length ?? 0) === (other.variants?.length ?? 0)
-        && (segment.variants ?? []).every((variant, variantIndex) => sameFooterParts(variant, other.variants![variantIndex]!));
+        && sameTexts(segment.notes, other.notes)
+        && sameTexts(segment.captureNotes, other.captureNotes)
+        && sameTexts(segment.explains, other.explains)
+        && sameTexts(segment.states, other.states)
+        && sameWording(segment, other)
+        && sameWording(segment.row, other.row);
     })
     && leftHints.every((hint, index) => {
       const other = rightHints[index];

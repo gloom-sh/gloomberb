@@ -457,7 +457,7 @@ function ChromeFamily() {
     keys: [],
   };
   // A pane answering from saved copies (a list, and the report it opens) registers each wherever it builds
-  // its footer; the footer draws one, the oldest, first.
+  // its footer; the footer keeps one, the oldest, behind its warning icon.
   const now = new Date(2026, 9, 28, 16, 0).getTime();
   const savedCopy = combinePaneFooterRegistrations(new Map([
     ["list", { info: [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] },

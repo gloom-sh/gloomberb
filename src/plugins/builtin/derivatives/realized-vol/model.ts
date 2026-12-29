@@ -11,6 +11,7 @@ import { VERIFIED_CLOSE_TEXT } from "../../../../time-series/daily-bar-state";
 import { rollAdjustedHistory } from "../../../../market-data/futures-roll-returns";
 import type { PaneFooterSegment } from "../../../../components/layout/pane/footer/model";
 import { formatReaderTime } from "../../../../utils/utc-time";
+import { t } from "../../../../i18n";
 
 export interface RealizedVolatilityModel {
   symbol: string;
@@ -54,7 +55,7 @@ export interface RealizedVolatilityModel {
 }
 
 export function realizedVolatilityCloseFooter(model: Pick<RealizedVolatilityModel, "closeNote"> | null): PaneFooterSegment[] {
-  return model?.closeNote ? [{ id: "verified-close", parts: [{ text: model.closeNote, tone: "muted" }],
+  return model?.closeNote ? [{ id: "verified-close", notice: t("The newest day has a verified regular-session close but no full daily bar yet."), parts: [{ text: model.closeNote, tone: "muted" }],
     variants: [[{ text: "verified regular-session close only", tone: "muted" }]] }] : [];
 }
 

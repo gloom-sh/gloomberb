@@ -1,5 +1,5 @@
 import { usePaneFooter, type PaneFooterSegment } from "../../../../components";
-import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
+import { loadFailureNotice, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useQuoteDelayFooter } from "../../../cloud-ui";
 import {
   boardErrorMessage,
@@ -24,7 +24,7 @@ export function useWorldIndicesFooter(quotes: BoardQuoteMap, onRefresh: () => vo
     "world-indices",
     () => {
       const info: PaneFooterSegment[] = quoteBoardFooterInfo(status);
-      if (errorMessage) info.push({ id: "reason", parts: [{ text: errorMessage, tone: "warning" }] });
+      if (errorMessage) info.push({ id: "reason", notice: loadFailureNotice(errorMessage), parts: [{ text: errorMessage, tone: "warning" }] });
       if (quoteDelay) info.push(quoteDelay);
       return { info };
     },

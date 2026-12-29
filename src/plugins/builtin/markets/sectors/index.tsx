@@ -378,7 +378,7 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
     // Keep the leading current failure readable when the pane is narrow; separate
     // flex children would each shrink it to a few characters beside routine status.
     return { info: [
-      ...savedCopyFooterInfo([savedAt]),
+      ...savedCopyFooterInfo([savedAt], loading),
       ...(info.length > 0 ? [{ id: "status", parts: info.flatMap((segment, index) => [
         ...(index > 0 ? [{ text: "·", tone: "muted" as const }] : []), ...segment.parts,
       ]) }] : []),

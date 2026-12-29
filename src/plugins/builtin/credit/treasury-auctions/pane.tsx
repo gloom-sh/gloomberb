@@ -68,6 +68,7 @@ import {
 import { AUCTION_MARKETS, isAuctionMarket, type AuctionMarket } from "./hk";
 import { HkTendersView } from "./hk-view";
 import { auctionViewHints } from "./keys";
+import { t } from "../../../../i18n";
 
 function formatRate(value: number | null): string {
   return value == null ? MISSING_VALUE : `${value.toFixed(3)}%`;
@@ -434,8 +435,8 @@ function UsAuctionsView({
   const utcDay = useUtcDay();
   usePaneFooter(TREASURY_AUCTIONS_PANE_ID, () => {
     const info = loadingErrorFooterInfo(loading, error);
-    if (yieldsError) info.push({ id: "yields", parts: [{ text: fixedIncomeText("Treasury yields unavailable"), tone: "warning" as const }] });
-    if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt]));
+    if (yieldsError) info.push({ id: "yields", notice: t("Treasury yields could not be loaded."), parts: [{ text: fixedIncomeText("Treasury yields unavailable"), tone: "warning" as const }] });
+    if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt], resource.loading));
     else if (stale) info.push(staleFooterSegment());
     // Its source and the newest auction listed when it is not today's, as `fn AUCT` ends.
     if (fetchedAt && savedAt == null && rows.length) {
@@ -465,6 +466,7 @@ function UsAuctionsView({
     fetchedAt,
     shell.focusSearch,
     loading,
+    resource.loading,
     rows,
     savedAt,
     stale,

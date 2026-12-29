@@ -19,6 +19,25 @@ describe("tokenizeTickerText", () => {
       { kind: "ticker", value: "$NVDA", symbol: "NVDA" },
     ]);
   });
+
+  test("keeps the caret in index tags and separates sentence punctuation", () => {
+    expect(tokenizeTickerText("Watching ($^GSPC), $^VIX: and $^N225.")).toEqual([
+      { kind: "text", value: "Watching (" },
+      { kind: "ticker", value: "$^GSPC", symbol: "^GSPC" },
+      { kind: "text", value: "), " },
+      { kind: "ticker", value: "$^VIX", symbol: "^VIX" },
+      { kind: "text", value: ": and " },
+      { kind: "ticker", value: "$^N225", symbol: "^N225" },
+      { kind: "text", value: "." },
+    ]);
+    expect(collectUniqueTickerSymbols(["https://example.com/$^GSPC $SPX", "$^GSPC $^GSPC!"])).toEqual(["SPX", "^GSPC"]);
+  });
+
+  test("keeps share classes and venue-qualified tags", () => {
+    expect(collectUniqueTickerSymbols(["$DXY, $SPY, $BRK.B, $SPX:XETR, $SAN:EPA and $7203:TSE. $123"])).toEqual([
+      "DXY", "SPY", "BRK.B", "SPX:XETR", "SAN:EPA", "7203:TSE",
+    ]);
+  });
 });
 
 describe("collectUniqueTickerSymbols", () => {

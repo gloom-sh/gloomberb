@@ -413,6 +413,7 @@ export const zhTW: Record<string, string> = {
   "Insider Trading": "內部人士交易",
   "SEC": "SEC 申報",
   "Notes": "筆記",
+  "footer:Notes": "說明",
   "Notebook": "記事本",
   "Alerts": "提醒",
   "Market Heatmap": "市場熱力圖",

@@ -344,6 +344,8 @@ export function KeybindingsEditor({
   // While capturing, a refused key explains itself in place of the prompt.
   // Otherwise the footer carries the selected row's note in full, since the
   // note column truncates, and falls back to whatever the config got wrong.
+  // What was just pressed is answered in the row; a row's standing note is a warning like any other.
+  const answered = !!capture || !!feedback;
   const status: Feedback | null = capture
     ? feedback?.tone === "warning"
       ? feedback
@@ -363,7 +365,7 @@ export function KeybindingsEditor({
 
   usePaneFooter(FOOTER_ID, () => ({
     info: status
-      ? [{ id: "status", parts: [{ text: status.text, tone: status.tone === "warning" ? "warning" as const : "muted" as const }] }]
+      ? [{ id: "status", ...(answered ? { inWords: "answer" as const } : {}), parts: [{ text: status.text, tone: status.tone === "warning" ? "warning" as const : "muted" as const }] }]
       : [],
     hints: capture
       ? [{ id: "cancel", key: "Esc", label: helpText("cancel"), onPress: () => setCapture(null) }]
@@ -374,7 +376,7 @@ export function KeybindingsEditor({
         { id: "default", key: "0", label: helpText("default"), onPress: resetSelected, disabled: !canReset },
         { id: "bind-command", key: "n", label: language === "zh-CN" ? " " + helpText("New command key") : "ew command key", onPress: bindNewCommand },
       ],
-  }), [bindNewCommand, canReset, capture, language, resetSelected, selectedRow, startCapture, status, unbindSelected]);
+  }), [answered, bindNewCommand, canReset, capture, language, resetSelected, selectedRow, startCapture, status, unbindSelected]);
 
   const handleRootKey = useCallback((event: DataTableKeyEvent): boolean | void => {
     if (capture) return;

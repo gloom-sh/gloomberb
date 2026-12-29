@@ -22,7 +22,7 @@ import type { CompositeAxisDomain } from "../../../../components/chart/composite
 import { useAsyncResource, useAutoRefresh, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
 import { useAppSelector, usePaneSettingValue, usePaneStateValue } from "../../../../state/app/context";
 import { useSeededPaneState } from "../../shared/pane-resource";
-import { getLanguage } from "../../../../i18n";
+import { getLanguage, t } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
@@ -352,11 +352,11 @@ function FlowPane({ focused, width, height }: PaneProps) {
     if (tab !== "prints") {
       // A failed refresh keeps the last summary on screen and says so here.
       return session.error && session.data
-        ? { id: "flow-session", parts: [{ text: "session totals not refreshed", tone: "warning" }] }
+        ? { id: "flow-session", notice: t("Session totals could not be refreshed."), parts: [{ text: "session totals not refreshed", tone: "warning" }] }
         : null;
     }
     if (history.error) {
-      return { id: "flow-history", parts: [{ text: "older prints unavailable", tone: "warning" }] };
+      return { id: "flow-history", notice: t("Older prints could not be loaded."), parts: [{ text: "older prints unavailable", tone: "warning" }] };
     }
     if (history.loading) return { id: "flow-history", progress: true, parts: [{ text: "loading older prints", tone: "muted" }] };
     return null;

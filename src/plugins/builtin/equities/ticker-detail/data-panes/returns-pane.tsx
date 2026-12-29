@@ -322,6 +322,7 @@ export function ReturnsPane(props: PaneProps | TickerResearchTabProps) {
   usePaneNoticeFooter({
     registrationId: "returns:notices",
     notices: [coverageNotice, integrityNotice, rollNotice].filter((notice): notice is string => !!notice),
+    states: [coverageNotice, integrityNotice],
     focused,
     title: "Price history data",
   });

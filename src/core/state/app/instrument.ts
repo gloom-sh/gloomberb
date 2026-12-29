@@ -10,7 +10,7 @@ import { searchContractKey } from "../../../tickers/search/identity";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
 import { keyForVenue, savedListingKey, savedVenue, selectedVenue } from "../../../tickers/saved-listing";
 import { sharedTickerKey } from "../../../tickers/selection";
-import { canonicalExchange, exchangeCodeVenues, publicTickerKey } from "../../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey, exchangeCodeVenues, publicTickerKey } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
 import { displayExchange, portfolioDisplayTicker } from "../../../portfolio/display-ticker";
 
@@ -144,6 +144,18 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
 export function resolveSharedTickerForPane(state: InstrumentState, paneId: string): string | null {
   const key = resolvePaneTickerReadKey(state, paneId);
   return key && sharedTickerKey(key, state.tickers, fixedSelection(state, paneId));
+}
+
+/**
+ * The listing a pane is on, by its binding, as one key for every spelling of it. Null for a pane without one: the row
+ * under a list's cursor is not what the list is about.
+ */
+export function paneSubject(state: AppState, paneId: string): string | null {
+  const binding = findPaneInstance(state.config.layout, paneId)?.binding;
+  const cursorSymbol = state.paneState[paneId]?.cursorSymbol;
+  if (binding?.kind === "none" || (typeof cursorSymbol === "string" && cursorSymbol.trim())) return null;
+  const instrument = resolveInstrumentForPane(state, paneId);
+  return instrument && canonicalTickerKey(instrument.symbol, instrument.exchange);
 }
 
 /** The saved ticker the focused pane reads. */

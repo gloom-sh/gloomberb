@@ -345,11 +345,12 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     degraded: (tab === "gex" ? gamma.data?.delayed : data?.delayed) ?? true,
   });
   // Shown from copies saved before the service could not be reached: the footer says when, as other panes do.
-  const savedAts = [openInterestLoad.data?.savedAt, ...(tab === "gex" || (tab === "expiries" && gammaReady) ? [gammaLoad.data?.savedAt] : [])]
-    .filter((at): at is number => at != null);
-  const savedAt = savedAts.length ? Math.min(...savedAts) : null;
+  const savedLoads = [openInterestLoad, ...(tab === "gex" || (tab === "expiries" && gammaReady) ? [gammaLoad] : [])]
+    .flatMap(({ data: held, loading }) => held?.savedAt != null ? [{ at: held.savedAt, loading }] : []);
+  const savedAt = savedLoads.length ? Math.min(...savedLoads.map(({ at }) => at)) : null;
+  const savedRefreshing = savedLoads.every(({ loading }) => loading);
   const info = useMemo<PaneFooterSegment[]>(() => [
-    ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : []),
+    ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), savedRefreshing)] : []),
     ...(accessSegment ? [accessSegment] : []),
     ...(venue ? [{ id: "venue", parts: [{ text: venue, tone: "muted" as const }] }] : []),
     // A venue that publishes open interest by the minute (Deribit) says when it was read (dated when not today).
@@ -362,7 +363,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     })()
       : data?.oiDate ? [{ id: "oi-date", parts: [{ text: `OI as of ${shortDate(data.oiDate)}`, tone: "muted" as const }] }] : []),
     ...(changes && tab !== "gex" ? [{ id: "oi-change", parts: [{ text: `chg since ${shortDate(data!.previousOiDate!)}`, tone: "muted" as const }] }] : []),
-  ], [accessSegment, changes, data?.oiAsOf, data?.oiDate, data?.previousOiDate, savedAt, tab, venue]);
+  ], [accessSegment, changes, data?.oiAsOf, data?.oiDate, data?.previousOiDate, savedAt, savedRefreshing, tab, venue]);
   const activeResource = tab === "gex" ? gamma : openInterest;
   // Expiries' Net GEX column loads beside the open interest it sits with.
   const columnGamma = tab === "expiries" && gammaReady ? gamma : null;

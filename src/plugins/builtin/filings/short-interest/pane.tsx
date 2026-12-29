@@ -40,6 +40,7 @@ import { shortInterestPublicationSegments } from "./schedule";
 import type { ShortInterestRecord } from "./types";
 import { loadShortInterestWithFloat } from "./watch-client";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
+import { t } from "../../../../i18n";
 
 const EMPTY_RECORDS: ShortInterestRecord[] = [];
 /**
@@ -129,6 +130,7 @@ function ShortInterestView({ width, height, focused }: { width: number; height: 
       ...shortInterestPublicationSegments(latestSettlement),
       ...(latestSettlements ? [{
         id: "source",
+        ...(cloudSessionRequired ? { inWords: "plan" as const } : { notice: t("Only the latest 2 settlements are available."), standing: true }),
         parts: [{
           text: cloudSessionRequired ? "latest 2 settlements, sign in for history" : "latest 2 settlements",
           tone: "warning" as const,

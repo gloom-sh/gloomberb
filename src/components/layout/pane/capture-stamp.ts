@@ -27,9 +27,11 @@ export function captureStampFooter(footer: CombinedPaneFooter, text: string | nu
     id: "capture-stamp",
     parts: [{ text, tone: "label" }],
   };
+  // A picture has no pointer to open the ⚠ with: each warning is in its own words, and the ⚠ after them.
+  const info = footer.pictureInfo ?? footer.info;
   return {
     ...footer,
-    info: [...footer.info, segment],
+    info: [...info.filter((item) => item.icon !== "warning"), segment, ...info.filter((item) => item.icon === "warning")],
     hints: [],
   };
 }

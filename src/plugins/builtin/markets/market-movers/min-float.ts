@@ -73,7 +73,7 @@ export function hasPartialFloat(rows: readonly { floatShares?: number | null; fl
 /** The footer's word for a FLOAT column of partial floats, or none. */
 export function partialFloatFooter(shown: boolean, rows: readonly { floatShares?: number | null; floatSharesState?: string }[]): PaneFooterSegment[] {
   return shown && hasPartialFloat(rows)
-    ? [{ id: "float-partial", parts: [{ text: tc("table-header", "FLOAT"), tone: "label" }, { text: t("partial, undated"), tone: "muted" }] }]
+    ? [{ id: "float-partial", notice: t(PARTIAL_FLOAT_NOTE), parts: [{ text: tc("table-header", "FLOAT"), tone: "label" }, { text: t("partial, undated"), tone: "muted" }] }]
     : [];
 }
 

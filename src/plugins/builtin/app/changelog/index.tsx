@@ -45,6 +45,7 @@ import {
   type ChangelogVersion,
   type ChangelogVersionColumnId,
 } from "./versions";
+import { t } from "../../../../i18n";
 
 /**
  * The releases read: one page of GitHub's list holds them beside the nightly builds, so a load is one
@@ -323,7 +324,7 @@ export function ChangelogPane({ focused, width, height }: PaneProps) {
   }, [openRelease]);
 
   const footerInfo = useMemo(
-    () => loadingErrorFooterInfo(loading, error ? "error" : null),
+    () => loadingErrorFooterInfo(loading, error ? "error" : null, () => t("The changelog could not be loaded.")),
     [error, loading],
   );
 

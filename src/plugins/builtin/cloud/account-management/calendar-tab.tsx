@@ -33,6 +33,7 @@ export function CalendarAccountTab({ width, sessionMarker }: { width: number; se
       ...(busy ? [{ id: "busy", parts: [{ text: t("working"), tone: "muted" as const }] }] : []),
       ...(message && !busy ? [{
         id: "status",
+        inWords: "answer" as const,
         parts: [{
           text: message.text,
           tone: message.tone === "error" ? "negative" as const : message.tone === "success" ? "positive" as const : "muted" as const,

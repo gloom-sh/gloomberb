@@ -430,7 +430,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
   usePaneFooter("scanner-live:hints", () => ({ hints }), [hints]);
 
   const footerExtra = useMemo<PaneFooterSegment | null>(() => {
-    if (feed.error && payload) return { id: "scanner-live-refresh", parts: [{ text: scanText("refresh failed"), tone: "warning" }] };
+    if (feed.error && payload) return { id: "scanner-live-refresh", notice: t("The scan could not be refreshed."), parts: [{ text: scanText("refresh failed"), tone: "warning" }] };
     return null;
   }, [feed.error, payload, language]);
   useScannerStatusFooter("scanner-live", { payload, savedAt: feed.savedAt, denied: false, deniedReason: null }, focused, footerExtra);
