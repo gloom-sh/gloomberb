@@ -8,7 +8,7 @@ import { higherIsExpensive } from "../plugins/builtin/macro/market-valuation/def
 import { zoneScaleGeometry } from "../plugins/builtin/macro/market-valuation/zone-scale/model";
 import { buildValuationSettingsDef } from "../plugins/builtin/macro/market-valuation/settings";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { planFeatureRows } from "../account/upgrade-dialog";
+import { planFeatureRows } from "../account/plan-cards";
 import { planPitch } from "../account/upgrade-pitch";
 import { apiClient } from "../api-client";
 import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";
@@ -142,11 +142,12 @@ import { sharePaneLink } from "../shares/flow";
 import type { CommandDef, GloomPluginContext } from "../types/plugin";
 import { createManualWatchlist } from "../portfolio/mutations";
 import { createDefaultConfig } from "../types/config";
+import { normalizeLoadedConfig } from "../data/config/store/normalize";
 import { accountText } from "../plugins/builtin/cloud/account-management/display";
 import { alertsText } from "../plugins/builtin/app/alerts/words";
 import { ambiguousNumberMessage, parseTypedNumber } from "../utils/decimal-comma";
 import { ownLabel, scopedText } from "./scoped-display";
-import { collectionDisplayName } from "./workspace-names";
+import { collectionDisplayName, layoutDisplayName } from "./workspace-names";
 import type { ChartSpec } from "../time-series/types";
 import { signalText } from "../plugins/builtin/shared/signals/signal-display";
 import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
@@ -1327,6 +1328,19 @@ test("a filter's option is looked up in every language, unless it is marked as s
     expect(t("Settings")).not.toBe("Settings");
     expect([summary(), summary(false)]).toEqual([`${t("View")}: ${t("Settings")}`, `${t("View")}: Settings`]);
   }
+});
+
+test("Macro keeps its translated name before and after credit spreads moved into Fixed Income", () => {
+  const macro = createDefaultConfig("").layouts.find(tab => tab.name === "Macro")!;
+  const legacy = { ...macro, nameIsDefault: undefined, layout: { ...macro.layout, instances: macro.layout.instances.map(pane =>
+    pane.instanceId === "credit-conditions:macro" ? { ...pane, paneId: "credit-conditions", params: undefined } : pane) } };
+  setLanguage("zh-CN");
+  expect(layoutDisplayName(legacy, [legacy])).toBe("宏观");
+  for (const configVersion of [26, 28]) {
+    const { config } = normalizeLoadedConfig({ configVersion, layouts: [legacy] }, "test");
+    expect(layoutDisplayName(config.layouts[0]!, config.layouts)).toBe("宏观");
+  }
+  expect(layoutDisplayName(macro, [macro])).toBe("宏观");
 });
 
 test("the first run's Starters list is named in Chinese, and one the user called Starters is not", () => {

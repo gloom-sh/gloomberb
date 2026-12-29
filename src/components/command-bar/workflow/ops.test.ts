@@ -18,7 +18,7 @@ import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model
 import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
 import { PANE_LOCK_SETTING_KEY, updateTickerListPane } from "../../../pane-settings";
 import { createTestDataProvider, createTestFinancials } from "../../../test-support/data-provider";
-import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
+import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, prepareTickerListInput, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
 import { reconcileBoundListing, tickerForInstrument } from "../../../core/state/app/instrument";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { createManualFrameDriver, DataFrameScheduler } from "../../../market-data/frame-scheduler";
@@ -38,6 +38,10 @@ import { buildRootShortcutFeedback } from "../routes/root/shortcut-feedback";
 import { parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/filings/holders/ccass-market-pane";
 import { insiderModule } from "../../../plugins/builtin/filings/insider";
+import { correlationModule } from "../../../plugins/builtin/quant/correlation";
+import { RELATIONSHIP_GRAPH_PANE_ID } from "../../../plugins/builtin/quant/correlation/relationship/model";
+import { chartComposerModule } from "../../../plugins/builtin/equities/chart-composer";
+import { shortInterestModule } from "../../../plugins/builtin/filings/short-interest";
 import { openTypedDescription } from "../commands/direct/runtime";
 
 type TemplateDeps = Parameters<typeof createPaneTemplateOrThrow>[2];
@@ -76,6 +80,31 @@ function templateDeps(
   };
 }
 
+/** The command bar's pane commands with `activeTickerSymbol` in focus. An unexpected message or form fails the test. */
+function templateActions(
+  deps: TemplateDeps,
+  activeTickerSymbol: string | null,
+  options: Partial<Parameters<typeof useCommandBarPaneTemplateActions>[0]> = {},
+) {
+  const unexpected = (what: unknown) => { throw new Error(`Unexpected: ${JSON.stringify(what)}`); };
+  let actions!: ReturnType<typeof useCommandBarPaneTemplateActions>;
+  renderToStaticMarkup(createElement(() => {
+    actions = useCommandBarPaneTemplateActions({
+      env: { activeCollectionId: null, activeTickerSymbol, dispatch: () => {}, state: deps.getState() } as never,
+      buildWorkflowDeps: () => deps,
+      closeAll: () => {},
+      executeCollectionCommand: () => {},
+      notify: unexpected,
+      openForm: unexpected,
+      openModeRoute: unexpected,
+      pluginRegistry: deps.pluginRegistry,
+      ...options,
+    });
+    return null;
+  }));
+  return actions;
+}
+
 test("editing a pane ticker list keeps the scope, title and settings together", () => {
   const pane = createPaneInstance("earnings-calendar", { settings: { symbolsText: "aapl, msft", view: "table" } });
   const layout = { ...createDefaultConfig(":memory:").layout, instances: [pane] };
@@ -104,7 +133,7 @@ test("a list argument that names a watchlist, AI also a ticker, reads its symbol
   for (const symbol of ["NVDA", "AMD", "AVGO"]) state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["ai"] }));
   state.tickers.set("AI", createTestTicker("AI", "C3.ai"));
   const notes: string[] = [];
-  expect(await resolveTickerListInput("ai", null, workflowDeps(state, {}), undefined, { maximum: 2, notes })).toEqual(["NVDA", "AMD"]);
+  expect(await resolveTickerListInput("ai", null, workflowDeps(state, {}), undefined, { minimum: 2, maximum: 2, notes })).toEqual(["NVDA", "AMD"]);
   expect(notes).toEqual(["Read ai as watchlist AI (3 symbols); the first 2 are read."]);
 });
 
@@ -135,8 +164,14 @@ test("qualified command inputs persist each selected venue without copying exist
     };
     // The listing the saved row is opens that row; the other venue's gets one of its own, holding nothing.
     const [nasdaq, amsterdam] = [savedVenue === "NASDAQ" ? "ASML" : "ASML:XNAS", savedVenue === "AMS" ? "ASML" : "ASML:XAMS"];
+    const rowsBefore = await tickerRepository.loadAllTickers();
+    for (const input of ["ASML:XNAS", "ASML:XNAS, asml:xnas", "ASML:NASDAQ, ASML:XNAS", "ASML:XNAS ASML:NASDAQ"]) {
+      await expect(resolveTickerListInput(input, null, deps, undefined, { minimum: 2 })).rejects.toThrow("at least 2");
+      expect(await tickerRepository.loadAllTickers()).toEqual(rowsBefore);
+      expect(state.tickers.has("ASML:XNAS")).toBe(false);
+    }
     // A list names the venue ASML's bare key leaves out on Amsterdam: alone it would read as the US line.
-    expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps))
+    expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps, undefined, { minimum: 2 }))
       .toEqual([nasdaq, "ASML:XAMS"]);
     for (const [typed, key, currency] of [["ASML:XNAS", nasdaq, "USD"], ["ASML:XAMS", amsterdam, "EUR"]] as const) {
       const selected = await resolveTickerInput(typed, null, null, deps, { preserveListingKey: true });
@@ -296,6 +331,125 @@ describe("createPaneTemplateOrThrow", () => {
     expect(placeCalls).toHaveLength(0);
   });
 
+  test("a comparison stages listings until the template accepts two distinct markets or counters", async () => {
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const tickerRepository = new JsonTickerRepository();
+    const added: string[] = [];
+    const updated: string[] = [];
+    const placed: string[][] = [];
+    let cancel = true;
+    const template = {
+      id: "comparison", paneId: "chart", label: "Comparison",
+      shortcut: { prefix: "CMP", argPlaceholder: "tickers" },
+      headless: { argument: { kind: "tickers", minimum: 2 } },
+      createInstance: (_context: unknown, { symbols }: { symbols: string[] }) => cancel ? null : { settings: { symbols } },
+    };
+    for (const [symbol, exchange] of [["600519", "SSE"], ["688825", "SSE"], ["0700", "HKEX"], ["80700", "HKEX"]] as const) {
+      const key = symbol + ":" + exchange;
+      const row = await tickerRepository.createTicker(createTestTicker(key, symbol, {
+        exchange, currency: symbol === "0700" ? "HKD" : "CNY",
+      }).metadata);
+      state.tickers.set(key, row);
+    }
+    const deps = templateDeps(state, {
+      template, tickerRepository,
+      pane: { id: "chart" },
+      dispatch: action => { if (action.type === "UPDATE_TICKER") updated.push(action.ticker.metadata.ticker); },
+      registry: { events: { emit: (_: string, data: { symbol: string }) => added.push(data.symbol) } },
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: pane => { placed.push(pane.settings?.symbols as string[]); },
+    });
+    const open = (tickers: string) => createPaneTemplateOrThrow(template.id, { values: { tickers } }, deps);
+    for (const input of ["600519:SSE, 600519:XSHG", "６００５１９：ＸＳＨＧ，６００５１９：ＳＳＥ", "0700:HKEX, 0700:XHKG"]) {
+      await expect(open(input)).rejects.toThrow("at least 2");
+    }
+    await expect(open("600519:SSE, TOPIX")).rejects.toThrow();
+    await open("600519:SSE, 688825:SSE");
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(4);
+    expect([added, updated, placed]).toEqual([[], [], []]);
+
+    cancel = false;
+    await open("0700:HKEX, 80700:HKEX");
+    expect(placed).toEqual([["0700:HKEX", "80700:HKEX"]]);
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(4);
+    expect([added, updated]).toEqual([[], []]);
+  });
+
+  test("a comparison keeps holdings saved while its tickers were looked up, and one it cannot save opens no pane", async () => {
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const tickerRepository = new JsonTickerRepository();
+    const placed: unknown[] = [];
+    const deps = templateDeps(state, {
+      template: {
+        id: "comparison", paneId: "chart", label: "Comparison",
+        shortcut: { prefix: "CMP", argPlaceholder: "tickers" },
+        headless: { argument: { kind: "tickers", minimum: 2 } },
+        createInstance: () => ({}),
+      },
+      tickerRepository,
+      pane: { id: "chart" },
+      dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
+      dataProvider: createTestDataProvider({ search: async (query) => [{
+        providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, type: "EQUITY",
+        ...(query.startsWith("600519") ? { exchange: "SSE", currency: "CNY" } : { exchange: "NASDAQ", currency: "USD" }),
+      }] }),
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: pane => { placed.push(pane); },
+    });
+
+    const list = await prepareTickerListInput("SPY:XNAS, VXX:XNAS", null, deps, undefined, { minimum: 2 });
+    expect(await tickerRepository.loadAllTickers()).toEqual([]);
+    const position = { portfolio: "main", shares: 10, avgCost: 500, broker: "manual", currency: "USD" };
+    await tickerRepository.createTicker(createTestTicker("SPY:XNAS", "SPY", {
+      exchange: "NASDAQ", portfolios: ["main"], positions: [position],
+    }).metadata);
+    await list.commit!();
+    for (const row of [await tickerRepository.loadTicker("SPY:XNAS"), state.tickers.get("SPY:XNAS")]) {
+      expect(row?.metadata).toMatchObject({ portfolios: ["main"], positions: [position] });
+    }
+    expect((await tickerRepository.loadTicker("VXX:XNAS"))?.metadata).toMatchObject({ portfolios: [], positions: [] });
+
+    // A row found under another spelling of its key gets its missing currency, and keeps what it holds.
+    await tickerRepository.createTicker(createTestTicker("600519:SSE", "Kweichow Moutai", {
+      exchange: "SSE", currency: "", portfolios: ["main"], positions: [position],
+    }).metadata);
+    expect(await resolveTickerListInput("600519:XSHG, VXX:XNAS", null, deps, undefined, { minimum: 2 })).toEqual(["600519:SSE", "VXX:XNAS"]);
+    expect((await tickerRepository.loadTicker("600519:SSE"))?.metadata).toMatchObject({ currency: "CNY", positions: [position] });
+    expect(await tickerRepository.loadTicker("600519:XSHG")).toBeNull();
+
+    // A row deleted meanwhile stays deleted, one the lookup filled in and one it only read. The new ticker is saved.
+    await tickerRepository.createTicker(createTestTicker("600519:SSE", "Kweichow Moutai", { exchange: "SSE", currency: "" }).metadata);
+    state.tickers.clear();
+    const lateDelete = await prepareTickerListInput("600519:XSHG, VXX:XNAS, IWM:XNAS", null, deps, undefined, { minimum: 2 });
+    for (const key of ["600519:SSE", "VXX:XNAS"]) await tickerRepository.deleteTicker(key);
+    await lateDelete.commit!();
+    expect((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker).sort()).toEqual(["IWM:XNAS", "SPY:XNAS"]);
+    expect([...state.tickers.keys()]).toEqual(["IWM:XNAS"]);
+
+    tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
+    await expect(createPaneTemplateOrThrow("comparison", { arg: "QQQ:XNAS, TQQQ:XNAS" }, deps)).rejects.toThrow("disk is full");
+    expect([placed, state.tickers.has("QQQ:XNAS")]).toEqual([[], false]);
+  });
+
+  test("CORR alone opens its own matrix with a ticker in focus, and saves none", async () => {
+    const template = correlationModule.paneTemplates!.find((entry) => entry.id === "correlation-pane")!;
+    const opened = Promise.withResolvers<unknown>();
+    const deps = templateDeps(createInitialState(createDefaultConfig(":memory:")), {
+      template: template as never,
+      pane: { id: template.paneId },
+      registry: {
+        allPlugins: new Map(),
+        createPaneFromTemplateAsync: (id: string, options?: { symbols?: string[] }) => createPaneTemplateOrThrow(id, options, deps),
+      },
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: pane => opened.resolve(pane.settings?.symbols),
+    });
+    templateActions(deps, "SPY", { openForm: () => opened.reject(new Error("asked for a ticker")) })
+      .createPaneTemplateItem(template, { shortcutExecution: true }).action();
+    expect(await opened.promise).toEqual(["AAPL", "MSFT", "NVDA", "AMD"]);
+    expect(await deps.tickerRepository.loadAllTickers()).toEqual([]);
+  });
+
   test("uses an explicit shared symbol instead of the recipient's active ticker", async () => {
     const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
     const state = createInitialState(config);
@@ -356,20 +510,10 @@ describe("createPaneTemplateOrThrow", () => {
         await opening;
       },
     });
-    let actions!: ReturnType<typeof useCommandBarPaneTemplateActions>;
-    renderToStaticMarkup(createElement(() => {
-      actions = useCommandBarPaneTemplateActions({
-        env: { activeCollectionId: null, activeTickerSymbol: "600519:SSE", dispatch: () => {}, state } as never,
-        buildWorkflowDeps: () => deps,
-        closeAll: () => {},
-        executeCollectionCommand: () => {},
-        notify: (body) => { opened.reject(new Error(body)); },
-        openForm: () => {},
-        openModeRoute: () => { opened.reject(new Error("asked for a ticker")); },
-        pluginRegistry: deps.pluginRegistry,
-      });
-      return null;
-    }));
+    const actions = templateActions(deps, "600519:SSE", {
+      notify: (body) => { opened.reject(new Error(body)); },
+      openModeRoute: () => { opened.reject(new Error("asked for a ticker")); },
+    });
 
     await actions.createPaneTemplateItem(template).action();
     await opened.promise;
@@ -1209,6 +1353,146 @@ describe("createPaneTemplateOrThrow pane reuse", () => {
   });
 });
 
+describe("ticker lists save their tickers late", () => {
+  const searches: string[] = [];
+  const listings = createTestDataProvider({ search: async (query) => {
+    searches.push(query);
+    return query.includes("NOPE") ? [] : [{
+      providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, exchange: "NASDAQ", currency: "USD", type: "EQUITY",
+    }];
+  } });
+
+  // GF names its argument `tickers`, SIW and INS open on a list of symbols, and INS on one symbol opens on its ticker.
+  test.each([
+    ["GF", chartComposerModule], ["SIW", shortInterestModule], ["INS", insiderModule],
+  ] as const)("%s looks its list up once and saves it on opening, and nothing when it is refused or cannot be saved", async (code, module) => {
+    const template = module.paneTemplates!.find((entry) => entry.shortcut?.prefix === code)!;
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const tickerRepository = new JsonTickerRepository();
+    const added: string[] = [];
+    let placed = 0;
+    let pluginOff = false;
+    let turnOn = () => {};
+    let builds = true;
+    let done = Promise.withResolvers<string>();
+    const deps = templateDeps(state, {
+      template: template as never,
+      pane: { id: template.paneId },
+      registry: {
+        allPlugins: new Map(),
+        getDisabledPaneTemplateOwner: () => pluginOff ? { id: "owner", name: "Owner" } : null,
+        setPluginEnabled: () => { pluginOff = false; },
+        notify: ({ body, action }: { body: string; action: { onClick: () => void } }) => {
+          turnOn = action.onClick;
+          done.resolve(body);
+        },
+        createPaneFromTemplateAsync: (id: string, options?: { symbols?: string[] }) => createPaneTemplateOrThrow(id, options, deps),
+        events: { emit: (_: string, data: { symbol: string }) => added.push(data.symbol) },
+      },
+      dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
+      dataProvider: listings,
+      tickerRepository,
+      buildPaneInstance: (pane, options) => builds ? createPaneInstance(pane, options) : null,
+      placePaneInstance: () => { placed += 1; },
+    });
+    const open = (arg: string) => {
+      done = Promise.withResolvers<string>();
+      templateActions(deps, null, {
+        closeAll: () => done.resolve("opened"),
+        notify: (body) => done.resolve(body),
+        openForm: () => done.resolve("form"),
+      }).createPaneTemplateItem(template, { shortcutExecution: true, createOptions: { arg } }).action();
+      return done.promise;
+    };
+    const saved = async () => (await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker);
+
+    expect([await open("AMD:XNAS, NOPE"), placed, await saved(), state.tickers.size]).toEqual(["form", 0, [], 0]);
+    // A trailing separator asks for the next ticker, a Chinese keyboard's comma too.
+    expect([await open("AMD:XNAS,"), await open("AMD:XNAS，")]).toEqual(["form", "form"]);
+
+    for (const list of ["AMD:XNAS", "AMD:XNAS, NVDA:XNAS"]) {
+      searches.length = 0;
+      await prepareTickerListInput(list, null, deps);
+      const once = searches.splice(0);
+      [builds, pluginOff] = [false, false];
+      expect([await open(list), searches]).toEqual(["Open a matching ticker or collection context first.", once]);
+      [builds, pluginOff] = [true, true];
+      expect(await open(list)).toStartWith("Turn on Owner to open");
+      expect([placed, await saved(), state.tickers.size, added]).toEqual([0, [], 0, []]);
+    }
+    await open("AMD:XNAS，NVDA:XNAS");
+    done = Promise.withResolvers<string>();
+    turnOn();
+    expect([await done.promise, placed, await saved()]).toEqual(["opened", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
+    expect([[...state.tickers.keys()], added]).toEqual([["AMD:XNAS", "NVDA:XNAS"], ["AMD:XNAS", "NVDA:XNAS"]]);
+    tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
+    expect([await open("SPY:XNAS, VXX:XNAS"), placed, await saved()])
+      .toEqual(["database or disk is full", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
+    expect(state.tickers.has("SPY:XNAS")).toBe(false);
+  });
+
+  test("a pane changed while its tickers are saved keeps the change, and one closed meanwhile opens again", async () => {
+    const pane = createPaneInstance("chart", { instanceId: "chart:compare", settings: { symbols: ["SPY"] } });
+    const other = createPaneInstance("notes", { instanceId: "notes:1", settings: {} });
+    const layoutOf = (...panes: (typeof pane)[]) => panes.reduce<LayoutConfig>(
+      (layout, entry) => addPaneFloating(layout, entry, 120, 40), { dockRoot: null, floating: [], detached: [], instances: [] });
+    const open = async (meanwhile: LayoutConfig) => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      state.config.layout = layoutOf(pane);
+      const tickerRepository = new JsonTickerRepository();
+      const save = tickerRepository.saveTicker.bind(tickerRepository);
+      tickerRepository.saveTicker = async (...args) => {
+        state.config.layout = meanwhile;
+        return await save(...args);
+      };
+      const layouts: LayoutConfig[] = [];
+      const placed: string[] = [];
+      await createPaneTemplateOrThrow("comparison", { arg: "AMD:XNAS, NVDA:XNAS" }, templateDeps(state, {
+        template: {
+          id: "comparison", paneId: "chart", label: "Comparison", shortcut: { prefix: "CMP", argPlaceholder: "tickers" },
+          createInstance: (_context: unknown, { symbols }: { symbols: string[] }) => ({ instanceId: "chart:compare", settings: { symbols } }),
+        },
+        pane: { id: "chart" },
+        registry: { updateLayout: (layout: LayoutConfig) => layouts.push(layout), focusPane: () => {} },
+        dataProvider: listings,
+        tickerRepository,
+        buildPaneInstance: (paneId, options) => createPaneInstance(paneId, options),
+        placePaneInstance: (instance) => { placed.push(instance.instanceId); },
+      }));
+      return { layouts, placed };
+    };
+
+    const added = await open(layoutOf(pane, other));
+    expect([added.placed, added.layouts.map((layout) => layout.instances.map((entry) => [entry.instanceId, entry.settings]))]).toEqual([[], [[
+      ["chart:compare", { symbols: ["AMD:XNAS", "NVDA:XNAS"] }], ["notes:1", {}],
+    ]]]);
+    expect(await open(layoutOf(other))).toEqual({ layouts: [], placed: ["chart:compare"] });
+  });
+
+  test("a pane setting saves its list only when it takes the whole of it", async () => {
+    for (const [paneId, tooMany] of [["quote-monitor", "AMD:XNAS, NOPE"], [RELATIONSHIP_GRAPH_PANE_ID, "AMD:XNAS, NVDA:XNAS, SPY:XNAS"]] as const) {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const pane = createPaneInstance(paneId, { settings: {} });
+      state.config.layout = addPaneFloating({ dockRoot: null, floating: [], detached: [], instances: [] }, pane, 120, 40);
+      const writes: LayoutConfig[] = [];
+      const deps = {
+        ...workflowDeps(state, {
+          resolvePaneSettings: () => ({ pane, settingsDef: { fields: [] }, context: { settings: {}, activeCollectionId: null } }),
+          events: { emit: () => {} },
+        }),
+        dataProvider: listings,
+        persistLayout: (layout: LayoutConfig) => writes.push(layout),
+      };
+      const save = (value: string) => applyPaneSettingFieldValue(pane.instanceId, { key: "symbolsText", type: "text", label: "Tickers" }, value, deps);
+      await expect(save(tooMany)).rejects.toThrow();
+      expect([writes, await deps.tickerRepository.loadAllTickers()]).toEqual([[], []]);
+      await save("AMD:XNAS, NVDA:XNAS");
+      expect(writes.at(-1)!.instances[0]!.settings?.symbols).toEqual(["AMD:XNAS", "NVDA:XNAS"]);
+      expect((await deps.tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker)).toEqual(["AMD:XNAS", "NVDA:XNAS"]);
+    }
+  });
+});
+
 describe("Quote Monitor ticker lists", () => {
   const symbols = "AAPL MSFT NVDA AMD AMZN META GOOG TSLA NFLX IBM INTC ORCL CRM QCOM AVGO JPM V MA KO DIS CAT".split(" ");
   const template = tickerDetailModule.paneTemplates!.find((item) => item.id === "quote-monitor-pane")!;
@@ -1252,6 +1536,19 @@ describe("Quote Monitor ticker lists", () => {
       expect(writes).toHaveLength(3);
       expect(notices).toEqual([]);
     }
+  });
+
+  test("a full-width comma separates tickers, and stays part of a watchlist's name", async () => {
+    const { save, writes, deps } = board();
+    await save("aapl，MSFT");
+    expect(writes.at(-1)!.instances[0]!.settings).toMatchObject({ symbols: ["AAPL", "MSFT"], symbolsText: "AAPL, MSFT" });
+    expect(getQuoteMonitorPaneSettings({ symbolsText: "，" }).symbols).toEqual(getQuoteMonitorPaneSettings({ symbolsText: "," }).symbols);
+
+    const state = deps.getState();
+    state.config.watchlists = [{ id: "chips", name: "MSFT，AAPL" }];
+    expect(await resolveTickerListInput("MSFT，AAPL", null, deps)).toEqual(["MSFT", "AAPL"]);
+    state.tickers.set("NVDA", createTestTicker("NVDA", "NVDA", { watchlists: ["chips"] }));
+    expect(await resolveTickerListInput("MSFT，AAPL", null, deps)).toEqual(["NVDA"]);
   });
 
   test("a generic ticker list still accepts ten and rejects eleven", async () => {

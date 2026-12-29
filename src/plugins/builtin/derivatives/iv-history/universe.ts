@@ -2,6 +2,7 @@ import { isKnownNonUsListing } from "../../../../utils/sec";
 import { fxVolatilityNote } from "../../../../market-data/options-alternatives";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import type { TickerRecord } from "../../../../types/ticker";
+import { TICKER_LIST_SEPARATOR } from "../../../../tickers/list";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { VCA_LIMIT, VCA_PRESETS, type VcaPreset } from "./model";
 
@@ -33,7 +34,7 @@ export function vcaUniverse(scope: string, symbolsText: string, collectionId: st
   let label: string, instruments: InstrumentRef[], skipped = 0;
   if (scope === "custom") {
     label = "Custom symbols";
-    instruments = symbolsText.split(/[\s,]+/).filter(Boolean).map((value) => parsePublicTickerKey(value));
+    instruments = symbolsText.split(TICKER_LIST_SEPARATOR).filter(Boolean).map((value) => parsePublicTickerKey(value));
   } else if (scope === "collection") {
     label = "Linked collection";
     const members = tickers.filter((ticker) => collectionId && [...ticker.metadata.watchlists, ...ticker.metadata.portfolios].includes(collectionId));

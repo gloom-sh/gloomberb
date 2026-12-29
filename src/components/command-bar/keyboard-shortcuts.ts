@@ -14,7 +14,7 @@ import {
   type RefLike,
 } from "./keyboard-handlers";
 import type { ListJump, ListScreenState } from "./list/model";
-import { commandBarPromptCaret, placeCommandBarPromptCaret } from "./panel/prompt-binding";
+import { commandBarPromptBlurred, commandBarPromptCaret, placeCommandBarPromptCaret } from "./panel/prompt-binding";
 import type { ThemePickerHandle } from "./theme-picker";
 import type { CommandBarRoute } from "./workflow/types";
 
@@ -73,6 +73,8 @@ export function useCommandBarKeyboardShortcuts({
       dismissCommandBar();
       return;
     }
+
+    if (!currentRoute && commandBarPromptBlurred() && (isCommitShortcut(event) || isPlainTab(event))) return;
 
     // Every screen of the bar types into the header prompt and picks from a
     // list under it.

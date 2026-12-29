@@ -3,7 +3,7 @@ import { apiClient, type PaidCloudPlan } from "../../api-client";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import { useAppActive } from "../../state/app/activity";
 import type { CloudBillingInterval } from "../../account/billing";
-import { loadUpgradeOffer, plusOffered, type UpgradeOffer } from "../../account/upgrade-dialog";
+import { loadUpgradeOffer, type UpgradeOffer } from "../../account/upgrade-dialog";
 import { refreshCloudChatSession, useCloudUpgradeAction } from "../../plugins/cloud-ui";
 import { usePlanAccess } from "../../api-client/plan-access";
 import { logFailure } from "../../utils/log-failure";
@@ -20,9 +20,7 @@ export function useOnboardingUpgrade({
   const pricing = offer?.pricing ?? null;
   const [billingInterval, setBillingInterval] = useState<CloudBillingInterval>("month");
   // Setup names no function, so the step opens on Plus, the cheaper plan, with Pro beside it.
-  const [chosenPlan, setPlan] = useState<PaidCloudPlan>("plus");
-  const bothPlans = plusOffered(offer);
-  const plan: PaidCloudPlan = bothPlans ? chosenPlan : "pro";
+  const [plan, setPlan] = useState<PaidCloudPlan>("plus");
 
   const appActive = useAppActive();
   const planAccess = usePlanAccess();
@@ -55,9 +53,10 @@ export function useOnboardingUpgrade({
     }
   }, [planAccess.hasLiveAccess, saveProgressInBackground, stage]);
 
-  const startUpgrade = useCallback(() => {
+  const startUpgrade = useCallback((picked: PaidCloudPlan) => {
+    setPlan(picked);
     void openUpgrade({
-      plan,
+      plan: picked,
       interval: billingInterval,
       sheet: false,
       // Stamped once per checkout that opens, not per keypress: the repeats
@@ -70,21 +69,21 @@ export function useOnboardingUpgrade({
         }).catch(logFailure("onboarding.upgrade", "Save checkout progress failed"));
       },
     });
-  }, [billingInterval, openUpgrade, persistProgress, plan, progress.accountStatus]);
+  }, [billingInterval, openUpgrade, persistProgress, progress.accountStatus]);
 
   const primaryUpgradeAction = useCallback(() => {
     if (planAccess.hasLiveAccess) {
       saveProgressInBackground({ stage: "ready", accountStatus: "signed-in" });
       return;
     }
-    startUpgrade();
-  }, [planAccess.hasLiveAccess, saveProgressInBackground, startUpgrade]);
+    startUpgrade(plan);
+  }, [plan, planAccess.hasLiveAccess, saveProgressInBackground, startUpgrade]);
 
   const continueFree = useCallback(() => {
     saveProgressInBackground({ stage: "ready", accountStatus: progress.accountStatus });
   }, [progress.accountStatus, saveProgressInBackground]);
 
   return {
-    offer, pricing, plan, setPlan, bothPlans, billingInterval, setBillingInterval, planAccess, primaryUpgradeAction, continueFree,
+    offer, pricing, plan, setPlan, billingInterval, setBillingInterval, planAccess, startUpgrade, primaryUpgradeAction, continueFree,
   };
 }

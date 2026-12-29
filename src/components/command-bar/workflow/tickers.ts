@@ -12,11 +12,13 @@ import { orderWatchlistItems } from "../../../portfolio/watchlist-order";
 import type { DataProvider } from "../../../types/data-provider";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { AmbiguousTickerError, resolveTickerSearch, upsertTickerFromSearchResult } from "../../../tickers/search";
-import { MAX_TICKER_LIST_SIZE, parseTickerListInput } from "../../../tickers/list";
+import { MAX_TICKER_LIST_SIZE, parseTickerListInput, TICKER_LIST_SEPARATOR } from "../../../tickers/list";
 import { resolveTickerOpenTarget, type ExpectedListing, type TickerOpenTarget } from "../../../tickers/open-target";
 import { resolvedTickerOpenKey } from "../../../tickers/saved-listing";
 import { settleTypedListingKey } from "../../../tickers/listing-venues";
-import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
+import { StagedTickerRepository } from "../../../cli/staged-tickers";
+import { shortcutTickerArgument } from "../routes/root/ticker-first";
+import { resolvedListingKey, tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { isProviderBusy } from "../../../sources/provider-errors";
 import { isSharedExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../../../utils/exchanges";
 
@@ -26,6 +28,22 @@ export interface SharedWorkflowDeps {
   pluginRegistry: PluginRegistry;
   dispatch: Dispatch<AppAction>;
   getState: () => AppState;
+}
+
+export type TickerInputDeps = SharedWorkflowDeps & {
+  pendingTickers?: Map<string, { ticker: TickerRecord; created: boolean }>;
+};
+
+function publishTicker(deps: TickerInputDeps, ticker: TickerRecord, created: boolean) {
+  const symbol = ticker.metadata.ticker;
+  if (deps.pendingTickers) {
+    // The row the app holds needs no publishing, and can be edited before the rest of the list is read.
+    if (!created && deps.getState().tickers.get(symbol) === ticker) return;
+    deps.pendingTickers.set(symbol, { ticker, created: created || !!deps.pendingTickers.get(symbol)?.created });
+    return;
+  }
+  deps.dispatch({ type: "UPDATE_TICKER", ticker });
+  if (created) deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
 }
 
 export type CollectionKind = "watchlist" | "portfolio";
@@ -58,7 +76,7 @@ function getTickerSearchContext(state: AppState, collectionId: string | null) {
 /** Saves a provider listing as a ticker record, as the command bar does before a collection command. */
 export async function materializeResolvedTicker(
   resolvedTicker: NonNullable<Awaited<ReturnType<typeof resolveTickerSearch>>>,
-  deps: SharedWorkflowDeps,
+  deps: TickerInputDeps,
 ): Promise<ResolvedTickerInput> {
   if (resolvedTicker.kind === "local") {
     return {
@@ -74,13 +92,7 @@ export async function materializeResolvedTicker(
     deps.tickerRepository,
     resolvedTicker.result,
   );
-  deps.dispatch({ type: "UPDATE_TICKER", ticker });
-  if (created) {
-    deps.pluginRegistry.events.emit("ticker:added", {
-      symbol: ticker.metadata.ticker,
-      ticker,
-    });
-  }
+  publishTicker(deps, ticker, created);
 
   return {
     symbol: ticker.metadata.ticker,
@@ -154,7 +166,7 @@ export async function resolveTickerInput(
   rawInput: string | undefined,
   activeTicker: string | null,
   collectionId: string | null,
-  deps: SharedWorkflowDeps,
+  deps: TickerInputDeps,
   options: {
     expectedListing?: ExpectedListing;
     throwUnresolved?: boolean;
@@ -192,10 +204,7 @@ export async function resolveTickerInput(
       });
       if (!target) return null;
       const source = state.tickers.has(target.symbol) ? "local" : "provider";
-      deps.dispatch({ type: "UPDATE_TICKER", ticker: target.ticker });
-      if (target.created) {
-        deps.pluginRegistry.events.emit("ticker:added", { symbol: target.symbol, ticker: target.ticker });
-      }
+      publishTicker(deps, target.ticker, target.created);
       return { ...target, source };
     }
     resolvedTicker = await resolveTickerSearch({
@@ -221,7 +230,7 @@ export async function resolveTickerInputOrThrow(
   rawInput: string | undefined,
   activeTicker: string | null,
   collectionId: string | null,
-  deps: SharedWorkflowDeps,
+  deps: TickerInputDeps,
   options: { preserveListingKey?: boolean; includeNameCollisionHint?: boolean } = {},
 ): Promise<ResolvedTickerInput> {
   const resolved = await resolveTickerInput(rawInput, activeTicker, collectionId, deps, { ...options, throwUnresolved: true });
@@ -288,6 +297,7 @@ export async function applyCollectionMembershipChange(
 
 /** Only interactive QQ reads localize the note. Other commands keep the same text as fn. */
 export interface TickerListReading {
+  minimum?: number;
   maximum?: number;
   paneId?: string;
   notes?: string[];
@@ -302,13 +312,33 @@ export function findPopulatedWatchlist(rawInput: string, state: AppState) {
   return members.length ? { watchlist, members } : null;
 }
 
-export async function resolveTickerListInput(
+export async function resolveTickerListInput(...args: Parameters<typeof prepareTickerListInput>): Promise<string[]> {
+  const list = await prepareTickerListInput(...args);
+  await list.commit?.();
+  return list.symbols;
+}
+
+/** A list as read. Nothing of it is saved until `commit`, once the pane or setting it is for is accepted. */
+export interface PreparedTickerList {
+  symbols: string[];
+  /** Reads the list's unsaved tickers as saved ones, and holds back whatever else is saved through it for `commit`. */
+  lookup?: TickerInputDeps;
+  commit?: () => Promise<void>;
+}
+
+/** Reads a list and saves nothing. */
+export async function prepareTickerListInput(
   rawInput: string,
   collectionId: string | null,
   deps: SharedWorkflowDeps,
   keepToken?: (token: string) => boolean,
   reading?: TickerListReading,
-): Promise<string[]> {
+): Promise<PreparedTickerList> {
+  const minimum = reading?.minimum ?? 1;
+  function checkCount(count: number) {
+    if (count < minimum) throw new Error(tf("Enter at least {minimum} tickers.", { minimum }));
+  }
+
   // A watchlist's name stands for its symbols, as `fn` reads it (`SIW HY3`), with the note saying so.
   const named = findPopulatedWatchlist(rawInput, deps.getState());
   if (named) {
@@ -328,29 +358,75 @@ export async function resolveTickerListInput(
     }
     reading?.notes?.push(note);
     if (truncated) reading?.onTruncated?.(note);
-    return read.symbols;
+    if (minimum <= 1) return { symbols: read.symbols };
+    const distinct = new Map<string, string>();
+    for (const symbol of read.symbols) {
+      const key = resolvedListingKey(symbol);
+      if (!distinct.has(key)) distinct.set(key, symbol);
+    }
+    checkCount(distinct.size);
+    return { symbols: [...distinct.values()] };
   }
 
   // A function that takes more than ten (QQ) reads its own cap, as `fn` does.
-  const tokens = parseTickerListInput(rawInput, reading?.maximum ?? MAX_TICKER_LIST_SIZE);
+  const input = rawInput.split(TICKER_LIST_SEPARATOR).map((word) => shortcutTickerArgument(word, "ticker-list")).join(" ");
+  const tokens = parseTickerListInput(input, reading?.maximum ?? MAX_TICKER_LIST_SIZE);
+  checkCount(tokens.length);
+
+  // The first lookup may create a MIC row before a later alias, ambiguity or failure
+  // makes the list invalid. Stage both the writes and their notifications.
+  const staged = new StagedTickerRepository(deps.tickerRepository);
+  const pendingTickers = new Map<string, { ticker: TickerRecord; created: boolean }>();
+  const lookup: TickerInputDeps = {
+    ...deps,
+    tickerRepository: staged,
+    pendingTickers,
+    // A later ticker reads the rows the earlier ones found, as it would once they were saved.
+    getState() {
+      const state = deps.getState();
+      if (pendingTickers.size === 0) return state;
+      const tickers = new Map(state.tickers);
+      for (const [symbol, { ticker }] of pendingTickers) tickers.set(symbol, ticker);
+      return { ...state, tickers };
+    },
+  };
   const symbols: string[] = [];
   const seen = new Set<string>();
-
+  const rows = new Set<string>();
   for (const token of tokens) {
     if (keepToken?.(token)) {
       if (!seen.has(token)) symbols.push(token);
       seen.add(token);
       continue;
     }
-    const resolvedTicker = await resolveTickerInputOrThrow(token, null, collectionId, deps, { preserveListingKey: true });
+    const { symbol: row, ticker } = await resolveTickerInputOrThrow(token, null, collectionId, lookup, { preserveListingKey: true });
     // A list keeps only keys, so a listing typed with its venue keeps it where the saved row's key leaves it out (VOD on LSE).
-    const symbol = parsePublicTickerKey(token).exchange || tickerHasListingSuffix(token)
-      ? resolvedTickerOpenKey(resolvedTicker.ticker) : resolvedTicker.symbol;
-
-    if (seen.has(symbol)) continue;
-    seen.add(symbol);
+    const symbol = parsePublicTickerKey(token).exchange || tickerHasListingSuffix(token) ? resolvedTickerOpenKey(ticker) : row;
+    const key = minimum > 1 ? resolvedListingKey(row, ticker.metadata.exchange) : symbol;
+    if (seen.has(key)) {
+      if (!rows.has(row)) {
+        staged.discard(row);
+        pendingTickers.delete(row);
+      }
+      continue;
+    }
+    seen.add(key);
+    rows.add(row);
     symbols.push(symbol);
   }
 
-  return symbols;
+  checkCount(symbols.length);
+  return {
+    symbols,
+    lookup,
+    async commit() {
+      const outdated = await staged.discardOutdated();
+      await staged.commit();
+      for (const [symbol, { created }] of pendingTickers) {
+        const saved = await deps.tickerRepository.loadTicker(symbol);
+        // A ticker deleted while the list was looked up stays deleted: the pane reads its symbol without one.
+        if (saved) publishTicker(deps, saved, created && !outdated.has(symbol));
+      }
+    },
+  };
 }

@@ -113,6 +113,7 @@ test("Cloud boundary rejects intraday masquerading as daily data and invalid cus
       data: [{ date: "2026-09-21", close: NaN }],
     }),
   ).toThrow("Invalid daily");
+  expect(rotationInstruments("AAPL:NASDAQ AAPL，AAPL:NASDAQ")).toHaveLength(2);
   expect(rotationInstruments("AAPL:NASDAQ AAPL,AAPL:NASDAQ")).toHaveLength(2);
   expect(() =>
     rotationInstruments(

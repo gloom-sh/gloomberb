@@ -14,6 +14,8 @@ export type DataTableColumn = Pick<
   displayOnly?: boolean;
   /** A column this one's cells draw as well (a name beside its code). It has no place of its own, and is still copied with its row and sorted by. */
   foldedColumn?: DataTableColumn;
+  /** Reserve two lines per web row when the folded value sits above its code. */
+  stacked?: boolean;
   /**
    * A column of times on the reader's clock: the drawn header is this followed by the reader's zone (`TIME SGT`,
    * `TIME ET`), kept current when the zone setting changes. `label` stays the export and report header.

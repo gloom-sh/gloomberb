@@ -3,15 +3,18 @@ import { getLanguage, setLanguage } from "../../../../i18n";
 import { withFoldedColumns } from "../../../../components/ui/data-table/column-order";
 import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
 import { createTestTicker } from "../../../../test-support/ticker";
-import { collectionNames } from "../../../../tickers/collection-names";
-import { fitPortfolioColumns, portfolioListingColumns } from "./table";
+import { collectionNames, numberCodedListing, numberCodedName } from "../../../../tickers/collection-names";
+import { fitPortfolioColumns, portfolioListingColumns, quoteFreeColumn, stacksListingNames } from "./table";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { displayWidth } from "../../../../utils/format";
+import { setReaderClockZone } from "../../../../utils/utc-time";
 import {
   applyPortfolioPaneSetting,
+  clipListingName,
   inlineListingName,
   resolvePortfolioNameDisplay,
+  shortestListingWidth,
   withPortfolioNameColumn,
 } from "./name-column";
 import { portfolioRowSummary } from "./row-summary";
@@ -90,24 +93,23 @@ test("toggling Name preserves a saved watchlist column order instead of replacin
   expect(auto.columnIds).toEqual(watchlistDefault);
 });
 
-test("automatic names appear only after a verified Chinese personal-table row; explicit and hidden modes stay predictable", () => {
+test("automatic names appear only in a personal table with a name for a number-coded row; explicit and hidden modes stay predictable", () => {
   const base = resolveVisibleColumns(portfolioDefault, false, {});
-  const auto = withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true });
+  const auto = withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: "column" });
   expect(ids(auto).slice(0, 2)).toEqual(["ticker", "name"]);
   expect(auto.find((column) => column.id === "name")?.showOnlyWhenItFits).toBe(true);
   expect(auto.find((column) => column.id === "name")?.displayOnly).toBe(true);
-  expect(ids(withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: false }))).toEqual(ids(base));
-  expect(ids(withPortfolioNameColumn(base, { mode: "auto", language: "en", viewMode: "table", personalTable: true, verified: true }))).toEqual(ids(base));
-  expect(ids(withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: false, verified: true }))).toEqual(ids(base));
-  const always = withPortfolioNameColumn(base, { mode: "always", language: "en", viewMode: "table", personalTable: true, verified: false });
+  expect(ids(withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: null }))).toEqual(ids(base));
+  expect(ids(withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: false, automatic: "column" }))).toEqual(ids(base));
+  const always = withPortfolioNameColumn(base, { mode: "always", viewMode: "table", personalTable: true, automatic: null });
   expect(ids(always).slice(0, 2)).toEqual(["ticker", "name"]);
   expect(always.find((column) => column.id === "name")?.showOnlyWhenItFits).toBeUndefined();
   expect(always.find((column) => column.id === "name")?.displayOnly).toBeUndefined();
 
   const explicit = resolveVisibleColumns(["ticker", "name", "price"], false, {});
-  expect(ids(withPortfolioNameColumn(explicit, { mode: "always", language: "zh-CN", viewMode: "table", personalTable: true, verified: true })))
+  expect(ids(withPortfolioNameColumn(explicit, { mode: "always", viewMode: "table", personalTable: true, automatic: "column" })))
     .toEqual(["ticker", "name", "price"]);
-  expect(ids(withPortfolioNameColumn(explicit, { mode: "hidden", language: "zh-CN", viewMode: "table", personalTable: true, verified: true })))
+  expect(ids(withPortfolioNameColumn(explicit, { mode: "hidden", viewMode: "table", personalTable: true, automatic: "column" })))
     .toEqual(["ticker", "price"]);
 });
 
@@ -120,6 +122,77 @@ test("automatic listing labels reject a sibling quote even when its issuer match
   const fund = createTestTicker("159919:SZSE", "ETF", { exchange: "SZSE", currency: "CNY", assetCategory: "ETF" });
   expect(directory?.(fund)).toBe("沪深300ETF嘉实");
   expect(directory?.(fund, { ...other, symbol: "159919", currency: "CNY", exchangeName: "SSE" })).toBeUndefined();
+});
+
+test("a row is number-coded by its venue, never by how its symbol starts", () => {
+  for (const [symbol, exchange, key] of [
+    ["0700", "HKEX", "0700:HKEX"], ["00700:HKEX", "HKEX", "0700:HKEX"], ["0700.HK", "SMART", "0700:HKEX"], ["80700", "XHKG", "80700:HKEX"],
+    ["600519", "SSE", "600519:SSE"], ["300750:SZSE", "SZSE", "300750:SZSE"], ["920002", "BJSE", "920002:BJSE"],
+    ["7203", "JPX", "7203:JPX"], ["285A:JPX", "JPX", "285A:JPX"], ["7203.T", "JPX", "7203:JPX"], ["25935", "TSEJ", "25935:JPX"],
+    ["005930", "KRX", "005930:KRX"], ["02826K", "KRX", "02826K:KRX"], ["247540", "KOSDAQ", "247540:KRX"], ["247540:KRX", "KOSDAQ", "247540:KRX"],
+    ["2330", "TWSE", "2330:TWSE"], ["00679B", "TPEX", "00679B:TWSE"], ["6488:TPEX", "TPEX", "6488:TWSE"], ["2881A", "TWSE", "2881A:TWSE"],
+    ["1155", "BURSAMY", "1155:BURSAMY"], ["5235SS", "BURSAMY", "5235SS:BURSAMY"], ["2222", "TADAWUL", "2222:TADAWUL"], ["500325", "BSE", "500325:BSE"],
+  ] as const) expect([symbol, exchange, numberCodedListing(symbol, exchange)]).toEqual([symbol, exchange, key]);
+  for (const [symbol, exchange] of [
+    ["3IN", "LSE"], ["1COV", "XETRA"], ["1COV.DE", ""], ["AAPL", "NASDAQ"], ["RELIANCE", "BSE"], ["7203", "NASDAQ"], ["7203", ""],
+    // The row's symbol, its key and its saved venue have to agree.
+    ["0700:HKEX", "TWSE"], ["0700.HK", "JPX"], ["9984.T", "HKEX"], ["005930", "HKEX"], ["D05", "SGX"], ["5E2", "SGX"],
+  ] as const) expect([symbol, exchange, numberCodedListing(symbol, exchange)]).toEqual([symbol, exchange, null]);
+});
+
+test("a number-coded row takes its own listing's name, in Chinese the directory's first", async () => {
+  const directory = await collectionNames("zh-CN", true, true);
+  const toyota = createTestTicker("7203:JPX", "Toyota Motor Corporation", { exchange: "JPX", currency: "JPY" });
+  const tencent = createTestTicker("0700:HKEX", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD" });
+  const quote = createTestQuote({ symbol: "7203", name: "Toyota Motor Corp.", currency: "JPY", exchangeName: "JPX" });
+  for (const language of ["en", "ja", "ko", "es"]) {
+    expect(numberCodedName(toyota, quote, language)).toBe("Toyota Motor");
+    expect(numberCodedName(tencent, undefined, language)).toBe("Tencent Holdings");
+  }
+  expect(numberCodedName(tencent, undefined, "zh-CN", directory)).toBe("腾讯控股");
+  expect(numberCodedName(toyota, quote, "zh-CN", directory)).toBe("Toyota Motor");
+  expect(numberCodedName(createTestTicker("012330:KRX", "Hyundai Mobis Co.,Ltd", { exchange: "KRX", currency: "KRW" }), undefined, "ko")).toBe("Hyundai Mobis");
+  // While the directory loads its rows show the code, not a name about to be replaced.
+  expect(numberCodedName(tencent, undefined, "zh-CN")).toBeUndefined();
+
+  // A quote or a saved record of another listing leaves the code alone.
+  for (const other of [{ symbol: "7203", exchangeName: "TWSE" }, { symbol: "7267" }, { currency: "USD" }]) {
+    expect(numberCodedName(toyota, { ...quote, ...other }, "en")).toBeUndefined();
+  }
+  const sibling = createTestQuote({ symbol: "80700", name: "Tencent Holdings Limited", currency: "CNY", exchangeName: "HKEX" });
+  for (const language of ["en", "zh-CN"]) expect(numberCodedName(tencent, sibling, language, directory)).toBeUndefined();
+  const moved = createTestTicker("0700:HKEX", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD", isin: "other" });
+  expect(numberCodedName(moved, undefined, "en")).toBeUndefined();
+
+  // No name at all, or only the code as another source spells it; and a letter ticker never gets one here.
+  expect(numberCodedName(createTestTicker("0700:HKEX", "0700.HK", { exchange: "HKEX" }), undefined, "en")).toBeUndefined();
+  expect(numberCodedName(createTestTicker("AAPL", "Apple Inc.", { exchange: "NASDAQ" }), undefined, "en")).toBeUndefined();
+});
+
+test("a cut name still says which company it is", () => {
+  expect(clipListingName("Taiwan Semiconductor Manufacturing", 18)).toBe("Taiwan Semiconduc…");
+  expect(clipListingName("Samsung Electronics", 12)).toBe("Samsung Ele…");
+  expect(clipListingName("Tencent", 7)).toBe("Tencent");
+  expect(clipListingName("Bank of China", 13)).toBe("Bank of China");
+  // An opening many companies share names none of them, nor do a few letters.
+  for (const [name, room] of [["China Construction Bank", 8], ["Bank of Communications", 10], ["Hong Kong and China Gas", 18], ["Samsung Electronics", 4]] as const) {
+    expect(clipListingName(name, room)).toBeNull();
+  }
+  expect(clipListingName("ソフトバンクグループ", 12)).toBe("ソフトバン…");
+  // The narrowest cell that says so: its least width where that does, more past an opening others share.
+  expect(shortestListingWidth("Tencent Holdings", "0700:HKEX", 22)).toBe(22);
+  expect(shortestListingWidth("China Mobile", "0941:HKEX", 22)).toBe(23);
+  expect(shortestListingWidth("AIA", "1299:HKEX", 22)).toBe(15);
+  expect(shortestListingWidth("Tencent Holdings", "0700:HKEX", 0)).toBe(17);
+  for (const name of ["Taiwan Semiconductor Manufacturing", "Tencent Holdings-R", "Coca-Cola Bottlers Japan"]) {
+    for (let room = 0; room <= 40; room++) {
+      const shown = clipListingName(name, room);
+      if (!shown) continue;
+      expect(displayWidth(shown)).toBeLessThanOrEqual(room);
+      expect(shown).not.toMatch(/[\s,.&-]…/);
+      if (name.endsWith("-R")) expect(shown.endsWith("-R")).toBe(true);
+    }
+  }
 });
 
 test("a compact listing keeps its venue, risk markers and counter before clipping the name", () => {
@@ -143,7 +216,7 @@ test("a compact listing keeps its venue, risk markers and counter before clippin
 test("only automatic names share the ticker column; mixed books retain their listing currency", () => {
   const base = resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true });
   for (const mode of ["auto", "always", "hidden"] as const) {
-    const columns = withPortfolioNameColumn(base, { mode, language: "zh-CN", viewMode: "table", personalTable: true, verified: true });
+    const columns = withPortfolioNameColumn(base, { mode, viewMode: "table", personalTable: true, automatic: "column" });
     const narrow = fitPortfolioColumns(columns, 78, false, 22);
     expect(ids(narrow).includes("name")).toBe(mode === "always");
     if (mode === "auto") {
@@ -157,9 +230,192 @@ test("only automatic names share the ticker column; mixed books retain their lis
   }
 });
 
+const chineseBook = (price = 10, listing = 13) => withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
+  mode: "auto", viewMode: "table", personalTable: true, automatic: "column",
+}).map(column => {
+  if (column.id === "ticker") return { ...column, width: listing };
+  if (column.id === "currency") return { ...column, label: "币种" };
+  if (column.id === "price") return { ...column, displayLabel: "最新价", width: price };
+  if (column.id === "mkt_value") return { ...column, label: "市值 (USD)" };
+  if (column.id === "pnl") return { ...column, label: "盈亏 (USD)" };
+  return column;
+});
+/** `● 贵州茅台 600519:SSE` for a name of 8 cells. */
+const listingWidth = (name: number) => 2 + name + 1 + 10;
+const fitBook = (width: number, names: number[], priceWidth = 8, listing = 13) => fitPortfolioColumns(chineseBook(10, listing), width, false,
+  Math.min(32, listingWidth(Math.max(...names))), null,
+  stacksListingNames(chineseBook(10, listing), width, names.map(listingWidth), names.length) ? { stacked: { nameWidth: Math.max(...names), priceWidth } } : undefined);
+
+test("a two-line holding keeps its listing, currency, price and book totals together", () => {
+  const names = [8, 18];
+  expect(fitBook(60, names)[0]).toMatchObject({ stacked: true, width: 18, foldedColumn: { id: "name" } });
+  expect(ids(fitBook(60, names))).toEqual(["ticker", "price", "currency", "mkt_value", "pnl"]);
+  expect(fitBook(80, names)[0]?.stacked).toBeUndefined();
+  expect(fitBook(320, names)).toEqual(chineseBook());
+  expect(fitBook(60, names).find(column => column.id === "pnl")?.label).toBe("盈亏 (USD)");
+  // A scrollbar that takes room narrows the table by a cell, or two in a small text size: the names give way first.
+  // Beside an option's terms the codes leave them less to give.
+  for (const listing of [13, 19]) {
+    let stacked = 0;
+    for (let width = 40; width <= 100; width++) {
+      const shown = fitBook(width, names, 10, listing).map((column) => ({ ...column, label: column.displayLabel ?? column.label }));
+      if (!shown[0]!.stacked) continue;
+      stacked++;
+      for (const view of [width - 2, width - 1, width, width + 1]) {
+        const drawn = fitColumnsToWidth(shown, view, { identifier: ["ticker"] });
+        expect(ids(drawn)).toEqual(ids(shown));
+        expect(getTableWidth(drawn)).toBeLessThanOrEqual(view + 1);
+        expect(drawn[0]!.width).toBeGreaterThanOrEqual(listing);
+      }
+    }
+    expect(stacked).toBeGreaterThan(0);
+  }
+});
+
+test("rows take two lines only where one line would show at most half of the names whole", () => {
+  for (const names of [[8, 8, 8, 18], [8, 8, 18, 18], [8, 10, 12, 14, 16, 18, 21], [21, 21]]) {
+    let changes = 0;
+    for (let width = 40; width <= 320; width++) {
+      const stacked = stacksListingNames(chineseBook(), width, names.map(listingWidth), names.length);
+      if (width > 40 && stacked !== stacksListingNames(chineseBook(), width - 1, names.map(listingWidth), names.length)) changes++;
+      const line = fitPortfolioColumns(chineseBook(), width, false, Math.min(32, listingWidth(Math.max(...names))))[0]!;
+      const whole = line.foldedColumn ? names.filter((name) => listingWidth(name) <= line.width).length : 0;
+      if (stacked) expect(whole * 2).toBeLessThanOrEqual(names.length);
+      // A wider price is cut out of the name column, never out of the codes or the book's totals.
+      if (stacked) for (const price of [8, 13]) expect(getTableWidth(fitBook(width, names, price)
+        .map((column) => ({ ...column, label: column.displayLabel ?? column.label })))).toBeLessThanOrEqual(width);
+    }
+    // One line, two lines, one line: a pane dragged wider changes its rows once at each end.
+    expect(changes).toBe(2);
+  }
+});
+
+test("rows take two lines only where at least three quarters of the holdings have a name to draw", () => {
+  const widths = Array.from({ length: 281 }, (_, index) => index + 40);
+  const stacked = (named: number, holdings: number) => widths.filter((width) =>
+    stacksListingNames(chineseBook(), width, Array<number>(named).fill(listingWidth(18)), holdings));
+  const all = stacked(81, 81);
+  expect(all.length).toBeGreaterThan(0);
+  for (const [named, holdings] of [[61, 81], [60, 80], [7, 9], [3, 4]] as const) expect(stacked(named, holdings)).toEqual(all);
+  for (const [named, holdings] of [[60, 81], [59, 80], [6, 9], [2, 3], [41, 81], [1, 81], [0, 81]] as const) expect(stacked(named, holdings)).toEqual([]);
+});
+
+test("a column that grows with its quotes cannot push price or currency out of a two-line book", () => {
+  const book = (extra: string, width: number) => {
+    const added = resolveVisibleColumns(["ticker", extra], true, {}).find((column) => column.id === extra)!;
+    return [...chineseBook(), { ...added, width }];
+  };
+  for (const [extra, plain, widest] of [["book_time", 9, 29], ["range_52w", 7, 11]] as const) {
+    let checked = 0;
+    for (let width = 40; width <= 160; width++) {
+      if (!stacksListingNames(book(extra, plain).map(quoteFreeColumn), width, [listingWidth(18), listingWidth(18)], 2)) continue;
+      checked++;
+      for (const grown of [plain, widest]) for (const priceWidth of [8, 13]) {
+        const shown = fitPortfolioColumns(book(extra, grown), width, false, 32, null, { stacked: { nameWidth: 18, priceWidth } });
+        expect(shown[0]).toMatchObject({ stacked: true });
+        expect(shown[0]!.width).toBeGreaterThanOrEqual(13);
+        expect(ids(shown)).toEqual(expect.arrayContaining(["ticker", "price", "currency", "mkt_value", "pnl", extra]));
+        expect(getTableWidth(shown.map((column) => ({ ...column, label: column.displayLabel ?? column.label })))).toBeLessThanOrEqual(width);
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  }
+});
+
+/** `● Tencent Holdings 0700:HKEX` in a list of tickers, whole, as its name needs and at the least. */
+const FEW = { whole: 28, needed: 22, least: 17 };
+
+/** The columns a list of tickers draws with the names of its few number-coded rows, against the ones it draws without. */
+function fewNames(columnIds: string[], book: boolean, time: string, sorted: string | null = null, listing = 8) {
+  const base = resolveVisibleColumns(columnIds, book, { otherCurrencies: true })
+    .map((column) => column.id === "ticker" ? { ...column, width: listing } : column);
+  const columns = withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: "few" });
+  const drawn = (list: typeof columns, width: number) => fitColumnsToWidth(list, width, {
+    dropOrder: list.filter((column) => column.leavesFirst).map((column) => column.id), identifier: [columnIds[0]!], sorted,
+  });
+  let named = 0;
+  let timed = 0;
+  for (let width = 30; width <= 320; width++) {
+    const plain = fitPortfolioColumns(base, width, false, 0, sorted);
+    const list = fitPortfolioColumns(columns, width, false, FEW.whole, sorted, { few: FEW });
+    // A table's own width can round to one cell more than the pane's.
+    const seen = drawn(plain, width + 1);
+    const room = (shown: typeof columns) => listing + Math.max(0, width - 1 - getTableWidth(shown));
+    const stays = time === sorted || time === columnIds[0];
+    const untimed = room(seen.filter((column) => column.id !== time || stays));
+    // The time of the prices goes only for a name that needs its room.
+    const goes = ids(seen).includes(time) && room(seen) < FEW.needed && untimed >= FEW.needed;
+    const cells = Math.max(listing, Math.min(FEW.whole, goes ? untimed : room(seen)));
+    if (cells < FEW.least) expect(list).toEqual(plain);
+    else {
+      expect(list.find((column) => column.id === "ticker")).toMatchObject({ width: cells, foldedColumn: { id: "name" } });
+      named++;
+      if (goes) timed++;
+    }
+    // A scrollbar that takes room leaves the table a cell narrower, or two in a small text size.
+    for (const view of [width - 2, width - 1, width, width + 1]) {
+      const without = drawn(plain, view), shown = drawn(list, view);
+      // Never a figure, and no scrolling sideways.
+      expect(ids(without).filter((id) => !ids(shown).includes(id))).toEqual(goes && ids(without).includes(time) ? [time] : []);
+      if (getTableWidth(without) <= view + 1) expect(getTableWidth(shown)).toBeLessThanOrEqual(view + 1);
+    }
+  }
+  return { named, timed };
+}
+
+test("the names of a few rows cost a book of tickers no figure", () => {
+  // AS OF names the reader's zone, so its width does too: AS OF ET is a cell narrower than AS OF UTC.
+  try {
+    for (const zone of ["UTC", "America/New_York", "Asia/Hong_Kong"]) {
+      setReaderClockZone(zone);
+      const { named, timed } = fewNames(portfolioDefault, true, "as_of");
+      expect(named).toBeGreaterThan(230);
+      expect(timed).toBeGreaterThan(0);
+      expect(timed).toBeLessThan(named / 2);
+      expect(fewNames(portfolioDefault, true, "as_of", "as_of").timed).toBe(0);
+    }
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("the names of a few rows cost a watchlist of tickers no figure", () => {
+  const { named, timed } = fewNames(watchlistDefault, false, "latency");
+  expect(named).toBeGreaterThan(230);
+  expect(timed).toBeGreaterThan(0);
+  expect(fewNames(watchlistDefault, false, "latency", "latency").timed).toBe(0);
+  expect(fewNames(portfolioDefault, false, "as_of").named).toBeGreaterThan(230);
+  // A table never leaves out its first column.
+  expect(fewNames(["latency", ...watchlistDefault.filter((id) => id !== "latency")], false, "latency").timed).toBe(0);
+  // Beside an option's terms the ticker column is wide already: a name costs nothing there.
+  expect(fewNames(watchlistDefault, false, "latency", null, FEW.needed)).toEqual({ named: 291, timed: 0 });
+  // The terminal draws every column of a watchlist and scrolls: a name waits until all of them fit beside it.
+  const columns = withPortfolioNameColumn(resolveVisibleColumns(watchlistDefault, false, { otherCurrencies: true }), {
+    mode: "auto", viewMode: "table", personalTable: true, automatic: "few",
+  });
+  const all = ids(columns).filter((id) => id !== "name");
+  for (let width = 30; width <= 160; width++) {
+    const shown = fitPortfolioColumns(columns, width, false, FEW.whole, null, { few: FEW, scrolls: true });
+    if (shown[0]!.foldedColumn) expect(getTableWidth(shown)).toBeLessThan(width);
+    else expect(ids(shown)).toEqual(all);
+    expect(all.filter((id) => !ids(shown).includes(id) && id !== "latency")).toEqual([]);
+  }
+});
+
+test("one long name does not decide how a whole list is drawn", () => {
+  const stocks = Array<number>(20).fill(8);
+  for (let width = 40; width <= 320; width++) {
+    expect(stacksListingNames(chineseBook(), width, [...stocks, 28].map(listingWidth), 21))
+      .toBe(stacksListingNames(chineseBook(), width, stocks.map(listingWidth), 20));
+  }
+  expect(fitBook(60, [...stocks, 28])[0]).toMatchObject({ stacked: true, width: 18 });
+  expect(clipListingName("港股通信息技术ETF华安", 18)).toBe("港股通信息技术ETF…");
+  expect(clipListingName("腾讯控股测试长名称公司-R", 18)).toBe("腾讯控股测试长…-R");
+});
+
 test("a book too narrow for names keeps its value and P&L on screen", () => {
   const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
-    mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
+    mode: "auto", viewMode: "table", personalTable: true, automatic: "column",
   }).map((column) => ["mkt_value", "pnl"].includes(column.id) ? { ...column, width: 14 } : column);
   for (let width = 40; width <= 58; width++) {
     const shown = fitPortfolioColumns(columns, width, false, 32);
@@ -170,7 +426,7 @@ test("a book too narrow for names keeps its value and P&L on screen", () => {
 
 test("names beside a watchlist's codes leave its price, currency, day change and sorted column in view", () => {
   const base = resolveVisibleColumns(portfolioDefault, false, { otherCurrencies: true });
-  const columns = withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true });
+  const columns = withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: "column" });
   for (let width = 54; width <= 90; width++) {
     for (const sorted of [null, "market_cap"]) {
       if (sorted && width < 66) continue;
@@ -188,7 +444,7 @@ test("names beside a watchlist's codes leave its price, currency, day change and
 
 test("a long ETF name gives up space before the book's price or currency", () => {
   const columns = withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
-    mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true,
+    mode: "auto", viewMode: "table", personalTable: true, automatic: "column",
   }).map((column) => ["mkt_value", "pnl"].includes(column.id) ? { ...column, width: 15 } : column);
   for (const width of [78, 88, 108, 118]) {
     const shown = fitPortfolioColumns(columns, width, false, 32);
@@ -321,7 +577,7 @@ test("a narrow mixed watchlist keeps its front contract note, bid and ask when a
   expect(names?.(listing)).toBe("贵州茅台");
   const base = resolveVisibleColumns(["ticker", "bid", "ask"], false, {});
   const size = (mode: "hidden" | "auto" | "always") => portfolioListingColumns(withPortfolioNameColumn(base, {
-    mode, language: "zh-CN", personalTable: true, viewMode: "table", verified: !!names?.(listing),
+    mode, personalTable: true, viewMode: "table", automatic: names?.(listing) ? "column" : null,
   }), [listing, future, option], "US", terms);
   const hidden = size("hidden");
   const auto = size("auto");

@@ -12,6 +12,7 @@ import type { HeadlessPaneContext, HeadlessPaneOptionValues } from "../../../../
 import type { MarketContext } from "../../../../cli/types";
 import { shortVolumeHeadless } from "../short-volume/headless";
 import { createShortInterestHeadless } from "./headless";
+import { customUniverse } from "./watch-model";
 
 const settlements = ["2026-10-30", "2025-12-15", "2026-11-13", "2026-10-15", "2024-11-29"];
 const definition = createShortInterestHeadless({ loadRecords: async () => settlements.map((day) => ({
@@ -49,6 +50,10 @@ test("SI historical limits date the rows shown and don't invent missing publicat
   const unknown = await report({ order: "oldest", limit: 1 });
   expect(unknown.freshness.publishedAt).toBeUndefined();
   expect((await report({ asOf: "2025-12-23" })).days).toEqual([]);
+});
+
+test("a full-width comma separates the names of Short Squeeze Watch", () => {
+  expect(customUniverse("gme，AMC， $CVNA")).toEqual(customUniverse("GME, AMC, CVNA"));
 });
 
 test("SIV qualifies bare SGX tickers to SGX, routes to SGX short sales, and turns 401 into a named sign-in message", async () => {

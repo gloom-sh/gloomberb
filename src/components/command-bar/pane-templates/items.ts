@@ -13,7 +13,7 @@ import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
 import { summarizeError } from "../helpers";
 import type { ResultItem } from "../list/model";
-import { plainPaneQuery, tickerFirstQuery } from "../routes/root/ticker-first";
+import { plainPaneQuery, shortcutLookupText, shortcutTickerArgument, tickerFirstQuery } from "../routes/root/ticker-first";
 
 type LogErrorFn = (message: string, details: Record<string, unknown>) => void;
 
@@ -141,7 +141,7 @@ export function getAvailablePaneShortcutTemplatesForQuery(options: {
     const pluginId = options.pluginRegistry.getPaneTemplatePluginId(template.id);
     return !pluginId || !disabledPluginIds.has(pluginId);
   });
-  const typed = matchingShortcutTemplates(options, enabled, options.query.trim());
+  const typed = matchingShortcutTemplates(options, enabled, shortcutLookupText(options.query.trim()));
   if (typed.length > 0) return typed;
   // Bloomberg's order, the ticker first (`NFE CDS`), is the code's with that ticker.
   const reordered = tickerFirstQuery(options.query, (code) => enabled.some((template) => {
@@ -166,7 +166,7 @@ function matchingShortcutTemplates(
       .filter((value) => upper === value || (!!argKind && upper.startsWith(`${value} `)))
       .sort((a, b) => b.length - a.length)[0];
     if (!prefix) return false;
-    const arg = trimmed.slice(prefix.length).trim();
+    const arg = shortcutTickerArgument(trimmed.slice(prefix.length).trim(), argKind);
     if (argKind === "ticker" && arg && spellsOutLongerCode(trimmed, prefix, enabled)) return false;
     if (!template.canCreate) return true;
     try {

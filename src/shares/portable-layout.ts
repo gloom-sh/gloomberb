@@ -553,9 +553,10 @@ function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<s
   return symbol ? { kind: "fixed", symbol } : { kind: "none" };
 }
 
-/** A pane's ticker list with each key named for the receiver (`sharedTickerKey`), as `updateTickerListPane` keeps one. */
-function withSharedTickerKeys({ settings, binding }: PaneInstanceConfig, tickers?: ReadonlyMap<string, TickerRecord>): Record<string, unknown> | undefined {
-  if (!settings || !tickers?.size) return settings;
+/** The pane with each key of its ticker list named for the receiver (`sharedTickerKey`), as `updateTickerListPane` keeps one. */
+function withSharedTickerKeys(pane: PaneInstanceConfig, tickers?: ReadonlyMap<string, TickerRecord>): PaneInstanceConfig {
+  const { settings, binding } = pane;
+  if (!settings || !tickers?.size) return pane;
   const { symbol, symbols, symbolsText } = settings;
   const shared = (key: string) => {
     const typed = key.trim().toUpperCase();
@@ -563,13 +564,13 @@ function withSharedTickerKeys({ settings, binding }: PaneInstanceConfig, tickers
     const named = sharedTickerKey(typed, tickers, bound);
     return named === typed ? key : named;
   };
-  return {
+  return { ...pane, settings: {
     ...settings,
     // A venue beside it (`exchange`) already says which listing it is.
     ...(typeof symbol === "string" && !settings.exchange ? { symbol: shared(symbol) } : {}),
     ...(Array.isArray(symbols) ? { symbols: symbols.map((entry) => (typeof entry === "string" ? shared(entry) : entry)) } : {}),
     ...(typeof symbolsText === "string" ? { symbolsText: symbolsText.replace(/[^\s,;]+/g, shared) } : {}),
-  };
+  } };
 }
 
 /**
@@ -615,7 +616,7 @@ export function withoutMapHomeArea(
 
 /**
  * A pane's setup as it leaves the device, in a share and in what Ask Gloom is told about the pane:
- * rewritten by the host and then by the pane's `prepare`, when available.
+ * rewritten by the host and then by the pane's `prepare`, when available, with its tickers named for the reader.
  */
 export function portablePaneInstance(
   def: Pick<PaneDef, "portableShare"> | undefined,
@@ -623,11 +624,10 @@ export function portablePaneInstance(
   context: PublishableLayoutContext = {},
 ): PaneInstanceConfig {
   const portable = withoutMapHomeArea(instance, context.config);
-  if (!def?.portableShare?.prepare) return portable;
-  return def.portableShare.prepare(portable, {
+  return withSharedTickerKeys(def?.portableShare?.prepare?.(portable, {
     tickers: context.tickers ?? NO_TICKERS,
     ...(context.pinnedTime != null ? { pinnedTime: context.pinnedTime } : {}),
-  });
+  }) ?? portable, context.tickers);
 }
 
 function publishableLayout(
@@ -651,7 +651,7 @@ function publishableLayout(
     // whoever published it; keep its config through the generic filter so
     // publishing from here never drops a teammate's pane.
     const params = sanitizeRecord(instance.params, privacy?.params);
-    const settings = sanitizeRecord(withSharedTickerKeys(instance, context.tickers), privacy?.settings);
+    const settings = sanitizeRecord(instance.settings, privacy?.settings);
     const state = sanitizeRecord(portablePaneState(def, paneState[sourceInstance.instanceId]), privacy?.state);
     if (state) projectedState[instanceId] = state as PaneRuntimeState;
     const title = !privacy?.title ? instance.title?.trim() : undefined;

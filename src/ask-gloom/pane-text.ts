@@ -1,4 +1,5 @@
 import type { NativeFrameCapture } from "../ui/host";
+import { WEB_CELL_HEIGHT } from "../theme/font-scale";
 import { displayWidth } from "../utils/format";
 
 /** At most this much of a pane's text goes with a question: a summary of what it shows, not a dump. */
@@ -157,7 +158,9 @@ export function domPaneText(paneId: string): string | null {
   if (!body) return null;
 
   const areas = new Map<Element, PixelRect | null>();
-  const pieces: Array<{ top: number; bottom: number; left: number; right: number; text: string }> = [];
+  const pieces: Array<{ top: number; bottom: number; left: number; right: number; text: string; row?: Element }> = [];
+  // A two-line table row (a name over its code) reads as one line, so the code stays with its own figures.
+  const twoLines = WEB_CELL_HEIGHT * 1.5;
   const range = doc.createRange();
   const walker = doc.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -170,7 +173,11 @@ export function domPaneText(paneId: string): string | null {
     const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && intersect(area, rect));
     const first = rects[0];
     if (!first) continue;
-    pieces.push({ top: first.top, bottom: first.bottom, left: first.left, right: first.right, text });
+    const row = parent.closest("[data-gloom-role=data-table-row]") ?? undefined;
+    const box = row?.getBoundingClientRect();
+    const tall = box && box.height > twoLines ? box : undefined;
+    const line = tall ?? first;
+    pieces.push({ top: line.top, bottom: line.bottom, left: first.left, right: first.right, text, row: tall && row });
   }
   range.detach?.();
 
@@ -188,8 +195,10 @@ export function domPaneText(paneId: string): string | null {
     const parts = [...line.parts].sort((a, b) => a.left - b.left);
     return parts.reduce((out, part, index) => {
       if (index === 0) return part.text;
-      const gap = part.left - parts[index - 1]!.right;
-      return `${out}${gap > 6 ? "  " : gap > 0.5 ? " " : ""}${part.text}`;
+      const before = parts[index - 1]!;
+      const gap = part.left - before.right;
+      const stacked = gap < 0 && part.row !== undefined && part.row === before.row;
+      return `${out}${gap > 6 ? "  " : gap > 0.5 || stacked ? " " : ""}${part.text}`;
     }, "");
   }).join("\n");
   return normalizePaneText(text);

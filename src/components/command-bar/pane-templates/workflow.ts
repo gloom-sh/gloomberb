@@ -24,6 +24,7 @@ import {
   getAvailablePaneShortcutTemplatesForQuery,
   getAvailablePaneTemplatesForState,
   getPaneTemplateDisplayLabel,
+  needsMoreThanFocusedTicker,
   paneTemplateArgError,
   recentPaneTemplateArg,
 } from "./items";
@@ -31,10 +32,12 @@ import type { FormModalRequest } from "../../form-modal";
 import type { CommandBarEnvironment } from "../surface/environment";
 import {
   resolveTickerInput,
-  resolveTickerListInput,
+  prepareTickerListInput,
   type SharedWorkflowDeps,
 } from "../workflow/ops";
+import { findPopulatedWatchlist } from "../workflow/tickers";
 import type { PluginRegistry } from "../../../plugins/registry";
+import type { HostPaneTemplateCreateOptions } from "../../../plugins/registry/host-actions";
 import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
 import { PluginOffError, notifyPluginOff } from "../../../plugins/plugin-off";
 import { shouldOpenPaneTemplateConfig } from "./workflow-route";
@@ -102,7 +105,7 @@ export function useCommandBarPaneTemplateActions({
 
   const openPaneTemplateDirect = useCallback(async (
     template: PaneTemplateDef,
-    createOptions?: PaneTemplateCreateOptions,
+    createOptions?: HostPaneTemplateCreateOptions,
     nameCollisionHint?: string,
   ) => {
     recordPaneTemplate(template, createOptions?.arg);
@@ -213,23 +216,36 @@ export function useCommandBarPaneTemplateActions({
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);
         return;
       }
-      if (!trimmedList || /[,\n]\s*$/.test(trimmedList)) {
+      if (!trimmedList || (/[,，\n]\s*$/.test(trimmedList) && !findPopulatedWatchlist(trimmedList, buildWorkflowDeps().getState()))) {
         openPaneTemplateWorkflow(template, { arg: trimmedArg });
+        return;
+      }
+      // A single inferred ticker cannot complete a comparison. Let the form collect
+      // the next symbol before resolving or saving any of its listings. A function
+      // that refuses no list (CORR) opens on its own symbols instead.
+      if (!trimmedArg && needsMoreThanFocusedTicker(template)) {
+        if (template.canCreate) openPaneTemplateWorkflow(template, { arg: `${trimmedList}, ` });
+        else await openPaneTemplateDirect(template, { ...preset, symbols: [] });
         return;
       }
       try {
         // A watchlist's name reads as its symbols, at most the function's maximum, and the bar says so.
         const notes: string[] = [];
-        const symbols = await resolveTickerListInput(
+        const tickerList = await prepareTickerListInput(
           trimmedList,
           activeCollectionId,
           buildWorkflowDeps(),
           template.shortcut?.keepArgToken,
-          { maximum: template.headless?.argument.maximum, paneId: template.paneId, notes },
+          {
+            minimum: template.headless?.argument.minimum,
+            maximum: template.headless?.argument.maximum,
+            paneId: template.paneId,
+            notes,
+          },
         );
         const createOptions = {
           arg: trimmedList,
-          symbols,
+          symbols: tickerList.symbols,
           ...preset,
         };
         if (template.canCreate && !template.canCreate(getPaneTemplateContext(), createOptions)) {
@@ -238,7 +254,7 @@ export function useCommandBarPaneTemplateActions({
           return;
         }
         if (notes.length > 0) notify(notes.join(" "), { type: "info" });
-        await openPaneTemplateDirect(template, createOptions);
+        await openPaneTemplateDirect(template, { ...createOptions, tickerList });
       } catch {
         openPaneTemplateWorkflow(template, { arg: trimmedArg });
       }

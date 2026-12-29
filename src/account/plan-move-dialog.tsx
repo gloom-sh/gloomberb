@@ -11,7 +11,7 @@ import { useThemeColors } from "../theme/theme-context";
 import { Box, Text } from "../ui";
 import { type DialogApi, type PromptContext, useDialogKeyboard } from "../ui/dialog";
 import { logFailure } from "../utils/log-failure";
-import { type CloudBillingInterval, formatCloudPrice } from "./billing";
+import { accountPricing, type CloudBillingInterval, formatCloudPrice } from "./billing";
 import { accountSession } from "./session";
 
 const CONTENT_WIDTH = 64;
@@ -34,10 +34,11 @@ async function loadPlanMoveTerms(): Promise<PlanMoveTerms> {
     apiClient.getCloudPricing(),
     apiClient.getCloudAccountPlan(),
   ]);
-  const subscription = account.status === "fulfilled" ? account.value.subscription : undefined;
+  const plan = account.status === "fulfilled" ? account.value : null;
+  const subscription = plan?.subscription;
   const interval = subscription?.billingInterval;
   return {
-    pricing: pricing.status === "fulfilled" ? pricing.value : null,
+    pricing: accountPricing(pricing.status === "fulfilled" ? pricing.value : null, plan),
     interval: interval === "month" || interval === "year" ? interval : null,
     trialing: subscription?.status === "trialing",
   };

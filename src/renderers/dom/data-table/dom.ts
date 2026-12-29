@@ -76,8 +76,8 @@ export function clippedCellTextStyle(
   };
 }
 
-export function toCellY(pixels: number): number {
-  return Math.max(0, Math.round(pixels / WEB_CELL_HEIGHT));
+export function toCellY(pixels: number, rowPx = WEB_CELL_HEIGHT): number {
+  return Math.max(0, Math.round(pixels / rowPx));
 }
 
 export function toCellX(pixels: number): number {
@@ -113,18 +113,20 @@ export function useScrollBoxHandle(
   options: {
     headerOnly?: boolean;
     viewportTopInsetPx?: number;
+    rowPx?: number;
   } = {},
 ) {
+  const rowPx = options.rowPx ?? WEB_CELL_HEIGHT;
   useImperativeHandle(ref, () => ({
     get scrollTop() {
       if (options.headerOnly) return 0;
-      return toCellY(elementRef.current?.scrollTop ?? 0);
+      return toCellY(elementRef.current?.scrollTop ?? 0, rowPx);
     },
     set scrollTop(value: number) {
       if (options.headerOnly) return;
       const element = elementRef.current;
       if (!element) return;
-      element.scrollTop = Math.max(0, value) * WEB_CELL_HEIGHT;
+      element.scrollTop = Math.max(0, value) * rowPx;
     },
     get scrollLeft() {
       return toCellX(elementRef.current?.scrollLeft ?? 0);
@@ -138,7 +140,7 @@ export function useScrollBoxHandle(
       const element = elementRef.current;
       if (!element) return 0;
       if (options.headerOnly) return 1;
-      return toCellY(Math.max(0, element.scrollHeight - (options.viewportTopInsetPx ?? 0)));
+      return toCellY(Math.max(0, element.scrollHeight - (options.viewportTopInsetPx ?? 0)), rowPx);
     },
     get scrollWidth() {
       return toCellX(elementRef.current?.scrollWidth ?? 0);
@@ -173,7 +175,7 @@ export function useScrollBoxHandle(
         width: toCellX(element?.clientWidth ?? 0),
         height: Math.max(
           1,
-          toCellY(Math.max(0, (element?.clientHeight ?? 0) - (options.viewportTopInsetPx ?? 0))),
+          toCellY(Math.max(0, (element?.clientHeight ?? 0) - (options.viewportTopInsetPx ?? 0)), rowPx),
         ),
       };
     },
@@ -208,7 +210,7 @@ export function useScrollBoxHandle(
         return;
       }
       if (typeof target === "number") {
-        element.scrollTop = Math.max(0, target) * WEB_CELL_HEIGHT;
+        element.scrollTop = Math.max(0, target) * rowPx;
         if (typeof y === "number") {
           element.scrollLeft = Math.max(0, y) * WEB_CELL_WIDTH;
         }
@@ -216,12 +218,13 @@ export function useScrollBoxHandle(
       }
       element.scrollTo({
         left: Math.max(0, target.x ?? toCellX(element.scrollLeft)) * WEB_CELL_WIDTH,
-        top: Math.max(0, target.y ?? toCellY(element.scrollTop)) * WEB_CELL_HEIGHT,
+        top: Math.max(0, target.y ?? toCellY(element.scrollTop, rowPx)) * rowPx,
       });
     },
   }), [
     elementRef,
     horizontalScrollBar,
+    rowPx,
     options.headerOnly,
     options.viewportTopInsetPx,
     ref,

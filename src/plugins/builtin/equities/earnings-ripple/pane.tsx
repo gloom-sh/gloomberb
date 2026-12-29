@@ -1,6 +1,6 @@
 import { usePaneTickerList } from "../../shared/pane-ticker-list";
 import { useUpdatePaneSettings } from "../../../../state/app/context";
-import { formatTickerListInput } from "../../../../tickers/list";
+import { formatTickerListInput, TICKER_LIST_SEPARATOR } from "../../../../tickers/list";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataTableView, EmptyState, PaneStatusBody, usePaneFooter, usePaneNoticeFooter, usePaneTabs,
@@ -138,7 +138,7 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
   const { accessKey } = session;
   // Named tickers, or every stock in the user's portfolios and watchlists on any exchange (0700:HKEX, 2330:TWSE), positions first.
   const scope = useMemo(() => {
-    const named = symbolsText.split(/[\s,]+/).map((symbol) => symbol.trim().toUpperCase()).filter(Boolean);
+    const named = symbolsText.split(TICKER_LIST_SEPARATOR).map((symbol) => symbol.trim().toUpperCase()).filter(Boolean);
     const all = named.length ? [...new Set(named)] : [...new Set([...tickers.values()]
       .filter((ticker) => ticker.metadata.portfolios.length + ticker.metadata.watchlists.length > 0 && resolveTickerInstrumentKind(ticker) === "equity")
       .sort((a, b) => Number(b.metadata.portfolios.length > 0) - Number(a.metadata.portfolios.length > 0) || a.metadata.ticker.localeCompare(b.metadata.ticker))
