@@ -17,9 +17,10 @@ import {
   type LegacyChartMigrationContext,
 } from "../chart-settings";
 import { sanitizeLayout } from "../layout";
-import { foldFixedIncomeSavedPanes, foldSavedCommoditiesPanes, foldSavedPanes, repairStarterMacro } from "./fold-panes";
+import { foldFixedIncomeSavedPanes, foldSavedCommoditiesPanes, foldSavedPanes } from "./fold-panes";
 import { migratePortfolioAsOfColumn } from "./portfolio-as-of-column";
 import { sanitizeSavedPaneState } from "./pane-state";
+import { repairStarterMacro } from "./starter-macro";
 import { isRecord } from "../../../utils/guards";
 
 const CLOUD_DEFAULT_CONFIG_VERSION = 13;
