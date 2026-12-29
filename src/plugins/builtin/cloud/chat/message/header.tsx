@@ -149,8 +149,11 @@ const WIDEST_HEADER_ACTIONS = 1 + Math.max(MESSAGE_ICON_ACTION_WIDTH * 3, MESSAG
  * Whether a header row `rowWidth` cells wide has room for every icon of its author whatever its status
  * and actions: past that width the icons it shows no longer depend on the width, so a row need not draw again as it changes.
  */
-export function chatHeaderFitsEveryIcon(msg: ChatMessageBaseProps["msg"], rowWidth: number): boolean {
-  const icons = chatHeaderIcons(msg).length;
+export function chatHeaderFitsEveryIcon(
+  { msg, privateGroupBot }: Pick<ChatMessageBaseProps, "msg" | "privateGroupBot">,
+  rowWidth: number,
+): boolean {
+  const icons = chatHeaderIcons(msg, privateGroupBot).length;
   if (icons === 0) return true;
   const spare = rowWidth - 1 - displayWidth(chatAuthorName(msg.user))
     - (msg.origin === "discord" ? 8 : 0)
@@ -167,14 +170,15 @@ function announcementMarkWidth(): number {
   return 1 + displayWidth(t(ANNOUNCEMENT_LABEL)) + 2;
 }
 
-/** An announcement is signed by its mark alone: Gloom's account is not a bot speaking. */
-function chatHeaderIcons(msg: ChatMessageBaseProps["msg"]) {
-  return msg.announcement ? [] : chatPersonIcons(msg.user);
+/** Announcements have their own mark. In a personal bot group the profile keeps the icon without repeating it on each message. */
+function chatHeaderIcons(msg: ChatMessageBaseProps["msg"], privateGroupBot: boolean) {
+  return msg.announcement || privateGroupBot ? [] : chatPersonIcons(msg.user);
 }
 
 /** Author, send status and inline actions for the first message of a group. */
 export function ChatMessageHeader({
   msg,
+  privateGroupBot,
   state,
   rowProps,
   fitAuthorWidth = false,
@@ -184,7 +188,7 @@ export function ChatMessageHeader({
   onUserActivate,
   onUserContextMenu,
   ...actionProps
-}: ChatMessageActionProps & Pick<ChatMessageBaseProps, "msg" | "onUserHover" | "onUserHoverEnd" | "onUserActivate" | "onUserContextMenu"> & {
+}: ChatMessageActionProps & Pick<ChatMessageBaseProps, "msg" | "privateGroupBot" | "onUserHover" | "onUserHoverEnd" | "onUserActivate" | "onUserContextMenu"> & {
   /** Host row props: width, background and hover or selection hooks. */
   rowProps: Record<string, unknown>;
   /** The terminal sizes the author cell to its label. */
@@ -206,7 +210,7 @@ export function ChatMessageHeader({
       - (msg.origin === "discord" ? 8 : 0)
       - 1 - displayWidth(state.headerStatus)
       - state.actionsWidth;
-  const icons = chatHeaderIcons(msg);
+  const icons = chatHeaderIcons(msg, privateGroupBot);
   const showAnnouncementMark = msg.announcement === true && spare >= announcementMarkWidth();
   const besideName = fitChatPersonIcons(icons.filter((icon) => icon.id === "bot"), spare);
   const onPoint = fitChatPersonIcons(icons.filter((icon) => icon.id !== "bot"), spare - besideName.length * CHAT_PERSON_ICON_WIDTH);

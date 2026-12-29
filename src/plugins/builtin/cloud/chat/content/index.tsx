@@ -4,6 +4,7 @@ import { PageStackView } from "../../../../../components/ui";
 import { choiceDialog } from "../../../../../components/ui/choice-dialog";
 import { useOptionalDialog } from "../../../../../ui/dialog";
 import { useAnyDialogOpen } from "../../../../../ui/dialog-context";
+import { privateGroupBotIds } from "../ghost-user";
 import { chatEmoteText } from "../emotes";
 import { ChatEmotePicture } from "../message/emotes";
 import { canReactToMessage, terminalReactionChoices } from "../reactions";
@@ -1266,6 +1267,7 @@ function ChatConversation({
 
       <ChatTranscript
         channelId={channelId}
+        privateGroupBots={privateGroupBotIds(activeChannel, user?.id)}
         beginReplyTo={beginReplyTo}
         beginEditMessage={beginEditMessage}
         canSend={canSend}
