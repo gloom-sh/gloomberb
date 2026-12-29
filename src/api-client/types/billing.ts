@@ -1,3 +1,6 @@
+/** What a plan is billed in: dollars, or the euros or pounds it is also priced in. */
+export type CloudCurrency = "usd" | "eur" | "gbp";
+
 interface CloudPricingTier {
   /** Charged amount, in integer cents. */
   amount: number;
@@ -14,8 +17,11 @@ export interface CloudAccountPlan {
     active?: boolean;
     /** The interval it bills on; null without a subscription. */
     billingInterval?: "month" | "year" | null;
-    /** What the subscription's own price bills each interval, in dollars before any discount; null without a subscription. */
+    /** What the subscription's own price bills each interval, in dollars before any discount; null without a subscription, or one billed in another currency. */
     amountUsd?: number | null;
+    /** The same in `currency`. Older servers leave both out. */
+    amount?: number | null;
+    currency?: CloudCurrency;
     /** ISO end of the period paid for: the renewal, or the end once cancelled. */
     currentPeriodEnd?: string | null;
     /** A cancel is scheduled for the period end. */
@@ -26,6 +32,8 @@ export interface CloudAccountPlan {
   tier?: "free" | "plus" | "pro";
   /** Whether a checkout started now comes with the free trial attached. */
   trialAvailable?: boolean;
+  /** Plus and Pro in the euros or pounds this account pays in; null or left out for dollars, which `/pricing` has. */
+  localPrices?: Pick<CloudPricing, "currency" | "monthly" | "yearly" | "plus"> | null;
   /** The last charge failed; checkout opens the unpaid invoice instead. */
   paymentFailed?: boolean;
   /** The team whose plan gives this account Pro, when its own plan does not. */
@@ -45,6 +53,8 @@ export interface CloudKeptPrice {
   amount: number;
   listAmount: number;
   interval: "month" | "year";
+  /** What the subscription bills in; dollars when left out. */
+  currency?: CloudCurrency;
 }
 
 /** What the cancel flow offers this subscription, read as it opens. */
@@ -53,12 +63,12 @@ export interface CloudRetentionOfferAnswer {
   extendedTrialEndsAt: string | null;
   keptPrice: CloudKeptPrice | null;
   /** Plus at this price instead of leaving, for a Pro subscription. Older servers leave it out. */
-  plusOffer?: { amount: number; interval: "month" | "year" } | null;
+  plusOffer?: { amount: number; interval: "month" | "year"; currency?: CloudCurrency } | null;
 }
 
 /** Moving a monthly Pro subscription to yearly billing, in integer cents. */
 export interface CloudYearlyOffer {
-  currency: "usd";
+  currency: CloudCurrency;
   monthlyAmount: number;
   yearlyAmount: number;
   /** Twelve monthly payments, and what the yearly price saves on them. */
@@ -78,7 +88,6 @@ export interface CloudYearlyReview {
   /** Confirms this review, and only this one, for a few minutes. */
   token: string;
   expiresAt: string;
-  currency: "usd";
   /** Charged today, after any account credit. */
   amountDue: number;
   /** The yearly price from today to the first yearly billing date. */
@@ -96,13 +105,14 @@ export interface CloudYearlyReview {
 
 /** What a confirmed switch came to. Only `switched` is a completed, paid switch. */
 export type CloudYearlyResult =
-  | { state: "switched"; amountPaid: number | null; renewalAmount: number; renewsAt: string | null }
+  | { state: "switched"; currency: CloudCurrency; amountPaid: number | null; renewalAmount: number; renewsAt: string | null }
   | { state: "payment_required"; invoiceUrl: string | null; expiresAt: string | null }
   | { state: "processing" };
 
 /** Public `/pricing` payload; no session required. */
 export interface CloudPricing {
-  currency: "usd";
+  /** Dollars from `/pricing`; an account's own prices may be in euros or pounds (`accountPricing`). */
+  currency: CloudCurrency;
   trialDays: number;
   /** Pro. */
   monthly: CloudPricingTier;

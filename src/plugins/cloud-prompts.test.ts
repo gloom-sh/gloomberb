@@ -156,7 +156,7 @@ describe("cloud-prompts injection boundary", () => {
           },
         } as unknown as RendererHost,
         dialog: null,
-        getViewportWidth: () => 120,
+        getViewport: () => ({ width: 120, height: 40 }),
         placement: "header",
         plan: "plus",
         continueUpgrade: async () => {},

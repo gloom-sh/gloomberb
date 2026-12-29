@@ -52,7 +52,8 @@ export function resolveInitialAppConfig({
   const base = desktopSnapshot?.config ?? initialConfig;
   const config = hasDesktopWindowBridge ? base : materializeDetachedLayouts(base);
   // A saved setup step (including Run Setup Again) still resumes. A fresh
-  // profile starts directly in Research. Preserve any customized layout.
+  // profile starts in Research, with the account and the plans asked over it.
+  // Preserve any customized layout.
   if (desktopSnapshot || config.onboardingComplete || config.onboardingProgress) return config;
   const ready = { ...config, onboardingComplete: true };
   const home = config.layouts[0];
@@ -62,7 +63,9 @@ export function resolveInitialAppConfig({
     || home?.focusedPaneId || Object.keys(home?.paneState ?? {}).length)) return ready;
   return config.activeLayoutIndex === 0 && home?.name === "Home"
     && stableStringify(JSON.parse(JSON.stringify(config.layout))) === stableStringify(DEFAULT_LAYOUT)
-    ? withResearchWorkspace(ready, screen) : ready;
+    ? withResearchWorkspace({
+      ...config, onboardingComplete: false, onboardingProgress: { version: 1, stage: "account", atLaunch: true },
+    }, screen) : ready;
 }
 
 export function resolveCliLaunchConfig<TLaunchState = unknown>({

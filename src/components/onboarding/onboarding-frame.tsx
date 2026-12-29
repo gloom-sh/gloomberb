@@ -45,6 +45,7 @@ export function OnboardingModal({
   width = 66,
   height = 18,
   desktopWidth,
+  overWorkspace = false,
 }: {
   children: ReactNode;
   /** Terminal card width in cells. */
@@ -53,6 +54,8 @@ export function OnboardingModal({
   height?: number;
   /** CSS width for the DOM card when a step needs more than the default surface. */
   desktopWidth?: string;
+  /** Terminal only: the open workspace stays in view around the card. */
+  overWorkspace?: boolean;
 }) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
@@ -115,7 +118,7 @@ export function OnboardingModal({
       width={viewport.width}
       height={overlayHeight}
       zIndex={9_998}
-      backgroundColor={colors.bg}
+      backgroundColor={overWorkspace ? undefined : colors.bg}
     >
       <Box
         position="absolute"

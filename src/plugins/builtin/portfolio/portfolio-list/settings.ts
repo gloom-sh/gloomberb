@@ -159,7 +159,7 @@ const NAME_DISPLAY_OPTIONS: PaneSettingOption[] = [
   {
     value: "auto",
     label: "Automatic",
-    description: "Show a verified Chinese name in its own column when this pane holds a watchlist or manual portfolio in Chinese.",
+    description: "Show the company name with codes that are numbers, such as 0700 or 7203, in watchlists and manual portfolios.",
   },
   {
     value: "always",
@@ -385,7 +385,7 @@ export function buildPortfolioPaneSettingsDef(
     {
       key: "nameDisplay",
       label: "Name Column",
-      description: "Keep codes visible while showing a verified Chinese short name beside them. The automatic column is added to the table only and is never saved into the column order.",
+      description: "Keep the listing code visible and show the company name with it. An automatic name is added to the table only and is never saved into the column order.",
       type: "select",
       defaultValue: settings.nameDisplay,
       options: NAME_DISPLAY_OPTIONS,

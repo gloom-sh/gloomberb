@@ -5,6 +5,7 @@ import type { InlineTickerCatalogEntry } from "../../../../../state/hooks/inline
 import { colors } from "../../../../../theme/colors";
 import { t } from "../../../../../i18n";
 import type { ChatAttachment, ChatMessage, ChatUserSummary } from "../../../../../api-client";
+import { isManagedBot } from "../ghost-user";
 import type { ChatUserAnchor, ChatUserContextMenuEvent } from "../message/types";
 import type { ChatMessagePaneLink } from "../pane-links/model";
 import { DesktopChatMessage, desktopChatMessageWidth } from "../message/desktop";
@@ -20,6 +21,7 @@ interface MutableRef<T> {
 
 interface ChatTranscriptProps {
   channelId: string;
+  privateGroupBots: ReadonlySet<string> | null;
   beginReplyTo: (index: number, options?: { deferFocus?: boolean }) => void;
   beginEditMessage: (index: number, options?: { deferFocus?: boolean }) => boolean;
   canSend: boolean;
@@ -94,6 +96,7 @@ interface ChatTranscriptProps {
 
 export function ChatTranscript({
   channelId,
+  privateGroupBots,
   beginReplyTo,
   beginEditMessage,
   canSend,
@@ -161,6 +164,10 @@ export function ChatTranscript({
   const itemKeys = useMemo(() => messages.map((message) => message.id), [messages]);
   const sharedMessageProps = (msg: ChatMessage, index: number) => ({
     msg,
+    privateGroupBot: privateGroupBots !== null
+      && msg.channelId === channelId
+      && isManagedBot(msg.user)
+      && privateGroupBots.has(msg.user.id),
     index,
     messages,
     selectedIdx,
@@ -185,10 +192,11 @@ export function ChatTranscript({
   });
   const renderDesktopMessage = (index: number) => {
     const msg = messages[index]!;
+    const props = sharedMessageProps(msg, index);
     return <DesktopChatMessage
       key={msg.id}
-      {...sharedMessageProps(msg, index)}
-      contentWidth={desktopChatMessageWidth(msg, contentWidth)}
+      {...props}
+      contentWidth={desktopChatMessageWidth(props, contentWidth)}
       onImageLoadError={onImageLoadError}
       previewScope={msg.clientStatus ? previewScope : undefined}
       registerMessageElement={registerMessageElement}

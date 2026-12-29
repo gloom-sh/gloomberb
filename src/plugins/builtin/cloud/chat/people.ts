@@ -20,7 +20,7 @@ export interface ChatPersonIcon {
   label: string;
 }
 
-/** Beside a bot's name wherever it signs: the transcript, reply quotes, the composer and the inbox. */
+/** Identifies a managed bot on its profile and beside its name in chat. */
 export const CHAT_BOT_ICON: ChatPersonIcon = { id: "bot", icon: "bot", label: "Bot run by Gloom" };
 const TEAM_ICON: ChatPersonIcon = { id: "team", icon: "team", label: "Gloom team" };
 const PRO_ICON: ChatPersonIcon = { id: "pro", icon: "pro", label: "Pro" };

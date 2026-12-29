@@ -2,7 +2,15 @@ import type { PaneBinding } from "../types/config";
 import type { BrokerContractRef, InstrumentSearchResult, TickerListingRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
 import { isPredictionMarketExchange, publicTickerKey } from "../utils/exchanges";
-import { holdsAnotherListing, keyForVenue, listingOpenKey, resolvedTickerOpenKey, selectedVenue, type ListingSelection } from "./saved-listing";
+import {
+  holdsAnotherListing,
+  keyForVenue,
+  listingOpenKey,
+  resolvedTickerOpenKey,
+  selectedVenue,
+  showsSavedListing,
+  type ListingSelection,
+} from "./saved-listing";
 
 export function tickerSelectionFromSearchResult(result?: InstrumentSearchResult): {
   instrument?: BrokerContractRef | null; listing?: TickerListingRef;
@@ -16,16 +24,16 @@ export function tickerSelectionFromSearchResult(result?: InstrumentSearchResult)
 
 /**
  * A key as someone else's app reads it, where the sender's saved row for it is not at hand: a bare VOD on LSE as
- * VOD:XLON. A pane bound to a contract or a listing (`selection`) is named by that one's venue, never the row's, and a
- * row that holds another listing's contract keeps its key: a broker's sync files NYSE's SHEL in the row of London's.
+ * VOD:XLON. A pane bound to a contract or a listing (`selection`) is named by that one's venue, and by the row's only
+ * for a contract that names none and is the row's listing. A row that holds another listing's contract keeps its key: a
+ * broker's sync files NYSE's SHEL in the row of London's.
  */
 export function sharedTickerKey(key: string, tickers?: Pick<ReadonlyMap<string, TickerRecord>, "get">, selection: ListingSelection = {}): string {
-  if (selection.instrument || selection.listing?.exchange) {
-    const venue = selectedVenue(selection);
-    return venue ? listingOpenKey(keyForVenue(key, venue), venue) : key;
-  }
+  const venue = selectedVenue(selection);
+  if (venue) return listingOpenKey(keyForVenue(key, venue), venue);
   const row = tickers?.get(key);
-  return row && !holdsAnotherListing(row) ? resolvedTickerOpenKey(row) : key;
+  if (!row || (!selection.instrument && selection.listing?.exchange)) return key;
+  return (selection.instrument ? showsSavedListing(row, selection) : !holdsAnotherListing(row)) ? resolvedTickerOpenKey(row) : key;
 }
 
 /** Public shares carry a listing key; broker routes remain local layout context. */

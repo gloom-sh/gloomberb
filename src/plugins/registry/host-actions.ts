@@ -1,4 +1,5 @@
 import type { NewsCapability } from "../../capabilities";
+import type { PreparedTickerList } from "../../components/command-bar/workflow/tickers";
 import type { PaneRuntimeState } from "../../core/state/app/state";
 import type { LayoutMarketplacePayload } from "../../shares/portable-layout";
 import type { PaneImageCapture } from "../../shares/pane-image";
@@ -32,6 +33,12 @@ export interface HostPinTickerOptions extends PinTickerOptions {
    * (`savedListingKey`: 688825:XSHG for 688825:SSE), as a restored pane reads it, and no second row is saved.
    */
   savedListing?: boolean;
+}
+
+/** How the command bar opens a pane template. Not on the plugin API. */
+export interface HostPaneTemplateCreateOptions extends PaneTemplateCreateOptions {
+  /** The ticker list the bar just read: it is not looked up again, and is saved once the pane is accepted. */
+  tickerList?: PreparedTickerList;
 }
 
 /** What the app does on behalf of plugins and the host UI. */
@@ -76,7 +83,7 @@ export interface PluginHostActions {
   movePaneBack(paneId: string): boolean;
   showPane(paneId: string): void;
   createPaneFromTemplate(templateId: string, options?: PaneTemplateCreateOptions): void;
-  createPaneFromTemplateAsync(templateId: string, options?: PaneTemplateCreateOptions): Promise<void>;
+  createPaneFromTemplateAsync(templateId: string, options?: HostPaneTemplateCreateOptions): Promise<void>;
   /** `docked` puts the pane in the layout's grid; a share link's pane floats. */
   openPortablePaneShareAsync(layout: LayoutMarketplacePayload, options?: { placement?: "floating" | "docked" }): Promise<void>;
   hidePane(paneId: string): void;

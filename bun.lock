@@ -23,7 +23,7 @@
         "@types/three": "0.165.0",
         "electrobun": "2.0.5",
         "gloom-alt-data": "github:gloom-sh/gloom-alt-data#ac77c1bd5e16dd6263054e5a8ec85c7357145504",
-        "gloom-backtest": "github:gloom-sh/gloom-backtest#9c9b6b8612d5ba028a7d33da002970127ae3a1ef",
+        "gloom-backtest": "github:gloom-sh/gloom-backtest#c4eddab16bb449a617c612b64726522323a6ed6e",
         "gloom-bio": "github:gloom-sh/gloom-bio#b70db4ee6aafecba93167401add3a78459c9502c",
         "gloom-buildout": "github:gloom-sh/gloom-buildout#9460618ccd4e4765ec82a3b0a62b8b3a1397847a",
         "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#a2643f95c8bb3b21c35ccd11574fee3d2060f54b",
@@ -366,7 +366,7 @@
 
     "gloom-alt-data": ["gloom-alt-data@github:gloom-sh/gloom-alt-data#ac77c1b", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-alt-data-ac77c1b", "sha512-ky5G9u2e9aLOiREZcIjrqvz/AY/gjEFz7wHn1WVyg8phcahZP7/JT1MlfUBofI3Q5vFTisvq8fCjT3AS//aBJA=="],
 
-    "gloom-backtest": ["gloom-backtest@github:gloom-sh/gloom-backtest#9c9b6b8", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-backtest-9c9b6b8", "sha512-qLO0tZeMyUWX/hd5YvTFJ6f61DCz9DMBEdaQGOetQzzkoFFHS0bSNXKlKKjVBQsYrNDka7bsAmypFv0zRf6Rhw=="],
+    "gloom-backtest": ["gloom-backtest@github:gloom-sh/gloom-backtest#c4eddab", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-backtest-c4eddab", "sha512-Hbc8o5iF/VCtxIoSDv7s4dtO3FL5CI1KEEQ8g6Ht5p+78w6V1aCQ0zs+stPz0UsTq6brh8cXU/fBeDnHbBW83Q=="],
 
     "gloom-bio": ["gloom-bio@github:gloom-sh/gloom-bio#b70db4e", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-bio-b70db4e", "sha512-YMvvSbIszNlj62zDCMKpqdgnkaD6YW3adW0qJgyWPoI13+ZTbn7i3L+aVMzDuxaM57A5oRrim4ol5fLK5Jsevw=="],
 

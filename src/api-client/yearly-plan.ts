@@ -1,5 +1,6 @@
 import { ApiRequestError } from "./errors";
 import type {
+  CloudCurrency,
   CloudYearlyOffer,
   CloudYearlyPlanStatus,
   CloudYearlyResult,
@@ -36,10 +37,15 @@ function hostedInvoiceUrl(value: unknown): string | null {
   }
 }
 
+function readCurrency(value: unknown): CloudCurrency | null {
+  return value === "usd" || value === "eur" || value === "gbp" ? value : null;
+}
+
 function readYearlyOffer(value: unknown): CloudYearlyOffer | null {
   const offer = record(value);
+  const currency = readCurrency(offer.currency);
   if (
-    offer.currency !== "usd"
+    !currency
     || !isCents(offer.monthlyAmount)
     || !isCents(offer.yearlyAmount)
     || !isCents(offer.twelveMonthlyAmount)
@@ -49,7 +55,7 @@ function readYearlyOffer(value: unknown): CloudYearlyOffer | null {
     || offer.savingsAmount <= 0
   ) return null;
   return {
-    currency: "usd",
+    currency,
     monthlyAmount: offer.monthlyAmount,
     yearlyAmount: offer.yearlyAmount,
     twelveMonthlyAmount: offer.twelveMonthlyAmount,
@@ -91,7 +97,6 @@ export function readYearlyReview(value: unknown): CloudYearlyReview | null {
   return {
     token: review.token,
     expiresAt: review.expiresAt,
-    currency: "usd",
     amountDue,
     yearlyAmount,
     credit,
@@ -110,6 +115,7 @@ export function readYearlyResult(value: unknown): CloudYearlyResult | null {
   if (body.state === "switched") {
     return {
       state: "switched",
+      currency: readCurrency(body.currency) ?? "usd",
       amountPaid: isCents(body.amountPaid) ? body.amountPaid : null,
       renewalAmount: isCents(body.renewalAmount) ? body.renewalAmount : 0,
       renewsAt: optionalString(body.renewsAt),

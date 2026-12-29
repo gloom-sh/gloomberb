@@ -127,7 +127,7 @@
     "@types/three": "0.165.0",
     "electrobun": "2.0.5",
     "gloom-alt-data": "github:gloom-sh/gloom-alt-data#ac77c1bd5e16dd6263054e5a8ec85c7357145504",
-    "gloom-backtest": "github:gloom-sh/gloom-backtest#9c9b6b8612d5ba028a7d33da002970127ae3a1ef",
+    "gloom-backtest": "github:gloom-sh/gloom-backtest#c4eddab16bb449a617c612b64726522323a6ed6e",
     "gloom-bio": "github:gloom-sh/gloom-bio#b70db4ee6aafecba93167401add3a78459c9502c",
     "gloom-buildout": "github:gloom-sh/gloom-buildout#9460618ccd4e4765ec82a3b0a62b8b3a1397847a",
     "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#a2643f95c8bb3b21c35ccd11574fee3d2060f54b",

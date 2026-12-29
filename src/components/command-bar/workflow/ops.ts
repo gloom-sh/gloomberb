@@ -19,6 +19,7 @@ import { tickerSelectionFromSearchResult } from "../../../tickers/selection";
 import { tickerInstrumentLabel } from "../../../tickers/instrument-label";
 import { knownInstrumentOfTicker, uncoveredInstrumentKind, uncoveredInstrumentMessage } from "../../../tickers/instrument-coverage";
 import type { PluginRegistry } from "../../../plugins/registry";
+import type { HostPaneTemplateCreateOptions } from "../../../plugins/registry/host-actions";
 import { PluginOffError } from "../../../plugins/plugin-off";
 import { PANE_LOCK_SETTING_KEY, setPaneLocked, updatePaneInstance, updateTickerListPane, setPaneSettings } from "../../../pane-settings";
 import { cleanPortfolioPaneSettings, resolvePortfolioPaneCollectionId } from "../../../plugins/builtin/portfolio/portfolio-list/settings";
@@ -37,8 +38,10 @@ import { optionPaneState, optionSettings } from "../../../cli/pane-functions/opt
 import { qualifyBareNumericForExchange } from "../../../sources/listing-symbols";
 import {
   resolveTickerInputOrThrow,
+  prepareTickerListInput,
   resolveTickerListInput,
   findPopulatedWatchlist,
+  type PreparedTickerList,
   type SharedWorkflowDeps,
   type ResolvedTickerInput,
 } from "./tickers";
@@ -50,6 +53,7 @@ export {
   resolveSoleCollectionTarget,
   resolveTickerInput,
   resolveTickerInputOrThrow,
+  prepareTickerListInput,
   resolveTickerListInput,
   type CollectionKind,
   type CollectionMembershipAction,
@@ -145,10 +149,13 @@ async function resolvePaneTemplateOptions(
   template: PaneTemplateDef,
   options: PaneTemplateCreateOptions | undefined,
   deps: SharedWorkflowDeps,
+  /** The list the command bar read and has not saved. */
+  tickerList?: PreparedTickerList,
 ): Promise<{
   context: PaneTemplateContext;
   resolvedOptions: PaneTemplateCreateOptions | undefined;
   nameCollisionHint?: string;
+  commitTickers?: () => Promise<void>;
 }> {
   const state = deps.getState();
   const focusedSymbol = getFocusedTickerSymbol(state);
@@ -170,6 +177,7 @@ async function resolvePaneTemplateOptions(
 
   let resolvedOptions = options;
   let nameCollisionHint: string | undefined;
+  let commitTickers = tickerList?.commit;
   // Templates whose ticker is optional (JOBS, CALLS, CDS) open market-wide when
   // nothing was named, so they must not resolve a ticker at all: there is no
   // input to match, and silently falling back to the active ticker would bind a
@@ -205,7 +213,7 @@ async function resolvePaneTemplateOptions(
       named,
       baseContext.activeTicker,
       baseContext.activeCollectionId,
-      deps,
+      tickerList?.lookup ?? deps,
       { preserveListingKey: true, includeNameCollisionHint: !!named },
     );
     nameCollisionHint = resolvedTicker.nameCollisionHint;
@@ -225,21 +233,24 @@ async function resolvePaneTemplateOptions(
     };
   } else if (template.shortcut?.argPlaceholder === "tickers") {
     const rawInput = resolvedOptions?.arg ?? resolvedOptions?.values?.tickers ?? "";
-    const symbols = !String(rawInput).trim() && template.shortcut?.openWithoutArg
-      ? []
-      : await resolveTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
+    const opensEmpty = !String(rawInput).trim() && (template.shortcut?.openWithoutArg || resolvedOptions?.symbols?.length === 0);
+    const list: PreparedTickerList = tickerList ?? (opensEmpty
+      ? { symbols: [] }
+      : await prepareTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
         {
+          minimum: template.headless?.argument.minimum,
           maximum: template.headless?.argument.maximum,
           paneId: template.paneId,
           // The command bar already announced the list when it passed resolved symbols.
           onTruncated: template.paneId === "quote-monitor" && !listed
             ? (note) => { nameCollisionHint = note; }
             : undefined,
-        });
+        }));
+    commitTickers = list.commit;
     resolvedOptions = {
       ...resolvedOptions,
       arg: rawInput,
-      symbols,
+      symbols: list.symbols,
     };
   }
 
@@ -276,6 +287,7 @@ async function resolvePaneTemplateOptions(
     context,
     resolvedOptions,
     nameCollisionHint,
+    commitTickers,
   };
 }
 
@@ -299,13 +311,15 @@ function uncoveredTemplateMessage(
 
 export async function createPaneTemplateOrThrow(
   templateId: string,
-  options: PaneTemplateCreateOptions | undefined,
+  hostOptions: HostPaneTemplateCreateOptions | undefined,
   deps: CreatePaneTemplateDeps,
 ): Promise<void> {
   const template = deps.pluginRegistry.paneTemplates.get(templateId);
   if (!template) {
     throw new Error(`Unknown pane template "${templateId}".`);
   }
+  const { tickerList, ...rest } = hostOptions ?? {};
+  const options: PaneTemplateCreateOptions | undefined = hostOptions && rest;
   // Read before the first await: automation that started this open may have
   // finished by the time the pane is placed.
   const openedByUser = !automationActive();
@@ -317,7 +331,7 @@ export async function createPaneTemplateOrThrow(
   const disabledOwner = deps.pluginRegistry.getDisabledPaneTemplateOwner(templateId, state.config.disabledPlugins);
   if (disabledOwner) throw new PluginOffError(disabledOwner, getPaneTemplateDisplayLabel(template));
 
-  const { context, resolvedOptions, nameCollisionHint } = await resolvePaneTemplateOptions(template, options, deps);
+  const { context, resolvedOptions, nameCollisionHint, commitTickers } = await resolvePaneTemplateOptions(template, options, deps, tickerList);
   const finishOpen = () => {
     if (!openedByUser) return;
     if (nameCollisionHint) deps.pluginRegistry.notify({ body: nameCollisionHint, type: "info" });
@@ -366,22 +380,43 @@ export async function createPaneTemplateOrThrow(
     throw new Error(`Unknown pane "${template.paneId}".`);
   }
 
-  const instances = deps.getState().config.layout.instances;
-  spec = withFreeTickerInstanceId(instances, template.paneId, spec);
-  const existing = options?.forceNewPane ? undefined : findReusablePaneInstance(
-    instances,
-    template,
-    deps.pluginRegistry.paneTemplates,
-    spec,
-    { focusedPaneId: deps.getState().focusedPaneId, paneDef: deps.pluginRegistry.panes.get(template.paneId) },
-  );
-  if (existing) {
-    const retargeted = retargetPaneInstance(existing, spec);
-    const nextLayout = retargeted ? updatePaneInstance(
-        deps.getState().config.layout,
-        existing.instanceId,
-        () => retargeted,
-      ) : undefined;
+  const { focusedPaneId } = deps.getState();
+  const findPane = () => {
+    const { layout } = deps.getState().config;
+    const { instances } = layout;
+    const paneSpec = withFreeTickerInstanceId(instances, template.paneId, spec);
+    const existing = options?.forceNewPane ? undefined : findReusablePaneInstance(
+      instances,
+      template,
+      deps.pluginRegistry.paneTemplates,
+      paneSpec,
+      { focusedPaneId, paneDef },
+    );
+    if (existing) return { existing, retargeted: retargetPaneInstance(existing, paneSpec), layout };
+
+    const instance = deps.buildPaneInstance(template.paneId, {
+      // A stable id another pane type already holds would collide, so the new pane picks its own.
+      instanceId: instances.some((entry) => entry.instanceId === paneSpec.instanceId) ? undefined : paneSpec.instanceId,
+      title: paneSpec.title,
+      binding: paneSpec.binding,
+      params: paneSpec.params,
+      settings: paneSpec.settings,
+    });
+    if (!instance) {
+      throw new Error("Open a matching ticker or collection context first.");
+    }
+    return { instance, paneSpec };
+  };
+  let pane = findPane();
+  if (commitTickers) {
+    await commitTickers();
+    // Panes can move, open or close while the tickers are saved.
+    pane = findPane();
+  }
+
+  if (pane.existing) {
+    const { existing, retargeted, layout } = pane;
+    const nextLayout = retargeted ? updatePaneInstance(layout, existing.instanceId, () => retargeted) : undefined;
     if (nextLayout) deps.pluginRegistry.updateLayout(nextLayout);
     applyPresetState(existing.instanceId);
     // React can batch the layout update and focus. Bringing a floating pane to
@@ -391,20 +426,8 @@ export async function createPaneTemplateOrThrow(
     return;
   }
 
-  const instance = deps.buildPaneInstance(template.paneId, {
-    // A stable id another pane type already holds would collide, so the new pane picks its own.
-    instanceId: instances.some((entry) => entry.instanceId === spec.instanceId) ? undefined : spec.instanceId,
-    title: spec.title,
-    binding: spec.binding,
-    params: spec.params,
-    settings: spec.settings,
-  });
-  if (!instance) {
-    throw new Error("Open a matching ticker or collection context first.");
-  }
-
-  applyPresetState(instance.instanceId);
-  deps.placePaneInstance(instance, paneDef, spec);
+  applyPresetState(pane.instance.instanceId);
+  deps.placePaneInstance(pane.instance, paneDef, pane.paneSpec);
   finishOpen();
 }
 
@@ -482,7 +505,7 @@ export async function applyPaneSettingFieldValue(
 
   if (descriptor.pane.paneId === RELATIONSHIP_GRAPH_PANE_ID && field.key === "symbolsText") {
     const rawInput = typeof value === "string" ? value : "";
-    const symbols = await resolveTickerListInput(
+    const { symbols, commit } = await prepareTickerListInput(
       rawInput,
       descriptor.context.activeCollectionId,
       deps,
@@ -490,6 +513,7 @@ export async function applyPaneSettingFieldValue(
     if (symbols.length > 2) {
       throw new Error("Enter one or two tickers.");
     }
+    await commit?.();
     const pair: [string, string] = [symbols[0]!, symbols[1] ?? DEFAULT_RELATIONSHIP_SECOND_SYMBOL];
     const nextLayout = updateTickerListPane(state.config.layout, targetId, {
       title: buildRelationshipGraphPaneTitle(pair),

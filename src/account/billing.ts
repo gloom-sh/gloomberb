@@ -1,13 +1,15 @@
 import { formatShortDate } from "../utils/datetime-format";
-import type { CloudAccountPlan, CloudPricing, PaidCloudPlan } from "../api-client";
+import type { CloudAccountPlan, CloudCurrency, CloudPricing, PaidCloudPlan } from "../api-client";
 import { tf } from "../i18n";
 
 const DEFAULT_TRIAL_DAYS = 7;
 
-/** Whole dollars when exact, else cents: $99, $56.50. */
-export function formatUsdCents(cents: number): string {
-  const dollars = cents / 100;
-  return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
+const CURRENCY_SYMBOLS: Record<CloudCurrency, string> = { usd: "$", eur: "€", gbp: "£" };
+
+/** Whole when exact, else with cents: $99, $56.50, €27. `exact` always writes them, as on an invoice. */
+export function formatPlanAmount(cents: number, currency: CloudCurrency = "usd", exact = false): string {
+  const units = cents / 100;
+  return `${CURRENCY_SYMBOLS[currency]}${!exact && Number.isInteger(units) ? units : units.toFixed(2)}`;
 }
 
 export type CloudBillingInterval = "month" | "year";
@@ -22,6 +24,19 @@ const LIST_PRICES: Record<PaidCloudPlan, { monthly: { amount: number }; yearly: 
   pro: { monthly: { amount: 9_900 }, yearly: { amount: 89_900 } },
 };
 
+/**
+ * `/pricing` for the signed-in account: in the euros or pounds it is billed in, or that its checkout
+ * will show, when the server names them. Someone signed out always sees `/pricing` as it came.
+ */
+export function accountPricing(
+  pricing: CloudPricing | null,
+  account: Pick<CloudAccountPlan, "localPrices"> | null | undefined,
+): CloudPricing | null {
+  const local = account?.localPrices;
+  if (!pricing || !local?.plus || !(local.currency in CURRENCY_SYMBOLS)) return pricing;
+  return { ...pricing, currency: local.currency, monthly: local.monthly, yearly: local.yearly, plus: local.plus };
+}
+
 /** The two prices of a plan, in cents; null when `/pricing` did not give them. */
 function planPrices(pricing: CloudPricing | null | undefined, plan: PaidCloudPlan) {
   if (!pricing) return null;
@@ -29,8 +44,8 @@ function planPrices(pricing: CloudPricing | null | undefined, plan: PaidCloudPla
 }
 
 /** An amount in cents with its period: "$99/mo", "$899/yr". */
-function formatPeriodPrice(cents: number, interval: CloudBillingInterval, long = false): string {
-  const amount = formatUsdCents(cents);
+function formatPeriodPrice(cents: number, interval: CloudBillingInterval, currency: CloudCurrency = "usd", long = false): string {
+  const amount = formatPlanAmount(cents, currency);
   if (long) return interval === "year" ? tf("{amount}/year", { amount }) : tf("{amount}/month", { amount });
   return interval === "year" ? tf("{amount}/yr", { amount }) : tf("{amount}/mo", { amount });
 }
@@ -45,8 +60,14 @@ export function formatCloudPrice(
   plan: PaidCloudPlan = "pro",
   period: "short" | "long" = "short",
 ): string {
-  const prices = planPrices(pricing, plan) ?? LIST_PRICES[plan];
-  return formatPeriodPrice((interval === "year" ? prices.yearly : prices.monthly).amount, interval, period === "long");
+  const own = planPrices(pricing, plan);
+  const prices = own ?? LIST_PRICES[plan];
+  return formatPeriodPrice(
+    (interval === "year" ? prices.yearly : prices.monthly).amount,
+    interval,
+    own ? pricing?.currency : "usd",
+    period === "long",
+  );
 }
 
 /**
@@ -61,10 +82,11 @@ export function formatSubscriptionPrice(
   plan: PaidCloudPlan,
 ): string | null {
   if (!subscription || (subscription.plan ?? "pro") !== plan) return null;
-  const { amountUsd, billingInterval } = subscription;
-  if (typeof amountUsd !== "number" || !Number.isFinite(amountUsd) || amountUsd <= 0) return null;
+  const { billingInterval } = subscription;
+  const amount = subscription.amount ?? subscription.amountUsd;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) return null;
   if (billingInterval !== "month" && billingInterval !== "year") return null;
-  return formatPeriodPrice(Math.round(amountUsd * 100), billingInterval);
+  return formatPeriodPrice(Math.round(amount * 100), billingInterval, subscription.currency);
 }
 
 export function formatCloudMonthlyPrice(pricing: CloudPricing | null | undefined): string {
