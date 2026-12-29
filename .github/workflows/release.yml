@@ -8,10 +8,11 @@ on:
       # no workflow, but a nightly tag pushed by hand must not publish to npm
       # or Homebrew either.
       - "!v*-nightly.*"
-  # Publishes @gloom-sh/gloom for a tag that already has a release, when that
-  # step failed. It runs only the publish-package job: no build, no asset
-  # upload, no Homebrew, no website refresh. It lives in this file because npm
-  # trusted publishing is bound to it.
+  # Publishes a tag that already has a release to npm, when that step failed
+  # for some package name: the names that have the version are left alone. It
+  # runs only the publish-package job: no build, no asset upload, no Homebrew,
+  # no website refresh. It lives in this file because npm trusted publishing is
+  # bound to it.
   workflow_dispatch:
     inputs:
       tag:
@@ -211,37 +212,20 @@ jobs:
       - name: Install npm 11 (required for trusted publishing)
         run: npm install -g --ignore-scripts npm@11.21.2
 
-      # As @gloom-sh/gloom, the name in package.json; releases before it went
-      # out as gloomberb and @gloom-sh/terminal, whose installs are told to
-      # switch (src/updater). A version already there is skipped, so a rerun
-      # of the release does not fail on it, and a publish that fails without
-      # the version appearing (the provenance log answers 409 now and then)
-      # is tried once more.
+      # As @gloom-sh/gloom, and for now under the two names earlier releases
+      # went out as, so an install of either learns to switch.
       - name: Publish to npm
         run: |
           set -euo pipefail
-          PACKAGE_NAME="$(node -p 'require("./package.json").name')"
           PACKAGE_VERSION="$(node -p 'require("./package.json").version')"
           if [ "v$PACKAGE_VERSION" != "$GITHUB_REF_NAME" ]; then
             echo "package.json is at $PACKAGE_VERSION but the tag is $GITHUB_REF_NAME; tag the commit bump-version.sh made." >&2
             exit 1
           fi
-          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-            echo "$PACKAGE_NAME@$PACKAGE_VERSION is already on npm."
-            exit 0
-          fi
-          if ! npm publish --access public --provenance; then
-            sleep 30
-            if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-              echo "$PACKAGE_NAME@$PACKAGE_VERSION is on npm after the failed publish."
-              exit 0
-            fi
-            echo "Publish failed and $PACKAGE_NAME@$PACKAGE_VERSION is not on npm; trying once more."
-            npm publish --access public --provenance
-          fi
+          scripts/publish-npm.sh
 
-  # Workflow dispatch only: publishes an existing tag to npm, the same way
-  # the release job does after a push, with nothing else.
+  # Workflow dispatch only: publishes what npm lacks of an existing tag, the
+  # same way the release job does after a push, with nothing else.
   publish-package:
     environment: release
     if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -291,20 +275,4 @@ jobs:
         run: npm install -g --ignore-scripts npm@11.21.2
 
       - name: Publish to npm
-        run: |
-          set -euo pipefail
-          PACKAGE_NAME="$(node -p 'require("./package.json").name')"
-          PACKAGE_VERSION="$(node -p 'require("./package.json").version')"
-          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-            echo "$PACKAGE_NAME@$PACKAGE_VERSION is already on npm."
-            exit 0
-          fi
-          if ! npm publish --access public --provenance; then
-            sleep 30
-            if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-              echo "$PACKAGE_NAME@$PACKAGE_VERSION is on npm after the failed publish."
-              exit 0
-            fi
-            echo "Publish failed and $PACKAGE_NAME@$PACKAGE_VERSION is not on npm; trying once more."
-            npm publish --access public --provenance
-          fi
+        run: scripts/publish-npm.sh
