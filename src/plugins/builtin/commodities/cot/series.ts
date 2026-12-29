@@ -18,7 +18,8 @@ export const COT_SERIES: readonly SeriesDefinition[] = COT_ROOT_OPTIONS.flatMap(
     id: `cot:${option.value.toLowerCase().replace(/\s+/g, "-")}-${traderClass}-net`,
     name: `${market}: ${className} net position`,
     unit: "contracts",
-    frequency: "weekly",
+    // ICE reports weekly. The CFTC's history is weekly, then twice a week from December 2026.
+    frequency: family === "disaggregated" ? "weekly" : "irregular",
     group: "Positioning",
     tags: ["COT", "commitments of traders", "speculators", "net spec", option.value],
     publisher: family === "disaggregated" ? "ICE Futures Europe" : "CFTC",

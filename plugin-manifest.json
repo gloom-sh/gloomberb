@@ -645,7 +645,7 @@
           {
             "code": "COT",
             "name": "Trader Positioning",
-            "description": "Weekly futures positioning, changes, historical percentiles and cross-market extremes."
+            "description": "Futures positioning, changes since the previous report, historical percentiles and cross-market extremes."
           },
           {
             "code": "DOE",

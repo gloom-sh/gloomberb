@@ -847,8 +847,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Commitments of Traders", short: "COT", aliases: ["cot report", "commitment of traders", "cftc", "cftc report", "cftc positioning", "positioning"],
     functions: ["COT"], shown: ["CFTC", "COT"],
-    definition: "Weekly open contracts split by trader type, from the CFTC and ICE Futures Europe. ICE publishes Brent, gasoil and other European markets itself, separately from the CFTC's ICE WTI market. Tuesday positions are released later; ICE's usual release is Friday at 18:30 London time, subject to holidays. "
-      + "It shows whether speculators or hedgers are net long or short, and how that moved since the week before.",
+    definition: "Open contracts split by trader type, from the CFTC and ICE Futures Europe. Since December 2026 the CFTC publishes Monday's positions on Wednesday and Wednesday's on Friday. ICE publishes Brent, gasoil and other European markets itself, separately from the CFTC's ICE WTI market, once a week: Tuesday's positions, usually on Friday at 18:30 London time. Holidays can delay either. "
+      + "It shows whether speculators or hedgers are net long or short, and how that moved since the report before.",
   },
   {
     term: "Noncommercial", aliases: ["non-commercial", "noncommercials", "large speculators", "speculators", "large specs"], functions: ["COT"],
@@ -873,12 +873,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     definition: "A group's net position as a share of all open contracts, so markets of different sizes compare: +8.3% means its longs exceed its shorts by 8.3% of open interest.",
   },
   {
-    term: "Weekly change", short: "1W Δ", aliases: ["1w change", "week change", "weekly net change"], functions: ["COT"],
-    definition: "How far a group's net position moved since the previous weekly report, in contracts.",
+    term: "Change since previous report", short: "Chg", aliases: ["weekly change", "1w change", "1w Δ", "week change", "weekly net change"], functions: ["COT"],
+    definition: "How far a group's net position moved since the report before, in contracts. ICE's reports are a week apart. The CFTC's were too until December 2026 and are a few days apart since.",
   },
   {
     term: "Pctl 3Y", aliases: ["3y percentile", "3-year percentile", "three-year percentile"], functions: ["COT"],
-    definition: "Where this week's net position ranks against the past three years of weekly reports: 100 is the most net long it has been, 0 the most net short.",
+    definition: "Where the latest net position ranks against every report of the past three years: 100 is the most net long it has been, 0 the most net short.",
   },
   {
     term: "Managed money", aliases: ["money managers", "managed money traders", "hedge funds", "ctas"], functions: ["COT"], shown: ["Managed Money"],

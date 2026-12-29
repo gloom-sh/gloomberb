@@ -23,6 +23,7 @@ export interface CotClassSummary extends CotPosition {
   label: string
   net: number | null
   netPercentOfOpenInterest: number | null
+  /** Change in net since the previous report (`previousReportDate`): a week for ICE, a few days for the CFTC since December 2026. */
   weeklyChange: number | null
   previousReportDate: string | null
   percentile1Y: CotPercentile
@@ -43,7 +44,7 @@ export interface CotPayloadBase {
   scope: CotPositions
   reportFamily: CotFamily
   generatedAt: string
-  /** Tuesday position observation date, distinct from publication/download time. */
+  /** The day the positions are of (the CFTC's Monday or Wednesday, ICE's Tuesday), distinct from publication/download time. */
   asOf: string | null
   /** Latest report's actual source download time, not its publication time. */
   fetchedAt: string | null

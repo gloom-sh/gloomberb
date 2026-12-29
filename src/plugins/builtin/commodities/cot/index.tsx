@@ -11,7 +11,7 @@ export const cotModule: PluginModule = {
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 106, height: 30 },
     tableExport: true, headless: cotHeadless }],
   paneTemplates: [{ id: "cot-cot", paneId: "cot", label: "Trader Positioning",
-    description: "Weekly futures positioning, changes, historical percentiles and cross-market extremes.",
+    description: "Futures positioning, changes since the previous report, historical percentiles and cross-market extremes.",
     keywords: ["cot", "cftc", "positioning", "commitments", "managed money", "net spec", "crude oil", "natural gas", "brent", "gasoil", "ICE Europe"],
     shortcut: { prefix: "COT", aliases: ["CFTC"], argKind: "text" as const, argOnlySelects: true, argPlaceholder: "code or name", argOptional: true,
       argOptions: () => COT_ROOT_OPTIONS }, headless: cotHeadless,
