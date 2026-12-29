@@ -7,6 +7,7 @@ import {
   type CloudYearlyResult,
   type CloudYearlyReview,
 } from "../../../../api-client";
+import { formatPlanAmount } from "../../../../account/billing";
 import { Button, FieldLabel, KeyValueRow } from "../../../../components";
 import { t, tf } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
@@ -18,22 +19,13 @@ import { formatDetailDate, formatShortDate } from "../../../../utils/datetime-fo
  * review of the charge, and the outcome, all inline.
  */
 
-/** Exact cents, as on an invoice: $567.29, $630.00. */
-function formatExactUsd(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
-/** Whole dollars when exact, for the offer line: $630, $210. */
-function formatOfferUsd(cents: number): string {
-  return cents % 100 === 0 ? `$${cents / 100}` : formatExactUsd(cents);
-}
-
 function yearlyOfferText(offer: CloudYearlyOffer): string {
+  const money = (cents: number) => formatPlanAmount(cents, offer.currency);
   return tf("Yearly is {yearly} a year, {savings} less than twelve monthly payments of {monthly} ({twelve}).", {
-    yearly: formatOfferUsd(offer.yearlyAmount),
-    savings: formatOfferUsd(offer.savingsAmount),
-    monthly: formatOfferUsd(offer.monthlyAmount),
-    twelve: formatOfferUsd(offer.twelveMonthlyAmount),
+    yearly: money(offer.yearlyAmount),
+    savings: money(offer.savingsAmount),
+    monthly: money(offer.monthlyAmount),
+    twelve: money(offer.twelveMonthlyAmount),
   });
 }
 
@@ -191,37 +183,43 @@ export function useYearlyPlan(enabled: boolean, sessionMarker: string, onSwitche
   return { view, busy, message, primary, dismiss, reviewing: view.kind === "review" };
 }
 
+/** Exact cents, as on an invoice: $567.29, $630.00. */
+function reviewMoney(review: CloudYearlyReview): (cents: number) => string {
+  return (cents) => formatPlanAmount(cents, review.offer.currency, true);
+}
+
 function ReviewLines({ review, width }: { review: CloudYearlyReview; width: number }) {
+  const money = reviewMoney(review);
   const lineWidth = Math.max(24, Math.min(width, 56));
   return (
     <Box flexDirection="column" width={lineWidth}>
       <KeyValueRow
         label={tf("Yearly Pro, today to {date}", { date: formatShortDate(review.renewsAt) })}
-        value={formatExactUsd(review.yearlyAmount)}
+        value={money(review.yearlyAmount)}
         width={lineWidth}
         align="right"
         emphasis={false}
       />
       <KeyValueRow
         label={t("Credit for the rest of this month")}
-        value={review.credit > 0 ? `-${formatExactUsd(review.credit)}` : formatExactUsd(0)}
+        value={review.credit > 0 ? `-${money(review.credit)}` : money(0)}
         width={lineWidth}
         align="right"
         emphasis={false}
       />
       {review.tax > 0 ? (
-        <KeyValueRow label={t("Tax")} value={formatExactUsd(review.tax)} width={lineWidth} align="right" emphasis={false} />
+        <KeyValueRow label={t("Tax")} value={money(review.tax)} width={lineWidth} align="right" emphasis={false} />
       ) : null}
       {review.balanceApplied > 0 ? (
-        <KeyValueRow label={t("Account credit")} value={`-${formatExactUsd(review.balanceApplied)}`} width={lineWidth} align="right" emphasis={false} />
+        <KeyValueRow label={t("Account credit")} value={`-${money(review.balanceApplied)}`} width={lineWidth} align="right" emphasis={false} />
       ) : null}
-      <KeyValueRow label={t("Due today")} value={formatExactUsd(review.amountDue)} width={lineWidth} align="right" />
+      <KeyValueRow label={t("Due today")} value={money(review.amountDue)} width={lineWidth} align="right" />
     </Box>
   );
 }
 
 function renewalText(review: CloudYearlyReview): string {
-  const params = { amount: formatExactUsd(review.renewalAmount), date: formatShortDate(review.renewsAt) };
+  const params = { amount: reviewMoney(review)(review.renewalAmount), date: formatShortDate(review.renewsAt) };
   return review.renewalTaxed
     ? tf("Then {amount} a year plus tax, renewing {date}.", params)
     : tf("Then {amount} a year, renewing {date}.", params);
@@ -242,8 +240,8 @@ function resultText(result: Extract<CloudYearlyResult, { state: "switched" | "pr
   if (result.state === "processing") return t("Your payment is processing. You move to yearly billing once it clears.");
   return [
     t("You're on yearly billing."),
-    result.amountPaid !== null ? tf("Paid {amount} today.", { amount: formatExactUsd(result.amountPaid) }) : "",
-    result.renewsAt ? tf("Renews {date} at {amount}.", { date: formatShortDate(result.renewsAt), amount: formatExactUsd(result.renewalAmount) }) : "",
+    result.amountPaid !== null ? tf("Paid {amount} today.", { amount: formatPlanAmount(result.amountPaid, result.currency, true) }) : "",
+    result.renewsAt ? tf("Renews {date} at {amount}.", { date: formatShortDate(result.renewsAt), amount: formatPlanAmount(result.renewalAmount, result.currency, true) }) : "",
   ].filter(Boolean).join(" ");
 }
 
@@ -316,7 +314,7 @@ export function YearlyPlanRow({
                   label={busy === "confirm"
                     ? t("Switching...")
                     : view.review.amountDue > 0
-                      ? tf("Pay {amount} and Switch", { amount: formatExactUsd(view.review.amountDue) })
+                      ? tf("Pay {amount} and Switch", { amount: reviewMoney(view.review)(view.review.amountDue) })
                       : t("Switch to Yearly")}
                   variant="primary"
                   active={primaryActive}

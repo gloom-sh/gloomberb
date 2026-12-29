@@ -1735,7 +1735,7 @@ export const ko: Record<string, string> = {
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "관심 목록, 주요 뉴스, {ticker} 차트. 데스크는 하단 탭에 있고 {shortcut}로 더 추가합니다.",
   // ── Upgrade sheet ─────────────────────────────────────────
   "Try Gloom free for {days} days": "Gloom을 {days}일 동안 무료로 사용해 보세요",
-  "$0 today. Card required. Cancel before {date} and you pay nothing.": "오늘 $0. 카드 등록 필요. {date} 전에 해지하면 요금이 없습니다.",
+  "{zero} today. Card required. Cancel before {date} and you pay nothing.": "오늘 {zero}. 카드 등록 필요. {date} 전에 해지하면 요금이 없습니다.",
   "Your account uses the email you enter at checkout.": "결제할 때 입력한 이메일로 계정이 만들어집니다.",
   "Start free trial": "무료 체험 시작",
   "Your last payment didn't go through": "지난 결제가 처리되지 않았습니다",

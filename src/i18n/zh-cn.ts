@@ -6763,7 +6763,7 @@ export const zhCN: Record<string, string> = {
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "自选列表、头条新闻和 {ticker} 的图表。你的工作台在底部标签页；{shortcut} 可添加更多。",
   // ── Upgrade sheet ─────────────────────────────────────────
   "Try Gloom free for {days} days": "免费试用 Gloom {days} 天",
-  "$0 today. Card required. Cancel before {date} and you pay nothing.": "今天 $0。需要绑卡。在 {date} 之前取消则无需付费。",
+  "{zero} today. Card required. Cancel before {date} and you pay nothing.": "今天 {zero}。需要绑卡。在 {date} 之前取消则无需付费。",
   "Your account uses the email you enter at checkout.": "你的账户将使用结账时填写的邮箱。",
   "Start free trial": "开始免费试用",
   "Your last payment didn't go through": "上次付款未成功",
