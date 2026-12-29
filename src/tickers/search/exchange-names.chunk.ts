@@ -67,12 +67,20 @@ export function findHongKongNames(text: string, chinese: boolean): EquityMatches
   return listings.length ? { exact: false, listings } : null;
 }
 
+const publishedFundNames = new Set<string>();
 const funds = directory.names.flatMap(({ code, exchange, type, name, manager, shortName, former }) => {
   if (type !== "ETF" || exchange === "HKEX" || !manager) return [];
   const listing: FundListing = { code, exchange, key: code + ":" + exchange, type, name, manager, shortName };
   const expanded = name.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
   const short = shortName?.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
-  return [{ listing, expanded, short, former }];
+  publishedFundNames.add(expanded);
+  if (short) publishedFundNames.add(short);
+  if (former) publishedFundNames.add(former.name.toUpperCase());
+
+  // Only suggest the published manager suffix when the same row confirms it.
+  const [, fundName, suffix] = /^(.+ETF)(\p{Script=Han}{2,})$/u.exec(expanded) ?? [];
+  const managerFirst = fundName && suffix && manager.startsWith(suffix) ? suffix + fundName : undefined;
+  return [{ listing, expanded, short, former, managerFirst }];
 });
 
 /** Match the published short name, expanded name or reviewed former name once per listing. */
@@ -82,13 +90,16 @@ export function findFunds({ text, exchange }: FundQuery): ListingMatches | null 
   const shenzhen: FundListing[] = [];
   const index = mainlandIndexForName(text);
   const partial = text.includes("ETF") || !!index || (/\p{Script=Han}/u.test(text) && /\d/.test(text));
-  for (const { listing, expanded, short, former } of funds) {
+  // Reserve published spellings across venues (易方达货币ETF on SSE vs 货币ETF易方达 on SZSE).
+  const allowSuggestion = !publishedFundNames.has(text);
+  for (const { listing, expanded, short, former, managerFirst } of funds) {
     if (exchange && listing.exchange !== exchange) continue;
     if (text === listing.code || text === expanded || text === short) {
       exact.push(listing);
     } else if (former && text === former.name.toUpperCase()) {
       exact.push({ ...listing, former: { name: former.name, notice: former.notice } });
-    } else if (partial && (expanded.includes(text) || short?.includes(text))) {
+    } else if ((allowSuggestion && text === managerFirst)
+      || (partial && (expanded.includes(text) || short?.includes(text)))) {
       (listing.exchange === "SSE" ? shanghai : shenzhen).push(listing);
     }
   }

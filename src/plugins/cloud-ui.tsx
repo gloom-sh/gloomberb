@@ -83,7 +83,7 @@ export interface CloudAccessFooter {
 export interface CloudUpgradeActionContext {
   rendererHost: RendererHost;
   dialog: DialogApi | null;
-  getViewportWidth: () => number;
+  getViewport: () => { width: number; height: number };
   placement: string;
   plan: PaidCloudPlan;
   continueUpgrade: (options: unknown) => Promise<void>;
@@ -277,15 +277,15 @@ export function useCloudUpgradeAction(placement: string, plan: PaidCloudPlan = "
   const rendererHost = useRendererHost();
   const dialog = useOptionalDialog();
   const viewport = useViewport();
-  const viewportWidthRef = useRef(viewport.width);
-  viewportWidthRef.current = viewport.width;
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
 
   const openUpgrade = useCallback(async (options?: unknown) => {
     if (!provider || !isCloudPromptsActive()) return;
     await provider.runUpgrade({
       rendererHost,
       dialog,
-      getViewportWidth: () => viewportWidthRef.current,
+      getViewport: () => viewportRef.current,
       placement,
       plan,
       continueUpgrade: (nextOptions) => openUpgradeRef.current(nextOptions),

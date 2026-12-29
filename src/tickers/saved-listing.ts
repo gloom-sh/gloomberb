@@ -172,12 +172,20 @@ export function keyForVenue(key: string, venue: string): string {
   return exchange && listingVenueCode(exchange) !== venue ? symbol : key;
 }
 
-/** Whether a pane bound to `selection` shows the listing its key is saved for, not NYSE's SHEL filed in the row of London's. */
+/**
+ * Whether a pane bound to `selection` shows the listing its key is saved for, not NYSE's SHEL filed in the row of
+ * London's. A contract that names no venue the app reads (SMART is a route) is a row's listing abroad only when both
+ * have one currency and it is not the dollar, which the US listing of the symbol trades in too.
+ */
 export function showsSavedListing(row: TickerRecord, selection: ListingSelection): boolean {
   const shown = selectedVenue(selection);
   const saved = savedVenue(row);
-  return shown && saved ? sameVenue(shown, saved) || (readsBare(shown) && readsBare(saved))
-    : !contradicts(currencyOf(selection.instrument?.currency), currencyOf(row.metadata.currency));
+  if (shown && saved) return sameVenue(shown, saved) || (readsBare(shown) && readsBare(saved));
+  const held = currencyOf(selection.instrument?.currency).toUpperCase();
+  const own = currencyOf(row.metadata.currency).toUpperCase();
+  // Named by the row, the key would gain a venue (VOD as VOD:XLON), so the contract has to prove it is that listing.
+  if (selection.instrument && !shown && resolvedTickerOpenKey(row) !== row.metadata.ticker) return !!held && held === own && held !== "USD";
+  return !contradicts(held, own);
 }
 
 /** Whether what a broker's sync filed in a row is another listing than the row's own: a contract's venue or a lot's currency says so. */

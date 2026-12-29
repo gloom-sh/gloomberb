@@ -114,7 +114,7 @@ function savedQuoteSymbols(input: unknown): string[] {
   const text = Array.isArray(input)
     ? input.filter((entry): entry is string => typeof entry === "string").join(", ")
     : typeof input === "string" ? input : "";
-  return /[^,\s]/.test(text) ? parseTickerListInput(text, Infinity) : [];
+  return /[^,，\s]/.test(text) ? parseTickerListInput(text, Infinity) : [];
 }
 
 function sameQuoteSymbols(left: string[], right: string[]): boolean {

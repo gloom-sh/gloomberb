@@ -3,6 +3,7 @@ import { withPluginContextMenuItems } from "../../../ui/context-menu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useShortcut, useViewport } from "../../../react/input";
 import { useDialogState } from "../../../ui/dialog";
+import { useSetupCardOpen } from "../../onboarding/setup-cards";
 import { scheduleConfigSave } from "../../../state/config-save-scheduler";
 import { holdInactivePaneSessions } from "../../../state/pane-session";
 import type { DesktopDockPreviewState, DesktopWindowBridge } from "../../../types/desktop-window";
@@ -170,6 +171,7 @@ export function Shell({
 
   const layout = useAppSelector((state) => state.config.layout);
   const dialogOpen = useDialogState((dialog) => dialog.isOpen);
+  const setupCardOpen = useSetupCardOpen();
   const [hoveredPaneId, setHoveredPaneId] = useState<string | null>(null);
   const [menuState, setMenuState] = useState<ActionMenuState | null>(null);
   const [transientFocusLayoutState, setTransientFocusLayoutState] = useState<TransientFocusLayoutState | null>(null);
@@ -969,7 +971,8 @@ export function Shell({
         appHeaderHeight={appHeaderHeight}
         commandBarNativeOccluder={commandBarNativeOccluder}
         contentHeight={contentHeight}
-        dialogOpen={dialogOpen}
+        // A setup card is drawn over the panes as a dialog is: a pixel chart would show through either.
+        dialogOpen={dialogOpen || setupCardOpen}
         dockDividerLayouts={screenDividerLayouts}
         dockedPanes={screenDockedPanes}
         externalDockPreview={externalDockPreview}

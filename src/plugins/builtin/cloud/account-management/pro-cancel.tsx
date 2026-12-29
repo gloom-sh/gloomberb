@@ -1,5 +1,5 @@
 import { confirmDialog, confirmDialogChoice, confirmDialogWithAnswer } from "../../../../components/ui/confirm-dialog";
-import { formatUsdCents } from "../../../../account/billing";
+import { formatPlanAmount } from "../../../../account/billing";
 import { accountFailureText } from "../../../../account/failure-text";
 import { t, tf } from "../../../../i18n";
 import {
@@ -51,16 +51,16 @@ export type ProCancelOutcome =
   | { kind: "saved"; message: string }
   | null;
 
-function priceWithPeriod(cents: number, interval: CloudKeptPrice["interval"]): string {
-  const amount = formatUsdCents(cents);
+function priceWithPeriod(cents: number, { interval, currency }: Pick<CloudKeptPrice, "interval" | "currency">): string {
+  const amount = formatPlanAmount(cents, currency);
   return interval === "year" ? tf("{amount}/yr", { amount }) : tf("{amount}/mo", { amount });
 }
 
 /** The kept price against what a new subscriber pays, and what cancelling gives up. */
 function keptPriceLines(kept: CloudKeptPrice): string[] {
-  const list = priceWithPeriod(kept.listAmount, kept.interval);
+  const list = priceWithPeriod(kept.listAmount, kept);
   return [
-    tf("Your price is {price}. New subscribers pay {list}.", { price: priceWithPeriod(kept.amount, kept.interval), list }),
+    tf("Your price is {price}. New subscribers pay {list}.", { price: priceWithPeriod(kept.amount, kept), list }),
     tf("If you cancel, you lose this price. Coming back costs {list}.", { list }),
   ];
 }
@@ -199,7 +199,7 @@ export async function cancelProAfterSteps(
 
     // Plus instead of leaving: real-time data stays on, at Plus's price. Only the server offers it, to Pro alone.
     if (found?.plusOffer) {
-      const price = priceWithPeriod(found.plusOffer.amount, found.plusOffer.interval);
+      const price = priceWithPeriod(found.plusOffer.amount, found.plusOffer);
       const choice = await confirmDialogChoice(dialog, {
         closeOnClickOutside: false,
         title: words.title,

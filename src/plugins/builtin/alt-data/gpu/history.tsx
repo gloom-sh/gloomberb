@@ -105,11 +105,12 @@ function HistoryDetail({ row, peers, width, height, refreshVersion, availability
   </PaneStatusBody>;
 }
 
-export function GpuHistory({ availability = false, rows, models: boardModels, model, setModel, selectedId, onSelect, reloadBoard, width, height, focused, pending = false }: {
+export function GpuHistory({ availability = false, rows, models: boardModels, model, setModel, selectedId, onSelect, reloadBoard, width, height, focused, pending = false, previewError }: {
   availability?: boolean; rows: GpuBoardRow[]; models: readonly string[]; model: string; setModel: (value: string) => void; selectedId: string; onSelect: (id: string) => void;
   reloadBoard: () => void; width: number; height: number; focused: boolean;
   /** The picked GPU's free preview is still loading. */
   pending?: boolean;
+  previewError: string | null;
 }) {
   const colors = useThemeColors();
   const [basis, setBasis] = usePluginPaneState<string>(availability ? "availabilityBasis" : "historyBasis", "all");
@@ -151,12 +152,15 @@ export function GpuHistory({ availability = false, rows, models: boardModels, mo
       <Text fg={state.selected ? colors.selectedText : colors.textDim}>{variant ? `  ${variant}` : ""}</Text>
     </Box> };
   };
+  // A search can hide loaded series. Only a missing source can make the list an error.
+  const error = previewError ?? (basis === "reference" || (basis === "all" && !modelRows.length) ? references.error : null);
+  const status = !ordered.length && (pending || error) ? { loading: pending, error, subject: "GPU rental prices" } : undefined;
   return <SeriesListDetail list={list} width={width} height={height} focused={focused} listWidth={52}
     searchPlaceholder="Provider or variant" columns={listColumns} rows={listRows} getRowId={listRowId}
     filters={[{ id: "gpu", label: "GPU", value: activeModel, options: models.map((value) => ({ value, label: value })), onChange: setModel }]}
     isNavigable={isSectionedItemRow} renderSectionHeader={renderSectionedRowHeader}
-    renderCell={renderCell} emptyStateTitle="No series match." status={pending && !listRows.length ? { loading: true, subject: "GPU rental prices" } : undefined}
+    renderCell={renderCell} emptyStateTitle="No series match." status={status}
     renderDetail={(size) => list.selected ? <HistoryDetail availability={availability} key={list.selected.id} row={list.selected} peers={modelRows} refreshVersion={refreshVersion} {...size} />
-      : <PaneStatusBody empty emptyTitle={availability ? "No hourly availability series for this selection." : `No ${gpuBasisLabel(basis === "all" ? "list" : basis as GpuBasis)} series yet.`} />} />;
+      : status ? null : <PaneStatusBody empty emptyTitle={availability ? "No hourly availability series for this selection." : `No ${gpuBasisLabel(basis === "all" ? "list" : basis as GpuBasis)} series yet.`} />} />;
 }
 

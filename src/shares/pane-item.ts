@@ -5,7 +5,8 @@ import type { ResolvedPane } from "../layout/pane-manager";
 import { listExternalPlugins } from "../plugins/external-runtime";
 import type { PluginRegistry } from "../plugins/registry";
 import { resolveTickerForPane, useOptionalPaneInstanceId, type AppState } from "../state/app/context";
-import { selectedVenue, showsSavedListing } from "../tickers/saved-listing";
+import { resolvedTickerOpenKey, selectedVenue, showsSavedListing } from "../tickers/saved-listing";
+import { sharedTickerKey } from "../tickers/selection";
 import type { PaneTemplateDef } from "../types/plugin";
 import { logFailure } from "../utils/log-failure";
 import { shareItem, type ShareItem } from "./item";
@@ -179,16 +180,19 @@ export function paneShareItemFor({ pane, state, registry, personal }: {
   const symbol = allowed.ticker && showsOneTicker(pane) ? resolveTickerForPane(state, instance.instanceId) : null;
   const saved = symbol ? resolvePaneTickerReadKey(state, instance.instanceId) : null;
   const row = saved ? state.tickers.get(saved) : undefined;
-  // The company's name and venue are the row's, unless the pane is on another listing: Santander's contract in Sanofi's row.
+  const key = resolveSharedTickerForPane(state, instance.instanceId);
   const listing = resolveListingForPane(state, instance.instanceId);
   const selection = { listing, instrument: resolveInstrumentForPane(state, instance.instanceId)?.instrument };
-  const shown = !row || showsSavedListing(row, selection) ? row?.metadata
-    : { name: listing?.name, exchange: selectedVenue(selection), sector: undefined, industry: undefined };
+  // The company and venue are those of the listing the key names: the row's, or the pane's own (Santander's contract in
+  // Sanofi's row). A row with contracts on two venues goes out under its bare key, which is not London's Vodafone.
+  const namesOwn = !!row && !!(selection.instrument || listing?.exchange) && sharedTickerKey(row.metadata.ticker, state.tickers, selection) === key;
+  const shown = row && showsSavedListing(row, selection) && (namesOwn || key === resolvedTickerOpenKey(row)) ? row.metadata
+    : namesOwn ? { name: listing?.name, exchange: selectedVenue(selection), sector: undefined, industry: undefined } : undefined;
   return resolvePaneShareItem({
     paneId: allowed.open ? instance.instanceId : null,
     paneName: def.name,
     ticker: symbol ? {
-      symbol: resolveSharedTickerForPane(state, instance.instanceId) ?? symbol,
+      symbol: key ?? symbol,
       name: shown?.name,
       exchange: shown?.exchange,
       sector: shown?.sector,

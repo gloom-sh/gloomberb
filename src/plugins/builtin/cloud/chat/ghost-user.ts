@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatUserSummary } from "../../../../api-client";
+import type { ChatChannel, ChatMessage, ChatUserSummary } from "../../../../api-client";
 
 /** A person on the Gloom Discord with no linked Gloom account. */
 export function isDiscordGhost(user: Pick<ChatUserSummary, "accountType"> | null | undefined): boolean {
@@ -8,6 +8,22 @@ export function isDiscordGhost(user: Pick<ChatUserSummary, "accountType"> | null
 /** A managed assistant (Gloombot, Gloom Wire, the AI desk personas): an account Gloom runs, not a person. */
 export function isManagedBot(user: Pick<ChatUserSummary, "accountType"> | null | undefined): boolean {
   return user?.accountType === "managed_llm";
+}
+
+/** Only the bot members of a private group where the reader is the sole person. */
+export function privateGroupBotIds(
+  channel: ChatChannel | undefined,
+  viewerId: string | undefined,
+): ReadonlySet<string> | null {
+  if (channel?.kind !== "group" || !viewerId || !channel.members) return null;
+  const bots = new Set<string>();
+  let viewerPresent = false;
+  for (const member of channel.members) {
+    if (member.id === viewerId && member.accountType === "human") viewerPresent = true;
+    else if (isManagedBot(member)) bots.add(member.id);
+    else return null;
+  }
+  return viewerPresent && bots.size > 0 ? bots : null;
 }
 
 /** Gloom Wire: the account that posts headlines, the day's calendar and pull requests into the topic channels. */

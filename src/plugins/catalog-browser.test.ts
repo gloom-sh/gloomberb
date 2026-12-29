@@ -5,6 +5,9 @@ import { RegistryContributions } from "./registry/contributions";
 import { getAvailablePaneShortcutTemplatesForQuery } from "../components/command-bar/pane-templates/items";
 import { resolveShellVisibleLayout } from "../components/layout/shell/visible-layout";
 import { createDefaultConfig, createPaneInstance } from "../types/config";
+import { buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
+import { buildDesk, DESKS } from "../layout/desks";
+import { withResearchWorkspace } from "../layout/research-workspace";
 import type { PluginRegistry } from "./registry";
 
 const ids = browserBuiltinPlugins.map((plugin) => plugin.id);
@@ -23,6 +26,30 @@ describe("browser plugin catalog", () => {
       .filter((template) => template.publicShare && !templateIds.has(template.id))
       .map((template) => template.id);
     expect(unavailable).toEqual([]);
+  });
+
+  test.each([
+    ["browser", browserBuiltinPlugins],
+    ["desktop and terminal", getLoadablePlugins()],
+  ] as const)("%s registers every pane in starter layouts and templates", async (_host, plugins) => {
+    const panes = new Map(plugins.flatMap(plugin => (plugin.panes ?? []).map(pane => [pane.id, pane] as const)));
+    const templates = plugins.flatMap(plugin => plugin.paneTemplates ?? []);
+    const paneTemplates = new Map(templates.map(template => [template.id, template]));
+    const config = createDefaultConfig("");
+    const starters = [...config.layouts, ...withResearchWorkspace(config).layouts];
+    for (const compact of [false, true]) {
+      starters.push(buildFirstRunLayout({
+        symbol: "AAPL", portfolioId: "main", watchlistId: "watchlist", compact, hasPane: id => panes.has(id),
+      }));
+    }
+    for (const desk of DESKS) {
+      const saved = await buildDesk(desk, { catalog: { panes, paneTemplates }, config, company: "AAPL", pro: true });
+      expect(saved?.layout.instances.length, desk.name).toBe(desk.panes.length + (desk.pro?.length ?? 0));
+      starters.push(saved!);
+    }
+    const instances = starters.flatMap(saved => saved.layout.instances);
+    const missing = [...instances, ...templates].map(item => item.paneId).filter(id => !panes.has(id));
+    expect([...new Set(missing)]).toEqual([]);
   });
 
   test.each([

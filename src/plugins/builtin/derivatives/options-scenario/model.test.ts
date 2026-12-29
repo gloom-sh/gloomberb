@@ -820,6 +820,7 @@ describe("cash-secured put screen chain freshness", () => {
     const legacy = ["SPY", "VOD.L"].map((ticker) => ({ metadata: hydrateTickerMetadata({ ticker, watchlists: ["list"] }) }));
     expect(vcaUniverse("collection", "", "list", legacy).instruments.map((i) => i.symbol)).toEqual(["SPY"]);
     const u = vcaUniverse("custom", "SPY,^VIX", null, []);
+    expect(vcaUniverse("custom", "SPY，^VIX", null, [])).toEqual(u);
     expect(u.instruments.map((i) => i.symbol)).toEqual(["SPY"]);
     expect(u.dropped).toHaveLength(1);
     expect(u.dropped[0]!.symbol).toBe("^VIX");

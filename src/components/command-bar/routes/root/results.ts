@@ -23,7 +23,7 @@ const TICKER_SHAPED_CODE = /^[A-Z]{1,5}$/;
 import { recentPaneTemplateArg } from "../../pane-templates/items";
 import { dedupeById, PASTED_LIST_CATEGORY } from "../../view-model";
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
-import { companyLabel } from "./ticker-first";
+import { companyLabel, shortcutLookupText } from "./ticker-first";
 import { commandShortcutQuery, shortcutActionLabel, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
@@ -398,10 +398,10 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         templateItems.push(overviewResult(symbol, runSecurityDescriptionShortcut));
       }
     }
-    const codeAlone = rootQuery.trim().toUpperCase() === rootShortcutIntent.prefix;
+    const codeAlone = shortcutLookupText(rootQuery.trim()).toUpperCase() === rootShortcutIntent.prefix;
     const relatedTemplateItems = codeAlone
       ? paneShortcutItems({
-        filterQuery: rootQuery,
+        filterQuery: shortcutLookupText(rootQuery),
         includePromptableTickerTemplates: true,
       })
       : [];
@@ -533,7 +533,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   }
 
   const shortcutClaimedQuery = rootShortcutIntent.kind !== "none";
-  if (shortcutClaimedQuery && shortcutRuns && rootShortcutIntent.prefix === rootQuery.trim().toUpperCase()) {
+  if (shortcutClaimedQuery && shortcutRuns && rootShortcutIntent.prefix === shortcutLookupText(rootQuery.trim()).toUpperCase()) {
     const index = items.findIndex((item) => isDefaultSelectable(item) && (item.kind === "command" || item.kind === "action"));
     const item = items[index];
     if (item && item.shortcutQuery !== rootShortcutIntent.prefix) {

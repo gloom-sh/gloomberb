@@ -2,11 +2,21 @@ import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type ColumnConfig } from "../../../../types/config";
 
 export type PortfolioNameDisplay = "auto" | "always" | "hidden";
+/**
+ * How a list draws its automatic names: `column` in a Name column where one fits, as Chinese directory names are;
+ * `beside` always with the code; `few` the same where under a quarter of the rows have one, such as a 0700 in a book of US
+ * tickers, whose figures then all stay.
+ */
+export type AutomaticNames = "column" | "beside" | "few";
 export type PortfolioNameColumn = ColumnConfig & {
   showOnlyWhenItFits?: boolean;
   displayOnly?: boolean;
+  automatic?: AutomaticNames;
   /** The automatic Name column, on the listing column whose cells draw it (`DataTableColumn.foldedColumn`). */
   foldedColumn?: ColumnConfig;
+  stacked?: boolean;
+  /** Leaves a narrow table before its other columns: a name needs the room. */
+  leavesFirst?: boolean;
 };
 
 const WATCHLIST_DEFAULT_COLUMN_IDS = DEFAULT_COLUMNS.map((column) => column.id);
@@ -15,13 +25,13 @@ export function isPortfolioNameDisplay(value: unknown): value is PortfolioNameDi
   return value === "auto" || value === "always" || value === "hidden";
 }
 
-export function portfolioNameColumn(showOnlyWhenItFits = false): PortfolioNameColumn {
+export function portfolioNameColumn(automatic?: AutomaticNames): PortfolioNameColumn {
   return {
     id: "name",
     label: "NAME",
     width: 16,
     align: "left",
-    ...(showOnlyWhenItFits ? { showOnlyWhenItFits: true, displayOnly: true } : {}),
+    ...(automatic ? { showOnlyWhenItFits: true, displayOnly: true, automatic } : {}),
   };
 }
 
@@ -114,45 +124,64 @@ export function applyPortfolioPaneSetting(
 
 /**
  * Keep the Name column in its saved position when it is explicit. An automatic column is inserted after TICKER
- * only in a Chinese personal table after at least one row has a verified directory name; Always Show is the
+ * only in a personal table that has a name for one of its number-coded rows (`automatic`); Always Show is the
  * explicit opt-in for a table without one. Hidden filters even a stale saved name entry.
  */
 export function withPortfolioNameColumn(
   columns: readonly ColumnConfig[],
-  {
-    mode,
-    language,
-    viewMode,
-    personalTable,
-    verified,
-  }: {
+  { mode, viewMode, personalTable, automatic }: {
     mode: PortfolioNameDisplay;
-    language: string;
     viewMode: "table" | "grid";
     personalTable: boolean;
-    verified: boolean;
+    automatic: AutomaticNames | null;
   },
 ): PortfolioNameColumn[] {
   if (mode === "hidden") return columns.filter((column) => column.id !== "name");
   if (columns.some((column) => column.id === "name")) return [...columns];
   if (viewMode !== "table") return [...columns];
-  const chinesePersonal = language.startsWith("zh-") && personalTable;
-  if (mode === "auto" && (!chinesePersonal || !verified)) return [...columns];
+  if (mode === "auto" && (!personalTable || !automatic)) return [...columns];
   const next: PortfolioNameColumn[] = [...columns];
   const ticker = next.findIndex((column) => column.id === "ticker");
-  next.splice(ticker >= 0 ? ticker + 1 : Math.min(1, next.length), 0, portfolioNameColumn(mode === "auto"));
+  next.splice(ticker >= 0 ? ticker + 1 : Math.min(1, next.length), 0, portfolioNameColumn(mode === "auto" ? automatic! : undefined));
   return next;
 }
 
 /** A listing must keep its entire code. Clip only the name, retaining
  * counter and listing suffixes such as -R and -W. */
 export function inlineListingName(name: string, code: string, width: number): string | null {
-  const room = width - displayWidth(code) - 3; // status dot, two spaces
+  return clipListingName(name, width - displayWidth(code) - 3); // status dot, two spaces
+}
+
+/** The fewest cells, from `least` up, in which a listing draws enough of its name to say whose it is. */
+export function shortestListingWidth(name: string, code: string, least: number): number {
+  const whole = displayWidth(name) + displayWidth(code) + 3;
+  let width = Math.min(whole, least);
+  while (width < whole && !inlineListingName(name, code, width)) width++;
+  return width;
+}
+
+/** Words many companies' names open with: "China…" or "Bank of…" could be any of them. */
+const SHARED_OPENING = new RegExp(`^(?:(?:${[
+  "the", "and", "of", "first", "new", "bank", "central", "commercial", "national", "united", "general", "international", "global",
+  "asia", "asian", "pacific", "east", "west", "north", "south", "eastern", "western", "northern", "southern",
+  "china", "chinese", "hong", "kong", "taiwan", "japan", "nippon", "tokyo", "korea", "korean", "india", "indian",
+  "saudi", "arabia", "arabian", "malaysia", "malaysian", "singapore", "beijing", "shanghai", "shenzhen", "guangzhou",
+  "guangdong", "jiangsu", "zhejiang", "shandong", "sichuan", "hunan", "hubei", "henan", "hebei", "fujian", "anhui",
+].join("|")})(?![\\p{L}\\p{N}])[^\\p{L}\\p{N}]*)+`, "iu");
+
+const CHINESE_NAME = /^(?=.*\p{Script=Han})(?!.*[\p{Script=Hiragana}\p{Script=Katakana}])/u;
+
+/** A name cut to `room` cells with its counter and listing suffixes kept, or null when what is left names nothing. */
+export function clipListingName(name: string, room: number): string | null {
   if (displayWidth(name) <= room) return name;
-  const suffix = name.match(/(?:[-－][A-Za-zＡ-Ｚａ-ｚ]+)+$/u)?.[0] ?? "";
+  const chinese = CHINESE_NAME.test(name);
+  // -R and -SW say which counter; the end of a hyphenated name (Coca-Cola) says nothing on its own.
+  const suffix = name.match(chinese ? /(?:[-－][A-Za-zＡ-Ｚａ-ｚ]+)+$/u : /(?:-[A-Z]{1,3})+$/)?.[0] ?? "";
   const body = name.slice(0, name.length - suffix.length);
-  const clipped = clipToDisplayWidth(body, room - displayWidth(suffix));
+  const kept = clipToDisplayWidth(body, room - displayWidth(suffix)).replace(/…$/, "");
   // A risk prefix alone cannot identify a company.
-  const identity = clipped.replace(/^\*?ST/i, "").replace(/…$/, "");
-  return /\p{Script=Han}/u.test(identity) ? clipped + suffix : null;
+  if (chinese) return /\p{Script=Han}/u.test(kept.replace(/^\*?ST/i, "")) ? `${kept}…${suffix}` : null;
+  // Four cells of letters past an opening many names share still say whose it is.
+  const own = kept.slice(SHARED_OPENING.exec(body)?.[0].length ?? 0).replace(/[^\p{L}\p{N}]/gu, "");
+  return displayWidth(own) >= 4 ? `${kept.replace(/[^\p{L}\p{N})®]+$/u, "")}…${suffix}` : null;
 }
