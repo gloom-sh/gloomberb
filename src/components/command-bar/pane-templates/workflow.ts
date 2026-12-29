@@ -10,6 +10,7 @@ import { savedListingKey } from "../../../tickers/saved-listing";
 import { sharedTickerKey } from "../../../tickers/selection";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { debugLog } from "../../../utils/debug-log";
+import { logFailure } from "../../../utils/log-failure";
 import {
   isCollectionCommand,
   type CollectionCommandId,
@@ -348,8 +349,10 @@ export function useCommandBarPaneTemplateActions({
     openPaneTemplateDirect,
     openPaneTemplateWorkflow,
     pluginRegistry,
-    runPaneTemplateShortcut: (pane, arg, preset, forceNewPane) =>
-      runPaneTemplateShortcut(pane, arg, preset, forceNewPane, options?.expectedListing),
+    runPaneTemplateShortcut: (pane, arg, preset, forceNewPane) => {
+      runPaneTemplateShortcut(pane, arg, preset, forceNewPane, options?.expectedListing)
+        .catch(logFailure("command-bar", "Could not run pane template shortcut"));
+    },
     shortcutExecution: options?.shortcutExecution,
     shouldOpenTemplateConfig: shouldOpenPaneTemplateConfig,
     showShortcut: options?.showShortcut,
