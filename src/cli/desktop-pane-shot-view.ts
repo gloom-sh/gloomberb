@@ -1,7 +1,7 @@
 import { existsSync } from "fs";
 import { join } from "path";
 import { buildViewBundle, electrobunViewPath, readViewStylesheet } from "../renderers/dom/build-assets";
-import { withShotTempDir } from "./shot-temp-dir";
+import { SHOT_VIEW_FOLDER, withShotTempDir } from "./shot-temp-dir";
 
 /**
  * The page `shot` and rendered `fn` reports draw a pane in: the view bundle, the chunks it loads later
@@ -78,7 +78,7 @@ async function unpackShotView(archivePath: string): Promise<ShotViewFiles> {
 async function buildShotViewFromSource(): Promise<ShotViewFiles> {
   // A bundle of the CLI without its sources, and without the page embedded.
   if (!existsSync(electrobunViewPath(SHOT_VIEW_ENTRY))) throw new Error(MISSING_VIEW_MESSAGE);
-  return withShotTempDir("gloom-pane-shot-view-", async (dir) => {
+  return withShotTempDir(SHOT_VIEW_FOLDER, async (dir) => {
     await buildShotView(dir, process.env.GLOOMBERB_API_URL ?? "");
     return completeShotView(await readShotViewDir(dir));
   });

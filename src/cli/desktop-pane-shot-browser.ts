@@ -1,6 +1,7 @@
 import { mkdir } from "fs/promises";
 import { join } from "path";
 import { logFailure } from "../utils/log-failure";
+import { endWithCommand } from "./shot-temp-dir";
 
 /** The headless Chrome a pane capture draws in (desktop-pane-shot.ts), driven over the DevTools protocol. */
 
@@ -16,23 +17,13 @@ export interface ShotBrowser {
   close(): Promise<void>;
 }
 
-interface ShotBrowserOptions { widthPx: number; heightPx: number; userDataDir: string; useStartupPage?: boolean }
-
-interface ShotBrowserProcess {
-  newPage(signal?: AbortSignal, useStartupPage?: boolean): Promise<ShotBrowser>;
-  close(): Promise<void>;
-}
-
-export async function openShotPage(options: ShotBrowserOptions): Promise<ShotBrowser> {
-  return launchShotBrowser(await findChromeExecutable(), options);
-}
+interface ShotBrowserOptions { widthPx: number; heightPx: number; userDataDir: string }
 
 const CDP_CALL_TIMEOUT_MS = 10_000;
 // Chrome gets 30 s to answer at all: 8 s was not enough on a busy machine.
 const CHROME_START_TIMEOUT_MS = 30_000;
 const PAGE_LOAD_TIMEOUT_MS = 45_000;
 const CHROME_EXIT_TIMEOUT_MS = 5_000;
-const GROUP_EXIT_TIMEOUT_MS = 2_000;
 
 type CdpMessage = {
   id?: number;
@@ -84,21 +75,17 @@ class CdpConnection {
     for (const waiter of this.waiters) waiter.settle(false);
   }
 
-  send(method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs = CDP_CALL_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
+  send(method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs = CDP_CALL_TIMEOUT_MS): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error("Chrome DevTools connection closed."));
-    if (signal?.aborted) return Promise.reject(signal.reason);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.get(id)?.reject(new Error(`Timed out waiting for Chrome DevTools method ${method}.`));
       }, timeoutMs);
-      const aborted = () => this.pending.get(id)?.reject(signal!.reason);
       const settle = () => {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", aborted);
         this.pending.delete(id);
       };
-      signal?.addEventListener("abort", aborted, { once: true });
       this.pending.set(id, {
         resolve: (value) => {
           settle();
@@ -118,23 +105,20 @@ class CdpConnection {
   }
 
   /** True once `method` arrives for the session, false when it has not within `timeoutMs` or the connection closed. */
-  waitForEvent(method: string, sessionId: string | undefined, timeoutMs: number, signal: AbortSignal): Promise<boolean> {
+  waitForEvent(method: string, sessionId: string | undefined, timeoutMs: number): Promise<boolean> {
     return new Promise((resolve) => {
-      if (this.closed || signal.aborted) return resolve(false);
-      const aborted = () => waiter.settle(false);
+      if (this.closed) return resolve(false);
       const waiter = {
         method,
         sessionId,
         settle: (seen: boolean) => {
           clearTimeout(timer);
-          signal.removeEventListener("abort", aborted);
           this.waiters.delete(waiter);
           resolve(seen);
         },
       };
       const timer = setTimeout(() => waiter.settle(false), timeoutMs);
       this.waiters.add(waiter);
-      signal.addEventListener("abort", aborted, { once: true });
     });
   }
 }
@@ -196,31 +180,6 @@ async function drain(stream: ReadableStream<Uint8Array>, onText: (text: string) 
   }
 }
 
-async function stopChromeGroup(pid: number): Promise<void> {
-  if (!Number.isInteger(pid) || pid <= 1) throw new Error("Invalid screenshot browser process group.");
-  const signalGroup = (signal: NodeJS.Signals | 0) => {
-    try {
-      process.kill(-pid, signal);
-      return true;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ESRCH") return false;
-      if (signal === 0 && code === "EPERM") return true;
-      throw error;
-    }
-  };
-  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-    if (!signalGroup(signal)) return;
-    const deadline = performance.now() + GROUP_EXIT_TIMEOUT_MS;
-    for (;;) {
-      if (!signalGroup(0)) return;
-      if (performance.now() >= deadline) break;
-      await Bun.sleep(25);
-    }
-  }
-  throw new Error("The screenshot browser process group did not exit.");
-}
-
 /**
  * Chrome with DevTools on fds 3 (to the browser) and 4 (from it): messages are JSON, each ended by a NUL.
  *
@@ -229,14 +188,14 @@ async function stopChromeGroup(pid: number): Promise<void> {
  * (`stdio: [..., "pipe", "pipe"]`), Bun closes those descriptors more than once as the browser exits, and goes on
  * to use them. By then another child's pipes can hold the same numbers, and that child sees its own pipes closed
  * under it: a stdout that cannot be registered (EBADF), a read that never ends, or a second browser start that
- * finds its connection closed. `exec` keeps the browser's pid the child's. Only the sweep uses `detached`, so
- * its directly spawned PID also names a new POSIX process group that can be stopped after the leader exits.
+ * finds its connection closed. `exec` keeps the browser's pid the child's.
  */
-function launchOverPipe(chrome: string, args: string[], { privatePipe: detached, env }: { privatePipe?: boolean; env?: NodeJS.ProcessEnv }): LaunchedChrome {
+function launchOverPipe(chrome: string, args: string[]): LaunchedChrome {
   const child = Bun.spawn(
     ["sh", "-c", 'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null', chrome, ...args, "--remote-debugging-pipe", "about:blank"],
-    { stdin: "pipe", stdout: "pipe", stderr: "pipe", env, detached },
+    { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
   );
+  endWithCommand(child);
   // Read to the end, so a chatty browser never blocks on a full pipe; only the start is kept.
   let stderrText = "";
   const stderrDone = drain(child.stderr, (text) => {
@@ -247,7 +206,6 @@ function launchOverPipe(chrome: string, args: string[], { privatePipe: detached,
     // Writes after the browser has gone fail; the connection already says it closed.
     Promise.resolve(child.stdin.flush()).catch(() => connection.close());
   });
-  const closed = () => connection.close();
   let buffered = "";
   void drain(child.stdout, (text) => {
     buffered += text;
@@ -256,31 +214,23 @@ function launchOverPipe(chrome: string, args: string[], { privatePipe: detached,
       buffered = buffered.slice(end + 1);
       connection.receive(message);
     }
-  }).then(closed);
+  }).then(() => connection.close());
   const exited = (async () => {
     try {
       await child.exited;
     } catch {
       // Intentional ignore: a browser that cannot be waited for has gone, and the connection says so.
     }
+    connection.close();
   })();
   let stopping: Promise<void> | undefined;
   const stop = () => stopping ??= (async () => {
     connection.close();
-    if (detached) {
-      await stopChromeGroup(child.pid);
-      await exited;
-      return;
-    }
     child.kill();
     const timer = setTimeout(() => child.kill("SIGKILL"), CHROME_EXIT_TIMEOUT_MS);
     await exited;
     clearTimeout(timer);
   })();
-  void exited.then(() => {
-    closed();
-    if (detached) return stop();
-  }).catch(logFailure("cli.screenshot", "Stop screenshot browser group failed"));
   return {
     connection,
     stop,
@@ -297,6 +247,7 @@ async function launchOverPort(chrome: string, args: string[], userDataDir: strin
   // A port picked here can be one Windows has reserved, where Chrome runs on
   // without DevTools until the wait below times out; Chrome's own pick is free.
   const proc = Bun.spawn([chrome, ...args, "--remote-debugging-port=0", "about:blank"], { stdout: "ignore", stderr: "ignore" });
+  endWithCommand(proc);
   const stop = async () => {
     proc.kill();
     await proc.exited.catch(() => { /* Intentional ignore: the capture browser was killed during cleanup; the capture result stands. */ });
@@ -355,97 +306,68 @@ async function messageText(data: unknown): Promise<string> {
 class ChromeSandboxRefusedError extends Error {}
 
 /** Starts the capture browser with one blank page of `widthPx` by `heightPx`, its profile in `userDataDir`. */
-async function launchShotBrowser(
-  chrome: string,
-  options: ShotBrowserOptions,
-): Promise<ShotBrowser> {
-  const browser = await launchShotBrowserProcess(chrome, options);
-  const page = await browser.newPage(undefined, options.useStartupPage);
-  return { ...page, close: () => browser.close() };
-}
-
-async function launchShotBrowserProcess(
-  chrome: string,
-  options: ShotBrowserOptions & { privatePipe?: boolean; env?: NodeJS.ProcessEnv; signal?: AbortSignal },
-): Promise<ShotBrowserProcess> {
-  if (options.privatePipe && process.platform === "win32") throw new Error("This sweep requires Chrome's private DevTools pipe, unavailable on Windows.");
-  await mkdir(options.userDataDir, { recursive: true });
+export async function openShotPage(options: ShotBrowserOptions): Promise<ShotBrowser> {
+  const chrome = await findChromeExecutable();
+  // Not `recursive`: a folder already cleared because the command is ending is not made again.
+  await mkdir(options.userDataDir);
   const args = [...CHROME_ARGS, `--user-data-dir=${options.userDataDir}`, `--window-size=${options.widthPx},${options.heightPx}`];
-  if (startsWithoutSandbox(process.platform, process.getuid?.())) return startShotBrowser(chrome, [...args, NO_SANDBOX], options);
+  if (startsWithoutSandbox(process.platform, process.getuid?.())) return startShotBrowser(chrome, [...args, NO_SANDBOX], options.userDataDir);
   try {
-    return await startShotBrowser(chrome, args, options);
+    return await startShotBrowser(chrome, args, options.userDataDir);
   } catch (error) {
-    if (options.privatePipe || !(error instanceof ChromeSandboxRefusedError)) throw error;
+    if (!(error instanceof ChromeSandboxRefusedError)) throw error;
     logFailure("cli.screenshot", "Chrome has no sandbox on this machine; capturing without it")(error);
-    return startShotBrowser(chrome, [...args, NO_SANDBOX], options);
+    return startShotBrowser(chrome, [...args, NO_SANDBOX], options.userDataDir);
   }
 }
 
-async function startShotBrowser(
-  chrome: string,
-  args: string[],
-  options: { userDataDir: string; privatePipe?: boolean; env?: NodeJS.ProcessEnv; signal?: AbortSignal },
-): Promise<ShotBrowserProcess> {
-  options.signal?.throwIfAborted();
+async function startShotBrowser(chrome: string, args: string[], userDataDir: string): Promise<ShotBrowser> {
   const launched = process.platform === "win32"
-    ? await launchOverPort(chrome, args, options.userDataDir)
-    : launchOverPipe(chrome, args, options);
+    ? await launchOverPort(chrome, args, userDataDir)
+    : launchOverPipe(chrome, args);
   const { connection } = launched;
   let closing: Promise<void> | undefined;
   const close = () => closing ??= launched.stop();
   try {
-    await connection.send("Browser.getVersion", undefined, undefined, CHROME_START_TIMEOUT_MS, options.signal);
+    await connection.send("Browser.getVersion", undefined, undefined, CHROME_START_TIMEOUT_MS);
   } catch (error) {
     await close();
-    if (!options.signal?.aborted && !args.includes(NO_SANDBOX) && chromeSandboxRefused(await launched.stderr())) {
+    if (!args.includes(NO_SANDBOX) && chromeSandboxRefused(await launched.stderr())) {
       throw new ChromeSandboxRefusedError("Chrome could not start with its sandbox.", { cause: error });
     }
     throw error;
   }
-  return {
-    close,
-    async newPage(signal, useStartupPage) {
-      try {
-        const send = (method: string, params: Record<string, unknown>) => connection.send(method, params, undefined, CDP_CALL_TIMEOUT_MS, signal);
-        let targetId: string | undefined;
-        let browserContextId: string | undefined;
-        if (useStartupPage) {
-          const { targetInfos } = await send("Target.getTargets", {}) as { targetInfos: Array<{ type: string; url: string; targetId: string }> };
-          targetId = targetInfos.find((target) => target.type === "page" && target.url === "about:blank")?.targetId;
-        }
-        if (!targetId) {
-          ({ browserContextId } = await send("Target.createBrowserContext", { disposeOnDetach: true }) as { browserContextId: string });
-          ({ targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId }) as { targetId: string });
-        }
-        const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-        const active = new AbortController();
-        const page: CdpPage = { send: (method, params) => connection.send(method, params, sessionId, CDP_CALL_TIMEOUT_MS, active.signal) };
-        return {
-          page,
-          async open(url) {
-            await page.send("Page.enable");
-            const loaded = connection.waitForEvent("Page.loadEventFired", sessionId, PAGE_LOAD_TIMEOUT_MS, active.signal);
-            const { errorText } = await page.send("Page.navigate", { url }) as { errorText?: string };
-            if (errorText) throw new Error(`Chrome could not open the capture page: ${errorText}`);
-            await loaded;
-          },
-          async close() {
-            active.abort(new Error("Capture page closed."));
-            if (!browserContextId) return close();
-            try {
-              await connection.send("Target.disposeBrowserContext", { browserContextId }, undefined, 2_000);
-            } catch (error) {
-              await close();
-              throw error;
-            }
-          },
-        };
-      } catch (error) {
-        await close();
-        throw error;
-      }
-    },
-  };
+  try {
+    const sessionId = await attachToStartupPage(connection);
+    const page: CdpPage = { send: (method, params) => connection.send(method, params, sessionId) };
+    return {
+      page,
+      async open(url) {
+        await page.send("Page.enable");
+        const loaded = connection.waitForEvent("Page.loadEventFired", sessionId, PAGE_LOAD_TIMEOUT_MS);
+        const { errorText } = await page.send("Page.navigate", { url }) as { errorText?: string };
+        if (errorText) throw new Error(`Chrome could not open the capture page: ${errorText}`);
+        await loaded;
+      },
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+/**
+ * The DevTools session of the page Chrome started with. Never a page in a browser context of its own
+ * (`Target.createBrowserContext`): with one open, Chrome stays up when its DevTools pipe closes, so a command that
+ * is killed leaves it running for good. Without, it quits.
+ */
+async function attachToStartupPage(connection: CdpConnection): Promise<string> {
+  const { targetInfos } = await connection.send("Target.getTargets", {}) as { targetInfos: Array<{ type: string; url: string; targetId: string }> };
+  const targetId = targetInfos.find((target) => target.type === "page" && target.url === "about:blank")?.targetId
+    ?? (await connection.send("Target.createTarget", { url: "about:blank" }) as { targetId: string }).targetId;
+  const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
+  return sessionId;
 }
 
 /** The Chrome or Chromium a capture draws in: `CHROME_PATH`, or where each platform installs one. */
