@@ -28,36 +28,35 @@ export function isNumericFundQuery(query: string): boolean {
   return /^\d+\s+ETF$/i.test(foldTypedText(query).trim());
 }
 
-/**
- * Whether a row is there for the letters typed ("yields", "vodaf"), not for letters inside a word ("wly" in "newly").
- * `whole` asks for the word itself. `letters` are a to z.
- */
-function readsWord(row: ResultItem, letters: string, whole = false): boolean {
-  const text = [row.label, row.name, row.searchText, row.detail, ...row.searchAliases ?? []].join(" ")
-    .normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
-  return new RegExp("(?<![a-z0-9])" + letters + (whole ? "(?![a-z0-9])" : ""), "i").test(text);
+/** Where a row has the letters typed: as a word, at the start of one ("yields"), only inside one ("wly" in "newly"), or not at all. */
+function lettersInRow(row: ResultItem, letters: string): "word" | "start" | "inside" | null {
+  const text = [row.label, row.searchText, row.detail, row.right].join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
+  if (new RegExp(`(?<![a-z0-9])${letters}(?![a-z0-9])`).test(text)) return "word";
+  if (new RegExp(`(?<![a-z0-9])${letters}`).test(text)) return "start";
+  return text.includes(letters) ? "inside" : null;
 }
 
 /**
  * Whether the typed text is left for the user to choose from: several local listings share it, or the names
- * that could say so have not loaded and the row Enter would run is not there for the text itself. A ticker, a
- * company or a function the text does name runs at once, whether or not the names ever load.
+ * that could say so have not loaded and the function Enter would run only has the letters inside a word. Every
+ * other row runs at once, whether or not the names ever load: the text names it, or the app reads the text as
+ * asking for it ("config" for the settings), or finds it by spelling ("screeners").
  */
 export function requiresListingChoice(
   query: string, rows: readonly ResultItem[], { matches, state }: LocalNames,
 ): boolean {
-  const text = foldTypedText(query).trim();
+  const text = foldTypedText(query).trim().toLowerCase();
   if (isNumericFundQuery(text)) {
     // Up to three digits, or a round thousand, is an index several funds track. Other numbers are one fund's code.
     return (matches?.fundCount ?? 0) > 1 || (state !== "answered" && /^(?:\d{1,3}|\d000)\s/.test(text));
   }
-  if (!/^[a-z]{3,}$/i.test(text) || wordNamesCommand(text, rows)
+  if (!/^[a-z]{3,}$/.test(text) || wordNamesCommand(foldTypedText(query), rows)
     || rows.some((row) => exactFunctionShortcut(text, row))) return false;
   const lead = rows.find((row) => isDefaultSelectable(row) && row.category !== ASSIST_CATEGORY);
-  const runsFunction = lead?.kind === "action" || lead?.kind === "command";
-  if ((matches?.listings.length ?? 0) > 1) return !(runsFunction && readsWord(lead, text, true));
-  if (state === "answered" || (lead && (lead.category === "Exact Match" || readsWord(lead, text)))) return false;
-  return state === "pending" || runsFunction;
+  const letters = lead?.kind === "action" || lead?.kind === "command" ? lettersInRow(lead, text) : null;
+  if ((matches?.listings.length ?? 0) > 1) return letters !== "word";
+  if (state === "answered") return false;
+  return lead ? letters === "inside" : state === "pending";
 }
 
 export function rootEnterSelection({

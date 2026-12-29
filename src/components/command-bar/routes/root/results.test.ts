@@ -222,25 +222,27 @@ test("weak functions yield to ambiguous names, but exact codes and unambiguous t
   expect(requiresListingChoice("300 ETF", [], { ...funds, matches: { ...funds.matches!, fundCount: 1 } })).toBe(false);
 });
 
-test("a ticker, a company or a function the text names never waits for the local names", () => {
+test("only a function with the letters inside a word waits for the local names", () => {
   const row = (label: string, more: Partial<ResultItem>): ResultItem => ({
     id: label, label, kind: "search", category: "Instruments", detail: "", action: () => {}, ...more,
   });
-  const aapl = row("AAPL", { name: "Apple Inc.", category: "Exact Match" });
-  const screen = row("Equity Screener", { kind: "action", category: "Panes" });
+  const pane = (label: string, searchText = "") => row(label, { kind: "action", category: "Panes", searchText });
+  const theme = row("Change Theme", { kind: "command", category: "Config", detail: "Preview and apply themes" });
   const ask = row("vodafone · Ask Gloom", { kind: "action", category: "Ask AI" });
-  for (const state of ["pending", "failed"] as const) for (const [query, rows] of [
-    ["aapl", [aapl]], ["AAPL", [aapl]], ["bank", [row("Central Bank Rates", { kind: "action", category: "Panes" }), row("BANK", { category: "Exact Match" })]],
-    ["toyota", [row("7203", { name: "Toyota Motor Corporation" })]], ["vodaf", [ask, row("VOD", { name: "Vodafone Group" })]],
-    ["loreal", [row("OR", { name: "L'Oréal S.A." })]], ["google", [row("GOOGL", { name: "Alphabet Inc.", searchAliases: ["Google"] })]],
-    ["screener", [screen]], ["scree", [screen]], ["yields", [row("Money Markets", { kind: "action", category: "Panes", searchText: "cash yields" })]],
-  ] as const) {
-    expect(requiresListingChoice(query, rows, { matches: null, state }), `${query} ${state}`).toBe(false);
+  for (const state of ["pending", "failed"] as const) {
+    for (const [query, rows] of [
+      ["aapl", [row("AAPL", { name: "Apple Inc.", category: "Exact Match" })]], ["bank", [pane("Central Bank Rates"), row("BANK", { category: "Exact Match" })]],
+      ["vodaf", [ask, row("VOD", { name: "Vodafone Group" })]], ["tmobile", [row("TMUS", { name: "T-Mobile US" })]], ["microsft", [row("MSFT", { name: "Microsoft Corporation" })]],
+      ["screener", [pane("Equity Screener")]], ["scree", [pane("Equity Screener")]], ["yields", [pane("Money Markets", "cash yields")]],
+      // The bar reads these as asking for the row, or finds it by spelling, though the row does not have the word.
+      ["config", [theme]], ["preferences", [theme]], ["screeners", [pane("Equity Screener")]], ["corrmat", [pane("Correlation Matrix")]],
+    ] as const) {
+      expect(requiresListingChoice(query, rows, { matches: null, state }), `${query} ${state}`).toBe(false);
+    }
+    expect(requiresListingChoice("WLY", [ask, pane("Congress Trades", "newly disclosed")], { matches: null, state })).toBe(true);
+    // With nothing to run, Enter waits for a name that may still come.
+    expect(requiresListingChoice("gzmt", [ask], { matches: null, state })).toBe(state === "pending");
   }
-  // A row found some other way can still turn out to be a local name's, until the names fail.
-  const loose = row("MSFT", { name: "Microsoft Corporation" });
-  expect(requiresListingChoice("microsft", [loose], { matches: null, state: "pending" })).toBe(true);
-  expect(requiresListingChoice("microsft", [loose], { matches: null, state: "failed" })).toBe(false);
 });
 
 test("local names that hang or fail stop holding the text, and a late answer still shows", async () => {
