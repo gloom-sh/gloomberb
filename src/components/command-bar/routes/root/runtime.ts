@@ -454,7 +454,7 @@ export function useCommandBarRootRuntime({
     return orderListResults(namesMissing && !guarded.some(isDefaultSelectable) ? noteLocalNamesFailed(guarded) : guarded, {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
-  }, [answeredRootResults, choosingName, currentRoute, matches, names.state, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers, tickerSearching]);
+  }, [answeredRootResults, choosingName, currentRoute, language, matches, names.state, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers, tickerSearching]);
   const orderedRootResults = useMemo(() => {
     if (chineseActive) return chineseItems;
     if (!writePhrase) return normalOrderedRootResults;
