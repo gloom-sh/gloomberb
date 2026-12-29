@@ -655,10 +655,12 @@ const BARE_STALE = BARE_WARNINGS.stale!;
 
 const isToned = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
 const partsText = (parts: readonly PaneFooterPart[]) => parts.map((part) => part.text).join(" ").trim();
+/** Without the code a refused request's message ends on: `This needs Gloom Pro. pro_required`. */
+const withoutCode = (text: string) => text.replace(/(?<=[.!?]) [a-z]+(?:_[a-z0-9]+)+\.?$/, "");
 
 /** Warning text as a sentence of its own: a capital to open it, a full stop to close it, never a raw reason code. */
 function warningSentence(text: string): string {
-  const words = formatDaysInText(localizedUiError(readableStatus(text.trim())));
+  const words = formatDaysInText(localizedUiError(readableStatus(withoutCode(text.trim()))));
   const bare = BARE_WARNINGS[words.toLowerCase()];
   if (bare) return t(bare);
   const opened = sentenceStart(words);
@@ -722,7 +724,7 @@ function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
   };
   for (const segment of info) {
     if (segment.icon) continue;
-    const words = partsText(segment.parts.filter(isToned));
+    const words = withoutCode(partsText(segment.parts.filter(isToned)));
     if (segment.inWords) asked.add(segment.inWords);
     else if (planPrompt(words)) ask(planPrompt(words)!, words, null);
   }
@@ -745,16 +747,16 @@ function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
       row.push(segment);
       continue;
     }
-    const words = partsText(notice && toned.length === 0 ? segment.parts : toned);
+    const words = withoutCode(partsText(notice && toned.length === 0 ? segment.parts : toned));
     const own = planPrompt(words);
     const prompt = own ?? (notice ? planPrompt(notice) : null);
     const left = wordsLeftInRow(segment);
     if (own) {
-      // A segment's own prompt always stays: as it is when it is all the segment says, else its asking part.
+      // A segment's own prompt always stays: whole when it is all the segment says, else its asking part.
       const { notice: _notice, row: _row, variants, ...rest } = segment;
-      const whole = statusWords(own.text) === statusWords(words);
-      row.push(whole ? { ...rest, ...(variants ? { variants } : {}), inWords: own.reason }
-        : { ...rest, inWords: own.reason, parts: [...(left?.parts ?? []), { text: own.text, tone: "warning" }] });
+      const whole = own.text === words;
+      row.push({ ...rest, ...(whole && variants ? { variants } : {}), inWords: own.reason,
+        parts: [...(left?.parts ?? []), { text: own.text, tone: (toned[0] ?? segment.parts[0])?.tone }] });
       if (whole) continue;
     } else if (prompt) ask(prompt, words, { id: segment.id, parts: [...(left?.parts ?? []), { text: prompt.text, tone: "warning" }] });
     titles.add("");

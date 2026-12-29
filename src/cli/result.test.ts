@@ -411,11 +411,13 @@ describe("pane warnings", () => {
       delayedFooterSegment({ id: "delay", detail: "Prices are 15 minutes delayed", delay: "15m", onPress: upgrade }),
       toned("more", "12 more with Pro", { inWords: "plan", onPress: upgrade }),
       toned("preview", "Pro preview", { onPress: upgrade }),
-      ...loadingErrorFooterInfo(false, "This research requires Gloom Pro."),
     ];
     const footer = footerOf({ info });
-    expect(words(footer.info)).toEqual(words(info));
-    expect(footer.info.map((segment) => segment.onPress)).toEqual(info.map((segment) => segment.onPress));
+    expect(footer.info).toEqual(info);
+    expect(footer.pictureInfo).toBeUndefined();
+    // A request refused for its plan: the code that ends its message is for a machine.
+    const refused = footerOf({ info: loadingErrorFooterInfo(false, "This research requires Gloom Pro. pro_required") }, { info });
+    expect(words(refused.info)).toEqual(["This research requires Gloom Pro.", ...words(info)]);
   });
 
   test("a sentence that asks for a sign-in or a plan leaves the asking part in the row, once", () => {
