@@ -193,6 +193,17 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("a compact paired counter can open FA without authorizing AW or AP", async () => {
+    for (const query of ["腾讯控股R财报", "财报 騰訊控股Ｒ:HKEX"]) {
+      const result = await resolved(query);
+      expect(result.listings).toMatchObject([{ key: "80700:HKEX", currency: "CNY" }]);
+    }
+    for (const query of ["加入自选 腾讯控股R", "添加持仓 腾讯控股Ｒ:HKEX", "腾讯控股R 加入自选"]) {
+      const request = parseChineseWriteRequest(query)!;
+      expect(await resolveChineseRequest(request), query).toMatchObject({ kind: "error" });
+    }
+  });
+
   test("keeps every issuer listing and both HKEX counters without defaulting to the primary line", async () => {
     const cases = [
       ["中国平安 财报", ["601318:SSE/CNY", "2318:HKEX/HKD", "82318:HKEX/CNY"]],

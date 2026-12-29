@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { logFailure } from "../../../../utils/log-failure";
-import { tf } from "../../../../i18n";
+import type { TickerRecord } from "../../../../types/ticker";
+import { t, tf } from "../../../../i18n";
 import { isCounterName, equityListingKey } from "../../../../tickers/search/mainland-names";
 import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { ResultItem } from "../../list/model";
@@ -23,11 +24,34 @@ export function useEquityNames(query: string | null): ListingMatches | null {
   return query && isCounterName(query) ? { listings: [], exact: false } : null;
 }
 
+// A saved row need not match the typed name, and search results can omit its currency.
+export function counterConflictItem(
+  listings: readonly { key: string; exchange: string; currency?: string }[],
+  tickers: ReadonlyMap<string, TickerRecord>,
+): ResultItem | null {
+  const line = listings[0];
+  if (listings.length !== 1 || line?.exchange !== "HKEX" || line.currency !== "CNY") return null;
+  for (const { metadata } of tickers.values()) {
+    if (equityListingKey(metadata.ticker, metadata.exchange) !== line.key) continue;
+    if (metadata.currency === line.currency && !metadata.broker_contracts?.some(
+      (contract) => contract.currency && contract.currency !== line.currency,
+    )) continue;
+    return {
+      id: "counter-conflict:" + line.key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
+      label: t("Could not verify listing") + " · " + line.key, detail: "", disabled: true, action: () => {},
+    };
+  }
+  return null;
+}
+
 export function appendEquityRows(
-  rows: ResultItem[], matches: ListingMatches | null, open: OpenDescription,
+  rows: ResultItem[], matches: ListingMatches | null, open: OpenDescription, tickers?: ReadonlyMap<string, TickerRecord>,
 ): ResultItem[] {
   if (!matches) return rows;
   const count = matches.listings.length;
+  if (!count) return rows.map((row) => ({ ...row, defaultSelectable: false }));
+  const conflict = tickers && counterConflictItem(matches.listings, tickers);
+  if (conflict) return [conflict];
   const fundCount = matches.listings.every((listing) => "type" in listing) ? matches.fundCount : undefined;
   const hasHK = matches.listings.some((listing) => listing.exchange === "HKEX");
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
@@ -35,7 +59,7 @@ export function appendEquityRows(
   const status = rows.find(row => row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID);
   const merged: ResultItem[] = [];
   for (const row of rows) {
-    if ((row.id === "no-results" && count > 0) || row === status) continue;
+    if (row.id === "no-results" || row === status) continue;
     if (row.kind !== "ticker" && row.kind !== "search") {
       merged.push(row);
       continue;
@@ -45,16 +69,19 @@ export function appendEquityRows(
       : row.listing?.exchange || row.right;
     const key = equityListingKey(row.label, venue);
     if (matches.otherCounters?.has(key)) continue;
-    if (!count && key.endsWith(":HKEX")) {
-      merged.push({ ...row, defaultSelectable: false });
-      continue;
-    }
     const listing = remaining.get(key);
     if (!listing) {
-      merged.push(row);
+      const unverified = matches.compactCounter || (matches.otherCounters && key.endsWith(":HKEX"));
+      merged.push(unverified ? { ...row, defaultSelectable: false } : row);
       continue;
     }
     remaining.delete(key);
+    if (listing.exchange === "HKEX" && [row.listing?.currency, row.instrument?.currency].some(
+      (currency) => currency && currency !== listing.currency,
+    )) {
+      // Do not offer a fresh lookup of the same key over contradictory saved metadata.
+      continue;
+    }
     if ("manager" in listing) {
       if (row.contractKey || row.stoppedTrading || (row.listing?.currency && row.listing.currency !== "CNY")) {
         merged.push(row);
@@ -72,6 +99,7 @@ export function appendEquityRows(
     merged.push({
       ...row,
       ...(!keepName ? { name: [listing.name, row.name].filter(Boolean).join(" · ") } : {}),
+      ...(listing.exchange === "HKEX" ? { badge: listing.currency } : {}),
       ...(hasHK && count > 1 ? { defaultSelectable: false } : {}),
     });
   }
@@ -93,11 +121,10 @@ export function appendEquityRows(
       label: key, name, detail: name, badge: type ?? (listing.exchange === "HKEX" ? listing.currency : "EQ"), translate: false,
       ...("manager" in listing ? { lines: [{ segments: [{ text: listing.manager }] }] } : {}),
       instrumentType: type,
-      defaultSelectable: type === "INDEX" || (matches.exact && count === 1),
+      defaultSelectable: type === "INDEX" || ((matches.exact || matches.compactCounter === true) && count === 1),
       action: () => open(key), secondaryAction: () => open(key, { forceNewPane: true }),
     });
   }
-  if (status && !count) return rows;
   if (status) {
     merged.push({
       ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,

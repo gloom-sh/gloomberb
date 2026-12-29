@@ -735,6 +735,11 @@ test("an explicit Hong Kong RMB name binds the counter before adding one or a li
   const member = (ticker: ReturnType<typeof createTestTicker>) => ticker.metadata.watchlists.includes("mine");
   const add = (ticker: ReturnType<typeof createTestTicker>) => addTickerToWatchlist(ticker, "mine");
   const options = { store, dataProvider, member, add, exchange: undefined };
+  const before = await store.loadAllTickers();
+  for (const query of ["腾讯控股R", "騰訊控股Ｒ：ＨＫＥＸ", "腾讯控股R:SSE"]) {
+    expect((await addSymbol(query, options)).row.status).toBe("failed");
+  }
+  expect(await store.loadAllTickers()).toEqual(before);
   const one = await addSymbol("騰訊控股－Ｒ：ＨＫＥＸ", options);
   expect(one.row).toMatchObject({ status: "added", listing: "80700:HKEX" });
   const rows = await addSymbols({ ...options, symbols: ["腾讯控股-R", "小米集团-R", "小米集團－ＷＲ", "未知-R", "腾讯控股-R:NYSE"] });

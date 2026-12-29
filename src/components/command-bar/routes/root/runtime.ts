@@ -14,7 +14,7 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
-import { appendEquityRows, useEquityNames } from "../ticker-search/mainland";
+import { appendEquityRows, counterConflictItem, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -345,8 +345,8 @@ export function useCommandBarRootRuntime({
   const rootCategoryPriorities = useMemo(() => matches && !currentRoute
     ? assistAfterListings(providerPriorities) : providerPriorities, [currentRoute, matches, providerPriorities]);
   const tickerSearchResults = useMemo(
-    () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut),
-    [matches, routeNames, routeResults, runSecurityDescriptionShortcut],
+    () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers),
+    [matches, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers],
   );
   const rootSearching = tickerSearching || providerSearching;
   // A symbol whose search has not answered: the rows on screen are what the
@@ -385,6 +385,8 @@ export function useCommandBarRootRuntime({
     const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
     const request = resolution.request;
     if (isChineseReadOnlyRequest(request)) {
+      const conflict = counterConflictItem(resolution.listings, state.tickers);
+      if (conflict) return [conflict];
       return buildChineseReadOnlyActionItems({
         request,
         listings: resolution.listings,
@@ -418,10 +420,10 @@ export function useCommandBarRootRuntime({
   const normalOrderedRootResults = useMemo(() => {
     const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
     if (currentRoute || !matches) return literal;
-    return orderListResults(appendEquityRows(literal, matches, runSecurityDescriptionShortcut), {
+    return orderListResults(appendEquityRows(literal, matches, runSecurityDescriptionShortcut, state.tickers), {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
-  }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut]);
+  }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers]);
   const orderedRootResults = chineseActive ? chineseItems : normalOrderedRootResults;
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent;
   const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching;
@@ -455,7 +457,8 @@ export function useCommandBarRootRuntime({
         // The user picked this row.
         const selectedId = previousResultIds[current];
         const shiftedIdx = selectedId ? resultIds.indexOf(selectedId) : -1;
-        if (shiftedIdx >= 0) return shiftedIdx;
+        // A verified counter can remove the user's row. Never transfer that choice to its sibling.
+        if (shiftedIdx >= 0 || matches?.otherCounters) return shiftedIdx;
         return clampIndex(current, resultIds.length);
       }
       const pinnedIdx = pinnedRootRowRef.current ? resultIds.indexOf(pinnedRootRowRef.current.id) : -1;
@@ -477,6 +480,7 @@ export function useCommandBarRootRuntime({
     activeMatch?.command.id,
     currentRoute,
     orderedRootResults,
+    matches,
     rootAnswerTookTop,
     rootModeKind,
     rootQuery,

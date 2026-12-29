@@ -2346,6 +2346,28 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
   expect(byKey.has("2800:HKEX")).toBe(false);
 });
 
+test("compact RMB spellings require a unique published counter pair and stay search-only", async () => {
+  const { names } = await readExchangeNames();
+  for (const row of names) {
+    if (row.exchange !== "HKEX" || !row.hkdCounter) continue;
+    const compact = row.name.normalize("NFKC").replace(/-(SWR|WR|R)$/i, "$1");
+    const result = await readListingNames(compact);
+    expect(result, compact).toMatchObject({
+      exact: false, compactCounter: true,
+      listings: [{ key: row.code + ":HKEX", name: row.name, currency: "CNY" }],
+      otherCounters: new Set([row.hkdCounter + ":HKEX"]),
+    });
+  }
+  for (const query of ["腾讯控股R", "腾讯控股r", "騰訊控股Ｒ：ＨＫＥＸ", "腾讯控股R.HK", "腾讯控股R : XHKG"]) {
+    expect((await readListingNames(query))?.listings.map(row => row.key), query).toEqual(["80700:HKEX"]);
+  }
+  expect((await readListingNames("小米集团R"))?.listings[0]?.key).toBe("81810:HKEX");
+  for (const query of ["腾讯控股_R", "腾讯控股--R", "腾讯控股-RR", "腾讯控股 R", "腾讯控股WR",
+    "腾讯控股R:SSE", "腾讯控股-R:SSE", "腾讯控股R:HKEX:SSE", "未知R", "京东集团WR"]) {
+    expect(await readListingNames(query), query).toBeNull();
+  }
+});
+
 test("exchange spellings keep punctuation and take precedence over character folding", async () => {
   for (const [name, key] of [
     ["香港小輪（集團）", "0050:HKEX"],
