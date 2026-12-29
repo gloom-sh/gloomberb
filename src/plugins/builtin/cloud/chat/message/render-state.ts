@@ -99,7 +99,8 @@ export function getChatMessageRenderState({
     : hasFailed
       ? "failed"
       : `${formatTimeAgo(msg.createdAt)}${msg.editedAt ? " edited" : ""}`;
-  const showActions = canSend && (host === "desktop" || isSelected || hoveredIdx === index);
+  const visible = host === "desktop" || isSelected || hoveredIdx === index;
+  const showActions = canSend && visible;
   const showReplyAction = showActions && !hasFailed;
 
   return {
@@ -109,11 +110,11 @@ export function getChatMessageRenderState({
     isAnnouncement,
     grouped,
     showReplyAction,
-    showReactAction: showReplyAction && canReact,
+    showReactAction: visible && !hasFailed && canReact,
     showEditAction: showReplyAction && canEdit,
     showRetryAction: showActions && hasFailed,
     actionsWidth: !canSend
-      ? 0
+      ? (canReact && !hasFailed ? 1 + MESSAGE_ICON_ACTION_WIDTH : 0)
       : 1 + (hasFailed ? MESSAGE_RETRY_ACTION_WIDTH : MESSAGE_ICON_ACTION_WIDTH * (1 + (canReact ? 1 : 0) + (canEdit ? 1 : 0))),
     showPersonIcons: isSelected || hoveredIdx === index,
     isSending,

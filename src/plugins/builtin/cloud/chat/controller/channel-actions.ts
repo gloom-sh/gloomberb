@@ -39,9 +39,11 @@ export function updateChatChannelNotifications({
   emit: () => void;
   notify: (notification: AppNotificationRequest) => void;
 }): void {
-  if (channel.notificationsEnabled === enabled) return;
+  if (channel.watched === enabled && channel.notificationsEnabled === enabled) return;
 
   const previous = channel.notificationsEnabled;
+  const watched = channel.watched;
+  channel.watched = enabled;
   channel.notificationsEnabled = enabled;
   emit();
   ensureOpenChannelConnections();
@@ -54,6 +56,7 @@ export function updateChatChannelNotifications({
     emit();
   }).catch((error) => {
     channel.notificationsEnabled = previous;
+    channel.watched = watched;
     ensureOpenChannelConnections();
     emit();
     notify({

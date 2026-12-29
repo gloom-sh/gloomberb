@@ -118,6 +118,7 @@ export interface ChatChannel {
   kind?: "public" | "direct" | "group" | "team";
   /** Public sidebar placement. Unlisted rooms still open by command or link. */
   section?: "lobby" | "desks" | "unlisted";
+  requiresProToPost?: boolean;
   created_at: string;
   teamId?: string;
   dmUser?: ChatUserSummary | null;
@@ -138,6 +139,8 @@ export interface ChatMentionCandidate {
 export interface ChatChannelState {
   channelId: string;
   notificationsEnabled: boolean;
+  /** Participation or an explicit follow, excluding mutes. Independent of alerts. */
+  watched?: boolean;
   lastReadMessageId: string | null;
   unreadCount: number;
 }

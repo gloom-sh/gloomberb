@@ -67,6 +67,7 @@ export class ChatControllerChannels {
       return {
         channelId,
         notificationsEnabled: channel.notificationsEnabled,
+        watched: channel.watched,
         lastReadMessageId: channel.lastViewedMessageId,
         unreadCount: channel.unreadCount,
       };
@@ -132,6 +133,7 @@ export class ChatControllerChannels {
     for (const entry of state.channelStates) {
       const channel = this.options.ensureChannelState(entry.channelId);
       channel.notificationsEnabled = entry.notificationsEnabled;
+      channel.watched = entry.watched ?? entry.notificationsEnabled;
       channel.unreadCount = entry.unreadCount;
       channel.unreadCountedByServer = true;
       channel.lastViewedMessageId = entry.lastReadMessageId ?? channel.lastViewedMessageId;
@@ -157,7 +159,10 @@ export class ChatControllerChannels {
     this.channels = normalizeChannels([...this.channels, channel]);
     const state = this.options.ensureChannelState(channel.id);
     // A conversation just started notifies, as the server has it, until someone mutes it.
-    if (!listed) state.notificationsEnabled = true;
+    if (!listed) {
+      state.notificationsEnabled = true;
+      state.watched = true;
+    }
     this.options.ensureOpenChannelConnections();
     if (isCurrent()) this.options.emit();
     return isCurrent() ? channel : null;
