@@ -104,7 +104,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
       detail: data.newCount == null && data.exitCount == null
         ? ownershipText("Entry and exit counts unavailable")
         : tf("{entries} new, {exits} exited", { entries: data.newCount ?? MISSING_VALUE, exits: data.exitCount ?? MISSING_VALUE }),
-      tone: net == null || net === 0 ? undefined : net > 0 ? "positive" : "negative",
+      tone: net == null || net === 0 ? undefined : net > 0 ? "marketUp" : "marketDown",
     },
   ] : [];
   const header = queryBar || data ? <>{queryBar?.(data?.period ? ownershipDay(data.period).text : undefined)}<StatGrid items={statItems} width={width} /></> : undefined;

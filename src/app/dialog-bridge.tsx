@@ -7,7 +7,8 @@ import { KeybindingsProvider, useKeybindings } from "./keybindings";
 
 function DialogTheme({ children }: { children: ReactNode }) {
   const themeId = useAppSelector(getEffectiveThemeId);
-  return <ThemeProvider themeId={themeId}>{children}</ThemeProvider>;
+  const marketDirectionColors = useAppSelector((state) => state.config.marketDirectionColors);
+  return <ThemeProvider themeId={themeId} marketDirectionColors={marketDirectionColors}>{children}</ThemeProvider>;
 }
 
 /**

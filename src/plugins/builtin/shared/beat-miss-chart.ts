@@ -59,8 +59,8 @@ export function beatMissSeries<T extends { date: string }>(
   return [
     { ...staticSeries(slotPoints(bars, read.estimate), { id: "estimate", label: "Estimate", color: colors.textMuted, style: "columns" }),
       unit, unitGroup: "eps" },
-    reported("beat", "Beat", colors.positive),
-    reported("miss", "Miss", colors.negative),
+    reported("beat", "Beat", colors.marketUp),
+    reported("miss", "Miss", colors.marketDown),
     ...(bars.some((bar) => result(bar) === "eps") ? [reported("eps", "EPS", colors.textBright)] : []),
   ];
 }

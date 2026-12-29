@@ -1,4 +1,5 @@
-import type { AppState } from "../../../../state/app/context";
+import { getEffectiveThemeId, type AppState } from "../../../../state/app/context";
+import { themeKeysDirection } from "../../../../theme/themes";
 import type { TickerRecord } from "../../../../types/ticker";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import type { Command } from "../../commands/registry";
@@ -188,6 +189,11 @@ export function createRootCommandItemBuilder({
         return `Currently ${state.config.baseCurrency}: portfolio totals and values convert into it`;
       case "toggle-value-flashing":
         return state.config.valueFlashingEnabled ? "Currently on" : "Currently off";
+      case "toggle-market-colors":
+        if (themeKeysDirection(getEffectiveThemeId(state))) return "Applies to other themes: this one keeps its own colors for gains and losses";
+        return state.config.marketDirectionColors === "red-up-green-down"
+          ? "Currently red up, green down: switch back to the theme's own colors"
+          : "Currently the theme's own, green up and red down in most: switch to red up, green down";
       case "toggle-presentation-mode":
         return state.config.presentationMode ? "Currently on" : "Currently off";
       case "toggle-since-last-visit":
@@ -237,6 +243,8 @@ export function createRootCommandItemBuilder({
         return state.config.sinceLastVisit === false ? "off" : "on";
       case "toggle-newest-period":
         return state.config.newestPeriod === "right" ? "newest right" : "newest left";
+      case "toggle-market-colors":
+        return state.config.marketDirectionColors === "red-up-green-down" ? "red up" : "theme colors";
       // Its code stays beside its state: the detail saying it is cut first on a narrow bar.
       case "toggle-value-flashing":
         return `${command.prefix} ${state.config.valueFlashingEnabled ? "on" : "off"}`;
@@ -266,6 +274,8 @@ export function createRootCommandItemBuilder({
         return "settings currency home currency reporting currency portfolio currency convert totals fx exchange rate usd eur";
       case "run-setup-again":
         return "settings onboarding wizard guide first run start over desks holdings";
+      case "toggle-market-colors":
+        return "settings red up green down gains losses candles price change direction convention chinese china taiwan japan korea colours swap invert";
       case "toggle-since-last-visit":
         return "settings return strip what changed moves alerts earnings reported since away recap welcome back";
       case "toggle-newest-period":

@@ -20,6 +20,7 @@ import { staticSeries } from "../../../../components/chart/static/series";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import type { ChartPanelSpec, ResolvedSeries } from "../../../../time-series/types";
 import { blendHex, colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatFilingDate } from "../../../../utils/datetime-format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
@@ -130,6 +131,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));
   const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit), [epsUnit, revenueUnit, width]);
 
+  const themeColors = useThemeColors();
   const bars = useMemo(() => quarters.toReversed(), [quarters]);
   // Each quarter is its estimate beside what was reported, in the beat or miss colour: EM's Surprises draws the same.
   const series = useMemo<ResolvedSeries[]>(() => epsUnit ? beatMissSeries(bars, {
@@ -137,7 +139,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
     estimate: (quarter) => quarter.estimate,
     comparable: (quarter) => quarter.surprisePercent != null || quarter.surpriseNotMeaningful === true,
   }, epsUnit) : [],
-    [bars, epsUnit]);
+    [bars, epsUnit, themeColors]);
   const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.axisLabel), [bars]);
 
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("earningsQuarter", null);
@@ -193,7 +195,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
         const surprise = quarter.surprisePercent;
         return { text: surprise == null ? MISSING_VALUE : formatPercentRaw(surprise), ...(surprise != null ? { value: surprise } : {}),
           mayBeBlank: surprise == null,
-          color: surprise == null ? colors.textDim : surprise > 0 ? colors.positive : surprise < 0 ? colors.negative : colors.textDim };
+          color: surprise == null ? colors.textDim : surprise > 0 ? colors.marketUp : surprise < 0 ? colors.marketDown : colors.textDim };
       }
       case "revenue": return { text: quarter.upcoming ? "" : metric(quarter.revenue, quarter.revenueCurrency, revenueUnit, "revenue"), ...(quarter.revenue != null ? { value: quarter.revenue } : {}), color: colors.text };
       case "detail": return { text: quarter.detail, color: colors.textDim };
@@ -337,7 +339,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
       case "payments": return { text: year.payments ? String(year.payments) : "", value: year.payments, color: colors.textDim };
       case "detail": return { text: dividendYearDetail(year), color: colors.textDim };
       case "change": return year.change == null ? { text: "" }
-        : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.positive : year.change < 0 ? colors.negative : colors.textDim };
+        : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.marketUp : year.change < 0 ? colors.marketDown : colors.textDim };
     }
   }, [amount, yearTotal]);
 

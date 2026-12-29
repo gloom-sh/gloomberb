@@ -1,4 +1,5 @@
 import { Box, useUiCapabilities } from "../../../../ui";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, usePaneTabs, type DataTableKeyEvent } from "../../../../components";
@@ -265,6 +266,7 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
   }, []);
 
   const logos = useUiCapabilities().nativePaneChrome === true;
+  const themeColors = useThemeColors();
   const renderCell = useCallback((row: MarketMoverRow, column: MarketMoverColumn) => renderMarketMoverCell(row, column, logos), [logos]);
   const handleTableKeyDown = useCallback((event: DataTableKeyEvent) => (
     handleRefreshKey(event, reload, { stopPropagation: true })
@@ -287,7 +289,7 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),
       ...summaryFooterSegments(summaryQuotes),
     ],
-  }), [columns, data, delayed, feedStatus, freshnessNow, loadError, loading, stale, quoteDelay, rows, savedAt, summaryQuotes, updatedAt]);
+  }), [columns, data, delayed, feedStatus, freshnessNow, loadError, loading, stale, quoteDelay, rows, savedAt, summaryQuotes, themeColors, updatedAt]);
 
   return (
     <DataTableView<MarketMoverRow, MarketMoverColumn>

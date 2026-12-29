@@ -26,16 +26,16 @@ export function chartSeriesColours(
   list: ResolvedSeries[],
   spec: ChartSpec,
   candles: ChartCandleColours,
-  theme: Pick<ThemeColors, "positive" | "borderFocused">,
+  theme: Pick<ThemeColors, "marketUp" | "borderFocused">,
 ): ResolvedSeries[] {
   const lone = candles === "series" ? null : loneSeriesId(spec);
   const loneOhlc = spec.series.some((series) => series.id === lone && isOhlcSeriesStyle(series.style));
   if (lone === null && candles !== "change") return list;
   return list.map((entry) => {
-    const color = isOhlcSeriesStyle(entry.style) && (candles === "change" || entry.id === lone) ? theme.positive
+    const color = isOhlcSeriesStyle(entry.style) && (candles === "change" || entry.id === lone) ? theme.marketUp
       : lone === null ? null
       : entry.id === lone ? theme.borderFocused
-      : entry.unitGroup === "volume" ? (loneOhlc ? theme.positive : theme.borderFocused)
+      : entry.unitGroup === "volume" ? (loneOhlc ? theme.marketUp : theme.borderFocused)
       : null;
     return color && color !== entry.color ? { ...entry, color } : entry;
   });

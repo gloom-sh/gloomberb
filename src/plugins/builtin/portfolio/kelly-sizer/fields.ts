@@ -39,7 +39,7 @@ export function buildModeFields({
         value: outcome.returnPct,
         percent: true,
         allowNegative: true,
-        tone: outcome.returnPct >= 0 ? "positive" : "negative",
+        tone: outcome.returnPct >= 0 ? "marketUp" : "marketDown",
         onValue: (value) => updateOutcome(index, { returnPct: value }),
       },
     ]);
@@ -61,7 +61,7 @@ export function buildModeFields({
         value: risk.downsideReturn,
         percent: true,
         allowNegative: true,
-        tone: "negative",
+        tone: "marketDown",
         onValue: (value) => updateDraft({ downsideReturn: value } as Partial<KellySizerDraft>),
       },
       {
@@ -76,7 +76,7 @@ export function buildModeFields({
         label: "Upside",
         value: risk.upsideReturn,
         percent: true,
-        tone: "positive",
+        tone: "marketUp",
         onValue: (value) => updateDraft({ upsideReturn: value } as Partial<KellySizerDraft>),
       },
     ];
@@ -118,7 +118,7 @@ export function buildModeFields({
         label: "Target",
         value: asymmetric.targetReturn,
         percent: true,
-        tone: "positive",
+        tone: "marketUp",
         onValue: (value) => updateDraft({ targetReturn: value } as Partial<KellySizerDraft>),
       },
       {
@@ -127,7 +127,7 @@ export function buildModeFields({
         value: asymmetric.maxLossReturn,
         percent: true,
         allowNegative: true,
-        tone: "negative",
+        tone: "marketDown",
         onValue: (value) => updateDraft({ maxLossReturn: value } as Partial<KellySizerDraft>),
       },
     ];
@@ -147,7 +147,7 @@ export function buildModeFields({
       label: "Upside",
       value: binary.upsideReturn,
       percent: true,
-      tone: "positive",
+      tone: "marketUp",
       onValue: (value) => updateDraft({ upsideReturn: value } as Partial<KellySizerDraft>),
     },
     {
@@ -156,7 +156,7 @@ export function buildModeFields({
       value: binary.downsideReturn,
       percent: true,
       allowNegative: true,
-      tone: "negative",
+      tone: "marketDown",
       onValue: (value) => updateDraft({ downsideReturn: value } as Partial<KellySizerDraft>),
     },
   ];

@@ -23,6 +23,7 @@ import {
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { convertCurrency, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
 import { getLanguage } from "../../../../i18n";
 import { useTableSort } from "../../../../components/data-table/table-pane";
@@ -107,6 +108,7 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
     [activePortfolioId, portfolios],
   );
   const language = useAppLanguage();
+  const themeColors = useThemeColors();
   const portfolioTabs = useMemo(
     () => portfolios.map((portfolio) => ({
       label: portfolioTabLabel(portfolio, config),
@@ -240,7 +242,7 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
       currency: totalsCurrency,
       baseCurrency,
     }),
-    [accountState, activePortfolio, baseCurrency, brokerPerformance.performance, exchangeRates, portfolioStats, totalsCurrency],
+    [accountState, activePortfolio, baseCurrency, brokerPerformance.performance, exchangeRates, portfolioStats, themeColors, totalsCurrency],
   );
 
   const riskRows = useMemo(
@@ -288,7 +290,7 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
   });
   const performancePalette = useMemo(
     () => resolvePerformancePalette(performance),
-    [performance],
+    [performance, themeColors],
   );
   // The account's own history: its value in the account currency, or its
   // cumulative return in percent when the broker reports no value.

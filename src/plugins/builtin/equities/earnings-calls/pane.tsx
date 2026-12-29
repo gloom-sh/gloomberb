@@ -121,9 +121,9 @@ function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: n
         call.sentiment === null
           ? colors.textDim
           : call.sentiment > 0.15
-            ? colors.positive
+            ? colors.marketUp
             : call.sentiment < -0.15
-              ? colors.negative
+              ? colors.marketDown
               : colors.textDim;
       return { text: formatSentiment(call.sentiment), color: tone };
     }

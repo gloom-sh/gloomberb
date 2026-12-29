@@ -160,7 +160,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
         selection={{ kind: "index", selectedIndex: flowRow, onChange: setFlowRow }} focused={focused} rootHeight={Math.max(1, height - tabRows)} sortColumnId={null} sortDirection="asc"
         renderCell={(row, column) => column.id === "date" ? dayCell(row.date) : ({ text: fixed(row[column.id as "amount" | "presentValue"]) })} />
         : <DataTableView emptyStateTitle="No yield scenarios" columns={shockColumns} items={result.sensitivity} getItemKey={(row) => String(row.shiftBps)} selection={{ kind: "none" }} focused={focused} rootHeight={Math.max(1, height - tabRows)} sortColumnId={null} sortDirection="asc"
-          renderCell={(row, column) => { const value = row[column.id as keyof typeof row]; return { text: column.id === "shiftBps" ? `${value! > 0 ? "+" : ""}${value}` : fixed(value), color: column.id === "priceChange" && value != null ? value > 0 ? colors.positive : value < 0 ? colors.negative : colors.text : undefined }; }} />}
+          renderCell={(row, column) => { const value = row[column.id as keyof typeof row]; return { text: column.id === "shiftBps" ? `${value! > 0 ? "+" : ""}${value}` : fixed(value), color: column.id === "priceChange" && value != null ? value > 0 ? colors.marketUp : value < 0 ? colors.marketDown : colors.text : undefined }; }} />}
     </> : null}
   </Box>;
 }

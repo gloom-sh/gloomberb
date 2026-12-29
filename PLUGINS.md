@@ -98,6 +98,8 @@ For a complete plugin to copy from, see [gloom-hackernews](https://github.com/gl
 
 The rest are under `exports` in [package.json](package.json), and the plugin type itself is in [plugin-definition.ts](src/types/plugin-definition.ts).
 
+**Colours:** take them from `useThemeColors()`, so a pane follows the theme. A figure that went up or down, a buy or a sell takes `priceColor(value, colors)` from `gloomberb/theme` (or `colors.marketUp` and `colors.marketDown`, and the `marketUp` and `marketDown` tones of the shared components): some people read red as a gain and turn the two around. `positive` and `negative` are for states such as connected or failed, which never turn. A chart line or a cell you keep between renders lists those `colors` among what it is made from, so it is redrawn when they change.
+
 ## What a plugin can add
 
 Declare these on the plugin object:

@@ -77,6 +77,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     const fallback = higherContrast(theme.text, theme.textBright, surface);
     const readable = (color: string) => blendForContrast(color, surface, fallback, TONE_TEXT_MIN);
     return { ...theme, positive: readable(theme.positive), negative: readable(theme.negative),
+      marketUp: readable(theme.marketUp), marketDown: readable(theme.marketDown),
       neutral: readable(theme.neutral), warning: readable(theme.warning) };
   }, [surface, theme]);
   const language = useAppLanguage();

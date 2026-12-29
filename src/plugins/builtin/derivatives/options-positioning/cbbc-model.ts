@@ -152,7 +152,7 @@ function cbbcLevelRatio(
 }
 
 /**
- * Builds mirrored Bull (positive green) vs Bear (negative red) call-level street inventory
+ * Builds mirrored Bull (the up colour) vs Bear (the down colour) call-level street inventory
  * bars along a synthetic call-level axis for CompositeChart, with the spot marked where
  * `spotLevel` falls among the zones (cbbcLevelRatio).
  */

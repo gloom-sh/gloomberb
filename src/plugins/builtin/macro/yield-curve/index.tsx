@@ -295,7 +295,7 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
   const level = curveLevel(curve, current?.basis);
   const levelName = level ?? "Yield";
   const series = useMemo(() => differenceView
-    ? [yieldDifferenceSeries(rows, compareName, { positive: colors.positive, negative: colors.negative })]
+    ? [yieldDifferenceSeries(rows, compareName, colors)]
     : yieldCurveChartSeries(points, lookbackCurves,
       { current: colors.positive, ghosts: curveGhostColors(colors), compare: colors.warning, forward: colors.borderFocused },
       { compare: comparing ? { label: compareLabel, points: comparePoints ?? [] } : null, forward, label: levelName }),

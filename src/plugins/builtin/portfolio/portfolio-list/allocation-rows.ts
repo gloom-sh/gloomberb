@@ -25,7 +25,7 @@ interface AllocationPeriodTotals {
   contribution: number | null;
 }
 
-/** A signed figure as the rows color one: green or red, none once it rounds to zero. */
+/** A signed figure as the rows color one: the up or the down colour, none once it rounds to zero. */
 function signed(text: string, value: number | null | undefined): SummaryCell {
   return value != null && Number.isFinite(value) && /[1-9]/.test(text) ? { text, color: priceColor(value), value } : { text, value: value ?? null };
 }

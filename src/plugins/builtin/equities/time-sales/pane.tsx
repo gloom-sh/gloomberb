@@ -176,7 +176,7 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
       const trade = row.trade;
       const tick = ticks.get(trade);
       // Price by tick, as on a tape; a block print lights the rest of its row.
-      const color = column.id === "price" ? tick === "up" ? colors.positive : tick === "down" ? colors.negative : colors.text
+      const color = column.id === "price" ? tick === "up" ? colors.marketUp : tick === "down" ? colors.marketDown : colors.text
         : trade.size >= 10_000 ? colors.textBright : colors.textMuted;
       if (column.id === "venue") return venueCell(trade.exchange, color);
       if (column.id === "conditions") {

@@ -293,7 +293,7 @@ function ReportTile({ report, selected, onPress, tileRef }: {
   const selectionFill = useSelectionFill();
   const surprise = report.epsSurprise;
   // An N/M surprise (against a loss or zero estimate) is no number to colour by.
-  const tone = typeof surprise !== "number" || surprise === 0 ? colors.text : surprise > 0 ? colors.positive : colors.negative;
+  const tone = typeof surprise !== "number" || surprise === 0 ? colors.text : surprise > 0 ? colors.marketUp : colors.marketDown;
   const ink = !selected ? tone : selectionFill.lit ? colors.selectedText : selectionFill.ink(tone);
   return (
     <Box

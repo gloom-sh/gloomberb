@@ -36,9 +36,9 @@ function heatmapBaseBackground(): string {
   return blendHex(colors.panel, colors.bg, HEATMAP_BASE_BLEND);
 }
 
-// Diverging: red below zero, green above, and no tint at zero.
+// Diverging: the theme's down colour below zero, its up colour above, and no tint at zero.
 function heatmapSemanticColor(value: number): string {
-  return value < 0 ? colors.negative : colors.positive;
+  return value < 0 ? colors.marketDown : colors.marketUp;
 }
 
 /** How far a cell leans toward its hue: none at zero, strongest at +/-1. */
@@ -327,6 +327,8 @@ function buildHeatmapScale(palette: ThemeColors): HeatmapScale {
     loss = fallbackEnd(HEATMAP_FALLBACK.lossHue, dark);
     gain = fallbackEnd(HEATMAP_FALLBACK.gainHue, dark);
   }
+  // The same two ends the other way round, the fallback ones included, for a reader who reads red as a gain.
+  if (palette.marketUp === palette.negative) [loss, gain] = [gain, loss];
 
   const lift = dark ? inks.light : inks.dark;
   const tile = (background: string): HeatmapTileColors => ({ background, foreground: heatmapTextColor(background, inks) });
@@ -375,7 +377,7 @@ const heatmapScaleCache = new Map<string, HeatmapScale>();
  * map at once.
  */
 function heatmapScale(palette: ThemeColors): HeatmapScale {
-  const key = `${palette.bg}|${palette.panel}|${palette.text}|${palette.textBright}|${palette.selectedText}|${palette.headerText}|${palette.neutral}|${palette.positive}|${palette.negative}`;
+  const key = `${palette.bg}|${palette.panel}|${palette.text}|${palette.textBright}|${palette.selectedText}|${palette.headerText}|${palette.neutral}|${palette.positive}|${palette.negative}|${palette.marketUp}`;
   let scale = heatmapScaleCache.get(key);
   if (!scale) {
     scale = buildHeatmapScale(palette);

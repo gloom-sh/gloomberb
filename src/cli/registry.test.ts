@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "fs/promises";
+import { mkdtemp, readFile, rm } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
+import { loadConfig, saveConfig } from "../data/config/store";
 import { createDefaultConfig } from "../types/config";
 import type { GloomPlugin } from "../types/plugin";
 import {
@@ -12,6 +13,7 @@ import {
 import { renderCliHelp, renderCommandHelp } from "./help";
 import { dispatchCli } from "./index";
 import { captureConsole } from "../test-support/console";
+import { colorBySign, setCliColorEnabledOverride } from "../utils/cli-output";
 
 const tempDirs: string[] = [];
 const originalHome = process.env.HOME;
@@ -231,6 +233,36 @@ describe("CLI dispatch", () => {
       const command = example.trim().split(/\s+/)[1]!;
       const topic = await captureConsole(() => dispatchCli(["help", command]));
       expect([command, topic.stderr]).toEqual([command, ""]);
+    }
+  });
+
+  test("config sets marketDirectionColors, reads it back from disk, refuses other words and goes back to the default", async () => {
+    const dataDir = await createTempHome("gloomberb-cli-market-colors-");
+    const previousHome = process.env.GLOOMBERB_HOME;
+    process.env.GLOOMBERB_HOME = dataDir;
+    try {
+      await saveConfig(createDefaultConfig(dataDir));
+      const config = (...args: string[]) => captureConsole(() => dispatchCli(["config", ...args]));
+      const read = async () => {
+        const { stdout } = await config("get", "marketDirectionColors", "--json");
+        const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8"));
+        return [JSON.parse(stdout).data.value, saved.marketDirectionColors, (await loadConfig(dataDir)).marketDirectionColors];
+      };
+      const on = ["red-up-green-down", "red-up-green-down", "red-up-green-down"];
+      expect(await read()).toEqual(["theme", undefined, undefined]);
+      await config("set", "marketDirectionColors", "red-up-green-down");
+      expect(await read()).toEqual(on);
+      // The commands print gains in red from here on too, in ANSI's own red and green.
+      setCliColorEnabledOverride(true);
+      expect([1, -1, 0].map((move) => colorBySign("x", move))).toEqual(["\x1b[31mx\x1b[0m", "\x1b[32mx\x1b[0m", "x"]);
+      const refused = await config("set", "marketDirectionColors", "red");
+      expect([refused.exitCode, refused.stderr.includes("theme|red-up-green-down")]).toEqual([1, true]);
+      expect(await read()).toEqual(on);
+      await config("set", "marketDirectionColors", "theme");
+      expect(await read()).toEqual(["theme", undefined, undefined]);
+    } finally {
+      if (previousHome === undefined) delete process.env.GLOOMBERB_HOME;
+      else process.env.GLOOMBERB_HOME = previousHome;
     }
   });
 

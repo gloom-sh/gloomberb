@@ -152,7 +152,7 @@ export function StaticScatterChartSurface({
     crosshair: chartColors.axisColor,
     text: chartColors.axisColor,
     textDim: chartColors.axisColor,
-    negative: colors.negative,
+    negative: colors.marketDown,
   }), [chartColors]);
   // x is not time here: the axis row carries round x values and, last, the
   // axis's name, which wins over a value that would run into it.

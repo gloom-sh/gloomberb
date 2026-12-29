@@ -299,6 +299,9 @@ export interface PluginSeedFailure {
   gitMissing: boolean;
 }
 
+/** How market gains and losses are coloured on this device; system status colours do not change. */
+export type MarketDirectionColors = "theme" | "red-up-green-down";
+
 export interface AppConfig {
   dataDir: string;
   configVersion: number;
@@ -320,6 +323,8 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
+  /** Which colour a gain takes (`colors.marketUp`). Kept on this machine only; left out means the theme's own. */
+  marketDirectionColors?: MarketDirectionColors;
   /** The theme for each look of the system, while the app matches it. Kept on this machine only. */
   systemThemes?: { dark: string; light: string };
   chartPreferences: ChartPreferences;

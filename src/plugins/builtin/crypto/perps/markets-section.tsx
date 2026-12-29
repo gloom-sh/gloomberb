@@ -139,7 +139,7 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
     if (column.id === "contract") return { text: contractText(market), color: colors.textMuted };
     if (column.id === "mark") return { text: mark, color: colors.text };
     if (column.id === "premium") {
-      return { text: premiumText ?? MISSING_VALUE, color: premium == null || premium === 0 ? colors.textMuted : premium > 0 ? colors.positive : colors.negative };
+      return { text: premiumText ?? MISSING_VALUE, color: premium == null || premium === 0 ? colors.textMuted : premium > 0 ? colors.marketUp : colors.marketDown };
     }
     if (column.id === "funding") {
       const { text, color } = perpCell(row, "fundingRate8h", colors);

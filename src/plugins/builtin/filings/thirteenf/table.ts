@@ -190,10 +190,10 @@ function actionColor(action: FundHoldingRow["action"]): string {
   switch (action) {
     case "new":
     case "add":
-      return colors.positive;
+      return colors.marketUp;
     case "trim":
     case "exit":
-      return colors.negative;
+      return colors.marketDown;
     case "held":
     case "unknown":
       return colors.textDim;

@@ -6,6 +6,7 @@ import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { usePaneAppConfig, usePaneSettingValue, usePaneTicker, useUpdatePaneSettings } from "../../../../state/app/context";
 import { colors, priceColor } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
@@ -929,13 +930,14 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     ...[timestampFooterSegment("enrichment-asof", optionsText("analytics", language), enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
       ...segment, title: analyticsAsOfRows(enrichment, language).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
   ] }), [enrichmentState.loading, needCloseSurfaceAtm, closeSurfaceAtmState.loading, enrichment, language]);
+  const theme = useThemeColors();
   const optionColumns = useMemo<OptionColumn[]>(() => localizeOptionColumns(
     createOptionColumns(shownFieldIds).map((column) => ({
       ...column,
-      headerColor: optionColumnColor(column, colors.panel),
+      headerColor: optionColumnColor(column, theme.panel),
     })),
     language,
-  ), [language, shownFieldIds]);
+  ), [language, shownFieldIds, theme]);
   const rowAsOf = optionChainAsOf(liveChain?.asOf);
   const reportColumns = useMemo<OptionColumn[]>(() => [
     { id: "expiry", label: "Expiry", field: "expiry", side: null, width: 10, align: "left" },
