@@ -17,7 +17,8 @@ function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
   title: string;
 }) {
   const viewport = useViewport();
-  const width = Math.max(8, Math.min(74, viewport.width - 8));
+  // Room for the frame of the dialog and the margin beside it, on a phone too.
+  const width = Math.max(8, Math.min(74, viewport.width - 12));
   const contentHeight = notices.reduce((total, notice) => total + wrapTextLines(notice, Math.max(8, width - 1)).length, 0)
     + Math.max(0, notices.length - 1);
   const height = Math.max(1, Math.min(contentHeight, 18, viewport.height - 10));
