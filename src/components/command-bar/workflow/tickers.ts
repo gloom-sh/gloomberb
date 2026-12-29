@@ -12,7 +12,7 @@ import { orderWatchlistItems } from "../../../portfolio/watchlist-order";
 import type { DataProvider } from "../../../types/data-provider";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { AmbiguousTickerError, resolveTickerSearch, upsertTickerFromSearchResult } from "../../../tickers/search";
-import { MAX_TICKER_LIST_SIZE, parseTickerListInput } from "../../../tickers/list";
+import { MAX_TICKER_LIST_SIZE, parseTickerListInput, TICKER_LIST_SEPARATOR } from "../../../tickers/list";
 import { resolveTickerOpenTarget, type TickerOpenTarget } from "../../../tickers/open-target";
 import { resolvedTickerOpenKey } from "../../../tickers/saved-listing";
 import { settleTypedListingKey } from "../../../tickers/listing-venues";
@@ -363,9 +363,7 @@ export async function prepareTickerListInput(
   }
 
   // A function that takes more than ten (QQ) reads its own cap, as `fn` does.
-  const input = minimum > 1
-    ? rawInput.replace(/，/g, ",").replace(/[^,\s]+/g, word => shortcutTickerArgument(word, "ticker-list"))
-    : rawInput;
+  const input = rawInput.split(TICKER_LIST_SEPARATOR).map((word) => shortcutTickerArgument(word, "ticker-list")).join(" ");
   const tokens = parseTickerListInput(input, reading?.maximum ?? MAX_TICKER_LIST_SIZE);
   checkCount(tokens.length);
 

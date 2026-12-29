@@ -1407,6 +1407,8 @@ describe("ticker lists save their tickers late", () => {
     const saved = async () => (await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker);
 
     expect([await open("AMD:XNAS, NOPE"), placed, await saved(), state.tickers.size]).toEqual(["form", 0, [], 0]);
+    // A trailing separator asks for the next ticker, a Chinese keyboard's comma too.
+    expect([await open("AMD:XNAS,"), await open("AMD:XNAS，")]).toEqual(["form", "form"]);
 
     for (const list of ["AMD:XNAS", "AMD:XNAS, NVDA:XNAS"]) {
       searches.length = 0;
@@ -1418,7 +1420,7 @@ describe("ticker lists save their tickers late", () => {
       expect(await open(list)).toStartWith("Turn on Owner to open");
       expect([placed, await saved(), state.tickers.size, added]).toEqual([0, [], 0, []]);
     }
-    await open("AMD:XNAS, NVDA:XNAS");
+    await open("AMD:XNAS，NVDA:XNAS");
     done = Promise.withResolvers<string>();
     turnOn();
     expect([await done.promise, placed, await saved()]).toEqual(["opened", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
@@ -1534,6 +1536,19 @@ describe("Quote Monitor ticker lists", () => {
       expect(writes).toHaveLength(3);
       expect(notices).toEqual([]);
     }
+  });
+
+  test("a full-width comma separates tickers, and stays part of a watchlist's name", async () => {
+    const { save, writes, deps } = board();
+    await save("aapl，MSFT");
+    expect(writes.at(-1)!.instances[0]!.settings).toMatchObject({ symbols: ["AAPL", "MSFT"], symbolsText: "AAPL, MSFT" });
+    expect(getQuoteMonitorPaneSettings({ symbolsText: "，" }).symbols).toEqual(getQuoteMonitorPaneSettings({ symbolsText: "," }).symbols);
+
+    const state = deps.getState();
+    state.config.watchlists = [{ id: "chips", name: "MSFT，AAPL" }];
+    expect(await resolveTickerListInput("MSFT，AAPL", null, deps)).toEqual(["MSFT", "AAPL"]);
+    state.tickers.set("NVDA", createTestTicker("NVDA", "NVDA", { watchlists: ["chips"] }));
+    expect(await resolveTickerListInput("MSFT，AAPL", null, deps)).toEqual(["NVDA"]);
   });
 
   test("a generic ticker list still accepts ten and rejects eleven", async () => {

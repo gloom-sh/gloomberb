@@ -33,6 +33,7 @@ import {
   prepareTickerListInput,
   type SharedWorkflowDeps,
 } from "../workflow/ops";
+import { findPopulatedWatchlist } from "../workflow/tickers";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type { HostPaneTemplateCreateOptions } from "../../../plugins/registry/host-actions";
 import { isThirdPartyPlugin } from "../../../plugins/external-runtime";
@@ -205,7 +206,7 @@ export function useCommandBarPaneTemplateActions({
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);
         return;
       }
-      if (!trimmedList || /[,\n]\s*$/.test(trimmedList)) {
+      if (!trimmedList || (/[,，\n]\s*$/.test(trimmedList) && !findPopulatedWatchlist(trimmedList, buildWorkflowDeps().getState()))) {
         openPaneTemplateWorkflow(template, { arg: trimmedArg });
         return;
       }
