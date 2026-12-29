@@ -49,6 +49,11 @@ export function isAccessDenied(error: unknown): boolean {
   return error instanceof ApiRequestError && (error.status === 401 || error.status === 403);
 }
 
+/** The service keeps this read for Gloom Pro: the plan's answer, not a failed read. */
+export function isProRequired(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 403 && error.code === "pro_required";
+}
+
 /**
  * A client error that retrying will not fix, such as a missing or forbidden
  * resource. Timeouts (408) and rate limits (429) pass with time.

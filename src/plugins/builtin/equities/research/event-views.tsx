@@ -16,6 +16,7 @@ import {
   type DataTableKeyEvent,
 } from "../../../../components";
 import { fitChartTableColumns } from "../../../../components/chart-table";
+import { isProRequired } from "../../../../api-client/errors";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import type { ChartPanelSpec, ResolvedSeries } from "../../../../time-series/types";
@@ -35,6 +36,7 @@ import type { TickerResearchTabProps } from "../../../../types/plugin-contributi
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { beatMissSeries, slotAxis, slotPoints } from "../../shared/beat-miss-chart";
 import { epsBasisWords, shortEpsBasisName, SURPRISE_BASIS_NOTE, type EpsBasisName } from "../../shared/earnings-report";
+import { quarterColumns, type QuarterColumn } from "./earnings-columns";
 import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
 import { buildEarningsHeader, buildNextUp, eventMoney, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
@@ -66,7 +68,9 @@ function sharedCurrency(values: ReadonlyArray<{ value: number | undefined; curre
 function useNextCatalyst(symbol: string | null, enabled: boolean, today: string) {
   const { accessKey } = useResearchCloudSession();
   const loader = useCallback((force: boolean) => (
-    loadCatalysts(nextCatalystQuery(symbol!), accessKey, force).then((result) => nextCatalystOf(result.payload, today, symbol!))
+    loadCatalysts(nextCatalystQuery(symbol!), accessKey, force).then((result) => nextCatalystOf(result.payload, today, symbol!),
+      // Below Pro the figure is left out too: the Catalysts view has the offer.
+      (failure) => { if (isProRequired(failure)) return null; throw failure; })
   ), [accessKey, symbol, today]);
   const { data, error, reload } = useAsyncResource(enabled && symbol ? loader : null);
   // Signed out, the Catalysts view says so; the opening block leaves the figure out.
@@ -75,26 +79,6 @@ function useNextCatalyst(symbol: string | null, enabled: boolean, today: string)
 
 const basisCell = (basis: EpsBasisName | undefined): Pick<DataTableCell, "text" | "reportText"> =>
   ({ text: epsBasisWords(basis), reportText: shortEpsBasisName(basis) });
-
-type QuarterColumnId = "date" | "period" | "eps" | "basis" | "estimate" | "estimateBasis" | "surprise" | "revenue" | "detail";
-type QuarterColumn = DataTableColumn & { id: QuarterColumnId };
-
-function quarterColumns(width: number, epsUnit: string | undefined, revenueUnit: string | undefined): QuarterColumn[] {
-  const heading = (label: string, unit: string | undefined) => (unit ? `${label} ${unit}` : label);
-  const eps = heading("EPS", epsUnit);
-  const columns: QuarterColumn[] = [
-    { id: "date", label: "DATE", width: 11, align: "left" },
-    { id: "period", label: "QUARTER", width: 9, align: "left" },
-    { id: "eps", label: eps, width: Math.max(7, eps.length), align: "right" },
-    { id: "basis", label: "EPS BASIS", width: 12, align: "left", mayBeBlank: true, omitWhenEmpty: true },
-    { id: "estimate", label: "EST", width: 7, align: "right" },
-    { id: "estimateBasis", label: "EST BASIS", width: 12, align: "left", mayBeBlank: true, omitWhenEmpty: true },
-    { id: "surprise", label: "SURPRISE", width: 9, align: "right", omitWhenEmpty: true },
-    { id: "revenue", label: heading("REVENUE", revenueUnit), width: Math.max(9, heading("REVENUE", revenueUnit).length), align: "right" },
-    { id: "detail", label: "DETAIL", width: 16, align: "left", flexGrow: 1 },
-  ];
-  return fitChartTableColumns(columns, width, ["detail", "surprise", "period", "revenue"]);
-}
 
 type EarningsViewProps = ViewProps & {
   /**
@@ -129,7 +113,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   [allRows, catalyst, data.statedExDate, estimates, fund, today]);
   const epsUnit = earningsChartCurrency(quarters);
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));
-  const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit), [epsUnit, revenueUnit, width]);
+  const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit, quarters), [epsUnit, quarters, revenueUnit, width]);
 
   const themeColors = useThemeColors();
   const bars = useMemo(() => quarters.toReversed(), [quarters]);
