@@ -4,6 +4,7 @@ import {
   isCompleteLocalListingName,
   resolveChineseListingIdentity,
   type ChineseListingSearch,
+  type FundNameMatch,
   type ResolvedChineseListing,
   type ResolveChineseListingOptions,
 } from "../../../../tickers/chinese-listing-identity";
@@ -226,7 +227,13 @@ type ChineseRequestError =
   | { kind: "lookup" };
 
 export type ChineseRequestResolution<Request extends ChineseRequest = ChineseRequest> =
-  | { kind: "resolved"; query: string; request: Request; listings: ResolvedChineseListing[] }
+  | {
+    kind: "resolved";
+    query: string;
+    request: Request;
+    listings: ResolvedChineseListing[];
+    fundMatches?: ReadonlyMap<string, FundNameMatch>;
+  }
   | { kind: "deferred"; query: string; request: Request }
   | { kind: "error"; query: string; request: Request; error: ChineseRequestError };
 
@@ -251,8 +258,11 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     if (request.unseparated && await isCompleteLocalListingName(request.query, options.readNames)) {
       return { kind: "deferred", query: request.query, request };
     }
+    const fundMatches = isChineseReadOnlyRequest(request) ? undefined : new Map<string, FundNameMatch>();
     const identity = await resolveChineseListingIdentity(request.securityText, {
-      ...options, allowCompactCounter: isChineseReadOnlyRequest(request),
+      ...options,
+      allowCompactCounter: isChineseReadOnlyRequest(request),
+      onFundNameMatch: fundMatches ? (key, match) => fundMatches.set(key, match) : undefined,
     });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
@@ -265,7 +275,10 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
           : { kind: "no-listing", security: identity.security },
       };
     }
-    return { kind: "resolved", query: request.query, request, listings: identity.listings };
+    return {
+      kind: "resolved", query: request.query, request, listings: identity.listings,
+      ...(fundMatches?.size ? { fundMatches } : {}),
+    };
   } catch {
     return { kind: "error", query: request.query, request, error: { kind: "lookup" } };
   }

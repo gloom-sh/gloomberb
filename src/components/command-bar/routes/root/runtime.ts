@@ -423,6 +423,7 @@ export function useCommandBarRootRuntime({
     }
     return buildChineseWriteActionItems({
       request,
+      fundMatches: resolution.fundMatches,
       listings: resolution.listings,
       targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
       executeCollectionCommand,

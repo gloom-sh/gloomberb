@@ -536,6 +536,49 @@ describe("Chinese read-only requests", () => {
     expect(await resolveChineseRequest(unseparatedMiss, { search: offlineSearch })).toMatchObject({ kind: "deferred" });
   });
 
+  test("ETF name evidence belongs to the current write preview, never the saved choice", async () => {
+    const previous = getLanguage();
+    try {
+      const former = await resolvedWrite("加入自选 沪深300ETF");
+      const short = await resolvedWrite("加入自选 300ETF");
+      const current = await resolvedWrite("添加持仓 沪深300ETF华泰柏瑞");
+      const code = await resolvedWrite("加入自选 510300:SSE");
+      const calls: unknown[][] = [];
+      let active = true;
+      const item = (resolution: typeof former) => buildChineseWriteActionItems({
+        ...resolution,
+        targetPreview: () => "我的组合",
+        executeCollectionCommand: (...args) => { calls.push(args); },
+        isCurrent: () => active,
+      })[0]!;
+      setLanguage("zh-CN");
+      const manager = "华泰柏瑞基金管理有限公司";
+      expect(item(short).lines?.[1]?.segments[0]?.text).toBe(`正式简称 300ETF · ${manager}`);
+      expect(item(current).lines?.[1]?.segments[0]?.text).toBe(`现名匹配 · ${manager}`);
+      expect(item(code).lines).toHaveLength(1);
+      expect((await resolved("沪深300ETF 财报")).fundMatches).toBeUndefined();
+      const row = item(former);
+      expect(row.lines?.[1]?.segments[0]?.text).toBe(`曾用名 沪深300ETF · ${manager}`);
+      expect(row.lines?.[0]?.segments[0]?.text).toBe("510300:SSE → 我的组合");
+      expect(row.searchText).not.toContain(manager);
+      expect(row.detail).not.toContain("曾用名");
+      expect(item({ ...short, fundMatches: new Map([["510300:SSE", { source: "short", name: "300ETF" }]]) })
+        .lines?.[1]?.segments[0]?.text).toBe("正式简称 300ETF");
+      expect((await resolvedWrite("添加持仓 机器人")).fundMatches?.size).toBe(1);
+      expect(calls).toHaveLength(0);
+      row.action();
+      active = false;
+      row.action();
+      expect(calls).toEqual([["add-watchlist", "沪深300ETF", undefined, undefined, false, undefined, {
+        key: "510300:SSE", name: "沪深300ETF华泰柏瑞", verify: { currency: "CNY", type: "ETF" },
+      }]]);
+      setLanguage("en");
+      expect(item(former).lines).toHaveLength(1);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("builds write rows with target preview, explicit disambiguation, and no write before action", async () => {
     const previous = getLanguage();
     try {

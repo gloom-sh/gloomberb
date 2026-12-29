@@ -38,7 +38,15 @@ export type ChineseListingSearch = (
   context: { dataProvider?: DataProvider },
 ) => Promise<readonly ChineseListingSearchEvidence[]>;
 
+/** Evidence for one local ETF name lookup, separate from the reusable listing identity. */
+export interface FundNameMatch {
+  source: "current" | "short" | "former";
+  name: string;
+  manager?: string;
+}
+
 export interface ResolveChineseListingOptions {
+  onFundNameMatch?: (key: string, match: FundNameMatch) => void;
   allowCompactCounter?: boolean;
   dataProvider?: DataProvider;
   /** Test seam: production uses the public ticker search. */
@@ -142,6 +150,22 @@ function resolvedFromLocal(
     kind: classifyInstrumentKind(type),
     name: row.name,
   };
+}
+
+function fundNameMatch(
+  row: ListingMatches["listings"][number],
+  listing: ResolvedChineseListing,
+  baseQuery: string,
+): FundNameMatch | undefined {
+  if (!("type" in row) || row.type !== "ETF" || listing.type !== "ETF" || listing.currency !== "CNY"
+    || row.exchange !== listing.exchange || row.code !== listing.code || row.name !== listing.name
+    || ("currency" in row && row.currency !== listing.currency)) return;
+
+  const wanted = normalizedName(baseQuery);
+  const manager = row.manager?.trim();
+  if (normalizedName(row.name) === wanted) return { source: "current", name: row.name, manager };
+  if (row.shortName && normalizedName(row.shortName) === wanted) return { source: "short", name: row.shortName, manager };
+  if (row.former && normalizedName(row.former.name) === wanted) return { source: "former", name: row.former.name, manager };
 }
 
 function providerEvidence(query: string, options: ResolveChineseListingOptions): Promise<readonly ChineseListingSearchEvidence[]> {
@@ -285,6 +309,10 @@ export async function resolveChineseListingIdentity(
     if (seen.has(row.key)) return [];
     seen.add(row.key);
     const resolved = resolvedFromLocal(row, index);
+    if (options.onFundNameMatch && resolved && index.has(row.key) && (!venue || venue.venues.includes(row.exchange))) {
+      const match = fundNameMatch(row, resolved, baseQuery);
+      if (match) options.onFundNameMatch(row.key, match);
+    }
     return resolved ? [resolved] : [];
   });
   if (local.length === 0) {
