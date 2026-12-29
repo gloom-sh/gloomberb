@@ -1,4 +1,4 @@
-import { readListingNames } from "./listing-names";
+import { namesCounter, readListingNames } from "./listing-names";
 import { decodeNames } from "./name-snapshot";
 import counterPairs from "./hk-counter-pairs.json";
 import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
@@ -2365,6 +2365,13 @@ test("compact RMB spellings require a unique published counter pair and stay sea
   for (const query of ["腾讯控股_R", "腾讯控股--R", "腾讯控股-RR", "腾讯控股 R", "腾讯控股WR",
     "腾讯控股R:SSE", "腾讯控股-R:SSE", "腾讯控股R:HKEX:SSE", "未知R", "京东集团WR"]) {
     expect(await readListingNames(query), query).toBeNull();
+  }
+  for (const query of ["腾讯控股R", "騰訊控股Ｒ：ＨＫＥＸ", "腾讯控股R:SSE", "腾讯控股 R", "腾讯控股_R", "腾讯控股WR", "京东集团WR", "未知-R"]) {
+    expect(await namesCounter(query), query).toBe(true);
+  }
+  // Another name can end in the same letters. Without a listed RMB line it keeps its usual lookup.
+  for (const query of ["合成科技R", "合成科技WR:HKEX", "腾讯控股", "招商银行", "300ETF", "AAPL"]) {
+    expect(await namesCounter(query), query).toBe(false);
   }
 });
 

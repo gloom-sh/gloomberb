@@ -81,10 +81,6 @@ test("pending counter names cannot default to a saved alias or busy fallback", a
   for (const query of ["腾讯控股R", "腾讯控股R:HKEX", "騰訊控股－Ｒ", "小米集团WR", "京东集团SWR"]) {
     expect(isCounterName(query), query).toBe(true);
   }
-  const conflict = createTestTicker("80700", "Unrelated saved name", { exchange: "HKEX", currency: "HKD" });
-  const tickers = new Map([["80700", conflict]]);
-  const rows = appendEquityRows([], await readListingNames("腾讯控股R"), () => {}, tickers);
-  expect(rows).toMatchObject([{ disabled: true, kind: "info" }]);
   for (const id of ["search-busy", "search-error"]) {
     const status = { ...resultItem(id, "Search", "", "info"), disabled: true };
     const pending = appendEquityRows([saved, status], { listings: [], exact: false }, () => {});
@@ -95,6 +91,38 @@ test("pending counter names cannot default to a saved alias or busy fallback", a
       const verified = appendEquityRows([saved, status], matches, () => {});
       expect(verified.filter(isDefaultSelectable).map(row => row.label)).toEqual(["80700:HKEX"]);
       expect(appendEquityRows([saved, wrong, status], matches, () => {}).some(isDefaultSelectable)).toBe(false);
+    }
+  }
+});
+
+test("a conflicting saved RMB line stays reachable with a note and never leads", async () => {
+  const contract = (currency: string) => ({
+    broker_contracts: [{ brokerId: "test", symbol: "80700", secType: "STK", currency }],
+  });
+  const other = { ...resultItem("adr", "TCEHY", "OTC", "search"), name: "Tencent ADR" };
+  for (const query of ["腾讯控股R", "腾讯控股-R"]) {
+    const matches = await readListingNames(query);
+    const list = (metadata: Parameters<typeof createTestTicker>[2], onScreen = true) => {
+      const ticker = createTestTicker("80700", "Mine", { exchange: "HKEX", ...metadata });
+      const rows = [...onScreen ? [resultItem("saved", "80700", "HKEX")] : [], other];
+      return appendEquityRows(rows, matches, () => {}, new Map([["80700", ticker]]));
+    };
+    // No saved currency proves nothing, and a broker files the RMB line under CNH.
+    for (const metadata of [{ currency: "" }, { currency: undefined }, { currency: "CNH" }, { currency: "CNY" },
+      { currency: "CNY", ...contract("CNH") }, { currency: "", ...contract("CNY") }]) {
+      const rows = list(metadata);
+      expect(rows.map((row) => row.id), JSON.stringify(metadata)).toEqual(["saved", "adr"]);
+      expect(rows.find(isDefaultSelectable)?.id).toBe("saved");
+    }
+    for (const metadata of [{ currency: "HKD" }, { currency: "CNY", ...contract("HKD") }]) {
+      const rows = list(metadata);
+      expect(rows.map((row) => row.id), JSON.stringify(metadata)).toEqual(["saved", "adr", "counter-conflict:80700:HKEX"]);
+      expect(rows.some(isDefaultSelectable)).toBe(false);
+      expect(rows[0]?.disabled).toBeFalsy();
+      // Saved under a name the search did not match, it is still offered by its code.
+      const unlisted = list(metadata, false);
+      expect(unlisted.map((row) => row.id)).toEqual(["adr", "counter-conflict:80700:HKEX", "mainland:80700:HKEX"]);
+      expect(unlisted.some(isDefaultSelectable)).toBe(false);
     }
   }
 });

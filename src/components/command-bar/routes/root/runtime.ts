@@ -393,9 +393,7 @@ export function useCommandBarRootRuntime({
     const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
     const request = resolution.request;
     if (isChineseReadOnlyRequest(request)) {
-      const conflict = counterConflictItem(resolution.listings, state.tickers);
-      if (conflict) return [conflict];
-      return buildChineseReadOnlyActionItems({
+      const items = buildChineseReadOnlyActionItems({
         request,
         listings: resolution.listings,
         actionTemplate: getReadOnlyActionTemplate(request.action),
@@ -403,6 +401,8 @@ export function useCommandBarRootRuntime({
         calendarItems: request.phrase === "财报" ? calendarItems : [],
         isCurrent,
       });
+      const conflict = counterConflictItem(resolution.listings, state.tickers);
+      return conflict ? [...items.map((item) => ({ ...item, defaultSelectable: false })), conflict] : items;
     }
     return buildChineseWriteActionItems({
       request,

@@ -1,5 +1,6 @@
 import { isListingName, listingSnapshot, namedListings, verifiedAddWithChoice } from "../../../cli/named-listings";
-import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
+import { namesCounter } from "../../../tickers/search/listing-names";
+import { equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
 import { zhOnlyTemplate, zhOnlyText } from "../../../i18n/scoped-display";
@@ -134,9 +135,9 @@ export async function executeCollectionCommandAction(options: {
     notify: options.notify,
     closeAll: options.closeAll,
   });
-  if (list && (list.separated || list.symbols.some(isCounterName)) && await addList(list)) return;
+  if (list && (list.separated || (await Promise.all(list.symbols.map(namesCounter))).some(Boolean)) && await addList(list)) return;
   const raw = options.rawInput?.trim();
-  const counter = action === "add" && raw && !options.resolvedListing && isCounterName(raw)
+  const counter = action === "add" && raw && !options.resolvedListing && await namesCounter(raw)
     ? await resolveCounterAdd(raw, deps.tickerRepository, deps.dataProvider)
     : null;
   if (counter?.error) {

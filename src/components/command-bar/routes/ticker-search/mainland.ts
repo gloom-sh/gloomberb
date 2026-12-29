@@ -3,19 +3,23 @@ import { logFailure } from "../../../../utils/log-failure";
 import type { TickerRecord } from "../../../../types/ticker";
 import { t, tf } from "../../../../i18n";
 import { isCounterName, equityListingKey } from "../../../../tickers/search/mainland-names";
-import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
+import { namesCounter, readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
 import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID } from "./results";
 
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
 export function useEquityNames(query: string | null): ListingMatches | null {
-  const [answer, setAnswer] = useState<{ query: string; matches: ListingMatches } | null>(null);
+  const [answer, setAnswer] = useState<{ query: string; matches: ListingMatches | null } | null>(null);
   useEffect(() => {
     if (!query) return;
     let current = true;
-    readListingNames(query).then((matches) => {
-      if (current && matches) setAnswer({ query, matches });
+    const counter = isCounterName(query);
+    // An RMB name needs an answer: a directory that did not load has not ruled the name out.
+    readListingNames(query, { required: counter }).then(async (matches) => {
+      // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
+      const answered = matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null);
+      if (current && (answered || counter)) setAnswer({ query, matches: answered });
     }).catch(logFailure("command-bar", "Could not show local listing matches"));
     return () => { current = false; };
   }, [query]);
@@ -24,7 +28,15 @@ export function useEquityNames(query: string | null): ListingMatches | null {
   return query && isCounterName(query) ? { listings: [], exact: false } : null;
 }
 
-// A saved row need not match the typed name, and search results can omit its currency.
+/** Another currency than the RMB line's. A missing one says nothing, and brokers file these lines under CNH. */
+function conflictsWithCounter(currency: string | undefined): boolean {
+  return !!currency && currency !== "CNY" && currency !== "CNH";
+}
+
+/**
+ * The note for an RMB line saved in another currency. The saved row need not match the typed name, and search
+ * results can omit its currency. The other rows stay, with none of them the default.
+ */
 export function counterConflictItem(
   listings: readonly { key: string; exchange: string; currency?: string }[],
   tickers: ReadonlyMap<string, TickerRecord>,
@@ -33,9 +45,8 @@ export function counterConflictItem(
   if (listings.length !== 1 || line?.exchange !== "HKEX" || line.currency !== "CNY") return null;
   for (const { metadata } of tickers.values()) {
     if (equityListingKey(metadata.ticker, metadata.exchange) !== line.key) continue;
-    if (metadata.currency === line.currency && !metadata.broker_contracts?.some(
-      (contract) => contract.currency && contract.currency !== line.currency,
-    )) continue;
+    if (![metadata.currency, ...(metadata.broker_contracts ?? []).map((contract) => contract.currency)]
+      .some(conflictsWithCounter)) continue;
     return {
       id: "counter-conflict:" + line.key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
       label: t("Could not verify listing") + " · " + line.key, detail: "", disabled: true, action: () => {},
@@ -44,14 +55,23 @@ export function counterConflictItem(
   return null;
 }
 
+function searchRowKey(row: ResultItem): string {
+  const venue = row.listing?.exchange === "SMART"
+    ? row.instrument?.primaryExchange || row.right
+    : row.listing?.exchange || row.right;
+  return equityListingKey(row.label, venue);
+}
+
 export function appendEquityRows(
   rows: ResultItem[], matches: ListingMatches | null, open: OpenDescription, tickers?: ReadonlyMap<string, TickerRecord>,
 ): ResultItem[] {
   if (!matches) return rows;
   const count = matches.listings.length;
-  if (!count) return rows.map((row) => ({ ...row, defaultSelectable: false }));
-  const conflict = tickers && counterConflictItem(matches.listings, tickers);
-  if (conflict) return [conflict];
+  if (!count) {
+    return rows.map((row) => matches.otherCounters && !searchRowKey(row).endsWith(":HKEX")
+      ? row : { ...row, defaultSelectable: false });
+  }
+  const conflict = tickers ? counterConflictItem(matches.listings, tickers) : null;
   const fundCount = matches.listings.every((listing) => "type" in listing) ? matches.fundCount : undefined;
   const hasHK = matches.listings.some((listing) => listing.exchange === "HKEX");
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
@@ -64,22 +84,18 @@ export function appendEquityRows(
       merged.push(row);
       continue;
     }
-    const venue = row.listing?.exchange === "SMART"
-      ? row.instrument?.primaryExchange || row.right
-      : row.listing?.exchange || row.right;
-    const key = equityListingKey(row.label, venue);
+    const key = searchRowKey(row);
     if (matches.otherCounters?.has(key)) continue;
     const listing = remaining.get(key);
     if (!listing) {
-      const unverified = matches.compactCounter || (matches.otherCounters && key.endsWith(":HKEX"));
+      const unverified = conflict || matches.compactCounter || (matches.otherCounters && key.endsWith(":HKEX"));
       merged.push(unverified ? { ...row, defaultSelectable: false } : row);
       continue;
     }
     remaining.delete(key);
-    if (listing.exchange === "HKEX" && [row.listing?.currency, row.instrument?.currency].some(
-      (currency) => currency && currency !== listing.currency,
-    )) {
-      // Do not offer a fresh lookup of the same key over contradictory saved metadata.
+    if (listing.exchange === "HKEX" && listing.currency === "CNY"
+      && (conflict || [row.listing?.currency, row.instrument?.currency].some(conflictsWithCounter))) {
+      merged.push({ ...row, defaultSelectable: false });
       continue;
     }
     if ("manager" in listing) {
@@ -112,6 +128,7 @@ export function appendEquityRows(
       detail: "", action: () => {},
     });
   }
+  if (conflict) merged.push(conflict);
   for (const listing of [...remaining.values()].slice(0, ROOT_INSTRUMENTS_LIMIT)) {
     const { name, key } = listing;
     const type = "type" in listing ? listing.type : undefined;
@@ -121,7 +138,7 @@ export function appendEquityRows(
       label: key, name, detail: name, badge: type ?? (listing.exchange === "HKEX" ? listing.currency : "EQ"), translate: false,
       ...("manager" in listing ? { lines: [{ segments: [{ text: listing.manager }] }] } : {}),
       instrumentType: type,
-      defaultSelectable: type === "INDEX" || ((matches.exact || matches.compactCounter === true) && count === 1),
+      defaultSelectable: type === "INDEX" || ((matches.exact || matches.compactCounter === true) && count === 1 && !conflict),
       action: () => open(key), secondaryAction: () => open(key, { forceNewPane: true }),
     });
   }
