@@ -429,10 +429,11 @@ export function useRootProviderSearch(options: {
       const ordered = orderListResults(rootResults, order);
       if (!rootPlainTickerSearchArg || listingSuffix != null || reading) return ordered;
       return shortSymbolDefaults(rootPlainTickerSearchArg, ordered, {
-        answered: answered && !rootSearching, activeTicker: activeTickerSymbol, order,
+        // This visit's own answer for the text is on screen before search repeats it.
+        answered: answered ? !rootSearching : showingInstant && !instantAnswer!.fromIndex, activeTicker: activeTickerSymbol, order,
       });
     },
-    [activeTickerSymbol, answered, listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSearching, rootSectionOrder],
+    [activeTickerSymbol, answered, instantAnswer, listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSearching, rootSectionOrder, showingInstant],
   );
   // Only the DES route replaces the list wholesale and so wants the selection reset when the answer lands.
   const activeRootProviderResultsKey = useMemo(() => {

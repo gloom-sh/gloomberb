@@ -156,6 +156,19 @@ test("a two-letter word runs the function it names, and only a listing or a code
   expect(enter("he", mergePlainRootTickerResults("he", [resultItem("HE", "HE", "NYSE")], [fn("Help")]), true)).toBe("HE");
 });
 
+test("two letters run the future or the share class they name, and never the future of a code a security keeps", () => {
+  const enter = (query: string, rows: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, rows, []), {
+    answered: true, activeTicker: null, order: {},
+  }).filter(isDefaultSelectable).map((row) => row.id);
+  // Search files a future under its continuous symbol alone.
+  const bond = [resultItem("ZB=F", "ZB=F", "CBT"), resultItem("ZBH", "ZBH", "NYSE")];
+  for (const query of ["zb", "ZB"]) expect(enter(query, bond)).toEqual(["ZB=F"]);
+  const gas = [resultItem("NG=F", "NG=F", "NYM"), resultItem("NGG", "NGG", "NYSE")];
+  expect(enter("ng", gas)).toEqual([]);
+  expect(enter("ng", [resultItem("NG", "NG", "AMEX"), ...gas])).toEqual(["NG"]);
+  expect(enter("bf", [resultItem("BFAM", "BFAM", "NYSE"), resultItem("BF.B", "BF.B", "NYSE")])).toEqual(["BF.B"]);
+});
+
 test("rows a two-letter word leaves without Enter are selected in the order they are drawn", () => {
   const order = { sectionOrder: "app-first" as const };
   const rows = orderListResults([

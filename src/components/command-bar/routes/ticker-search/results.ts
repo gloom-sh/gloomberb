@@ -23,6 +23,7 @@ import type { CommandBarSectionOptions } from "../../view-model";
 import { ASSIST_CATEGORY } from "../../assist/model";
 import { currencyPairCode } from "../../../../utils/currency-pair";
 import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicExchange } from "../../../../utils/exchanges";
+import { bareFuturesCode } from "../../../../market-data/futures-board";
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../../../../tickers/terminal-codes";
 import { listingSuffixExchange, tickerHasListingSuffix } from "../../../../sources/listing-symbols";
@@ -102,10 +103,10 @@ export function normalizeCommandTickerSearchText(value: string): string {
 
 /**
  * Two letters occur inside many saved symbols and function names, so having them somewhere does not make a row the
- * one Enter runs: that is the listing of the symbol, or a function by its code. The function that leads the list
- * keeps Enter too when its name, search words or description carry the letters as an abbreviation ("fx": FX Cross
- * Rates) and, once search has answered without such a listing, when they begin one of its words ("he": Help). The
- * active ticker is not one of those words ("Add MT to Portfolio"). The other rows stay for the arrow keys.
+ * one Enter runs: that is the instrument the letters name, or a function by its code. The function that leads the
+ * list keeps Enter too when its name, search words or description carry the letters as an abbreviation ("fx": FX
+ * Cross Rates) and, once search has answered without such a listing, when they begin one of its words ("he": Help).
+ * The active ticker is not one of those words ("Add MT to Portfolio"). The other rows stay for the arrow keys.
  *
  * `rows` come and go in the order the list draws them. A section with no row for Enter sinks, so they are ordered again.
  */
@@ -119,9 +120,17 @@ export function shortSymbolDefaults(
   const namesLead = !!lead && (lead.kind === "command" || lead.kind === "action") && lead.category !== ASSIST_CATEGORY
     && functionNamedByTwoLetters(query, lead, answered, activeTicker);
   return orderListResults(rows.map((row) => (
-    exactFunctionShortcut(query, row) || isExactTickerResultMatch(row, query) || row.category === "Exact Match"
+    exactFunctionShortcut(query, row) || instrumentNamedByTwoLetters(query, row) || row.category === "Exact Match"
       || (row === lead && namesLead) ? row : { ...row, defaultSelectable: false }
   )), order);
+}
+
+/** The listing of the symbol, a class of its shares (BF.B for "bf"), or the future of a code no security keeps (ZB=F for "zb"). */
+function instrumentNamedByTwoLetters(query: string, row: ResultItem): boolean {
+  if (isExactTickerResultMatch(row, query)) return true;
+  if (!isInstrumentItem(row) || isOtherVenueItem(row)) return false;
+  const { symbol } = parsePublicTickerKey(row.label.trim().toUpperCase());
+  return symbol === bareFuturesCode(query)?.symbol || new RegExp(`^${query}[.\\-/][A-Z]$`, "i").test(symbol);
 }
 
 function functionNamedByTwoLetters(query: string, row: ResultItem, answered: boolean, activeTicker: string | null): boolean {
