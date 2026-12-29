@@ -211,9 +211,9 @@ export function stacksListingNames(columns: readonly PortfolioNameColumn[], widt
   if (oneLine >= Math.min(MAX_INLINE_LISTING_WIDTH, Math.max(...listings))) return false;
   const whole = oneLine < listing.width ? 0 : listings.filter((needed) => needed <= oneLine).length;
   if (whole * 2 > listings.length) return false;
-  // Room for a code that is never cut beside the widest price, as well as for a name.
+  // Room for a code that is never cut beside the widest price and a scrollbar, as well as for a name.
   const widestPrice = Math.max(columns.find((column) => column.id === "price")?.width ?? 0, listings.length < holdings ? MARKED_PRICE_WIDTH : 0);
-  const needed = Math.max(STACKED_NAME_WIDTH, listing.width + widestPrice - STACKED_PRICE_WIDTH);
+  const needed = Math.max(STACKED_NAME_WIDTH, listing.width + 1 + Math.max(0, widestPrice - STACKED_PRICE_WIDTH));
   return stackedNameRoom(columns, width, listing.width, STACKED_PRICE_WIDTH) >= needed;
 }
 
@@ -301,8 +301,8 @@ export function fitPortfolioColumns(
       const nameRoom = stackedNameRoom(listed, width, listingWidth, stacked.priceWidth);
       const compact = compactBookColumns(listed, stacked.priceWidth).map((column) => column.id !== "ticker" ? column : {
         ...column, width: Math.max(listingWidth, Math.min(stacked.nameWidth, nameRoom)), displayLabel: listingHeading(column), foldedColumn: name, stacked: true,
-        // Names that take all the room give some back beside a scrollbar, before a column leaves.
-        ...(stacked.nameWidth >= nameRoom ? { flexGrow: 1, fitFloor: listingWidth } : {}),
+        // Names that leave no room for a scrollbar give it some of theirs, before a column leaves.
+        ...(stacked.nameWidth > nameRoom - 2 ? { flexGrow: 1, fitFloor: listingWidth } : {}),
       });
       return keepUnfittedTableColumns(markHiddenTableColumns(compact, compact.filter(keptInNarrowBook)), compact);
     }

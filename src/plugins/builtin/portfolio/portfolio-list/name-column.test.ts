@@ -230,10 +230,10 @@ test("only automatic names share the ticker column; mixed books retain their lis
   }
 });
 
-const chineseBook = (price = 10) => withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
+const chineseBook = (price = 10, listing = 13) => withPortfolioNameColumn(resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true }), {
   mode: "auto", viewMode: "table", personalTable: true, automatic: "column",
 }).map(column => {
-  if (column.id === "ticker") return { ...column, width: 13 };
+  if (column.id === "ticker") return { ...column, width: listing };
   if (column.id === "currency") return { ...column, label: "币种" };
   if (column.id === "price") return { ...column, displayLabel: "最新价", width: price };
   if (column.id === "mkt_value") return { ...column, label: "市值 (USD)" };
@@ -242,9 +242,9 @@ const chineseBook = (price = 10) => withPortfolioNameColumn(resolveVisibleColumn
 });
 /** `● 贵州茅台 600519:SSE` for a name of 8 cells. */
 const listingWidth = (name: number) => 2 + name + 1 + 10;
-const fitBook = (width: number, names: number[], priceWidth = 8) => fitPortfolioColumns(chineseBook(), width, false,
+const fitBook = (width: number, names: number[], priceWidth = 8, listing = 13) => fitPortfolioColumns(chineseBook(10, listing), width, false,
   Math.min(32, listingWidth(Math.max(...names))), null,
-  stacksListingNames(chineseBook(), width, names.map(listingWidth), names.length) ? { stacked: { nameWidth: Math.max(...names), priceWidth } } : undefined);
+  stacksListingNames(chineseBook(10, listing), width, names.map(listingWidth), names.length) ? { stacked: { nameWidth: Math.max(...names), priceWidth } } : undefined);
 
 test("a two-line holding keeps its listing, currency, price and book totals together", () => {
   const names = [8, 18];
@@ -254,19 +254,22 @@ test("a two-line holding keeps its listing, currency, price and book totals toge
   expect(fitBook(320, names)).toEqual(chineseBook());
   expect(fitBook(60, names).find(column => column.id === "pnl")?.label).toBe("盈亏 (USD)");
   // A scrollbar that takes room narrows the table by a cell, or two in a small text size: the names give way first.
-  let stacked = 0;
-  for (let width = 40; width <= 100; width++) {
-    const shown = fitBook(width, names).map((column) => ({ ...column, label: column.displayLabel ?? column.label }));
-    if (!shown[0]!.stacked) continue;
-    stacked++;
-    for (const view of [width - 2, width - 1, width, width + 1]) {
-      const drawn = fitColumnsToWidth(shown, view, { identifier: ["ticker"] });
-      expect(ids(drawn)).toEqual(ids(shown));
-      expect(getTableWidth(drawn)).toBeLessThanOrEqual(view + 1);
-      expect(drawn[0]!.width).toBeGreaterThanOrEqual(13);
+  // Beside an option's terms the codes leave them less to give.
+  for (const listing of [13, 19]) {
+    let stacked = 0;
+    for (let width = 40; width <= 100; width++) {
+      const shown = fitBook(width, names, 10, listing).map((column) => ({ ...column, label: column.displayLabel ?? column.label }));
+      if (!shown[0]!.stacked) continue;
+      stacked++;
+      for (const view of [width - 2, width - 1, width, width + 1]) {
+        const drawn = fitColumnsToWidth(shown, view, { identifier: ["ticker"] });
+        expect(ids(drawn)).toEqual(ids(shown));
+        expect(getTableWidth(drawn)).toBeLessThanOrEqual(view + 1);
+        expect(drawn[0]!.width).toBeGreaterThanOrEqual(listing);
+      }
     }
+    expect(stacked).toBeGreaterThan(0);
   }
-  expect(stacked).toBeGreaterThan(0);
 });
 
 test("rows take two lines only where one line would show at most half of the names whole", () => {
