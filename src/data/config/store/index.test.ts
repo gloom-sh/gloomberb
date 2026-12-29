@@ -1654,14 +1654,17 @@ test("only the original Macro grid and stack reopen their saved credit spreads",
   }
 });
 
-test("a fresh workspace opens in Research, preserves custom layouts and resumes an interrupted setup", () => {
+test("a fresh workspace opens in Research with the account asked over it, preserves custom layouts and resumes an interrupted setup", () => {
   const open = (initialConfig: AppConfig) => resolveInitialAppConfig({ initialConfig, hasDesktopWindowBridge: false, screen: { width: 184, height: 46 } });
   const fresh = createDefaultConfig("test");
   const restored = normalizeLoadedConfig(JSON.parse(JSON.stringify(fresh)), "test").config;
   for (const profile of [fresh, restored]) {
     const ready = open(profile);
-    expect(ready.onboardingComplete).toBe(true);
-    const saved = normalizeLoadedConfig(JSON.parse(JSON.stringify(ready)), "test").config.layout;
+    const launch = { onboardingComplete: false, onboardingProgress: { version: 1, stage: "account", atLaunch: true } };
+    expect(ready).toMatchObject(launch);
+    const reloaded = normalizeLoadedConfig(JSON.parse(JSON.stringify(ready)), "test").config;
+    expect(open(reloaded)).toMatchObject(launch);
+    const saved = reloaded.layout;
     const narrow = fitResearchGrid(saved, 54, "ticker-news:research", null);
     expect(narrow.dockRoot).toMatchObject({ tabs: { active: "ticker-news:research" } });
     expect(fitResearchGrid(saved, 160, null, null)).toBe(saved);
@@ -1674,6 +1677,7 @@ test("a fresh workspace opens in Research, preserves custom layouts and resumes 
     expect(open({ ...profile, onboardingComplete: true }).layout).toEqual(profile.layout);
     expect(open({ ...profile, onboardingProgress: { version: 1, stage: "portfolio" } }).onboardingComplete).toBeFalsy();
     const custom = { ...profile.layout, instances: profile.layout.instances.map((pane) => ({ ...pane, title: "My desk" })) };
-    expect(open({ ...profile, layout: custom }).layout).toEqual(custom);
+    // A workspace somebody arranged is not a first launch: nothing is asked over it.
+    expect(open({ ...profile, layout: custom })).toMatchObject({ layout: custom, onboardingComplete: true });
   }
 });
