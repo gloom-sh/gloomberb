@@ -710,6 +710,12 @@ function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
     const bare = notes.indexOf(t(BARE_STALE));
     if (bare >= 0) notes.splice(bare, 1);
   }
+  // A row that ended on a warning with a shorter form took its short words before it dropped any: it still does.
+  const last = row.at(-1);
+  const shortens = info.findLast((segment) => segment.variants?.length);
+  if (last && !last.variants?.length && shortens && !row.some((segment) => segment.id === shortens.id)) {
+    row[row.length - 1] = { ...last, variants: [last.parts] };
+  }
   const [title] = titles;
   return [...row, {
     id: PANE_WARNINGS_ID,
