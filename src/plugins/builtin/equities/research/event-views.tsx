@@ -20,6 +20,7 @@ import { staticSeries } from "../../../../components/chart/static/series";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import type { ChartPanelSpec, ResolvedSeries } from "../../../../time-series/types";
 import { blendHex, colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatFilingDate } from "../../../../utils/datetime-format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
@@ -130,6 +131,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));
   const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit), [epsUnit, revenueUnit, width]);
 
+  const themeColors = useThemeColors();
   const bars = useMemo(() => quarters.toReversed(), [quarters]);
   // Each quarter is its estimate beside what was reported, in the beat or miss colour: EM's Surprises draws the same.
   const series = useMemo<ResolvedSeries[]>(() => epsUnit ? beatMissSeries(bars, {
@@ -137,7 +139,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
     estimate: (quarter) => quarter.estimate,
     comparable: (quarter) => quarter.surprisePercent != null || quarter.surpriseNotMeaningful === true,
   }, epsUnit) : [],
-    [bars, epsUnit]);
+    [bars, epsUnit, themeColors]);
   const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.axisLabel), [bars]);
 
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("earningsQuarter", null);

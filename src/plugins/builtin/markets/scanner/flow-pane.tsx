@@ -24,6 +24,7 @@ import { useAppSelector, usePaneSettingValue, usePaneStateValue } from "../../..
 import { useSeededPaneState } from "../../shared/pane-resource";
 import { getLanguage } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
@@ -510,7 +511,8 @@ function FlowTideView(props: SessionViewProps) {
   const link = useChartTableSelection({
     rows: tableRows, getId: tideKey, getDate: tideDate, selectedId, onSelect: setSelected, focused,
   });
-  const series = useMemo(() => tideSeries(rows, bucketMs), [bucketMs, rows]);
+  const themeColors = useThemeColors();
+  const series = useMemo(() => tideSeries(rows, bucketMs), [bucketMs, rows, themeColors]);
   const sessionDate = formatFlowSessionDate(session?.session);
   // Two points are not a trend: under three buckets the table has the pane.
   const chart: ChartTableChart | null = rows.length >= 3 ? {

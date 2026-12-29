@@ -379,7 +379,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
       series, panels: SURPRISE_PANELS, xAxis: slotAxis(bars, (row) => reportMonth(row.date), (row) => estimateDay(row.date)),
       remoteKind: "estimate-surprises", ...surpriseLink, formatValue: eps, formatAxisValue: formatEpsAxis,
     } : null;
-  }, [bars, surpriseLink, surpriseUnit]);
+  }, [bars, colors, surpriseLink, surpriseUnit]);
   const renderSurpriseCell = useCallback((row: EstimateSurprise, column: DataTableColumn): DataTableCell => {
     switch (column.id) {
       case "date": return { text: estimateDay(row.date), value: row.date, color: colors.textDim };

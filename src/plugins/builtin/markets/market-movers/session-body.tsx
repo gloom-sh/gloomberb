@@ -20,6 +20,7 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import { Box, useUiCapabilities } from "../../../../ui";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { usePluginPaneState, usePluginTickerActions } from "../../../runtime";
@@ -59,6 +60,7 @@ export function SessionMoversBody(props: {
   liveStreaming: boolean;
 }) {
   const access = usePlanAccess();
+  const themeColors = useThemeColors();
   const proOnly = isProOnlyTab(props.view);
   const [denied, setDenied] = useState(false);
   const deny = useCallback(() => setDenied(true), []);
@@ -68,7 +70,7 @@ export function SessionMoversBody(props: {
   // Behind a wall the footer still carries the index summary; the list registers its own.
   usePaneFooter("market-movers-wall", () => (
     entitled ? null : { info: summaryFooterSegments(props.summaryQuotes) }
-  ), [entitled, props.summaryQuotes]);
+  ), [entitled, props.summaryQuotes, themeColors]);
 
   if (proOnly && !access.signedIn) return <SignInWall placement="most-signin" width={props.width} height={props.height} action="see gap movers" />;
   if (proOnly && !access.emailVerified) return <SignInWall placement="most-signin" width={props.width} height={props.height} action="see gap movers" needsVerification />;
@@ -98,6 +100,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
 }) {
   const { pinTicker } = usePluginTickerActions();
   const scope = useCloudDisplayScope();
+  const themeColors = useThemeColors();
   const [savedSide, setSavedSide] = usePluginPaneState<CloudSessionMoversSide>("sessionSide", "up");
   const side = resolveSide(view, savedSide);
   const [minFloatValue, setMinFloatValue] = usePluginPaneState<string>("minFloat", ANY_FLOAT);
@@ -187,7 +190,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),
       ...summaryFooterSegments(summaryQuotes),
     ],
-  }), [columns, feedStatus, freshnessNow, loadError, loading, payload, quoteDelay, rows, savedAt, sessionLabel, shownSession, summaryQuotes]);
+  }), [columns, feedStatus, freshnessNow, loadError, loading, payload, quoteDelay, rows, savedAt, sessionLabel, shownSession, summaryQuotes, themeColors]);
 
   const openRow = useCallback((row: SessionMoverRow) => {
     pinTicker(rowKey(row), { floating: true, paneType: TICKER_RESEARCH_PANE_ID, instrument: null });

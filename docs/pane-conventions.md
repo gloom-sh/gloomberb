@@ -60,6 +60,8 @@ Defined in `src/theme/ui-tokens.ts` and as CSS variables in `src/renderers/dom/s
 | `borderFocused` | The accent: focus, and a chart's only line |
 | `SERIES_COLORS` | Several lines on one chart |
 
+A colour kept between renders, in a memoized chart line, a footer or a cell cache, names `useThemeColors()` among what it depends on. Otherwise it stays in the old colour until the next quote.
+
 Every pane body is the page colour (`paneBg()`). Focus shows in the title bar and frame, never in the body.
 
 ### Motion and selection
