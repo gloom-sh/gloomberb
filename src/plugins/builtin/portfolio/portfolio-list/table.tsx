@@ -298,9 +298,11 @@ export function fitPortfolioColumns(
       // On narrow books spend the second line on the code. Keep the original
       // headings for exports, sizing only the headers the reader sees. A name
       // wider than its column is cut, so one long name cannot decide for the list.
-      const names = Math.min(stacked.nameWidth, stackedNameRoom(listed, width, listingWidth, stacked.priceWidth));
+      const nameRoom = stackedNameRoom(listed, width, listingWidth, stacked.priceWidth);
       const compact = compactBookColumns(listed, stacked.priceWidth).map((column) => column.id !== "ticker" ? column : {
-        ...column, width: Math.max(listingWidth, names), displayLabel: listingHeading(column), foldedColumn: name, stacked: true,
+        ...column, width: Math.max(listingWidth, Math.min(stacked.nameWidth, nameRoom)), displayLabel: listingHeading(column), foldedColumn: name, stacked: true,
+        // Names that take all the room give some back beside a scrollbar, before a column leaves.
+        ...(stacked.nameWidth >= nameRoom ? { flexGrow: 1, fitFloor: listingWidth } : {}),
       });
       return keepUnfittedTableColumns(markHiddenTableColumns(compact, compact.filter(keptInNarrowBook)), compact);
     }

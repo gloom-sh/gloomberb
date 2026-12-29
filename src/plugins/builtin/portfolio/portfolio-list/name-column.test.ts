@@ -253,6 +253,20 @@ test("a two-line holding keeps its listing, currency, price and book totals toge
   expect(fitBook(80, names)[0]?.stacked).toBeUndefined();
   expect(fitBook(320, names)).toEqual(chineseBook());
   expect(fitBook(60, names).find(column => column.id === "pnl")?.label).toBe("盈亏 (USD)");
+  // A scrollbar that takes room narrows the table by a cell, or two in a small text size: the names give way first.
+  let stacked = 0;
+  for (let width = 40; width <= 100; width++) {
+    const shown = fitBook(width, names).map((column) => ({ ...column, label: column.displayLabel ?? column.label }));
+    if (!shown[0]!.stacked) continue;
+    stacked++;
+    for (const view of [width - 2, width - 1, width, width + 1]) {
+      const drawn = fitColumnsToWidth(shown, view, { identifier: ["ticker"] });
+      expect(ids(drawn)).toEqual(ids(shown));
+      expect(getTableWidth(drawn)).toBeLessThanOrEqual(view + 1);
+      expect(drawn[0]!.width).toBeGreaterThanOrEqual(13);
+    }
+  }
+  expect(stacked).toBeGreaterThan(0);
 });
 
 test("rows take two lines only where one line would show at most half of the names whole", () => {
