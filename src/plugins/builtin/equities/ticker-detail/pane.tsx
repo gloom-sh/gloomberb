@@ -42,7 +42,7 @@ import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming"
 import { useCloudAccessFooter } from "../../../cloud-ui";
 import { CLOUD_QUOTE_DELAY_MINUTES, freeQuoteDelayMinutes, usePlanAccess } from "../../../../api-client/plan-access";
 import { shownPaneChoice } from "../../../../core/state/app/pane-choices";
-import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { PERPETUAL_TYPE } from "../../../../tickers/perpetual-listing";
 import { tickerQuoteFooterInfo } from "./quote-footer";
@@ -362,11 +362,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     "ticker-research-access",
     () => quoteFooterActive ? {
       // Chart owns additional footer actions, so keep its parent status compact.
-      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended),
+      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended,
+        ticker ? canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange) : undefined),
       hints: cloudAccess.hint ? [cloudAccess.hint] : undefined,
       order: -1,
     } : null,
-    [cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
+    [ticker?.metadata.ticker, ticker?.metadata.exchange, cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
   );
 
   const visibleTabIdKey = allTabs.map((tab) => tab.id).join("\0");

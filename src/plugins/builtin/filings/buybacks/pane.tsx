@@ -64,7 +64,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
   });
   const figures: StatItem[] = data ? figuresFor(data) : [];
   const since = data?.heldFrom ? shortDay(data.heldFrom) : null;
-  usePaneNoticeFooter({ registrationId: "buybacks:notices", focused, notices: [
+  usePaneNoticeFooter({ registrationId: "buybacks:notices", focused, states: [resource.data?.refreshError], notices: [
     // Without Pro the server sends the newest sessions only.
     ...(data?.lockedDays ? [`Newest ${data.days.length} of ${data.totalDays} sessions bought. Gloom Pro shows every one${since ? ` since ${since}` : ""}.`] : []),
     ...(data?.otherClasses.length ? [`Also bought ${data.otherClasses.map((other) => `${shares(other.shares)} ${other.shareType ?? ""} shares on ${other.venue ?? "another exchange"}`.replace("  ", " ")).join(", ")}, not this line.`] : []),

@@ -90,7 +90,7 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
     { id: "range", label: stats?.completeWindow ? "1Y range" : "Sample range", value: `${volumePercent(stats?.min ?? null)} to ${volumePercent(stats?.max ?? null)}`,
       detail: stats ? `${formatDay(stats.historyStart)} to ${formatDay(stats.historyEnd)}` : undefined },
   ];
-  usePaneNoticeFooter({ registrationId: "short-volume:notices", focused,
+  usePaneNoticeFooter({ registrationId: "short-volume:notices", focused, states: [resource.data?.refreshError],
     // A ticker FINRA has no rows for is said in the pane.
     notices: [...(unreported ? [] : data?.warnings ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneStatusLinkFooter({ registrationId: "short-volume", focused, loading: resource.loading, error: resource.error,

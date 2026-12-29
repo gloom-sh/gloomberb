@@ -251,6 +251,7 @@ export function RelationshipGraphPane({ focused, width, height }: PaneProps) {
       ...(analysis?.correlationUnavailableReason ? [analysis.correlationUnavailableReason] : []),
       ...(mixedCurrencyNotice ? [mixedCurrencyNotice] : []),
     ],
+    states: [error, analysis?.correlationUnavailableReason],
   });
 
   // The legend reads the values at the cursor and the axis carries its date,

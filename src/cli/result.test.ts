@@ -28,10 +28,17 @@ import { STATS } from "../plugins/builtin/macro/econ-statistics/stats";
 import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, delayedFooterSegment, fitPaneFooterInfo, footerTimeText, PANE_WARNINGS_ID, savedCopyFooterInfo, savedCopyFooterSegment, totalHintsWidth, unexplainedNotes, type PaneFooterRegistration } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, delayedFooterSegment, fitPaneFooterInfo, footerTimeText, PANE_WARNINGS_ID, savedCopyFooterInfo, savedCopyFooterSegment, totalHintsWidth, paneWarnings, type PaneFooterRegistration } from "../components/layout/pane/footer/model";
 import { captureStampFooter } from "../components/layout/pane/capture-stamp";
 import { staleFooterSegment } from "../components/layout/pane/status-footer";
-import { arePaneNoticesSeen, attachSeenPaneNotices, markPaneNoticesSeen, resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
+import { arePaneNoticesSeen, attachSeenPaneNotices, markPaneNoticesSeen, noticeSubject, resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
+import { planPrompt } from "../components/layout/pane/footer/plan-prompt";
+import { tickerQuoteFooterInfo } from "../plugins/builtin/equities/ticker-detail/quote-footer";
+import { tapeConnection } from "../plugins/builtin/equities/time-sales/model";
+import { buildPortfolioFooterSegments } from "../plugins/builtin/portfolio/portfolio-list/summary";
+import { markSavedCopyRefreshing, quoteServedFromSavedCopy } from "../data/saved-copies";
+import type { TickerFinancials } from "../types/financials";
+import type { TickerRecord } from "../types/ticker";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
 import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatDetailTime, formatShortDate, formatWeekdayDay } from "../utils/datetime-format";
@@ -454,6 +461,44 @@ describe("pane warnings", () => {
     expect(words(footerOf(noticeRegistration("One analyst upgrade to Buy has no date.")).info)).toEqual(["⚠"]);
   });
 
+  test("a prompt the row does not say is behind the icon, whatever else the row asks", () => {
+    const venues = "Sign in to see every venue.";
+    const asking = footerOf({ info: [toned("preview", "Pro preview", { inWords: "plan" })] }, noticeRegistration(venues));
+    expect(words(asking.info)).toEqual(["Pro preview", "⚠"]);
+    expect(asking.info.at(-1)).toMatchObject({ notes: [venues], explains: [venues], parts: [{ tone: "muted" }] });
+    // A lock in two words asks as a sentence does.
+    expect(words(footerOf({ info: [toned("lock", "partial list")] }, noticeRegistration(venues)).info)).toEqual(["partial list", "⚠"]);
+    // Two that say different things: the first in the row, the other in the icon.
+    const two = footerOf(noticeRegistration(venues, "Upgrade to Pro for four hops."));
+    expect(words(two.info)).toEqual([venues, "⚠"]);
+    expect(two.info.at(-1)!.notes).toEqual(["Upgrade to Pro for four hops."]);
+    // Words kept beside a plan's data that ask for nothing do not stand in for a prompt.
+    for (const segment of [
+      delayedFooterSegment({ id: "delay", detail: "15m delayed", delay: "15m", showLabel: true }),
+      toned("tile", "Delayed 15m", { inWords: "plan" }),
+      toned("quota", "3 of 5 questions left today", { inWords: "plan" }),
+    ]) {
+      expect(words(footerOf({ info: [segment] }, noticeRegistration(venues)).info)).toEqual([venues, ...words([segment])]);
+    }
+  });
+
+  test("a name or a rating that reads like a plan asks for nothing", () => {
+    for (const sentence of [
+      "The filing's pro forma revenue is missing.", "Compared with Pro forma revenue, two quarters are missing.",
+      "Earnings on Pro Medicus are out of date.", "The merger with Pro-Dex has no price.", "Coverage with Plus Therapeutics ended.",
+      "Two analysts upgrade to Buy without a date.", "Upgrade to Overweight on 3 Mar has no source.",
+    ]) {
+      expect(planPrompt(sentence)).toBeNull();
+      const footer = footerOf(noticeRegistration(sentence));
+      expect(words(footer.info)).toEqual(["⚠"]);
+      expect(footer.info[0]!.parts[0]!.tone).toBe("warning");
+    }
+    for (const sentence of ["Upgrade to Pro for the full history.", "Every venue needs Plus or Pro.", "With Gloom Pro the list is complete.",
+      "Older sessions come with Pro.", "Upgrade for four hops.", "Sign in to see every venue."]) {
+      expect(planPrompt(sentence)?.reason).toBe("plan");
+    }
+  });
+
   test("rows that are out of date light the icon though a source line says them in plain words", () => {
     const line = (freshness: Partial<ReportFreshness>) => footerOf({ info: [
       freshnessFooterSegment({ source: "BIS", asOf: null, ...freshness } as ReportFreshness),
@@ -478,10 +523,10 @@ describe("pane warnings", () => {
     expect(both.notes).toEqual(["Price history is out of date.", ...both.explains!]);
     expect(new Set(both.explains)).toEqual(new Set(["Returns exclude cash distributions.", method.notice!]));
     // Reading the warnings is enough: a note, there or new, leaves the icon as it is.
-    markPaneNoticesSeen(unexplainedNotes(both));
+    markPaneNoticesSeen(paneWarnings(both));
     const later = footerOf({ info: [method, { ...method, id: "dash", notice: "A dash means that no forecast was published." }] }, given).info[0]!;
     expect(later.notes).toHaveLength(4);
-    expect(arePaneNoticesSeen(unexplainedNotes(later))).toBe(true);
+    expect(arePaneNoticesSeen(paneWarnings(later))).toBe(true);
     expect(arePaneNoticesSeen(later.notes!)).toBe(false);
     // The same words with a warning's tone anywhere are a warning.
     expect(footerOf({ info: [method, toned("method-failed", "~ IV filled", { notice: method.notice })] }).info[0]!.explains).toBeUndefined();
@@ -495,17 +540,108 @@ describe("pane warnings", () => {
     const failed = footerOf({ info: savedCopyFooterInfo([at], false) }).info.at(-1)!;
     expect(failed.parts[0]!.tone).toBe("warning");
     expect(failed.notes![0]).toMatch(/^This pane could not refresh, so it shows a saved copy from /);
+    // A pane that only says it is stale says less than a failed refresh, and more than one still on its way.
+    expect(footerOf({ info: [staleFooterSegment()] }, { info: savedCopyFooterInfo([at], false) }).info.at(-1)!.notes).toEqual(failed.notes!);
+    const waiting = footerOf({ info: [staleFooterSegment()] }, { info: savedCopyFooterInfo([at], true) }).info.at(-1)!;
+    expect(waiting).toMatchObject({ notes: ["This pane's data is out of date.", ...opening.notes!], parts: [{ tone: "warning" }] });
     // Two copies are one sentence: the failed one, however old the other is.
     const two = footerOf({ info: savedCopyFooterInfo([at - 3_600_000], true) }, { info: savedCopyFooterInfo([at], false) }).info.at(-1)!;
     expect(two.notes).toEqual(failed.notes!);
   });
 
-  test("a warning read once stays read through a restart and a moved count, and a new one does not", () => {
+  test("a watchlist's saved quotes warn once their refresh has failed, and say nothing once they are fresh", () => {
+    const savedAt = Date.parse("2026-12-28T15:00:00Z");
+    const copy = quoteServedFromSavedCopy(createTestQuote({ symbol: "AAPL" }), savedAt);
+    const listed = (...quotes: ReturnType<typeof createTestQuote>[]) => footerOf({ info: buildPortfolioFooterSegments({
+      accountState: null, isPortfolioTab: false, refreshingSize: 0,
+      financialsMap: new Map(quotes.map((quote) => [quote.symbol, { quote } as TickerFinancials])),
+      sortedTickers: quotes.map((quote) => ({ metadata: { ticker: quote.symbol } }) as TickerRecord),
+      totals: { hasPositions: false, watchlistCount: quotes.length } as Parameters<typeof buildPortfolioFooterSegments>[0]["totals"],
+    }) }).info.at(-1);
+    expect(listed(markSavedCopyRefreshing(copy))).toMatchObject({ icon: "warning", parts: [{ tone: "muted" }] });
+    expect(listed(copy)).toMatchObject({ parts: [{ tone: "warning" }], notes: [expect.stringMatching(/^This pane could not refresh, so it shows a saved copy from /)] });
+    // One that failed among others still on their way is enough.
+    expect(listed(markSavedCopyRefreshing(copy), { ...copy, symbol: "MSFT" })?.parts[0]!.tone).toBe("warning");
+    expect(listed(createTestQuote())?.icon).toBeUndefined();
+  });
+
+  test("a tape says in words that it dropped only when it was live and its market trades", () => {
+    const tape = (state: Partial<Parameters<typeof tapeConnection>[0]>) => tapeConnection({
+      connected: true, interrupted: false, wasLive: true, trading: true, snapshotOnly: false, ...state });
+    expect(tape({})).toBe("live");
+    expect(tape({ connected: false })).toBe("dropped");
+    expect(tape({ interrupted: true })).toBe("dropped");
+    // The market closed, a tape that was never live, a still picture: there is nothing to act on.
+    expect(tape({ connected: false, trading: false })).toBe("snapshot");
+    expect(tape({ connected: false, wasLive: false })).toBe("snapshot");
+    expect(tape({ interrupted: true, wasLive: false })).toBe("live");
+    expect(tape({ connected: false, snapshotOnly: true })).toBe("snapshot");
+  });
+
+  const memoryStore = () => {
     const saved = new Map<string, unknown>();
-    const store = {
+    return {
       get: (owner: string, key: string) => (saved.has(`${owner}/${key}`) ? { value: saved.get(`${owner}/${key}`) } : null),
       set: (owner: string, key: string, value: unknown) => { saved.set(`${owner}/${key}`, JSON.parse(JSON.stringify(value))); },
     } as unknown as Parameters<typeof attachSeenPaneNotices>[0];
+  };
+
+  test("what is wrong with one listing's quote is read for that listing alone, and a limit of every listing once", () => {
+    const store = memoryStore();
+    resetSeenPaneNoticesForTest();
+    attachSeenPaneNotices(store);
+    const old = Date.parse("2026-12-22T21:00:00Z");
+    const delisting = { status: "delisted" as const, lastTradeDate: "2026-12-22", historyStart: "2010-01-04" };
+    const limit = "No surprise shown: EPS and estimate may differ in basis.";
+    for (const state of [{}, { delisting }]) {
+      resetSeenPaneNoticesForTest();
+      attachSeenPaneNotices(memoryStore());
+      const icon = (symbol: string) => footerOf(
+        { info: tickerQuoteFooterInfo(createTestQuote({ symbol, exchangeName: "NASDAQ", lastUpdated: old, ...state }), null) }).info.at(-1)!;
+      // Two bare symbols that say the same words.
+      expect(icon("AAPL").notes).toEqual(icon("MSFT").notes!);
+      expect(arePaneNoticesSeen(paneWarnings(icon("AAPL")))).toBe(false);
+      markPaneNoticesSeen(paneWarnings(icon("AAPL")));
+      expect(arePaneNoticesSeen(paneWarnings(icon("AAPL")))).toBe(true);
+      expect(arePaneNoticesSeen(paneWarnings(icon("MSFT")))).toBe(false);
+    }
+    // The pane names its listing for every other warning, and a hook's notice says which of them are its data's state.
+    const pane = (about: string, history = "Price history is out of date.") => {
+      const notices = noticeRegistration(limit, history);
+      notices.info![0]!.states = [history];
+      return paneWarnings(footerOf(notices, { about, info: [toned("fundamentals", "stale fundamentals")] }).info.at(-1));
+    };
+    markPaneNoticesSeen(pane("AAPL"));
+    const other = pane("MSFT");
+    expect(other.map((warning) => arePaneNoticesSeen([warning]))).toEqual([true, false, false]);
+    // Back on the first, after a restart too, it stays read.
+    resetSeenPaneNoticesForTest();
+    attachSeenPaneNotices(store);
+    markPaneNoticesSeen(pane("AAPL"));
+    resetSeenPaneNoticesForTest();
+    attachSeenPaneNotices(store);
+    expect(arePaneNoticesSeen(pane("AAPL"))).toBe(true);
+    expect(arePaneNoticesSeen(pane("MSFT"))).toBe(false);
+  });
+
+  test("two listings never share what was read of them, while a count or a date may move", () => {
+    const listings = ["MAR", "MAY", "SUN", "0700", "7203", "CAT", "CATS", "2020", "1928", "BRK.A", "BRK.B", "0700:HKEX", "7203.T", "600519", "A:NYSE"];
+    for (const sentence of ["{} history is out of date.", "The quote for {} is out of date.", "{}: no quote.", "2 of 12 quotes failed: {}"]) {
+      expect(new Set(listings.map((code) => noticeSubject(sentence.replace("{}", code)))).size).toBe(listings.length);
+    }
+    for (const [one, other] of [
+      ["1 quote is out of date.", "3 quotes are out of date."], ["Sources close at 4:00 PM.", "Sources close at 9:30 AM."],
+      ["3 ETFs are left out.", "1 ETF is left out."], ["Out of date since 16 Oct 2026.", "Out of date since 2 May 2025."],
+      ["No filings since 2019.", "No filings since 2021."], ["1200 of 5000 rows are missing.", "900 of 5000 rows are missing."],
+      ["Last read on Sun 27 Dec.", "Last read on Tue 29 Dec."], ["$4,500 is not converted.", "$12.5K is not converted."],
+    ] as const) {
+      expect(noticeSubject(one)).toBe(noticeSubject(other));
+    }
+  });
+
+  test("a warning read once stays read through a restart and a moved count, and a new one does not", () => {
+    const store = memoryStore();
+    resetSeenPaneNoticesForTest();
     const read = ["3 of 12 quotes could not be loaded.", "The options chain is an old snapshot, from 16 Oct.", "The quote for 0700:HKEX is out of date."];
     attachSeenPaneNotices(store);
     expect(arePaneNoticesSeen(read)).toBe(false);

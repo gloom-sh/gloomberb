@@ -246,8 +246,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
     // A Pro rule nothing checks says so while it is selected, and what is free beside it.
     (selectedRule && ruleState(selectedRule, now, signedIn, pro) === "Needs Pro" ? alertsText(proRuleStatus(selectedRule), language) : null) ??
     (selectedRule?.kind === "catalyst" ? displayCatalystStatus(catalystStatus, language) : null) ??
-    sync.error ??
-    (sync.phase === "disabled"
+    (sync.error ? null : sync.phase === "disabled"
       ? alertsText("Cloud sync disabled", language)
       : sync.phase === "syncing"
         ? alertsText("Syncing alert rules", language)
@@ -264,15 +263,10 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
             : alertsText(IV_LEVEL_DELIVERY, language),
           tone: "muted" as const,
         }] }] : []),
-        {
-          id: "sync",
-          parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }],
-          // Saved alerts that cannot be read are the reader's to act on; a sync that failed is tried again.
-          ...(error ? { inWords: "act-now" as const } : sync.error ? {
-            notice: tf("Alert rules could not be synced with Gloom Cloud: {reason}", { reason: sync.error }),
-            ...(status === sync.error ? {} : { row: { parts: [{ text: status, tone: "muted" as const }] } }),
-          } : {}),
-        },
+        // Saved alerts that cannot be read, or rules their account does not have yet, are the reader's to know: Gloom Cloud checks the copy in the account.
+        ...(status ? [{ id: "sync", parts: [{ text: status, tone: error ? "warning" as const : "muted" as const }], ...(error ? { inWords: "act-now" as const } : {}) }] : []),
+        ...(!error && sync.error ? [{ id: "sync-error", inWords: "act-now" as const, parts: [{ text: sync.error, tone: "warning" as const }],
+          title: tf("Alert rules could not be synced with Gloom Cloud: {reason}", { reason: sync.error }) }] : []),
       ],
       hints: [
         // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
@@ -299,7 +293,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
         },
       ],
     }),
-    [status, error, errorText, selectedRule, selectedFired, selectedTarget, checks, width, language, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
+    [status, sync.error, error, errorText, selectedRule, selectedFired, selectedTarget, checks, width, language, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
   );
   return (
     <DataTableView<EventAlertRule, DataTableColumn>

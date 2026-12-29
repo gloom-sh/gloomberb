@@ -3,6 +3,24 @@ import { MISSING_VALUE, formatTradeSize } from "../../../../utils/format";
 import { sampleStatistics } from "../../../../components/chart/curve/model";
 import type { TapeQuote, TapeSnapshot, TapeTrade } from "../../../../api-client/tape";
 
+/**
+ * How the tape reaches the pane: `dropped` when it was live and went down while its market trades, which the reader has
+ * to know, and `snapshot` where there is no live tape to lose (the market is closed, or the source has none).
+ */
+export function tapeConnection({ connected, interrupted, wasLive, trading, snapshotOnly }: {
+  /** What the tape says of its own feed, and whether the stream to the app is down. */
+  connected: boolean;
+  interrupted: boolean;
+  /** This listing's tape has been live since the pane opened it. */
+  wasLive: boolean;
+  trading: boolean;
+  snapshotOnly: boolean;
+}): "live" | "dropped" | "snapshot" {
+  if (snapshotOnly) return "snapshot";
+  if ((interrupted || !connected) && wasLive && trading) return "dropped";
+  return connected ? "live" : "snapshot";
+}
+
 /** Preserve source order within a millisecond instead of rounding nanoseconds. */
 export function tapeTimeKey(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/.exec(value);

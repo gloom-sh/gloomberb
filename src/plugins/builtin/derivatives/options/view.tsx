@@ -909,10 +909,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     liveChain: liveChain !== strikeChain ? liveChain : null,
   });
   const enrichment = expirationUnavailable ? null : enrichmentState.snapshot;
-  usePaneNoticeFooter({ registrationId: "options-enrichment-warnings", focused,
-    notices: [...(enrichment?.warnings ?? []), enrichmentState.error, enrichment?.error]
-      .filter((value): value is string => !!value)
-      .map((notice) => optionsUiMessage(notice, language)) });
+  const enrichmentNotices = [...(enrichment?.warnings ?? []), enrichmentState.error, enrichment?.error]
+    .filter((value): value is string => !!value)
+    .map((notice) => optionsUiMessage(notice, language));
+  usePaneNoticeFooter({ registrationId: "options-enrichment-warnings", focused, notices: enrichmentNotices, states: enrichmentNotices });
   const dialog = useOptionalDialog();
   // The footer tooltip's detail, for the keyboard and the terminal (which has
   // no tooltip): the pane menu opens it in a dialog.

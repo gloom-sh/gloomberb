@@ -1269,6 +1269,7 @@ function ChartComposerSurface({
   usePaneNoticeFooter({
     registrationId: `${footerId}:notices`,
     notices: statusNotices,
+    states: [statusErrorNotice, ...listings.errors],
     focused: shortcutActive,
     title: chartText("Chart data"),
     displayNotice: chartMessage,

@@ -233,6 +233,7 @@ export function BeneficialOwnersView({
   usePaneNoticeFooter({
     registrationId: "holders-13dg:coverage",
     notices: coverageNotices,
+    states: coverageNotices,
     focused,
     title: "13D/13G coverage",
   });

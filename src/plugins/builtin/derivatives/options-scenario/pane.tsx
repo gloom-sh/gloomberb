@@ -343,7 +343,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       : follow || frozen || frozenMarket || !storedPosition ? [] : [{ id: "follow", key: "f", label: "ollow market", onPress: () => setFollow(true) }]),
   ];
   const notices = [...new Set([...restored.warnings, ...(market?.warnings ?? []), ...(scenario?.warnings ?? []), ...(resource.error ? [resource.error] : [])])];
-  usePaneNoticeFooter({ registrationId: "osa-notices", notices, focused, enabled: !detail || detail === "chain" });
+  usePaneNoticeFooter({ registrationId: "osa-notices", notices, states: [resource.error], focused, enabled: !detail || detail === "chain" });
   // Following the market solves every quoted leg's IV from its live midpoint anyway; any leg still
   // valued with close-surface ATM IV is named with its date and count in both live and static modes.
   const midLegs = live || !position ? 0 : position.legs.filter((leg) => leg.volatilitySource === "mid").length;

@@ -43,6 +43,15 @@ export function useSavedCopyFooter(savedAt: number | null | undefined, refreshin
   }, [id, savedAt, refreshing]);
 }
 
+/**
+ * What the pane shows, for the read state of its warnings (`PaneFooterRegistration.about`). `PaneContent` names the
+ * listing the pane is on, else its kind; a pane whose reader picks the subject inside it names that instead.
+ */
+export function usePaneFooterSubject(about: string | null | undefined, order = 0): void {
+  const id = useId();
+  usePaneFooter(`subject:${id}`, () => about ? { order, about } : null, [about, id, order]);
+}
+
 /** Also gates non-footer interaction owned by an inactive pane/tab. */
 export function usePaneFooterScopeActive(): boolean {
   return useContext(PaneFooterContext) !== null;
@@ -57,7 +66,7 @@ export function PaneFooterProvider({
 
   const register = useCallback((registrationId: string, registration: PaneFooterRegistration | null) => {
     setRegistrations((current) => {
-      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0 || (registration.said?.length ?? 0) > 0);
+      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0 || (registration.said?.length ?? 0) > 0 || !!registration.about);
       if (hasContent ? current.get(registrationId) === registration : !current.has(registrationId)) return current;
       const next = new Map(current);
       if (hasContent) {

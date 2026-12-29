@@ -12,6 +12,7 @@ import {
   DataTableView,
   EmptyState, PaneStatusBody, spanAxisFormatter, staticSeries,
   useChartTableSelection,
+  usePaneFooterSubject,
   usePaneMenuItems,
   usePaneNoticeFooter,
   type DataTableCell,
@@ -488,12 +489,17 @@ export function CdsPane({
   // A level older than the prints after it says why those prints set none; with no level at all the chart band says it.
   const staleLevel = spreadPoints.length ? cdsNoLevelMessage(spreadLine.noLevelReason, spreadPoints.at(-1)!.date, language) : null;
   // Without it a failed request reads as a name with no 5Y line.
+  const issuerNotices = [
+    ...(historyIssuer && history.error && !history.data ? [cdsText("5Y spread history unavailable.", language)] : []),
+    ...(historyIssuer && staleLevel ? [language === "zh-CN" ? `${staleLevel}。` : `${staleLevel}.`] : []),
+  ];
+  usePaneFooterSubject(historyIssuer);
   usePaneNoticeFooter({
     registrationId: `${paneId}:cds-history`,
     focused,
+    states: issuerNotices,
     notices: [
-      ...(historyIssuer && history.error && !history.data ? [cdsText("5Y spread history unavailable.", language)] : []),
-      ...(historyIssuer && staleLevel ? [language === "zh-CN" ? `${staleLevel}。` : `${staleLevel}.`] : []),
+      ...issuerNotices,
       ...(summaries.length && levels.error && !levels.data ? [cdsText("5Y spreads unavailable.", language)] : []),
     ],
   });

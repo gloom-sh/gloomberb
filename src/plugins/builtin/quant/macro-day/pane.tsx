@@ -245,6 +245,7 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
   const figureGaps = useMemo(() => macroFigureGapNotices(surprise === "all" ? rows : scoped.filter((event) => matchesSurprise(event, surprise)
     || macroSurpriseOf(event.figures) == null)), [rows, scoped, surprise]);
   usePaneNoticeFooter({ registrationId: "macro-day-notices", focused,
+    states: [identityError, history.error, history.data?.error, earningsNotice],
     notices: [...new Set([identityError, history.error, history.data?.error, releasesNotice, earningsNotice, excluded, ...figureGaps]
       .filter((value): value is string => !!value))] });
   usePaneFooter("macro-day", () => ({ info: [

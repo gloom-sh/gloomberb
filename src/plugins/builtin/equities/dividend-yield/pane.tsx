@@ -322,6 +322,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   usePaneNoticeFooter({
     registrationId: "dividend-yield-notices",
     notices: sourceWarnings,
+    states: sourceWarnings,
     focused,
     enabled: !authWall,
   });

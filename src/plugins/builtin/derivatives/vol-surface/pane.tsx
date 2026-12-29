@@ -63,6 +63,7 @@ import { footerDate } from "../../../../components/layout/pane/footer/freshness"
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 import { t } from "../../../../i18n";
 
+const STALE_UNDERLYING = "Underlying price unavailable or stale";
 /** DVOL moves with the book; Gloom Cloud reads it once a minute. */
 const DVOL_REFRESH_MS = 5 * 60_000;
 
@@ -468,7 +469,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     ...(activeTab === "surface" && sheet?.omitted.length ? [`3D sheet omits ${sheet.omitted.map((entry) => expiryLabel(entry.expiration)).join(", ")}: smile fit fell back to interpolation (shown in Table)`] : []),
     ...[...expiryWarnings].map(([warning, expirations]) => `${expirations.length > 1 && expirations.length === snapshot?.expiries.length
       ? "All expiries" : expirations.map(expiryLabel).join(", ")}: ${warning}`),
-    ...(!spotAvailable && symbol && !historyDate ? ["Underlying price unavailable or stale"] : []),
+    ...(!spotAvailable && symbol && !historyDate ? [STALE_UNDERLYING] : []),
     ...(historyDate && !stored.loading && !stored.data && !stored.error ? [`No stored ${underlying} surface for ${formatDay(historyDate)}`] : []),
     // The stored close stands in for quotes that did not pass cleaning; outside the session, so does when options reopen.
     ...(fallbackDate ? [`${uncleanSurfaceTitle(liveQuotes)}; showing the ${formatDay(fallbackDate)} close.${closedUnfitted
@@ -499,7 +500,8 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       : selectedCell?.volatility != null
         ? `${formatDay(selectedRow?.label)} · K ${selectedCell.strike == null ? MISSING_VALUE : formatStrikeLabel(selectedCell.strike)} · fitted IV ${formatIv(selectedCell.volatility)}`
         : "no usable quote here";
-  usePaneNoticeFooter({ registrationId: "ovdv-notices", notices: [...new Set(notices)], focused });
+  usePaneNoticeFooter({ registrationId: "ovdv-notices", notices: [...new Set(notices)], focused,
+    states: [STALE_UNDERLYING, active.error, liveRefresh.error] });
   const savedAts = [snapshot && !snapshot.stored ? snapshot.savedAt : undefined, ivStats.length && coin ? dvol.data?.savedAt : undefined]
     .filter((at): at is number => at != null);
   const savedAt = savedAts.length ? Math.min(...savedAts) : null;

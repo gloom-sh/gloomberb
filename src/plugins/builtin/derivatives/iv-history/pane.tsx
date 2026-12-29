@@ -82,7 +82,8 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   }, [model?.status, resource.updatedAt]);
   const notices = [identityError, resource.error, resource.data?.prices.error, ...(model?.warnings ?? []), model?.staleNote, model?.offMarketNote]
     .filter((value): value is string => !!value);
-  usePaneNoticeFooter({ registrationId: "iv-history-notices", notices: [...new Set(notices)], focused });
+  usePaneNoticeFooter({ registrationId: "iv-history-notices", notices, focused,
+    states: [identityError, resource.error, resource.data?.prices.error, model?.staleNote] });
   const lookbackKey = useLookbackKey({ value: lookback, options: LOOKBACKS, onChange: setLookback });
   const toggleHv = () => setHvWindow(String(hvWindow === 20 ? 30 : 20));
   const openSurface = () => { if (symbol) createPaneFromTemplate("vol-surface-pane", { symbol, ticker, instrument: instrument?.instrument }); };

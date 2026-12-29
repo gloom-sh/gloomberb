@@ -1,7 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 import { isAccessDenied } from "../../../../api-client/errors";
 import type { PerpDepthRow, PerpLiquidationMarket, PerpLiquidationPrint } from "../../../../api-client/perps";
-import { ChartTableHeader, DataTableView, PaneStatusBody, QueryBar, useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, useQueryBarSearch } from "../../../../components";
+import { ChartTableHeader, DataTableView, PaneStatusBody, QueryBar, useChartTableSelection, usePaneFooterSubject, usePaneNoticeFooter, usePaneStatusFooter, useQueryBarSearch } from "../../../../components";
 import { usePaneResource } from "../../shared/pane-resource";
 import { usePluginPaneState } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -56,7 +56,8 @@ export function Liquidations({ asset, onAssetChange, accessKey, width, height, f
   const declare = useCallback(() => data ? liquidationFreshness(data) : null, [data]);
   const line = useFreshnessStatusLine(declare, resource.updatedAt);
   usePaneStatusFooter({ registrationId: "perps:liquidations", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale, info: line });
-  usePaneNoticeFooter({ registrationId: "perps:liquidations-notice", focused, title: "Liquidation streams", explains: data?.notes,
+  usePaneFooterSubject(base);
+  usePaneNoticeFooter({ registrationId: "perps:liquidations-notice", focused, title: "Liquidation streams", explains: data?.notes, states: [resource.data?.refreshError],
     notices: [...resource.data?.refreshError ? [resource.data.refreshError] : [], ...data?.notes ?? []] });
   const markets = data?.markets ?? [];
   const prints = data?.largest ?? [];
@@ -127,7 +128,8 @@ export function Depth({ asset, onAssetChange, accessKey, width, height, focused,
   usePaneStatusFooter({ registrationId: "perps:depth", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale, info: line });
   const rows = data?.rows ?? [];
   const staleNote = depthStaleNote(rows);
-  usePaneNoticeFooter({ registrationId: "perps:depth-notice", focused, title: "Order book depth", explains: data?.notes,
+  usePaneFooterSubject(base);
+  usePaneNoticeFooter({ registrationId: "perps:depth-notice", focused, title: "Order book depth", explains: data?.notes, states: [resource.data?.refreshError, staleNote],
     notices: [...resource.data?.refreshError ? [resource.data.refreshError] : [], ...staleNote ? [staleNote] : [], ...data?.notes ?? []] });
   const selected = rows.find((row) => row.marketId === selectedId) ?? rows[0] ?? null;
   const series = useMemo(() => depthSeries(data?.history ?? [], selected, colors), [data?.history, selected, colors]);

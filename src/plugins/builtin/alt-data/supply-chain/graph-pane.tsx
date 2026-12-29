@@ -169,7 +169,7 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
     info: [data?.options.asOf ? { id: "known-by", parts: [{ text: `known by ${footerDate(data.options.asOf)?.day ?? data.options.asOf}`, tone: "muted" as const }] } : null,
       timestampFooterSegment("filed", "filed through", filedThrough),
       timestampFooterSegment("graph-through", "focus coverage to", data?.asOf)].filter(entry => entry !== null) });
-  usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, prompt: data?.access === "preview" ? [`Pro preview · depth ${data.options.depth}`, "Pro preview"] : undefined, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
+  usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, states: [resource.data?.refreshError], prompt: data?.access === "preview" ? [`Pro preview · depth ${data.options.depth}`, "Pro preview"] : undefined, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(data && !data.search.complete ? [`Search limited: ${data.search.reasons.join(", ").replaceAll("_", " ")}. Narrow filters or reduce depth to inspect more routes.`] : []),
     ...(data?.access === "preview" ? [`Pro preview: depth ${data.options.depth}. Upgrade for four hops and the full graph.`] : []),
     // A cutoff the server did not read (the free preview always reads the latest snapshot) is said, never drawn as that day's.

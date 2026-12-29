@@ -188,9 +188,12 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
   }, [setSort]);
 
   // The [s]ort hint is the binding: plain s only, and gone while a detail is open.
+  // The list of what the app is connected to: a connection lost is what it is open for, so it is said in the row.
   usePaneFooter("connections", () => ({
     info: [
-      ...(issues > 0 ? [{ id: "issues", notice: issues === 1 ? t("1 service has a connection problem.") : tf("{count} services have a connection problem.", { count: issues }), parts: [{ text: connectionsTemplate(issues === 1 ? "{count} issue" : "{count} issues", { count: issues }, language), tone: "warning" as const }] }] : []),
+      ...(issues > 0 ? [{ id: "issues", inWords: "act-now" as const,
+        title: issues === 1 ? t("1 service has a connection problem.") : tf("{count} services have a connection problem.", { count: issues }),
+        parts: [{ text: connectionsTemplate(issues === 1 ? "{count} issue" : "{count} issues", { count: issues }, language), tone: "warning" as const }] }] : []),
       ...(connecting > 0 ? [{ id: "connecting", parts: [{ text: connectionsTemplate("{count} connecting", { count: connecting }, language), tone: "muted" as const }] }] : []),
     ],
     hints: detailOpen ? [] : [{ id: "sort", key: "s", label: connectionsHint("Sort", "ort", language), onPress: cycleSort }],

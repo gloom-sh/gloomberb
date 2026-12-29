@@ -87,7 +87,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.
       ...(nport ? [{ id: "holdings-date", capture: true, title: holdingsText,
-        notice: t("Holdings are from the fund's quarterly N-PORT report, not today's."),
+        notice: t("Holdings are from the fund's quarterly N-PORT report, not today's."), standing: true,
         row: { parts: [{ text: holdingsBasisText(data, width < 100), tone: "muted" as const }] },
         parts: [{ text: holdingsBasisText(data, width < 100), tone: "warning" as const }] }]
         : width >= 60 ? [{ id: "holdings-date", asOf: true, parts: [{ text: holdingsText, tone: "muted" as const }] }] : []),
@@ -95,7 +95,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
   }, [data, resource.updatedAt, width]);
   usePaneStatusFooter({ registrationId: "members:status", loading: !!data && resource.loading,
     stale: !!data && (data.stale || resource.data!.stale || !!resource.error), info });
-  usePaneNoticeFooter({ registrationId: "members:notices", focused, notices: [
+  usePaneNoticeFooter({ registrationId: "members:notices", focused, states: [resource.error, resource.data?.refreshError], notices: [
     ...(resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : []),
     // A holding no ticker matched has no quote at all, which a missing 1D return does not say; first, as a capture prints the first note.
     ...(data && unresolvedText(data.members) ? [`${unresolvedText(data.members)}: no ticker matches their identifiers, so they have no quote.`] : []),
@@ -147,7 +147,7 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
   useExternalLinkFooter({ registrationId: "members:source", focused, url: selectedRow?.url });
   usePaneStatusFooter({ registrationId: "members:changes", loading: !!data && resource.loading, stale: !!data && (data.stale || resource.data!.stale || !!resource.error),
     info: [timestampFooterSegment("updated", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null) });
-  usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
+  usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, states: [resource.error, resource.data?.refreshError], notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
   const renderCell = useCallback((row: FundChange, column: DataTableColumn): DataTableCell => {
     if (column.id === "effectiveDate") return { text: row.effectiveDate ?? MISSING_VALUE };
     if (column.id === "daysToGo") return { text: row.daysToGo === null ? MISSING_VALUE : `${row.daysToGo}${column.label === "In" ? "d" : ""}`, value: row.daysToGo, color: row.daysToGo === null ? colors.textMuted : colors.warning, keepColorWhenSelected: row.daysToGo !== null };
@@ -231,7 +231,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const columns = useMemo(() => stockFundColumns(width, tickerCells((data?.funds ?? []).map((row) => row.ticker))), [data, width]);
   usePaneRefreshKey(() => resource.reload(), { focused });
   usePaneStatusFooter({ registrationId: "members:stock-funds", loading: !!data && resource.loading, stale: !!data && (resource.data!.stale || !!resource.error) });
-  usePaneNoticeFooter({ registrationId: "members:stock-funds-notices", focused, notices: resource.error && data ? [resource.error] : [] });
+  usePaneNoticeFooter({ registrationId: "members:stock-funds-notices", focused, states: [resource.error], notices: resource.error && data ? [resource.error] : [] });
   const renderCell = useCallback((item: SectionedRow<StockFund>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;

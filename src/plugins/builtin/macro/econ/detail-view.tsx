@@ -13,6 +13,7 @@ import {
   useChartTableSelection,
   useExternalLinkFooter,
   usePaneFooter,
+  usePaneFooterSubject,
   usePaneNoticeFooter,
   type DataTableColumn,
   type StatItem,
@@ -220,11 +221,14 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       });
   }, [request]);
 
+  const notices = [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice);
   // A stale cache and a failed refresh are limitations of data still on
   // screen, so they sit behind the footer's warning indicator.
+  usePaneFooterSubject(mapping?.seriesId);
   usePaneNoticeFooter({
     registrationId: "econ-detail",
-    notices: [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice),
+    notices,
+    states: notices,
     focused,
   });
 

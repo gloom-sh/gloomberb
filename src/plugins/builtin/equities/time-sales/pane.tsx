@@ -15,7 +15,9 @@ import { canonicalExchange } from "../../../../utils/exchanges";
 import { listingIdentity } from "../../shared/ticker-request";
 import { SignInWall } from "../../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
-import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
+import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConnection, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
+import { activeUsMarketSession } from "../../../../market-data/market/freshness";
+import { useMinuteClock } from "../../../../react/minute-clock";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import { useAppLanguage } from "../../../../i18n/react";
 import { displayCell, scopedHint } from "../../../../i18n/scoped-display";
@@ -151,12 +153,17 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
     }
     return notice;
   }, [data?.gaps, pinnedNotice, pinnedStamp, pinnedTemplate, resource.transport]);
-  usePaneNoticeFooter({ registrationId: "time-sales:notices", focused,
+  usePaneNoticeFooter({ registrationId: "time-sales:notices", focused, states: [...(data?.gaps ?? []), resource.transport],
     displayNotice: language === "zh-CN" ? displayNotice : undefined,
     notices: [...(data?.gaps ?? []), ...(resource.transport ? [resource.transport] : []),
     ...(pinnedNotice ? [pinnedNotice] : [])] });
   const day = data && lastSessionDay(data);
   const stamp = data && resource.savedAt != null ? tapeStampNewYork(data.asOf, language === "zh-CN" ? language : "en") : null;
+  // With data on screen the only transport left is a lost stream; a new session has none until its snapshot arrives.
+  const down = !!data && (!data.connected || resource.transport !== null);
+  const now = useMinuteClock(down && resource.wasLive);
+  const connection = data && tapeConnection({ connected: data.connected, interrupted: resource.transport !== null, wasLive: resource.wasLive,
+    trading: activeUsMarketSession(now, exchange) !== null, snapshotOnly: resource.snapshotOnly });
   usePaneStatusFooter({ registrationId: "time-sales:status", loading: resource.loading, error: resource.error,
     // The delay clock for a delayed tape and the session a tape from before today is of; the rows time today's prints.
     info: data ? [
@@ -164,7 +171,9 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
         : data.feed === "sip" ? [] : [delayedFooterSegment({ id: "feed-delay", quoteStatus: true, delay: "15m", detail: tapeText("15m delayed") })],
       ...(day ? [{ id: "last-session", parts: [{ text: tapeTemplate("last session {day}", { day }), tone: "muted" as const }] }] : []),
       ...(frozen ? [{ id: "paused", inWords: "state" as const, parts: [{ text: tapeText("paused"), tone: "warning" as const }] }] : []),
-      ...(!data.connected || resource.snapshotOnly ? [{ id: "snapshot", notice: t("The live tape is not connected: these prints are a snapshot."), parts: [{ text: tapeText("snapshot"), tone: "warning" as const }] }] : [])] : [] });
+      // A tape that was live and went down leaves the prints on screen behind the market: said in the row.
+      ...(connection === "dropped" ? [{ id: "disconnected", inWords: "act-now" as const, parts: [{ text: tapeText("Tape disconnected"), tone: "warning" as const }] }] : []),
+      ...(connection === "snapshot" ? [{ id: "snapshot", notice: t("The live tape is not connected: these prints are a snapshot."), parts: [{ text: tapeText("snapshot"), tone: "warning" as const }] }] : [])] : [] });
   const columns = useMemo(() => tab === "quotes"
     ? dropColumnsToFit(tapeColumns(QUOTES, language), width - 1, QUOTE_DROP_ORDER)
     : tapeColumns(TRADES, language), [tab, width, language]);

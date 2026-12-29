@@ -118,6 +118,8 @@ function stackHeaderCells(title: string): number {
 }
 /** The insider filter's value for every reporting owner. */
 const ALL_INSIDERS = "*";
+const UNRECONCILED_AMENDMENT = "A Form 4/A in this window is unreconciled, so the affected transaction totals are unavailable.";
+const INCOMPLETE_TRADES = "Some transactions are unavailable or incomplete, so the 90-day totals leave them out.";
 
 const TYPE_FILTER_LABELS: Record<InsiderTypeFilter, string> = {
   all: "All",
@@ -558,9 +560,10 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   // screen, not a status.
   usePaneNoticeFooter({
     registrationId: "insider:amendments",
+    states: [UNRECONCILED_AMENDMENT, INCOMPLETE_TRADES],
     notices: [
-      ...(amendments.length ? ["A Form 4/A in this window is unreconciled, so the affected transaction totals are unavailable."] : []),
-      ...(summary?.incomplete ? ["Some transactions are unavailable or incomplete, so the 90-day totals leave them out."] : []),
+      ...(amendments.length ? [UNRECONCILED_AMENDMENT] : []),
+      ...(summary?.incomplete ? [INCOMPLETE_TRADES] : []),
       ...(summary && windowPartial ? ["The 90-day totals cover the filings loaded so far; scroll the list to load older ones."] : []),
     ],
     focused,

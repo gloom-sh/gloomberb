@@ -4,7 +4,7 @@ import { isAccessDenied } from "../../../../api-client/errors";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import type { PerpBoardRow, PerpMarketPayload } from "../../../../api-client/perps";
 import { buildSectionedRows, ChartTableHeader, DataTableView, EmptyState, KeyValueRow, SectionHeading, PaneStatusBody, QueryBar, StatGrid, useChartTableSelection,
-  usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, useQueryBarSearch, type DataTableCell, type KeyValueRowProps, type PaneFooterSegment, type PaneHint, type SectionedRow,
+  usePaneFooterSubject, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, useQueryBarSearch, type DataTableCell, type KeyValueRowProps, type PaneFooterSegment, type PaneHint, type SectionedRow,
   type StatItem } from "../../../../components";
 import { openFormModal } from "../../../../components/form-modal";
 import { tf } from "../../../../i18n";
@@ -137,7 +137,7 @@ function History({ market, live = false, venues, venueApr, accessKey, width, hei
   const line = usePerpStatusLine(marketRows, metric === "funding" && !data?.funding.length ? marketRows : NO_ROWS, resource.updatedAt, live);
   usePaneStatusFooter({ registrationId: "perps:history", loading: resource.loading, error: resource.error, stale: resource.data?.stale,
     info: [...line, ...(lastTime ? [{ id: "history-asof", parts: [{ text: `${historyCaption(data, metric)} · ${time(lastTime)}`, tone: "muted" as const }] }] : [])] });
-  usePaneNoticeFooter({ registrationId: "perps:history-notice", focused, notices: [resource.data?.refreshError,
+  usePaneNoticeFooter({ registrationId: "perps:history-notice", focused, states: [resource.data?.refreshError], notices: [resource.data?.refreshError,
     data?.truncated ? "History reached the 5,000-observation limit. Narrow the range for all observations." : null].filter((value): value is string => !!value) });
   const periodChange = rows.length > 1 && rows[0]!.value != null && rows.at(-1)!.value != null ? rows.at(-1)!.value! - rows[0]!.value! : null;
   const tone = (n: number) => n === 0 ? colors.textMuted : n > 0 ? colors.marketUp : colors.marketDown;
@@ -487,7 +487,8 @@ export function PerpsPane({ width, height, focused, marketAction }: Pick<PanePro
   const evidenceLine = usePerpStatusLine(evidenceRows, evidenceRows, resource.updatedAt, activeStream.live);
   usePaneStatusFooter({ registrationId: "perps", loading: marketTab && resource.loading, error: data ? resource.error : null, stale: marketTab && resource.data?.stale,
     info: evidenceLine, hints });
-  usePaneNoticeFooter({ registrationId: "perps:notices", focused, notices: marketTab ? [resource.data?.refreshError,
+  usePaneFooterSubject(marketTab ? active?.marketId : null);
+  usePaneNoticeFooter({ registrationId: "perps:notices", focused, states: [resource.data?.refreshError], notices: marketTab ? [resource.data?.refreshError,
     ...(active?.qualityFlags.map((flag) => qualityNotice(flag, active.quoteCurrency)) ?? [])].filter((s): s is string => !!s) : [],
     explains: active?.qualityFlags.includes(PARITY_FLAG) ? [qualityNotice(PARITY_FLAG, active.quoteCurrency)] : undefined });
   if (marketTab && !data && isCloudSessionRequired(resource.error)) return <SignInWall placement="perps-signin" action="view perpetual history" needsVerification={session.needsVerification} />;

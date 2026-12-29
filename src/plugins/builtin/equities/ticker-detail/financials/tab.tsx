@@ -713,6 +713,7 @@ export function ResolvedFinancialsTab({
   // EPS and share counts moved across a split no filing reflects yet, and when the newest valuation column is priced.
   const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
   const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
+  const periodPricesMissing = isValuation && history.error && !history.data ? t("Period-end prices are unavailable, so valuation ratios are too.") : null;
   const priceLine = priceStamp ? ratioPriceNote(priceStamp, newestRight) : null;
   // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote; a
   // valuation tab names the price its first column is read at beside it, and says, as `fn FA` does, that the
@@ -730,6 +731,7 @@ export function ResolvedFinancialsTab({
   } : null);
   usePaneNoticeFooter({
     registrationId: "financials-notices",
+    states: [stalePeriod, periodPricesMissing],
     notices: showExchange ? [] : [
       ...(tradingBasisLine ? [tradingBasisLine] : []),
       ...(priceLine ? [priceLine] : []),
@@ -741,7 +743,7 @@ export function ResolvedFinancialsTab({
       ...(estimatedNote ? [estimatedNote] : []),
       ...financialStatementLimitations(financials),
       ...(offeringNote ? [offeringNote] : []),
-      ...(isValuation && history.error && !history.data ? [t("Period-end prices are unavailable, so valuation ratios are too.")] : []),
+      ...(periodPricesMissing ? [periodPricesMissing] : []),
       ...(isValuation && !history.loading ? [
         currencies?.conversionNote(displayStatements, ratioPeriodEnd, ratioConversionNote) ?? "",
         currencies?.warning(displayStatements, ratioPeriodEnd, ratioCurrencyWarning) ?? "",

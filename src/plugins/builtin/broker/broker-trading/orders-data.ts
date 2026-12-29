@@ -2,6 +2,7 @@ import type { BrokerAdapter } from "../../../../types/broker";
 import type { BrokerInstanceConfig } from "../../../../types/config";
 import type { BrokerExecution, BrokerOrder, BrokerOrderRequest } from "../../../../types/trading";
 import type { Quote } from "../../../../types/financials";
+import type { PaneFooterSegment } from "../../../../components/layout/pane/footer/model";
 import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 
 export interface BrokerOrdersSnapshot {
@@ -65,6 +66,34 @@ export const formatOrderPrice = (value: number | undefined) => value != null && 
 /** Execution sides as brokers write them: BUY, BOT or B. */
 export const isBuySide = (side: string) => ["BUY", "BOT", "B"].includes(side.toUpperCase());
 
+export const ORDERS_UNREADABLE = "Open orders are unavailable. Refresh to try again.";
+const LAST_KNOWN_ORDERS = "Open orders could not be read. Showing the last known.";
+const ACTIVITY_UNREADABLE = "Recent activity is unavailable. Refresh to try again.";
+const NO_ORDER_LIST = "This broker does not report open orders.";
+
+/**
+ * What a list of open orders says of itself. Orders that could not be read are the reader's to act on, so the footer
+ * says so in its row, and only the broker's own answer reads as "no open orders": the same words over a failed read
+ * would invite an order sent twice.
+ */
+export function openOrdersStatus(
+  feed: { loaded: boolean; failed: boolean },
+  { reads, listed, empty }: { /** The broker reports open orders. */ reads: boolean; /** Orders on screen. */ listed: number; empty: string },
+): { footer: PaneFooterSegment[]; empty: string; loading: boolean } {
+  if (feed.failed) {
+    return {
+      footer: [{
+        id: "open-orders", inWords: "act-now",
+        parts: [{ text: listed > 0 ? LAST_KNOWN_ORDERS : ORDERS_UNREADABLE, tone: "warning" }],
+        variants: [[{ text: "Open orders unavailable", tone: "warning" }]],
+      }],
+      empty: ORDERS_UNREADABLE,
+      loading: false,
+    };
+  }
+  return { footer: [], empty: reads ? empty : NO_ORDER_LIST, loading: reads && !feed.loaded && listed === 0 };
+}
+
 /**
  * Both the pane and report use the same account projection, including partial
  * failures. The pane passes the order feed's open orders, so only activity is
@@ -88,9 +117,9 @@ export async function loadBrokerOrdersSnapshot(
   const errors: string[] = [];
   const notes: string[] = [];
   const [open, activity] = results;
-  if (open.status === "rejected") errors.push("Open orders are unavailable. Refresh to try again.");
-  else if (open.value === null) notes.push("This broker does not report open orders.");
-  if (activity.status === "rejected") errors.push("Recent activity is unavailable. Refresh to try again.");
+  if (open.status === "rejected") errors.push(ORDERS_UNREADABLE);
+  else if (open.value === null) notes.push(NO_ORDER_LIST);
+  if (activity.status === "rejected") errors.push(ACTIVITY_UNREADABLE);
   else if (activity.value === null) notes.push("This broker does not report recent activity.");
   const orders = open.status === "fulfilled" ? open.value ?? [] : [];
   const executions = activity.status === "fulfilled" ? activity.value ?? [] : [];

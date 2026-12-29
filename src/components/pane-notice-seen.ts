@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
+import type { PaneWarning } from "./layout/pane/footer/model";
 import { fnv1aHex } from "../utils/hash";
 import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
@@ -10,7 +11,7 @@ import { logFailure } from "../utils/log-failure";
  */
 
 /** The most warnings remembered; the one read longest ago is forgotten first. */
-const SEEN_PANE_NOTICE_LIMIT = 500;
+const SEEN_PANE_NOTICE_LIMIT = 1000;
 
 const STATE_OWNER = "core.pane-notices";
 const STATE_KEY = "seen";
@@ -34,23 +35,62 @@ function textId(text: string): string {
 const CALENDAR_WORDS = /\b(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|today|yesterday)\b|(?:周|星期)[一二三四五六日天]/g;
 
 /**
+ * A listing as a warning names it, kept as it is written: a key or a vendor's symbol (`0700:HKEX`, `7203.T`, `BRK.B`), a
+ * symbol in capitals (`MAR` and `SUN` are no month and no day, `CATS` is no plural of `CAT`) and a bare code of four to
+ * six digits (`0700`, `600519`), which is no amount, no `1200 of 5000` and no year (`since 2019`, `16 Oct 2026`).
+ */
+const LISTING_CODE = new RegExp([
+  String.raw`\b[A-Za-z\d]+(?:[.:][A-Z]{1,6})+\b`,
+  String.raw`\b(?!(?:[AP]M|Q[1-4]|H[12]|FY\d*)\b)[A-Z][A-Z\d]*[A-Z\d](?=s?\b)`,
+  String.raw`(?<![\w.,:/$€£¥%+-]|\bof )\d{4,6}(?![\w,/%+年년-]|[:.]\d| of )`,
+].join("|"), "g");
+const YEAR = /^(?:19|20)\d\d$/;
+const BEFORE_A_YEAR = /(?:\b(?:in|since|from|to|through|until|till|before|after|by|during|fiscal|years?|FY|Q[1-4]|H[12]|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?|(?:^|\D)\d{1,2},?)\s+$/i;
+
+/**
  * What a warning says whatever the hour. Its counts, amounts, times and dates read as one mark and its words
  * lose what follows a count (`1 quote is stale`, `3 quotes are stale`), so a refresh that moves a number inside
- * a warning already read leaves it read. A listing's code (`0700:HKEX`) and a name (`13F`, `10Y`) stay.
+ * a warning already read leaves it read. A listing's code and a name (`13F`, `10Y`) stay.
  */
 export function noticeSubject(notice: string): string {
-  return notice.trim()
-    .replace(/\b\w*\d\w*(?=[:.][A-Z]{2})/g, (code) => code.replace(/\d/g, (digit) => "abcdefghij"[Number(digit)]!))
-    .replace(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?|[$€£¥]\d[\d.,]*[KMBT]?|[-+~≈]?\d[\d.,:/%]*(?:[a-z]{1,3})?(?![A-Za-z\d])/g, "#")
-    .toLowerCase()
-    .replace(CALENDAR_WORDS, "#")
-    .replace(/\b(?:are|were)\b/g, "is").replace(/\bhave\b/g, "has").replace(/\b(?:they|them)\b/g, "it")
-    .replace(/([a-z]{2,})s\b/g, "$1")
-    .replace(/#(?:[\s,.:/年月日时分-]*#)+/g, "#")
-    .replace(/\s+/g, " ");
+  const text = notice.trim();
+  let subject = "";
+  let from = 0;
+  for (const { 0: code, index } of text.matchAll(LISTING_CODE)) {
+    if (YEAR.test(code) && BEFORE_A_YEAR.test(text.slice(0, index))) continue;
+    subject += wordsSubject(text.slice(from, index)) + code;
+    from = index + code.length;
+    // `3 ETFs` and `1 ETF`: the plural is the word's, not the code's.
+    if (/^s\b/.test(text.slice(from))) from += 1;
+  }
+  return (subject + wordsSubject(text.slice(from))).replace(/#(?:[\s,.:/年月日时分-]*#)+/g, "#").replace(/\s+/g, " ");
 }
 
-const noticeId = (notice: string) => textId(noticeSubject(notice));
+const wordsSubject = (words: string) => words
+  .replace(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?|[$€£¥]\d[\d.,]*[KMBT]?|[-+~≈]?\d[\d.,:/%]*(?: ?[AP]M|[a-z]{1,3})?(?![A-Za-z\d])/g, "#")
+  .toLowerCase()
+  .replace(CALENDAR_WORDS, "#")
+  .replace(/\b(?:are|were)\b/g, "is").replace(/\bhave\b/g, "has").replace(/\b(?:they|them)\b/g, "it")
+  .replace(/([a-z]{2,})s\b/g, "$1");
+
+/** A warning as a reader takes it: words alone, or with what they are said of. */
+export type ReadableWarning = string | PaneWarning;
+
+/** What a warning says and of what, whatever its numbers: the same while the pane stays on one listing. */
+export function warningSubject(warning: ReadableWarning): string {
+  const { text, about } = typeof warning === "string" ? { text: warning, about: undefined } : warning;
+  return about ? `${about}\n${noticeSubject(text)}` : noticeSubject(text);
+}
+
+/**
+ * How a warning is remembered. Of one listing it is read whatever its numbers. Word for word it is a limit that holds
+ * for every listing (`No surprise shown: EPS and estimate may differ in basis.`), read once for all of them, unless it
+ * says what is wrong with this one's data now (`state`): `Price history is out of date.` is another warning on another.
+ */
+function warningIds(warning: ReadableWarning): string[] {
+  const own = textId(warningSubject(warning));
+  return typeof warning !== "string" && warning.state ? [own] : [textId((typeof warning === "string" ? warning : warning.text).trim()), own];
+}
 
 function settle(ids: readonly unknown[]): string[] {
   const unique = new Map<string, true>();
@@ -110,24 +150,23 @@ export function attachSeenPaneNotices(pluginState: Pick<AppPluginStateStorePort,
 }
 
 /** Whether every one of these warnings has been read: false for none at all. */
-export function arePaneNoticesSeen(notices: readonly string[]): boolean {
-  if (notices.length === 0) return false;
+export function arePaneNoticesSeen(warnings: readonly ReadableWarning[]): boolean {
+  if (warnings.length === 0) return false;
   const known = new Set(seen);
-  // A warning opened before ids left the numbers out was kept under its whole text.
-  return notices.every((notice) => known.has(noticeId(notice)) || known.has(textId(notice.trim())));
+  return warnings.every((warning) => warningIds(warning).some((id) => known.has(id)));
 }
 
 /** Records these warnings as read. Reading again keeps them among the newest. */
-export function markPaneNoticesSeen(notices: readonly string[]): void {
-  if (notices.length === 0) return;
-  const next = settle([...seen, ...notices.map(noticeId)]);
+export function markPaneNoticesSeen(warnings: readonly ReadableWarning[]): void {
+  if (warnings.length === 0) return;
+  const next = settle([...seen, ...warnings.flatMap(warningIds)]);
   if (next.length === seen.length && next.every((id, index) => id === seen[index])) return;
   commit(next);
 }
 
 /** Whether the user has read every one of these warnings; follows the set as it changes. */
-export function usePaneNoticesSeen(notices: readonly string[]): boolean {
-  return useSyncExternalStore(listeners.subscribe, () => arePaneNoticesSeen(notices), () => false);
+export function usePaneNoticesSeen(warnings: readonly ReadableWarning[]): boolean {
+  return useSyncExternalStore(listeners.subscribe, () => arePaneNoticesSeen(warnings), () => false);
 }
 
 export function resetSeenPaneNoticesForTest(): void {

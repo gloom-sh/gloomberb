@@ -6,11 +6,11 @@ import { Box, ScrollBox, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialogKeyboard, useOptionalDialog, type AlertContext } from "../../../../ui/dialog";
 import { logFailure } from "../../../../utils/log-failure";
 import { wrapTextLines } from "../../../../utils/text-wrap";
-import { markPaneNoticesSeen, noticeSubject, usePaneNoticesSeen } from "../../../pane-notice-seen";
+import { markPaneNoticesSeen, noticeSubject, usePaneNoticesSeen, warningSubject } from "../../../pane-notice-seen";
 import { Button } from "../../../ui/button";
 import { DialogFrame } from "../../../ui/frame";
 import { Prose } from "../../../ui/prose";
-import { PANE_WARNINGS_ID, unexplainedNotes, type CombinedPaneFooter } from "./model";
+import { PANE_WARNINGS_ID, paneWarnings, type CombinedPaneFooter, type PaneWarning } from "./model";
 
 function NoticeDialog({ notices, title, dismiss, dialogId }: AlertContext & {
   notices: readonly string[];
@@ -69,7 +69,11 @@ function noticeTooltip(notices: readonly string[]): string {
   return [...notices.slice(0, TOOLTIP_NOTICES), ...(more > 0 ? [tf("+{count} more", { count: more })] : [])].join("\n");
 }
 
-const NO_NOTICES: readonly string[] = [];
+/** What the dialog holds, by what it says and, for what is wrong with one listing's data, of which. */
+function openSubjects(notices: readonly string[], warnings: readonly PaneWarning[]): string[] {
+  const states = warnings.filter(({ state }) => state);
+  return [...states.map(warningSubject), ...notices.filter((notice) => !states.some(({ text }) => text === notice)).map(noticeSubject)];
+}
 
 interface OpenedWarnings {
   subjects: ReadonlySet<string>;
@@ -79,23 +83,24 @@ interface OpenedWarnings {
 /**
  * A pane's one ⚠ (foldPaneWarnings) with its press: every warning of the pane in one dialog, then what says how to
  * read it. It is yellow until the warnings have been read, there or in a tooltip that held them all, then muted; a new
- * one turns it yellow again, a changed count or date does not (`noticeSubject`), and a note never does.
+ * one turns it yellow again, and so does what is wrong with the data of another listing; a changed count or date does not
+ * (`warningSubject`), and a note never does.
  */
 export function usePaneWarnings(footer: CombinedPaneFooter): CombinedPaneFooter {
   const dialog = useOptionalDialog();
   const folded = footer.info.find((segment) => segment.id === PANE_WARNINGS_ID);
   const title = folded?.label ?? "";
-  const noticeKey = folded ? JSON.stringify([folded.notes, unexplainedNotes(folded)]) : "";
-  const [notices, warnings] = useMemo<readonly [readonly string[], readonly string[]]>(() => (
-    noticeKey ? JSON.parse(noticeKey) : [NO_NOTICES, NO_NOTICES]), [noticeKey]);
+  const noticeKey = folded ? JSON.stringify([folded.notes, paneWarnings(folded)]) : "";
+  const [notices, warnings] = useMemo<readonly [readonly string[], readonly PaneWarning[]]>(() => (
+    noticeKey ? JSON.parse(noticeKey) : [[], []]), [noticeKey]);
   const seen = usePaneNoticesSeen(warnings);
   const opened = useRef<OpenedWarnings | null>(null);
 
   // A ticker, window or refresh may change while the dialog is open. It closes once none of what it says holds
   // any more; a count that moved, or one warning of several that cleared, does not take it from its reader.
   useEffect(() => {
-    if (opened.current && !notices.some((notice) => opened.current?.subjects.has(noticeSubject(notice)))) opened.current.dismiss?.();
-  }, [notices]);
+    if (opened.current && !openSubjects(notices, warnings).some((subject) => opened.current?.subjects.has(subject))) opened.current.dismiss?.();
+  }, [notices, warnings]);
   useEffect(() => () => opened.current?.dismiss?.(), []);
 
   const tooltip = noticeTooltip(notices);
@@ -105,7 +110,7 @@ export function usePaneWarnings(footer: CombinedPaneFooter): CombinedPaneFooter 
   }, [tooltip, warnings]);
   const open = useCallback(() => {
     if (!dialog || opened.current) return;
-    const shown: OpenedWarnings = { subjects: new Set(notices.map(noticeSubject)) };
+    const shown: OpenedWarnings = { subjects: new Set(openSubjects(notices, warnings)) };
     opened.current = shown;
     markPaneNoticesSeen(warnings);
     void dialog.alert({
