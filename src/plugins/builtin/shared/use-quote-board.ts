@@ -620,13 +620,13 @@ export function* boardQuotes(quotes: BoardQuoteMap): Generator<Quote | null> {
 }
 
 /** What the ⚠ says of quotes older than they should be, by name when there is one. */
-export function staleQuotesNotice(count: number, symbol?: string | null): string {
+function staleQuotesNotice(count: number, symbol?: string | null): string {
   if (symbol) return tf("The quote for {symbol} is out of date.", { symbol });
   return count === 1 ? t("1 quote is out of date.") : tf("{count} quotes are out of date.", { count });
 }
 
 /** What the ⚠ says of listings with no quote to show. */
-export function unavailableQuotesNotice(count: number): string {
+function unavailableQuotesNotice(count: number): string {
   return count === 1 ? t("1 quote could not be loaded.") : tf("{count} quotes could not be loaded.", { count });
 }
 

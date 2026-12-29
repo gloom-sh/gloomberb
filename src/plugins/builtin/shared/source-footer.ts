@@ -16,7 +16,7 @@ function chineseFooterDate({ day, at }: FooterDate): string {
 }
 
 /** What is wrong with the data a source line dates (`2 of 16 stale`, `nominal`), as the sentence the footer's ⚠ says; null when nothing is. */
-export function freshnessNotice(freshness: ReportFreshness): string | null {
+function freshnessNotice(freshness: ReportFreshness): string | null {
   if (freshness.savedAt) return savedCopyNotice(footerTimeText(Date.parse(freshness.savedAt)));
   const { staleCount: stale, staleSymbol: symbol, nominalCount: nominal, observationCount: total, ageMinutes: age } = freshness;
   const notices: string[] = [];

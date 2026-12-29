@@ -34,7 +34,7 @@ export interface PaneFooterRegistration {
  * - `state`: a state the reader chose or is waited for in (`paused`, `Waiting for approval`).
  * - `figure`: no warning at all, a figure colored by its size.
  */
-export type PaneFooterWordsReason = "act-now" | "plan" | "answer" | "state" | "figure";
+type PaneFooterWordsReason = "act-now" | "plan" | "answer" | "state" | "figure";
 
 export interface PaneFooterSegment {
   id: string;
@@ -668,7 +668,7 @@ const plainPart = (part: PaneFooterPart): PaneFooterPart => (isToned(part) ? { .
  * `usePaneNoticeFooter`. The row is for where the data stands and what the keys do; the ⚠ opens what is wrong with it.
  * Words stay only for an `inWords` reason and for the delay clock.
  */
-export function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
+function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
   const row: PaneFooterSegment[] = [];
   const notes: string[] = [];
   const titles = new Set<string>();
