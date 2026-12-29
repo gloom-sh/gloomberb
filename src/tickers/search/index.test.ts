@@ -24,7 +24,8 @@ import {
 } from "./index";
 import { createTestTicker } from "../../test-support/ticker";
 import { parsePublicTickerKey } from "../../utils/exchanges";
-import { ProviderBusyError } from "../../sources/provider-errors";
+import { OperationTimeoutError } from "../../utils/async-deadline";
+import { createProviderMiss, ProviderBusyError } from "../../sources/provider-errors";
 import { majorListings } from "./major-listings";
 import { importChunk } from "./name-directories";
 
@@ -849,6 +850,31 @@ describe("ticker-search utilities", () => {
     expect(await resolve("OMV.VI", quote("OMV.VI", { listingExchangeName: "LSE" }))).toBeNull();
     // A bare symbol is search's to resolve; its quote is never read as a listing.
     expect(await resolve("CEZ", quote("CEZ"))).toBeNull();
+  });
+
+  test("a failed spelling keeps its cause and usable rows, while an optional miss cannot invalidate an empty answer", async () => {
+    const timeout = new OperationTimeoutError("deadline");
+    const busy = new ProviderBusyError("busy", { cause: timeout });
+    const lookup = (search: DataProvider["search"], onIncomplete?: (cause: Error) => void) =>
+      searchTickerCandidates({ query: "ZXQB", tickers: new Map(), dataProvider: createTestDataProvider({ search }), onIncomplete });
+    for (const error of [timeout, busy, new Error("unknown")]) {
+      await expect(lookup(async query => {
+        if (query === "ZXQB") throw error;
+        return [];
+      })).rejects.toBe(error);
+    }
+    expect(await lookup(async () => { throw createProviderMiss("missing", undefined, { notFound: true }); })).toEqual([]);
+    expect(await lookup(async query => {
+      if (query !== "ZXQB") throw timeout;
+      return [];
+    })).toEqual([]);
+    const failures: Error[] = [];
+    const rows = await lookup(async query => {
+      if (query === "ZXQB") throw busy;
+      return [makeSearchResult("ZXQ.B")];
+    }, error => failures.push(error));
+    expect(rows[0]?.symbol).toBe("ZXQ.B");
+    expect(failures[0]?.cause).toBe(timeout);
   });
 
   test("a lookup search was too busy to answer is no miss: it says so, unless a saved ticker or the listing's own quote settles it", async () => {

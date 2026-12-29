@@ -927,6 +927,65 @@ describe("AssetDataRouter", () => {
     expect(results[0]?.brokerContract?.localSymbol).toBe("AAPL");
   });
 
+  test("a fast broker stays usable without caching a later catalogue failure", async () => {
+    const failure = new Error("catalogue failed");
+    let rejectCatalogue!: (error: Error) => void;
+    const pending = new Promise<never>((_, reject) => { rejectCatalogue = reject; });
+    let calls = 0;
+    const router = new AssetDataRouter(createTestDataProvider({
+      search: async () => ++calls === 1 ? pending : [],
+    }));
+    const broker: BrokerAdapter = {
+      id: "ibkr", name: "IBKR", configSchema: [],
+      async validate() { return true; },
+      async importPositions() { return []; },
+      async searchInstruments() {
+        return [{ providerId: "ibkr", symbol: "ZX2", name: "Sample", exchange: "NASDAQ", type: "STK" }];
+      },
+    };
+    attachTestRegistry(router, { brokers: [["ibkr", broker]] });
+    setBrokerInstances(router, [brokerInstance()]);
+    const first = await router.search("ZX2");
+    expect(first[0]?.providerId).toBe("ibkr");
+    const failures: Error[] = [];
+    const partial: string[] = [];
+    const joined = router.search("ZX2", {
+      onPartial: rows => partial.push(rows[0]!.symbol),
+      onIncomplete: error => failures.push(error),
+    });
+    await Promise.resolve();
+    expect(calls).toBe(1);
+    rejectCatalogue(failure);
+    expect(await joined).toEqual(first);
+    expect(partial).toEqual(["ZX2"]);
+    expect(failures).toEqual([failure]);
+    expect(await router.search("ZX2")).toEqual(first);
+    expect(calls).toBe(2);
+    expect(await router.search("ZX2")).toEqual(first);
+    expect(calls).toBe(2);
+  });
+
+  test("failed catalogue lookups retry even after an empty fallback or a partial answer", async () => {
+    let calls = 0;
+    const failure = new Error("catalogue failed");
+    const preferred = createTestDataProvider({ id: "preferred", priority: 1, search: async () => {
+      if (++calls < 3) throw failure;
+      return [];
+    } });
+    const fallback = createTestDataProvider({ id: "fallback", priority: 100, search: async () => {
+      if (calls === 1) return [];
+      if (calls === 2) return [{ providerId: "fallback", symbol: "ZX1", exchange: "NASDAQ", type: "EQUITY", name: "Sample" }];
+      throw failure;
+    } });
+    const router = new AssetDataRouter(fallback, [preferred]);
+    await expect(router.search("ZX1")).rejects.toBe(failure);
+    const failures: Error[] = [];
+    expect(await router.search("ZX1", { onIncomplete: error => failures.push(error) })).toHaveLength(1);
+    expect(failures[0]).toBe(failure);
+    expect(await router.search("ZX1")).toEqual([]);
+    expect(calls).toBe(3);
+  });
+
   test("does not search fallback providers when the preferred provider returns results", async () => {
     let cloudCalls = 0;
     let gloomCalls = 0;

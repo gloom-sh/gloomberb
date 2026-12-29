@@ -66,6 +66,7 @@ function mergeLocalItems(primary: readonly ResultItem[], secondary: readonly Res
  */
 export async function searchTickerRouteCandidates(options: {
   routeQuery: string;
+  onIncomplete?: (error: Error) => void;
   tickers: AppState["tickers"];
   dataProvider: DataProvider;
   brokerId?: string | null;
@@ -80,6 +81,7 @@ export async function searchTickerRouteCandidates(options: {
   if (!rawQuery) return { rawQuery: "", effectiveQuery: "", candidates: [] };
   const runSearch = (query: string) => searchTickerCandidates({
     query,
+    onIncomplete: options.onIncomplete,
     tickers: options.tickers,
     dataProvider: options.dataProvider,
     searchContext: {
@@ -107,8 +109,9 @@ export async function searchTickerRouteCandidates(options: {
     runSearch(rawQuery),
     runSearch(rewrittenQuery),
   ]);
-  if (rawResult.status === "rejected" && rewrittenResult.status === "rejected") {
-    throw rawResult.reason;
+  if (rawResult.status === "rejected") {
+    if (rewrittenResult.status === "rejected" || !rewrittenResult.value.length) throw rawResult.reason;
+    options.onIncomplete?.(rawResult.reason);
   }
   const rawCandidates = rawResult.status === "fulfilled" ? rawResult.value : [];
   const rewrittenCandidates = rewrittenResult.status === "fulfilled" ? rewrittenResult.value : [];
@@ -221,8 +224,10 @@ export function useTickerSearchRouteResults(options: {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchTimerRef.current = setTimeout(async () => {
       try {
+        let failure: Error | undefined;
         const { effectiveQuery, candidates: combined } = await searchTickerRouteCandidates({
           routeQuery,
+          onIncomplete: (error) => { failure = error; },
           tickers: getTickers(),
           dataProvider,
           brokerId,
@@ -230,17 +235,18 @@ export function useTickerSearchRouteResults(options: {
           homeVenue,
         });
         if (requestId !== searchRequestIdRef.current) return;
-        writeTickerSearchCache(
+        if (!failure) writeTickerSearchCache(
           cacheQuery,
           combined,
           brokerId,
           brokerInstanceId,
         );
-        setTickerSearchResults(mergeTickerSearchResultItems(
+        const rows = mergeTickerSearchResultItems(
           effectiveQuery,
           buildTickerSearchResultItems(withTypedInstrumentCandidates(effectiveQuery, combined, getTickers()), effectiveQuery),
           collectLocalItems(),
-        ));
+        );
+        setTickerSearchResults(failure ? tickerSearchFailureItems(failure, effectiveQuery, rows) : rows);
       } catch (error) {
         if (requestId !== searchRequestIdRef.current) return;
         setTickerSearchResults(tickerSearchFailureItems(error, rawQuery, collectLocalItems()));

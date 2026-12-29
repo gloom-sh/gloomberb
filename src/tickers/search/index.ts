@@ -42,7 +42,7 @@ import { typedPerpetualListing } from "../perpetual-listing";
 import { isCryptoVenueCopy, isIndicativeValueListing } from "../instrument-kind";
 import { renamedListingFor, renamedListingFormerLine, renamedListingSymbol, type RenamedListing } from "../renamed-listings";
 import { endsInLegalForm, mainlandIndexForCode, readNearMissListing, readVenueFirstListing, readTerminalListingCode } from "../terminal-codes";
-import { isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../../sources/provider-errors";
+import { answeredNotFound, isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../../sources/provider-errors";
 import { settleWithin } from "../../utils/async-deadline";
 import { companyNameExtraWords } from "../company-name";
 import { candidateExchange, supplementUsFundHomeListings, withFundReceiptsAsFunds, withHomeListingLead, withHomeVenueLead, withNamedCompanyAfterUsLead, withoutOtherLegalFormMarks } from "./home-listing";
@@ -53,7 +53,6 @@ import { isBareNameCollisionQuery, largerTickerNameMatch } from "./name-collisio
 import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../market-data/quotes/delisting";
 import type { ListingWithdrawal } from "../../types/financials";
 import { hasNonLatinLetters } from "../../utils/typed-text";
-import { isNetworkFailure } from "../../utils/network-failure";
 import { portfolioExchange } from "../../portfolio/display-ticker";
 export {
   OTHER_VENUES_CATEGORY,
@@ -300,6 +299,7 @@ export async function searchTickerCandidates({
   totalLimit = 8,
   includeOptionContracts = true,
   onPartial,
+  onIncomplete,
   homeVenue,
 }: {
   query: string;
@@ -311,6 +311,8 @@ export async function searchTickerCandidates({
   includeOptionContracts?: boolean;
   /** The venue of the user's own market, whose lines of the company a word names lead (`withHomeVenueLead`). */
   homeVenue?: string | null;
+  /** Usable rows survived a failed catalogue lookup. */
+  onIncomplete?: (error: Error) => void;
   /** Called when a slower, richer source improves results already returned. */
   onPartial?: (candidates: TickerSearchCandidate[]) => void;
 }): Promise<TickerSearchCandidate[]> {
@@ -341,21 +343,22 @@ export async function searchTickerCandidates({
       searchContext,
       onPartial ? (found) => onPartial(assemble(found)) : undefined,
       true,
+      !!onIncomplete,
     ),
     renamed ? renamedListingRow(dataProvider, renamed, searchContext) : null,
   ]);
-  const { busy, unreachable } = searched;
+  const { failure } = searched;
   const withRenamed = renamedRow ? withRenamedListingRow(searched.results, renamedRow) : searched.results;
   const results = brokerScoped ? withRenamed : await supplementUsFundHomeListings(query, withRenamed);
   // The symbol's lines are named at once the next time it is typed. An answer that may have
   // been cut short and found none of the lines leaves the ones search named before standing,
   // as the bar showed them, unless the search was a broker account's own.
-  const complete = answeredInFull(results, !!busy || !!unreachable);
+  const complete = answeredInFull(results, !!failure);
   rememberSearchAnswer(query, results, complete);
   const checkCollision = !brokerScoped && isBareNameCollisionQuery(rawQuery);
   // Supplement the picker only. Keep bare-symbol resolution and the cached provider answer intact.
   let listings = !complete && !brokerScoped ? withKnownListings(query, results) : results;
-  if (benchmark && benchmarkRows && !busy && !unreachable) {
+  if (benchmark && benchmarkRows) {
     const matches = (row: InstrumentSearchResult) => row.symbol === benchmark.code
       && canonicalExchange(row.exchange) === benchmark.exchange && row.type === "INDEX";
     if (!listings.some(matches)) {
@@ -364,11 +367,11 @@ export async function searchTickerCandidates({
     }
   }
   const candidates = assemble(listings,
-    !busy && !unreachable, checkCollision ? Infinity : totalLimit);
-  // Saved tickers or another source's rows still answer. Nothing at all, because the data service
-  // could not be reached or a source was busy, is no answer: not a name nothing lists.
-  if (unreachable && candidates.length === 0) throw unreachable;
-  if (busy && candidates.length === 0) throw new ProviderBusyError(SEARCH_BUSY_MESSAGE);
+    !failure, checkCollision ? Infinity : totalLimit);
+  if (failure) {
+    if (!candidates.length) throw failure;
+    onIncomplete?.(failure);
+  }
   const lead = candidates[0];
   if (checkCollision && lead) {
     const match = await largerTickerNameMatch(rawQuery, lead, candidates, dataProvider);
@@ -903,10 +906,9 @@ function searchResultPopularity(result: InstrumentSearchResult): number | undefi
 
 interface ProviderSearch {
   results: InstrumentSearchResult[];
-  /** A spelling went unanswered because a source was busy, so an empty list may not mean nothing matches. */
+  failure?: Error;
+  /** Preserve the bare-symbol resolver's existing retry policy. */
   busy: boolean;
-  /** Why a spelling went unanswered when the data service could not be reached (offline, a hung connection). */
-  unreachable: unknown;
 }
 
 async function searchProviderResults(
@@ -916,6 +918,7 @@ async function searchProviderResults(
   onPartial?: (results: InstrumentSearchResult[]) => void,
   /** Also look for the funds of a sector word, for a list of matches rather than one resolved symbol. */
   withThemeFunds = false,
+  trackIncomplete = false,
 ): Promise<ProviderSearch> {
   const assetClass = parseAssetClassQuery(rawQuery);
   const query = assetClass?.symbolQuery ?? rawQuery;
@@ -958,12 +961,12 @@ async function searchProviderResults(
     // A row both found keeps the funds' place and the name search's richer version of it (its theme).
     for (const [key, result] of named) byKey.set(key, result);
   };
-  let busy = false;
-  let unreachable: unknown = null;
+  const failures: (Error | undefined)[] = [];
   const ask = async (searchQuery: string, index: number) => {
     try {
       const results = await dataProvider.search(searchQuery, {
         ...searchContext,
+        ...(trackIncomplete ? { onIncomplete: (error: Error) => { failures[index] = error; } } : {}),
         ...(onPartial
           ? {
             onPartial: (upgraded: InstrumentSearchResult[]) => {
@@ -978,9 +981,7 @@ async function searchProviderResults(
       answers[index] = results;
       merge();
     } catch (error) {
-      if (isNetworkFailure(error)) unreachable ??= error;
-      else if (isProviderBusy(error)) busy = true;
-      else logFailure("tickers-search", "Could not search ticker spelling")(error);
+      if (!answeredNotFound(error)) failures[index] = error instanceof Error ? error : new Error("Search failed", { cause: error });
     }
   };
   // A share class written without its mark (BRKB for BRK.B) is guessed at beside the symbol's own search, unless the
@@ -1051,9 +1052,10 @@ async function searchProviderResults(
     }
   }
 
-  // Listings are named in Latin letters, and a source can fail on a name typed in another script (任天堂)
-  // every time it is asked: nothing found for it is no answer to wait for and ask again.
-  return { results: [...byKey.values()], busy: busy && !hasNonLatinLetters(query), unreachable };
+  // The literal query comes first. Optional spelling failures cannot invalidate
+  // a successful empty lookup, but rows from a partial lookup may be incomplete.
+  const failure = failures[0] ?? (byKey.size ? failures.find(Boolean) : undefined);
+  return { results: [...byKey.values()], failure, busy: failures.some(isProviderBusy) && !hasNonLatinLetters(query) };
 }
 
 /** Two search texts the server answers alike: its search ignores case and runs of spaces. */

@@ -1,3 +1,7 @@
+import { ApiRequestError } from "../../../../api-client/errors";
+import { ProviderBusyError } from "../../../../sources/provider-errors";
+import { OperationTimeoutError } from "../../../../utils/async-deadline";
+import { DataServiceUnreachableError } from "../../../../utils/network-failure";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
@@ -25,10 +29,34 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
+test("search status follows typed causes, keeps matches and never selects an unverified counter", () => {
+  const saved = resultItem("saved", "0700", "HKEX");
+  for (const [cause, label] of [
+    [new ApiRequestError("offline", 429), "Search rate limit reached"],
+    [new ApiRequestError("timeout", 503), "Search temporarily unavailable"],
+    [new OperationTimeoutError("timeout"), "Search timed out"],
+    [new DataServiceUnreachableError(new Error()), "Cannot reach data service"],
+    [new ProviderBusyError(), "Search is busy"],
+    [new Error("Failed to fetch"), "Search failed"],
+  ] as const) {
+    const failure = cause instanceof ApiRequestError || cause instanceof OperationTimeoutError
+      ? new ProviderBusyError("busy", { cause }) : cause;
+    const rows = tickerSearchFailureItems(failure, "0700", [saved]);
+    const merged = mergePlainRootTickerResults("0700", rows, []);
+    expect(merged.at(-1)).toMatchObject({ label, disabled: true });
+    expect(merged[0]?.id).toBe("saved");
+    expect(merged.filter(item => item.disabled)).toHaveLength(1);
+    expect(merged.at(-1)?.lines?.[0]?.segments[0]?.text).toBe("Results may be incomplete · Try again in a moment");
+    const pending = appendEquityRows(merged, { listings: [], exact: false }, () => {});
+    expect(pending.some(isDefaultSelectable)).toBe(false);
+  }
+});
+
 test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {
   const opened: string[] = [];
   const failed = tickerSearchFailureItems(new Error("offline"), "GZMT", []);
   expect(failed.some(isDefaultSelectable)).toBe(false);
+  expect(failed[0]?.lines?.[0]?.segments[0]?.text).toBe("Try again in a moment");
   for (const query of ["guizhoumaotai", "GZMT", "ylgf", "GZM"]) {
     const rows = appendEquityRows(failed, await readMainlandNames(query), key => { if (key) opened.push(key); });
     expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches only" });

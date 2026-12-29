@@ -99,6 +99,25 @@ export function isProviderBusy(error: unknown): error is ProviderBusyError {
   return error instanceof ProviderBusyError;
 }
 
+/** Follow typed causes only. A provider's free-form message is not a transport diagnosis. */
+export function searchFailureKind(error: unknown) {
+  let busy = false;
+  let unreachable = false;
+  for (let cause = error, depth = 0; cause instanceof Error && depth < 8; cause = cause.cause, depth++) {
+    if (cause instanceof OperationTimeoutError || (cause instanceof DOMException && cause.name === "TimeoutError")) return "timeout";
+    if (cause instanceof ApiRequestError) {
+      if (cause.status === 429) return "limited";
+      if (cause.status === 408 || cause.status === 504) return "timeout";
+      if (cause.status && cause.status >= 500 && cause.status < 600) return "unavailable";
+      break;
+    }
+    if (cause instanceof DataServiceUnreachableError || (cause instanceof TypeError && isNetworkFailure(cause))) unreachable = true;
+    if (isProviderBusy(cause)) busy = true;
+  }
+  if (unreachable) return "unreachable";
+  return busy ? "busy" : "failed";
+}
+
 /** What a search its sources could not answer says, rather than that nothing matched. */
 export const SEARCH_BUSY_MESSAGE = "Search is busy, try again in a moment.";
 /** The code a structured answer (CLI `--json`, remote control) gives that failure. */

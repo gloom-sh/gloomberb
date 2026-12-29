@@ -2,7 +2,7 @@ import { logFailure } from "../../utils/log-failure";
 import type { DataProvider, SearchRequestContext } from "../../types/data-provider";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { BrokerCandidate } from "./brokers";
-import { isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE, shouldLogProviderError } from "../provider-errors";
+import { answeredNotFound, isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE, shouldLogProviderError } from "../provider-errors";
 import { searchInstrumentKey } from "../../tickers/search/identity";
 import { OperationTimeoutError, settleWithin, withDeadline } from "../../utils/async-deadline";
 import { isNetworkFailure } from "../../utils/network-failure";
@@ -80,9 +80,16 @@ export interface ProviderRouterSearchDeps {
   logProviderError(message: string): void;
 }
 
+interface SearchAnswer {
+  results: InstrumentSearchResult[];
+  failure?: Error;
+  /** A broker answered first. Callers displaying partial answers can follow the catalogue. */
+  catalogue?: Promise<SearchAnswer>;
+}
+
 export class ProviderRouterSearchRoutes {
   private readonly searchCache = new Map<string, { expiresAt: number; results: InstrumentSearchResult[] }>();
-  private readonly searchInFlight = new Map<string, Promise<InstrumentSearchResult[]>>();
+  private readonly searchInFlight = new Map<string, Promise<SearchAnswer>>();
 
   constructor(private readonly deps: ProviderRouterSearchDeps) {}
 
@@ -109,17 +116,24 @@ export class ProviderRouterSearchRoutes {
     const cached = this.searchCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.results;
     if (cached) this.searchCache.delete(cacheKey);
-    const inFlight = this.searchInFlight.get(cacheKey);
-    if (inFlight) return inFlight;
-
-    const { first, settled } = this.fetchSearchResults(query, context, cacheKey);
-    // Held until every source settles, not until the first answer, so a repeat
-    // of the same query joins this run instead of starting a second one.
-    this.searchInFlight.set(cacheKey, first);
-    void settled.finally(() => {
-      this.searchInFlight.delete(cacheKey);
-    });
-    return first;
+    let pending = this.searchInFlight.get(cacheKey);
+    if (!pending) {
+      const { first, settled } = this.fetchSearchResults(query, context, cacheKey);
+      pending = first;
+      this.searchInFlight.set(cacheKey, first);
+      // A retry can already have replaced an incomplete answer while its
+      // remaining sources were settling.
+      void settled.finally(() => {
+        if (this.searchInFlight.get(cacheKey) === first) this.searchInFlight.delete(cacheKey);
+      });
+    }
+    let answer = await pending;
+    if (answer.catalogue && context?.onIncomplete) {
+      context.onPartial?.(answer.results);
+      answer = await answer.catalogue;
+    }
+    if (answer.failure) context?.onIncomplete?.(answer.failure);
+    return answer.results;
   }
 
   /**
@@ -147,7 +161,7 @@ export class ProviderRouterSearchRoutes {
     query: string,
     context: SearchRequestContext | undefined,
     cacheKey: string,
-  ): { first: Promise<InstrumentSearchResult[]>; settled: Promise<void> } {
+  ): { first: Promise<SearchAnswer>; settled: Promise<void> } {
     const results: InstrumentSearchResult[] = [];
     const resultIndexByKey = new Map<string, number>();
     const brokerTimeoutMs = context?.interactive
@@ -164,23 +178,24 @@ export class ProviderRouterSearchRoutes {
       }
     };
 
-    let resolveFirst!: (value: InstrumentSearchResult[]) => void;
+    let resolveFirst!: (value: SearchAnswer) => void;
     let rejectFirst!: (error: unknown) => void;
-    const first = new Promise<InstrumentSearchResult[]>((resolve, reject) => {
+    const first = new Promise<SearchAnswer>((resolve, reject) => {
       resolveFirst = resolve;
       rejectFirst = reject;
     });
     let answered = false;
-    let busy = false;
-    let unreachable: unknown = null;
+    let failure: Error | undefined;
+    let catalogue: Promise<SearchAnswer> | undefined;
 
-    const record = (items: InstrumentSearchResult[] | null) => {
+    const record = (items: InstrumentSearchResult[] | null, pendingCatalogue?: Promise<SearchAnswer>) => {
       if (!items?.length) return;
       mergeSearchResults(results, resultIndexByKey, items, context);
-      cacheResults();
+      if (!catalogue && !failure) cacheResults();
       if (!answered) {
         answered = true;
-        resolveFirst([...results]);
+        if (failure) this.searchInFlight.delete(cacheKey);
+        resolveFirst({ results: [...results], failure, catalogue: pendingCatalogue });
         return;
       }
       // The caller already has an answer, so a later, richer source is handed
@@ -194,7 +209,7 @@ export class ProviderRouterSearchRoutes {
           candidate.broker.searchInstruments!(query, candidate.instance),
           brokerTimeoutMs,
         );
-        record(items && annotateBrokerSearchResults(items, candidate));
+        record(items && annotateBrokerSearchResults(items, candidate), catalogue);
       } catch (error) {
         logFailure("sources.provider-router.search", "Searching broker instruments failed")(error);
       }
@@ -204,13 +219,14 @@ export class ProviderRouterSearchRoutes {
       try {
         record(await withDeadline(provider.search(query, context), SEARCH_PROVIDER_TIMEOUT_MS, `${provider.id} search timed out`));
       } catch (error) {
-        const timedOut = error instanceof OperationTimeoutError;
-        if (isNetworkFailure(error)) {
-          unreachable ??= error;
-        } else if (isProviderBusy(error) || timedOut) {
-          // Its full budget waited out: no answer, which is not one that found nothing.
-          busy = true;
-        } else if (shouldLogProviderError(error)) {
+        if (answeredNotFound(error)) return;
+        // Fallback catalogues supplement a valid empty answer. Only the preferred
+        // catalogue can make that answer incomplete.
+        if (provider === preferred) {
+          if (error instanceof OperationTimeoutError) failure = new ProviderBusyError(SEARCH_BUSY_MESSAGE, { cause: error });
+          else failure = error instanceof Error ? error : new Error("Search failed", { cause: error });
+        }
+        if (!isNetworkFailure(error) && !isProviderBusy(error) && shouldLogProviderError(error)) {
           this.deps.logProviderError(`${provider.id} failed: ${error}`);
         }
       }
@@ -224,28 +240,32 @@ export class ProviderRouterSearchRoutes {
     const [preferred, ...fallbacks] = this.deps.providersInPriorityOrder();
 
     const settled = (async () => {
-      await Promise.allSettled([
-        ...brokers.map(searchBroker),
-        ...(preferred ? [searchProvider(preferred)] : []),
-      ]);
+      if (preferred) {
+        catalogue = searchProvider(preferred).then(() => {
+          catalogue = undefined;
+          if (results.length) {
+            if (failure) this.searchInFlight.delete(cacheKey);
+            else cacheResults();
+          }
+          return { results: [...results], failure };
+        });
+      }
+      await Promise.allSettled([...brokers.map(searchBroker), catalogue]);
       if (results.length === 0) {
         await Promise.allSettled(fallbacks.map(searchProvider));
       }
     })().then(() => {
       if (answered) return;
       answered = true;
-      if (unreachable) {
-        rejectFirst(unreachable);
-        return;
-      }
-      if (busy) {
-        rejectFirst(new ProviderBusyError(SEARCH_BUSY_MESSAGE));
+      if (failure) {
+        this.searchInFlight.delete(cacheKey);
+        rejectFirst(failure);
         return;
       }
       // Nothing matched anywhere, so hold the empty answer briefly rather
       // than asking every source again on the next keystroke.
       cacheResults(Math.min(SEARCH_CACHE_TTL_MS, 5_000));
-      resolveFirst([]);
+      resolveFirst({ results: [] });
     });
 
     return { first, settled };
