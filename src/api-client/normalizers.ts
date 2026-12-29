@@ -192,6 +192,7 @@ export function normalizeChatChannelStateFrame(data: unknown): ChatChannelState 
   return {
     channelId: state.channelId,
     notificationsEnabled: state.notificationsEnabled,
+    ...(typeof state.watched === "boolean" ? { watched: state.watched } : {}),
     lastReadMessageId: state.lastReadMessageId,
     unreadCount: state.unreadCount,
   };
