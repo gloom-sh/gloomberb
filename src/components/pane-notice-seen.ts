@@ -5,12 +5,12 @@ import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 
 /**
- * Which data warnings the user has already opened, so the footer's ⚠ stops asking for attention
- * (warning yellow) once it has been read.
+ * Which data warnings the user has already read, in the ⚠'s dialog or its tooltip, so the footer's ⚠ stops
+ * asking for attention (warning yellow).
  */
 
-/** The most warnings remembered; the one opened longest ago is forgotten first. */
-const SEEN_PANE_NOTICE_LIMIT = 200;
+/** The most warnings remembered; the one read longest ago is forgotten first. */
+const SEEN_PANE_NOTICE_LIMIT = 500;
 
 const STATE_OWNER = "core.pane-notices";
 const STATE_KEY = "seen";
@@ -26,11 +26,31 @@ let seen: string[] = [];
 let store: SeenNoticeStore | null = null;
 const listeners = createListenerSet();
 
-/** A warning's id: two hashes of its trimmed text, 16 hex digits, so the stored set stays small and holds no text. */
-function noticeId(notice: string): string {
-  const text = notice.trim();
+/** Two hashes of a text, 16 hex digits, so the stored set stays small and holds no text. */
+function textId(text: string): string {
   return `${fnv1aHex(text)}${fnv1aHex(`${text.length}:${text}`)}`;
 }
+
+const CALENDAR_WORDS = /\b(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|today|yesterday)\b|(?:周|星期)[一二三四五六日天]/g;
+
+/**
+ * What a warning says whatever the hour. Its counts, amounts, times and dates read as one mark and its words
+ * lose what follows a count (`1 quote is stale`, `3 quotes are stale`), so a refresh that moves a number inside
+ * a warning already read leaves it read. A listing's code (`0700:HKEX`) and a name (`13F`, `10Y`) stay.
+ */
+export function noticeSubject(notice: string): string {
+  return notice.trim()
+    .replace(/\b\w*\d\w*(?=[:.][A-Z]{2})/g, (code) => code.replace(/\d/g, (digit) => "abcdefghij"[Number(digit)]!))
+    .replace(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?|[$€£¥]\d[\d.,]*[KMBT]?|[-+~≈]?\d[\d.,:/%]*(?:[a-z]{1,3})?(?![A-Za-z\d])/g, "#")
+    .toLowerCase()
+    .replace(CALENDAR_WORDS, "#")
+    .replace(/\b(?:are|were)\b/g, "is").replace(/\bhave\b/g, "has").replace(/\b(?:they|them)\b/g, "it")
+    .replace(/([a-z]{2,})s\b/g, "$1")
+    .replace(/#(?:[\s,.:/年月日时分-]*#)+/g, "#")
+    .replace(/\s+/g, " ");
+}
+
+const noticeId = (notice: string) => textId(noticeSubject(notice));
 
 function settle(ids: readonly unknown[]): string[] {
   const unique = new Map<string, true>();
@@ -42,7 +62,7 @@ function settle(ids: readonly unknown[]): string[] {
   return [...unique.keys()].slice(-SEEN_PANE_NOTICE_LIMIT);
 }
 
-/** Stores the new order, and tells readers only when the set of warnings they see as opened changed. */
+/** Stores the new order, and tells readers only when the set of warnings they see as read changed. */
 function commit(next: string[], persist = true): void {
   const before = new Set(seen);
   const changed = next.length !== before.size || next.some((id) => !before.has(id));
@@ -57,7 +77,7 @@ function commit(next: string[], persist = true): void {
   if (changed) listeners.notify();
 }
 
-/** Loads the set from a store. Warnings opened before it was attached are kept. */
+/** Loads the set from a store. Warnings read before it was attached are kept. */
 function configure(nextStore: SeenNoticeStore | null): void {
   store = nextStore;
   let saved: readonly unknown[] = [];
@@ -68,7 +88,7 @@ function configure(nextStore: SeenNoticeStore | null): void {
   } catch (error) {
     logFailure("pane-notice-seen", "Loading seen data warnings failed")(error);
   }
-  // What is stored is rewritten only to add warnings opened before the store
+  // What is stored is rewritten only to add warnings read before the store
   // was attached, never after a failed read, which would replace it with nothing.
   const savedIds = new Set(settle(saved));
   commit(settle([...saved, ...seen]), loaded && seen.some((id) => !savedIds.has(id)));
@@ -89,14 +109,15 @@ export function attachSeenPaneNotices(pluginState: Pick<AppPluginStateStorePort,
   return () => configure(null);
 }
 
-/** Whether every one of these warnings has been opened: false for none at all. */
+/** Whether every one of these warnings has been read: false for none at all. */
 function arePaneNoticesSeen(notices: readonly string[]): boolean {
   if (notices.length === 0) return false;
   const known = new Set(seen);
-  return notices.every((notice) => known.has(noticeId(notice)));
+  // A warning opened before ids left the numbers out was kept under its whole text.
+  return notices.every((notice) => known.has(noticeId(notice)) || known.has(textId(notice.trim())));
 }
 
-/** Records these warnings as opened. Opening again keeps them among the newest. */
+/** Records these warnings as read. Reading again keeps them among the newest. */
 export function markPaneNoticesSeen(notices: readonly string[]): void {
   if (notices.length === 0) return;
   const next = settle([...seen, ...notices.map(noticeId)]);
@@ -104,7 +125,7 @@ export function markPaneNoticesSeen(notices: readonly string[]): void {
   commit(next);
 }
 
-/** Whether the user has opened every one of these warnings; follows the set as it changes. */
+/** Whether the user has read every one of these warnings; follows the set as it changes. */
 export function usePaneNoticesSeen(notices: readonly string[]): boolean {
   return useSyncExternalStore(listeners.subscribe, () => arePaneNoticesSeen(notices), () => false);
 }

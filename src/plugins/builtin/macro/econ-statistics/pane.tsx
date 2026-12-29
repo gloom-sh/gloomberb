@@ -29,6 +29,7 @@ import { DEFAULT_STAT_ID } from "./stats";
 import { selectStatViews, STALE_WORD, statViewStale, type StatRangeId, type StatViewModel } from "./view";
 import { laggingSeriesNote } from "../../../../cli/commands/fred-series";
 import { paneSourceName } from "../../../../cli/pane-functions/freshness";
+import { t } from "../../../../i18n";
 
 const loadCountryStat = countryStatLoader(apiClient);
 
@@ -234,7 +235,7 @@ function CountryBoard({ focused, width, height, country, setCountry }: PaneProps
       const asOf = info.find((segment) => segment.id === "as-of")!;
       asOf.variants = [[{ text: `reading for ${reading}`, tone: "muted" }], [{ text: reading, tone: "muted" }]];
       // It says why the latest is a month old, so a narrow row drops the segments around it first.
-      info.push({ id: "year-gap", title: `${selected.yearGap.reason}.`, holdsPlace: true,
+      info.push({ id: "year-gap", title: `${selected.yearGap.reason}.`, notice: selected.yearGap.reason, holdsPlace: true,
         parts: [{ text: `${month} y/y not published`, tone: "muted" }],
         variants: [
           [{ text: `${month.slice(0, 3)} ${month.slice(-4)} y/y not published`, tone: "muted" }],
@@ -248,7 +249,7 @@ function CountryBoard({ focused, width, height, country, setCountry }: PaneProps
     const seeding = resource.loading && resource.updatedAt === null && !selected.refreshError;
     const savedAt = selected.cacheSource === "stale-fallback" ? selected.fetchedAt : null;
     if (selected.observationStale || (selected.cacheStale && !seeding && savedAt == null)) {
-      info.push({ id: "stale", parts: [{ text: statText("STALE"), tone: "warning", bold: true }] });
+      info.push({ id: "stale", notice: t("The selected statistic is out of date."), parts: [{ text: statText("STALE"), tone: "warning", bold: true }] });
     }
     if (savedAt != null) info.push(savedCopyFooterSegment("saved-copy", savedAt));
     return info;

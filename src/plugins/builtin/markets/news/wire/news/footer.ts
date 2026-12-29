@@ -92,6 +92,7 @@ export function useNewsArticleFooter({
   }, [access.hasLiveAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
   const footerInfo = useMemo<PaneFooterSegment[]>(() => [...accessInfo, ...(preview ? [{
     id: "news-preview",
+    inWords: "plan" as const,
     parts: [{ text: tf("{count} more with Pro", { count: regionalAccess.locked }), tone: "warning" as const }],
     onPress: openPro,
     ...(access.isTrialActive ? {} : {

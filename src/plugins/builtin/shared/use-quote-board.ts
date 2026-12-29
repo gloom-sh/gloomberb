@@ -18,6 +18,7 @@ import type { Quote } from "../../../types/financials";
 import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
 import { useAssetData } from "../../runtime";
 import { formatReaderClock, readerDate } from "../../../utils/utc-time";
+import { t, tf } from "../../../i18n";
 
 export interface BoardQuoteState {
   quote: Quote | null;
@@ -618,15 +619,26 @@ export function* boardQuotes(quotes: BoardQuoteMap): Generator<Quote | null> {
   for (const state of quotes.values()) yield state.quote;
 }
 
+/** What the ⚠ says of quotes older than they should be, by name when there is one. */
+export function staleQuotesNotice(count: number, symbol?: string | null): string {
+  if (symbol) return tf("The quote for {symbol} is out of date.", { symbol });
+  return count === 1 ? t("1 quote is out of date.") : tf("{count} quotes are out of date.", { count });
+}
+
+/** What the ⚠ says of listings with no quote to show. */
+export function unavailableQuotesNotice(count: number): string {
+  return count === 1 ? t("1 quote could not be loaded.") : tf("{count} quotes could not be loaded.", { count });
+}
+
 /** Board footer status: everything here changes as loads succeed or fail. */
 export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegment[] {
   const info: PaneFooterSegment[] = [];
   if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
   if (status.stale > 0) {
-    info.push({ id: "stale", parts: [{ text: `${status.staleSymbol ?? status.stale} stale`, tone: "warning" }] });
+    info.push({ id: "stale", notice: staleQuotesNotice(status.stale, status.staleSymbol), parts: [{ text: `${status.staleSymbol ?? status.stale} stale`, tone: "warning" }] });
   }
   if (status.unavailable > 0) {
-    info.push({ id: "error", parts: [{ text: `${status.unavailable} unavailable`, tone: "warning" }] });
+    info.push({ id: "error", notice: unavailableQuotesNotice(status.unavailable), parts: [{ text: `${status.unavailable} unavailable`, tone: "warning" }] });
   }
   if (status.savedAt != null) {
     info.push(savedCopyFooterSegment("saved-copy", status.savedAt));

@@ -501,7 +501,7 @@ export function buildPortfolioFooterSegments({
   const source: PaneFooterSegment[] = accountState ? [{ id: "source", parts: [{ text: accountState.sourceLabel, tone: "muted" }] }] : [];
   if (isPortfolioTab && brokerOffline) return brokerOffline.dated ? [] : source;
   const accountStatus: PaneFooterSegment[] = isPortfolioTab && accountStatusText
-    ? [{ id: "account-status", parts: [{ text: accountStatusText, tone: "muted" }] }]
+    ? [{ id: "account-status", inWords: "act-now", parts: [{ text: accountStatusText, tone: "muted" }] }]
     : [];
   // Cached account numbers stay on screen when a live refresh fails, so the failure sits beside their date.
   if (accountState) return [...source, ...accountStatus];

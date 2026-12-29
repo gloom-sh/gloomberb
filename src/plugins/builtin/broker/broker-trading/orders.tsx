@@ -410,7 +410,9 @@ export function BrokerOrdersView({
   const selectedNote = view === "open" && selected ? noteFor(selected) : null;
   usePaneNoticeFooter({ registrationId: "broker-orders-notices", focused, enabled: active, notices: [...(snapshot?.errors ?? []), ...(snapshot?.notes ?? [])] });
   usePaneFooter("broker-orders", () => active ? {
-    info: loadingErrorFooterInfo(resource.loading || trading.phase === "cancelling", status),
+    // Orders that cannot be read or sent are the reader's to act on, so they are said in the row.
+    info: loadingErrorFooterInfo(resource.loading || trading.phase === "cancelling", status)
+      .map((segment) => (segment.id === "error" ? { ...segment, inWords: "act-now" } : segment)),
     hints: busy ? inlineCancel && trading.phase === "cancel-review" ? [
       { id: "cancel-confirm", key: "Enter", label: keepOrder ? "Keep order" : "Cancel order" },
       { id: "cancel-back", key: "Esc", label: "Back" },

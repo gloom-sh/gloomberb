@@ -76,6 +76,8 @@ import {
 import { parseMarkedSnippet, snippetPlainText } from "./snippet";
 import { SnippetText } from "./snippet-text";
 import { errorMessage } from "../../../../utils/errors";
+import { t } from "../../../../i18n";
+import { loadFailureNotice } from "../../../../components/data-table/table-pane";
 
 const QUERY_DEBOUNCE_MS = 300;
 const TICKER_FIELD_WIDTH = 22;
@@ -426,15 +428,16 @@ function ResearchSearchContent({ focused, paneId, width, height, privateSearch }
       info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" }] });
     }
     if (proRequired) {
-      info.push({ id: "pro", parts: [{ text: "pro required", tone: "warning" }] });
+      info.push({ id: "pro", inWords: "plan", parts: [{ text: "pro required", tone: "warning" }] });
     }
     // The results table and the document view each show their own failure, so
     // only a status token belongs here. Saved-search writes have nowhere else.
     if (failure && status === "error" && !proRequired) {
-      info.push({ id: "error", parts: [{ text: "error", tone: "warning" }] });
+      info.push({ id: "error", notice: t("The search could not be completed."), parts: [{ text: "error", tone: "warning" }] });
     }
     if (savedFailure) {
-      info.push({ id: "saved-error", parts: [{ text: savedFailure.message, tone: "warning" }] });
+      // Saving, alerting on or deleting a search is the reader's own work; the list alone is a load like any other.
+      info.push({ id: "saved-error", ...(savedStatus === "error" ? { notice: loadFailureNotice(savedFailure.message) } : { inWords: "act-now" as const }), parts: [{ text: savedFailure.message, tone: "warning" }] });
     }
     return info;
   }, [

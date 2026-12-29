@@ -21,8 +21,9 @@ import { useMembersMenu, type MemberList } from "../../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
   type MemberIndex, memberColumns, memberIndex, memberRows, membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, stockListingInput, TABS,
-  type MembersTab, unresolvedText } from "./model";
+  type MembersTab, unresolvedText, freshReturnsNotice, RETURNS_UNAVAILABLE } from "./model";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { t } from "../../../../i18n";
 
 type ViewProps = Pick<PaneProps, "width" | "height" | "focused"> & { fund: string; active: boolean };
 const rowKey = (row: SectionedRow<FundMember>) => row.key;
@@ -73,10 +74,10 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     // Today's quotes are not dated, and a full count of priced members says nothing.
     const today = new Date().toISOString().slice(0, 10);
     return [
-      ...(partial ? [{ id: "coverage", parts: [{ text: coverageText(data.aggregate, width < 60), tone: "warning" as const }] }] : []),
+      ...(partial ? [{ id: "coverage", notice: freshReturnsNotice(data.aggregate), parts: [{ text: coverageText(data.aggregate, width < 60), tone: "warning" as const }] }] : []),
       // A capture's status line says the quotes' date and delay too; it does not say returns are unavailable.
       ...(data.quotesUnavailable
-        ? [{ id: "quote-date", title: `${date ?? "Quote date unavailable"} · ${feedText} · ${holdingsText}`, parts: [{ text: "returns unavailable", tone: "muted" as const }] }]
+        ? [{ id: "quote-date", title: `${date ?? "Quote date unavailable"} · ${feedText} · ${holdingsText}`, notice: RETURNS_UNAVAILABLE, parts: [{ text: "returns unavailable", tone: "muted" as const }] }]
         : [
           ...(feed.kind === "live" ? []
             : feed.kind === "close" ? feed.date === today ? [] : [{ id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }]
@@ -86,6 +87,8 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.
       ...(nport ? [{ id: "holdings-date", capture: true, title: holdingsText,
+        notice: t("Holdings are from the fund's quarterly N-PORT report, not today's."),
+        row: { parts: [{ text: holdingsBasisText(data, width < 100), tone: "muted" as const }] },
         parts: [{ text: holdingsBasisText(data, width < 100), tone: "warning" as const }] }]
         : width >= 60 ? [{ id: "holdings-date", asOf: true, parts: [{ text: holdingsText, tone: "muted" as const }] }] : []),
     ];
@@ -96,7 +99,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     ...(resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : []),
     // A holding no ticker matched has no quote at all, which a missing 1D return does not say; first, as a capture prints the first note.
     ...(data && unresolvedText(data.members) ? [`${unresolvedText(data.members)}: no ticker matches their identifiers, so they have no quote.`] : []),
-    ...(data && data.aggregate.fresh1D < data.aggregate.total ? [`Fresh 1D: ${data.aggregate.fresh1D}/${data.aggregate.total} holdings, ${decimal(data.aggregate.coveredWeight * 100, 1)}% of whole-fund weight. Missing returns are excluded.`] : []),
+    ...(data && data.aggregate.fresh1D < data.aggregate.total ? [freshReturnsNotice(data.aggregate)] : []),
     ...(data ? holdingsCaveats(data, movers) : []),
   ] });
   const renderCell = useCallback((item: SectionedRow<FundMember>, column: DataTableColumn): DataTableCell => {

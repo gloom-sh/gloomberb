@@ -8,6 +8,7 @@ import { geoSeriesToken } from "../geo";
 import type { CorrelationRangePreset } from "../settings";
 import { clipPriceHistoryToRange } from "../../../../../time-series/history-window";
 import { clipToDisplayWidth } from "../../../../../utils/format";
+import { t, tf } from "../../../../../i18n";
 
 export const ROW_HEADER_WIDTH = 7;
 /** Cells grow with the pane up to this, so a small matrix still reads at a comfortable size. */
@@ -215,6 +216,37 @@ export function buildStatusSummary(
   // shared dates to correlate.
   if (hasThinPair) parts.push(`- <${MIN_CORRELATION_OBSERVATIONS} shared`);
   return parts.join(" · ");
+}
+
+/**
+ * {@link buildStatusSummary} as the footer splits it: `reads` for the row (what is loading, how many returns the matrix
+ * reads) and `gaps` for its ⚠, a sentence for each thing missing.
+ */
+export function buildStatusParts(
+  symbols: string[],
+  seriesBySymbol: Map<string, CorrelationSeries>,
+  sampleMin: number | null,
+  sampleMax: number | null,
+  hasThinPair = false,
+): { reads: string; gaps: string[] } {
+  const named = (matches: (series: CorrelationSeries | undefined) => boolean, counts = false) => (
+    formatSeriesSymbolList(symbols.filter((symbol) => matches(seriesBySymbol.get(symbol))), seriesBySymbol, counts)
+  );
+  const loading = named((series) => series?.status === "loading" || !!series?.loading);
+  const missing = named((series) => series?.status === "error" || series?.status === "empty");
+  const short = named((series) => series?.status === "insufficient", true);
+  return {
+    reads: [
+      loading ? `Loading: ${loading}` : null,
+      sampleMin != null && sampleMax != null ? sampleMin === sampleMax ? `${sampleMin} daily returns` : `${sampleMin} to ${sampleMax} daily returns` : null,
+    ].filter(Boolean).join(" · "),
+    gaps: [
+      ...(missing ? [tf("No price history for {symbols}.", { symbols: missing })] : []),
+      ...(short ? [tf("Too little price history for {symbols}.", { symbols: short })] : []),
+      ...(sampleMin == null && symbols.length >= 2 && !loading ? [t("These symbols share no trading days yet.")] : []),
+      ...(hasThinPair ? [tf("A dash marks a pair that shares fewer than {count} trading days.", { count: MIN_CORRELATION_OBSERVATIONS })] : []),
+    ],
+  };
 }
 
 /** "NG=F: rolls back-adjusted" for each listed continuous future, as GR says it: the pane's footer and `fn CORR`'s notes. */

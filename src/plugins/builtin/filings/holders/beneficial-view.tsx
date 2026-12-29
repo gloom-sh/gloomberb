@@ -13,7 +13,7 @@ import {
   type DataTableCell,
   type DataTableKeyEvent,
 } from "../../../../components";
-import { useCompanyDataFooter, STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
+import { staleFooterSegment, useCompanyDataFooter } from "../../../../components/layout/pane/status-footer";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import type { IssuerListingParams } from "../../../../api-client/paths";
 import { useAsyncResource } from "../../../../react/async-resource";
@@ -241,7 +241,7 @@ export function BeneficialOwnersView({
   usePaneFooter("holders-13dg", () => ({
     info: [
       ...[timestampFooterSegment("as-of", "as of", payload?.asOf?.slice(0, 10))].filter((segment) => segment !== null),
-      ...(payload && resource.data?.stale ? [STALE_SEGMENT] : []),
+      ...(payload && resource.data?.stale ? [staleFooterSegment()] : []),
       ...loadingErrorFooterInfo(resource.loading, payload ? error : null),
     ],
     hints: selectedRow?.filing.filingUrl

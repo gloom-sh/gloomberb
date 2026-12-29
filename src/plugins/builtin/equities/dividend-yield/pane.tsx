@@ -301,12 +301,17 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     // The reference price's date when it is not today's, as every footer dates its data; a stale one says so
     // whatever its day. When the history was fetched is not the footer's: a stale history is a notice.
     const stamp = footerStamp(priceAsOf);
-    if (priceStatus === "unknown-time") return { info: [{ id: "source-time", parts: [{ text: t("Reference price time unavailable"), tone: "warning" }] }] };
+    if (priceStatus === "unknown-time") return { info: [{ id: "source-time", notice: t("The price behind the yield has no time, so it may be out of date."), parts: [{ text: t("Reference price time unavailable"), tone: "warning" }] }] };
     const stale = priceStatus === "stale";
     if (!stale && (currentPrice == null || !stamp)) return { info: [] };
     const label = stale ? t("Stale price") : t("price as of");
     const tone = stale ? "warning" as const : "muted" as const;
-    return { info: [{ id: "source-time", parts: [{ text: stamp ? `${label} ${stamp.full}` : label, tone }],
+    return { info: [{ id: "source-time",
+      ...(stale ? {
+        notice: t("The price behind the yield is out of date."),
+        ...(stamp ? { row: { parts: [{ text: `${t("price as of")} ${stamp.full}`, tone: "muted" as const }], variants: [[{ text: stamp.day, tone: "muted" as const }]] } } : {}),
+      } : {}),
+      parts: [{ text: stamp ? `${label} ${stamp.full}` : label, tone }],
       variants: stamp && stamp.full !== stamp.day ? [[{ text: `${label} ${stamp.day}`, tone }]] : [] }] };
   }, [authWall, currentPrice, data?.historyError, data?.summaryError, error, loading, priceAsOf, priceStatus]);
 

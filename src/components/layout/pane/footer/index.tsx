@@ -24,7 +24,6 @@ import {
   terminalHintMetrics,
   totalHintsWidth,
   withoutBareSeparator,
-  withWarningWords,
   type CombinedPaneFooter,
   type PaneFooterPart,
   type PaneFooterSegment,
@@ -151,6 +150,7 @@ export function PaneFooterSegmentView({ segment, focused }: { segment: PaneFoote
         title={segment.title ?? label}
         shortcut={segment.shortcut}
         hasPopup={interactive ? "dialog" : undefined}
+        onTitleRead={segment.onTitleRead}
         size={14}
         disabled={!interactive}
         color={segment.disabled ? colors.textMuted : footerToneColor(segment.parts[0] ?? { text: "" })}
@@ -311,15 +311,17 @@ function FooterContent({
     ? (row?.infoWidth ?? Math.max(0, availableWidth - hintsWidth))
     : undefined;
   // Status text is fitted in letters, which are a little narrower than the desktop's cells.
-  const fitInfo = (segments: PaneFooterSegment[], cells: number) => {
+  const fitWords = (segments: PaneFooterSegment[], cells: number) => {
     if (!nativePaneChrome) return fitPaneFooterInfo(segments, cells, { terminal: true });
     const room = Math.floor(cells / TEXT_CHAR_CELLS);
     return withoutBareSeparator(fitPaneFooterInfo(segments, room), room);
   };
-  const info = withWarningWords(
-    infoWidth != null ? fitInfo(footer.info, infoWidth - keysWidth) : footer.info,
-    infoWidth != null ? infoWidth - keysWidth - (nativePaneChrome ? NATIVE_ICON_CELLS - 1 : 0) : undefined,
-  );
+  // The ⚠ closes the row whole; the words before it take the room it leaves.
+  const warnings = footer.info.at(-1)?.icon === "warning" ? footer.info.at(-1)! : null;
+  const words = warnings ? footer.info.slice(0, -1) : footer.info;
+  const warningsWidth = warnings && words.length > 0 ? 1 + (nativePaneChrome ? NATIVE_ICON_CELLS : paneFooterInfoWidth([warnings])) : 0;
+  const fitted = infoWidth != null ? fitWords(words, infoWidth - keysWidth - warningsWidth) : words;
+  const info = warnings ? [...fitted, warnings] : fitted;
   const lastTextIndex = info.findLastIndex((segment) => !segment.icon);
 
   if (!hasInfo && !hasHints) {

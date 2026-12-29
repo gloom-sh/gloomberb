@@ -31,6 +31,7 @@ import {
   lettersText,
   type LetterColumn,
 } from "./model";
+import { tf } from "../../../../../../i18n";
 
 const LETTERS_FOOTER_ID = "news-industry:letters";
 /** What a report or capture of NI LTR says it lists, in place of NI's "published stories". */
@@ -76,7 +77,7 @@ export function LettersBody({ focused, width, height, codeFilter }: {
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(basisInFooter ? [{ id: "date-basis", parts: [{ text: basisInFooter, tone: "muted" as const }] }] : []),
     ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: lettersText("loading more"), tone: "muted" as const }] }] : []),
-    ...(moreError ? [{ id: "more-error", parts: [{ text: moreError, tone: "warning" as const }] }] : []),
+    ...(moreError ? [{ id: "more-error", notice: tf("More letters could not be loaded: {reason}", { reason: moreError }), parts: [{ text: moreError, tone: "warning" as const }] }] : []),
   ], [basisInFooter, language, letters.loadingMore, moreError]);
   usePaneStatusLinkFooter({
     registrationId: LETTERS_FOOTER_ID,

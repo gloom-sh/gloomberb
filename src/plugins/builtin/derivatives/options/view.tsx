@@ -819,9 +819,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   usePaneFooter("options-basis", () => ({ info: [
     ...(basisText ? [{ id: "greeks-basis", parts: [{ text: basisText, tone: "muted" as const }],
       variants: [[{ text: shortBasisText, tone: "muted" as const }], []] }] : []),
-    ...(ivFilledShown ? [{ id: "iv-filled", parts: [{ text: optionsText(IV_FILLED_NOTE, language), tone: "muted" as const }],
+    ...(ivFilledShown ? [{ id: "iv-filled", notice: optionsText(IV_FILLED_DETAIL, language), parts: [{ text: optionsText(IV_FILLED_NOTE, language), tone: "muted" as const }],
       title: optionsText(IV_FILLED_DETAIL, language), variants: [[{ text: optionsText(IV_FILLED_SHORT, language), tone: "muted" as const }]] }] : []),
-    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, parts: [{ text: optionsText(IV_UNSOLVED_NOTE, language), tone: "muted" as const }],
+    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, notice: optionsText(IV_UNSOLVED_NOTE, language), parts: [{ text: optionsText(IV_UNSOLVED_NOTE, language), tone: "muted" as const }],
       variants: [[{ text: optionsText(IV_UNSOLVED_SHORT, language), tone: "muted" as const }]] }] : []),
   ] }), [basisText, shortBasisText, ivFilledShown, ivUnsolvedShown, language]);
   // Fields the terminal chain gave up for width, counted so a narrow chain does
@@ -838,7 +838,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       capture: true,
       holdsPlace: true,
       parts: [{ text: optionHiddenFieldsText(count, language), tone: "muted" as const }],
-      title: optionsTemplate("Too narrow for {fields}: a wider pane shows them, and Export CSV keeps them.",
+      notice: optionsTemplate("Too narrow for {fields}: a wider pane shows them, and Export CSV keeps them.",
         { fields: fields.join(language === "zh-CN" ? "、" : ", ") }, language),
       variants: [[{ text: optionsTemplate("{count} hidden", { count }, language), tone: "muted" as const }]],
     }] : [] };

@@ -87,6 +87,7 @@ import { formatTickerListInput } from "../../../../tickers/list";
 import { DEFAULT_INSIDER_SIGNAL_WINDOW, insiderSignalsCache } from "./signals-client";
 import { INSIDER_SIGNALS_TITLE, INSIDER_VIEW_OPTIONS, insiderSignalsQueryFrom, insiderViewMode, type InsiderViewMode } from "./signals-model";
 import { formatCompactMoney } from "../../../../market-data/market/format";
+import { loadFailureNotice } from "../../../../components/data-table/table-pane";
 
 
 const FORM4_PAGE_SIZE = 20;
@@ -551,7 +552,7 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   const pendingLabel = pendingCount > 0 ? `loading ${pendingCount}...` : "";
   const footerInfo = useMemo(() => [
     ...(pendingLabel ? [{ id: "pending", progress: true, parts: [{ text: pendingLabel, tone: "muted" as const }] }] : []),
-    ...(error && allFilings.length > 0 ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
+    ...(error && allFilings.length > 0 ? [{ id: "error", notice: loadFailureNotice(error), parts: [{ text: error, tone: "warning" as const }] }] : []),
   ], [allFilings.length, error, pendingLabel]);
   // An unreconciled 4/A or an unread filing is a limitation of the totals on
   // screen, not a status.

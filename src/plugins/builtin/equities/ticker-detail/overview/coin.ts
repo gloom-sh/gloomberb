@@ -31,7 +31,7 @@ export function useCoinOverview(ticker: TickerRecord | null, financials: TickerF
   }, [enabled, visible, opened, load]);
   useAutoRefresh(updatedAt, reload, { enabled: enabled && focused, intervalMs: CRYPTO_OVERVIEW_REFRESH_MS });
   usePaneFooter("crypto-overview", () => error && savedAt === null ? {
-    info: [{ id: "refresh", parts: [{ text: t("Couldn't refresh"), tone: "warning" }] }],
+    info: [{ id: "refresh", notice: t("This coin's market figures could not be refreshed."), parts: [{ text: t("Couldn't refresh"), tone: "warning" }] }],
   } : null, [error, savedAt]);
   return identity && data ? findCoinAsset(data.payload.assets, identity.code) : null;
 }

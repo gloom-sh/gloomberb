@@ -88,6 +88,7 @@ import {
   type ListingTicker,
   unlessAll,
 } from "./model";
+import { tf } from "../../../../../i18n";
 
 /** One page of any of the four lists, with the cache state of its first page. */
 interface DistressPage<Row> {
@@ -539,7 +540,7 @@ function DistressTable<Row>({
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(spec.footerInfo && rows.length > 0 ? spec.footerInfo(rows) : []),
     ...(paged.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
-    ...(paged.moreError ? [{ id: "more-error", parts: [{ text: paged.moreError.message, tone: "warning" as const }] }] : []),
+    ...(paged.moreError ? [{ id: "more-error", notice: tf("More rows could not be loaded: {reason}", { reason: paged.moreError.message }), parts: [{ text: paged.moreError.message, tone: "warning" as const }] }] : []),
   ], [paged.loadingMore, paged.moreError, rows, spec]);
   usePaneStatusLinkFooter({
     registrationId: "mna:distress",

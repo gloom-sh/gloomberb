@@ -1,5 +1,5 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { tf } from "../../../../i18n";
+import { tf, t } from "../../../../i18n";
 import { useLocalizedColumns } from "../../shared/column-fit";
 import { ownershipCell, ownershipHint, ownershipText } from "../ownership-display";
 import { MISSING_VALUE } from "../../../../utils/format";
@@ -34,7 +34,7 @@ import { corporateSplitLookup, createFundPrefetcher, loadBrowserRows, loadFiling
 import { FundOverlapView } from "./overlap-pane";
 import { ThirteenFCrowdingPane, ThirteenFTickerHoldingsView } from "./signals-pane";
 import { PaneFooterScope, savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import { useClaimResearchTabKeys } from "../../equities/ticker-detail/research-tab-keys";
 import { isSignInChange } from "./api";
 import { beginScopedRead, useHoldingsScopeKey, useScopedShown } from "./session-scope";
@@ -234,16 +234,24 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const reportedValue = useMemo(() => (
     pagesSettled && rankedByReportedValue ? browser.pages.find((page) => page.reportedValue)?.reportedValue : undefined
   ), [browser.pages, pagesSettled, rankedByReportedValue]);
+  const reportedThrough = reportedValue?.through
+    ? tf("filings through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }) : null;
   const reportedNotice = reportedValue
-    ? [reportedValue.through && tf("filings through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }),
+    ? [reportedThrough,
       !reportedValue.complete && ownershipText("still indexing")].filter(Boolean).join(" · ")
     : null;
   const browserStatusInfo = useMemo<PaneFooterSegment[]>(() => [
         ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ownershipText("loading more"), tone: "muted" as const }] }] : []),
-        ...(reportedNotice ? [{ id: "reported-value", parts: [{ text: reportedNotice, tone: reportedValue?.complete ? ("muted" as const) : ("warning" as const) }] }] : []),
-        ...(warning ? [{ id: "warning", parts: [{ text: warning, tone: "warning" as const }] }] : []),
+        ...(reportedNotice ? [{
+          id: "reported-value",
+          ...(reportedValue?.complete ? {} : {
+            notice: t("The latest 13F filings are still being indexed, so some funds' reported values are not in yet."),
+            ...(reportedThrough ? { row: { parts: [{ text: reportedThrough, tone: "muted" as const }] } } : {}),
+          }),
+          parts: [{ text: reportedNotice, tone: reportedValue?.complete ? ("muted" as const) : ("warning" as const) }] }] : []),
+        ...(warning ? [{ id: "warning", notice: loadFailureNotice(warning), parts: [{ text: warning, tone: "warning" as const }] }] : []),
         ...savedInfo,
-  ], [language, loadingMore, reportedNotice, reportedValue?.complete, warning, savedInfo]);
+  ], [language, loadingMore, reportedNotice, reportedThrough, reportedValue?.complete, warning, savedInfo]);
   const searchHints = useMemo(() => [{ id: "search", key: "/", ...ownershipHint("Search", "search"), onPress: focusSearch }], [focusSearch, language]);
   usePaneStatusFooter({
     registrationId: THIRTEENF_PANE_ID,

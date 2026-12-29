@@ -27,6 +27,7 @@ import {
   connectionsText,
   localizeConnectionColumns,
 } from "./display";
+import { t, tf } from "../../../../i18n";
 
 interface ConnectionColumn extends DataTableColumn {
   id: "service" | "status" | "request" | "latency" | "last";
@@ -189,7 +190,7 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
   // The [s]ort hint is the binding: plain s only, and gone while a detail is open.
   usePaneFooter("connections", () => ({
     info: [
-      ...(issues > 0 ? [{ id: "issues", parts: [{ text: connectionsTemplate(issues === 1 ? "{count} issue" : "{count} issues", { count: issues }, language), tone: "warning" as const }] }] : []),
+      ...(issues > 0 ? [{ id: "issues", notice: issues === 1 ? t("1 service has a connection problem.") : tf("{count} services have a connection problem.", { count: issues }), parts: [{ text: connectionsTemplate(issues === 1 ? "{count} issue" : "{count} issues", { count: issues }, language), tone: "warning" as const }] }] : []),
       ...(connecting > 0 ? [{ id: "connecting", parts: [{ text: connectionsTemplate("{count} connecting", { count: connecting }, language), tone: "muted" as const }] }] : []),
     ],
     hints: detailOpen ? [] : [{ id: "sort", key: "s", label: connectionsHint("Sort", "ort", language), onPress: cycleSort }],

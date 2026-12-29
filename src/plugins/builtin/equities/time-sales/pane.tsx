@@ -163,8 +163,8 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
       ...stamp != null ? [{ id: "feed", quoteStatus: true, asOf: true, parts: [{ text: tapeTemplate("as of {stamp}", { stamp }), tone: "muted" as const }] }]
         : data.feed === "sip" ? [] : [delayedFooterSegment({ id: "feed-delay", quoteStatus: true, delay: "15m", detail: tapeText("15m delayed") })],
       ...(day ? [{ id: "last-session", parts: [{ text: tapeTemplate("last session {day}", { day }), tone: "muted" as const }] }] : []),
-      ...(frozen ? [{ id: "paused", parts: [{ text: tapeText("paused"), tone: "warning" as const }] }] : []),
-      ...(!data.connected || resource.snapshotOnly ? [{ id: "snapshot", parts: [{ text: tapeText("snapshot"), tone: "warning" as const }] }] : [])] : [] });
+      ...(frozen ? [{ id: "paused", inWords: "state" as const, parts: [{ text: tapeText("paused"), tone: "warning" as const }] }] : []),
+      ...(!data.connected || resource.snapshotOnly ? [{ id: "snapshot", notice: t("The live tape is not connected: these prints are a snapshot."), parts: [{ text: tapeText("snapshot"), tone: "warning" as const }] }] : [])] : [] });
   const columns = useMemo(() => tab === "quotes"
     ? dropColumnsToFit(tapeColumns(QUOTES, language), width - 1, QUOTE_DROP_ORDER)
     : tapeColumns(TRADES, language), [tab, width, language]);

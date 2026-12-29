@@ -1,5 +1,5 @@
 import { useLocalizedColumns } from "../../shared/column-fit";
-import { getLanguage } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import { ownershipHint, ownershipStakeNote, ownershipText } from "../ownership-display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
@@ -126,6 +126,7 @@ function indexUnreadFooter(readAt: number | null, savedCopy: boolean, now = Date
     // A picture of the rows cannot say they are not every filer.
     capture: true,
     title: "The 13F holder index could not be read: this is the short list of the largest holders, not every filer.",
+    notice: tf("The 13F holder index could not be read: this is the short list{when} of the largest holders, not every filer.", { when }),
     parts: [{ text: `${INDEX_UNREAD}${when}`, tone: "warning" }],
     variants: [[{ text: `short list${when}`, tone: "warning" }]],
   };
@@ -451,7 +452,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ownershipText("loading more"), tone: "muted" as const }] }] : []),
         // A later page that failed keeps the rows loaded; scrolling asks for it again.
         ...(indexed && index.moreError && !index.loadingMore
-          ? [{ id: "more-error", parts: [{ text: ownershipText("more holders could not be read"), tone: "warning" as const }] }]
+          ? [{ id: "more-error", notice: t("More holders could not be loaded."), parts: [{ text: ownershipText("more holders could not be read"), tone: "warning" as const }] }]
           : []),
         ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: ownershipText("13F matching"), tone: "muted" as const }] }] : []),
         ...(heldNote ? [{ id: "held", parts: [{ text: ownershipStakeNote(heldNote), tone: "muted" as const }] }] : []),

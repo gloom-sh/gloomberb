@@ -1350,7 +1350,7 @@ function ChartComposerSurface({
   useRemoteUiNode(dailyReadingText ? { role: "own-status", label: "Separate daily sessions" } : null);
   usePaneFooter(footerId, () => ({
     info: [
-      ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
+      ...(delistingKey ? [{ id: "delisted", notice: delistings?.map(({ notice }) => notice).join(" "), parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
       ...savedCopyFooterInfo([savedAt]),
       ...(seriesPublishers ? [{ id: "publishers", parts: [{ text: seriesPublishers, tone: "muted" as const }] }] : []),
       ...(venueStatusText ? [{ id: "bar-venue", asOf: true, parts: [{ text: venueStatusText, tone: "muted" as const }] }] : []),
@@ -1361,7 +1361,7 @@ function ChartComposerSurface({
           : newestBeyondView
             ? [{ id: "newest", asOf: true, parts: [{ text: chartTemplate("newest {date}", { date: newestBeyondView }), tone: "muted" as const }] }]
             : []),
-      ...(comparisonGap ? [{ id: "daily-comparison-gap", capture: true, holdsPlace: true,
+      ...(comparisonGap ? [{ id: "daily-comparison-gap", capture: true, holdsPlace: true, notice: comparisonGap.replace(COMPARISON_GAP_WORDS, (words) => chartText(words)),
         parts: [{ text: comparisonGap.replace(COMPARISON_GAP_WORDS, (words) => chartText(words)), tone: "warning" as const }],
         variants: [[{ text: chartText(COMPARISON_GAP), tone: "warning" as const }]],
       }] : []),

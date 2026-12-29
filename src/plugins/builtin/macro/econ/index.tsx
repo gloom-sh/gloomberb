@@ -468,6 +468,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent)
     ? (chinese ? calendarText(focusedEvent.timeNote!) : noTimeNoteText(focusedEvent.timeNote!))
     : null;
+  // What the ⚠ says of the row in hand names it: `Nonfarm Payrolls: due 13:30 UTC, awaiting figure.`
+  const aboutRelease = (note: string) => (focusedEvent ? `${releaseName(focusedEvent)}${chinese ? "：" : ": "}${note}` : note);
   const pastListingStatus = (!upcoming || (focusedEvent && releasesThrough && dateKey(focusedEvent.date) > releasesThrough)) && pastRows && releasesThrough && !detailEvent && !listedAfterStatus
     ? i18n.tf("releases listed through {day}, then {items}", { day: releaseDay(dayStart(releasesThrough)), items: calendarText(pastRows) }) : null;
   const calendarStatus = useMemo<PaneFooterSegment[]>(() => [
@@ -475,22 +477,22 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     ...(upcoming && selectedEvent && !detailEvent ? [{
       id: "details", parts: [{ text: calendarText("Details ↵") }], label: calendarText("Release details"), onPress: () => setOpenKey(selectedEvent.id),
     }] : []),
-    ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
+    ...(listedAfterStatus ? [{ id: "listed-after", notice: listedAfterStatus, parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
       variants: [[{ text: i18n.tf("releases through {day}", { day: releaseDay(dayStart(releasesThrough!)) }), tone: "muted" as const }]] }] : []),
-    ...(showStale ? [{ id: "stale", parts: [{ text: calendarText("STALE"), tone: "warning" as const }] }] : []),
-    ...(storedUnread ? [{ id: "stored-unread", parts: [{ text: storedUnread, tone: "warning" as const }],
+    ...(showStale ? [{ id: "stale", notice: i18n.t("The calendar is out of date."), parts: [{ text: calendarText("STALE"), tone: "warning" as const }] }] : []),
+    ...(storedUnread ? [{ id: "stored-unread", notice: storedUnread, parts: [{ text: storedUnread, tone: "warning" as const }],
       variants: [[{ text: calendarText("past releases unread"), tone: "warning" as const }]] }] : []),
-    ...(listedBefore && !detailEvent ? [{ id: "listed-before", parts: [{ text: listedBefore, tone: "warning" as const }] }] : []),
+    ...(listedBefore && !detailEvent ? [{ id: "listed-before", notice: listedBefore, parts: [{ text: listedBefore, tone: "warning" as const }] }] : []),
     // Behind the warnings, so a narrow footer gives it up before them.
     // The blank time first: of the row in hand's notes it is the one the row cannot say itself.
-    ...(noTimeNote ? [{ id: "no-time", parts: [{ text: noTimeNote, tone: "muted" as const }],
+    ...(noTimeNote ? [{ id: "no-time", notice: aboutRelease(noTimeNote), parts: [{ text: noTimeNote, tone: "muted" as const }],
       variants: [[{ text: calendarText("no time stated"), tone: "muted" as const }]] }] : []),
-    ...(unpublished ? [{ id: "not-published", parts: [{ text: unpublished, tone: "muted" as const }],
+    ...(unpublished ? [{ id: "not-published", notice: aboutRelease(unpublished), parts: [{ text: unpublished, tone: "muted" as const }],
       variants: [[{ text: calendarText("not published"), tone: "muted" as const }]] }] : []),
-    ...(awaitedFigure && !unpublished ? [{ id: "awaiting-figure", parts: [{ text: awaitedFigure, tone: "warning" as const }],
+    ...(awaitedFigure && !unpublished ? [{ id: "awaiting-figure", notice: aboutRelease(awaitedFigure), parts: [{ text: awaitedFigure, tone: "warning" as const }],
       variants: [[{ text: focusedGap === "none" ? calendarText("no figure") : calendarText("awaiting figure"), tone: "warning" as const }]] }] : []),
-    ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: calendarText(NO_CONSENSUS_NOTE), tone: "muted" as const }],
+    ...(noConsensus ? [{ id: "no-consensus", notice: i18n.t("A dash under Forecast means that no consensus is published yet."), parts: [{ text: calendarText(NO_CONSENSUS_NOTE), tone: "muted" as const }],
       variants: [[{ text: calendarText("no consensus yet"), tone: "muted" as const }]] }] : []),
   ], [language, awaitedFigure, detailEvent, upcoming, selectedEvent, setOpenKey, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
   // A report of the pane (`gloom fn ECO`) says it too.

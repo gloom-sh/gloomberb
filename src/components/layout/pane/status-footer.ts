@@ -12,19 +12,19 @@ const EMPTY_STATUS_INFO: PaneFooterSegment[] = [];
 
 // `r` refreshes every pane, so it is global product knowledge and deliberately has no per-pane footer hint.
 
-/** The shared warning for data on screen older than it should be, for a pane composing its own footer. */
-export const STALE_SEGMENT: PaneFooterSegment = { id: "stale", parts: [{ text: "stale", tone: "warning" }] };
-
-/** {@link STALE_SEGMENT} as a pane's footer draws it: in Chinese in zh-CN, and in English elsewhere, though those dictionaries have a "stale" for other places. */
-export function staleFooterSegment(): PaneFooterSegment {
-  return getLanguage() === "zh-CN"
-    ? { id: "stale", parts: [{ text: t("stale"), tone: "warning" }] }
-    : STALE_SEGMENT;
+/**
+ * The shared warning for data on screen older than it should be, for a pane composing its own footer: in Chinese in zh-CN, and in English elsewhere, though those dictionaries have a "stale" for other places.
+ * `notice` names what is out of date where it is less than the whole pane (`Price history is out of date.`).
+ */
+export function staleFooterSegment(notice = t("This pane's data is out of date.")): PaneFooterSegment {
+  return { id: "stale", notice, parts: [{ text: getLanguage() === "zh-CN" ? t("stale") : "stale", tone: "warning" }] };
 }
 
 interface PaneStatusInfoOptions {
   loading?: boolean;
   error?: string | null;
+  /** What the footer's ⚠ says of `error`, where that alone does not name what failed. */
+  errorNotice?: string;
   /** The data on screen is older than it should be; adds the shared `stale` warning after `info`. */
   stale?: boolean;
   info?: readonly PaneFooterSegment[];
@@ -33,12 +33,13 @@ interface PaneStatusInfoOptions {
 export function buildPaneStatusInfo({
   loading = false,
   error,
+  errorNotice,
   stale = false,
   info = EMPTY_STATUS_INFO,
 }: PaneStatusInfoOptions): PaneFooterSegment[] {
   // A source line that already says its data is stale (`stale (23 days old)`) is not followed by a second `stale`.
   const alreadySaid = info.some((segment) => segment.asOf && saysStale(segment.parts.map((part) => part.text).join("")));
-  return [...info, ...(stale && !alreadySaid ? [staleFooterSegment()] : []), ...loadingErrorFooterInfo(loading, error)];
+  return [...info, ...(stale && !alreadySaid ? [staleFooterSegment()] : []), ...loadingErrorFooterInfo(loading, error, errorNotice ? () => errorNotice : undefined)];
 }
 
 /**
@@ -87,6 +88,7 @@ export function usePaneStatusFooter({
   registrationId,
   loading = false,
   error,
+  errorNotice,
   emptyResult = false,
   stale = false,
   info = EMPTY_STATUS_INFO,
@@ -100,8 +102,8 @@ export function usePaneStatusFooter({
 }) {
   const language = useAppLanguage();
   const statusInfo = useMemo(
-    () => buildPaneStatusInfo({ loading, error, stale, info }),
-    [error, info, language, loading, stale],
+    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, info }),
+    [error, errorNotice, info, language, loading, stale],
   );
   usePaneLoadErrorNode(loading, error, enabled);
   useRemoteUiNode(enabled && emptyResult && !loading && !error ? {
@@ -125,6 +127,7 @@ export function usePaneStatusLinkFooter({
   label,
   loading = false,
   error,
+  errorNotice,
   stale = false,
   info = EMPTY_STATUS_INFO,
   hints,
@@ -143,8 +146,8 @@ export function usePaneStatusLinkFooter({
 }) {
   const language = useAppLanguage();
   const statusInfo = useMemo(
-    () => buildPaneStatusInfo({ loading, error, stale, info }),
-    [error, info, language, loading, stale],
+    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, info }),
+    [error, errorNotice, info, language, loading, stale],
   );
   usePaneLoadErrorNode(loading, error);
   return useExternalLinkFooter({

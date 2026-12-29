@@ -42,6 +42,7 @@ import {
   formatPay,
   formatRatio,
 } from "./format";
+import { tf } from "../../../../i18n";
 
 export const EXECUTIVES_PANE_ID = "executives";
 
@@ -372,8 +373,8 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     const info: PaneFooterSegment[] = [];
     if (loading)
       info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
-    if (listError) info.push({ id: "list-error", parts: [{ text: `Proxy list: ${listError}`, tone: "warning" }] });
-    if (statementError) info.push({ id: "statement-error", parts: [{ text: `${year} proxy: ${statementError}`, tone: "warning" }] });
+    if (listError) info.push({ id: "list-error", notice: tf("The list of proxy statements could not be loaded: {reason}", { reason: listError }), parts: [{ text: `Proxy list: ${listError}`, tone: "warning" }] });
+    if (statementError) info.push({ id: "statement-error", notice: tf("The {year} proxy statement could not be loaded: {reason}", { year: String(year), reason: statementError }), parts: [{ text: `${year} proxy: ${statementError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.data ? list.data.savedAt : null, statement ? detail.data?.savedAt : null]));
     if (statement) {
       info.push({ id: "source", capture: true, parts: [{ text: "SEC EDGAR", tone: "muted" }] });

@@ -7,7 +7,7 @@ import { useAppLanguage } from "../../../../i18n/react";
 function messageSegment({ tone, text }: { tone: "info" | "success" | "error"; text: string }): PaneFooterSegment {
   const part = { tone: tone === "error" ? "negative" as const : tone === "success" ? "positive" as const : "muted" as const };
   const first = tone === "error" ? /^.+?(?:。(?=.)|\.(?= ))/u.exec(text)?.[0] : undefined;
-  return { id: "status", parts: [{ ...part, text }], ...(first ? { variants: [[{ ...part, text: first }]] } : {}) };
+  return { id: "status", inWords: "answer", parts: [{ ...part, text }], ...(first ? { variants: [[{ ...part, text: first }]] } : {}) };
 }
 
 /**

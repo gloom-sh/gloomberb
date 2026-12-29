@@ -9,8 +9,8 @@ import { useListDelayFooter, ProWall, SignInWall } from "../../../cloud-ui";
 import { t, tc } from "../../../../i18n";
 import { useLocalizedColumns, useTickerColumn } from "../../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../../components";
-import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import {
   buildScreenerQuoteTargets,
   resolveScreenerQuoteFeedStatus,
@@ -177,7 +177,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
   const quoteDelay = useListDelayFooter(delayed ? payload.delayMinutes ?? CLOUD_QUOTE_DELAY_MINUTES : null, "movers-delay");
   usePaneFooter("market-movers", () => ({
     info: [
-      ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
+      ...(loadError ? [{ id: "load-error", notice: loadFailureNotice(loadError), parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
       ...(payload ? moverFreshnessFooter(payload.asOf, shownSession, freshnessNow) : []),
       ...(sessionLabel ? [{ id: "session", parts: [{ text: sessionLabel, tone: "muted" as const }] }] : []),
@@ -185,7 +185,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
       // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
       // streamed and polled quotes, or only polling, says so.
       ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
-      ...(payload?.stale && savedAt == null ? [STALE_SEGMENT] : []),
+      ...(payload?.stale && savedAt == null ? [staleFooterSegment()] : []),
       // A float the source does not date says so once, while the FLOAT column shows.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),
       ...summaryFooterSegments(summaryQuotes),

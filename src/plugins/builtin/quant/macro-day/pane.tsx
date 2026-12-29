@@ -26,6 +26,7 @@ import {
 import { MACRO_EVENT_KINDS, MACRO_EVENT_LABELS, MACRO_SURPRISE_LABELS, MACRO_SURPRISES, staleMacroReleasesNotice, type MacroEventKind,
   type MacroSurprise } from "./releases";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { t } from "../../../../i18n";
 
 export const LOOKBACK_OPTIONS = [{ value: "1", label: "1Y" }, { value: "2", label: "2Y" }, { value: "3", label: "3Y" }, { value: "5", label: "5Y" }];
 const RELEASE_OPTIONS = [{ value: "all", label: "All" }, ...MACRO_EVENT_KINDS.map((kind) => ({ value: kind, label: MACRO_EVENT_LABELS[kind] }))];
@@ -245,7 +246,7 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
       .filter((value): value is string => !!value))] });
   usePaneFooter("macro-day", () => ({ info: [
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
-    ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
+    ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", notice: history.data.stale ? t("Price history is out of date.") : t("Earnings dates are out of date."), parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     ...(model?.asOf ? [{ id: "date", parts: [{ text: `daily closes ${footerDate(model.start)?.day ?? MISSING_VALUE} to ${footerDate(model.asOf)?.day ?? model.asOf}`, tone: "muted" as const }] }] : []),
   ], hints: [filters.lookbackKey.hint] }), [history.loading, history.data?.stale, history.data?.earnings.stale, model?.start, model?.asOf, filters.lookbackKey.hint]);
 

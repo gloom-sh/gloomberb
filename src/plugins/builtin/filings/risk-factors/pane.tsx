@@ -28,6 +28,7 @@ import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../.
 import { useBoundTicker, useIssuerListing } from "../../shared/ticker-request";
 import { getSavedRiskReport, getSavedRiskReports, loadRiskReport, loadRiskReports, noRiskFactorsTitle } from "./data";
 import { RISK_LOCK } from "./lock-note";
+import { tf } from "../../../../i18n";
 
 export const RISK_FACTORS_PANE_ID = "risk-factors";
 
@@ -173,8 +174,8 @@ function RiskFactorsReader({
     const info: PaneFooterSegment[] = [];
     if (list.loading || detail.loading)
       info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
-    if (listError) info.push({ id: "list-error", parts: [{ text: `Report list: ${listError}`, tone: "warning" }] });
-    if (reportError) info.push({ id: "report-error", parts: [{ text: `${year} report: ${reportError}`, tone: "warning" }] });
+    if (listError) info.push({ id: "list-error", notice: tf("The list of annual reports could not be loaded: {reason}", { reason: listError }), parts: [{ text: `Report list: ${listError}`, tone: "warning" }] });
+    if (reportError) info.push({ id: "report-error", notice: tf("The {year} annual report could not be loaded: {reason}", { year: String(year), reason: reportError }), parts: [{ text: `${year} report: ${reportError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.savedAt, report?.savedAt]));
     const hints: PaneHint[] = report?.docUrl
       ? [{ id: "open", key: "o", label: "pen filing", onPress: openFiling }]

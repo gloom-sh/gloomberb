@@ -35,7 +35,7 @@ import { usePluginPaneState } from "../../../runtime";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
-import { deriveHeadlessFreshness, paneFooterLineVariants } from "../../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness } from "../../../../cli/pane-functions/freshness";
 import {
   CDS_TRADE_DAYS,
   loadCdsActivity,
@@ -47,6 +47,7 @@ import {
   type CdsSpreadHistoryLoader,
   type CdsSpreadLevelsLoader,
 } from "./client";
+import { freshnessFooterSegment } from "../../shared/source-footer";
 import { PRO_CDS_HISTORY } from "../credit-boards/model";
 import { creditLockedCell, lockedHistoryChart } from "../preview";
 import {
@@ -394,8 +395,8 @@ interface CdsPaneProps extends PaneProps {
 function cdsStatusSegments(lastTrade: number | string | null, observation: string, language: AppLanguage): PaneFooterSegment[] {
   if (lastTrade == null) return [];
   const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade, cdsText(observation, language)) });
-  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
-  return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
+  const segment = freshnessFooterSegment(freshness, { id: "cds-freshness" });
+  return segment.parts.length ? [segment] : [];
 }
 
 export function CdsPane({

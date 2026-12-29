@@ -63,6 +63,7 @@ import {
   displayRuleTarget,
 } from "./display";
 import { alertsCell, alertsHint, alertStateText, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
+import { tf } from "../../../../i18n";
 
 const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
@@ -263,7 +264,15 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
             : alertsText(IV_LEVEL_DELIVERY, language),
           tone: "muted" as const,
         }] }] : []),
-        { id: "sync", parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }] },
+        {
+          id: "sync",
+          parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }],
+          // Saved alerts that cannot be read are the reader's to act on; a sync that failed is tried again.
+          ...(error ? { inWords: "act-now" as const } : sync.error ? {
+            notice: tf("Alert rules could not be synced with Gloom Cloud: {reason}", { reason: sync.error }),
+            ...(status === sync.error ? {} : { row: { parts: [{ text: status, tone: "muted" as const }] } }),
+          } : {}),
+        },
       ],
       hints: [
         // What a rule that went off is for comes first, so a narrow pane keeps it in sight.

@@ -364,13 +364,13 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const info: PaneFooterSegment[] = [];
     // An amount the board cannot read: the one typed, else the one saved.
     const unreadAmount = amountError ?? (typedAmount && "error" in typedAmount ? typedAmount.error : null);
-    if (unreadAmount) info.push({ id: "amount", parts: [{ text: unreadAmount, tone: "warning" }] });
+    if (unreadAmount) info.push({ id: "amount", inWords: "answer", parts: [{ text: unreadAmount, tone: "warning" }] });
     if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     // Where the rates are from and when, as `fn FXC` ends, dates them: the rates' status then says only what is wrong,
     // naming the pair, never the oldest rate's time again.
     const observations = savedAt == null ? rateObservations() : [];
     const warns = !!(status.stale || status.unknownTime || status.unavailable);
-    if (statusText && (warns || observations.length === 0)) info.push({ id: "rates", parts: [{ text: statusText, tone: warns ? "warning" : "muted" }] });
+    if (statusText && (warns || observations.length === 0)) info.push({ id: "rates", ...(warns ? { notice: tf("Some rates are missing or out of date: {status}.", { status: statusText }) } : {}), parts: [{ text: statusText, tone: warns ? "warning" : "muted" }] });
     if (savedAt != null) info.push(savedCopyFooterSegment("updated", savedAt));
     else {
       if (observations.length) info.push(...reportFooterInfo(fxMatrixHeadless, { rows: [], freshness: { observations } }));

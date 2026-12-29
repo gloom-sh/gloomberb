@@ -370,8 +370,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : "";
   usePaneFooter("osa", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading chain", tone: "muted" as const }] }] : []),
-    ...(error ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
-    ...(hedge.error ? [{ id: "hedge-error", parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
+    ...(error ? [{ id: "error", ...(localError || position?.legs.length ? { inWords: "answer" as const } : {}), parts: [{ text: error, tone: "warning" as const }] }] : []),
+    ...(hedge.error ? [{ id: "hedge-error", inWords: "answer" as const, parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
     ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${liveObservedStamp}${closeSurfaceSegment}`, tone: "muted" }],
       variants: [[{ text: shortSpotText, tone: "muted" }]] })
       : position ? [{ id: "asof", parts: [{ text: `${spotText}${spotTimed ? "" : ` · ${formatSpotTime(position.asOf)}`} · ${market?.source ? "market" : "input assumptions"}${midVolatility}`, tone: "muted" as const }],

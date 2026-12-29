@@ -1,12 +1,12 @@
-import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type FooterDate, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { delayedFooterSegment, footerTimeText, savedCopyNotice, type PaneFooterPart, type PaneFooterSegment } from "../../../components/layout/pane/footer/model";
+import { ageText, deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type FooterDate, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import type { Quote } from "../../../types/financials";
 import type { HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneResult } from "../../../types/headless";
 import { getSharedRegistry } from "../../registry";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
-import { getLanguage } from "../../../i18n";
+import { getLanguage, t, tf } from "../../../i18n";
 import { formatDetailTime, formatWeekdayDay } from "../../../utils/datetime-format";
 
 /** `周五 2026年12月18日`, with ` 20:00 上海` where the data states a time. */
@@ -15,23 +15,48 @@ function chineseFooterDate({ day, at }: FooterDate): string {
   return at === undefined ? text : `${text} ${formatDetailTime(at)}`;
 }
 
-/** A pane footer's lines, their plain date in Chinese in zh-CN; a session's, a period's or a labelled date, and a report's and a capture's own lines, stay English. */
-function localizedFooterLines(freshness: ReportFreshness): string[] {
-  return paneFooterLineVariants(freshness, getLanguage() === "zh-CN" ? { dateText: chineseFooterDate } : {});
+/** What is wrong with the data a source line dates (`2 of 16 stale`, `nominal`), as the sentence the footer's ⚠ says; null when nothing is. */
+export function freshnessNotice(freshness: ReportFreshness): string | null {
+  if (freshness.savedAt) return savedCopyNotice(footerTimeText(Date.parse(freshness.savedAt)));
+  const { staleCount: stale, staleSymbol: symbol, nominalCount: nominal, observationCount: total, ageMinutes: age } = freshness;
+  const notices: string[] = [];
+  if (freshness.status === "stale") {
+    if (stale == null || total == null) {
+      notices.push(age != null && age > 0
+        ? tf("This pane's data is out of date: it is {age} old.", { age: ageText(age) })
+        : t("This pane's data is out of date."));
+    } else if (stale === 1 && symbol) notices.push(tf("{symbol}'s data is out of date.", { symbol }));
+    else notices.push(tf("Out of date rows: {count} of {total}.", { count: stale, total }));
+  }
+  if (nominal && total != null) {
+    notices.push(nominal >= total ? t("The prices are nominal: the venue's own quote, not a trade.")
+      : tf("Nominal prices (the venue's own quote, not a trade): {count} of {total} rows.", { count: nominal, total }));
+  }
+  return notices.join(" ") || null;
 }
 
 /**
  * The footer's one form for a pane's data, the line paneFooterLineVariants builds: whose it is when it
- * is not Gloom Cloud's, its date when it is not today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
+ * is not Gloom Cloud's and its date when it is not today's (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`). What is wrong
+ * with it is the footer ⚠'s to say; a picture of the pane prints it in the line. In zh-CN a plain date is in Chinese
+ * with `localized`; a session's, a period's or a labelled date, and a report's and a capture's own lines, stay English.
  */
-function sourceFooterSegment(freshness: ReportFreshness, { id = "source", lines = paneFooterLineVariants(freshness) }: { id?: string; lines?: string[] } = {}): PaneFooterSegment {
-  const [line, ...shorter] = lines.map((text) => [{ text, tone: "muted" as const }]);
-  return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
+export function freshnessFooterSegment(
+  freshness: ReportFreshness,
+  { id = "source", localized = false, tone = "muted" }: { id?: string; localized?: boolean; tone?: PaneFooterPart["tone"] } = {},
+): PaneFooterSegment {
+  const dateText = localized && getLanguage() === "zh-CN" ? { dateText: chineseFooterDate } : {};
+  const form = (state: boolean, partTone: PaneFooterPart["tone"]) => {
+    const [line, ...shorter] = paneFooterLineVariants(freshness, { ...dateText, state }).map((text) => [{ text, tone: partTone }]);
+    return { parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
+  };
+  const notice = freshnessNotice(freshness);
+  return { id, asOf: true, ...form(true, tone), ...(notice ? { notice, row: form(false, "muted") } : {}) };
 }
 
 /**
  * The footer for a pane's data read as its report reads it (the definition's freshness over `result`):
- * {@link sourceFooterSegment}'s line, then the footer's clock (`◷15m`) when the report reads the data as delayed, which the line never says in words (paneFooterDelay).
+ * {@link freshnessFooterSegment}'s line, then the footer's clock (`◷15m`) when the report reads the data as delayed, which the line never says in words (paneFooterDelay).
  */
 export function reportFooterInfo(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
@@ -40,13 +65,13 @@ export function reportFooterInfo(
 ): PaneFooterSegment[] {
   const freshness = deriveHeadlessFreshness(definition, result, now);
   const delay = paneFooterDelay(freshness);
-  return [sourceFooterSegment(freshness, { id, lines: localizedFooterLines(freshness) }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
+  return [freshnessFooterSegment(freshness, { id, localized: true }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
 }
 
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
 
 /**
- * {@link sourceFooterSegment} for the quotes a pane shows: the broker or
+ * {@link freshnessFooterSegment} for the quotes a pane shows: the broker or
  * exchange they are from when they are not Gloom Cloud's, and their shared
  * session when it is not today's and all the quotes have the same timestamp.
  * Their delay is left to the pane's clock. `dated: false` leaves the session
@@ -62,7 +87,7 @@ export function quoteSourceFooterSegment(
   const shown = [...quotes].filter((quote): quote is Quote => quote != null && quote.lastUpdated > 0);
   const freshness = quotesFreshness(shown, undefined, now, brokerName);
   if (!freshness) return null;
-  return sourceFooterSegment(dated && !freshness.asOfLabel ? freshness : { ...freshness, asOf: null }, { id });
+  return freshnessFooterSegment(dated && !freshness.asOfLabel ? freshness : { ...freshness, asOf: null }, { id });
 }
 
 /**
@@ -81,5 +106,5 @@ export function useShownObservationFooter(
 ): PaneFooterSegment | null {
   useRemoteUiNode(shown ? { role: "report-freshness", label: "Shown observation", getMetadata: () => ({ ...shown.freshness }) } : null);
   useRemoteUiNode(shown?.options ? { role: "report-options", label: "Shown view", getMetadata: () => ({ options: { ...shown.options } }) } : null);
-  return shown ? sourceFooterSegment(deriveHeadlessFreshness({ shape: "bundle", freshness: shown.freshness }, { sections: [] }), { id }) : null;
+  return shown ? freshnessFooterSegment(deriveHeadlessFreshness({ shape: "bundle", freshness: shown.freshness }, { sections: [] }), { id }) : null;
 }

@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import type { CreditBoardPoint, CreditIndexQuote } from "../../../../api-client/credit-boards";
 import { ChartTableHeader, CompositeChart, delayedFooterSegment, MarketBoardStack, PaneStatusBody, type ChartTableChart, type DataTableColumn, type MarketBoardRow, type PaneFooterSegment, type StatItem } from "../../../../components";
 import { staticSeries } from "../../../../components/chart/static/series";
-import { getLanguage } from "../../../../i18n";
+import { getLanguage, t } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import { lockedRowsOf } from "../../../../components/data-table/locked-rows";
@@ -67,7 +67,7 @@ export function creditFooterInfo(source: readonly PaneFooterSegment[], hasPayloa
   return [
     ...source,
     ...(hasPayload ? [delayedFooterSegment({ id: "delayed", detail: "Delayed market data" })] : []),
-    ...(stale ? [{ id: "stale", parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
+    ...(stale ? [{ id: "stale", notice: t("Credit spreads are out of date."), parts: [{ text: fixedIncomeText("STALE"), tone: "warning" as const }] }] : []),
     ...extra,
   ];
 }

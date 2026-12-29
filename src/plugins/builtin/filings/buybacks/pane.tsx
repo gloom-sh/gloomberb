@@ -74,7 +74,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
     label: "next day disclosure return", url: selected?.filing.url ?? data?.mandate?.filing ?? null, showOpenHint: true,
     info: data ? [...(data.asOfSession ? [{ id: "as-of", parts: [{ text: `returns to ${shortDay(data.asOfSession)}`, tone: "muted" as const }] }] : []),
       // Sessions withheld: the chart's buying is blank before the newest sent.
-      ...(data.lockedDays ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])] : [],
+      ...(data.lockedDays ? [{ id: "preview", inWords: "plan" as const, parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])] : [],
     stale: !!data && resource.data?.stale,
   });
   if (!symbol) return <EmptyState title="Hong Kong listings only." message="Buybacks are read from Hong Kong next day disclosure returns." />;

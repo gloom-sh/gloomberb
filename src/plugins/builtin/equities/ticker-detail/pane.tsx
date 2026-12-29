@@ -52,7 +52,7 @@ import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { useMarketData, usePluginAppActions } from "../../../../public/react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { searchRecordedListingEnd } from "../../../../tickers/listing-fate";
-import { delistingLabel } from "../../../../market-data/quotes/delisting";
+import { delistingLabel, delistingWarning } from "../../../../market-data/quotes/delisting";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { RemoteUiShownScope, useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { quoteObservation } from "../../shared/report-freshness";
@@ -331,7 +331,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const quoteFooterActive = resolvedTabId === "overview" || (resolvedTabId === "chart" && !chartBarStatus);
   const noticeInFooter = withdrawal ? resolvedTabId === "chart" : !quoteFooterActive;
   usePaneFooter("ticker-research-delisting", () => delistingNotice && noticeInFooter
-    ? { info: [{ id: "delisting", parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
+    ? { info: [{ id: "delisting", notice: delisting ? delistingWarning(delisting) : delistingNotice, parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
   [delistingNotice, noticeInFooter]);
   // A capture of another tab keeps that tab's footer, and is not dated by the quote.
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });

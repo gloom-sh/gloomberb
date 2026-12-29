@@ -22,6 +22,7 @@ import { formatRank, formatStat, statSource } from "./format";
 import { HV_WINDOWS, type HvWindow, type IvLookback, type IvStatRow, projectIvHistory } from "./model";
 import { footerDate, footerStamp } from "../../../../components/layout/pane/footer/freshness";
 import { dailyBarQuoteKey } from "../../../../time-series/daily-bar-state";
+import { t, tf } from "../../../../i18n";
 
 /** Pane borders, the footer's padding and its [s]urface hint. */
 const FOOTER_RESERVE = 16;
@@ -103,7 +104,13 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   usePaneFooter("iv-history", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(since ? [{ id: "since", parts: [{ text: since, tone: "muted" as const }] }] : []),
-    ...(model?.oneYearNote ? [{ id: "one-year", parts: [{ text: model.oneYearNote, tone: "muted" as const }] }] : []),
+    ...(model?.oneYearNote ? [{
+      id: "one-year",
+      // The day the series starts is the data's date; too little of it to rank is a limitation.
+      ...(model.oneYearGap ? { notice: model.oneYearGap.since
+        ? tf("1-year implied volatility starts on {date}, too recent to rank.", { date: model.oneYearGap.since })
+        : t("There is no 1-year implied volatility history yet.") } : {}),
+      parts: [{ text: model.oneYearNote, tone: "muted" as const }] }] : []),
     ...(asOfDay ? [{ id: "date", parts: [{ text: asOfDay, tone: "muted" as const }] }] : []),
   ], hints: [
     // The realized window (w) keeps its key; the query bar shows the window.
