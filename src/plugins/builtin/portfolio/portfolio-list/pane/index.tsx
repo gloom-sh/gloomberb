@@ -1,4 +1,4 @@
-import { collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
+import { collectionNames, nameDirectories, numberCodedListing, numberCodedName } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { objectVersion } from "../../../../../utils/object-version";
@@ -52,7 +52,7 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { PaneProps } from "../../../../../types/plugin";
 import type { InstrumentRef } from "../../../../../market-data/request-types";
-import { applyPortfolioPaneSetting, withPortfolioNameColumn } from "../name-column";
+import { applyPortfolioPaneSetting, withPortfolioNameColumn, type AutomaticNames } from "../name-column";
 import { portfolioRowSummary } from "../row-summary";
 import {
   calculatePortfolioSummaryTotals,
@@ -340,30 +340,46 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const wantsDirectoryNames = paneSettings.nameDisplay !== "hidden" && personalNameTable
     && language.startsWith("zh-") && (hasBaseName || paneSettings.nameDisplay === "auto" || paneSettings.nameDisplay === "always");
   const { shares, exchange } = useMemo(() => nameDirectories(wantsDirectoryNames ? collectionTickers : []), [wantsDirectoryNames, collectionTickers]);
-  const [names, setNames] = useState<{ language: string; resolve: ColumnContext["collectionName"] }>();
+  const [names, setNames] = useState<{ language: string; shares: boolean; exchange: boolean; resolve: Awaited<ReturnType<typeof collectionNames>> }>();
+  // A directory once read stays, so going back to a list shows its names at once.
+  const needsDirectory = shares || exchange;
+  const readShares = shares || !!names?.shares;
+  const readExchange = exchange || !!names?.exchange;
   useEffect(() => {
-    if (!appActive || !paneVisible || (!shares && !exchange)) return;
+    if (!appActive || !paneVisible || !needsDirectory) return;
     let active = true;
-    void collectionNames(language, shares, exchange).then(resolve => {
-      if (active) setNames({ language, resolve });
+    void collectionNames(language, readShares, readExchange).then(resolve => {
+      if (active) setNames({ language, shares: readShares, exchange: readExchange, resolve });
     }).catch(logFailure("portfolio-list", "Could not prepare the Name column"));
     return () => { active = false; };
-  }, [appActive, paneVisible, shares, exchange, language]);
+  }, [appActive, paneVisible, needsDirectory, readShares, readExchange, language]);
   const directoryName = wantsDirectoryNames && names?.language === language ? names.resolve : undefined;
-  // An automatic Name column must be useful: wait until this mixed list has at least one verified
-  // listing name, so a US-only list keeps its old columns and never loads a Chinese directory.
-  const hasVerifiedName = useMemo(() => !!directoryName && collectionTickers.some((ticker) =>
-    !!directoryName(ticker, financialsMap.get(ticker.metadata.ticker)?.quote)
-  ), [collectionTickers, directoryName, financialsMap]);
+  const directoriesRead = !!directoryName && (names!.shares || !shares) && (names!.exchange || !exchange);
+  // In every language a row whose code is a number takes its listing's name beside it. A list without one, such as a
+  // US-only list, reads no name and keeps its columns.
+  const hasNumberCodes = useMemo(() => paneSettings.nameDisplay === "auto" && personalNameTable && !hasBaseName
+    && collectionTickers.some(({ metadata }) => numberCodedListing(metadata.ticker, metadata.exchange)),
+  [collectionTickers, hasBaseName, paneSettings.nameDisplay, personalNameTable]);
+  const listingName = useMemo<ColumnContext["collectionName"]>(() => hasNumberCodes
+    ? (ticker, quote) => numberCodedName(ticker, quote, language, directoryName) : undefined,
+  [directoryName, hasNumberCodes, language]);
+  const automaticNames = useMemo((): AutomaticNames | null => {
+    // Codes alone until every directory this list needs is read: the last list's may not cover its rows.
+    if (!listingName || (needsDirectory && !directoriesRead)) return null;
+    const quoteOf = (ticker: TickerRecord) => financialsMap.get(ticker.metadata.ticker)?.quote;
+    // A Chinese list keeps the Name column its directory names have always had.
+    if (directoryName && collectionTickers.some((ticker) => directoryName(ticker, quoteOf(ticker)))) return "column";
+    const named = collectionTickers.filter((ticker) => listingName(ticker, quoteOf(ticker))).length;
+    return named === 0 ? null : named * 4 >= collectionTickers.length ? "beside" : "few";
+  }, [collectionTickers, directoriesRead, directoryName, financialsMap, listingName, needsDirectory]);
   const columns = useMemo(() => withPortfolioNameColumn(baseColumns, {
     mode: paneSettings.nameDisplay,
-    language,
     viewMode,
     personalTable,
-    verified: hasVerifiedName,
-  }), [baseColumns, hasVerifiedName, language, paneSettings.nameDisplay, personalTable, viewMode]);
-  const collectionName = wantsDirectoryNames && columns.some((column) => column.id === "name")
-    ? directoryName : undefined;
+    automatic: automaticNames,
+  }), [automaticNames, baseColumns, paneSettings.nameDisplay, personalTable, viewMode]);
+  // An explicit Name column keeps the name it always had: the Chinese directory's, or the listing's in full.
+  const collectionName = columns.some((column) => column.id === "name") ? listingName ?? directoryName : undefined;
   const showsSparklines = columns.some((column) => column.id === PRICE_SPARKLINE_COLUMN_ID);
   const formulaRows = useFormulaRows(formulaRecords, financialsMap, showsSparklines);
   const flashSymbols = useQuoteFlashMap(financialsMap, valueFlashingEnabled, formulaRows.values);
@@ -1219,7 +1235,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const baseContentHeight = Math.max(1, height - headerHeight - summaryHeight - drawerHeight - quickAddHeight - cursorNoteHeight);
   const rowSummary = useMemo(() => {
     if (!selectedTicker || cursorSummaryRow || cursorNote || baseContentHeight <= 2) return null;
-    if (!columns.some((column) => column.id === "name" && column.showOnlyWhenItFits)) return null;
+    // Where most rows are tickers, every one of them would give up a row of the list to repeat what it says.
+    if (!automaticNames || automaticNames === "few") return null;
     if (!displayedTickers.some((ticker) => ticker.metadata.ticker === selectedTicker.metadata.ticker)) return null;
     return portfolioRowSummary({
       ticker: selectedTicker,
@@ -1229,9 +1246,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       width,
     });
   }, [
+    automaticNames,
     baseContentHeight,
     collectionName,
-    columns,
     cursorNote,
     cursorSummaryRow,
     displayedTickers,
