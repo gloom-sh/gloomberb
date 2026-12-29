@@ -3,7 +3,7 @@ import { getLanguage, t, tf } from "../../../../i18n";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import type { AppState } from "../../../../state/app/context";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
-import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
+import type { FundNameMatch, ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
 import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { ResultItem } from "../../list/model";
@@ -145,6 +145,7 @@ export function chineseWriteTargetPreview(
 
 export interface BuildChineseWriteItemsOptions {
   request: ChineseWriteRequest;
+  fundMatches?: ReadonlyMap<string, FundNameMatch>;
   listings: readonly ResolvedChineseListing[];
   targetPreview: (listing: ResolvedChineseListing) => string;
   executeCollectionCommand: (
@@ -159,6 +160,13 @@ export interface BuildChineseWriteItemsOptions {
   isCurrent: () => boolean;
 }
 
+function fundPreview(match: FundNameMatch): string {
+  const label = match.source === "current" ? t("Current name match")
+    : match.source === "short" ? tf("Official short name {name}", { name: match.name })
+    : tf("Former name {name}", { name: match.name });
+  return match.manager ? `${label} · ${match.manager}` : label;
+}
+
 function listingName(listing: ResolvedChineseListing): string {
   return getLanguage() === "zh-CN" && listing.simplifiedName ? listing.simplifiedName : listing.name;
 }
@@ -170,6 +178,7 @@ function listingName(listing: ResolvedChineseListing): string {
  */
 export function buildChineseWriteActionItems({
   request,
+  fundMatches,
   listings,
   targetPreview,
   executeCollectionCommand,
@@ -183,12 +192,16 @@ export function buildChineseWriteActionItems({
     const target = targetPreview(listing);
     // The listing key stays on the second line so narrow terminals keep it when
     // the optional name column beside the action label no longer fits.
-    const targetLine = `${listing.key} → ${target}`;
+    const lines: NonNullable<ResultItem["lines"]> = [
+      { segments: [{ text: `${listing.key} → ${target}`, emphasis: "muted" }] },
+    ];
+    const match = getLanguage() === "zh-CN" ? fundMatches?.get(listing.key) : undefined;
+    if (match) lines.push({ segments: [{ text: fundPreview(match), emphasis: "muted" }] });
     return {
       id: `cn-write:${request.action}:${listing.key}`,
       label: `${actionLabel} · ${name}`,
       name: listing.key,
-      lines: [{ segments: [{ text: targetLine, emphasis: "muted" }] }],
+      lines,
       detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency} · ${target}`,
       category: "Portfolio",
       kind: "action",
