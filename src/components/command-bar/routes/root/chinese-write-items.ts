@@ -202,11 +202,11 @@ export function buildChineseWriteActionItems({
     if (reason) lines.push({ segments: [{ text: reason, emphasis: "muted" }] });
     return {
       id: manualManager ? `cn-fund:preview:${listing.key}` : `cn-write:${request.action}:${listing.key}`,
-      label: `${actionLabel} · ${name}`,
-      name: listing.key,
+      label: manualManager ? name : `${actionLabel} · ${name}`,
+      name: manualManager ? undefined : listing.key,
       lines,
       detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency} · ${target}`,
-      category: "Portfolio",
+      category: manualManager ? actionLabel : "Portfolio",
       kind: "action",
       badge: request.action,
       right: listing.currency,

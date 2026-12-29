@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useShortcut, type KeyEventLike } from "../../react/input";
 import { matchesKeyChord, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
 import { useDialogState } from "../../ui/dialog";
@@ -62,6 +63,7 @@ export function useCommandBarKeyboardShortcuts({
   visibleListStateRef,
 }: CommandBarKeyboardShortcutArgs): void {
   const keybindings = useKeybindings();
+  const fundPickedAt = useRef(-Infinity);
   // The bar sits under every dialog; one opened over it (a form, a sign-in) gets the keyboard.
   const dialogOpen = useDialogState((state) => state.isOpen);
   useShortcut((event) => {
@@ -148,7 +150,13 @@ export function useCommandBarKeyboardShortcuts({
 
     if (isCommitShortcut(event)) {
       consumeShortcutEvent(event);
-      if (event.repeat && activeListState.results[activeListState.selectedIdx]?.id.startsWith("cn-fund:")) return;
+      const id = activeListState.results[activeListState.selectedIdx]?.id;
+      if (id?.startsWith("cn-fund:")) {
+        if (event.repeat) return;
+        // Some hosts deliver a burst as separate key presses even before the preview is visible.
+        if (id.startsWith("cn-fund:option:")) fundPickedAt.current = performance.now();
+        if (id.startsWith("cn-fund:preview:") && performance.now() - fundPickedAt.current < 150) return;
+      }
       if (event.shift) {
         activateListSelection({ secondary: true });
         return;

@@ -39,7 +39,8 @@ export function useFundChooser(
   const { rootQueryRef, routeVisitRef } = nav;
   const [page, setPage] = useState<FundPage | null>(null);
   const checking = useRef<number | null>(null);
-  const request = resolution?.kind === "resolved" && resolution.fundAlternatives?.length
+  const direct = resolution?.kind === "fund-choice";
+  const request = (direct || resolution?.kind === "resolved") && resolution.fundAlternatives?.length
     && !isChineseReadOnlyRequest(resolution.request) && language === "zh-CN" ? resolution.request : null;
   const targets = request ? fundTargetKey(state, request.targetKind, activeCollectionId) : null;
   const current = page && page.resolution === resolution && request ? page : null;
@@ -54,7 +55,10 @@ export function useFundChooser(
   });
 
   useLayoutEffect(() => {
-    if (page && !current) {
+    if (direct && request && targets && !current) {
+      routeVisitRef.current++;
+      setPage({ resolution, targets });
+    } else if (page && !current) {
       // Also invalidate a quote check if the language or request changed without editing the text.
       routeVisitRef.current++;
       setPage(null);
@@ -64,10 +68,10 @@ export function useFundChooser(
       routeVisitRef.current++;
       setPage({ ...current, expired: true });
     }
-  }, [current, expired, page, routeVisitRef]);
+  }, [current, direct, expired, page, request, resolution, routeVisitRef, targets]);
 
   return useMemo(() => {
-    if (!request || !targets || resolution?.kind !== "resolved" || !resolution.fundAlternatives) return null;
+    if (!request || !targets || (!direct && resolution?.kind !== "resolved") || !resolution.fundAlternatives) return null;
     const choices = resolution.fundAlternatives;
     const visit = routeVisitRef.current;
     const valid = () => visit === routeVisitRef.current && rootQueryRef.current.trim() === resolution.query
@@ -81,7 +85,7 @@ export function useFundChooser(
       label: tf("View {count} other funds", { count: choices.length }), detail: "", defaultSelectable: false,
       action: () => { if (valid()) change({ resolution, targets }); },
     };
-    if (!current) return { entry };
+    if (!current) return direct ? null : { entry };
 
     const choice = choices.find(row => row.listing.key === current.selectedKey);
     const back = () => {
@@ -111,18 +115,23 @@ export function useFundChooser(
       change({ ...current, selectedKey: listing.key, scrollTop: nativeListScrollRef.current?.scrollTop });
     };
     if (!choice) {
+      const category = direct
+        ? tf("No exact name on {venue} · choose from {count} ETFs", {
+          venue: choices[0]!.listing.exchange, count: choices.length,
+        })
+        : "Portfolio";
       const items = choices.map((candidate): ResultItem => {
         const { listing, manager } = candidate;
         return {
           id: "cn-fund:option:" + listing.key,
           label: listing.key + " · " + listing.name,
           lines: [{ segments: [{ text: manager, emphasis: "muted" }] }],
-          right: listing.currency, detail: manager, category: "Portfolio", kind: "action",
+          right: listing.currency, detail: manager, category, kind: "action",
           translate: false, defaultSelectable: false,
           action: () => choose(candidate),
         };
       });
-      return { items, back, returnIndex: choices.findIndex(row => row.listing.key === current.returnKey), scrollTop: current.scrollTop };
+      return { items, back: direct ? undefined : back, returnIndex: choices.findIndex(row => row.listing.key === current.returnKey), scrollTop: current.scrollTop };
     }
 
     const { listing, manager } = choice;
@@ -144,5 +153,5 @@ export function useFundChooser(
     });
 
     return { items, back };
-  }, [request, resolution, current, targets, expired, activeCollectionId, state, execute, nativePaneChrome, nativeListScrollRef, rootQueryRef, routeVisitRef]);
+  }, [direct, request, resolution, current, targets, expired, activeCollectionId, state, execute, nativePaneChrome, nativeListScrollRef, rootQueryRef, routeVisitRef]);
 }

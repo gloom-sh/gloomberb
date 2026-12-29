@@ -320,6 +320,7 @@ export const zhCN: Record<string, string> = {
   "Debug": "调试",
   "Did you mean": "您是不是要找",
   "Exact Match": "精确匹配",
+  "No exact name on {venue} · choose from {count} ETFs": "{venue} 无精确匹配，请从 {count} 只 ETF 中选择",
   "View {count} other funds": "查看其他 {count} 只基金",
   "Manually selected": "手动选择",
   "Collection changed. Choose again.": "集合已变更，请重新选择。",
