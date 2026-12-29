@@ -1045,6 +1045,11 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   width: min(calc(45 * var(--cell-w)), 100vw - 2 * var(--gloom-space-md));
   max-width: calc(100vw - 2 * var(--gloom-space-md));
 }
+/* Two plans side by side, one over the other on a phone. */
+.gloom-dialog:has([data-gloom-role="plan-choice"]) {
+  width: min(calc(80 * var(--cell-w)), 100vw - 2 * var(--gloom-space-md));
+  max-width: calc(100vw - 2 * var(--gloom-space-md));
+}
 .gloom-popover-anchor {
   display: inline-flex;
   min-width: 0;
