@@ -39,6 +39,7 @@ import {
 import { buildChineseWriteActionItems, chineseWriteFallbackRows, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
+import { useFundChooser } from "./fund-chooser";
 import { useAppLanguage } from "../../../../i18n/react";
 
 /** Written the way a symbol is: up to five letters and a share class (AAPL, nvda, BRK.B). */
@@ -117,6 +118,7 @@ export function useCommandBarRootRuntime({
   rootResultsCurrent: boolean;
   rootSearching: boolean;
   rootSectionOrder: ReturnType<typeof useRootProviderSearch>["rootSectionOrder"];
+  fundBack?: () => void;
   rootShortcutFeedback: string | null;
   rootShortcutIntent: ShortcutIntent;
   tickerSearchPending: boolean;
@@ -403,7 +405,9 @@ export function useCommandBarRootRuntime({
     currentChineseResolution.current = chineseRequest.resolution;
     return () => { currentChineseResolution.current = null; };
   }, [chineseRequest.resolution]);
+  const funds = useFundChooser(chineseRequest.resolution, env, nav, executeCollectionCommand, language);
   const chineseItems = useMemo(() => {
+    if (funds?.items) return funds.items;
     if (!chineseActive || !chineseRequest.parsed) return [];
     const resolution = chineseRequest.resolution;
     if (!resolution || resolution.kind === "deferred") return [];
@@ -421,14 +425,17 @@ export function useCommandBarRootRuntime({
         isCurrent,
       });
     }
-    return buildChineseWriteActionItems({
+    const items = buildChineseWriteActionItems({
       request,
+      fundMatches: resolution.fundMatches,
       listings: resolution.listings,
       targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
       executeCollectionCommand,
       isCurrent,
     });
+    return funds?.entry ? [...items, funds.entry] : items;
   }, [
+    funds,
     activeCollectionId,
     calendarItems,
     chineseActive,
@@ -462,6 +469,7 @@ export function useCommandBarRootRuntime({
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
+  const previousFundScreen = useRef<string | undefined>(undefined);
   // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
   const awaitingNames = choosingName && names.state === "pending";
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
@@ -484,6 +492,19 @@ export function useCommandBarRootRuntime({
     if (selectionContextChanged) {
       rootSelectionNavigatedRef.current = false;
       pinnedRootRowRef.current = null;
+    }
+    const fundScreen = funds?.items?.[0]?.id;
+    if (previousFundScreen.current !== fundScreen) {
+      previousFundScreen.current = fundScreen;
+      pinnedRootRowRef.current = null;
+      rootSelectionNavigatedRef.current = false;
+      setRootHoveredIdx(null);
+      if (funds?.returnIndex !== undefined) {
+        rootSelectionNavigatedRef.current = funds.returnIndex >= 0;
+        setRootSelectedIdx(funds.returnIndex);
+        nativeListScrollRef.current?.scrollTo(funds.scrollTop ?? 0);
+        return;
+      }
     }
     // An answer that led with another listing than the index named takes the highlight the user left alone.
     if (previousAnswerTookTopRef.current !== rootAnswerTookTop) {
@@ -516,6 +537,8 @@ export function useCommandBarRootRuntime({
     chineseActive,
     effectiveRootResultsCurrent,
     effectiveRootSymbolAnswerPending,
+    funds,
+    nativeListScrollRef,
     activeMatch?.command.id,
     currentRoute,
     orderedRootResults,
@@ -568,6 +591,7 @@ export function useCommandBarRootRuntime({
     rootResultsCurrent: effectiveRootResultsCurrent,
     rootSearching: effectiveRootSearching,
     rootSectionOrder,
+    fundBack: funds?.back,
     rootShortcutFeedback,
     rootShortcutIntent,
     tickerSearchPending,

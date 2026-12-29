@@ -4,7 +4,8 @@ import { sameCompanyName } from "./company-name";
 import { candidateExchange, parseExplicitVenueQuery, searchTickerCandidates } from "./search";
 import { classifyInstrumentKind } from "./search/ranking";
 import { equityListingKey } from "./search/mainland-names";
-import { readListingNames, type ListingMatches } from "./search/listing-names";
+import { fundQuery, readListingNames, type ListingMatches } from "./search/listing-names";
+import type { SnapshotListing } from "./search/name-snapshot";
 import { exchangeNameDirectory, mainlandNameDirectory } from "./search/name-directories";
 
 /** A listing the Chinese request runner may offer for a read-only action. */
@@ -38,7 +39,21 @@ export type ChineseListingSearch = (
   context: { dataProvider?: DataProvider },
 ) => Promise<readonly ChineseListingSearchEvidence[]>;
 
+/** Evidence for one local ETF name lookup, separate from the reusable listing identity. */
+export interface FundNameMatch {
+  source: "current" | "short" | "former";
+  name: string;
+  manager?: string;
+}
+
+export interface FundAlternative {
+  listing: ResolvedChineseListing;
+  manager: string;
+}
+
 export interface ResolveChineseListingOptions {
+  onFundAlternatives?: (choices: readonly FundAlternative[]) => void;
+  onFundNameMatch?: (key: string, match: FundNameMatch) => void;
   allowCompactCounter?: boolean;
   dataProvider?: DataProvider;
   /** Test seam: production uses the public ticker search. */
@@ -52,7 +67,12 @@ export type ChineseListingIdentityResult =
 
 type LocalDirectoryEntry = ResolvedChineseListing;
 
-let localIndexPromise: Promise<Map<string, LocalDirectoryEntry>> | null = null;
+interface LocalIndex {
+  index: Map<string, LocalDirectoryEntry>;
+  funds: Map<string, SnapshotListing>;
+}
+
+let localIndexPromise: Promise<LocalIndex> | null = null;
 
 function normalizedName(text: string): string {
   return text.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
@@ -63,14 +83,17 @@ function simplifiedDisplayName(name: string, simplified: Record<string, string>)
   return converted !== name ? converted : undefined;
 }
 
-async function loadLocalIndex(): Promise<Map<string, LocalDirectoryEntry>> {
+async function loadLocalIndex(): Promise<LocalIndex> {
   if (!localIndexPromise) {
     localIndexPromise = (async () => {
       const [shares, exchange] = await Promise.all([mainlandNameDirectory(), exchangeNameDirectory()]);
       const simplified = exchange.directory.simplified as Record<string, string>;
       const index = new Map<string, LocalDirectoryEntry>();
+      const funds = new Map<string, SnapshotListing>();
       const add = (row: (typeof shares.directory.names)[number]) => {
         const key = row.code + ":" + row.exchange;
+        if (row.type === "ETF" && row.currency === "CNY" && row.manager?.trim()
+          && (row.exchange === "SSE" || row.exchange === "SZSE")) funds.set(key, row);
         const simplifiedName = simplifiedDisplayName(row.name, simplified);
         index.set(key, {
           key,
@@ -85,7 +108,7 @@ async function loadLocalIndex(): Promise<Map<string, LocalDirectoryEntry>> {
       };
       for (const row of shares.directory.names) add(row);
       for (const row of exchange.directory.names) add(row);
-      return index;
+      return { index, funds };
     })().catch((error) => {
       localIndexPromise = null;
       throw error;
@@ -142,6 +165,68 @@ function resolvedFromLocal(
     kind: classifyInstrumentKind(type),
     name: row.name,
   };
+}
+
+function fundNameMatch(
+  row: ListingMatches["listings"][number],
+  listing: ResolvedChineseListing,
+  baseQuery: string,
+): FundNameMatch | undefined {
+  if (!("type" in row) || row.type !== "ETF" || listing.type !== "ETF" || listing.currency !== "CNY"
+    || row.exchange !== listing.exchange || row.code !== listing.code || row.name !== listing.name
+    || ("currency" in row && row.currency !== listing.currency)) return;
+
+  const wanted = normalizedName(baseQuery);
+  const manager = row.manager?.trim();
+  if (normalizedName(row.name) === wanted) return { source: "current", name: row.name, manager };
+  if (row.shortName && normalizedName(row.shortName) === wanted) return { source: "short", name: row.shortName, manager };
+  if (row.former && normalizedName(row.former.name) === wanted) return { source: "former", name: row.former.name, manager };
+}
+
+function fundAlternatives(
+  raw: string,
+  matches: ListingMatches,
+  target: ResolvedChineseListing,
+  { index, funds }: LocalIndex,
+): FundAlternative[] {
+  const explicit = parseExplicitVenueQuery(raw);
+  const query = fundQuery(explicit ? explicit.baseQuery + ":" + explicit.typedCode : raw);
+  if (!query || /^\d+$/.test(query.text) || (query.exchange && query.exchange !== target.exchange)
+    || (explicit && !explicit.venues.includes(target.exchange))) return [];
+
+  const choices = new Map<string, FundAlternative>();
+  let verifiedTarget = false;
+  for (const row of matches.listings) {
+    if (!("type" in row) || row.type !== "ETF" || (query.exchange && row.exchange !== query.exchange)) continue;
+    const fund = funds.get(row.key);
+    const listing = index.get(row.key);
+    if (!fund || !listing || row.code !== fund.code || row.exchange !== fund.exchange
+      || row.name !== fund.name || row.manager !== fund.manager
+      || ("currency" in row && row.currency !== fund.currency)) continue;
+
+    const names = [normalizedName(fund.name)];
+    if (fund.shortName && row.shortName === fund.shortName) names.push(normalizedName(fund.shortName));
+    if (row.key === target.key) {
+      verifiedTarget ||= names.includes(query.text)
+        || (!!fund.former && row.former?.name === fund.former.name && normalizedName(fund.former.name) === query.text);
+    } else if (names.some(name => name.includes(query.text))) {
+      choices.set(row.key, { listing: { ...listing }, manager: row.manager });
+    }
+  }
+  return verifiedTarget ? [...choices.values()] : [];
+}
+
+/** Re-resolve only a canonical local key, without name search or provider evidence. */
+export async function recheckFundAlternative(choice: FundAlternative): Promise<ResolvedChineseListing | null> {
+  const { listing, manager } = choice;
+  if (!/^\d{6}:(SSE|SZSE)$/.test(listing.key) || listing.key !== listing.code + ":" + listing.exchange) return null;
+  const local = await loadLocalIndex().catch(() => null);
+  const fund = local?.funds.get(listing.key);
+  const resolved = local?.index.get(listing.key);
+  if (!fund || !resolved || manager !== fund.manager || listing.name !== fund.name
+    || listing.exchange !== fund.exchange || listing.code !== fund.code || listing.currency !== fund.currency
+    || listing.type !== fund.type || listing.kind !== resolved.kind) return null;
+  return { ...resolved };
 }
 
 function providerEvidence(query: string, options: ResolveChineseListingOptions): Promise<readonly ChineseListingSearchEvidence[]> {
@@ -255,7 +340,8 @@ export async function resolveChineseListingIdentity(
   const raw = securityText.trim();
   if (!raw) return { kind: "none", security: raw };
   const venue = venueConstraint(raw);
-  const index = await loadLocalIndex();
+  const directory = await loadLocalIndex();
+  const { index } = directory;
   const baseQuery = venue?.baseQuery ?? raw;
 
   if (/^\d{1,6}$/.test(baseQuery)) {
@@ -285,13 +371,21 @@ export async function resolveChineseListingIdentity(
     if (seen.has(row.key)) return [];
     seen.add(row.key);
     const resolved = resolvedFromLocal(row, index);
+    if (options.onFundNameMatch && resolved && index.has(row.key) && (!venue || venue.venues.includes(row.exchange))) {
+      const match = fundNameMatch(row, resolved, baseQuery);
+      if (match) options.onFundNameMatch(row.key, match);
+    }
     return resolved ? [resolved] : [];
   });
   if (local.length === 0) {
     return { kind: "none", ...(venue ? { venue: venue.venueLabel } : {}), security: baseQuery };
   }
-  return {
-    kind: "resolved",
-    listings: venue || matches?.compactCounter ? local : await supplementFromProvider(local, raw, index, options, matches?.otherCounters),
-  };
+  const listings = venue || matches?.compactCounter
+    ? local
+    : await supplementFromProvider(local, raw, index, options, matches?.otherCounters);
+  if (options.onFundAlternatives && matches && listings.length === 1 && listings[0]?.type === "ETF") {
+    const choices = fundAlternatives(raw, matches, listings[0], directory);
+    if (choices.length) options.onFundAlternatives(choices);
+  }
+  return { kind: "resolved", listings };
 }

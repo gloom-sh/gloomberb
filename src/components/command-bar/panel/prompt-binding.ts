@@ -33,6 +33,11 @@ export function attachCommandBarPromptInput(input: RefObject<InputRenderable | n
   };
 }
 
+/** Return typing to the existing query after a mouse click on a back button. */
+export function focusCommandBarPrompt(): void {
+  promptInput?.current?.focus?.();
+}
+
 /**
  * Whether another text field has the keyboard, on a host that reports lost focus. A press on a heading or an edge of
  * the results also takes the browser's focus from the prompt, but leaves it nowhere, and the bar still answers the keys.
