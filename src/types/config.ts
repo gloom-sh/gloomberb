@@ -4,7 +4,7 @@ import type { LanguagePreference } from "../i18n/languages";
 import { getDockedPaneIdsFromNode, normalizeDockNode } from "../layout/pane-manager/dock-normalization";
 import { TICKERLESS_VIEW_PANE_IDS } from "./tickerless-panes";
 
-export const CURRENT_CONFIG_VERSION = 28;
+export const CURRENT_CONFIG_VERSION = 29;
 
 type ChartRendererPreference = "auto" | "kitty" | "braille";
 
@@ -538,7 +538,8 @@ const DEFAULT_MACRO_LAYOUT: LayoutConfig = {
     },
     {
       instanceId: "credit-conditions:macro",
-      paneId: "credit-conditions",
+      paneId: "fixed-income",
+      params: { tab: "credit", view: "spreads" },
       binding: { kind: "none" },
     },
   ],

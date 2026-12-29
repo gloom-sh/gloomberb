@@ -146,7 +146,7 @@ import { accountText } from "../plugins/builtin/cloud/account-management/display
 import { alertsText } from "../plugins/builtin/app/alerts/words";
 import { ambiguousNumberMessage, parseTypedNumber } from "../utils/decimal-comma";
 import { ownLabel, scopedText } from "./scoped-display";
-import { collectionDisplayName } from "./workspace-names";
+import { collectionDisplayName, layoutDisplayName } from "./workspace-names";
 import type { ChartSpec } from "../time-series/types";
 import { signalText } from "../plugins/builtin/shared/signals/signal-display";
 import { signalPreviewLine, signalSummary } from "../plugins/builtin/shared/signals/signal-summary";
@@ -1328,6 +1328,15 @@ test("a filter's option is looked up in every language, unless it is marked as s
     expect(t("Settings")).not.toBe("Settings");
     expect([summary(), summary(false)]).toEqual([`${t("View")}: ${t("Settings")}`, `${t("View")}: Settings`]);
   }
+});
+
+test("Macro keeps its translated name before and after credit spreads moved into Fixed Income", () => {
+  const macro = createDefaultConfig("").layouts.find(tab => tab.name === "Macro")!;
+  const legacy = { ...macro, nameIsDefault: undefined, layout: { ...macro.layout, instances: macro.layout.instances.map(pane =>
+    pane.instanceId === "credit-conditions:macro" ? { ...pane, paneId: "credit-conditions", params: undefined } : pane) } };
+  setLanguage("zh-CN");
+  expect(layoutDisplayName(legacy, [legacy])).toBe("宏观");
+  expect(layoutDisplayName(macro, [macro])).toBe("宏观");
 });
 
 test("the first run's Starters list is named in Chinese, and one the user called Starters is not", () => {

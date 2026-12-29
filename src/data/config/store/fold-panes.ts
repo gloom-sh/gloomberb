@@ -1,3 +1,5 @@
+import { isLayoutConfig } from "../layout";
+import { markStarter, starterFingerprint } from "../../../layout/starter-layout";
 import {
   removePaneInstances,
   type DockLayoutNode,
@@ -268,6 +270,23 @@ function foldSavedPanesWith(
     ...(open ? { layout: open.layout } : {}),
     layouts,
   };
+}
+
+// v0.21.9 shipped Macro after the fixed-income migration had already run.
+// Only its original grid and phone stack qualify. Never recreate a closed pane.
+const LEGACY_MACRO = new Set(["e6cde875", "6484e021"]);
+
+export function repairStarterMacro(saved: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(saved.layouts)) return saved;
+  const layouts = saved.layouts.map((entry) => {
+    if (!isRecord(entry) || entry.name !== "Macro" || entry.nameIsDefault === false || entry.origin) return entry;
+    if (!isLayoutConfig(entry.layout)) return entry;
+    const fingerprint = starterFingerprint(entry.layout);
+    if (!LEGACY_MACRO.has(fingerprint) || (entry.layout.starterFingerprint && entry.layout.starterFingerprint !== fingerprint)) return entry;
+    const { layout } = foldFixedIncomePaneLayout(entry.layout);
+    return { ...entry, nameIsDefault: true, layout: entry.layout.starterFingerprint ? markStarter(layout) : layout };
+  });
+  return { ...saved, layouts };
 }
 
 /** Rewrite the open layout and every saved tab for the original pane fold. */
