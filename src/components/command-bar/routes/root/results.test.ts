@@ -12,6 +12,7 @@ import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
 import { OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
+import { activatePickerSelectionAction } from "../../picker-activation";
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
@@ -259,6 +260,7 @@ test("Chinese function names promote only available built-ins and preserve a sam
   const search = (rootQuery: string, owner = "alerts", commands = [custom, builtin]) => buildRootResultModel(rootOptions({
     rootQuery,
     pluginRegistry: { getCommandPluginId: () => owner, getPaneTemplatePluginId: () => undefined },
+    pushRoute: () => {},
     pluginCommandItems: () => commands,
   })).items;
   try {
@@ -273,11 +275,73 @@ test("Chinese function names promote only available built-ins and preserve a sam
     expect(opened).toEqual([]);
     void search("创建提醒")[1]!.action();
     expect(opened).toEqual(["custom-alert"]);
-    setLanguage("en");
-    expect(search("创建提醒")).toEqual([custom]);
+    for (const language of ["en", "zh-TW"] as const) {
+      setLanguage(language);
+      expect(search("创建提醒")).toEqual([custom]);
+    }
   } finally {
     setLanguage(previous);
   }
+});
+
+test("自选股 opens the only watchlist, asks which of several by their own names, and makes the first of none", () => {
+  const previous = getLanguage();
+  const routes: unknown[] = [];
+  let opened = 0;
+  const pane: ResultItem = { id: "pane-template:new-watchlist-pane:", label: "Watchlist", detail: "", category: "Panes", kind: "action",
+    action: () => { opened += 1; } };
+  const create: Command = { id: "new-watchlist", prefix: "", label: "New Watchlist", description: "", category: "Create" };
+  const search = (watchlists: { id: string; name: string }[], disabledPlugins: string[] = []) => buildRootResultModel(rootOptions({
+    rootQuery: "自选股",
+    availableCommands: [create],
+    pluginRegistry: { getCommandPluginId: () => undefined, getPaneTemplatePluginId: () => "portfolio" },
+    pushRoute: (route) => { routes.push(route); },
+    // As the bar offers it: not without a watchlist, nor with its plugin off.
+    nonShortcutPaneTemplateItems: () => watchlists.length && !disabledPlugins.length ? [pane] : [],
+    state: { config: { watchlists, portfolios: [], disabledPlugins }, focusedPaneId: null } as unknown as RootResultModelOptions["state"],
+  })).items[0];
+  try {
+    setLanguage("zh-CN");
+    const lists = [{ id: "a", name: "Settings" }, { id: "b", name: "核心" }, { id: "c", name: "核心" }];
+    // No code beside it: PF, the one this pane shares, opens the portfolio.
+    expect(search(lists.slice(0, 1))).toEqual(pane);
+    void search(lists.slice(0, 1))!.action();
+    expect([opened, routes.length]).toEqual([1, 0]);
+    void search(lists)!.action();
+    expect(opened).toBe(1);
+    expect(routes).toMatchObject([{ kind: "picker", pickerId: "open-watchlist",
+      options: [{ id: "a", label: "Settings" }, { id: "b", label: "核心" }, { id: "c", label: "核心" }] }]);
+    expect(search([])?.id).toBe("new-watchlist");
+    expect(search([], ["portfolio"])).toBeUndefined();
+    expect(search(lists, ["portfolio"])).toBeUndefined();
+  } finally {
+    setLanguage(previous);
+  }
+});
+
+test("the watchlist picker opens the list picked by id, and nothing once that list is gone", async () => {
+  const lists = [{ id: "b", name: "核心" }, { id: "c", name: "核心" }];
+  const opened: unknown[] = [];
+  let closed = 0;
+  const pick = async (selectedId: string, watchlists = lists) => {
+    activatePickerSelectionAction({
+      route: { kind: "picker", pickerId: "open-watchlist", title: "", query: "", selectedIdx: 0, hoveredIdx: null,
+        options: lists.map(({ id, name }) => ({ id, label: name })) },
+      selectedId,
+      closeAll: () => { closed += 1; },
+      pluginRegistry: {
+        getConfig: () => ({ watchlists }),
+        getPaneTemplatePluginId: () => "portfolio",
+        createPaneFromTemplateAsync: async (...args: unknown[]) => { opened.push(args); },
+      },
+    } as unknown as Parameters<typeof activatePickerSelectionAction>[0]);
+    await Promise.resolve();
+  };
+  await pick("c", lists.slice(0, 1));
+  expect([opened.length, closed]).toEqual([0, 0]);
+  await pick("c");
+  expect(opened).toEqual([["new-watchlist-pane", { values: { watchlistId: "c" } }]]);
+  expect(closed).toBe(1);
 });
 
 test("a plain request opens Overview deliberately, while a typed code leaves the active tab alone", async () => {

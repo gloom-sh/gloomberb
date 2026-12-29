@@ -1,5 +1,3 @@
-import { collectionDisplayName } from "../../../../i18n/workspace-names";
-import type { PluginRegistry } from "../../../../plugins/registry";
 import { getLanguage, t, tf } from "../../../../i18n";
 import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
 import type { AppState } from "../../../../state/app/context";
@@ -32,6 +30,7 @@ import { createRootCommandItemBuilder } from "./command-items";
 import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
+import { functionPhraseRow, type FunctionPhraseOptions } from "./function-phrases";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
 import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
@@ -58,11 +57,14 @@ interface PaneShortcutItemsOptions {
 export interface RootResultModel {
   items: ResultItem[];
   initialIdx: number;
+  /** The query is a phrase that names the first row's function outright (`functionPhraseRow`). */
+  namesFunction?: boolean;
 }
 
 export interface RootResultModelOptions {
-  pluginRegistry?: Pick<PluginRegistry, "getCommandPluginId" | "getPaneTemplatePluginId">;
-  pushRoute?: (route: CommandBarRoute) => void;
+  /** What a phrase naming a function is looked up with; omit to leave phrases to the search. */
+  pluginRegistry?: FunctionPhraseOptions["pluginRegistry"];
+  pushRoute?: FunctionPhraseOptions["pushRoute"];
   activeCollectionId: string | null;
   activeTickerData: TickerRecord | null | undefined;
   activeTickerSymbol: string | null;
@@ -291,48 +293,6 @@ function buildRecentResultItems(options: {
   return { items, codes };
 }
 
-// Whole search phrases only. The shortcut parser and typed arguments stay independent.
-function chineseFunctionMatch(options: RootResultModelOptions, rows: readonly ResultItem[]): ResultItem | undefined {
-  const { pluginRegistry, rootQuery, state, pushRoute } = options;
-  if (!pluginRegistry || getLanguage() !== "zh-CN") return;
-  const pane = (owner: string, id: string) => pluginRegistry.getPaneTemplatePluginId(id) === owner
-    ? rows.find(row => row.id === `pane-template:${id}:`)
-    : undefined;
-  switch (rootQuery.trim()) {
-    case "价格提醒":
-    case "股价提醒":
-      return pane("alerts", "alerts-pane");
-    case "创建提醒":
-    case "添加提醒":
-    case "设置提醒":
-      return pluginRegistry.getCommandPluginId("set-alert") === "alerts"
-        ? rows.find(row => row.id === "set-alert" && row.kind === "command") : undefined;
-    case "历史行情":
-      return pane("ticker-core", "historical-prices-pane");
-    case "多股比较":
-    case "证券比较":
-      return pane("ticker-core", "comparison-chart-pane");
-    case "自选股": {
-      const item = pane("portfolio", "new-watchlist-pane");
-      const lists = state.config.watchlists;
-      if (!item || !lists.length || !pushRoute) return;
-      return {
-        ...item,
-        right: "PF",
-        action: lists.length === 1 ? item.action : () => pushRoute({
-          kind: "picker",
-          pickerId: "open-watchlist",
-          title: t("Choose a watchlist"),
-          query: "",
-          selectedIdx: 0,
-          hoveredIdx: null,
-          options: lists.map(list => ({ id: list.id, label: collectionDisplayName(list, state.config) })),
-        }),
-      };
-    }
-  }
-}
-
 export function buildRootResultModel(options: RootResultModelOptions): RootResultModel {
   const {
     activeCollectionId,
@@ -360,6 +320,8 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     pluginCommandItems,
     pluginCommandResultItems,
     pluginInstallItem,
+    pluginRegistry,
+    pushRoute,
     rootQuery,
     rootShortcutIntent,
     providerResultItems = [],
@@ -389,6 +351,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // A pasted list, which the bar flattens into one line, leads with adding its symbols. The AI is still offered.
   const pastedList = rootShortcutIntent.kind === "none" && !match && rootQuery ? pastedRootList(rootQuery) : null;
   let initialIdx = 0;
+  let namesFunction = false;
   // Off when the code's own rows only say why the argument opens nothing (`PF Nope`).
   let shortcutRuns = true;
   const shortcutItem = buildRootShortcutItem({
@@ -551,8 +514,11 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       ...tickerActionItems(),
       ...pluginItems,
     ];
-    const namedFunction = chineseFunctionMatch(options, allItems);
-    if (namedFunction) items.push(namedFunction);
+    const phraseRow = pluginRegistry && pushRoute
+      ? functionPhraseRow({ query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute })
+      : undefined;
+    if (phraseRow) items.push(phraseRow);
+    namesFunction = !!phraseRow;
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
@@ -608,5 +574,5 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // Added last, so everything above is built exactly as it would be without
   // it; its section sorts ahead of the rest.
   const installItems = pluginInstallItem ? [pluginInstallItem] : [];
-  return { items: dedupeById([...installItems, ...assistItems, ...items]), initialIdx };
+  return { items: dedupeById([...installItems, ...assistItems, ...items]), initialIdx, namesFunction };
 }

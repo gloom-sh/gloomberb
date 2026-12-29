@@ -310,9 +310,11 @@ export function useCommandBarRootRuntime({
   // The sign-up row answers nothing: it leads only where the bar found nothing of its own.
   const offersSignUpBesideMatches = rootResultModel.items.some((item) => item.id === ASSIST_SIGN_UP_ID)
     && rootResultModel.items.some((item) => item.category !== ASSIST_CATEGORY && !isProviderResultItem(item));
+  // Nor does the AI's reading of a phrase lead the function that phrase names.
+  const aiFollows = offersSignUpBesideMatches || rootResultModel.namesFunction === true;
   const offerCategoryPriorities = useMemo(
-    () => (offersSignUpBesideMatches ? assistAfterListings(providerCategoryPriorities) : providerCategoryPriorities),
-    [offersSignUpBesideMatches, providerCategoryPriorities],
+    () => (aiFollows ? assistAfterListings(providerCategoryPriorities) : providerCategoryPriorities),
+    [aiFollows, providerCategoryPriorities],
   );
 
   const {
