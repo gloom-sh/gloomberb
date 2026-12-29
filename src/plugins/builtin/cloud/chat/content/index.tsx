@@ -309,7 +309,7 @@ function ChatConversation({
   const activeChannel = useMemo(() => channels.find((channel) => channel.id === channelId), [channelId, channels]);
   const canParticipate = !!user?.emailVerified && composerScope !== null;
   const { hasProAccess } = usePlanAccess();
-  const deskLocked = canParticipate && activeChannel?.requiresProToPost && !hasProAccess;
+  const deskLocked = canParticipate && activeChannel?.requiresProToPost === true && !hasProAccess;
   const canSend = canParticipate && !deskLocked;
   const upgrade = useCloudUpgradeAction("chat-composer");
   const upgradeToPost = deskLocked ? upgrade : null;
@@ -462,6 +462,7 @@ function ChatConversation({
     messageAreaHeight,
   } = resolveChatContentHeightMetrics({
     canSend,
+    deskLocked,
     composerRows,
     editingMessage,
     height,

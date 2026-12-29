@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Box, Text, TextAttributes, type TextareaRenderable } from "../../../../../ui";
-import { getMessageComposerBlockHeight, MessageComposer, Button, ListView } from "../../../../../components/ui";
+import { getMessageComposerBlockHeight, MessageComposer, Button, Icon, ListView, terminalButtonColumns } from "../../../../../components/ui";
 import { colors } from "../../../../../theme/colors";
 import { t } from "../../../../../i18n";
+import { displayWidth } from "../../../../../utils/format";
 import { ClippedText } from "../../../../../components/ui/display";
 import { NATIVE_CLIP_STYLE } from "../../../../../components/ui/clip-style";
 import type { ChatMessage } from "../../../../../api-client";
@@ -23,7 +24,47 @@ const DESKTOP_CHAT_INPUT_TOP_MARGIN_PX = 6;
 /** A reply's or an edit's preview gives way to Cancel after it, cut in CSS. */
 const PREVIEW_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 
-/** The line saying why the composer is closed, a blank row, then its button, as a wall sets them. */
+function deskPromptRows(nativePaneChrome: boolean | undefined): number {
+  return nativePaneChrome ? 2 : 1;
+}
+
+/** In a narrow split the button carries the plan name on its own. */
+function DeskPostingPrompt({ contentWidth, nativePaneChrome, upgradeToPost }: {
+  contentWidth: number;
+  nativePaneChrome: boolean | undefined;
+  upgradeToPost: () => Promise<void>;
+}) {
+  const note = t("Posting requires Pro");
+  const action = t("Upgrade");
+  const fullAction = t("Upgrade to Pro");
+  // Allow two cells for the lock, gaps and the button inset.
+  const showNote = contentWidth >= displayWidth(note) + terminalButtonColumns({ label: action }) + 6;
+  const label = !showNote && contentWidth >= terminalButtonColumns({ label: fullAction }) ? fullAction : action;
+  const showLock = contentWidth >= terminalButtonColumns({ label }) + 4;
+  return (
+    <Box
+      width={contentWidth + 2}
+      height={deskPromptRows(nativePaneChrome)}
+      paddingX={1}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent={showNote ? "space-between" : "center"}
+      gap={1}
+      backgroundColor={nativePaneChrome ? colors.panel : undefined}
+      style={nativePaneChrome ? { borderTop: `1px solid ${colors.border}` } : undefined}
+    >
+      {showLock && (
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Icon name="lock" color={nativePaneChrome ? "var(--gloom-locked)" : colors.textDim} />
+          {showNote && <Text fg={colors.textDim}>{note}</Text>}
+        </Box>
+      )}
+      <Button label={label} title={fullAction} variant="primary" onPress={upgradeToPost} />
+    </Box>
+  );
+}
+
+/** Email verification and saved login prompts have a separate action row. */
 function chatAuthPromptRows(nativePaneChrome: boolean | undefined): number {
   return nativePaneChrome ? 4 : 3;
 }
@@ -153,18 +194,17 @@ export function ChatComposerArea({
   onRemoveDraftLink,
   attachPickerRef,
 }: ChatComposerAreaProps) {
+  if (upgradeToPost) {
+    return <DeskPostingPrompt contentWidth={contentWidth} nativePaneChrome={nativePaneChrome} upgradeToPost={upgradeToPost} />;
+  }
   if (!canSend) {
-    const prompt = upgradeToPost
-      ? t("Join the conversation with Pro.")
-      : user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.");
+    const prompt = user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.");
     return (
       // Inset like the transcript above it, so the prompt lines up with the messages.
       <Box width={contentWidth + 2} paddingX={1} height={chatAuthPromptRows(nativePaneChrome)} flexDirection="column">
         <ClippedText fg={colors.positive} text={prompt} width={contentWidth} />
         <Box marginTop={1} flexDirection="row">
-          {upgradeToPost
-            ? <Button label={t("Upgrade to Pro")} variant="primary" onPress={upgradeToPost} />
-            : <InlineAuthActions showSignup={false} needsVerification={!!user} placement="chat-composer" />}
+          <InlineAuthActions showSignup={false} needsVerification={!!user} placement="chat-composer" />
         </Box>
       </Box>
     );
@@ -284,6 +324,7 @@ export function ChatComposerArea({
 
 export function getChatComposerAreaHeight({
   canSend,
+  deskLocked,
   composerHeight,
   editingMessage,
   nativePaneChrome,
@@ -294,6 +335,7 @@ export function getChatComposerAreaHeight({
   promptRows = 0,
 }: {
   canSend: boolean;
+  deskLocked: boolean;
   composerHeight: number;
   editingMessage: ChatMessage | null;
   nativePaneChrome: boolean | undefined;
@@ -306,6 +348,7 @@ export function getChatComposerAreaHeight({
   /** Terminal rows the handle prompt above the composer takes. */
   promptRows?: number;
 }) {
+  if (deskLocked) return deskPromptRows(nativePaneChrome);
   if (!canSend) return chatAuthPromptRows(nativePaneChrome);
   return promptRows + getMessageComposerBlockHeight({ height: composerHeight, nativePaneChrome })
     + (editingMessage || replyTo ? 1 : 0)
