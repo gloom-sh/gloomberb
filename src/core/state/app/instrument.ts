@@ -8,7 +8,7 @@ import { heldOnListing, sameBrokerContract } from "../../../utils/instrument-ide
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
-import { keyForVenue, savedListingKey, savedVenue, selectedVenue } from "../../../tickers/saved-listing";
+import { keyForVenue, savedListingKey, savedVenue, selectedVenue, showsSavedListing } from "../../../tickers/saved-listing";
 import { sharedTickerKey } from "../../../tickers/selection";
 import { canonicalExchange, canonicalTickerKey, exchangeCodeVenues, publicTickerKey } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
@@ -187,14 +187,15 @@ export function resolveInstrumentForPane(state: InstrumentState, paneId: string)
   return instrumentFromTicker(ticker, symbol, { portfolioId });
 }
 
-/** The listing a pane shows, always with its venue: a chart of VOD on two of them moves the one the pane's bare key stood for. */
+/** The listing a pane shows, with its venue where known: a chart of VOD on two of them moves the one the pane's bare key stood for. */
 export function resolveShownListingKey(state: InstrumentState, paneId: string): string | null {
   const key = resolvePaneTickerReadKey(state, paneId);
   if (!key) return null;
-  const bound = selectedVenue({ listing: resolveListingForPane(state, paneId), instrument: resolveInstrumentForPane(state, paneId)?.instrument });
+  const selection = { listing: resolveListingForPane(state, paneId), instrument: resolveInstrumentForPane(state, paneId)?.instrument };
+  const bound = selectedVenue(selection);
   if (bound) return publicTickerKey(keyForVenue(key, bound), bound);
   const row = state.tickers.get(key);
-  const venue = row && savedVenue(row);
+  const venue = row && showsSavedListing(row, selection) ? savedVenue(row) : undefined;
   return venue ? publicTickerKey(key, venue) : key;
 }
 

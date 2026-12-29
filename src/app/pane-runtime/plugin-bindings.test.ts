@@ -690,16 +690,16 @@ describe("a saved ticker picked in the command bar", () => {
   const chartPane = chartComposerModule.panes!.find((pane) => pane.id === "chart-composer")!;
 
   /** Picks the saved row `key` with a chart of MSFT or a research pane on it focused, and says what opened. */
-  async function pick(rows: Array<[key: string, exchange: string, contract?: BrokerContractRef]>, key: string, { source, from, how, chart }: {
+  async function pick(rows: Array<[key: string, exchange: string, contract?: BrokerContractRef, currency?: string]>, key: string, { source, from, how, chart }: {
     /** No source answers, one does, or search also found the row's own listing. */
     source: "offline" | "online" | "found"; from: "chart-composer" | typeof TICKER_RESEARCH_PANE_ID; how: "des" | "pane";
     /** A chart of several series that follows one of the saved rows, in place of MSFT's. */
     chart?: { follows: string; series: string[] };
   }) {
     const tickerRepository = new JsonTickerRepository();
-    for (const [index, [ticker, exchange, contract]] of rows.entries()) {
+    for (const [index, [ticker, exchange, contract, currency]] of rows.entries()) {
       await tickerRepository.createTicker(createTestTicker(ticker, ticker, {
-        exchange, portfolios: ["main"], broker_contracts: contract ? [contract] : [],
+        exchange, ...(currency ? { currency } : {}), portfolios: ["main"], broker_contracts: contract ? [contract] : [],
         positions: [{ portfolio: "main", shares: 37 + index, avgCost: 10, broker: "manual" }],
       }).metadata);
     }
@@ -795,6 +795,18 @@ describe("a saved ticker picked in the command bar", () => {
     expect((await pick(rows, "SHEL", { source, from, how })).charted).toMatchObject({ symbol: "SHEL", exchange: "NYSE", instrument: contract });
     expect((await pick(rows, "AAPL", { source, from, how, chart: { follows: "SHEL", series: ["SHEL:LSE", "SHEL:NYSE"] } })).charted)
       .toMatchObject([{ symbol: "SHEL", exchange: "LSE" }, { symbol: "AAPL" }]);
+    // A contract that names no venue is the row's listing when its currency says so.
+    const routed: BrokerContractRef = { brokerId: "ibkr", conId: 8, symbol: "VOD", exchange: "SMART", currency: "GBP" };
+    for (const exchange of ["SMART", "", undefined]) {
+      expect((await pick([["VOD", "LSE", { ...routed, exchange }, "GBP"]], "VOD", { source, from, how })).charted)
+        .toMatchObject({ symbol: "VOD", exchange: "LSE", instrument: { conId: 8 } });
+    }
+    // Without one it may be New York's, and the chart moves away from its line, not London's.
+    const unproven: Parameters<typeof pick>[0] = [["VOD", "LSE", { ...routed, currency: undefined }, "GBP"], ["AAPL", "NASDAQ"]];
+    expect((await pick(unproven, "VOD", { source, from, how })).charted).toMatchObject({ symbol: "VOD", instrument: { conId: 8 } });
+    expect((await pick(unproven, "VOD", { source, from, how })).charted).not.toHaveProperty("exchange", "LSE");
+    expect((await pick(unproven, "AAPL", { source, from, how, chart: { follows: "VOD", series: ["VOD:LSE", "VOD"] } })).charted)
+      .toMatchObject([{ symbol: "VOD", exchange: "LSE" }, { symbol: "AAPL" }]);
     // A venue only a quote names is no part of a series' key.
     expect((await pick([["TCEHY", "OTC MARKETS OTCPK"]], "TCEHY", { source, from, how })).charted).toEqual({ symbol: "TCEHY" });
   });

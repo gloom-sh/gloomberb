@@ -119,6 +119,7 @@ export function buildAskGloomPaneAttachment({
   const scope = localOnlyScope(state.config);
   if (scope && (referencesLocalOnlyBroker(instance.params, scope) || referencesLocalOnlyBroker(instance.settings, scope))) return null;
   const symbol = resolveTickerForPane(state, instance.instanceId);
+  const sharedSymbol = resolveSharedTickerForPane(state, instance.instanceId);
   const setup = prepared(
     () => portablePaneInstance(pane.def, instance, { tickers: state.tickers, config: state.config }),
     "Preparing the pane's setup for Ask Gloom failed",
@@ -137,7 +138,7 @@ export function buildAskGloomPaneAttachment({
     ...scalarArgs(paneState ?? undefined, privateFields?.state),
   ]) {
     if (Object.keys(args).length >= MAX_ARGS) break;
-    if (key in args || value === symbol) continue;
+    if (key in args || value === symbol || value === sharedSymbol) continue;
     args[key] = value;
   }
   const portableTitle = withoutMapHomeArea({ ...instance, title }, state.config).title ?? "";
@@ -146,7 +147,7 @@ export function buildAskGloomPaneAttachment({
     paneType: instance.paneId,
     title: portableTitle,
     code: functionCode(registry, instance.paneId, portableTitle),
-    symbol: resolveSharedTickerForPane(state, instance.instanceId),
+    symbol: sharedSymbol,
     args,
     visibleText,
     personal: showsPersonalData({ registry, state, layout, pane }),
