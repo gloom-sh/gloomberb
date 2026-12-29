@@ -411,6 +411,7 @@ export const ko: Record<string, string> = {
   "Insider Trading": "내부자 거래",
   "SEC": "SEC",
   "Notes": "메모",
+  "footer:Notes": "참고",
   "Notebook": "노트",
   "Alerts": "알림",
   "Market Heatmap": "시장 히트맵",

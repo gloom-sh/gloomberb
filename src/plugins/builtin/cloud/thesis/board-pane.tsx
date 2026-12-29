@@ -53,6 +53,8 @@ import { promptText, promptThesisScope } from "./prompts";
 import { subscribeRequestedThesis, type ThesisPaneRequest } from "./pane-request";
 import { thesisStore } from "./store";
 import { getCurrencySymbol } from "../../../../market-data/market/format";
+import { t, tf } from "../../../../i18n";
+import { loadFailureNotice } from "../../../../components/data-table/table-pane";
 
 export const THESIS_PANE_ID = "thesis-board";
 /** The scope select's value for the whole book, whose collection id is null. */
@@ -347,11 +349,12 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
   const footerInfo = useMemo<PaneFooterSegment[]>(() => {
     const segments: PaneFooterSegment[] = [];
     if (snapshot.loading) segments.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
-    if (snapshot.offline) segments.push({ id: "offline", parts: [{ text: "offline copy", tone: "warning" }] });
-    if (snapshot.error && !snapshot.offline) segments.push({ id: "error", parts: [{ text: snapshot.error, tone: "warning" }] });
+    if (snapshot.offline) segments.push({ id: "offline", notice: tf("The theses are a saved copy: {reason}", { reason: snapshot.error ?? t("the team could not be reached.") }), parts: [{ text: "offline copy", tone: "warning" }] });
+    if (snapshot.error && !snapshot.offline) segments.push({ id: "error", notice: loadFailureNotice(snapshot.error), parts: [{ text: snapshot.error, tone: "warning" }] });
     if (exposure.bookValue > 0 && snapshot.theses.length > 0) {
       segments.push({
         id: "risk",
+        inWords: "figure",
         parts: [
           { text: "at risk", tone: "label" },
           { text: pct(atRisk), tone: atRisk >= 0.25 ? "negative" : atRisk > 0 ? "warning" : "muted" },

@@ -157,9 +157,9 @@ export function DoePane({ width, height, focused }: PaneProps) {
   usePaneNoticeFooter({ registrationId: "doe:notices", focused,
     notices: [...(coverage && !covering ? [coverage] : []), ...(data ? doeTabGaps(data, tab) : []), ...(resource.data?.refreshError && savedAt == null ? [resource.data.refreshError] : [])] });
   const info = useMemo(() => {
-    const segments: PaneFooterSegment[] = savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [];
+    const segments: PaneFooterSegment[] = savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), resource.loading)] : [];
     return segments.length ? segments : undefined;
-  }, [savedAt]);
+  }, [resource.loading, savedAt]);
   usePaneStatusFooter({ registrationId: "doe", loading: resource.loading, error: notAvailable ? null : resource.error,
     stale: !!data && !!resource.data?.stale && savedAt == null, info });
   return (

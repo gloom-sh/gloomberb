@@ -20,7 +20,7 @@ import { useDialog, useDialogState } from "../../../../ui/dialog";
 import { BrokerTradingController, type BrokerOrderOutcome, type BrokerTradingContext } from "./controller";
 import { usePluginAppActions } from "../../../runtime";
 import { BrokerAccountPicker, accountModeLabel } from "./account-picker";
-import { brokerOrderDone, brokerOrderKey, brokerOrderStatus, canChangeBrokerOrder, ticketEditingPriceStep, withLatestOrder, formatOrderPrice as price, formatOrderQuantity as quantity, isBuySide, loadBrokerOrdersSnapshot, type BrokerOrdersSnapshot } from "./orders-data";
+import { brokerOrderDone, brokerOrderKey, brokerOrderStatus, canChangeBrokerOrder, ticketEditingPriceStep, withLatestOrder, formatOrderPrice as price, formatOrderQuantity as quantity, isBuySide, loadBrokerOrdersSnapshot, openOrdersStatus, ordersNotAsked, ORDERS_UNREADABLE, type BrokerOrdersSnapshot } from "./orders-data";
 import type { BrokerContractRef } from "../../../../types/instrument";
 import { ticketOrderMatches } from "./chart-levels";
 import { brokerOrderFeed, orderToastBody, useBrokerOrderFeed, useFeedOrderResult } from "./order-feed";
@@ -237,8 +237,8 @@ export function BrokerOrdersView({
     // Orders that ended moments ago stay in: they say what became of an order shown as working.
     const orders = feed.orders.filter((order) => order.accountId === accountId
       && (!order.brokerInstanceId || order.brokerInstanceId === instance.id) && (!order.contract.brokerInstanceId || order.contract.brokerInstanceId === instance.id));
-    return { ...data, orders, errors: [...(feed.failed ? ["Open orders are unavailable. Refresh to try again."] : []), ...data.errors] };
-  }, [resource.data, feed.orders, feed.failed, accountId, instance.id]);
+    return { ...data, orders };
+  }, [resource.data, feed.orders, accountId, instance.id]);
   const reconciledRows = useMemo(() => {
     let source = snapshot && snapshot.accountId === accountId && snapshot.brokerInstanceId === instance.id
       ? snapshot.orders.filter((order) => !contract || ticketOrderMatches(order, contract, instance.id, accountId)) : [];
@@ -408,9 +408,20 @@ export function BrokerOrdersView({
     ?? (capabilities?.enabled === false ? capabilities.disabledReason ?? "Trading is off" : null);
   // The open list has no detail (Enter changes the order), so the chosen order's note shows in full under it.
   const selectedNote = view === "open" && selected ? noteFor(selected) : null;
-  usePaneNoticeFooter({ registrationId: "broker-orders-notices", focused, enabled: active, notices: [...(snapshot?.errors ?? []), ...(snapshot?.notes ?? [])] });
+  const notAsked = ordersNotAsked(!!account, canRead);
+  const ordersFailed = canRead && feed.failed || !!snapshot?.errors.includes(ORDERS_UNREADABLE);
+  const openOrders = openOrdersStatus({ loaded: !canRead || feed.loaded, failed: ordersFailed }, {
+    reads: !!broker.listOpenOrders, listed: rows.length, empty: compact ? "No open orders for this ticker." : "No open orders in this account." });
+  const activityErrors = (snapshot?.errors ?? []).filter((error) => error !== ORDERS_UNREADABLE);
+  const errors = [...(ordersFailed ? [ORDERS_UNREADABLE] : []), ...activityErrors];
+  usePaneNoticeFooter({ registrationId: "broker-orders-notices", focused, enabled: active, notices: [...activityErrors, ...(snapshot?.notes ?? [])] });
   usePaneFooter("broker-orders", () => active ? {
-    info: loadingErrorFooterInfo(resource.loading || trading.phase === "cancelling", status),
+    // Orders that cannot be read or sent are the reader's to act on, so they are said in the row.
+    info: [
+      ...loadingErrorFooterInfo(resource.loading || openOrders.loading || trading.phase === "cancelling", status)
+        .map((segment) => (segment.id === "error" ? { ...segment, inWords: "act-now" as const } : segment)),
+      ...openOrders.footer,
+    ],
     hints: busy ? inlineCancel && trading.phase === "cancel-review" ? [
       { id: "cancel-confirm", key: "Enter", label: keepOrder ? "Keep order" : "Cancel order" },
       { id: "cancel-back", key: "Esc", label: "Back" },
@@ -427,7 +438,7 @@ export function BrokerOrdersView({
       ] : []),
       ...(onBack ? [{ id: "back", key: "Esc", label: "Ticket", onPress: onBack }] : []),
     ],
-  } : null, [active, resource.loading, trading.phase, status, view, selected, canModify, canCancel, modify, cancel, busy, account, onBack, refresh, compact, keepOrder, inlineCancel]);
+  } : null, [active, resource.loading, openOrders.loading, ordersFailed, rows.length > 0, trading.phase, status, view, selected, canModify, canCancel, modify, cancel, busy, account, onBack, refresh, compact, keepOrder, inlineCancel]);
   const now = resource.updatedAt ?? Date.now();
   const summaries = snapshot?.executionKind === "order-summaries";
   const viewOptions = [{ value: "open", label: "Open orders" }, { value: "activity", label: summaries ? "Order summaries" : "Activity" }];
@@ -441,7 +452,7 @@ export function BrokerOrdersView({
   const cancelGroup = trading.cancelOrder ? groupCancelLine(trading.cancelOrder, reconciledRows, broker.getTradingCapabilities?.(instance, trading.cancelOrder.contract)) : undefined;
   const contentRows = trading.phase === "cancel-review" ? 1 + [...cancelLines(trading.cancelOrder, cancelGroup), CANCEL_NOTE]
     .reduce((rows, text) => rows + Math.max(1, wrapTextLines(text, Math.max(12, width - 6)).length), 0)
-    : (view === "open" ? rows.length : executions.length) + (snapshot?.errors?.length ?? 0)
+    : (view === "open" ? rows.length : executions.length) + errors.length
       + (selectedNote ? wrapTextLines(selectedNote.text, Math.max(12, width - 2)).length : 0);
   useEffect(() => { if (compact) onContentRows?.(contentRows); }, [compact, contentRows, onContentRows]);
 
@@ -464,7 +475,7 @@ export function BrokerOrdersView({
         <Button label="Keep order" variant="quiet" active={keepOrder} onPress={() => { void confirmInline(false); }} />
       </Box>
     </Box> : <ScrollBox flexGrow={1} scrollY>
-      {(snapshot?.errors ?? []).map((error) => <Notice key={error} tone="negative">{error}</Notice>)}
+      {errors.map((error) => <Notice key={error} tone="negative">{error}</Notice>)}
       {view === "open" ? rows.map((order) => {
         const key = brokerOrderKey(order), picked = selected === order;
         const allowed = broker.getTradingCapabilities?.(instance, order.contract);
@@ -499,7 +510,8 @@ export function BrokerOrdersView({
         <Text selectable>{`${execution.side} ${quantity(execution.shares)} @ ${price(execution.price)}`}</Text>
       </Box>)}
       {selectedNote ? <Box paddingX={1}><Notice tone={selectedNote.tone}>{selectedNote.text}</Notice></Box> : null}
-      {!resource.loading && (view === "open" ? feed.loaded && !rows.length : !executions.length) ? <Box paddingX={1}><Text fg={colors.textDim}>{view === "open" ? "No open orders for this ticker." : "No recent activity."}</Text></Box> : null}
+      {notAsked && !(view === "open" ? rows : executions).length ? <Box paddingX={1}><Text fg={colors.textDim}>{notAsked}</Text></Box> : null}
+      {!notAsked && !resource.loading && (view === "open" ? !ordersFailed && !openOrders.loading && !rows.length : !activityErrors.length && !executions.length) ? <Box paddingX={1}><Text fg={colors.textDim}>{view === "open" ? openOrders.empty : "No recent activity."}</Text></Box> : null}
     </ScrollBox>}
   </Box>;
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
@@ -511,8 +523,8 @@ export function BrokerOrdersView({
       {account && <Badge label={accountModeLabel(account?.tradingMode)} tone={account.tradingMode === "simulation" ? "accent" : "negative"} />}
       <SegmentedControl accessibleLabel="Orders View" value={view} options={viewOptions} onChange={selectView} marker={viewMarker} />
     </Box>
-    <PaneStatusBody subject="orders" loading={canRead && resource.loading && !snapshot} error={!snapshot ? resource.error : null}
-      empty={!account || !canRead} emptyTitle={!account ? "Choose an account to see its orders." : "Connect this broker in Brokers to read orders."}>
+    <PaneStatusBody subject="orders" loading={canRead && (resource.loading && !snapshot || view === "open" && openOrders.loading)} error={!snapshot ? resource.error : null}
+      empty={!!notAsked} emptyTitle={notAsked ?? undefined}>
       {view === "open" ? <DataTableView<BrokerOrder> rootWidth={width} rootHeight={Math.max(2, height - 2)} focused={focused && !busy && !dialogOpen}
         columns={orderColumns} items={rows} sortColumnId={null} sortDirection="desc" getItemKey={brokerOrderKey} renderCell={(order, column) => {
           if (column.id !== "actions") return renderOrderCell(order, column, now, childKeys.has(brokerOrderKey(order)), noteFor(order));
@@ -525,13 +537,13 @@ export function BrokerOrdersView({
           </Box> };
         }}
         selection={{ kind: "id", selectedId: selected ? brokerOrderKey(selected) : "", getId: brokerOrderKey, onChange: (key) => { selectedKeyRef.current = key; setSelectedKey(key); } }}
-        onActivate={modifyOrder} selectedTextOverridesCellColor emptyStateTitle="No open orders in this account."
+        onActivate={modifyOrder} selectedTextOverridesCellColor emptyStateTitle={openOrders.empty}
         rootAfter={selectedNote ? <RowNote tone={selectedNote.tone}>{selectedNote.text}</RowNote> : undefined} />
         : <DataTableView<BrokerExecution> rootWidth={width} rootHeight={Math.max(2, height - 2)} focused={focused && !dialogOpen}
           columns={activityColumns.map((column) => column.id === "quantity" && summaries ? { ...column, label: "Cumulative qty" } : column)}
           items={snapshot?.executions ?? []} sortColumnId={null} sortDirection="desc" getItemKey={(execution) => execution.execId}
           renderCell={(execution, column) => renderExecutionCell(execution, column, now)} selection={{ kind: "none" }}
-          emptyStateTitle="No recent activity in this account." />}
+          emptyStateTitle={activityErrors[0] ?? "No recent activity in this account."} />}
     </PaneStatusBody>
   </Box>;
 }

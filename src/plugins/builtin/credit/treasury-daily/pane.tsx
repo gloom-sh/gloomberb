@@ -44,6 +44,7 @@ import {
 import { footerDate, timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { fixedIncomeCell, fixedIncomeSentence, fixedIncomeTemplate, fixedIncomeText, localizeFixedIncomeColumns, useFixedIncomeOptions } from "../fixed-income/display";
+import { t, tf } from "../../../../i18n";
 
 const EMPTY_CASH: CashAccount[] = [];
 const EMPTY_DEBT: DebtDay[] = [];
@@ -102,10 +103,10 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const info = useMemo(() => [
     // The statement's date when it is not today's, written as every footer writes a date.
     ...[timestampFooterSegment("record-date", "", recordDate)].flatMap((segment) => segment ? [{ ...segment, capture: partial || stale }] : []),
-    ...(stale ? [{ ...staleFooterSegment(), capture: true }] : []),
-    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: fixedIncomeTemplate("History stale · {date}", { date: footerDate(historyDate)?.day ?? historyDate }), tone: "warning" as const }] }] : []),
-    ...(partial ? [{ id: "partial", capture: true, parts: [{ text: fixedIncomeText("partial"), tone: "warning" as const }] }] : []),
-  ], [historyDate, language, partial, recordDate, stale]);
+    ...(stale ? [{ ...staleFooterSegment(tab === "cash" ? t("Treasury cash figures are a saved copy.") : t("Treasury debt figures are a saved copy.")), capture: true }] : []),
+    ...(historyDate ? [{ id: "history-date", capture: true, notice: tf("The closing balance history is out of date: it ends {date}.", { date: footerDate(historyDate)?.day ?? historyDate }), parts: [{ text: fixedIncomeTemplate("History stale · {date}", { date: footerDate(historyDate)?.day ?? historyDate }), tone: "warning" as const }] }] : []),
+    ...(partial ? [{ id: "partial", capture: true, notice: t("Some Treasury figures could not be loaded."), parts: [{ text: fixedIncomeText("partial"), tone: "warning" as const }] }] : []),
+  ], [historyDate, language, partial, recordDate, stale, tab]);
   usePaneStatusFooter({
     registrationId: TREASURY_DAILY_PANE_ID,
     loading: active.loading,

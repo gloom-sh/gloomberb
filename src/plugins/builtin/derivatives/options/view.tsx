@@ -24,6 +24,7 @@ import {
 } from "../../../../market-data/options-alternatives";
 import { useChartQueries, useOptionsQuery, useResolvedEntryValue, useTickerFinancials } from "../../../../market-data/hooks";
 import { savedCopyEntryAt } from "../../../../market-data/coordinator";
+import { awaitsRefresh } from "../../../../market-data/coordinator/entries";
 import {
   Button,
   DataTableView,
@@ -819,9 +820,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   usePaneFooter("options-basis", () => ({ info: [
     ...(basisText ? [{ id: "greeks-basis", parts: [{ text: basisText, tone: "muted" as const }],
       variants: [[{ text: shortBasisText, tone: "muted" as const }], []] }] : []),
-    ...(ivFilledShown ? [{ id: "iv-filled", parts: [{ text: optionsText(IV_FILLED_NOTE, language), tone: "muted" as const }],
+    ...(ivFilledShown ? [{ id: "iv-filled", notice: optionsText(IV_FILLED_DETAIL, language), parts: [{ text: optionsText(IV_FILLED_NOTE, language), tone: "muted" as const }],
       title: optionsText(IV_FILLED_DETAIL, language), variants: [[{ text: optionsText(IV_FILLED_SHORT, language), tone: "muted" as const }]] }] : []),
-    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, parts: [{ text: optionsText(IV_UNSOLVED_NOTE, language), tone: "muted" as const }],
+    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, notice: optionsText(IV_UNSOLVED_NOTE, language), parts: [{ text: optionsText(IV_UNSOLVED_NOTE, language), tone: "muted" as const }],
       variants: [[{ text: optionsText(IV_UNSOLVED_SHORT, language), tone: "muted" as const }]] }] : []),
   ] }), [basisText, shortBasisText, ivFilledShown, ivUnsolvedShown, language]);
   // Fields the terminal chain gave up for width, counted so a narrow chain does
@@ -838,7 +839,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       capture: true,
       holdsPlace: true,
       parts: [{ text: optionHiddenFieldsText(count, language), tone: "muted" as const }],
-      title: optionsTemplate("Too narrow for {fields}: a wider pane shows them, and Export CSV keeps them.",
+      notice: optionsTemplate("Too narrow for {fields}: a wider pane shows them, and Export CSV keeps them.",
         { fields: fields.join(language === "zh-CN" ? "、" : ", ") }, language),
       variants: [[{ text: optionsTemplate("{count} hidden", { count }, language), tone: "muted" as const }]],
     }] : [] };
@@ -908,10 +909,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     liveChain: liveChain !== strikeChain ? liveChain : null,
   });
   const enrichment = expirationUnavailable ? null : enrichmentState.snapshot;
-  usePaneNoticeFooter({ registrationId: "options-enrichment-warnings", focused,
-    notices: [...(enrichment?.warnings ?? []), enrichmentState.error, enrichment?.error]
-      .filter((value): value is string => !!value)
-      .map((notice) => optionsUiMessage(notice, language)) });
+  const enrichmentNotices = [...(enrichment?.warnings ?? []), enrichmentState.error, enrichment?.error]
+    .filter((value): value is string => !!value)
+    .map((notice) => optionsUiMessage(notice, language));
+  usePaneNoticeFooter({ registrationId: "options-enrichment-warnings", focused, notices: enrichmentNotices, states: enrichmentNotices });
   const dialog = useOptionalDialog();
   // The footer tooltip's detail, for the keyboard and the terminal (which has
   // no tooltip): the pane menu opens it in a dialog.
@@ -1160,6 +1161,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     quoteCoverage: optionQuoteCoverage,
     reference: selectedReference,
     savedAt: chainSavedAt,
+    savedRefreshing: (initialSavedAt == null || awaitsRefresh(initialChainEntry)) && (expirationSavedAt == null || awaitsRefresh(expirationChainEntry)),
     spreadColumnVisible: shownFieldIds.includes("spread"),
   });
 

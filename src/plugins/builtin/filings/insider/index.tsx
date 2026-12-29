@@ -87,6 +87,7 @@ import { formatTickerListInput } from "../../../../tickers/list";
 import { DEFAULT_INSIDER_SIGNAL_WINDOW, insiderSignalsCache } from "./signals-client";
 import { INSIDER_SIGNALS_TITLE, INSIDER_VIEW_OPTIONS, insiderSignalsQueryFrom, insiderViewMode, type InsiderViewMode } from "./signals-model";
 import { formatCompactMoney } from "../../../../market-data/market/format";
+import { loadFailureNotice } from "../../../../components/data-table/table-pane";
 
 
 const FORM4_PAGE_SIZE = 20;
@@ -117,6 +118,8 @@ function stackHeaderCells(title: string): number {
 }
 /** The insider filter's value for every reporting owner. */
 const ALL_INSIDERS = "*";
+const UNRECONCILED_AMENDMENT = "A Form 4/A in this window is unreconciled, so the affected transaction totals are unavailable.";
+const INCOMPLETE_TRADES = "Some transactions are unavailable or incomplete, so the 90-day totals leave them out.";
 
 const TYPE_FILTER_LABELS: Record<InsiderTypeFilter, string> = {
   all: "All",
@@ -551,15 +554,16 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   const pendingLabel = pendingCount > 0 ? `loading ${pendingCount}...` : "";
   const footerInfo = useMemo(() => [
     ...(pendingLabel ? [{ id: "pending", progress: true, parts: [{ text: pendingLabel, tone: "muted" as const }] }] : []),
-    ...(error && allFilings.length > 0 ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
+    ...(error && allFilings.length > 0 ? [{ id: "error", notice: loadFailureNotice(error), parts: [{ text: error, tone: "warning" as const }] }] : []),
   ], [allFilings.length, error, pendingLabel]);
   // An unreconciled 4/A or an unread filing is a limitation of the totals on
   // screen, not a status.
   usePaneNoticeFooter({
     registrationId: "insider:amendments",
+    states: [UNRECONCILED_AMENDMENT, INCOMPLETE_TRADES],
     notices: [
-      ...(amendments.length ? ["A Form 4/A in this window is unreconciled, so the affected transaction totals are unavailable."] : []),
-      ...(summary?.incomplete ? ["Some transactions are unavailable or incomplete, so the 90-day totals leave them out."] : []),
+      ...(amendments.length ? [UNRECONCILED_AMENDMENT] : []),
+      ...(summary?.incomplete ? [INCOMPLETE_TRADES] : []),
       ...(summary && windowPartial ? ["The 90-day totals cover the filings loaded so far; scroll the list to load older ones."] : []),
     ],
     focused,

@@ -234,15 +234,15 @@ export function futuresReturnBaseText(
 }
 
 /** Why a row's return is empty, after the horizons it is empty for: "ZTZ26's daily history starts Tue 31 Mar". */
-function futuresReturnGapText(gap: FuturesReturnGap, now = Date.now()): string {
+function futuresReturnGapText(gap: FuturesReturnGap, now = Date.now(), whose?: string): string {
   const year = new Date(now).getUTCFullYear();
   switch (gap.kind) {
     case "generic": return "a VIX generic's listed contract has no daily history here (CTM VX has each contract's 1W and 1M)";
     case "no-contract": return "the quote names no contract to measure";
     case "failed": return "the contract's daily history did not load";
-    case "no-history": return `${gap.contract} has no daily history`;
-    case "starts-later": return `${gap.contract}'s daily history starts ${periodDayText(gap.firstDay, year)}`;
-    case "no-base": return `${gap.contract} has no close in the two weeks to ${periodDayText(gap.baseDay, year)}`;
+    case "no-history": return `${whose ?? gap.contract} has no daily history`;
+    case "starts-later": return `${whose ?? gap.contract}'s daily history starts ${periodDayText(gap.firstDay, year)}`;
+    case "no-base": return `${whose ?? gap.contract} has no close in the two weeks to ${periodDayText(gap.baseDay, year)}`;
   }
 }
 
@@ -256,15 +256,22 @@ export function futuresRowReturnGapText(
   gaps: FuturesReturnGaps | undefined,
   horizons: readonly FuturesReturnHorizon[],
   now = Date.now(),
+  whose?: string,
 ): string | null {
   const groups = new Map<string, FuturesReturnHorizon[]>();
   for (const horizon of horizons) {
     const gap = gaps?.[horizon];
     if (!gap) continue;
-    const text = futuresReturnGapText(gap, now);
+    const text = futuresReturnGapText(gap, now, whose);
     groups.set(text, [...groups.get(text) ?? [], horizon]);
   }
   return groups.size ? [...groups].map(([text, group]) => `no ${horizonList(group)}: ${text}`).join("; ") : null;
+}
+
+/** The same as the footer's ⚠ says it: of the selected row, whichever it is, so a move of the cursor is no new warning. */
+export function futuresRowReturnGapNotice(gaps: FuturesReturnGaps | undefined, horizons: readonly FuturesReturnHorizon[]): string | undefined {
+  const text = futuresRowReturnGapText(gaps, horizons, undefined, "its contract");
+  return text ? `The selected row has ${text}.` : undefined;
 }
 
 /**

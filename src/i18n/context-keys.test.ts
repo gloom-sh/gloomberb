@@ -15,7 +15,7 @@ import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";
 import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
 import { combinePaneFooterRegistrations } from "../components/layout/pane/footer/model";
-import { buildPaneStatusInfo, STALE_SEGMENT, staleFooterSegment } from "../components/layout/pane/status-footer";
+import { buildPaneStatusInfo, staleFooterSegment } from "../components/layout/pane/status-footer";
 import { volatilityModule } from "../plugins/builtin/macro/volatility";
 import { boardName, shownTermState } from "../plugins/builtin/macro/volatility/display";
 import { VOLATILITY_INDICES } from "../plugins/builtin/shared/volatility-indices";
@@ -439,7 +439,6 @@ test("shared footer status and dates follow the display language", () => {
     expect(loadingErrorFooterInfo(false, "1 of 2 news sources unavailable.")[0]?.parts[0]?.text)
       .toBe("2 个新闻源中有 1 个暂不可用。");
     expect(staleFooterSegment().parts[0]?.text).toBe("过期");
-    expect(STALE_SEGMENT.parts[0]?.text).toBe("stale");
     expect(buildPaneStatusInfo({
       stale: true,
       info: [{ id: "source", asOf: true, parts: [{ text: "已过期（23 天前）", tone: "muted" }] }],
@@ -497,7 +496,7 @@ test("a failure the pane's body already says is left out of its footer in either
   const footerErrors = (error: string) => combinePaneFooterRegistrations(new Map([
     ["body", { said: ["Earnings history unavailable", unavailable] }],
     ["status", { info: buildPaneStatusInfo({ error }) }],
-  ])).info.map((segment) => segment.parts[0]?.text);
+  ])).info.flatMap((segment) => segment.notes ?? []);
   for (const language of ["zh-CN", "en", "ja"]) {
     setLanguage(language);
     expect(footerErrors(unavailable)).toEqual([]);

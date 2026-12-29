@@ -343,7 +343,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       : follow || frozen || frozenMarket || !storedPosition ? [] : [{ id: "follow", key: "f", label: "ollow market", onPress: () => setFollow(true) }]),
   ];
   const notices = [...new Set([...restored.warnings, ...(market?.warnings ?? []), ...(scenario?.warnings ?? []), ...(resource.error ? [resource.error] : [])])];
-  usePaneNoticeFooter({ registrationId: "osa-notices", notices, focused, enabled: !detail || detail === "chain" });
+  usePaneNoticeFooter({ registrationId: "osa-notices", notices, states: [resource.error], focused, enabled: !detail || detail === "chain" });
   // Following the market solves every quoted leg's IV from its live midpoint anyway; any leg still
   // valued with close-surface ATM IV is named with its date and count in both live and static modes.
   const midLegs = live || !position ? 0 : position.legs.filter((leg) => leg.volatilitySource === "mid").length;
@@ -370,8 +370,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : "";
   usePaneFooter("osa", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading chain", tone: "muted" as const }] }] : []),
-    ...(error ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
-    ...(hedge.error ? [{ id: "hedge-error", parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
+    ...(error ? [{ id: "error", ...(localError || position?.legs.length ? { inWords: "answer" as const } : {}), parts: [{ text: error, tone: "warning" as const }] }] : []),
+    ...(hedge.error ? [{ id: "hedge-error", inWords: "answer" as const, parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
     ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${liveObservedStamp}${closeSurfaceSegment}`, tone: "muted" }],
       variants: [[{ text: shortSpotText, tone: "muted" }]] })
       : position ? [{ id: "asof", parts: [{ text: `${spotText}${spotTimed ? "" : ` · ${formatSpotTime(position.asOf)}`} · ${market?.source ? "market" : "input assumptions"}${midVolatility}`, tone: "muted" as const }],

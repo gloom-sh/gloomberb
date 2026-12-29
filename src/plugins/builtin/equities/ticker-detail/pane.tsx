@@ -42,7 +42,7 @@ import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming"
 import { useCloudAccessFooter } from "../../../cloud-ui";
 import { CLOUD_QUOTE_DELAY_MINUTES, freeQuoteDelayMinutes, usePlanAccess } from "../../../../api-client/plan-access";
 import { shownPaneChoice } from "../../../../core/state/app/pane-choices";
-import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { PERPETUAL_TYPE } from "../../../../tickers/perpetual-listing";
 import { tickerQuoteFooterInfo } from "./quote-footer";
@@ -52,7 +52,7 @@ import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { useMarketData, usePluginAppActions } from "../../../../public/react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { searchRecordedListingEnd } from "../../../../tickers/listing-fate";
-import { delistingLabel } from "../../../../market-data/quotes/delisting";
+import { delistingLabel, delistingWarning } from "../../../../market-data/quotes/delisting";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { RemoteUiShownScope, useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { quoteObservation } from "../../shared/report-freshness";
@@ -331,7 +331,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const quoteFooterActive = resolvedTabId === "overview" || (resolvedTabId === "chart" && !chartBarStatus);
   const noticeInFooter = withdrawal ? resolvedTabId === "chart" : !quoteFooterActive;
   usePaneFooter("ticker-research-delisting", () => delistingNotice && noticeInFooter
-    ? { info: [{ id: "delisting", parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
+    ? { info: [{ id: "delisting", notice: delisting ? delistingWarning(delisting) : delistingNotice, parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
   [delistingNotice, noticeInFooter]);
   // A capture of another tab keeps that tab's footer, and is not dated by the quote.
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
@@ -362,11 +362,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     "ticker-research-access",
     () => quoteFooterActive ? {
       // Chart owns additional footer actions, so keep its parent status compact.
-      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended),
+      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended,
+        ticker ? canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange) : undefined),
       hints: cloudAccess.hint ? [cloudAccess.hint] : undefined,
       order: -1,
     } : null,
-    [cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
+    [ticker?.metadata.ticker, ticker?.metadata.exchange, cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
   );
 
   const visibleTabIdKey = allTabs.map((tab) => tab.id).join("\0");

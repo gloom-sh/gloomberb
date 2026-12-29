@@ -1122,7 +1122,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       // The delay clock beside the quotes' source and date. Multi-currency portfolios also name their active FX rate and date.
       ...(quoteDelay ? [quoteDelay] : []),
       ...(fxFooterSegment ? [fxFooterSegment] : []),
-      ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
+      ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", notice: t("Perpetual futures positions are out of date."), parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
     ],
     hints: [
       ...offlineBrokerFooter.hints,

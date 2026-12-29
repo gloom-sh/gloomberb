@@ -130,6 +130,8 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     loading,
     error: data ? error : null,
     stale: !!data?.stale,
+    // Each balance behind its month says so by name below.
+    staleNotice: data?.gaps[0],
     info,
   });
   usePaneNoticeFooter({ registrationId: `${PANE_ID}:notices`, focused, notices: data?.gaps ?? [] });

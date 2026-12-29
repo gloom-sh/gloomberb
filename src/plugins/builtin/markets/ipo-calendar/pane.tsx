@@ -61,6 +61,7 @@ import {
   type IpoSortPreference,
   type IpoTab,
 } from "./model";
+import { tf } from "../../../../i18n";
 
 /** A deal's PRICE: its offer price or range, with a dash marked as one that may be blank only on a deal that owes none. */
 function ipoPriceCell(deal: IpoDeal, colors: Pick<ThemeColors, "text" | "textMuted">): DataTableCell {
@@ -168,7 +169,7 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
   const stale = !!payload && (resource.data?.stale === true || !!resource.error);
   const behind = payload && !stale ? marketsBehindText(marketsBehind(payload.sources, tab, deals)) : null;
   const info = useMemo<PaneFooterSegment[]>(
-    () => (behind ? [{ id: "behind", parts: [{ text: behind, tone: "warning" }] }] : []),
+    () => (behind ? [{ id: "behind", notice: tf("Some markets' IPO listings are out of date: {markets}.", { markets: behind }), parts: [{ text: behind, tone: "warning" }] }] : []),
     [behind],
   );
   const hints = useMemo<PaneHint[]>(() => (

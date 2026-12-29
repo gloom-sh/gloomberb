@@ -86,7 +86,7 @@ export function useBrokerManagerFooter({
   // row. The footer carries only the pane's own: adding a profile.
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(paneBusy ? [{ id: "busy", parts: [{ text: paneBusy, tone: "muted" as const }] }] : []),
-    ...(message ? [{ id: "message", parts: [{ text: message.text, tone: message.tone === "error" ? "negative" as const : "muted" as const }] }] : []),
+    ...(message ? [{ id: "message", inWords: "answer" as const, parts: [{ text: message.text, tone: message.tone === "error" ? "negative" as const : "muted" as const }] }] : []),
   ], [message, paneBusy]);
 
   usePaneFooter("broker-manager", () => ({

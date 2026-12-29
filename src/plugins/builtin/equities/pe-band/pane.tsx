@@ -133,7 +133,7 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
   // EPS moved across a split no filing reflects yet, or withheld (statement-split-basis).
   const tradingBasisNotice = useMemo(() => inputs.data?.financials
     ? statementTradingBasisNote([...inputs.data.financials.annualStatements, ...inputs.data.financials.quarterlyStatements]) : null, [inputs.data?.financials]);
-  usePaneNoticeFooter({ registrationId: "pe-band-notices", focused, notices: [...new Set([identityError, inputs.error, inputs.data?.historyError,
+  usePaneNoticeFooter({ registrationId: "pe-band-notices", focused, states: [identityError, inputs.error, inputs.data?.historyError, unavailableNotice], notices: [...new Set([identityError, inputs.error, inputs.data?.historyError,
     model?.notice, model && !model.error && inputs.data?.fxError ? `EPS in another currency is not converted: ${inputs.data.fxError}.` : null,
     unavailableNotice, undatedNotice, tradingBasisNotice, model?.estimated.any && !model.error ? ESTIMATED_PER_SHARE_NOTE : null]
     .filter((value): value is string => !!value))] });

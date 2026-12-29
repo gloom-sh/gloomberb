@@ -21,6 +21,7 @@ import { spanDigits } from "../../../../components/chart-table";
 import { ClippedText } from "../../../../components/ui/display";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { isPermanentClientError } from "../../../../api-client/errors";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow } from "../../../../components/ui/table-layout";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";
@@ -220,11 +221,14 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       });
   }, [request]);
 
+  const notices = [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice);
   // A stale cache and a failed refresh are limitations of data still on
   // screen, so they sit behind the footer's warning indicator.
+  usePaneFooterSubject(mapping?.seriesId);
   usePaneNoticeFooter({
     registrationId: "econ-detail",
-    notices: [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice),
+    notices,
+    states: notices,
     focused,
   });
 
@@ -232,7 +236,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // which asks which one when there are several.
   const openTickerChoice = useOpenTickerChoice();
   const relatedTickers = useMemo(() => mapping?.relatedTickers ?? [], [mapping]);
-  usePaneFooter("econ-detail:saved", () => ({ info: savedCopyFooterInfo([savedAt]) }), [savedAt]);
+  usePaneFooter("econ-detail:saved", () => ({ info: savedCopyFooterInfo([savedAt], loading) }), [savedAt, loading]);
   usePaneFooter("econ-detail:related", () => relatedTickers.length > 0 ? {
     hints: [{
       id: "related",

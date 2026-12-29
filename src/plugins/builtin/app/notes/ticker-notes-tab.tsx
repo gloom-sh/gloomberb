@@ -20,6 +20,7 @@ import type { NoteOwner, NotesStoreRegistry } from "./store";
 import { useSyncedText } from "./text-state";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { errorMessage } from "../../../../utils/errors";
+import { t } from "../../../../i18n";
 
 const notesLog = debugLog.createLogger("notes");
 
@@ -165,7 +166,7 @@ export function createNotesTab(registry: NotesStoreRegistry) {
 
     usePaneFooter("ticker-notes", () => ({
       info: loadError
-        ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }]
+        ? [{ id: "load-error", notice: t("This note could not be read, so it cannot be edited."), parts: [{ text: loadError, tone: "warning" as const }] }]
         // Reading the notes needs no word; a read-only file and the editor in hand do.
         : notesFiles.readOnly || notesFocused ? [{ id: "mode", parts: [{ text: notesFiles.readOnly ? "read-only" : "editing", tone: "muted" as const }] }] : [],
     }), [loadError, notesFiles.readOnly, notesFocused]);

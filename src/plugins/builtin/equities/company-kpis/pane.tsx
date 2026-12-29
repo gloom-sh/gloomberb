@@ -214,7 +214,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   ] : null, [symbol, createPaneFromTemplate, openDescription]);
   usePaneStatusFooter({ registrationId: "company-kpis", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale,
     info: [timestampFooterSegment("as-of", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
-  usePaneNoticeFooter({ registrationId: "company-kpis:notices", focused, notices: [resource.data?.refreshError,
+  usePaneNoticeFooter({ registrationId: "company-kpis:notices", focused, states: [resource.data?.refreshError], notices: [resource.data?.refreshError,
     data?.truncated && data.access === "full" ? "The response reached its stored-record limit. Narrow the metric or date range in a CLI or REST query." : null,
     data?.coverage.conflicts ? "Conflicting disclosures are retained in Evidence and excluded from comparable trends." : null].filter((value): value is string => !!value) });
   // A receipt's or foreign line's disclosures are its company's, read from the home line.

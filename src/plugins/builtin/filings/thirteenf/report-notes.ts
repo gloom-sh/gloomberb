@@ -1,3 +1,4 @@
+import { t, tf } from "../../../../i18n";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { CrowdingRow, TickerHolderRow } from "./signals";
 import { formatMoneyCompact } from "./format";
@@ -79,6 +80,14 @@ export function cappedReadText(report: Pick<ThirteenFPeriodReport, "periodOfRepo
   const { loaded, entries, limit } = report.capped ?? { loaded: 0, entries: null, limit: 0 };
   return `Signed out, Gloom Cloud sends a filing's first ${count(limit)} lines: ${filingDayText(report.periodOfReport)} `
     + `is ${linesOf(loaded, entries)}, in the filing's order, not the largest. Sign in for the whole book.`;
+}
+
+/** What the footer's row keeps of {@link cappedReadText}, its longest form first; empty when no quarter was cut. */
+export function cappedReadPrompt(data: Pick<FundDetailData, "latestReport" | "previousReport"> | null | undefined): string[] {
+  const capped = data?.latestReport?.capped ?? data?.previousReport?.capped;
+  if (!capped) return [];
+  const ask = t("Sign in for all");
+  return [`${tf("First {count} lines", { count: count(capped.limit) })} · ${ask}`, ask];
 }
 
 /** "1,000 of 3,856", or "its first 1,000" when the cover counts no lines: a count the filing does not state is not made up. */

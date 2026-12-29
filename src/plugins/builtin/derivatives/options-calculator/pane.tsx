@@ -283,8 +283,8 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
   usePaneRefreshKey(() => { surfaceResource.reload(); }, { focused: focused && !commandBarOpen && surfaceSource && activeFieldId === null });
   usePaneFooter(OPTIONS_CALCULATOR_PANE_ID, () => ({
     info: [
-      ...(problem ? [{ id: "input", parts: [{ text: problem, tone: "warning" as const }] }] : []),
-      ...(implied.note ? [{ id: "iv", parts: [{ text: implied.note, tone: "warning" as const }] }] : []),
+      ...(problem ? [{ id: "input", inWords: "answer" as const, parts: [{ text: problem, tone: "warning" as const }] }] : []),
+      ...(implied.note ? [{ id: "iv", inWords: "answer" as const, parts: [{ text: implied.note, tone: "warning" as const }] }] : []),
       ...(surfaceSource && surfaceResource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading surface", tone: "muted" as const }] }] : []),
       ...[surfaceSource ? timestampFooterSegment("surface-asof", "surface as of", surface?.asOf) : null].filter((segment) => segment !== null),
       ...(effectiveSteps && effectiveSteps !== (draft.steps ?? 400) ? [{ id: "refined", parts: [{ text: `tree refined to ${effectiveSteps} steps`, tone: "muted" as const }] }] : []),

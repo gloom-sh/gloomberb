@@ -32,6 +32,7 @@ import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, bas
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { tf } from "../../../../i18n";
 
 const TABS = [{ value: "curve", label: "Curve" }, { value: "contracts", label: "Contracts" }];
 // One column order for every root. SETTLE is the exchange settlement for the
@@ -92,7 +93,7 @@ const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice
 
 /** The footer's spot, naming what the quote is and its feed; a narrow footer gives those up before the price and its time. */
 function spotSegment(spot: CurveSpot, root: string, clock: number): PaneFooterSegment {
-  if (spot.status !== "ok") return { id: "spot", parts: [{ text: spot.reason ?? `no ${spot.symbol} quote`, tone: "warning" }] };
+  if (spot.status !== "ok") return { id: "spot", notice: tf("The {symbol} spot price is unavailable, so the curve has no spot to compare with.", { symbol: spot.symbol }), parts: [{ text: spot.reason ?? `no ${spot.symbol} quote`, tone: "warning" }] };
   const label = curveSpotLabel(spot, root, clock);
   const source = curveSpotSource(spot);
   return { id: "spot", parts: [{ text: source ? `${label} (${source})` : label, tone: "muted" }], ...source ? { variants: [[{ text: label, tone: "muted" }]] } : {} };
@@ -344,7 +345,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     ],
     info: data ? [
       ...splitDelayedStatus({ id: "source", parts: [{ text: `${curveSource ? `${curveSource} · ` : ""}${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : liveCount > 0 ? "real-time" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${newest?.includes("T") ? formatReaderTime(newest) : curveTimestamp(newest)}`, tone: "muted" }] }),
-      ...(staleCount ? [{ id: "stale", parts: [{ text: `${staleCount} of ${data.contracts.length} stale`, tone: "warning" as const }] }] : []),
+      ...(staleCount ? [{ id: "stale", notice: tf("Contracts with out of date prices: {count} of {total}.", { count: staleCount, total: data.contracts.length }), parts: [{ text: `${staleCount} of ${data.contracts.length} stale`, tone: "warning" as const }] }] : []),
       ...(footerSpot ? [spotSegment(footerSpot, root, clock)] : []),
     ] : [],
   });

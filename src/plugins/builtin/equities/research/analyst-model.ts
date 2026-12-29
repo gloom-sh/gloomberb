@@ -11,6 +11,7 @@ import { getCompletedRegularSessionDisplay } from "../../../../market-data/marke
 import { quoteFeedDelayMinutes } from "../../../../market-data/market/freshness";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
 import { formatReaderMoment, formatUtcDayTime, parseReportTime, type ReportTime } from "../../../../utils/utc-time";
+import { t } from "../../../../i18n";
 
 function compactPeriod(period: string): string {
   return period
@@ -513,7 +514,8 @@ export function buildAnalystFooterInfo(
   },
 ): PaneFooterSegment[] {
   const lead = loadingErrorFooterInfo(loading, error);
-  const leadWidth = lead.reduce((total, segment) => total + footerSegmentWidth(segment) + 1, 0);
+  // A warning's words are in the ⚠, so they take no room from the rest.
+  const leadWidth = lead.reduce((total, segment) => total + (segment.notice ? 0 : footerSegmentWidth(segment) + 1), 0);
   return [
     ...lead,
     ...fitFooterSegments(buildAnalystStatusSegments(data, reference), Math.max(0, width - 2 - leadWidth)),
@@ -532,7 +534,7 @@ function buildAnalystStatusSegments(
   const price = (value: number | undefined) => formatAnalystPrice(value, currency);
   const segments: PaneFooterSegment[] = [];
 
-  if (data.stale) segments.push({ id: "analyst-stale", parts: [{ text: "stale", tone: "warning" }] });
+  if (data.stale) segments.push({ id: "analyst-stale", notice: t("Analyst data is out of date."), parts: [{ text: "stale", tone: "warning" }] });
 
   // The range endpoints already flank the track when it can be drawn.
   if (analystTargetRange(target)) {

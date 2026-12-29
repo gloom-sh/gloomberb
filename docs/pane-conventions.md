@@ -82,11 +82,12 @@ Only what the reader needs and cannot see elsewhere.
 
 | Show | Leave out |
 |---|---|
-| Loading, errors, stale or saved data, a sign-in prompt | "Live", "real-time", market open or closed |
+| Loading, an active state such as `paused`, an upgrade or sign-in prompt | "Live", "real-time", market open or closed |
 | The source, when it is not Gloom Cloud | "Gloom Cloud", internal provider ids |
 | The data's date, when it is not today | Today's date, "updated 2m ago" |
 | The delay (`delayedFooterSegment`), a Pro lock | Row counts, the pane's title |
 | The pane's own actions, as key hints | `Esc`, `Enter`, `j/k` |
+| One `⚠` for everything wrong with the data | A warning in words |
 
 Mark a loading message with `progress: true` so the footer does not jump.
 
@@ -94,7 +95,45 @@ The kit writes the row as a reader takes it in: it opens with a capital, a day w
 
 A hint spells its function code in the terminal (`[d]es`). Give it `words` and the desktop says it whole (`overview`).
 
-Data warnings go through `usePaneNoticeFooter`. Write each one as a sentence that stands alone: a warning with nothing beside it is read out in the footer, and its tooltip says every one.
+### Warnings
+
+A pane has one `⚠`, at the end of its footer. It holds every warning (a data limitation, stale or saved data, a refresh that failed) and, after them, the notes that say how to read the pane.
+
+Only a warning is yellow. The `⚠` is yellow until its warnings have been read, in the dialog a press or `!` opens or in its tooltip, then muted. It turns yellow again for a new warning, not for a count or a date that changed inside one already read. A note never lights it: a pane with notes alone has a muted `⚠` from the start, and its dialog is called Notes.
+
+What is wrong with one listing's data is read for that listing alone: `Price history is out of date.` read on AAPL is unread on MSFT, and still read back on AAPL. A limit that holds for every listing (`No surprise shown: EPS and estimate may differ in basis.`) is read once for all of them.
+
+- A segment is taken as the first kind: mark a limit `standing: true`.
+- A notice from `usePaneNoticeFooter` is taken as the second kind: list those about this listing's data in `states` too (a failed refresh, a stale history, bars left out).
+- The listing is the one the pane is bound to. A pane whose reader picks it inside the pane names it with `usePaneFooterSubject`, and a segment about another one with `about`.
+
+The footer folds them itself, from however many registrations, and pictures, `gloom fn` and exports, which have no pointer, print the words:
+
+| What the pane sends | In the `⚠` |
+|---|---|
+| A segment with a part in the `warning` or `negative` tone | A warning |
+| A segment in a plain tone with a `notice` (`~ IV filled`) | A note |
+| Notices from `usePaneNoticeFooter` | Warnings, except those also in `explains`: how the figures are made, never what is missing |
+| A saved copy (`savedCopyFooterInfo`) | A note while its refresh runs, a warning once it failed. Pass `refreshing`, so that opening a pane never says that it could not refresh |
+
+- Give a segment a `notice`: one plain sentence that stands alone and names what is affected (`Price history is out of date.`, not `stale`). `usePaneStatusFooter` takes `errorNotice` for its error.
+- `row` is what stays in the footer beside the notice, such as the data's date.
+- A sentence that asks the reader to sign in or upgrade, a server's too, leaves the part that asks in the footer, once, and is a note behind the `⚠`. Where the footer already asks, the whole of it is in the `⚠`: no prompt is dropped. `prompt` gives `usePaneNoticeFooter` a shorter form (`First 1,000 lines · Sign in for all`).
+- An empty or failed body still says why, and a row's message stays on its row.
+
+Words stay in the footer only when the segment says why, with `inWords`:
+
+| `inWords` | For |
+|---|---|
+| `act-now` | What the reader must act on: a broker or account disconnected or signed out, a live connection that was up and dropped, orders that cannot be read or sent, their own work not saved |
+| `plan` | An upgrade prompt, a Pro lock or a delay clock |
+| `answer` | The reply to what was just typed or pressed (`AAPL not found`) |
+| `state` | A state the reader chose or is waited for in (`paused`) |
+| `figure` | No warning: a figure colored by its size |
+
+A pane that shows a snapshot because its market is closed, or because there is no live feed for it, has lost nothing: that is a warning in the `⚠`. Time and Sales says `Tape disconnected` in words only when the tape was live and dropped while the market trades.
+
+An `act-now` failure is said in the row even where a notice says it too, and the body never reads as an empty answer: a list of orders that could not be read is not "No open orders".
 
 ## Lists, tables, charts and tabs
 

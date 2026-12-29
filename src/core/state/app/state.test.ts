@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { appReducer, createInitialState, getFocusedTickerSymbol, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
-import { resolvePaneTickerReadKey } from "./instrument";
+import { paneSubject, resolvePaneTickerReadKey } from "./instrument";
 import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance, removePaneInstances } from "../../../types/config";
 import { getLanguage, setLanguage } from "../../../i18n";
 import { withResearchWorkspace } from "../../../layout/research-workspace";
@@ -143,6 +143,16 @@ describe("resolveTickerForPane", () => {
 
     const state = createInitialState(config);
     expect(resolveTickerForPane(state, instance.instanceId)).toBe("MSFT");
+  });
+
+  test("a pane is about the listing it is bound to or follows, and a list about none of its rows", () => {
+    const state = createInitialState(createDefaultConfig("/tmp/gloomberb-test"));
+    state.paneState["portfolio-list:main"] = { collectionId: "main", cursorSymbol: "7203.T" };
+    expect(paneSubject(state, "portfolio-list:main")).toBeNull();
+    const followed = paneSubject(state, "ticker-detail:main");
+    expect(followed).toStartWith("7203");
+    state.paneState["portfolio-list:main"] = { collectionId: "main", cursorSymbol: "MSFT" };
+    expect(paneSubject(state, "ticker-detail:main")).toBe("MSFT");
   });
 
   describe("a pane whose layout and saved row spell one listing differently", () => {

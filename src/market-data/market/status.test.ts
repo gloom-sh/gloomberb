@@ -30,6 +30,8 @@ import { resolveCanonicalQuote, upsertQuoteContributionMap } from "../quotes/res
 import { PreviousCloseDates } from "./dated-previous-close";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
+import { combinePaneFooterRegistrations, PANE_WARNINGS_ID } from "../../components/layout/pane/footer/model";
+import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteMap, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/markets/world-indices/headless";
 import { WORLD_INDICES, getIndicesByRegion } from "../../plugins/builtin/markets/world-indices/indices";
@@ -706,6 +708,34 @@ test("World Indices shows the delayed previous close as open, then warns on the 
   }
   const failed = new Map([["^BSESN", { ...board.get("^BSESN")!, error: "Quote refresh timed out" }]]);
   expect(quoteBoardStatus(worldIndexDisplayQuotes(failed, Date.parse("2026-12-04T03:55:00Z"))).stale).toBe(1);
+});
+
+test("a board's footer icon says how many quotes did not load, and calls a saved copy failed only once it is", () => {
+  const warningsOf = (quotes: BoardQuoteMap) => {
+    const { info } = combinePaneFooterRegistrations(new Map([["board", { info: quoteBoardFooterInfo(quoteBoardStatus(worldIndexDisplayQuotes(quotes))) }]]));
+    const icon = info.find((segment) => segment.id === PANE_WARNINGS_ID);
+    return { notes: icon?.notes, tone: icon?.parts[0]!.tone, row: info.filter((segment) => !segment.icon).map((segment) => segment.id) };
+  };
+  const quoted = (symbol: string): Quote => ({ symbol, price: 100, currency: "USD", change: 1, changePercent: 1, lastUpdated: Date.now(), marketState: "REGULAR" });
+  const unavailable = (count: number) => new Map(WORLD_INDICES.map(({ symbol }, index): [string, BoardQuoteState] => [symbol, index < count
+    ? { quote: null, loading: false, error: "Quote unavailable", stale: false } : { quote: quoted(symbol), loading: false, error: null, stale: false }]));
+  expect(warningsOf(unavailable(14))).toEqual({ notes: ["14 quotes could not be loaded."], tone: "warning", row: [] });
+  expect(warningsOf(unavailable(1))).toEqual({ notes: ["1 quote could not be loaded."], tone: "warning", row: [] });
+  expect(warningsOf(unavailable(0))).toEqual({ notes: undefined, tone: undefined, row: [] });
+
+  const saved = quoteServedFromSavedCopy({ ...quoted("^GSPC"), lastUpdated: Date.parse("2026-12-24T18:00:00Z") }, Date.parse("2026-12-24T18:05:00Z"));
+  const board = (loading: boolean): BoardQuoteMap => new Map([
+    ["^GSPC", { quote: saved, loading, error: null, stale: false }], ["^DJI", { quote: quoted("^DJI"), loading: false, error: null, stale: false }]]);
+  const opening = warningsOf(board(true));
+  expect(opening).toMatchObject({ tone: "muted", row: ["loading"] });
+  expect(opening.notes).toEqual([expect.stringMatching(/^This pane shows a saved copy from .* until it has refreshed\.$/)]);
+  const failed = warningsOf(board(false));
+  expect(failed).toMatchObject({ tone: "warning", row: [] });
+  expect(failed.notes).toEqual([expect.stringMatching(/^This pane could not refresh, so it shows a saved copy from /)]);
+  // The feed opens on the same copy: once the board's own load answered, a market that is closed no longer shows one.
+  const answered: BoardQuoteState = { quote: { ...quoted("^GSPC"), lastUpdated: saved.lastUpdated }, loading: false, error: null, stale: false, answeredAt: Date.now() };
+  expect(overlayStreamQuote(answered, saved)).toBe(answered);
+  expect(overlayStreamQuote({ ...answered, answeredAt: undefined }, saved).quote).toBe(saved);
 });
 
 test("World Indices keeps post-lunch Tokyo unflagged until overdue and shows Shanghai as LUNCH during its break", async () => {

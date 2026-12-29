@@ -174,10 +174,18 @@ export function noStockFundsMessage(input: string, surface: "report" | "pane" = 
     message: surface === "pane" ? `If ${symbol} is a fund, MEMB does not cover it: its fund facts are in ETF ${symbol}. MEMB with no fund lists the funds it covers.`
       : `If ${symbol} is a fund, MEMB does not cover it: gloom fn ETF ${symbol}. The covered funds: gloom fn MEMB.` };
 }
+/** What the footer's ⚠ says of a fund whose members have no returns to read. */
+export const RETURNS_UNAVAILABLE = "Member returns and current prices are unavailable. Dated holdings remain available.";
+
+/** How much of the fund today's returns cover. */
+export function freshReturnsNotice(aggregate: FundMembersPayload["aggregate"]): string {
+  return `Fresh 1D: ${aggregate.fresh1D}/${aggregate.total} holdings, ${decimal(aggregate.coveredWeight * 100, 1)}% of whole-fund weight. Missing returns are excluded.`;
+}
+
 /** Caveats about a fund's holdings and returns, shared by the pane's notices and the text report. */
 export function holdingsCaveats(data: FundMembersPayload, movers: boolean) {
   return [
-    ...(data.quotesUnavailable ? ["Member returns and current prices are unavailable. Dated holdings remain available."] : []),
+    ...(data.quotesUnavailable ? [RETURNS_UNAVAILABLE] : []),
     ...(movers && data.aggregate.fundReturn === null ? ["Fund 1D is unavailable; the difference cannot be calculated."] : []),
     ...(movers && data.aggregate.withinTolerance === false ? [`The covered contribution sum differs from the fund by ${percent(data.aggregate.residual, " pp")}.`] : []),
     ...(data.excludedDerivatives ? [`${data.excludedDerivatives} derivative positions are excluded from these share holdings.`] : []),

@@ -435,6 +435,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
   usePaneNoticeFooter({
     registrationId: "estimates:notices",
     focused,
+    states: [resource.data?.refreshError],
     notices: [
       ...(data ? revisionNotices(data) : []),
       ...(pinnedTarget.notice ? [pinnedTarget.notice] : []),

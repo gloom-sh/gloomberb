@@ -391,7 +391,7 @@ const FUND_EVENT_VIEWS = [{ ...EVENT_VIEWS[0]!, disabled: true }, EVENT_VIEWS[1]
 export function EventsPane({ focused, width, height }: { focused: boolean; width: number; height: number }) {
   const data = useEventData();
   const { fund } = data;
-  usePaneNoticeFooter({ registrationId: "corporate-actions:delisting", notices: data.delistingNotice ? [data.delistingNotice] : [], focused });
+  usePaneNoticeFooter({ registrationId: "corporate-actions:delisting", notices: data.delistingNotice ? [data.delistingNotice] : [], states: [data.delistingNotice], focused });
   const [view, setView] = usePluginPaneState<string>("eventsView", "earnings");
   const shown = fund || view === "dividends" ? "dividends" : "earnings";
   const { strip, rows } = usePaneTabs({ tabs: fund ? FUND_EVENT_VIEWS : EVENT_VIEWS, activeValue: shown, onSelect: setView, focused, dense: true });

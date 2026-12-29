@@ -311,7 +311,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const published = useMemo(() => allRows.map(evidenceDate).sort().at(-1) ?? null, [allRows]);
   usePaneStatusFooter({ registrationId: "supply-chain", enabled: !graphTab, loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale,
     info: !directoryTab && published ? [{ id: "as-of", parts: [{ text: asOfSetting ? `known by ${asOfSetting}` : `as of ${published}`, tone: "muted" as const }] }] : [], hints });
-  usePaneNoticeFooter({ registrationId: "supply-chain:notices", focused, enabled: !graphTab, notices: [
+  usePaneNoticeFooter({ registrationId: "supply-chain:notices", focused, enabled: !graphTab, states: [resource.data?.refreshError], notices: [
     ...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(savedTab === "flow" && tooSmall ? ["Flow needs a wider pane. Showing the table."] : []),
   ] });

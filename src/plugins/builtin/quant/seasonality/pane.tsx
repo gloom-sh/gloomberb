@@ -178,8 +178,8 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   const series = useMemo(() => model ? overlaySeries(model, colors) : [], [model, colors]);
   const runningMonth = model?.runningMonth ?? null;
 
-  usePaneNoticeFooter({ registrationId: "seasonality-notices", focused,
-    notices: [...new Set([identityError, history.error, history.data?.error].filter((value): value is string => !!value))] });
+  const failures = [identityError, history.error, history.data?.error].filter((value): value is string => !!value);
+  usePaneNoticeFooter({ registrationId: "seasonality-notices", focused, notices: failures, states: failures });
   const rolls = history.data?.rollNote ? ` · ${history.data.rollNote}` : "";
   // From the first month on record when the lookback reaches before it, to the session the newest month runs to, as Weekdays names its last.
   const closes = model?.asOf ? `monthly closes ${model.historyStart ? `${formatMonthYear(model.historyStart)} ` : ""}to ${model.closeDay ?? formatMonthYear(model.asOf.toISOString())}${rolls}`

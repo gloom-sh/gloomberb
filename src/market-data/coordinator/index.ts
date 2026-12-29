@@ -53,6 +53,7 @@ import {
   type FxLeg,
 } from "./fx-legs";
 import {
+  awaitsRefresh,
   CHART_CACHE_TTL_MS,
   OPTIONS_CACHE_TTL_MS,
   errorStatus,
@@ -88,7 +89,7 @@ import {
   type QuoteSubscriptionHandle,
   type QuoteSubscriptionRequest,
 } from "./quotes";
-import { quoteServedFromSavedCopy, withSavedCopyMarkOf } from "../../data/saved-copies";
+import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
 import { mergeStreamTickRanges, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
 
@@ -118,6 +119,8 @@ const OUTAGE_RELOAD_CONCURRENCY = 4;
  * arrives, so a stream that drops leaves it current until its market could have printed for this long since: then it is frozen and reads stale.
  */
 const DELAYED_STREAM_OUTAGE_GRACE_MS = 5 * 60_000;
+/** How long a quote opened from disk waits for the stream or its pane's own load before it is asked for. */
+const SAVED_QUOTE_WAIT_MS = 10_000;
 
 /** How a key a load wrote is asked again after an outage (`reloadAfterOutage`). */
 interface RememberedReload {
@@ -133,9 +136,16 @@ function sameQueryEntry<T>(left: QueryEntry<T>, right: QueryEntry<T>): boolean {
   return left === right || (left.phase === "idle" && right.phase === "idle" && left.data === null && right.data === null);
 }
 
+/** Opened from disk, and nothing has asked for it since. */
+function neverAskedSavedCopy(entry: QueryEntry<Quote>): boolean {
+  return entry.savedCopyAt != null && entry.phase === "ready" && entry.attempts.length === 0 && entry.error == null;
+}
+
 export interface MarketDataCoordinatorOptions {
   /** The frame clock for stream applies and notifications; tests inject a manual one. */
   frames?: DataFrameScheduler;
+  /** In place of SAVED_QUOTE_WAIT_MS. */
+  savedQuoteWaitMs?: number;
 }
 
 /** A reader of every streamed tick of some keys (`followStreamTicks`). */
@@ -190,6 +200,10 @@ export class MarketDataCoordinator {
   private quoteStreamGraceTimer: ReturnType<typeof setTimeout> | null = null;
   /** Quote entries as read while the stream is down, so each keeps one identity for its readers. */
   private interruptedQuoteEntries = new WeakMap<QueryEntry<Quote>, QueryEntry<Quote>>();
+  /** Quotes shown from disk that nothing has asked for yet, and since when (`awaitSavedQuote`). */
+  private readonly savedQuotes = new Map<string, { instrument: InstrumentRef; since: number }>();
+  private savedQuoteTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly savedQuoteWaitMs: number;
 
   private readonly retained: QueryStoreRetention = {
     maxRetainedEntries: RETAINED_ENTRIES_PER_STORE,
@@ -255,6 +269,7 @@ export class MarketDataCoordinator {
   };
 
   constructor(private readonly dataProvider: DataProvider, options: MarketDataCoordinatorOptions = {}) {
+    this.savedQuoteWaitMs = options.savedQuoteWaitMs ?? SAVED_QUOTE_WAIT_MS;
     // A key a pane lets go of becomes the most recently used entry of its store.
     this.events = new MarketDataCoordinatorEvents(options.frames, {
       watched: (key) => { for (const store of this.retainedStores) store.watch(key); },
@@ -334,6 +349,7 @@ export class MarketDataCoordinator {
   getQuoteEntry(instrument: InstrumentRef): QueryEntry<Quote> {
     const key = buildQuoteKey(instrument);
     const entry = this.quoteStore.get(key);
+    this.awaitSavedQuote(key, instrument, entry);
     if (!this.isInterruptedQuote(key, entry, [entry])) return entry;
     let interrupted = this.interruptedQuoteEntries.get(entry);
     if (!interrupted) {
@@ -343,6 +359,45 @@ export class MarketDataCoordinator {
       this.interruptedQuoteEntries.set(entry, interrupted);
     }
     return interrupted;
+  }
+
+  /**
+   * A quote opened from disk is on its way to being refreshed only while something asks for it. A row below the fold
+   * whose stream has no tick, or a listing whose snapshot came from the cache, would show the copy for good: what a
+   * pane still shows from disk after the wait is asked for, in one batch.
+   */
+  private awaitSavedQuote(key: string, instrument: InstrumentRef, entry: QueryEntry<Quote>): void {
+    if (this.destroyed || !neverAskedSavedCopy(entry) || this.savedQuotes.has(key)) return;
+    this.savedQuotes.set(key, { instrument, since: Date.now() });
+    this.savedQuoteTimer ??= this.savedQuoteTimeout(this.savedQuoteWaitMs);
+  }
+
+  private savedQuoteTimeout(delayMs: number): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      this.savedQuoteTimer = null;
+      this.askSavedQuotes();
+    }, delayMs);
+    (timer as { unref?: () => void }).unref?.();
+    return timer;
+  }
+
+  private askSavedQuotes(): void {
+    if (this.destroyed) return;
+    const now = Date.now();
+    const due: InstrumentRef[] = [];
+    let next = Number.POSITIVE_INFINITY;
+    // The rows of one list are read over many milliseconds: those nearly due go in the same request.
+    const dueBy = now + this.savedQuoteWaitMs / 10;
+    for (const [key, { instrument, since }] of [...this.savedQuotes]) {
+      if (since + this.savedQuoteWaitMs > dueBy) {
+        next = Math.min(next, since + this.savedQuoteWaitMs);
+        continue;
+      }
+      this.savedQuotes.delete(key);
+      if (this.events.hasKeyListeners(key) && neverAskedSavedCopy(this.quoteStore.get(key))) due.push(instrument);
+    }
+    if (next < Number.POSITIVE_INFINITY) this.savedQuoteTimer ??= this.savedQuoteTimeout(next - now);
+    if (due.length > 0) this.loadQuotesBatch(due).catch(logFailure("market-data.coordinator.index", "Refreshing saved quotes failed"));
   }
 
   /** The quote stream went down at `since`, or runs again (null). */
@@ -425,6 +480,7 @@ export class MarketDataCoordinator {
     const snapshotEntry = this.getSnapshotEntry(instrument);
     // The quote as stored: it is resolved against the snapshot's first, and marked stale after.
     const quoteEntry = this.quoteStore.get(quoteKey);
+    this.awaitSavedQuote(quoteKey, instrument, quoteEntry);
     const chartEntry = this.getChartEntry(createBaselineChartRequest(instrument));
     const streamDownSince = this.quoteStreamDownSince;
     const interrupted = this.isInterruptedQuote(quoteKey, quoteEntry, [quoteEntry, snapshotEntry]);
@@ -443,6 +499,10 @@ export class MarketDataCoordinator {
     // Marked after the quote is resolved: a stale streamed quote must not hand the price back to an older snapshot's.
     if (financials?.quote && financials.quote.stale !== true && interrupted) {
       financials = { ...financials, quote: { ...financials.quote, stale: true } };
+    }
+    if (financials?.quote && savedCopyAt(financials.quote) != null && awaitsRefresh(quoteEntry)
+      && !snapshotEntry.error && !snapshotEntry.refreshFailed) {
+      financials = { ...financials, quote: markSavedCopyRefreshing(financials.quote) };
     }
     this.financialsSnapshotCache.set(key, { snapshotEntry, quoteEntry, chartEntry, streamDownSince, interrupted, financials });
     return financials;
@@ -986,6 +1046,9 @@ export class MarketDataCoordinator {
     if (this.outageSweepTimer) clearTimeout(this.outageSweepTimer);
     if (this.outageRetryTimer) clearTimeout(this.outageRetryTimer);
     if (this.quoteStreamGraceTimer) clearTimeout(this.quoteStreamGraceTimer);
+    if (this.savedQuoteTimer) clearTimeout(this.savedQuoteTimer);
+    this.savedQuoteTimer = null;
+    this.savedQuotes.clear();
     this.quoteStreamGraceTimer = null;
     this.outageSweepTimer = null;
     this.outageRetryTimer = null;

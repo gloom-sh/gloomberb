@@ -157,7 +157,7 @@ export function useOfflineBrokerFooter(offline: OfflineBroker | null): OfflineBr
       : [];
     const status: PaneFooterSegment[] = [working
       ? { id: "broker-status", parts: [{ text: offline.disabled ? t("Enabling…") : t("Reconnecting…"), tone: "muted" }] }
-      : { id: "broker-status", parts: [{ text: offline.reason, tone: "warning" }] }];
+      : { id: "broker-status", inWords: "act-now", parts: [{ text: offline.reason, tone: "warning" }] }];
     const press = () => { void reconnect(); };
     const hints: PaneHint[] = offline.disabled
       ? [enableBrokerHint(offline.brokerName, press, working)]
