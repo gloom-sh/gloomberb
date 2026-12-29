@@ -206,10 +206,11 @@ async function macProcesses(signal: AbortSignal): Promise<ListedProcesses | null
 }
 
 /**
- * Session helpers that Linux hides from their own user because they hold secrets, and Chromium's sandboxed
- * processes, which open no files. Any other process that hides what it has open could be using a folder.
+ * Programs of the user's session that Linux hides from the user, for the secrets or the privileges they hold: its
+ * manager, its key agents and its compositor. None has a capture's folder open, nor do Chromium's sandboxed
+ * processes, which can open no file. Any other process that hides what it has open could be using one.
  */
-const HIDDEN_HELPER = /^(?:\(sd-pam\)|ssh-agent|gpg-agent|gnome-keyring-d)$/;
+const HIDDEN_HELPER = /^(?:systemd|\(sd-pam\)|ssh-agent|gpg-agent|gnome-keyring-d|gnome-shell|kwin_wayland)$/;
 const SANDBOXED_CHROMIUM = / --type=/;
 
 function isHidden(error: unknown): boolean {

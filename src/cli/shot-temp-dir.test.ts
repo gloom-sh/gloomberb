@@ -192,3 +192,15 @@ test("only a day-old folder with this tool's own name and content is cleared", a
   expect(readdirSync(root).sort()).toEqual([...kept, "target"].sort());
   expect(existsSync(join(target, SHOT_PROFILE, "Local State"))).toBe(true);
 }, 60_000);
+
+test.skipIf(process.platform !== "linux")("lists what this machine hides", () => {
+  const { readFileSync } = require("fs") as typeof import("fs");
+  const hidden = readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
+    try {
+      const status = readFileSync(`/proc/${pid}/status`, "utf8");
+      if (!new RegExp(`^Uid:\\s*\\d+\\s+${process.getuid!()}\\s`, "m").test(status)) return [];
+      try { readdirSync(`/proc/${pid}/fd`); return []; } catch (error) { return [`${/^Name:\s*(.*)$/m.exec(status)?.[1]} ${(error as NodeJS.ErrnoException).code} ${/^CapPrm:\s*(.*)$/m.exec(status)?.[1]}`]; }
+    } catch { return []; }
+  });
+  console.log("hidden:", JSON.stringify(hidden));
+});
