@@ -8,6 +8,7 @@ import { fitPortfolioColumns, portfolioListingColumns, quoteFreeColumn, stacksLi
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { displayWidth } from "../../../../utils/format";
+import { setReaderClockZone } from "../../../../utils/utc-time";
 import {
   applyPortfolioPaneSetting,
   clipListingName,
@@ -343,11 +344,19 @@ function fewNames(columnIds: string[], book: boolean, time: string, sorted: stri
 }
 
 test("the names of a few rows cost a book of tickers no figure", () => {
-  const { named, timed } = fewNames(portfolioDefault, true, "as_of");
-  expect(named).toBeGreaterThan(240);
-  expect(timed).toBeGreaterThan(0);
-  expect(timed).toBeLessThan(named / 2);
-  expect(fewNames(portfolioDefault, true, "as_of", "as_of").timed).toBe(0);
+  // AS OF names the reader's zone, so its width does too: AS OF ET is a cell narrower than AS OF UTC.
+  try {
+    for (const zone of ["UTC", "America/New_York", "Asia/Hong_Kong"]) {
+      setReaderClockZone(zone);
+      const { named, timed } = fewNames(portfolioDefault, true, "as_of");
+      expect(named).toBeGreaterThan(230);
+      expect(timed).toBeGreaterThan(0);
+      expect(timed).toBeLessThan(named / 2);
+      expect(fewNames(portfolioDefault, true, "as_of", "as_of").timed).toBe(0);
+    }
+  } finally {
+    setReaderClockZone(null);
+  }
 });
 
 test("the names of a few rows cost a watchlist of tickers no figure", () => {
