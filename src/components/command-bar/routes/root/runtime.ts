@@ -14,7 +14,7 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
-import { appendEquityRows, counterConflictItem, useEquityNames } from "../ticker-search/mainland";
+import { appendEquityRows, counterConflictItem, equitySelectionId, isSpokenTicker, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -299,6 +299,8 @@ export function useCommandBarRootRuntime({
     const symbolQuery = symbolSearchQuery(tickerQuery);
     // One letter is too little to be worth a search; one digit is a Hong Kong code as people type it (5 is HSBC's 0005).
     if (symbolQuery.length < 2 && !/^\d$/.test(symbolQuery)) return null;
+    // A local portfolio action mentioning a saved symbol must not claim its spoken spelling.
+    if (isSpokenTicker(symbolQuery)) return symbolQuery;
     const normalizedQuery = normalizeCommandTickerSearchText(symbolQuery);
     // The install row for "TV" is labelled TV, but it leads on purpose and must not keep Grupo Televisa out of the list.
     const hasExactLocalRow = rootResultModel.items.some((item) => (
@@ -354,7 +356,10 @@ export function useCommandBarRootRuntime({
     && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
   const plainNameQuery = !chineseActive && rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
-  const matches = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const matches = useEquityNames(
+    activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery,
+    !!plainNameQuery && !rootTickerReading && (!rootListingChoice || !!rootExplicitVenue),
+  );
   const rootCategoryPriorities = useMemo(() => matches && !currentRoute
     ? assistAfterListings(providerPriorities) : providerPriorities, [currentRoute, matches, providerPriorities]);
   const tickerSearchResults = useMemo(
@@ -452,7 +457,7 @@ export function useCommandBarRootRuntime({
   useLayoutEffect(() => {
     if (currentRoute) return;
 
-    const resultIds = orderedRootResults.map((item) => item.id);
+    const resultIds = orderedRootResults.map((item) => equitySelectionId(item, matches));
     const previousResultIds = previousRootResultIdsRef.current;
     previousRootResultIdsRef.current = resultIds;
 
@@ -478,7 +483,7 @@ export function useCommandBarRootRuntime({
         const selectedId = previousResultIds[current];
         const shiftedIdx = selectedId ? resultIds.indexOf(selectedId) : -1;
         // A verified counter can remove the user's row. Never transfer that choice to its sibling.
-        if (shiftedIdx >= 0 || matches?.otherCounters) return shiftedIdx;
+        if (shiftedIdx >= 0 || matches?.otherCounters || matches?.pinyin) return shiftedIdx;
         return clampIndex(current, resultIds.length);
       }
       const pinnedIdx = pinnedRootRowRef.current ? resultIds.indexOf(pinnedRootRowRef.current.id) : -1;
@@ -512,6 +517,7 @@ export function useCommandBarRootRuntime({
 
   useEffect(() => {
     if (chineseActive || !activeRootProviderResultsKey) return;
+    if (matches?.pinyin && rootSelectionNavigatedRef.current) return;
     // A later answer that only reorders the rows leaves the highlight on its row.
     const pinned = pinnedRootRowRef.current;
     if (pinned && pinned.answer !== activeRootProviderResultsKey

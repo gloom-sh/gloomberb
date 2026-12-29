@@ -3,7 +3,7 @@ import { tickerLookupText } from "../root/ticker-first";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
-import { appendEquityRows, readListingSuggestions } from "./mainland";
+import { appendEquityRows, equitySelectionId, readListingSuggestions } from "./mainland";
 import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
 import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
@@ -936,4 +936,67 @@ test("a saved RMB counter cannot borrow the HKD listing's currency when an alias
       expect(items.filter(isDefaultSelectable)).toEqual(currency === "HKD" ? [] : [row]);
     }
   }
+});
+
+test("whole syllables and two spoken nicknames only offer venue-qualified interactive choices", async () => {
+  for (const [query, ...keys] of [
+    ["ＧＵＩ　ｚｈｏｕ  mao tai", "600519:SSE"],
+    ["gui zhou mao tai : XSHG", "600519:SSE"],
+    ["ｍａｏｔａｉ", "600519:SSE"],
+    ["mao tai.SH", "600519:SSE"],
+    ["zhao shang yin hang", "600036:SSE", "3968:HKEX"],
+    ["zhaohang", "600036:SSE", "3968:HKEX"],
+    ["zhao hang：ＨＫＥＸ", "3968:HKEX"],
+    ["teng xun kong gu", "0700:HKEX", "80700:HKEX"],
+  ] as const) {
+    expect(await readListingNames(query)).toBeNull();
+    expect(await readListingSuggestions(query, false, false)).toBeNull();
+    const matches = await readListingSuggestions(query);
+    expect(matches?.exact).toBe(false);
+    const opened: string[] = [];
+    const rows = appendEquityRows([], matches, key => { if (key) opened.push(key); });
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    for (const row of rows.filter(item => item.kind === "search")) {
+      expect(row.badge).toBe(["0700:HKEX", "3968:HKEX"].includes(row.label) ? "HKD" : "CNY");
+      await row.action();
+    }
+    expect(opened).toEqual(keys);
+  }
+  for (const query of [
+    "gui zhoumaotai", "gui zhou mao", "g z m t", "ma otai", "zh ao hang", "gui zhou mao tai:HKEX",
+    "zhao hang:SZSE", "maotai:NYSE", "zhaohang.HK:SSE", "mao tai:SSE:HKEX", "maotai:bogus",
+    "zhonghang", "zhongshihua", "zhonghaiyou", "gonghang", "nonghang", "jianhang", "jiaohang",
+    "zhongyidong", "zhongshiyou", "gzmt", "guizhoumaotai", "zhaoshangyinhang", "mt", "QQ",
+    "HP gui zhou mao tai", "mao tai AW", "AP maotai", "zhao hang QQ", "ETF 300", "VOD LN",
+  ]) {
+    expect(await readListingSuggestions(query)).toEqual(await readListingNames(query));
+  }
+});
+
+test("spoken suggestions preserve a literal ticker and track a selected listing through late answers", async () => {
+  const matches = await readListingSuggestions("zhaohang");
+  const literal = resultItem("literal", "ZHAOHANG", "NYSE", "search");
+  const other = resultItem("unrelated", "ZHAO", "NYSE");
+  const selected = appendEquityRows([], matches, () => {}).find(row => row.label === "3968:HKEX")!;
+  const late = resultItem("provider", "03968.HK", "HKEX", "search");
+  const rows = appendEquityRows([other, literal, late], matches, () => {});
+  expect(rows.filter(isDefaultSelectable)).toEqual([literal]);
+  const spaced = await readListingSuggestions("zhao hang");
+  expect(appendEquityRows([literal], spaced, () => {}).some(isDefaultSelectable)).toBe(false);
+  const wrong = { ...late, listing: { name: "Bank", exchange: "HKEX", type: "STK", currency: "USD" } };
+  const conflicted = appendEquityRows([wrong], matches, () => {}).find(row => row.id === "counter-conflict:3968:HKEX")!;
+  expect(conflicted.disabled).toBe(true);
+  expect(equitySelectionId(conflicted, matches)).not.toBe(equitySelectionId(selected, matches));
+  expect(rows.filter(row => equitySelectionId(row, matches) === equitySelectionId(selected, matches))
+    .map(row => row.id)).toEqual(["provider"]);
+});
+
+test("a saved ticker's portfolio actions and a hidden currency conflict cannot claim a spoken name", async () => {
+  const matches = await readListingSuggestions("maotai");
+  const action = resultItem("ap", "AP", "MAOTAI", "action");
+  const saved = createTestTicker("600519:SSE", "贵州茅台", { exchange: "SSE", currency: "USD" });
+  const rows = appendEquityRows([action], matches, () => {}, new Map([["600519:SSE", saved]]));
+  expect(rows.some(isDefaultSelectable)).toBe(false);
+  expect(rows.some(row => row.kind === "search")).toBe(false);
+  expect(rows.find(row => row.id === "counter-conflict:600519:SSE")?.disabled).toBe(true);
 });
