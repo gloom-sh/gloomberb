@@ -307,7 +307,7 @@ export async function resolveTickerListInput(...args: Parameters<typeof prepareT
   return list.symbols;
 }
 
-/** The command bar only previews a comparison. Its template commits after accepting the pane. */
+/** Reads a list and saves nothing: `commit` saves its tickers, once the pane or setting they are for is accepted. */
 export async function prepareTickerListInput(
   rawInput: string,
   collectionId: string | null,
@@ -357,10 +357,22 @@ export async function prepareTickerListInput(
   checkCount(tokens.length);
 
   // The first lookup may create a MIC row before a later alias, ambiguity or failure
-  // makes the comparison invalid. Stage both the writes and their notifications.
-  const staged = minimum > 1 ? new StagedTickerRepository(deps.tickerRepository) : null;
+  // makes the list invalid. Stage both the writes and their notifications.
+  const staged = new StagedTickerRepository(deps.tickerRepository);
   const pendingTickers = new Map<string, { ticker: TickerRecord; created: boolean }>();
-  const lookup = staged ? { ...deps, tickerRepository: staged, pendingTickers } : deps;
+  const lookup: TickerInputDeps = {
+    ...deps,
+    tickerRepository: staged,
+    pendingTickers,
+    // A later ticker reads the rows the earlier ones found, as it would once they were saved.
+    getState() {
+      const state = deps.getState();
+      if (pendingTickers.size === 0) return state;
+      const tickers = new Map(state.tickers);
+      for (const [symbol, { ticker }] of pendingTickers) tickers.set(symbol, ticker);
+      return { ...state, tickers };
+    },
+  };
   const symbols: string[] = [];
   const seen = new Set<string>();
   for (const token of tokens) {
@@ -370,9 +382,9 @@ export async function prepareTickerListInput(
       continue;
     }
     const { symbol, ticker } = await resolveTickerInputOrThrow(token, null, collectionId, lookup, { preserveListingKey: true });
-    const key = staged ? resolvedListingKey(symbol, ticker.metadata.exchange) : symbol;
+    const key = minimum > 1 ? resolvedListingKey(symbol, ticker.metadata.exchange) : symbol;
     if (seen.has(key)) {
-      if (staged && !symbols.includes(symbol)) {
+      if (!symbols.includes(symbol)) {
         staged.discard(symbol);
         pendingTickers.delete(symbol);
       }
@@ -383,7 +395,6 @@ export async function prepareTickerListInput(
   }
 
   checkCount(symbols.length);
-  if (!staged) return { symbols };
   return {
     symbols,
     async commit() {

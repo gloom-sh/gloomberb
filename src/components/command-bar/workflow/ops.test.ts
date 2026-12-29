@@ -39,6 +39,9 @@ import { parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/filings/holders/ccass-market-pane";
 import { insiderModule } from "../../../plugins/builtin/filings/insider";
 import { correlationModule } from "../../../plugins/builtin/quant/correlation";
+import { RELATIONSHIP_GRAPH_PANE_ID } from "../../../plugins/builtin/quant/correlation/relationship/model";
+import { chartComposerModule } from "../../../plugins/builtin/equities/chart-composer";
+import { shortInterestModule } from "../../../plugins/builtin/filings/short-interest";
 import { openTypedDescription } from "../commands/direct/runtime";
 
 type TemplateDeps = Parameters<typeof createPaneTemplateOrThrow>[2];
@@ -1293,6 +1296,77 @@ describe("createPaneTemplateOrThrow pane reuse", () => {
     );
     expect(different.focused).toEqual([]);
     expect(different.created).toBe(1);
+  });
+});
+
+describe("ticker lists save their tickers late", () => {
+  const listings = createTestDataProvider({ search: async (query) => query.includes("NOPE") ? [] : [{
+    providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, exchange: "NASDAQ", currency: "USD", type: "EQUITY",
+  }] });
+
+  // GF names its argument `tickers`, so opening reads it again. SIW and INS open on the list the bar read.
+  test.each([
+    ["GF", chartComposerModule], ["SIW", shortInterestModule], ["INS", insiderModule],
+  ] as const)("%s saves its list on opening, and nothing when a later ticker or the save fails", async (code, module) => {
+    const template = module.paneTemplates!.find((entry) => entry.shortcut?.prefix === code)!;
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const tickerRepository = new JsonTickerRepository();
+    let placed = 0;
+    let done = Promise.withResolvers<string>();
+    const deps = templateDeps(state, {
+      template: template as never,
+      pane: { id: template.paneId },
+      registry: {
+        allPlugins: new Map(),
+        createPaneFromTemplateAsync: (id: string, options?: { symbols?: string[] }) => createPaneTemplateOrThrow(id, options, deps),
+      },
+      dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
+      dataProvider: listings,
+      tickerRepository,
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: () => { placed += 1; },
+    });
+    const open = (arg: string) => {
+      done = Promise.withResolvers<string>();
+      templateActions(deps, null, {
+        closeAll: () => done.resolve("opened"),
+        notify: (body) => done.resolve(body),
+        openForm: () => done.resolve("form"),
+      }).createPaneTemplateItem(template, { shortcutExecution: true, createOptions: { arg } }).action();
+      return done.promise;
+    };
+    const saved = async () => (await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker);
+
+    expect([await open("AMD:XNAS, NOPE"), placed, await saved(), state.tickers.size]).toEqual(["form", 0, [], 0]);
+    expect([await open("AMD:XNAS, NVDA:XNAS"), placed, await saved()]).toEqual(["opened", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
+    expect([...state.tickers.keys()]).toEqual(["AMD:XNAS", "NVDA:XNAS"]);
+    tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
+    expect([await open("SPY:XNAS, VXX:XNAS"), placed, await saved()])
+      .toEqual(["database or disk is full", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
+    expect(state.tickers.has("SPY:XNAS")).toBe(false);
+  });
+
+  test("a pane setting saves its list only when it takes the whole of it", async () => {
+    for (const [paneId, tooMany] of [["quote-monitor", "AMD:XNAS, NOPE"], [RELATIONSHIP_GRAPH_PANE_ID, "AMD:XNAS, NVDA:XNAS, SPY:XNAS"]] as const) {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const pane = createPaneInstance(paneId, { settings: {} });
+      state.config.layout = addPaneFloating({ dockRoot: null, floating: [], detached: [], instances: [] }, pane, 120, 40);
+      const writes: LayoutConfig[] = [];
+      const deps = {
+        ...workflowDeps(state, {
+          resolvePaneSettings: () => ({ pane, settingsDef: { fields: [] }, context: { settings: {}, activeCollectionId: null } }),
+          events: { emit: () => {} },
+        }),
+        dataProvider: listings,
+        persistLayout: (layout: LayoutConfig) => writes.push(layout),
+      };
+      const save = (value: string) => applyPaneSettingFieldValue(pane.instanceId, { key: "symbolsText", type: "text", label: "Tickers" }, value, deps);
+      await expect(save(tooMany)).rejects.toThrow();
+      expect([writes, await deps.tickerRepository.loadAllTickers()]).toEqual([[], []]);
+      await save("AMD:XNAS, NVDA:XNAS");
+      expect(writes.at(-1)!.instances[0]!.settings?.symbols).toEqual(["AMD:XNAS", "NVDA:XNAS"]);
+      expect((await deps.tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker)).toEqual(["AMD:XNAS", "NVDA:XNAS"]);
+    }
   });
 });
 

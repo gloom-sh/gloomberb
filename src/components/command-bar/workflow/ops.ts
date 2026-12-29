@@ -491,7 +491,7 @@ export async function applyPaneSettingFieldValue(
 
   if (descriptor.pane.paneId === RELATIONSHIP_GRAPH_PANE_ID && field.key === "symbolsText") {
     const rawInput = typeof value === "string" ? value : "";
-    const symbols = await resolveTickerListInput(
+    const { symbols, commit } = await prepareTickerListInput(
       rawInput,
       descriptor.context.activeCollectionId,
       deps,
@@ -499,6 +499,7 @@ export async function applyPaneSettingFieldValue(
     if (symbols.length > 2) {
       throw new Error("Enter one or two tickers.");
     }
+    await commit?.();
     const pair: [string, string] = [symbols[0]!, symbols[1] ?? DEFAULT_RELATIONSHIP_SECOND_SYMBOL];
     const nextLayout = updateTickerListPane(state.config.layout, targetId, {
       title: buildRelationshipGraphPaneTitle(pair),

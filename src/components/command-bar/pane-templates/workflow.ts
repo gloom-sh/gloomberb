@@ -94,15 +94,17 @@ export function useCommandBarPaneTemplateActions({
     template: PaneTemplateDef,
     createOptions?: PaneTemplateCreateOptions,
     nameCollisionHint?: string,
+    commitTickers?: () => Promise<void>,
   ) => {
     recordPaneTemplate(template, createOptions?.arg);
     try {
+      await commitTickers?.();
       await pluginRegistry.createPaneFromTemplateAsync(template.id, createOptions);
       closeAll({ revertThemePreview: false });
       if (nameCollisionHint) notify(nameCollisionHint, { type: "info" });
     } catch (error) {
       if (error instanceof PluginOffError) {
-        notifyPluginOff(pluginRegistry, error, () => { void openPaneTemplateDirect(template, createOptions, nameCollisionHint); });
+        notifyPluginOff(pluginRegistry, error, () => { void openPaneTemplateDirect(template, createOptions, nameCollisionHint, commitTickers); });
         return;
       }
       const displayLabel = getPaneTemplateDisplayLabel(template);
@@ -212,7 +214,7 @@ export function useCommandBarPaneTemplateActions({
       try {
         // A watchlist's name reads as its symbols, at most the function's maximum, and the bar says so.
         const notes: string[] = [];
-        const { symbols } = await prepareTickerListInput(
+        const { symbols, commit } = await prepareTickerListInput(
           trimmedList,
           activeCollectionId,
           buildWorkflowDeps(),
@@ -235,7 +237,9 @@ export function useCommandBarPaneTemplateActions({
           return;
         }
         if (notes.length > 0) notify(notes.join(" "), { type: "info" });
-        await openPaneTemplateDirect(template, createOptions);
+        // Opening reads a `tickers` argument again and saves it then. Any other list is saved here.
+        await openPaneTemplateDirect(template, createOptions, undefined,
+          template.shortcut?.argPlaceholder === "tickers" ? undefined : commit);
       } catch {
         openPaneTemplateWorkflow(template, { arg: trimmedArg });
       }
