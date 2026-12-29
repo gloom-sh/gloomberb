@@ -540,8 +540,9 @@ export function layoutPaneFooterHintRow(
   const width = Math.max(0, Math.floor(contentWidth));
   const hints = footer.hints.filter((hint) => !hint.disabled);
   // A warning icon keeps its room after it has been read and turned muted.
-  const warning = footer.info.some((segment) => segment.icon === "warning"
-    || segment.parts.some((part) => part.tone === "warning" || part.tone === "negative"));
+  const warns = (segment: PaneFooterSegment) => segment.icon === "warning"
+    || segment.parts.some((part) => part.tone === "warning" || part.tone === "negative");
+  const warning = footer.info.some(warns);
   const infoChars = infoTextWidth(footer.info);
   const textFloor = footer.info.length === 0 ? 0
     : warning || infoChars <= WARNING_FLOOR_CHARS ? Math.min(WARNING_FLOOR_CHARS, infoChars)
@@ -552,8 +553,16 @@ export function layoutPaneFooterHintRow(
     Math.ceil(metrics.width(hints[0]!) + metrics.gap + moreControl(Number.POSITIVE_INFINITY).width),
   );
   const wholeStatus = terminal && status > 0 && status + (leastHints > 0 ? HINT_GAP + leastHints : 0) <= width;
-  const infoFloor = Math.min(width, wholeStatus ? status : Math.max(iconReserve, textFloor));
-  const hintBudget = Math.max(0, width - infoFloor - (infoFloor > 0 && hints.length > 0 ? HINT_GAP : 0));
+  const budgetFor = (floor: number) => {
+    const infoFloor = Math.min(width, wholeStatus ? status : Math.max(iconReserve, floor));
+    return Math.max(0, width - infoFloor - (infoFloor > 0 && hints.length > 0 ? HINT_GAP : 0));
+  };
+  let hintBudget = budgetFor(textFloor);
+  // Quiet notes behind a ⚠ take no more of a phone's row from its first key than their own words did. The desktop's clock is in the title bar.
+  if (hintBudget < leastHints && warning && footer.pictureInfo && !footer.pictureInfo.some((segment) => warns(segment) && (terminal || segment.icon !== "clock"))) {
+    const icons = infoTextWidth(footer.info.filter((segment) => segment.icon === "warning"));
+    hintBudget = Math.min(leastHints, budgetFor(Math.min(textFloor, INFO_FLOOR_CHARS + icons + 1)));
+  }
   const more = moreControl(hintBudget);
   let visible = hints;
   let overflow: PaneHint[] = [];
