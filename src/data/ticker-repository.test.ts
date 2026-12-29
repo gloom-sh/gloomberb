@@ -218,6 +218,9 @@ describe("ticker rows shared with another program", () => {
       // A command holds the database while the app saves: the save waits in the app's queue.
       command.exec("BEGIN IMMEDIATE");
       await app.saveTicker({ metadata: { ...copy!.metadata, portfolios: ["main"] } });
+      await app.saveTicker(createTestTicker("D05", "DBS", { exchange: "SGX" }));
+      // Several rows in one read include what waits.
+      expect((await app.loadTickers(["D05", "NONE", "Z74"])).map(({ metadata }) => [metadata.ticker, metadata.portfolios])).toEqual([["D05", []], ["Z74", ["main"]]]);
       const stored = JSON.parse(command.query<{ metadata: string }, []>("SELECT metadata FROM tickers WHERE symbol = 'Z74'").get()!.metadata);
       command.query("UPDATE tickers SET metadata = ? WHERE symbol = 'Z74'").run(JSON.stringify({ ...stored, watchlists: ["watchlist", "cli"] }));
       command.exec("COMMIT");

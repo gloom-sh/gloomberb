@@ -1,4 +1,5 @@
 import { EXCHANGE_NOTATION } from "./exchange-notation.generated";
+import { ALIAS_SUFFIX_ENTRIES, LISTING_SUFFIXES } from "./listing-suffixes";
 
 /** Every spelling read as a venue, by the venue's code. */
 export const CANONICAL_EXCHANGE_ALIASES: Readonly<Record<string, string>> = EXCHANGE_NOTATION.aliases;
@@ -106,6 +107,19 @@ export function typedExchangeVenue(value?: string): string | undefined {
   return EXCHANGE_NOTATION.typedAliases[normalized];
 }
 
+/** Gloom Cloud's own venue names among `typedAliases` (JAKARTA, SET), the US venues apart: a US listing's key is its bare symbol. */
+const CLOUD_VENUES: ReadonlySet<string> = new Set(
+  Object.values(EXCHANGE_NOTATION.typedAliases).filter((venue) => venue !== "TXSE" && venue !== "CBOE"),
+);
+
+/**
+ * Whether a key that ends in this code is read as the venue's listing (`ENI:BIT`, `BBCA:JAKARTA`). A broker's or a
+ * feed's own name for a venue (BVME, OTC MARKETS OTCPK) opens nothing.
+ */
+export function isReadableVenue(value?: string): boolean {
+  return isKnownExchangeCode(value) || CLOUD_VENUES.has(canonicalExchange(value));
+}
+
 /** "Warsaw Stock Exchange" for a venue with a name, the canonical code otherwise (NASDAQ, whose name is its code). */
 export function exchangeName(value?: string): string {
   const code = canonicalExchange(value);
@@ -133,6 +147,12 @@ export function canonicalExchange(value?: string): string {
   const normalized = normalizeExchange(value);
   return CANONICAL_EXCHANGE_ALIASES[normalized] ?? normalized;
 }
+
+/** Every suffix a listing is written with, beside its venue's canonical code. */
+export const HOST_SUFFIX_ENTRIES: ReadonlyArray<readonly [venue: string, suffix: string]> = [
+  ...Object.entries(LISTING_SUFFIXES).map(([venue, suffix]) => [canonicalExchange(venue), suffix] as const),
+  ...ALIAS_SUFFIX_ENTRIES,
+];
 
 /**
  * Codes people type for more than one venue, the venue `canonicalExchange`
@@ -279,6 +299,17 @@ export function parsePublicTickerKey(value: string): { symbol: string; exchange?
 }
 
 /**
+ * A key read beside the exchange its listing is known on. A venue in the key wins, and the exchange settles a
+ * code several venues share: 7203:TSE saved on JPX is Tokyo's, where the key alone reads as Toronto's.
+ */
+export function parseListingKey(key: string, exchange?: string): { symbol: string; exchange?: string } {
+  const parsed = parsePublicTickerKey(key);
+  if (!exchange) return parsed;
+  const venue = canonicalExchange(exchange);
+  return parsed.exchange && !SHARED_EXCHANGE_CODES[typedExchangeCode(key)]?.includes(venue) ? parsed : { symbol: parsed.symbol, exchange: venue };
+}
+
+/**
  * Whether two keys name the same listing, each written bare or with its venue
  * (ETH and ETH:ARCA): the symbols agree, and so do the venues where both name
  * one. A pane that draws a listing under the key it was asked for and one that
@@ -290,9 +321,9 @@ export function sameListingKey(left: string, right: string): boolean {
 }
 
 export function canonicalTickerKey(symbol: string, exchange?: string): string {
-  const parsed = parsePublicTickerKey(symbol);
   // An explicit listing in the symbol wins over remembered/default metadata.
-  const canonical = parsed.exchange ?? canonicalExchange(exchange);
+  const parsed = parseListingKey(symbol, exchange);
+  const canonical = parsed.exchange;
   return canonical ? `${parsed.symbol}:${canonical}` : parsed.symbol;
 }
 
@@ -337,17 +368,63 @@ export function displayListingKeys(text: string): string {
  * venue (`FRED:DFII10`) is requested as stored, on the row's exchange.
  */
 export function storedKeyListing(key: string, exchange?: string): { symbol: string; exchange: string } {
-  const parsed = parsePublicTickerKey(key);
-  return parsed.exchange && isKnownExchangeCode(parsed.exchange)
+  const parsed = key.includes(":") ? parseListingKey(key, exchange) : null;
+  return parsed?.exchange && isKnownExchangeCode(parsed.exchange)
     ? { symbol: parsed.symbol, exchange: parsed.exchange }
     : { symbol: key, exchange: exchange ?? "" };
 }
 
 export function publicTickerKey(symbol: string, exchange?: string): string {
-  const parsed = parsePublicTickerKey(symbol);
-  const publicValue = publicExchange(parsed.exchange ?? exchange);
+  const parsed = parseListingKey(symbol, exchange);
+  const publicValue = publicExchange(parsed.exchange);
   if (parsed.symbol.startsWith("^") && publicValue && (usIndexPublisherMarket(publicValue) || /\s/.test(publicValue))) {
     return parsed.symbol;
   }
   return publicValue ? `${parsed.symbol}:${publicValue}` : parsed.symbol;
+}
+
+/** What follows the symbol in each key a listing on a venue can be saved under, by venue. */
+const keyEndings = new Map<string, readonly string[]>();
+
+function listingKeyEndings(venue: string): readonly string[] {
+  const known = keyEndings.get(venue);
+  if (known) return known;
+  // The US venues share one namespace: a row on any of them is the US line.
+  const venues = [...new Set(US_LISTING_EXCHANGES.has(venue) ? [venue, ...US_LISTING_EXCHANGES] : [venue])];
+  const codes = [CANONICAL_EXCHANGE_ALIASES, EXCHANGE_NOTATION.typedAliases, SHARED_EXCHANGE_CODES].flatMap((table) => Object.keys(table))
+    .filter((code) => /^\S+$/.test(code) && exchangeCodeVenues(code).some((entry) => venues.includes(entry)));
+  const suffixes = HOST_SUFFIX_ENTRIES.filter(([code, suffix]) => suffix && venues.includes(listingVenueCode(code))).map(([, suffix]) => suffix);
+  const endings = [...new Set([
+    "",
+    ...venues.flatMap((entry) => [`:${publicExchange(entry)}`, `:${entry}`]),
+    ...codes.map((code) => `:${code}`),
+    ...suffixes,
+  ])];
+  keyEndings.set(venue, endings);
+  return endings;
+}
+
+/** A listing's symbol as it can be written: Hong Kong's with its zeros added or left out, a share class with a dot, a dash or a slash. */
+function listingSymbolSpellings(symbol: string, venue: string): readonly string[] {
+  if (venue === "HKEX" && /^\d{1,5}$/.test(symbol)) {
+    const digits = symbol.replace(/^0+(?=\d)/, "");
+    return [symbol, digits.padStart(4, "0"), digits, digits.padStart(5, "0")];
+  }
+  if (venue === "LSE" && /^[A-Z0-9]{1,5}[.-][A-Z]$/.test(symbol)) return [symbol, symbol.replace(".", "-"), symbol.replace("-", ".")];
+  return [symbol, ...usShareClassSpellings(symbol, venue) ?? []];
+}
+
+/** The venue an exchange code names, a typed spelling the app does not save read as its venue (IDX is JAKARTA). */
+export function listingVenueCode(value?: string): string {
+  return typedExchangeVenue(value) ?? canonicalExchange(value);
+}
+
+/**
+ * Every key the listing of `symbol` on `venue` (`listingVenueCode`) can be saved under, the app's own first:
+ * 600519, 600519:XSHG, 600519:SSE, then the venue's other codes and suffixes (600519:SHA, 600519.SS). The bare
+ * key, a code several venues share (7203:TSE) and a suffix name the listing only when the row's own venue does.
+ */
+export function listingKeySpellings(symbol: string, venue: string): string[] {
+  const endings = listingKeyEndings(venue);
+  return [...new Set(listingSymbolSpellings(symbol, venue))].flatMap((spelling) => endings.map((ending) => spelling + ending));
 }

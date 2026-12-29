@@ -9,12 +9,14 @@
     "not_found_handling": "none",
     "run_worker_first": true
   },
-  // Signed-out plugin proxy calls, counted across isolates per Cloudflare
-  // location (worker.ts signedOutProxyLimit). Bindings are not inherited, so
-  // production repeats them.
+  // Signed-out plugin proxy and `/api/*` calls, counted across isolates per
+  // Cloudflare location (worker.ts signedOutProxyLimit / signedOutApiLimit).
+  // Bindings are not inherited, so production repeats them.
   "ratelimits": [
     { "name": "SIGNED_OUT_PROXY_PER_ADDRESS", "namespace_id": "48211", "simple": { "limit": 240, "period": 60 } },
-    { "name": "SIGNED_OUT_PROXY_TOTAL", "namespace_id": "48212", "simple": { "limit": 12000, "period": 60 } }
+    { "name": "SIGNED_OUT_PROXY_TOTAL", "namespace_id": "48212", "simple": { "limit": 12000, "period": 60 } },
+    { "name": "SIGNED_OUT_API_PER_ADDRESS", "namespace_id": "48215", "simple": { "limit": 240, "period": 60 } },
+    { "name": "SIGNED_OUT_API_TOTAL", "namespace_id": "48216", "simple": { "limit": 12000, "period": 60 } }
   ],
   "env": {
     // term.gloom.sh, deployed from main by the Verify workflow.
@@ -34,7 +36,9 @@
       },
       "ratelimits": [
         { "name": "SIGNED_OUT_PROXY_PER_ADDRESS", "namespace_id": "48213", "simple": { "limit": 240, "period": 60 } },
-        { "name": "SIGNED_OUT_PROXY_TOTAL", "namespace_id": "48214", "simple": { "limit": 12000, "period": 60 } }
+        { "name": "SIGNED_OUT_PROXY_TOTAL", "namespace_id": "48214", "simple": { "limit": 12000, "period": 60 } },
+        { "name": "SIGNED_OUT_API_PER_ADDRESS", "namespace_id": "48217", "simple": { "limit": 240, "period": 60 } },
+        { "name": "SIGNED_OUT_API_TOTAL", "namespace_id": "48218", "simple": { "limit": 12000, "period": 60 } }
       ]
     }
   }

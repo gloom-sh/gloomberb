@@ -24,6 +24,7 @@ import { resolveFormulaAdd, type FoundFormula } from "../../../../../portfolio/f
 import { formulaRefusal, watchlistFormulas } from "../../../../../portfolio/watchlist-formulas";
 import type { AppConfig } from "../../../../../types/config";
 import { quotedListingName } from "../../../../../tickers/listing-name";
+import { savedListingKey } from "../../../../../tickers/saved-listing";
 import {
   describeFormerIssuer,
   describeTickerChange,
@@ -206,7 +207,8 @@ function tickerForResolved(
   const exchange = canonicalExchange(result.exchange === "SMART" ? result.primaryExchange : result.exchange);
   const bare = parsePublicTickerKey(resolved.symbol).symbol;
   const qualified = publicTickerKey(bare, exchange || undefined);
-  const qualifiedTicker = qualified === bare ? undefined : tickers.get(qualified);
+  // Under the venue's key, or another spelling of it (600519:SSE).
+  const qualifiedTicker = qualified === bare ? undefined : tickers.get(savedListingKey(tickers, qualified));
   if (qualifiedTicker) return qualifiedTicker;
   const saved = tickers.get(bare) ?? tickers.get(resolved.symbol) ?? null;
   if (!saved) return null;

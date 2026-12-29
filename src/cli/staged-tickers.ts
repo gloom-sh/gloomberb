@@ -1,7 +1,8 @@
 import type { TickerRepository } from "../data/ticker-repository";
+import { loadTickerRows } from "../data/ticker-writes";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 
-export type TickerSource = Pick<TickerRepository, "loadTicker" | "loadAllTickers" | "saveTicker"> & Partial<Pick<TickerRepository, "saveTickers">>;
+export type TickerSource = Pick<TickerRepository, "loadTicker" | "loadAllTickers" | "saveTicker"> & Partial<Pick<TickerRepository, "saveTickers" | "loadTickers">>;
 
 /**
  * A ticker store that keeps a command's changes in memory until `commit`,
@@ -25,8 +26,20 @@ export class StagedTickerRepository {
     if (staged) return staged;
     if (this.snapshot) return this.snapshot.get(symbol) ?? null;
     const saved = await this.base.loadTicker(symbol);
-    if (saved) this.read.set(symbol, JSON.stringify(saved.metadata));
+    if (saved) this.remember(saved);
     return saved;
+  }
+
+  async loadTickers(symbols: readonly string[]): Promise<TickerRecord[]> {
+    const { base, snapshot, staged } = this;
+    const rest = snapshot ? [] : symbols.filter((symbol) => !staged.has(symbol));
+    const stored = new Map((await loadTickerRows(base, rest)).map((row) => [row.metadata.ticker, row]));
+    for (const row of stored.values()) this.remember(row);
+    return symbols.flatMap((symbol) => staged.get(symbol) ?? snapshot?.get(symbol) ?? stored.get(symbol) ?? []);
+  }
+
+  private remember({ metadata }: TickerRecord): void {
+    this.read.set(metadata.ticker, JSON.stringify(metadata));
   }
 
   async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {

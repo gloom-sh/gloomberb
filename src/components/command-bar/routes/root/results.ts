@@ -266,7 +266,8 @@ function buildRecentResultItems(options: {
   for (const symbol of recentTickers) {
     if (items.length >= MAX_RECENT_TICKER_ROWS) break;
     const item = buildRecentTickerItem(symbol);
-    if (item) items.push({ ...item, category: "Suggested" });
+    // Two recent keys can be one saved ticker.
+    if (item && !items.some((shown) => shown.id === item.id)) items.push({ ...item, category: "Suggested" });
   }
   let paneRows = 0;
   for (const recent of recentCommands) {

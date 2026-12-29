@@ -141,8 +141,9 @@ test("qualified command inputs persist each selected venue without copying exist
   for (const savedVenue of [null, "NASDAQ", "AMS"]) {
     const tickerRepository = new JsonTickerRepository();
     const state = createInitialState(createDefaultConfig(":memory:"));
+    let saved: TickerRecord | undefined;
     if (savedVenue) {
-      const saved = await tickerRepository.createTicker(createTestTicker("ASML", "ASML Holding", {
+      saved = await tickerRepository.createTicker(createTestTicker("ASML", "ASML Holding", {
         exchange: savedVenue,
         currency: savedVenue === "NASDAQ" ? "USD" : "EUR",
         portfolios: ["retirement"],
@@ -161,20 +162,55 @@ test("qualified command inputs persist each selected venue without copying exist
         currency: exchange === "NASDAQ" ? "USD" : "EUR", type: "EQUITY",
       })) }),
     };
+    // The listing the saved row is opens that row; the other venue's gets one of its own, holding nothing.
+    const [nasdaq, amsterdam] = [savedVenue === "NASDAQ" ? "ASML" : "ASML:XNAS", savedVenue === "AMS" ? "ASML" : "ASML:XAMS"];
+    const rowsBefore = await tickerRepository.loadAllTickers();
     for (const input of ["ASML:XNAS", "ASML:XNAS, asml:xnas", "ASML:NASDAQ, ASML:XNAS", "ASML:XNAS ASML:NASDAQ"]) {
       await expect(resolveTickerListInput(input, null, deps, undefined, { minimum: 2 })).rejects.toThrow("at least 2");
-      expect(await tickerRepository.loadTicker("ASML:XNAS")).toBeNull();
+      expect(await tickerRepository.loadAllTickers()).toEqual(rowsBefore);
       expect(state.tickers.has("ASML:XNAS")).toBe(false);
     }
+    // A list names the venue ASML's bare key leaves out on Amsterdam: alone it would read as the US line.
     expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps, undefined, { minimum: 2 }))
-      .toEqual(["ASML:XNAS", "ASML:XAMS"]);
-    const selected = await resolveTickerInput("ASML:XNAS", null, null, deps, { preserveListingKey: true });
-    expect(selected?.symbol).toBe("ASML:XNAS");
-    expect(selected?.ticker.metadata).toMatchObject({ ticker: "ASML:XNAS", currency: "USD", positions: [], portfolios: [] });
-    expect((await tickerRepository.loadTicker("ASML:XAMS"))?.metadata)
-      .toMatchObject({ ticker: "ASML:XAMS", currency: "EUR", positions: [], portfolios: [] });
+      .toEqual([nasdaq, "ASML:XAMS"]);
+    for (const [typed, key, currency] of [["ASML:XNAS", nasdaq, "USD"], ["ASML:XAMS", amsterdam, "EUR"]] as const) {
+      const selected = await resolveTickerInput(typed, null, null, deps, { preserveListingKey: true });
+      expect(selected?.symbol).toBe(key);
+      if (key === "ASML") expect(selected?.ticker).toBe(saved!);
+      else expect(selected?.ticker.metadata).toMatchObject({ ticker: key, currency, positions: [], portfolios: [] });
+    }
+    expect((await tickerRepository.loadAllTickers()).map((row) => row.metadata.ticker).sort())
+      .toEqual([nasdaq, amsterdam].sort());
     expect(await tickerRepository.loadTicker("ASML")).toEqual(before);
   }
+});
+
+test("a command given no symbol, a list or a code opens the rows saved for them, and adds none", async () => {
+  const open = async (rows: Array<[key: string, exchange: string]>, run: (deps: Parameters<typeof resolveTickerInput>[3]) => Promise<unknown>) => {
+    const tickerRepository = new JsonTickerRepository();
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    for (const [key, exchange] of rows) state.tickers.set(key, await tickerRepository.createTicker(createTestTicker(key, key, { exchange, currency: "" }).metadata));
+    const opened = await run({
+      ...workflowDeps(state, { events: { emit: () => {} } }), tickerRepository,
+      dataProvider: createTestDataProvider({ search: async (query) => (query.startsWith("600519")
+        ? [{ providerId: "cloud", symbol: "600519", name: "Kweichow Moutai", exchange: "SSE", currency: "CNY", type: "EQUITY" }] : []) }),
+    });
+    return { opened, rows: (await tickerRepository.loadAllTickers()).map((row) => row.metadata.ticker).sort() };
+  };
+  const typed = (query: string | undefined, active: string | null = null) => async (deps: Parameters<typeof resolveTickerInput>[3]) => (
+    (await resolveTickerInput(query, active, null, deps, { preserveListingKey: true }))?.symbol
+  );
+  for (const [key, exchange] of [["600519:SSE", "SSE"], ["600519", "SSE"], ["VOD", "LSE"], ["SAP:XETRA", "XETRA"], ["7203:TSE", "JPX"]] as const) {
+    expect([key, await open([[key, exchange]], typed(undefined, key))]).toEqual([key, { opened: key, rows: [key] }]);
+  }
+  expect(await open([["600519:SSE", "SSE"]], typed("600519"))).toEqual({ opened: "600519:SSE", rows: ["600519:SSE"] });
+  const both: Array<[string, string]> = [["600519:SSE", "SSE"], ["600519:XSHG", "SSE"]];
+  for (const key of ["600519:SSE", "600519:XSHG"]) {
+    expect(await open(both, typed(key))).toEqual({ opened: key, rows: ["600519:SSE", "600519:XSHG"] });
+  }
+  // QQ's list keeps the saved key, so its cards show the row's own holding.
+  expect(await open([["600519:SSE", "SSE"], ["0700:HKEX", "HKEX"]], (deps) => resolveTickerListInput("600519:XSHG 0700.HK", null, deps)))
+    .toEqual({ opened: ["600519:SSE", "0700:HKEX"], rows: ["0700:HKEX", "600519:SSE"] });
 });
 
 test("command ticker resolution persists the verified future without switching to a saved equity", async () => {
@@ -334,9 +370,9 @@ describe("createPaneTemplateOrThrow", () => {
 
     cancel = false;
     await open("0700:HKEX, 80700:HKEX");
-    expect(placed).toEqual([["0700:XHKG", "80700:XHKG"]]);
-    expect(added).toEqual(placed[0]!);
-    expect(updated).toEqual(placed[0]!);
+    expect(placed).toEqual([["0700:HKEX", "80700:HKEX"]]);
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(4);
+    expect([added, updated]).toEqual([[], []]);
   });
 
   test("a comparison keeps holdings saved while its tickers were looked up, and one it cannot save opens no pane", async () => {
@@ -354,7 +390,8 @@ describe("createPaneTemplateOrThrow", () => {
       pane: { id: "chart" },
       dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
       dataProvider: createTestDataProvider({ search: async (query) => [{
-        providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, exchange: "NASDAQ", currency: "USD", type: "EQUITY",
+        providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, type: "EQUITY",
+        ...(query.startsWith("600519") ? { exchange: "SSE", currency: "CNY" } : { exchange: "NASDAQ", currency: "USD" }),
       }] }),
       buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
       placePaneInstance: pane => { placed.push(pane); },
@@ -371,6 +408,14 @@ describe("createPaneTemplateOrThrow", () => {
       expect(row?.metadata).toMatchObject({ portfolios: ["main"], positions: [position] });
     }
     expect((await tickerRepository.loadTicker("VXX:XNAS"))?.metadata).toMatchObject({ portfolios: [], positions: [] });
+
+    // A row found under another spelling of its key gets its missing currency, and keeps what it holds.
+    await tickerRepository.createTicker(createTestTicker("600519:SSE", "Kweichow Moutai", {
+      exchange: "SSE", currency: "", portfolios: ["main"], positions: [position],
+    }).metadata);
+    expect(await resolveTickerListInput("600519:XSHG, VXX:XNAS", null, deps, undefined, { minimum: 2 })).toEqual(["600519:SSE", "VXX:XNAS"]);
+    expect((await tickerRepository.loadTicker("600519:SSE"))?.metadata).toMatchObject({ currency: "CNY", positions: [position] });
+    expect(await tickerRepository.loadTicker("600519:XSHG")).toBeNull();
 
     tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
     await expect(createPaneTemplateOrThrow("comparison", { arg: "QQQ:XNAS, TQQQ:XNAS" }, deps)).rejects.toThrow("disk is full");
@@ -1311,6 +1356,7 @@ describe("ticker lists save their tickers late", () => {
     const template = module.paneTemplates!.find((entry) => entry.shortcut?.prefix === code)!;
     const state = createInitialState(createDefaultConfig(":memory:"));
     const tickerRepository = new JsonTickerRepository();
+    const added: string[] = [];
     let placed = 0;
     let done = Promise.withResolvers<string>();
     const deps = templateDeps(state, {
@@ -1319,6 +1365,7 @@ describe("ticker lists save their tickers late", () => {
       registry: {
         allPlugins: new Map(),
         createPaneFromTemplateAsync: (id: string, options?: { symbols?: string[] }) => createPaneTemplateOrThrow(id, options, deps),
+        events: { emit: (_: string, data: { symbol: string }) => added.push(data.symbol) },
       },
       dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
       dataProvider: listings,
@@ -1339,7 +1386,7 @@ describe("ticker lists save their tickers late", () => {
 
     expect([await open("AMD:XNAS, NOPE"), placed, await saved(), state.tickers.size]).toEqual(["form", 0, [], 0]);
     expect([await open("AMD:XNAS, NVDA:XNAS"), placed, await saved()]).toEqual(["opened", 1, ["AMD:XNAS", "NVDA:XNAS"]]);
-    expect([...state.tickers.keys()]).toEqual(["AMD:XNAS", "NVDA:XNAS"]);
+    expect([[...state.tickers.keys()], added]).toEqual([["AMD:XNAS", "NVDA:XNAS"], ["AMD:XNAS", "NVDA:XNAS"]]);
     tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
     expect([await open("SPY:XNAS, VXX:XNAS"), placed, await saved()])
       .toEqual(["database or disk is full", 1, ["AMD:XNAS", "NVDA:XNAS"]]);

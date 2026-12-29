@@ -9,10 +9,12 @@ import {
   shouldReplaceTickerName,
 } from "./result";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
+import { savedListingKey, savedListingSpellings } from "../saved-listing";
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
 import { portfolioExchange } from "../../portfolio/display-ticker";
+import { loadTickerRows } from "../../data/ticker-writes";
 
 /**
  * The key a result is saved under when its symbol is already saved for another listing (`SAP:XETR`
@@ -115,7 +117,16 @@ async function upsertTickerFromSearchResultInner(
   if (otherListingKey) {
     symbol = otherListingKey;
     ticker = await tickerRepository.loadTicker(symbol);
-  } else if (!ticker && !options.tickerSymbol) {
+  }
+  if (!ticker && !result.brokerContract) {
+    // Saved under another spelling of its key (600519:SSE for a search row of 600519): that row, its blanks filled.
+    const saved = await savedListing(tickerRepository, result, symbol);
+    if (saved) {
+      if (fillBlankMetadata(saved.metadata, result)) await tickerRepository.saveTicker(saved);
+      return { ticker: saved, created: false };
+    }
+  }
+  if (!ticker && !otherListingKey && !options.tickerSymbol) {
     // The listing's row saved under its venue's key while the bare key was free (a merged GARAN.IS, as GARAN:BIST).
     const keyed = await venueKeyedRow(tickerRepository, result, symbol);
     if (keyed) {
@@ -171,6 +182,14 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   return row && rowExchange !== null && canonicalExchange(rowExchange) === exchange ? row : null;
 }
 
+/** The row saved for the result's listing under another spelling of `symbol` (`savedListingKey`), or null. */
+async function savedListing(tickerRepository: AppTickerRepositoryPort, result: InstrumentSearchResult, symbol: string): Promise<TickerRecord | null> {
+  const exchange = parsePublicTickerKey(symbol).exchange ?? listingVenue(result) ?? "";
+  const rows = await loadTickerRows(tickerRepository, savedListingSpellings(symbol, exchange));
+  const saved = new Map(rows.map((row) => [row.metadata.ticker, row]));
+  return saved.get(savedListingKey(saved, symbol, { name: result.name, exchange, currency: result.currency, type: result.type })) ?? null;
+}
+
 /** The first of a share class's spellings a row is saved under, or null. */
 async function firstSavedSpelling(tickerRepository: AppTickerRepositoryPort, spellings: readonly string[]): Promise<string | null> {
   for (const spelling of spellings) {
@@ -181,6 +200,19 @@ async function firstSavedSpelling(tickerRepository: AppTickerRepositoryPort, spe
 
 function listingVenue(result: InstrumentSearchResult): string | undefined {
   return result.exchange === "SMART" ? result.primaryExchange : result.exchange || result.primaryExchange;
+}
+
+/** Fills what a saved row left empty from a result for its listing, and replaces nothing. Whether it filled anything. */
+function fillBlankMetadata(metadata: TickerMetadata, result: InstrumentSearchResult): boolean {
+  const known = { name: result.name, exchange: result.exchange, currency: result.currency, assetCategory: result.type };
+  let changed = false;
+  for (const field of ["name", "exchange", "currency", "assetCategory"] as const) {
+    const value = known[field]?.trim();
+    if (!value || metadata[field]?.trim()) continue;
+    metadata[field] = value;
+    changed = true;
+  }
+  return changed;
 }
 
 function mergeTickerMetadataFromSearchResult(metadata: TickerMetadata, result: InstrumentSearchResult): boolean {

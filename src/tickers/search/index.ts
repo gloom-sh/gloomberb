@@ -48,6 +48,7 @@ import { companyNameExtraWords } from "../company-name";
 import { candidateExchange, supplementUsFundHomeListings, withFundReceiptsAsFunds, withHomeListingLead, withHomeVenueLead, withNamedCompanyAfterUsLead, withoutOtherLegalFormMarks } from "./home-listing";
 import { answeredInFull, rememberSearchAnswer, withKnownListings } from "./listing-index";
 import { savedAbroadForBareSymbol, savedUsListingOf } from "./bare-symbol";
+import { savedListingKey } from "../saved-listing";
 import { isBareNameCollisionQuery, largerTickerNameMatch } from "./name-collision";
 import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../market-data/quotes/delisting";
 import type { ListingWithdrawal } from "../../types/financials";
@@ -259,9 +260,11 @@ function createProviderTickerSearchCandidates(
     const listingKey = publicTickerKey(symbol, listingExchange(result));
     const savedTicker = localTickers.get(listingKey) ?? localTickers.get(symbol);
     const savedExchange = savedTicker ? portfolioExchange(savedTicker.metadata) : null;
-    const saved = !!savedTicker
+    // Saved under its own key, or another spelling of it (600519:SSE for a row of 600519 on SHH).
+    const saved = (!!savedTicker
       && savedExchange !== null
-      && publicTickerKey(savedTicker.metadata.ticker, savedExchange) === listingKey;
+      && publicTickerKey(savedTicker.metadata.ticker, savedExchange) === listingKey)
+      || savedListingKey(localTickers, listingKey, { name: result.name, exchange: listingExchange(result) ?? "", currency: result.currency, type: result.type }) !== listingKey;
     return [{
       id: buildProviderCandidateId(result, symbol),
       contractKey: searchContractKey(result),

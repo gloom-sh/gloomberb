@@ -29,12 +29,12 @@ import {
 } from "../../types/config";
 import type { PaneDef } from "../../types/plugin";
 import type { TickerMetadata } from "../../types/ticker";
-import type { InstrumentSearchResult } from "../../types/instrument";
+import type { BrokerContractRef, InstrumentSearchResult } from "../../types/instrument";
 import { subscribeFormModalRequests, type FormModalRequest } from "../../components/form-modal/request";
 import { externalPluginIcon } from "../../plugins/external-runtime";
 import { chartComposerModule } from "../../plugins/builtin/equities/chart-composer";
 import { CHART_SPEC_SETTING_KEY } from "../../plugins/builtin/equities/chart-composer/chart-spec";
-import { buildPriceChartPreset } from "../../plugins/builtin/equities/chart-composer/presets";
+import { buildComparisonChartPreset, buildPriceChartPreset } from "../../plugins/builtin/equities/chart-composer/presets";
 import type { LoadedExternalPlugin } from "../../plugins/loader";
 import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import { getMarketplaceHost } from "../../plugins/marketplace/store";
@@ -690,21 +690,24 @@ describe("a saved ticker picked in the command bar", () => {
   const chartPane = chartComposerModule.panes!.find((pane) => pane.id === "chart-composer")!;
 
   /** Picks the saved row `key` with a chart of MSFT or a research pane on it focused, and says what opened. */
-  async function pick(rows: Array<[string, string]>, key: string, { source, from, how }: {
+  async function pick(rows: Array<[key: string, exchange: string, contract?: BrokerContractRef]>, key: string, { source, from, how, chart }: {
     /** No source answers, one does, or search also found the row's own listing. */
     source: "offline" | "online" | "found"; from: "chart-composer" | typeof TICKER_RESEARCH_PANE_ID; how: "des" | "pane";
+    /** A chart of several series that follows one of the saved rows, in place of MSFT's. */
+    chart?: { follows: string; series: string[] };
   }) {
     const tickerRepository = new JsonTickerRepository();
-    for (const [index, [ticker, exchange]] of rows.entries()) {
+    for (const [index, [ticker, exchange, contract]] of rows.entries()) {
       await tickerRepository.createTicker(createTestTicker(ticker, ticker, {
-        exchange, portfolios: ["main"],
+        exchange, portfolios: ["main"], broker_contracts: contract ? [contract] : [],
         positions: [{ portfolio: "main", shares: 37 + index, avgCost: 10, broker: "manual" }],
       }).metadata);
     }
     const saved = structuredClone((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata));
+    const shownFirst = chart?.follows ?? "MSFT";
     const pane = createPaneInstance(from, {
-      binding: { kind: "fixed", symbol: "MSFT" },
-      settings: from === "chart-composer" ? { [CHART_SPEC_SETTING_KEY]: buildPriceChartPreset("MSFT") } : {},
+      binding: { kind: "fixed", symbol: shownFirst },
+      settings: from === "chart-composer" ? { [CHART_SPEC_SETTING_KEY]: chart ? buildComparisonChartPreset(chart.series) : buildPriceChartPreset("MSFT") } : {},
     });
     const config = createDefaultConfig("/tmp/gloomberb-saved-pick-test");
     config.layout = addPaneFloating({ dockRoot: null, instances: [], floating: [], detached: [] }, pane, 160, 50, chartPane);
@@ -736,18 +739,19 @@ describe("a saved ticker picked in the command bar", () => {
     const shownPane = () => findPaneInstance(stateRef.current.config.layout, stateRef.current.focusedPaneId!)!;
     const boundTo = (shown: PaneInstanceConfig) => (shown.binding?.kind === "fixed" ? shown.binding.symbol : null);
     // The pick returns before its pane settles: on a ticker, or with a note that none opened.
-    for (let turn = 0; turn < 500 && boundTo(shownPane()) === "MSFT" && notes.length === 0; turn++) await Bun.sleep(1);
+    for (let turn = 0; turn < 500 && boundTo(shownPane()) === shownFirst && notes.length === 0; turn++) await Bun.sleep(1);
 
     const state = stateRef.current;
     const shown = shownPane();
     const symbol = boundTo(shown);
-    const series = (shown.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined)?.series[0]?.source;
+    const series = ((shown.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined)?.series ?? [])
+      .map(({ source: line }) => (line.kind === "security" ? line.instrument : null));
     return {
       pane: shown.paneId,
       symbol,
       shares: state.tickers.get(symbol ?? "")?.metadata.positions[0]?.shares,
       rowsKept: Bun.deepEquals((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata), saved),
-      charted: series?.kind === "security" ? series.instrument : null,
+      charted: chart ? series : series[0] ?? null,
     };
   }
 
@@ -776,8 +780,37 @@ describe("a saved ticker picked in the command bar", () => {
       ["VOD:LSE:LSE", "LSE", { symbol: "VOD", exchange: "LSE" }],
       ["KALSHI:KXG-29", "KALSHI", { symbol: "KXG-29", exchange: "KALSHI" }],
       ["AAPL", "NASDAQ", { symbol: "AAPL" }],
+      // TSE is Toronto's code and Tokyo's: the row says which.
+      ["7203:TSE", "JPX", { symbol: "7203", exchange: "JPX" }],
     ] as const) {
       expect(await pick([[key, exchange]], key, { source: "offline", from: "chart-composer", how: "pane" })).toMatchObject({ symbol: key, charted });
+    }
+  });
+
+  test("moves a chart to and from the contract a row holds, not the listing the row is saved for", async () => {
+    // A broker's sync filed New York's Shell in the row of London's.
+    const contract: BrokerContractRef = { brokerId: "ibkr", conId: 7, symbol: "SHEL", exchange: "SMART", primaryExchange: "NYSE", currency: "USD" };
+    const rows: Parameters<typeof pick>[0] = [["SHEL", "LSE", contract], ["AAPL", "NASDAQ"]];
+    const from = "chart-composer", how = "pane", source = "offline";
+    expect((await pick(rows, "SHEL", { source, from, how })).charted).toMatchObject({ symbol: "SHEL", exchange: "NYSE", instrument: contract });
+    expect((await pick(rows, "AAPL", { source, from, how, chart: { follows: "SHEL", series: ["SHEL:LSE", "SHEL:NYSE"] } })).charted)
+      .toMatchObject([{ symbol: "SHEL", exchange: "LSE" }, { symbol: "AAPL" }]);
+    // A venue only a quote names is no part of a series' key.
+    expect((await pick([["TCEHY", "OTC MARKETS OTCPK"]], "TCEHY", { source, from, how })).charted).toEqual({ symbol: "TCEHY" });
+  });
+
+  test("moves the series the chart follows, not another venue's line of the same symbol", async () => {
+    const nasdaq = { symbol: "VOD", exchange: "NASDAQ" }, london = { symbol: "VOD", exchange: "LSE" };
+    for (const [follows, exchange, series, moved] of [
+      ["VOD", "LSE", ["VOD:NASDAQ", "VOD:LSE"], [nasdaq, { symbol: "AAPL" }]],
+      ["VOD:LSE", "LSE", ["VOD:NASDAQ", "VOD:LSE"], [nasdaq, { symbol: "AAPL" }]],
+      ["VOD", "NASDAQ", ["VOD:LSE", "VOD:NASDAQ"], [london, { symbol: "AAPL" }]],
+      ["VOD", "NASDAQ", ["VOD:LSE", "VOD"], [london, { symbol: "AAPL" }]],
+      ["7203:TSE", "JPX", ["7203:TSX", "7203:JPX"], [{ symbol: "7203", exchange: "TSX" }, { symbol: "AAPL" }]],
+    ] as const) {
+      expect([follows, exchange, (await pick([[follows, exchange], ["AAPL", "NASDAQ"]], "AAPL", {
+        source: "offline", from: "chart-composer", how: "pane", chart: { follows, series: [...series] },
+      })).charted]).toEqual([follows, exchange, [...moved]]);
     }
   });
 });
@@ -786,11 +819,12 @@ describe("a Quote Monitor card", () => {
   const listings: Array<[symbol: string, exchange: string, currency: string]> = [
     ["688825", "SSE", "CNY"], ["000001", "SZSE", "CNY"], ["510300", "SSE", "CNY"],
     ["0700", "HKEX", "HKD"], ["80700", "HKEX", "CNY"], ["AAPL", "NASDAQ", "USD"], ["VOD", "LSE", "GBP"], ["VOD", "NASDAQ", "USD"],
+    ["SAP", "XETRA", "EUR"],
   ];
   type Saved = [key: string, metadata: Partial<TickerMetadata>];
 
   /** Opens the card for `card` over the saved rows, each holding its own share count, and says what the research panes show. */
-  async function openCard(card: string, rows: Saved[], restored?: string) {
+  async function openCard(card: string, rows: Saved[], restored?: string, how: "card" | "pin" = "card") {
     const tickerRepository = new JsonTickerRepository();
     for (const [index, [key, metadata]] of rows.entries()) {
       await tickerRepository.createTicker(createTestTicker(key, key, {
@@ -805,7 +839,7 @@ describe("a Quote Monitor card", () => {
     config.layout = restored ? addPaneFloating(empty, createPaneInstance(TICKER_RESEARCH_PANE_ID, {
       title: restored, binding: { kind: "fixed", symbol: restored },
     }), 160, 50) : empty;
-    const matches = (query: string) => listings.filter(([symbol]) => query === symbol || query.startsWith(`${symbol}:`));
+    const matches = (query: string) => listings.filter(([symbol]) => query === symbol || query.startsWith(`${symbol}:`) || query.startsWith(`${symbol}.`));
     const { runtime, stateRef } = await tickerOpenSession({
       config, tickerRepository,
       dataProvider: createTestDataProvider({
@@ -819,7 +853,7 @@ describe("a Quote Monitor card", () => {
         },
       }),
     });
-    await runtime.openPinnedTicker(card, { paneType: TICKER_RESEARCH_PANE_ID, floating: true, savedListing: true });
+    await runtime.openPinnedTicker(card, { paneType: TICKER_RESEARCH_PANE_ID, floating: true, ...(how === "card" ? { savedListing: true } : {}) });
 
     const after = await saved();
     return {
@@ -849,6 +883,24 @@ describe("a Quote Monitor card", () => {
     expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "" }]])).toEqual(opens("688825:XSHG", 37));
     // A pane restored on the card's spelling shows that row already: it comes forward, and no second pane opens.
     expect(await openCard("688825:SSE", [["688825:XSHG", { exchange: "SSE" }]], "688825:SSE")).toEqual(opens("688825:XSHG", 37));
+  });
+
+  test("opens the saved row of a key written with a vendor's suffix or another venue code, abroad too", async () => {
+    const sse = { exchange: "SSE", currency: "CNY" }, hk = { exchange: "HKEX", currency: "HKD" }, lse = { exchange: "LSE", currency: "GBP" };
+    for (const [card, row, metadata] of [
+      ["688825.SS", "688825:SSE", sse], ["688825:SHA", "688825:SSE", sse], ["688825:SHA", "688825", sse],
+      ["0700.HK", "0700:HKEX", hk], ["700.HK", "0700:HKEX", hk],
+      ["VOD:LSE", "VOD", lse], ["VOD.L", "VOD", lse], ["VOD.L", "VOD:XLON", lse], ["VOD:XLON", "VOD:LSE", lse],
+      ["SAP:XETR", "SAP:XETRA", { exchange: "XETRA", currency: "EUR" }], ["AAPL:XNAS", "AAPL", { exchange: "NASDAQ", currency: "USD" }],
+    ] as const) {
+      // So does the key opened by name: remote control, a link, a plugin.
+      for (const how of ["card", "pin"] as const) {
+        expect([card, row, how, await openCard(card, [[row, metadata]], undefined, how)]).toEqual([card, row, how, opens(row, 37)]);
+      }
+    }
+    // Two listings of one symbol stay two.
+    expect(await openCard("VOD:NASDAQ", [["VOD", lse]])).toEqual({ panes: ["VOD:NASDAQ"], shares: undefined, added: ["VOD:NASDAQ"], kept: true });
+    expect((await openCard("80700.HK", [["0700:HKEX", hk]])).added).toHaveLength(1);
   });
 
   test("never opens another listing's row, or one that does not prove what it holds", async () => {

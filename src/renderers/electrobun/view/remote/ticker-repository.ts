@@ -30,6 +30,10 @@ export class RemoteTickerRepository {
     return backendRequest("ticker.load", { symbol });
   }
 
+  loadTickers(symbols: readonly string[]): Promise<TickerRecord[]> {
+    return backendRequest("ticker.loadMany", { symbols });
+  }
+
   saveTicker(ticker: TickerRecord): Promise<void>;
   saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
   saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {

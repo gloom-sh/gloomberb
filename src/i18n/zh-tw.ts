@@ -119,6 +119,7 @@ export const zhTW: Record<string, string> = {
   "Debug": "除錯",
   "Did you mean": "您是不是要找",
   "Exact Match": "精確符合",
+  "{count} held": "持有 {count}",
   "Focused Pane": "聚焦面板",
   "Funds & Derivatives": "基金與衍生性商品",
   "Layout": "版面設定",
@@ -1738,6 +1739,9 @@ export const zhTW: Record<string, string> = {
   "Your holdings as a heatmap, a watchlist, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "持股熱力圖、觀察清單和 {ticker} 的圖表。你的交易台在底部分頁；{shortcut} 可新增更多。",
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "觀察清單、頭條新聞和 {ticker} 的圖表。你的交易台在底部分頁；{shortcut} 可新增更多。",
   // ── Upgrade sheet ─────────────────────────────────────────
+  "Try Gloom free for {days} days": "免費試用 Gloom {days} 天",
+  "$0 today. Card required. Cancel before {date} and you pay nothing.": "今天 $0。需要綁卡。在 {date} 之前取消則無需付費。",
+  "Your account uses the email you enter at checkout.": "你的帳戶將使用結帳時填寫的電子郵件。",
   "Start free trial": "開始免費試用",
   "Your last payment didn't go through": "上次付款未成功",
   "Pro is paused until your open invoice is paid. Pay it with another card and real-time data comes straight back.": "Pro 已暫停，付清未結帳單後恢復。換一張卡付款，即時資料立即恢復。",

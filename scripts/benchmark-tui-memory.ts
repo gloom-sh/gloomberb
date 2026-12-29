@@ -3,6 +3,7 @@ import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { TICKER_RESEARCH_PANE_ID } from "../src/types/config";
 import { sendRemoteControlRequest } from "../src/remote/client";
+import { listingKeySpellings, parsePublicTickerKey } from "../src/utils/exchanges";
 import {
   positiveInteger,
   runTmux,
@@ -109,8 +110,11 @@ try {
 }
 
 // ticker.navigate acknowledges the command before its asynchronous listing lookup.
-// Count it only after the requested ticker actually replaces the focused pane.
+// Count it only after the requested ticker actually replaces the focused pane, under the
+// key it is saved with: a fresh install has a bare AAPL, which AAPL:NASDAQ opens.
 async function waitForTickerPane(symbol: string): Promise<void> {
+  const requested = parsePublicTickerKey(symbol);
+  const spellings = listingKeySpellings(requested.symbol, requested.exchange!);
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const response = await sendRemoteControlRequest(
@@ -128,7 +132,7 @@ async function waitForTickerPane(symbol: string): Promise<void> {
     if (app?.commandBarOpen === false && panes.some((pane) =>
       pane.focused && pane.paneId === TICKER_RESEARCH_PANE_ID
       && ["docked", "floating", "detached"].includes(pane.placement ?? "")
-      && pane.binding?.kind === "fixed" && pane.binding.symbol === symbol,
+      && pane.binding?.kind === "fixed" && spellings.includes(pane.binding.symbol ?? ""),
     )) return;
     await Bun.sleep(50);
   }
