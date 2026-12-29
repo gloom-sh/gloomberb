@@ -5,6 +5,7 @@ import { candidateExchange, parseExplicitVenueQuery, searchTickerCandidates } fr
 import { classifyInstrumentKind } from "./search/ranking";
 import { equityListingKey } from "./search/mainland-names";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
+import { exchangeNameDirectory, mainlandNameDirectory } from "./search/name-directories";
 
 /** A listing the Chinese request runner may offer for a read-only action. */
 export interface ResolvedChineseListing {
@@ -38,6 +39,7 @@ export type ChineseListingSearch = (
 ) => Promise<readonly ChineseListingSearchEvidence[]>;
 
 export interface ResolveChineseListingOptions {
+  allowCompactCounter?: boolean;
   dataProvider?: DataProvider;
   /** Test seam: production uses the public ticker search. */
   search?: ChineseListingSearch;
@@ -64,10 +66,7 @@ function simplifiedDisplayName(name: string, simplified: Record<string, string>)
 async function loadLocalIndex(): Promise<Map<string, LocalDirectoryEntry>> {
   if (!localIndexPromise) {
     localIndexPromise = (async () => {
-      const [shares, exchange] = await Promise.all([
-        import("./search/mainland-names.chunk.js"),
-        import("./search/exchange-names.chunk.js"),
-      ]);
+      const [shares, exchange] = await Promise.all([mainlandNameDirectory(), exchangeNameDirectory()]);
       const simplified = exchange.directory.simplified as Record<string, string>;
       const index = new Map<string, LocalDirectoryEntry>();
       const add = (row: (typeof shares.directory.names)[number]) => {
@@ -275,7 +274,9 @@ export async function resolveChineseListingIdentity(
   }
 
   const matches = await (options.readNames ?? readListingNames)(raw, { required: true });
-  const rows = exactLocalListings(matches, baseQuery);
+  const rows = matches?.compactCounter && options.allowCompactCounter
+    ? matches.listings
+    : exactLocalListings(matches, baseQuery);
   if (rows.length === 0) {
     return { kind: "none", ...(venue ? { venue: venue.venueLabel } : {}), security: baseQuery };
   }
@@ -291,6 +292,6 @@ export async function resolveChineseListingIdentity(
   }
   return {
     kind: "resolved",
-    listings: venue ? local : await supplementFromProvider(local, raw, index, options, matches?.otherCounters),
+    listings: venue || matches?.compactCounter ? local : await supplementFromProvider(local, raw, index, options, matches?.otherCounters),
   };
 }

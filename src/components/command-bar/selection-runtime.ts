@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
-import { t } from "../../i18n";
+import { getLanguage, t } from "../../i18n";
 import { listingChoiceQuery } from "../../tickers/search";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Command } from "./commands/registry";
@@ -14,6 +14,7 @@ import {
   buildImmediateRootSelection,
   rootEnterSelection,
 } from "./routes/root/selection";
+import { chineseWritePhrase } from "./routes/root/chinese-request";
 import { activatePickerSelectionAction } from "./picker-activation";
 import { applyBaseCurrency } from "./routes/base-currency";
 import { getChosenThemeId } from "../../state/app/context";
@@ -87,17 +88,22 @@ export function useCommandBarSelectionRuntime({
     setRootQuery(arg ? `TH ${arg}` : "TH ");
   }, [rootThemeBaseIdRef, setRootQuery, stateRef]);
 
+  /** A rapid edit to a Chinese add request must not use the previous query's row, such as an AW/AP on the focused ticker. */
+  const addRequestOutran = useCallback(() => !currentRoute && rootQueryRef.current !== rootQuery
+    && getLanguage() === "zh-CN" && chineseWritePhrase(rootQueryRef.current) !== null, [currentRoute, rootQuery, rootQueryRef]);
+
   const acceptSelectedShortcutTab = useCallback((): boolean => {
     const listState = visibleListStateRef.current;
     if (listState?.kind !== "root") return false;
 
+    if (addRequestOutran()) return false;
     const selected = listState.results[listState.selectedIdx];
     const shortcutQuery = selected?.shortcutQuery?.trim();
     if (!shortcutQuery) return false;
 
     setRootQuery(`${shortcutQuery} `);
     return true;
-  }, [setRootQuery, visibleListStateRef]);
+  }, [addRequestOutran, setRootQuery, visibleListStateRef]);
 
   const rootSelectionOptions = useMemo(() => ({
     activeTickerSymbol,
@@ -231,6 +237,7 @@ export function useCommandBarSelectionRuntime({
   const activateListSelection = useCallback((options?: { secondary?: boolean; item?: ResultItem }) => {
     const listState = visibleListStateRef.current;
     if (!listState) return;
+    if (addRequestOutran()) return;
     // Enter opens exactly the highlighted row. The typed command runs as typed
     // only while no listing for it is highlighted: before its search answers
     // (`DES HFC` then opens the listing `quote HFC` reads), or while the rows
@@ -331,6 +338,7 @@ export function useCommandBarSelectionRuntime({
       isShortcut: () => !listingHighlighted && (typed || resolveImmediateRootSelection(query)?.id === selected.id),
     }, run);
   }, [
+    addRequestOutran,
     closeAll,
     collectionWorkflowActions,
     currentRoute,
