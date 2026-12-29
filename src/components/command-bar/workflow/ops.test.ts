@@ -18,7 +18,7 @@ import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model
 import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
 import { PANE_LOCK_SETTING_KEY, updateTickerListPane } from "../../../pane-settings";
 import { createTestDataProvider, createTestFinancials } from "../../../test-support/data-provider";
-import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
+import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, prepareTickerListInput, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
 import { reconcileBoundListing, tickerForInstrument } from "../../../core/state/app/instrument";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { createManualFrameDriver, DataFrameScheduler } from "../../../market-data/frame-scheduler";
@@ -38,6 +38,7 @@ import { buildRootShortcutFeedback } from "../routes/root/shortcut-feedback";
 import { parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/filings/holders/ccass-market-pane";
 import { insiderModule } from "../../../plugins/builtin/filings/insider";
+import { correlationModule } from "../../../plugins/builtin/quant/correlation";
 import { openTypedDescription } from "../commands/direct/runtime";
 
 type TemplateDeps = Parameters<typeof createPaneTemplateOrThrow>[2];
@@ -74,6 +75,31 @@ function templateDeps(
     placePaneInstance: () => {},
     ...deps,
   };
+}
+
+/** The command bar's pane commands with `activeTickerSymbol` in focus. An unexpected message or form fails the test. */
+function templateActions(
+  deps: TemplateDeps,
+  activeTickerSymbol: string | null,
+  options: Partial<Parameters<typeof useCommandBarPaneTemplateActions>[0]> = {},
+) {
+  const unexpected = (what: unknown) => { throw new Error(`Unexpected: ${JSON.stringify(what)}`); };
+  let actions!: ReturnType<typeof useCommandBarPaneTemplateActions>;
+  renderToStaticMarkup(createElement(() => {
+    actions = useCommandBarPaneTemplateActions({
+      env: { activeCollectionId: null, activeTickerSymbol, dispatch: () => {}, state: deps.getState() } as never,
+      buildWorkflowDeps: () => deps,
+      closeAll: () => {},
+      executeCollectionCommand: () => {},
+      notify: unexpected,
+      openForm: unexpected,
+      openModeRoute: unexpected,
+      pluginRegistry: deps.pluginRegistry,
+      ...options,
+    });
+    return null;
+  }));
+  return actions;
 }
 
 test("editing a pane ticker list keeps the scope, title and settings together", () => {
@@ -310,6 +336,63 @@ describe("createPaneTemplateOrThrow", () => {
     expect(updated).toEqual(placed[0]!);
   });
 
+  test("a comparison keeps holdings saved while its tickers were looked up, and one it cannot save opens no pane", async () => {
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const tickerRepository = new JsonTickerRepository();
+    const placed: unknown[] = [];
+    const deps = templateDeps(state, {
+      template: {
+        id: "comparison", paneId: "chart", label: "Comparison",
+        shortcut: { prefix: "CMP", argPlaceholder: "tickers" },
+        headless: { argument: { kind: "tickers", minimum: 2 } },
+        createInstance: () => ({}),
+      },
+      tickerRepository,
+      pane: { id: "chart" },
+      dispatch: action => { if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker); },
+      dataProvider: createTestDataProvider({ search: async (query) => [{
+        providerId: "test", symbol: query.split(":")[0]!, name: `${query} Inc`, exchange: "NASDAQ", currency: "USD", type: "EQUITY",
+      }] }),
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: pane => { placed.push(pane); },
+    });
+
+    const list = await prepareTickerListInput("SPY:XNAS, VXX:XNAS", null, deps, undefined, { minimum: 2 });
+    expect(await tickerRepository.loadAllTickers()).toEqual([]);
+    const position = { portfolio: "main", shares: 10, avgCost: 500, broker: "manual", currency: "USD" };
+    await tickerRepository.createTicker(createTestTicker("SPY:XNAS", "SPY", {
+      exchange: "NASDAQ", portfolios: ["main"], positions: [position],
+    }).metadata);
+    await list.commit!();
+    for (const row of [await tickerRepository.loadTicker("SPY:XNAS"), state.tickers.get("SPY:XNAS")]) {
+      expect(row?.metadata).toMatchObject({ portfolios: ["main"], positions: [position] });
+    }
+    expect((await tickerRepository.loadTicker("VXX:XNAS"))?.metadata).toMatchObject({ portfolios: [], positions: [] });
+
+    tickerRepository.saveTicker = async () => { throw new Error("database or disk is full"); };
+    await expect(createPaneTemplateOrThrow("comparison", { arg: "QQQ:XNAS, TQQQ:XNAS" }, deps)).rejects.toThrow("disk is full");
+    expect([placed, state.tickers.has("QQQ:XNAS")]).toEqual([[], false]);
+  });
+
+  test("CORR alone opens its own matrix with a ticker in focus, and saves none", async () => {
+    const template = correlationModule.paneTemplates!.find((entry) => entry.id === "correlation-pane")!;
+    const opened = Promise.withResolvers<unknown>();
+    const deps = templateDeps(createInitialState(createDefaultConfig(":memory:")), {
+      template: template as never,
+      pane: { id: template.paneId },
+      registry: {
+        allPlugins: new Map(),
+        createPaneFromTemplateAsync: (id: string, options?: { symbols?: string[] }) => createPaneTemplateOrThrow(id, options, deps),
+      },
+      buildPaneInstance: (pane, options) => createPaneInstance(pane, options),
+      placePaneInstance: pane => opened.resolve(pane.settings?.symbols),
+    });
+    templateActions(deps, "SPY", { openForm: () => opened.reject(new Error("asked for a ticker")) })
+      .createPaneTemplateItem(template, { shortcutExecution: true }).action();
+    expect(await opened.promise).toEqual(["AAPL", "MSFT", "NVDA", "AMD"]);
+    expect(await deps.tickerRepository.loadAllTickers()).toEqual([]);
+  });
+
   test("uses an explicit shared symbol instead of the recipient's active ticker", async () => {
     const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
     const state = createInitialState(config);
@@ -370,20 +453,10 @@ describe("createPaneTemplateOrThrow", () => {
         await opening;
       },
     });
-    let actions!: ReturnType<typeof useCommandBarPaneTemplateActions>;
-    renderToStaticMarkup(createElement(() => {
-      actions = useCommandBarPaneTemplateActions({
-        env: { activeCollectionId: null, activeTickerSymbol: "600519:SSE", dispatch: () => {}, state } as never,
-        buildWorkflowDeps: () => deps,
-        closeAll: () => {},
-        executeCollectionCommand: () => {},
-        notify: (body) => { opened.reject(new Error(body)); },
-        openForm: () => {},
-        openModeRoute: () => { opened.reject(new Error("asked for a ticker")); },
-        pluginRegistry: deps.pluginRegistry,
-      });
-      return null;
-    }));
+    const actions = templateActions(deps, "600519:SSE", {
+      notify: (body) => { opened.reject(new Error(body)); },
+      openModeRoute: () => { opened.reject(new Error("asked for a ticker")); },
+    });
 
     await actions.createPaneTemplateItem(template).action();
     await opened.promise;

@@ -36,6 +36,8 @@ type TickerInputDeps = SharedWorkflowDeps & {
 function publishTicker(deps: TickerInputDeps, ticker: TickerRecord, created: boolean) {
   const symbol = ticker.metadata.ticker;
   if (deps.pendingTickers) {
+    // The row the app holds needs no publishing, and can be edited before the rest of the list is read.
+    if (!created && deps.getState().tickers.get(symbol) === ticker) return;
     deps.pendingTickers.set(symbol, { ticker, created: created || !!deps.pendingTickers.get(symbol)?.created });
     return;
   }
@@ -385,8 +387,11 @@ export async function prepareTickerListInput(
   return {
     symbols,
     async commit() {
+      const outdated = await staged.discardOutdated();
       await staged.commit();
-      for (const { ticker, created } of pendingTickers.values()) publishTicker(deps, ticker, created);
+      for (const [symbol, { ticker, created }] of pendingTickers) {
+        publishTicker(deps, await deps.tickerRepository.loadTicker(symbol) ?? ticker, created && !outdated.has(symbol));
+      }
     },
   };
 }

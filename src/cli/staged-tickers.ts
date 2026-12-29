@@ -12,6 +12,8 @@ export type TickerSource = Pick<TickerRepository, "loadTicker" | "loadAllTickers
 export class StagedTickerRepository {
   private readonly staged = new Map<string, TickerRecord>();
   private saved: Promise<TickerRecord[]> | null = null;
+  /** Each row as this store last read it by its key, for `discardOutdated`. */
+  private readonly read = new Map<string, string>();
 
   constructor(
     private readonly base: TickerSource,
@@ -21,7 +23,10 @@ export class StagedTickerRepository {
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
     const staged = this.staged.get(symbol);
     if (staged) return staged;
-    return this.snapshot ? this.snapshot.get(symbol) ?? null : this.base.loadTicker(symbol);
+    if (this.snapshot) return this.snapshot.get(symbol) ?? null;
+    const saved = await this.base.loadTicker(symbol);
+    if (saved) this.read.set(symbol, JSON.stringify(saved.metadata));
+    return saved;
   }
 
   async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
@@ -46,6 +51,21 @@ export class StagedTickerRepository {
   /** Drops what the command staged for a ticker, so the commit leaves it as it was. */
   discard(symbol: string): void {
     this.staged.delete(symbol);
+  }
+
+  /**
+   * Drops the staged copy of every row that was saved again since it was read here, so the commit keeps that later
+   * save: in the app another pane, a sync or a broker writes rows while a list is looked up. Returns their keys.
+   */
+  async discardOutdated(): Promise<Set<string>> {
+    const outdated = new Set<string>();
+    for (const symbol of [...this.staged.keys()]) {
+      const saved = await this.base.loadTicker(symbol);
+      if (!saved || JSON.stringify(saved.metadata) === this.read.get(symbol)) continue;
+      this.staged.delete(symbol);
+      outdated.add(symbol);
+    }
+    return outdated;
   }
 
   async deleteTicker(): Promise<void> {

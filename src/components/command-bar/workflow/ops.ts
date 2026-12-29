@@ -229,7 +229,7 @@ async function resolvePaneTemplateOptions(
     };
   } else if (template.shortcut?.argPlaceholder === "tickers") {
     const rawInput = resolvedOptions?.arg ?? resolvedOptions?.values?.tickers ?? "";
-    const list = !String(rawInput).trim() && template.shortcut?.openWithoutArg
+    const list = !String(rawInput).trim() && (template.shortcut?.openWithoutArg || resolvedOptions?.symbols?.length === 0)
       ? { symbols: [] }
       : await prepareTickerListInput(rawInput, baseContext.activeCollectionId, deps, template.shortcut?.keepArgToken,
         {

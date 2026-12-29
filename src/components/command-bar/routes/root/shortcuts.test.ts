@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
 import { functionLinkPlan, resolveDesktopDeepLinkAction } from "../../../../app/runtime/deeplink-action";
+import { attachCommandBarPromptInput, commandBarPromptBlurred } from "../../panel/prompt-binding";
 import { commandShortcutQuery, isBareCapitalCode, leadingShortcutCode, parseRootShortcutIntent, shortcutArgument } from "./shortcuts";
 
 function tickerTemplate(id: string, prefix: string): PaneTemplateDef {
@@ -89,6 +90,27 @@ function parse(query: string, activeTicker: string | null = null) {
     activeTicker,
   });
 }
+
+test("Enter stays with the bar after a press on its results, and goes to another text field that took the keyboard", () => {
+  const page = globalThis as { document?: unknown };
+  const before = page.document;
+  const input = { focused: false };
+  const detach = attachCommandBarPromptInput({ current: input as never });
+  const blurred = (activeElement: unknown) => {
+    page.document = { activeElement };
+    return commandBarPromptBlurred();
+  };
+  try {
+    expect([{ tagName: "BODY" }, { tagName: "DIV" }, null].map(blurred)).toEqual([false, false, false]);
+    expect([{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { tagName: "DIV", isContentEditable: true }].map(blurred)).toEqual([true, true, true]);
+    input.focused = true;
+    expect(blurred({ tagName: "INPUT" })).toBe(false);
+  } finally {
+    detach();
+    if (before === undefined) delete page.document;
+    else page.document = before;
+  }
+});
 
 describe("command bar width variants", () => {
   test("a mixed code and an explicit venue resolve in either order without inferring the focused ticker", () => {

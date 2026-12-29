@@ -202,9 +202,11 @@ export function useCommandBarPaneTemplateActions({
         return;
       }
       // A single inferred ticker cannot complete a comparison. Let the form collect
-      // the next symbol before resolving or saving any of its listings.
+      // the next symbol before resolving or saving any of its listings. A function
+      // that refuses no list (CORR) opens on its own symbols instead.
       if (!trimmedArg && needsMoreThanFocusedTicker(template)) {
-        openPaneTemplateWorkflow(template, { arg: `${trimmedList}, ` });
+        if (template.canCreate) openPaneTemplateWorkflow(template, { arg: `${trimmedList}, ` });
+        else await openPaneTemplateDirect(template, { ...preset, symbols: [] });
         return;
       }
       try {
