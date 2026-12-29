@@ -1744,7 +1744,7 @@ export const zhTW: Record<string, string> = {
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "觀察清單、頭條新聞和 {ticker} 的圖表。你的交易台在底部分頁；{shortcut} 可新增更多。",
   // ── Upgrade sheet ─────────────────────────────────────────
   "Try Gloom free for {days} days": "免費試用 Gloom {days} 天",
-  "$0 today. Card required. Cancel before {date} and you pay nothing.": "今天 $0。需要綁卡。在 {date} 之前取消則無需付費。",
+  "{zero} today. Card required. Cancel before {date} and you pay nothing.": "今天 {zero}。需要綁卡。在 {date} 之前取消則無需付費。",
   "Your account uses the email you enter at checkout.": "你的帳戶將使用結帳時填寫的電子郵件。",
   "Start free trial": "開始免費試用",
   "Your last payment didn't go through": "上次付款未成功",

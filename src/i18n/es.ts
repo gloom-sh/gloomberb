@@ -1735,7 +1735,7 @@ export const es: Record<string, string> = {
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "Una lista de seguimiento, las noticias principales y el gráfico de {ticker}. Tus mesas son pestañas abajo; {shortcut} añade más.",
   // ── Upgrade sheet ─────────────────────────────────────────
   "Try Gloom free for {days} days": "Prueba Gloom gratis durante {days} días",
-  "$0 today. Card required. Cancel before {date} and you pay nothing.": "$0 hoy. Tarjeta necesaria. Cancela antes del {date} y no pagas nada.",
+  "{zero} today. Card required. Cancel before {date} and you pay nothing.": "{zero} hoy. Tarjeta necesaria. Cancela antes del {date} y no pagas nada.",
   "Your account uses the email you enter at checkout.": "Tu cuenta usa el correo que indiques al pagar.",
   "Start free trial": "Iniciar prueba gratis",
   "Your last payment didn't go through": "Tu último pago no se completó",

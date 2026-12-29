@@ -1735,7 +1735,7 @@ export const ja: Record<string, string> = {
   "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more.": "ウォッチリスト、トップニュース、{ticker} のチャート。デスクは下部のタブにあり、{shortcut} で追加できます。",
   // ── Upgrade sheet ─────────────────────────────────────────
   "Try Gloom free for {days} days": "Gloom を {days} 日間無料で試す",
-  "$0 today. Card required. Cancel before {date} and you pay nothing.": "本日 $0。カード登録が必要。{date} までに解約すれば料金はかかりません。",
+  "{zero} today. Card required. Cancel before {date} and you pay nothing.": "本日 {zero}。カード登録が必要。{date} までに解約すれば料金はかかりません。",
   "Your account uses the email you enter at checkout.": "アカウントには、決済時に入力したメールアドレスを使用します。",
   "Start free trial": "無料トライアルを開始",
   "Your last payment didn't go through": "前回のお支払いが完了しませんでした",

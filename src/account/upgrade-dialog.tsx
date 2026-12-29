@@ -13,7 +13,7 @@ import { useThemeColors } from "../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../ui";
 import { type DialogApi, type PromptContext, useDialogKeyboard } from "../ui/dialog";
 import { displayWidth } from "../utils/format";
-import { type CloudBillingInterval, formatCloudPrice, formatTrialEnd, trialDaysOf } from "./billing";
+import { accountPricing, type CloudBillingInterval, formatCloudPrice, formatPlanAmount, formatTrialEnd, trialDaysOf } from "./billing";
 import { PLAN_CARDS_COLUMNS, PlanCards, PlanIntervalToggle, planCardsRows, planFeatureRows } from "./plan-cards";
 
 const CONTENT_WIDTH = 64;
@@ -82,7 +82,8 @@ export function trialSheetCopy(pricing: CloudPricing | null, now: Date): { title
   const days = trialDaysOf(pricing);
   return {
     title: tf("Try Gloom free for {days} days", { days }),
-    subtitle: tf("$0 today. Card required. Cancel before {date} and you pay nothing.", {
+    subtitle: tf("{zero} today. Card required. Cancel before {date} and you pay nothing.", {
+      zero: formatPlanAmount(0, pricing?.currency),
       date: formatTrialEnd(new Date(now.getTime() + days * MS_PER_DAY)) ?? "",
     }),
   };
@@ -114,7 +115,7 @@ export async function loadUpgradeOffer(): Promise<UpgradeOffer> {
   ]);
   const plan: CloudAccountPlan | null = account.status === "fulfilled" ? account.value : null;
   return {
-    pricing: pricing.status === "fulfilled" ? pricing.value : null,
+    pricing: accountPricing(pricing.status === "fulfilled" ? pricing.value : null, plan),
     trialAvailable: typeof plan?.trialAvailable === "boolean" ? plan.trialAvailable : null,
     paymentFailed: plan?.paymentFailed === true,
     ...(plan?.subscription?.plan === "plus" ? { failedPlan: "plus" as const } : {}),
