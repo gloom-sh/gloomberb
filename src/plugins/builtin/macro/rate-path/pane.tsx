@@ -16,7 +16,7 @@ import { usePaneResource } from "../../shared/pane-resource";
 import { futuresSessionRefreshInterval } from "../../shared/futures-session";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { getCachedRatePath, loadRatePath } from "./client";
-import { meetingLabel, meetingMoves, meetingProbability, moveOddsText, movesPriced, movesText, percentileText, probabilityTargets, rateChangeText, ratePathCurves, ratePathDateRange, ratePathMixedDatesNotice, rateText, slopeShown } from "./model";
+import { meetingLabel, meetingMoves, meetingProbability, moveOddsText, movesPriced, movesText, percentileText, probabilityTargets, probabilityText, rateChangeText, ratePathCurves, ratePathDateRange, ratePathMixedDatesNotice, rateText, slopeShown } from "./model";
 import { observationFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 
 const TABS = [{ value: "path", label: "Path" }, { value: "probabilities", label: "Probabilities" }, { value: "contracts", label: "Contracts" }, { value: "projections", label: "Projections" }];
@@ -188,9 +188,15 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
   const selection = { kind: "id" as const, selectedId, getId: meetingKey, onChange: setSelected };
   const halfWidth = data?.current.targetLower.value != null && data.current.targetUpper.value != null
     ? (data.current.targetUpper.value - data.current.targetLower.value) / 2 : null;
-  const probabilityColumns: DataTableColumn[] = [MEETING_COLUMNS[0]!, ...targets.map((target) => ({ id: String(target),
-    label: halfWidth == null ? `${target.toFixed(3)}%` : `${(target - halfWidth).toFixed(2)}-${(target + halfWidth).toFixed(2)}%`,
-    width: 13, align: "right" as const }))];
+  const probabilityColumns: DataTableColumn[] = [MEETING_COLUMNS[0]!, ...targets.map((target) => {
+    const midpoint = `${target.toFixed(3)}%`;
+    const range = halfWidth == null ? null : `${(target - halfWidth).toFixed(2)}–${(target + halfWidth).toFixed(2)}%`;
+    return { id: String(target), label: range ?? midpoint, displayLabel: midpoint,
+      title: range ? `Target range ${range}` : `Target midpoint ${midpoint}`, width: 8, align: "right" as const };
+  })];
+  // Keep the most meaningful targets in view on a narrow pane. The shared table can reveal the rest.
+  const probabilityDropOrder = targets.map((target) => ({ target, peak: Math.max(0, ...meetings.map((meeting) => meetingProbability(meeting, target) ?? 0)) }))
+    .sort((a, b) => a.peak - b.peak).map(({ target }) => String(target));
   return <Box width={width} height={height} flexDirection="column">
     {tabStrip}
     <PaneStatusBody loading={resource.loading && !data} error={!data ? resource.error : null} empty={!resource.loading && !resource.error && !data} subject="rate path">
@@ -208,15 +214,17 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
           columns={probabilityColumns}
           // Target ranges in rate order.
           columnReorder={false}
+          columnDropOrder={probabilityDropOrder}
           items={data.meetings} selection={selection} focused={focused} sortColumnId={null} sortDirection="asc"
           getItemKey={meetingKey} rootWidth={width} rootHeight={bodyHeight} emptyStateTitle="Meeting probabilities unavailable"
           rootBefore={header(probabilityColumns, data.meetings.length)}
           renderCell={(row, column) => {
             if (column.id === "date") return dayCell(row.date);
             const probability = meetingProbability(row, Number(column.id));
-            return { text: probability == null ? MISSING_VALUE : `${(probability * 100).toFixed(1)}%`,
+            return { text: probability == null ? MISSING_VALUE : probabilityText(probability, 1),
+              value: probability == null ? null : probability * 100, valueUnit: "%",
               backgroundColor: probability == null ? undefined : blendHex(colors.bg, colors.positive, probability * 0.7),
-              color: probability != null && probability > 0.65 ? colors.bg : colors.text };
+              color: probability === 0 ? colors.textDim : probability != null && probability > 0.65 ? colors.bg : colors.text };
           }} /> : tab === "contracts" ? <DataTableView columns={CONTRACT_COLUMNS} items={contracts}
             // A read-only cursor, so j/k and the page keys reach every contract.
             selection={{ kind: "id", selectedId: contract, getId: (row) => row.symbol, onChange: setContract }} focused={focused} sortColumnId={null} sortDirection="asc" getItemKey={(row) => row.symbol} renderCell={contractCell}

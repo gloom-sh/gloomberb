@@ -91,10 +91,9 @@ export function movesPriced(meeting: RateMeeting): number | null {
 /**
  * The 25bp moves priced at each meeting on its own, by date: the step in the
  * implied target midpoint since the meeting before, and since today's target
- * range for the next one. It is the same two-outcome reading as the
- * probabilities, so a step of 0.62 is 62% odds of a hike, and for the next
- * meeting it equals `meetingProbability` of the range one move away. A
- * meeting after an unpriced one has no step of its own.
+ * range for the next one. P(move) reads a step of 0.62 as 62% odds of a hike
+ * at that meeting. Target odds combine the moves through that date. A meeting
+ * immediately after an unpriced one has no step of its own.
  */
 export function meetingMoves(meetings: readonly RateMeeting[]): Map<string, number | null> {
   const moves = new Map<string, number | null>();
@@ -175,6 +174,15 @@ export function meetingProbability(meeting: RateMeeting, target: number): number
   if (!outcome) return 0;
   return Number.isFinite(outcome.probability) && outcome.probability >= 0 && outcome.probability <= 1
     ? outcome.probability : null;
+}
+
+/** Keep very small odds distinct from zero and near-certainties distinct from 100%. */
+export function probabilityText(probability: number, digits: number): string {
+  const text = (probability * 100).toFixed(digits);
+  const unit = 10 ** -digits;
+  if (probability > 0 && Number(text) === 0) return `<${unit}%`;
+  if (probability < 1 && Number(text) === 100) return `>${100 - unit}%`;
+  return `${text}%`;
 }
 
 export function probabilityTargets(meetings: readonly RateMeeting[]): number[] {
