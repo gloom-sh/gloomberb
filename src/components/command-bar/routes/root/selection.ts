@@ -15,12 +15,50 @@ import {
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
+import { foldTypedText } from "../../../../utils/typed-text";
+import { ASSIST_CATEGORY } from "../../assist/model";
+import type { LocalNames } from "../ticker-search/mainland";
 import { tickerLookupText } from "./ticker-first";
 import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
-import { isNamedListingRow } from "../ticker-search/results";
+import { exactFunctionShortcut, isNamedListingRow, wordNamesCommand } from "../ticker-search/results";
 import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
+
+export function isNumericFundQuery(query: string): boolean {
+  return /^\d+\s+ETF$/i.test(foldTypedText(query).trim());
+}
+
+/** Where a row has the letters typed: as a word, at the start of one ("yields"), only inside one ("wly" in "newly"), or not at all. */
+function lettersInRow(row: ResultItem, letters: string): "word" | "start" | "inside" | null {
+  const text = [row.label, row.searchText, row.detail, row.right].join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
+  if (new RegExp(`(?<![a-z0-9])${letters}(?![a-z0-9])`).test(text)) return "word";
+  if (new RegExp(`(?<![a-z0-9])${letters}`).test(text)) return "start";
+  return text.includes(letters) ? "inside" : null;
+}
+
+/**
+ * Whether the typed text is left for the user to choose from: several local listings share it, or the names
+ * that could say so have not loaded and the function Enter would run only has the letters inside a word. Every
+ * other row runs at once, whether or not the names ever load: the text names it, or the app reads the text as
+ * asking for it ("config" for the settings), or finds it by spelling ("screeners").
+ */
+export function requiresListingChoice(
+  query: string, rows: readonly ResultItem[], { matches, state }: LocalNames,
+): boolean {
+  const text = foldTypedText(query).trim().toLowerCase();
+  if (isNumericFundQuery(text)) {
+    // Up to three digits, or a round thousand, is an index several funds track. Other numbers are one fund's code.
+    return (matches?.fundCount ?? 0) > 1 || (state !== "answered" && /^(?:\d{1,3}|\d000)\s/.test(text));
+  }
+  if (!/^[a-z]{3,}$/.test(text) || wordNamesCommand(foldTypedText(query), rows)
+    || rows.some((row) => exactFunctionShortcut(text, row))) return false;
+  const lead = rows.find((row) => isDefaultSelectable(row) && row.category !== ASSIST_CATEGORY);
+  const letters = lead?.kind === "action" || lead?.kind === "command" ? lettersInRow(lead, text) : null;
+  if ((matches?.listings.length ?? 0) > 1) return letters !== "word";
+  if (state === "answered") return false;
+  return lead ? letters === "inside" : state === "pending";
+}
 
 export function rootEnterSelection({
   query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
@@ -35,7 +73,7 @@ export function rootEnterSelection({
 }): { selected?: ResultItem; typed: boolean; listingHighlighted: boolean; wait: boolean } {
   const queryChanged = query !== renderedQuery;
   const lookup = tickerLookupText(query);
-  if (queryChanged && (isBareCapitalCode(query) || /^[a-z]{2}$/i.test(lookup) || listingChoiceQuery(lookup))) {
+  if (queryChanged && (isBareCapitalCode(query) || isNumericFundQuery(query) || /^[a-z]{2}$/i.test(lookup) || listingChoiceQuery(lookup))) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   if (!highlighted && !navigated && searchPending && isBareCapitalCode(query)) {
@@ -48,21 +86,21 @@ export function rootEnterSelection({
   const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? lookup);
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
   // A highlight and any navigation belong to the rendered query, even on the same exchange.
-  const staleTicker = isTickerHighlight && queryChanged;
   const offVenueHighlight = isTickerHighlight && !navigated
     && (isOtherVenueItem(highlighted) || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
   const isOtherListing = offVenueHighlight || (namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing));
-  const selectableHighlight = highlighted && !staleTicker && !offVenueHighlight && (navigated || isDefaultSelectable(highlighted))
+  const selectableHighlight = highlighted && !queryChanged && !offVenueHighlight && (navigated || isDefaultSelectable(highlighted))
     ? highlighted
     : undefined;
   const listingHighlighted = !queryChanged && !isOtherListing
     && (selectableHighlight?.kind === "ticker" || selectableHighlight?.kind === "search");
   const writtenAsSymbol = tickerArgument !== null && /^\^?[A-Z0-9][A-Z0-9=.\-/]*$/.test(tickerArgument.trim());
   const nameAwaitingAnswer = searchPending && !queryChanged && tickerArgument !== null && !namedListing && !writtenAsSymbol;
-  const typed = !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
+  // For 300 ETF the directory decides whether the shortcut row can take Enter.
+  const typed = !isNumericFundQuery(query) && !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
     && !nameAwaitingAnswer ? resolveTyped(query) : null;
   const selected = typed ?? selectableHighlight;
-  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && (staleTicker || (searchPending && !navigated)) };
+  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && (queryChanged || (searchPending && !navigated)) };
 }
 
 interface PaneTemplateItemOptions {

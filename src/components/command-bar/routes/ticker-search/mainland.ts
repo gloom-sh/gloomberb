@@ -8,23 +8,68 @@ import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
 import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID, searchRetryLines } from "./results";
 
+export interface LocalNames {
+  matches: ListingMatches | null;
+  /** `failed` is a directory that did not load, or not yet: it has ruled nothing out, and a late answer still shows. */
+  state: "pending" | "failed" | "answered";
+}
+
+/** How long typed text waits for the directory. A slow download still answers first, a hung one no longer holds Enter. */
+const NAMES_WAIT_MS = 5_000;
+
+/** Reads the local names for `query` and shows what they answer, once or, after a slow load, twice. Returns how to stop. */
+export function followLocalNames(
+  query: string,
+  show: (names: LocalNames) => void,
+  { read = readListingNames, wait = NAMES_WAIT_MS }: { read?: typeof readListingNames; wait?: number } = {},
+): () => void {
+  let current = true;
+  const timer = setTimeout(() => show({ matches: unverified(query), state: "failed" }), wait);
+  const settle = (names: LocalNames) => {
+    clearTimeout(timer);
+    if (current) show(names);
+  };
+  read(query, { required: true }).then(async (matches) => {
+    // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
+    settle({
+      matches: matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null),
+      state: "answered",
+    });
+  }).catch(async (error) => {
+    logFailure("command-bar", "Could not read every local listing name")(error);
+    // One directory can load without the other. An RMB name needs both.
+    settle({ matches: unverified(query) ?? await read(query), state: "failed" });
+  }).catch(logFailure("command-bar", "Could not show local listing matches"));
+  return () => {
+    current = false;
+    clearTimeout(timer);
+  };
+}
+
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
-export function useEquityNames(query: string | null): ListingMatches | null {
-  const [answer, setAnswer] = useState<{ query: string; matches: ListingMatches | null } | null>(null);
-  useEffect(() => {
-    if (!query) return;
-    let current = true;
-    const counter = isCounterName(query);
-    // An RMB name needs an answer: a directory that did not load has not ruled the name out.
-    readListingNames(query, { required: counter }).then(async (matches) => {
-      // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
-      const answered = matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null);
-      if (current && (answered || counter)) setAnswer({ query, matches: answered });
-    }).catch(logFailure("command-bar", "Could not show local listing matches"));
-    return () => { current = false; };
-  }, [query]);
-  if (answer && answer.query === query) return answer.matches;
-  // Until the directory verifies a typed RMB name, a provider can offer its HKD sibling.
+export function useEquityNames(query: string | null): LocalNames {
+  const [answer, setAnswer] = useState<LocalNames & { query: string } | null>(null);
+  useEffect(() => query ? followLocalNames(query, (names) => setAnswer({ query, ...names })) : undefined, [query]);
+  if (answer && answer.query === query) return answer;
+  return { matches: unverified(query), state: query ? "pending" : "answered" };
+}
+
+/** `rows` with why none of them is the default: the local names did not load, which is not the same as no match. */
+export function noteLocalNamesFailed(rows: ResultItem[]): ResultItem[] {
+  if (rows.some(isSearchStatusRow)) return rows;
+  return [...rows, {
+    id: "local-names-failed", kind: "info", category: ROOT_INSTRUMENTS_CATEGORY, disabled: true,
+    label: t("Search failed"), detail: "", action: () => {},
+    lines: [{ segments: [{ text: t("Try again in a moment"), emphasis: "muted" }] }],
+  }];
+}
+
+function isSearchStatusRow(row: ResultItem): boolean {
+  return row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID;
+}
+
+/** Until the directory verifies a typed RMB name, a provider can offer its HKD sibling. */
+function unverified(query: string | null): ListingMatches | null {
   return query && isCounterName(query) ? { listings: [], exact: false } : null;
 }
 
@@ -70,7 +115,7 @@ export function appendEquityRows(
   const hasHK = matches.listings.some((listing) => listing.exchange === "HKEX");
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
   // A late local answer must precede the non-actionable provider status, even in ranked sections.
-  const status = rows.find(row => row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID);
+  const status = rows.find(isSearchStatusRow);
   const merged: ResultItem[] = [];
   for (const row of rows) {
     if (row.id === "no-results" || row === status) continue;

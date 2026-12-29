@@ -9,7 +9,7 @@ export const ratePathModule: PluginModule = {
     tableExport: true, headless: ratePathHeadless }],
   paneTemplates: [{
     id: "rate-path-pane", paneId: "rate-path", label: "US Rate Path",
-    description: "Fed funds futures implied FOMC path and conditional target probabilities.",
+    description: "Futures-implied Fed rate path and estimated target odds after each meeting.",
     keywords: ["rates", "fed", "fomc", "futures", "probability", "wirp", "ffip"],
     shortcut: { prefix: "WIRP", aliases: ["FFIP"] }, headless: ratePathHeadless,
   }],
