@@ -6,7 +6,7 @@ import { isCounterName, equityListingKey } from "../../../../tickers/search/main
 import { namesCounter, readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
-import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID, searchRetryLine } from "./results";
+import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID, searchRetryLines } from "./results";
 
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
 export function useEquityNames(query: string | null): ListingMatches | null {
@@ -146,8 +146,8 @@ export function appendEquityRows(
     merged.push({
       ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,
       ...(count && !rows.some(row => row.kind === "search" || row.kind === "ticker") && status.label === "Search failed"
-        ? { label: "Online search failed · local matches only" } : {}),
-      lines: count ? searchRetryLine(true) : status.lines,
+        ? { label: "Online search failed · local matches" } : {}),
+      lines: count ? searchRetryLines(true) : status.lines,
     });
   }
   return merged;

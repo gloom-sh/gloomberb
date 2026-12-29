@@ -107,7 +107,7 @@ export const ko: Record<string, string> = {
   "Search rate limit reached": "검색 요청 한도에 도달했습니다",
   "Search temporarily unavailable": "검색을 일시적으로 사용할 수 없습니다",
   "Results may be incomplete": "일부 결과가 빠졌을 수 있습니다",
-  "Online search failed · local matches only": "온라인 검색 실패 · 로컬 결과만 표시",
+  "Online search failed · local matches": "온라인 검색 실패 · 로컬 결과만",
   "Search failed": "검색 실패",
   "Search is busy": "검색이 혼잡합니다",
   "Try again in a moment": "잠시 후 다시 시도하세요",

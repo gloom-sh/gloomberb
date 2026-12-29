@@ -50,7 +50,7 @@ test("search status follows typed causes, keeps matches and never selects an unv
     expect(merged.at(-1)).toMatchObject({ label, disabled: true });
     expect(merged[0]?.id).toBe("saved");
     expect(merged.filter(item => item.disabled)).toHaveLength(1);
-    expect(merged.at(-1)?.lines?.[0]?.segments[0]?.text).toBe("Results may be incomplete · Try again in a moment");
+    expect(merged.at(-1)?.lines?.map(line => line.segments[0]?.text)).toEqual(["Results may be incomplete", "Try again in a moment"]);
     const pending = appendEquityRows(merged, { listings: [], exact: false }, () => {});
     expect(pending.some(isDefaultSelectable)).toBe(false);
     // The bar draws the label as it is, so a language without one would fall back to English.
@@ -128,7 +128,7 @@ test("a local name can receive Enter after a search failure without picking an a
   expect(failed[0]?.lines?.[0]?.segments[0]?.text).toBe("Try again in a moment");
   for (const query of ["guizhoumaotai", "GZMT", "ylgf", "GZM"]) {
     const rows = appendEquityRows(failed, await readMainlandNames(query), key => { if (key) opened.push(key); });
-    expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches only" });
+    expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches" });
     const first = orderListResults(rows).find(isDefaultSelectable);
     if (query === "ylgf" || query === "GZM") expect(first).toBeUndefined();
     else await first!.action();

@@ -107,7 +107,7 @@ export const ja: Record<string, string> = {
   "Search rate limit reached": "検索回数の上限に達しました",
   "Search temporarily unavailable": "検索は一時的に利用できません",
   "Results may be incomplete": "結果に漏れがある可能性があります",
-  "Online search failed · local matches only": "オンライン検索に失敗 · ローカルの一致のみ",
+  "Online search failed · local matches": "オンライン検索に失敗 · ローカルのみ",
   "Search failed": "検索に失敗しました",
   "Search is busy": "検索が混み合っています",
   "Try again in a moment": "しばらくしてから再試行してください",

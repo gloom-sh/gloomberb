@@ -234,10 +234,10 @@ function searchStatusRows(items: readonly ResultItem[]): ResultItem[] {
   return items.filter((item) => item.id === SEARCH_BUSY_ITEM_ID || item.id === SEARCH_ERROR_ITEM_ID);
 }
 
-export function searchRetryLine(incomplete: boolean): ResultItem["lines"] {
-  const retry = t("Try again in a moment");
-  const text = incomplete ? [t("Results may be incomplete"), retry].join(" · ") : retry;
-  return [{ segments: [{ text, emphasis: "muted" }] }];
+/** One sentence a line: joined, a narrow bar cuts the advice off. */
+export function searchRetryLines(incomplete: boolean): ResultItem["lines"] {
+  return [...(incomplete ? [t("Results may be incomplete")] : []), t("Try again in a moment")]
+    .map((text) => ({ segments: [{ text, emphasis: "muted" }] }));
 }
 
 const failureLabels = {
@@ -257,7 +257,7 @@ export function tickerSearchFailureItems(error: unknown, query: string, items: R
     disabled: true,
     label: failureLabels[kind],
     detail: "",
-    lines: searchRetryLine(matches.length > 0),
+    lines: searchRetryLines(matches.length > 0),
     category: "Search",
     kind: "info",
     action: () => {},

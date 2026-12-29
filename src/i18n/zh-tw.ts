@@ -108,7 +108,7 @@ export const zhTW: Record<string, string> = {
   "Search rate limit reached": "搜尋請求過於頻繁",
   "Search temporarily unavailable": "搜尋服務暫時無法使用",
   "Results may be incomplete": "結果可能不完整",
-  "Online search failed · local matches only": "線上搜尋失敗，僅顯示本機相符結果",
+  "Online search failed · local matches": "線上搜尋失敗，僅顯示本機相符結果",
   "Search failed": "搜尋失敗",
   "Search is busy": "搜尋忙碌中",
   "Try again in a moment": "請稍後再試",
