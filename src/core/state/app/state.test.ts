@@ -181,6 +181,35 @@ describe("resolveTickerForPane", () => {
       }
     });
 
+    test("reads the row a vendor's suffix or another venue code names, on any venue", () => {
+      const lse = { exchange: "LSE", currency: "GBP" };
+      for (const [symbol, row] of [
+        ["0700.HK", saved("0700:HKEX", { exchange: "HKEX", currency: "HKD" })],
+        ["700.HK", saved("0700:HKEX")],
+        ["688825.SS", saved("688825:SSE")],
+        ["688825:SHA", saved("688825:SSE")],
+        ["688825:SHH", saved("688825", { exchange: "SSE" })],
+        ["VOD:LSE", saved("VOD", lse)],
+        ["VOD:XLON", saved("VOD", lse)],
+        ["VOD.L", saved("VOD", lse)],
+        ["VOD:LSE", saved("VOD.L", lse)],
+        ["SAP:XETR", saved("SAP:XETRA", { exchange: "XETRA", currency: "EUR" })],
+        ["MSFT:XNAS", saved("MSFT", { exchange: "NASDAQ", currency: "USD" })],
+      ] as const) {
+        expect([symbol, reads({ symbol }, row)]).toEqual([symbol, row.metadata.ticker]);
+      }
+      for (const [symbol, row] of [
+        // A bare symbol is the US line wherever it is bound, and VOD on Nasdaq is another listing than London's.
+        ["VOD", saved("VOD:LSE", lse)],
+        ["VOD:NASDAQ", saved("VOD", lse)],
+        ["VOD:LSE", saved("VOD", { exchange: "NASDAQ", currency: "USD" })],
+        ["VOD:LSE", saved("VOD", { ...lse, broker_contracts: [{ brokerId: "ibkr", conId: 7, symbol: "VOD" }] })],
+        ["80700.HK", saved("0700:HKEX", { exchange: "HKEX", currency: "HKD" })],
+      ] as const) {
+        expect([symbol, reads({ symbol }, row)]).toEqual([symbol, symbol]);
+      }
+    });
+
     test("never reads a row that contradicts it, names another venue or counter, or holds a broker's lots", () => {
       for (const [bound, row] of [
         [{ symbol: "688825:XSHG", listing }, saved("688825:SSE", { assetCategory: "ETF" })],

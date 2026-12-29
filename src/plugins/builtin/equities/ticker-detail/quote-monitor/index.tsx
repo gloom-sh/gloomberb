@@ -21,6 +21,7 @@ import { usePluginAppActions, usePluginTickerActions } from "../../../../runtime
 import { colors } from "../../../../../theme/colors";
 import { EmptyState, usePaneFooter } from "../../../../../components";
 import { QUOTE_MONITOR_MAX_TICKERS } from "../../../../../tickers/list";
+import { savedListingKey } from "../../../../../tickers/saved-listing";
 import { usePaneTickerList } from "../../../shared/pane-ticker-list";
 import { buildQuoteMonitorPaneTitle, getQuoteMonitorPaneSettings } from "../settings";
 import { useShortcut, type KeyEventLike } from "../../../../../react/input";
@@ -166,7 +167,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const valueFlashingEnabled = useAppSelector((state) => state.config.valueFlashingEnabled);
   // One board-wide subscription and one board-wide history batch.
   const boardEntries = useMemo<BoardEntry[]>(() => symbols.map((symbol) => {
-    const ticker = tickersBySymbol.get(symbol) ?? (fallbackTicker?.metadata.ticker === symbol ? fallbackTicker : null);
+    const ticker = tickersBySymbol.get(savedListingKey(tickersBySymbol, symbol)) ?? (fallbackTicker?.metadata.ticker === symbol ? fallbackTicker : null);
     const instrument = instrumentFromTicker(ticker, symbol);
     const chartRequest: ChartRequest | null = instrument
       ? { instrument, bufferRange: settings.chartPeriod, granularity: "range" }

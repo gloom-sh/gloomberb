@@ -7,6 +7,8 @@ import {
   displayTickerKey,
   EXCHANGE_TIME_ZONES,
   exchangeLabel,
+  listingKeySpellings,
+  parseListingKey,
   parsePublicTickerKey,
   publicTickerKey,
   resolveExchangeTimeZone,
@@ -66,6 +68,33 @@ test("listing keys remain idempotent across persisted, public, and canonical for
   expect(publicTickerKey("VOD:XLON", "NASDAQ")).toBe("VOD:XLON");
   expect(canonicalTickerKey("VOD:XLON", "NASDAQ")).toBe("VOD:LSE");
   expect(publicTickerKey("BRK.B")).toBe("BRK.B");
+});
+
+test("one listing's keys are every way it can be spelled, and none of another's", () => {
+  for (const [symbol, venue, keys] of [
+    ["600519", "SSE", ["600519", "600519:XSHG", "600519:SSE", "600519:SHA", "600519:SHH", "600519.SS"]],
+    ["0700", "HKEX", ["0700", "0700:XHKG", "0700:HKEX", "0700:SEHK", "0700.HK", "700.HK"]],
+    ["VOD", "LSE", ["VOD", "VOD:XLON", "VOD:LSE", "VOD.L"]],
+    ["SAP", "XETRA", ["SAP", "SAP:XETR", "SAP:XETRA", "SAP:IBIS", "SAP.DE"]],
+    // Any US venue: they share one namespace.
+    ["MSFT", "NASDAQ", ["MSFT", "MSFT:XNAS", "MSFT:NASDAQ", "MSFT:XNYS"]],
+    ["7203", "JPX", ["7203", "7203:TSE", "7203:JPX", "7203.T"]],
+  ] as const) {
+    const spellings = listingKeySpellings(symbol, venue);
+    expect(keys.filter((key) => !spellings.includes(key))).toEqual([]);
+    expect(new Set(spellings).size).toBe(spellings.length);
+  }
+  expect(listingKeySpellings("0700", "HKEX").filter((key) => key.includes("80700"))).toEqual([]);
+  expect(listingKeySpellings("VOD", "LSE").some((key) => /XNAS|NASDAQ|XETR/.test(key))).toBe(false);
+});
+
+test("the venue beside a key settles a code several venues share, and never overrides a key's own", () => {
+  expect(parseListingKey("7203:TSE", "JPX")).toEqual({ symbol: "7203", exchange: "JPX" });
+  expect(parseListingKey("7203:TSE")).toEqual({ symbol: "7203", exchange: "TSX" });
+  expect(parseListingKey("RY:TSE", "TSX")).toEqual({ symbol: "RY", exchange: "TSX" });
+  expect(parseListingKey("VOD:LSE", "NASDAQ")).toEqual({ symbol: "VOD", exchange: "LSE" });
+  expect(parseListingKey("VOD", "LSE")).toEqual({ symbol: "VOD", exchange: "LSE" });
+  expect(canonicalTickerKey("7203:TSE", "JPX")).toBe("7203:JPX");
 });
 
 test("repeated exchange suffixes are repaired before provider and snapshot lookup", () => {

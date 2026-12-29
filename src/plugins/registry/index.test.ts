@@ -26,6 +26,7 @@ import { tickerCorePlugin } from "../builtin/composite/ticker-core";
 import { newsPlugin } from "../builtin/markets/news";
 import { hashString } from "../../news/rss-hash";
 import { createTestArticle } from "../../test-support/news";
+import { createTestTicker } from "../../test-support/ticker";
 import { registeredStateNamespace } from "../test-fixture";
 import { resolveShellVisibleLayout } from "../../components/layout/shell/visible-layout";
 import { expandBuiltinPluginGroups } from "../ownership";
@@ -710,6 +711,22 @@ describe("PluginRegistry pane settings", () => {
     expect(descriptor?.context.settings.columnIds).toEqual(["ticker", "price"]);
     expect(descriptor?.context.settings.collectionScope).toBe("all");
     expect(descriptor?.rawSettings.columnIds).toBeUndefined();
+  });
+
+  test("a restored pane's settings read the row saved under another spelling of its key", async () => {
+    const registry = createRegistry();
+    const config = createDefaultConfig("/tmp/gloomberb-pane-settings-test");
+    config.layout = {
+      dockRoot: { kind: "pane", instanceId: "test-pane:main" },
+      instances: [{ instanceId: "test-pane:main", paneId: "test-pane", binding: { kind: "fixed", symbol: "600519:XSHG" } }],
+      floating: [], detached: [],
+    };
+    const saved = createTestTicker("600519:SSE", "Kweichow Moutai", { exchange: "SSE" });
+    registry.bindHost({ getConfig: () => config, getLayout: () => config.layout, getTicker: (key) => (key === "600519:SSE" ? saved : null) });
+    await registry.register(plugin("tables", (ctx) => {
+      ctx.registerPane({ id: "test-pane", name: "Test Pane", defaultPosition: "right", component: () => null, settings: { fields: [] } });
+    }));
+    expect(registry.resolvePaneSettings("test-pane:main")?.context.activeTicker).toBe("600519:SSE");
   });
 
   test("resolves plugin-scoped pane setting values from plugin config", async () => {

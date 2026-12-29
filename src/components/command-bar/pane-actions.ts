@@ -24,6 +24,8 @@ import type { AppAction, AppState } from "../../state/app/context";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
 import { resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
 import { resolvedTickerOpenKey } from "../../tickers/saved-listing";
+import { displayExchange } from "../../portfolio/display-ticker";
+import { publicTickerKey } from "../../utils/exchanges";
 import { offerTickerListings, publishTickerOpenTarget } from "../../app/pane-runtime/ticker-open-target";
 import { AmbiguousTickerError } from "../../tickers/search";
 import { errorMessage } from "../../utils/errors";
@@ -120,8 +122,8 @@ export function useCommandBarPaneActions({
       persistLayoutChange(retargetTickerPane(currentState.config.layout, currentPane, resolved.symbol, {
         instrument,
         listing: options?.listing ?? resolved.listing,
-        // The listing the pane shows, which a bare key alone need not name (VOD on LSE).
-        previous: shownRow ? resolvedTickerOpenKey(shownRow) : shown,
+        // With its venue: a chart of VOD on two of them moves the one its bare key stood for.
+        previous: shownRow ? publicTickerKey(resolvedTickerOpenKey(shownRow), displayExchange(shownRow)) : shown,
         paneDef: pluginRegistry.panes.get(target.paneId),
         listingKey: resolvedTickerOpenKey(resolved.ticker),
       }));

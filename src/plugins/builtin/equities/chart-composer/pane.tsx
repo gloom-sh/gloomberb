@@ -1633,7 +1633,7 @@ const sameTicker = (left: string, right: string) => (
 );
 
 export function ChartComposerPane({ paneId, focused, width, height }: PaneProps) {
-  const { symbol, error, financials } = usePaneTicker();
+  const { symbol, ticker, error, financials } = usePaneTicker();
   const instance = usePaneInstance();
   const follows = instance?.binding?.kind === "follow";
   const selectTarget = useMemo(() => {
@@ -1648,9 +1648,11 @@ export function ChartComposerPane({ paneId, focused, width, height }: PaneProps)
   }, [follows, paneId]);
   const target = useAppSelector(selectTarget);
   const previousTarget = useRef<InstrumentRef | null>(target);
+  // A saved key can name its venue with a code several share: 7203:TSE on JPX is Tokyo's.
+  const charted = symbol?.includes(":") ? publicTickerKey(symbol, ticker?.metadata.exchange) : symbol;
   const fallback = useMemo(
-    () => symbol ? buildPriceChartPreset(symbol) : buildEmptyChartPreset(),
-    [symbol],
+    () => charted ? buildPriceChartPreset(charted) : buildEmptyChartPreset(),
+    [charted],
   );
   const updateSettings = useUpdatePaneSettings();
   const storedSpec = instance?.settings?.[CHART_SPEC_SETTING_KEY] ?? fallback;

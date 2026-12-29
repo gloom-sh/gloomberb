@@ -5,7 +5,10 @@ import { createTestDataProvider } from "../test-support/data-provider";
 import { AmbiguousTickerError } from "./search";
 import { resolveTickerOpenTarget } from "./open-target";
 import { resolvedTickerOpenKey } from "./saved-listing";
+import { upsertTickerFromSearchResult } from "./search/upsert";
 import { createTestTicker } from "../test-support/ticker";
+import type { TickerMetadata } from "../types/ticker";
+import { publicTickerKey } from "../utils/exchanges";
 
 test("a resolved listing abroad opens under its venue's key, which its bare symbol would lose to the US listing", () => {
   expect(resolvedTickerOpenKey(createTestTicker("VOD", "Vodafone", { exchange: "LSE" }))).toBe("VOD:XLON");
@@ -27,9 +30,15 @@ test("opening validated venue links hydrates their exact key without changing an
         query, tickerRepository, tickers: new Map(saved ? [["VOD", saved]] : []),
         dataProvider: createTestDataProvider({ search: async () => [{ providerId: "cloud", symbol: "VOD", exchange: "LSE", currency: "GBp", name: "Vodafone Group", type: "EQUITY" }] }),
       });
-      expect(target?.symbol).toBe(query);
-      expect(target?.ticker.metadata).toMatchObject({ ticker: query, exchange: "LSE", positions: [], portfolios: [] });
-      expect(await tickerRepository.loadTicker(query)).not.toBeNull();
+      if (savedExchange === "LSE") {
+        // The bare row is that very listing, so it opens with its holding and no second row is saved.
+        expect(target).toEqual({ symbol: "VOD", ticker: saved!, created: false });
+        expect((await tickerRepository.loadAllTickers()).map((row) => row.metadata.ticker)).toEqual(["VOD"]);
+      } else {
+        expect(target?.symbol).toBe(query);
+        expect(target?.ticker.metadata).toMatchObject({ ticker: query, exchange: "LSE", positions: [], portfolios: [] });
+        expect(await tickerRepository.loadTicker(query)).not.toBeNull();
+      }
       expect(await tickerRepository.loadTicker("VOD")).toEqual(before);
     }
   }
@@ -69,14 +78,127 @@ test("a US preferred share and a voting class open from their own search row, no
   }
 });
 
-test("a Hong Kong suffix opens the qualified listing even if its saved row has a bare key", async () => {
+/** Every case at once: `typed` over `saved` rows (each with its own count), with no source answering and with one, twice each. */
+async function openTyped(typed: string, saved: Array<[key: string, metadata: Partial<TickerMetadata>]>, options: { online?: boolean } = {}) {
+  const tickerRepository = new JsonTickerRepository();
+  for (const [index, [key, metadata]] of saved.entries()) {
+    await tickerRepository.createTicker(createTestTicker(key, key, {
+      currency: "", portfolios: ["main"], positions: [{ portfolio: "main", shares: 10 * (index + 1), avgCost: 1, broker: "manual" }], ...metadata,
+    }).metadata);
+  }
+  const kept = structuredClone(await tickerRepository.loadAllTickers());
+  const venues = [["VOD", "NASDAQ"], ["VOD", "LSE"], ["600519", "SSE"], ["0700", "HKEX"], ["80700", "HKEX"], ["SAP", "XETRA"], ["7203", "JPX"]] as const;
+  const dataProvider = createTestDataProvider(options.online ? {
+    search: async (query) => venues.filter(([symbol]) => query === symbol || query.startsWith(`${symbol}:`))
+      .map(([symbol, exchange]) => ({ providerId: "cloud", symbol, exchange, name: symbol, type: "EQUITY" })),
+    // A bare symbol's own quote is its US listing's.
+    getQuote: async (symbol) => {
+      if (symbol !== "VOD") throw new Error("unavailable");
+      return { symbol, exchangeName: "NASDAQ", currency: "USD", price: 10, change: 0, changePercent: 0, lastUpdated: Date.now() };
+    },
+  } : {});
+  const opened: Array<string | null> = [];
+  for (let again = 0; again < 2; again++) {
+    const tickers = new Map((await tickerRepository.loadAllTickers()).map((row) => [row.metadata.ticker, row]));
+    const target = await resolveTickerOpenTarget({ query: typed, tickers, tickerRepository, dataProvider });
+    opened.push(target && `${target.symbol} ${target.ticker.metadata.positions[0]?.shares ?? 0}`);
+  }
+  const rows = await tickerRepository.loadAllTickers();
+  return { opened, added: rows.map((row) => row.metadata.ticker).filter((key) => !saved.some(([own]) => own === key)),
+    kept: kept.every((row) => rows.some((other) => Bun.deepEquals(other, row))) };
+}
+
+test("a typed key opens the row saved for its listing under any spelling, with its holding, and saves no second one", async () => {
+  const cn = { exchange: "SSE", currency: "CNY" }, hk = { exchange: "HKEX", currency: "HKD" }, rmb = { exchange: "HKEX", currency: "CNY" };
+  const lse = { exchange: "LSE", currency: "GBP" }, us = { exchange: "NASDAQ", currency: "USD" };
+  for (const [key, metadata, ...typed] of [
+    ["600519:SSE", cn, "600519:SSE", "600519:XSHG", "600519:SHA", "600519.SS"],
+    ["600519:XSHG", cn, "600519:XSHG", "600519:SSE", "600519.SS"],
+    ["600519", cn, "600519:SSE", "600519:XSHG", "600519.SS"],
+    ["002273:SZSE", { exchange: "SZSE", currency: "CNY" }, "002273:SZSE", "002273:XSHE", "002273.SZ"],
+    ["510300:SSE", { ...cn, assetCategory: "ETF" }, "510300:SSE", "510300:XSHG"],
+    ["0700:HKEX", hk, "0700:HKEX", "0700:XHKG", "0700.HK", "700.HK"],
+    ["80700:HKEX", rmb, "80700:HKEX", "80700:XHKG", "80700.HK"],
+    ["SAP:XETRA", { exchange: "XETRA", currency: "EUR" }, "SAP:XETRA", "SAP:XETR", "SAP.DE"],
+    ["VOD:LSE", lse, "VOD:LSE", "VOD:XLON", "VOD.L"],
+    ["VOD", lse, "VOD:LSE", "VOD:XLON", "VOD.L"],
+    ["MSFT", us, "MSFT", "MSFT:NASDAQ", "MSFT:XNAS"],
+    // The US venues share one namespace.
+    ["BRK.B", { exchange: "NYSE", currency: "USD" }, "BRK.B:NYSE", "BRK-B:XNYS", "BRK.B:NASDAQ"],
+    ["7203:TSE", { exchange: "JPX", currency: "JPY" }, "7203:TSE", "7203:JPX", "7203.T"],
+  ] as Array<[string, Partial<TickerMetadata>, ...string[]]>) {
+    for (const query of typed) {
+      for (const online of [false, true]) {
+        expect([query, online, await openTyped(query, [[key, metadata]], { online })])
+          .toEqual([query, online, { opened: [`${key} 10`, `${key} 10`], added: [], kept: true }]);
+      }
+    }
+  }
+  // An exact saved key wins, in both directions; with neither saved, the row with a holding does.
+  const both: Array<[string, Partial<TickerMetadata>]> = [["600519:SSE", cn], ["600519:XSHG", cn]];
+  expect((await openTyped("600519:SSE", both)).opened).toEqual(["600519:SSE 10", "600519:SSE 10"]);
+  expect((await openTyped("600519:XSHG", both)).opened).toEqual(["600519:XSHG 20", "600519:XSHG 20"]);
+  expect((await openTyped("600519.SS", [["600519:SSE", { ...cn, positions: [] }], ["600519:SHA", cn]])).opened).toEqual(["600519:SHA 20", "600519:SHA 20"]);
+  // A bare code keeps its meaning, and means the saved row when that is what it resolves to.
+  expect(await openTyped("600519", [["600519:SSE", cn]], { online: true })).toEqual({ opened: ["600519:SSE 10", "600519:SSE 10"], added: [], kept: true });
+});
+
+test("a typed key never opens another listing's row, nor one a broker's sync filed", async () => {
+  const lse = { exchange: "LSE", currency: "GBP" }, hk = { exchange: "HKEX", currency: "HKD" };
+  const lot = { portfolio: "main", shares: 10, avgCost: 1, broker: "ibkr", brokerInstanceId: "ibkr-1" };
+  for (const [query, key, metadata, own] of [
+    // Typed VOD is the US line, whatever row abroad has the bare key.
+    ["VOD", "VOD", lse, "VOD:XNAS"],
+    ["VOD", "VOD:LSE", lse, "VOD"],
+    ["VOD:NASDAQ", "VOD", lse, "VOD:XNAS"],
+    ["80700:HKEX", "0700:HKEX", hk, "80700:XHKG"],
+    ["0700:HKEX", "80700:HKEX", { exchange: "HKEX", currency: "CNY" }, "0700:XHKG"],
+    ["600519:SSE", "600519", { exchange: "SZSE", currency: "CNY" }, "600519:XSHG"],
+    ["VOD:LSE", "VOD", { ...lse, positions: [lot] }, "VOD:XLON"],
+    ["VOD:LSE", "VOD", { ...lse, broker_contracts: [{ brokerId: "ibkr", conId: 7, symbol: "VOD" }] }, "VOD:XLON"],
+  ] as Array<[string, string, Partial<TickerMetadata>, string]>) {
+    // As the command bar asks for it: a venue typed goes in by its key code.
+    const asked = query.includes(":") ? publicTickerKey(query) : query;
+    expect([query, key, await openTyped(asked, [[key, metadata]], { online: true })])
+      .toEqual([query, key, { opened: [`${own} 0`, `${own} 0`], added: [own], kept: true }]);
+  }
+});
+
+test("a search result opens the row saved for its listing, whatever its key, and saves no second one", async () => {
+  const result = (symbol: string, exchange: string, currency: string) => ({ providerId: "cloud", symbol, exchange, currency, name: symbol, type: "Common Stock" });
+  for (const [found, key, metadata, opens] of [
+    [result("600519", "SSE", "CNY"), "600519:SSE", { exchange: "SSE", currency: "CNY" }, "600519:SSE"],
+    [result("600519", "SSE", "CNY"), "600519.SS", { exchange: "SSE", currency: "CNY" }, "600519.SS"],
+    [result("0700", "HKEX", "HKD"), "0700:HKEX", { exchange: "HKEX", currency: "HKD" }, "0700:HKEX"],
+    [result("7203", "JPX", "JPY"), "7203:TSE", { exchange: "JPX", currency: "JPY" }, "7203:TSE"],
+    // Quoted in pence, saved in pounds.
+    [result("VOD", "LSE", "GBp"), "VOD:LSE", { exchange: "LSE", currency: "GBP" }, "VOD:LSE"],
+    [result("VOD", "NASDAQ", "USD"), "VOD:LSE", { exchange: "LSE", currency: "GBP" }, "VOD"],
+  ] as const) {
+    const tickerRepository = new JsonTickerRepository();
+    await tickerRepository.createTicker(createTestTicker(key, key, { ...metadata, assetCategory: "EQUITY" }).metadata);
+    const saved = await tickerRepository.loadTicker(key);
+    const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, found);
+    expect([key, ticker.metadata.ticker, created]).toEqual([key, opens, opens !== key]);
+    expect(await tickerRepository.loadTicker(key)).toEqual(saved);
+  }
+});
+
+test("a Hong Kong suffix opens the qualified listing, and its own saved row under a bare key", async () => {
   const tickerRepository = new JsonTickerRepository();
   const saved = await tickerRepository.createTicker(createTestTicker("0011", "Hang Seng Bank", { exchange: "HKEX" }).metadata);
   const target = await resolveTickerOpenTarget({
     query: "0011.HK", tickerRepository, tickers: new Map([["0011", saved]]),
     dataProvider: createTestDataProvider({ search: async () => [{ providerId: "cloud", symbol: "0011", exchange: "HKEX", name: "Hang Seng Bank", type: "EQUITY" }] }),
   });
-  expect(target?.symbol).toBe("0011:HKEX");
+  // The row says the venue its key leaves out, so a withdrawn line is still asked for on it.
+  expect(target).toEqual({ symbol: "0011", ticker: saved, created: false });
+  expect(publicListingTarget(target!.symbol, target!.ticker.metadata.exchange)).toEqual({ symbol: "0011", exchange: "HKEX" });
+  const unsaved = await resolveTickerOpenTarget({
+    query: "0011.HK", tickerRepository: new JsonTickerRepository(), tickers: new Map(),
+    dataProvider: createTestDataProvider({ search: async () => [{ providerId: "cloud", symbol: "0011", exchange: "HKEX", name: "Hang Seng Bank", type: "EQUITY" }] }),
+  });
+  expect(unsaved?.symbol).toBe("0011:HKEX");
 });
 
 test("quote-only hydration verifies the returned symbol and listing before preserving a qualified key", async () => {

@@ -14,6 +14,7 @@ import type {
   AppAction,
   AppState,
 } from "../../state/app/context";
+import { savedListingKey } from "../../tickers/saved-listing";
 import {
   createPaneInstance,
   findPaneInstance,
@@ -80,8 +81,9 @@ export function useAppTickerInspectorRuntime({
   const selectTickerInPane = useCallback((symbol: string, preferredPaneId?: string | null) => {
     const sourcePaneId = resolveCollectionSourcePaneId(preferredPaneId);
     if (!sourcePaneId) return;
-    dispatch({ type: "UPDATE_PANE_STATE", paneId: sourcePaneId, patch: { cursorSymbol: symbol } });
-  }, [dispatch, resolveCollectionSourcePaneId]);
+    // The list's row for the listing, however the caller spells its key.
+    dispatch({ type: "UPDATE_PANE_STATE", paneId: sourcePaneId, patch: { cursorSymbol: savedListingKey(state.tickers, symbol) } });
+  }, [dispatch, resolveCollectionSourcePaneId, state.tickers]);
 
   const resolveInspectorPane = useCallback((sourcePaneId: string): PaneInstanceConfig | null => {
     return findTickerResearchFollower(state.config.layout, sourcePaneId);

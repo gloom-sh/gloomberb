@@ -23,7 +23,7 @@ import {
 } from "../../../../time-series/spec";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import type { BrokerContractRef } from "../../../../types/instrument";
-import { canonicalExchange, parsePublicTickerKey, publicTickerKey, sameListingKey } from "../../../../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import type { SeriesCatalogEntry, SeriesPlacement } from "../../../../series/types";
 import { seriesUnitGroup } from "../../../../series/resolve";
 import { standaloneSeriesCatalogEntries } from "../../../../series/standalone-catalog";
@@ -696,8 +696,8 @@ export function rebindResearchChartSpec(spec: ChartSpec, previous: string | null
   const followed = parsePublicTickerKey(previousKey ?? nextKey);
   const variant = securityKeys.find((key) => isSameFuturesGeneric(parsePublicTickerKey(key), followed));
   if (variant) return !previousKey || previousKey === nextKey ? spec : rebindChartSecuritySymbol(spec, variant, nextKey);
-  // Either side can leave the venue out (MSFT beside a series on MSFT:XNAS): that series is still the followed one.
-  const primary = securityKeys.find((key) => !!previousKey && sameListingKey(key, previousKey)) ?? securityKeys[0];
+  // A series can leave its venue out (MSFT, where the chart followed MSFT:XNAS): it is still the followed one.
+  const primary = securityKeys.find((key) => key === previousInstrument?.symbol) ?? securityKeys[0];
   return primary ? rebindChartSecuritySymbol(spec, primary, nextKey) : spec;
 }
 

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { PaneRuntimeState } from "../core/state/app/types";
 import type { PaneDef } from "../types/plugin";
-import type { DockLayoutNode, LayoutConfig } from "../types/config";
+import type { DockLayoutNode, LayoutConfig, LayoutOrigin, PaneBinding } from "../types/config";
+import type { TickerRecord } from "../types/ticker";
+import { createTestTicker } from "../test-support/ticker";
+import { linkedLayoutStatus } from "../layout-marketplace/linked";
 import { buildAskGloomPaneAttachment } from "../ask-gloom/pane-context";
 import { buildDockStack } from "../layout/pane-manager/dock-stack";
 import { getLanguage, setLanguage } from "../i18n";
@@ -257,6 +260,37 @@ describe("layout marketplace payloads", () => {
     }, {}, panes);
     expect(brokered.layout.instances[0]?.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
     expect(JSON.stringify(brokered)).not.toContain("265598");
+  });
+
+  // A bare VOD saved on LSE is London's line here and the US one in the app of whoever gets the share.
+  test("names a ticker saved abroad under a bare key by its listing, in a pane, a list and a linked layout", () => {
+    const tickers = new Map<string, TickerRecord>([
+      ["VOD", createTestTicker("VOD", "Vodafone", { exchange: "LSE", currency: "GBP" })],
+      ["7203:TSE", createTestTicker("7203:TSE", "Toyota", { exchange: "JPX", currency: "JPY" })],
+      ["600519:SSE", createTestTicker("600519:SSE", "Kweichow Moutai", { exchange: "SSE", currency: "CNY" })],
+      ["MSFT", createTestTicker("MSFT", "Microsoft", { exchange: "NASDAQ", currency: "USD" })],
+    ]);
+    const share = (instance: Omit<PaneInstanceConfig, "instanceId" | "paneId">, saved = tickers) => (
+      publishableMarketplacePane({ instanceId: "pane:1", paneId: "twitter-feed", ...instance }, {}, panes, null, { tickers: saved }).layout.instances[0]
+    );
+    for (const [saved, shared] of [["VOD", "VOD:XLON"], ["7203:TSE", "7203:JPX"], ["600519:SSE", "600519:SSE"], ["MSFT", "MSFT"], ["NVDA", "NVDA"]] as const) {
+      const own: PaneBinding = { kind: "fixed", symbol: saved };
+      expect(share({ binding: own })?.binding).toEqual({ kind: "fixed", symbol: shared });
+      expect(own.symbol).toBe(saved);
+    }
+    expect(share({ settings: { symbols: ["VOD", "MSFT"], symbolsText: "VOD, msft", symbol: "VOD" } })?.settings)
+      .toEqual({ symbols: ["VOD:XLON", "MSFT"], symbolsText: "VOD:XLON, msft", symbol: "VOD:XLON" });
+
+    const layout: LayoutConfig = { dockRoot: { kind: "pane", instanceId: "pane:1" }, floating: [], detached: [],
+      instances: [{ instanceId: "pane:1", paneId: "twitter-feed", binding: { kind: "fixed", symbol: "VOD" } }] };
+    for (const context of [{}, { tickers }]) {
+      // Published from here, before or after its tickers were named for others, it holds no edit of its own.
+      const contentHash = layoutContentFingerprint(publishableMarketplaceLayout(layout, {}, panes, context));
+      const origin = { layoutId: "layout-1", revision: 1, contentHash } as LayoutOrigin;
+      expect(linkedLayoutStatus({ layout, paneState: {}, origin }, panes, 1, { tickers })?.dirty).toBe(false);
+      const edited = { ...layout, instances: [{ ...layout.instances[0]!, binding: { kind: "fixed" as const, symbol: "MSFT" } }] };
+      expect(linkedLayoutStatus({ layout: edited, paneState: {}, origin }, panes, 1, { tickers })?.dirty).toBe(true);
+    }
   });
 
   test("lets a pane pin what it resolved locally before it leaves the device", () => {
