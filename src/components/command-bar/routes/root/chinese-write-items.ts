@@ -1,5 +1,5 @@
 import { collectionDisplayName } from "../../../../i18n/workspace-names";
-import { getLanguage, t } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import type { AppState } from "../../../../state/app/context";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
@@ -29,10 +29,10 @@ export function chineseWriteFallbackRows(
     && (row.label.trim() === phrase || row.name?.trim() === phrase || row.searchAliases?.includes(phrase)));
   if (exact.length) return exact;
 
-  const example = `例如“${phrase} 贵州茅台”`;
+  const example = tf('For example, "{example}"', { example: `${phrase} 贵州茅台` });
   const items: ResultItem[] = [{
     id: `cn-prompt:${phrase}`,
-    label: "请输入证券名称或代码",
+    label: t("Enter a security name or code"),
     lines: [{ segments: [{ text: example, emphasis: "muted" }] }],
     detail: example,
     category: "Portfolio",
@@ -49,7 +49,7 @@ export function chineseWriteFallbackRows(
     const completion = `${phrase} ${key}`;
     items.push({
       id: `cn-fill:${completion}`,
-      label: `填入当前证券 ${key}`,
+      label: tf("Fill in the current security {listing}", { listing: key! }),
       detail: completion,
       right: currency,
       category: "Portfolio",
@@ -61,6 +61,11 @@ export function chineseWriteFallbackRows(
     });
   }
   return items;
+}
+
+/** The AI's answers to a request to add, without those that name no security and so would add the focused ticker. */
+export function namedAddCandidates<T extends { input: string }>(candidates: readonly T[]): T[] {
+  return candidates.filter(({ input }) => !/^A[WP]$/i.test(input.trim()));
 }
 
 export function chineseListingChoice(listing: ResolvedChineseListing): QuickAddListing {

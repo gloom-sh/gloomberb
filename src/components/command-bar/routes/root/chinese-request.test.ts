@@ -33,6 +33,7 @@ import {
   chineseListingChoice,
   chineseWriteFallbackRows,
   chineseWriteTargetPreview,
+  namedAddCandidates,
 } from "./chinese-write-items";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
@@ -394,6 +395,13 @@ describe("Chinese read-only requests", () => {
       expect(chineseWriteFallbackRows(query, match!, [add], null, () => {})).toEqual([]);
     }
     for (const query of ["AW", "AP", "自选股", "删除自选", "减仓"]) expect(chineseWritePhrase(query)).toBeNull();
+    // A question keeps the results and the AI's answer any other text gets. An add request keeps only answers that name a security.
+    for (const query of ["怎么添加自选", "如何加入自选列表", "怎样添加持仓", "添加自选是什么意思", "可以加入持仓吗", "加入自选？"]) {
+      expect(chineseWritePhrase(query), query).toBeNull();
+    }
+    expect(chineseWritePhrase("把茅台加入自选")).toBe("加入自选");
+    expect(namedAddCandidates([{ input: "AW" }, { input: "ap " }, { input: "AW 600519" }, { input: "HELP" }]))
+      .toEqual([{ input: "AW 600519" }, { input: "HELP" }]);
   });
 
   test("parses bounded add-to-watchlist and add-to-portfolio sentences without claiming ordinary searches", () => {

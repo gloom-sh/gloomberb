@@ -31,6 +31,7 @@ import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { chineseWritePhrase, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
 import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
+import { namedAddCandidates } from "../routes/root/chinese-write-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
 import { useCommandBarThemePreview } from "../theme-preview";
@@ -284,7 +285,7 @@ export function CommandBar({
     && !listingChoice
     && !explicitVenue
     && !chineseRequest.active
-    && !writePhrase
+    && writePhrase !== rootQuery.trim()
     && planAccess.emailVerified
     && shouldAutoAskAssist({ query: rootQuery, hasShortcutIntent: rootShortcutIntent.kind !== "none" });
   // The server keeps a question unless told not to, so the answer always
@@ -292,13 +293,16 @@ export function CommandBar({
   const logSearches = useCallback((query: string) => (
     searchLoggingAllowed() && !automationActive() && !isAutomationQuery(query)
   ), [isAutomationQuery, searchLoggingAllowed]);
-  const { assistActive, assistState, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
+  const { assistActive, assistState: assistAnswer, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
     autoAsk: assistAutoAsk,
     getInventory: buildAssistInventory,
     logSearches,
     rootQuery,
   });
   searchIdForRef.current = assistSearchIdFor;
+  const assistState = useMemo(() => writePhrase && assistAnswer.status === "answered"
+    ? { ...assistAnswer, candidates: namedAddCandidates(assistAnswer.candidates) }
+    : assistAnswer, [assistAnswer, writePhrase]);
   // Filled in below once the selection runtime exists, so an AI candidate runs
   // through the very same submit path as text the user typed.
   const runRootQueryRef = useRef<

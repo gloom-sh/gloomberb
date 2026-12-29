@@ -58,10 +58,15 @@ const WRITE_PHRASES = phraseEntries(CHINESE_WRITE_ACTIONS);
 const ALL_PHRASES = phraseEntries(ALL_ACTIONS);
 const ALL_PHRASE_SEGMENTS = new Set(ALL_PHRASES.map((entry) => entry.phrase));
 
+/** Words that make a sentence ask about adding (怎么添加自选, 加入自选是什么意思？) rather than ask for it. */
+const QUESTION_WORDS = /怎|如何|什么|哪|能不能|可不可以|能否|可否|是否|是不是|吗|[?？]/;
+
 /** Only the whole phrase can offer completion. Longer rejected requests must
- * never fall through to a fuzzy add command that borrows the focused ticker. */
+ * never fall through to a fuzzy add command that borrows the focused ticker.
+ * A question adds nothing, so it keeps the results any other text gets. */
 export function chineseWritePhrase(raw: string): string | null {
   const text = raw.trim();
+  if (QUESTION_WORDS.test(text)) return null;
   return WRITE_PHRASES.find(({ phrase }) => text.includes(phrase))?.phrase ?? null;
 }
 
