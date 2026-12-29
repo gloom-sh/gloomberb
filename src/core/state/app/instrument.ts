@@ -137,7 +137,7 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   return savedListingKey(state.tickers, key, fixed.listing);
 }
 
-/** The pane's ticker as a share or a question names it for someone else's app: the listing of the row it reads (`sharedTickerKey`). */
+/** The pane's ticker for a reader without the saved rows (a share, a question, the pane's settings): the listing of the row it reads (`sharedTickerKey`). */
 export function resolveSharedTickerForPane(state: InstrumentState, paneId: string): string | null {
   const key = resolvePaneTickerReadKey(state, paneId);
   return key && sharedTickerKey(key, state.tickers);

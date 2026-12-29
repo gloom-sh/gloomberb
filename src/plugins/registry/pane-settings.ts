@@ -1,5 +1,5 @@
 import type { PaneRuntimeState } from "../../core/state/app/state";
-import { resolvePaneTickerReadKey } from "../../core/state/app/instrument";
+import { resolveSharedTickerForPane } from "../../core/state/app/instrument";
 import { resolveCollectionForPane } from "../../core/state/app/state";
 import { getPaneSettings, isPaneLocked, PANE_LOCK_SETTING_KEY } from "../../pane-settings";
 import type { AppConfig, LayoutConfig, PaneInstanceConfig } from "../../types/config";
@@ -121,7 +121,8 @@ export function resolveRegistryPaneSettings({
     pane,
     settings: paneSettings,
     paneState,
-    activeTicker: resolvePaneTickerReadKey(stateView, targetPaneId),
+    // Settings have no saved row at hand, so the key names its listing (a chart's first series).
+    activeTicker: resolveSharedTickerForPane(stateView, targetPaneId),
     activeCollectionId: resolveCollectionForPane(stateView, targetPaneId),
     // The settings dialog, which runs these actions, gives them promptSecret.
     canPromptSecret: true,

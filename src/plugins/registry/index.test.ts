@@ -713,20 +713,32 @@ describe("PluginRegistry pane settings", () => {
     expect(descriptor?.rawSettings.columnIds).toBeUndefined();
   });
 
-  test("a restored pane's settings read the row saved under another spelling of its key", async () => {
+  test("a pane's settings name the listing of the row it reads, however its layout and the row spell it", async () => {
     const registry = createRegistry();
+    let bound = "", saved = createTestTicker("AAPL");
     const config = createDefaultConfig("/tmp/gloomberb-pane-settings-test");
     config.layout = {
       dockRoot: { kind: "pane", instanceId: "test-pane:main" },
-      instances: [{ instanceId: "test-pane:main", paneId: "test-pane", binding: { kind: "fixed", symbol: "600519:XSHG" } }],
-      floating: [], detached: [],
+      instances: [], floating: [], detached: [],
     };
-    const saved = createTestTicker("600519:SSE", "Kweichow Moutai", { exchange: "SSE" });
-    registry.bindHost({ getConfig: () => config, getLayout: () => config.layout, getTicker: (key) => (key === "600519:SSE" ? saved : null) });
+    const shownLayout = () => ({ ...config.layout, instances: [{ instanceId: "test-pane:main", paneId: "test-pane", binding: { kind: "fixed" as const, symbol: bound } }] });
+    registry.bindHost({ getConfig: () => ({ ...config, layout: shownLayout() }), getLayout: shownLayout,
+      getTicker: (key) => (key === saved.metadata.ticker ? saved : null) });
     await registry.register(plugin("tables", (ctx) => {
       ctx.registerPane({ id: "test-pane", name: "Test Pane", defaultPosition: "right", component: () => null, settings: { fields: [] } });
     }));
-    expect(registry.resolvePaneSettings("test-pane:main")?.context.activeTicker).toBe("600519:SSE");
+    for (const [symbol, row, exchange, named] of [
+      ["600519:XSHG", "600519:SSE", "SSE", "600519:SSE"],
+      ["VOD:LSE", "VOD", "LSE", "VOD:XLON"],
+      ["VOD", "VOD", "LSE", "VOD:XLON"],
+      ["7203:TSE", "7203:TSE", "JPX", "7203:JPX"],
+      ["VOD:NASDAQ", "VOD", "LSE", "VOD:NASDAQ"],
+      ["MSFT", "MSFT", "NASDAQ", "MSFT"],
+    ] as const) {
+      bound = symbol;
+      saved = createTestTicker(row, row, { exchange });
+      expect([symbol, registry.resolvePaneSettings("test-pane:main")?.context.activeTicker]).toEqual([symbol, named]);
+    }
   });
 
   test("resolves plugin-scoped pane setting values from plugin config", async () => {
