@@ -37,6 +37,7 @@ import {
   namedAddCandidates,
 } from "./chinese-write-items";
 import { counterConflictItem } from "../ticker-search/mainland";
+import { fundTargetKey } from "./fund-chooser";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
@@ -576,6 +577,43 @@ describe("Chinese read-only requests", () => {
       expect(item(former).lines).toHaveLength(1);
     } finally {
       setLanguage(previous);
+    }
+  });
+
+  test("fund alternatives keep the original action and explicit destination until a separate confirmation", async () => {
+    const config = createDefaultConfig(":memory:");
+    config.watchlists = [{ id: "a", name: "同名" }, { id: "b", name: "同名" }];
+    const state = createInitialState(config);
+    const target = fundTargetKey(state, "watchlist", "a");
+    expect(fundTargetKey(state, "watchlist", "b")).not.toBe(target);
+    const remaining = createInitialState({ ...config, watchlists: [config.watchlists[1]!] });
+    expect(fundTargetKey(remaining, "watchlist", "a")).not.toBe(target);
+
+    for (const phrase of ["加入自选", "添加持仓"]) {
+      const resolution = await resolvedWrite(phrase + " 沪深300ETF");
+      expect(resolution.listings.map(row => row.key)).toEqual(["510300:SSE"]);
+      expect(resolution.fundAlternatives).toHaveLength(24);
+      const choice = resolution.fundAlternatives!.find(row => row.listing.key === "159919:SZSE")!;
+      const calls: unknown[][] = [];
+      let current = true;
+      const [preview] = buildChineseWriteActionItems({
+        request: { ...resolution.request, securityText: choice.listing.key },
+        listings: [choice.listing],
+        manualManager: choice.manager,
+        targetPreview: () => "同名",
+        isCurrent: () => current,
+        executeCollectionCommand: (...args) => { calls.push(args); },
+      });
+      expect(preview!.lines?.[1]?.segments[0]?.text).toContain(choice.manager);
+      expect(calls).toHaveLength(0);
+      preview!.action();
+      current = false;
+      preview!.action();
+      expect(calls).toEqual([[resolution.request.commandId, "159919:SZSE", undefined, undefined,
+        false, undefined, chineseListingChoice(choice.listing)]]);
+    }
+    for (const text of ["银行", "恒生ETF华夏", "机器人", "沪深300", "510300:SSE"]) {
+      expect((await resolvedWrite("加入自选 " + text)).fundAlternatives).toBeUndefined();
     }
   });
 

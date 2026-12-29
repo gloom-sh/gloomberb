@@ -95,6 +95,7 @@ export function useCommandBarListNavigation({
   const handleListRowMouseDown = useCallback((event: any, item: ResultItem, globalIdx: number) => {
     event.stopPropagation?.();
     event.preventDefault?.();
+    if (event.detail > 1 && item.id.startsWith("cn-fund:")) return;
     if (!currentRouteRef.current) {
       markRootSelectionNavigated();
       setRootSelectedIdx((current) => (current === globalIdx ? current : globalIdx));

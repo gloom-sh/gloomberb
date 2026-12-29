@@ -148,6 +148,7 @@ export function useCommandBarKeyboardShortcuts({
 
     if (isCommitShortcut(event)) {
       consumeShortcutEvent(event);
+      if (event.repeat && activeListState.results[activeListState.selectedIdx]?.id.startsWith("cn-fund:")) return;
       if (event.shift) {
         activateListSelection({ secondary: true });
         return;

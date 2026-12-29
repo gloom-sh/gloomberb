@@ -146,6 +146,7 @@ export function chineseWriteTargetPreview(
 export interface BuildChineseWriteItemsOptions {
   request: ChineseWriteRequest;
   fundMatches?: ReadonlyMap<string, FundNameMatch>;
+  manualManager?: string;
   listings: readonly ResolvedChineseListing[];
   targetPreview: (listing: ResolvedChineseListing) => string;
   executeCollectionCommand: (
@@ -179,6 +180,7 @@ function listingName(listing: ResolvedChineseListing): string {
 export function buildChineseWriteActionItems({
   request,
   fundMatches,
+  manualManager,
   listings,
   targetPreview,
   executeCollectionCommand,
@@ -196,9 +198,10 @@ export function buildChineseWriteActionItems({
       { segments: [{ text: `${listing.key} → ${target}`, emphasis: "muted" }] },
     ];
     const match = getLanguage() === "zh-CN" ? fundMatches?.get(listing.key) : undefined;
-    if (match) lines.push({ segments: [{ text: fundPreview(match), emphasis: "muted" }] });
+    const reason = manualManager ? `${t("Manually selected")} · ${manualManager}` : match && fundPreview(match);
+    if (reason) lines.push({ segments: [{ text: reason, emphasis: "muted" }] });
     return {
-      id: `cn-write:${request.action}:${listing.key}`,
+      id: manualManager ? `cn-fund:preview:${listing.key}` : `cn-write:${request.action}:${listing.key}`,
       label: `${actionLabel} · ${name}`,
       name: listing.key,
       lines,
