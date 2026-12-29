@@ -22,9 +22,9 @@ const ALLOWLIST = join(ROOT, "src/architecture/status-colors-allowlist.json");
 const SKIPPED = /^src\/(?:theme|i18n)\//;
 
 const PATTERN = new RegExp([
-  /\.(?:positive|negative)\b(?!\()/.source,
-  // A tone fixed in the markup is a notice or a badge about a state, never the sign of a figure.
-  /(?<!\btone=)["'`](?:positive|negative)["'`]/.source,
+  // A read of the colour, or a call that prints in it (`cliStyles.positive`), and not a spread (`...positive(x)`).
+  /(?<!\.\.)\.(?:positive|negative)\b/.source,
+  /["'`](?:positive|negative)["'`]/.source,
   /--gloom-(?:positive|negative)\b/.source,
   // const { positive } = useThemeColors()
   /\{[^{}=;]*\b(?:positive|negative)\b[^{}=;]*\}\s*=(?!=)/.source,
@@ -46,13 +46,18 @@ function stripComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 }
 
+/** How often one file's source uses them, outside its comments. */
+export function countStatusColors(source: string): number {
+  return stripComments(source).match(PATTERN)?.length ?? 0;
+}
+
 /** Uses per file, by path from the repository root. */
 export function collectStatusColors(root = ROOT): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const file of sourceFiles(join(root, "src")).sort()) {
     const path = relative(root, file).split(sep).join("/");
     if (SKIPPED.test(path)) continue;
-    const count = stripComments(readFileSync(file, "utf8")).match(PATTERN)?.length ?? 0;
+    const count = countStatusColors(readFileSync(file, "utf8"));
     if (count > 0) counts[path] = count;
   }
   return counts;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { collectStatusColors, formatStatusColorsAllowlist, type StatusColorsAllowlist } from "../../scripts/update-status-colors-allowlist";
+import { collectStatusColors, countStatusColors, formatStatusColorsAllowlist, type StatusColorsAllowlist } from "../../scripts/update-status-colors-allowlist";
 
 const ALLOWLIST = new URL("./status-colors-allowlist.json", import.meta.url);
 const UPDATE = "bun scripts/update-status-colors-allowlist.ts";
@@ -18,4 +18,23 @@ test("market views take marketUp and marketDown, not the positive and negative o
     + ` and \`colors.marketDown\`, or the tones of the same names. For a state, or a line that is only green, run \`${UPDATE}\`.`).toEqual([]);
   expect(Object.keys(allowlist[""] ?? {}), "Say what the colour means in these files: move them under a heading of the allowlist.").toEqual([]);
   expect(text, `Run \`${UPDATE}\` to sort the allowlist.`).toBe(formatStatusColorsAllowlist(allowlist));
+});
+
+test("the count sees every way a file takes the two colours, and nothing else", () => {
+  const uses = [
+    "const tone = up ? colors.positive : colors.negative;",
+    "const { positive, negative: down } = useThemeColors();",
+    "console.log(cliStyles.positive(text), cliStyles.negative(text));",
+    `<Text tone="positive" /><Notice tone='negative' />`,
+    `<Badge tone={up ? "positive" : "negative"} />`,
+    "color: var(--gloom-positive); background: var(--gloom-negative);",
+  ];
+  expect(uses.map(countStatusColors)).toEqual([2, 1, 2, 2, 2, 2]);
+  const others = [
+    "// colors.positive is good news",
+    "return { ...positive(value) ? { value } : {} };",
+    "const tone = colors.marketUp; const positiveGaps = [];",
+    `<Notice tone="marketUp" />`,
+  ];
+  expect(others.map(countStatusColors)).toEqual([0, 0, 0, 0]);
 });
