@@ -411,6 +411,7 @@ export const ja: Record<string, string> = {
   "Insider Trading": "インサイダー取引",
   "SEC": "SEC",
   "Notes": "ノート",
+  "footer:Notes": "注記",
   "Notebook": "メモ帳",
   "Alerts": "アラート",
   "Market Heatmap": "市場ヒートマップ",
