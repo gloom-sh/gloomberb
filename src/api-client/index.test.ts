@@ -9,6 +9,9 @@ import type { Quote } from "../types/financials";
 import { getActiveQuoteDisplay } from "../market-data/market/status";
 import { installTestWebSocket, verifiedUser } from "../test-support/cloud-api";
 import { cloudSessionGap } from "./verified-session";
+import { isProRefusalText } from "./errors";
+import { resolvePlanAccess } from "./plan-rules";
+import { refusalWall, refusedLock } from "../plugins/builtin/shared/cloud-denied";
 import type { AssistCommandDescriptor } from "./types";
 import { SyncRevisionConflictError } from "../sync/types";
 import { getLanguage, setLanguage } from "../i18n";
@@ -1446,6 +1449,80 @@ describe("apiClient command search report", () => {
     fail = true;
     expect(() => apiClient.reportCommandSearch(report)).not.toThrow();
     await Bun.sleep(0);
+  });
+});
+
+describe("apiClient reads kept for Gloom Pro", () => {
+  const ACCOUNTS = {
+    "signed out": null,
+    Free: { ...verifiedUser, plan: "free", effectivePlan: "free", tier: "free" },
+    Plus: { ...verifiedUser, plan: "plus", effectivePlan: "free", tier: "plus" },
+    Pro: { ...verifiedUser, plan: "pro", effectivePlan: "pro", tier: "pro" },
+  } as const;
+  const KEPT_FOR_PRO = { error: "pro_required", message: "This research requires Gloom Pro." };
+  const signIn = (account: (typeof ACCOUNTS)[keyof typeof ACCOUNTS]) => {
+    apiClient.setSessionToken(account ? "plan-session" : null);
+    apiClient.restoreCachedUser(account);
+  };
+  /** Answers each read of KPIS in turn, repeating the last; returns the read's outcome and how often it was asked. */
+  const readKpis = async (...answers: Array<[status: number, body: unknown]>) => {
+    jest.useFakeTimers();
+    let asked = 0;
+    setCloudApiFetchTransport(mockFetch(async () => {
+      const [status, body] = answers[Math.min(asked, answers.length - 1)]!;
+      asked += 1;
+      return Response.json(body, { status });
+    }));
+    let settled = false;
+    const read = apiClient.getCloudCompanyKpis("AAPL").then(
+      (data) => ({ data, error: null }),
+      (error: unknown) => ({ data: null, error }),
+    ).finally(() => { settled = true; });
+    for (let turn = 0; turn < 50 && !settled; turn += 1) {
+      await Promise.resolve();
+      jest.advanceTimersByTime(100);
+    }
+    jest.useRealTimers();
+    return { ...await read, asked };
+  };
+
+  test("a refusal for want of Pro is the Pro wall below Pro and never one for an account that has it", async () => {
+    const walls = { "signed out": "sign-in", Free: "pro", Plus: "pro", Pro: null } as const;
+    for (const name of ["signed out", "Free", "Plus", "Pro"] as const) {
+      signIn(ACCOUNTS[name]);
+      const { error, asked } = await readKpis([403, KEPT_FOR_PRO]);
+      // The code never reaches the reader, and a pane that kept only the words still knows the refusal.
+      expect((error as Error).message, name).toBe("This research requires Gloom Pro.");
+      expect(isProRefusalText((error as Error).message), name).toBe(true);
+      const access = resolvePlanAccess(ACCOUNTS[name]);
+      expect(refusalWall(error, access), name).toBe(walls[name]);
+      expect(refusalWall(new Error("The read failed", { cause: error }), access), name).toBe(walls[name]);
+      // A report's lock asks a signed-out reader for Pro too, never to confirm an email.
+      expect(refusedLock(error), name).toEqual({ gate: name === "signed out" ? "sign-in" : "pro" });
+      expect(asked, name).toBe(name === "Pro" ? 2 : 1);
+    }
+  });
+
+  test("an account that has Pro reads on when its session was refused for a moment", async () => {
+    signIn(ACCOUNTS.Pro);
+    expect(await readKpis([403, KEPT_FOR_PRO], [200, { kpis: [] }])).toEqual({ data: { kpis: [] } as never, error: null, asked: 2 });
+  });
+
+  test("other refusals keep their own walls, whatever the plan", async () => {
+    const refusals = [
+      [401, { message: "Unauthorized" }, "sign-in", { gate: "sign-in" }],
+      [402, { message: "Payment required" }, "pro", { gate: "pro" }],
+      [403, { message: "Email not verified" }, "verify-email", { gate: "sign-in", verifyEmail: true }],
+      [403, { error: "forbidden", message: "Not yours" }, "verify-email", { gate: "sign-in", verifyEmail: true }],
+      [500, KEPT_FOR_PRO, null, null],
+    ] as const;
+    for (const [status, body, wall, lock] of refusals) for (const [name, account] of Object.entries(ACCOUNTS)) {
+      signIn(account);
+      const { error, asked } = await readKpis([status, body]);
+      expect(refusalWall(error, resolvePlanAccess(account)), `${status} ${name}`).toBe(wall);
+      expect(refusedLock(error), `${status} ${name}`).toEqual(lock);
+      if (status < 500) expect(asked, `${status} ${name}`).toBe(1);
+    }
   });
 });
 

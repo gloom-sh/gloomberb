@@ -44,6 +44,7 @@ import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usePersistedTableSort } from "../../shared/pane-resource";
 import { ProWall, SignInWall } from "../../../cloud-ui";
+import { refusalWall } from "../../shared/cloud-denied";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { usePluginPaneState, usePluginTickerActions } from "../../../runtime";
 import { fetchJobs, fetchJobsMovers, fetchJobsPostings, type JobsCompanyState } from "./client";
@@ -582,6 +583,7 @@ function CompanyPanel({
     (force: boolean) => fetchJobs(listing, { name: companyName, force }),
     [listing, companyName],
   );
+  const access = usePlanAccess();
   const resource = useAsyncResource<JobsCompanyState>(request);
   const { data, status, error, loading, reload, reloadAndWait } = resource;
 
@@ -596,8 +598,10 @@ function CompanyPanel({
   }, [data, reload]);
 
   if (data?.kind === "denied") {
-    if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" message={HIRING_SUMMARY} lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
+    const refused = refusalWall(data.error, access);
+    if (!refused) return <PaneStatusBody error={data.error.message} errorTitle="Could not load hiring data." retry={{ onRetry: reloadAndWait, pending: loading }} />;
+    if (refused === "pro") return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" message={HIRING_SUMMARY} lock={JOBS_LOCK} needsVerification={refused === "verify-email"} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;

@@ -862,6 +862,7 @@ export const es: Record<string, string> = {
   "Not Now": "Ahora no",
   "Confirm Payment": "Confirmar pago",
   "Upgrade to Pro": "Mejorar a Pro",
+  "Review Pro": "Ver Pro",
   "Change Password": "Cambiar contraseña",
   "Delete Account": "Eliminar cuenta",
   "Deleting...": "Eliminando...",

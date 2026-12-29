@@ -18,6 +18,7 @@ import { colors } from "../../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useOptionalDialog } from "../../../../ui/dialog";
 import { formatShortDate } from "../../../../utils/datetime-format";
+import { refusalWall } from "../../shared/cloud-denied";
 import { ProWall, SignInWall, useCloudPlanAction, useCloudUpgradeAction } from "../../../cloud-ui";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { useOpenFilingLink } from "../../shared/open-filing";
@@ -26,6 +27,8 @@ import { errorMessage } from "../../../../utils/errors";
 import { parseInstant } from "../../../../utils/utc-time";
 
 const FOOTER_ID = "equity-diagnostic";
+/** What the diagnostic holds, said on its wall with and without an account. */
+const DIAGNOSTIC_SUMMARY = "An on-demand review of one company's filings, financials, ownership, and news, with red flags, anomalies, and green flags cited back to their source.";
 /** Width of the "Observed"/"Reading" label column before the layout stacks. */
 const LABEL_WIDTH = 10;
 const STACK_BELOW_WIDTH = 44;
@@ -41,12 +44,14 @@ const LOADING_STEPS = [
 interface DiagnosticFailure {
   status?: number;
   message: string;
+  cause: unknown;
 }
 
 function toFailure(error: unknown): DiagnosticFailure {
   return {
     status: error instanceof ApiRequestError ? error.status : undefined,
     message: errorMessage(error),
+    cause: error,
   };
 }
 
@@ -60,7 +65,7 @@ function failureText(failure: DiagnosticFailure): string {
  * One report request per visited surface. A failed refresh keeps the report the
  * user is already reading, so a rate limit or an outage never blanks the pane.
  */
-function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: boolean) {
+function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: boolean, hasProAccess: boolean) {
   const [state, setState] = useState<{
     report: CloudEquityDiagnosticResponse | null;
     loading: boolean;
@@ -114,13 +119,13 @@ function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: b
   }, [clearPoll, enabled, exchange, symbol]);
 
   useEffect(() => {
-    // A report belongs to one company, so drop it rather than show it under the next.
+    // A report belongs to one company and one plan, so drop it rather than show it under the next.
     generationRef.current += 1;
     clearPoll();
     setState({ report: null, loading: false, loadingStep: 0, failure: null });
     load("cache-first");
     return clearPoll;
-  }, [clearPoll, load]);
+  }, [clearPoll, hasProAccess, load]);
 
   return { ...state, load };
 }
@@ -487,12 +492,15 @@ export function EquityDiagnosticView({ focused, width, height }: {
     symbol,
     exchange,
     requestEnabled,
+    access.hasProAccess,
   );
 
-  const signInRequired = !access.signedIn || failure?.status === 401;
-  const verificationRequired = !signInRequired && (!access.emailVerified || failure?.status === 403);
-  const proRequired = !signInRequired && !verificationRequired && failure?.status === 402;
-  const canRefresh = !!symbol && access.hasProAccess && !signInRequired && !verificationRequired && !proRequired;
+  const refused = refusalWall(failure?.cause, access);
+  const signInRequired = !access.signedIn || refused === "sign-in";
+  const verificationRequired = !signInRequired && (!access.emailVerified || refused === "verify-email");
+  const proRequired = !signInRequired && !verificationRequired && refused === "pro";
+  const walled = signInRequired || verificationRequired || proRequired;
+  const canRefresh = !!symbol && access.hasProAccess && !walled;
 
   const refresh = useCallback(() => load("refresh"), [load]);
   const retry = useCallback(() => load("cache-first"), [load]);
@@ -501,7 +509,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
 
   // The report's citations are links a keyboard cannot focus, so `o` opens
   // them: straight away for one, through a chooser for several.
-  const reportShown = !!symbol && !!report && !signInRequired && !verificationRequired && !proRequired;
+  const reportShown = !!symbol && !!report && !walled;
   const sources = useMemo(() => (reportShown && report ? citedSources(report) : []), [report, reportShown]);
   const openFilingLink = useOpenFilingLink();
   const dialog = useOptionalDialog();
@@ -540,7 +548,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
   usePaneFooter(FOOTER_ID, () => ({
     info: [
       ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
-      ...(failure ? [{ id: "error", notice: loadFailureNotice(failureText(failure)), parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
+      ...(failure && !walled ? [{ id: "error", notice: loadFailureNotice(failureText(failure)), parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
       ...(report?.access === "full" && report.status === "partial"
         ? [{ id: "partial", notice: t("This report is incomplete: some of its checks could not run."), parts: [{ text: t("partial"), tone: "warning" as const }] }]
         : []),
@@ -550,7 +558,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
     hints: sources.length > 0
       ? [{ id: "source", key: "o", label: "pen source", title: sources.length > 1 ? "Open Source…" : "Open Source", onPress: openSource }]
       : [],
-  }), [failure, generatedDay, loading, openSource, report, sources.length]);
+  }), [failure, generatedDay, loading, openSource, report, sources.length, walled]);
 
   const contentWidth = Math.max(12, width - 2);
 
@@ -560,7 +568,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
     return <PaneStatusBody empty emptyTitle="Select a ticker." emptyMessage="Move the cursor in a list pane to populate this view." />;
   }
   if (signInRequired || verificationRequired) {
-    return <SignInWall placement="diag-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="run the Equity Diagnostic" needsVerification={verificationRequired} />;
+    return <SignInWall placement="diag-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="run the Equity Diagnostic" message={DIAGNOSTIC_SUMMARY} needsVerification={verificationRequired} pro={!verificationRequired} />;
   }
   // Buttons in an empty state's actions answer Enter and are in the pane menu.
   if (proRequired) {
@@ -569,7 +577,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
         placement="diag-wall"
         width={width} height={height} symbol={symbol} exchange={exchange}
         title="The Equity Diagnostic is part of Gloom Cloud Pro."
-        message="An on-demand review of one company's filings, financials, ownership, and news, with red flags, anomalies, and green flags cited back to their source."
+        message={DIAGNOSTIC_SUMMARY}
       />
     );
   }

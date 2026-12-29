@@ -1,4 +1,6 @@
-import { ApiRequestError } from "../../../api-client/errors";
+import { apiClient } from "../../../api-client";
+import { ApiRequestError, isProRequired } from "../../../api-client/errors";
+import type { PlanAccess } from "../../../api-client/plan-rules";
 import type { PaneLock } from "../../../types/plugin";
 import { lockNoteReason } from "./pro-lock-note";
 
@@ -6,23 +8,36 @@ import { lockNoteReason } from "./pro-lock-note";
 type CloudDeniedStatus = 401 | 402 | 403;
 
 /** The account refusal behind a failed request, or null when it failed for another reason. */
-function cloudDeniedStatus(error: unknown): CloudDeniedStatus | null {
+function cloudDenied(error: unknown): { status: CloudDeniedStatus; needsPro: boolean } | null {
   for (let current = error, depth = 0; current && depth < 4; depth += 1) {
     const status = current instanceof ApiRequestError ? current.status : undefined;
-    if (status === 401 || status === 402 || status === 403) return status;
+    if (status === 401 || status === 402 || status === 403) return { status, needsPro: isProRequired(current) };
     current = current instanceof Error ? current.cause : undefined;
   }
   return null;
 }
 
+/** What a refused read has a pane put over itself: the sign-in wall, the same wall asking for the email, or the Pro wall. */
+export type RefusalWall = "sign-in" | "verify-email" | "pro";
+
 /**
- * The wall a refused read stands for, as the pane's own wall puts it up: no session is the sign-in
- * wall, an unverified email the same wall asking for the email, a plan without access the Pro wall.
+ * The wall a pane puts up for a refused read, or null when it says the failure itself. A read kept for
+ * Gloom Pro is refused with a 403 whoever asks, so the account says which wall it is. An account that has
+ * Pro gets none: its session was not read this once, and the read is asked again.
  */
+export function refusalWall(error: unknown, access: Pick<PlanAccess, "signedIn" | "hasProAccess">): RefusalWall | null {
+  const denied = cloudDenied(error);
+  if (!denied) return null;
+  if (denied.needsPro) return access.hasProAccess ? null : access.signedIn ? "pro" : "sign-in";
+  return denied.status === 402 ? "pro" : denied.status === 401 ? "sign-in" : "verify-email";
+}
+
+/** The wall a refused read stands for in a report, as the pane's own wall puts it up (`refusalWall`). */
 export function refusedLock(error: unknown): Pick<PaneLock, "gate" | "verifyEmail"> | null {
-  const status = cloudDeniedStatus(error);
-  if (status === 402) return { gate: "pro" };
-  return status ? { gate: "sign-in", ...status === 403 ? { verifyEmail: true } : {} } : null;
+  const denied = cloudDenied(error);
+  if (!denied) return null;
+  if (denied.status === 402 || (denied.needsPro && apiClient.isSignedIn())) return { gate: "pro" };
+  return { gate: "sign-in", ...denied.status === 403 && !denied.needsPro ? { verifyEmail: true } : {} };
 }
 
 /**

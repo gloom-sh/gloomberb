@@ -17,6 +17,8 @@ import { figureColumnCells } from "../ui/data-table/render-cell";
 import { useBeforeShortcut, useShortcut } from "../../react/input";
 import { isPlainKey, isPlainKeyboardEvent } from "../../utils/keyboard";
 import { errorMessage } from "../../utils/errors";
+import { isProRefusalText } from "../../api-client/errors";
+import { RefusedTableContext } from "../ui/refused-read";
 import { DataTable, PaneStatusBody, RowNote, type DataTableColumn, type DataTableColumnFit, type DataTableProps, type NoticeProps, type PaneStatusBodyProps } from "../ui";
 import { useDataTableSortMenu } from "./sort-menu";
 import { useDataTableColumnMenuItems } from "./column-menu";
@@ -1047,13 +1049,14 @@ export function DataTableView<
   const selectedItem = rowNote && effectiveSelectedIndex >= 0 && !bodyStatusShown(status) ? tableProps.items[effectiveSelectedIndex] : undefined;
   const note = selectedItem !== undefined ? rowNote!(selectedItem, effectiveSelectedIndex) : null;
   const noteView = note ? typeof note === "string" ? <RowNote>{note}</RowNote> : <RowNote tone={note.tone}>{note.text}</RowNote> : null;
+  const refused = bodyStatusShown(status) ? isProRefusalText(status?.error) : tableProps.items.length === 0 && isProRefusalText(tableProps.emptyStateTitle);
   return (
     <TableViewFrame
       width={rootWidth}
       height={rootHeight}
       fit={tableProps.fitRows}
       backgroundColor={rootBackgroundColor}
-      before={rootBefore}
+      before={refused ? <RefusedTableContext value>{rootBefore}</RefusedTableContext> : rootBefore}
       after={noteView ? <>{rootAfter}{noteView}</> : rootAfter}
     >
       {bodyStatusShown(status) ? <PaneStatusBody {...status} /> : <DataTable<T, C>

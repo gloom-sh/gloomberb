@@ -1,7 +1,9 @@
+import { registerRefusedReadOffer } from "../../../components/ui/refused-read";
 import { registerCloudPromptUi, type CloudPromptUiProvider } from "../../cloud-ui";
 import { CloudInlineAuthActions, CloudProWall, CloudSignInWall } from "./auth-actions";
 import { chatController } from "./chat/controller";
 import { openBillingPortal, openCloudPlan, openCloudUpgradeUrlImpl, registerCloudUpgradeOpener, runCloudUpgrade } from "./cloud-upgrade";
+import { RefusedResearch } from "./refused-research";
 
 const cloudPromptUiProvider: CloudPromptUiProvider = {
   SignInWall: CloudSignInWall,
@@ -17,5 +19,6 @@ const cloudPromptUiProvider: CloudPromptUiProvider = {
 
 /** Registers Gloom Cloud's prompt, auth-wall, and checkout UI into the host bridge. */
 export function registerBuiltinCloudPromptUi(): () => void {
-  return registerCloudPromptUi(cloudPromptUiProvider);
+  const disposers = [registerCloudPromptUi(cloudPromptUiProvider), registerRefusedReadOffer(RefusedResearch)];
+  return () => { for (const dispose of disposers) dispose(); };
 }

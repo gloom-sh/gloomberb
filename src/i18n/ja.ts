@@ -878,6 +878,7 @@ export const ja: Record<string, string> = {
   "Not Now": "後で",
   "Confirm Payment": "支払いを確認",
   "Upgrade to Pro": "Pro にアップグレード",
+  "Review Pro": "Pro プランを見る",
   "Change Password": "パスワードを変更する",
   "Delete Account": "アカウントを削除",
   "Deleting...": "削除しています...",
