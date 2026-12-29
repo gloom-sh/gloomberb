@@ -99,6 +99,11 @@ export function isProviderBusy(error: unknown): error is ProviderBusyError {
   return error instanceof ProviderBusyError;
 }
 
+/** Whether a failed search is the source's own answer that it holds nothing for the text: a miss, flagged or only worded as one. */
+export function answeredNothingFound(error: unknown): boolean {
+  return !isNetworkFailure(error) && !isProviderBusy(error) && !shouldLogProviderError(error);
+}
+
 /** Follow typed causes only. A provider's free-form message is not a transport diagnosis. */
 export function searchFailureKind(error: unknown) {
   let busy = false;

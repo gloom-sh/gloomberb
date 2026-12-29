@@ -6,6 +6,8 @@ import { AssetDataRouter } from "./index";
 import { FINANCIALS_SCHEMA_VERSION, getRouterEntityKey, QUOTE_SCHEMA_VERSION } from "./cache";
 import { assetDataProvider } from "../../capabilities";
 import type { BrokerAdapter } from "../../types/broker";
+import type { InstrumentSearchResult } from "../../types/instrument";
+import { createProviderMiss } from "../provider-errors";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { CapabilityRouteSource } from "../../types/capability-route-source";
 import type { Quote } from "../../types/financials";
@@ -984,6 +986,51 @@ describe("AssetDataRouter", () => {
     expect(failures[0]).toBe(failure);
     expect(await router.search("ZX1")).toEqual([]);
     expect(calls).toBe(3);
+  });
+
+  test("a preferred source that has nothing for the text leaves an empty answer, however it words the miss", async () => {
+    for (const miss of [createProviderMiss("Cloud search is unavailable"), new Error("No data found, symbol may be delisted")]) {
+      const failures: Error[] = [];
+      const rows: InstrumentSearchResult[] = [];
+      const router = new AssetDataRouter(
+        createTestDataProvider({ id: "fallback", priority: 100, search: async () => rows }),
+        [createTestDataProvider({ id: "preferred", priority: 1, search: async () => { throw miss; } })],
+      );
+      expect(await router.search("ZX3", { onIncomplete: error => failures.push(error) })).toEqual([]);
+      rows.push({ providerId: "fallback", symbol: "ZX4", exchange: "NASDAQ", type: "EQUITY", name: "Sample" });
+      expect(await router.search("ZX4", { onIncomplete: error => failures.push(error) })).toHaveLength(1);
+      expect(failures).toEqual([]);
+    }
+  });
+
+  test("a search retried after a catalogue failure keeps its place while the first one's slow broker settles", async () => {
+    let calls = 0;
+    let answerRetry!: (rows: InstrumentSearchResult[]) => void;
+    let answerSlowBroker!: (rows: InstrumentSearchResult[]) => void;
+    const row = (symbol: string): InstrumentSearchResult => ({ providerId: "ibkr", symbol, name: "Sample", exchange: "NASDAQ", type: "STK" });
+    const router = new AssetDataRouter(createTestDataProvider({
+      search: () => ++calls === 1 ? Promise.reject(new Error("catalogue failed")) : new Promise(resolve => { answerRetry = resolve; }),
+    }));
+    let brokerCalls = 0;
+    const broker = (id: string, search: () => Promise<InstrumentSearchResult[]>): BrokerAdapter => ({
+      id, name: id, configSchema: [], validate: async () => true, importPositions: async () => [], searchInstruments: search,
+    });
+    attachTestRegistry(router, { brokers: [
+      ["fast", broker("fast", async () => ++brokerCalls === 1 ? [row("ZX5")] : [])],
+      ["slow", broker("slow", () => brokerCalls === 1 ? new Promise(resolve => { answerSlowBroker = resolve; }) : Promise.resolve([]))],
+    ] });
+    setBrokerInstances(router, [brokerInstance({ id: "fast", brokerType: "fast" }), brokerInstance({ id: "slow", brokerType: "slow" })]);
+    const failures: Error[] = [];
+    expect(await router.search("ZX5", { onIncomplete: error => failures.push(error) })).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+    const retry = router.search("ZX5");
+    answerSlowBroker([row("ZX5B")]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const joined = router.search("ZX5");
+    expect(calls).toBe(2);
+    answerRetry([{ providerId: "test", symbol: "ZX5", name: "Sample", exchange: "NASDAQ", type: "EQUITY" }]);
+    expect(await joined).toEqual(await retry);
+    expect(calls).toBe(2);
   });
 
   test("does not search fallback providers when the preferred provider returns results", async () => {

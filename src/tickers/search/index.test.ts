@@ -25,6 +25,7 @@ import {
 import { createTestTicker } from "../../test-support/ticker";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { OperationTimeoutError } from "../../utils/async-deadline";
+import { DataServiceUnreachableError } from "../../utils/network-failure";
 import { createProviderMiss, ProviderBusyError } from "../../sources/provider-errors";
 import { majorListings } from "./major-listings";
 import { importChunk } from "./name-directories";
@@ -857,24 +858,56 @@ describe("ticker-search utilities", () => {
     const busy = new ProviderBusyError("busy", { cause: timeout });
     const lookup = (search: DataProvider["search"], onIncomplete?: (cause: Error) => void) =>
       searchTickerCandidates({ query: "ZXQB", tickers: new Map(), dataProvider: createTestDataProvider({ search }), onIncomplete });
+    const failures: Error[] = [];
+    const report = (error: Error) => { failures.push(error); };
     for (const error of [timeout, busy, new Error("unknown")]) {
       await expect(lookup(async query => {
         if (query === "ZXQB") throw error;
         return [];
-      })).rejects.toBe(error);
+      }, report)).rejects.toBe(error);
     }
-    expect(await lookup(async () => { throw createProviderMiss("missing", undefined, { notFound: true }); })).toEqual([]);
+    for (const miss of [createProviderMiss("missing", undefined, { notFound: true }), createProviderMiss("missing"), new Error("No data found")]) {
+      expect(await lookup(async () => { throw miss; }, report)).toEqual([]);
+    }
     expect(await lookup(async query => {
       if (query !== "ZXQB") throw timeout;
       return [];
-    })).toEqual([]);
-    const failures: Error[] = [];
+    }, report)).toEqual([]);
+    expect(failures).toEqual([]);
     const rows = await lookup(async query => {
       if (query === "ZXQB") throw busy;
       return [makeSearchResult("ZXQ.B")];
-    }, error => failures.push(error));
+    }, report);
     expect(rows[0]?.symbol).toBe("ZXQ.B");
-    expect(failures[0]?.cause).toBe(timeout);
+    expect(failures).toEqual([busy]);
+  });
+
+  test("another spelling that goes unanswered does not mark the rows the typed text found, but none found is still no miss", async () => {
+    const busy = new ProviderBusyError("busy", { cause: new OperationTimeoutError("deadline") });
+    const failures: Error[] = [];
+    const lookup = (rows: InstrumentSearchResult[]) => searchTickerCandidates({
+      query: "ZXR.B", tickers: new Map(), onIncomplete: (error) => failures.push(error),
+      dataProvider: createTestDataProvider({ search: async (query) => {
+        if (query === "ZXR-B") throw busy;
+        return rows;
+      } }),
+    });
+    await expect(lookup([])).rejects.toBe(busy);
+    expect((await lookup([makeSearchResult("ZXR.B")]))[0]?.symbol).toBe("ZXR.B");
+    expect(failures).toEqual([]);
+  });
+
+  test("a caller that cannot show an incomplete answer hears only of a busy or unreachable service, and of neither busy nor slow for a name in another script", async () => {
+    const lookup = (query: string, error: Error) => searchTickerCandidates({
+      query, tickers: new Map(), dataProvider: createTestDataProvider({ search: async () => { throw error; } }),
+    });
+    const busy = new ProviderBusyError("busy", { cause: new OperationTimeoutError("deadline") });
+    const offline = new DataServiceUnreachableError(new Error("refused"));
+    await expect(lookup("ZXQB", busy)).rejects.toBeInstanceOf(ProviderBusyError);
+    await expect(lookup("ZXQB", offline)).rejects.toBe(offline);
+    await expect(lookup("任天堂", offline)).rejects.toBe(offline);
+    expect(await lookup("任天堂", busy)).toEqual([]);
+    expect(await lookup("ZXQB", new Error("refused session"))).toEqual([]);
   });
 
   test("a lookup search was too busy to answer is no miss: it says so, unless a saved ticker or the listing's own quote settles it", async () => {

@@ -2,7 +2,7 @@ import { logFailure } from "../../utils/log-failure";
 import type { DataProvider, SearchRequestContext } from "../../types/data-provider";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { BrokerCandidate } from "./brokers";
-import { answeredNotFound, isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE, shouldLogProviderError } from "../provider-errors";
+import { answeredNothingFound, isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE, shouldLogProviderError } from "../provider-errors";
 import { searchInstrumentKey } from "../../tickers/search/identity";
 import { OperationTimeoutError, settleWithin, withDeadline } from "../../utils/async-deadline";
 import { isNetworkFailure } from "../../utils/network-failure";
@@ -187,6 +187,10 @@ export class ProviderRouterSearchRoutes {
     let answered = false;
     let failure: Error | undefined;
     let catalogue: Promise<SearchAnswer> | undefined;
+    /** Lets the next search ask again, unless a later run already holds the entry. */
+    const release = () => {
+      if (this.searchInFlight.get(cacheKey) === first) this.searchInFlight.delete(cacheKey);
+    };
 
     const record = (items: InstrumentSearchResult[] | null, pendingCatalogue?: Promise<SearchAnswer>) => {
       if (!items?.length) return;
@@ -194,7 +198,7 @@ export class ProviderRouterSearchRoutes {
       if (!catalogue && !failure) cacheResults();
       if (!answered) {
         answered = true;
-        if (failure) this.searchInFlight.delete(cacheKey);
+        if (failure) release();
         resolveFirst({ results: [...results], failure, catalogue: pendingCatalogue });
         return;
       }
@@ -219,7 +223,7 @@ export class ProviderRouterSearchRoutes {
       try {
         record(await withDeadline(provider.search(query, context), SEARCH_PROVIDER_TIMEOUT_MS, `${provider.id} search timed out`));
       } catch (error) {
-        if (answeredNotFound(error)) return;
+        if (answeredNothingFound(error)) return;
         // Fallback catalogues supplement a valid empty answer. Only the preferred
         // catalogue can make that answer incomplete.
         if (provider === preferred) {
@@ -244,7 +248,7 @@ export class ProviderRouterSearchRoutes {
         catalogue = searchProvider(preferred).then(() => {
           catalogue = undefined;
           if (results.length) {
-            if (failure) this.searchInFlight.delete(cacheKey);
+            if (failure) release();
             else cacheResults();
           }
           return { results: [...results], failure };
@@ -258,7 +262,7 @@ export class ProviderRouterSearchRoutes {
       if (answered) return;
       answered = true;
       if (failure) {
-        this.searchInFlight.delete(cacheKey);
+        release();
         rejectFirst(failure);
         return;
       }
