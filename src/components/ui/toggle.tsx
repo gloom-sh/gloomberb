@@ -12,7 +12,7 @@ interface SegmentedControlOption {
   label: string;
   value: string;
   disabled?: boolean;
-  tone?: "positive" | "negative";
+  tone?: "marketUp" | "marketDown" | "positive" | "negative";
 }
 
 export interface SegmentedControlProps {

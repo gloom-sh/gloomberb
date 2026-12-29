@@ -60,5 +60,5 @@ export function IvHistoryChart({ model, width, height, hvLabel, focused = false 
   return <CompositeChart series={series} panels={PANELS} width={width} height={height} focused={focused} navigable={false} showLegend showTimeAxis formatValue={formatLegendValue}
     remoteKind="implied-volatility-history"
     colors={{ background: palette.bgColor, grid: palette.gridColor, crosshair: palette.crosshairColor, text: colors.text,
-      textDim: palette.axisColor, negative: colors.negative }} />;
+      textDim: palette.axisColor, negative: colors.marketDown }} />;
 }

@@ -75,9 +75,9 @@ export function ticketChartLevels({ draft, editing, orders, latestOrder, modifyi
   };
   const changing = modifying && editing && draft ? brokerOrderKey(modifying) : undefined;
   if (draft && editing && !changing) {
-    const color = draft.action === "SELL" ? colors.negative : colors.positive;
+    const color = draft.action === "SELL" ? colors.marketDown : colors.marketUp;
     // A bracket's exits trade the other way; an OCO's stop is its own side's.
-    const exitColor = draft.action === "SELL" ? colors.positive : colors.negative;
+    const exitColor = draft.action === "SELL" ? colors.marketUp : colors.marketDown;
     if (["LMT", "STP LMT"].includes(draft.orderType)) add("ticket:limit", draft.limitPrice, "Draft limit", color, true, false, true);
     if (["STP", "STP LMT"].includes(draft.orderType)) add("ticket:stop", draft.stopPrice, "Draft stop", color, true, false, true);
     if (draft.orderClass === "oco") add("ticket:stop-loss", draft.stopLossPrice, "Draft stop", color, true, false, true);
@@ -92,7 +92,7 @@ export function ticketChartLevels({ draft, editing, orders, latestOrder, modifyi
     // A bracket's exit or a trailing stop says what it is; a plain order says how it stands.
     const kind = order.linkRole && order.linkRole !== "entry" ? linkRoleName[order.linkRole].toLowerCase() : order.orderType === "TRAIL" ? "trailing" : undefined;
     const label = `${order.action === "BUY" ? "Buy" : "Sell"} ${order.remaining} ${[kind, state].filter(Boolean).join(" ") || "working"}`;
-    const color = order.action === "SELL" ? colors.negative : colors.positive;
+    const color = order.action === "SELL" ? colors.marketDown : colors.marketUp;
     const key = brokerOrderKey(order);
     // The order being changed shows where it is going, dashed, as a draft does, and moves on from there. Its own
     // line stays put: nothing has reached the broker until the change is reviewed and confirmed.

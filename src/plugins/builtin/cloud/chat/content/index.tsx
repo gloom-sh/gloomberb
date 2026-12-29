@@ -81,7 +81,8 @@ import { applyCommandSuggestion, detectChatCommandTrigger, filterCommandSuggesti
 import { applyEmoteSuggestion, detectChatEmoteTrigger, filterEmoteSuggestions, insertChatEmoji } from "./emote-suggestions";
 import { getComposerCursorOffset } from "./composer-cursor";
 import { ChatHandlePrompt, chatHandlePromptRows, handleSavedMessage, useChatHandlePrompt } from "./handle-prompt";
-import { SignInWall } from "../../../../cloud-ui";
+import { SignInWall, useCloudUpgradeAction } from "../../../../cloud-ui";
+import { usePlanAccess } from "../../../../../api-client/plan-access";
 
 interface ChatContentProps {
   width: number;
@@ -305,9 +306,15 @@ function ChatConversation({
     if (!stackedNav) setChannelListOpen(false);
   }, [stackedNav]);
   composerTextWidthRef.current = composerTextWidth;
-  const canSend = !!user?.emailVerified && composerScope !== null;
+  const activeChannel = useMemo(() => channels.find((channel) => channel.id === channelId), [channelId, channels]);
+  const canParticipate = !!user?.emailVerified && composerScope !== null;
+  const { hasProAccess } = usePlanAccess();
+  const deskLocked = canParticipate && activeChannel?.requiresProToPost === true && !hasProAccess;
+  const canSend = canParticipate && !deskLocked;
+  const upgrade = useCloudUpgradeAction("chat-composer");
+  const upgradeToPost = deskLocked ? upgrade : null;
   const isComposerCurrent = useCallback(() => composerScope !== null && controller.getComposerScope() === composerScope, [composerScope, controller]);
-  const activeNewDmDialog = focused && canSend && newDmDialogSession?.scope === composerScope ? newDmDialogSession : null;
+  const activeNewDmDialog = focused && canParticipate && newDmDialogSession?.scope === composerScope ? newDmDialogSession : null;
   const newDmOpen = activeNewDmDialog !== null;
   useLayoutEffect(() => {
     if (!activeNewDmDialog) closeNewDmDialog(newDmDialogSession);
@@ -380,7 +387,6 @@ function ChatConversation({
     refreshSession,
     onSaved: announceHandle,
   });
-  const activeChannel = useMemo(() => channels.find((channel) => channel.id === channelId), [channelId, channels]);
   const activeChannelTitle = useMemo(() => formatChatPaneTitle(activeChannel, channelId), [activeChannel, channelId]);
   const recentMentionSuggestions = useMemo(() => buildRecentMentionSuggestions({
     activeChannel,
@@ -456,6 +462,7 @@ function ChatConversation({
     messageAreaHeight,
   } = resolveChatContentHeightMetrics({
     canSend,
+    deskLocked,
     composerRows,
     editingMessage,
     height,
@@ -511,7 +518,7 @@ function ChatConversation({
 
   // Reactions are on offer once the server has shown it takes them: its
   // message lists carry them on every message.
-  const reactionsEnabled = canSend && messages.some((message) => Array.isArray(message.reactions));
+  const reactionsEnabled = canParticipate && messages.some((message) => Array.isArray(message.reactions));
   const dialog = useOptionalDialog();
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
   const messagesRef = useRef(messages);
@@ -604,7 +611,7 @@ function ChatConversation({
     sidebarHeaderCursor,
   } = useChatChannelNavigation({
     blurInput,
-    canCreateConversation: canSend,
+    canCreateConversation: canParticipate,
     channelId,
     channelIdRef,
     channels,
@@ -627,7 +634,7 @@ function ChatConversation({
   }, [closeNewDmDialog, dispatch, setHandleFieldFocused, setSidebarFocused]);
 
   const openNewDmDialog = useCallback(() => {
-    if (!canSend || !composerScope || !isComposerCurrent() || newDmDialogRef.current) return;
+    if (!canParticipate || !composerScope || !isComposerCurrent() || newDmDialogRef.current) return;
     if (inputFocused || handleFieldFocusedRef.current) {
       setHandleFieldFocused(false);
       blurInput();
@@ -638,7 +645,7 @@ function ChatConversation({
     newDmDialogRef.current = dialog;
     dispatch({ type: "SET_INPUT_CAPTURED", captured: true, owner: dialog });
     if (newDmDialogRef.current === dialog) setNewDmDialogSession(dialog);
-  }, [blurInput, canSend, closeProfilePopover, composerScope, dispatch, inputFocused, isComposerCurrent, setHandleFieldFocused, setSidebarFocused]);
+  }, [blurInput, canParticipate, closeProfilePopover, composerScope, dispatch, inputFocused, isComposerCurrent, setHandleFieldFocused, setSidebarFocused]);
 
   const openChannelList = useCallback(() => {
     blurInput();
@@ -861,10 +868,10 @@ function ChatConversation({
   useEffect(() => {
     if (!pendingPaneRequest || !focused || commandBarOpen) return;
     const request = takeChatPaneRequest(channelId);
-    if (!request || !canSend) return;
+    if (!request || !canParticipate) return;
     if (request.action === "new-dm") openNewDmDialog();
     else showConversation(channelId);
-  }, [canSend, channelId, commandBarOpen, focused, openNewDmDialog, pendingPaneRequest, showConversation]);
+  }, [canParticipate, channelId, commandBarOpen, focused, openNewDmDialog, pendingPaneRequest, showConversation]);
 
   const captureConversationScope = useCallback(() => {
     const isSessionCurrent = controller.captureSessionScope();
@@ -880,8 +887,8 @@ function ChatConversation({
   }, [controller, showConversation]);
 
   const directMessageContext = useMemo(
-    () => ({ currentUserId: user?.id, channels, canSend }),
-    [canSend, channels, user?.id],
+    () => ({ currentUserId: user?.id, channels, canSend: canParticipate }),
+    [canParticipate, channels, user?.id],
   );
 
   /** "Message @name": opens the DM you share, or starts one and opens it. */
@@ -1124,6 +1131,7 @@ function ChatConversation({
   const cursorChannelId = sidebarFocused
     ? sidebarCursorRow?.kind === "channel" ? sidebarCursorRow.channel.id : null
     : channels.some((channel) => channel.id === channelId) ? channelId : null;
+  const cursorState = channelStates.find((state) => state.channelId === cursorChannelId);
   const cursorTeamId = sidebarFocused && sidebarCursorRow
     ? sidebarCursorRow.kind === "team-header"
       ? sidebarCursorRow.team ? sidebarCursorRow.teamId : null
@@ -1139,6 +1147,8 @@ function ChatConversation({
   useChatFooter({
     previewScope,
     composing,
+    canParticipate,
+    upgradeToPost,
     canSend,
     selectedIdx,
     // While the sidebar has the keys, a message's reply and edit are not on offer.
@@ -1156,7 +1166,7 @@ function ChatConversation({
     showProfilePopover: showUserProfilePopover,
     closeProfilePopover,
     notificationChannelId: cursorChannelId,
-    notificationsEnabled: channelStates.find((state) => state.channelId === cursorChannelId)?.notificationsEnabled === true,
+    notificationsEnabled: cursorState?.watched ?? cursorState?.notificationsEnabled ?? false,
     setChannelNotificationsEnabled: (nextChannelId, enabled) => controller.setChannelNotificationsEnabled(nextChannelId, enabled),
     newChannelTeamId: cursorTeamId,
     openNewDm: openNewDmDialog,
@@ -1321,6 +1331,7 @@ function ChatConversation({
       )}
 
       <ChatComposerArea
+        upgradeToPost={upgradeToPost}
         handlePrompt={(
           <ChatHandlePrompt
             prompt={handlePrompt}

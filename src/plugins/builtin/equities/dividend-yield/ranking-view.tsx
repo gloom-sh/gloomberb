@@ -129,7 +129,7 @@ export function DividendRankingView({ symbols, focused, width, height, loadData 
     if (DATE_COLUMNS.has(column.id)) return { text, ...(isoDay(value) ? { value: isoDay(value) } : {}), color: colors.textDim };
     if (column.id === "yieldBasis") return { ...daysInTextCell(text), color: colors.textDim };
     if (SIGNED_COLUMNS.has(column.id) && typeof value === "number") {
-      return { text, color: value > 0 ? colors.positive : value < 0 ? colors.negative : colors.text };
+      return { text, color: value > 0 ? colors.marketUp : value < 0 ? colors.marketDown : colors.text };
     }
     return { text };
   }, []);

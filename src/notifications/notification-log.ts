@@ -186,12 +186,6 @@ export function getNotificationLog(): readonly NotificationLogEntry[] {
   return entries;
 }
 
-export function unreadNotificationLogCount(log: readonly NotificationLogEntry[] = entries): number {
-  let count = 0;
-  for (const entry of log) if (!entry.read) count += 1;
-  return count;
-}
-
 /** Records a notice whose `refId` names a price alert, a catalyst, an economic release, a team card or a live scan. */
 export function appendNotificationLog(
   notification: Pick<AppNotificationRequest, "title" | "body" | "refId">,

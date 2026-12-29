@@ -831,6 +831,15 @@ test("a dormant stale quote with changeBasis none keeps change unset and suppres
   expect(liveFiftyTwoWeekRange(active, undefined, now)).toEqual({ low: 65.0, high: 85.0 });
 });
 
+test("a Hong Kong quote answers for its listing however the code is padded, and never for another counter", async () => {
+  const { quoteMetadataMatchesTarget } = await import("./metadata");
+  const answers = (symbol: string, asked: string) => quoteMetadataMatchesTarget(
+    { symbol, listingExchangeName: "HKEX", instrumentType: "EQUITY", source: { providerId: "gloomberb-cloud" } }, asked, "HKEX");
+  for (const asked of ["700", "0700", "00700", "00700:XHKG"]) expect(answers("0700", asked), asked).toBe(true);
+  expect(answers("9988", "09988")).toBe(true);
+  expect([answers("0700", "80700"), answers("80700", "00700"), answers("0700", "07000")]).toEqual([false, false, false]);
+});
+
 test("bare dated futures contracts match canonical venue-suffixed cloud quotes", async () => {
   const { quoteMetadataMatchesTarget } = await import("./metadata");
   expect(quoteMetadataMatchesTarget(

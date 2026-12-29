@@ -88,7 +88,7 @@ function toneMoves(segments: StyledSegment[]): StyledSegment[] {
       const from = Math.max(figure.start, cursor);
       const to = Math.min(figure.end, end);
       if (from > cursor) toned.push({ ...segment, text: segment.text.slice(cursor - offset, from - offset) });
-      toned.push({ ...segment, text: segment.text.slice(from - offset, to - offset), color: figure.tone === "up" ? colors.positive : colors.negative });
+      toned.push({ ...segment, text: segment.text.slice(from - offset, to - offset), color: figure.tone === "up" ? colors.marketUp : colors.marketDown });
       cursor = to;
     }
     if (cursor < end) toned.push({ ...segment, text: segment.text.slice(cursor - offset) });

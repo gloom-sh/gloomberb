@@ -33,7 +33,7 @@ type Growth = NonNullable<ReturnType<typeof useSales>["growth"]>;
 function SalesBar({ growth, width, down }: { growth: Growth; width: number; down: boolean }) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
-  const accent = blendHex(down ? colors.negative : colors.positive, colors.textBright, 0.45);
+  const accent = blendHex(down ? colors.marketDown : colors.marketUp, colors.textBright, 0.45);
   const parts = growth.parts.filter((part) => part.percent > 0)
     .map((part) => part.label === "Other" ? { ...part, label: t("Other") } : part);
   const inks = [accent, colors.text, colors.textMuted];

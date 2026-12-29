@@ -37,7 +37,7 @@ function deltaText(delta: number | null): string {
 
 function deltaColor(delta: number | null): string {
   if (delta == null || delta === 0) return colors.textDim;
-  return delta > 0 ? colors.positive : colors.negative;
+  return delta > 0 ? colors.marketUp : colors.marketDown;
 }
 
 export function ShareBars({ rows, width, color = colors.borderFocused, showDelta = false, flags = false }: ShareBarsProps) {

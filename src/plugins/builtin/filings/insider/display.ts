@@ -227,7 +227,7 @@ export function insiderTypeLabel(code: string | null | undefined): string {
 
 export type InsiderTypeTone = "buy" | "sell" | "neutral";
 
-/** Buys read green and sales red; awards, exercises, tax, gifts and the rest stay neutral. */
+/** Buys take the up colour and sales the down one; awards, exercises, tax, gifts and the rest stay neutral. */
 export function insiderTypeTone(code: string | null | undefined): InsiderTypeTone {
   return code === "P" ? "buy" : code === "S" ? "sell" : "neutral";
 }

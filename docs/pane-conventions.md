@@ -55,9 +55,12 @@ Defined in `src/theme/ui-tokens.ts` and as CSS variables in `src/renderers/dom/s
 | `textDim` | Labels and metadata |
 | `textMuted` | Hints |
 | `warning` | Needs attention: stale, delayed, close to a limit |
-| `positive`, `negative` | Which way a figure went |
+| `marketUp`, `marketDown` | Which way a market figure went: gain or loss, buy or sell, call or put, beat or miss. People can turn them red up, green down, so use `priceColor` or the tones of the same names, never `positive` and `negative` |
+| `positive`, `negative` | Good or bad news about a state: connected, saved, failed, breached |
 | `borderFocused` | The accent: focus, and a chart's only line |
 | `SERIES_COLORS` | Several lines on one chart |
+
+A colour kept between renders, in a memoized chart line, a footer or a cell cache, names `useThemeColors()` among what it depends on. Otherwise it stays in the old colour until the next quote.
 
 Every pane body is the page colour (`paneBg()`). Focus shows in the title bar and frame, never in the body.
 
@@ -199,7 +202,7 @@ People can change these keys, so use the shared navigation actions, never a chec
 | `bun run check:pane-chrome` | Dragging, resizing, charts, selection or the top bar break |
 | `bun run ui:benchmark --base origin/main` | Never. It shows which views your change altered. Attach the sheet to the pull request. |
 
-A justified exception goes in `src/architecture/ui-tokens-allowlist.json` or `ui-literals-allowlist.json`, with a reason.
+A justified exception goes in `src/architecture/ui-tokens-allowlist.json` or `ui-literals-allowlist.json`, with a reason. `bun run test` also holds every use of `positive` and `negative` to `status-colors-allowlist.json`: run `bun scripts/update-status-colors-allowlist.ts` after you add one for a state, and take `marketUp` and `marketDown` for anything else.
 
 ## New pane checklist
 

@@ -11,11 +11,11 @@ import type {
 import { readerClockZone, readerZoneLabel } from "../../../../utils/utc-time";
 
 export const fearGreedGaugeSegments = (colors: ThemeColors): SpeedometerSegment[] => [
-  { from: 0, to: 24.999, label: "EXTREME FEAR", shortLabel: "FEAR", color: colors.negative },
+  { from: 0, to: 24.999, label: "EXTREME FEAR", shortLabel: "FEAR", color: colors.marketDown },
   { from: 25, to: 44.999, label: "FEAR", color: colors.warning },
   { from: 45, to: 55, label: "NEUTRAL", color: colors.neutral },
-  { from: 55.001, to: 75, label: "GREED", color: colors.positive },
-  { from: 75.001, to: 100, label: "EXTREME GREED", shortLabel: "GREED", color: colors.positive },
+  { from: 55.001, to: 75, label: "GREED", color: colors.marketUp },
+  { from: 75.001, to: 100, label: "EXTREME GREED", shortLabel: "GREED", color: colors.marketUp },
 ];
 
 export function ratingLabel(rating: FearGreedRating): string {
@@ -25,14 +25,14 @@ export function ratingLabel(rating: FearGreedRating): string {
 export function ratingColor(rating: FearGreedRating, palette = colors): string {
   switch (rating) {
     case "extreme fear":
-      return palette.negative;
+      return palette.marketDown;
     case "fear":
       return palette.warning;
     case "neutral":
       return palette.neutral;
     case "greed":
     case "extreme greed":
-      return palette.positive;
+      return palette.marketUp;
   }
 }
 

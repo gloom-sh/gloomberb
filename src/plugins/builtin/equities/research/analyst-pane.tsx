@@ -69,8 +69,8 @@ type RatingRow = AnalystResearchData["ratings"][number];
 
 function ratingActionColor(action: string | undefined): string {
   const normalized = action?.toLowerCase() ?? "";
-  if (normalized.includes("upgrade")) return colors.positive;
-  if (normalized.includes("downgrade")) return colors.negative;
+  if (normalized.includes("upgrade")) return colors.marketUp;
+  if (normalized.includes("downgrade")) return colors.marketDown;
   return colors.textDim;
 }
 
@@ -174,7 +174,7 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
                 {formatAnalystPrice(target.average, currency)}
               </Text>
               {upside != null && <>
-                <Text attributes={TextAttributes.BOLD} fg={upside === 0 ? colors.text : upside > 0 ? colors.positive : colors.negative}>
+                <Text attributes={TextAttributes.BOLD} fg={upside === 0 ? colors.text : upside > 0 ? colors.marketUp : colors.marketDown}>
                   {formatPercent(upside)}
                 </Text>
                 <Text fg={colors.textDim}>
@@ -202,9 +202,9 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
                 <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.sell} Sell</Text>
               </Box>
               <SplitBar width={width - 2} parts={[
-                { id: "buy", value: split.buy, color: colors.positive },
+                { id: "buy", value: split.buy, color: colors.marketUp },
                 { id: "hold", value: split.hold, color: colors.textMuted },
-                { id: "sell", value: split.sell, color: colors.negative },
+                { id: "sell", value: split.sell, color: colors.marketDown },
               ]} />
             </Box>
           )}
@@ -310,17 +310,15 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   useClampSelectedIndex(rows.length, selectedIdx, setSelectedIdx);
 
   const targetHistory = useMemo(() => buildMeanTargetHistory(data?.ratings ?? []), [data?.ratings]);
-  const series = useMemo(() => {
-    const first = targetHistory[0]?.average;
-    const last = targetHistory.at(-1)?.average;
-    // Read the line the way the table reads a raise or a cut.
-    const color = first == null || last == null || last === first ? colors.textBright
-      : last > first ? colors.positive : colors.negative;
-    return [staticSeries(
-      targetHistory.map((point) => scalarPoint(new Date(historyDate(point)), point.average)),
-      { id: "mean-target", label: "Mean of latest targets · 12M", color, style: "step", calendarSpaced: true },
-    )];
-  }, [targetHistory]);
+  const firstTarget = targetHistory[0]?.average;
+  const lastTarget = targetHistory.at(-1)?.average;
+  // Read the line the way the table reads a raise or a cut.
+  const targetColor = firstTarget == null || lastTarget == null || lastTarget === firstTarget ? colors.textBright
+    : lastTarget > firstTarget ? colors.marketUp : colors.marketDown;
+  const series = useMemo(() => [staticSeries(
+    targetHistory.map((point) => scalarPoint(new Date(historyDate(point)), point.average)),
+    { id: "mean-target", label: "Mean of latest targets · 12M", color: targetColor, style: "step", calendarSpaced: true },
+  )], [targetHistory, targetColor]);
   // Each action sits on the line at its date; one before the line starts has no point.
   const ratingIds = useMemo(() => new Map((data?.ratings ?? []).map((row, index) => [row, String(index)])), [data?.ratings]);
   const ratingId = useCallback((row: RatingRow) => ratingIds.get(row) ?? "", [ratingIds]);
@@ -373,7 +371,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
         const text = formatRatingTarget(row, ratingCurrency).trim();
         if (text === MISSING_VALUE) return { text, color: colors.textDim };
         const current = formatPriceTarget(row.currentPriceTarget ?? row.priorPriceTarget, ratingCurrency);
-        const color = !delta ? colors.textBright : delta > 0 ? colors.positive : colors.negative;
+        const color = !delta ? colors.textBright : delta > 0 ? colors.marketUp : colors.marketDown;
         return {
           text, color, attributes: TextAttributes.BOLD,
           content: <Box flexDirection="row" width="100%" justifyContent="flex-end">

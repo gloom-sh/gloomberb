@@ -228,7 +228,7 @@ describe("CSV from pane-fitted tables", () => {
     const observed = catalystDateCell({ observedAt: "2026-12-04T20:00:00Z" } as CatalystEvent, "observed");
     const print = { marketId: "binance:BTCUSDT", venue: "binance", symbol: "BTCUSDT", dex: "", side: "long", priceKind: "fill", price: 85_900,
       quantity: 3, notionalUsd: 257_700, eventAt: "2026-12-04T20:00:00.000Z", receivedAt: "2026-12-04T20:00:01.000Z" } as PerpLiquidationPrint;
-    const received = printCell(print, "receivedAt", { positive: "", negative: "", text: "", textBright: "", textMuted: "", textDim: "" });
+    const received = printCell(print, "receivedAt", { marketUp: "", marketDown: "", text: "", textBright: "", textMuted: "", textDim: "" });
     expect([observed.text, received.text]).toEqual(["05 Dec 2026 04:00", "04:00:01"]);
     const columns: DataTableColumn[] = [
       { id: "observed", label: "Observed (UTC)", clockLabel: "Observed", width: 17, align: "left" },

@@ -238,7 +238,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "delta": return { text: typeof row.delta === "number" ? formatFixed(row.delta, 2) : MISSING_VALUE };
       case "otm": return { text: percentText(row.otm, 1) };
       case "midYield": return { text: percentText(row.midYield, 2), color: colors.textDim };
-      case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.positive };
+      case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.marketUp };
       case "ivRank": return { text: typeof row.ivRank === "number" ? row.ivRank.toFixed(0) : MISSING_VALUE };
       // The export keeps the ISO day with the flag (`2026-11-04 before expiry`), or the word for none.
       case "earnings": return { text: cspEarningsCell(row), value: String(row.earnings), color: row.earningsBeforeExpiry === true ? colors.warning : colors.textDim };
@@ -259,7 +259,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "breakEven": return { text: row.breakEvens };
       case "pop": return { text: percentText(row.pop, 0) };
       // A return above zero reads as a gain; none, or nothing to rank, stays neutral.
-      case "returnPerYear": return { text: percentText(row.returnPerYear, 1), color: (row.returnPerYear ?? 0) > 0 ? colors.positive : undefined };
+      case "returnPerYear": return { text: percentText(row.returnPerYear, 1), color: (row.returnPerYear ?? 0) > 0 ? colors.marketUp : undefined };
       case "rewardRisk": return { text: rewardRiskText(row.rewardRisk, row.unlimited), value: row.rewardRisk };
       case "ivRank": return { text: typeof row.ivRank === "number" ? row.ivRank.toFixed(0) : MISSING_VALUE };
       case "spread": return { text: `${percentText(row.spread, 1)}${row.wide ? " wide" : ""}`, color: row.wide ? colors.warning : undefined };

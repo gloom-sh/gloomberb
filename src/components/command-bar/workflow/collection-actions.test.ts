@@ -406,6 +406,29 @@ describe("command-bar collection workflow actions", () => {
     }
   });
 
+  test("Market Colors saves red up, green down, goes back to nothing saved, and says when the theme keeps its own", () => {
+    const run = (config: AppConfig) => {
+      const saved: AppConfig[] = [];
+      const said: string[] = [];
+      const noop = () => {};
+      runDirectCommandAction({
+        command: commands.find((command) => command.id === "toggle-market-colors")!,
+        getState: () => createInitialState(config), pluginRegistry: {} as PluginRegistry, pushRoute: noop, openInlineConfirm: noop,
+        activeCollectionId: null, activeTickerSymbol: null, arg: "", closeAll: noop, controlWindow: noop,
+        dispatch: noop, executeCollectionCommand: noop, notify: (body) => { said.push(body); }, openBuiltInWorkflow: noop,
+        openModeRoute: noop, openPaneSettings: noop, persistConfig: (next) => { saved.push(next); }, quitApp: noop,
+        runSecurityDescriptionShortcut: noop, setRootQuery: noop, setRootThemeBaseId: noop, cancelThemePreview: noop,
+      });
+      return { config: saved[0]!, said: said[0]! };
+    };
+    const config = createDefaultConfig(":memory:");
+    const on = run(config);
+    expect([on.config.marketDirectionColors, on.said]).toEqual(["red-up-green-down", "Market Colors: red up, green down"]);
+    const off = run(on.config);
+    expect(["marketDirectionColors" in off.config, off.said]).toEqual([false, "Market Colors: the theme's own"]);
+    expect(run({ ...config, theme: "colorblind" }).said).toContain("This one keeps its own.");
+  });
+
   test("rejects empty acquisition cost before persistence while accepting an explicit zero", async () => {
     const { actions, order } = createHarness(ticker("AAPL"));
     for (const avgCost of ["", "  "]) {

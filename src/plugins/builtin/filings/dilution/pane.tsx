@@ -76,7 +76,7 @@ function renderForm144Cell(
     case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
     case "seller": return { text: row.sellerName, color: brightSeller ? colors.textBright : colors.text };
     case "shares": return { text: fmtShares(row.shares), value: row.shares, color: colors.text };
-    case "value": return { text: fmtUsd(row.marketValueUsd), value: row.marketValueUsd ?? undefined, color: colors.negative };
+    case "value": return { text: fmtUsd(row.marketValueUsd), value: row.marketValueUsd ?? undefined, color: colors.marketDown };
     case "plan": return { ...(row.plan10b51Date ? dayCell(row.plan10b51Date) : { text: "Discretionary" }), color: row.plan10b51Date ? colors.textDim : colors.warning };
     default: return { text: row.brokerName ?? MISSING_VALUE, color: colors.textDim };
   }
@@ -201,7 +201,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
         value: unindexed ? "Not indexed" : fmtUsd(metrics.offerings12mUsd),
         detail: unindexed ? notIndexedDetail : countText(metrics.offerings12mCount, "filing"),
       },
-      { id: "form144-90d", essential: true, label: "Form 144 (90d)", value: fmtUsd(metrics.form144Value90dUsd), detail: countText(metrics.form144Count90d, "notice"), tone: metrics.form144Value90dUsd > 0 ? "negative" : undefined },
+      { id: "form144-90d", essential: true, label: "Form 144 (90d)", value: fmtUsd(metrics.form144Value90dUsd), detail: countText(metrics.form144Count90d, "notice"), tone: metrics.form144Value90dUsd > 0 ? "marketDown" : undefined },
       ...(metrics.nextLockupExpiryDate
         ? [{ id: "lockup", label: "Next Lock-Up", value: metrics.nextLockupExpiryDate, detail: metrics.nextLockupDays != null ? `${metrics.nextLockupDays}d` : undefined, tone: (metrics.nextLockupDays ?? 999) <= 45 ? ("negative" as const) : undefined }]
         : metrics.hkDepositCount90d > 0

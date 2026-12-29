@@ -64,7 +64,7 @@ export function Breadth({ fund, width, height, focused, active }: Pick<PaneProps
         const value = row[column.id as "advances"];
         const eligible = column.id === "newHighs" || column.id === "newLows" ? row.highLowEligible : row.advanceDeclineEligible;
         return { text: eligible ? decimal(value, 0) : MISSING_VALUE, value: eligible ? value : null,
-          color: column.id === "advances" || column.id === "newHighs" ? colors.positive : column.id === "declines" || column.id === "newLows" ? colors.negative : colors.text };
+          color: column.id === "advances" || column.id === "newHighs" ? colors.marketUp : column.id === "declines" || column.id === "newLows" ? colors.marketDown : colors.text };
       }}
       rootBefore={<ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={columns}
         query={<QueryBar width={width} meta="History uses current members (survivorship bias)." filters={[{ kind: "select", id: "chart", label: "History", value: metric, options: CHARTS, onChange: value => setMetric(value as Metric) }]} />}

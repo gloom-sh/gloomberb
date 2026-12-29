@@ -186,6 +186,7 @@ export function buildPickerListState(currentRoute: CommandBarPickerRoute): ListS
     id: option.id,
     label: option.label,
     translate: currentRoute.pickerId !== "collection-listing" && currentRoute.pickerId !== "collection-target"
+      && currentRoute.pickerId !== "open-watchlist"
       && currentRoute.pickerId !== "delete-portfolio" && currentRoute.pickerId !== "delete-watchlist",
     ...(option.name ? { name: option.name } : {}),
     detail: option.detail || "",

@@ -253,12 +253,12 @@ export function CompanyQuote(props: QuoteProps) {
   const action = detailed ? quoteText("Hide price breakdown") : quoteText("Show price breakdown");
   const ladder = <Box flexDirection="column" width={bookWidth} alignItems="flex-end" data-gloom-role="quote-book"
     style={native ? { gap: "var(--gloom-space-xs)" } : undefined}>
-    {book && row(quoteText("Ask"), askPrice, quantity(askSize), quote.ask == null ? colors.textMuted : colors.negative)}
+    {book && row(quoteText("Ask"), askPrice, quantity(askSize), quote.ask == null ? colors.textMuted : colors.marketDown)}
     {hasDetails ? <Button label={priceLabel + " · " + action} title={tf("{action} · {label}", { action, label: priceLabel })}
       width={bookWidth} expanded={detailed} compact flush stopPropagation variant="plain" onPress={toggleBreakdown}>
       {priceRow}
     </Button> : priceRow}
-    {book && row(quoteText("Bid"), bidPrice, quantity(bidSize), quote.bid == null ? colors.textMuted : colors.positive)}
+    {book && row(quoteText("Bid"), bidPrice, quantity(bidSize), quote.bid == null ? colors.textMuted : colors.marketUp)}
     {session(hasDetails && <OverviewLink label={quoteText("price breakdown")} text={bookWidth >= 29 ? quoteText("Price breakdown") : quoteText("Breakdown")}
       expanded={detailed} onPress={toggleBreakdown} />, minuteTime)}
   </Box>;

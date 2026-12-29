@@ -72,7 +72,7 @@ function ForecastRevision({ chart }: { chart: Extract<Graphic, { kind: "revision
     }}>
       {chart.rows.map(({ label, value, ratio }, index) => {
         const current = index === 1;
-        const ink = crosses ? (ratio < 0 ? colors.negative : colors.positive) : (current ? inks.guidance : colors.textMuted);
+        const ink = crosses ? (ratio < 0 ? colors.marketDown : colors.marketUp) : (current ? inks.guidance : colors.textMuted);
         return <Box key={label} style={{ display: "contents" }}>
           <Text fg={current ? colors.text : colors.textDim} style={face}>{label}</Text>
           <Box style={{ gridColumn: 2, gridRow: index + 1, position: "relative", height: "var(--gloom-space-sm)" }}>

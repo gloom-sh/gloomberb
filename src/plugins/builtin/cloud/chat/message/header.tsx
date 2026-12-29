@@ -83,9 +83,12 @@ export function ChatMessageActions({
       </Box>
     );
   }
-  if (!state.showReplyAction) return null;
   const showReact = state.showReactAction && !!reactAction;
-  const actions: ChatMessageAction[] = ["reply", ...(showReact ? ["react" as const] : []), ...(state.showEditAction ? ["edit" as const] : [])];
+  const actions: ChatMessageAction[] = [];
+  if (state.showReplyAction) actions.push("reply");
+  if (showReact) actions.push("react");
+  if (state.showEditAction) actions.push("edit");
+  if (!actions.length) return null;
   const width = MESSAGE_ICON_ACTION_WIDTH * actions.length;
   const icon = (action: ChatMessageAction): ChatMessageActionIconProps => ({
     label: ACTION_LABELS[action],
@@ -127,7 +130,7 @@ export function ChatMessageActions({
       // Floated over a grouped message's first line, the band under the icons hides the words they cover.
       style={nativePaneChrome && floating ? { backgroundColor: "inherit" } : undefined}
     >
-      <IconButton icon="reply" {...icon("reply")} onPress={() => beginReplyTo(index)} />
+      {state.showReplyAction && <IconButton icon="reply" {...icon("reply")} onPress={() => beginReplyTo(index)} />}
       {showReact && reactAction(icon("react"))}
       {state.showEditAction && (
         <IconButton icon="edit" {...icon("edit")} onPress={() => beginEditMessage(index)} />
@@ -262,7 +265,7 @@ export function ChatMessageHeader({
       {msg.origin === "discord" && <Text fg={state.originTagColor}> Discord</Text>}
       <Text fg={state.headerStatusColor}> {state.headerStatus}</Text>
       {showOnPoint && <ChatPersonIcons icons={onPoint} selectedColor={iconColor} terminalTarget={profileTarget} />}
-      {(state.showReplyAction || (state.showRetryAction && actionProps.retryMessage)) && <Text fg={state.headerStatusColor}> </Text>}
+      {(state.showReplyAction || state.showReactAction || (state.showRetryAction && actionProps.retryMessage)) && <Text fg={state.headerStatusColor}> </Text>}
       <ChatMessageActions state={state} row={terminalRow} {...actionProps} />
     </Box>
   );

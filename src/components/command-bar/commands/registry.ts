@@ -283,6 +283,13 @@ export const commands: Command[] = [
     category: "Config",
   },
   {
+    id: "toggle-market-colors",
+    prefix: "",
+    label: "Market Colors",
+    description: "Show gains in red and losses in green, or in the theme's colors",
+    category: "Config",
+  },
+  {
     id: "toggle-since-last-visit",
     prefix: "",
     label: "Since Last Visit",

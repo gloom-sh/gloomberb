@@ -129,7 +129,7 @@ export interface EventRow extends FilingEpsDetails {
   /** A paid dividend as its issuer's forms or a fund's sponsor published it, shown as that. */
   published?: true;
   value: string;
-  tone: "positive" | "negative" | "muted" | "text";
+  tone: "marketUp" | "marketDown" | "muted" | "text";
 }
 
 interface EstimatePair {
@@ -258,7 +258,7 @@ function estimatePairGrowth(pair: EstimatePair): { rate: Rate; metric: "eps" | "
 function estimateTone(growth: Rate | undefined): EventRow["tone"] {
   if (growth === undefined) return "muted";
   if (isNotMeaningful(growth)) return NOT_MEANINGFUL_TONE;
-  return growth >= 0 ? "positive" : "negative";
+  return growth >= 0 ? "marketUp" : "marketDown";
 }
 
 function estimateValue(growth: Rate | undefined): string {
@@ -513,7 +513,7 @@ export function buildEventRows(
       value: surpriseNotMeaningful ? NOT_MEANINGFUL_TEXT : surprisePercent != null ? formatPercentRaw(surprisePercent) : MISSING_VALUE,
       // N/M in the tone every pane draws N/M in: no colour of a beat or a miss for a percentage that says nothing.
       tone: surpriseNotMeaningful ? NOT_MEANINGFUL_TONE
-        : surprisePercent == null ? "muted" : surprisePercent >= 0 ? "positive" : "negative",
+        : surprisePercent == null ? "muted" : surprisePercent >= 0 ? "marketUp" : "marketDown",
     });
   }
 
@@ -654,7 +654,7 @@ export interface EventSummaryFigure {
   detail?: string;
   /** Shorter forms of `detail`, longest first. */
   detailVariants?: string[];
-  tone?: "positive" | "negative" | "muted";
+  tone?: "marketUp" | "marketDown" | "muted";
 }
 
 /** A quarter as the company's fiscal calendar names it: `Q1 FY2027`. */

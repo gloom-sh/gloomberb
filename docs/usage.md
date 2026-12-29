@@ -58,6 +58,7 @@ Layouts save as you go. Drag a pane by its title, or drag an edge to resize.
 - **Link panes:** open the pane menu (`.`) and choose **Link to**. Picking a ticker in a watchlist then updates the linked chart.
 - **Name or switch layouts:** `LAY`.
 - **Change the theme:** `TH`, or `TH amber`. **Match system** follows your computer's light or dark mode.
+- **Show gains in red and losses in green:** **Market Colors**, or `gloom config set marketDirectionColors red-up-green-down`. Every quote, chart, heat map and table follows; `theme` goes back to the default. Themes made for color blindness and high contrast keep their own colors.
 - **Fit more or less on screen:** **Row Height** and `FONT+` / `FONT-` on the desktop and the web.
 
 ## Watchlists and portfolios

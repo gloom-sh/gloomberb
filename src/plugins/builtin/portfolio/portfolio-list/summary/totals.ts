@@ -123,8 +123,8 @@ export function formatPortfolioPnl(
 ): { text: string; color?: string } {
   const text = formatPortfolioAmount(value ?? undefined, currency, { ...options, signed: true });
   if (value == null) return { text };
-  const color = text.startsWith("+") ? colors.positive
-    : text.startsWith("-") ? colors.negative : colors.neutral;
+  const color = text.startsWith("+") ? colors.marketUp
+    : text.startsWith("-") ? colors.marketDown : colors.neutral;
   return { text, color };
 }
 

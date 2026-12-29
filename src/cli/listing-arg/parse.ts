@@ -376,6 +376,8 @@ export interface ReadListing {
   exchange: string;
   /** The listing's company, from its quote. */
   name: string | null;
+  /** The listing's type, from its quote. */
+  instrumentType?: string;
   /** A bare coin ticker read as a listing that is not the coin (`coinListingNotes`); null otherwise. */
   coinNote: string | null;
   /**

@@ -243,7 +243,7 @@ function formatGreek(value: number | undefined): string {
   return formatFixed(value, 3).replace(/^(-?)0\./, "$1.");
 }
 
-/** A column's header: green over the calls and red over the puts, the one place the chain colours a side. */
+/** A column's header: the up colour over the calls and the down colour over the puts, the one place the chain colours a side. */
 export function optionColumnColor(
   column: Pick<OptionColumn, "field" | "side">,
   surface = colors.bg,
@@ -259,7 +259,7 @@ function optionGreeksForColumn(row: OptionTableRow, column: OptionColumn): Optio
   return column.side === "call" ? row.callGreeks : row.putGreeks;
 }
 
-/** A cell is a figure: neither yellow, which asks for attention, nor a gain's green or a loss's red. The last trade leads its half. */
+/** A cell is a figure: neither yellow, which asks for attention, nor a gain's or a loss's colour. The last trade leads its half. */
 function optionCellRole(column: Pick<OptionColumn, "field">): OptionColorRole {
   if (column.field === "strike") return "strike";
   return column.field === "last" ? "last" : "figure";
@@ -268,9 +268,9 @@ function optionCellRole(column: Pick<OptionColumn, "field">): OptionColorRole {
 function optionRoleThemeColor(role: OptionColorRole): string {
   switch (role) {
     case "call":
-      return colors.positive;
+      return colors.marketUp;
     case "put":
-      return colors.negative;
+      return colors.marketDown;
     case "last":
       return colors.textBright;
     case "figure":

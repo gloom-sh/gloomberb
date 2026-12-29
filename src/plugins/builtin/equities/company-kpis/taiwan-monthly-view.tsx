@@ -32,8 +32,8 @@ const CHART_PANELS = [{ id: "main" }];
 
 type TaiwanMetricRow = Pick<TaiwanRevenuePoint, "revenueTwdB" | "yoyPct" | "yoyAccelPp" | "momPct" | "ytdYoyPct">;
 
-function signedTone(value: number | null | undefined): "positive" | "negative" {
-  return (value ?? 0) >= 0 ? "positive" : "negative";
+function signedTone(value: number | null | undefined): "marketUp" | "marketDown" {
+  return (value ?? 0) >= 0 ? "marketUp" : "marketDown";
 }
 
 function renderTaiwanMetricCell(

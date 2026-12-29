@@ -1,12 +1,18 @@
 import { blendForContrast, blendForContrastOnSurfaces, blendHex, higherContrast, relativeLuminance } from "./color-utils";
 import { getTheme, DEFAULT_THEME, type Theme } from "./themes";
+import { marketTones, type MarketTones } from "./market-direction-colors";
 import { hoverColour, inactiveSelectionColour, inactiveSelectionTextColour, placeholderColour, themeCssVariables } from "./ui-tokens";
+import type { MarketDirectionColors } from "../types/config";
 
-export type ThemeColors = Readonly<Omit<Theme, "name" | "description">>;
+/** A theme as it is drawn: its own colours, and the two a market move takes under the reader's preference. */
+export type ThemeColors = Readonly<Omit<Theme, "name" | "description"> & MarketTones>;
+
+/** Which way round every palette puts the market's up and down: the reader's preference, as `syncTheme` last heard it. */
+let currentMarketDirection: MarketDirectionColors = "theme";
 
 export function getThemeColors(id: string): ThemeColors {
   const { name: _name, description: _description, ...palette } = getTheme(id);
-  return Object.freeze(palette);
+  return Object.freeze({ ...palette, ...marketTones(palette, id, currentMarketDirection) });
 }
 
 /** Soft violet the AI section is tinted with, before per-theme contrast fixup. */
@@ -48,7 +54,12 @@ export function clearTransientThemePreview(): void {
   transientPreviewThemeId = null;
 }
 
-export function syncTheme(id: string): void {
+export function syncTheme(id: string, marketDirection: MarketDirectionColors = currentMarketDirection): void {
+  if (marketDirection !== currentMarketDirection) {
+    currentMarketDirection = marketDirection;
+    // The theme on screen takes it at once, a previewed one included.
+    currentColors = getThemeColors(currentThemeId);
+  }
   if (
     transientPreviewThemeId
     && currentThemeId === transientPreviewThemeId
@@ -310,10 +321,13 @@ export function paneTitleText(focused: boolean, floating = false, palette: Theme
   return blendForContrast(preferred, background, fallback, focused ? 5.2 : 4.5);
 }
 
-/** Returns green for positive, red for negative, neutral for zero */
+/**
+ * The market's colour for a move: `marketUp` for a gain, `marketDown` for a loss, neutral for zero.
+ * A palette a plugin wrote by hand may know neither: its own `positive` and `negative` then stand.
+ */
 export function priceColor(value: number, palette: ThemeColors = colors): string {
-  if (value > 0) return palette.positive;
-  if (value < 0) return palette.negative;
+  if (value > 0) return palette.marketUp ?? palette.positive;
+  if (value < 0) return palette.marketDown ?? palette.negative;
   return palette.neutral;
 }
 

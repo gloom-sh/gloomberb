@@ -209,10 +209,10 @@ export function ChannelSidebar({
               if (row.kind === "public-header") {
                 return sectionHeader(listWidth, {
                   key: row.key,
-                  label: "Channels",
+                  label: row.section === "desks" ? "Desks" : "Lobby",
                   unread: hasUnread(row.channels),
                   expanded: row.expanded,
-                  onToggle: () => chatSidebarStore.toggleSectionCollapsed("public"),
+                  onToggle: () => chatSidebarStore.toggleSectionCollapsed(row.section),
                 });
               }
               if (row.kind === "team-header") {
@@ -247,7 +247,7 @@ export function ChannelSidebar({
               const channel = row.channel;
               const active = channel.id === activeChannelId;
               const channelState = channelStateById.get(channel.id);
-              const notificationsEnabled = channelState?.notificationsEnabled === true;
+              const notificationsEnabled = (channelState?.watched ?? channelState?.notificationsEnabled) === true;
               const unread = (channelState?.unreadCount ?? 0) > 0;
               const label = formatChannelLabel(channel, channel.id);
               const selectChannel = () => {
@@ -273,7 +273,7 @@ export function ChannelSidebar({
                       {canManageNotifications && (
                         <PaneSidebarAction
                           width={notificationWidth}
-                          ariaLabel={`${notificationsEnabled ? "Disable" : "Enable"} notifications for ${label}`}
+                          ariaLabel={`${notificationsEnabled ? "Mute" : "Unmute"} ${label}`}
                           highlightOnHover={false}
                           onPress={toggleNotifications}
                         >

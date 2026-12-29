@@ -155,9 +155,9 @@ export function disclosureCategoryTone(
       return "accent";
     case "dividends_buybacks":
     case "mna":
-      return "positive";
+      return "marketUp";
     case "capital_raising":
-      return "negative";
+      return "marketDown";
     case "ownership":
     case "investor_qa":
       return "accent";
