@@ -109,7 +109,8 @@ test.skipIf(windows).each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("%s ends the
 test.skipIf(!windows)("Ctrl-C ends the command with its usual status on Windows, its browser and folder gone first", async () => {
   // No test can press the keys: this is what the runtime does when they are.
   const { command, browser } = await startCapture('setTimeout(() => process.emit("SIGINT", "SIGINT"), 50);');
-  expect(await command.exited).toBe(0xc000013a);
+  // STATUS_CONTROL_C_EXIT, 0xc000013a, of which Bun hands over the last byte.
+  expect(await command.exited).toBe(0x3a);
   expect(readdirSync(root)).toEqual([]);
   expect(await ends(browser)).toBe(true);
 });
