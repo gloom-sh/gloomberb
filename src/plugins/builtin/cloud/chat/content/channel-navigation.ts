@@ -26,7 +26,7 @@ function isConversationChannelId(channelId: string): boolean {
 
 function toggleSidebarSection(row: ChatSidebarHeaderRow): void {
   if (row.kind === "team-header") teamStore.toggleTeamCollapsed(row.teamId);
-  else chatSidebarStore.toggleSectionCollapsed(row.kind === "public-header" ? "public" : "direct");
+  else chatSidebarStore.toggleSectionCollapsed(row.kind === "public-header" ? row.section : "direct");
 }
 
 export function useChatChannelNavigation({
