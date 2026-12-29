@@ -286,6 +286,8 @@ export interface SplitShareBasis {
 }
 
 export interface Fundamentals extends DepositaryReceiptFacts {
+  /** Common-share figures do not apply to this listing, including those in older cached statements. */
+  commonShareFiguresUnavailable?: true;
   /** Every share count here is on this basis, the basis of the listing's price and market cap; absent when unproven. */
   shareBasis?: ShareBasis;
   /** On a receipt, the ordinary shares behind `sharesOutstanding`. */

@@ -20,6 +20,33 @@ import { filedTrailingEpsBasis, reconcileDividendPayout } from "../../plugins/bu
 import { buildOverviewStats } from "../../plugins/builtin/equities/ticker-detail/overview/model";
 import { noAnalystActionsText, noAnalystCoverageText } from "../../plugins/builtin/equities/research/client";
 
+test("a preferred listing never inherits earnings or reprices a multiple from an older cache entry", () => {
+  const row = { date: "2025-12-31", currency: "USD", totalRevenue: 100, netIncome: 20, availableAt: "2026-02-01" };
+  const old = createTestFinancials({
+    quote: createTestQuote({ price: 20, marketCap: 200 }),
+    fundamentals: { eps: 2, trailingPE: 10, forwardPE: 8, forwardEps: 2.5, sharesOutstanding: 10 },
+    annualStatements: [{ ...row, eps: 2, basicEps: 2, basicShares: 10 }],
+  });
+  const preferred = mapCloudFinancials({
+    fundamentals: { commonShareFiguresUnavailable: true, dividendRate: 1, dividendYield: 0.05,
+      unavailableFields: ["marketCap", "enterpriseValue", "enterpriseToRevenue"] },
+    annualStatements: [row], quarterlyStatements: [], priceHistory: [],
+  });
+  for (const merged of [mergeFinancials(old, preferred)!, mergeFinancials(preferred, old)!,
+    mergeRefreshedFinancials(old, preferred), mergeMissingStatementArrays(old, preferred)]) {
+    const { fundamentals, quote, annualStatements } = withFiledTrailingEps(merged);
+    expect(fundamentals?.dividendRate).toBe(1);
+    expect(annualStatements[0]?.totalRevenue).toBe(100);
+    expect(annualStatements[0]?.eps).toBeUndefined();
+    expect(quote?.marketCap).toBeUndefined();
+    for (const key of ["eps", "trailingPE", "forwardPE", "forwardEps", "sharesOutstanding"] as const)
+      expect(fundamentals?.[key]).toBeUndefined();
+    const stats = buildOverviewStats({ quote, fundamentals, financialCurrency: "USD", quoteCurrency: "USD",
+      baseCurrency: "USD", toBase: (value) => value });
+    expect(stats.filter(row => /P\/E|EPS/.test(row.label) && row.value !== "—")).toEqual([]);
+  }
+});
+
 test("a filed predecessor series survives cloud normalization and cache merges without becoming the listed share's earnings", () => {
   const statementScope = { registrant: "0002128626", basis: "predecessor" as const, label: "Corteva consolidated (accounting predecessor)" };
   const quarter = { date: "2026-09-30", currency: "USD", totalRevenue: 2458e6, eps: -0.85, statementScope };

@@ -64,6 +64,10 @@ function fundProfile(profile: CompanyProfile): CompanyProfile {
 }
 
 function excludeNonCompanyFinancials(financials: TickerFinancials): TickerFinancials {
+  if (financials.fundamentals?.commonShareFiguresUnavailable && financials.quote?.marketCap != null) {
+    const { marketCap: _cap, ...quote } = financials.quote;
+    financials = { ...financials, quote };
+  }
   const type = researchInstrumentType(financials);
   if (!type || !["etf", "exchangetradedfund", "mutualfund", "fund", "index", "currency", "forex", "fx", "future", "futures", "cryptocurrency", "crypto", "digitalcurrency"].includes(type)) return financials;
   // An empty company response for a confirmed fund or other non-equity must
@@ -507,6 +511,16 @@ function mergeFundamentals(primary: Fundamentals | undefined, fallback: Fundamen
 }
 
 function scopedResearch(primary: TickerFinancials, fallback: TickerFinancials) {
+  // A preferred listing can have an older observation with the common stock's earnings.
+  // Keep the corrected series together, including empty periods, so a filed EPS cannot reprice it.
+  if (primary.fundamentals?.commonShareFiguresUnavailable !== fallback.fundamentals?.commonShareFiguresUnavailable) {
+    const listing = primary.fundamentals?.commonShareFiguresUnavailable ? primary : fallback;
+    return {
+      fundamentals: listing.fundamentals, financialCurrency: listing.financialCurrency,
+      annualStatements: listing.annualStatements, quarterlyStatements: listing.quarterlyStatements,
+      trailingStatement: listing.trailingStatement, epsEstimates: listing.epsEstimates, earningsReleases: listing.earningsReleases,
+    };
+  }
   const owned = !primary.statementScope ? (fallback.statementScope ? fallback : undefined) : !fallback.statementScope ? primary
     : primary.statementScope.basis !== fallback.statementScope.basis ? (fallback.statementScope.basis === "standalone" ? fallback : primary)
     : (fallback.statementReview?.reviewedThrough ?? "") > (primary.statementReview?.reviewedThrough ?? "") ? fallback : primary;
@@ -572,6 +586,7 @@ export function mergeFinancials(primary: TickerFinancials | null, fallback: Tick
  * must supersede the older cache that caused this provider fetch. */
 export function mergeRefreshedFinancials(cached: TickerFinancials, fresh: TickerFinancials | null): TickerFinancials {
   const merged = mergeFinancials(cached, fresh)!;
+  if (merged.fundamentals?.commonShareFiguresUnavailable) return merged;
   if (merged.statementScope) return fresh?.statementScope ? { ...merged, ...scopedResearch(fresh, cached) } : merged;
   const statistics = redactUnavailableFundamentals(fresh?.fundamentals);
   if (!statistics) return merged;
