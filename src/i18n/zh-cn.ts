@@ -1911,6 +1911,7 @@ export const zhCN: Record<string, string> = {
   "DeFi TVL could not be refreshed.": "DeFi 锁仓量未能刷新。",
   "DeFi TVL is a saved copy.": "DeFi 锁仓量为已保存的副本。",
   "Crypto prices could not be refreshed.": "加密货币价格未能刷新。",
+  "Open interest in USD counts {coin} at 1 USD.": "美元计价的未平仓量按 1 {coin} 兑 1 美元折算。",
   "Crypto prices are a saved copy.": "加密货币价格为已保存的副本。",
   "The documentation could not be updated: this is the copy that came with the app.": "文档未能更新，显示的是应用自带的版本。",
   "The documentation could not be updated: this is a saved copy.": "文档未能更新，显示的是已保存的副本。",

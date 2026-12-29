@@ -9,6 +9,7 @@ import { isUsListingExchange, publicTickerKey } from "../../../../utils/exchange
 import { isRecord } from "../../../../utils/guards";
 import type { ThemeColors } from "../../../../theme/colors";
 import { formatReaderAt, formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { tf } from "../../../../i18n";
 export const PERP_TABS = ["board", "rankings", "compare", "liquidations", "depth", "history", "evidence"] as const;
 export type PerpTab = typeof PERP_TABS[number];
 /** One market's tabs; the others list many markets. */
@@ -425,6 +426,13 @@ export function fundingSpread(rows: readonly PerpBoardRow[]) {
   return { value: high.fundingRate8h! - low.fundingRate8h!, high, low, text: points(high.fundingRate8h! - low.fundingRate8h!), detail: `${name(high)} over ${name(low)}` };
 }
 
+
+/** A market's quality flag in plain words. */
+export function qualityNotice(flag: string, coin: string): string {
+  return flag === "stablecoin-usd-parity-assumed"
+    ? tf("Open interest in USD counts {coin} at 1 USD.", { coin })
+    : flag.replace(/[-_]/g, " ");
+}
 
 /** Series read in percent, whose changes are percentage points. */
 export const inPoints = (metric: HistoryMetric) => metric === "funding" || metric === "premium" || metric === "long-short";

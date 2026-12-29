@@ -630,12 +630,15 @@ const BARE_WARNINGS: Readonly<Record<string, string>> = {
   "refresh failed": "This pane could not refresh its data.",
 };
 
+/** Says no more than a failed refresh or a saved copy beside it already does. */
+const BARE_STALE = BARE_WARNINGS.stale!;
+
 const isToned = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
 const partsText = (parts: readonly PaneFooterPart[]) => parts.map((part) => part.text).join(" ").trim();
 
 /** Warning text as a sentence of its own: a capital to open it, a full stop to close it, never a raw reason code. */
 function warningSentence(text: string): string {
-  const words = localizedUiError(readableStatus(text.trim()));
+  const words = formatDaysInText(localizedUiError(readableStatus(text.trim())));
   const bare = BARE_WARNINGS[words.toLowerCase()];
   if (bare) return t(bare);
   const opened = sentenceStart(words);
@@ -703,6 +706,10 @@ function foldPaneWarnings(info: PaneFooterSegment[]): PaneFooterSegment[] {
     if (left) row.push(left);
   }
   if (notes.length === 0) return row.length === info.length ? info : row;
+  if (notes.length > 1 && info.some((segment) => segment.savedCopyAt != null || segment.id === "error")) {
+    const bare = notes.indexOf(t(BARE_STALE));
+    if (bare >= 0) notes.splice(bare, 1);
+  }
   const [title] = titles;
   return [...row, {
     id: PANE_WARNINGS_ID,

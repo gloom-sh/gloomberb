@@ -27,6 +27,8 @@ interface PaneStatusInfoOptions {
   errorNotice?: string;
   /** The data on screen is older than it should be; adds the shared `stale` warning after `info`. */
   stale?: boolean;
+  /** What the ⚠ says of `stale`, where that is less than the whole pane. */
+  staleNotice?: string;
   info?: readonly PaneFooterSegment[];
 }
 
@@ -35,11 +37,12 @@ export function buildPaneStatusInfo({
   error,
   errorNotice,
   stale = false,
+  staleNotice,
   info = EMPTY_STATUS_INFO,
 }: PaneStatusInfoOptions): PaneFooterSegment[] {
   // A source line that already says its data is stale (`stale (23 days old)`) is not followed by a second `stale`.
   const alreadySaid = info.some((segment) => segment.asOf && saysStale(segment.parts.map((part) => part.text).join("")));
-  return [...info, ...(stale && !alreadySaid ? [staleFooterSegment()] : []), ...loadingErrorFooterInfo(loading, error, errorNotice ? () => errorNotice : undefined)];
+  return [...info, ...(stale && !alreadySaid ? [staleFooterSegment(staleNotice)] : []), ...loadingErrorFooterInfo(loading, error, errorNotice ? () => errorNotice : undefined)];
 }
 
 /**
@@ -91,6 +94,7 @@ export function usePaneStatusFooter({
   errorNotice,
   emptyResult = false,
   stale = false,
+  staleNotice,
   info = EMPTY_STATUS_INFO,
   hints,
   enabled = true,
@@ -102,8 +106,8 @@ export function usePaneStatusFooter({
 }) {
   const language = useAppLanguage();
   const statusInfo = useMemo(
-    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, info }),
-    [error, errorNotice, info, language, loading, stale],
+    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, staleNotice, info }),
+    [error, errorNotice, info, language, loading, stale, staleNotice],
   );
   usePaneLoadErrorNode(loading, error, enabled);
   useRemoteUiNode(enabled && emptyResult && !loading && !error ? {
@@ -129,6 +133,7 @@ export function usePaneStatusLinkFooter({
   error,
   errorNotice,
   stale = false,
+  staleNotice,
   info = EMPTY_STATUS_INFO,
   hints,
   showOpenHint = false,
@@ -146,8 +151,8 @@ export function usePaneStatusLinkFooter({
 }) {
   const language = useAppLanguage();
   const statusInfo = useMemo(
-    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, info }),
-    [error, errorNotice, info, language, loading, stale],
+    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, staleNotice, info }),
+    [error, errorNotice, info, language, loading, stale, staleNotice],
   );
   usePaneLoadErrorNode(loading, error);
   return useExternalLinkFooter({
