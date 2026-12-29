@@ -139,6 +139,17 @@ const BLOOMBERG_INDICES: Readonly<Record<string, string>> = {
   USGG3M: "^IRX", USGG5YR: "^FVX", USGG10YR: "^TNX", USGG30YR: "^TYX", MOVE: "^MOVE",
 };
 
+const BARE_INDEX_SYMBOLS: ReadonlySet<string> = new Set(
+  Object.values(BLOOMBERG_INDICES).filter((symbol) => symbol.startsWith("^")),
+);
+
+/** The index a bare cashtag can name by its code (SPX) or its symbol without the caret (DJI). */
+export function indexSymbolForCashtag(symbol: string): string | undefined {
+  if (Object.hasOwn(BLOOMBERG_INDICES, symbol)) return BLOOMBERG_INDICES[symbol];
+  const caretSymbol = `^${symbol}`;
+  return BARE_INDEX_SYMBOLS.has(caretSymbol) ? caretSymbol : undefined;
+}
+
 /** Index and volatility futures Bloomberg writes with the Index key (ES1 Index, DM1 Index, UX1 Index), by the root quoted here. */
 const BLOOMBERG_INDEX_FUTURE_ROOTS: Readonly<Record<string, string>> = {
   ES: "ES", NQ: "NQ", RTY: "RTY", DM: "YM", YM: "YM", UX: "VX", VX: "VX",

@@ -3,8 +3,58 @@ import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { publicListingTarget } from "../sources/listing-target";
 import { createTestDataProvider } from "../test-support/data-provider";
 import { AmbiguousTickerError } from "./search";
+import { resolveInlineTickerTarget } from "./inline-target";
 import { resolvedTickerOpenKey, resolveTickerOpenTarget } from "./open-target";
 import { createTestTicker } from "../test-support/ticker";
+import { instrumentFromTicker } from "../market-data/request-types";
+
+test("index cashtags quote and open the same index beside a saved ticker with those letters", async () => {
+  const tickerRepository = new JsonTickerRepository();
+  const saved = await tickerRepository.createTicker(createTestTicker("NDX", "Nordex", {
+    exchange: "FWB2", watchlists: ["Equities"],
+  }).metadata);
+  const stock = { providerId: "cloud", symbol: "NDX", exchange: "FWB2", name: "Nordex", type: "EQUITY" };
+  const index = { providerId: "cloud", symbol: "^NDX", exchange: "NASDAQ", name: "Nasdaq-100", type: "INDEX", searchAliases: ["NDX"] };
+  const dataProvider = createTestDataProvider({ search: async (query) => query === "NDX" ? [stock, index] : [index] });
+  const tickers = new Map([["NDX", saved]]);
+  const before = await tickerRepository.loadTicker("NDX");
+  const badge = await resolveInlineTickerTarget({ query: "NDX", tickers, dataProvider, tickerRepository });
+  expect(instrumentFromTicker(badge?.ticker)).toMatchObject({ symbol: "^NDX", exchange: "NASDAQ" });
+  expect(await tickerRepository.loadTicker("NDX")).toEqual(before);
+
+  tickers.set(badge!.symbol, badge!.ticker);
+  const opened = await resolveTickerOpenTarget({
+    query: badge!.symbol, exchange: badge!.ticker.metadata.exchange, tickers, dataProvider, tickerRepository,
+  });
+  expect(opened?.ticker).toEqual(badge?.ticker);
+});
+
+test("bare index aliases yield only to an exact US stock and caret tags select the index", async () => {
+  const stock = { providerId: "cloud", symbol: "CAC", exchange: "NASDAQ", name: "Camden National", type: "Common Stock" };
+  const index = { providerId: "cloud", symbol: "^FCHI", exchange: "PAR", name: "CAC 40", type: "INDEX" };
+  const otherStock = { ...stock, symbol: "SPX", exchange: "XETR" };
+  const sp500 = { ...index, symbol: "^GSPC", exchange: "SNP", name: "S&P 500" };
+  const preferred = { ...stock, symbol: "GSPC", exchange: "IEX", type: "Preferred Stock" };
+  const dow = { ...index, symbol: "^DJI", exchange: "DJI", name: "Dow Jones Industrial Average" };
+  const russell = { ...index, symbol: "^RUT", exchange: "WCB", name: "Russell 2000" };
+  const rows = new Map([
+    ["CAC", [index, stock]], ["^FCHI", [index]],
+    ["SPX", [otherStock]], ["SPX:XETR", [otherStock]], ["^GSPC", [sp500]], ["GSPC", [preferred]],
+    ["^DJI", [dow]], ["^RUT", [russell]],
+  ]);
+  const dataProvider = createTestDataProvider({ search: async (query) => rows.get(query) ?? [] });
+  const tickerRepository = new JsonTickerRepository();
+  const tickers = new Map();
+
+  for (const [query, symbol] of [
+    ["CAC", "CAC"], ["^FCHI", "^FCHI"],
+    ["SPX", "^GSPC"], ["SPX:XETR", "SPX:XETR"], ["^GSPC", "^GSPC"], ["GSPC", "^GSPC"],
+    ["DJI", "^DJI"], ["RUT", "^RUT"],
+  ]) {
+    const target = await resolveInlineTickerTarget({ query: query!, tickers, dataProvider, tickerRepository });
+    expect([query, target?.symbol]).toEqual([query, symbol]);
+  }
+});
 
 test("a resolved listing abroad opens under its venue's key, which its bare symbol would lose to the US listing", () => {
   expect(resolvedTickerOpenKey(createTestTicker("VOD", "Vodafone", { exchange: "LSE" }))).toBe("VOD:XLON");
