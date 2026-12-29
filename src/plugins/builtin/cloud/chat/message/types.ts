@@ -14,6 +14,8 @@ export interface ChatUserContextMenuEvent {
 
 export interface ChatMessageBaseProps {
   msg: ChatMessage;
+  /** A bot writing in a private group shared only with the reader and other bots. */
+  privateGroupBot: boolean;
   index: number;
   messages: ChatMessage[];
   selectedIdx: number;

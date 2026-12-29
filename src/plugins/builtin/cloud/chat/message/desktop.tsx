@@ -21,12 +21,16 @@ const DESKTOP_MESSAGE_RIGHT_PADDING = 2;
  * at any width: it only fits its author's icons by it. A row handed a width
  * draws again at every step of a resize.
  */
-export function desktopChatMessageWidth(msg: ChatMessageBaseProps["msg"], contentWidth: number): number | undefined {
-  return chatHeaderFitsEveryIcon(msg, contentWidth - DESKTOP_MESSAGE_RIGHT_PADDING) ? undefined : contentWidth;
+export function desktopChatMessageWidth(
+  props: Pick<ChatMessageBaseProps, "msg" | "privateGroupBot">,
+  contentWidth: number,
+): number | undefined {
+  return chatHeaderFitsEveryIcon(props, contentWidth - DESKTOP_MESSAGE_RIGHT_PADDING) ? undefined : contentWidth;
 }
 
 export const DesktopChatMessage = memo(function DesktopChatMessage({
   msg,
+  privateGroupBot,
   index,
   messages,
   selectedIdx,
@@ -137,6 +141,7 @@ export const DesktopChatMessage = memo(function DesktopChatMessage({
       {!state.grouped && (
         <ChatMessageHeader
           msg={msg}
+          privateGroupBot={privateGroupBot}
           rowProps={rowProps}
           fitWidth={contentWidth === undefined ? undefined : contentWidth - DESKTOP_MESSAGE_RIGHT_PADDING}
           onUserHover={onUserHover}

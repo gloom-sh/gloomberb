@@ -21,6 +21,7 @@ interface TerminalChatMessageProps extends ChatMessageBaseProps {
 
 export function TerminalChatMessage({
   msg,
+  privateGroupBot,
   index,
   messages,
   selectedIdx,
@@ -94,6 +95,7 @@ export function TerminalChatMessage({
       {!state.grouped && (
         <ChatMessageHeader
           msg={msg}
+          privateGroupBot={privateGroupBot}
           rowProps={messageRowProps}
           fitAuthorWidth
           onUserHover={onUserHover}
