@@ -38,7 +38,8 @@ function isSpecificNonEquityType(type: string | null | undefined): boolean {
   return kind !== null && kind !== "equity";
 }
 
-function resolveBoundAssetCategory(
+/** A listing's type from its binding, its contract, its saved row and its quote. */
+export function resolveBoundAssetCategory(
   listingType: string | undefined,
   contractType: string | undefined,
   savedType: string | undefined,
