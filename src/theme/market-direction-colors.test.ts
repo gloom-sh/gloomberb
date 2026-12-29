@@ -11,8 +11,10 @@ import {
   syncTheme,
   type ThemeColors,
 } from "./colors";
+import { fallingBarColor, resolveChartPalette, risingBarColor, staticBarColors } from "../components/chart/core/palette";
 import { resolveHeatCellColors, resolveHeatmapTileColors } from "./heat-colors";
 import {
+  configMarketDirectionColors,
   effectiveMarketDirectionColors,
   storedMarketDirectionColors,
 } from "./market-direction-colors";
@@ -106,6 +108,43 @@ describe("market direction colour preference", () => {
     const [gain, loss] = [0.7, -0.7].map((value) => resolveHeatCellColors(value));
     syncTheme("white", "red-up-green-down");
     expect([-0.7, 0.7].map((value) => resolveHeatCellColors(value))).toEqual([gain!, loss!]);
+  });
+
+  test("a chart's rising and falling bars differ and trade places in every theme, whatever its line shows", () => {
+    for (const { id } of listThemes()) {
+      const own = getThemeColors(id);
+      for (const preference of ["theme", "red-up-green-down"] as const) {
+        const palette = paletteFor(id, preference);
+        const swapped = preference === "red-up-green-down" && !COLOUR_BLIND_SAFE.includes(id);
+        const expected = swapped ? { up: own.negative, down: own.positive } : { up: own.positive, down: own.negative };
+        expect(expected.up, id).not.toBe(expected.down);
+        for (const trend of [undefined, "positive", "negative", "neutral"] as const) {
+          expect(staticBarColors(resolveChartPalette(palette, trend)), `${id} ${preference} ${trend}`).toEqual(expected);
+        }
+        // A plugin's own bars in `colors.positive`, with or without a falling colour of the theme beside it.
+        const bars = [undefined, palette.negative, palette.marketDown].map((down) => ({
+          up: risingBarColor(palette.positive, palette), down: fallingBarColor(down, palette),
+        }));
+        expect(bars, `${id} ${preference}`).toEqual([expected, expected, expected]);
+        expect(risingBarColor(palette.marketUp, palette), id).toBe(expected.up);
+      }
+      syncTheme(getCurrentThemeId(), "theme");
+    }
+    const palette = paletteFor("white", "red-up-green-down");
+    expect([risingBarColor("#123456", palette), fallingBarColor("#654321", palette)]).toEqual(["#123456", "#654321"]);
+    expect(staticBarColors({ lineColor: "#123456" })).toEqual({ up: "#123456", down: "#123456" });
+  });
+
+  test("a command follows the theme the app shows wherever the config alone says which", () => {
+    const answer = (theme: string, dark?: string, light?: string) => configMarketDirectionColors({
+      theme, marketDirectionColors: "red-up-green-down", ...(dark && light ? { systemThemes: { dark, light } } : {}),
+    });
+    expect([answer("white"), answer("colorblind")]).toEqual(["red-up-green-down", "theme"]);
+    // The theme last picked is not shown while the app matches the system: both of the pair decide.
+    expect([answer("white", "high-contrast", "colorblind-light"), answer("colorblind", "nord", "paper")]).toEqual(["theme", "red-up-green-down"]);
+    // One of each: the look is not known here, so the theme last picked decides.
+    expect([answer("paper", "colorblind", "paper"), answer("colorblind", "colorblind", "paper")]).toEqual(["red-up-green-down", "theme"]);
+    expect(configMarketDirectionColors({ theme: "white" })).toBe("theme");
   });
 
   test("only the explicit non-default choice is stored", () => {

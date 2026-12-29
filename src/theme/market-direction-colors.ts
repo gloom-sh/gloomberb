@@ -34,6 +34,20 @@ export function effectiveMarketDirectionColors(
   return preference === "red-up-green-down" && !themeKeysDirection(themeId) ? "red-up-green-down" : "theme";
 }
 
+/**
+ * The same for a saved config where nothing says whether the system is dark or light, as in a command: only the
+ * terminal could, and asking it would hold up every command and find nobody in a pipe. A theme for each look settles
+ * it when the two agree. When only one of them keeps its own colours, the theme picked last does, which is also what
+ * the app shows until its terminal answers.
+ */
+export function configMarketDirectionColors(
+  { theme, systemThemes, marketDirectionColors }: Pick<AppConfig, "theme" | "systemThemes" | "marketDirectionColors">,
+): MarketDirectionColors {
+  const [dark, light] = [systemThemes?.dark ?? theme, systemThemes?.light ?? theme]
+    .map((id) => effectiveMarketDirectionColors(marketDirectionColors, id));
+  return dark === light ? dark! : effectiveMarketDirectionColors(marketDirectionColors, theme);
+}
+
 /** A theme's market tones under a preference: the one place the two are put together. */
 export function marketTones(
   theme: Pick<Theme, "positive" | "negative">,

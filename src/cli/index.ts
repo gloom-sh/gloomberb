@@ -27,8 +27,7 @@ import { foldTypedText } from "../utils/typed-text";
 import { CLI_EXIT_CODES } from "./exit-codes";
 import { asUsageError, fail, inferCliErrorOptions, printCliError, printCloudOffHint } from "./errors";
 import { cliStyles, setCliColorEnabledOverride, setCliPlainOverride, setCliRedUp, setCliWidthOverride } from "../utils/cli-output";
-import { effectiveMarketDirectionColors } from "../theme/market-direction-colors";
-import { DEFAULT_THEME } from "../theme/themes";
+import { configMarketDirectionColors } from "../theme/market-direction-colors";
 import { setReaderClockZone } from "../utils/utc-time";
 import { setCsvDecimal } from "../utils/csv";
 import { collectSavedCopies } from "../data/saved-copies";
@@ -410,7 +409,7 @@ async function createRegistry(options: DispatchCliOptions = {}): Promise<CliComm
   // Every CSV is written with the reader's decimal mark from here on; --decimal decides for one run.
   setCsvDecimal(config?.csvDecimal);
   // Gains and losses take the colours the app draws them in (`marketDirectionColors`).
-  setCliRedUp(effectiveMarketDirectionColors(config?.marketDirectionColors, config?.theme ?? DEFAULT_THEME) === "red-up-green-down");
+  setCliRedUp(!!config && configMarketDirectionColors(config) === "red-up-green-down");
   let registry: CliCommandRegistry | null = null;
   const coreCommands = createCoreCliCommands(
     () => listedCommands(registry!).map(({ command, source }) => ({ command, source })),

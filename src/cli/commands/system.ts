@@ -165,10 +165,11 @@ function describeSystemThemes(value: unknown): string {
   return themes ? `on: ${describeThemeId(themes.dark)} in dark, ${describeThemeId(themes.light)} in light` : "off: the app keeps one theme";
 }
 
-function describeMarketColors(value: unknown, themeId: string): string {
+function describeMarketColors(value: unknown, { theme, systemThemes }: AppConfig): string {
   if (value !== "red-up-green-down") return "theme: gains and losses in the theme's own colors, green up and red down in most";
-  return themeKeysDirection(themeId)
-    ? `red-up-green-down: gains in red and losses in green, except in themes such as ${describeThemeId(themeId)} that keep their own colors`
+  const keepsOwn = (systemThemes ? [systemThemes.dark, systemThemes.light] : [theme]).find(themeKeysDirection);
+  return keepsOwn
+    ? `red-up-green-down: gains in red and losses in green, except in themes such as ${describeThemeId(keepsOwn)} that keep their own colors`
     : "red-up-green-down: gains in red and losses in green";
 }
 
@@ -344,7 +345,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
       }, {
         title: "Market colors",
         lines: [
-          "Gains and losses take the theme's own colors, green up and red down in most. marketDirectionColors red-up-green-down draws gains in red and losses in green in every quote, chart, heat map and table, the way markets in China and Taiwan show them (Japan and Korea read red as a gain too); errors, warnings and connection states keep their colors, and so do the themes made for color blindness and high contrast. theme goes back to the default. Market Colors in the command bar switches it too. The setting stays on this device.",
+          "Gains and losses take the theme's own colors, green up and red down in most. marketDirectionColors red-up-green-down draws gains in red and losses in green in every quote, chart, heat map and table, the way markets in China and Taiwan show them (Japan and Korea read red as a gain too); errors, warnings and connection states keep their colors, and so do the themes made for color blindness and high contrast. theme goes back to the default. Market Colors in the command bar switches it too. The setting stays on this device. A command cannot see whether the system is dark or light: when systemThemes has one theme that keeps its own colors and one that does not, commands follow the theme set last.",
         ],
       }, {
         title: "Release channel",
@@ -420,7 +421,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
               ...(key === CSV_DECIMAL_CONFIG_KEY ? { format: describeCsvDecimal } : {}),
               ...(key === NEWEST_PERIOD_CONFIG_KEY ? { format: describeNewestPeriod } : {}),
               ...(key === SYSTEM_THEMES_CONFIG_KEY ? { format: describeSystemThemes } : {}),
-              ...(key === MARKET_COLORS_CONFIG_KEY ? { format: (value: unknown) => describeMarketColors(value, context.config.theme) } : {}),
+              ...(key === MARKET_COLORS_CONFIG_KEY ? { format: (value: unknown) => describeMarketColors(value, context.config) } : {}),
               ...(key === "baseCurrency" ? { format: describeBaseCurrency } : {}),
             })),
           });
@@ -444,7 +445,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
                 : key === CSV_DECIMAL_CONFIG_KEY ? describeCsvDecimal(data.value)
                 : key === NEWEST_PERIOD_CONFIG_KEY ? describeNewestPeriod(data.value)
                 : key === SYSTEM_THEMES_CONFIG_KEY ? describeSystemThemes(data.value)
-                : key === MARKET_COLORS_CONFIG_KEY ? describeMarketColors(data.value, context.config.theme)
+                : key === MARKET_COLORS_CONFIG_KEY ? describeMarketColors(data.value, context.config)
                 : key === "baseCurrency" ? describeBaseCurrency(data.value)
                   : describeConfigValue(data.value),
           });
