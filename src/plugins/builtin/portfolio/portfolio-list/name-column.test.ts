@@ -309,8 +309,9 @@ test("a column that grows with its quotes cannot push price or currency out of a
 const FEW = { whole: 28, needed: 22, least: 17 };
 
 /** The columns a list of tickers draws with the names of its few number-coded rows, against the ones it draws without. */
-function fewNames(columnIds: string[], book: boolean, time: string, sorted: string | null = null) {
-  const base = resolveVisibleColumns(columnIds, book, { otherCurrencies: true });
+function fewNames(columnIds: string[], book: boolean, time: string, sorted: string | null = null, listing = 8) {
+  const base = resolveVisibleColumns(columnIds, book, { otherCurrencies: true })
+    .map((column) => column.id === "ticker" ? { ...column, width: listing } : column);
   const columns = withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: "few" });
   const drawn = (list: typeof columns, width: number) => fitColumnsToWidth(list, width, {
     dropOrder: list.filter((column) => column.leavesFirst).map((column) => column.id), identifier: ["ticker"], sorted,
@@ -322,18 +323,19 @@ function fewNames(columnIds: string[], book: boolean, time: string, sorted: stri
     const list = fitPortfolioColumns(columns, width, false, FEW.whole, sorted, { few: FEW });
     // A table's own width can round to one cell more than the pane's.
     const seen = drawn(plain, width + 1);
-    const room = (shown: typeof columns) => width + (book ? -1 : 1) - getTableWidth(shown) + shown[0]!.width;
+    const room = (shown: typeof columns) => shown[0]!.width + Math.max(0, width - 1 - getTableWidth(shown));
     const untimed = room(seen.filter((column) => column.id !== time || time === sorted));
     // The time of the prices goes only for a name that needs its room.
     const goes = ids(seen).includes(time) && room(seen) < FEW.needed && untimed >= FEW.needed;
-    const cells = Math.min(FEW.whole, goes ? untimed : room(seen));
+    const cells = Math.max(listing, Math.min(FEW.whole, goes ? untimed : room(seen)));
     if (cells < FEW.least) expect(list).toEqual(plain);
     else {
       expect(list[0]).toMatchObject({ width: cells, foldedColumn: { id: "name" } });
       named++;
       if (goes) timed++;
     }
-    for (const view of [width, width + 1]) {
+    // A scrollbar that takes room leaves the table a cell narrower, or two in a small text size.
+    for (const view of [width - 2, width - 1, width, width + 1]) {
       const without = drawn(plain, view), shown = drawn(list, view);
       // Never a figure, and no scrolling sideways.
       expect(ids(without).filter((id) => !ids(shown).includes(id))).toEqual(goes && ids(without).includes(time) ? [time] : []);
@@ -365,6 +367,8 @@ test("the names of a few rows cost a watchlist of tickers no figure", () => {
   expect(timed).toBeGreaterThan(0);
   expect(fewNames(watchlistDefault, false, "latency", "latency").timed).toBe(0);
   expect(fewNames(portfolioDefault, false, "as_of").named).toBeGreaterThan(230);
+  // Beside an option's terms the ticker column is wide already: a name costs nothing there.
+  expect(fewNames(watchlistDefault, false, "latency", null, FEW.needed)).toEqual({ named: 291, timed: 0 });
   // The terminal draws every column of a watchlist and scrolls: a name waits until all of them fit beside it.
   const columns = withPortfolioNameColumn(resolveVisibleColumns(watchlistDefault, false, { otherCurrencies: true }), {
     mode: "auto", viewMode: "table", personalTable: true, automatic: "few",

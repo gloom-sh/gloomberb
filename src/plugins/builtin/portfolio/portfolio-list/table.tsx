@@ -239,9 +239,8 @@ function fitFewNames(
 ): PortfolioNameColumn[] | null {
   const listing = shown.find((column) => column.id === "ticker");
   if (!listing) return null;
-  // A table that fits itself lets the gap after its last column past the edge (`fitColumnsToWidth`).
-  const cells = Math.floor(width) + (tableFits ? 1 : -1);
-  const roomBeside = (columns: readonly PortfolioNameColumn[]) => listing.width + cells - getTableWidth(columns);
+  // A scrollbar that takes room leaves the table a cell or two narrower than the pane.
+  const roomBeside = (columns: readonly PortfolioNameColumn[]) => listing.width + Math.max(0, Math.floor(width) - 1 - getTableWidth(columns));
   const leaves = (column: PortfolioNameColumn) => PRICE_TIME_COLUMN_IDS.has(column.id) && column.id !== sortColumnId;
   const untimed = shown.filter((column) => !leaves(column));
   const kept = roomBeside(shown) < needed && roomBeside(untimed) >= needed ? untimed : shown;
