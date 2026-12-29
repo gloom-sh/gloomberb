@@ -37,7 +37,10 @@ interface FolderUse {
  */
 export async function clearShotLeftovers(signal: AbortSignal, root = tmpdir()): Promise<void> {
   const names: string[] = [];
-  for (const name of await readdir(root)) if (SHOT_FOLDER_NAME.test(name) && await isLeftover(root, name)) names.push(name);
+  for (const name of await readdir(root)) {
+    if (signal.aborted) return;
+    if (SHOT_FOLDER_NAME.test(name) && await isLeftover(root, name)) names.push(name);
+  }
   if (names.length === 0 || !await holdsOwnFolders(root)) return;
   let use = await stopAbandonedChromes(names, signal);
   for (const name of names) {
@@ -144,7 +147,7 @@ function commandIsGone(child: RunningProcess, processes: Map<number, RunningProc
 
 /** Null when a process's use of the folders cannot be told, which every folder is then left for. */
 async function readFolderUse(signal: AbortSignal): Promise<FolderUse | null> {
-  const listed = process.platform === "linux" ? await linuxProcesses()
+  const listed = process.platform === "linux" ? await linuxProcesses(signal)
     : process.platform === "darwin" ? await macProcesses(signal)
       : process.platform === "win32" ? await windowsProcesses(signal) : null;
   if (!listed) return null;
@@ -205,24 +208,31 @@ async function macProcesses(signal: AbortSignal): Promise<ListedProcesses | null
   return { processes, held };
 }
 
-/**
- * Programs of the user's session that Linux hides from the user, for the secrets or the privileges they hold: its
- * manager, its key agents and its compositor. None has a capture's folder open, nor do Chromium's sandboxed
- * processes, which can open no file. Any other process that hides what it has open could be using one.
- */
 const HIDDEN_HELPER = /^(?:systemd|\(sd-pam\)|ssh-agent|gpg-agent|gnome-keyring-d|gnome-shell|kwin_wayland)$/;
+/** `sshd: user@pts/0`, and `sshd-session: user@pts/0` since OpenSSH 9.8. */
+const SSH_SESSION = /^sshd(?:-session)?$/;
 const SANDBOXED_CHROMIUM = / --type=/;
+
+/**
+ * Whether a process that Linux hides from its own user, for the secrets or the privileges it holds, is known to have
+ * no capture's folder open: the session's manager, key agents, compositor and SSH connections, and Chromium's
+ * sandboxed processes, which can open no file. Any other that hides what it has open could be using one.
+ */
+export function isHiddenHelper(name: string, command: string): boolean {
+  return HIDDEN_HELPER.test(name) || (SSH_SESSION.test(name) && command.startsWith(`${name}: `)) || SANDBOXED_CHROMIUM.test(command);
+}
 
 function isHidden(error: unknown): boolean {
   const { code } = error as NodeJS.ErrnoException;
   return code === "EACCES" || code === "EPERM";
 }
 
-async function linuxProcesses(): Promise<ListedProcesses | null> {
+async function linuxProcesses(signal: AbortSignal): Promise<ListedProcesses | null> {
   const uid = process.getuid!();
   const processes: RunningProcess[] = [];
   const held: ListedProcesses["held"] = [];
   for (const entry of await readdir("/proc")) {
+    if (signal.aborted) return null;
     if (!/^\d+$/.test(entry)) continue;
     const pid = Number(entry);
     let status: string;
@@ -248,7 +258,7 @@ async function linuxProcesses(): Promise<ListedProcesses | null> {
       })));
       for (const path of paths) if (path) held.push([pid, path]);
     } catch (error) {
-      if (isHidden(error) && !HIDDEN_HELPER.test(field("Name")[0] ?? "") && !SANDBOXED_CHROMIUM.test(command)) return null;
+      if (isHidden(error) && !isHiddenHelper(field("Name")[0] ?? "", command)) return null;
     }
   }
   return { processes, held };

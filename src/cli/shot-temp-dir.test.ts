@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { clearShotLeftovers } from "./shot-leftovers";
+import { clearShotLeftovers, isHiddenHelper } from "./shot-leftovers";
 import { SHOT_FOLDER, SHOT_PROFILE, SHOT_VIEW_FOLDER, withShotTempDir } from "./shot-temp-dir";
 
 const windows = process.platform === "win32";
@@ -192,3 +192,17 @@ test("only a day-old folder with this tool's own name and content is cleared", a
   expect(readdirSync(root).sort()).toEqual([...kept, "target"].sort());
   expect(existsSync(join(target, SHOT_PROFILE, "Local State"))).toBe(true);
 }, 60_000);
+
+test("only programs known to leave captures alone may hide what they have open", () => {
+  const known: Array<[name: string, command: string]> = [
+    ["sshd", "sshd: user@pts/0"], ["sshd-session", "sshd-session: user@notty"],
+    ["systemd", "/usr/lib/systemd/systemd --user"], ["chrome", "/opt/google/chrome/chrome --type=renderer --lang=en"],
+  ];
+  // One of these keeps every folder: a program nobody knows, and others under the SSH server's name.
+  const unknown: typeof known = [
+    ["editor", "/usr/bin/editor notes.txt"], ["sshd", "/home/user/bin/sshd /tmp"], ["sshd-session", "sshd-sessions: user"],
+    ["editor", "sshd: user@pts/0"], ["chrome", "/opt/google/chrome/chrome"],
+  ];
+  expect(known.filter((process) => !isHiddenHelper(...process))).toEqual([]);
+  expect(unknown.filter((process) => isHiddenHelper(...process))).toEqual([]);
+});
