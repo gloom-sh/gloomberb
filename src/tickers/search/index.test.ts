@@ -1,4 +1,4 @@
-import { readListingNames } from "./listing-names";
+import { namesCounter, readListingNames } from "./listing-names";
 import { decodeNames } from "./name-snapshot";
 import counterPairs from "./hk-counter-pairs.json";
 import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
@@ -2358,6 +2358,35 @@ test("a name directory that failed to load is asked for again, and the answer is
   expect(directory.findHongKongNames("腾讯控股", true)?.listings.length).toBe(2);
   expect(await importChunk("./exchange-names.chunk.js", remembered)).toBe(directory);
   expect(asked).toBe(3);
+});
+
+test("compact RMB spellings require a unique published counter pair and stay search-only", async () => {
+  const { names } = await readExchangeNames();
+  for (const row of names) {
+    if (row.exchange !== "HKEX" || !row.hkdCounter) continue;
+    const compact = row.name.normalize("NFKC").replace(/-(SWR|WR|R)$/i, "$1");
+    const result = await readListingNames(compact);
+    expect(result, compact).toMatchObject({
+      exact: false, compactCounter: true,
+      listings: [{ key: row.code + ":HKEX", name: row.name, currency: "CNY" }],
+      otherCounters: new Set([row.hkdCounter + ":HKEX"]),
+    });
+  }
+  for (const query of ["腾讯控股R", "腾讯控股r", "騰訊控股Ｒ：ＨＫＥＸ", "腾讯控股R.HK", "腾讯控股R : XHKG"]) {
+    expect((await readListingNames(query))?.listings.map(row => row.key), query).toEqual(["80700:HKEX"]);
+  }
+  expect((await readListingNames("小米集团R"))?.listings[0]?.key).toBe("81810:HKEX");
+  for (const query of ["腾讯控股_R", "腾讯控股--R", "腾讯控股-RR", "腾讯控股 R", "腾讯控股WR",
+    "腾讯控股R:SSE", "腾讯控股-R:SSE", "腾讯控股R:HKEX:SSE", "未知R", "京东集团WR"]) {
+    expect(await readListingNames(query), query).toBeNull();
+  }
+  for (const query of ["腾讯控股R", "騰訊控股Ｒ：ＨＫＥＸ", "腾讯控股R:SSE", "腾讯控股 R", "腾讯控股_R", "腾讯控股WR", "京东集团WR", "未知-R"]) {
+    expect(await namesCounter(query), query).toBe(true);
+  }
+  // Another name can end in the same letters. Without a listed RMB line it keeps its usual lookup.
+  for (const query of ["合成科技R", "合成科技WR:HKEX", "腾讯控股", "招商银行", "300ETF", "AAPL"]) {
+    expect(await namesCounter(query), query).toBe(false);
+  }
 });
 
 test("exchange spellings keep punctuation and take precedence over character folding", async () => {

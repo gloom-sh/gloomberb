@@ -1,4 +1,4 @@
-import { isCounterName } from "../../../tickers/search/mainland-names";
+import { namesCounter } from "../../../tickers/search/listing-names";
 import { resolveCounterAdd } from "../../../cli/counter-add";
 import { listingSnapshot, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
@@ -158,7 +158,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     const typed = coerceFieldString(values.ticker);
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     const opened = listingKey && typed.trim() === listingKey ? currentState.tickers.get(listingKey) : undefined;
-    const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
+    const counter = await namesCounter(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
     if (counter?.error) throw new Error(t("Could not verify listing"));
     const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
       typed,

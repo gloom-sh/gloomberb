@@ -1,5 +1,5 @@
 import { isListingName, namedListings, verifiedAdd } from "./named-listings";
-import { isCounterName } from "../tickers/search/mainland-names";
+import { namesCounter } from "../tickers/search/listing-names";
 import { LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../utils/concurrency";
 import { resolveCounterAdd } from "./counter-add";
 import { formatTemplate } from "../i18n";
@@ -685,7 +685,7 @@ export async function addSymbols({
   const counters: string[] = [];
   const regular: string[] = [];
   for (const input of pending) {
-    if (isCounterName(input)) counters.push(input);
+    if (await namesCounter(input)) counters.push(input);
     else regular.push(input);
   }
   const looked = await resolveTickersForCli(regular, staged, dataProvider, exchange, {
@@ -737,7 +737,7 @@ export async function resolveListTicker(
 ): Promise<CliTicker> {
   const staged = new StagedTickerRepository(store);
   // Position and target writes need the same counter verification as membership adds.
-  const looked: CliTickerResolution = isCounterName(symbol)
+  const looked: CliTickerResolution = await namesCounter(symbol)
     ? await resolveCounterAdd(symbol, staged, dataProvider, exchange)
     : { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
@@ -796,7 +796,7 @@ export async function addSymbol(
   let lookup: CliTickerResolution;
   try {
     // A list waits for the symbol's history, which decides whether the match is stored; so does one symbol.
-    if (isCounterName(input)) {
+    if (await namesCounter(input)) {
       lookup = await resolveCounterAdd(input, staged, dataProvider, exchange);
     } else {
       const named = target && isListingName(input)

@@ -251,7 +251,9 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     if (request.unseparated && await isCompleteLocalListingName(request.query, options.readNames)) {
       return { kind: "deferred", query: request.query, request };
     }
-    const identity = await resolveChineseListingIdentity(request.securityText, options);
+    const identity = await resolveChineseListingIdentity(request.securityText, {
+      ...options, allowCompactCounter: request.action === "FA",
+    });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
       return {

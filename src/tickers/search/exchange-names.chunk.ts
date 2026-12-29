@@ -23,6 +23,19 @@ const rows = directory.names.flatMap(({ code, exchange, type, name, currency, re
   return [indexName(listing, text, reading, stem)];
 });
 
+// Index only published pairs. A bare R is also accepted for a paired WR or SWR line.
+const hkdKeys = new Set(rows.filter(({ listing }) => listing.currency === "HKD").map(({ listing }) => listing.key));
+const compactCounters = new Map<string, HongKongListing | null>();
+for (const { listing, text } of rows) {
+  const sibling = hkdCounters.get(listing.key);
+  const match = /^([\p{Script=Han}]+)-(swr|wr|r)$/u.exec(text);
+  if (!match || !sibling || !hkdKeys.has(sibling)) continue;
+  for (const suffix of new Set([match[2]!, "r"])) {
+    const key = match[1]! + suffix;
+    compactCounters.set(key, compactCounters.has(key) ? null : listing);
+  }
+}
+
 export function findHongKongNames(text: string, chinese: boolean): EquityMatches | null {
   const result = findNames(rows, { text, chinese });
   if (!chinese) return result;
@@ -40,6 +53,15 @@ export function findHongKongNames(text: string, chinese: boolean): EquityMatches
     return { exact: true, listings, otherCounters };
   }
   if (result?.exact || text.includes("-")) return result;
+  const counter = compactCounters.get(text);
+  if (counter) {
+    return {
+      exact: false,
+      compactCounter: true,
+      listings: [counter],
+      otherCounters: new Set([hkdCounters.get(counter.key)!]),
+    };
+  }
   // Sector words such as 銀行 and 集團 often appear at the end of the short name.
   const listings = rows.filter((row) => row.text.includes(text)).map((row) => row.listing);
   return listings.length ? { exact: false, listings } : null;

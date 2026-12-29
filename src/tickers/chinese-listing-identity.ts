@@ -39,6 +39,7 @@ export type ChineseListingSearch = (
 ) => Promise<readonly ChineseListingSearchEvidence[]>;
 
 export interface ResolveChineseListingOptions {
+  allowCompactCounter?: boolean;
   dataProvider?: DataProvider;
   /** Test seam: production uses the public ticker search. */
   search?: ChineseListingSearch;
@@ -273,7 +274,9 @@ export async function resolveChineseListingIdentity(
   }
 
   const matches = await (options.readNames ?? readListingNames)(raw, { required: true });
-  const rows = exactLocalListings(matches, baseQuery);
+  const rows = matches?.compactCounter && options.allowCompactCounter
+    ? matches.listings
+    : exactLocalListings(matches, baseQuery);
   if (rows.length === 0) {
     return { kind: "none", ...(venue ? { venue: venue.venueLabel } : {}), security: baseQuery };
   }
@@ -289,6 +292,6 @@ export async function resolveChineseListingIdentity(
   }
   return {
     kind: "resolved",
-    listings: venue ? local : await supplementFromProvider(local, raw, index, options, matches?.otherCounters),
+    listings: venue || matches?.compactCounter ? local : await supplementFromProvider(local, raw, index, options, matches?.otherCounters),
   };
 }

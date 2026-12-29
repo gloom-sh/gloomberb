@@ -2,7 +2,7 @@ import { parseExplicitVenueQuery } from "./ranking";
 import { canonicalExchange } from "../../utils/exchanges";
 import { logFailure } from "../../utils/log-failure";
 import { foldTypedText } from "../../utils/typed-text";
-import { readEquityNames, type EquityMatches, type MainlandListing, type HongKongListing } from "./mainland-names";
+import { isCounterName, readEquityNames, type EquityMatches, type MainlandListing, type HongKongListing } from "./mainland-names";
 import { exchangeNameDirectory } from "./name-directories";
 
 export interface FundListing extends MainlandListing {
@@ -39,6 +39,22 @@ export function fundQuery(raw: string): FundQuery | null {
     if (!/^(?:5\d{5}|15[89]\d{3})$/.test(text)) return null;
   } else if (!/\p{Script=Han}/u.test(text) && !/^[A-Z0-9]{3,}$/.test(text)) return null;
   return { text, exchange: venue };
+}
+
+/**
+ * Whether a name asks for an HKEX RMB line. The published marker (腾讯控股-R) always does. Run on to the name
+ * (腾讯控股R), it does only for a company the directory lists with one, as another name can end in the same letters.
+ * A directory that cannot be read rules nothing out.
+ */
+export async function namesCounter(raw: string): Promise<boolean> {
+  if (!isCounterName(raw)) return false;
+  const name = foldTypedText(raw).replace(/[\s_]+/g, "").replace(/(?::[a-z]+|\.(?:hk|ss|sh|sz))+$/i, "");
+  if (/-[a-z]*r$/i.test(name)) return true;
+  try {
+    return (await readListingNames(name.replace(/(?:sw|w)?r$/i, "R"), { required: true }))?.compactCounter === true;
+  } catch {
+    return true;
+  }
 }
 
 /** A failed chunk cannot rule out ambiguous names when choosing a listing for a collection. */
