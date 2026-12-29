@@ -241,9 +241,12 @@ function fitFewNames(
   if (!listing) return null;
   // A scrollbar that takes room leaves the table a cell or two narrower than the pane.
   const roomBeside = (columns: readonly PortfolioNameColumn[]) => listing.width + Math.max(0, Math.floor(width) - 1 - getTableWidth(columns));
-  const leaves = (column: PortfolioNameColumn) => PRICE_TIME_COLUMN_IDS.has(column.id) && column.id !== sortColumnId;
+  // The table always draws its first column and the one it is sorted by.
+  const leaves = (column: PortfolioNameColumn) => PRICE_TIME_COLUMN_IDS.has(column.id) && column.id !== sortColumnId && column.id !== listed[0]?.id;
   const untimed = shown.filter((column) => !leaves(column));
-  const kept = roomBeside(shown) < needed && roomBeside(untimed) >= needed ? untimed : shown;
+  // Beside codes and times alone nothing leaves: the table keeps one column of those too.
+  const figures = shown.some((column) => column !== listing && !PRICE_TIME_COLUMN_IDS.has(column.id));
+  const kept = figures && roomBeside(shown) < needed && roomBeside(untimed) >= needed ? untimed : shown;
   const room = roomBeside(kept);
   if (room < least) return null;
   const named = listed.map((column) => column.id !== "ticker" ? column : {

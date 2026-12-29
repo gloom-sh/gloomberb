@@ -331,7 +331,7 @@ function fewNames(columnIds: string[], book: boolean, time: string, sorted: stri
     .map((column) => column.id === "ticker" ? { ...column, width: listing } : column);
   const columns = withPortfolioNameColumn(base, { mode: "auto", viewMode: "table", personalTable: true, automatic: "few" });
   const drawn = (list: typeof columns, width: number) => fitColumnsToWidth(list, width, {
-    dropOrder: list.filter((column) => column.leavesFirst).map((column) => column.id), identifier: ["ticker"], sorted,
+    dropOrder: list.filter((column) => column.leavesFirst).map((column) => column.id), identifier: [columnIds[0]!], sorted,
   });
   let named = 0;
   let timed = 0;
@@ -340,14 +340,15 @@ function fewNames(columnIds: string[], book: boolean, time: string, sorted: stri
     const list = fitPortfolioColumns(columns, width, false, FEW.whole, sorted, { few: FEW });
     // A table's own width can round to one cell more than the pane's.
     const seen = drawn(plain, width + 1);
-    const room = (shown: typeof columns) => shown[0]!.width + Math.max(0, width - 1 - getTableWidth(shown));
-    const untimed = room(seen.filter((column) => column.id !== time || time === sorted));
+    const room = (shown: typeof columns) => listing + Math.max(0, width - 1 - getTableWidth(shown));
+    const stays = time === sorted || time === columnIds[0];
+    const untimed = room(seen.filter((column) => column.id !== time || stays));
     // The time of the prices goes only for a name that needs its room.
     const goes = ids(seen).includes(time) && room(seen) < FEW.needed && untimed >= FEW.needed;
     const cells = Math.max(listing, Math.min(FEW.whole, goes ? untimed : room(seen)));
     if (cells < FEW.least) expect(list).toEqual(plain);
     else {
-      expect(list[0]).toMatchObject({ width: cells, foldedColumn: { id: "name" } });
+      expect(list.find((column) => column.id === "ticker")).toMatchObject({ width: cells, foldedColumn: { id: "name" } });
       named++;
       if (goes) timed++;
     }
@@ -384,6 +385,8 @@ test("the names of a few rows cost a watchlist of tickers no figure", () => {
   expect(timed).toBeGreaterThan(0);
   expect(fewNames(watchlistDefault, false, "latency", "latency").timed).toBe(0);
   expect(fewNames(portfolioDefault, false, "as_of").named).toBeGreaterThan(230);
+  // A table never leaves out its first column.
+  expect(fewNames(["latency", ...watchlistDefault.filter((id) => id !== "latency")], false, "latency").timed).toBe(0);
   // Beside an option's terms the ticker column is wide already: a name costs nothing there.
   expect(fewNames(watchlistDefault, false, "latency", null, FEW.needed)).toEqual({ named: 291, timed: 0 });
   // The terminal draws every column of a watchlist and scrolls: a name waits until all of them fit beside it.
