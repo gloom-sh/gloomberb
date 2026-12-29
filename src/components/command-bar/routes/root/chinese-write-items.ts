@@ -1,5 +1,5 @@
 import { collectionDisplayName } from "../../../../i18n/workspace-names";
-import { getLanguage, t } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import type { AppState } from "../../../../state/app/context";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
@@ -8,12 +8,65 @@ import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { ResultItem } from "../../list/model";
 import { resolvePreferredCollectionTarget } from "../../workflow/ops";
-import { tickerListingKey } from "../../../../tickers/listing-identity";
+import { listingIdentity, tickerListingKey } from "../../../../tickers/listing-identity";
 import type {
   ChineseWriteCommandId,
   ChineseWriteRequest,
   ChineseWriteTargetKind,
 } from "./chinese-request";
+
+/** Prefer literal names over a prompt, and never turn a missing argument into a command. */
+export function chineseWriteFallbackRows(
+  query: string,
+  phrase: string,
+  rows: ResultItem[],
+  focused: TickerRecord | null | undefined,
+  fill: (text: string) => void,
+): ResultItem[] {
+  const safeRows = rows.filter((row) => row.id !== "add-watchlist" && row.id !== "add-portfolio");
+  if (query.trim() !== phrase) return safeRows;
+  const exact = safeRows.filter((row) => !row.searchChoice
+    && (row.label.trim() === phrase || row.name?.trim() === phrase || row.searchAliases?.includes(phrase)));
+  if (exact.length) return exact;
+
+  const example = tf('For example, "{example}"', { example: `${phrase} 贵州茅台` });
+  const items: ResultItem[] = [{
+    id: `cn-prompt:${phrase}`,
+    label: t("Enter a security name or code"),
+    lines: [{ segments: [{ text: example, emphasis: "muted" }] }],
+    detail: example,
+    category: "Portfolio",
+    kind: "action",
+    translate: false,
+    shortcutQuery: phrase,
+    action: () => fill(phrase + " "),
+  }];
+  // Only offer an unambiguous listing the Chinese request resolver can read.
+  const identity = focused && listingIdentity(focused);
+  const match = /^(\d{6}:(?:SSE|SZSE)|\d{4,5}:HKEX):(CNY|HKD)$/.exec(identity ?? "");
+  if (match) {
+    const [, key, currency] = match;
+    const completion = `${phrase} ${key}`;
+    items.push({
+      id: `cn-fill:${completion}`,
+      label: tf("Fill in the current security {listing}", { listing: key! }),
+      detail: completion,
+      right: currency,
+      category: "Portfolio",
+      kind: "action",
+      translate: false,
+      defaultSelectable: false,
+      shortcutQuery: completion,
+      action: () => fill(completion),
+    });
+  }
+  return items;
+}
+
+/** The AI's answers to a request to add, without those that name no security and so would add the focused ticker. */
+export function namedAddCandidates<T extends { input: string }>(candidates: readonly T[]): T[] {
+  return candidates.filter(({ input }) => !/^A[WP]$/i.test(input.trim()));
+}
 
 export function chineseListingChoice(listing: ResolvedChineseListing): QuickAddListing {
   return {

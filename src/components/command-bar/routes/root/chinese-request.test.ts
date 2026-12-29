@@ -12,6 +12,7 @@ import { readListingNames, type ListingMatches } from "../../../../tickers/searc
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
 import {
+  chineseWritePhrase,
   parseChineseRequest,
   parseChineseReadOnlyRequest,
   parseChineseWriteRequest,
@@ -31,7 +32,9 @@ import {
 import {
   buildChineseWriteActionItems,
   chineseListingChoice,
+  chineseWriteFallbackRows,
   chineseWriteTargetPreview,
+  namedAddCandidates,
 } from "./chinese-write-items";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
@@ -404,6 +407,47 @@ describe("Chinese read-only requests", () => {
     } finally {
       setLanguage(previous);
     }
+  });
+
+  test("bare Chinese add phrases only complete text, with an explicit venue choice for a focused listing", async () => {
+    const focused = createTestTicker("600519:SSE", "贵州茅台", { exchange: "SSE", currency: "CNY" });
+    const edits: string[] = [];
+    const fill = (text: string) => { edits.push(text); };
+    for (const phrase of ["添加到自选列表", "添加自选", "加入自选", "添加到投资组合", "添加持仓", "加入持仓"]) {
+      const query = ` ${phrase}　`;
+      expect(chineseWritePhrase(query)).toBe(phrase);
+      expect(parseChineseRequest(query)).toBeNull();
+      const command = { ...calendarItem("AP", []), id: "add-portfolio", label: phrase };
+      const items = chineseWriteFallbackRows(query, phrase, [command], focused, fill);
+      expect(items.map(row => row.shortcutQuery)).toEqual([phrase, `${phrase} 600519:SSE`]);
+      expect(items[1]?.defaultSelectable).toBe(false);
+      await items[0]!.action();
+      await items[1]!.action();
+      expect(edits.splice(0)).toEqual([phrase + " ", `${phrase} 600519:SSE`]);
+      expect(chineseWriteFallbackRows(query, phrase, [], null, fill)).toHaveLength(1);
+    }
+  });
+
+  test("exact names retain precedence and malformed adds cannot borrow a focused command", () => {
+    const phrase = "添加到投资组合";
+    const plugin = { ...calendarItem("custom", []), kind: "command" as const, label: phrase };
+    const ticker = { ...calendarItem("0700:HKEX", []), kind: "ticker" as const, name: phrase };
+    const add = { ...calendarItem("AP", []), id: "add-portfolio" };
+    const rows = [add, plugin, ticker];
+    expect(chineseWriteFallbackRows(phrase, phrase, rows, null, () => {})).toEqual([plugin, ticker]);
+    for (const query of [phrase + "，", phrase + "的", phrase + "！", phrase + "加入自选", "减仓 " + phrase]) {
+      const match = chineseWritePhrase(query);
+      expect(match).toBeTruthy();
+      expect(chineseWriteFallbackRows(query, match!, [add], null, () => {})).toEqual([]);
+    }
+    for (const query of ["AW", "AP", "自选股", "删除自选", "减仓"]) expect(chineseWritePhrase(query)).toBeNull();
+    // A question keeps the results and the AI's answer any other text gets. An add request keeps only answers that name a security.
+    for (const query of ["怎么添加自选", "如何加入自选列表", "怎样添加持仓", "添加自选是什么意思", "可以加入持仓吗", "加入自选？"]) {
+      expect(chineseWritePhrase(query), query).toBeNull();
+    }
+    expect(chineseWritePhrase("把茅台加入自选")).toBe("加入自选");
+    expect(namedAddCandidates([{ input: "AW" }, { input: "ap " }, { input: "AW 600519" }, { input: "HELP" }]))
+      .toEqual([{ input: "AW 600519" }, { input: "HELP" }]);
   });
 
   test("parses bounded add-to-watchlist and add-to-portfolio sentences without claiming ordinary searches", () => {

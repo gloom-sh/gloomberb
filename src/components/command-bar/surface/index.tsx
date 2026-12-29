@@ -30,8 +30,9 @@ import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/se
 import { savedListingKey } from "../../../tickers/saved-listing";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
-import { useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
+import { chineseWritePhrase, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
 import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
+import { namedAddCandidates } from "../routes/root/chinese-write-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
 import { useCommandBarThemePreview } from "../theme-preview";
@@ -213,6 +214,8 @@ export function CommandBar({
     activeTicker: activeTickerSymbol,
     promptTicker: promptTickerSymbol,
   }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, language, pluginRegistry, promptTickerSymbol, rootQuery]);
+  const writePhrase = language === "zh-CN" && !currentRoute && rootShortcutIntent.kind === "none"
+    ? chineseWritePhrase(rootQuery) : null;
   const chineseRequest = useChineseRequest({
     query: rootQuery,
     enabled: !currentRoute && rootShortcutIntent.kind === "none",
@@ -284,6 +287,7 @@ export function CommandBar({
     && !listingChoice
     && !explicitVenue
     && !chineseRequest.active
+    && writePhrase !== rootQuery.trim()
     && planAccess.emailVerified
     && shouldAutoAskAssist({ query: rootQuery, hasShortcutIntent: rootShortcutIntent.kind !== "none" });
   // The server keeps a question unless told not to, so the answer always
@@ -291,13 +295,16 @@ export function CommandBar({
   const logSearches = useCallback((query: string) => (
     searchLoggingAllowed() && !automationActive() && !isAutomationQuery(query)
   ), [isAutomationQuery, searchLoggingAllowed]);
-  const { assistActive, assistState, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
+  const { assistActive, assistState: assistAnswer, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
     autoAsk: assistAutoAsk,
     getInventory: buildAssistInventory,
     logSearches,
     rootQuery,
   });
   searchIdForRef.current = assistSearchIdFor;
+  const assistState = useMemo(() => writePhrase && assistAnswer.status === "answered"
+    ? { ...assistAnswer, candidates: namedAddCandidates(assistAnswer.candidates) }
+    : assistAnswer, [assistAnswer, writePhrase]);
   // Filled in below once the selection runtime exists, so an AI candidate runs
   // through the very same submit path as text the user typed.
   const runRootQueryRef = useRef<
@@ -444,6 +451,7 @@ export function CommandBar({
     providerSearching,
     rootShortcutIntent,
     chineseRequest,
+    writePhrase,
     getReadOnlyActionTemplate,
   });
   // The row plain Enter runs: the best match while the list is untouched. Not

@@ -31,7 +31,7 @@ import {
   buildChineseReadOnlyErrorItem,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
-import { buildChineseWriteActionItems, chineseWriteTargetPreview } from "./chinese-write-items";
+import { buildChineseWriteActionItems, chineseWriteFallbackRows, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
 import { useAppLanguage } from "../../../../i18n/react";
@@ -76,6 +76,7 @@ interface UseCommandBarRootRuntimeOptions {
   providerSearching?: boolean;
   rootShortcutIntent: ShortcutIntent;
   chineseRequest: ChineseRequestState;
+  writePhrase: string | null;
   getReadOnlyActionTemplate: (action: ChineseReadOnlyActionId) => ChineseReadOnlyActionTemplate | null;
 }
 
@@ -100,6 +101,7 @@ export function useCommandBarRootRuntime({
   providerSearching = false,
   rootShortcutIntent,
   chineseRequest,
+  writePhrase,
   getReadOnlyActionTemplate,
 }: UseCommandBarRootRuntimeOptions): {
   activeMatch: ReturnType<typeof matchPrefix>;
@@ -131,6 +133,7 @@ export function useCommandBarRootRuntime({
     rootQuery,
     rootQueryRef,
     rootSelectionNavigatedRef,
+    setRootQuery,
     setRootHoveredIdx,
     setRootSelectedIdx,
   } = nav;
@@ -431,7 +434,13 @@ export function useCommandBarRootRuntime({
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
   }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut]);
-  const orderedRootResults = chineseActive ? chineseItems : normalOrderedRootResults;
+  const orderedRootResults = useMemo(() => {
+    if (chineseActive) return chineseItems;
+    if (!writePhrase) return normalOrderedRootResults;
+    return chineseWriteFallbackRows(rootQuery, writePhrase, normalOrderedRootResults, activeTickerData, (text) => {
+      if (rootQueryRef.current === rootQuery) setRootQuery(text);
+    });
+  }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent;
   const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching;
   const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
