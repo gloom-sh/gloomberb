@@ -16,6 +16,7 @@ import { resolveEntryData, buildArticleSummaryKey, buildChartKey, buildFxKey, bu
 import type { QueryEntry } from "./result-types";
 import { instrumentIdentityKey } from "../utils/instrument-identity";
 import { createBaselineChartRequest } from "./coordinator/chart";
+import { awaitsRefresh } from "./coordinator/entries";
 import { optionsChainAnswer } from "./options-alternatives";
 import type { OptionsChainAnswer } from "../utils/options";
 import { fateListing, LATE_CHANGE_WAIT_MS, listingChangeLine, listingFateGate, tradingListing, type ListingFateGate, type NoQuoteLastTrade } from "../tickers/listing-fate";
@@ -111,7 +112,7 @@ export function useTickerFinancials(symbol: string | null | undefined, ticker: T
   const financials = useInstrumentFinancials(instrument);
   const coordinator = getSharedMarketDataCoordinator();
   const snapshot = coordinator && instrument ? coordinator.getSnapshotEntry(instrument) : null;
-  useSavedCopyFooter(snapshot?.savedCopyAt, snapshot?.error == null);
+  useSavedCopyFooter(snapshot?.savedCopyAt, awaitsRefresh(snapshot));
 
   useEffect(() => {
     const coordinator = getSharedMarketDataCoordinator();
@@ -599,7 +600,7 @@ export function useChartQueries(
   const saved = entries.reduce<QueryEntry<PricePoint[]> | null>((oldest, [, entry]) => (
     entry.savedCopyAt != null && (oldest?.savedCopyAt == null || entry.savedCopyAt < oldest.savedCopyAt) ? entry : oldest
   ), null);
-  useSavedCopyFooter(saved?.savedCopyAt, saved?.error == null);
+  useSavedCopyFooter(saved?.savedCopyAt, awaitsRefresh(saved));
 
   useEffect(() => {
     const coordinator = getSharedMarketDataCoordinator();
@@ -645,7 +646,7 @@ export function useOptionsQuery(
   useCoordinatorKeysVersion(requestKey ? [requestKey] : []);
   const coordinator = getSharedMarketDataCoordinator();
   const entry = coordinator && request ? coordinator.getOptionsEntry(request) : null;
-  useSavedCopyFooter(entry?.savedCopyAt, entry?.error == null);
+  useSavedCopyFooter(entry?.savedCopyAt, awaitsRefresh(entry));
   // The refresh feeds a display: it rests while the pane is covered or the app
   // is hidden, and catches up at once if a refresh came due meanwhile.
   const visible = usePaneVisible();
@@ -712,7 +713,7 @@ function useCoordinatorSingleEntry<T>(
     [coordinator, key, options.memoizeByVersion, version],
   );
   const entry = options.memoizeByVersion ? memoized : coordinator && key ? read(coordinator) : null;
-  useSavedCopyFooter(options.reportSavedCopy ? entry?.savedCopyAt : undefined, options.reportSavedCopy ? entry?.error == null : false);
+  useSavedCopyFooter(options.reportSavedCopy ? entry?.savedCopyAt : undefined, awaitsRefresh(entry));
 
   useEffect(() => {
     const active = getSharedMarketDataCoordinator();

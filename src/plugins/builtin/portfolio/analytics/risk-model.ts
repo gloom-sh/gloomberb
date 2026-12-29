@@ -572,11 +572,12 @@ export function riskCoverageLine(coverage: RiskCoverage | undefined): string | n
  * ("basket 48,286 USD = 72% of book; left out: BTC-USD 10%, TRY cash 18%"),
  * `short`, the same without the basket's value ("72% of book; left out: ..."),
  * `shortest`, without their shares ("72% of book; BTC-USD, TRY cash left out"),
- * and `converted` ("2 holdings converted from local currency"), null when none was.
+ * and `converted` ("2 holdings converted from local currency"), null when none was. `basket`, `basketShort` and
+ * `leftOut` are the same halves apart, for a footer whose ⚠ says what is left out.
  */
 export function riskCoverageParts(
   coverage: RiskCoverage | undefined,
-): { text: string; short: string; shortest: string; converted: string | null } | null {
+): { text: string; short: string; shortest: string; converted: string | null; basket: string; basketShort: string; leftOut: string | null } | null {
   if (!coverage) return null;
   const named = coverage.leftOut.length <= NAMED_EXCLUSIONS + 1 ? coverage.leftOut : coverage.leftOut.slice(0, NAMED_EXCLUSIONS);
   const rest = coverage.leftOut.slice(named.length);
@@ -606,6 +607,9 @@ export function riskCoverageParts(
     short: `${share ?? basket}${leftOut}`,
     shortest: `${share ?? basket}${symbols.length ? `; ${symbols.join(", ")} left out` : ""}`,
     converted: convertedText(coverage),
+    basket,
+    basketShort: share ?? basket,
+    leftOut: items.join(", ") || null,
   };
 }
 /** US futures exchanges, whose settlements follow the US trading days the basket is on. */

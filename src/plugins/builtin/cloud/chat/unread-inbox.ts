@@ -48,7 +48,7 @@ function messageTime(message: ChatMessage | undefined): number {
 
 /**
  * One row per channel with unread messages, the newest known unread message first; a muted DM or group
- * only for those that mention or reply to you, as the status bar counts them.
+ * only for those that mention or reply to you.
  */
 export function listUnreadInboxItems(options: {
   channels: ChatChannel[];

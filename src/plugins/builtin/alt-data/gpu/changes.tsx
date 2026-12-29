@@ -116,7 +116,7 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
       case "change": {
         if (availability) return EMPTY_TABLE_CELL;
         const text = gpuChange(event.changePct);
-        const tone = event.changePct > 0 ? "positive" : event.changePct < 0 ? "negative" : "neutral";
+        const tone = event.changePct > 0 ? "marketUp" : event.changePct < 0 ? "marketDown" : "neutral";
         return { text, value: event.changePct, content: <Box flexDirection="row" justifyContent="flex-end" width={column.width} height={1}>
           <Badge label={text} tone={tone} />
         </Box> };

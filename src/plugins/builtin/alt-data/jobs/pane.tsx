@@ -32,7 +32,7 @@ import { compositeAxisTicks } from "../../../../components/chart/composite/forma
 import { statToneColor } from "../../../../components/ui/stat-grid";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";
 import type { ResolvedSeries } from "../../../../time-series/types";
-import { handleRefreshKey, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
+import { handleRefreshKey, loadFailureNotice, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
@@ -164,7 +164,7 @@ function formatOpenRolesAxisValue(value: number, domain: CompositeAxisDomain): s
 
 function openRolesColor(summary: CloudJobsSummaryPayload): string {
   const tone = changeTone(summary.change30d?.count ?? summary.change90d?.count);
-  return tone === "positive" ? colors.positive : tone === "negative" ? colors.negative : colors.borderFocused;
+  return tone === "marketUp" ? colors.marketUp : tone === "marketDown" ? colors.marketDown : colors.borderFocused;
 }
 
 /**
@@ -382,7 +382,7 @@ function CompanyView({
     const info: PaneFooterSegment[] = [];
     if (loading) info.push({ id: "loading", progress: true, parts: [{ text: "refreshing", tone: "muted" }] });
     if (more.loadingMore) info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more roles", tone: "muted" }] });
-    if (error) info.push({ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" }] });
+    if (error) info.push({ id: "error", notice: loadFailureNotice(error), parts: [{ text: error.slice(0, 60), tone: "warning" }] });
     // When the careers platform was last read, if not today: a read that stopped would otherwise look current.
     const read = timestampFooterSegment("source", "read", summary.coverage.lastCollectedAt);
     if (read) info.push(read);
@@ -427,12 +427,13 @@ function CompanyView({
   }, [width]);
 
   const wide = width >= 96;
+  const rolesColor = openRolesColor(summary);
   const series = useMemo(() => {
     const points = historyChartPoints(summary);
     return points ? [staticSeries(points.map((point) => scalarPoint(point.date, point.close)), {
-      id: "open-roles", label: "Open roles", color: openRolesColor(summary), calendarSpaced: true,
+      id: "open-roles", label: "Open roles", color: rolesColor, calendarSpaced: true,
     })] : null;
-  }, [summary]);
+  }, [summary, rolesColor]);
   // Before a week of reads the band is a few posting-age bars, not a chart:
   // it takes the rows they need and the roles list gets the rest.
   const ageRowCount = useMemo(() => buildAgeBars(summary).length, [summary]);
@@ -714,7 +715,7 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
           ...(status === "loading" ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
           ...(more.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more companies", tone: "muted" as const }] }] : []),
           // A failed refresh under the list; with nothing loaded the body says it, with its Retry.
-          ...(error && data ? [{ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
+          ...(error && data ? [{ id: "error", notice: loadFailureNotice(error), parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
         ],
     hints: open || selected
       ? [{ id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker((open ?? selected?.ticker)!) }]

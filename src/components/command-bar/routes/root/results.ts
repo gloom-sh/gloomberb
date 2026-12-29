@@ -30,6 +30,7 @@ import { createRootCommandItemBuilder } from "./command-items";
 import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
+import { functionPhraseRow, type FunctionPhraseOptions } from "./function-phrases";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
 import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
@@ -56,9 +57,14 @@ interface PaneShortcutItemsOptions {
 export interface RootResultModel {
   items: ResultItem[];
   initialIdx: number;
+  /** The query is a phrase that names the first row's function outright (`functionPhraseRow`). */
+  namesFunction?: boolean;
 }
 
 export interface RootResultModelOptions {
+  /** What a phrase naming a function is looked up with; omit to leave phrases to the search. */
+  pluginRegistry?: FunctionPhraseOptions["pluginRegistry"];
+  pushRoute?: FunctionPhraseOptions["pushRoute"];
   activeCollectionId: string | null;
   activeTickerData: TickerRecord | null | undefined;
   activeTickerSymbol: string | null;
@@ -199,7 +205,7 @@ const CONFIG_QUERY_WORDS = new Set(["config", "configuration", "preferences", "p
 
 /** The commands that open or change one of the app's settings, in the order a settings query lists them: choices first. */
 const APP_SETTING_COMMAND_IDS = [
-  "theme", "language", "base-currency", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-since-last-visit", "toggle-newest-period",
+  "theme", "language", "base-currency", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-market-colors", "toggle-since-last-visit", "toggle-newest-period",
   "toggle-status-bar", "toggle-presentation-mode", "font-size-increase", "font-size-decrease", "toggle-crash-reports",
   "toggle-usage-counts", "check-for-updates",
 ];
@@ -314,6 +320,8 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     pluginCommandItems,
     pluginCommandResultItems,
     pluginInstallItem,
+    pluginRegistry,
+    pushRoute,
     rootQuery,
     rootShortcutIntent,
     providerResultItems = [],
@@ -343,6 +351,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // A pasted list, which the bar flattens into one line, leads with adding its symbols. The AI is still offered.
   const pastedList = rootShortcutIntent.kind === "none" && !match && rootQuery ? pastedRootList(rootQuery) : null;
   let initialIdx = 0;
+  let namesFunction = false;
   // Off when the code's own rows only say why the argument opens nothing (`PF Nope`).
   let shortcutRuns = true;
   const shortcutItem = buildRootShortcutItem({
@@ -505,6 +514,11 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       ...tickerActionItems(),
       ...pluginItems,
     ];
+    const phraseRow = pluginRegistry && pushRoute
+      ? functionPhraseRow({ query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute })
+      : undefined;
+    if (phraseRow) items.push(phraseRow);
+    namesFunction = !!phraseRow;
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
@@ -560,5 +574,5 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // Added last, so everything above is built exactly as it would be without
   // it; its section sorts ahead of the rest.
   const installItems = pluginInstallItem ? [pluginInstallItem] : [];
-  return { items: dedupeById([...installItems, ...assistItems, ...items]), initialIdx };
+  return { items: dedupeById([...installItems, ...assistItems, ...items]), initialIdx, namesFunction };
 }

@@ -187,17 +187,17 @@ export function filterFilingsByGroup<T extends { form: string }>(filings: readon
   return group ? filings.filter((filing) => group.matches(filing.form)) : [...filings];
 }
 
-export type FilingTone = "positive" | "negative" | "warning" | "accent" | "muted" | "text";
+export type FilingTone = "marketUp" | "marketDown" | "negative" | "warning" | "accent" | "muted" | "text";
 
 /**
  * How much a filing matters, in the tone every research pane gives a state:
  * events that can sink a company (bankruptcy, delisting, non-reliance, a late
- * report) red, an insider sale red and a purchase green, a planned sale, an
- * activist stake, a management or auditor change amber, the periodic reports,
- * earnings and fund shareholder reports in the accent, and routine paperwork
- * quiet. A fund's annual notice of securities sold reads green for a year of
- * net creations and red for net redemptions. The form text never changes, so
- * the colour is not the only signal.
+ * report) red, an insider sale in the market's down colour and a purchase in
+ * its up colour, a planned sale, an activist stake, a management or auditor
+ * change amber, the periodic reports, earnings and fund shareholder reports in
+ * the accent, and routine paperwork quiet. A fund's annual notice of securities
+ * sold reads up for a year of net creations and down for net redemptions. The
+ * form text never changes, so the colour is not the only signal.
  */
 export function filingTone(filing: Pick<SecFilingItem, "form" | "items">, insiderDirection?: "buy" | "sell" | null): FilingTone {
   const form = upper(filing.form);
@@ -209,7 +209,7 @@ export function filingTone(filing: Pick<SecFilingItem, "form" | "items">, inside
     if (codes.includes("2.02")) return "accent";
     return "text";
   }
-  if (form === "4" || form === "5" || form === "24F-2NT") return insiderDirection === "sell" ? "negative" : insiderDirection === "buy" ? "positive" : form === "24F-2NT" ? "muted" : "text";
+  if (form === "4" || form === "5" || form === "24F-2NT") return insiderDirection === "sell" ? "marketDown" : insiderDirection === "buy" ? "marketUp" : form === "24F-2NT" ? "muted" : "text";
   if (form === "144") return "warning";
   if (/13D$/.test(form)) return "warning";
   if (/^(?:10-K|10-Q|10-KT|10-QT|20-F|40-F|N-CSR|N-CSRS|N-30D|N-1A|N-2)$/.test(form)) return "accent";

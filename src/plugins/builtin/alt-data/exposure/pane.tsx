@@ -246,7 +246,7 @@ export function ExposurePane({ width, height, focused }: PaneProps) {
       case "classification": return { text: exposureCellText(row, "classification"), ...gapsNote(row),
         color: row.classification === "disclosed" ? colors.borderFocused : unknown ? colors.textMuted : colors.textDim, keepColorWhenSelected: row.classification === "disclosed" };
       case "impact": return !row.impact ? missingCell(colors) : { text: exposureCellText(row, "impact"), value: row.impact.low,
-        color: row.concentration ? colors.text : row.impact.high < 0 ? colors.negative : row.impact.low > 0 ? colors.positive : colors.text };
+        color: row.concentration ? colors.text : row.impact.high < 0 ? colors.marketDown : row.impact.low > 0 ? colors.marketUp : colors.text };
       case "period": return row.period ? { ...daysInTextCell(exposureCellText(row, "period")), color: colors.textDim } : missingCell(colors);
       default: return { text: exposureCellText(row, "weight"), value: row.weight === null ? null : row.weight * 100, color: colors.text };
     }

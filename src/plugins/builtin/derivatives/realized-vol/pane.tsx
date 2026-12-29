@@ -160,12 +160,13 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), priceListingTickTable,
     iv: showIv ? iv.data?.reference ?? proxyPoint : null } : null,
   [model, quote?.currency, quote?.instrumentType, quote?.priceBasis, priceListingTickTable, showIv, iv.data, proxyPoint?.value, proxyPoint?.label, proxyPoint?.date.getTime()]);
+  const spotMissing = showIv && symbol && !spotAvailable && !fxPair && !ivCoverage ? "Current ATM IV unavailable: underlying quote is missing or stale" : null;
   const notices = [identityError, history.error, history.data?.error, ivCoverage, iv.error, ivRefresh.error, iv.data?.error,
     ...(model?.warnings ?? []), model?.historyNote, model?.formingNote, ...(showIv ? iv.data?.warnings ?? [] : []),
-    ...(showIv && symbol && !spotAvailable && !fxPair && !ivCoverage ? ["Current ATM IV unavailable: underlying quote is missing or stale"] : []),
-    proxy.error, proxyData?.error, proxySpread.note,
+    spotMissing, proxy.error, proxyData?.error, proxySpread.note,
   ].filter((value): value is string => !!value);
-  usePaneNoticeFooter({ registrationId: "realized-vol-notices", notices: [...new Set(notices)], focused });
+  usePaneNoticeFooter({ registrationId: "realized-vol-notices", notices, focused,
+    states: [identityError, history.error, history.data?.error, iv.error, ivRefresh.error, iv.data?.error, spotMissing, proxy.error, proxyData?.error] });
   const cycleView = () => setView(view === "graph" ? "cone" : "graph");
   const openSurface = () => { if (symbol) createPaneFromTemplate("vol-surface-pane", { symbol, ticker, instrument: instrument?.instrument,
     ...(ticker ? { listing: { name: ticker.metadata.name, exchange: ticker.metadata.exchange,

@@ -73,7 +73,7 @@ import { barPeriodToDate } from "../../../../market-data/market/bar-period";
 import { getTimeSeriesField, isMarketFieldId } from "../../../../time-series/field-catalog";
 import { isDatasetChart } from "../../../../time-series/spec";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
+import { comparisonLegCurrencies, comparisonNoticeWarns, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
 import { mixedDailyReadings } from "../../../../time-series/market";
 import { periodDayText } from "../../../../market-data/market/period-return";
 import { t, tf } from "../../../../i18n";
@@ -402,10 +402,10 @@ function ChartComposerSurface({
   // pin; the chart it opens on is what shows and keeps it.
   const [pinnedMoment, setPinnedMoment] = usePaneSettingValue<unknown>(CHART_PINNED_MOMENT_SETTING_KEY, null);
   const [candleColoursSetting] = usePaneSettingValue<unknown>(CHART_CANDLE_COLOURS_SETTING_KEY, null);
-  const { positive, borderFocused } = useThemeColors();
+  const { marketUp, borderFocused } = useThemeColors();
   const seriesColours = useCallback((list: ResolvedSeries[]) => (
-    chartSeriesColours(list, spec, chartCandleColours(candleColoursSetting), { positive, borderFocused })
-  ), [borderFocused, candleColoursSetting, positive, spec]);
+    chartSeriesColours(list, spec, chartCandleColours(candleColoursSetting), { marketUp, borderFocused })
+  ), [borderFocused, candleColoursSetting, marketUp, spec]);
   const momentLink = useTabCursorLink(paneId ? `${paneId}:moment` : null, { viewer: false });
   useEffect(() => {
     if (pinnedMoment == null || !momentLink?.pin) return;
@@ -1269,9 +1269,11 @@ function ChartComposerSurface({
   usePaneNoticeFooter({
     registrationId: `${footerId}:notices`,
     notices: statusNotices,
+    states: [statusErrorNotice, ...listings.errors],
     focused: shortcutActive,
     title: chartText("Chart data"),
     displayNotice: chartMessage,
+    explains: resolution.priceComparison && !comparisonNoticeWarns(resolution.priceComparison) ? [resolution.priceComparison.notice] : undefined,
   });
 
   // Footer registrations compare presentation, so their callbacks must read current actions.
@@ -1350,8 +1352,8 @@ function ChartComposerSurface({
   useRemoteUiNode(dailyReadingText ? { role: "own-status", label: "Separate daily sessions" } : null);
   usePaneFooter(footerId, () => ({
     info: [
-      ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
-      ...savedCopyFooterInfo([savedAt]),
+      ...(delistingKey ? [{ id: "delisted", notice: delistings?.map(({ notice }) => notice).join(" "), parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
+      ...savedCopyFooterInfo([savedAt], loading),
       ...(seriesPublishers ? [{ id: "publishers", parts: [{ text: seriesPublishers, tone: "muted" as const }] }] : []),
       ...(venueStatusText ? [{ id: "bar-venue", asOf: true, parts: [{ text: venueStatusText, tone: "muted" as const }] }] : []),
       ...(loading
@@ -1361,7 +1363,7 @@ function ChartComposerSurface({
           : newestBeyondView
             ? [{ id: "newest", asOf: true, parts: [{ text: chartTemplate("newest {date}", { date: newestBeyondView }), tone: "muted" as const }] }]
             : []),
-      ...(comparisonGap ? [{ id: "daily-comparison-gap", capture: true, holdsPlace: true,
+      ...(comparisonGap ? [{ id: "daily-comparison-gap", capture: true, holdsPlace: true, notice: comparisonGap.replace(COMPARISON_GAP_WORDS, (words) => chartText(words)),
         parts: [{ text: comparisonGap.replace(COMPARISON_GAP_WORDS, (words) => chartText(words)), tone: "warning" as const }],
         variants: [[{ text: chartText(COMPARISON_GAP), tone: "warning" as const }]],
       }] : []),

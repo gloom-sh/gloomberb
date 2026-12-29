@@ -13,7 +13,6 @@ import { colors } from "../../../../theme/colors";
 import { Box, Span, Text, useUiCapabilities } from "../../../../ui";
 import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 import { usePluginAppActions } from "../../../runtime";
-import { getNotificationLog, subscribeNotificationLog } from "../../../../notifications/notification-log";
 import { InlineAuthActions } from "../../../cloud-ui";
 import {
   getPreferredChatOpenChannelId,
@@ -124,24 +123,20 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
   const [username, setUsername] = useState<string | null>(initialSnapshot.user?.username ?? null);
   const [hasSavedSession, setHasSavedSession] = useState(initialSnapshot.hasSavedSession);
   const [snapshot, setSnapshot] = useState(initialSnapshot);
-  // What the Unread list shows as unread: chat, then missed price, catalyst, economic release and team notices.
-  const notices = useSyncExternalStore(subscribeNotificationLog, getNotificationLog, getNotificationLog);
   const preview = useSyncExternalStore(controller.statusPreview.subscribe, controller.statusPreview.get, controller.statusPreview.get);
   const room = useStatusWidgetRoom();
   const othersClaimed = useOtherStatusWidgetClaims(CLAIM_ID);
   const signedIn = !!username || hasSavedSession;
 
-  // Who wants you: the people the app badge counts, the newest of them named in the chip.
+  // The sender preview stays independent of the unread conversation count.
   const forYou = unreadForYou(snapshot);
-  const total = unreadTotal(snapshot, notices);
+  const total = unreadTotal(snapshot);
   const arriving = arrivingForYou(snapshot, preview);
   const who: ChipWho | null = arriving ?? forYou.latest;
   const others = Math.max(0, forYou.people - 1);
   // The status bar holds back its usual columns for every widget's own text; the chip and the message are extra.
   const spare = room - STATUS_WIDGET_COLUMNS - othersClaimed;
   const fit = signedIn ? fitChip(who, others, arriving?.text ?? null, spare) : null;
-  // Chatter and missed notices: the rest, once the chip names who wants you.
-  const rest = fit ? Math.max(0, total - forYou.messages) : total;
   const showsMessage = !!arriving && !!fit && fit.previewColumns > 0;
   useStatusWidgetClaim(CLAIM_ID, fit ? fit.face.columns + 1 + (showsMessage ? fit.previewColumns + 2 : 0) : 0);
 
@@ -233,15 +228,15 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
               ) : null}
             </Text>
           </Button>
-          {rest > 0 ? (
+          {total > 0 ? (
             <Button
-              label={`Open ${rest} unread`}
+              label={`Open ${total} unread`}
               variant="plain"
               compact
               stopPropagation
               onPress={openUnread}
             >
-              <Text fg={colors.textDim}>{` ${rest}`}</Text>
+              <Text fg={colors.textDim}>{` ${total}`}</Text>
             </Button>
           ) : null}
         </>

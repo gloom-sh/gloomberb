@@ -73,6 +73,21 @@ export function hasFailedLoad<T>(entry: QueryEntry<T>): boolean {
   return entry.phase === "error" && status !== "empty" && status !== "unsupported";
 }
 
+/**
+ * Whether the saved copy an entry shows still waits for its refresh, which runs or has yet to start. One that settled
+ * and left the copy in place failed, whether or not its answer says so, and asking again does not take that back.
+ */
+export function awaitsRefresh(entry: QueryEntry<unknown> | null | undefined): boolean {
+  return !!entry && entry.error == null && !entry.refreshFailed
+    && (entry.phase === "loading" || entry.phase === "refreshing" || entry.attempts.length === 0);
+}
+
+/** The last load of this entry failed, or answered with the saved copy it already showed. */
+function lastLoadFailed(entry: QueryEntry<unknown>): boolean {
+  return entry.refreshFailed === true || entry.error != null
+    || (entry.attempts.length > 0 && (entry.savedCopyAt != null || savedCopyAt(resolveEntryData(entry)) != null));
+}
+
 export function hasFreshReadyEntry<T>(entry: QueryEntry<T>, ttlMs: number, now = Date.now()): boolean {
   return entry.savedCopyAt == null && entry.phase === "ready" && entry.fetchedAt != null && now - entry.fetchedAt < ttlMs;
 }
@@ -114,6 +129,7 @@ export function loadingEntry<T>(current: QueryEntry<T>): QueryEntry<T> {
   return {
     ...current,
     phase: current.lastGoodData || current.data ? "refreshing" : "loading",
+    ...(lastLoadFailed(current) ? { refreshFailed: true as const } : {}),
     error: null,
     attempts: [],
   };

@@ -27,9 +27,8 @@ import { getSharedRegistry } from "../../../registry";
 import { UNREAD_INBOX_PANE_ID, UNREAD_INBOX_TEMPLATE_ID } from "./unread-inbox";
 import { watchUnreadBadge } from "./unread-badge";
 import { getAppBadgeHost } from "../../../../notifications/app-badge";
-import { getNotificationLog, subscribeNotificationLog } from "../../../../notifications/notification-log";
 
-/** `CHAT general` or `CHAT #help` by id. */
+/** Open a channel by ID or public name, including spaces. */
 async function resolveTypedChannelId(rawArg: string): Promise<string> {
   try {
     return await chatController.resolveRequiredChannelId(normalizeShortcutChannelId(rawArg));
@@ -181,7 +180,6 @@ export const chatModule: PluginModule = {
     disposeUnreadBadge = badgeHost
       ? watchUnreadBadge({
         controller: chatController,
-        log: { get: getNotificationLog, subscribe: subscribeNotificationLog },
         setBadge: (label) => badgeHost.setBadge(label),
       })
       : undefined;

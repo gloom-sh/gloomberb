@@ -7,6 +7,9 @@
 const SHOW_DELAY_MS = 420;
 /** Moving on to another control this soon after a tooltip shows the next one without the wait. */
 const WARM_MS = 400;
+/** Sent, with the tooltip's text as its `detail`, to an element whose tooltip has been up for {@link READ_MS}: it has been read, not passed over. */
+export const TOOLTIP_READ_EVENT = "gloom-tooltip-read";
+const READ_MS = 900;
 const GAP_PX = 6;
 const EDGE_PX = 8;
 /** A box wider than this (a row, a headline) shows its tooltip by the pointer, not in its middle. */
@@ -79,6 +82,11 @@ export function installTooltips(doc: Document): () => void {
     const above = (tall ? pointer.y : anchor.top) - GAP_PX - height;
     box.style.left = `${Math.round(left)}px`;
     box.style.top = `${Math.round(below + height <= innerHeight - EDGE_PX ? below : Math.max(EDGE_PX, above))}px`;
+    const { element, title } = held;
+    timer = setTimeout(() => {
+      timer = null;
+      element.dispatchEvent(new CustomEvent(TOOLTIP_READ_EVENT, { detail: title }));
+    }, READ_MS);
   };
 
   const over = (event: PointerEvent) => {

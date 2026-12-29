@@ -5,9 +5,9 @@ export const MACRO_RELEASE_TABLE: {
   coveredThrough: string;
   days: Record<"cpi" | "jobs" | "fomc", Record<number, readonly string[]>>;
 } = {
-  checkedAt: "2026-12-14",
+  checkedAt: "2026-12-29",
   /** The last day the lists are complete for: later sessions are left out, release day or not. */
-  coveredThrough: "2026-12-14",
+  coveredThrough: "2026-12-28",
   days: {
     // BLS Consumer Price Index, 8:30 ET.
     cpi: {

@@ -42,7 +42,8 @@ function outcome(actual: number | null | undefined, estimate: number | null | un
  * beside what was reported, the reported column in the beat or miss colour,
  * so a quarter reads at a glance. A report with no estimate to measure
  * against (or exactly on it) is the plain EPS column; one not out yet is its
- * estimate alone. Fewer than two reports draw nothing.
+ * estimate alone. The legend names only what a bar shows. Fewer than two
+ * reports draw nothing.
  */
 export function beatMissSeries<T extends { date: string }>(
   bars: readonly T[],
@@ -51,16 +52,16 @@ export function beatMissSeries<T extends { date: string }>(
 ): ResolvedSeries[] {
   if (bars.length < 2) return [];
   const result = (bar: T) => outcome(read.actual(bar), read.comparable?.(bar) === false ? null : read.estimate(bar));
-  const reported = (id: "beat" | "miss" | "eps", label: string, color: string): ResolvedSeries => ({
+  const reported = (id: "beat" | "miss" | "eps", label: string, color: string): ResolvedSeries[] => (bars.some((bar) => result(bar) === id) ? [{
     ...staticSeries(slotPoints(bars, (bar) => (result(bar) === id ? read.actual(bar) : null)),
       { id, label, color, style: "columns" }),
     unit, unitGroup: "eps",
-  });
+  }] : []);
   return [
     { ...staticSeries(slotPoints(bars, read.estimate), { id: "estimate", label: "Estimate", color: colors.textMuted, style: "columns" }),
       unit, unitGroup: "eps" },
-    reported("beat", "Beat", colors.positive),
-    reported("miss", "Miss", colors.negative),
-    ...(bars.some((bar) => result(bar) === "eps") ? [reported("eps", "EPS", colors.textBright)] : []),
+    ...reported("beat", "Beat", colors.marketUp),
+    ...reported("miss", "Miss", colors.marketDown),
+    ...reported("eps", "EPS", colors.textBright),
   ];
 }

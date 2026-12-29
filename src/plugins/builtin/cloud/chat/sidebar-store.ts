@@ -4,10 +4,10 @@ import { SidebarWidthSnapshotStore } from "../../shared/snapshot-store";
 const WIDTH_STATE_KEY = "chat-sidebar-width";
 const COLLAPSED_SECTIONS_STATE_KEY = "chat-sidebar-collapsed-sections";
 
-/** The two fixed sections; team sections fold through the team store instead. */
-export type ChatSidebarSection = "public" | "direct";
+/** Fixed sections; team sections fold through the team store instead. */
+export type ChatSidebarSection = "lobby" | "desks" | "direct";
 
-const SECTIONS: readonly ChatSidebarSection[] = ["public", "direct"];
+const SECTIONS: readonly ChatSidebarSection[] = ["lobby", "desks", "direct"];
 
 interface ChatSidebarSnapshot {
   /** Width in cells the person dragged the sidebar to; null follows the pane. */
@@ -33,9 +33,13 @@ class ChatSidebarStore extends SidebarWidthSnapshotStore<ChatSidebarSnapshot> {
   attach(persistence: PluginPersistence): void {
     this.persistence = persistence;
     const collapsed = persistence.getState<string[]>(COLLAPSED_SECTIONS_STATE_KEY);
+    // Preserve the old Channels fold for both halves of the list.
+    const sections = Array.isArray(collapsed) ? collapsed.flatMap((section) =>
+      section === "public" ? ["lobby", "desks"] : [section],
+    ) : [];
     this.update({
       width: this.readPersistedWidth(persistence),
-      collapsedSections: new Set(Array.isArray(collapsed) ? collapsed.filter(isSection) : []),
+      collapsedSections: new Set(sections.filter(isSection)),
     });
   }
 

@@ -54,9 +54,9 @@ function renderCell(row: PeBandRow, column: DataTableColumn, colors: ReturnType<
       : { text: "period end", color: colors.textMuted };
     // An estimated EPS, and the P/E on it, lead with ≈ (utils/estimated-per-share).
     case "eps": return { text: row.eps == null ? MISSING_VALUE : withEstimateMark(`${formatPerShare(row.eps)}${fxTarget && row.currency ? ` ${row.currency}` : ""}`, row.estimated), value: row.eps,
-      color: row.eps != null && row.eps <= 0 ? colors.negative : undefined };
+      color: row.eps != null && row.eps <= 0 ? colors.marketDown : undefined };
     case "yoy": return { text: pct(row.yoy), value: row.yoy == null ? null : row.yoy * 100,
-      color: row.yoy == null || Math.abs(row.yoy) < 0.0005 ? undefined : row.yoy > 0 ? colors.positive : colors.negative };
+      color: row.yoy == null || Math.abs(row.yoy) < 0.0005 ? undefined : row.yoy > 0 ? colors.marketUp : colors.marketDown };
     case "fx": {
       return { text: row.fx && row.currency && fxTarget ? formatEpsFx(row.currency, fxTarget, row.fx.rate) : MISSING_VALUE, value: row.fx?.rate };
     }
@@ -133,7 +133,7 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
   // EPS moved across a split no filing reflects yet, or withheld (statement-split-basis).
   const tradingBasisNotice = useMemo(() => inputs.data?.financials
     ? statementTradingBasisNote([...inputs.data.financials.annualStatements, ...inputs.data.financials.quarterlyStatements]) : null, [inputs.data?.financials]);
-  usePaneNoticeFooter({ registrationId: "pe-band-notices", focused, notices: [...new Set([identityError, inputs.error, inputs.data?.historyError,
+  usePaneNoticeFooter({ registrationId: "pe-band-notices", focused, states: [identityError, inputs.error, inputs.data?.historyError, unavailableNotice], notices: [...new Set([identityError, inputs.error, inputs.data?.historyError,
     model?.notice, model && !model.error && inputs.data?.fxError ? `EPS in another currency is not converted: ${inputs.data.fxError}.` : null,
     unavailableNotice, undatedNotice, tradingBasisNotice, model?.estimated.any && !model.error ? ESTIMATED_PER_SHARE_NOTE : null]
     .filter((value): value is string => !!value))] });

@@ -100,6 +100,7 @@ import { firstPartyTeamStorageId } from "../../../../team/state-keys";
 import { formatTickerListInput } from "../../../../tickers/list";
 import { openPrivateResearchSearch } from "../../equities/research-search/focus-handoff";
 import { openThesisPane } from "../thesis/pane-request";
+import { loadFailureNotice } from "../../../../components/data-table/table-pane";
 
 type Message = { tone: "info" | "success" | "error"; text: string } | null;
 
@@ -904,6 +905,8 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       ...(syncing && !busy ? [{ id: "loading", progress: true, parts: [{ text: "syncing", tone: "muted" as const }] }] : []),
       ...(result && !busy ? [{
         id: "result",
+        // The reply to the action just taken; details that did not load are the ⚠'s.
+        ...(message ? { inWords: "answer" as const } : { notice: loadFailureNotice(result.text) }),
         parts: [{
           text: result.text,
           tone: result.tone === "error" ? "negative" as const : result.tone === "success" ? "positive" as const : "muted" as const,
@@ -911,7 +914,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       } satisfies PaneFooterSegment] : []),
     ],
     hints,
-  }), [busy, hints, result, syncing, teamBusy]);
+  }), [busy, hints, message, result, syncing, teamBusy]);
 
   // While one of a row's controls holds the ring, the row's reason shows in full under it.
   const selectedRow = fieldRow(activeField);

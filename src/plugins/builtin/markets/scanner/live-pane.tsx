@@ -430,7 +430,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
   usePaneFooter("scanner-live:hints", () => ({ hints }), [hints]);
 
   const footerExtra = useMemo<PaneFooterSegment | null>(() => {
-    if (feed.error && payload) return { id: "scanner-live-refresh", parts: [{ text: scanText("refresh failed"), tone: "warning" }] };
+    if (feed.error && payload) return { id: "scanner-live-refresh", notice: t("The scan could not be refreshed."), parts: [{ text: scanText("refresh failed"), tone: "warning" }] };
     return null;
   }, [feed.error, payload, language]);
   useScannerStatusFooter("scanner-live", { payload, savedAt: feed.savedAt, denied: false, deniedReason: null }, focused, footerExtra);
@@ -478,8 +478,8 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       if (unit === "percent") return numberCell(value, formatPercentRaw, signColor(value));
       if (unit === "multiple") return numberCell(value, formatMultiple);
       // An event's time, in the colour of where it left the price.
-      const tone = condition.kind === "new_high" ? colors.positive
-        : condition.kind === "new_low" ? colors.negative
+      const tone = condition.kind === "new_high" ? colors.marketUp
+        : condition.kind === "new_low" ? colors.marketDown
           : signColor(match.vwapPercent);
       return value == null ? { text: MISSING_VALUE, color: colors.textDim } : { text: formatScanTime(value), value: new Date(value).toISOString(), ...(tone ? { color: tone } : {}) };
     }

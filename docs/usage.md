@@ -58,6 +58,7 @@ Layouts save as you go. Drag a pane by its title, or drag an edge to resize.
 - **Link panes:** open the pane menu (`.`) and choose **Link to**. Picking a ticker in a watchlist then updates the linked chart.
 - **Name or switch layouts:** `LAY`.
 - **Change the theme:** `TH`, or `TH amber`. **Match system** follows your computer's light or dark mode.
+- **Show gains in red and losses in green:** **Market Colors**, or `gloom config set marketDirectionColors red-up-green-down`. Every quote, chart, heat map and table follows; `theme` goes back to the default. Themes made for color blindness and high contrast keep their own colors.
 - **Fit more or less on screen:** **Row Height** and `FONT+` / `FONT-` on the desktop and the web.
 
 ## Watchlists and portfolios
@@ -122,7 +123,7 @@ gloom doctor                            # check the install
 
 ## How current a report is
 
-Every pane's footer and the last line of every report say how fresh the data is:
+The last line of every report says how fresh the data is, and a pane's footer names its date, source or delay when that matters:
 
 ```
 Source: Gloom Cloud · US Wed 23 Dec 2026 close · 15 min delayed · US opens 09:30 ET
@@ -135,6 +136,8 @@ Source: Gloom Cloud · US Wed 23 Dec 2026 close · 15 min delayed · US opens 09
 | `stale` | Older than it should be, usually because a refresh failed |
 | `not-a-feed` | Filings, financial statements and other published data, dated by their period |
 | `unreported` | The source gives no time |
+
+When something is wrong with a pane's data, its footer shows a `⚠`: press it, or `!`, to read what. It is yellow until you have, and gray where it only holds notes on how to read the pane. Reports and pictures print the same warnings in words.
 
 With `--json`, the same facts are in `metadata.freshness`, including whether the market is `open`, `lunch`, `pre-market`, `after-hours` or `closed`, and when it reopens. A partial report also carries `complete: false`.
 

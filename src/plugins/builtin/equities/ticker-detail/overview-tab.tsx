@@ -760,6 +760,7 @@ function ResolvedOverviewTab({
   usePaneNoticeFooter({
     registrationId: "overview-notices",
     notices: overviewNotices,
+    states: [noQuoteNote],
     focused,
   });
   const profileFields = buildProfileFields({

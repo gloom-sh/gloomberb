@@ -7,6 +7,7 @@ import { buildSectionedRows, ChartTableHeader, DataTableView, EmptyState, KeyVal
   usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, useQueryBarSearch, type DataTableCell, type KeyValueRowProps, type PaneFooterSegment, type PaneHint, type SectionedRow,
   type StatItem } from "../../../../components";
 import { openFormModal } from "../../../../components/form-modal";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { tf } from "../../../../i18n";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
@@ -26,8 +27,8 @@ import { Depth, Liquidations } from "./cascade-tabs";
 import { useFreshnessStatusLine } from "./status-line";
 import { useLivePerpRows, useLivePerpTableRows } from "./live-rows";
 import { perpBoardRowSource, readPerpBoardRow } from "./board-row-source";
-import { aprFormula, ASSET_FILTERS, BOARD_SORTS, boardColumns, collectedVenueCount, compact, compareColumns, dayChange, fundingInterval, fundingSpread, historyCaption, historyCell, historyChange, historyColumns,
-  HISTORY_METRICS, historyRows, historySeries, historyValue, inPoints, isAssetTab, isMarketTab, label, longShortReason, marketLabel, metricLabel, openInterestFields, openingTab, perpCell, perpHistoryProText, PERP_TABS, percent,
+import { aprFormula, ASSET_FILTERS, BOARD_SORTS, boardColumns, collectedVenueCount, compact, compareColumns, dayChange, fundingInterval, fundingSpread, historyCaption, historyCell, historyChange, historyColumns, qualityNotice,
+  HISTORY_METRICS, PARITY_FLAG, historyRows, historySeries, historyValue, inPoints, isAssetTab, isMarketTab, label, longShortReason, marketLabel, metricLabel, openInterestFields, openingTab, perpCell, perpHistoryProText, PERP_TABS, percent,
   positioningFields, price, rankingColumns, rankingRows, RANKINGS, ratioText, share, sortLabel, time, underlyingTicker, venueAprSummary, venueLabel, venueName, venuesOf, type HistoryMetric,
   type PerpColumnId, type PerpTab, type RankingKey } from "./model";
 
@@ -137,10 +138,10 @@ function History({ market, live = false, venues, venueApr, accessKey, width, hei
   const line = usePerpStatusLine(marketRows, metric === "funding" && !data?.funding.length ? marketRows : NO_ROWS, resource.updatedAt, live);
   usePaneStatusFooter({ registrationId: "perps:history", loading: resource.loading, error: resource.error, stale: resource.data?.stale,
     info: [...line, ...(lastTime ? [{ id: "history-asof", parts: [{ text: `${historyCaption(data, metric)} · ${time(lastTime)}`, tone: "muted" as const }] }] : [])] });
-  usePaneNoticeFooter({ registrationId: "perps:history-notice", focused, notices: [resource.data?.refreshError,
+  usePaneNoticeFooter({ registrationId: "perps:history-notice", focused, states: [resource.data?.refreshError], notices: [resource.data?.refreshError,
     data?.truncated ? "History reached the 5,000-observation limit. Narrow the range for all observations." : null].filter((value): value is string => !!value) });
   const periodChange = rows.length > 1 && rows[0]!.value != null && rows.at(-1)!.value != null ? rows.at(-1)!.value! - rows[0]!.value! : null;
-  const tone = (n: number) => n === 0 ? colors.textMuted : n > 0 ? colors.positive : colors.negative;
+  const tone = (n: number) => n === 0 ? colors.textMuted : n > 0 ? colors.marketUp : colors.marketDown;
   // Long/short: the latest reading stays free on the row; history adds its ratio and the day's move once it reaches back a day.
   const reading = market.longShortRatio ?? null;
   const day = metric === "long-short" ? dayChange(rows) : null;
@@ -333,7 +334,7 @@ function Rankings({ accessKey, width, height, focused, onPick, onOpen }: ListTab
     if (column.id !== "value") return perpCell(row, column.id as PerpColumnId, colors);
     const ranking = RANKINGS.find((item) => item.key === list)!;
     const value = row[ranking.field];
-    return { text: percent(value, ranking.digits), value: value == null ? null : value * 100, color: value == null || value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative };
+    return { text: percent(value, ranking.digits), value: value == null ? null : value * 100, color: value == null || value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown };
   };
   const queryBar = <QueryBar width={width} filters={[{ id: "asset", label: "Asset", value: asset, defaultValue: "all", options: ASSET_FILTERS.map((value) => ({ value, label: label(value) })),
     onChange: (value: string) => { setAsset(value); setSelected(null); } }]} />;
@@ -487,8 +488,10 @@ export function PerpsPane({ width, height, focused, marketAction }: Pick<PanePro
   const evidenceLine = usePerpStatusLine(evidenceRows, evidenceRows, resource.updatedAt, activeStream.live);
   usePaneStatusFooter({ registrationId: "perps", loading: marketTab && resource.loading, error: data ? resource.error : null, stale: marketTab && resource.data?.stale,
     info: evidenceLine, hints });
-  usePaneNoticeFooter({ registrationId: "perps:notices", focused, notices: marketTab ? [resource.data?.refreshError,
-    ...(active?.qualityFlags.map((flag) => flag.replaceAll("_", " ").replaceAll("-", " ")) ?? [])].filter((s): s is string => !!s) : [] });
+  usePaneFooterSubject(marketTab ? active?.marketId : null);
+  usePaneNoticeFooter({ registrationId: "perps:notices", focused, states: [resource.data?.refreshError], notices: marketTab ? [resource.data?.refreshError,
+    ...(active?.qualityFlags.map((flag) => qualityNotice(flag, active.quoteCurrency)) ?? [])].filter((s): s is string => !!s) : [],
+    explains: active?.qualityFlags.includes(PARITY_FLAG) ? [qualityNotice(PARITY_FLAG, active.quoteCurrency)] : undefined });
   if (marketTab && !data && isCloudSessionRequired(resource.error)) return <SignInWall placement="perps-signin" action="view perpetual history" needsVerification={session.needsVerification} />;
   const listHeight = Math.max(3, height - tabRows);
   const list = { accessKey, width, height: listHeight, focused, onPick: pick, onOpen: (row: PerpBoardRow) => openMarket(row) };

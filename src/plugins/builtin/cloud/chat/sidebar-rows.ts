@@ -16,7 +16,7 @@ interface SidebarHeaderBase {
 }
 
 export type ChatSidebarRow =
-  | (SidebarHeaderBase & { kind: "public-header" })
+  | (SidebarHeaderBase & { kind: "public-header"; section: "lobby" | "desks" })
   | (SidebarHeaderBase & { kind: "team-header"; teamId: string; team: TeamSummary | null })
   | (SidebarHeaderBase & { kind: "direct-header" })
   | { kind: "channel"; key: string; channel: ChatChannel; teamId: string | null };
@@ -31,7 +31,7 @@ export function isChatSidebarHeader(row: ChatSidebarRow): row is ChatSidebarHead
 export function chatSidebarHeaderKey(channel: ChatChannel): string {
   if (channel.kind === "team") return `team-header:${channel.teamId ?? channel.id}`;
   if (isPeopleConversation(channel)) return "direct-header";
-  return "public-header";
+  return channel.section === "desks" ? "desks-header" : "lobby-header";
 }
 
 interface ChatSidebarOrderInput {
@@ -42,12 +42,16 @@ interface ChatSidebarOrderInput {
 
 /**
  * The sidebar's sections, top to bottom: one per team (sorted by team name),
- * since a team's channels are its members' own, then the public channels,
+ * since a team's channels are its members' own, then the Lobby and Desks,
  * then DMs and groups, the newest message first and those with none known
  * last in the order they came.
  */
 function chatSidebarSections({ channels, conversationActivity, getTeam }: ChatSidebarOrderInput) {
   const publicChannels = channels.filter((channel) => (channel.kind ?? "public") === "public");
+  const publicSections = [
+    { section: "lobby", channels: publicChannels.filter((channel) => !channel.section || channel.section === "lobby") },
+    { section: "desks", channels: publicChannels.filter((channel) => channel.section === "desks") },
+  ] as const;
   const conversationChannels = sortByConversationActivity(
     channels.filter(isPeopleConversation),
     (channel) => activityOfChannel(conversationActivity, channel),
@@ -65,7 +69,7 @@ function chatSidebarSections({ channels, conversationActivity, getTeam }: ChatSi
   const teamSections = [...byTeam.entries()]
     .map(([teamId, entry]) => ({ teamId, team: entry.team, channels: sortTeamChannels(entry.channels) }))
     .sort((a, b) => (a.team?.name ?? "").localeCompare(b.team?.name ?? ""));
-  return { teamSections, publicChannels, conversationChannels };
+  return { teamSections, publicSections, conversationChannels };
 }
 
 /**
@@ -74,8 +78,8 @@ function chatSidebarSections({ channels, conversationActivity, getTeam }: ChatSi
  * walk, so the next one is the one drawn below.
  */
 export function orderChatSidebarChannels(input: ChatSidebarOrderInput): ChatChannel[] {
-  const { teamSections, publicChannels, conversationChannels } = chatSidebarSections(input);
-  return [...teamSections.flatMap((section) => section.channels), ...publicChannels, ...conversationChannels];
+  const { teamSections, publicSections, conversationChannels } = chatSidebarSections(input);
+  return [...teamSections, ...publicSections].flatMap((section) => section.channels).concat(conversationChannels);
 }
 
 /**
@@ -96,9 +100,8 @@ export function buildChatSidebarRows({
   collapsedTeams: ReadonlySet<string>;
   canCreateConversation: boolean;
 }): ChatSidebarRow[] {
-  const { teamSections, publicChannels, conversationChannels } = chatSidebarSections({ channels, conversationActivity, getTeam });
+  const { teamSections, publicSections, conversationChannels } = chatSidebarSections({ channels, conversationActivity, getTeam });
 
-  const publicExpanded = !collapsedSections.has("public");
   const directExpanded = !collapsedSections.has("direct");
   const rows: ChatSidebarRow[] = [];
   for (const section of teamSections) {
@@ -115,10 +118,12 @@ export function buildChatSidebarRows({
       for (const channel of section.channels) rows.push({ kind: "channel", key: channel.id, channel, teamId: section.teamId });
     }
   }
-  if (publicChannels.length > 0) {
-    rows.push({ kind: "public-header", key: "public-header", channels: publicChannels, expanded: publicExpanded });
-    if (publicExpanded) {
-      for (const channel of publicChannels) rows.push({ kind: "channel", key: channel.id, channel, teamId: null });
+  for (const { section, channels } of publicSections) {
+    if (!channels.length) continue;
+    const expanded = !collapsedSections.has(section);
+    rows.push({ kind: "public-header", section, key: `${section}-header`, channels, expanded });
+    if (expanded) {
+      for (const channel of channels) rows.push({ kind: "channel", key: channel.id, channel, teamId: null });
     }
   }
   if (conversationChannels.length > 0 || canCreateConversation) {

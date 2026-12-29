@@ -343,7 +343,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       : follow || frozen || frozenMarket || !storedPosition ? [] : [{ id: "follow", key: "f", label: "ollow market", onPress: () => setFollow(true) }]),
   ];
   const notices = [...new Set([...restored.warnings, ...(market?.warnings ?? []), ...(scenario?.warnings ?? []), ...(resource.error ? [resource.error] : [])])];
-  usePaneNoticeFooter({ registrationId: "osa-notices", notices, focused, enabled: !detail || detail === "chain" });
+  usePaneNoticeFooter({ registrationId: "osa-notices", notices, states: [resource.error], focused, enabled: !detail || detail === "chain" });
   // Following the market solves every quoted leg's IV from its live midpoint anyway; any leg still
   // valued with close-surface ATM IV is named with its date and count in both live and static modes.
   const midLegs = live || !position ? 0 : position.legs.filter((leg) => leg.volatilitySource === "mid").length;
@@ -370,8 +370,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : "";
   usePaneFooter("osa", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading chain", tone: "muted" as const }] }] : []),
-    ...(error ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
-    ...(hedge.error ? [{ id: "hedge-error", parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
+    ...(error ? [{ id: "error", ...(localError || position?.legs.length ? { inWords: "answer" as const } : {}), parts: [{ text: error, tone: "warning" as const }] }] : []),
+    ...(hedge.error ? [{ id: "hedge-error", inWords: "answer" as const, parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
     ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${liveObservedStamp}${closeSurfaceSegment}`, tone: "muted" }],
       variants: [[{ text: shortSpotText, tone: "muted" }]] })
       : position ? [{ id: "asof", parts: [{ text: `${spotText}${spotTimed ? "" : ` · ${formatSpotTime(position.asOf)}`} · ${market?.source ? "market" : "input assumptions"}${midVolatility}`, tone: "muted" as const }],
@@ -403,7 +403,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const valueUnit = scenario ? `${currencyLabel(scenario.position.currency)} ${scenarioValueUnit(scenario.position)}` : "";
   const stats: StatItem[] = scenario ? [
     { id: "pnl", label: "P&L", value: money(scenario.valuation.pnl), detail: valueUnit,
-      tone: cents(scenario.valuation.pnl) >= 0 ? "positive" : "negative" },
+      tone: cents(scenario.valuation.pnl) >= 0 ? "marketUp" : "marketDown" },
     // A spot other than the last price says what it is: the one the quote mids imply, or a typed what-if.
     { id: "spot", label: future ? "Future" : "Spot", value: future ? scenario.position.spot.toFixed(4) : money(scenario.position.spot),
       detail: future ? `${future.futureSymbol} · pts` : spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
@@ -469,8 +469,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         const value = cents((row.values[Number(column.id)] ?? 0) * (displayTab === "base-grid" ? fx!.factor : 1));
         // Shade by size so the profit zone and the wings read at a glance.
         const peak = Math.max(1, ...scenario.grid.flatMap((entry) => entry.values.map(Math.abs)));
-        return { text: money(value), color: value >= 0 ? colors.positive : colors.negative,
-          backgroundColor: blendHex(colors.bg, value >= 0 ? colors.positive : colors.negative, 0.06 + 0.3 * Math.min(1, Math.abs(value) / peak)) };
+        return { text: money(value), color: value >= 0 ? colors.marketUp : colors.marketDown,
+          backgroundColor: blendHex(colors.bg, value >= 0 ? colors.marketUp : colors.marketDown, 0.06 + 0.3 * Math.min(1, Math.abs(value) / peak)) };
       }} selection={{ kind: "index", selectedIndex: gridIndex, onChange: setGridIndex }} />
     : <DataTableView<ScenarioLeg> focused={focused && !volActive} rootWidth={width} rootHeight={bodyHeight}
       items={(position?.legs ?? []).toSorted((a, b) => { const x = a[sort.columnId as keyof ScenarioLeg], y = b[sort.columnId as keyof ScenarioLeg]; return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * (sort.direction === "asc" ? 1 : -1); })}
@@ -480,7 +480,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       onActivate={edit} renderCell={(leg, column) => ({ ...column.id === "expiration" ? dayCell(leg.expiration * 1000)
         : { text: column.id === "volatility" ? (leg.volatility * 100).toFixed(2)
           : column.id === "price" || column.id === "strike" ? money(leg[column.id])
-          : String(leg[column.id as keyof ScenarioLeg]) }, color: column.id === "quantity" ? leg.quantity > 0 ? colors.positive : colors.negative : colors.text })} />;
+          : String(leg[column.id as keyof ScenarioLeg]) }, color: column.id === "quantity" ? leg.quantity > 0 ? colors.marketUp : colors.marketDown : colors.text })} />;
   const root = <>
     {tabStrip}
     {scenario && <>

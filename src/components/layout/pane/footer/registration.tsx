@@ -18,7 +18,9 @@ import {
   samePaneFooterRegistration,
   type CombinedPaneFooter,
   type PaneFooterRegistration,
+  type PaneFooterSegment,
 } from "./model";
+import { usePaneWarnings } from "./warnings";
 import { useAppLanguage } from "../../../../i18n/react";
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import { CLOUD_PLAN_KEY, useCloudPromptsActive } from "../../../../plugins/cloud-prompts";
@@ -41,6 +43,15 @@ export function useSavedCopyFooter(savedAt: number | null | undefined, refreshin
   }, [id, savedAt, refreshing]);
 }
 
+/**
+ * What the pane shows, for the read state of its warnings (`PaneFooterRegistration.about`). `PaneContent` names the
+ * listing the pane is on, else its kind; a pane whose reader picks the subject inside it names that instead.
+ */
+export function usePaneFooterSubject(about: string | null | undefined, order = 0): void {
+  const id = useId();
+  usePaneFooter(`subject:${id}`, () => about ? { order, about } : null, [about, id, order]);
+}
+
 /** Also gates non-footer interaction owned by an inactive pane/tab. */
 export function usePaneFooterScopeActive(): boolean {
   return useContext(PaneFooterContext) !== null;
@@ -55,7 +66,7 @@ export function PaneFooterProvider({
 
   const register = useCallback((registrationId: string, registration: PaneFooterRegistration | null) => {
     setRegistrations((current) => {
-      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0 || (registration.said?.length ?? 0) > 0);
+      const hasContent = registration && ((registration.info?.length ?? 0) > 0 || (registration.hints?.length ?? 0) > 0 || (registration.menu?.length ?? 0) > 0 || (registration.keys?.length ?? 0) > 0 || (registration.said?.length ?? 0) > 0 || !!registration.about);
       if (hasContent ? current.get(registrationId) === registration : !current.has(registrationId)) return current;
       const next = new Map(current);
       if (hasContent) {
@@ -78,10 +89,10 @@ export function PaneFooterProvider({
 
   const value = useMemo(() => ({ register, unregister }), [register, unregister]);
   const cloudPrompts = useCloudPromptsActive();
-  const footer = useMemo(
+  const footer = usePaneWarnings(useMemo(
     () => filterCloudFooter(combinePaneFooterRegistrations(registrations), cloudPrompts),
     [cloudPrompts, registrations],
-  );
+  ));
 
   const [arrowClaims, setArrowClaims] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const setArrowClaim = useCallback((id: string, active: boolean | null) => {
@@ -121,17 +132,18 @@ export function PaneFooterProvider({
 
 function filterCloudFooter(footer: CombinedPaneFooter, cloudPrompts: boolean): CombinedPaneFooter {
   if (cloudPrompts) return footer;
-  const info = footer.info.map((segment) => (
+  const withoutPlanKey = (segments: PaneFooterSegment[]) => segments.map((segment) => (
     segment.shortcut === CLOUD_PLAN_KEY
       ? { ...segment, shortcut: undefined, onPress: undefined }
       : segment
   ));
+  const info = withoutPlanKey(footer.info);
   const hints = footer.hints.filter((hint) => hint.key !== CLOUD_PLAN_KEY);
   const keys = footer.keys.filter((key) => key.key !== CLOUD_PLAN_KEY);
   if (info.length === 0 && hints.length === 0 && footer.menu.length === 0 && keys.length === 0) {
     return EMPTY_FOOTER;
   }
-  return { ...footer, info, hints, keys };
+  return { ...footer, info, ...(footer.pictureInfo ? { pictureInfo: withoutPlanKey(footer.pictureInfo) } : {}), hints, keys };
 }
 
 function useMemberSet(): [ReadonlySet<string>, (id: string, member: boolean) => void] {

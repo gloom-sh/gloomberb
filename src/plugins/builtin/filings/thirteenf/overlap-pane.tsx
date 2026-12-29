@@ -25,6 +25,7 @@ import { loadFundDetail } from "./data";
 import { formatWeightMaybe } from "./format";
 import { isCikQuery } from "./model";
 import { buildFundOverlap, buildManagerEtfOverlap, overlapPeriod, type FundOverlapRow, type ManagerEtfOverlap, type ManagerEtfRow } from "./overlap";
+import { cappedReadPrompt } from "./report-notes";
 import type { FundDetailData, ThirteenFFund } from "./types";
 import { errorMessage } from "../../../../utils/errors";
 import { registeredName } from "../../../../tickers/company-name";
@@ -136,10 +137,11 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
   const listError = etf ? etfFile.error : error ?? paged.error?.message ?? paged.moreError?.message ?? null;
   // Either side answered from a copy a failed refresh left says when it was saved.
   const etfSavedAt = etf ? etfFile.data?.savedAt : null;
-  const savedInfo = useMemo(() => savedCopyFooterInfo([data.savedAt, peer?.savedAt, etfSavedAt]), [data.savedAt, peer?.savedAt, etfSavedAt]);
+  const reading = loading || paged.loading || (!!etf && etfFile.loading);
+  const savedInfo = useMemo(() => savedCopyFooterInfo([data.savedAt, peer?.savedAt, etfSavedAt], reading), [data.savedAt, peer?.savedAt, etfSavedAt, reading]);
   usePaneStatusFooter({
     registrationId: "13f-overlap",
-    loading: loading || loadingMore || paged.loading || (!!etf && etfFile.loading),
+    loading: reading || loadingMore,
     error: listError,
     info: savedInfo,
     hints: open
@@ -147,7 +149,7 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
         onPress: () => setMineOnly(value => !value) }]
       : [{ id: "search", key: "/", ...ownershipHint("Search", "search"), onPress: focusSearch }],
   });
-  usePaneNoticeFooter({ registrationId: "13f-overlap-notice", focused, notices: [
+  usePaneNoticeFooter({ registrationId: "13f-overlap-notice", focused, prompt: cappedReadPrompt(peer), notices: [
     ...(peer?.warnings ?? []),
     ...(mismatch ? [ownershipText("No reporting quarter is loaded for both funds; overlap is unavailable.")] : []),
     ...(etf && etfPayload?.stale ? [tf("The {ticker} holdings file is stale.", { ticker: etf.ticker })] : []),

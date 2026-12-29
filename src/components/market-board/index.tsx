@@ -51,14 +51,14 @@ export interface MarketBoardRow {
   adverseMove?: "up" | "down";
 }
 
-/** The colour of a signed move: red when it goes the `adverse` way. */
+/** The colour of a signed move: the market's down colour when it goes the `adverse` way. */
 export function signedMoveColor(
   change: number | null | undefined,
   adverse: "up" | "down" = "down",
-  palette: { positive: string; negative: string; textMuted: string },
+  palette: { marketUp: string; marketDown: string; textMuted: string },
 ): string {
   if (change == null || change === 0 || !Number.isFinite(change)) return palette.textMuted;
-  return (change > 0) === (adverse === "up") ? palette.negative : palette.positive;
+  return (change > 0) === (adverse === "up") ? palette.marketDown : palette.marketUp;
 }
 
 export interface MarketBoardStackProps<T extends MarketBoardRow> {

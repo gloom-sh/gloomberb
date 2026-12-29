@@ -55,7 +55,7 @@ const formatLevelAxis = spanAxisFormatter((value, digits) => formatNumber(value,
 
 function changeColor(value: number | null): string {
   if (value == null || value === 0) return colors.textMuted;
-  return value > 0 ? colors.positive : colors.negative;
+  return value > 0 ? colors.marketUp : colors.marketDown;
 }
 
 /** The row the chart follows: the selection once it rests, or at once when its history is already in hand. */

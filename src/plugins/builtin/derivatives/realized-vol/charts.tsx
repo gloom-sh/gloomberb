@@ -11,7 +11,7 @@ function useChartColors() {
   const colors = useThemeColors();
   const palette = resolveChartPalette(colors);
   return { colors, chart: { background: palette.bgColor, grid: palette.gridColor, crosshair: palette.crosshairColor,
-    text: colors.text, textDim: palette.axisColor, negative: colors.negative } };
+    text: colors.text, textDim: palette.axisColor, negative: colors.marketDown } };
 }
 
 export function RealizedVolGraph({ input, width, height, evidence, focused = false }: { input: RealizedChartInput; width: number; height: number; evidence: RealizedVolEvidenceStatus; focused?: boolean }) {

@@ -65,8 +65,8 @@ type AnalyticsMetric = {
 
 function analyticsValueColor(id: string, value: number): string {
   if (id === "one-year") {
-    if (value > 0) return colors.positive;
-    if (value < 0) return colors.negative;
+    if (value > 0) return colors.marketUp;
+    if (value < 0) return colors.marketDown;
   }
   return colors.warning;
 }

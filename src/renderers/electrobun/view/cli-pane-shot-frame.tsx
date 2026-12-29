@@ -168,8 +168,11 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
   }, []);
   return <PaneFooterProvider>{(registeredFooter) => {
     const status: PaneFooterSegment[] = statusLine && statusText !== null ? [{ id: "shot-status", parts: [{ text: statusText, tone: "label" }] }] : [];
-    const warnings = registeredFooter.info.filter((segment) => segment.icon === "warning" && segment.notes?.length !== 0);
-    const info = registeredFooter.info.filter((segment) => segment.icon !== "warning"
+    // A picture has no pointer: it prints each warning in its own words, not the ⚠ they are folded into.
+    const printed = registeredFooter.pictureInfo ?? registeredFooter.info;
+    const notesOf = (segment: PaneFooterSegment) => segment.captureNotes ?? segment.notes;
+    const warnings = printed.filter((segment) => segment.icon === "warning" && notesOf(segment)?.length !== 0);
+    const info = printed.filter((segment) => segment.icon !== "warning"
       && (preserveStatus || ownStatus || segment.capture)
       && !(datesPaneData(segment) && (datesData || crowded))
       && !(segment.quoteStatus && statusLine && (dates !== null || (delay && segment.icon === "clock"))));
@@ -180,7 +183,7 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
     // The note box's inset takes a cell each side.
     const noteWidth = Math.max(8, width - 2);
     const noteTexts = warnings.map((segment) => captureNoteText(
-      segment.notes ?? [segment.label ?? segment.title ?? segment.parts.map((part) => part.text).join(" ")], noteWidth, noteLines));
+      notesOf(segment) ?? [segment.label ?? segment.title ?? segment.parts.map((part) => part.text).join(" ")], noteWidth, noteLines));
     notesWrap.current = noteLines > 1 && noteTexts.some((text) => wrapTextLines(text, noteWidth).length > 1);
     const footer = { info: [...info, ...status], hints: [], menu: [], keys: [] };
     const bodyFrame = resolvePaneBodyFrame({

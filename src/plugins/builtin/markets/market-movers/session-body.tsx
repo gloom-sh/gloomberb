@@ -9,8 +9,8 @@ import { useListDelayFooter, ProWall, SignInWall } from "../../../cloud-ui";
 import { t, tc } from "../../../../i18n";
 import { useLocalizedColumns, useTickerColumn } from "../../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../../components";
-import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import {
   buildScreenerQuoteTargets,
   resolveScreenerQuoteFeedStatus,
@@ -20,6 +20,7 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import { Box, useUiCapabilities } from "../../../../ui";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { usePluginPaneState, usePluginTickerActions } from "../../../runtime";
@@ -59,6 +60,7 @@ export function SessionMoversBody(props: {
   liveStreaming: boolean;
 }) {
   const access = usePlanAccess();
+  const themeColors = useThemeColors();
   const proOnly = isProOnlyTab(props.view);
   const [denied, setDenied] = useState(false);
   const deny = useCallback(() => setDenied(true), []);
@@ -68,7 +70,7 @@ export function SessionMoversBody(props: {
   // Behind a wall the footer still carries the index summary; the list registers its own.
   usePaneFooter("market-movers-wall", () => (
     entitled ? null : { info: summaryFooterSegments(props.summaryQuotes) }
-  ), [entitled, props.summaryQuotes]);
+  ), [entitled, props.summaryQuotes, themeColors]);
 
   if (proOnly && !access.signedIn) return <SignInWall placement="most-signin" width={props.width} height={props.height} action="see gap movers" />;
   if (proOnly && !access.emailVerified) return <SignInWall placement="most-signin" width={props.width} height={props.height} action="see gap movers" needsVerification />;
@@ -98,6 +100,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
 }) {
   const { pinTicker } = usePluginTickerActions();
   const scope = useCloudDisplayScope();
+  const themeColors = useThemeColors();
   const [savedSide, setSavedSide] = usePluginPaneState<CloudSessionMoversSide>("sessionSide", "up");
   const side = resolveSide(view, savedSide);
   const [minFloatValue, setMinFloatValue] = usePluginPaneState<string>("minFloat", ANY_FLOAT);
@@ -174,7 +177,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
   const quoteDelay = useListDelayFooter(delayed ? payload.delayMinutes ?? CLOUD_QUOTE_DELAY_MINUTES : null, "movers-delay");
   usePaneFooter("market-movers", () => ({
     info: [
-      ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
+      ...(loadError ? [{ id: "load-error", notice: loadFailureNotice(loadError), parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
       ...(payload ? moverFreshnessFooter(payload.asOf, shownSession, freshnessNow) : []),
       ...(sessionLabel ? [{ id: "session", parts: [{ text: sessionLabel, tone: "muted" as const }] }] : []),
@@ -182,12 +185,12 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
       // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
       // streamed and polled quotes, or only polling, says so.
       ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
-      ...(payload?.stale && savedAt == null ? [STALE_SEGMENT] : []),
+      ...(payload?.stale && savedAt == null ? [staleFooterSegment()] : []),
       // A float the source does not date says so once, while the FLOAT column shows.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),
       ...summaryFooterSegments(summaryQuotes),
     ],
-  }), [columns, feedStatus, freshnessNow, loadError, loading, payload, quoteDelay, rows, savedAt, sessionLabel, shownSession, summaryQuotes]);
+  }), [columns, feedStatus, freshnessNow, loadError, loading, payload, quoteDelay, rows, savedAt, sessionLabel, shownSession, summaryQuotes, themeColors]);
 
   const openRow = useCallback((row: SessionMoverRow) => {
     pinTicker(rowKey(row), { floating: true, paneType: TICKER_RESEARCH_PANE_ID, instrument: null });

@@ -443,7 +443,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   );
   usePaneFooter("alerts", () => ({
     info: [
-      ...(storeErrorText ? [{ id: "store-error", parts: [{ text: storeErrorText, tone: "warning" as const }] }] : []),
+      ...(storeErrorText ? [{ id: "store-error", inWords: "act-now" as const, parts: [{ text: storeErrorText, tone: "warning" as const }] }] : []),
       ...(fxControl ? [{
         id: "rate-kind",
         parts: [{ text: `${fxControl.currency}: ${alertsText(fxControl.kind, language)}`, tone: "muted" as const }],

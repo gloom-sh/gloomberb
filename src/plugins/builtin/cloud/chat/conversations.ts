@@ -132,8 +132,8 @@ function describe(
     default:
       return {
         name: null,
-        names: [nameKey(channel.name)].filter((name): name is string => !!name),
-        words: wordsOf(channel.name),
+        names: [nameKey(channel.name), nameKey(channel.id)].filter((name): name is string => !!name),
+        words: [...wordsOf(channel.name), ...wordsOf(channel.id)],
       };
   }
 }

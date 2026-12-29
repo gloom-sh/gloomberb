@@ -765,7 +765,7 @@ function delayLengthText(freshness: Pick<ReportFreshness, "delayMinutes" | "minD
   return `${delayLength(most)} delayed`;
 }
 
-function ageText(minutes: number): string {
+export function ageText(minutes: number): string {
   if (minutes < 120) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 48) return `${hours} hours`;
@@ -1209,19 +1209,18 @@ export function paneFooterDelay(freshness: ReportFreshness): { detail: string; d
   return { detail: delayedText(freshness), delay: most >= 60 && most % 60 === 0 ? `${most / 60}h` : `${most}m` };
 }
 
-export function paneFooterLine(freshness: ReportFreshness): string {
-  return paneFooterLineVariants(freshness)[0] ?? "";
-}
-
 /**
  * Minimal pane footer variants (longest first): source attribution, non-today date (with 4-digit year),
  * and issues (saved copy, stale/nominal counts). Interactive pane footers strip default `Gloom Cloud`;
  * standalone screenshots pass `includeDefaultSource: true` so every capture cites its source.
  * `dateText` words a plain date another way (a pane in Chinese); which day it is, and whether it has a time, stays footerDate's.
+ * `state: false` leaves the issues out, for the row of a footer whose ⚠ says them.
  */
 export function paneFooterLineVariants(
   freshness: ReportFreshness,
-  { includeDefaultSource = false, dateText = footerDayText }: { includeDefaultSource?: boolean; dateText?: (date: FooterDate) => string } = {},
+  { includeDefaultSource = false, dateText = footerDayText, state = true }: {
+    includeDefaultSource?: boolean; dateText?: (date: FooterDate) => string; state?: boolean;
+  } = {},
 ): string[] {
   const shown = includeDefaultSource ? freshness : paneFooterFreshness(freshness);
   const source = shown.sources?.length
@@ -1229,10 +1228,11 @@ export function paneFooterLineVariants(
     : shown.source;
   const stated = footerDate(shown, includeDefaultSource);
   const date = stated && typeof stated === "object" ? dateText(stated) : stated;
+  const issues = (short: boolean) => (state ? footerStateParts(shown, !!date, short) : []);
   const lines = [
-    [source, date, ...footerStateParts(shown, !!date, false)],
-    [source, date, ...footerStateParts(shown, !!date, true)],
-    [date, ...footerStateParts(shown, !!date, true)],
+    [source, date, ...issues(false)],
+    [source, date, ...issues(true)],
+    [date, ...issues(true)],
   ].map((parts) => parts.filter(Boolean).join(" · "));
   return [...new Set(lines)].filter(Boolean);
 }

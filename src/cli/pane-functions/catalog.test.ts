@@ -123,6 +123,9 @@ test("built-in catalog discovery stays offline while opening chat and chokepoint
     const chat = registry.paneTemplates.get("new-chat-pane")!;
     const openedChat = await chat.createInstance!(buildTemplateContext(context, null), { arg: "startup-test-channel" });
     expect(openedChat?.settings?.channelId).toBe("startup-test-channel");
+    const byName = await chat.createInstance!(buildTemplateContext(context, null), { arg: "#Startup Test" });
+    expect(byName?.settings?.channelId).toBe("startup-test-channel");
+    expect(byName?.title).toBe("#Startup test");
     expect(channels).toHaveBeenCalledTimes(1);
     // `fn CHAT general` said only `Unknown chat channel "#general".`: it names the channels to type and, signed out, the sign-in chat needs.
     await expect(chat.createInstance!(buildTemplateContext(context, null), { arg: "general" })).rejects.toThrow('Unknown chat channel "#general". Channels: #startup-test-channel. Reading and posting in chat needs a free Gloom sign-in');

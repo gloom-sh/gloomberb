@@ -38,6 +38,7 @@ import {
   buildCorrelationMatrix,
   buildCorrelationPaneTitle,
   buildGeoCorrelationSeries,
+  buildStatusParts,
   buildStatusSummary,
   matrixCellNotes,
   type CorrelationSeries,
@@ -50,6 +51,7 @@ import { correlationHeadless, relationshipHeadless } from "./headless";
 import { CORRELATION_HISTORY_RESOLUTION, CORRELATION_PRICE_RETURN_NOTE } from "./history";
 import { buildMatrixPairHistory, matrixPairRead, matrixPaneRows } from "./matrix/selection";
 import { MatrixPairChart } from "./matrix/pair-chart";
+import { useAppLanguage } from "../../../../i18n/react";
 
 /** A map series' values and when they arrived; after a failed load, the error and any values kept from before. */
 interface GeoSeriesLoad {
@@ -195,6 +197,11 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
     () => buildStatusSummary(symbols, seriesBySymbol, matrix.sampleMin, matrix.sampleMax, matrix.hasThinPair),
     [symbolsKey, seriesBySymbol, matrix.sampleMin, matrix.sampleMax, matrix.hasThinPair],
   );
+  const language = useAppLanguage();
+  const { reads: statusReads, gaps: statusGaps } = useMemo(
+    () => buildStatusParts(symbols, seriesBySymbol, matrix.sampleMin, matrix.sampleMax, matrix.hasThinPair),
+    [language, symbolsKey, seriesBySymbol, matrix.sampleMin, matrix.sampleMax, matrix.hasThinPair],
+  );
 
   const refresh = useCallback(() => {
     const coordinator = getSharedMarketDataCoordinator();
@@ -231,9 +238,14 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
     pair && pairHistory?.unavailable ? `${pair.join("/")}: ${pairHistory.unavailable}` : null).join(" ");
   usePaneFooter("correlation", () => ({
     info: !settings.symbolsError && symbols.length >= 2 && statusSummary
-      ? [{ id: "status", parts: [{ text: statusSummary, tone: "muted" as const }] }]
+      ? [{
+        id: "status",
+        // What is missing is the ⚠'s; the row keeps what is loading and how many returns the matrix reads.
+        ...(statusGaps.length ? { notice: statusGaps.join(" "), row: { parts: [{ text: statusReads, tone: "muted" as const }] } } : {}),
+        parts: [{ text: statusSummary, tone: "muted" as const }],
+      }]
       : [],
-  }), [settings.symbolsError, statusSummary, symbols.length]);
+  }), [settings.symbolsError, statusGaps, statusReads, statusSummary, symbols.length]);
 
   // Rows are exactly as wide as the matrix (after the one-cell inset), so the
   // zebra and hover bands stop at the last column instead of running on.

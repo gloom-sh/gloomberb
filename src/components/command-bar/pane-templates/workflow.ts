@@ -140,6 +140,17 @@ export function useCommandBarPaneTemplateActions({
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);
         return;
       }
+      // A saved prompt key (e.g. 600519:SSE) already identifies the listing. Re-parsing
+      // it as typed input can open a second, empty row under the MIC instead. A key
+      // without a venue has one spelling, so it keeps the usual path and its recent entry.
+      if (!trimmedArg && promptSymbol?.includes(":") && template.id === "historical-prices-pane"
+        && pluginRegistry.getPaneTemplatePluginId(template.id) === "ticker-core") {
+        const ticker = buildWorkflowDeps().getState().tickers.get(promptSymbol);
+        if (ticker) {
+          await openPaneTemplateDirect(template, { ...target, ...preset, symbol: promptSymbol, ticker });
+          return;
+        }
+      }
       const resolvedTicker = await resolveTickerInput(
         trimmedArg || promptSymbol || undefined,
         activeTickerSymbol,
@@ -248,6 +259,7 @@ export function useCommandBarPaneTemplateActions({
     openModeRoute,
     openPaneTemplateDirect,
     openPaneTemplateWorkflow,
+    pluginRegistry,
   ]);
 
   const adaptTickerSearchRouteResult = useCallback((

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Badge, resolveChartPalette, StaticChartSurface, type StaticChartOverlay } from "../../../../components";
 import { blendHex, colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiHost } from "../../../../ui";
 import type {
   FearGreedData,
@@ -130,15 +131,16 @@ function SentimentPlot({
 }) {
   const chartWidth = Math.max(24, width - 2);
   const color = ratingColor(rating);
+  const themeColors = useThemeColors();
   const palette = useMemo(() => {
-    const basePalette = resolveChartPalette(colors, ratingTrend(rating));
+    const basePalette = resolveChartPalette(themeColors, ratingTrend(rating));
     return {
       ...basePalette,
       lineColor: color,
-      fillColor: blendHex(colors.bg, color, 0.18),
-      gridColor: blendHex(colors.bg, colors.border, 0.55),
+      fillColor: blendHex(themeColors.bg, color, 0.18),
+      gridColor: blendHex(themeColors.bg, themeColors.border, 0.55),
     };
-  }, [color, rating]);
+  }, [color, rating, themeColors]);
 
   return (
     <>

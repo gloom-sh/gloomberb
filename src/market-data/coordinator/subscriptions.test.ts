@@ -8,6 +8,7 @@ import type { Quote } from "../../types/financials";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
 import { MemoryResourceStore } from "../../data/memory-resource-store";
 import { setSavedCopyStore } from "../../data/pane-saved-copies";
+import { oldestSavedCopyAt, savedCopiesRefreshing } from "../../data/saved-copies";
 import {
   QUOTE_SUBSCRIPTION_PRIORITY_UPDATE_DELAY_MS,
   QUOTE_SUBSCRIPTION_REMOVE_GRACE_MS,
@@ -676,6 +677,98 @@ describe("MarketDataCoordinator key subscriptions", () => {
       await flushCoordinator();
       expect(reopened.getQuoteEntry(instrument).data?.price).toBe(100);
       expect(reopened.getQuoteEntry(instrument).savedCopyAt).toBeUndefined();
+    } finally {
+      initial.destroy();
+      reopened.destroy();
+      setSavedCopyStore(previous);
+    }
+  });
+
+  test("a saved quote is awaiting its refresh until a load of it has failed", async () => {
+    const previous = setSavedCopyStore(new MemoryResourceStore());
+    const first = createProvider();
+    const initial = new MarketDataCoordinator(first.provider);
+    let failure: Error | null = Object.assign(new Error("The operation timed out."), { name: "TimeoutError" });
+    const reopened = new MarketDataCoordinator(createTestDataProvider({
+      id: "test-provider",
+      getQuote: async () => {
+        if (failure) throw failure;
+        return createTestQuote({ symbol: "AAPL", price: 101, lastUpdated: Date.now() });
+      },
+    }));
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+    const shown = () => [reopened.getTickerFinancialsSync(instrument)?.quote];
+    try {
+      initial.subscribeQuotes([{ instrument }]);
+      first.emitQuote(instrument, quote("AAPL", 100, { lastUpdated: Date.now(), dataSource: "live", delivery: "stream" }));
+      await flushCoordinator();
+      expect(oldestSavedCopyAt(shown())).toBeNumber();
+      expect(savedCopiesRefreshing(shown())).toBe(true);
+      const loading = reopened.loadQuote(instrument, { forceRefresh: true });
+      expect(savedCopiesRefreshing(shown())).toBe(true);
+      await loading;
+      expect(oldestSavedCopyAt(shown())).toBeNumber();
+      expect(savedCopiesRefreshing(shown())).toBe(false);
+      // Asking again does not take the failure back until an answer comes.
+      const again = reopened.loadQuote(instrument, { forceRefresh: true });
+      expect(savedCopiesRefreshing(shown())).toBe(false);
+      await again;
+      failure = null;
+      await reopened.loadQuote(instrument, { forceRefresh: true });
+      expect(oldestSavedCopyAt(shown())).toBeNull();
+    } finally {
+      initial.destroy();
+      reopened.destroy();
+      setSavedCopyStore(previous);
+    }
+  });
+
+  test("a saved quote no pane, snapshot or tick refreshes is asked for on its own, and says whether that worked", async () => {
+    const previous = setSavedCopyStore(new MemoryResourceStore());
+    const listing = (symbol: string) => ({ symbol, exchange: "NASDAQ" });
+    const saved = ["AAPL", "MSFT", "NVDA"];
+    const seed = createProvider();
+    const initial = new MarketDataCoordinator(seed.provider);
+    const lastUpdated = Date.now() - 60_000;
+    const print = (symbol: string) => quote(symbol, 100, { lastUpdated, dataSource: "live", delivery: "stream" });
+    let online = false;
+    const asked: string[][] = [];
+    const reopened = new MarketDataCoordinator(createTestDataProvider({
+      id: "test-provider",
+      // The snapshot answers from a cache with the print the saved copy holds: that is no refresh of it.
+      getTickerFinancials: async (symbol) => createTestFinancials({ quote: print(symbol) }),
+      getQuotesBatch: async (targets) => {
+        asked.push(targets.map((target) => target.symbol));
+        return targets.map((target) => online
+          ? { target, quote: print(target.symbol) }
+          : { target, quote: null, error: Object.assign(new Error("Unable to connect."), { code: "ConnectionRefused" }) });
+      },
+    }), { savedQuoteWaitMs: 200 });
+    const shown = (symbols = saved) => symbols.map((symbol) => reopened.getTickerFinancialsSync(listing(symbol))?.quote);
+    const settled = async (done: () => boolean) => {
+      for (let turn = 0; turn < 200 && !done(); turn++) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    try {
+      initial.subscribeQuotes(saved.map((symbol) => ({ instrument: listing(symbol) })));
+      for (const symbol of saved) seed.emitQuote(listing(symbol), print(symbol));
+      await flushCoordinator();
+      // Two rows of the watchlist on screen; NVDA was read once and is shown nowhere.
+      reopened.subscribeKeys([buildQuoteKey(listing("AAPL")), buildQuoteKey(listing("MSFT"))], () => {});
+      expect(oldestSavedCopyAt(shown())).toBeNumber();
+      expect(savedCopiesRefreshing(shown())).toBe(true);
+      await reopened.loadSnapshot(listing("AAPL"));
+      expect(savedCopiesRefreshing(shown())).toBe(true);
+      await settled(() => !savedCopiesRefreshing(shown(["AAPL", "MSFT"])));
+      expect(asked).toEqual([["AAPL", "MSFT"]]);
+      expect(savedCopiesRefreshing(shown(["AAPL"]))).toBe(false);
+      expect(savedCopiesRefreshing(shown(["MSFT"]))).toBe(false);
+      // A failure is left to its pane's own schedule and to the outage sweep.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(asked).toHaveLength(1);
+      online = true;
+      reopened.reloadAfterOutage();
+      await settled(() => oldestSavedCopyAt(shown(["AAPL", "MSFT"])) == null);
+      expect(oldestSavedCopyAt(shown(["AAPL", "MSFT"]))).toBeNull();
     } finally {
       initial.destroy();
       reopened.destroy();

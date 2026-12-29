@@ -61,6 +61,13 @@ export function activatePickerSelectionAction({
       closeAll({ revertThemePreview: false });
       return;
     }
+    case "open-watchlist":
+      if (pluginRegistry.getPaneTemplatePluginId("new-watchlist-pane") !== "portfolio"
+        || !pluginRegistry.getConfig().watchlists.some(list => list.id === option.id)) return;
+      void pluginRegistry.createPaneFromTemplateAsync("new-watchlist-pane", { values: { watchlistId: option.id } })
+        .then(() => closeAll({ revertThemePreview: false }))
+        .catch(reportCollectionError);
+      return;
     case "delete-watchlist":
       openInlineConfirm({
         confirmId: "delete-watchlist",

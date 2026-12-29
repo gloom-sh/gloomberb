@@ -323,6 +323,14 @@ test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue
       expect(basisIndex).toBeGreaterThan(0);
       expect(csv.find((line) => line.startsWith(`${next},`))?.split(",")[basisIndex], args[0]).toBe("adjusted");
     }
+    // A plan's refusal of the catalyst calendar leaves the figure out; any other failure is said.
+    const events = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["EVT", ticker]), { command: "fn" });
+    const said = async (error: Error) => {
+      catalysts.mockRejectedValue(error);
+      return JSON.stringify((await buildFunctionReport(events, market, ticker, catalog)).data).includes("Catalysts unavailable");
+    };
+    expect(await said(new ApiRequestError("This research requires Gloom Pro.", 403, undefined, "pro_required"))).toBe(false);
+    expect(await said(new ApiRequestError("Forbidden", 403))).toBe(true);
   } finally {
     history.mockRestore();
     catalysts.mockRestore();

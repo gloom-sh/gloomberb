@@ -1,9 +1,10 @@
 import { Box, useUiCapabilities } from "../../../../ui";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, usePaneTabs, type DataTableKeyEvent } from "../../../../components";
-import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
@@ -265,6 +266,7 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
   }, []);
 
   const logos = useUiCapabilities().nativePaneChrome === true;
+  const themeColors = useThemeColors();
   const renderCell = useCallback((row: MarketMoverRow, column: MarketMoverColumn) => renderMarketMoverCell(row, column, logos), [logos]);
   const handleTableKeyDown = useCallback((event: DataTableKeyEvent) => (
     handleRefreshKey(event, reload, { stopPropagation: true })
@@ -275,19 +277,19 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
   const stale = data && savedAt == null && (data.stale || loadError != null);
   usePaneFooter("market-movers", () => ({
     info: [
-      ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
+      ...(loadError ? [{ id: "load-error", notice: loadFailureNotice(loadError), parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
       ...(data ? moverFreshnessFooter(data.asOf, shownListSession(data.asOf, freshnessNow), freshnessNow) : []),
       ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("loading"), tone: "muted" as const }] }] : []),
       // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
       // streamed and polled quotes, or only polling, says so.
       ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
-      ...(stale ? [STALE_SEGMENT] : []),
+      ...(stale ? [staleFooterSegment()] : []),
       // The FLOAT column shows while a minimum is set; a float the source does not date says so once.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),
       ...summaryFooterSegments(summaryQuotes),
     ],
-  }), [columns, data, delayed, feedStatus, freshnessNow, loadError, loading, stale, quoteDelay, rows, savedAt, summaryQuotes, updatedAt]);
+  }), [columns, data, delayed, feedStatus, freshnessNow, loadError, loading, stale, quoteDelay, rows, savedAt, summaryQuotes, themeColors, updatedAt]);
 
   return (
     <DataTableView<MarketMoverRow, MarketMoverColumn>

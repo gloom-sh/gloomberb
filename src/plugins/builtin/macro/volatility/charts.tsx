@@ -32,7 +32,7 @@ export function VolatilityHistoryChart({ term, width, height, focused = false }:
     focused={focused} navigable={false} showLegend showTimeAxis remoteKind="vix-history"
     formatAxisValue={formatHistoryAxis}
     colors={{ background: palette.bgColor, grid: palette.gridColor, crosshair: palette.crosshairColor, text: colors.text,
-      textDim: palette.axisColor, negative: colors.negative }} />;
+      textDim: palette.axisColor, negative: colors.marketDown }} />;
 }
 
 export function VolatilityIndexHistoryChart({ row, width, height, focused = false }: ChartSize & { row: VolatilityBoardRow; focused?: boolean }) {

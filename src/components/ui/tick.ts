@@ -10,7 +10,7 @@ const TICK_WASH = 0.32;
 
 /** A figure's background for the moment after it moved: its surface washed in the direction's colour. */
 export function tickBg(tick: PriceTick, surface: string, colors: ThemeColors): string {
-  return blendHex(surface, tick === "up" ? colors.positive : colors.negative, TICK_WASH);
+  return blendHex(surface, tick === "up" ? colors.marketUp : colors.marketDown, TICK_WASH);
 }
 
 /** The desktop's wash, which fades to whatever the element's own background is (`gloom-tick` in styles.css). */

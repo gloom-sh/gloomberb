@@ -57,6 +57,7 @@ export class ChatControllerStorage {
       channel.lastViewedMessageId = null;
       channel.unreadCount = 0;
       channel.notificationsEnabled = false;
+      channel.watched = false;
       channel.reachedOldestMessage = false;
       channel.backfilled = false;
       channel.backfilledAs = null;

@@ -11,7 +11,7 @@ import {
   type DataTableColumn,
   type PageRequest,
 } from "../../../../components";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -32,6 +32,7 @@ import {
   displayRelativeTime,
 } from "./display";
 import { alertsCell, alertsTemplate, alertsText, localizeAlertColumns } from "./words";
+import { t } from "../../../../i18n";
 
 /** An ISO instant to the minute on the reader's clock, under a header that names the zone. */
 const stamp = (value: string) => alertMinute(parseInstant(value));
@@ -167,10 +168,11 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
     () => ({
       info: [
         ...(loadingMore ? [{ id: "more", progress: true, parts: [{ text: alertsText("loading more", language), tone: "muted" as const }] }] : []),
-        ...(cloudError && items.length > 0 ? [{ id: "cloud-error", parts: [{ text: cloudErrorText!, tone: "warning" as const }] }] : []),
+        ...(cloudError && items.length > 0 ? [{ id: "cloud-error", notice: loadFailureNotice(cloudErrorText!), parts: [{ text: cloudErrorText!, tone: "warning" as const }] }] : []),
         ...(data && data.status !== "unavailable"
           ? [{
               id: "device",
+              ...(data.deviceEnabled ? {} : { notice: t("No phone is connected, so alerts are not sent to one.") }),
               parts: [{
                 text: alertsTemplate("{device} · checked {age}", {
                   device: alertsText(data.deviceEnabled ? "phone connected" : "no phone connected", language),

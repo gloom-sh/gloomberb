@@ -33,6 +33,7 @@ import {
 import { type NoteOwner, noteOwnerKey, type NotesStore, type NotesStoreRegistry } from "./store";
 import { useSyncedText } from "./text-state";
 import { errorMessage } from "../../../../utils/errors";
+import { t } from "../../../../i18n";
 
 const notesLog = debugLog.createLogger("notes");
 
@@ -438,7 +439,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
 
     usePaneFooter("quick-notes", () => ({
       info: footerWarning
-        ? [{ id: "load-error", parts: [{ text: footerWarning, tone: "warning" as const }] }]
+        ? [{ id: "load-error", ...(readError ? { notice: t("This note could not be read, so it cannot be edited.") } : {}), parts: [{ text: footerWarning, tone: "warning" as const }] }]
         : [
             { id: "edited", parts: [{ text: editing || renaming ? "editing" : formatLastEdited(activeTab?.updatedAt), tone: "muted" as const }] },
           ],

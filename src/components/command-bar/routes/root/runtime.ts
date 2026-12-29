@@ -16,7 +16,7 @@ import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from ".
 import { fundQuery } from "../../../../tickers/search/listing-names";
 import { appendEquityRows, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
-import { buildRootResultModel, type RootResultModel } from "./results";
+import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
@@ -57,6 +57,7 @@ function readsAsSymbol(text: string, rows: readonly ResultItem[]): boolean {
 }
 
 interface UseCommandBarRootRuntimeOptions {
+  pluginRegistry: RootResultModelOptions["pluginRegistry"];
   env: CommandBarEnvironment;
   nav: CommandBarNavigationState;
   actions: CommandBarActionRuntime;
@@ -80,6 +81,7 @@ interface UseCommandBarRootRuntimeOptions {
 }
 
 export function useCommandBarRootRuntime({
+  pluginRegistry,
   env,
   nav,
   actions,
@@ -188,6 +190,8 @@ export function useCommandBarRootRuntime({
   });
 
   const rootResultModel = useMemo(() => chineseActive ? { items: [], initialIdx: 0 } : buildRootResultModel({
+    pluginRegistry,
+    pushRoute: nav.pushRoute,
     activeCollectionId,
     activeTickerData,
     activeTickerSymbol,
@@ -256,6 +260,8 @@ export function useCommandBarRootRuntime({
     state,
     tickerActionItems,
     chineseActive,
+    pluginRegistry,
+    nav.pushRoute,
     language,
   ]);
 
@@ -306,9 +312,11 @@ export function useCommandBarRootRuntime({
   // The sign-up row answers nothing: it leads only where the bar found nothing of its own.
   const offersSignUpBesideMatches = rootResultModel.items.some((item) => item.id === ASSIST_SIGN_UP_ID)
     && rootResultModel.items.some((item) => item.category !== ASSIST_CATEGORY && !isProviderResultItem(item));
+  // Nor does the AI's reading of a phrase lead the function that phrase names.
+  const aiFollows = offersSignUpBesideMatches || rootResultModel.namesFunction === true;
   const offerCategoryPriorities = useMemo(
-    () => (offersSignUpBesideMatches ? assistAfterListings(providerCategoryPriorities) : providerCategoryPriorities),
-    [offersSignUpBesideMatches, providerCategoryPriorities],
+    () => (aiFollows ? assistAfterListings(providerCategoryPriorities) : providerCategoryPriorities),
+    [aiFollows, providerCategoryPriorities],
   );
 
   const {

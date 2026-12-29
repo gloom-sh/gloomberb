@@ -26,6 +26,14 @@ export function delistingLabel(delisting: ListingDelisting): string {
   return delisting.status === "delisted" ? tf("Delisted {date}", { date }) : tf("Last traded {date}", { date });
 }
 
+/** The same as the sentence a footer's ⚠ says. */
+export function delistingWarning(delisting: ListingDelisting): string {
+  const date = formatShortDate(delisting.lastTradeDate, { utc: true });
+  return delisting.status === "delisted"
+    ? tf("This listing no longer trades: it was delisted, and its last price is from {date}.", { date })
+    : tf("This listing no longer trades: its last price is from {date}.", { date });
+}
+
 /** The state alone, for a cell that names a session in a word (OPEN, CLOSED): DELISTED or INACTIVE. */
 export function delistingStateLabel(delisting: ListingDelisting): "DELISTED" | "INACTIVE" {
   return delisting.status === "delisted" ? "DELISTED" : "INACTIVE";

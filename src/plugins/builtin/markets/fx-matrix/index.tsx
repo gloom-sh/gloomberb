@@ -16,6 +16,7 @@ import { createDataTableCsv } from "../../../../components/data-table/export";
 import { savedCopyFooterSegment } from "../../../../components/layout/pane/footer";
 import { CountryFlag } from "../../../../components/ui/country-flag";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
+import { awaitsRefresh } from "../../../../market-data/coordinator/entries";
 import { useFxRatesMap } from "../../../../market-data/hooks";
 import { resolveEntryData } from "../../../../market-data/selectors";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -214,13 +215,13 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
   const status = summarizeFxRates(currencies, rates, (currency) => rateEntries.get(currency));
   const statusText = fxStatusLabel(status);
   // Offline, the rates drawn are the copies saved when they last refreshed: the footer says when, as other panes do.
-  const savedAt = legs.reduce<number | null>((oldest, leg) => {
-    const at = fxLegSavedAt(
-      liveEntries.has(leg.currency) ? resolveEntryData(legEntries.get(fxLegQuoteKey(leg))) : null,
-      rateEntries.get(leg.currency),
-    );
-    return at == null ? oldest : Math.min(oldest ?? at, at);
-  }, null);
+  const savedLegs = legs.flatMap((leg) => {
+    const quote = liveEntries.has(leg.currency) ? legEntries.get(fxLegQuoteKey(leg)) : undefined;
+    const at = fxLegSavedAt(resolveEntryData(quote), rateEntries.get(leg.currency));
+    return at == null ? [] : [{ at, refreshing: awaitsRefresh(quote) }];
+  });
+  const savedAt = savedLegs.length ? Math.min(...savedLegs.map(({ at }) => at)) : null;
+  const refreshing = status.loading > 0 || savedLegs.every((leg) => leg.refreshing);
   const snapshotFetchedAt = summarizeFxRates(currencies, snapshotRates, (currency) => (
     getSharedMarketDataCoordinator()?.getFxEntry(currency)
   )).latestFetchedAt;
@@ -364,21 +365,21 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const info: PaneFooterSegment[] = [];
     // An amount the board cannot read: the one typed, else the one saved.
     const unreadAmount = amountError ?? (typedAmount && "error" in typedAmount ? typedAmount.error : null);
-    if (unreadAmount) info.push({ id: "amount", parts: [{ text: unreadAmount, tone: "warning" }] });
+    if (unreadAmount) info.push({ id: "amount", inWords: "answer", parts: [{ text: unreadAmount, tone: "warning" }] });
     if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     // Where the rates are from and when, as `fn FXC` ends, dates them: the rates' status then says only what is wrong,
     // naming the pair, never the oldest rate's time again.
     const observations = savedAt == null ? rateObservations() : [];
     const warns = !!(status.stale || status.unknownTime || status.unavailable);
-    if (statusText && (warns || observations.length === 0)) info.push({ id: "rates", parts: [{ text: statusText, tone: warns ? "warning" : "muted" }] });
-    if (savedAt != null) info.push(savedCopyFooterSegment("updated", savedAt));
+    if (statusText && (warns || observations.length === 0)) info.push({ id: "rates", ...(warns ? { notice: tf("Some rates are missing or out of date: {status}.", { status: statusText }) } : {}), parts: [{ text: statusText, tone: warns ? "warning" : "muted" }] });
+    if (savedAt != null) info.push(savedCopyFooterSegment("updated", savedAt, Date.now(), refreshing));
     else {
       if (observations.length) info.push(...reportFooterInfo(fxMatrixHeadless, { rows: [], freshness: { observations } }));
     }
     const control = controlledSpotRate(currencies);
     if (control) info.push({ id: "rate-kind", parts: [{ text: `${control.currency}: ${control.kind}`, tone: "muted" }] });
     return { info };
-  }, [amountError, currencies, language, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
+  }, [amountError, currencies, language, rates, refreshing, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
 
   const queryBar = (
     <QueryBar

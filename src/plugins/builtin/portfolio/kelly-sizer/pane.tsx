@@ -91,6 +91,7 @@ import {
 import { resolveActivePortfolioId, resolveKellyBankroll } from "./portfolio";
 import { getPortfolioPositionValue } from "../../../../portfolio/position-value";
 import { useKellyCommonAssumptions } from "./state";
+import { tf } from "../../../../i18n";
 
 export function KellySizerPane({ focused, width, height }: PaneProps) {
   const paneInstance = usePaneInstance();
@@ -515,14 +516,14 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
   } : null);
   // History mode says what it is waiting for, or why it has no inputs, before any sizing warning.
   const historyStatus = mode !== "history" || historyInputs ? null
-    : historyEntry?.error ? { text: historyEntry.error.message, tone: "negative" as const }
-      : historyPoints ? { text: `need ${KELLY_HISTORY_MIN_PERIODS} months with a gain and a loss`, tone: "warning" as const }
-        : { text: "loading history", tone: "muted" as const };
+    : historyEntry?.error ? { text: historyEntry.error.message, notice: tf("Price history could not be loaded, so the History inputs are blank: {reason}", { reason: historyEntry.error.message }), tone: "negative" as const }
+      : historyPoints ? { text: `need ${KELLY_HISTORY_MIN_PERIODS} months with a gain and a loss`, notice: tf("The History inputs need {count} months with a gain and a loss.", { count: KELLY_HISTORY_MIN_PERIODS }), tone: "warning" as const }
+        : { text: "loading history", notice: null, tone: "muted" as const };
   usePaneFooter(KELLY_PANE_ID, () => ({
     info: historyStatus
-      ? [{ id: "history", parts: [historyStatus] }]
+      ? [{ id: "history", ...(historyStatus.notice ? { notice: historyStatus.notice } : {}), parts: [{ text: historyStatus.text, tone: historyStatus.tone }] }]
       : result.warnings.length > 0
-        ? [{ id: "warning", parts: [{ text: result.warnings[0]!, tone: "warning" as const }] }]
+        ? [{ id: "warning", notice: result.warnings.join(" "), parts: [{ text: result.warnings[0]!, tone: "warning" as const }] }]
         : result.clipReasons.length > 0
           ? [{ id: "clip", parts: [{ text: `Clipped by the ${result.clipReasons.map((reason) => reason === "max loss" ? "loss cap" : "name cap").join(" and the ")}`, tone: "muted" as const }] }]
           : [],

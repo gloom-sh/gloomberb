@@ -41,6 +41,7 @@ export function resolveChatContentWidthMetrics({
 
 export function resolveChatContentHeightMetrics({
   canSend,
+  deskLocked,
   composerRows,
   editingMessage,
   height,
@@ -53,6 +54,7 @@ export function resolveChatContentHeightMetrics({
   promptRows = 0,
 }: {
   canSend: boolean;
+  deskLocked: boolean;
   composerRows: number;
   editingMessage: ChatMessage | null;
   height: number;
@@ -73,6 +75,7 @@ export function resolveChatContentHeightMetrics({
     : 0;
   const inputAreaHeight = getChatComposerAreaHeight({
     canSend,
+    deskLocked,
     composerHeight,
     editingMessage,
     mentionSuggestionCount,

@@ -77,6 +77,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     const fallback = higherContrast(theme.text, theme.textBright, surface);
     const readable = (color: string) => blendForContrast(color, surface, fallback, TONE_TEXT_MIN);
     return { ...theme, positive: readable(theme.positive), negative: readable(theme.negative),
+      marketUp: readable(theme.marketUp), marketDown: readable(theme.marketDown),
       neutral: readable(theme.neutral), warning: readable(theme.warning) };
   }, [surface, theme]);
   const language = useAppLanguage();
@@ -109,11 +110,11 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     }] : []),
     // Its source and when CNN published the reading, as `fn FNG` ends, a stale one with its warning beside it;
     // a saved copy says when it was saved instead.
-    ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [
+    ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), loading)] : [
       ...(loaded?.data ? reportFooterInfo(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false })) : []),
       ...(stale ? [staleFooterSegment()] : []),
     ]),
-  ], [data, language, loaded, savedAt, stale, utcDay, palette]);
+  ], [data, language, loaded, loading, savedAt, stale, utcDay, palette]);
   usePaneStatusFooter({ registrationId: paneId, loading, error, info: footerInfo });
 
   const previousScores = useMemo(() => (data ? previousScoreItems(data, palette, width, language === "zh-CN") : []), [data, language, palette, width]);

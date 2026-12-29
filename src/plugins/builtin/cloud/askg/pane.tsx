@@ -2013,12 +2013,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
         ? [{ id: "streaming", parts: [{ text: t("Answering"), tone: "muted" as const }] }]
         : []),
       ...(confirmation
-        ? [{ id: "confirm", parts: [{ text: t("Waiting for approval"), tone: "warning" as const }] }]
+        ? [{ id: "confirm", inWords: "state" as const, parts: [{ text: t("Waiting for approval"), tone: "warning" as const }] }]
         : []),
       // The answer that hit the cap already says so.
       ...(quota !== null && quota <= LOW_QUOTA && activeTurn(state)?.error?.code !== "daily_turn_cap"
         ? [{
           id: "quota",
+          inWords: "plan" as const,
           parts: [{
             text: remainingQuestions(quota),
             tone: quota === 0 ? "warning" as const : "muted" as const,

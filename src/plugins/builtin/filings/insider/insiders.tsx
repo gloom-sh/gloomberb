@@ -68,9 +68,9 @@ export function insiderActivityCell(
     case "nth": return factCell(line.nth, line.side, colors, selected);
     case "usual": return factCell(line.usual, line.side, colors, selected);
     case "stake": return factCell(line.stake, line.side, colors, selected, nativePaneChrome ? undefined : column.width);
-    case "bought": return line.bought == null ? missingCell(colors) : { text: formatSignalValue(line.bought), value: line.bought, color: colors.positive };
+    case "bought": return line.bought == null ? missingCell(colors) : { text: formatSignalValue(line.bought), value: line.bought, color: colors.marketUp };
     case "plan": return line.plan == null ? missingCell(colors) : { text: formatSignalValue(line.plan), value: line.plan, color: colors.textMuted };
-    case "sold": return line.sold == null ? missingCell(colors) : { text: formatSignalValue(line.sold), value: line.sold, color: colors.negative };
+    case "sold": return line.sold == null ? missingCell(colors) : { text: formatSignalValue(line.sold), value: line.sold, color: colors.marketDown };
     case "last": return { text: line.last, value: line.buyer.lastBuy, color: colors.textDim };
   }
 }

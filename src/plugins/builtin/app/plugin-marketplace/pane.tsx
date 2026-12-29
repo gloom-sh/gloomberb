@@ -91,6 +91,7 @@ import {
   pluginsText,
   type PluginActionFailure,
 } from "./display";
+import { t } from "../../../../i18n";
 
 type Column = DataTableColumn & { id: "name" | "tagline" | "panes" | "functions" | "pro" | "status" };
 
@@ -1007,13 +1008,19 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
   const info = loadingErrorFooterInfo(
     status === "loading",
     status === "error" ? pluginsText("catalog unavailable", language) : null,
+    () => t("The plugin catalog could not be loaded."),
   );
-  if (stale) info.push({ id: "stale", parts: [{ text: pluginsText("stale catalog", language), tone: "warning" }] });
+  if (stale) info.push({ id: "stale", notice: t("The plugin catalog is a saved copy and may be out of date."), parts: [{ text: pluginsText("stale catalog", language), tone: "warning" }] });
   if (checkingRemotes) info.push({ id: "remote-check", progress: true, parts: [{ text: pluginsText("checking unlisted plugins", language), tone: "muted" }] });
-  if (remoteCheckError) info.push({ id: "remote-error", parts: [{ text: pluginsText(remoteCheckError, language), tone: "warning" }] });
+  if (remoteCheckError) info.push({
+    id: "remote-error",
+    notice: remoteCheckError === "Update check incomplete" ? t("Some unlisted plugins could not be checked for updates.") : t("Unlisted plugins could not be checked for updates."),
+    parts: [{ text: pluginsText(remoteCheckError, language), tone: "warning" }],
+  });
   const restartCount = entries.filter((entry) => entry.needsRestart).length;
   if (restartCount > 0 && !busy) {
-    info.push({ id: "restart", parts: [{ text: pluginsText("restart to finish loading", language), tone: "warning" }] });
+    // What the install or update just pressed still needs.
+    info.push({ id: "restart", inWords: "answer", parts: [{ text: pluginsText("restart to finish loading", language), tone: "warning" }] });
   }
 
   const hints: PaneHint[] = [];

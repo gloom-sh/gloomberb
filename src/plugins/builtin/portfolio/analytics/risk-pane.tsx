@@ -6,7 +6,7 @@ import {
 import { loadPortfolioOptionBook } from "./risk-options";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { t, tc } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Box, ScrollBox, useRendererHost, type ScrollBoxRenderable } from "../../../../ui";
@@ -301,7 +301,7 @@ function RiskDetail({
 }) {
   // Resolved per render so the chart follows the active theme.
   const themeColors = useThemeColors();
-  const chartColors = useMemo(() => resolveChartPalette(themeColors, "positive"), [themeColors]);
+  const chartColors = useMemo(() => resolveChartPalette(themeColors), [themeColors]);
   const items: StatItem[] = [
     {
       id: "value",
@@ -710,7 +710,12 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     const text = (id: string, value: string | null | undefined, extra: Partial<PaneFooterSegment> = {}): PaneFooterSegment[] =>
       value ? [{ id, parts: muted(value), ...extra }] : [];
     return [
-      ...text("coverage", coverageText, { capture: true, ...(coverage && coverage.short !== coverage.text ? { variants: [muted(coverage.short), muted(coverage.shortest)] } : {}) }),
+      ...text("coverage", coverageText, { capture: true,
+        ...(coverage?.leftOut && coverageText ? {
+          notice: tf("These figures leave out {symbols}.", { symbols: coverage.leftOut }),
+          row: { parts: muted(coverage.basket), variants: [muted(coverage.basketShort)] },
+        } : stressShortfall && coverageText ? { notice: coverageText } : {}),
+        ...(coverage && coverage.short !== coverage.text ? { variants: [muted(coverage.short), muted(coverage.shortest)] } : {}) }),
       // The tail rows' labels say 1D and 95%: a narrow row keeps the rest of the method.
       ...text("method", asOfDate ? footerEvidence : null, { capture: true, ...(tailMethodShort && tailMethodShort !== footerEvidence ? { variants: [muted(tailMethodShort)] } : {}) }),
       ...text("calendar", calendar, { capture: true }),

@@ -51,7 +51,7 @@ export function formatBondChange(value: number | null): string {
 
 export function bondChangeColor(value: number | null): string {
   if (value == null || value === 0) return colors.textMuted;
-  return value > 0 ? colors.positive : colors.negative;
+  return value > 0 ? colors.marketUp : colors.marketDown;
 }
 
 function sortValue(columnId: BondColumnId, bond: CorporateBond): string | number | null {

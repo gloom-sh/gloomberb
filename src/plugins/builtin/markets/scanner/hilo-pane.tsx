@@ -89,7 +89,7 @@ function renderCell(
   row: ScannerHiloExtreme,
   column: DataTableColumn,
 ): DataTableCell {
-  const sideColor = side === "lows" ? colors.negative : colors.positive;
+  const sideColor = side === "lows" ? colors.marketDown : colors.marketUp;
   switch (column.id) {
     case "symbol":
       return {

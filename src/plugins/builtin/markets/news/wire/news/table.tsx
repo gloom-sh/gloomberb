@@ -482,9 +482,9 @@ export function NewsArticleStackView({
           value: raw,
           reportText: raw,
           color: sentiment === "positive"
-            ? colors.positive
+            ? colors.marketUp
             : sentiment === "negative"
-              ? colors.negative
+              ? colors.marketDown
               : colors.textDim,
         };
       }

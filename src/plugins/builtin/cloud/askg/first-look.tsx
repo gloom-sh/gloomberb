@@ -154,7 +154,7 @@ function SignalCard({ signal, activeSignal, onOpen, onAsk, onUnlock, exhausted }
   }, [active]);
   const { card, locked, move, priceSummary } = signal;
   const tieLabel = TIE_WORDS[signal.tie];
-  const changeColor = signal.direction === "up" ? colors.positive : signal.direction === "down" ? colors.negative : colors.text;
+  const changeColor = signal.direction === "up" ? colors.marketUp : signal.direction === "down" ? colors.marketDown : colors.text;
   return (
     <Box ref={ref} flexDirection="column" data-gloom-role="askg-signal" data-active={active ? "true" : undefined}
       style={active ? { ...SIGNAL_STYLE, boxShadow: "inset 0 0 0 1px var(--gloom-accent)" } : SIGNAL_STYLE}>
@@ -179,7 +179,7 @@ function SignalCard({ signal, activeSignal, onOpen, onAsk, onUnlock, exhausted }
           </> : <Text fg={colors.textBright} wrapText style={LINE_STYLE} title={signal.line}>{signal.line}</Text>}
           {move && !locked && <Box flexDirection="row" alignItems="center" data-gloom-role="askg-signal-move" style={MOVE_STYLE}>
             {move.whose && <Text fg={colors.textMuted} style={MOVE_WHOSE_STYLE}>{move.whose}</Text>}
-            <Text fg={move.direction === "up" ? colors.positive : move.direction === "down" ? colors.negative : colors.textDim}
+            <Text fg={move.direction === "up" ? colors.marketUp : move.direction === "down" ? colors.marketDown : colors.textDim}
               attributes={TextAttributes.BOLD} style={MOVE_FIGURE_STYLE}>{move.text}</Text>
             <Text fg={colors.textMuted} style={MOVE_FIGURE_STYLE}>{move.over}</Text>
           </Box>}
@@ -230,7 +230,7 @@ function StarterCard({ starter, active, onAsk }: { starter: AskStarter; active: 
         <Box flexDirection="row" alignItems="center" data-gloom-role="askg-starter-figure" style={FIGURE_STYLE}>
           {figure.label ? <Text fg={colors.textDim} selectable={false} style={FIGURE_LABEL_STYLE}>{figure.label}</Text> : null}
           <Text
-            fg={figure.direction === "up" ? colors.positive : figure.direction === "down" ? colors.negative : colors.text}
+            fg={figure.direction === "up" ? colors.marketUp : figure.direction === "down" ? colors.marketDown : colors.text}
             attributes={TextAttributes.BOLD}
             selectable={false}
             style={{ ...ASK_DATA_FACE, flexShrink: 0 }}

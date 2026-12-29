@@ -22,6 +22,7 @@ import { loadNoQuoteLastTraded, noQuoteLastTradeNote, otherListingProfile } from
 import { isUsSymbolVenue } from "../../../../tickers/ticker-changes";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import type { EventStatus } from "./event-model";
+import { isProRequired } from "../../../../api-client/errors";
 import { errorMessage } from "../../../../utils/errors";
 
 interface EventHeadlessData {
@@ -113,8 +114,8 @@ function createEventsHeadless(
           catalyst = nextCatalystOf(await fetchCatalysts(nextCatalystQuery(symbol), ctx.apiClient, ctx.signal), today, symbol);
         } catch (error) {
           const message = errorMessage(error);
-          // Signed out, as in the pane, the figure is left out: the Catalysts report says why.
-          if (!isCloudSessionRequired(message)) errors.push(`Catalysts unavailable: ${message}`);
+          // Signed out or below Pro, as in the pane, the figure is left out: the Catalysts report says why.
+          if (!isCloudSessionRequired(message) && !isProRequired(error)) errors.push(`Catalysts unavailable: ${message}`);
         }
       }
       const summary = buildNextUp(own, { today, fund, statedExDate: data.financials?.fundamentals?.exDividendDate, catalyst });

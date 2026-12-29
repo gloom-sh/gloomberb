@@ -60,7 +60,7 @@ function desktopMetricTileColor(item: MetricTreemapItem): string {
     return colors.neutral;
   }
   const intensity = Math.max(0.38, Math.min(0.88, Math.log1p(Math.abs(item.colorValue)) / Math.log1p(30)));
-  return blendHex(colors.panel, item.colorValue > 0 ? colors.positive : colors.negative, intensity);
+  return blendHex(colors.panel, item.colorValue > 0 ? colors.marketUp : colors.marketDown, intensity);
 }
 
 const TILE_TEXT_MIN_CONTRAST = 4.5;

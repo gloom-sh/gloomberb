@@ -158,10 +158,10 @@ function formatMaybePercent(value: number | null): string {
   return value === null ? MISSING_VALUE : formatPercent(value);
 }
 
-/** A move's tone as it is printed: one that rounds to 0.00% is neutral, never red or green. */
+/** A move's tone as it is printed: one that rounds to 0.00% is neutral, never up or down. */
 function moveTone(fraction: number): StatItem["tone"] {
   const shown = Number((fraction * 100).toFixed(2));
-  return shown > 0 ? "positive" : shown < 0 ? "negative" : "neutral";
+  return shown > 0 ? "marketUp" : shown < 0 ? "marketDown" : "neutral";
 }
 
 function sortValue(row: ReturnRow, id: ReturnColumnId): number | null {
@@ -322,6 +322,7 @@ export function ReturnsPane(props: PaneProps | TickerResearchTabProps) {
   usePaneNoticeFooter({
     registrationId: "returns:notices",
     notices: [coverageNotice, integrityNotice, rollNotice].filter((notice): notice is string => !!notice),
+    states: [coverageNotice, integrityNotice],
     focused,
     title: "Price history data",
   });

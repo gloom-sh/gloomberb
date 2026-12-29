@@ -31,6 +31,8 @@ export interface QueryEntry<T> {
   fetchedAt: number | null;
   /** This entry was opened from disk and has not yet received a new answer. */
   savedCopyAt?: number;
+  /** The last load failed, kept while the next one runs: what is shown is a copy that could not be refreshed until one succeeds. */
+  refreshFailed?: true;
   /** Accepted source response order in this runtime, preserved through cache projections. */
   responseSequence?: number;
   asOf?: number;

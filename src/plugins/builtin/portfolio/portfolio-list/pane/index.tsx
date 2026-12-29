@@ -1,5 +1,6 @@
 import { collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
+import { useThemeColors } from "../../../../../theme/theme-context";
 import { objectVersion } from "../../../../../utils/object-version";
 import { listHomeMarket } from "../../../../../portfolio/listed-symbol";
 import { Box, useRendererHost, useUiCapabilities } from "../../../../../ui";
@@ -250,6 +251,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     [paneInstance?.settings],
   );
   const language = useAppLanguage();
+  const themeColors = useThemeColors();
   const collectionEntries = useMemo(
     () => getCollectionEntries(config),
     [config, language],
@@ -649,7 +651,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
         contribution: periodColumns.result?.totalContribution ?? null,
       } : null,
     });
-  }, [cashBalances, periodColumns, portfolioSummaryTotals, portfolioTargets, showsAllocationRows, totalsCurrency]);
+  }, [cashBalances, periodColumns, portfolioSummaryTotals, portfolioTargets, showsAllocationRows, themeColors, totalsCurrency]);
   const cashRowShown = !!allocationRows?.some((row) => row.id === "cash");
   const summarySegments = useMemo(() => buildPortfolioSummarySegments({
     totals: portfolioSummaryTotals,
@@ -669,7 +671,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       contribution: periodColumns.result?.totalContribution ?? null,
     } : null,
   }), [brokerPortfolio, cashRowShown, config.baseCurrency, convertAccountValue, isPortfolioTab, language, manualCash, otherCurrencies, periodColumns, portfolioSummaryTotals,
-    summaryAccountState, totalsCurrency, valuationBasis]);
+    summaryAccountState, themeColors, totalsCurrency, valuationBasis]);
   // The header row sits in the pane's one-cell side padding, like the table.
   const summaryWidth = Math.max(0, width - 2);
   const summaryLayout = useMemo(() => layoutPortfolioSummaryHeader(summarySegments, summaryWidth, {
@@ -1120,7 +1122,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       // The delay clock beside the quotes' source and date. Multi-currency portfolios also name their active FX rate and date.
       ...(quoteDelay ? [quoteDelay] : []),
       ...(fxFooterSegment ? [fxFooterSegment] : []),
-      ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
+      ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", notice: t("Perpetual futures positions are out of date."), parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
     ],
     hints: [
       ...offlineBrokerFooter.hints,

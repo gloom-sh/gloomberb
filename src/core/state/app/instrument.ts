@@ -38,7 +38,8 @@ function isSpecificNonEquityType(type: string | null | undefined): boolean {
   return kind !== null && kind !== "equity";
 }
 
-function resolveBoundAssetCategory(
+/** A listing's type from its binding, its contract, its saved row and its quote. */
+export function resolveBoundAssetCategory(
   listingType: string | undefined,
   contractType: string | undefined,
   savedType: string | undefined,
@@ -184,6 +185,18 @@ export function resolvePaneTickerReadKey(state: InstrumentState, paneId: string)
   const fixed = fixedSelection(state, paneId);
   if (!fixed || fixed.symbol !== key || fixed.instrument) return key;
   return savedListingKey(state.tickers, key, fixed.listing);
+}
+
+/**
+ * The listing a pane is on, by its binding, as one key for every spelling of it. Null for a pane without one: the row
+ * under a list's cursor is not what the list is about.
+ */
+export function paneSubject(state: AppState, paneId: string): string | null {
+  const binding = findPaneInstance(state.config.layout, paneId)?.binding;
+  const cursorSymbol = state.paneState[paneId]?.cursorSymbol;
+  if (binding?.kind === "none" || (typeof cursorSymbol === "string" && cursorSymbol.trim())) return null;
+  const instrument = resolveInstrumentForPane(state, paneId);
+  return instrument && canonicalTickerKey(instrument.symbol, instrument.exchange);
 }
 
 /** The saved ticker the focused pane reads. */
