@@ -50,18 +50,18 @@ export function volumeLegend(
     } else return;
   }
 
-  const saved = tickers.get(publicTickerKey(symbol, exchange)) ?? tickers.get(key) ?? tickers.get(symbol);
-  const metadata = saved?.metadata;
+  // A row under the same code can be another listing (BHP on NYSE beside BHP:ASX), which says nothing of this one.
+  const saved = [publicTickerKey(symbol, exchange), key, symbol].map((row) => tickers.get(row)?.metadata)
+    .find((row) => row && sameListingKey(canonicalTickerKey(row.ticker, row.exchange), listing));
   const quoted = [input.priceAssetCategory, quoteTypes.get(id)].filter((type) => type?.trim());
   // As in DES, a saved stock or unknown type gives way to the fund its quote says it is.
-  const types = [...quoted, resolveBoundAssetCategory(undefined, undefined, metadata?.assetCategory, quoted[0], true)];
+  const types = [...quoted, resolveBoundAssetCategory(undefined, undefined, saved?.assetCategory, quoted[0], true)];
   const unit = countUnit(types[0]);
   // Brokers file a fund under a stock contract, so only another contract type contradicts it.
   const contract = spec.source.instrument.instrument?.secType?.trim();
   const contractUnit = countUnit(contract);
   if (!unit || entry.unit !== "shares" || input.volumeUnit !== "shares"
     || types.some((type) => countUnit(type) !== unit)
-    || (metadata && !sameListingKey(canonicalTickerKey(metadata.ticker, metadata.exchange), listing))
     || (contract && contractUnit !== "equity" && contractUnit !== unit)) {
     return { ...entry, label };
   }

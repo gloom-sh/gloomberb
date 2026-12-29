@@ -85,8 +85,9 @@ test("a volume legend follows its input ID, preserving a custom name and the raw
     const nyse = { symbol: "PDI", exchange: "NYSE" };
     expect([bare(nyse, "Closed-end Fund"), bare(nyse), bare(nyse, undefined, createTestTicker("PDI", "Fund", { exchange: "NYSE", assetCategory: "STK" }))])
       .toEqual(["fund", "fund", "fund"]);
-    expect([bare({ symbol: "PDO", exchange: "NYSE" }), bare(nyse, "Common Stock"), bare(nyse, undefined, createTestTicker("PDI", "Other", { exchange: "LSE" }))])
-      .toEqual([undefined, undefined, undefined]);
+    expect([bare({ symbol: "PDO", exchange: "NYSE" }), bare(nyse, "Common Stock")]).toEqual([undefined, undefined]);
+    // Another listing saved under the same code says nothing of this one.
+    expect(bare(nyse, undefined, createTestTicker("PDI", "Other", { exchange: "LSE", assetCategory: "OPT" }))).toBe("fund");
     setLanguage("en");
     expect(label()).toBeUndefined();
   } finally {
