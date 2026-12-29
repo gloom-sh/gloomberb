@@ -19,7 +19,9 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
-import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
+import { readListingNames } from "../../../../tickers/search/listing-names";
+import { followLocalNames } from "../ticker-search/mainland";
+import { buildImmediateRootSelection, requiresListingChoice, rootEnterSelection } from "./selection";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
 import { buildRootShortcutItem } from "./shortcut-items";
 import { parseRootShortcutIntent } from "./shortcuts";
@@ -187,6 +189,95 @@ test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on t
     }
     expect(enter(renderedQuery, navigated, false).selected).toBe(highlighted);
   }
+});
+
+test("weak functions yield to ambiguous names, but exact codes and unambiguous ticker-first shortcuts still run", async () => {
+  const pane: ResultItem = {
+    id: "cg", label: "Congress Trades", kind: "action", category: "Panes", shortcutQuery: "CG",
+    searchText: "newly filed trades", detail: "", action: () => {},
+  };
+  const answered = async (query: string) => ({ matches: await readListingNames(query), state: "answered" as const });
+  // Nothing has ruled the listings out yet, or ever will: the letters are inside "newly".
+  for (const state of ["pending", "failed"] as const) {
+    expect(requiresListingChoice("wly", [pane], { matches: null, state })).toBe(true);
+    expect(requiresListingChoice("３００　ＥＴＦ", [pane], { matches: null, state })).toBe(true);
+    for (const code of ["510300 ETF", "159919 ETF", "2800 ETF"]) {
+      expect(requiresListingChoice(code, [pane], { matches: null, state })).toBe(false);
+    }
+    expect(requiresListingChoice("WLY", [{ ...pane, shortcutQuery: "WLY" }], { matches: null, state })).toBe(false);
+  }
+  const stocks = await answered("wly");
+  expect(requiresListingChoice("ｗｌｙ", [pane], stocks)).toBe(true);
+  expect(requiresListingChoice("WLY", [{ ...pane, shortcutQuery: "WLY" }], stocks)).toBe(false);
+  expect(requiresListingChoice("gzmt", [pane], await answered("gzmt"))).toBe(false);
+  // Several names share these letters too, and the function lists the whole word as its own.
+  const rates = { ...pane, label: "Central Bank Rates", searchText: "ecb boj snb" };
+  expect((await answered("snb")).matches?.listings.length).toBeGreaterThan(1);
+  expect(requiresListingChoice("snb", [rates], await answered("snb"))).toBe(false);
+  expect(requiresListingChoice("deli", [{ ...pane, label: "Fails to Deliver" }], await answered("deli"))).toBe(true);
+  const funds = await answered("300 ETF");
+  expect(requiresListingChoice("３００　ＥＴＦ", [], funds)).toBe(true);
+  expect(requiresListingChoice("ETF 300", [], funds)).toBe(false);
+  expect(requiresListingChoice("510300 ETF", [], await answered("510300 ETF"))).toBe(false);
+  expect(requiresListingChoice("300 ETF", [], { ...funds, matches: { ...funds.matches!, fundCount: 1 } })).toBe(false);
+});
+
+test("only a function with the letters inside a word waits for the local names", () => {
+  const row = (label: string, more: Partial<ResultItem>): ResultItem => ({
+    id: label, label, kind: "search", category: "Instruments", detail: "", action: () => {}, ...more,
+  });
+  const pane = (label: string, searchText = "") => row(label, { kind: "action", category: "Panes", searchText });
+  const theme = row("Change Theme", { kind: "command", category: "Config", detail: "Preview and apply themes" });
+  const ask = row("vodafone · Ask Gloom", { kind: "action", category: "Ask AI" });
+  for (const state of ["pending", "failed"] as const) {
+    for (const [query, rows] of [
+      ["aapl", [row("AAPL", { name: "Apple Inc.", category: "Exact Match" })]], ["bank", [pane("Central Bank Rates"), row("BANK", { category: "Exact Match" })]],
+      ["vodaf", [ask, row("VOD", { name: "Vodafone Group" })]], ["tmobile", [row("TMUS", { name: "T-Mobile US" })]], ["microsft", [row("MSFT", { name: "Microsoft Corporation" })]],
+      ["screener", [pane("Equity Screener")]], ["scree", [pane("Equity Screener")]], ["yields", [pane("Money Markets", "cash yields")]],
+      // The bar reads these as asking for the row, or finds it by spelling, though the row does not have the word.
+      ["config", [theme]], ["preferences", [theme]], ["screeners", [pane("Equity Screener")]], ["corrmat", [pane("Correlation Matrix")]],
+    ] as const) {
+      expect(requiresListingChoice(query, rows, { matches: null, state }), `${query} ${state}`).toBe(false);
+    }
+    expect(requiresListingChoice("WLY", [ask, pane("Congress Trades", "newly disclosed")], { matches: null, state })).toBe(true);
+    // With nothing to run, Enter waits for a name that may still come.
+    expect(requiresListingChoice("gzmt", [ask], { matches: null, state })).toBe(state === "pending");
+  }
+});
+
+test("local names that hang or fail stop holding the text, and a late answer still shows", async () => {
+  const listing = { listings: [{ name: "五粮液", key: "000858:SZSE", code: "000858", exchange: "SZSE" as const }], exact: true };
+  const follow = async (read: typeof readListingNames, stopAt?: number) => {
+    const shown: string[] = [];
+    const stop = followLocalNames("wly", ({ matches, state }) => shown.push(state + ":" + (matches?.listings.length ?? 0)), { read, wait: 20 });
+    if (stopAt !== undefined) { await Bun.sleep(stopAt); stop(); }
+    await Bun.sleep(60);
+    return shown;
+  };
+  expect(await follow(async () => listing)).toEqual(["answered:1"]);
+  expect(await follow(() => new Promise(() => {}))).toEqual(["failed:0"]);
+  expect(await follow(async () => { await Bun.sleep(40); return listing; })).toEqual(["failed:0", "answered:1"]);
+  // One directory failed: the other one's rows show, and the text stays unsettled.
+  expect(await follow(async (_query, options) => { if (options?.required) throw new Error("no file"); return listing; })).toEqual(["failed:1"]);
+  expect(await follow(async () => { await Bun.sleep(10); return listing; }, 0)).toEqual([]);
+});
+
+test("Enter waits on edits and only runs a manually selected ambiguous fund shortcut", () => {
+  const highlighted: ResultItem = {
+    id: "etf", label: "Fund Profile", kind: "action", category: "Panes", detail: "", action: () => {}, defaultSelectable: false,
+  };
+  const enter = (query: string, renderedQuery: string, navigated: boolean) => rootEnterSelection({
+    query, renderedQuery, navigated, highlighted, searchPending: false,
+    intent: {
+      kind: "complete", source: "pane-template", prefix: "ETF", label: "Fund Profile", description: "",
+      argKind: "ticker", argText: "300", completionQuery: null, template: { id: "etf" } as PaneTemplateDef,
+    },
+    resolveTyped: (typed) => typed === "wly" ? null : highlighted,
+  });
+  expect(enter("300 ETF", "ETF 300", true).wait).toBe(true);
+  expect(enter("wly", "ETF 300", true).selected).toBeUndefined();
+  expect(enter("300 ETF", "300 ETF", false).selected).toBeUndefined();
+  expect(enter("300 ETF", "300 ETF", true).selected).toBe(highlighted);
 });
 
 test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {
