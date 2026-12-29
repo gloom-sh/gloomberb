@@ -17,11 +17,6 @@ export interface LocalNames {
 /** How long typed text waits for the directory. A slow download still answers first, a hung one no longer holds Enter. */
 const NAMES_WAIT_MS = 5_000;
 
-/** Until the directory verifies a typed RMB name, a provider can offer its HKD sibling. */
-function unverified(query: string | null): ListingMatches | null {
-  return query && isCounterName(query) ? { listings: [], exact: false } : null;
-}
-
 /** Reads the local names for `query` and shows what they answer, once or, after a slow load, twice. Returns how to stop. */
 export function followLocalNames(
   query: string,
@@ -71,6 +66,11 @@ export function noteLocalNamesFailed(rows: ResultItem[]): ResultItem[] {
 
 function isSearchStatusRow(row: ResultItem): boolean {
   return row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID;
+}
+
+/** Until the directory verifies a typed RMB name, a provider can offer its HKD sibling. */
+function unverified(query: string | null): ListingMatches | null {
+  return query && isCounterName(query) ? { listings: [], exact: false } : null;
 }
 
 /** Another currency than the RMB line's. A missing one says nothing, and brokers file these lines under CNH. */
