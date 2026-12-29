@@ -468,8 +468,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent)
     ? (chinese ? calendarText(focusedEvent.timeNote!) : noTimeNoteText(focusedEvent.timeNote!))
     : null;
-  // What the ⚠ says of the row in hand names it: `Nonfarm Payrolls: due 13:30 UTC, awaiting figure.`
-  const aboutRelease = (note: string) => (focusedEvent ? `${releaseName(focusedEvent)}${chinese ? "：" : ": "}${note}` : note);
+  // What the ⚠ says of the row in hand, whichever it is, so a move of the cursor is no new warning: `Selected release: due 13:30 UTC, awaiting figure.`
+  const aboutRelease = (note: string) => i18n.tf("Selected release: {note}", { note });
   const pastListingStatus = (!upcoming || (focusedEvent && releasesThrough && dateKey(focusedEvent.date) > releasesThrough)) && pastRows && releasesThrough && !detailEvent && !listedAfterStatus
     ? i18n.tf("releases listed through {day}, then {items}", { day: releaseDay(dayStart(releasesThrough)), items: calendarText(pastRows) }) : null;
   const calendarStatus = useMemo<PaneFooterSegment[]>(() => [

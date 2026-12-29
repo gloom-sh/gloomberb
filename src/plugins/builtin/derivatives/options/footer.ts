@@ -44,9 +44,10 @@ function optionContractFooterSegments(
   const spreadSegment: PaneFooterSegment | null = spread.kind !== "two-sided"
     ? {
       id: "options-spread",
-      notice: tf(spread.kind === "crossed" ? "{contract} has a bid above its ask, so its spread means nothing."
-        : spread.kind === "one-sided" ? "{contract} is quoted on one side only, so it has no spread."
-          : "{contract} has no bid and no ask.", { contract: reference.contractSymbol }),
+      // Of the contract under the cursor, whichever it is, so a move of the cursor is no new warning.
+      notice: spread.kind === "crossed" ? t("The selected contract has a bid above its ask, so its spread means nothing.")
+        : spread.kind === "one-sided" ? t("The selected contract is quoted on one side only, so it has no spread.")
+          : t("The selected contract has no bid and no ask."),
       parts: [{
         text: spread.kind === "crossed" ? t("crossed quote")
           : spread.kind === "one-sided" ? t("one-sided quote") : t("no bid/ask"),

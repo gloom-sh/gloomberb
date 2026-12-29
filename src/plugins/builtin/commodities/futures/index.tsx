@@ -55,7 +55,7 @@ import {
   futuresReturnBaseText,
   futuresReturnGapNotes,
   futuresRowId,
-  futuresRowReturnGapText,
+  futuresRowReturnGapNotice, futuresRowReturnGapText,
   futuresSessionQuote,
   type FuturesColumnId,
   type FuturesSortPreference,
@@ -292,6 +292,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
   // The selected row's empty returns, and why, beside the board's status.
   const selectedGapText = selectedRow?.type === "row" ? futuresRowReturnGapText(returns.get(selectedRow.contract.symbol)?.gaps, drawnHorizons) : null;
   const selectedReturnGap = selectedRow?.type === "row" && selectedGapText ? `${futuresBoardCode(selectedRow.contract)} ${selectedGapText}` : null;
+  const selectedReturnGapNotice = selectedRow?.type === "row" ? futuresRowReturnGapNotice(returns.get(selectedRow.contract.symbol)?.gaps, drawnHorizons) : undefined;
   const marketInView = paneInstance?.paneId === COMMODITIES_ENERGY_PANE_ID && (picked || searchQuery.trim()) && selectedRow?.type === "row"
     ? selectedRow.contract.code : null;
   useEffect(() => {
@@ -347,7 +348,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
     if (errorMessage) info.push({ id: "reason", notice: loadFailureNotice(errorMessage), parts: [{ text: errorMessage, tone: "warning" }] });
     if (quoteDelay) info.push(quoteDelay);
     if (priceBasisNote) info.push({ id: "price-basis", notice: t("S marks a settlement price. T marks a last trade whose settlement is not confirmed yet."), parts: [{ text: priceBasisNote, tone: "muted" }] });
-    if (selectedReturnGap) info.push({ id: "return-gap", notice: selectedReturnGap, parts: [{ text: selectedReturnGap, tone: "muted" }] });
+    if (selectedReturnGap) info.push({ id: "return-gap", notice: selectedReturnGapNotice, parts: [{ text: selectedReturnGap, tone: "muted" }] });
     return {
       info,
       hints: [{ id: "search", key: "/", label: "search", onPress: focusSearch }],
@@ -359,6 +360,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
     quoteDelay,
     priceBasisNote,
     selectedReturnGap,
+    selectedReturnGapNotice,
     status.latestTs,
     status.loading,
     status.savedAt,
