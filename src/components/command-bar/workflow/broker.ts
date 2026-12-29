@@ -1,6 +1,7 @@
 import {
   brokerDirectorySummary,
   brokerMethodLabel,
+  brokerMethodTradeoff,
   type BrokerDirectoryEntry,
   type BrokerMethod,
 } from "../../../brokers/directory";
@@ -83,7 +84,11 @@ export function buildBrokerWorkflowRoute({
         id: methodFieldId,
         label: "Method",
         type: "select",
-        options: entry.methods.map((method) => ({ label: brokerMethodLabel(entry, method), value: method.kind })),
+        options: entry.methods.map((method) => ({
+          label: brokerMethodLabel(entry, method),
+          value: method.kind,
+          description: brokerMethodTradeoff(entry, method) ?? undefined,
+        })),
         required: true,
         dependsOn: [entryDependency],
       });

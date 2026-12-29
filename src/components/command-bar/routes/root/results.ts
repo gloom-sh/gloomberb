@@ -1,4 +1,5 @@
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
 import type { AppState } from "../../../../state/app/context";
 import type {
   CommandDef,
@@ -23,12 +24,13 @@ import { recentPaneTemplateArg } from "../../pane-templates/items";
 import { dedupeById, PASTED_LIST_CATEGORY } from "../../view-model";
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { companyLabel } from "./ticker-first";
-import { commandShortcutQuery, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
+import { commandShortcutQuery, shortcutActionLabel, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
-import { buildRootShortcutItem, overviewResult, type OpenDescription } from "./shortcut-items";
+import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
+import { functionPhraseRow, type FunctionPhraseOptions } from "./function-phrases";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
 import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
@@ -55,9 +57,14 @@ interface PaneShortcutItemsOptions {
 export interface RootResultModel {
   items: ResultItem[];
   initialIdx: number;
+  /** The query is a phrase that names the first row's function outright (`functionPhraseRow`). */
+  namesFunction?: boolean;
 }
 
 export interface RootResultModelOptions {
+  /** What a phrase naming a function is looked up with; omit to leave phrases to the search. */
+  pluginRegistry?: FunctionPhraseOptions["pluginRegistry"];
+  pushRoute?: FunctionPhraseOptions["pushRoute"];
   activeCollectionId: string | null;
   activeTickerData: TickerRecord | null | undefined;
   activeTickerSymbol: string | null;
@@ -116,7 +123,7 @@ function tickerCodeItem(
   if (!TICKER_SHAPED_CODE.test(code) || !availableCommands.some((command) => command.id === "security-description")) return null;
   return {
     id: `ticker-code:${code}`,
-    label: `${code} as a ticker`,
+    label: zhOnlyTemplate("{code} as a ticker", { code }),
     detail: "Open security details after resolving a ticker",
     category: "Search",
     kind: "command",
@@ -184,8 +191,8 @@ function buildBindKeyItem(
     id: `bind-key:${query}`,
     label: tf("Bind a key to {query}", { query }),
     detail: intent.kind === "inferred-complete"
-      ? tf("{action} for the focused ticker, on a key of your choice", { action: t(intent.label) })
-      : tf("{action}, on a key of your choice", { action: t(intent.label) }),
+      ? tf("{action} for the focused ticker, on a key of your choice", { action: shortcutActionLabel(intent) })
+      : tf("{action}, on a key of your choice", { action: shortcutActionLabel(intent) }),
     category: "Keybindings",
     kind: "action",
     defaultSelectable: false,
@@ -198,7 +205,7 @@ const CONFIG_QUERY_WORDS = new Set(["config", "configuration", "preferences", "p
 
 /** The commands that open or change one of the app's settings, in the order a settings query lists them: choices first. */
 const APP_SETTING_COMMAND_IDS = [
-  "theme", "language", "base-currency", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-since-last-visit", "toggle-newest-period",
+  "theme", "language", "base-currency", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-market-colors", "toggle-since-last-visit", "toggle-newest-period",
   "toggle-status-bar", "toggle-presentation-mode", "font-size-increase", "font-size-decrease", "toggle-crash-reports",
   "toggle-usage-counts", "check-for-updates",
 ];
@@ -259,7 +266,8 @@ function buildRecentResultItems(options: {
   for (const symbol of recentTickers) {
     if (items.length >= MAX_RECENT_TICKER_ROWS) break;
     const item = buildRecentTickerItem(symbol);
-    if (item) items.push({ ...item, category: "Suggested" });
+    // Two recent keys can be one saved ticker.
+    if (item && !items.some((shown) => shown.id === item.id)) items.push({ ...item, category: "Suggested" });
   }
   let paneRows = 0;
   for (const recent of recentCommands) {
@@ -313,6 +321,8 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     pluginCommandItems,
     pluginCommandResultItems,
     pluginInstallItem,
+    pluginRegistry,
+    pushRoute,
     rootQuery,
     rootShortcutIntent,
     providerResultItems = [],
@@ -342,6 +352,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // A pasted list, which the bar flattens into one line, leads with adding its symbols. The AI is still offered.
   const pastedList = rootShortcutIntent.kind === "none" && !match && rootQuery ? pastedRootList(rootQuery) : null;
   let initialIdx = 0;
+  let namesFunction = false;
   // Off when the code's own rows only say why the argument opens nothing (`PF Nope`).
   let shortcutRuns = true;
   const shortcutItem = buildRootShortcutItem({
@@ -378,8 +389,10 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         if (item.disabled) continue;
         const chart = rootShortcutIntent.prefix === "GP";
         item.lookup = chart ? "chart" : "function";
-        item.label = comparison ? `Compare ${symbol.split(",").map(companyLabel).join(" and ")}`
-          : chart ? `Chart ${companyLabel(symbol)}` : `${item.label} for ${companyLabel(symbol)}`;
+        if (!comparison) item.prefetchInstrument = lookupInstrument(symbol);
+        item.label = comparison ? zhOnlyTemplate("Compare {symbols}", { symbols: symbol.split(",").map(companyLabel).join(getLanguage() === "zh-CN" ? "、" : " and ") })
+          : chart ? zhOnlyTemplate("Chart {symbol}", { symbol: companyLabel(symbol) })
+          : zhOnlyTemplate("{label} for {symbol}", { label: item.translate === false ? item.label : zhOnlyText(item.label), symbol: companyLabel(symbol) });
       }
       if (!comparison && availableCommands.some((command) => command.id === "security-description")) {
         templateItems.push(overviewResult(symbol, runSecurityDescriptionShortcut));
@@ -502,6 +515,11 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       ...tickerActionItems(),
       ...pluginItems,
     ];
+    const phraseRow = pluginRegistry && pushRoute
+      ? functionPhraseRow({ query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute })
+      : undefined;
+    if (phraseRow) items.push(phraseRow);
+    namesFunction = !!phraseRow;
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
@@ -557,5 +575,5 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // Added last, so everything above is built exactly as it would be without
   // it; its section sorts ahead of the rest.
   const installItems = pluginInstallItem ? [pluginInstallItem] : [];
-  return { items: dedupeById([...installItems, ...assistItems, ...items]), initialIdx };
+  return { items: dedupeById([...installItems, ...assistItems, ...items]), initialIdx, namesFunction };
 }

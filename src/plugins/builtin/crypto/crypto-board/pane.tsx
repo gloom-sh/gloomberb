@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAppLanguage } from "../../../../i18n/react";
-import { tf } from "../../../../i18n";
+import { tf, t } from "../../../../i18n";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { cryptoCell, cryptoDay, cryptoOptions, cryptoText, venueCell } from "./display";
 import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
@@ -28,7 +28,7 @@ import { isAccessDenied } from "../../../../api-client/errors";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAgeClock, useAutoRefresh } from "../../../../react/auto-refresh";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
-import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLine } from "../../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterDelay } from "../../../../cli/pane-functions/freshness";
 import { usePaneVisible } from "../../../../state/app/activity";
 import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { colors, priceColor } from "../../../../theme/colors";
@@ -45,6 +45,7 @@ import { usePluginPaneState, usePluginTickerActions } from "../../../runtime";
 import { useCommandTab } from "../../shared/command-tab";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
+import { freshnessFooterSegment } from "../../shared/source-footer";
 import { INITIAL_STREAM_RANGE, streamWindowRows } from "../../shared/use-quote-board";
 import { cachedCryptoMarkets, cachedDefiTvl, cachedStablecoinSupply, loadCryptoMarkets, loadDefiTvl, loadStablecoinSupply } from "./client";
 import { defiFailure } from "./defi";
@@ -302,16 +303,17 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       rows: venueShown ? observations.map((row) => row.dataSource === "delayed" ? { quoteTime: row.quoteTime } : row) : observations,
       freshness: CRYPTO_BOARD_FRESHNESS,
     }, now);
-    const line = paneFooterLine(freshness.asOfLabel ? { ...freshness, asOfLabel: cryptoText(freshness.asOfLabel) } : freshness);
+    const dated = freshnessFooterSegment(freshness.asOfLabel ? { ...freshness, asOfLabel: cryptoText(freshness.asOfLabel) } : freshness, { id: "updated" });
     const delay = paneFooterDelay(freshness);
     return [
-      ...(line ? [{ id: "updated", asOf: true, parts: [{ text: line, tone: "muted" as const }] }] : []),
+      ...(dated.parts.length ? [dated] : []),
       ...(delay ? [delayedFooterSegment({ id: "delay", quoteStatus: true, ...delay })] : []),
     ];
   }, [clockZone, language, now, observations, venueShown]);
 
   // Other is muted against the theme it is drawn on; the coins take the shared series palette, which the chart themes.
-  const otherColor = useThemeColors().textMuted;
+  const themeColors = useThemeColors();
+  const otherColor = themeColors.textMuted;
   const supplySeries = useMemo(() => {
     const stacked = stablecoins ? stackedSupply(supply, supplyRange) : null;
     if (!stacked) return [];
@@ -332,7 +334,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       // Its publisher and where the count starts, as the DeFi tab's source says them: ALL draws from that day's few coins.
       { id: "source", label: cryptoText("Source"), value: STABLECOIN_SUPPLY_PUBLISHER, ...(since ? { detail: tf("daily since {date}", { date: cryptoDay(since) }) } : {}) },
     ];
-  }, [language, stablecoins, supply]);
+  }, [language, stablecoins, supply, themeColors]);
   const supplyError = !supply && supplyResource.error ? supplyResource.error : null;
 
   // Kept between quotes, so the tab strip skips the renders a board update gives the pane.
@@ -366,14 +368,14 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   usePaneFooter("crypto-board", () => ({
     info: defi ? [
       ...(defiResource.loading && !defiPayload ? [{ id: "loading", progress: true, parts: [{ text: cryptoText("loading"), tone: "muted" as const }] }] : []),
-      ...(defiPayload && defiResource.error ? [{ id: "refresh", parts: [{ text: cryptoText("refresh failed"), tone: "warning" as const }] }] : []),
-      ...(defiResource.data?.stale ? [{ id: "cached", parts: [{ text: cryptoText("cached"), tone: "warning" as const }] }] : []),
+      ...(defiPayload && defiResource.error ? [{ id: "refresh", notice: t("DeFi TVL could not be refreshed."), parts: [{ text: cryptoText("refresh failed"), tone: "warning" as const }] }] : []),
+      ...(defiResource.data?.stale ? [{ id: "cached", notice: t("DeFi TVL is a saved copy."), parts: [{ text: cryptoText("cached"), tone: "warning" as const }] }] : []),
     ] : [
       // Background refreshes run every 15s; only the first load is worth a label.
       ...(resource.loading && !data ? [{ id: "loading", progress: true, parts: [{ text: cryptoText("loading"), tone: "muted" as const }] }] : []),
-      ...(data && resource.error ? [{ id: "refresh", parts: [{ text: cryptoText("refresh failed"), tone: "warning" as const }] }] : []),
+      ...(data && resource.error ? [{ id: "refresh", notice: t("Crypto prices could not be refreshed."), parts: [{ text: cryptoText("refresh failed"), tone: "warning" as const }] }] : []),
       ...statusInfo,
-      ...(resource.data?.stale ? [{ id: "cached", parts: [{ text: cryptoText("cached"), tone: "warning" as const }] }] : []),
+      ...(resource.data?.stale ? [{ id: "cached", notice: t("Crypto prices are a saved copy."), parts: [{ text: cryptoText("cached"), tone: "warning" as const }] }] : []),
     ],
   }), [language, data, defi, defiPayload, defiResource.data?.stale, defiResource.error, defiResource.loading, statusInfo, resource.data?.stale, resource.error, resource.loading]);
 

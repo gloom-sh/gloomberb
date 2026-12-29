@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import { hasAmbiguousTickerContracts } from "../../../../core/state/app/instrument";
+import { formulaKeyOfRow } from "../../../../portfolio/formula-rows/row";
 import type { TickerRecord } from "../../../../types/ticker";
 
 /** Shorter than the selection commit delay, so the target is warm by then. */
@@ -51,7 +52,8 @@ export function useCursorNeighborPrefetch({
     if (center < 0) return;
     for (const offset of offsets) {
       const ticker = rows[center + offset];
-      if (!ticker) continue;
+      // A formula's listings are the list's to load, and its row names none.
+      if (!ticker || formulaKeyOfRow(ticker.metadata.ticker) != null) continue;
       if (!scope && hasAmbiguousTickerContracts(ticker)) continue;
       const instrument = instrumentFromTicker(ticker, ticker.metadata.ticker, { portfolioId: scope });
       if (instrument) warm(instrument);

@@ -72,7 +72,7 @@ function Members({ id, width, height, focused }: { id: string; width: number; he
   const memberList = useMemo(() => data ? { title: data.theme.name, watchlistName: data.theme.name, members: rows } : null, [data, rows]);
   useMembersMenu("themes:members-menu", memberList);
   const renderCell = useCallback((row: ThemeMember, column: DataTableColumn): DataTableCell => {
-    if (column.id === "symbol") return { text: row.symbol, color: colors.textBright };
+    if (column.id === "symbol") return { text: row.symbol, listing: row.exchange ? `${row.symbol}:${row.exchange}` : row.symbol, color: colors.textBright };
     if (column.id === "name") return { text: row.name ?? MISSING_VALUE, color: colors.text };
     if (column.id === "price") return { text: memberPrice(row.price), value: row.price };
     if (column.id === "preMarket" || column.id === "afterHours") {

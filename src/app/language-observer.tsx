@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { applyCloudSwitch } from "../api-client/cloud-switch";
 import { applyLanguageFromConfig, setDisabledTranslationPlugins } from "../i18n";
 import { useAppSelector } from "../state/app/context";
 import { setReaderClockZone } from "../utils/utc-time";
@@ -18,6 +19,7 @@ export function AppLocaleConfigObserver() {
 
   useEffect(() => {
     setDisabledTranslationPlugins(disabledPlugins);
+    applyCloudSwitch({ disabledPlugins });
   }, [disabledPlugins]);
 
   useEffect(() => {

@@ -61,7 +61,9 @@ import {
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
+import { t } from "../../../../i18n";
 
+const STALE_UNDERLYING = "Underlying price unavailable or stale";
 /** DVOL moves with the book; Gloom Cloud reads it once a minute. */
 const DVOL_REFRESH_MS = 5 * 60_000;
 
@@ -467,7 +469,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     ...(activeTab === "surface" && sheet?.omitted.length ? [`3D sheet omits ${sheet.omitted.map((entry) => expiryLabel(entry.expiration)).join(", ")}: smile fit fell back to interpolation (shown in Table)`] : []),
     ...[...expiryWarnings].map(([warning, expirations]) => `${expirations.length > 1 && expirations.length === snapshot?.expiries.length
       ? "All expiries" : expirations.map(expiryLabel).join(", ")}: ${warning}`),
-    ...(!spotAvailable && symbol && !historyDate ? ["Underlying price unavailable or stale"] : []),
+    ...(!spotAvailable && symbol && !historyDate ? [STALE_UNDERLYING] : []),
     ...(historyDate && !stored.loading && !stored.data && !stored.error ? [`No stored ${underlying} surface for ${formatDay(historyDate)}`] : []),
     // The stored close stands in for quotes that did not pass cleaning; outside the session, so does when options reopen.
     ...(fallbackDate ? [`${uncleanSurfaceTitle(liveQuotes)}; showing the ${formatDay(fallbackDate)} close.${closedUnfitted
@@ -492,13 +494,14 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       CLOUD_QUOTE_DELAY_MINUTES, coin ? undefined : sessionInstrument) : null;
   useRemoteUiNode(liveFeed ? { role: "report-freshness", label: "Surface freshness", getMetadata: () => ({ ...liveFeed }) } : null);
   // The cell under the cursor on the views that have one: the quoted contract it came from, or the fitted value.
-  const selectionStatus = !snapshot || !["surface", "table", "smile"].includes(activeTab) ? null
+  const selectionStatus = !snapshot?.expiries.length || !["surface", "table", "smile"].includes(activeTab) ? null
     : selectedCell?.point
       ? `nearest ${selectedCell.point.contract.contractSymbol} · mid ${formatPrice(selectedCell.point.mid)} · spread ${formatPrice(selectedCell.point.spread)} · OI ${selectedCell.point.openInterest ?? MISSING_VALUE} · residual ${formatIv(selectedCell.fitResidual)}`
       : selectedCell?.volatility != null
         ? `${formatDay(selectedRow?.label)} · K ${selectedCell.strike == null ? MISSING_VALUE : formatStrikeLabel(selectedCell.strike)} · fitted IV ${formatIv(selectedCell.volatility)}`
-        : "no clean quote at this cell";
-  usePaneNoticeFooter({ registrationId: "ovdv-notices", notices: [...new Set(notices)], focused });
+        : "no usable quote here";
+  usePaneNoticeFooter({ registrationId: "ovdv-notices", notices: [...new Set(notices)], focused,
+    states: [STALE_UNDERLYING, active.error, liveRefresh.error] });
   const savedAts = [snapshot && !snapshot.stored ? snapshot.savedAt : undefined, ivStats.length && coin ? dvol.data?.savedAt : undefined]
     .filter((at): at is number => at != null);
   const savedAt = savedAts.length ? Math.min(...savedAts) : null;
@@ -514,8 +517,8 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
         } : {}),
       }) : []),
       // Chains (and a coin's DVOL) kept from an earlier load say when they were saved; anything else old says stale.
-      ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)]
-        : snapshot?.expiries.some((entry) => entry.stale) ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
+      ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), active.loading)]
+        : snapshot?.expiries.some((entry) => entry.stale) ? [{ id: "stale", notice: t("Some expiries on this surface are out of date."), parts: [{ text: "stale", tone: "warning" as const }] }] : []),
       ...(selectedExpiry?.fit && activeTab === "smile" ? [{ id: "fit", parts: [{ text: `${selectedExpiry.fit.method} · RMSE ${(selectedExpiry.fit.residual * 100).toFixed(3)} vol pts`, tone: "muted" as const }] }] : []),
       ...(selectionStatus ? [{ id: "selection", parts: [{ text: selectionStatus, tone: "muted" as const }] }] : []),
     ],
@@ -524,7 +527,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       ...(snapshot ? [{ id: "chain", key: "c", label: "hain", onPress: openChain }] : []),
       ...(selectedCell?.volatility ? [{ id: "pricer", key: "p", label: "rice", onPress: openPricer }] : []),
       ...(canLoadMore ? [{ id: "more", key: "m", label: "ore expiries", onPress: loadMore }] : []),
-      ...(activeTab === "surface" && bitmapAvailable ? [
+      ...(activeTab === "surface" && bitmapAvailable && snapshot?.expiries.length ? [
         // The readout beside the selected point follows the pointer; the pane menu lists the Shift+arrow steps.
         { id: "point", key: "Shift+←→", label: " or hover/click: values", title: "Point Values" },
         { id: "axis", key: "d", label: deltaSurface ? "moneyness axis" : "delta axis", title: deltaSurface ? "Moneyness Axis" : "Delta Axis", onPress: () => setSurfaceAxis(deltaSurface ? "moneyness" : "delta") },

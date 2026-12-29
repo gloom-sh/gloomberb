@@ -52,6 +52,9 @@ import {
 import { promptText, promptThesisScope } from "./prompts";
 import { subscribeRequestedThesis, type ThesisPaneRequest } from "./pane-request";
 import { thesisStore } from "./store";
+import { getCurrencySymbol } from "../../../../market-data/market/format";
+import { t, tf } from "../../../../i18n";
+import { loadFailureNotice } from "../../../../components/data-table/table-pane";
 
 export const THESIS_PANE_ID = "thesis-board";
 /** The scope select's value for the whole book, whose collection id is null. */
@@ -332,7 +335,7 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
         return { text: `${pct(row.weight)}${row.hasOptions ? "*" : ""}`, color: colors.text };
       case "value":
         // A thesis can be worth under 1000, where formatCompactCurrency would trim the cents as prices move.
-        return { text: `${formatCompactAmount(row.value)} ${exposure.baseCurrency}`, color: colors.textDim };
+        return { text: `${getCurrencySymbol(exposure.baseCurrency)}${formatCompactAmount(row.value)}`, color: colors.textDim };
       case "gap": {
         const text = row.gap > 0 ? "under-sized" : row.gap < 0 ? "grew big" : "in line";
         const color = row.gap > 0 ? colors.warning : row.gap < 0 ? colors.negative : colors.textDim;
@@ -346,11 +349,12 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
   const footerInfo = useMemo<PaneFooterSegment[]>(() => {
     const segments: PaneFooterSegment[] = [];
     if (snapshot.loading) segments.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
-    if (snapshot.offline) segments.push({ id: "offline", parts: [{ text: "offline copy", tone: "warning" }] });
-    if (snapshot.error && !snapshot.offline) segments.push({ id: "error", parts: [{ text: snapshot.error, tone: "warning" }] });
+    if (snapshot.offline) segments.push({ id: "offline", notice: tf("The theses are a saved copy: {reason}", { reason: snapshot.error ?? t("the team could not be reached.") }), parts: [{ text: "offline copy", tone: "warning" }] });
+    if (snapshot.error && !snapshot.offline) segments.push({ id: "error", notice: loadFailureNotice(snapshot.error), parts: [{ text: snapshot.error, tone: "warning" }] });
     if (exposure.bookValue > 0 && snapshot.theses.length > 0) {
       segments.push({
         id: "risk",
+        inWords: "figure",
         parts: [
           { text: "at risk", tone: "label" },
           { text: pct(atRisk), tone: atRisk >= 0.25 ? "negative" : atRisk > 0 ? "warning" : "muted" },
@@ -478,7 +482,7 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
       selectedTextOverridesCellColor
       isNavigable={(item) => item.kind !== "header"}
       renderSectionHeader={(item) => (item.kind === "header"
-        ? { text: item.group === "untracked" ? "Positions without a thesis" : groupLabel(item.group), color: colors.textDim, attributes: TextAttributes.BOLD }
+        ? { text: item.group === "untracked" ? "Positions without a thesis" : groupLabel(item.group) }
         : null)}
       emptyStateTitle={query ? "Nothing matches." : "No theses yet."}
       emptyStateHint={query ? undefined : "Start one here or from a ticker's Thesis tab."}

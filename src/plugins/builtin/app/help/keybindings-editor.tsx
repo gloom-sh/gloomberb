@@ -212,7 +212,7 @@ export function KeybindingsEditor({
       {
         key: "Custom Commands", label: helpText("Custom Commands"),
         items: commandRows,
-        emptyLabel: "No commands bound yet. Type one in the command bar and choose Bind a key.",
+        emptyLabel: t("No commands bound yet. Type one in the command bar and choose Bind a key."),
       },
       ...(plugin.length > 0 ? [{ key: "Plugin Shortcuts", label: helpText("Plugin Shortcuts"), items: plugin.map(actionRow) }] : []),
     ], (row) => row.id);
@@ -344,6 +344,8 @@ export function KeybindingsEditor({
   // While capturing, a refused key explains itself in place of the prompt.
   // Otherwise the footer carries the selected row's note in full, since the
   // note column truncates, and falls back to whatever the config got wrong.
+  // What was just pressed is answered in the row; a row's standing note is a warning like any other.
+  const answered = !!capture || !!feedback;
   const status: Feedback | null = capture
     ? feedback?.tone === "warning"
       ? feedback
@@ -363,7 +365,7 @@ export function KeybindingsEditor({
 
   usePaneFooter(FOOTER_ID, () => ({
     info: status
-      ? [{ id: "status", parts: [{ text: status.text, tone: status.tone === "warning" ? "warning" as const : "muted" as const }] }]
+      ? [{ id: "status", ...(answered ? { inWords: "answer" as const } : {}), parts: [{ text: status.text, tone: status.tone === "warning" ? "warning" as const : "muted" as const }] }]
       : [],
     hints: capture
       ? [{ id: "cancel", key: "Esc", label: helpText("cancel"), onPress: () => setCapture(null) }]
@@ -374,7 +376,7 @@ export function KeybindingsEditor({
         { id: "default", key: "0", label: helpText("default"), onPress: resetSelected, disabled: !canReset },
         { id: "bind-command", key: "n", label: language === "zh-CN" ? " " + helpText("New command key") : "ew command key", onPress: bindNewCommand },
       ],
-  }), [bindNewCommand, canReset, capture, language, resetSelected, selectedRow, startCapture, status, unbindSelected]);
+  }), [answered, bindNewCommand, canReset, capture, language, resetSelected, selectedRow, startCapture, status, unbindSelected]);
 
   const handleRootKey = useCallback((event: DataTableKeyEvent): boolean | void => {
     if (capture) return;
@@ -394,7 +396,7 @@ export function KeybindingsEditor({
 
   const keyColumnWidth = useMemo(
     () => badgeColumnWidth([...bindableRows.map((row) => row.chords), [t("Press a key")]]),
-    [bindableRows],
+    [bindableRows, language],
   );
   // Decided from every row, not the rows on screen, so ACTION's width holds while the table scrolls.
   const anyNote = useMemo(() => bindableRows.some((row) => !!row.note), [bindableRows]);
@@ -480,7 +482,7 @@ export function KeybindingsEditor({
       getItemKey={(row) => row.key}
       renderSectionHeader={renderSectionedRowHeader}
       renderCell={renderCell}
-      emptyStateTitle="No keybindings"
+      emptyStateTitle={t("No keybindings")}
     />
   );
 }

@@ -2,6 +2,7 @@ import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, canonicalTickerKey, displayTickerKey, isUsEquityExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { classifyInstrumentType, kindFromListingSyntax } from "../tickers/instrument-kind";
 import { listingSuffixVenue } from "../sources/listing-symbols";
+import { portfolioDisplayTicker } from "./display-ticker";
 
 /**
  * A saved symbol as the listing it is: its venue from its key (BA:LSE) or its
@@ -18,7 +19,7 @@ function venueListing(symbol: string, exchange: string | undefined): { symbol: s
  * is a broker's SMART routing, which names no venue; any other its venue (LSE, HKEX).
  */
 function listingMarket(ticker: TickerRecord): string | null {
-  const { metadata } = ticker;
+  const { metadata } = portfolioDisplayTicker(ticker);
   // An index, a pair, a future, a coin or a perpetual is no company's listing on a venue.
   if (kindFromListingSyntax(metadata.ticker, metadata.exchange)) return null;
   const kind = classifyInstrumentType(metadata.assetCategory);
@@ -55,7 +56,8 @@ export function listedSymbol(ticker: TickerRecord, display: string, homeMarket: 
   if (display.includes(":")) return displayTickerKey(display);
   const market = listingMarket(ticker);
   if (!market || !homeMarket || market === homeMarket) return display;
-  const listing = venueListing(ticker.metadata.ticker, ticker.metadata.exchange);
+  const { metadata } = portfolioDisplayTicker(ticker);
+  const listing = venueListing(metadata.ticker, metadata.exchange);
   return canonicalTickerKey(listing.symbol, listing.exchange);
 }
 
@@ -68,5 +70,6 @@ export function exportedListingSymbol(symbol: string, exchange: string | undefin
 
 /** A row's listing as an export names it (`exportedListingSymbol`). */
 export function exportedListingKey(ticker: TickerRecord): string {
-  return exportedListingSymbol(ticker.metadata.ticker, ticker.metadata.exchange, ticker.metadata.assetCategory);
+  const { metadata } = portfolioDisplayTicker(ticker);
+  return exportedListingSymbol(metadata.ticker, metadata.exchange, metadata.assetCategory);
 }

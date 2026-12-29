@@ -379,8 +379,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // The desktop and the web lead each country's code with its flag.
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const flagged = desktop && !compact;
-  // A reader who set a time zone (`config set timezone`) gets their clock in a column beside UTC.
-  // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
+  // The reader's clock: the timezone setting, else the system's, as news and footers read their times. UTC stands
+  // beside it where both fit.
   const readerZone = readerTimeZone(useReaderClockZone());
   // `awaiting` under Actual on a release past its time: the column keeps the word whole.
   const actualNote = useMemo(() => actualNoteWidth(filtered, now, events), [events, filtered, now]);
@@ -468,6 +468,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent)
     ? (chinese ? calendarText(focusedEvent.timeNote!) : noTimeNoteText(focusedEvent.timeNote!))
     : null;
+  // What the ⚠ says of the row in hand, whichever it is, so a move of the cursor is no new warning: `Selected release: due 13:30 UTC, awaiting figure.`
+  const aboutRelease = (note: string) => i18n.tf("Selected release: {note}", { note });
   const pastListingStatus = (!upcoming || (focusedEvent && releasesThrough && dateKey(focusedEvent.date) > releasesThrough)) && pastRows && releasesThrough && !detailEvent && !listedAfterStatus
     ? i18n.tf("releases listed through {day}, then {items}", { day: releaseDay(dayStart(releasesThrough)), items: calendarText(pastRows) }) : null;
   const calendarStatus = useMemo<PaneFooterSegment[]>(() => [
@@ -475,22 +477,22 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     ...(upcoming && selectedEvent && !detailEvent ? [{
       id: "details", parts: [{ text: calendarText("Details ↵") }], label: calendarText("Release details"), onPress: () => setOpenKey(selectedEvent.id),
     }] : []),
-    ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
+    ...(listedAfterStatus ? [{ id: "listed-after", notice: listedAfterStatus, parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
       variants: [[{ text: i18n.tf("releases through {day}", { day: releaseDay(dayStart(releasesThrough!)) }), tone: "muted" as const }]] }] : []),
-    ...(showStale ? [{ id: "stale", parts: [{ text: calendarText("STALE"), tone: "warning" as const }] }] : []),
-    ...(storedUnread ? [{ id: "stored-unread", parts: [{ text: storedUnread, tone: "warning" as const }],
+    ...(showStale ? [{ id: "stale", notice: i18n.t("The calendar is out of date."), parts: [{ text: calendarText("STALE"), tone: "warning" as const }] }] : []),
+    ...(storedUnread ? [{ id: "stored-unread", notice: storedUnread, parts: [{ text: storedUnread, tone: "warning" as const }],
       variants: [[{ text: calendarText("past releases unread"), tone: "warning" as const }]] }] : []),
-    ...(listedBefore && !detailEvent ? [{ id: "listed-before", parts: [{ text: listedBefore, tone: "warning" as const }] }] : []),
+    ...(listedBefore && !detailEvent ? [{ id: "listed-before", notice: listedBefore, parts: [{ text: listedBefore, tone: "warning" as const }] }] : []),
     // Behind the warnings, so a narrow footer gives it up before them.
     // The blank time first: of the row in hand's notes it is the one the row cannot say itself.
-    ...(noTimeNote ? [{ id: "no-time", parts: [{ text: noTimeNote, tone: "muted" as const }],
+    ...(noTimeNote ? [{ id: "no-time", notice: aboutRelease(noTimeNote), parts: [{ text: noTimeNote, tone: "muted" as const }],
       variants: [[{ text: calendarText("no time stated"), tone: "muted" as const }]] }] : []),
-    ...(unpublished ? [{ id: "not-published", parts: [{ text: unpublished, tone: "muted" as const }],
+    ...(unpublished ? [{ id: "not-published", notice: aboutRelease(unpublished), parts: [{ text: unpublished, tone: "muted" as const }],
       variants: [[{ text: calendarText("not published"), tone: "muted" as const }]] }] : []),
-    ...(awaitedFigure && !unpublished ? [{ id: "awaiting-figure", parts: [{ text: awaitedFigure, tone: "warning" as const }],
+    ...(awaitedFigure && !unpublished ? [{ id: "awaiting-figure", notice: aboutRelease(awaitedFigure), parts: [{ text: awaitedFigure, tone: "warning" as const }],
       variants: [[{ text: focusedGap === "none" ? calendarText("no figure") : calendarText("awaiting figure"), tone: "warning" as const }]] }] : []),
-    ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: calendarText(NO_CONSENSUS_NOTE), tone: "muted" as const }],
+    ...(noConsensus ? [{ id: "no-consensus", notice: i18n.t("A dash under Forecast means that no consensus is published yet."), parts: [{ text: calendarText(NO_CONSENSUS_NOTE), tone: "muted" as const }],
       variants: [[{ text: calendarText("no consensus yet"), tone: "muted" as const }]] }] : []),
   ], [language, awaitedFigure, detailEvent, upcoming, selectedEvent, setOpenKey, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
   // A report of the pane (`gloom fn ECO`) says it too.
@@ -614,7 +616,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       }
       case "forecast": {
         const cell = econFigureCell("forecast", ev, now, events);
-        return upcoming && ev.forecast ? { ...cell, color: blendHex(colors.positive, colors.textBright, 0.6) } : cell;
+        return upcoming && ev.forecast ? { ...cell, color: colors.textBright } : cell;
       }
       case "release":
       case "actual":
@@ -730,7 +732,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
         if (source === "user") leavePresent();
       }}
       columns={columns}
-      columnDropOrder={["readerTime", "prior", "impact", "country", "forecast"]}
+      columnDropOrder={["time", "prior", "impact", "country", "forecast"]}
       items={rows}
       isNavigable={(row) => row.kind === "event"}
       sortColumnId={null}

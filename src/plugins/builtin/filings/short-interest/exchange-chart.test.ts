@@ -10,7 +10,7 @@ import {
   type ExchangeReportVenue,
 } from "./exchange-chart";
 
-const PALETTE = { warning: "#warning", text: "#text" };
+const PALETTE = { accent: "#accent", text: "#text" };
 const row = (day: string, fields: Record<string, number | string | null>): ExchangeReportRow => ({ day, sourceUrl: `https://example.test/${day}`, ...fields });
 /** Rows as the service lists them: newest first. */
 const daily = (fields: (index: number) => Record<string, number | string | null>, count = 4) =>
@@ -25,7 +25,7 @@ const disclosure = (day: string, calculated: string, seller: string, percent: nu
 describe("exchange short position charts", () => {
   test("each venue plots its position column, oldest first, named as the table names it", () => {
     expect(plotted("HKEX", daily((index) => ({ shares: 100 + index, valueHkd: 5_000 })))).toEqual([
-      { label: "Reportable shares", style: "line", axis: "right", color: "#warning", values: [103, 102, 101, 100] },
+      { label: "Reportable shares", style: "line", axis: "right", color: "#accent", values: [103, 102, 101, 100] },
     ]);
     expect(plotted("SSE", daily((index) => ({ outstanding: 200 + index, sold: 9 })))).toMatchObject([{ label: "Outstanding on loan", values: [203, 202, 201, 200] }]);
     expect(plotted("KOSDAQ", daily((index) => ({ netShort: 300 + index, percent: 0.1, valueKrw: 1, listedShares: 9 })))).toMatchObject([{ label: "Net short shares", values: [303, 302, 301, 300] }]);
@@ -38,7 +38,7 @@ describe("exchange short position charts", () => {
   test("Taiwan's two balances share an axis until one is under a tenth of the other", () => {
     const near = plotted("TWSE", daily((index) => ({ marginBalance: 4_000 + index, sblBalance: 9_000 - index, marginSold: 1, sblSold: 1 })));
     expect(near.map(({ label, axis, color }) => ({ label, axis, color }))).toEqual([
-      { label: "Margin short balance", axis: "right", color: "#warning" },
+      { label: "Margin short balance", axis: "right", color: "#accent" },
       { label: "SBL short balance", axis: "right", color: "#text" },
     ]);
     const apart = plotted("TPEX", daily((index) => ({ marginBalance: 600 + index, sblBalance: 80_000 - index, marginSold: 1, sblSold: 1 })));

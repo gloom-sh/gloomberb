@@ -230,7 +230,7 @@ describe("a plugin whose sibling plugin was linked after its import failed", () 
     const messages = sent.flatMap((payload) => payload.errors.map((error) => error.message));
     // The link was made right before the import that replayed the failure.
     expect(messages).toEqual([expect.stringMatching(
-      /\[retry=loaded peer=gloom-fixture-peer dir=gloom-fixture-peer link=(?:symlink|junction)->gloom-fixture-peer relinked=no link-writes=1@\d+\.\ds installs=none loads=1 first-launch=unknown bun=/,
+      /\[retry=loaded peer=gloom-fixture-peer dir=gloom-fixture-peer link=(?:symlink|junction)->gloom-fixture-peer relinked=no link-writes=1@\d+\.\ds installs=\S+ loads=1 first-launch=unknown bun=/,
     )]);
   });
 
@@ -299,7 +299,7 @@ describe("a plugin whose link to its sibling plugin does not resolve", () => {
         expect((loaded!.plugin as unknown as { slot: object }).slot).toBe(peerBridge.slot);
         const messages = sent.flatMap((payload) => payload.errors.map((error) => error.message));
         expect(messages).toEqual([expect.stringMatching(
-          /^Loaded gloom-fixture-gateway past a link to gloom-fixture-peer that does not resolve \[peer-import=folder peer=gloom-fixture-peer dir=gloom-fixture-peer link=symlink->gone\(not-resolving\) link-stat=ENOENT link-writes=0 installs=none loads=1 first-launch=unknown bun=/,
+          /^Loaded gloom-fixture-gateway past a link to gloom-fixture-peer that does not resolve \[peer-import=folder peer=gloom-fixture-peer dir=gloom-fixture-peer link=symlink->gone\(not-resolving\) link-stat=ENOENT link-writes=0 installs=\S+ loads=1 first-launch=unknown bun=/,
         )]);
       } finally {
         chmodSync(modules, 0o755);

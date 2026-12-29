@@ -21,7 +21,10 @@ const INSIDER_FORMS = ["4"] as const;
 export interface InsiderFilingsLoad {
   /** The rows of the company's own Form 4 filings, newest first. */
   parsed: ParsedInsiderFiling[];
-  /** Every Form 4 listed was read, none is the company's own, and it reports as a foreign private issuer. */
+  /**
+   * The company reports as a foreign private issuer, whether or not `parsed` holds Form 4s of its own. With
+   * some, true only where the list says so without a further read.
+   */
   foreignPrivateIssuer: boolean;
   /** The SEC lists no filing of any form for the company. */
   noFilings: boolean;
@@ -38,7 +41,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
  */
 const CONTENT_READS_AT_ONCE = 4;
 
-/** What the company files as, which only matters once none of its Form 4s is its own. */
+/** What the company files as: why it may have no Form 4 of its own, and whether its rows name its ordinary shares. */
 interface InsiderIssuer {
   foreignPrivateIssuer: boolean;
   noFilings: boolean;
@@ -50,6 +53,8 @@ interface Form4Listing {
   forms: SecFilingItem[];
   /** Lists the next ones into `forms`; false when the list holds no more. */
   more(): Promise<boolean>;
+  /** What the pages read so far say the company files as; null when only another read can tell. */
+  known: InsiderIssuer | null;
   issuer(): Promise<InsiderIssuer>;
 }
 
@@ -62,10 +67,12 @@ const issuerOf = (filings: ReadonlyArray<Pick<SecFilingItem, "form"> & { filingD
 async function wholeListForm4s(provider: DataProvider, symbol: string, exchange: string): Promise<Form4Listing> {
   if (!provider.getSecFilings) throw new Error("Insider filing data unavailable");
   const filings = await provider.getSecFilings(symbol, SEC_FILING_SCAN_LIMIT, exchange);
+  const known = issuerOf(filings);
   return {
     forms: filings.filter((filing) => isInsiderForm(filing.form)),
     more: async () => false,
-    issuer: async () => issuerOf(filings),
+    known,
+    issuer: async () => known,
   };
 }
 
@@ -80,8 +87,12 @@ async function pagedForm4s(provider: DataProvider, symbol: string, exchange: str
   let offset = 0;
   // A source that predates the filter lists every form: the Form 4s among them are kept, the pages read on.
   const forms = first.filings.filter((filing) => isInsiderForm(filing.form));
+  const known = first.newestByForm
+    ? issuerOf(Object.entries(first.newestByForm).map(([form, filingDate]) => ({ form, filingDate })))
+    : null;
   return {
     forms,
+    known,
     async more() {
       if (!last.hasMore || last.filings.length === 0) return false;
       // A next page that is not past this one would answer the same filings again, and again: the list ends here.
@@ -91,12 +102,7 @@ async function pagedForm4s(provider: DataProvider, symbol: string, exchange: str
       forms.push(...last.filings.filter((filing) => isInsiderForm(filing.form)));
       return last.filings.length > 0;
     },
-    async issuer() {
-      if (first.newestByForm) {
-        return issuerOf(Object.entries(first.newestByForm).map(([form, filingDate]) => ({ form, filingDate })));
-      }
-      return (await wholeListForm4s(provider, symbol, exchange)).issuer();
-    },
+    issuer: async () => known ?? (await wholeListForm4s(provider, symbol, exchange)).issuer(),
   };
 }
 
@@ -170,8 +176,7 @@ export async function loadParsedInsiderFilings(
     parsed.push(...entries);
     own += 1;
   }
-  // A company with a Form 4 of its own has filings and files them as a domestic issuer.
-  if (own > 0) return { parsed, foreignPrivateIssuer: false, noFilings: false };
+  if (own > 0) return { parsed, foreignPrivateIssuer: listing.known?.foreignPrivateIssuer ?? false, noFilings: false };
   return { parsed, ...await listing.issuer() };
 }
 

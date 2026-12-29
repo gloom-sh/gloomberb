@@ -4,7 +4,7 @@ import { createTtlCache } from "../../../../data/ttl-cache";
 import type { PricePoint } from "../../../../types/financials";
 import { isIsoInstant, isNullableFinite } from "../../../../utils/guards";
 import { logFailure } from "../../../../utils/log-failure";
-import { createCloudEndpoint } from "../../shared/cloud-resource";
+import { cloudDisplayCacheKey, createCloudEndpoint } from "../../shared/cloud-resource";
 import { currencyMoveFromHistory, currencyPair } from "./model";
 
 /** New prints land every ten minutes; the server holds its board for five. */
@@ -56,12 +56,12 @@ export function boardPublisher(source: string | null | undefined): string | unde
 }
 
 const cdxBoardEndpoint = createCloudEndpoint<number, CdxBoardPayload, Pick<BoardClient, "getCloudCdxBoard">>({
-  kind: "cdx-board", schemaVersion: 1, policy, key: "5y", defaultClient: apiClient,
+  kind: "cdx-board", schemaVersion: 1, policy, key: "5y", scoped: true, defaultClient: apiClient,
   fetch: (days, client) => client.getCloudCdxBoard({ days }), validate: validateCdxBoard,
   unavailableMessage: "Index CDS levels are not available yet.",
 });
 const sovrBoardEndpoint = createCloudEndpoint<void, SovrBoardPayload, Pick<BoardClient, "getCloudSovrBoard">>({
-  kind: "sovr-board", schemaVersion: 1, policy, key: "5y", defaultClient: apiClient,
+  kind: "sovr-board", schemaVersion: 1, policy, key: "5y", scoped: true, defaultClient: apiClient,
   fetch: (_args, client) => client.getCloudSovrBoard({ days: BOARD_DAYS }), validate: validateSovrBoard,
   unavailableMessage: "Sovereign CDS levels are not available yet.",
 });
@@ -76,7 +76,8 @@ const fullCdxHistory = createTtlCache<CdxBoardPayload>({ ttlMs: 60 * 60_000 });
 
 /** Every day of index history the server keeps, for a chart that reaches back past the board's year. */
 export function loadFullCdxHistory(client: BoardClient = apiClient): Promise<CdxBoardPayload> {
-  return fullCdxHistory.load("all", () => fetchCdxBoard(client, CDX_MAX_DAYS));
+  const key = cloudDisplayCacheKey("all");
+  return key === null ? fetchCdxBoard(client, CDX_MAX_DAYS) : fullCdxHistory.load(key, () => fetchCdxBoard(client, CDX_MAX_DAYS));
 }
 
 export const getCachedCdxBoard = () => cdxBoardEndpoint.cached(BOARD_DAYS);

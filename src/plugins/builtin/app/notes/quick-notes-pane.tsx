@@ -33,6 +33,7 @@ import {
 import { type NoteOwner, noteOwnerKey, type NotesStore, type NotesStoreRegistry } from "./store";
 import { useSyncedText } from "./text-state";
 import { errorMessage } from "../../../../utils/errors";
+import { t } from "../../../../i18n";
 
 const notesLog = debugLog.createLogger("notes");
 
@@ -63,7 +64,6 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
     const owners = useMemo<NoteOwner[]>(
       () => [{ kind: "user" }, ...teams.map((team) => ({ kind: "team" as const, teamId: team.id }))],
       // teamKey stands in for the team list identity.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [teamKey],
     );
     const storeFor = useCallback((owner: NoteOwner) => owner.kind === "user" && capturedStore ? capturedStore : registry.forOwner(owner), [capturedStore]);
@@ -439,7 +439,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
 
     usePaneFooter("quick-notes", () => ({
       info: footerWarning
-        ? [{ id: "load-error", parts: [{ text: footerWarning, tone: "warning" as const }] }]
+        ? [{ id: "load-error", ...(readError ? { notice: t("This note could not be read, so it cannot be edited.") } : {}), parts: [{ text: footerWarning, tone: "warning" as const }] }]
         : [
             { id: "edited", parts: [{ text: editing || renaming ? "editing" : formatLastEdited(activeTab?.updatedAt), tone: "muted" as const }] },
           ],

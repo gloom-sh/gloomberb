@@ -21,7 +21,7 @@ export function useChartDataEvidence(
 }
 
 /** Validates the shared `kind`, `version === 1`, `complete === true`, and non-negative integer `plottedValueCount` envelope. */
-export function readCompleteEvidenceEnvelope(value: unknown, kind: string): Record<string, unknown> | null {
+function readCompleteEvidenceEnvelope(value: unknown, kind: string): Record<string, unknown> | null {
   if (!isRecord(value) || value.kind !== kind || value.version !== 1 || value.complete !== true || !isNonNegativeInt(value.plottedValueCount)) {
     return null;
   }

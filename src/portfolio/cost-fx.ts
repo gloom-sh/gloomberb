@@ -6,7 +6,7 @@ import { currencyUnitLabel, heldCurrencyUnit } from "../utils/currency-units";
 import { readTypedNumber } from "../utils/decimal-comma";
 import { logFailure } from "../utils/log-failure";
 import { mapWithConcurrency } from "../utils/concurrency";
-import type { TickerPosition, TickerRecord } from "../types/ticker";
+import type { PositionCostFx, TickerPosition, TickerRecord } from "../types/ticker";
 import { lotCostFxRate, sameCurrency } from "./position-metrics";
 import { errorMessage } from "../utils/errors";
 
@@ -288,7 +288,7 @@ export async function resolvePositionCostFx({ date, costFx, history, currency, p
   /** Today's rate, one unit of `currency` in `portfolioCurrency`; NaN when it cannot be read. */
   todaysRate: () => Promise<number>;
   wording: CostFxWording;
-}): Promise<{ costFx: { rate: number; currency: string }; date: string | null } | undefined> {
+}): Promise<{ costFx: PositionCostFx; date: string | null } | undefined> {
   const foreign = !sameCurrency(currency, portfolioCurrency);
   const insteadHint = wording.rateInstead(`${portfolioCurrency} per ${currency}`);
   if (costFx != null) {
@@ -299,12 +299,12 @@ export async function resolvePositionCostFx({ date, costFx, history, currency, p
     const today = await todaysRate().catch(logFailure("portfolio.cost-fx", "Reading today's rate to check a typed cost FX rate failed", Number.NaN));
     const problem = implausibleCostFx(costFx, today, { currency, portfolioCurrency, listing, wording });
     if (problem) throw new PositionCostFxError(problem, wording.dateInstead);
-    return { costFx: { rate: costFx, currency: portfolioCurrency }, date: null };
+    return { costFx: { rate: costFx, currency: portfolioCurrency, source: "manual" }, date: null };
   }
   if (!date || !foreign) return undefined;
   try {
     const reading = await loadCostFxRate(currency, portfolioCurrency, date, history);
-    return { costFx: { rate: reading.rate, currency: portfolioCurrency }, date: reading.date };
+    return { costFx: { rate: reading.rate, currency: portfolioCurrency, source: "close", date: reading.date }, date: reading.date };
   } catch (error) {
     if (error instanceof CostFxError) {
       throw new PositionCostFxError(`${error.message}, so the ${currency} cost cannot be converted at the rate of ${date}.`, insteadHint);

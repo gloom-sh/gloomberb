@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { initDataDir, saveConfig, watchExternalConfigChanges } from "./index";
-import { createBlankLayout, createDefaultConfig, getPlacedPaneInstanceIds, type AppConfig, type DockLayoutNode, type LayoutConfig } from "../../../types/config";
+import { createBlankLayout, createDefaultConfig, getPlacedPaneInstanceIds, type AppConfig, type DockLayoutNode, type LayoutConfig, type SavedLayout } from "../../../types/config";
 import { buildSplitAroundNode, getDockedInstanceIds } from "../../../layout/pane-manager/dock-tree";
 
 const tempDirs: string[] = [];
@@ -157,6 +157,15 @@ for (const addFirst of [true, false]) {
       const subtree = { kind: "split", axis: "vertical", ratio: 0.35, first: leaf("world-indices"), second: right } as const;
       await verify(home(root), home({ ...root, second: subtree }), home(right), home(subtree));
     });
+
+    test("another tab shown in one stack keeps the one shown in the stack beside it", async () => {
+      const stack = (first: string, second: string, active: string): DockLayoutNode =>
+        ({ kind: "split", axis: "horizontal", ratio: 0.5, first: leaf(first), second: leaf(second), tabs: { active } });
+      const home = (left: string, right: string) => workspace([{ id: "home", name: "Home", layout: docked({
+        kind: "split", axis: "horizontal", ratio: 0.5, first: stack("help", "news", left), second: stack("econ-calendar", "world-indices", right),
+      }) }], 0);
+      await verify(home("help", "econ-calendar"), home("news", "econ-calendar"), home("help", "world-indices"), home("news", "world-indices"));
+    });
   });
 }
 
@@ -227,6 +236,82 @@ describe("config.json shared with another program", () => {
       const after = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as AppConfig;
       expect(priceAlerts(after)).toEqual([]);
       expect(after.theme).toBe("nord");
+    } finally {
+      stop();
+    }
+  });
+
+  test("an app open beside another keeps its open layout, focus and pane tabs, and takes in the other's edits", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-shared-view-"));
+    tempDirs.push(dataDir);
+    process.env.GLOOMBERB_HOME = dataDir;
+    const stack = (active: string): LayoutConfig => docked({ kind: "split", axis: "horizontal", ratio: 0.5, first: leaf("ticker-detail"), second: leaf("help"), tabs: { active } });
+    const viewed = (activeTabId: string, shown: string, open: number, extra: Partial<AppConfig> = {}) => ({
+      ...workspace([
+        { id: "home", name: "Home", layout: stack(shown), focusedPaneId: shown, paneState: { "ticker-detail": { activeTabId } } },
+        { id: "news", name: "News", layout: docked(leaf("news")) },
+      ], open),
+      ...extra,
+    });
+    const view = ({ activeLayoutIndex, layout, layouts }: AppConfig) =>
+      [activeLayoutIndex, layout.dockRoot, layouts[0]!.layout.dockRoot, layouts[0]!.focusedPaneId, layouts[0]!.paneState?.["ticker-detail"]?.activeTabId];
+    await saveConfig({ ...createDefaultConfig(dataDir), ...viewed("overview", "help", 1) });
+    let app = await initDataDir(dataDir);
+    let taken = 0;
+    const stop = watchExternalConfigChanges(dataDir, (change) => { app = change.apply(app); taken += 1; });
+    try {
+      app = { ...app, ...viewed("chart", "ticker-detail", 0) };
+      const own = view(app);
+      await saveConfig(app);
+      // The other app saves the view it has open, first alone and then with a setting changed.
+      for (const [theme, changes] of [[app.theme, 0], ["nord", 1]] as const) {
+        await writeFromAnotherProgram(dataDir, `(config) => ({ ...config, ...${JSON.stringify(viewed("overview", "help", 1, { theme }))} })`);
+        await saveConfig(app);
+        const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as AppConfig;
+        for (const config of [app, saved]) expect({ theme: config.theme, view: view(config) }).toEqual({ theme, view: own });
+        expect(taken).toBe(changes);
+      }
+    } finally {
+      stop();
+    }
+  });
+
+  const onChart = { "ticker-detail": { activeTabId: "chart" } };
+  test.each([
+    { kind: "missing from the other app's save", own: onChart, other: undefined },
+    { kind: "empty in the other app's save", own: onChart, other: {} },
+    { kind: "missing here", own: undefined, other: onChart },
+    { kind: "empty here", own: {}, other: onChart },
+    { kind: "here for another pane only", own: { help: { page: 2 } }, other: onChart },
+  ])("an open app keeps its view of a pane whose saved state is $kind", async ({ own, other }) => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-shared-view-"));
+    tempDirs.push(dataDir);
+    process.env.GLOOMBERB_HOME = dataDir;
+    const root = buildSplitAroundNode(leaf("ticker-detail"), "help", "right");
+    const home = (dockRoot: DockLayoutNode, paneState: SavedLayout["paneState"]) =>
+      workspace([{ id: "home", name: "Home", layout: docked(dockRoot), paneState }], 0);
+    await saveConfig({ ...createDefaultConfig(dataDir), ...home(root, own) });
+    let app = await initDataDir(dataDir);
+    let taken = 0;
+    const stop = watchExternalConfigChanges(dataDir, (change) => { app = change.apply(app); taken += 1; });
+    try {
+      // The other app saves its view alone, then opens a pane that starts on its second page, then closes it.
+      const steps = [
+        { dockRoot: root },
+        { dockRoot: buildSplitAroundNode(root, "news", "right"), opened: { news: { page: 2 } } },
+        { dockRoot: root },
+      ];
+      for (const [changes, { dockRoot, opened }] of steps.entries()) {
+        const theirs = home(dockRoot, opened ? { ...other, ...opened } : other);
+        await writeFromAnotherProgram(dataDir, `(config) => ({ ...config, ...${JSON.stringify(theirs)} })`);
+        await saveConfig(app);
+        const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as AppConfig;
+        for (const config of [app, saved]) {
+          expect(getPlacedPaneInstanceIds(config.layout).sort()).toEqual(getDockedInstanceIds(dockRoot).sort());
+          expect(config.layouts[0]!.paneState ?? {}).toEqual({ ...own, ...opened });
+        }
+        expect(taken).toBe(changes);
+      }
     } finally {
       stop();
     }

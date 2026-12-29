@@ -1,6 +1,8 @@
+import type { AppLanguage } from "../../../../i18n";
 import { formatDay } from "../../../../utils/day-format";
 import type { AskFeedCard } from "./signal-feed";
 import type { signalSummary } from "./signal-summary";
+import { signalText } from "./signal-display";
 
 interface Point {
   label: string;
@@ -20,7 +22,7 @@ type Summary = ReturnType<typeof signalSummary>;
 // Only compare matching, non-negative quantities. Keep currencies, scales,
 // percent signs and count units distinct. Ranks have no meaningful zero.
 function amount(value: string) {
-  const match = /^([A-Z]{3} |[$€£¥])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(%|bn|tn|m|k|×| shares| reviews| vehicles)?$/.exec(value);
+  const match = /^([A-Z]{3} |[$€£¥])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(%|bn|tn|bp|m|k|×| shares| reviews| vehicles)?$/.exec(value);
   if (!match || value.length > 24) return;
   const n = Number(match[2]!.replaceAll(",", "") + "." + (match[3] ?? "0"));
   if (!Number.isFinite(n) || n > Number.MAX_SAFE_INTEGER) return;
@@ -105,7 +107,7 @@ function revision(card: AskFeedCard, before: string, after: string): Graphic | u
 }
 
 /** No extra requests. The same dated rows the person can inspect feed the graphic. */
-export function signalGraphic(card: AskFeedCard, summary: Summary): Graphic | undefined {
+export function signalGraphic(card: AskFeedCard, summary: Summary, language: AppLanguage = "en"): Graphic | undefined {
   if (!card.research || card.locked || card.about || card.relation !== "direct") return;
   const [first, second] = card.research.evidence;
   const kind = card.research.action?.kind;
@@ -126,6 +128,12 @@ export function signalGraphic(card: AskFeedCard, summary: Summary): Graphic | un
     return { kind: "split", days: split[7]!, rows: [row(first.label, split[2]!, split[3]!), row(second.label, split[5]!, split[6]!)] };
   }
   if (!summary || "quote" in summary) return;
+  if (kind === "cds") {
+    const levels = / to ([\d.]+bp) from ([\d.]+bp)$/.exec(first.value);
+    // The bars carry the levels, so the words under the figure do not repeat them.
+    const caption = summary.comparison.replace(/^\S+ [\d.]+bp[,.，] ?/, "");
+    return levels ? bars(levels[2]!, levels[1]!, signalText("Prior", language), signalText("Latest", language), caption, summary.figure) : undefined;
+  }
   if (kind === "social") return bars("1×", summary.figure, "Median", "Latest", summary.comparison.replace(/^the /, "vs "), summary.figure);
   if (kind === "jobs") {
     const count = /^([\d,]+) → ([\d,]+)$/.exec(first.value);

@@ -10,7 +10,6 @@ import { executivesModule } from "../equities/executives";
 import { peBandModule } from "../equities/pe-band";
 import { researchModule } from "../equities/research";
 import { revenueBreakdownModule } from "../equities/revenue-breakdown";
-import { reverseDcfModule } from "../equities/reverse-dcf";
 import { tickerDetailModule } from "../equities/ticker-detail";
 import { timeSalesModule } from "../equities/time-sales";
 
@@ -25,7 +24,6 @@ export const tickerCorePlugin = composeBuiltinPlugin({
       companyKpisModule,
       revenueBreakdownModule,
       dividendYieldModule,
-      reverseDcfModule,
       peBandModule,
       executivesModule,
       timeSalesModule,

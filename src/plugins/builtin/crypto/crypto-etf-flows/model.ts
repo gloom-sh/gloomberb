@@ -2,6 +2,7 @@ import type { CryptoEtfFlowAsset, CryptoEtfFlowDay, CryptoEtfFlowsPayload } from
 import type { DataTableColumn } from "../../../../components";
 import { calendarMonthsBefore } from "../../../../utils/calendar-date";
 import { MISSING_VALUE, formatCompactAmount, formatNumber } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 
 export const CRYPTO_ETF_FLOWS_PANE_ID = "crypto-etf-flows";
 
@@ -56,13 +57,13 @@ export function formatFlow(value: number | null | undefined): string {
 /** A sum of flows in US$ millions as a figure reads it: `+$526.7M`, `-$1.13B`, `$0`. */
 export function formatFlowAmount(millions: number | null | undefined): string {
   if (millions == null || !Number.isFinite(millions)) return MISSING_VALUE;
-  const text = formatCompactAmount(millions * 1_000_000, { signed: true });
+  const text = formatCompactAmount(millions * 1_000_000, { signed: true, locale: getLanguage() });
   return text.replace(/^([+-]?)/, "$1$");
 }
 
-/** Inflows green, outflows red; a day with no flow recedes, so the funds that moved stand out in a wide table. */
-export const flowColor = (value: number | null | undefined, colors: { positive: string; negative: string; textMuted: string }) =>
-  value == null || value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative;
+/** Inflows in the up colour, outflows in the down one; a day with no flow recedes, so the funds that moved stand out in a wide table. */
+export const flowColor = (value: number | null | undefined, colors: { marketUp: string; marketDown: string; textMuted: string }) =>
+  value == null || value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown;
 
 export interface CryptoEtfFlowSummary {
   latest: CryptoEtfFlowDay | null;

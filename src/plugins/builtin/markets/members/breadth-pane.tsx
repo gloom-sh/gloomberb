@@ -11,6 +11,7 @@ import type { PaneProps } from "../../../../types/plugin";
 import { cachedBreadth, loadBreadth } from "./client";
 import { useLiveSessionRefresh } from "../../shared/volatility/live-session";
 import { decimal } from "./model";
+import { tf } from "../../../../i18n";
 
 const percent = (value: number | null) => value == null ? MISSING_VALUE : `${value.toFixed(1)}%`;
 const CHARTS = [{ value: "adLine", label: "A/D line" }, { value: "ma200", label: "Above 200D" }, { value: "ma50", label: "Above 50D" }, { value: "ma20", label: "Above 20D" }];
@@ -38,8 +39,8 @@ export function Breadth({ fund, width, height, focused, active }: Pick<PaneProps
   const columns = useMemo(() => fitChartTableColumns(COLUMNS, width, ["unchanged", "ma20", "ma50", "coverage"]), [width]);
   const series = useMemo(() => [staticSeries(history.map(row => ({ date: dateOf(row), observedAt: new Date(row.asOf), value: valueOf(row, metric) })), {
     id: `breadth-${metric}`, label: metric === "adLine" ? "Cumulative advances − declines" : `% above ${metric.slice(2)}-day average`,
-    color: colors.warning, calendarSpaced: true,
-  })], [history, metric, colors.warning]);
+    color: colors.borderFocused, calendarSpaced: true,
+  })], [history, metric, colors.borderFocused]);
   const link = useChartTableSelection({ rows, getId: keyOf, getDate: dateOf, selectedId: selected ?? latest?.date ?? null, onSelect: setSelected, focused });
   // The resource keeps a failed load as its error (stale, and a warning below), so this refresh never rejects.
   const sessionOpen = useLiveSessionRefresh(() => resource.reloadAndWait(), data?.access === "realtime" ? 15_000 : 60_000, active && visible, resource.updatedAt).live;
@@ -64,7 +65,7 @@ export function Breadth({ fund, width, height, focused, active }: Pick<PaneProps
         const value = row[column.id as "advances"];
         const eligible = column.id === "newHighs" || column.id === "newLows" ? row.highLowEligible : row.advanceDeclineEligible;
         return { text: eligible ? decimal(value, 0) : MISSING_VALUE, value: eligible ? value : null,
-          color: column.id === "advances" || column.id === "newHighs" ? colors.positive : column.id === "declines" || column.id === "newLows" ? colors.negative : colors.text };
+          color: column.id === "advances" || column.id === "newHighs" ? colors.marketUp : column.id === "declines" || column.id === "newLows" ? colors.marketDown : colors.text };
       }}
       rootBefore={<ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={columns}
         query={<QueryBar width={width} meta="History uses current members (survivorship bias)." filters={[{ kind: "select", id: "chart", label: "History", value: metric, options: CHARTS, onChange: value => setMetric(value as Metric) }]} />}
@@ -91,6 +92,6 @@ function breadthFooterInfo(data: { basis?: string; access?: string }, latest: { 
   const partial = latest.advanceDeclineEligible < latest.memberCount;
   return [
     ...(text && !(today && lead === "close") ? [{ id: "as-of", asOf: true, parts: [{ text, tone: "muted" as const }] }] : []),
-    ...(partial ? [{ id: "coverage", parts: [{ text: `A/D ${latest.advanceDeclineEligible}/${latest.memberCount}`, tone: latest.advanceDeclineEligible < latest.memberCount * 0.8 ? "warning" as const : "muted" as const }] }] : []),
+    ...(partial ? [{ id: "coverage", notice: tf("The advance/decline count covers {count} of {total} members.", { count: latest.advanceDeclineEligible, total: latest.memberCount }), parts: [{ text: `A/D ${latest.advanceDeclineEligible}/${latest.memberCount}`, tone: latest.advanceDeclineEligible < latest.memberCount * 0.8 ? "warning" as const : "muted" as const }] }] : []),
   ];
 }

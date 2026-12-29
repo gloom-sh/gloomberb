@@ -7,6 +7,7 @@ import { NOT_MEANINGFUL_TEXT, revenueMargin } from "../../../utils/growth";
 import { NOT_MEANINGFUL, priceEarningsOnEarnings, formatPriceEarnings, forwardFiscalYear } from "../../../utils/price-earnings";
 import { selectMarketCapitalization, viewMarketCapitalization, marketCapBasisNote, withheldMarketCap } from "../../../utils/market-capitalization";
 import { formatPercent, formatCompact, formatNumber, formatPercentRaw, MISSING_VALUE } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { type MarketFormatOptions, nearParCoinPriceDigits, withCurrencyMinorDigits, quoteFormatOptions, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
 import { colorBySign, cliStyles, renderSection, wrapToTerminal } from "../../../utils/cli-output";
 import { getRegularSessionDisplay, getExtendedSessionDisplay, EXTENDED_SESSION_LABELS, headlineCloseDate, regularSessionDisplayDate, extendedPrintTime } from "../../../market-data/market/status";
@@ -413,7 +414,7 @@ function floatAndShortInterestMetrics(
       : { label: "Float", text: "—" },
     ...floatAsOf ? [{ label: "Float As Of", text: floatAsOf, value: floatAsOf, exportOnly: true }] : [],
     finite(short)
-      ? { label: "Short Interest", text: `${formatCompact(short)}${date ? ` (settled ${date})` : ""}`, value: short, unit: "shares" }
+      ? { label: "Short Interest", text: `${formatCompact(short, { locale: getLanguage() })}${date ? ` (settled ${date})` : ""}`, value: short, unit: "shares" }
       : { label: "Short Interest", text: "—" },
     ...finite(short) && date ? [{ label: "Short Interest Settlement", text: date, value: date, exportOnly: true }] : [],
     { label: "Short % of Float", ...percentFigure(fundamentals?.shortPercentOfFloat, formatFractionPercentCell) },
@@ -487,7 +488,7 @@ export function fundamentalsNotes(
   const bridgeCurrency = enterpriseValueCheck(fundamentals)?.currency;
   const enterpriseValue = enterpriseValueNote && capitalization && bridgeCurrency && capitalization.currency !== bridgeCurrency
     && /\bis market cap \d/.test(enterpriseValueNote)
-    ? `${enterpriseValueNote} That market cap is in ${bridgeCurrency}, not the ${formatCompact(capitalization.value)} ${capitalization.currency} the Market Cap row shows.`
+    ? `${enterpriseValueNote} That market cap is in ${bridgeCurrency}, not the ${formatCompact(capitalization.value, { locale: getLanguage() })} ${capitalization.currency} the Market Cap row shows.`
     : enterpriseValueNote;
   // A cap Gloom Cloud withheld says why, as RV and EQS do.
   const withheld = withheldMarketCap(fundamentals)?.note;
@@ -646,7 +647,7 @@ function fundamentalsReportMetrics(snapshot: FundamentalsReportData, view: "fund
   const capitalization = viewMarketCapitalization(quote, fundamentals, regularSessionValuationPrice(quote));
   const marketCapBase = snapshot.baseCurrencyDisplay?.marketCap;
   const marketCap: MetricFigure = capitalization
-    ? { text: `${formatCompact(capitalization.value)} ${capitalization.currency}${marketCapBase ? ` (${marketCapBase})` : ""}`, value: capitalization.value, unit: capitalization.currency }
+    ? { text: `${formatCompact(capitalization.value, { locale: getLanguage() })} ${capitalization.currency}${marketCapBase ? ` (${marketCapBase})` : ""}`, value: capitalization.value, unit: capitalization.currency }
     : { text: "—" };
   const listingEv = listingEnterpriseView(snapshot);
   const evBase = snapshot.baseCurrencyDisplay?.enterpriseValue;

@@ -399,6 +399,13 @@ export const FLAG_ART: Record<string, ReactNode> = {
       <rect width="7.6" height="20" fill="#ff0000" />
     </>
   ),
+  OM: (
+    <>
+      <Bands colors={[WHITE, "#db161b", "#008000"]} />
+      <rect width="8.6" height="20" fill="#db161b" />
+      <path d="M2.2,2L6.4,6.2M6.4,2L2.2,6.2M4.3,1.8V6.6" stroke={WHITE} strokeWidth=".9" strokeLinecap="round" />
+    </>
+  ),
   QA: (
     <>
       <Field fill="#8a1538" />

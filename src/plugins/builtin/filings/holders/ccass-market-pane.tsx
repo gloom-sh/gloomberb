@@ -1,4 +1,4 @@
-import { tf } from "../../../../i18n";
+import { tf, t } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { ccassCell, ccassDay, ccassParticipantCell, ccassStockCell, ccassText, useCcassColumns } from "./ccass-display";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -67,7 +67,7 @@ const fmtSignedPct = (v: number | null | undefined) =>
 const fmtSignedCompact = (v: number | null | undefined) =>
   v == null ? MISSING_VALUE : v === 0 ? "0" : `${v > 0 ? "+" : "-"}${formatCompact(Math.abs(v))}`;
 const signColor = (v: number | null | undefined) =>
-  v == null || v === 0 ? colors.textDim : v > 0 ? colors.positive : colors.negative;
+  v == null || v === 0 ? colors.textDim : v > 0 ? colors.marketUp : colors.marketDown;
 
 export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const { nativePaneChrome } = useUiCapabilities();
@@ -204,7 +204,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
       ...loadingErrorFooterInfo(footerLoading, footerError),
       ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ccassText("loading more"), tone: "muted" as const }] }] : []),
       // The rows loaded stay; scrolling to the end asks for the page again.
-      ...(moreFailed ? [{ id: "more-error", parts: [{ text: ccassText("More moves did not load"), tone: "warning" as const }] }] : []),
+      ...(moreFailed ? [{ id: "more-error", notice: t("More moves could not be loaded."), parts: [{ text: ccassText("More moves did not load"), tone: "warning" as const }] }] : []),
     ],
     hints: [{ id: "open", key: "Enter", label: ccassText("open CCASS") }],
   }), [activeTab, brokerRes.data, footerError, footerLoading, language, loadingMore, moreFailed, settledOn]);
@@ -261,7 +261,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     const stockW = Math.max(14, Math.floor((width - 8 - fixed) * 0.42));
     const partW = Math.max(16, width - 8 - fixed - stockW);
     return [
-      { id: "date", label: "DATE", width: 11, align: "left" },
+      { id: "date", label: "DATE", width: 11, align: "left", omitWhenSame: true },
       { id: "symbol", label: "CODE", width: 9, align: "left" },
       { id: "stock", label: "STOCK", width: stockW, align: "left" },
       { id: "participant", label: "PARTICIPANT", width: partW, align: "left" },

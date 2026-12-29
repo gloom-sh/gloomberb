@@ -49,7 +49,7 @@ const CONE_COLUMNS: DataTableColumn[] = [
   { id: "window", label: "Bars", width: 10, align: "left" },
   ...["current", "min", "max", "mean", "median"].map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1), width: 11, align: "right" as const })),
   { id: "percentile", label: "Percentile", width: 12, align: "right" },
-  { id: "sampleSize", label: "Samples", width: 10, align: "right" },
+  { id: "sampleSize", label: "Samples", width: 10, align: "right", omitWhenSame: true },
 ];
 
 export function RealizedVolPane({ width, height, focused }: PaneProps) {
@@ -160,12 +160,13 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), priceListingTickTable,
     iv: showIv ? iv.data?.reference ?? proxyPoint : null } : null,
   [model, quote?.currency, quote?.instrumentType, quote?.priceBasis, priceListingTickTable, showIv, iv.data, proxyPoint?.value, proxyPoint?.label, proxyPoint?.date.getTime()]);
+  const spotMissing = showIv && symbol && !spotAvailable && !fxPair && !ivCoverage ? "Current ATM IV unavailable: underlying quote is missing or stale" : null;
   const notices = [identityError, history.error, history.data?.error, ivCoverage, iv.error, ivRefresh.error, iv.data?.error,
     ...(model?.warnings ?? []), model?.historyNote, model?.formingNote, ...(showIv ? iv.data?.warnings ?? [] : []),
-    ...(showIv && symbol && !spotAvailable && !fxPair && !ivCoverage ? ["Current ATM IV unavailable: underlying quote is missing or stale"] : []),
-    proxy.error, proxyData?.error, proxySpread.note,
+    spotMissing, proxy.error, proxyData?.error, proxySpread.note,
   ].filter((value): value is string => !!value);
-  usePaneNoticeFooter({ registrationId: "realized-vol-notices", notices: [...new Set(notices)], focused });
+  usePaneNoticeFooter({ registrationId: "realized-vol-notices", notices, focused,
+    states: [identityError, history.error, history.data?.error, iv.error, ivRefresh.error, iv.data?.error, spotMissing, proxy.error, proxyData?.error] });
   const cycleView = () => setView(view === "graph" ? "cone" : "graph");
   const openSurface = () => { if (symbol) createPaneFromTemplate("vol-surface-pane", { symbol, ticker, instrument: instrument?.instrument,
     ...(ticker ? { listing: { name: ticker.metadata.name, exchange: ticker.metadata.exchange,
@@ -190,7 +191,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [
     { id: "view", key: "v", label: "iew", onPress: cycleView },
-    { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },
+    { id: "iv", key: "i", label: showIv ? "v off" : "v on", words: showIv ? "IV off" : "IV on", onPress: () => setShowIv(!showIv) },
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
     lookbackKey.hint,
   ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data, lookbackKey.hint]);
@@ -297,7 +298,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
             : column.id === "sampleSize" ? String(row.sampleSize)
               : column.id === "percentile" ? row.percentile == null ? MISSING_VALUE : `${row.percentile.toFixed(1)}%`
                 : percent(row[column.id as "current" | "min" | "max" | "mean" | "median"]),
-            color: column.id === "current" ? colors.warning : colors.text })} />
+            color: column.id === "current" ? colors.textBright : colors.text })} />
         {/* Desktop chrome runs a little taller than its rows; the spare row keeps the last window in view. */}
         <VolatilityConeChart evidence={evidence} rows={model.cone} width={width} selection={coneSelection}
           height={Math.max(3, contentHeight - coneTableHeight - (nativePaneChrome ? 1 : 0))} focused={focused} />

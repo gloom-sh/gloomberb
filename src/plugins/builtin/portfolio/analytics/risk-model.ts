@@ -1,3 +1,4 @@
+import { getCurrentPluginTarget } from "../../../current-target";
 import { portfolioOptionGreeks } from "./risk-options";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
 import { parseReportTime } from "../../../../utils/utc-time";
@@ -571,11 +572,12 @@ export function riskCoverageLine(coverage: RiskCoverage | undefined): string | n
  * ("basket 48,286 USD = 72% of book; left out: BTC-USD 10%, TRY cash 18%"),
  * `short`, the same without the basket's value ("72% of book; left out: ..."),
  * `shortest`, without their shares ("72% of book; BTC-USD, TRY cash left out"),
- * and `converted` ("2 holdings converted from local currency"), null when none was.
+ * and `converted` ("2 holdings converted from local currency"), null when none was. `basket`, `basketShort` and
+ * `leftOut` are the same halves apart, for a footer whose ⚠ says what is left out.
  */
 export function riskCoverageParts(
   coverage: RiskCoverage | undefined,
-): { text: string; short: string; shortest: string; converted: string | null } | null {
+): { text: string; short: string; shortest: string; converted: string | null; basket: string; basketShort: string; leftOut: string | null } | null {
   if (!coverage) return null;
   const named = coverage.leftOut.length <= NAMED_EXCLUSIONS + 1 ? coverage.leftOut : coverage.leftOut.slice(0, NAMED_EXCLUSIONS);
   const rest = coverage.leftOut.slice(named.length);
@@ -605,6 +607,9 @@ export function riskCoverageParts(
     short: `${share ?? basket}${leftOut}`,
     shortest: `${share ?? basket}${symbols.length ? `; ${symbols.join(", ")} left out` : ""}`,
     converted: convertedText(coverage),
+    basket,
+    basketShort: share ?? basket,
+    leftOut: items.join(", ") || null,
   };
 }
 /** US futures exchanges, whose settlements follow the US trading days the basket is on. */
@@ -652,7 +657,15 @@ export function riskCoverageNotices(coverage: RiskCoverage | undefined): string[
   );
 }
 /** What an empty portfolio's pane says after "No holdings in this portfolio.": where holdings come from. */
-export const NO_HOLDINGS_HINT = "Add holdings from the Portfolio pane (PF), or connect a broker in BR to sync them.";
+/** What the risk of a book reads like, under the empty one (TableExample). */
+export const RISK_EXAMPLE = {
+  columns: [{ label: "Risk", width: 24 }, { label: "Value", width: 10, align: "right" as const }],
+  rows: [["Volatility 1Y", "18.2%"], ["Beta to S&P 500", "1.12"], ["Worst day 1Y", "-4.1%"], ["Loss, 1 day in 20", "-1.9%"]],
+};
+const NO_HOLDINGS_HINT = "Add holdings from the Portfolio pane (PF), or connect a broker in BR to sync them.";
+/** The web app connects no broker: it only adds holdings by hand. */
+const NO_HOLDINGS_WEB_HINT = "Add holdings from the Portfolio pane (PF).";
+export const noHoldingsHint = () => getCurrentPluginTarget() === "web" ? NO_HOLDINGS_WEB_HINT : NO_HOLDINGS_HINT;
 /** Why the basket views show no estimate, when too little of the holdings qualifies. */
 export function riskCoverageShortfall(
   coverage: RiskCoverage | undefined,

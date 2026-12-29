@@ -9,7 +9,7 @@ import type {
 } from "../../../../api-client/crypto-markets";
 import { createPluginCache } from "../../../../data/plugin-cache";
 import { cachedCloudResource, loadCloudResource, unavailableOnServer } from "../../shared/cloud-resource";
-import { isCalendarDay, isCurrencyCode, isFiniteNumber, isIsoInstant, isNonNegative, isNullableCalendarDay, isNullableFinite, isNullableIsoInstant, isNullableNonNegative, isNullableString, isPositiveNumber, isStringArray } from "../../../../utils/guards";
+import { isCalendarDay, looksLikeCurrencyCode, isFiniteNumber, isIsoInstant, isNonNegative, isNullableCalendarDay, isNullableFinite, isNullableIsoInstant, isNullableNonNegative, isNullableString, isPositiveNumber, isStringArray } from "../../../../utils/guards";
 
 export const cryptoMarketsCache = createPluginCache<CryptoMarketsPayload>({
   kind: "crypto-markets",
@@ -57,7 +57,7 @@ function validAsset(asset: CryptoMarketAsset): boolean {
 
 const validPeg = (peg: CryptoMarketAsset["peg"]) =>
   !!peg
-  && isCurrencyCode(peg.currency)
+  && looksLikeCurrencyCode(peg.currency)
   && typeof peg.accrues === "boolean"
   && (peg.price === null || isPositiveNumber(peg.price))
   && isNullableIsoInstant(peg.asOf);

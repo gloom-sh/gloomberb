@@ -11,7 +11,7 @@ const HIDDEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s
 
 export const PDF_FALLBACK_MESSAGE = "This SEC document is a PDF. Inline PDF text extraction is not supported here.";
 
-export function isPdfDocument(body: string, contentType = "", url = ""): boolean {
+function isPdfDocument(body: string, contentType = "", url = ""): boolean {
   return /pdf/i.test(contentType)
     || /\.pdf(?:$|[?#])/i.test(url)
     || /^\s*%PDF-/i.test(body)

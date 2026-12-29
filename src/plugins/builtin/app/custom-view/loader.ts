@@ -12,6 +12,7 @@ import type {
 import { loadResolvedHeadlessPaneModel } from "../../../../cli/pane-functions/headless";
 import { resolvePaneFunction, UnknownPaneFunctionError } from "../../../../cli/pane-functions/resolver";
 import type { AppConfig } from "../../../../types/config";
+import { getLanguage } from "../../../../i18n";
 import { formatCompact } from "../../../../utils/format";
 import { getSharedRegistry, type PluginRegistry } from "../../../registry";
 import { marketContextFromRegistry } from "../../cloud/askg/host";
@@ -50,7 +51,7 @@ const ENTRY_COLUMN_MAP: ReadonlyMap<string, HeadlessPaneColumn> = new Map(ENTRY_
 /** A series value at the decimals or in the short form the text report prints it with. */
 function seriesFormat(series: HeadlessSeries): Pick<HeadlessPaneColumn, "format"> {
   const { textDecimals, textCompact } = series;
-  if (textCompact) return { format: (value) => (typeof value === "number" ? formatCompact(value) : "") };
+  if (textCompact) return { format: (value) => (typeof value === "number" ? formatCompact(value, { locale: getLanguage() }) : "") };
   if (textDecimals !== undefined) return { format: (value) => (typeof value === "number" ? value.toFixed(textDecimals) : "") };
   return {};
 }

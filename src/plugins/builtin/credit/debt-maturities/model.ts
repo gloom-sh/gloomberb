@@ -12,17 +12,21 @@ import { scalarPoint } from "../../../../components/chart/static/series";
 import type { TimeSeriesPoint } from "../../../../time-series/types";
 import { MISSING_VALUE, formatCompact, formatPercentileRank } from "../../../../utils/format";
 import { formatDay } from "../../../../components/ui/day-cell";
+import { formatCompactMoney } from "../../../../market-data/market/format";
 
 export type DebtLatest = NonNullable<DebtMaturitiesPayload["latest"]>;
 export type DebtBucket = DebtLatest["buckets"][number];
 export const debtAmount = (value: number | null) =>
   value === null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true });
+/** An amount of debt with its currency, as a pane writes money: `$8.50B`. */
+export const debtMoney = (value: number | null, currency: string | null | undefined) =>
+  formatCompactMoney(value, currency, { fixedDecimals: true });
 export const debtPercent = (value: number | null) =>
   value === null ? MISSING_VALUE : `${value.toFixed(1)}%`;
 export const debtMetricValue = (metric: DebtMetric) =>
   metric.unit === "%"
     ? debtPercent(metric.value)
-    : `${debtAmount(metric.value)} ${metric.unit}`;
+    : debtMoney(metric.value, metric.unit);
 export const debtMetricCaption = (metric: DebtMetric) =>
   `${formatPercentileRank(metric.percentile.value, "10Y")} · ${formatDay(metric.asOf)}`;
 export function bucketShare(
@@ -393,9 +397,9 @@ export function debtNewestAsOf(data: DebtMaturitiesPayload): string | null {
 export function debtNewestForm(data: DebtMaturitiesPayload): string | null {
   return newestDebtFiling(data)?.form ?? null;
 }
-/** The 10-Q's debt in one line, `Current 212.00M · Non-current 6.84B USD`. */
+/** The 10-Q's debt in one line, `Current $212.00M · Non-current $6.84B`. */
 export function quarterDebtText(quarter: DebtQuarter): string {
-  return `Current ${debtAmount(quarter.current?.value ?? null)} · Non-current ${debtAmount(quarter.noncurrent?.value ?? null)} ${quarter.currency}`;
+  return `Current ${debtMoney(quarter.current?.value ?? null, quarter.currency)} · Non-current ${debtMoney(quarter.noncurrent?.value ?? null, quarter.currency)}`;
 }
 export const debtFilingUrl = (cik: string, accession: string) =>
   `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession}-index.htm`;

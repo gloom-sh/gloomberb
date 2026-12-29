@@ -22,17 +22,19 @@
         "@types/react-dom": "^19.2.3",
         "@types/three": "0.165.0",
         "electrobun": "2.0.5",
-        "gloom-alt-data": "github:gloom-sh/gloom-alt-data#3c861590544ae3f7012eb88209da1968256199de",
+        "gloom-alt-data": "github:gloom-sh/gloom-alt-data#ac77c1bd5e16dd6263054e5a8ec85c7357145504",
+        "gloom-backtest": "github:gloom-sh/gloom-backtest#9c9b6b8612d5ba028a7d33da002970127ae3a1ef",
         "gloom-bio": "github:gloom-sh/gloom-bio#b70db4ee6aafecba93167401add3a78459c9502c",
-        "gloom-buildout": "github:gloom-sh/gloom-buildout#dee7f3062769ca7f1fa2c210313c7b4f890597d6",
-        "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#bd18ca7800d5fd9d2adfbd6ec1a743df4cb128e0",
-        "gloom-gov": "github:gloom-sh/gloom-gov#977caa4be29152a50cfb85b22cb60c12679bcd6b",
-        "gloom-growthepie": "github:gloom-sh/gloom-growthepie#8703c68f015add5d476893a858063572302133ca",
+        "gloom-buildout": "github:gloom-sh/gloom-buildout#9460618ccd4e4765ec82a3b0a62b8b3a1397847a",
+        "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto#a2643f95c8bb3b21c35ccd11574fee3d2060f54b",
+        "gloom-gov": "github:gloom-sh/gloom-gov#7283aa2055cf4f0961b1c8840ecdcc0ad089350f",
+        "gloom-growthepie": "github:gloom-sh/gloom-growthepie#33b31fb2414a12455d4ee1e9c5f31cd4a930eadd",
         "gloom-hackernews": "github:gloom-sh/gloom-hackernews#107f050297b1b2174ad93bd0a57a7296c8d0bf47",
-        "gloom-map": "github:gloom-sh/gloom-map#20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
+        "gloom-map": "github:gloom-sh/gloom-map#7b0d5ec6ddeb2855fc598f1787b4d58eb7ccb96f",
         "gloom-polls": "github:gloom-sh/gloom-polls#90a780e7576e9794227bfc2322c9299c0aa5ec60",
         "gloom-power": "github:gloom-sh/gloom-power#fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
-        "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#ec548ee9498303a3fa4ba4fba07dc6be118bf978",
+        "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#7933ed6b1419242d5a79c122acf317e543f0babb",
+        "gloom-reverse-dcf": "github:gloom-sh/gloom-reverse-dcf#53f1c54bdd30200f565c9607df84661b10178e7f",
         "happy-dom": "^21.0.4",
         "playwright-core": "1.60.0",
         "png-to-ico": "^2.1.8",
@@ -45,6 +47,7 @@
   },
   "patchedDependencies": {
     "@opentui/core@0.3.2": "patches/@opentui%2Fcore@0.3.2.patch",
+    "@opentui/react@0.3.2": "patches/@opentui%2Freact@0.3.2.patch",
     "react-reconciler@0.33.0": "patches/react-reconciler@0.33.0.patch",
   },
   "overrides": {
@@ -361,27 +364,31 @@
 
     "gifwrap": ["gifwrap@0.10.1", "", { "dependencies": { "image-q": "^4.0.0", "omggif": "^1.0.10" } }, "sha512-2760b1vpJHNmLzZ/ubTtNnEx5WApN/PYWJvXvgS+tL1egTTthayFYIQQNi136FLEDcN/IyEY2EcGpIITD6eYUw=="],
 
-    "gloom-alt-data": ["gloom-alt-data@github:gloom-sh/gloom-alt-data#3c86159", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-alt-data-3c86159", "sha512-0DGTGg45Gxw6UZuL5+Y4XxDnEXfV5Sgi2fBl6dcwtTbebimH7Cea5ykchRg7NDK8FhJi2YVE7/j3uAfQ6oWOjQ=="],
+    "gloom-alt-data": ["gloom-alt-data@github:gloom-sh/gloom-alt-data#ac77c1b", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-alt-data-ac77c1b", "sha512-ky5G9u2e9aLOiREZcIjrqvz/AY/gjEFz7wHn1WVyg8phcahZP7/JT1MlfUBofI3Q5vFTisvq8fCjT3AS//aBJA=="],
+
+    "gloom-backtest": ["gloom-backtest@github:gloom-sh/gloom-backtest#9c9b6b8", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-backtest-9c9b6b8", "sha512-qLO0tZeMyUWX/hd5YvTFJ6f61DCz9DMBEdaQGOetQzzkoFFHS0bSNXKlKKjVBQsYrNDka7bsAmypFv0zRf6Rhw=="],
 
     "gloom-bio": ["gloom-bio@github:gloom-sh/gloom-bio#b70db4e", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-bio-b70db4e", "sha512-YMvvSbIszNlj62zDCMKpqdgnkaD6YW3adW0qJgyWPoI13+ZTbn7i3L+aVMzDuxaM57A5oRrim4ol5fLK5Jsevw=="],
 
-    "gloom-buildout": ["gloom-buildout@github:gloom-sh/gloom-buildout#dee7f30", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-buildout-dee7f30", "sha512-I7sejGtaTVlGR9OkJXGi7qhAzJIMkgDJp4nzb9MQwzF/vrVivyiPRIKGxxfzDF81o15hYqGoVRECCxTO3XvtxQ=="],
+    "gloom-buildout": ["gloom-buildout@github:gloom-sh/gloom-buildout#9460618", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-buildout-9460618", "sha512-Uw95LeT3XySq0dsZdFVZXlqGrICJvWAZrnYY5QH60s5WX5Ikl2JZlag5c+L+2HC2HNTxAu2Q7U2OwavgEJ1XYg=="],
 
-    "gloom-fear-greed-crypto": ["gloom-fear-greed-crypto@github:gloom-sh/gloom-fear-greed-crypto#bd18ca7", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-fear-greed-crypto-bd18ca7", "sha512-LpDUFlLhjF6IA5+xOxSAdxj8S53EgGFZ1j0EWzKjBvoi+f+y7cnxPkQuKXjDetnopsEd1DYNIkPcLY3dWA4gSw=="],
+    "gloom-fear-greed-crypto": ["gloom-fear-greed-crypto@github:gloom-sh/gloom-fear-greed-crypto#a2643f9", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-fear-greed-crypto-a2643f9", "sha512-8GG6LUhi6ciVvBr21Y+rQnqQoFrLLLskHSCmWitzeYeQXuah7o8afXljZ7/s1l7IA83kuk2ZB9XCWqN/eOtW2g=="],
 
-    "gloom-gov": ["gloom-gov@github:gloom-sh/gloom-gov#977caa4", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-gov-977caa4", "sha512-CP1rV7vWPv4cR/qSJ+XGTC2ykUPixiKOHywJ9TSQKqjRNwGTSSL3/i43vn51ZpyFrT9YxYlMEstUqFmYVK+EkA=="],
+    "gloom-gov": ["gloom-gov@github:gloom-sh/gloom-gov#7283aa2", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-gov-7283aa2", "sha512-hRUAn43+XTDw+5RkFi0EPsXFTEy1yX3swmBDQiSu8rjr7z98j2FMP1ZDXMHcqOx0x/1s0GmMBd38boZ1Lqf/kA=="],
 
-    "gloom-growthepie": ["gloom-growthepie@github:gloom-sh/gloom-growthepie#8703c68", { "peerDependencies": { "gloomberb": ">=0.15.3", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-growthepie-8703c68", "sha512-OaPmYOoFoCC7QWu7v3t1uskatoI4J70Xk0+FeZ4l2rjd1wSuJ0PLzmFEApFlrLaQM9XKvyYn0k2GnyZJDymjwg=="],
+    "gloom-growthepie": ["gloom-growthepie@github:gloom-sh/gloom-growthepie#33b31fb", { "peerDependencies": { "gloomberb": ">=0.15.3", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-growthepie-33b31fb", "sha512-7aZ92VYDVqrA1oq1RPmu5yQWSQKoEcxrVBpLTXcfZZv2YaiYR6gmGXgoZ1tUeFh8uSjLWxszK+7ZYWQk12EUxQ=="],
 
     "gloom-hackernews": ["gloom-hackernews@github:gloom-sh/gloom-hackernews#107f050", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-hackernews-107f050", "sha512-i7r3hakpYvcTofcaehqDijrTZb3u0wd3f9TeGr+njMYMV0ERQe6t041OLPJZh24w5QcNUWwwas08IAxj3wOiOw=="],
 
-    "gloom-map": ["gloom-map@github:gloom-sh/gloom-map#20fbfda", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-map-20fbfda", "sha512-RPax6QTEHJN/mPaj/Whp6EsdpU2U42J/YYAPXw0/GRb/MT/rWpDTrmQ3NBuO6pIA33KAwfLVTcC7KsS5Pfa2hQ=="],
+    "gloom-map": ["gloom-map@github:gloom-sh/gloom-map#7b0d5ec", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-map-7b0d5ec", "sha512-IK78O2wLvwsSvtq3ABS5QniK2/qinGNrD0uz3iZvGMK9aOanGdWKsIXlQJ+X3rIq3kRB2y/UVVmLTsRg2jh8Og=="],
 
     "gloom-polls": ["gloom-polls@github:gloom-sh/gloom-polls#90a780e", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-polls-90a780e", "sha512-X5zm3AZ2fL7LUXvY80FV8YCNEprsGISSa/15hYMEYzDmWR1pYdmpdqTqE8WJBl8QM50RNT7unZAQWhAWO2h86w=="],
 
     "gloom-power": ["gloom-power@github:gloom-sh/gloom-power#fde72af", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-power-fde72af", "sha512-XiNoGmAGSfjq0t+HmOrdD6gWYFIqGMpWU12gi4nItCAQbKYjGkn8+oPzDZmsk8IwylJElxwIKHgw4B2T+U3/9g=="],
 
-    "gloom-prediction-markets": ["gloom-prediction-markets@github:gloom-sh/gloom-prediction-markets#ec548ee", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-prediction-markets-ec548ee", "sha512-kE//jo3wc+UwsItSc2ullGZQ6ZA3neKFkf2iHEHRqSzGpZFtUg9nu7PSlaSgdapOEY/luJ908aef2rGhFDO69g=="],
+    "gloom-prediction-markets": ["gloom-prediction-markets@github:gloom-sh/gloom-prediction-markets#7933ed6", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-prediction-markets-7933ed6", "sha512-1PfDm+3iUcWHtkQxw5dnR1Ob2MzVoeE+0BnYxyyYkOczdpUiR+ZM6Sg7sOibC3u41gGfA632N/JJiLtvxLXQ+w=="],
+
+    "gloom-reverse-dcf": ["gloom-reverse-dcf@github:gloom-sh/gloom-reverse-dcf#53f1c54", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-reverse-dcf-53f1c54", "sha512-u0t/UqIyi88qesFaPhTzYUpuD1VH1pDPPEbyGPi3/5LWblbscA60HlAa6kdCtDx9v22Llg1OGc7NuA8Oik7tbw=="],
 
     "happy-dom": ["happy-dom@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "@types/whatwg-mimetype": "^3.0.2", "@types/ws": "^8.18.1", "buffer-image-size": "^0.6.4", "entities": "^7.0.1", "whatwg-mimetype": "^3.0.0", "ws": "^8.21.0" } }, "sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw=="],
 

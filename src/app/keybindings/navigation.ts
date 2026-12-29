@@ -33,6 +33,19 @@ export function itemNavigationStep(bindings: ResolvedKeybindings, event: Navigat
   return id === "navigate-prev-item" ? -1 : id === "navigate-next-item" ? 1 : 0;
 }
 
+/** The move-row keys: the selected row itself one place up or down, where the reader orders the rows (`DataTableProps.rowReorder`). */
+export function rowMoveStep(bindings: ResolvedKeybindings, event: NavigationEvent): -1 | 0 | 1 {
+  if (event.targetEditable) return 0;
+  const id = navigationActionId(bindings, event);
+  return id === "move-row-up" ? -1 : id === "move-row-down" ? 1 : 0;
+}
+
+/** The key a menu shows beside a row's move, its first one. */
+export function rowMoveKey(bindings: ResolvedKeybindings, direction: "up" | "down"): string | undefined {
+  const chord = bindings.actionsById.get(`move-row-${direction}`)?.chords[0];
+  return chord && serializeKeyChord(chord);
+}
+
 function navigationChords(bindings: ResolvedKeybindings, action: NavigationAction): string[] {
   return bindings.actionsById.get(`navigate-${action}`)?.chords.map((chord) => {
     const text = serializeKeyChord(chord);

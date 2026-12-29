@@ -78,7 +78,7 @@ export function buildPaneTemplateWorkflowRoute({
     fields,
     values,
     submitLabel: "Create Pane",
-    pendingLabel: normalized.pendingLabel ?? `Creating ${displayLabel.toLowerCase()}...`,
+    pendingLabel: normalized.pendingLabel,
     successLabel: normalized.successLabel,
     payload: {
       kind: "pane-template",
@@ -86,6 +86,7 @@ export function buildPaneTemplateWorkflowRoute({
     },
     payloadMeta: {
       argPlaceholder: template.shortcut?.argPlaceholder,
+      tickerListMaximum: template.headless?.argument.maximum,
     },
   });
 }

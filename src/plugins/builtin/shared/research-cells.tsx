@@ -2,10 +2,11 @@ import type { DataTableCell, DataTableColumn } from "../../../components";
 import { RatioBar } from "../../../components/ui/ratio-bar";
 import { SplitBar } from "../../../components/ui/split-bar";
 import { keepUnfittedTableColumns, unfittedTableColumns } from "../../../components/ui/table-layout";
-import { blendHex } from "../../../theme/colors";
+import { blendHex, priceColor } from "../../../theme/colors";
 import type { ThemeColors } from "../../../theme/colors";
 import { Box, Text, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, displayWidth, formatNumber } from "../../../utils/format";
+import { displayTickerKey } from "../../../utils/exchanges";
 
 /**
  * Cells the research data panes share, so attention, hiring, awards, power and the rest read the same
@@ -17,20 +18,22 @@ export const NO_VALUE = MISSING_VALUE;
 
 export const missingCell = (colors: ThemeColors): DataTableCell => ({ text: NO_VALUE, value: null, color: colors.textMuted });
 
-/** A move or a change: green up, red down, quiet at zero. Pass `decimals` so values formatting as zero stay quiet. */
+/** A move or a change in the market's up or down colour, quiet at zero. Pass `decimals` so values formatting as zero stay quiet. */
 export function signedColor(value: number | null | undefined, colors: ThemeColors, decimals?: number): string {
   if (value == null || !Number.isFinite(value)) return colors.textMuted;
   if (decimals != null && !/[1-9]/.test(formatNumber(Math.abs(value), decimals))) return colors.textMuted;
-  return value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative;
+  return value === 0 ? colors.textMuted : priceColor(value, colors);
 }
 
 /** `6758:JPX` reads as the symbol, with the venue after it in a quieter colour. */
 export function listingCell(key: string | null | undefined, colors: ThemeColors, selected: boolean): DataTableCell {
   if (!key) return missingCell(colors);
-  const at = key.indexOf(":");
-  const symbol = at > 0 ? key.slice(0, at) : key;
-  const venue = at > 0 ? key.slice(at + 1) : "";
-  return { text: key, content: <Box flexDirection="row" height={1} overflow="hidden">
+  // A stored key can carry a venue's MIC: `195940:XKOS` is KOSDAQ to a reader.
+  const shown = displayTickerKey(key);
+  const at = shown.indexOf(":");
+  const symbol = at > 0 ? shown.slice(0, at) : shown;
+  const venue = at > 0 ? shown.slice(at + 1) : "";
+  return { text: shown, listing: key, content: <Box flexDirection="row" height={1} overflow="hidden">
     <Text fg={selected ? colors.selectedText : colors.textBright} attributes={TextAttributes.BOLD}>{symbol}</Text>
     {venue ? <Text fg={selected ? colors.selectedText : colors.textDim}>{` ${venue}`}</Text> : null}
   </Box> };
@@ -75,7 +78,7 @@ export function PartsBar({ parts, width, desktop }: { parts: Array<{ id: string;
 }
 
 /** A state word in its tone: the same status reads the same in every pane. */
-export type StateTone = "positive" | "negative" | "warning" | "accent" | "muted" | "text";
+export type StateTone = "marketUp" | "marketDown" | "positive" | "negative" | "warning" | "accent" | "muted" | "text";
 export function toneColor(tone: StateTone, colors: ThemeColors): string {
   return tone === "accent" ? colors.borderFocused : tone === "muted" ? colors.textMuted : tone === "text" ? colors.text : colors[tone];
 }

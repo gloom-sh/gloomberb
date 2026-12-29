@@ -254,8 +254,8 @@ export function curveStampText(value: string | null): string {
 }
 
 /** The rank against the contract's own history; one observation ranks nothing. */
-export function curveRank(value: number | null, samples: number): string {
-  if (value == null || samples < 2) return "pctl unavailable";
+export function curveRank(value: number | null, samples: number): string | undefined {
+  if (value == null || samples < 2) return undefined;
   return formatPercentileRank(value);
 }
 

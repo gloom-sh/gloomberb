@@ -21,6 +21,7 @@ import { spanDigits } from "../../../../components/chart-table";
 import { ClippedText } from "../../../../components/ui/display";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { usePaneFooterSubject } from "../../../../components/layout/pane/footer/registration";
 import { isPermanentClientError } from "../../../../api-client/errors";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow } from "../../../../components/ui/table-layout";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";
@@ -94,7 +95,7 @@ function formatHistoryChange(change: number | null, units: string): string {
 
 function changeColor(change: number | null, units: string): string {
   if (!/[1-9]/.test(formatHistoryChange(change, units))) return colors.textDim;
-  return change! > 0 ? colors.positive : colors.negative;
+  return change! > 0 ? colors.marketUp : colors.marketDown;
 }
 
 const COMPACT_UNITS = [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
@@ -105,6 +106,20 @@ function formatLevelAxis(value: number, domain: CompositeAxisDomain): string {
   const [divisor, suffix] = COMPACT_UNITS.find(([unit]) => magnitude >= unit) ?? [1, ""];
   const digits = spanDigits({ min: domain.min / divisor, max: domain.max / divisor });
   return `${(value / divisor).toFixed(digits)}${suffix}`;
+}
+
+/** Units that already count in a scale: "Level in Thousands", "Thousands of Units", "Millions of Dollars". */
+function countsInScale(units: string): boolean {
+  return /\b(?:thousand|million|billion|trillion)s?\b/i.test(units);
+}
+
+/**
+ * Levels in units that already count in a scale, in full as the legend and the table read them: 7,739
+ * job openings in thousands, never 7.7K, which reads as thousands of openings.
+ */
+function formatScaledLevelAxis(value: number, domain: CompositeAxisDomain): string {
+  const digits = spanDigits(domain);
+  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 /**
@@ -206,11 +221,14 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       });
   }, [request]);
 
+  const notices = [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice);
   // A stale cache and a failed refresh are limitations of data still on
   // screen, so they sit behind the footer's warning indicator.
+  usePaneFooterSubject(mapping?.seriesId);
   usePaneNoticeFooter({
     registrationId: "econ-detail",
-    notices: [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice),
+    notices,
+    states: notices,
     focused,
   });
 
@@ -218,7 +236,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // which asks which one when there are several.
   const openTickerChoice = useOpenTickerChoice();
   const relatedTickers = useMemo(() => mapping?.relatedTickers ?? [], [mapping]);
-  usePaneFooter("econ-detail:saved", () => ({ info: savedCopyFooterInfo([savedAt]) }), [savedAt]);
+  usePaneFooter("econ-detail:saved", () => ({ info: savedCopyFooterInfo([savedAt], loading) }), [savedAt, loading]);
   usePaneFooter("econ-detail:related", () => relatedTickers.length > 0 ? {
     hints: [{
       id: "related",
@@ -322,7 +340,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
         chart={projected.length >= 2 ? {
           series,
           formatValue: (value) => formatHistoryValue(value, units),
-          formatAxisValue: isPercent(units) ? formatPercentAxis : formatLevelAxis,
+          formatAxisValue: isPercent(units) ? formatPercentAxis : countsInScale(units) ? formatScaledLevelAxis : formatLevelAxis,
           remoteKind: "econ-fred-history",
           ...link,
         } : null} />}
@@ -342,7 +360,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       renderCell={(row, column) => column.id === "date"
         ? { text: row.date, color: colors.textDim }
         : column.id === "value"
-          ? { text: formatHistoryValue(row.value, units), color: row.value < 0 ? colors.negative : colors.text }
+          ? { text: formatHistoryValue(row.value, units), color: row.value < 0 ? colors.marketDown : colors.text }
           : { text: formatHistoryChange(row.change, units), color: changeColor(row.change, units) }}
       selectedTextOverridesCellColor
       sortColumnId={null}

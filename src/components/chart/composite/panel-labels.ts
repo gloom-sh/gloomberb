@@ -1,4 +1,5 @@
 import type { ChartSurfaceProps } from "../../../ui";
+import { getLanguage } from "../../../i18n";
 import type { NativeChartBitmap } from "../native/chart-rasterizer";
 import {
   axisResultCache,
@@ -117,7 +118,7 @@ export function compositeAxisLabelWidth(
   if (!domain) return 0;
   // With no formatter of its own the cursor reads in cursor precision, so
   // the default formatter is not the same as no formatter.
-  const key = `${includeCursor ? "cursor" : ""}:${format ? "" : "default"}`;
+  const key = `${includeCursor ? "cursor" : ""}:${format ? "" : "default"}:${getLanguage()}`;
   return cachedLabelWidths(domain, format ?? formatCompositeAxisValue, key, () => axisLabelWidth(domain, format, includeCursor));
 }
 
@@ -132,6 +133,8 @@ function axisLabelWidth(
   const labels = ticks.map((tick) => tick.label);
   if (includeCursor) {
     const cursorFormat = compositeAxisTagFormatter(format);
+    // The ends of the axis can be longer than any tick on it: -172k below ticks of 0 and 200k.
+    labels.push(cursorFormat(domain.min, domain), cursorFormat(domain.max, domain));
     for (const { value } of ticks) {
       labels.push(cursorFormat(value, domain));
       // Totals use two decimals at their compact scale; prices can use four
@@ -164,10 +167,10 @@ export function resolveSeriesCursorYRatio(
   return null;
 }
 
-/** The one colour a line is drawn in; null for one drawn in two (candles, a histogram with its own colour below zero). */
+/** The one colour a line is drawn in; null for one drawn in two (candles, volume by its bar's direction, a histogram with its own colour below zero). */
 function singleColor(series: CompositePanelScene["series"][number]): string | null {
-  const { style, color, negativeColor } = series.source;
-  return isOhlcSeriesStyle(style) || (negativeColor && negativeColor !== color) ? null : color;
+  const { style, color, negativeColor, unitGroup } = series.source;
+  return isOhlcSeriesStyle(style) || unitGroup === "volume" || (negativeColor && negativeColor !== color) ? null : color;
 }
 
 /**

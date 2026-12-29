@@ -15,11 +15,14 @@ import { DesktopDialogSurface, desktopText } from "./desktop";
 import { TuiDialogList, useTuiDialogListRows } from "./tui";
 import { coerceSelectedPaneSettingValues, isSpaceKey } from "./value";
 import { logFailure } from "../../utils/log-failure";
+import { localizedUiError } from "../../utils/ui-error-text";
+import { useAppLanguage } from "../../i18n/react";
 
 type SelectPaneSettingField = Extract<PaneSettingField, { type: "select" }>;
 type MultiSelectPaneSettingField = Extract<PaneSettingField, { type: "multi-select" | "ordered-multi-select" }>;
 
 interface SelectFieldDialogProps extends AlertContext {
+  translate?: boolean;
   field: SelectPaneSettingField;
   currentValue: unknown;
   onApply: (value: string) => Promise<void>;
@@ -62,17 +65,16 @@ function useSelectFieldDialogController({
 }
 
 export function TuiSelectFieldDialog(props: SelectFieldDialogProps) {
-  const { field } = props;
+  const { field, translate = true } = props;
   const { selectedIndex, setSelectedIndex, applyOption } = useSelectFieldDialogController(props);
 
   return (
-    <DialogFrame
-      title={field.label}
-    >
+    <DialogFrame title={field.label} translateTitle={translate}>
       <TuiDialogList
         items={field.options.map((option) => ({
           id: option.value,
           label: option.label,
+          translate,
           description: option.description,
         }))}
         selectedIndex={selectedIndex}
@@ -92,7 +94,7 @@ function useTextFieldDialogController({
   onApply,
 }: TextFieldDialogProps) {
   const [value, setValue] = useState(typeof currentValue === "string" ? currentValue : "");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message?: string } | null>(null);
   const inputRef = useRef<any>(null);
 
   useEffect(() => {
@@ -112,7 +114,7 @@ function useTextFieldDialogController({
       await onApply(value);
       dismiss();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not save this value."));
+      setError(err instanceof Error ? { message: err.message } : {});
     }
   };
 
@@ -120,9 +122,13 @@ function useTextFieldDialogController({
 }
 
 export function TextFieldDialog(props: TextFieldDialogProps) {
+  useAppLanguage();
   const isDesktop = useUiCapabilities().nativePaneChrome === true;
   const { dismiss, field } = props;
   const { value, setValue, error, inputRef, submit } = useTextFieldDialogController(props);
+  const message = error && (error.message === undefined
+    ? t("Could not save this value.")
+    : localizedUiError(error.message));
   const body = (
     <Box flexDirection="column" gap={1}>
       <TextField
@@ -134,9 +140,9 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
         onChange={setValue}
         onSubmit={() => { void submit(); }}
       />
-      {error && (isDesktop
-        ? <Text fg={colors.negative} wrapText style={desktopText()}>{error}</Text>
-        : <Box height={1}><Text fg={colors.negative}>{error}</Text></Box>)}
+      {message && (isDesktop
+        ? <Text fg={colors.negative} wrapText style={desktopText()}>{message}</Text>
+        : <Box height={1}><Text fg={colors.negative}>{message}</Text></Box>)}
       {!isDesktop && field.description && (
         <Box height={1}><Text fg={colors.textDim}>{t(field.description)}</Text></Box>
       )}
@@ -222,12 +228,14 @@ export function SecretFieldDialog({
 }
 
 export function MultiSelectFieldDialog({
+  translate,
   dismiss,
   dialogId,
   field,
   currentValue,
   onApply,
 }: AlertContext & {
+  translate?: boolean;
   field: MultiSelectPaneSettingField;
   currentValue: unknown;
   onApply: (value: string[]) => Promise<void>;
@@ -237,6 +245,7 @@ export function MultiSelectFieldDialog({
       dismiss={dismiss}
       dialogId={dialogId}
       title={field.label}
+      translate={translate}
       options={field.options}
       selectedValues={coerceSelectedPaneSettingValues(currentValue)}
       onChange={onApply}

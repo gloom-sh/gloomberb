@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, type Dispatch } from "react";
+import { persistBrokerAccounts } from "../../brokers/account-cache";
 import { isBrokerRateLimitedError } from "../../brokers/rate-limit";
 import {
+  BrokerHoldingsKeptError,
   rebaseBrokerSyncConfig,
   restoreBrokerPortfoliosFromTickerPositions,
   syncBrokerInstance,
@@ -183,15 +185,23 @@ export function useBrokerImportRuntime({
         });
         throwIfBrokerImportCancelled(options.signal);
 
-        report(null);
+        report(result.keptReason);
         return result;
       } finally {
         if (commitStarted) options.onCommitEnd?.();
       }
     } catch (error) {
+      const profile = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
+      const broker = profile && pluginRegistry.brokers.get(profile.brokerType);
+      if (error instanceof BrokerHoldingsKeptError && error.accounts.length > 0 && broker) {
+        // Its portfolios go to this profile, not away, when the user removes the sign-in that holds them.
+        dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts: error.accounts });
+        persistBrokerAccounts(pluginRegistry.persistence.resources, profile, broker, error.accounts);
+      }
       report(
         isBrokerRateLimitedError(error)
           ? rateLimitSyncMessage(error, false)
+          : error instanceof BrokerHoldingsKeptError ? error.message
           : "Positions could not be synced. Use Sync to retry.",
       );
       throw error;
@@ -268,7 +278,10 @@ export function useBrokerImportRuntime({
       pluginRegistry.events.emit("config:changed", { config: restoredConfig });
     }
 
-    for (const instance of restoredConfig.brokerInstances) {
+    // Sign-ins first: Gloom learns that one ended from its refused refresh, and Flex asks after that.
+    const signedInFirst = [...restoredConfig.brokerInstances]
+      .sort((left, right) => Number(right.brokerType === SIGNED_IN_BROKER_TYPE) - Number(left.brokerType === SIGNED_IN_BROKER_TYPE));
+    for (const instance of signedInFirst) {
       if (instance.enabled === false) continue;
       if (instance.brokerType === SIGNED_IN_BROKER_TYPE && (!cloudSession || cloudSession.signal.aborted)) continue;
       if (!getBrokerInstance(stateRef.current.config.brokerInstances, instance.id)) continue;

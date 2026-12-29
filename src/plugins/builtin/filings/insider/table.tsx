@@ -22,7 +22,7 @@ const SELECTED_TONE_MIN_CONTRAST = 3.6;
 
 /** The theme's gain and loss colours, as every pane draws a buy and a sale. */
 export function insiderToneColor(tone: InsiderTypeTone, plan = false): string {
-  const color = tone === "buy" ? colors.positive : tone === "sell" ? colors.negative : colors.textDim;
+  const color = tone === "buy" ? colors.marketUp : tone === "sell" ? colors.marketDown : colors.textDim;
   return plan && tone !== "neutral" ? blendHex(color, colors.textDim, 0.55) : color;
 }
 
@@ -95,10 +95,10 @@ export function renderInsiderCell(
     case "shares":
       return { text: formatInsiderShares(row.shares), value: row.shares, color: figureColor };
     case "price":
-      return { text: formatInsiderPrice(row.price, column.currency), value: row.price, color: figureColor };
+      return { text: formatInsiderPrice(row.price, column.bare), value: row.price, color: figureColor };
     case "value":
-      return { text: formatInsiderValue(row.value, column.currency), value: row.value, color: figureColor };
+      return { text: formatInsiderValue(row.value, column.bare), value: row.value, color: figureColor };
     case "ccy":
-      return { text: insiderCurrencyText(row, column.currency ?? ""), color: colors.textMuted };
+      return { text: insiderCurrencyText(row), color: colors.textMuted };
   }
 }

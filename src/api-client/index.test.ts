@@ -8,6 +8,7 @@ import { GloomberbCloudProvider } from "../sources/gloomberb-cloud";
 import type { Quote } from "../types/financials";
 import { getActiveQuoteDisplay } from "../market-data/market/status";
 import { installTestWebSocket, verifiedUser } from "../test-support/cloud-api";
+import { cloudSessionGap } from "./verified-session";
 import type { AssistCommandDescriptor } from "./types";
 import { SyncRevisionConflictError } from "../sync/types";
 import { getLanguage, setLanguage } from "../i18n";
@@ -219,6 +220,7 @@ test("billing requests name the plan, and the cancel flow reads its Plus offer",
   try {
     setLanguage("en");
     await apiClient.createCloudCheckout(undefined, "year", "plus");
+    await apiClient.createGuestCheckout("plus", "month", "https://term.gloom.sh/");
     await apiClient.checkCloudTrial("original");
     await apiClient.retryCloudTrial("original");
     await apiClient.switchCloudPlan("pro");
@@ -234,6 +236,7 @@ test("billing requests name the plan, and the cancel flow reads its Plus offer",
   }
   expect(sent).toEqual([
     { path: "/stripe/checkout", body: { interval: "year", lang: "en", plan: "plus" } },
+    { path: "/stripe/cloud/guest-checkout", body: { plan: "plus", interval: "month", returnTo: "https://term.gloom.sh/", lang: "en" } },
     { path: "/stripe/cloud/trial-check", body: { sessionId: "original" } },
     { path: "/stripe/cloud/trial-check/retry", body: { sessionId: "original" } },
     { path: "/stripe/subscription/plan", body: { plan: "pro", source: "plans" } },
@@ -530,6 +533,50 @@ describe("apiClient auth cookies", () => {
   // Sign-up, sign-in and sign-out are serialized so a late answer cannot pair
   // one account's user with another's cookie. The sub-API methods the client
   // forwards must not offer a way around that.
+  test("signed out and an unverified email are told apart from a session that is restored, checked or changed", async () => {
+    let answer: () => Response | Promise<Response> = () => Response.json({ user: null });
+    setCloudApiFetchTransport(mockFetch(() => answer()));
+    const heard: Array<[string, ReturnType<typeof cloudSessionGap>]> = [["no session", cloudSessionGap()]];
+    const note = (name: string) => heard.push([name, cloudSessionGap()]);
+
+    apiClient.setSessionToken("saved-token");
+    note("a saved token without its user yet");
+    apiClient.restoreCachedUser(verifiedUser, false);
+    note("a remembered user not confirmed yet");
+    apiClient.restoreCachedUser(verifiedUser);
+    note("signed in");
+    const pending = Promise.withResolvers<Response>();
+    answer = () => pending.promise;
+    const signOut = apiClient.signOut();
+    note("signing out");
+    pending.resolve(Response.json({ success: true }));
+    await signOut;
+    note("signed out");
+
+    apiClient.setSessionToken("other-token");
+    apiClient.restoreCachedUser({ ...verifiedUser, emailVerified: false });
+    note("an account whose email is not verified");
+
+    apiClient.setCookieSessionMode(true);
+    apiClient.setSessionToken(null);
+    apiClient.waitForCookieIdentity();
+    note("a browser cookie being checked");
+    apiClient.finishCookieIdentityBoot();
+    note("a browser cookie that could not be checked");
+
+    expect(heard).toEqual([
+      ["no session", "signed-out"],
+      ["a saved token without its user yet", null],
+      ["a remembered user not confirmed yet", null],
+      ["signed in", null],
+      ["signing out", null],
+      ["signed out", "signed-out"],
+      ["an account whose email is not verified", "unverified-email"],
+      ["a browser cookie being checked", null],
+      ["a browser cookie that could not be checked", null],
+    ]);
+  });
+
   test("every session-changing auth call runs as a session transition, from the client or its prototype", async () => {
     apiClient.setCookieSessionMode(true);
     let answer = Promise.withResolvers<Response>();
@@ -1420,6 +1467,7 @@ describe("apiClient cloud news", () => {
       limit: 25,
       topics: ["earnings", "mna"],
       sectors: ["information_technology"],
+      regions: ["HK", "JP"],
       minImportance: 60,
       breaking: false,
       since: new Date("2026-04-01T00:00:00.000Z"),
@@ -1434,6 +1482,7 @@ describe("apiClient cloud news", () => {
     expect(url.searchParams.get("limit")).toBe("25");
     expect(url.searchParams.get("topics")).toBe("earnings,mna");
     expect(url.searchParams.get("sectors")).toBe("information_technology");
+    expect(url.searchParams.get("regions")).toBe("HK,JP");
     expect(url.searchParams.get("minImportance")).toBe("60");
     expect(url.searchParams.get("breaking")).toBe("false");
     expect(url.searchParams.get("since")).toBe("2026-04-01T00:00:00.000Z");

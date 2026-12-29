@@ -63,7 +63,7 @@ describe("shouldShowAssistRow", () => {
 
 describe("buildAssistResultItems", () => {
   test("routes signed-out users to sign up instead of the request", () => {
-    expect(labels({ status: "idle" }, { enabled: false })).toEqual(["Ask AI — sign up to enable"]);
+    expect(labels({ status: "idle" }, { enabled: false })).toEqual(["Ask AI · sign up to enable"]);
     // A question still opens Ask Gloom, whose wall lists the functions that answer it without AI.
     const asked: string[] = [];
     const rows = buildAssistResultItems({

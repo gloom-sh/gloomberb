@@ -114,7 +114,7 @@ export function TickerOrdersSection({ width, onModify }: { width: number; onModi
       const source = sources.find(({ instance }) => instance.id === (order.brokerInstanceId ?? order.contract.brokerInstanceId));
       const changeable = canChangeBrokerOrder(order) && changesAlone(order, source?.broker.getTradingCapabilities?.(source.instance, order.contract));
       return <ActionRow key={brokerOrderKey(order)} label={`${orderSummary(order)}${account(order)}`} disabled={!changeable} width={width}
-        fg={order.action === "BUY" ? colors.positive : colors.negative} onPress={() => { if (changeable) onModify(order); }} />;
+        fg={order.action === "BUY" ? colors.marketUp : colors.marketDown} onPress={() => { if (changeable) onModify(order); }} />;
     })}
     {recent.map((execution) => <Box key={execution.execId} flexDirection="row" gap={1} data-gloom-selectable="true">
       <Text fg={colors.text} selectable>{`${fillSummary(execution)}${account(execution)}`}</Text>

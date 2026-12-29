@@ -1,4 +1,4 @@
-import { functionQueryTerms, matchesFunctionPhrase } from "./function-search";
+import { functionQueryTerms, matchesFunctionPhrase, startsWord } from "./function-search";
 
 interface FuzzyMatchResult {
   match: boolean;
@@ -54,23 +54,31 @@ function matchTerm(term: string, haystack: string, label: string, functionLookup
   return matchWordPrefixRun(term, label);
 }
 
-/** Every word of the query has to match on its own; the whole phrase matching too ranks higher. */
+/**
+ * Every word of the query has to match on its own; the whole phrase matching too ranks higher.
+ * A function is found without the query's small words ("in", "of"), so no row scores for them.
+ * A phrase counts as typed (a "log in" that is only "log" to a function would lose to any row that has both
+ * apart), but from its first word that names something: "the market" only asks for the market. And it counts
+ * where a word starts: "rate cut" is not in "Corporate cut-offs".
+ */
 function fuzzyMatch(query: string, target: string, label: string, functionLookup: boolean): FuzzyMatchResult {
   const q = query.toLowerCase().trim();
   const haystack = target.toLowerCase();
   const labelText = label.toLowerCase();
-  const terms = functionLookup ? functionQueryTerms(q) : q.split(/\s+/).filter(Boolean);
+  const words = q.split(/\s+/).filter(Boolean);
 
-  if (terms.length === 0) return { match: true, score: 0 };
-  if (terms.length === 1) return matchTerm(terms[0]!, haystack, labelText, functionLookup);
+  if (words.length === 0) return { match: true, score: 0 };
+  if (words.length === 1) return matchTerm(q, haystack, labelText, functionLookup);
 
+  const named = functionQueryTerms(q);
   let score = 0;
-  for (const term of terms) {
-    const result = matchTerm(term, haystack, labelText, functionLookup);
+  for (const word of functionLookup ? named : words) {
+    const result = matchTerm(word, haystack, labelText, functionLookup);
     if (!result.match) return NO_MATCH;
-    score += result.score;
+    if (named.includes(word)) score += result.score;
   }
-  if (haystack.includes(q)) score += PHRASE_BONUS;
+  const phrase = words.slice(words.indexOf(named[0]!));
+  if (phrase.length > 1 && startsWord(haystack, phrase.join(" "))) score += PHRASE_BONUS;
   return { match: true, score };
 }
 

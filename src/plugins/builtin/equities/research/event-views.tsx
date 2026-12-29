@@ -16,10 +16,12 @@ import {
   type DataTableKeyEvent,
 } from "../../../../components";
 import { fitChartTableColumns } from "../../../../components/chart-table";
+import { isProRequired } from "../../../../api-client/errors";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import type { ChartPanelSpec, ResolvedSeries } from "../../../../time-series/types";
 import { blendHex, colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatFilingDate } from "../../../../utils/datetime-format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
@@ -33,10 +35,11 @@ import { loadCatalysts } from "../../filings/catalysts/client";
 import type { TickerResearchTabProps } from "../../../../types/plugin-contributions";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { beatMissSeries, slotAxis, slotPoints } from "../../shared/beat-miss-chart";
-import { shortEpsBasisName, SURPRISE_BASIS_NOTE } from "../../shared/earnings-report";
+import { epsBasisWords, shortEpsBasisName, SURPRISE_BASIS_NOTE, type EpsBasisName } from "../../shared/earnings-report";
+import { quarterColumns, type QuarterColumn } from "./earnings-columns";
 import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
-import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
+import { buildEarningsHeader, buildNextUp, eventMoney, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../../market-data/fund-actions";
 import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsChartCurrency, earningsQuarters, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
 
@@ -65,32 +68,17 @@ function sharedCurrency(values: ReadonlyArray<{ value: number | undefined; curre
 function useNextCatalyst(symbol: string | null, enabled: boolean, today: string) {
   const { accessKey } = useResearchCloudSession();
   const loader = useCallback((force: boolean) => (
-    loadCatalysts(nextCatalystQuery(symbol!), accessKey, force).then((result) => nextCatalystOf(result.payload, today, symbol!))
+    loadCatalysts(nextCatalystQuery(symbol!), accessKey, force).then((result) => nextCatalystOf(result.payload, today, symbol!),
+      // Below Pro the figure is left out too: the Catalysts view has the offer.
+      (failure) => { if (isProRequired(failure)) return null; throw failure; })
   ), [accessKey, symbol, today]);
   const { data, error, reload } = useAsyncResource(enabled && symbol ? loader : null);
   // Signed out, the Catalysts view says so; the opening block leaves the figure out.
   return { catalyst: data ?? null, error: error && !isCloudSessionRequired(error) ? `Catalysts unavailable: ${error}` : null, reload };
 }
 
-type QuarterColumnId = "date" | "period" | "eps" | "basis" | "estimate" | "estimateBasis" | "surprise" | "revenue" | "detail";
-type QuarterColumn = DataTableColumn & { id: QuarterColumnId };
-
-function quarterColumns(width: number, epsUnit: string | undefined, revenueUnit: string | undefined): QuarterColumn[] {
-  const heading = (label: string, unit: string | undefined) => (unit ? `${label} ${unit}` : label);
-  const eps = heading("EPS", epsUnit);
-  const columns: QuarterColumn[] = [
-    { id: "date", label: "DATE", width: 11, align: "left" },
-    { id: "period", label: "QUARTER", width: 9, align: "left" },
-    { id: "eps", label: eps, width: Math.max(7, eps.length), align: "right" },
-    { id: "basis", label: "EPS BASIS", width: 9, align: "left", mayBeBlank: true },
-    { id: "estimate", label: "EST", width: 7, align: "right" },
-    { id: "estimateBasis", label: "EST BASIS", width: 9, align: "left", mayBeBlank: true },
-    { id: "surprise", label: "SURPRISE", width: 9, align: "right" },
-    { id: "revenue", label: heading("REVENUE", revenueUnit), width: Math.max(9, heading("REVENUE", revenueUnit).length), align: "right" },
-    { id: "detail", label: "DETAIL", width: 16, align: "left", flexGrow: 1 },
-  ];
-  return fitChartTableColumns(columns, width, ["detail", "surprise", "period", "revenue"]);
-}
+const basisCell = (basis: EpsBasisName | undefined): Pick<DataTableCell, "text" | "reportText"> =>
+  ({ text: epsBasisWords(basis), reportText: shortEpsBasisName(basis) });
 
 type EarningsViewProps = ViewProps & {
   /**
@@ -120,13 +108,14 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   const quarters = useMemo(() => earningsQuarters(allRows, today), [allRows, today]);
   const { catalyst, error: catalystError, reload: reloadCatalyst } = useNextCatalyst(symbol, !fund && !estimates, today);
   const figures = useMemo(() => (estimates
-    ? buildEarningsHeader(allRows, { today, fund })
-    : buildNextUp(allRows, { today, fund, statedExDate: data.statedExDate, catalyst })).map(toStat),
+    ? buildEarningsHeader(allRows, { today, fund, money: eventMoney })
+    : buildNextUp(allRows, { today, fund, statedExDate: data.statedExDate, catalyst, money: eventMoney })).map(toStat),
   [allRows, catalyst, data.statedExDate, estimates, fund, today]);
   const epsUnit = earningsChartCurrency(quarters);
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));
-  const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit), [epsUnit, revenueUnit, width]);
+  const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit, quarters), [epsUnit, quarters, revenueUnit, width]);
 
+  const themeColors = useThemeColors();
   const bars = useMemo(() => quarters.toReversed(), [quarters]);
   // Each quarter is its estimate beside what was reported, in the beat or miss colour: EM's Surprises draws the same.
   const series = useMemo<ResolvedSeries[]>(() => epsUnit ? beatMissSeries(bars, {
@@ -134,8 +123,8 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
     estimate: (quarter) => quarter.estimate,
     comparable: (quarter) => quarter.surprisePercent != null || quarter.surpriseNotMeaningful === true,
   }, epsUnit) : [],
-    [bars, epsUnit]);
-  const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.period), [bars]);
+    [bars, epsUnit, themeColors]);
+  const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.axisLabel), [bars]);
 
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("earningsQuarter", null);
   // Until one is picked, the next report, else the latest one.
@@ -180,16 +169,17 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
       case "date": return { text: formatFilingDate(quarter.date, quarter.date), value: quarter.date, color: colors.textDim };
       case "period": return { text: quarter.period, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "eps": return { text: quarter.upcoming ? "" : metric(quarter.eps, quarter.epsCurrency, epsUnit, "eps"), mayBeBlank: quarter.upcoming, ...(quarter.eps != null ? { value: quarter.eps } : {}), color: colors.text };
-      case "basis": return { text: shortEpsBasisName(quarter.basis), color: colors.textDim };
+      // A basis nobody states is left blank here; an export says "unknown".
+      case "basis": return { ...basisCell(quarter.basis), color: colors.textDim };
       case "estimate": return { text: metric(quarter.estimate, quarter.epsCurrency, epsUnit, "eps"), mayBeBlank: quarter.withoutConsensus, ...(quarter.estimate != null ? { value: quarter.estimate } : {}), color: colors.textDim };
-      case "estimateBasis": return { text: shortEpsBasisName(quarter.estimateBasis), color: colors.textDim };
+      case "estimateBasis": return { ...basisCell(quarter.estimateBasis), color: colors.textDim };
       case "surprise": {
         if (quarter.upcoming) return { text: "", mayBeBlank: true };
         if (quarter.surpriseNotMeaningful) return { text: NOT_MEANINGFUL_TEXT, color: colors.textDim };
         const surprise = quarter.surprisePercent;
         return { text: surprise == null ? MISSING_VALUE : formatPercentRaw(surprise), ...(surprise != null ? { value: surprise } : {}),
           mayBeBlank: surprise == null,
-          color: surprise == null ? colors.textDim : surprise > 0 ? colors.positive : surprise < 0 ? colors.negative : colors.textDim };
+          color: surprise == null ? colors.textDim : surprise > 0 ? colors.marketUp : surprise < 0 ? colors.marketDown : colors.textDim };
       }
       case "revenue": return { text: quarter.upcoming ? "" : metric(quarter.revenue, quarter.revenueCurrency, revenueUnit, "revenue"), ...(quarter.revenue != null ? { value: quarter.revenue } : {}), color: colors.text };
       case "detail": return { text: quarter.detail, color: colors.textDim };
@@ -333,7 +323,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
       case "payments": return { text: year.payments ? String(year.payments) : "", value: year.payments, color: colors.textDim };
       case "detail": return { text: dividendYearDetail(year), color: colors.textDim };
       case "change": return year.change == null ? { text: "" }
-        : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.positive : year.change < 0 ? colors.negative : colors.textDim };
+        : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.marketUp : year.change < 0 ? colors.marketDown : colors.textDim };
     }
   }, [amount, yearTotal]);
 
@@ -401,7 +391,7 @@ const FUND_EVENT_VIEWS = [{ ...EVENT_VIEWS[0]!, disabled: true }, EVENT_VIEWS[1]
 export function EventsPane({ focused, width, height }: { focused: boolean; width: number; height: number }) {
   const data = useEventData();
   const { fund } = data;
-  usePaneNoticeFooter({ registrationId: "corporate-actions:delisting", notices: data.delistingNotice ? [data.delistingNotice] : [], focused });
+  usePaneNoticeFooter({ registrationId: "corporate-actions:delisting", notices: data.delistingNotice ? [data.delistingNotice] : [], states: [data.delistingNotice], focused });
   const [view, setView] = usePluginPaneState<string>("eventsView", "earnings");
   const shown = fund || view === "dividends" ? "dividends" : "earnings";
   const { strip, rows } = usePaneTabs({ tabs: fund ? FUND_EVENT_VIEWS : EVENT_VIEWS, activeValue: shown, onSelect: setView, focused, dense: true });

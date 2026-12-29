@@ -11,7 +11,6 @@ import {
   renderDesktopPaneScreenshot,
   type DesktopPaneShotBridge,
   type DesktopPaneShotPayload,
-  type DesktopPaneShotRenderResult,
 } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
 import type { MarketContext } from "../types";
@@ -37,6 +36,7 @@ import { resolveDesktopShotApiProxy, createDesktopShotBridge } from "./screensho
 import type { PaneScreenshotResult } from "./screenshot-types";
 import { assessPaneScreenshot, shotLoadedNothing } from "./screenshot-assessment";
 import { LIVE_STREAMING_SETTING_KEY } from "../../state/hooks/live-streaming";
+import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 /** Whether a capture's footer keeps a row for the dated status line. */
 function shotHasStatusLine(resolved: Pick<ResolvedPaneFunction, "pane" | "template">): boolean {

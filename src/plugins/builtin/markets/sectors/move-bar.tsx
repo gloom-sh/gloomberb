@@ -15,7 +15,7 @@ export function SectorMoveBar({ changePercent, width }: SectorMoveBarProps) {
     <RatioBar
       ratio={moveBarRatio(changePercent)}
       width={width}
-      color={changePercent >= 0 ? colors.positive : colors.negative}
+      color={changePercent >= 0 ? colors.marketUp : colors.marketDown}
     />
   );
 }

@@ -31,7 +31,6 @@ import {
   newsFeedSnapshotSuffix,
   parseNewsFeedSettings,
   setNewsFeedEnabled,
-  toggleNewsFeedEnabled,
   updateUserNewsFeed,
 } from "./feed-config";
 import { parseRssFeedDocument, type RssFeedConfig } from "./rss/parser";
@@ -181,7 +180,7 @@ describe("news feed settings persistence", () => {
     expect(loadNewsFeedSettings(configState).userFeeds.map((feed) => feed.id)).toEqual([added.id, second.id]);
 
     // Toggle user feed off and back on.
-    const disabledUser = await toggleNewsFeedEnabled(configState, added.id);
+    const disabledUser = await setNewsFeedEnabled(configState, added.id, false);
     expect(disabledUser).toEqual({ id: added.id, kind: "user", enabled: false });
     expect(getEnabledNewsFeeds(loadNewsFeedSettings(configState)).some((feed) => feed.id === added.id)).toBe(false);
     expect(configState.dump().disabledDefaultFeedIds).toEqual([]);
@@ -318,15 +317,15 @@ describe("news feed settings persistence", () => {
     expect(loadNewsFeedSettings(reloadedState).userFeeds).toHaveLength(2);
 
     // Toggle B independently of A.
-    await toggleNewsFeedEnabled(reloadedState, editedB.id);
+    await setNewsFeedEnabled(reloadedState, editedB.id, false);
     expect(loadNewsFeedSettings(reloadedState).userFeeds.map((feed) => ({ id: feed.id, enabled: feed.enabled }))).toEqual([
       { id: editedB.id, enabled: false },
       { id: readdedA.id, enabled: true },
     ]);
 
     // Toggle A independently of B.
-    await toggleNewsFeedEnabled(reloadedState, readdedA.id);
-    await toggleNewsFeedEnabled(reloadedState, editedB.id);
+    await setNewsFeedEnabled(reloadedState, readdedA.id, false);
+    await setNewsFeedEnabled(reloadedState, editedB.id, true);
     expect(loadNewsFeedSettings(reloadedState).userFeeds.map((feed) => ({ id: feed.id, enabled: feed.enabled }))).toEqual([
       { id: editedB.id, enabled: true },
       { id: readdedA.id, enabled: false },

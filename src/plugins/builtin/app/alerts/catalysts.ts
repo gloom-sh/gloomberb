@@ -4,8 +4,8 @@ import type { GloomPluginContext } from "../../../../types/plugin";
 import { publicTickerKey, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { EVENT_ALERTS_KEY, readEventAlerts, type EventAlertRule } from "./events";
 import { formatReaderClockLabel } from "../../../../utils/utc-time";
+import { CATALYST_POLL_STATUS_KEY } from "./constants";
 
-export const CATALYST_POLL_STATUS = "catalystPollStatus";
 interface Cursor { since: string; cursor?: string; delivered: Record<string, string>; }
 function catalystMatches(rule: EventAlertRule, event: CatalystEvent, watched: ReadonlySet<string>): boolean {
   if (rule.kind !== "catalyst" || rule.status !== "active" || Date.parse(event.observedAt) < rule.createdAt) return false;
@@ -63,14 +63,14 @@ export function startCatalystAlerts(ctx: GloomPluginContext): () => void {
       ctx.resume.setState(key, state);
       if (!feed.hasMore) break;
     }
-    await ctx.configState.set(CATALYST_POLL_STATUS, catchingUp ? "Catching up on catalyst changes" : `Catalysts checked ${formatReaderClockLabel(Date.now())}`);
+    await ctx.configState.set(CATALYST_POLL_STATUS_KEY, catchingUp ? "Catching up on catalyst changes" : `Catalysts checked ${formatReaderClockLabel(Date.now())}`);
   };
   const run = async () => {
     try { await poll(); }
     catch (error) {
       if (!stopped) {
         ctx.log.warn("Catalyst alerts unavailable", { error: String(error) });
-        await ctx.configState.set(CATALYST_POLL_STATUS, error instanceof Error ? error.message : "Catalyst alerts unavailable");
+        await ctx.configState.set(CATALYST_POLL_STATUS_KEY, error instanceof Error ? error.message : "Catalyst alerts unavailable");
       }
     } finally { if (!stopped) timer = setTimeout(() => void run(), 5 * 60_000); }
   };

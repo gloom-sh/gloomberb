@@ -5,13 +5,125 @@ import { createDefaultConfig, type BrokerInstanceConfig } from "../../types/conf
 import type { AppAction } from "./context";
 import { initializeAppState } from "./bootstrap";
 import type { InstrumentRef } from "../../market-data/request-types";
-import type { AppSessionSnapshot } from "../../core/state/session-persistence";
+import { reconcileAppSessionSnapshot, type AppSessionSnapshot } from "../../core/state/session-persistence";
 import { createTestTicker } from "../../test-support/ticker";
 import { createTempDbPath, removeTempDbFiles } from "../../test-support/temp-db";
+import { hydrateTickerMetadata } from "../../tickers/metadata";
+import { trackedListings } from "../../app/since-last-visit/model";
+import { resolveInstrumentForPane, resolvePaneTickerReadKey, tickerForInstrument } from "../../core/state/app/instrument";
+import { getPortfolioPositionMetrics, hasUnknownOptionMultiplier } from "../../portfolio/position-metrics";
+import { collectCoreCollectionsPayload } from "../../sync/collections-contributor";
 
 afterEach(removeTempDbFiles);
 
 describe("initializeAppState", () => {
+  test("restored panes and followers read the saved listing without rewriting their binding", () => {
+    const config = createDefaultConfig("/tmp/gloomberb-read-listing");
+    const [source, follower] = config.layout.instances;
+    const symbol = "0700:XHKG";
+    const saved = "0700:HKEX";
+    source!.binding = { kind: "fixed", symbol };
+    follower!.binding = { kind: "follow", sourceInstanceId: source!.instanceId };
+    source!.binding.listing = { name: "Tencent", exchange: "HKEX", currency: "HKD", type: "Common Stock" };
+    const row = createTestTicker(saved, "Tencent", {
+      exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", isin: "KYG875721634",
+    });
+    const tickers = new Map([[saved, row]]);
+    const state = { config, tickers, paneState: {} };
+    for (const pane of [source!, follower!]) {
+      expect(resolvePaneTickerReadKey(state, pane.instanceId)).toBe(saved);
+      expect(resolveInstrumentForPane(state, pane.instanceId)?.symbol).toBe(saved);
+    }
+    expect(source!.binding.symbol).toBe(symbol);
+    expect([...tickers.keys()]).toEqual([saved]);
+    const read = () => resolvePaneTickerReadKey(state, source!.instanceId);
+    for (const type of ["Common Stock", "STK", "STOCK", "EQUITY"]) {
+      row.metadata.assetCategory = type;
+      expect(read()).toBe(saved);
+    }
+    source!.binding.listing.type = "ETF";
+    expect(read()).toBe(symbol);
+    source!.binding.listing.type = "Common Stock";
+    tickers.set(symbol, createTestTicker(symbol));
+    expect(read()).toBe(symbol);
+    tickers.delete(symbol);
+    row.metadata.currency = "CNY";
+    expect(read()).toBe(symbol);
+    row.metadata.currency = "HKD";
+    row.metadata.isin = "wrong";
+    expect(read()).toBe(symbol);
+    row.metadata.isin = undefined;
+    source!.binding.symbol = "80700:XHKG";
+    expect(read()).toBe("80700:XHKG");
+  });
+
+  test("a damaged venue on the initial cursor leaves all saved rows available for startup and sync", async () => {
+    const path = createTempDbPath("app-bootstrap-venues");
+    const persistence = new AppPersistence(path);
+    const config = createDefaultConfig(path);
+    const option = "AVGO270319P00290000";
+    config.recentTickers = ["AAPL", option, "MSFT"];
+    const actions: AppAction[] = [];
+    const venues = new Map<string, string | undefined>();
+    const refresh = (symbol: string, exchange?: string) => { venues.set(symbol, exchange); };
+    try {
+      for (const [ticker, exchange] of [["AAPL", ["OPRA"]], [option, 42], ["MSFT", "NASDAQ"]] as const) {
+        persistence.tickers.save(ticker, { ticker, exchange, currency: "USD", portfolios: ["main"], watchlists: ["watchlist"],
+          positions: [{ portfolio: "main", broker: "manual", shares: 2, avgCost: 5 }] });
+      }
+      await initializeAppState({
+        config, tickerRepository: new TickerRepository(persistence.tickers), dataProvider: {} as any,
+        sessionSnapshot: reconcileAppSessionSnapshot(config, {
+          paneState: {}, focusedPaneId: null, statusBarVisible: true, openPaneIds: [], exchangeCurrencies: [], savedAt: 1,
+          hydrationTargets: [{ symbol: "AAPL", exchange: hydrateTickerMetadata({ exchange: ["OPRA"] }).exchange }],
+        }),
+        dispatch: action => { actions.push(action); }, refreshTicker: refresh, refreshQuote: refresh,
+        autoImportBrokerPositions: async () => {},
+      });
+      expect(actions.some(action => action.type === "SET_INITIALIZED")).toBe(true);
+      const { tickers } = actions.find(action => action.type === "SET_TICKERS")!;
+      expect([...tickers.keys()].sort()).toEqual(["AAPL", option, "MSFT"]);
+      expect(Object.fromEntries(venues)).toEqual({ AAPL: "", [option]: "", MSFT: "NASDAQ" });
+      const payload = collectCoreCollectionsPayload(config, tickers, new Map(), new Map(), {});
+      expect(Object.fromEntries(payload.tickers.map(row => [row.ticker, row.exchange])))
+        .toEqual({ AAPL: ["OPRA"], [option]: 42, MSFT: "NASDAQ" });
+      expect(JSON.parse(persistence.tickers.get(option)!).exchange).toBe(42);
+    } finally { persistence.close(); }
+  });
+
+  test("visit tracking and a linked detail pane can follow an OCC row without assuming its contract size", () => {
+    const config = createDefaultConfig("/tmp/gloomberb-visit");
+    const symbol = "AVGO270319P00290000";
+    const option = { metadata: hydrateTickerMetadata({ ticker: symbol, exchange: 42, currency: "USD", portfolios: ["main"],
+      positions: [{ portfolio: "main", broker: "manual", shares: 2, avgCost: 5 }] }) };
+    const tickers = new Map([[symbol, option]]);
+    expect(trackedListings(config, tickers)).toMatchObject([{ symbol, instrument: { exchange: "" } }]);
+    const list = config.layout.instances.find(pane => pane.paneId === "portfolio-list")!;
+    const detail = config.layout.instances.find(pane => pane.binding?.kind === "follow" && pane.binding.sourceInstanceId === list.instanceId)!;
+    const target = resolveInstrumentForPane({ config, tickers, paneState: { [list.instanceId]: { cursorSymbol: symbol } } }, detail.instanceId);
+    expect(target).toMatchObject({ symbol, exchange: "" });
+    const view = tickerForInstrument(option, target!.instrument)!;
+    expect(view.metadata.exchange).toBe("");
+    expect(getPortfolioPositionMetrics(view, "main", "USD")).toMatchObject({ isOption: true, totalCost: 10 });
+    expect(hasUnknownOptionMultiplier(view, "main")).toBe(true);
+    expect(option.metadata.exchange).toBe(42);
+  });
+
+  test("a first run gets the default listings, and an account's workspace with nothing in it yet does not", async () => {
+    for (const [name, lists, seeded] of [["first", 1, true], ["account", 0, false]] as const) {
+      const dbPath = createTempDbPath(`app-bootstrap-seed-${name}`);
+      const persistence = new AppPersistence(dbPath);
+      const repository = new TickerRepository(persistence.tickers);
+      const config = createDefaultConfig(dbPath);
+      config.watchlists = config.watchlists.slice(0, lists);
+      try {
+        await initializeAppState({ config, tickerRepository: repository, dataProvider: {} as any, dispatch: () => {},
+          refreshTicker: () => {}, refreshQuote: () => {}, autoImportBrokerPositions: async () => {} });
+        expect((await repository.loadAllTickers()).length > 0).toBe(seeded);
+      } finally { persistence.close(); }
+    }
+  });
+
   test("a failed scoped cache read does not discard an independent target or stop startup", async () => {
     const dbPath = createTempDbPath("app-bootstrap-partial-cache");
     const persistence = new AppPersistence(dbPath);

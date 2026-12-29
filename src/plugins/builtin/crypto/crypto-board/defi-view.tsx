@@ -17,6 +17,7 @@ import { formatCompactAxis } from "../../../../components/chart-table";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import type { DefiTvlPayload } from "../../../../api-client/crypto-markets";
 import { colors, priceColor } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { SERIES_COLORS } from "../../../../theme/series-colors";
 import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { usePluginPaneState } from "../../../runtime";
@@ -126,6 +127,7 @@ export function DefiTvlView({
   resource: DefiResourceState;
 }) {
   const language = useAppLanguage();
+  const themeColors = useThemeColors();
   const { payload } = resource;
   const [list, setList] = usePluginPaneState<DefiList>("defiList", "protocol");
   const [range, setRange] = usePluginPaneState<SupplyRangeId>("defiRange", "1Y");
@@ -149,12 +151,12 @@ export function DefiTvlView({
     if (!payload || !total) return [];
     const since = defiHistoryStart(payload);
     return [
-      { id: "total", label: cryptoText("Total DeFi TVL"), value: `${formatTvl(total.tvl)} USD`, ...(payload.asOf ? { detail: tf("as of {date} UTC close", { date: cryptoDay(payload.asOf) }) } : {}) },
+      { id: "total", label: cryptoText("Total DeFi TVL"), value: `$${formatTvl(total.tvl)}`, ...(payload.asOf ? { detail: tf("as of {date} UTC close", { date: cryptoDay(payload.asOf) }) } : {}) },
       changeFigure("change-7d", cryptoText("7D change"), total.change7d, total.change7dPercent),
       changeFigure("change-30d", cryptoText("30D change"), total.change30d, total.change30dPercent),
       { id: "source", label: cryptoText("Source"), value: payload.source.name, ...(since ? { detail: tf("daily since {date}", { date: cryptoDay(since) }) } : {}) },
     ];
-  }, [language, payload]);
+  }, [language, payload, themeColors]);
 
   const reload = resource.reload;
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => (

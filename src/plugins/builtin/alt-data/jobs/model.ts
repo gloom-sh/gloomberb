@@ -142,10 +142,10 @@ export function formatChange(change: CloudJobsChange | null | undefined): string
   return `${sign}${change.count}${percent}`;
 }
 
-/** A rise reads positive, a fall negative, and no change muted. */
-export function changeTone(value: number | null | undefined): "positive" | "negative" | "muted" {
+/** A rise takes the market's up colour, a fall its down colour, and no change is muted. */
+export function changeTone(value: number | null | undefined): "marketUp" | "marketDown" | "muted" {
   if (value == null || value === 0) return "muted";
-  return value > 0 ? "positive" : "negative";
+  return value > 0 ? "marketUp" : "marketDown";
 }
 
 export function formatShare(share: number): string {

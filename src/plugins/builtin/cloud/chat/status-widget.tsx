@@ -13,7 +13,6 @@ import { colors } from "../../../../theme/colors";
 import { Box, Span, Text, useUiCapabilities } from "../../../../ui";
 import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 import { usePluginAppActions } from "../../../runtime";
-import { getNotificationLog, subscribeNotificationLog } from "../../../../notifications/notification-log";
 import { InlineAuthActions } from "../../../cloud-ui";
 import {
   getPreferredChatOpenChannelId,
@@ -21,7 +20,7 @@ import {
 import { chatController, type ChatController } from "./controller";
 import type { ChatStatusPreviewItem } from "./status-preview";
 import { UNREAD_INBOX_TEMPLATE_ID } from "./unread-inbox";
-import { unreadForYou, unreadTotal } from "./unread-badge";
+import { arrivingForYou, unreadForYou, unreadTotal } from "./unread-badge";
 
 interface ChatStatusWidgetProps {
   controller?: Pick<ChatController, "getSnapshot" | "refreshSession" | "subscribe" | "trackUnreadPeople" | "statusPreview">;
@@ -37,7 +36,7 @@ const PREVIEW_LEAST_COLUMNS = 12;
 /** A session the app checked this recently (the web app does before its first paint) is not asked for again on mount. */
 const RECENT_SESSION_CHECK_MS = 30_000;
 
-/** Who the chip names: the sender of the newest message for you, and whether it came in a DM or group chat. */
+/** Who the chip names: the sender of the newest message for you, and whether it came in a DM or group chat you have not muted. */
 interface ChipWho {
   senderName: string;
   direct: boolean;
@@ -124,26 +123,20 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
   const [username, setUsername] = useState<string | null>(initialSnapshot.user?.username ?? null);
   const [hasSavedSession, setHasSavedSession] = useState(initialSnapshot.hasSavedSession);
   const [snapshot, setSnapshot] = useState(initialSnapshot);
-  // What the Unread list shows as unread: chat, then missed price, catalyst, economic release and team notices.
-  const notices = useSyncExternalStore(subscribeNotificationLog, getNotificationLog, getNotificationLog);
   const preview = useSyncExternalStore(controller.statusPreview.subscribe, controller.statusPreview.get, controller.statusPreview.get);
   const room = useStatusWidgetRoom();
   const othersClaimed = useOtherStatusWidgetClaims(CLAIM_ID);
   const signedIn = !!username || hasSavedSession;
 
-  // Who wants you: the people the app badge counts, the newest of them named in the chip.
+  // The sender preview stays independent of the unread conversation count.
   const forYou = unreadForYou(snapshot);
-  const total = unreadTotal(snapshot, notices);
-  // A message on arrival shows until its conversation is read.
-  const unreadIn = (channelId: string) => snapshot.channelStates.find((state) => state.channelId === channelId)?.unreadCount ?? 0;
-  const arriving = preview && unreadIn(preview.channelId) > 0 ? preview : null;
+  const total = unreadTotal(snapshot);
+  const arriving = arrivingForYou(snapshot, preview);
   const who: ChipWho | null = arriving ?? forYou.latest;
   const others = Math.max(0, forYou.people - 1);
   // The status bar holds back its usual columns for every widget's own text; the chip and the message are extra.
   const spare = room - STATUS_WIDGET_COLUMNS - othersClaimed;
   const fit = signedIn ? fitChip(who, others, arriving?.text ?? null, spare) : null;
-  // Chatter and missed notices: the rest, once the chip names who wants you.
-  const rest = fit ? Math.max(0, total - forYou.messages) : total;
   const showsMessage = !!arriving && !!fit && fit.previewColumns > 0;
   useStatusWidgetClaim(CLAIM_ID, fit ? fit.face.columns + 1 + (showsMessage ? fit.previewColumns + 2 : 0) : 0);
 
@@ -235,15 +228,15 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
               ) : null}
             </Text>
           </Button>
-          {rest > 0 ? (
+          {total > 0 ? (
             <Button
-              label={`Open ${rest} unread`}
+              label={`Open ${total} unread`}
               variant="plain"
               compact
               stopPropagation
               onPress={openUnread}
             >
-              <Text fg={colors.textDim}>{` ${rest}`}</Text>
+              <Text fg={colors.textDim}>{` ${total}`}</Text>
             </Button>
           ) : null}
         </>

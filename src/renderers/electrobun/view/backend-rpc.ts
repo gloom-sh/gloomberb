@@ -119,7 +119,7 @@ const rpc = Electroview.defineRPC<ElectrobunDesktopRpcSchema>({
         const session = decodeRpcValue<DesktopCloudSession | null>(message?.session ?? null);
         const version = typeof message?.version === "number" ? message.version : 0;
         applyCloudSessionToInitSnapshot(session, version);
-        emit("desktop.cloudSession", { session, version });
+        emit("desktop.cloudSession", { session, version, outcome: message?.outcome });
       },
       "desktop.dockPreview": decodeFieldEmitter("desktop.dockPreview", "preview"),
       "desktop.themePreview": decodeFieldEmitter("desktop.themePreview", "preview"),

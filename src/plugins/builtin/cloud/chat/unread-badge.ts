@@ -1,25 +1,23 @@
-import type { ChatChannel } from "../../../../api-client";
 import { appBadgeLabel } from "../../../../notifications/app-badge";
-import type { NotificationLogEntry } from "../../../../notifications/notification-log";
-import { unreadNotificationLogCount } from "../../../../notifications/notification-log";
 import type { ChatControllerSnapshot } from "./controller/state";
+import { isPeopleConversation } from "./conversation-recency";
+import { isMutedConversation } from "./muted";
+import type { ChatStatusPreviewItem } from "./status-preview";
 
-type UnreadSnapshot = Pick<ChatControllerSnapshot, "channelStates" | "hasSavedSession" | "user">;
-type BadgeSnapshot = UnreadSnapshot & Pick<ChatControllerSnapshot, "channels" | "unreadPeople">;
+type BadgeSnapshot = Pick<ChatControllerSnapshot, "channels" | "channelStates" | "hasSavedSession" | "unreadPeople" | "user">;
 
-/**
- * What the Unread list holds as unread, and what the status bar counts: the unread messages of every
- * channel and the missed notices not yet read.
- */
-export function unreadTotal(snapshot: UnreadSnapshot, notices: readonly NotificationLogEntry[]): number {
+/** Each watched room and each unmuted DM partner counts once on both badges. */
+export function unreadTotal(snapshot: BadgeSnapshot): number {
   if (!snapshot.user && !snapshot.hasSavedSession) return 0;
-  const chat = snapshot.channelStates.reduce((total, state) => total + Math.max(0, state.unreadCount), 0);
-  return chat + unreadNotificationLogCount(notices);
-}
-
-/** DMs and group chats: what only the people in them read, and every message in them is for you. */
-function isPeopleConversation(channel: ChatChannel | undefined): boolean {
-  return channel?.kind === "direct" || channel?.kind === "group";
+  const channels = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
+  const unread = new Set<string>();
+  for (const state of snapshot.channelStates) {
+    if (state.unreadCount <= 0 || !(state.watched ?? state.notificationsEnabled)) continue;
+    const channel = channels.get(state.channelId);
+    if (!channel) continue;
+    unread.add(channel.kind === "direct" ? `dm:${channel.dmUser?.id ?? channel.id}` : `room:${channel.id}`);
+  }
+  return unread.size;
 }
 
 /** The newest unread message for you, and where it is. */
@@ -28,71 +26,70 @@ interface LatestUnreadForYou {
   /** Null for a DM whose unread messages are not on this device: it opens at the conversation. */
   messageId: string | null;
   senderName: string;
-  /** It came in a DM or group chat; otherwise it mentions or replies to you. */
+  /** It came in a DM or group chat you have not muted; otherwise it mentions or replies to you. */
   direct: boolean;
 }
 
-/** Who wants you: the people the app badge counts, and the newest of their messages. */
+/** Who appears in the separate sender preview, including mentions and replies. */
 export interface UnreadForYou {
   /** The person who wrote to you last; null when nobody wants you. */
   latest: LatestUnreadForYou | null;
-  /** Everyone who sent you an unread DM or group message, or mentioned or replied to you, each once. */
+  /** Everyone who sent you an unread DM or group message, or mentioned or replied to you, each once; in a DM or group you muted, only the latter. */
   people: number;
-  /** Their unread messages for you. */
-  messages: number;
 }
 
-const NOBODY: UnreadForYou = { latest: null, people: 0, messages: 0 };
+const NOBODY: UnreadForYou = { latest: null, people: 0 };
 
 /**
  * Everyone who sent you an unread DM or group message, and everyone whose unread message in any other
- * channel mentions or replies to you, each once however many messages they sent or where; with the newest of those messages and how many there are.
+ * channel, or in a DM or group you muted, mentions or replies to you, each once however many messages they sent or where; with the newest of those messages and how many there are.
  */
 export function unreadForYou(snapshot: BadgeSnapshot): UnreadForYou {
   if (!snapshot.user && !snapshot.hasSavedSession) return NOBODY;
   const channels = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
+  const states = new Map(snapshot.channelStates.map((state) => [state.channelId, state]));
   const people = new Set<string>();
   let latest: LatestUnreadForYou | null = null;
   let latestAt = Number.NEGATIVE_INFINITY;
-  let messages = 0;
   for (const [channelId, who] of Object.entries(snapshot.unreadPeople)) {
-    const direct = isPeopleConversation(channels.get(channelId));
+    const channel = channels.get(channelId);
+    const direct = !!channel && isPeopleConversation(channel) && !isMutedConversation(channel, states.get(channelId));
     for (const id of direct ? who.senders : who.mentioners) people.add(id);
-    messages += who.forYouCount;
     const newest = who.latestForYou;
     if (!newest || newest.at <= latestAt) continue;
     latest = { channelId, messageId: newest.messageId, senderName: newest.senderName, direct };
     latestAt = newest.at;
   }
-  return { latest, people: people.size, messages };
+  return { latest, people: people.size };
 }
 
-/** What the app badge counts: people, not messages ({@link unreadForYou}), then every missed notice not yet read. */
-function unreadBadgeCount(snapshot: BadgeSnapshot, notices: readonly NotificationLogEntry[]): number {
-  if (!snapshot.user && !snapshot.hasSavedSession) return 0;
-  return unreadForYou(snapshot).people + unreadNotificationLogCount(notices);
+/**
+ * The message on arrival, while the status bar may show it: until its conversation is read, or muted, which
+ * leaves only one that mentions or replies to you.
+ */
+export function arrivingForYou(
+  snapshot: Pick<BadgeSnapshot, "channels" | "channelStates">,
+  preview: ChatStatusPreviewItem | null,
+): ChatStatusPreviewItem | null {
+  const state = preview && snapshot.channelStates.find((entry) => entry.channelId === preview.channelId);
+  if (!state || state.unreadCount <= 0) return null;
+  if (!isMutedConversation(snapshot.channels.find((entry) => entry.id === preview.channelId), state)) return preview;
+  return preview.mentionsYou ? { ...preview, direct: false } : null;
 }
 
 interface UnreadBadgeOptions {
   controller: {
     subscribe(listener: (snapshot: BadgeSnapshot) => void): () => void;
-    /** Starts reading who the unread messages are from; the returned stop ends it. */
-    trackUnreadPeople(): () => void;
-  };
-  log: {
-    get(): readonly NotificationLogEntry[];
-    subscribe(listener: () => void): () => void;
   };
   setBadge(label: string): void;
 }
 
 /**
- * Keeps the app badge on {@link unreadBadgeCount}: one `setBadge` per change of the label, none while
+ * Keeps the app badge on {@link unreadTotal}: one `setBadge` per change of the label, none while
  * it stays the same (past 99 it reads `99+` however many more arrive), and a clear when stopped, as when the plugin is turned off.
  */
-export function watchUnreadBadge({ controller, log, setBadge }: UnreadBadgeOptions): () => void {
+export function watchUnreadBadge({ controller, setBadge }: UnreadBadgeOptions): () => void {
   let applied = "";
-  let snapshot: BadgeSnapshot | null = null;
 
   const apply = (label: string) => {
     if (label === applied) return;
@@ -103,22 +100,9 @@ export function watchUnreadBadge({ controller, log, setBadge }: UnreadBadgeOptio
       // The badge is a courtesy; a host that fails must not break chat updates.
     }
   };
-  const update = () => {
-    if (snapshot) apply(appBadgeLabel(unreadBadgeCount(snapshot, log.get())));
-  };
-
-  const stopTracking = controller.trackUnreadPeople();
-  const stopController = controller.subscribe((next) => {
-    snapshot = next;
-    update();
-  });
-  const stopLog = log.subscribe(update);
-
+  const stopController = controller.subscribe((snapshot) => apply(appBadgeLabel(unreadTotal(snapshot))));
   return () => {
     stopController();
-    stopLog();
-    stopTracking();
-    snapshot = null;
     apply("");
   };
 }

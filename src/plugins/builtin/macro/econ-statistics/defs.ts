@@ -50,7 +50,7 @@ export interface StatDef {
   reference: { value: number; label: string } | null;
   /** How old the newest print may get before the pane flags it stale. */
   staleAfterMs: number;
-  /** Searchable description; the long-form reference lives in docs/economics-reference.md. */
+  /** Searchable description. */
   note: string;
   /** Other words the catalog and the pane's filter find it by: `PMMS` for the mortgage rate. */
   keywords?: readonly string[];
@@ -88,10 +88,10 @@ export function categoryLabel(id: StatCategoryId): string {
   return STAT_CATEGORIES.find((entry) => entry.id === id)?.label ?? id;
 }
 
-/** Green when the move is welcome, red when it is not, plain when it is neither. */
+/** The up colour when the move is welcome, the down one when it is not, plain when it is neither. */
 export function changeColor(direction: StatDirection, change: number | null): string {
   if (change == null || !Number.isFinite(change) || change === 0) return colors.textMuted;
   if (direction === "neutral") return colors.text;
   const good = direction === "higher-is-good" ? change > 0 : change < 0;
-  return good ? colors.positive : blendHex(colors.negative, "#000000", 0.1);
+  return good ? colors.marketUp : blendHex(colors.marketDown, "#000000", 0.1);
 }

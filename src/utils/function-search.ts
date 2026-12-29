@@ -13,7 +13,7 @@ function searchStem(text: string): string {
   return text.replace(/\bcompar(?:isons?|ing|e[ds]?)\b/g, "compare");
 }
 
-function startsWord(text: string, phrase: string): boolean {
+export function startsWord(text: string, phrase: string): boolean {
   for (let at = text.indexOf(phrase); at >= 0; at = text.indexOf(phrase, at + 1)) {
     if (at === 0 || !/[a-z0-9]/.test(text[at - 1]!)) return true;
   }

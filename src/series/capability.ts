@@ -8,24 +8,34 @@ import type { LoadedSeriesDefinition, SeriesCatalogEntry } from "./types";
 
 export const SERIES_CATALOG_CAPABILITY_ID = "series-catalog";
 
-/** Resolves a loaded series in this process; null when none is registered here under that source. */
-export async function resolveRegisteredSeries(
+type RegisteredSeriesRequest = Pick<ChartSeriesResolveRequest, "seriesId" | "viewport" | "barSize">;
+
+async function loadRegisteredSeries(
   registry: SeriesRegistry,
   capabilityId: string,
-  request: Pick<ChartSeriesResolveRequest, "seriesId" | "viewport" | "barSize">,
+  request: RegisteredSeriesRequest,
   signal?: AbortSignal,
 ): Promise<ResolvedSeries | null> {
   const found = registry.findLoaded(capabilityId, request.seriesId);
   if (!found) return null;
-  const resolved = await resolveLoadedSeries(found.series.definition as LoadedSeriesDefinition, {
+  return resolveLoadedSeries(found.series.definition as LoadedSeriesDefinition, {
     viewport: request.viewport,
     ...(request.barSize ? { barSize: request.barSize } : {}),
     ...(found.ticker ? { ticker: found.ticker } : {}),
     ...(found.line ? { line: found.line } : {}),
     ...(signal ? { signal } : {}),
   });
-  // The same checks a series from another process passes.
-  return chartSeriesResolveOutputSchema.parse(resolved);
+}
+
+/** Direct callers bypass CapabilityRegistry.invoke, so validate the output here. */
+export async function resolveRegisteredSeries(
+  registry: SeriesRegistry,
+  capabilityId: string,
+  request: RegisteredSeriesRequest,
+  signal?: AbortSignal,
+): Promise<ResolvedSeries | null> {
+  const resolved = await loadRegisteredSeries(registry, capabilityId, request, signal);
+  return resolved && chartSeriesResolveOutputSchema.parse(resolved);
 }
 
 /**
@@ -38,7 +48,8 @@ export function registeredSeriesCapability(registry: SeriesRegistry, namespace: 
     name: "Registered series",
     provider: {
       resolve: async ({ signal, ...request }) => {
-        const resolved = await resolveRegisteredSeries(registry, namespace, request, signal);
+        // The operation's output schema validates this result in CapabilityRegistry.invoke.
+        const resolved = await loadRegisteredSeries(registry, namespace, request, signal);
         if (!resolved) throw new Error(`No series ${namespace}:${request.seriesId} is registered.`);
         return resolved;
       },

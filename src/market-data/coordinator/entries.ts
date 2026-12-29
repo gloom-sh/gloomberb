@@ -1,7 +1,7 @@
 import { hasUsablePriceHistory } from "../../utils/price-history";
 import { ApiRequestError, isTransientFailure } from "../../api-client/errors";
 import { savedCopyAt } from "../../data/saved-copies";
-import { isTransientSourceFailure } from "../../sources/provider-errors";
+import { isTransientSourceFailure, rateLimitHint } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import { hasFreshQuoteForCurrentSession, isQuoteStaleForCurrentSession } from "../quotes/freshness";
 import type { InstrumentRef } from "../request-types";
@@ -73,6 +73,21 @@ export function hasFailedLoad<T>(entry: QueryEntry<T>): boolean {
   return entry.phase === "error" && status !== "empty" && status !== "unsupported";
 }
 
+/**
+ * Whether the saved copy an entry shows still waits for its refresh, which runs or has yet to start. One that settled
+ * and left the copy in place failed, whether or not its answer says so, and asking again does not take that back.
+ */
+export function awaitsRefresh(entry: QueryEntry<unknown> | null | undefined): boolean {
+  return !!entry && entry.error == null && !entry.refreshFailed
+    && (entry.phase === "loading" || entry.phase === "refreshing" || entry.attempts.length === 0);
+}
+
+/** The last load of this entry failed, or answered with the saved copy it already showed. */
+function lastLoadFailed(entry: QueryEntry<unknown>): boolean {
+  return entry.refreshFailed === true || entry.error != null
+    || (entry.attempts.length > 0 && (entry.savedCopyAt != null || savedCopyAt(resolveEntryData(entry)) != null));
+}
+
 export function hasFreshReadyEntry<T>(entry: QueryEntry<T>, ttlMs: number, now = Date.now()): boolean {
   return entry.savedCopyAt == null && entry.phase === "ready" && entry.fetchedAt != null && now - entry.fetchedAt < ttlMs;
 }
@@ -114,6 +129,7 @@ export function loadingEntry<T>(current: QueryEntry<T>): QueryEntry<T> {
   return {
     ...current,
     phase: current.lastGoodData || current.data ? "refreshing" : "loading",
+    ...(lastLoadFailed(current) ? { refreshFailed: true as const } : {}),
     error: null,
     attempts: [],
   };
@@ -183,7 +199,11 @@ export function readyQuoteEntry(
     if (options.acceptLastKnown && !keepFreshQuote) {
       return readyEntry(current, { ...quote, stale: true }, source, attempts, { keepLastGoodOnEmpty: true });
     }
-    return readyEntry(current, null, current.source ?? source, attempts, { keepLastGoodOnEmpty: keepFreshQuote });
+    // A discarded frame must not empty the entry or renew the held price's receipt time.
+    const previous = resolveEntryData(current);
+    if (!previous) return readyEntry(current, null, source, attempts);
+    if (!options.acceptLastKnown) return current;
+    return { ...current, phase: "ready", data: previous, error: null, attempts };
   }
   return readyEntry(current, quote, source, attempts, { keepLastGoodOnEmpty: true });
 }
@@ -204,6 +224,22 @@ export function errorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt, 
     },
     attempts: [attempt],
   };
+}
+
+// Keep the retry hint local to this answer, just like the quote failure kind.
+// A message copied across a bridge cannot establish a rate limit by itself.
+type QueryFailure = NonNullable<QueryEntry<unknown>["error"]>;
+const rateLimits = new WeakMap<QueryFailure, NonNullable<ReturnType<typeof rateLimitHint>>>();
+
+export function entryRateLimit(error: QueryFailure) {
+  return rateLimits.get(error);
+}
+
+export function marketErrorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt, cause: unknown): QueryEntry<T> {
+  const entry = errorEntry(current, attempt);
+  const hint = rateLimitHint(cause);
+  if (entry.error && hint) rateLimits.set(entry.error, hint);
+  return entry;
 }
 
 export function hasCachedSnapshotData(financials: TickerFinancials): boolean {

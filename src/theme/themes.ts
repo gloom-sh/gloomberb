@@ -57,7 +57,17 @@ const BODY_TEXT_MIN = 4.5;
 export const TONE_TEXT_MIN = 4.5;
 /** Minimum contrast ratio for muted text and placeholders across every theme. */
 export const SUBTLE_TEXT_MIN = 4.5;
+/**
+ * The four levels of text, each a clear step over the next in every theme: muted hints at the body floor
+ * (BODY_TEXT_MIN), dim labels halfway from there to the body text (and never past DIM_TEXT_MAX), the body
+ * text itself, and bright text for what a row is.
+ */
+const TEXT_LEVEL_MIN = { text: 7, bright: 9 } as const;
+const DIM_TEXT_MAX = 7;
+/** What the selected row's fill keeps against the page: a dark theme's is all that marks the row in the terminal. */
 const SELECTED_SURFACE_MIN = 1.75;
+/** A light theme's: a pale tint of its accent, as light interfaces mark a row, not the grey a darker step makes of it. */
+const LIGHT_SELECTED_SURFACE_MIN = 1.3;
 
 function highestMinimumContrast(surfaces: readonly string[], candidates: readonly string[]): string {
   return candidates.reduce((best, candidate) => {
@@ -87,11 +97,12 @@ interface ThemeNorms {
 function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
   const baseSurfaces = [theme.bg, theme.panel] as const;
   const bodyExtreme = highestMinimumContrast(baseSurfaces, ["#ffffff", "#000000"]);
+  const light = relativeLuminance(theme.bg) > relativeLuminance(theme.text);
   const selected = blendForContrastOnSurfaces(
     theme.selected,
     baseSurfaces,
-    blendHex(theme.selected, bodyExtreme, 0.62),
-    SELECTED_SURFACE_MIN,
+    light ? blendHex(theme.selected, theme.borderFocused, 0.5) : blendHex(theme.selected, bodyExtreme, 0.62),
+    light ? LIGHT_SELECTED_SURFACE_MIN : SELECTED_SURFACE_MIN,
   );
   // Every derived surface body text sits on: base, panel, docked/floating pane bodies, raised surfaces, and row hover.
   const staticSurfaces = [
@@ -121,9 +132,11 @@ function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
     blendHex(theme.bg, borderFocused, 0.08),
   ] as const;
   const readable = (tone: string) => tintForContrast(tone, paneSurfaces, bodyExtreme, BODY_TEXT_MIN);
-  const text = readable(theme.text);
-  const textBright = readable(theme.textBright);
-  const textDim = readable(theme.textDim);
+  const text = tintForContrast(theme.text, paneSurfaces, bodyExtreme, TEXT_LEVEL_MIN.text);
+  const textBright = tintForContrast(theme.textBright, paneSurfaces, bodyExtreme, TEXT_LEVEL_MIN.bright);
+  const lowestContrast = (tone: string) => Math.min(...paneSurfaces.map((surface) => contrastRatio(tone, surface)));
+  const dimTarget = Math.min(DIM_TEXT_MAX, BODY_TEXT_MIN + (lowestContrast(text) - BODY_TEXT_MIN) / 2);
+  const textDim = tintForContrast(readable(theme.textDim), paneSurfaces, bodyExtreme, dimTarget);
   const textMuted = readable(theme.textMuted);
   const positive = readable(theme.positive);
   const negative = readable(theme.negative);
@@ -157,6 +170,50 @@ function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
   };
 }
 
+/**
+ * One screen in the colour of its tube: every phosphor theme is the same steps from black to its own hue,
+ * so they differ in colour and in nothing else. White is the default. Tones that would vanish in the
+ * hue (a gain on green, a loss on red) are moved off it.
+ */
+const PHOSPHOR_HUES: ReadonlyArray<{ id: string; name: string; hue: string; tones?: Partial<Pick<Theme, "positive" | "negative" | "warning">> }> = [
+  { id: "white", name: "White", hue: "#ffffff" },
+  { id: "green", name: "Green", hue: "#33ff33", tones: { positive: "#7dffc4", warning: "#ffd000" } },
+  { id: "cyan", name: "Cyan", hue: "#22e6e6", tones: { positive: "#3dff9e" } },
+  { id: "blue", name: "Blue", hue: "#66aaff" },
+  { id: "purple", name: "Purple", hue: "#cc77ff" },
+  { id: "pink", name: "Pink", hue: "#ff66bb", tones: { negative: "#ff5a3d" } },
+  { id: "red", name: "Red", hue: "#ff5555", tones: { negative: "#ff2a2a", positive: "#44cc44" } },
+];
+
+function phosphorThemes(): Record<string, Theme> {
+  return Object.fromEntries(PHOSPHOR_HUES.map(({ id, name, hue, tones }): [string, Theme] => {
+    const lit = (share: number) => blendHex("#000000", hue, share);
+    return [id, {
+      name: `${name} Phosphor`,
+      description: `Clean ${name.toLowerCase()}-on-black terminal`,
+      bg: "#000000",
+      panel: lit(0.04),
+      border: lit(0.2),
+      borderFocused: hue,
+      text: lit(0.8),
+      textDim: lit(0.4),
+      textBright: hue,
+      textMuted: lit(0.267),
+      positive: "#00cc66",
+      negative: "#ff3333",
+      neutral: "#888888",
+      warning: "#ddaa00",
+      header: lit(0.1),
+      headerText: hue,
+      selected: lit(0.133),
+      selectedText: hue,
+      commandBg: lit(0.04),
+      commandBorder: lit(0.8),
+      ...tones,
+    }];
+  }));
+}
+
 const rawThemes: Record<string, Theme> = {
   amber: {
     name: "Amber",
@@ -181,166 +238,7 @@ const rawThemes: Record<string, Theme> = {
     commandBorder: "#ff8800",
   },
 
-  green: {
-    name: "Green Phosphor",
-    description: "Retro green CRT monitor",
-    bg: "#000000",
-    panel: "#001100",
-    border: "#004400",
-    borderFocused: "#00ff00",
-    text: "#00cc00",
-    textDim: "#006600",
-    textBright: "#00ff00",
-    textMuted: "#444444",
-    positive: "#00ff66",
-    negative: "#ff4444",
-    neutral: "#666666",
-    warning: "#cccc00",
-    header: "#003300",
-    headerText: "#00ff00",
-    selected: "#003300",
-    selectedText: "#00ff00",
-    commandBg: "#001100",
-    commandBorder: "#00cc00",
-  },
-
-  cyan: {
-    name: "Cyan",
-    description: "Cool cyan-on-black terminal",
-    bg: "#000000",
-    panel: "#000a0a",
-    border: "#003333",
-    borderFocused: "#00dddd",
-    text: "#00bbbb",
-    textDim: "#006666",
-    textBright: "#00ffff",
-    textMuted: "#444444",
-    positive: "#00ff88",
-    negative: "#ff4444",
-    neutral: "#666666",
-    warning: "#ddcc00",
-    header: "#002222",
-    headerText: "#00ffff",
-    selected: "#002a2a",
-    selectedText: "#00ffff",
-    commandBg: "#000a0a",
-    commandBorder: "#00bbbb",
-  },
-
-  red: {
-    name: "Red Phosphor",
-    description: "Crimson red-on-black terminal",
-    bg: "#000000",
-    panel: "#0a0000",
-    border: "#330000",
-    borderFocused: "#ff2222",
-    text: "#cc2222",
-    textDim: "#661111",
-    textBright: "#ff4444",
-    textMuted: "#444444",
-    positive: "#44cc44",
-    negative: "#ff6666",
-    neutral: "#666666",
-    warning: "#ddaa00",
-    header: "#220000",
-    headerText: "#ff3333",
-    selected: "#2a0000",
-    selectedText: "#ff4444",
-    commandBg: "#0a0000",
-    commandBorder: "#cc2222",
-  },
-
-  blue: {
-    name: "Blue Phosphor",
-    description: "Electric blue-on-black terminal",
-    bg: "#000000",
-    panel: "#00000a",
-    border: "#000044",
-    borderFocused: "#4488ff",
-    text: "#3377ee",
-    textDim: "#1a3a77",
-    textBright: "#66aaff",
-    textMuted: "#444444",
-    positive: "#00cc66",
-    negative: "#ff4444",
-    neutral: "#666666",
-    warning: "#ddaa00",
-    header: "#000033",
-    headerText: "#4488ff",
-    selected: "#001144",
-    selectedText: "#66aaff",
-    commandBg: "#00000a",
-    commandBorder: "#3377ee",
-  },
-
-  purple: {
-    name: "Purple Phosphor",
-    description: "Violet purple-on-black terminal",
-    bg: "#000000",
-    panel: "#080008",
-    border: "#220033",
-    borderFocused: "#bb55ff",
-    text: "#9944dd",
-    textDim: "#552288",
-    textBright: "#cc77ff",
-    textMuted: "#444444",
-    positive: "#44dd66",
-    negative: "#ff4444",
-    neutral: "#666666",
-    warning: "#ddaa00",
-    header: "#1a0028",
-    headerText: "#bb55ff",
-    selected: "#220033",
-    selectedText: "#cc77ff",
-    commandBg: "#080008",
-    commandBorder: "#9944dd",
-  },
-
-  pink: {
-    name: "Hot Pink",
-    description: "Neon pink-on-black terminal",
-    bg: "#000000",
-    panel: "#0a0006",
-    border: "#33001a",
-    borderFocused: "#ff44aa",
-    text: "#dd3399",
-    textDim: "#771155",
-    textBright: "#ff66bb",
-    textMuted: "#444444",
-    positive: "#44dd66",
-    negative: "#ff5555",
-    neutral: "#666666",
-    warning: "#ddaa00",
-    header: "#22000f",
-    headerText: "#ff44aa",
-    selected: "#2a0018",
-    selectedText: "#ff66bb",
-    commandBg: "#0a0006",
-    commandBorder: "#dd3399",
-  },
-
-  white: {
-    name: "White Phosphor",
-    description: "Clean white-on-black terminal",
-    bg: "#000000",
-    panel: "#0a0a0a",
-    border: "#333333",
-    borderFocused: "#ffffff",
-    text: "#cccccc",
-    textDim: "#666666",
-    textBright: "#ffffff",
-    textMuted: "#444444",
-    positive: "#00cc66",
-    negative: "#ff3333",
-    neutral: "#888888",
-    warning: "#ddaa00",
-    header: "#1a1a1a",
-    headerText: "#ffffff",
-    selected: "#222222",
-    selectedText: "#ffffff",
-    commandBg: "#0a0a0a",
-    commandBorder: "#cccccc",
-  },
+  ...phosphorThemes(),
 
   paper: {
     name: "Paper",
@@ -759,6 +657,73 @@ export function getThemeIds(): string[] {
   return Object.keys(themes);
 }
 
+/** A theme that comes in several colours, shown as one choice with its colours beside it. */
+export interface ThemeFamily {
+  name: string;
+  variants: ReadonlyArray<{ id: string; name: string; hue: string }>;
+}
+
+export const PHOSPHOR_FAMILY: ThemeFamily = {
+  name: "Phosphor",
+  variants: PHOSPHOR_HUES.map(({ id, name, hue }) => ({ id, name, hue })),
+};
+
+/** The same theme in the other look, where it has one. */
+const THEME_PAIRS: ReadonlyArray<readonly [dark: string, light: string]> = [
+  ["solarized", "solarized-light"],
+  ["gruvbox", "gruvbox-light"],
+  ["nord", "nord-light"],
+  ["colorblind", "colorblind-light"],
+];
+const UNPAIRED_LIGHT_THEME = "paper";
+/** High contrast keeps its color-blind safe tones by day. */
+const LIGHT_FOR: Readonly<Record<string, string>> = { "high-contrast": "colorblind-light" };
+
+export type ThemeAppearance = "dark" | "light";
+
+export function themeAppearance(id: string): ThemeAppearance {
+  return isDarkTheme(id) ? "dark" : "light";
+}
+
+/** `id` as it is in `appearance`: itself, else the pair that matches it, else the plain theme of that look. */
+export function themeForAppearance(id: string, appearance: ThemeAppearance): string {
+  if (themeAppearance(id) === appearance) return id;
+  const pair = THEME_PAIRS.find((entry) => entry.includes(id));
+  if (appearance === "dark") return pair?.[0] ?? DEFAULT_THEME;
+  return pair?.[1] ?? LIGHT_FOR[id] ?? UNPAIRED_LIGHT_THEME;
+}
+
+/** The saved choice: one theme, and with `systemThemes` one for each look of the system instead. */
+export interface ThemeChoice {
+  theme: string;
+  systemThemes?: Record<ThemeAppearance, string>;
+}
+
+/** The theme a saved choice shows while the system has this look. */
+export function chosenThemeId({ theme, systemThemes }: ThemeChoice, system: ThemeAppearance | null): string {
+  return system && systemThemes ? systemThemes[system] : theme;
+}
+
+/**
+ * The choice once `id` is picked. While the app matches the system the theme takes its own look's place; one
+ * of the look the system does not have now could not show, so picking it ends the matching.
+ */
+export function pickTheme<T extends ThemeChoice>(choice: T, id: string, system: ThemeAppearance | null): T {
+  const { systemThemes, ...rest } = choice;
+  if (!systemThemes) return { ...choice, theme: id };
+  const look = themeAppearance(id);
+  if (system && look !== system) return { ...rest, theme: id } as T;
+  return { ...choice, theme: id, systemThemes: { ...systemThemes, [look]: id } };
+}
+
+/** The choice with the app matching the system or not, starting from the theme shown now. */
+export function matchSystemThemes<T extends ThemeChoice>(choice: T, on: boolean, system: ThemeAppearance | null): T {
+  const { systemThemes, ...rest } = choice;
+  const shown = chosenThemeId(choice, system);
+  if (!on) return systemThemes ? { ...rest, theme: shown } as T : choice;
+  return { ...choice, systemThemes: { dark: themeForAppearance(shown, "dark"), light: themeForAppearance(shown, "light") } };
+}
+
 /** A theme is dark when its text sits lighter than its background. */
 export function isDarkTheme(themeId: string): boolean {
   const theme = themes[themeId];
@@ -790,7 +755,7 @@ export function themeKeysDirection(id: string): boolean {
 export interface ThemeSummary {
   id: string;
   name: string;
-  appearance: "dark" | "light";
+  appearance: ThemeAppearance;
   traits: readonly ThemeTrait[];
 }
 
@@ -799,7 +764,7 @@ export function listThemes(): ThemeSummary[] {
   return getThemeIds().map((id) => ({
     id,
     name: themes[id]!.name,
-    appearance: isDarkTheme(id) ? "dark" : "light",
+    appearance: themeAppearance(id),
     traits: THEME_TRAITS[id] ?? [],
   }));
 }
@@ -813,11 +778,14 @@ function themeKey(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, "-");
 }
 
+/** Names a theme went by before. */
+const THEME_ALIASES: Readonly<Record<string, string>> = { "hot-pink": "pink", phosphor: "white" };
+
 /** The theme id a person meant. */
 export function resolveThemeId(input: string): ThemeLookup {
   const key = themeKey(input);
   const ids = getThemeIds();
-  const exact = ids.find((id) => id === key) ?? ids.find((id) => themeKey(themes[id]!.name) === key);
+  const exact = ids.find((id) => id === key) ?? THEME_ALIASES[key] ?? ids.find((id) => themeKey(themes[id]!.name) === key);
   if (exact) return { ok: true, id: exact };
   if (!key) return { ok: false, suggestion: null };
 

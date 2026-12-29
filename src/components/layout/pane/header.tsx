@@ -1,5 +1,5 @@
 import { Box, Text, useActionShortcut, useNativeRenderer, useRendererHost, useUiCapabilities } from "../../../ui";
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PaneQuickSettingIcon } from "../../../types/plugin";
 import { colors, floatingPaneTitleBg, paneTitleBg, paneTitleText } from "../../../theme/colors";
 import { paneTitleTone } from "../../../theme/tone-contrast";
@@ -12,7 +12,8 @@ import { ICON_GLYPHS, Icon, IconButton } from "../../ui/icon";
 import { TerminalHoverLabel, terminalHoverLabelSide } from "../../ui/terminal-hover-label";
 import { Button } from "../../ui/button";
 import { t } from "../../../i18n";
-import type { PaneHeaderTabsRegistration } from "./header-tabs";
+import { PaneFooterSegmentView, type PaneFooterSegment } from "./footer";
+import type { HeaderListing, PaneHeaderTabsRegistration } from "./header-tabs";
 import { nativePaneHeaderRows } from "./sizing";
 import { paneTitleWithoutLink } from "./link-note";
 import { findTitleTicker } from "./title";
@@ -259,6 +260,8 @@ export interface PaneHeaderChromeProps {
   locked?: boolean;
   showActions?: boolean;
   quickSettings?: PaneHeaderQuickSetting[];
+  /** Desktop and web: the clock of delayed data (`paneDelayClock`), beside the title; a press opens what lifts the delay. */
+  delayClock?: PaneFooterSegment | null;
   /** Panes stacked in this spot: their tabs replace the title. */
   stack?: PaneHeaderStack | null;
   onHeaderMouseMove?: (event: any) => void;
@@ -285,6 +288,7 @@ export interface PaneHeaderChromeProps {
 }
 
 interface PaneHeaderProps extends PaneHeaderChromeProps {
+  listing?: HeaderListing | null;
   title: string;
   width: number;
   focused: boolean;
@@ -473,8 +477,34 @@ function PaneTitleTicker({ symbol, color, onPress }: {
   );
 }
 
+/** Test the complete line with the real ticker button, including its padding and chevron. */
+function ListingName({ name }: { name: string }) {
+  const id = useId();
+  const fit = useCallback(() => {
+    if (typeof document === "undefined") return;
+    const node = document.querySelector<HTMLElement>(`[data-listing-name="${id}"]`);
+    const title = node?.parentElement;
+    if (!node || !title) return;
+    node.style.display = "inline";
+    if (title.scrollWidth > title.clientWidth) node.style.display = "none";
+  }, [id]);
+  // The delay clock and the tabs take or free room beside the title while the header keeps its width,
+  // so the line is measured on every header render. The observer covers a resize that renders nothing.
+  useLayoutEffect(fit);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const header = document.querySelector(`[data-listing-name="${id}"]`)?.closest('[data-gloom-role="pane-header"]');
+    if (!header) return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [fit, id]);
+  return <Text data-listing-name={id}>{name} </Text>;
+}
+
 export function PaneHeader({
   title: fullTitle,
+  listing,
   titleTicker = null,
   onTitleTickerPress,
   width,
@@ -484,6 +514,7 @@ export function PaneHeader({
   locked = false,
   showActions = false,
   quickSettings = [],
+  delayClock = null,
   tabs = null,
   stack = null,
   bodyBackground,
@@ -516,6 +547,7 @@ export function PaneHeader({
   const backgroundColor = floating ? floatingPaneTitleBg(visuallyFocused) : paneTitleBg(visuallyFocused);
   const baseTitle = paneTitleWithoutLink(fullTitle);
   const title = nativePaneChrome || width < 60 ? baseTitle : fullTitle;
+  const name = !stack && listing?.title === baseTitle ? listing.name : undefined;
   const actionText = onActionMouseDown ? PANE_HEADER_ACTION : "     ";
   const helpText = onHelpMouseDown ? (showActions ? PANE_HEADER_HELP : "   ") : "";
   const closeText = fullscreen ? PANE_HEADER_RESTORE : floating ? PANE_HEADER_CLOSE : "";
@@ -656,6 +688,7 @@ export function PaneHeader({
                 // Focus changes the colour, never the weight: a bold title would
                 // change width as the pane takes and loses focus.
                 fontWeight: 700,
+                flexShrink: 1,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -664,6 +697,7 @@ export function PaneHeader({
               {tickerAt && onTitleTickerPress ? (
                 <>
                   {title.slice(0, tickerAt.start)}
+                  {name && <ListingName key={baseTitle} name={name} />}
                   <PaneTitleTicker
                     symbol={title.slice(tickerAt.start, tickerAt.end)}
                     color={textColor}
@@ -671,7 +705,7 @@ export function PaneHeader({
                   />
                   {title.slice(tickerAt.end)}
                 </>
-              ) : title}
+              ) : name && listing ? <>{baseTitle.slice(0, -listing.code.length)}<ListingName key={baseTitle} name={name} />{listing.code}</> : title}
             </Text>
           </Box>
         )}
@@ -711,6 +745,11 @@ export function PaneHeader({
             />
           </Box>
         )}
+        {delayClock && (
+          <Box data-gloom-role="pane-delay-clock" flexShrink={0}>
+            <PaneFooterSegmentView segment={delayClock} focused={focused} />
+          </Box>
+        )}
         {quickSettings.map((setting) => (
           <Box key={setting.key} data-gloom-role="pane-quick-setting" data-setting-key={setting.key} style={showActions || setting.active ? undefined : HIDDEN_HEADER_BUTTON}>
             <IconButton
@@ -721,7 +760,7 @@ export function PaneHeader({
             />
           </Box>
         ))}
-        <Box flexGrow={1} minWidth={0} />
+        <Box data-gloom-role="pane-header-space" flexGrow={1} minWidth={0} />
         {locked && (
           <Box data-gloom-role="pane-lock">
             <IconButton icon="lock" label="Locked: the close shortcut leaves this pane open" color={colors.textMuted} />
@@ -801,7 +840,7 @@ export function PaneHeader({
         <TerminalPaneButton
           key={setting.key}
           text={quickSettingText(setting)}
-          fg={setting.active ? paneTitleTone(colors.warning, visuallyFocused, floating) : colors.textDim}
+          fg={setting.active ? paneTitleTone(colors.borderFocused, visuallyFocused, floating) : colors.textDim}
           role="pane-quick-setting"
           onMouseDown={setting.onMouseDown}
           onMouseOver={() => setHoveredQuickSetting(setting.key)}
@@ -817,7 +856,9 @@ export function PaneHeader({
   const framed = visuallyFocused || floating || fullscreen;
   const borderColor = visuallyFocused ? colors.borderFocused : colors.border;
   const titleWidth = terminalHeaderTitleWidth(width, { framed, corner: closeText.length > 0, trailing: terminalQuickSettingsWidth });
-  const clippedTitle = truncateToDisplayWidth(title, titleWidth);
+  const named = name && listing ? baseTitle.slice(0, -listing.code.length) + name + " " + listing.code : null;
+  const shown = named && displayWidth(named) <= titleWidth ? named + title.slice(baseTitle.length) : title;
+  const clippedTitle = truncateToDisplayWidth(shown, titleWidth);
   const spans = stack ? terminalStackTabSpans(stack.tabs.map((tab) => tab.title), stackActiveIndex(stack), titleWidth) : null;
   const titleShown = spans ? Math.min(titleWidth, stackSpansWidth(spans)) : displayWidth(clippedTitle);
   const fill = framed

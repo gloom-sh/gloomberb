@@ -62,7 +62,7 @@ interface Frame {
 }
 
 async function key(cdp: Cdp, key: string): Promise<void> {
-  const code = ({ ArrowDown: 40, Home: 36, End: 35, Enter: 13, Escape: 27 } as Record<string, number>)[key];
+  const code = ({ ArrowDown: 40, ArrowRight: 39, Home: 36, End: 35, Enter: 13, Escape: 27 } as Record<string, number>)[key];
   for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
 }
 
@@ -100,10 +100,6 @@ async function stopFrames(cdp: Cdp, name: string): Promise<Frame[]> {
 function rgb(hex: string): number[] {
   return [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
 }
-function blend(a: string, b: string, weight: number): string {
-  const to = rgb(b);
-  return `rgb(${rgb(a).map((v, i) => Math.round(v + (to[i]! - v) * weight)).join(", ")})`;
-}
 
 function checkFrames(samples: Frame[], palettes: Record<string, Record<string, string>>, checkTheme: boolean): void {
   for (const sample of samples) {
@@ -112,9 +108,8 @@ function checkFrames(samples: Frame[], palettes: Record<string, Record<string, s
     if (checkTheme && sample.paletteTransitions.length) throw new Error(`${at}: interpolating between palettes (${sample.paletteTransitions.join(", ")})`);
     for (const pane of sample.panes) {
       if (checkTheme) {
-        const expected = pane.focused
-          ? blend(palette.bg!, palette.borderFocused!, pane.floating ? .08 : .06)
-          : blend(palette.panel!, palette.border!, pane.floating ? .18 : .08);
+        // One background for every pane, focused or not, docked or floating (theme/colors.ts paneBg).
+        const expected = `rgb(${rgb(palette.bg!).join(", ")})`;
         if (pane.background !== expected) throw new Error(`${at}: ${pane.id} background ${pane.background}, expected ${expected}`);
       }
       for (const plot of pane.plots) {
@@ -142,7 +137,7 @@ export async function checkThemePreview(cdp: Cdp): Promise<void> {
   const original = await evaluate(cdp, SNAPSHOT);
   const palettes = await evaluate<Record<string, Record<string, string>>>(cdp, "__paneChrome.themes");
   const ids = await evaluate<string[]>(cdp, "Object.entries(__paneChrome.themes).map(([id])=>id)");
-  // The picker sorts by display name, not id.
+  // Right walks every theme in the picker's order, a family's colours one by one.
   const sorted = await evaluate<string[]>(cdp, "__paneChrome.themeOrder");
   for (const id of ids) {
     // Cancel back to High Contrast, even after the previous iteration committed.
@@ -151,7 +146,7 @@ export async function checkThemePreview(cdp: Cdp): Promise<void> {
     await startFrames(cdp);
     await key(cdp, "End");
     await key(cdp, "Home");
-    for (let index = 0; index < sorted.indexOf(id); index++) await key(cdp, "ArrowDown");
+    for (let index = 0; index < sorted.indexOf(id); index++) await key(cdp, "ArrowRight");
     if (!await waitFor(cdp, `document.querySelector('[data-theme-controls]').dataset.preview === ${JSON.stringify(id === "high-contrast" ? "" : id)}`, 3000)) throw new Error(`picker did not preview ${id}`);
     await frames(cdp, 3);
     const samples = await stopFrames(cdp, `preview-${id}`);

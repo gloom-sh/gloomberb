@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { CorporateActionsData, PricePoint, Quote } from "../types/financials";
 import { chartQuoteOverrideKeyForSource } from "./live-quotes";
-import { comparisonLegCurrencies, resolvePriceComparison } from "./price-comparison";
+import { comparisonLegCurrencies, comparisonNoticeWarns, resolvePriceComparison } from "./price-comparison";
 import { resolveChartSpecData } from "./resolve";
 import { ChartResolveCache } from "./resolve-context";
 import { seedChartResolutionResult } from "./chart-seed";
@@ -289,6 +289,7 @@ describe("normalized market price comparison", () => {
     expect(partial.series.map((entry) => entry.returnBasis)).toEqual(["total", "price"]);
     expect(partial.series.map((entry) => entry.points.at(-1)?.value)).toEqual([0, 10]);
     expect(partial.priceComparison?.notice).toContain("Price return for NEWER: distribution history unavailable.");
+    expect(comparisonNoticeWarns(partial.priceComparison!)).toBe(true);
     expect(partial.warnings).toContain("NEWER:NASDAQ: distribution history unavailable; showing the price return.");
 
     // On the raw price axis it is no comparison, and the levels still say they include reinvested cash.
@@ -518,6 +519,7 @@ describe("normalized market price comparison", () => {
     expect(result.errors).toEqual(["VIX: Not a ticker: VIX. Did you mean ^VIX (Cboe Volatility Index)?"]);
     expect(result.priceComparison?.dropped?.map((entry) => entry.label)).toEqual(["VIX"]);
     expect(result.priceComparison?.notice).toEndWith("Left out: VIX.");
+    expect(comparisonNoticeWarns(result.priceComparison!)).toBe(true);
     // OLDER compares on its own, from its first close in the window (100 to 200).
     expect(result.series[0]?.points.at(-1)?.value).toBe(100);
   });
@@ -730,6 +732,8 @@ describe("a fund compared with a coin", () => {
     expect(summary.endValue).toBeCloseTo(expected[3]!, 8);
     expect(summary.return).toBeCloseTo(expected[3]! / expected[0]! - 1, 8);
     expect(result.priceComparison?.notice).toContain("Price returns in EUR, AAPL and BTC-USD from USD at each day's FX close");
+    // Its basis and dates say how to read the chart; nothing is missing.
+    expect(comparisonNoticeWarns(result.priceComparison!)).toBe(false);
     expect(result.priceComparison?.notice).toContain("to Fri 27 Nov close; BTC-USD at the US close.");
   });
 
@@ -739,6 +743,7 @@ describe("a fund compared with a coin", () => {
     expect(summarizeResolvedSeries(result.series[1]!).unit).toBe("USD/unit");
     expect(result.priceComparison?.notice).toContain("Price returns in each listing's currency;");
     expect(result.priceComparison?.notice).toContain("AAPL and BTC-USD not converted to EUR.");
+    expect(comparisonNoticeWarns(result.priceComparison!)).toBe(true);
   });
 
   test("an authored early-close comparison distinguishes missing, closed incomplete, forming and final daily marks", async () => {
@@ -821,6 +826,7 @@ describe("a fund compared with a coin", () => {
     const complete = await resolve(false);
     expect(incomplete.series.map((leg) => leg.returnBasis)).toEqual(["price", "total"]);
     expect(incomplete.priceComparison?.notice).toContain("Price return for IBIT: ex-date close unavailable (2026-11-24).");
+    expect(comparisonNoticeWarns(incomplete.priceComparison!)).toBe(true);
     expect(incomplete.series[0]?.points.map((point) => point.date.toISOString().slice(0, 10)))
       .toEqual(["2026-11-20", "2026-11-23", "2026-11-25", "2026-11-27"]);
     expect(incomplete.series[0]?.points.at(-1)?.value).toBe(0);

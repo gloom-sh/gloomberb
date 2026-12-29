@@ -100,7 +100,7 @@ export function buildKellyResultItems({
       value: result.riskValue == null ? MISSING_VALUE : formatCurrency(result.riskValue, baseCurrency),
       detail: formatPct(result.riskFraction, 2),
       // Nothing at risk is not a loss.
-      tone: result.riskValue != null && result.riskValue > 0 ? "negative" : undefined,
+      tone: result.riskValue != null && result.riskValue > 0 ? "marketDown" : undefined,
     },
     { id: "worstLoss", label: "Worst loss", value: formatPct(result.downsideLossFraction, 1) },
     {
@@ -141,7 +141,7 @@ export function KellyCurveSection({
         width={Math.max(10, width - 2)}
         height={height}
         mode="line"
-        colors={resolveChartPalette(colors, "positive")}
+        colors={resolveChartPalette(colors)}
         yAxisLabel="Expected log growth"
         yAxisColor={colors.textDim}
         formatYAxisValue={(value) => formatSignedPct(value)}

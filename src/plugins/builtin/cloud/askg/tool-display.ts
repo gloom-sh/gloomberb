@@ -42,7 +42,6 @@ const TOOL_TITLES: Record<string, string> = {
   "market.options_chain": "Options chain",
   "market.options_flow": "Options flow",
   "market.short_interest": "Short interest",
-  "market.attention": "Research attention",
   "market.hiring_movers": "Hiring movers",
   "company.profile": "Company profile",
   "company.statements": "Financial statements",

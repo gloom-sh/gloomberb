@@ -1,6 +1,6 @@
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../../../state/app/context";
-import { t, tf } from "../../../i18n";
+import { getLanguage, t, tc, tf } from "../../../i18n";
 import {
   findPaneInstance,
   TICKER_RESEARCH_PANE_ID,
@@ -12,6 +12,8 @@ import { canFollowTickerSource, isTickerLinkPeer } from "../../../layout/ticker-
 import { listingSuffixVenue } from "../../../sources/listing-symbols";
 import { withoutCryptoVenueCode } from "../../../utils/crypto-pair";
 import { LINK_GLYPH } from "./link-note";
+import { seriesDisplayName } from "../../../plugins/builtin/equities/chart-composer/series-display";
+import { getCollectionEntries, getPortfolioPaneSettings, resolveScopedCollectionEntries } from "../../../plugins/builtin/portfolio/portfolio-list/settings";
 import { displayListingKeys, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 
 /** A ticker as a title names it: by its venue's own code, and a coin by its pair alone (USDT-USD, never USDT-USD:CCC). */
@@ -50,6 +52,26 @@ function findTitleWord(title: string, symbol: string): { start: number; end: num
  */
 const KEY_LIST_TITLE = /^[^\s·]+(?: · [^\s·]+)*(?: \+\d+)?$/;
 
+/** The titles these panes are saved under, in English: a name, then what it was opened on. */
+const NAMED_TITLES: Record<string, RegExp> = {
+  "fixed-income": /^(Fixed Income)( [A-Z0-9^][A-Z0-9.^_/=:-]*)?$/,
+  "data-catalog": /^(Data Catalog|Catalog)( · .+)?$/,
+  "chart-composer": /^(Custom Chart)()$/,
+};
+/** A chart named by its series: `G CPI YoY · PPI YoY +2` (chart-composer/chart-title.ts). */
+const SERIES_TITLE = /^((?:G|GP|GIP|CMP|GF|GE) )(.+?)( \+\d+)?$/;
+
+/** A title the app wrote for one of these panes, in Simplified Chinese. Null for any other, a name the reader gave it too. */
+function chineseStoredTitle(paneId: string, title: string): string | null {
+  if (getLanguage() !== "zh-CN") return null;
+  const [, name, rest = ""] = NAMED_TITLES[paneId]?.exec(title) ?? [];
+  if (name) return t(name) + rest;
+  const [, command, series, more = ""] = (paneId === "chart-composer" && SERIES_TITLE.exec(title)) || [];
+  if (!series) return null;
+  const names = series.split(" · ").map((label) => seriesDisplayName(label)).join(" · ");
+  return names === series ? null : command + names + more;
+}
+
 /**
  * A title a template wrote, its command and the ticker keys it opened on ("FA 9992:XHKG", "RV
  * 9992:XHKG,PLTR"), with each key by its venue's code ("FA 9992:HKEX"), and a board's list of keys the same way: a Quote Monitor saved as "0700:XHKG · XYZ:XNYS" reads "0700:HKEX · XYZ:NYSE", as its cards do.
@@ -72,8 +94,17 @@ export function getBasePaneDisplayTitle(
   paneDef: PaneDef,
   panes?: ReadonlyMap<string, PaneDef>,
 ): string {
+  if (instance.paneId === "volatility-term-structure" && getLanguage() === "zh-CN") {
+    if (!instance.title) return tc("volatility:", paneDef.name);
+    const initial = instance.settings?.initialTab;
+    if ((initial === "curve" && instance.title === "VIX") || (initial === "board" && instance.title === "VOLS")) {
+      return tc("volatility:", instance.title);
+    }
+  }
   // CCASSM saves its default title when reusing the scanner across tabs.
   if (instance.paneId === "ccass-market" && instance.title === paneDef.name) return t(paneDef.name);
+  // The Unread template stores its default title; a user-renamed title stays as written.
+  if (instance.paneId === "unread-inbox" && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.paneId === "chat") {
     const channelId = typeof instance.settings?.channelId === "string" && instance.settings.channelId.trim()
       ? instance.settings.channelId.trim()
@@ -103,9 +134,10 @@ export function getBasePaneDisplayTitle(
     return ticker ? `${mnemonic} ${titleTickerKey(ticker)}` : mnemonic;
   }
 
-  // ERN, EVTS and NI store the default name as an explicit title, including in saved layouts.
-  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry") && instance.title === paneDef.name) return t(paneDef.name);
-  if (instance.title) return displayStoredTitle(instance.title);
+  // ERN, EVTS, NI and a story opened by id store the default name as an explicit title, including in saved layouts.
+  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry" || instance.paneId === "news-story")
+    && instance.title === paneDef.name) return t(paneDef.name);
+  if (instance.title) return chineseStoredTitle(instance.paneId, instance.title) ?? displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {
     const collectionId = resolveCollectionForPane(state as AppState, instance.instanceId);
@@ -120,12 +152,19 @@ export function getBasePaneDisplayTitle(
   return ticker ? `${t(paneDef.name)}: ${titleTickerKey(ticker)}` : t(paneDef.name);
 }
 
+/** A Portfolio pane of several lists shows each as a tab, the active one marked, so its title need not name it again. */
+function showsListTabs(state: Pick<AppState, "config">, instance: PaneInstanceConfig): boolean {
+  if (instance.paneId !== "portfolio-list" || instance.title) return false;
+  return resolveScopedCollectionEntries(getCollectionEntries(state.config), getPortfolioPaneSettings(instance.settings)).length > 1;
+}
+
 export function getPaneDisplayTitle(
   state: Pick<AppState, "config" | "paneState">,
   instance: PaneInstanceConfig,
   paneDef: PaneDef,
   panes?: ReadonlyMap<string, PaneDef>,
 ): string {
+  if (showsListTabs(state, instance)) return t(paneDef.name);
   const title = getBasePaneDisplayTitle(state, instance, paneDef, panes);
   if (!panes) return title;
   const research = instance.paneId === TICKER_RESEARCH_PANE_ID;

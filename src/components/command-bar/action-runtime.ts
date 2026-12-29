@@ -103,6 +103,7 @@ export function useCommandBarActionRuntime({
   const openInlineConfirm = useCommandBarInlineConfirm({ closeAll });
 
   const routeActions = useCommandBarRouteActions({
+    navigation: nav,
     env,
     buildSharedWorkflowDeps,
     closeAll,

@@ -5,6 +5,8 @@ export interface CommandBarMainSnapshot {
 }
 
 export interface CommandBarFieldOption {
+  /** When supplied, the caller owns the visible option text. Remote control reads the definition. */
+  displayLabel?: () => string;
   label: string;
   value: string;
   description?: string;
@@ -19,6 +21,7 @@ interface CommandBarFieldBase {
   id: string;
   label: string;
   description?: string;
+  descriptionParams?: Record<string, string | number>;
   placeholder?: string;
   required?: boolean;
   dependsOn?: CommandBarFieldDependency[];
@@ -71,9 +74,11 @@ export interface CommandBarPickerRoute extends CommandBarRouteBase {
   kind: "picker";
   pickerId:
     | "layout-swap"
+    | "open-watchlist"
     | "delete-watchlist"
     | "delete-portfolio"
     | "disconnect-broker"
+    | "collection-listing"
     | "collection-target"
     | "broker-type"
     | "base-currency";

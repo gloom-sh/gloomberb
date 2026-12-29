@@ -1,11 +1,14 @@
 import type { DataProvider } from "../../../../types/data-provider";
 import type { Quote } from "../../../../types/financials";
 import type { IndexEntry } from "./indices";
+import { isCloudOff } from "../../../../api-client/cloud-switch";
 import { errorMessage } from "../../../../utils/errors";
 import { isNoProviderMessage } from "../../../../sources/provider-errors";
 
 /** What a row says in place of figures the feed does not carry. */
-export const NOT_IN_FEED = "not available from the feed";
+export function feedGapReason(): string {
+  return isCloudOff() ? "Gloom Cloud is off" : "not available from the feed";
+}
 
 /** Whether the feed has no quote for a symbol, as opposed to a quote that failed to load. */
 export function isFeedGap(error: string | null | undefined): boolean {

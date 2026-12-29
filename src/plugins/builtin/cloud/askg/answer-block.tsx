@@ -107,7 +107,7 @@ export function AnswerKpiTiles({ kpis, width, flush }: { kpis: readonly ASKGArti
             <Text fg={colors.textMuted} wrapText style={TILE_LABEL_STYLE}>{kpi.label}</Text>
             <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText style={TILE_VALUE_STYLE}>{kpi.value}</Text>
             {kpi.delta ? (
-              <Text fg={kpi.tone === "pos" ? colors.positive : kpi.tone === "neg" ? colors.negative : colors.textDim} wrapText style={TILE_DELTA_STYLE}>
+              <Text fg={kpi.tone === "pos" ? colors.marketUp : kpi.tone === "neg" ? colors.marketDown : colors.textDim} wrapText style={TILE_DELTA_STYLE}>
                 {kpi.delta}
               </Text>
             ) : null}

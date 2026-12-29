@@ -1,5 +1,6 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
-import { basename, join } from "path";
+import { homedir } from "os";
+import { basename, dirname, join } from "path";
 import * as ResEdit from "resedit";
 import { buildShotView, packShotView, SHOT_VIEW_ARCHIVE } from "../src/cli/desktop-pane-shot-view";
 import { buildDesktopTuiBundle } from "./desktop-tui-bundle";
@@ -294,20 +295,25 @@ const WINDOWS_EXECUTABLES = [
   "zig-zstd.exe",
 ];
 
-function installWindowsUrlRelay(runtimePath: string, resourcesPath: string): void {
+/** The app's own small Windows programs: the one links open, and the one that installs an update once the app has quit. */
+const WINDOWS_PROGRAMS = { "gloom-url.exe": "windows-url-relay.cs", "gloom-swap.exe": "windows-update-swap.cs" };
+
+function installWindowsPrograms(runtimePath: string, resourcesPath: string): void {
   const native = join(import.meta.dir, "../src/renderers/electrobun/native");
   const compiler = join(process.env.SystemRoot ?? "C:\\Windows", "Microsoft.NET/Framework64/v4.0.30319/csc.exe");
-  const result = Bun.spawnSync({
-    cmd: [
-      compiler, "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+",
-      `/win32icon:${join(resourcesPath, "gloomberb-logo.ico")}`,
-      `/out:${join(runtimePath, "gloom-url.exe")}`,
-      join(native, "windows-url-relay.cs"),
-    ],
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (!result.success) throw new Error("Could not compile the Windows URL relay");
+  for (const [program, source] of Object.entries(WINDOWS_PROGRAMS)) {
+    const result = Bun.spawnSync({
+      cmd: [
+        compiler, "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+",
+        `/win32icon:${join(resourcesPath, "gloomberb-logo.ico")}`,
+        `/out:${join(runtimePath, program)}`,
+        join(native, source),
+      ],
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    if (!result.success) throw new Error(`Could not compile ${source}`);
+  }
   cpSync(join(native, "uninstall-url.ps1"), join(resourcesPath, "uninstall-url.ps1"));
 }
 
@@ -329,6 +335,38 @@ function embedWindowsIcons(runtimePath: string, resourcesPath: string): void {
       process.exit(edited.exitCode ?? 1);
     }
     console.log(`Embedded Windows icon and name: ${exePath}`);
+  }
+}
+
+/**
+ * Puts a program in front of the zig-zstd Electrobun packs the bundle with that
+ * asks it for a low level: at Electrobun's own, 19, packing takes over three
+ * minutes. The app already has its own copy. Only on a machine that is thrown
+ * away afterwards: it changes the Electrobun kept there for every build.
+ */
+function useQuickCompression(arch: "arm64" | "x64"): void {
+  if (process.env.CI !== "true") throw new Error("GLOOMBERB_QUICK_PACKAGE is for a check's build in CI");
+  const releases = join(homedir(), ".hutch", "releases", "electrobun");
+  const tools = [...new Bun.Glob(`*/windows-${arch}/zig-zstd.exe`).scanSync({ cwd: releases, absolute: true })];
+  if (!tools.length) throw new Error(`No zig-zstd.exe under ${releases}`);
+  for (const tool of tools) {
+    const real = join(dirname(tool), "zig-zstd-full.exe");
+    if (existsSync(real)) continue;
+    renameSync(tool, real);
+    const source = join(dirname(tool), "zig-zstd-quick.ts");
+    writeFileSync(source, `
+const args = process.argv.slice(2);
+if (args[0] === "compress") {
+  const level = args.indexOf("-l");
+  if (level >= 0) args.splice(level, 2);
+  args.push("-l", "3");
+}
+const run = Bun.spawnSync([${JSON.stringify(real)}, ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+process.exit(run.exitCode ?? 1);
+`);
+    const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", tool], { stdout: "inherit", stderr: "inherit" });
+    if (!built.success) throw new Error("Could not build the quick zig-zstd");
+    console.log(`Packing quickly: ${tool}`);
   }
 }
 
@@ -374,7 +412,7 @@ for (const bundlePath of bundleCandidates(os)) {
   if (os === "win") {
     normalizeWindowsExecutableNames(runtimePath);
     embedWindowsIcons(runtimePath, resourcesPath);
-    installWindowsUrlRelay(runtimePath, resourcesPath);
+    installWindowsPrograms(runtimePath, resourcesPath);
   }
 
   if (os === "darwin") {
@@ -394,3 +432,7 @@ for (const bundlePath of bundleCandidates(os)) {
     await signUnsignedPrograms(signing, bundlePath);
   }
 }
+
+// The update archive is packed next. A build that is only checked does not
+// need it at the size a release ships it.
+if (os === "win" && process.env.GLOOMBERB_QUICK_PACKAGE === "1") useQuickCompression(arch);

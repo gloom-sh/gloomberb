@@ -30,6 +30,7 @@ import type { RemoteControlAdapter } from "../../remote/app-host";
 import { startRemoteControlServer, type RemoteControlServer } from "../../remote/server";
 import { createAppServices } from "../../core/app-services";
 import { flushPendingPersistence } from "../../state/persist-scheduler";
+import { cloudSyncController } from "../../sync/controller";
 import { loadOfficialPluginIds } from "../../plugins/marketplace/feed";
 import { flushCrashReports, installCrashReporter } from "../../telemetry/crash-reports";
 import {
@@ -105,6 +106,7 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
 
   let host: Awaited<ReturnType<typeof createOpenTuiHost>> | null = null;
   let exitTimer: ReturnType<typeof setTimeout> | null = null;
+  let checksWritten: Promise<void> | null = null;
   const finishProcessExit = () => {
     if (exitTimer) return;
     // Plugin installs still running in the background end with the app.
@@ -112,6 +114,7 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
     exitTimer = setTimeout(() => {
       void Promise.allSettled([
         flushPendingPersistence(),
+        checksWritten,
         flushCrashReports({ timeoutMs: CRASH_REPORT_EXIT_FLUSH_MS }),
         flushUsageCounts({ timeoutMs: CRASH_REPORT_EXIT_FLUSH_MS }),
       ]).finally(() => process.exit(process.exitCode ?? 0));
@@ -156,6 +159,8 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
     // The renderer already listens for uncaught errors and keeps the process running.
     renderer.once("destroy", installProcessCrashListeners());
     renderer.once("destroy", finishProcessExit);
+    // Ahead of every other listener: the app's own takes down the plugins and the session this write goes through.
+    renderer.prependOnceListener("destroy", () => { checksWritten = cloudSyncController.flush(); });
 
     host.render(
       <UiHostProvider ui={openTuiUiHost} renderer={host.rendererHost} nativeRenderer={host.nativeRenderer}>

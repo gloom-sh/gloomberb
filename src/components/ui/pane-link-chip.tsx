@@ -169,8 +169,8 @@ export function DesktopPaneLinkChip({
       alignItems: "center",
       justifyContent: "center",
       borderRadius: RADIUS.sm,
-      fontWeight: 600,
-      fontSize: small ? "0.86em" : "1em",
+      fontWeight: "var(--gloom-weight-bold)",
+      fontSize: small ? "var(--gloom-type-caption)" : "1em",
       color: themeColors.textBright,
       background: leadSurface(themeColors.panel, themeColors.text, item && lit),
     },
@@ -211,8 +211,8 @@ export function DesktopPaneLinkChip({
       textOverflow: "ellipsis",
       whiteSpace: "nowrap",
       color: tone === "title" ? themeColors.textBright : themeColors.textMuted,
-      fontWeight: tone === "title" ? 600 : 400,
-      fontSize: tone === "title" ? undefined : "0.92em",
+      fontWeight: tone === "title" ? "var(--gloom-weight-bold)" : "var(--gloom-weight-regular)",
+      fontSize: tone === "title" ? undefined : "var(--gloom-type-ui)",
     },
   }, text);
   // The line chip's frame: a Wire post's story, and the pane an item card opens.

@@ -4,6 +4,7 @@ import type { ResolvedSeries } from "../../../time-series/types";
 import { CompositeChart } from "../composite/composite-chart";
 import type { CompositeAxisDomain, CompositeChartXAxis, CompositeChartXMarker } from "../composite/types";
 import type { ProjectedChartPoint } from "../core/data";
+import { staticBarColors } from "../core/palette";
 import type { ChartRenderMode } from "../core/types";
 import { scalarPoint, staticSeries } from "./series";
 
@@ -25,6 +26,7 @@ interface StaticChartPalette {
   crosshairColor: string;
   bgColor: string;
   axisColor: string;
+  candleUp?: string;
   candleDown?: string;
 }
 
@@ -65,6 +67,8 @@ const STYLE_BY_MODE: Record<ChartRenderMode | "step", ResolvedSeries["style"]> =
 
 const PANELS = [{ id: "main" }];
 
+const isBarMode = (mode: ChartRenderMode | "step") => mode === "candles" || mode === "ohlc" || mode === "hlc";
+
 function buildStaticChartSeries(
   points: readonly ProjectedChartPoint[],
   mode: ChartRenderMode | "step",
@@ -72,7 +76,7 @@ function buildStaticChartSeries(
   overlays: readonly StaticChartOverlay[] = [],
   calendarSpaced = false,
 ): ResolvedSeries[] {
-  const ohlc = mode === "candles" || mode === "ohlc" || mode === "hlc";
+  const ohlc = isBarMode(mode);
   const primary = staticSeries(
     points.map((point) => ({
       date: point.date,
@@ -117,9 +121,11 @@ export function StaticChartSurface({
   const totalWidth = Math.max(1, Math.floor(width));
   const totalHeight = Math.max(1, Math.floor(height));
   const labelRows = yAxisLabel ? 1 : 0;
+  const bars = staticBarColors(colors);
+  const primaryColor = isBarMode(mode) ? bars.up : colors.lineColor;
   const series = useMemo(
-    () => buildStaticChartSeries(points, mode, colors.lineColor, overlays, calendarSpaced),
-    [colors.lineColor, mode, overlays, points, calendarSpaced],
+    () => buildStaticChartSeries(points, mode, primaryColor, overlays, calendarSpaced),
+    [primaryColor, mode, overlays, points, calendarSpaced],
   );
   const chartColors = useMemo(() => ({
     background: colors.bgColor,
@@ -127,8 +133,8 @@ export function StaticChartSurface({
     crosshair: colors.crosshairColor,
     text: colors.axisColor,
     textDim: yAxisColor ?? xAxisColor ?? timeAxisColor ?? colors.axisColor,
-    negative: colors.candleDown ?? colors.lineColor,
-  }), [colors, timeAxisColor, xAxisColor, yAxisColor]);
+    negative: bars.down,
+  }), [bars.down, colors, timeAxisColor, xAxisColor, yAxisColor]);
   const xAxis = useMemo<CompositeChartXAxis | undefined>(() => (
     xAxisLabels || xAxisTicks || xMarkers || formatXAxisCursorValue
       ? { labels: xAxisLabels, ticks: xAxisTicks, markers: xMarkers, formatCursor: formatXAxisCursorValue }

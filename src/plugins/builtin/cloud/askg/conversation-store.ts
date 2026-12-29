@@ -8,9 +8,11 @@ import type { PluginPersistence } from "../../../../types/plugin";
 import { apiClient } from "../../../../api-client";
 import { getVerifiedCloudSession, subscribeVerifiedCloudSession } from "../../../../api-client/verified-session";
 import { logFailure } from "../../../../utils/log-failure";
+import { readStoredPaneSidebarWidth } from "../../../../components/layout/pane/sidebar-metrics";
 import { SidebarWidthSnapshotStore } from "../../shared/snapshot-store";
 
 const WIDTH_STATE_KEY = "askg-sidebar-width";
+const RAIL_WIDTH_STATE_KEY = "askg-rail-width";
 
 interface ASKGConversationListSnapshot {
   conversations: ASKGConversationSummary[];
@@ -20,6 +22,8 @@ interface ASKGConversationListSnapshot {
   loaded: boolean;
   /** Width in cells the person dragged the sidebar to; null follows the pane. */
   width: number | null;
+  /** The Ask tab's rail has a width of its own: it is a page's column, not a pane's list. */
+  railWidth: number | null;
 }
 
 const EMPTY: ASKGConversationListSnapshot = {
@@ -28,6 +32,7 @@ const EMPTY: ASKGConversationListSnapshot = {
   error: null,
   loaded: false,
   width: null,
+  railWidth: null,
 };
 
 function describeError(error: unknown): string {
@@ -59,7 +64,16 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
 
   attach(persistence: PluginPersistence): void {
     this.persistence = persistence;
-    this.update({ width: this.readPersistedWidth(persistence) });
+    this.update({
+      width: this.readPersistedWidth(persistence),
+      railWidth: readStoredPaneSidebarWidth(persistence.getState(RAIL_WIDTH_STATE_KEY)),
+    });
+  }
+
+  /** The rail's width: live while it is dragged, kept once the drag settles. */
+  setRailWidth(railWidth: number, settled = false): void {
+    if (this.snapshot.railWidth !== railWidth) this.update({ railWidth });
+    if (settled) this.persistence?.setState(RAIL_WIDTH_STATE_KEY, railWidth);
   }
 
   setSession(transport: ASKGTransport, signal?: AbortSignal): void {
@@ -68,7 +82,7 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
     this.openConversationId = null;
     this.transcripts.clear();
     this.transcriptReads.clear();
-    this.update({ ...EMPTY, width: this.snapshot.width });
+    this.update({ ...EMPTY, width: this.snapshot.width, railWidth: this.snapshot.railWidth });
   }
 
   /** Reloads the list and returns nothing: a failure lands in `error`, and the rows already listed stay. */

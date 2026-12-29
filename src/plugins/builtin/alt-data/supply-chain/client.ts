@@ -1,7 +1,7 @@
 import { apiClient } from "../../../../api-client";
 import type { SupplyChainPayload, SupplyEntity, SupplyEvidenceItem, SupplyRead, SupplyRow } from "../../../../api-client/supply-chain";
 import { createPluginCache } from "../../../../data/plugin-cache";
-import { hasUniqueIds, isCalendarDay, isCurrencyCode, isFraction, isHttpUrl, isIsoInstant, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableFinite, isNullableNonNegative, isNullableString, isOptionalString, isPositiveNumber, isRecord, isText } from "../../../../utils/guards";
+import { hasUniqueIds, isCalendarDay, looksLikeCurrencyCode, isFraction, isHttpUrl, isIsoInstant, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableFinite, isNullableNonNegative, isNullableString, isOptionalString, isPositiveNumber, isRecord, isText } from "../../../../utils/guards";
 import { batchReplyItems, cachedCloudResource, createCloudBatchAhead, loadCloudResource, unavailableOnServer } from "../../shared/cloud-resource";
 import { activeRelationship, canShowQuote, isUnconfirmed, publicEvidence, supplyOptions, TIER_OPTIONS, trustTier } from "./trust";
 
@@ -40,7 +40,7 @@ export function validSupplyRow(value: SupplyRow): boolean {
     && [null, "revenue", "receivables", "cost", "purchases"].includes(value.pctBasis)
     && isNullableNonNegative(value.usd) && [null, "disclosed", "derived"].includes(value.usdBasis)
     && (value.nativeAmount == null || isNonNegative(value.nativeAmount))
-    && (value.nativeCurrency == null || isCurrencyCode(value.nativeCurrency))
+    && (value.nativeCurrency == null || looksLikeCurrencyCode(value.nativeCurrency))
     && (value.nativeScale == null || isPositiveNumber(value.nativeScale))
     && (value.nativeAmount == null || (value.nativeCurrency != null && value.nativeScale != null && Number.isFinite(value.nativeAmount * value.nativeScale)))
     && (value.jurisdiction == null || (isText(value.jurisdiction) && /^[A-Z]{2}$/.test(value.jurisdiction)))

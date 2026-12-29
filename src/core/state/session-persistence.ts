@@ -4,6 +4,7 @@ import type { TickerRecord } from "../../types/ticker";
 import { getDockedPaneIds } from "../../layout/pane-manager";
 import { normalizeBuiltinPaneStatePluginOwners } from "../../plugins/ownership";
 import { canonicalExchange, normalizeSymbol } from "../../utils/exchanges";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
 import { hasAmbiguousTickerContracts, resolveInstrumentForPane } from "./app/instrument";
@@ -50,9 +51,10 @@ interface SessionStateInput {
 }
 
 function normalizeHydrationTarget(target: HydrationTarget): HydrationTarget {
+  const exchange = portfolioExchange(target);
   return {
     symbol: normalizeSymbol(target.symbol),
-    exchange: target.exchange ? canonicalExchange(target.exchange) : undefined,
+    exchange: exchange ? canonicalExchange(exchange) : undefined,
     brokerId: target.brokerId,
     brokerInstanceId: target.brokerInstanceId,
     instrument: target.instrument ?? null,

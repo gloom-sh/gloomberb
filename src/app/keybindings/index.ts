@@ -51,4 +51,4 @@ export {
   takeKeybindingCaptureRequest,
 } from "./capture-request";
 
-export { itemNavigationStep, matchesNavigationKey, navigationDirectionLabel, navigationKeyLabel, navigationPairLabel, type NavigationAction } from "./navigation";
+export { itemNavigationStep, matchesNavigationKey, navigationDirectionLabel, navigationKeyLabel, navigationPairLabel, rowMoveKey, rowMoveStep, type NavigationAction } from "./navigation";

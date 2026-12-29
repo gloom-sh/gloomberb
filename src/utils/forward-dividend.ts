@@ -80,10 +80,11 @@ function statedDeclaration(exDate: string, options: DeclaredBasisOptions): { amo
   const row = options.declared?.find((declared) => declared.exDate === exDate);
   if (!row) return null;
   const cash = options.currency ? declaredDividendCash(row, options.currency) : null;
+  const hasAnnualRate = typeof options.annualRate === "number" && Number.isFinite(options.annualRate) && options.annualRate > 0;
   return {
     amount: cash ? `${cash.amount}${cash.estimate ? ` (${cash.estimate})` : ""}` : null,
     payDate: isoDay(row.payDate),
-    matchesRate: matchesDeclaredRate(options.annualRate, row.amount),
+    matchesRate: (!hasAnnualRate || row.amount != null) && matchesDeclaredRate(options.annualRate, row.amount),
   };
 }
 

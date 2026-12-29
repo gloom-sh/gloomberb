@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef } from "react";
+import { displayExchange } from "../../../../portfolio/display-ticker";
 import { tickerSelectionFromSearchResult } from "../../../../tickers/selection";
 import type { AppState } from "../../../../state/app/context";
 import type { AppTickerRepositoryPort } from "../../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../../plugins/registry";
+import type { HostPinTickerOptions } from "../../../../plugins/registry/host-actions";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
-import type { PinTickerOptions } from "../../../../types/plugin";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import { getSearchResultSymbol } from "../../../../tickers/search/result";
@@ -23,19 +24,19 @@ import {
 import { t, tf } from "../../../../i18n";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
-import { savedTickerOpenKey } from "../../../../tickers/open-target";
 import {
   buildTickerSearchCacheKey,
   createQuickLookTickerCandidates,
+  twinHoldings,
   formatInstrumentBadge,
 } from "./results";
 
 interface UseCommandBarTickerSearchActionsOptions {
   /** Ticker search's Enter: the focused pane, or its linked group, takes the ticker. */
-  changePaneTicker?: (symbol: string, options?: PinTickerOptions) => void;
+  changePaneTicker?: (symbol: string, options?: HostPinTickerOptions) => void;
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   dispatch: (action: any) => void;
-  focusTicker: (symbol: string, options?: PinTickerOptions) => void;
+  focusTicker: (symbol: string, options?: HostPinTickerOptions) => void;
   pluginRegistry: Pick<PluginRegistry, "events" | "notify">;
   tickerRepository: AppTickerRepositoryPort;
   tickers: AppState["tickers"];
@@ -64,7 +65,7 @@ export function useCommandBarTickerSearchActions({
     return ticker;
   }, [dispatch, pluginRegistry.events, tickerRepository]);
 
-  const pickTicker = useCallback((symbol: string, selection: PinTickerOptions, how: TickerPick) => {
+  const pickTicker = useCallback((symbol: string, selection: HostPinTickerOptions, how: TickerPick) => {
     if (how === "pane" && changePaneTicker) changePaneTicker(symbol, selection);
     else focusTicker(symbol, how === "new" ? { forceNewPane: true, ...selection } : selection);
     closeAll({ revertThemePreview: false });
@@ -73,12 +74,16 @@ export function useCommandBarTickerSearchActions({
   const openTickerResearch = useCallback((result: InstrumentSearchResult, how: TickerPick, hint?: string) => {
     (async () => {
       const ticker = await resolveSearchTicker(result);
-      pickTicker(savedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
+      pickTicker(ticker.metadata.ticker, { ...tickerSelectionFromSearchResult(result), savedRow: true }, how);
       if (hint) pluginRegistry.notify({ body: hint, type: "info" });
     })();
   }, [pickTicker, pluginRegistry, resolveSearchTicker]);
 
-  const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate, showCurrency = false): ResultItem => {
+  const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate, { showCurrency = false, holdings }: {
+    showCurrency?: boolean;
+    /** The shares it holds, where another saved row of the listing is listed beside it (`twinHoldings`). */
+    holdings?: string;
+  } = {}): ResultItem => {
     const detail = formatTickerSearchDetail(candidate);
     // The class lives in the badge, so the trailing text carries only the venue rather than saying "Equity" twice on one row.
     const badge = formatInstrumentBadge(candidate);
@@ -89,7 +94,7 @@ export function useCommandBarTickerSearchActions({
     const leadingName = candidate.detail.split(" | ")[0]?.trim();
     const company = leadingName && leadingName.toUpperCase() !== candidate.label.toUpperCase() ? leadingName : undefined;
     const currency = showCurrency ? candidate.result?.currency ?? candidate.ticker?.metadata.currency : undefined;
-    const name = currency && company ? `${currency} · ${company}` : company ?? currency;
+    const name = [currency, holdings, company].filter(Boolean).join(" · ") || undefined;
     // A listing that no longer trades says so under its row, with its last session, or when and why its exchange withdrew it.
     const delisting = parseListingDelisting(candidate.result?.delisting);
     const withdrawal = delisting ? undefined : parseListingWithdrawal(candidate.result?.withdrawal);
@@ -118,7 +123,7 @@ export function useCommandBarTickerSearchActions({
 
     const pick: (how: TickerPick) => void = candidate.kind === "ticker" && candidate.ticker
       ? (how) => {
-        pickTicker(savedTickerOpenKey(candidate.ticker!), tickerSelectionFromSearchResult(candidate.result), how);
+        pickTicker(candidate.ticker!.metadata.ticker, { ...tickerSelectionFromSearchResult(candidate.result), savedRow: true }, how);
         if (candidate.nameCollisionHint) pluginRegistry.notify({ body: candidate.nameCollisionHint, type: "info" });
       }
       : (how) => openTickerResearch(candidate.result!, how, candidate.nameCollisionHint);
@@ -143,7 +148,8 @@ export function useCommandBarTickerSearchActions({
     const showCurrency = /^\d+$/.test(query.trim())
       && new Set(candidates.map((row) => row.exchangeLabel || row.primaryExchangeLabel)).size > 1;
     if (candidates.length > 0) {
-      return candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, showCurrency));
+      const holdings = twinHoldings(candidates);
+      return candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, { showCurrency, holdings: holdings.get(candidate.id) }));
     }
     const explicitVenue = parseExplicitVenueQuery(query);
     return [{
@@ -193,12 +199,14 @@ export function useCommandBarTickerSearchActions({
     const items = query
       ? rankTickerSearchItems(createQuickLookTickerCandidates(tickers.values(), query), query)
       : createQuickLookTickerCandidates(tickers.values());
-    return items
-      .slice(0, options?.limit)
+    const listed = items.slice(0, options?.limit);
+    const holdings = twinHoldings(listed);
+    return listed
       .map((candidate) => {
         const offVenue = explicitVenue != null && !matchesExplicitVenue(candidate, explicitVenue);
         const mapped = mapTickerSearchCandidateToResultItem(
           offVenue ? { ...candidate, category: OTHER_VENUES_CATEGORY, otherVenue: true } : candidate,
+          { holdings: holdings.get(candidate.id) },
         );
         return offVenue ? mapped : { ...mapped, category: options?.category ?? candidate.category };
       });
@@ -228,7 +236,7 @@ function rowPrefetchInstrument(
     const symbol = getSearchResultSymbol(result);
     return {
       symbol: ticker?.metadata.ticker ?? otherListingTickerKey(result, symbol, tickers.get(symbol)) ?? symbol,
-      exchange: result.exchange || ticker?.metadata.exchange || "",
+      exchange: result.exchange || displayExchange(ticker),
       instrument: null,
     };
   }

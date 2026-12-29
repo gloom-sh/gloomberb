@@ -4,6 +4,8 @@ import { PageStackView } from "../../../../../components/ui";
 import { choiceDialog } from "../../../../../components/ui/choice-dialog";
 import { useOptionalDialog } from "../../../../../ui/dialog";
 import { useAnyDialogOpen } from "../../../../../ui/dialog-context";
+import { chatEmoteText } from "../emotes";
+import { ChatEmotePicture } from "../message/emotes";
 import { canReactToMessage, terminalReactionChoices } from "../reactions";
 import { useAppDispatch, useAppSelector } from "../../../../../state/app/context";
 import { useInlineTickers } from "../../../../../state/hooks/inline-tickers";
@@ -76,9 +78,11 @@ import {
   filterMentionSuggestions,
 } from "./mentions";
 import { applyCommandSuggestion, detectChatCommandTrigger, filterCommandSuggestions } from "./command-suggestions";
+import { applyEmoteSuggestion, detectChatEmoteTrigger, filterEmoteSuggestions, insertChatEmoji } from "./emote-suggestions";
 import { getComposerCursorOffset } from "./composer-cursor";
 import { ChatHandlePrompt, chatHandlePromptRows, handleSavedMessage, useChatHandlePrompt } from "./handle-prompt";
-import { SignInWall } from "../../../../cloud-ui";
+import { SignInWall, useCloudUpgradeAction } from "../../../../cloud-ui";
+import { usePlanAccess } from "../../../../../api-client/plan-access";
 
 interface ChatContentProps {
   width: number;
@@ -302,9 +306,15 @@ function ChatConversation({
     if (!stackedNav) setChannelListOpen(false);
   }, [stackedNav]);
   composerTextWidthRef.current = composerTextWidth;
-  const canSend = !!user?.emailVerified && composerScope !== null;
+  const activeChannel = useMemo(() => channels.find((channel) => channel.id === channelId), [channelId, channels]);
+  const canParticipate = !!user?.emailVerified && composerScope !== null;
+  const { hasProAccess } = usePlanAccess();
+  const deskLocked = canParticipate && activeChannel?.requiresProToPost === true && !hasProAccess;
+  const canSend = canParticipate && !deskLocked;
+  const upgrade = useCloudUpgradeAction("chat-composer");
+  const upgradeToPost = deskLocked ? upgrade : null;
   const isComposerCurrent = useCallback(() => composerScope !== null && controller.getComposerScope() === composerScope, [composerScope, controller]);
-  const activeNewDmDialog = focused && canSend && newDmDialogSession?.scope === composerScope ? newDmDialogSession : null;
+  const activeNewDmDialog = focused && canParticipate && newDmDialogSession?.scope === composerScope ? newDmDialogSession : null;
   const newDmOpen = activeNewDmDialog !== null;
   useLayoutEffect(() => {
     if (!activeNewDmDialog) closeNewDmDialog(newDmDialogSession);
@@ -377,7 +387,6 @@ function ChatConversation({
     refreshSession,
     onSaved: announceHandle,
   });
-  const activeChannel = useMemo(() => channels.find((channel) => channel.id === channelId), [channelId, channels]);
   const activeChannelTitle = useMemo(() => formatChatPaneTitle(activeChannel, channelId), [activeChannel, channelId]);
   const recentMentionSuggestions = useMemo(() => buildRecentMentionSuggestions({
     activeChannel,
@@ -412,13 +421,29 @@ function ChatConversation({
     if (!commandTrigger || commandTriggerKey === dismissedMentionKey) return [];
     return filterCommandSuggestions(functions, commandTrigger.query);
   }, [commandTrigger, commandTriggerKey, dismissedMentionKey, functions]);
-  // One list at a time: people after @, functions after a backtick.
-  const suggestionTriggerKey = mentionTriggerKey ?? commandTriggerKey;
-  const suggestionCount = mentionSuggestions.length + commandSuggestions.length;
-  const composerSuggestions = useMemo(() => mentionSuggestions.length > 0
-    ? mentionSuggestions.map((suggestion) => ({ id: suggestion.username, label: `@${suggestion.username}` }))
-    : commandSuggestions.map((suggestion) => ({ id: suggestion.code, label: suggestion.code, detail: suggestion.name })),
-  [commandSuggestions, mentionSuggestions]);
+  const emoteTrigger = useMemo(() => (
+    mentionTrigger || commandTrigger ? null : detectChatEmoteTrigger(composerDraft, composerCursorOffset)
+  ), [commandTrigger, composerCursorOffset, composerDraft, mentionTrigger]);
+  const emoteTriggerKey = emoteTrigger ? `${channelId}:emote:${emoteTrigger.start}:${emoteTrigger.query}` : null;
+  const emoteSuggestions = useMemo(() => (
+    !emoteTrigger || emoteTriggerKey === dismissedMentionKey ? [] : filterEmoteSuggestions(emoteTrigger.query)
+  ), [dismissedMentionKey, emoteTrigger, emoteTriggerKey]);
+  // One list at a time: people after @, functions after a backtick, emotes after a colon.
+  const suggestionTriggerKey = mentionTriggerKey ?? commandTriggerKey ?? emoteTriggerKey;
+  const suggestionCount = mentionSuggestions.length + commandSuggestions.length + emoteSuggestions.length;
+  const composerSuggestions = useMemo(() => {
+    if (mentionSuggestions.length > 0) {
+      return mentionSuggestions.map((suggestion) => ({ id: suggestion.username, label: `@${suggestion.username}` }));
+    }
+    if (commandSuggestions.length > 0) {
+      return commandSuggestions.map((suggestion) => ({ id: suggestion.code, label: suggestion.code, detail: suggestion.name }));
+    }
+    return emoteSuggestions.map((emote) => ({
+      id: emote,
+      label: chatEmoteText(emote),
+      ...(nativePaneChrome ? { leading: <ChatEmotePicture emote={emote} /> } : {}),
+    }));
+  }, [commandSuggestions, emoteSuggestions, mentionSuggestions, nativePaneChrome]);
   const mentionSelectedIndexSafe = suggestionCount > 0
     ? Math.min(mentionSelectedIndex, suggestionCount - 1)
     : 0;
@@ -437,6 +462,7 @@ function ChatConversation({
     messageAreaHeight,
   } = resolveChatContentHeightMetrics({
     canSend,
+    deskLocked,
     composerRows,
     editingMessage,
     height,
@@ -492,7 +518,7 @@ function ChatConversation({
 
   // Reactions are on offer once the server has shown it takes them: its
   // message lists carry them on every message.
-  const reactionsEnabled = canSend && messages.some((message) => Array.isArray(message.reactions));
+  const reactionsEnabled = canParticipate && messages.some((message) => Array.isArray(message.reactions));
   const dialog = useOptionalDialog();
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
   const messagesRef = useRef(messages);
@@ -585,7 +611,7 @@ function ChatConversation({
     sidebarHeaderCursor,
   } = useChatChannelNavigation({
     blurInput,
-    canCreateConversation: canSend,
+    canCreateConversation: canParticipate,
     channelId,
     channelIdRef,
     channels,
@@ -608,7 +634,7 @@ function ChatConversation({
   }, [closeNewDmDialog, dispatch, setHandleFieldFocused, setSidebarFocused]);
 
   const openNewDmDialog = useCallback(() => {
-    if (!canSend || !composerScope || !isComposerCurrent() || newDmDialogRef.current) return;
+    if (!canParticipate || !composerScope || !isComposerCurrent() || newDmDialogRef.current) return;
     if (inputFocused || handleFieldFocusedRef.current) {
       setHandleFieldFocused(false);
       blurInput();
@@ -619,7 +645,7 @@ function ChatConversation({
     newDmDialogRef.current = dialog;
     dispatch({ type: "SET_INPUT_CAPTURED", captured: true, owner: dialog });
     if (newDmDialogRef.current === dialog) setNewDmDialogSession(dialog);
-  }, [blurInput, canSend, closeProfilePopover, composerScope, dispatch, inputFocused, isComposerCurrent, setHandleFieldFocused, setSidebarFocused]);
+  }, [blurInput, canParticipate, closeProfilePopover, composerScope, dispatch, inputFocused, isComposerCurrent, setHandleFieldFocused, setSidebarFocused]);
 
   const openChannelList = useCallback(() => {
     blurInput();
@@ -842,10 +868,10 @@ function ChatConversation({
   useEffect(() => {
     if (!pendingPaneRequest || !focused || commandBarOpen) return;
     const request = takeChatPaneRequest(channelId);
-    if (!request || !canSend) return;
+    if (!request || !canParticipate) return;
     if (request.action === "new-dm") openNewDmDialog();
     else showConversation(channelId);
-  }, [canSend, channelId, commandBarOpen, focused, openNewDmDialog, pendingPaneRequest, showConversation]);
+  }, [canParticipate, channelId, commandBarOpen, focused, openNewDmDialog, pendingPaneRequest, showConversation]);
 
   const captureConversationScope = useCallback(() => {
     const isSessionCurrent = controller.captureSessionScope();
@@ -861,8 +887,8 @@ function ChatConversation({
   }, [controller, showConversation]);
 
   const directMessageContext = useMemo(
-    () => ({ currentUserId: user?.id, channels, canSend }),
-    [canSend, channels, user?.id],
+    () => ({ currentUserId: user?.id, channels, canSend: canParticipate }),
+    [canParticipate, channels, user?.id],
   );
 
   /** "Message @name": opens the DM you share, or starts one and opens it. */
@@ -955,6 +981,8 @@ function ChatConversation({
     } else if (commandTrigger && commandSuggestions.length > 0) {
       const suggestion = commandSuggestions[index] ?? commandSuggestions[0]!;
       replacement = applyCommandSuggestion(composerDraft, commandTrigger, suggestion);
+    } else if (emoteTrigger && emoteSuggestions.length > 0) {
+      replacement = applyEmoteSuggestion(composerDraft, emoteTrigger, emoteSuggestions[index] ?? emoteSuggestions[0]!);
     }
     if (!replacement) return false;
     replaceComposerDraft(replacement.draft, replacement.cursorOffset);
@@ -966,6 +994,8 @@ function ChatConversation({
     commandSuggestions,
     commandTrigger,
     composerDraft,
+    emoteSuggestions,
+    emoteTrigger,
     focusInput,
     mentionSelectedIndexSafe,
     mentionSuggestions,
@@ -973,6 +1003,13 @@ function ChatConversation({
     replaceComposerDraft,
     suggestionTriggerKey,
   ]);
+
+  const insertComposerEmoji = useCallback((emoji: string) => {
+    const at = Math.min(composerCursorOffset, composerDraft.length);
+    const next = insertChatEmoji(composerDraft, { start: at, end: at }, emoji);
+    replaceComposerDraft(next.draft, next.cursorOffset);
+    queueMicrotask(() => focusInput());
+  }, [composerCursorOffset, composerDraft, focusInput, replaceComposerDraft]);
 
   const {
     atBottom,
@@ -1094,6 +1131,7 @@ function ChatConversation({
   const cursorChannelId = sidebarFocused
     ? sidebarCursorRow?.kind === "channel" ? sidebarCursorRow.channel.id : null
     : channels.some((channel) => channel.id === channelId) ? channelId : null;
+  const cursorState = channelStates.find((state) => state.channelId === cursorChannelId);
   const cursorTeamId = sidebarFocused && sidebarCursorRow
     ? sidebarCursorRow.kind === "team-header"
       ? sidebarCursorRow.team ? sidebarCursorRow.teamId : null
@@ -1109,6 +1147,8 @@ function ChatConversation({
   useChatFooter({
     previewScope,
     composing,
+    canParticipate,
+    upgradeToPost,
     canSend,
     selectedIdx,
     // While the sidebar has the keys, a message's reply and edit are not on offer.
@@ -1126,7 +1166,7 @@ function ChatConversation({
     showProfilePopover: showUserProfilePopover,
     closeProfilePopover,
     notificationChannelId: cursorChannelId,
-    notificationsEnabled: channelStates.find((state) => state.channelId === cursorChannelId)?.notificationsEnabled === true,
+    notificationsEnabled: cursorState?.watched ?? cursorState?.notificationsEnabled ?? false,
     setChannelNotificationsEnabled: (nextChannelId, enabled) => controller.setChannelNotificationsEnabled(nextChannelId, enabled),
     newChannelTeamId: cursorTeamId,
     openNewDm: openNewDmDialog,
@@ -1291,6 +1331,7 @@ function ChatConversation({
       )}
 
       <ChatComposerArea
+        upgradeToPost={upgradeToPost}
         handlePrompt={(
           <ChatHandlePrompt
             prompt={handlePrompt}
@@ -1329,6 +1370,7 @@ function ChatConversation({
         mentionSelectedIndex={mentionSelectedIndexSafe}
         onMentionCursorChange={syncComposerCursor}
         onMentionSelect={commitMentionSelection}
+        onInsertEmoji={insertComposerEmoji}
         user={user}
         draftAttachments={draftAttachments}
         canAttach={canAttach}

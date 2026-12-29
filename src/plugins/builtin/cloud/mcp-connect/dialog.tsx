@@ -1,7 +1,8 @@
 /** "Connect an AI assistant": pick an MCP client, copy the one command or config it needs. */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { apiClient } from "../../../../api-client";
 import { usePlanAccess } from "../../../../api-client/plan-access";
+import { matchesNavigationKey, useKeybindings } from "../../../../app/keybindings";
 import { Button } from "../../../../components/ui/button";
 import { Divider } from "../../../../components/ui/display";
 import { ExternalLinkText } from "../../../../components/ui/external-link";
@@ -10,8 +11,9 @@ import { SegmentedControl } from "../../../../components/ui/toggle";
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useViewport } from "../../../../react/input";
+import { scrollByLines } from "../../../../state/pane-scroll-registry";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../../ui";
+import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../../../../ui/dialog";
 import { displayWidth } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -21,6 +23,7 @@ import {
   currentMcpEndpointUrl,
   MCP_CLIENTS,
   MCP_DOCS_URL,
+  MCP_KEY_PLAN_NOTE,
   mcpClientSetup,
   mcpKeyFailure,
   type McpClientId,
@@ -97,6 +100,15 @@ function SnippetBlock({ text, secret, width }: { text: string; secret: string | 
   );
 }
 
+/** The desktop's dialog scrolls itself; in the terminal the body does, so a short window still reaches every row. */
+function DialogBody({ scrollRef, width, children }: { scrollRef: RefObject<ScrollBoxRenderable | null>; width: number; children: ReactNode }) {
+  const { nativePaneChrome } = useUiCapabilities();
+  const body = <Box flexDirection="column" width={width} gap={1}>{children}</Box>;
+  if (nativePaneChrome) return body;
+  // One cell wider than the text, so the scrollbar draws in the dialog's padding.
+  return <ScrollBox ref={scrollRef} width={width + 1} flexShrink={1} minHeight={0} scrollY focusable={false} contentOptions={{ minHeight: 0 }}>{body}</ScrollBox>;
+}
+
 function McpConnectDialog({
   dialogId,
   dismiss,
@@ -120,6 +132,8 @@ function McpConnectDialog({
   const [key, setKey] = useState<KeyState>({ phase: "idle" });
   const [copyStatus, setCopyStatus] = useState<Status>(null);
   const [keyStatus, setKeyStatus] = useState<Status>(null);
+  const bindings = useKeybindings();
+  const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const creatingRef = useRef(false);
   const liveRef = useRef(true);
   useEffect(() => () => {
@@ -181,26 +195,22 @@ function McpConnectDialog({
   const keyAction = ((): { label: string; hint: string; run: () => void; disabled?: boolean } => {
     if (token) return { label: t("Copy key"), hint: t("copy key"), run: () => { void copy(token, t("Key copied."), setKeyStatus); } };
     if (!signedIn || failure?.kind === "signin") return { label: t("Sign in to Gloom Cloud"), hint: t("sign in"), run: signIn };
-    if (!access.hasLiveAccess || failure?.kind === "pro") {
+    if (!access.hasLiveAccess || failure?.kind === "plan") {
       return { label: t("Upgrade to Plus"), hint: t("upgrade"), run: () => { void openUpgrade(); } };
     }
     if (key.phase === "creating") return { label: t("Creating..."), hint: t("create a key"), run: () => {}, disabled: true };
     return { label: t("Create a key"), hint: t("create a key"), run: () => { void createKey(); } };
   })();
 
-  // What the key row says beside its button: the plan the key needs, or why
-  // the last attempt failed.
-  const keyNote: Status = (() => {
-    if (token || failure?.kind === "signin") return null;
-    if (failure?.kind === "offline") return { tone: "muted", text: t(failure.message) };
-    if (failure?.kind === "refused") return { tone: "warning", text: t(failure.message) };
-    if (signedIn && (!access.hasLiveAccess || failure?.kind === "pro")) {
-      return { tone: "muted", text: t("The MCP server comes with Gloom Plus and Pro.") };
-    }
-    return null;
-  })();
-  // Signed out, the plan is said before the sign-in it would lead to, so no one signs in to find it out.
-  const signedOutNote = !signedIn && !token ? t("The MCP server comes with Gloom Plus and Pro.") : null;
+  // What the key row says beside its button: why the last attempt failed.
+  const keyNote: Status = failure?.kind === "offline"
+    ? { tone: "muted", text: t(failure.message) }
+    : failure?.kind === "refused"
+      ? { tone: "warning", text: t(failure.message) }
+      : null;
+  // Said before the button, signed out too: a key needs a plan, connecting does not.
+  const needsPlan = !signedIn || (failure?.kind !== "signin" && (!access.hasLiveAccess || failure?.kind === "plan"));
+  const planNote = needsPlan && !token ? t(MCP_KEY_PLAN_NOTE) : null;
 
   useDialogKeyboard((event) => {
     if (isPlainKey(event, "c", "enter", "return")) {
@@ -224,7 +234,14 @@ function McpConnectDialog({
     if (event.name === "escape") {
       event.stopPropagation?.();
       dismiss();
+      return;
     }
+    // A terminal too short for the dialog scrolls it.
+    const rows = matchesNavigationKey(bindings, "down", event) ? 1 : matchesNavigationKey(bindings, "up", event) ? -1 : 0;
+    if (!rows || !scrollRef.current) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    scrollByLines(scrollRef.current, rows);
   }, { scope: dialogId });
 
   const footer = tf("c copy · ←/→ client · k {action} · d docs · Esc close", { action: keyAction.hint });
@@ -243,8 +260,9 @@ function McpConnectDialog({
       // like any segmented control, and the close button stands for Esc.
       desktopFooter={null}
       onClose={dismiss}
+      shrinkable={!nativePaneChrome}
     >
-      <Box flexDirection="column" width={width} gap={1}>
+      <DialogBody scrollRef={scrollRef} width={width}>
         {/* A row, so the desktop control is as wide as its options rather than the dialog. */}
         <Box flexDirection="row">
           <SegmentedControl
@@ -278,7 +296,7 @@ function McpConnectDialog({
           ) : (
             <Text fg={colors.textDim}>{t("Use a key instead")}</Text>
           )}
-          {signedOutNote ? <Text fg={colors.textDim} wrapText>{signedOutNote}</Text> : null}
+          {planNote ? <Text fg={colors.textDim} wrapText>{planNote}</Text> : null}
           <Box flexDirection="row" gap={2} alignItems="center" flexWrap="wrap">
             <Button
               label={keyAction.label}
@@ -303,7 +321,7 @@ function McpConnectDialog({
           <Text fg={colors.textDim}>{t("Tools and access levels:")}</Text>
           <ExternalLinkText url={MCP_DOCS_URL} label="gloom.sh/docs/mcp" />
         </Box>
-      </Box>
+      </DialogBody>
     </DialogFrame>
   );
 }

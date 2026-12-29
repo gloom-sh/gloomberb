@@ -1,32 +1,32 @@
 "use strict";
 
-// Gloom runs on Bun, and `bin/gloom` starts with `#!/usr/bin/env bun`. npm and
-// npx install it on machines without Bun too, where that line failed with
-// "env: bun: No such file or directory" before any of Gloom ran.
+// `bin/gloom` is started by sh, which a Mac and Linux always have. Windows has
+// none of its own, and npm's command there runs whatever the first line names.
 //
-// Run as npm's preinstall (before npm links the command, so Windows' shims
-// follow it too), this points the command at Node when no Bun is found.
-// Under Node, `bin/gloom` then hands over to Bun once one is installed, or
-// says in one line how to get it (runWithoutBun). A machine with Bun, and
-// every Bun install, keeps the Bun line untouched. Never fails an install.
+// Run as npm's preinstall (before npm links the command, so its Windows shims
+// follow it), this points the command at Node, which npm runs on. Under Node,
+// `bin/gloom` hands over to Bun, or says in one line how to get it (startBun).
+// Elsewhere the file stays as shipped. Never fails an install.
 
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { homedir } = require("node:os");
-const { delimiter, join } = require("node:path");
+const { dirname, join, posix, win32 } = require("node:path");
 
-const BUN_LINE = "#!/usr/bin/env bun";
+const SH_LINE = "#!/usr/bin/env sh";
 const NODE_LINE = "#!/usr/bin/env node";
 
 /**
  * A Bun on PATH, or where Bun's installer puts it; null when there is none.
  * On Windows only bun.exe counts, as Node cannot start a .cmd shim without a
- * shell: an npm-installed Bun is found by the bun.exe beside its shims.
+ * shell: an npm-installed Bun is found by the bun.exe beside its shims. A
+ * relative PATH entry is another folder wherever Gloom starts, so it is skipped.
  */
 function findBun(env = process.env, platform = process.platform) {
+  const { delimiter, isAbsolute } = platform === "win32" ? win32 : posix;
   const dirs = [
-    ...(env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : delimiter),
+    ...(env.PATH ?? env.Path ?? "").split(delimiter),
     join(env.BUN_INSTALL || join(homedir(), ".bun"), "bin"),
-  ].filter(Boolean);
+  ].filter((dir) => isAbsolute(dir));
   for (const dir of dirs) {
     const candidates = platform === "win32"
       ? [join(dir, "bun.exe"), join(dir, "node_modules", "bun", "bin", "bun.exe")]
@@ -45,26 +45,25 @@ function missingBunMessage(platform = process.platform) {
 }
 
 /**
- * Points `launcher` at Node when npm installs it on a machine with no Bun.
- * True when it changed it. A Bun install, and a source checkout (not under
- * node_modules), keep the Bun line.
+ * Points `launcher` at Node when npm installs it on Windows. True when it
+ * changed it. A source checkout (not under node_modules) stays as it is.
  */
-function useNodeWithoutBun(launcher, env = process.env, platform = process.platform) {
-  if ((env.npm_config_user_agent ?? "").startsWith("bun/")) return false;
+function useNodeOnWindows(launcher, platform = process.platform) {
+  if (platform !== "win32") return false;
   if (!launcher.split(/[\\/]/).includes("node_modules")) return false;
-  if (findBun(env, platform)) return false;
   const text = readFileSync(launcher, "utf8");
-  if (!text.startsWith(`${BUN_LINE}\n`)) return false;
-  writeFileSync(launcher, `${NODE_LINE}\n${text.slice(BUN_LINE.length + 1)}`);
+  if (text.split(/\r?\n/, 1)[0] !== SH_LINE) return false;
+  writeFileSync(launcher, NODE_LINE + text.slice(SH_LINE.length));
   return true;
 }
 
 /**
  * `bin/gloom` under Node: runs `script` with the Bun found now, passing the
- * arguments, stdio and exit status through, or prints missingBunMessage.
- * Resolves to the exit code.
+ * arguments, stdio and exit status through, or prints missingBunMessage. Bun
+ * starts in the script's folder and is told the caller's, which the script
+ * goes back to. Resolves to the exit code.
  */
-function runWithoutBun(script, args) {
+function startBun(script, args) {
   const bun = findBun();
   if (!bun) {
     process.stderr.write(`${missingBunMessage()}\n`);
@@ -73,7 +72,11 @@ function runWithoutBun(script, args) {
   const { spawn } = require("node:child_process");
   const { constants } = require("node:os");
   return new Promise((resolve) => {
-    const child = spawn(bun, [script, ...args], { stdio: "inherit" });
+    const child = spawn(bun, [script, ...args], {
+      cwd: dirname(script),
+      env: { ...process.env, GLOOMBERB_CALLER_CWD: process.cwd() },
+      stdio: "inherit",
+    });
     // The terminal sends Ctrl+C to Bun as well; Node waits for it to finish.
     const ignore = () => {};
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, ignore);
@@ -87,12 +90,12 @@ function runWithoutBun(script, args) {
   });
 }
 
-module.exports = { findBun, missingBunMessage, runWithoutBun, useNodeWithoutBun };
+module.exports = { findBun, missingBunMessage, startBun, useNodeOnWindows };
 
 if (require.main === module && !process.versions.bun) {
   try {
-    useNodeWithoutBun(join(__dirname, "gloom"));
+    useNodeOnWindows(join(__dirname, "gloom"));
   } catch {
-    // Intentional ignore: a launcher that cannot be rewritten keeps the Bun line, as before.
+    // Intentional ignore: a launcher that cannot be rewritten stays as shipped.
   }
 }

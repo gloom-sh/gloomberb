@@ -16,6 +16,7 @@ export interface ListViewItem {
   translate?: boolean;
   id: string;
   label: string;
+  displayLabel?: string;
   description?: string;
   detail?: string;
   category?: string;
@@ -47,8 +48,8 @@ export interface ListViewProps {
   getRowBackgroundColor?: (item: ListViewItem, state: ListRowState, index: number) => string | undefined;
   showSelectedDescription?: boolean;
   /**
-   * Desktop and web: every row sets its `description` on a second line under its label, and is two rows
-   * tall unless `rowHeight` says otherwise.
+   * Every row sets its `description` on a second line under its label, and is two rows tall unless
+   * `rowHeight` says otherwise.
    */
   rowDescriptions?: boolean;
   emptyMessage?: string;
@@ -140,18 +141,22 @@ function DefaultRow({
   item,
   selected,
   lit,
+  stacked,
 }: {
   item: ListViewItem;
   selected: boolean;
+  /** The description on a second line under the label (`rowDescriptions`). */
+  stacked: boolean;
   /** The selection is the one the keys move (`useSelectionFill`); off, the row's colours are lifted to read on the quieter fill. */
   lit: boolean;
 }) {
   const colors = useThemeColors();
   const ink = (color: string) => (selected && !lit ? inactiveSelectedText(color, colors) : color);
-  if (item.kind === "heading") return <Text fg={colors.textMuted}>{t(item.label)}</Text>;
+  const shown = (text: string) => item.translate === false ? text : t(text);
+  if (item.kind === "heading") return <Text fg={colors.textMuted}>{shown(item.label)}</Text>;
   // The label gives way to the detail: a long label is cut with an ellipsis
   // instead of wrapping under the row or running into the right column.
-  return (
+  const row = (
     <Box flexDirection="row" justifyContent="space-between" width="100%" minWidth={0}>
       <Box flexDirection="row" flexShrink={1} minWidth={0} overflow="hidden">
         <Text fg={selected ? colors.selectedText : colors.textDim} flexShrink={0}>
@@ -165,14 +170,23 @@ function DefaultRow({
           flexShrink={1}
           minWidth={0}
         >
-          {item.translate === false ? item.label : t(item.label)}
+          {item.displayLabel ?? shown(item.label)}
         </Text>
       </Box>
       {item.detail && (
         <Box flexShrink={0} paddingLeft={1}>
-          <Text fg={ink(colors.textMuted)}>{t(item.detail)}</Text>
+          <Text fg={ink(colors.textMuted)}>{shown(item.detail)}</Text>
         </Box>
       )}
+    </Box>
+  );
+  if (!stacked) return row;
+  return (
+    <Box flexDirection="column" width="100%" minWidth={0}>
+      {row}
+      <Box height={1} paddingLeft={2} minWidth={0} overflow="hidden">
+        <Text fg={ink(colors.textMuted)} wrapMode="none" truncate>{item.description ? shown(item.description) : ""}</Text>
+      </Box>
     </Box>
   );
 }
@@ -295,7 +309,7 @@ export function ListView({
   const selectedItem = selectedIndex >= 0 ? items[selectedIndex] : undefined;
   const activeScrollIndex = scrollIndex ?? selectedIndex;
   const headingAboveSelection = items[activeScrollIndex - 1]?.kind === "heading";
-  const terminalRowHeight = rowHeight ?? 1;
+  const terminalRowHeight = rowHeight ?? (rowDescriptions ? 2 : 1);
   const terminalRowGap = rowGap ?? 0;
   const rowStride = terminalRowHeight + terminalRowGap;
 
@@ -366,7 +380,7 @@ export function ListView({
       >
         {renderRow
           ? renderRow(item, state, index)
-          : <DefaultRow item={item} selected={selected} lit={selectionFill.lit || selectedBgColor !== undefined} />}
+          : <DefaultRow item={item} selected={selected} stacked={rowDescriptions === true} lit={selectionFill.lit || selectedBgColor !== undefined} />}
       </Box>
     );
   });
@@ -391,7 +405,7 @@ export function ListView({
         <>
           <Box height={1} />
           <Box>
-            <Text fg={colors.textDim}>{"    "}{t(selectedItem.description)}</Text>
+            <Text fg={colors.textDim}>{"    "}{selectedItem.translate === false ? selectedItem.description : t(selectedItem.description)}</Text>
           </Box>
         </>
       )}

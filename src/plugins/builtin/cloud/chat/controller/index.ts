@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_CHAT_CHANNEL_ID,
   normalizeChannelId,
+  SESSION_RETRY_MS,
   type ChannelRuntimeState,
   type ChatControllerSnapshot,
   type MergeMessagesOptions,
@@ -74,6 +75,7 @@ import { ChatControllerMessageLoading } from "./message-loading";
 import { ChatMentionCandidates } from "./mention-candidates";
 import { ChatControllerStorage } from "./storage";
 import { listUnreadInboxItems } from "../unread-inbox";
+import { shownUnreadCount } from "../muted";
 import { ChatStatusPreview } from "../status-preview";
 import type { ChatConversationList } from "../conversations";
 import {
@@ -230,7 +232,9 @@ export class ChatController {
   private setComposerAccount(accountId: string | null): void {
     const previous = this.storage.getComposerAccount();
     this.storage.setComposerAccount(accountId);
-    if (this.storage.getComposerAccount() !== previous) this.closeAllConnections();
+    if (this.storage.getComposerAccount() === previous) return;
+    this.closeAllConnections();
+    this.refusalCheckedAt = null;
   }
 
   private outgoingScope(scope: object) {
@@ -391,8 +395,10 @@ export class ChatController {
     return listUnreadInboxItems({
       channels: this.channelCatalog.getChannels(),
       user: this.session.user,
+      unreadPeople: this.unreadPeople.snapshot(),
       states: [...this.storage.channelStates.entries()].map(([channelId, channel]) => ({
         channelId,
+        notificationsEnabled: channel.notificationsEnabled,
         unreadCount: channel.unreadCount,
         lastViewedMessageId: channel.lastViewedMessageId,
         messages: channel.messages,
@@ -401,20 +407,21 @@ export class ChatController {
   }
 
   /**
-   * Every conversation the Chat sidebar lists, with its unread count and last activity, from what this
-   * device already holds; no request.
+   * Every conversation the Chat sidebar lists, with the unread count it shows and its last activity, from
+   * what this device already holds; no request.
    */
   listConversations(): ChatConversationList | null {
     const user = this.session.user;
     if (!user?.emailVerified) return null;
     const includeLocal = this.getComposerScope() !== null;
+    const unreadPeople = this.unreadPeople.snapshot();
     return {
       userId: user.id,
       states: this.channelCatalog.getChannels().map((channel) => {
         const state = this.storage.channelStates.get(channel.id);
         return {
           channel,
-          unreadCount: Math.max(0, state?.unreadCount ?? 0),
+          unreadCount: state ? shownUnreadCount(channel, state, unreadPeople[channel.id]) : 0,
           lastActivityAt: lastConversationActivity(channel, state, includeLocal),
         };
       }),
@@ -462,9 +469,9 @@ export class ChatController {
     return this.storage.ensureChannelState(channelId);
   }
 
-  /** Single-flight: every open chat pane calls this on mount. */
-  /** Reads the signed-in user again. */
-  async refreshSession(options: { reuseCheckWithinMs?: number } = {}): Promise<void> {
+  /** Reads the signed-in user again. Single-flight: every open chat pane calls this on mount. */
+  async refreshSession(options: { reuseCheckWithinMs?: number; afterRefusal?: boolean } = {}): Promise<void> {
+    if (options.afterRefusal && !this.mayCheckAfterRefusal()) return;
     if (this.sessionRefreshPromise) return this.sessionRefreshPromise;
     this.realtime.stopSessionRetry();
     const generation = this.sessionRefreshGeneration;
@@ -488,6 +495,27 @@ export class ChatController {
     return this.refreshSession();
   }
 
+  /**
+   * Whether a refusal by another service has the session asked about. The first one does, at once. A check that cannot
+   * tell whether the session ended gives the account back, and that starts the next sync: if its refusal led straight to
+   * another check, the two would go round for as long as the outage lasts. So a check that will be retried is left to
+   * its retry, and otherwise the next one waits as long as a retry would. A sync that works in between does not shorten
+   * the wait, since a service can refuse only some requests.
+   */
+  private mayCheckAfterRefusal(): boolean {
+    // A refusal that arrives once the session is gone has nothing left to settle.
+    if (!apiClient.isSignedIn()) return false;
+    const now = Date.now();
+    if (!this.sessionRefreshPromise) {
+      if (this.realtime.isSessionRetryScheduled()) return false;
+      if (this.refusalCheckedAt !== null && Math.abs(now - this.refusalCheckedAt) < SESSION_RETRY_MS) return false;
+    }
+    this.refusalCheckedAt = now;
+    return true;
+  }
+
+  /** When a refusal last had this account's session asked about. */
+  private refusalCheckedAt: number | null = null;
   private sessionRefreshPromise: Promise<void> | null = null;
   private sessionRefreshGeneration = 0;
 
@@ -620,6 +648,7 @@ export class ChatController {
     this.setSessionUser(normalizeSessionUser(user));
     this.session.sessionToken = sessionToken;
     this.session.sessionChecked = true;
+    apiClient.noteSessionOutcome("signed-in");
     apiClient.setSessionToken(sessionToken);
     apiClient.setWebSocketToken(null);
     apiClient.restoreCachedUser(user);
@@ -1059,9 +1088,12 @@ export class ChatController {
 
   private applyChannelState(state: ChatChannelState): void {
     const channel = this.ensureChannelState(state.channelId);
+    const wasWatched = channel.watched;
     channel.notificationsEnabled = state.notificationsEnabled;
+    channel.watched = state.watched ?? state.notificationsEnabled;
     channel.unreadCount = state.unreadCount;
     channel.lastViewedMessageId = state.lastReadMessageId ?? channel.lastViewedMessageId;
+    if (channel.watched !== wasWatched) this.ensureOpenChannelConnections();
   }
 
   private closeAllConnections(): void {
@@ -1087,9 +1119,20 @@ export class ChatController {
     });
   }
 
+  // A first DM may arrive before this device knows the channel. Refresh
+  // membership and mutes together instead of guessing from the sender.
+  private recoverConversations(): void {
+    const current = this.captureSessionScope();
+    if (!current()) return;
+    void this.channelCatalog.refreshChatState(current).catch(() => {
+      if (current()) this.realtime.scheduleSessionRetry();
+    });
+  }
+
   /** Each channel read live reads its latest page in full, after any read already out. */
   private resyncConnectedChannels(): void {
     this.mentionCandidates.invalidate();
+    this.recoverConversations();
     for (const channelId of markConnectedChannelsForBackfill(this.storage.channelStates)) {
       const inFlight = this.ensureChannelState(channelId).refreshMessagesPromise ?? Promise.resolve();
       void inFlight
@@ -1103,7 +1146,8 @@ export class ChatController {
     for (const [id, state] of this.storage.channelStates) {
       if (state.openViewCount > 0) void this.mentionCandidates.load(id);
     }
-    const channelIds = getOpenConnectionChannelIds(this.storage.channelStates);
+    const conversations = new Set(this.channelCatalog.getChannels().filter(isPeopleConversation).map((channel) => channel.id));
+    const channelIds = getOpenConnectionChannelIds(this.storage.channelStates, (channelId) => conversations.has(channelId));
     closeInactiveChannelConnections(this.storage.channelStates, channelIds);
     for (const channelId of channelIds) {
       this.ensureConnection(channelId);
@@ -1149,6 +1193,9 @@ export class ChatController {
     options: { countUnread?: boolean } = {},
   ): void {
     this.alerts.handle(notification, options);
+    if (options.countUnread !== false && !this.channelCatalog.getChannels().some((channel) => channel.id === notification.channelId)) {
+      this.recoverConversations();
+    }
   }
 
   private getUnreadMentionCount(channelId: string): number {

@@ -1,0 +1,10 @@
+diff --git a/chunk-h91zkrhp.js b/chunk-h91zkrhp.js
+--- a/chunk-h91zkrhp.js
++++ b/chunk-h91zkrhp.js
+@@ -134,2 +134,5 @@
+ // jsx-dev-runtime.js
+-import { Fragment, jsxDEV } from "react/jsx-dev-runtime";
++import { Fragment, jsxDEV as developmentJsx } from "react/jsx-dev-runtime";
++import { jsx } from "react/jsx-runtime";
++// This package ships untransformed jsxDEV calls. Production React only supplies jsx.
++const jsxDEV = developmentJsx ?? jsx;

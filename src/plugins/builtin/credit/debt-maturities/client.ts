@@ -11,7 +11,7 @@ import type {
 import { ApiRequestError } from "../../../../api-client/errors";
 import { listingAbroad, type IssuerListingParams } from "../../../../api-client/paths";
 import { createPluginCache } from "../../../../data/plugin-cache";
-import { isCalendarDay, isCurrencyCode, isHttpsUrl, isNonNegative, isNullableCalendarDay, isNullableString, isStringArray } from "../../../../utils/guards";
+import { isCalendarDay, looksLikeCurrencyCode, isHttpsUrl, isNonNegative, isNullableCalendarDay, isNullableString, isStringArray } from "../../../../utils/guards";
 import { secListingKey } from "../../../../utils/sec";
 import {
   cachedCloudResource,
@@ -72,7 +72,7 @@ function validFact(fact: DebtFact): boolean {
     isNonNegative(fact.value) &&
     typeof fact.tag === "string" &&
     !!fact.tag &&
-    isCurrencyCode(fact.unit) &&
+    looksLikeCurrencyCode(fact.unit) &&
     isNullableCalendarDay(fact.start) &&
     isCalendarDay(fact.end) &&
     isCalendarDay(fact.filed) &&
@@ -144,7 +144,7 @@ function validQuarter(
     (!anchor || quarter.asOf > anchor.asOf) &&
     accession(quarter.accession) &&
     /^10-Q(\/A)?$/.test(quarter.form) &&
-    (anchor ? quarter.currency === anchor.currency : isCurrencyCode(quarter.currency)) &&
+    (anchor ? quarter.currency === anchor.currency : looksLikeCurrencyCode(quarter.currency)) &&
     sourceUrl(quarter.filingUrl) &&
     fact(quarter.current) &&
     fact(quarter.noncurrent) &&
@@ -174,7 +174,7 @@ function validDebtFree(evidence: DebtFreeEvidence | null | undefined): evidence 
     accession(evidence.accession) &&
     ANNUAL_FORM.test(evidence.form) &&
     sourceUrl(evidence.filingUrl) &&
-    isCurrencyCode(evidence.currency);
+    looksLikeCurrencyCode(evidence.currency);
 }
 
 const HISTORY_NUMBER_KEYS = [
@@ -190,7 +190,7 @@ function validSupersededHistory(history: readonly DebtHistoryPoint[], free: Debt
     point.asOf <= point.filed &&
     point.asOf < free.asOf &&
     accession(point.accession) &&
-    isCurrencyCode(point.currency) &&
+    looksLikeCurrencyCode(point.currency) &&
     point.currency === history[0]!.currency &&
     typeof point.complete === "boolean" &&
     HISTORY_NUMBER_KEYS.every((key) => nullableNumber(point[key])) &&
@@ -256,7 +256,7 @@ function validateSchedule(
     latest.asOf > latest.filed ||
     !accession(latest.accession) ||
     !ANNUAL_FORM.test(latest.form) ||
-    !isCurrencyCode(latest.currency) ||
+    !looksLikeCurrencyCode(latest.currency) ||
     !sourceUrl(latest.filingUrl) ||
     typeof latest.complete !== "boolean" ||
     !Array.isArray(latest.buckets) ||
@@ -483,7 +483,7 @@ function validateBands(data: DebtMaturitiesPayload, symbol: string): DebtMaturit
     latest.asOf > latest.filed ||
     !reportAccession(latest.accession) ||
     !reportForm(latest.form) ||
-    !isCurrencyCode(latest.currency) ||
+    !looksLikeCurrencyCode(latest.currency) ||
     !isHttpsUrl(latest.filingUrl) ||
     !AMOUNT_BASES.includes(latest.amountBasis) ||
     !Array.isArray(bands) ||

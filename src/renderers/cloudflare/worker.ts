@@ -1,5 +1,12 @@
 import { handleHttpProxy } from "./http-proxy";
 import { anonymousRateKey, createProxySessionGate } from "./proxy-session";
+import {
+  classifyWorkerRequest,
+  hasSameOriginContext,
+  hasSessionCookie,
+  isTopLevelApiPath,
+  isWebSocketUpgrade,
+} from "./request-guard";
 import { HTTP_PROXY_PATH, WEB_DIRECT_HOSTS, WEB_DIRECT_WS_HOSTS } from "../../utils/plugin-proxy-hosts";
 import { SESSION_BINDING_HEADER, SESSION_BINDING_META } from "../../api-client/session-cookie";
 import { sessionCookieBinding } from "./session-binding";
@@ -19,6 +26,21 @@ export interface WorkerEnv {
   SIGNED_OUT_PROXY_PER_ADDRESS?: RateLimitBinding;
   /** Signed-out plugin proxy calls from everyone together. */
   SIGNED_OUT_PROXY_TOTAL?: RateLimitBinding;
+  /** Signed-out `/api/*` calls per address (wrangler.jsonc `ratelimits`). */
+  SIGNED_OUT_API_PER_ADDRESS?: RateLimitBinding;
+  /** Signed-out `/api/*` calls from everyone together. */
+  SIGNED_OUT_API_TOTAL?: RateLimitBinding;
+}
+
+function createSignedOutLimit(
+  perAddress: RateLimitBinding | undefined,
+  total: RateLimitBinding | undefined,
+): ((request: Request) => Promise<boolean>) | undefined {
+  if (!perAddress && !total) return undefined;
+  return async (request) => {
+    if (perAddress && !(await perAddress.limit({ key: anonymousRateKey(request) })).success) return false;
+    return !total || (await total.limit({ key: "signed-out" })).success;
+  };
 }
 
 /**
@@ -27,12 +49,11 @@ export interface WorkerEnv {
  * for every signed-out caller together. Either one spent refuses it.
  */
 export function signedOutProxyLimit(env: WorkerEnv): ((request: Request) => Promise<boolean>) | undefined {
-  const { SIGNED_OUT_PROXY_PER_ADDRESS: perAddress, SIGNED_OUT_PROXY_TOTAL: total } = env;
-  if (!perAddress && !total) return undefined;
-  return async (request) => {
-    if (perAddress && !(await perAddress.limit({ key: anonymousRateKey(request) })).success) return false;
-    return !total || (await total.limit({ key: "signed-out" })).success;
-  };
+  return createSignedOutLimit(env.SIGNED_OUT_PROXY_PER_ADDRESS, env.SIGNED_OUT_PROXY_TOTAL);
+}
+
+export function signedOutApiLimit(env: WorkerEnv): ((request: Request) => Promise<boolean>) | undefined {
+  return createSignedOutLimit(env.SIGNED_OUT_API_PER_ADDRESS, env.SIGNED_OUT_API_TOTAL);
 }
 
 const SHARE_PATH = /^\/s\/[a-f0-9]{32}\/?$/;
@@ -57,8 +78,38 @@ const DAILY_CACHE_CONTROL = "public, max-age=86400";
  */
 const HTML_CACHE_CONTROL = "no-store, no-transform";
 
-/** Crawling stays allowed on purpose. */
-const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
+const AI_ROBOTS_DISALLOW = [
+  "GPTBot",
+  "OAI-SearchBot",
+  "ChatGPT-User",
+  "ClaudeBot",
+  "Claude-User",
+  "Claude-SearchBot",
+  "anthropic-ai",
+  "PerplexityBot",
+  "Perplexity-User",
+  "Google-Extended",
+  "CCBot",
+  "Bytespider",
+  "Amazonbot",
+  "meta-externalagent",
+  "meta-webindexer",
+  "MistralAI-User",
+  "DuckAssistBot",
+  "Applebot-Extended",
+  "Diffbot",
+  "Cohere-ai",
+] as const;
+
+/**
+ * Disallow known AI crawlers and automated fetchers while keeping `Allow: /`
+ * under `*` so search engines can still read `x-robots-tag: noindex` on deep
+ * links. `/api/` and `/http-proxy` are disallowed for every crawler.
+ */
+const ROBOTS_TXT = [
+  ...AI_ROBOTS_DISALLOW.map((agent) => `User-agent: ${agent}\nDisallow: /\n`),
+  "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /http-proxy\n",
+].join("\n");
 
 /**
  * Lets the iOS app claim `https://term.gloom.sh/s/...` share links.
@@ -88,6 +139,55 @@ const API_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "O
 type ApiFetch = (request: Request) => Promise<Response>;
 /** Module scope, so every request this isolate serves shares one session cache. */
 const proxySessions = createProxySessionGate({ sessionUrl: `${API_ORIGIN}/auth/get-session` });
+const apiSessions = createProxySessionGate({
+  sessionUrl: `${API_ORIGIN}/auth/get-session`,
+  requestsPerWindow: 1200,
+});
+const FAILED_SESSION_CHECK_WINDOW_MS = 60_000;
+const FAILED_SESSION_CHECK_LIMIT = 5;
+const FAILED_SESSION_CHECK_MAX_ENTRIES = 1_000;
+const failedSessionChecks = new Map<string, { startedAt: number; count: number }>();
+
+function failedSessionCheckAllowed(key: string, at: number): boolean {
+  const entry = failedSessionChecks.get(key);
+  if (!entry) return true;
+  if (at - entry.startedAt >= FAILED_SESSION_CHECK_WINDOW_MS) {
+    failedSessionChecks.delete(key);
+    return true;
+  }
+  return entry.count < FAILED_SESSION_CHECK_LIMIT;
+}
+
+function recordFailedSessionCheck(key: string, at: number): void {
+  const entry = failedSessionChecks.get(key);
+  if (entry && at - entry.startedAt < FAILED_SESSION_CHECK_WINDOW_MS) {
+    entry.count += 1;
+    return;
+  }
+  failedSessionChecks.delete(key);
+  if (failedSessionChecks.size >= FAILED_SESSION_CHECK_MAX_ENTRIES) {
+    for (const [otherKey, other] of failedSessionChecks) {
+      if (at - other.startedAt >= FAILED_SESSION_CHECK_WINDOW_MS) failedSessionChecks.delete(otherKey);
+    }
+    while (failedSessionChecks.size >= FAILED_SESSION_CHECK_MAX_ENTRIES) {
+      const oldest = failedSessionChecks.keys().next().value;
+      if (oldest === undefined) break;
+      failedSessionChecks.delete(oldest);
+    }
+  }
+  failedSessionChecks.set(key, { startedAt: at, count: 1 });
+}
+
+async function isConfirmedSignedInSession(request: Request, fetchApi: ApiFetch): Promise<boolean> {
+  if (!hasSessionCookie(request)) return false;
+  const rateKey = anonymousRateKey(request);
+  const at = Date.now();
+  if (!failedSessionCheckAllowed(rateKey, at)) return false;
+  const admission = await apiSessions.admit(request, fetchApi);
+  if (admission.ok && admission.signedIn) return true;
+  if (admission.ok && !admission.signedIn) recordFailedSessionCheck(rateKey, at);
+  return false;
+}
 
 /**
  * The desktop app's own links. Open in Desktop App hands one to the system
@@ -112,7 +212,7 @@ const CONNECT_SRC = [
 ].join(" ");
 
 export const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; frame-src 'self' ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; connect-src ${CONNECT_SRC}; form-action 'self'; upgrade-insecure-requests`,
+  "content-security-policy": `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; frame-src 'self' ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' https:; connect-src ${CONNECT_SRC}; form-action 'self'; upgrade-insecure-requests`,
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "permissions-policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
@@ -149,7 +249,7 @@ function apiUpstreamUrl(url: URL): URL | null {
   return upstream.origin === API_ORIGIN ? upstream : null;
 }
 
-async function proxyApi(request: Request, fetchApi: ApiFetch): Promise<Response> {
+async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): Promise<Response> {
   const url = new URL(request.url);
   if (!API_METHODS.has(request.method)) {
     return Response.json({ error: "Method not allowed" }, {
@@ -161,8 +261,37 @@ async function proxyApi(request: Request, fetchApi: ApiFetch): Promise<Response>
   if (origin && origin !== url.origin) {
     return Response.json({ error: "Origin not allowed" }, { status: 403 });
   }
+  const topLevelApi = isTopLevelApiPath(url.pathname);
+  if (!topLevelApi && !hasSameOriginContext(request, url)) {
+    return withSecurityHeaders(
+      Response.json({ error: "Same-origin request required" }, {
+        status: 403,
+        headers: { "cache-control": "no-store" },
+      }),
+    );
+  }
   const upstreamUrl = apiUpstreamUrl(url);
   if (!upstreamUrl) return Response.json({ error: "Not found" }, { status: 404 });
+  const signedOutLimit = signedOutApiLimit(env);
+  if (signedOutLimit && !topLevelApi && !isWebSocketUpgrade(request)) {
+    let withinLimit = true;
+    try {
+      withinLimit = await signedOutLimit(request);
+    } catch {
+      console.warn("[worker] Signed-out API rate limit check failed; allowing request");
+    }
+    if (!withinLimit && !(await isConfirmedSignedInSession(request, fetchApi))) {
+      return withSecurityHeaders(
+        Response.json(
+          { error: "Too many requests right now. Try again in a minute." },
+          {
+            status: 429,
+            headers: { "cache-control": "no-store", "retry-after": "60" },
+          },
+        ),
+      );
+    }
+  }
   const response = await fetchApi(new Request(upstreamUrl, request));
   if (url.pathname !== "/api/auth/get-session" || request.method !== "GET") return response;
   const headers = new Headers(response.headers);
@@ -176,9 +305,20 @@ async function proxyApi(request: Request, fetchApi: ApiFetch): Promise<Response>
 
 export async function handleRequest(request: Request, env: WorkerEnv, fetchApi: ApiFetch = fetch): Promise<Response> {
   const url = new URL(request.url);
-  if (API_PATH.test(url.pathname)) return proxyApi(request, fetchApi);
+  const guard = classifyWorkerRequest(request, url);
+  if (!guard.allowed) {
+    return withSecurityHeaders(
+      Response.json({ error: "Forbidden" }, { status: 403, headers: { "cache-control": "no-store" } }),
+    );
+  }
+  if (API_PATH.test(url.pathname)) return proxyApi(request, env, fetchApi);
   // Before the GET/HEAD gate below, since plugin requests arrive as POST.
   if (url.pathname === HTTP_PROXY_PATH) {
+    if (!hasSameOriginContext(request, url)) {
+      return withSecurityHeaders(
+        Response.json({ error: "Same-origin request required" }, { status: 403, headers: { "cache-control": "no-store" } }),
+      );
+    }
     return withSecurityHeaders(await handleHttpProxy(request, {
       sessions: proxySessions,
       fetchApi,

@@ -1,20 +1,23 @@
 import { useKeybindings } from "../../app/keybindings";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import { type DialogAnchor, type DialogApi, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
 import { useThemeColors } from "../../theme/theme-context";
 import { logFailure } from "../../utils/log-failure";
-import { t } from "../../i18n";
+import { getLanguage, t, type AppLanguage } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { scopedText, zhOnlyText } from "../../i18n/scoped-display";
+import { displayWidth } from "../../utils/format";
 import { DialogFrame, fitDialogWidth } from "./frame";
 import { ListView, listCursorMove, type ListViewItem } from "./list-view";
-import { clampIndex } from "../../utils/math";
 import { withChoiceGroupHeadings } from "./choice-groups";
 import { TextField } from "./fields";
 import { isTextKey } from "../../utils/keyboard";
 
 export interface ChoiceDialogChoice {
-  /** False for names supplied by the user. */
+  /** False for names supplied by the user or a plugin: the label, its group, detail and description stay as given. */
   translate?: boolean;
+  labelScope?: string;
   id: string;
   label: string;
   /** Heading for consecutive choices in the same group. */
@@ -42,18 +45,33 @@ function getChoiceDescription(choice: ChoiceDialogChoice | undefined): string {
   return choice?.description ?? "";
 }
 
+/** A choice's words as the dialog draws them: Chinese to a Simplified Chinese reader, as given to every other. */
+function shownText(choice: ChoiceDialogChoice | undefined, text: string, language: AppLanguage): string {
+  if (choice?.translate === false) return text;
+  return choice?.labelScope && text === choice.label ? scopedText(choice.labelScope, text, language) : zhOnlyText(text, language);
+}
+
 /** What typing in a long list's filter box matches: the words on the row, its group and its keywords. */
-function matchesChoice(choice: ChoiceDialogChoice, needle: string): boolean {
-  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? [])]
+export function choiceMatches(
+  choice: ChoiceDialogChoice,
+  needle: string,
+  language: AppLanguage = getLanguage(),
+): boolean {
+  // The list draws its words in Chinese, so a Chinese reader finds a choice by those too.
+  const drawn = [choice.label, choice.group ?? "", choice.description ?? "", choice.detail ?? ""].map((text) => shownText(choice, text, language));
+  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? []), ...drawn]
     .some((text) => text?.toLowerCase().includes(needle));
 }
 
-/** The rows a list shows for what is typed in its filter box (all of them for nothing). */
-function choiceItems(choices: ChoiceDialogChoice[], needle: string): ListViewItem[] {
-  const shown = needle ? choices.filter((choice) => matchesChoice(choice, needle)) : choices;
-  return withChoiceGroupHeadings(shown.map((choice) => ({
+/** Once editing starts, keep the terminal filter available even if live choices shrink to fit. */
+export function choiceList(choices: ChoiceDialogChoice[], filter: string | null, language: AppLanguage) {
+  const searchable = filter !== null || choices.length > MAX_VISIBLE_CHOICE_ROWS;
+  const needle = filter?.trim().toLowerCase() ?? "";
+  const shown = needle ? choices.filter((choice) => choiceMatches(choice, needle, language)) : choices;
+  const items: ListViewItem[] = withChoiceGroupHeadings(shown.map((choice) => ({
     id: choice.id,
     label: choice.label,
+    displayLabel: choice.labelScope ? shownText(choice, choice.label, language) : undefined,
     translate: choice.translate,
     group: choice.group,
     description: getChoiceDescription(choice),
@@ -61,27 +79,23 @@ function choiceItems(choices: ChoiceDialogChoice[], needle: string): ListViewIte
     disabled: choice.disabled,
     color: choice.color,
   })));
+  return { searchable, needle, items, firstIndex: choiceIndex(items, undefined) };
 }
 
-const filterNeedle = (filter: string) => filter.trim().toLowerCase();
-
-/** The first row Enter can choose. */
-function firstChoiceIndex(items: ListViewItem[]): number {
-  return items.findIndex((item) => item.kind !== "heading" && !item.disabled);
+/** A language change can add or remove matches above the cursor without changing the filter. */
+export function choiceIndex(items: ListViewItem[], id: string | undefined): number {
+  const index = id === undefined ? -1 : items.findIndex((item) => item.id === id && item.kind !== "heading" && !item.disabled);
+  return index < 0 ? items.findIndex((item) => item.kind !== "heading" && !item.disabled) : index;
 }
 
-function getInitialChoiceIndex(choices: ListViewItem[], selectedChoiceId: string | undefined): number {
-  if (!selectedChoiceId) return choices.findIndex((choice) => !choice.disabled);
-  const selectedIndex = choices.findIndex((choice) => choice.id === selectedChoiceId && choice.kind !== "heading");
-  return selectedIndex >= 0 ? selectedIndex : choices.findIndex((choice) => choice.kind !== "heading");
-}
-
-function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[]): number {
+function choiceDialogWidth(title: string, choices: ChoiceDialogChoice[], language: AppLanguage): number {
+  // A Chinese character takes two cells.
+  const cells = (text = "") => language === "zh-CN" ? displayWidth(text) : text.length;
   const contentWidth = Math.max(
-    title.length,
-    ...choices.map((choice) => choice.label.length + (choice.detail ? choice.detail.length + 4 : 0)),
-    ...choices.map((choice) => getChoiceDescription(choice).length),
-    ...choices.map((choice) => choice.group?.length ?? 0),
+    cells(title),
+    ...choices.map((choice) => cells(shownText(choice, choice.label, language)) + (choice.detail ? cells(shownText(choice, choice.detail, language)) + 4 : 0)),
+    ...choices.map((choice) => cells(shownText(choice, getChoiceDescription(choice), language))),
+    ...choices.map((choice) => cells(shownText(choice, choice.group ?? "", language))),
   );
   return Math.max(34, Math.min(76, contentWidth + 4));
 }
@@ -94,42 +108,40 @@ export function ChoiceDialog({
   footer,
   bgColor,
 }: ChoiceDialogProps) {
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const navigation = useKeybindings();
   const desktop = useUiHost().kind === "desktop-web";
-  // A list longer than its rows gets a filter box over it in the terminal, as a long
-  // multi-select has (review, 12 Nov 2026: EQS's forty fields had none).
-  const searchable = !desktop && choices.length > MAX_VISIBLE_CHOICE_ROWS;
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState<string | null>(null);
   const filterRef = useRef<InputRenderable | null>(null);
-  const needle = searchable ? filterNeedle(filter) : "";
-  const items = useMemo(() => choiceItems(choices, needle), [choices, needle]);
-  const [index, setIndex] = useState(() =>
-    clampIndex(getInitialChoiceIndex(items, selectedChoiceId), items.length, -1)
-  );
-  const selectedIndex = clampIndex(index, items.length, -1);
+  const listState = useMemo(() => choiceList(choices, filter, language), [choices, filter, language]);
+  const { items, needle } = listState;
+  const searchable = !desktop && listState.searchable;
+  const [choiceId, setChoiceId] = useState(() => items[choiceIndex(items, selectedChoiceId)]?.id);
+  const selectedIndex = choiceIndex(items, choiceId);
   const selectedChoice = selectedIndex >= 0 ? items[selectedIndex] : undefined;
   // Terminal input can deliver navigation and Enter before React renders, so
   // the keys read the rows and the cursor as last set, not as last drawn.
   const cursor = useRef(selectedIndex);
   const shown = useRef(items);
   shown.current = items;
-  const selectIndex = (next: number) => { cursor.current = next; setIndex(next); };
-  const width = useMemo(() => choiceDialogWidth(title, choices), [choices, title]);
+  cursor.current = selectedIndex;
+  const selectIndex = (next: number) => {
+    cursor.current = next;
+    setChoiceId(shown.current[next]?.id);
+  };
+  const width = useMemo(() => choiceDialogWidth(title, choices, language), [choices, language, title]);
   // The line under the list is kept only by a dialog whose choices say something there, so it is never a blank
   // row; read off every choice, so the dialog keeps its height when a filter matches none.
   const described = useMemo(() => choices.some((choice) => !!getChoiceDescription(choice)), [choices]);
 
-  useEffect(() => {
-    selectIndex(clampIndex(cursor.current, items.length, -1));
-  }, [items.length]);
   // A narrowed list starts on its first match, from the keystroke on: Enter
   // straight after typing takes it, never the row the cursor was on before.
   const changeFilter = (next: string) => {
     setFilter(next);
-    const nextNeedle = filterNeedle(next);
-    shown.current = choiceItems(choices, nextNeedle);
-    selectIndex(nextNeedle ? firstChoiceIndex(shown.current) : clampIndex(cursor.current, shown.current.length, -1));
+    const { items, firstIndex } = choiceList(choices, next, language);
+    shown.current = items;
+    selectIndex(firstIndex);
   };
 
   const activateChoice = (choice: ChoiceDialogChoice | undefined) => {
@@ -161,7 +173,7 @@ export function ChoiceDialog({
       const typing = event.targetEditable === true;
       const editsText = isTextKey(event)
         || (typing && ["backspace", "delete", "left", "right"].includes(event.name ?? ""));
-      const backsUp = !typing && filter !== "" && (event.name === "backspace" || event.name === "delete");
+      const backsUp = !typing && !!filter && (event.name === "backspace" || event.name === "delete");
       if (editsText || backsUp) {
         if (!typing) filterRef.current?.focus?.();
         return;
@@ -173,7 +185,7 @@ export function ChoiceDialog({
     if (move) {
       selectIndex(move(rows, cursor.current));
     } else if (event.name === "enter" || event.name === "return") {
-      activateChoice(rows[clampIndex(cursor.current, rows.length, -1)]);
+      activateChoice(rows[cursor.current]);
     } else if (event.name === "escape") {
       resolve("");
     }
@@ -186,7 +198,7 @@ export function ChoiceDialog({
       <Box flexDirection="column" {...(desktop ? { style: { width: fitDialogWidth(width) } } : { width: "100%" })}>
         {searchable ? (
           <Box marginBottom={1}>
-            <TextField inputRef={filterRef} value={filter} placeholder="Filter" focused onChange={changeFilter} />
+            <TextField inputRef={filterRef} value={filter ?? ""} placeholder={zhOnlyText("Filter", language)} focused onChange={changeFilter} />
           </Box>
         ) : null}
         {/* Held at the whole list's height, so the dialog does not jump as the filter narrows it, "No matches" too. */}
@@ -194,7 +206,7 @@ export function ChoiceDialog({
         {described ? (
           <>
             <Box height={1} />
-            <Text fg={colors.textDim} wrapText>{getChoiceDescription(selectedChoice)}</Text>
+            <Text fg={colors.textDim} wrapText>{shownText(selectedChoice, getChoiceDescription(selectedChoice), language)}</Text>
           </>
         ) : null}
       </Box>

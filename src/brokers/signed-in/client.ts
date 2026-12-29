@@ -40,6 +40,8 @@ export interface SignedInBroker {
    * listens for it on a local port and hands the answer to Cloud, which finishes the sign-in.
    */
   loopback?: boolean;
+  /** How long a sign-in lasts when the broker ends it on its own clock, however often it was refreshed. */
+  signInLifetimeMs?: number;
 }
 
 export interface SignedInBrokerConnection {

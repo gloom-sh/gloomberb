@@ -90,14 +90,14 @@ export function sparklineColor(
   trend?: PriceSparklineTrend,
   palette: ThemeColors = colors,
 ): string {
-  if (trend === "positive") return palette.positive;
-  if (trend === "negative") return palette.negative;
+  if (trend === "positive") return palette.marketUp;
+  if (trend === "negative") return palette.marketDown;
   if (trend === "neutral") return palette.textMuted;
 
   const first = values[0];
   const last = values.at(-1);
   if (first == null || last == null) return palette.textMuted;
-  return last >= first ? palette.positive : palette.negative;
+  return last >= first ? palette.marketUp : palette.marketDown;
 }
 
 export function buildSamples(values: number[], width: number, height: number, padding: number): SparklineSample[] {

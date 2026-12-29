@@ -8,6 +8,7 @@ import { useCommandBarShortcut, Text } from "../../../ui";
 import { useToastHost } from "../../../ui/toast";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { requestEmailConfirmation } from "../../../account/auth-dialog";
+import { accountFailureText } from "../../../account/failure-text";
 import { useThemeColors } from "../../../theme/theme-context";
 import { logFailure } from "../../../utils/log-failure";
 
@@ -54,7 +55,7 @@ export function CloudVerificationStatusWidget() {
         toast.success(email ? tf("Verification link sent to {email}.", { email }) : t("Verification link sent."));
       })
       .catch((error) => {
-        toast.error(error instanceof Error && error.message ? error.message : t("Couldn't send the email. Try again."));
+        toast.error(accountFailureText(error, t("Couldn't send the email. Try again.")));
       })
       .finally(() => setSending(false));
   };

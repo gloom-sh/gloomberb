@@ -23,7 +23,9 @@ import { CommandBar } from "./components/command-bar/surface";
 import { OnboardingWizard } from "./components/onboarding/onboarding-wizard";
 import { getOnboardingProgress } from "./components/onboarding/wizard-model";
 import { HeardFromQuestionHost } from "./account/heard-from-question";
+import { SessionEndedNotice, useSessionEndRecord } from "./account/session-ended";
 import { useRunSetupAgain } from "./components/onboarding/run-setup-again";
+import { useSetupCardOpen } from "./components/onboarding/setup-cards";
 import { CompanyPickerHost } from "./plugins/builtin/cloud/company-picker";
 import { TerminalRelayHost } from "./plugins/builtin/cloud/terminal-relay/host";
 import { SignInGate } from "./components/sign-in-gate";
@@ -116,6 +118,7 @@ interface AppInnerProps {
 
 function ThemedAppRoot({ children }: { children: ReactNode }) {
   const themeColors = useThemeColors();
+  const { TickerHoverCards } = useUiHost();
   return (
     <Box
       flexDirection="column"
@@ -128,6 +131,7 @@ function ThemedAppRoot({ children }: { children: ReactNode }) {
       backgroundColor={themeColors.bg}
     >
       {children}
+      {TickerHoverCards && <TickerHoverCards />}
     </Box>
   );
 }
@@ -238,7 +242,8 @@ function AppInner({
   // Not while setup is already showing.
   const runSetupAgain = useRunSetupAgain(onboardingActive ? undefined : onRunSetupAgain);
   // A setup card holds the keyboard over the whole window.
-  const setupCardShown = onboardingActive && getOnboardingProgress(config).stage !== "research";
+  const questionCardShown = useSetupCardOpen();
+  const setupCardShown = questionCardShown || (onboardingActive && getOnboardingProgress(config).stage !== "research");
   const detachedPaneId = isDetachedWindow ? desktopWindowBridge.paneId ?? null : null;
   const focusDetachedPane = useMemo(() => {
     const focus = desktopWindowBridge?.kind === "main" ? desktopWindowBridge.focusDetachedPane : undefined;
@@ -263,6 +268,7 @@ function AppInner({
         title: notification.title,
         subtitle: notification.subtitle,
         duration: notification.persistent ? 0 : notification.duration,
+        key: notification.key,
         action: notification.action
           ? {
             label: notification.action.label,
@@ -419,6 +425,9 @@ function AppInner({
   // Keep a first-run workspace stable while the local guide is active. Once
   // onboarding finishes, the normal pull-before-push sync starts immediately.
   const syncsHere = !appWideWorkElsewhere && !onboardingActive && !signInGateActive;
+  useSessionEndRecord(pluginRegistry.persistence.pluginState, !appWideWorkElsewhere);
+  const nativeRenderer = useNativeRenderer();
+  const getScreen = useCallback(() => ({ width: nativeRenderer.terminalWidth, height: nativeRenderer.terminalHeight }), [nativeRenderer]);
   const { holdingStartup: syncedWorkspaceArriving, workspaceBlocked } = useCloudSyncRuntime({
     state: syncState,
     getState: getSyncState,
@@ -430,12 +439,13 @@ function AppInner({
     primary: !appWideWorkElsewhere,
     initialized: state.initialized && syncsHere,
     launching: !state.initialized && syncsHere,
+    getScreen,
   });
 
   const persistConfig = useCallback((nextConfig: AppState["config"]) => {
     scheduleConfigSave(nextConfig);
   }, []);
-  useTeamCollectionsSync({ enabled: !workspaceBlocked, persistConfig, tickerRepository });
+  useTeamCollectionsSync({ enabled: initialized && !workspaceBlocked, persistConfig, tickerRepository });
   // A `gloom` command run beside the app writes the same profile: take its
   // changes in, so none is written over. A popped-out window leaves that to the main one.
   useExternalProfileChanges({
@@ -608,6 +618,7 @@ function AppInner({
           {onboardingActive && onOnboardingComplete ? (
             <OnboardingWizard
               pluginRegistry={pluginRegistry}
+              pluginsReady={pluginsReady}
               importBrokerPositions={importBrokerPositions}
               onComplete={onOnboardingComplete}
               onCoachRowsChange={setOnboardingCoachRows}
@@ -629,6 +640,8 @@ function AppInner({
           </TransientLayoutProvider>
           {!onboardingActive ? <CompanyPickerHost pluginRegistry={pluginRegistry} /> : null}
           {initialized && !onboardingActive && !signInGateActive ? <HeardFromQuestionHost /> : null}
+          {initialized && syncsHere && !workspaceBlocked && !isPaneShareHandoff()
+            ? <SessionEndedNotice pluginState={pluginRegistry.persistence.pluginState} /> : null}
           <TerminalRelayHost device={workspaceBlocked ? undefined : remoteControlAdapter?.terminalDevice} />
           {signInGateActive ? <SignInGate /> : null}
           {state.commandBarOpen && (

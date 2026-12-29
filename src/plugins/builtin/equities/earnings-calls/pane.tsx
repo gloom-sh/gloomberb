@@ -16,8 +16,8 @@ import {
   type QueryBarView,
   type StatItem,
 } from "../../../../components";
-import { useCompanyDataFooter, STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { staleFooterSegment, useCompanyDataFooter } from "../../../../components/layout/pane/status-footer";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import { AudioPlayer, useCanPlayAudio } from "../../../../components/ui";
 import { useShortcut } from "../../../../react/input";
 import { usePaneSettingValue } from "../../../../state/app/context";
@@ -55,11 +55,15 @@ import { isPermanentClientError } from "../../../../api-client/errors";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { callLengthMayBeBlank, callPeriod, callPeriodMayBeBlank, callTitle, eventLabelOf, formatCallDate, formatDuration, formatSentiment, noCallsText, searchingCallsTitle } from "./format";
 import { CALLS_LOCK } from "./lock-note";
+
+/** What the transcripts hold, said on the wall with and without an account. */
+const CALLS_SUMMARY = "Full transcripts of each earnings call with speaker attribution, analyst Q&A, and extracted guidance, risks and tone.";
 import { findCallForQuarter, findInLines, MIN_FIND_LENGTH, originalIsMachineTranscript, translatedFrom, turnParagraphs } from "./model";
 import { READER_TABS, TranscriptView, type ReaderTab, type TranscriptPlayback } from "./transcript-view";
 import { PLAYBACK_RATES, SEEK_STEP_SECONDS, useCallPlayback } from "./use-call-playback";
 import { callAway, callCountdown, callStartText, isUpcomingCall, nextCall } from "./upcoming";
 import { errorMessage } from "../../../../utils/errors";
+import { t, tf } from "../../../../i18n";
 
 export const EARNINGS_CALLS_PANE_ID = "earnings-calls";
 
@@ -73,7 +77,7 @@ type CallColumn = DataTableColumn;
 const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 function callListColumns(width: number, showTicker: boolean): CallColumn[] {
   const tickerWidth = showTicker ? 8 : 0;
-  const dateWidth = 10;
+  const dateWidth = 11;
   const periodWidth = 8;
   const lengthWidth = 7;
   // Wide enough for a state such as "in progress" on calls not yet produced.
@@ -101,7 +105,7 @@ function callListColumns(width: number, showTicker: boolean): CallColumn[] {
 function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: number): DataTableCell {
   switch (column.id) {
     case "ticker":
-      return { text: call.ticker };
+      return { text: call.ticker, listing: call.ticker };
     case "company":
       return { text: call.companyName ?? call.ticker, color: colors.textDim };
     case "date":
@@ -118,9 +122,9 @@ function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: n
         call.sentiment === null
           ? colors.textDim
           : call.sentiment > 0.15
-            ? colors.positive
+            ? colors.marketUp
             : call.sentiment < -0.15
-              ? colors.negative
+              ? colors.marketDown
               : colors.textDim;
       return { text: formatSentiment(call.sentiment), color: tone };
     }
@@ -709,7 +713,6 @@ function CallsListView({
       setProducing(false);
     };
     // The call's identity is what matters; list refreshes must not restart this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailOpen, selectedCallId, selectedUpcoming, ticker, shelfTicker, access.emailVerified, access.hasProAccess]);
 
   const scrollTranscriptBy = useCallback((delta: number) => {
@@ -863,7 +866,7 @@ function CallsListView({
         info.push({ id: "audio-loading", progress: true, parts: [{ text: "loading audio", tone: "muted" }] });
       }
       if (readerOpen && playback.error) {
-        info.push({ id: "audio-error", parts: [{ text: "audio unavailable", tone: "warning" }], title: playback.error });
+        info.push({ id: "audio-error", notice: tf("The call's audio could not be loaded: {reason}", { reason: playback.error }), parts: [{ text: "audio unavailable", tone: "warning" }], title: playback.error });
       }
       // A call held in another language is read in English translation.
       const translatedFromLanguage = readerOpen && selectedTranscript ? translatedFrom(selectedTranscript) : null;
@@ -881,7 +884,7 @@ function CallsListView({
       if (readerOpen && stepFind && searchQuery.trim().length >= MIN_FIND_LENGTH && shownTab !== "summary" && shownTab !== "original") {
         info.push(activeMatch
           ? { id: "find", parts: [{ text: `match ${Math.min(matchIndex, findMatches.length - 1) + 1} of ${findMatches.length}`, tone: "muted" }] }
-          : { id: "find", parts: [{ text: "no matches", tone: "warning" }] });
+          : { id: "find", inWords: "answer", parts: [{ text: "no matches", tone: "warning" }] });
       }
       if (listPending) {
         info.push({ id: "searching", progress: true, parts: [{ text: "searching for calls", tone: "muted" }] });
@@ -890,27 +893,27 @@ function CallsListView({
         if (lookupState === "loading" || lookupState === "pending") {
           info.push({ id: "lookup", progress: true, parts: [{ text: `looking up ${lookupTicker}`, tone: "muted" }] });
         } else if (lookupState === "unknown") {
-          info.push({ id: "lookup", parts: [{ text: `${lookupTicker} not found`, tone: "warning" }] });
+          info.push({ id: "lookup", inWords: "answer", parts: [{ text: `${lookupTicker} not found`, tone: "warning" }] });
         } else if (lookupState === "none") {
           info.push({ id: "lookup", parts: [{ text: `no ${lookupTicker} calls yet`, tone: "muted" }] });
         } else if (lookupState === "error") {
-          info.push({ id: "lookup", parts: [{ text: `${lookupTicker}: ${lookup?.refreshError ?? "lookup failed"}`, tone: "warning" }] });
+          info.push({ id: "lookup", inWords: "answer", parts: [{ text: `${lookupTicker}: ${lookup?.refreshError ?? "lookup failed"}`, tone: "warning" }] });
         }
       }
       const visibleLookup = lookup && (lookup.ticker === lookupTicker || (detailOpen && selected?.ticker === lookup.ticker)) ? lookup : null;
       if (visibleLookup?.refreshError && lookupState !== "error") {
-        info.push({ id: "lookup-error", parts: [{ text: `${visibleLookup.ticker}: ${visibleLookup.refreshError}`, tone: "warning" }] });
+        info.push({ id: "lookup-error", notice: tf("{ticker} calls could not be refreshed: {reason}", { ticker: visibleLookup.ticker, reason: visibleLookup.refreshError }), parts: [{ text: `${visibleLookup.ticker}: ${visibleLookup.refreshError}`, tone: "warning" }] });
       }
       // What a failed refresh left on screen: a saved copy says when it was saved; a list
       // held from an earlier session, still refreshing, is only stale.
-      const savedCopy = savedCopyFooterInfo([listSavedAt, visibleLookup?.savedAt, readerOpen ? selectedTranscript?.savedAt : null]);
+      const savedCopy = savedCopyFooterInfo([listSavedAt, visibleLookup?.savedAt, readerOpen ? selectedTranscript?.savedAt : null], false);
       info.push(...savedCopy);
-      if (stale && listSavedAt == null) info.push(STALE_SEGMENT);
+      if (stale && listSavedAt == null) info.push(staleFooterSegment(t("The list of calls is out of date.")));
       if (listError) {
-        info.push({ id: "error", parts: [{ text: listError.message, tone: "warning" }] });
+        info.push({ id: "error", notice: loadFailureNotice(listError.message), parts: [{ text: listError.message, tone: "warning" }] });
       }
       if (proRequired || transcriptProRequired) {
-        info.push({ id: "pro", parts: [{ text: "pro required", tone: "warning" }] });
+        info.push({ id: "pro", inWords: "plan", parts: [{ text: "pro required", tone: "warning" }] });
       }
 
       const playing = playback.state === "playing" || playback.state === "loading";
@@ -984,7 +987,7 @@ function CallsListView({
       <SignInWall
         placement={detailOpen ? "calls-transcript-signin" : "calls-signin"}
         width={width} height={height} symbol={listing.symbol} exchange={listing.exchange}
-        action="browse earnings call transcripts"
+        action="browse earnings call transcripts" message={CALLS_SUMMARY}
         needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
@@ -996,7 +999,7 @@ function CallsListView({
         placement="calls-wall" lock={CALLS_LOCK}
         width={width} height={height} symbol={symbol} exchange={exchange}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
-        message="Full transcripts of each earnings call with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."
+        message={CALLS_SUMMARY}
       />
     );
   }

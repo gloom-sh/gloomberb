@@ -1,7 +1,4 @@
-import { isPlainKey, type KeyboardModifierEventLike } from "../../../../utils/keyboard";
-
-/** Keys typed just before a prompt appeared do not answer it. */
-export const KEY_GRACE_MS = 600;
+import { isPlainKey, KEY_GRACE_MS, type KeyboardModifierEventLike } from "../../../../utils/keyboard";
 
 /** The first time an assistant asks to drive this terminal: `s` for this session, `a` for always. */
 export const APPROVAL_KEYS = { s: "session", a: "always" } as const;

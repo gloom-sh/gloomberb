@@ -15,7 +15,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
-import { formatWeekdayDay } from "../../../../utils/datetime-format";
+import { formatMonthYear, formatWeekdayDay } from "../../../../utils/datetime-format";
 import { cachedSeasonalityHistory, loadSeasonalityHistory } from "./client";
 import { averagePathLabel, type DailyReturnStat, MONTH_LABELS, OVERLAY_YEAR, projectSeasonality, projectWeekdays, type SeasonalityModel,
   TURN_OF_MONTH_LABELS, type WeekdayModel } from "./model";
@@ -110,15 +110,15 @@ function overlaySeries(model: SeasonalityModel, colors: ReturnType<typeof useThe
     ...past.reverse().map((path, index) => toSeries(`y${path.year}`, String(path.year),
       blendHex(colors.bg, colors.textDim, 0.35 + 0.65 * ((index + 1) / past.length)), path.points)),
     // Named by the years it averages: the running year is drawn but left out of it.
-    ...(model.averagePath.length ? [toSeries("average", averagePathLabel(model), colors.warning, model.averagePath)] : []),
+    ...(model.averagePath.length ? [toSeries("average", averagePathLabel(model), colors.borderFocused, model.averagePath)] : []),
     // The newest year stands out in the text colour, not a gain's or a loss's: it can be either.
     ...(latest ? [toSeries(`y${latest.year}`, String(latest.year), colors.textBright, latest.points)] : []),
   ];
 }
 
-/** Green above zero, red below; a figure that rounds to zero is neither. */
+/** The market's up colour above zero and its down colour below; a figure that rounds to zero is neither. */
 const tone = (value: number | null, digits = 1) => value == null || !/[1-9]/.test((value * 100).toFixed(digits)) ? undefined
-  : value > 0 ? "positive" as const : "negative" as const;
+  : value > 0 ? "marketUp" as const : "marketDown" as const;
 
 function weekdayStats(model: WeekdayModel): StatItem[] {
   const figure = (id: string, label: string, stat: DailyReturnStat): StatItem => ({ id, label, value: pct(stat.mean, 2), tone: tone(stat.mean, 2),
@@ -178,11 +178,11 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   const series = useMemo(() => model ? overlaySeries(model, colors) : [], [model, colors]);
   const runningMonth = model?.runningMonth ?? null;
 
-  usePaneNoticeFooter({ registrationId: "seasonality-notices", focused,
-    notices: [...new Set([identityError, history.error, history.data?.error].filter((value): value is string => !!value))] });
+  const failures = [identityError, history.error, history.data?.error].filter((value): value is string => !!value);
+  usePaneNoticeFooter({ registrationId: "seasonality-notices", focused, notices: failures, states: failures });
   const rolls = history.data?.rollNote ? ` · ${history.data.rollNote}` : "";
   // From the first month on record when the lookback reaches before it, to the session the newest month runs to, as Weekdays names its last.
-  const closes = model?.asOf ? `monthly closes ${model.historyStart ? `${model.historyStart} ` : ""}to ${model.closeDay ?? model.asOf.toISOString().slice(0, 7)}${rolls}`
+  const closes = model?.asOf ? `monthly closes ${model.historyStart ? `${formatMonthYear(model.historyStart)} ` : ""}to ${model.closeDay ?? formatMonthYear(model.asOf.toISOString())}${rolls}`
     : weekdayModel?.start ? `daily closes ${weekdayModel.start} to ${weekdayModel.asOf}${rolls}` : null;
   usePaneFooter("seasonality", () => ({ info: [
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
@@ -226,7 +226,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
             xAxis={{ ticks: MONTH_LABELS.map((label, month) => ({ ratio: (Date.UTC(OVERLAY_YEAR, month + 1, 0) - Date.UTC(OVERLAY_YEAR, 0, 1)) / (365 * 86_400_000), label })),
               formatCursor: (ratio) => new Date(Date.UTC(OVERLAY_YEAR, 0, 1) + ratio * 365 * 86_400_000).toISOString().slice(5, 10) }}
             colors={{ background: palette.bgColor, grid: palette.gridColor, crosshair: palette.crosshairColor, text: colors.text,
-              textDim: palette.axisColor, negative: colors.negative }} />
+              textDim: palette.axisColor, negative: colors.marketDown }} />
           // January to December: the grid is a calendar.
           : <DataTableView<Row> focused={focused} columns={COLUMNS} columnReorder={false} items={rows} rootWidth={width} rootHeight={contentHeight}
             getItemKey={(row) => row.id} emptyStateTitle="No monthly returns." sortColumnId={null} sortDirection="desc"

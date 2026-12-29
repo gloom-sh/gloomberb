@@ -13,6 +13,7 @@
  */
 export const WEB_BUNDLED_PLUGIN_PACKAGES = [
   "gloom-alt-data",
+  "gloom-backtest",
   "gloom-bio",
   "gloom-buildout",
   "gloom-fear-greed-crypto",
@@ -23,6 +24,7 @@ export const WEB_BUNDLED_PLUGIN_PACKAGES = [
   "gloom-polls",
   "gloom-power",
   "gloom-prediction-markets",
+  "gloom-reverse-dcf",
 ] as const;
 
 /**

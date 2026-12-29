@@ -2,6 +2,8 @@ import { formatDay } from "../../../../utils/day-format";
 import { escapeRegExp } from "../../../../utils/format";
 import type { SecFilingItem } from "../../../../types/data-provider";
 import { secFilingItemCodes } from "../../../../utils/sec";
+import { formatInsiderName } from "../insider/display";
+import { registeredName } from "../../../../tickers/company-name";
 import { currentReportItemNames, form4TradeText, isCurrentReportForm as isCurrentReport } from "../../../../utils/sec-filings";
 
 function getDisplayFormLabel(form: string): string {
@@ -69,7 +71,7 @@ function periodicReportPeriod(filing: Pick<SecFilingItem, "form" | "primaryDocum
  */
 export function getFilingColumnText(filing: SecFilingItem, day: (iso: string) => string = formatDay): string {
   // A Form 4 Gloom Cloud read says its trade, and whose shares when they are another company's.
-  const trade = form4TradeText(filing);
+  const trade = form4TradeText(filing, formatInsiderName);
   if (trade) return trade;
   const description = getMeaningfulPrimaryDescription(filing);
   const meaning = getFormDescription(filing.form);
@@ -185,17 +187,17 @@ export function filterFilingsByGroup<T extends { form: string }>(filings: readon
   return group ? filings.filter((filing) => group.matches(filing.form)) : [...filings];
 }
 
-export type FilingTone = "positive" | "negative" | "warning" | "accent" | "muted" | "text";
+export type FilingTone = "marketUp" | "marketDown" | "negative" | "warning" | "accent" | "muted" | "text";
 
 /**
  * How much a filing matters, in the tone every research pane gives a state:
  * events that can sink a company (bankruptcy, delisting, non-reliance, a late
- * report) red, an insider sale red and a purchase green, a planned sale, an
- * activist stake, a management or auditor change amber, the periodic reports,
- * earnings and fund shareholder reports in the accent, and routine paperwork
- * quiet. A fund's annual notice of securities sold reads green for a year of
- * net creations and red for net redemptions. The form text never changes, so
- * the colour is not the only signal.
+ * report) red, an insider sale in the market's down colour and a purchase in
+ * its up colour, a planned sale, an activist stake, a management or auditor
+ * change amber, the periodic reports, earnings and fund shareholder reports in
+ * the accent, and routine paperwork quiet. A fund's annual notice of securities
+ * sold reads up for a year of net creations and down for net redemptions. The
+ * form text never changes, so the colour is not the only signal.
  */
 export function filingTone(filing: Pick<SecFilingItem, "form" | "items">, insiderDirection?: "buy" | "sell" | null): FilingTone {
   const form = upper(filing.form);
@@ -207,7 +209,7 @@ export function filingTone(filing: Pick<SecFilingItem, "form" | "items">, inside
     if (codes.includes("2.02")) return "accent";
     return "text";
   }
-  if (form === "4" || form === "5" || form === "24F-2NT") return insiderDirection === "sell" ? "negative" : insiderDirection === "buy" ? "positive" : form === "24F-2NT" ? "muted" : "text";
+  if (form === "4" || form === "5" || form === "24F-2NT") return insiderDirection === "sell" ? "marketDown" : insiderDirection === "buy" ? "marketUp" : form === "24F-2NT" ? "muted" : "text";
   if (form === "144") return "warning";
   if (/13D$/.test(form)) return "warning";
   if (/^(?:10-K|10-Q|10-KT|10-QT|20-F|40-F|N-CSR|N-CSRS|N-30D|N-1A|N-2)$/.test(form)) return "accent";
@@ -251,7 +253,7 @@ export function secFilingIssuers(filings: readonly SecFilingItem[]) {
 }
 
 export function secIssuerLabel(issuer: { cik: string; companyName?: string | null }): string {
-  return `${issuer.companyName || "Issuer name unavailable"} · CIK ${issuer.cik}`;
+  return `${issuer.companyName ? registeredName(issuer.companyName) : "Issuer name unavailable"} · CIK ${issuer.cik.replace(/^0+/, "")}`;
 }
 
 /** Persistence may return timestamps as strings even when the network model uses Date. */

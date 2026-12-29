@@ -6,6 +6,7 @@ import { useFocusOwningPane } from "../../state/app/context";
 import { t } from "../../i18n";
 
 export type IconName =
+  | "open"
   | "more"
   | "help"
   | "info"
@@ -55,6 +56,7 @@ export type IconName =
 
 /** Terminal glyph for each icon; the desktop host draws SVG. */
 export const ICON_GLYPHS: Record<IconName, string> = {
+  open: "↗",
   more: "...",
   help: "?",
   // What a thing does with your data, said in full on a press.
@@ -163,6 +165,8 @@ export interface IconButtonProps {
   stopPropagation?: boolean;
   /** The pointer moved onto or off it. */
   onHoverChange?: (hovered: boolean) => void;
+  /** Desktop and web: its tooltip, saying `title`, stayed up long enough to be read, not one a pointer passed over. */
+  onTitleRead?: (title: string) => void;
   /**
    * Desktop: while keyboard focus is on it, show its tooltip text beside it in the tooltip surface,
    * since a tooltip shows only under the pointer.
@@ -188,6 +192,7 @@ export function IconButton({
   size = 12,
   stopPropagation = true,
   onHoverChange,
+  onTitleRead,
   focusLabel,
 }: IconButtonProps) {
   const colors = useThemeColors();
@@ -219,6 +224,7 @@ export function IconButton({
         size={size}
         stopPropagation={stopPropagation}
         onHoverChange={onHoverChange}
+        onTitleRead={onTitleRead}
         focusLabel={focusLabel}
       />
     );
@@ -241,7 +247,7 @@ export function IconButton({
     >
       {/* Pressed takes the colour the desktop and the terminal pane header give an active toggle, and the
           brackets a chosen tab takes in the blanks' cells, so a plain copy of the screen says it too. */}
-      <Text fg={disabled ? colors.textMuted : color ?? (pressed ? colors.warning : colors.textDim)} selectable={false}>
+      <Text fg={disabled ? colors.textMuted : color ?? (pressed ? colors.borderFocused : colors.textDim)} selectable={false}>
         {pressed ? `[${ICON_GLYPHS[icon]}]` : ` ${ICON_GLYPHS[icon]} `}
       </Text>
     </Box>

@@ -2,6 +2,7 @@ import type { Portfolio, Watchlist } from "./ticker";
 import type { BrokerContractRef, TickerListingRef } from "./instrument";
 import type { LanguagePreference } from "../i18n/languages";
 import { getDockedPaneIdsFromNode, normalizeDockNode } from "../layout/pane-manager/dock-normalization";
+import { TICKERLESS_VIEW_PANE_IDS } from "./tickerless-panes";
 
 export const CURRENT_CONFIG_VERSION = 28;
 
@@ -84,6 +85,7 @@ export interface PanePlacementMemory {
 export interface PaneMovedLink {
   instanceId: string;
   sourceInstanceId: string;
+  /** What it was pinned on; empty when it showed no ticker. */
   symbol: string;
   /** The title before the pin renamed it ("OPX" for "OPX NVDA"), when it did. */
   title?: string;
@@ -166,6 +168,8 @@ interface DetachedPaneEntry {
 }
 
 export interface LayoutConfig {
+  /** Original arrangement supplied by setup, for first sign-in on this device. */
+  starterFingerprint?: string;
   dockRoot: DockLayoutNode | null;
   instances: PaneInstanceConfig[];
   floating: FloatingPaneEntry[];
@@ -205,7 +209,7 @@ export type OnboardingStage =
   | "portfolio"
   | "add-ticker"
   | "desks"
-  /** "Which tickers do you follow?", after the desks, in the `tickers` arm of first_run_tickers. */
+  /** Retired step after the desks. Profiles saved on it go on from the desks they picked. */
   | "tickers"
   /** Preselected official plugin packs to install in the background on desktop and terminal. */
   | "plugins"
@@ -232,8 +236,6 @@ export interface OnboardingProgress {
    * step can be left, and the layouts are rebuilt in place.
    */
   rerun?: boolean;
-  /** This first run left "What do you hold?" holding nothing on a build that asks "Which tickers do you follow?". */
-  asksTickers?: boolean;
 }
 
 /** User key overrides. */
@@ -297,6 +299,9 @@ export interface PluginSeedFailure {
   gitMissing: boolean;
 }
 
+/** How market gains and losses are coloured on this device; system status colours do not change. */
+export type MarketDirectionColors = "theme" | "red-up-green-down";
+
 export interface AppConfig {
   dataDir: string;
   configVersion: number;
@@ -318,6 +323,10 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
+  /** Which colour a gain takes (`colors.marketUp`). Kept on this machine only; left out means the theme's own. */
+  marketDirectionColors?: MarketDirectionColors;
+  /** The theme for each look of the system, while the app matches it. Kept on this machine only. */
+  systemThemes?: { dark: string; light: string };
   chartPreferences: ChartPreferences;
   valueFlashingEnabled: boolean;
   fontSize: number;
@@ -362,6 +371,8 @@ export interface AppConfig {
    * put the newest period. Absent is the left, newest first; `right` runs the periods oldest to newest.
    */
   newestPeriod?: NewestPeriodSide;
+  /** Taller rows at the same text size, on the desktop and the web. Absent is the compact height. */
+  rowHeight?: "roomy";
 }
 
 /** The side of a table with a column per period that its newest period is on (`AppConfig.newestPeriod`). */
@@ -404,12 +415,6 @@ const TICKER_PANE_IDS = new Set([
   "ibkr-trading",
 ]);
 
-/**
- * Ticker panes that also have a view without a ticker, which an unbound instance shows: INS alone
- * ranks the market's insider buying.
- */
-const TICKERLESS_VIEW_PANE_IDS = new Set(["insider"]);
-
 export const DEFAULT_COLUMNS: ColumnConfig[] = [
   { id: "ticker", label: "TICKER", width: 8, align: "left" },
   { id: "price", label: "LAST", width: 10, align: "right", format: "currency" },
@@ -446,12 +451,9 @@ const DEFAULT_HOME_LAYOUT: LayoutConfig = {
       first: { kind: "pane", instanceId: "portfolio-list:main" },
       second: { kind: "pane", instanceId: "chat:main" },
     },
-    second: { kind: "split", axis: "vertical", ratio: 0.76,
-      first: { kind: "pane", instanceId: "ticker-detail:main" },
-      second: { kind: "pane", instanceId: "attention-trending:home" } },
+    second: { kind: "pane", instanceId: "ticker-detail:main" },
   },
   instances: [
-    { instanceId: "attention-trending:home", paneId: "attention-trending", binding: { kind: "none" } },
     {
       instanceId: "portfolio-list:main",
       paneId: "portfolio-list",
@@ -794,9 +796,14 @@ export function removeUnreachablePaneInstances(layout: LayoutConfig): LayoutConf
   );
 }
 
+/**
+ * A layout with its links and placements made consistent. No pane leaves it here: only the user
+ * closes one, so a ticker pane left without a source or a symbol stays, unlinked.
+ */
 export function normalizePaneLayout(
   layout: LayoutConfig,
   options?: {
+    /** The list an unbound ticker pane follows. One whose link was cut stays unlinked. */
     defaultFollowSourceInstanceId?: string | null;
     /** Last resolved symbol used to pin an orphaned follower; otherwise it remains safely unlinked. */
     resolveOrphanSymbol?: (instanceId: string) => string | null;
@@ -809,83 +816,39 @@ export function normalizePaneLayout(
     externalSourceIds?: ReadonlySet<string>;
   },
 ): LayoutConfig {
-  const fallbackSourceId = options?.defaultFollowSourceInstanceId ?? null;
-  const fallbackAvailable = !!fallbackSourceId && layout.instances.some((instance) => instance.instanceId === fallbackSourceId);
+  const validInstanceIds = new Set(layout.instances.map((instance) => instance.instanceId));
+  const fallbackSourceId = options?.defaultFollowSourceInstanceId;
+  const fallbackBinding: PaneBinding | null = fallbackSourceId && validInstanceIds.has(fallbackSourceId)
+    ? { kind: "follow", sourceInstanceId: fallbackSourceId }
+    : null;
 
-  let nextLayout = layout;
-  if (fallbackAvailable) {
-    const nextInstances: PaneInstanceConfig[] = layout.instances.map((instance) => {
-      if (!isTickerPaneInstance(instance) || TICKERLESS_VIEW_PANE_IDS.has(instance.paneId)) return instance;
-      if (instance.binding?.kind === "fixed" || instance.binding?.kind === "follow") return instance;
-      return {
-        ...instance,
-        binding: { kind: "follow", sourceInstanceId: fallbackSourceId! },
-      };
-    });
-    if (nextInstances.some((instance, index) => instance !== layout.instances[index])) {
-      nextLayout = {
-        ...layout,
-        instances: nextInstances,
-      };
-    }
-  }
-
-  for (;;) {
-    const validInstanceIds = new Set(nextLayout.instances.map((instance) => instance.instanceId));
-    const removedIds = new Set<string>();
-    const orphanPins = new Map<string, PaneInstanceConfig>();
-
-    for (const instance of nextLayout.instances) {
+  const instances = layout.instances.map((instance): PaneInstanceConfig => {
+    const binding = instance.binding;
+    if (binding?.kind === "follow") {
+      // Structural helpers remove the source before the app can resolve its last ticker. Preserve
+      // the dangling binding until the runtime normalizes again with a resolver.
       if (
-        instance.binding?.kind === "follow"
-        && !validInstanceIds.has(instance.binding.sourceInstanceId)
-        && !options?.externalSourceIds?.has(instance.binding.sourceInstanceId)
-      ) {
-        // Structural helpers remove the source before the app can resolve its last ticker. Preserve
-        // the dangling binding until the runtime normalizes again with a resolver.
-        if (!options?.resolveOrphanSymbol) continue;
-        const orphanSymbol = options.resolveOrphanSymbol(instance.instanceId)?.trim() || null;
-        orphanPins.set(instance.instanceId, options.pinOrphan?.(instance, orphanSymbol) ?? {
-          ...instance,
-          binding: orphanSymbol ? { kind: "fixed", symbol: orphanSymbol } : { kind: "none" },
-        });
-        continue;
-      }
-
-      if (
-        isTickerPaneInstance(instance)
-        && instance.paneId !== TICKER_RESEARCH_PANE_ID
-        && !TICKERLESS_VIEW_PANE_IDS.has(instance.paneId)
-        && instance.binding?.kind !== "follow"
-        && instance.binding?.kind !== "fixed"
-      ) {
-        removedIds.add(instance.instanceId);
-        continue;
-      }
-
-      if (instance.binding?.kind === "fixed" && instance.binding.symbol.trim().length === 0) {
-        removedIds.add(instance.instanceId);
-      }
+        !options?.resolveOrphanSymbol
+        || validInstanceIds.has(binding.sourceInstanceId)
+        || options.externalSourceIds?.has(binding.sourceInstanceId)
+      ) return instance;
+      const symbol = options.resolveOrphanSymbol(instance.instanceId)?.trim() || null;
+      return options.pinOrphan?.(instance, symbol)
+        ?? { ...instance, binding: symbol ? { kind: "fixed", symbol } : { kind: "none" } };
     }
+    if (binding?.kind === "fixed" && binding.symbol.trim()) return instance;
+    if (
+      fallbackBinding
+      && isTickerPaneInstance(instance)
+      && !TICKERLESS_VIEW_PANE_IDS.has(instance.paneId)
+      && !instance.unlinkedFrom
+    ) return { ...instance, binding: fallbackBinding };
+    return binding?.kind === "fixed" ? { ...instance, binding: { kind: "none" } } : instance;
+  });
 
-    if (orphanPins.size > 0) {
-      nextLayout = {
-        ...nextLayout,
-        instances: nextLayout.instances.map((instance) => orphanPins.get(instance.instanceId) ?? instance),
-      };
-    }
-
-    if (removedIds.size > 0) {
-      nextLayout = removePaneInstances(nextLayout, removedIds);
-      continue;
-    }
-    if (orphanPins.size === 0) break;
-  }
-
-  const validInstanceIds = new Set(nextLayout.instances.map((instance) => instance.instanceId));
-  const dockRoot = normalizeDockNode(nextLayout.dockRoot, validInstanceIds, new Set<string>());
+  const dockRoot = normalizeDockNode(layout.dockRoot, validInstanceIds, new Set<string>());
   const dockedPaneIds = new Set(getDockedPaneIdsFromNode(dockRoot));
-  const detached = (nextLayout.detached ?? [])
+  const detached = (layout.detached ?? [])
     .filter((entry) => validInstanceIds.has(entry.instanceId) && !dockedPaneIds.has(entry.instanceId))
     .filter((entry, index, entries) => entries.findIndex((candidate) => candidate.instanceId === entry.instanceId) === index)
     .map((entry) => ({
@@ -898,8 +861,9 @@ export function normalizePaneLayout(
   const detachedPaneIds = new Set(detached.map((entry) => entry.instanceId));
 
   return {
+    ...(layout.starterFingerprint && { starterFingerprint: layout.starterFingerprint }),
     dockRoot,
-    instances: nextLayout.instances.map((instance) => ({
+    instances: instances.map((instance) => ({
       ...instance,
       binding: clonePaneBinding(instance.binding),
       params: instance.params ? { ...instance.params } : undefined,
@@ -907,7 +871,7 @@ export function normalizePaneLayout(
       placementMemory: clonePlacementMemory(instance.placementMemory),
       ...(instance.movedFrom ? { movedFrom: clonePaneMovedFrom(instance.movedFrom) } : {}),
     })),
-    floating: nextLayout.floating
+    floating: layout.floating
       .filter((entry) => (
         validInstanceIds.has(entry.instanceId)
         && !dockedPaneIds.has(entry.instanceId)
@@ -921,6 +885,7 @@ export function normalizePaneLayout(
 export function cloneLayout(layout: LayoutConfig): LayoutConfig {
   const detached = layout.detached ?? [];
   return {
+    ...(layout.starterFingerprint && { starterFingerprint: layout.starterFingerprint }),
     dockRoot: layout.dockRoot ? cloneDockNode(layout.dockRoot) : null,
     instances: layout.instances.map((instance) => ({
       ...instance,

@@ -12,7 +12,7 @@ import {
   type DataTableVisibleRange,
   type PaneFooterSegment,
 } from "../../../../components";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { usePaneVisible } from "../../../../state/app/activity";
 import { useOptionalPaneSettingUpdater, usePaneInstance, usePaneSettingValue } from "../../../../state/app/context";
@@ -55,7 +55,7 @@ import {
   futuresReturnBaseText,
   futuresReturnGapNotes,
   futuresRowId,
-  futuresRowReturnGapText,
+  futuresRowReturnGapNotice, futuresRowReturnGapText,
   futuresSessionQuote,
   type FuturesColumnId,
   type FuturesSortPreference,
@@ -76,10 +76,12 @@ import {
 import { useFuturesBoardTerms } from "./use-board-terms";
 import { useFrontContractReturns } from "./use-front-returns";
 import { COMMODITIES_ENERGY_PANE_ID } from "../commodities-energy/view-state";
+import { t } from "../../../../i18n";
 
 const FUTURES_PANE_ID = "futures";
 
 const FUTURES_SYMBOLS = FUTURES_BOARD_ROWS.map((contract) => contract.symbol);
+const FUTURES_CODES = new Map(FUTURES_BOARD_ROWS.map((contract) => [contract.symbol, contract.generic ? contract.symbol : contract.code]));
 
 const alwaysNavigable = () => true;
 /** How long the cursor rests on a row before the workspace's Curve tab follows it. */
@@ -290,6 +292,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
   // The selected row's empty returns, and why, beside the board's status.
   const selectedGapText = selectedRow?.type === "row" ? futuresRowReturnGapText(returns.get(selectedRow.contract.symbol)?.gaps, drawnHorizons) : null;
   const selectedReturnGap = selectedRow?.type === "row" && selectedGapText ? `${futuresBoardCode(selectedRow.contract)} ${selectedGapText}` : null;
+  const selectedReturnGapNotice = selectedRow?.type === "row" ? futuresRowReturnGapNotice(returns.get(selectedRow.contract.symbol)?.gaps, drawnHorizons) : undefined;
   const marketInView = paneInstance?.paneId === COMMODITIES_ENERGY_PANE_ID && (picked || searchQuery.trim()) && selectedRow?.type === "row"
     ? selectedRow.contract.code : null;
   useEffect(() => {
@@ -332,7 +335,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
     getMetadata: () => futuresNoMatchFailure(searchQuery),
   } : null);
 
-  const status = quoteBoardStatus(listedQuotes);
+  const status = quoteBoardStatus(listedQuotes, (symbol) => FUTURES_CODES.get(symbol));
   const errorMessage = boardErrorMessage(listedQuotes);
   // Every load came back empty: a board of dashes reads as broken, so the
   // body says so once and offers a retry. One quote is enough to keep rows.
@@ -342,10 +345,10 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
   usePaneFooter(FUTURES_PANE_ID, () => {
     if (noQuotes) return { info: [], hints: [] };
     const info: PaneFooterSegment[] = quoteBoardFooterInfo(status);
-    if (errorMessage) info.push({ id: "reason", parts: [{ text: errorMessage, tone: "warning" }] });
+    if (errorMessage) info.push({ id: "reason", notice: loadFailureNotice(errorMessage), parts: [{ text: errorMessage, tone: "warning" }] });
     if (quoteDelay) info.push(quoteDelay);
-    if (priceBasisNote) info.push({ id: "price-basis", parts: [{ text: priceBasisNote, tone: "muted" }] });
-    if (selectedReturnGap) info.push({ id: "return-gap", parts: [{ text: selectedReturnGap, tone: "muted" }] });
+    if (priceBasisNote) info.push({ id: "price-basis", notice: t("S marks a settlement price. T marks a last trade whose settlement is not confirmed yet."), parts: [{ text: priceBasisNote, tone: "muted" }] });
+    if (selectedReturnGap) info.push({ id: "return-gap", notice: selectedReturnGapNotice, parts: [{ text: selectedReturnGap, tone: "muted" }] });
     return {
       info,
       hints: [{ id: "search", key: "/", label: "search", onPress: focusSearch }],
@@ -357,6 +360,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
     quoteDelay,
     priceBasisNote,
     selectedReturnGap,
+    selectedReturnGapNotice,
     status.latestTs,
     status.loading,
     status.savedAt,

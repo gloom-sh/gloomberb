@@ -1,5 +1,6 @@
 import { findPaneInstance } from "../../../../../types/config";
 import type { DesktopSharedStateSnapshot } from "../../../../../types/desktop-window";
+import { storedMarketDirectionColors } from "../../../../../theme/market-direction-colors";
 
 export function prepareDetachedSnapshot(
   snapshot: DesktopSharedStateSnapshot,
@@ -28,6 +29,7 @@ function detachedSnapshotKey(snapshot: DesktopSharedStateSnapshot, paneId: strin
   const paneStateIds = collectPaneStateIds(snapshot, paneId);
   return JSON.stringify({
     theme: snapshot.config.theme,
+    systemThemes: snapshot.config.systemThemes ?? null,
     baseCurrency: snapshot.config.baseCurrency,
     portfolios: snapshot.config.portfolios,
     watchlists: snapshot.config.watchlists,
@@ -36,6 +38,7 @@ function detachedSnapshotKey(snapshot: DesktopSharedStateSnapshot, paneId: strin
     pluginConfig: snapshot.config.pluginConfig,
     disabledPlugins: snapshot.config.disabledPlugins,
     chartPreferences: snapshot.config.chartPreferences,
+    marketDirectionColors: storedMarketDirectionColors(snapshot.config.marketDirectionColors) ?? "theme",
     telemetry: snapshot.config.telemetry ?? null,
     instances: paneStateIds.map((id) => findPaneInstance(snapshot.config.layout, id) ?? null),
     paneState: Object.fromEntries(paneStateIds.map((id) => [id, snapshot.paneState[id] ?? {}])),

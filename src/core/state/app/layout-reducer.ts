@@ -1,5 +1,5 @@
 import { cloneLayout, createBlankLayout, getPlacedPaneInstanceIds, type SavedLayout } from "../../../types/config";
-import { movePaneBack, movePaneToOwnLayout, paneMoveBackTarget } from "../../../layout/pane-layout-move";
+import { createSavedLayoutId, movePaneBack, movePaneToOwnLayout, paneMoveBackTarget } from "../../../layout/pane-layout-move";
 import { relinkPinnedResearchPanes } from "../../../layout/pane-follow";
 import {
   clonePaneStateMap,
@@ -110,6 +110,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: target.paneState ? clonePaneStateMap(target.paneState) : {},
         focusedPaneId: target.focusedPaneId ?? null,
+        opensLayout: true,
       });
     }
 
@@ -151,6 +152,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
         state.focusedPaneId,
       );
       const newLayout: SavedLayout = {
+        id: createSavedLayoutId(),
         name: action.name,
         nameIsDefault: false,
         layout: createBlankLayout(),
@@ -178,6 +180,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
         state.focusedPaneId,
       );
       const installed: SavedLayout = {
+        id: createSavedLayoutId(),
         name: availableLayoutName(action.name, currentConfig.layouts),
         nameIsDefault: action.nameIsDefault ?? false,
         layout: cloneLayout(action.layout),
@@ -196,6 +199,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: clonePaneStateMap(installed.paneState ?? {}),
         focusedPaneId: null,
+        opensLayout: true,
       });
     }
 
@@ -222,6 +226,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: nextLayout.paneState ? clonePaneStateMap(nextLayout.paneState) : {},
         focusedPaneId: nextLayout.focusedPaneId ?? null,
+        opensLayout: true,
       });
     }
 
@@ -279,6 +284,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: clonePaneStateMap(replaced.paneState ?? {}),
         focusedPaneId: null,
+        opensLayout: true,
       });
     }
 
@@ -326,6 +332,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: duplicate.paneState ? clonePaneStateMap(duplicate.paneState) : {},
         focusedPaneId: duplicate.focusedPaneId ?? state.focusedPaneId,
+        opensLayout: true,
       });
     }
 
@@ -410,6 +417,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
           ...(livePaneState ? { [action.paneId]: livePaneState } : {}),
         },
         focusedPaneId: action.paneId,
+        opensLayout: true,
       });
     }
 

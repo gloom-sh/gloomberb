@@ -67,6 +67,7 @@ export class ChatControllerChannels {
       return {
         channelId,
         notificationsEnabled: channel.notificationsEnabled,
+        watched: channel.watched,
         lastReadMessageId: channel.lastViewedMessageId,
         unreadCount: channel.unreadCount,
       };
@@ -132,7 +133,9 @@ export class ChatControllerChannels {
     for (const entry of state.channelStates) {
       const channel = this.options.ensureChannelState(entry.channelId);
       channel.notificationsEnabled = entry.notificationsEnabled;
+      channel.watched = entry.watched ?? entry.notificationsEnabled;
       channel.unreadCount = entry.unreadCount;
+      channel.unreadCountedByServer = true;
       channel.lastViewedMessageId = entry.lastReadMessageId ?? channel.lastViewedMessageId;
     }
     for (const notification of state.notifications) {
@@ -152,8 +155,14 @@ export class ChatControllerChannels {
       throw error;
     }
     if (!isCurrent()) return null;
+    const listed = this.channels.some((entry) => entry.id === channel.id);
     this.channels = normalizeChannels([...this.channels, channel]);
-    this.options.ensureChannelState(channel.id);
+    const state = this.options.ensureChannelState(channel.id);
+    // A conversation just started notifies, as the server has it, until someone mutes it.
+    if (!listed) {
+      state.notificationsEnabled = true;
+      state.watched = true;
+    }
     this.options.ensureOpenChannelConnections();
     if (isCurrent()) this.options.emit();
     return isCurrent() ? channel : null;
@@ -161,13 +170,11 @@ export class ChatControllerChannels {
 
   async resolveRequiredChannelId(channelId: string): Promise<string> {
     const normalizedChannelId = normalizeChannelId(channelId);
-    if (this.isKnownChannelId(normalizedChannelId)) {
-      return normalizedChannelId;
-    }
+    const known = this.resolveChannel(normalizedChannelId);
+    if (known) return known;
     await this.refreshChannels();
-    if (this.isKnownChannelId(normalizedChannelId)) {
-      return normalizedChannelId;
-    }
+    const refreshed = this.resolveChannel(normalizedChannelId);
+    if (refreshed) return refreshed;
     throw new Error(unknownChatChannelMessage(normalizedChannelId, this.channels, this.options.canLoadPrivateState()));
   }
 
@@ -184,6 +191,15 @@ export class ChatControllerChannels {
       return DEFAULT_CHAT_CHANNEL_ID;
     }
     return this.channels[0]?.id ?? DEFAULT_CHAT_CHANNEL_ID;
+  }
+
+  /** Links and old commands use stable IDs. Only public names are aliases. */
+  private resolveChannel(channelId: string): string | undefined {
+    if (this.isKnownChannelId(channelId)) return channelId;
+    const name = channelId.toLowerCase().replace(/\s+/g, " ");
+    return this.channels.find((channel) =>
+      (channel.kind ?? "public") === "public" && channel.name.toLowerCase() === name,
+    )?.id;
   }
 
   private isKnownChannelId(channelId: string): boolean {

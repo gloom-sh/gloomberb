@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { ticketAge, ticketText, ticketWarnings } from "./display";
 import { wholeNumberStep } from "../../../../components/ui/number-step";
 import { FigureText } from "../../../../components/ui/figure";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -7,8 +9,8 @@ import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { Quote } from "../../../../types/financials";
 import { quoteAgeText } from "../../../../market-data/quotes/freshness";
-import { MISSING_VALUE, formatPercentRaw, formatTradeSize } from "../../../../utils/format";
-import { formatQuoteBookTime } from "../../../../market-data/quotes/time";
+import { MISSING_VALUE, displayWidth, formatPercentRaw, formatTradeSize } from "../../../../utils/format";
+import { displayQuoteBookTime } from "../../../../components/price-selector-display";
 import type { BrokerAccount, BrokerOrder, BrokerOrderPreview, BrokerOrderRequest, BrokerTradingCapabilities } from "../../../../types/trading";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type BoxRenderable, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialogState } from "../../../../ui/dialog";
@@ -76,7 +78,7 @@ function orderTerms(order: Pick<BrokerOrder, "orderType" | "limitPrice" | "stopP
 }
 
 function ticketQuoteAge(quote: Quote | undefined, now = Date.now()): string {
-  return quoteAgeText(quote?.lastTradeTime ?? quote?.lastUpdated, now);
+  return ticketAge(quoteAgeText(quote?.lastTradeTime ?? quote?.lastUpdated, now));
 }
 /** The decimals a price step needs: 0.01 and 0.05 take two, 0.0001 four. Never fewer than two. */
 function stepDecimals(step: number): number {
@@ -129,8 +131,8 @@ function TicketNumberInput({ value, focused, onChange, ...props }: {
 }
 
 /**
- * The docked quote: last price and change first, then bid in green and ask in
- * red with their sizes, as a broker's quote panel reads. A delayed quote shows
+ * The docked quote: last price and change first, then bid in the up and ask in
+ * the down colour with their sizes, as a broker's quote panel reads. A delayed quote shows
  * a clock whose tooltip names the source and its age; a stale one says its age
  * beside the price, so the last session's book never reads as the market.
  */
@@ -138,14 +140,16 @@ function DockedQuote({ quote, delayed, stale, source, updated, price, change, wi
   quote?: Quote; delayed: boolean; stale?: string; source: string; updated: string; price(value: number | undefined): string; change: string; width: number;
 }) {
   // The book's own time, or that its source sent none, as every view of a book dates it; never the trade's.
-  const bookTime = formatQuoteBookTime(quote);
+  const language = useAppLanguage();
+  const bookTime = displayQuoteBookTime(quote, language);
   const c = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const sized = (size: number | undefined) => size !== undefined && Number.isFinite(size) ? `× ${formatTradeSize(size)}` : "";
   // Sizes drop before bid and ask leave one line.
-  const bookLine = `Bid ${price(quote?.bid)} ${sized(quote?.bidSize)}  Ask ${price(quote?.ask)} ${sized(quote?.askSize)}`;
-  const showSizes = bookLine.length <= width;
-  const showTime = !!bookTime && `${bookLine}  ${bookTime}`.length <= width;
+  const bookLine = `${ticketText("Bid")} ${price(quote?.bid)} ${sized(quote?.bidSize)}  ${ticketText("Ask")} ${price(quote?.ask)} ${sized(quote?.askSize)}`;
+  const measure = (line: string) => language === "zh-CN" ? displayWidth(line) : line.length;
+  const showSizes = measure(bookLine) <= width;
+  const showTime = !!bookTime && measure(`${bookLine}  ${bookTime}`) <= width;
   const side = (label: string, value: number | undefined, size: number | undefined, color: string) => <Box flexDirection="row" gap={1} alignItems="baseline" flexShrink={0}>
     <Text fg={c.textDim}>{label}</Text>
     <Text fg={color} attributes={TextAttributes.BOLD} selectable>{price(value)}</Text>
@@ -159,8 +163,8 @@ function DockedQuote({ quote, delayed, stale, source, updated, price, change, wi
       {stale ? <Text fg={c.warning} flexShrink={0}>{stale}</Text> : null}
     </Box>
     <Box flexDirection="row" gap={2}>
-      {side("Bid", quote?.bid, quote?.bidSize, c.positive)}
-      {side("Ask", quote?.ask, quote?.askSize, c.negative)}
+      {side(ticketText("Bid"), quote?.bid, quote?.bidSize, c.marketUp)}
+      {side(ticketText("Ask"), quote?.ask, quote?.askSize, c.marketDown)}
       {showTime ? <Text fg={c.textDim} flexShrink={0} selectable>{bookTime}</Text> : null}
     </Box>
     {bookTime && !showTime ? <Text fg={c.textDim} selectable>{bookTime}</Text> : null}
@@ -172,6 +176,7 @@ const PRICE_FIELDS: readonly string[] = ["limitPrice", "stopPrice", "takeProfitP
 
 /** One ticket presentation, with the same review and focus gates on every renderer. */
 export function BrokerTicketView({ model: m, width, height, focused, onEdit, onAction, onAccountChange, onCapture, docked = false, blocked = false, asking = false, onClose, onContentHeight, onPickPrice }: BrokerTicketViewProps) {
+  const language = useAppLanguage();
   const c = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const dialogOpen = useDialogState((state) => state.isOpen);
@@ -183,7 +188,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
   const live = mode !== "simulation";
   const draft = m.draft;
   const sell = draft?.action === "SELL";
-  const sideTone = sell ? "negative" : "positive";
+  const sideTone = sell ? "marketDown" : "marketUp";
   // A ticker opened by its symbol alone can carry an empty currency, which no formatter takes.
   const currency = draft?.contract.currency || account?.currency || "USD";
   const strategy = !!draft?.legs?.length;
@@ -333,7 +338,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
     ...(["MKT", "LMT", "STP", "STP LMT"] as const).map((type, index) => editShortcut(String(index + 1), typeName[type]!, "orderType", type, !!m.modifying || !m.capabilities?.orderTypes.includes(type))),
     ...([["5", "25%", "quantity25"], ["6", "50%", "quantity50"], ["7", "Max", "all"]] as const).map(([key, label, action]) => actionShortcut(key, label, action, quickDisabled(action))),
     ...(showLimit || showStop ? ([["8", "Bid", "priceBid"], ["9", "Mid", "priceMid"], ["0", "Ask", "priceAsk"], ...(strategy ? [] : [["p", "Last", "priceLast"]] as const)] as const)
-      .map(([key, label, action]) => actionShortcut(key, label, action, quickDisabled(action))) : []),
+      .map(([key, label, action]) => actionShortcut(key, ticketText(label), action, quickDisabled(action))) : []),
     ...(extendedHours ? [editShortcut("x", "Extended", "outsideRth", !draft?.outsideRth, !!m.modifying)] : []),
     // The price being typed, or the entry's, from the chart beside the ticket.
     ...(chartPick ? [keyAction("c", "hart price", () => onPickPrice!(PRICE_FIELDS.includes(active) ? active as TicketField : undefined))] : []),
@@ -376,9 +381,9 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
   // The full keyboard map remains available without filling the status bar.
   const footerKeys = editing ? ["r", "o"] : m.phase === "result" ? ["r", "o", resultStatus === "REJECTED" ? "e" : "n"] : ["e"];
   usePaneFooter(scope, () => ({
-    info: busy && !(blocked && asking) ? [{ id: "progress", parts: [{ text: blocked ? "Order action pending..." : m.phase === "previewing" ? "Requesting broker preview..." : m.phase === "cancelling" ? "Cancelling..." : "Submitting..." }] }] : undefined,
+    info: busy && !(blocked && asking) ? [{ id: "progress", parts: [{ text: blocked ? "Order action pending..." : m.phase === "previewing" ? ticketText("Requesting broker preview...") : m.phase === "cancelling" ? "Cancelling..." : "Submitting..." }] }] : undefined,
     hints: busy || textActive ? [] : shortcuts.filter((hint) => footerKeys.includes(hint.key)),
-  }), [m, busy, blocked, asking, textActive]);
+  }), [m, busy, blocked, asking, textActive, language]);
   usePaneMenuItems(scope + ":keys", () => [
     ...shortcuts.filter((hint) => !footerKeys.includes(hint.key)).map((hint) => ({
       id: hint.id, label: hint.key.length === 1 && /^[a-z]/.test(hint.label) ? hint.key + hint.label : hint.label,
@@ -389,10 +394,10 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
     { id: "ticket-activate", label: "Activate focused control", accelerator: "Enter", onSelect: activate, enabled: !busy },
     { id: "ticket-back", label: textActive ? "Leave field" : review || m.phase === "cancel-review" ? "Edit order" : "Close trade panel", accelerator: "Esc",
       onSelect: () => { if (busy) return; if (editing && textActive) setActive("account"); else if (review || m.phase === "cancel-review" || m.phase === "enable") onAction("back"); else onClose?.(); } },
-  ], [m, busy, active, textActive, canConfirm, canReview, onClose]);
+  ], [m, busy, active, textActive, canConfirm, canReview, onClose, language]);
   // The terminal marks the focused control with ">"; inline result links use their short names.
   const marker = (key: string) => focused && active === key ? "> " : "";
-  const action = (key: TicketAction, label: string, disabled = false, primary = false, tone: "positive" | "negative" | "neutral" | "warning" = sideTone, inline = false) => {
+  const action = (key: TicketAction, label: string, disabled = false, primary = false, tone: "marketUp" | "marketDown" | "negative" | "neutral" | "warning" = sideTone, inline = false) => {
     const shortLabel = ({ refresh: "Refresh", orders: "Orders", new: "New" } as Partial<Record<TicketAction, string>>)[key] ?? label;
     const displayLabel = native ? undefined : inline ? `${marker(key)}${shortLabel}` : marker(key) ? `> ${label}` : undefined;
     const ref = (node: BoxRenderable | null) => {
@@ -412,7 +417,9 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
   </Box>;
   const numericLabels: Partial<Record<TicketField, string>> = { limitPrice: "Limit price", stopPrice: "Stop price", takeProfitPrice: "Take profit price", stopLossPrice: oco ? "Stop price" : "Stop loss price", trailing: trailUnit === "percent" ? "Trailing percent" : "Trailing amount" };
   const numeric = (key: TicketField, label: string, value: number | undefined, suffix: string, picks?: ReactNode) => {
-    const inlinePicks = !!picks && formWidth >= 60;
+    // Four Chinese price labels plus the focus marker exceed the inline 20-cell allowance.
+    const pricePicks = key === "limitPrice" && language === "zh-CN";
+    const inlinePicks = !!picks && !pricePicks && formWidth >= 60;
     const quantity = key === "quantity";
     const reportedStep = m.capabilities?.quantityStep ?? 1;
     const quantityStep = m.capabilities?.fractionalQuantity ? reportedStep : wholeNumberStep(reportedStep) ?? NaN;
@@ -432,21 +439,21 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
     </Box>
     {inlinePicks ? <Box flexDirection="row" gap={1}>{picks}</Box> : null}
     </Box>
-    {picks && !inlinePicks ? <Box flexDirection="row" justifyContent="flex-end" gap={1} paddingRight={docked ? 0 : 9}>{picks}</Box> : null}
+    {picks && !inlinePicks ? <Box flexDirection="row" justifyContent="flex-end" gap={1} paddingRight={docked || pricePicks ? 0 : 9}>{picks}</Box> : null}
     </Box>;
   };
   // Quotes read to the instrument's tick: a sub-penny print of a stock above a dollar shows as cents.
   const tickDecimals = (value: number | undefined) => stepDecimals(m.capabilities?.priceStep ?? ticketEditingPriceStep(value, m.capabilities?.priceDecimals));
-  const quotePrice = (value: number | undefined) => value === undefined ? "Unavailable" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: tickDecimals(value) });
+  const quotePrice = (value: number | undefined) => value === undefined ? ticketText("Unavailable") : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: tickDecimals(value) });
   const change = quoteChange(m.quote, tickDecimals(m.quote?.price));
   const sourceAt = m.quote?.lastTradeTime ?? m.quote?.lastUpdated;
-  const updated = sourceAt && Number.isFinite(sourceAt) ? formatReaderClockLabel(sourceAt, true) : "unknown";
+  const updated = sourceAt && Number.isFinite(sourceAt) ? formatReaderClockLabel(sourceAt, true) : ticketText("unknown");
   // The book is dated apart from the trade: its own time, or that its source sent none.
-  const bookTime = formatQuoteBookTime(m.quote);
+  const bookTime = displayQuoteBookTime(m.quote, language);
   const delayed = m.quoteData !== "realtime" || m.quote?.dataSource !== "live";
   const age = ticketQuoteAge(m.quote, m.now).replace(" old", "");
   const stale = m.quote && m.quoteStale ? ticketQuoteAge(m.quote, m.now) : undefined;
-  const source = `${m.brokerName}, ${delayed ? "delayed" : "real-time"} ${age}`;
+  const source = `${m.brokerName}, ${ticketText(delayed ? "delayed" : "real-time")} ${age}`;
   const accountPicker = (pickerWidth: number) => <BrokerAccountPicker
     accounts={m.accountChoices ?? m.accounts.map((a) => ({ value: a.accountId, label: a.name, tradingMode: a.tradingMode }))}
     value={m.accountChoiceValue ?? m.accountId} onChange={onAccountChange} disabled={!editing || busy || m.modifying}
@@ -460,11 +467,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
   const title = stateName[resultStatus] ?? (m.result?.status ? `${m.result.status.charAt(0)}${m.result.status.slice(1).toLowerCase().replace(/_/g, " ")}` : "Outcome unknown");
   // A spread's limit is its net debit or credit.
   const limitLabel = strategy ? docked ? sell ? "Credit" : "Debit" : sell ? "Net credit" : "Net debit" : docked ? "Limit" : "Limit price";
-  const warnings = [...new Set(m.warnings)];
-  if (warnings.includes("The broker quote is delayed.") && warnings.includes("The broker quote is stale. Prices may have changed.")) {
-    warnings.splice(warnings.indexOf("The broker quote is delayed."), 1);
-    warnings[ warnings.indexOf("The broker quote is stale. Prices may have changed.") ] = "Delayed, stale broker quote. Execution prices may differ.";
-  }
+  const warnings = ticketWarnings(m.warnings, m.preview);
   return <Box flexDirection="column" flexGrow={docked ? 0 : 1} flexShrink={1} minHeight={0} height={docked ? undefined : height} maxHeight={height}>
     {docked ? <Box ref={headerRef} onSizeChange={native ? undefined : reportContentHeight} flexDirection="column" paddingX={1} paddingTop={native ? 0.4 : 0} gap={native ? 0.4 : 0} flexShrink={0}>
       <Box flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
@@ -491,15 +494,15 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
             <FigureText part="sub" change={m.quote?.change}>{change}</FigureText>
           </Box>
           <Box flexDirection="row" gap={1}>
-            {bookSide("Bid", m.quote?.bidSize, m.quote?.bid, c.positive)}
-            {bookSide("Ask", m.quote?.askSize, m.quote?.ask, c.negative)}
+            {bookSide(ticketText("Bid"), m.quote?.bidSize, m.quote?.bid, c.marketUp)}
+            {bookSide(ticketText("Ask"), m.quote?.askSize, m.quote?.ask, c.marketDown)}
           </Box>
         </Box>
         <Box flexDirection="row" flexWrap={native ? "wrap" : "nowrap"} alignItems="center" gap={1}>
           {/* A delayed quote is the yellow clock, as in pane footers, with the detail on hover. */}
           {delayed ? <Box flexShrink={0} title={source}><Icon name="clock" color={c.warning} /></Box> : null}
           <Text fg={stale ? c.warning : c.textDim}>{stale ? `${m.brokerName}, ${stale}` : delayed ? `${m.brokerName} ${age}` : source}</Text>
-          <Text fg={c.textDim}>{`${updated}${bookTime ? ` · book ${bookTime}` : ""}${m.synthetic && !wide && !narrow ? " · SYNTHETIC" : ""}`}</Text>
+          <Text fg={c.textDim}>{`${updated}${bookTime ? ` · ${ticketText("book")} ${bookTime}` : ""}${m.synthetic && !wide && !narrow ? ` · ${ticketText("SYNTHETIC")}` : ""}`}</Text>
         </Box>
       </Box>
     </Box>}
@@ -508,7 +511,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
         {!docked ? <Box flexDirection="row" gap={1} flexWrap={native ? "wrap" : "nowrap"}>
           {/* A spread's positions are its legs', which the form lists. */}
           {strategy ? null : <Text fg={c.textDim}>{`Position ${m.position === undefined ? "unknown" : `${number(m.position)} ${unit === "shares" ? "sh" : "ct"}`}${m.avgCost === undefined ? "" : ` @ ${money(m.avgCost, currency)}`}`}</Text>}
-          {m.positionPnl !== undefined ? <Text fg={m.positionPnl >= 0 ? c.positive : c.negative}>{`P&L ${money(m.positionPnl, accountCurrency)}`}</Text> : null}
+          {m.positionPnl !== undefined ? <Text fg={m.positionPnl >= 0 ? c.marketUp : c.marketDown}>{`P&L ${money(m.positionPnl, accountCurrency)}`}</Text> : null}
           <Text fg={c.textDim}>{`Buying power ${money(account?.buyingPower, accountCurrency)}`}</Text>
           {m.accountType ? <Text fg={c.textDim}>{m.accountType}</Text> : null}
         </Box> : null}
@@ -520,7 +523,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
               <Box ref={nodeRef("action")} flexDirection="row" onMouseDown={() => setActive("action")}>
                 {!native ? <FieldLabel label="" width={2} active={focused && active === "action"} /> : null}
                 <Box flexGrow={1}><SegmentedControl variant="flat" accessibleLabel="Order side" value={draft.action} size="large" width="100%"
-                  options={[{ value: "BUY", label: "Buy", tone: "positive", disabled: busy || m.modifying }, { value: "SELL", label: "Sell", tone: "negative", disabled: busy || m.modifying }]}
+                  options={[{ value: "BUY", label: "Buy", tone: "marketUp", disabled: busy || m.modifying }, { value: "SELL", label: "Sell", tone: "marketDown", disabled: busy || m.modifying }]}
                   focused={focused && active === "action"} onChange={(v) => onEdit("action", v)} shortcutScope={scope} /></Box>
               </Box>
               <Box ref={nodeRef("orderType")} flexDirection="row" gap={1} alignItems="center" onMouseDown={() => { if (!busy) setActive("orderType"); }}>
@@ -541,10 +544,10 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
                 {quick("all", sell ? `Max ${number(m.position)}` : "Max", sell && !(m.position && m.position > 0))}
               </>)}
               {showLimit ? numeric("limitPrice", limitLabel, draft.limitPrice, currency, <>
-                {quick("priceBid", "Bid", !(m.quote?.bid! > 0))}
-                {quick("priceMid", "Mid", !(m.quote?.bid! > 0) || !(m.quote?.ask! > 0))}
-                {quick("priceAsk", "Ask", !(m.quote?.ask! > 0))}
-                {strategy ? null : quick("priceLast", "Last", !m.quote?.price)}
+                {quick("priceBid", ticketText("Bid"), !(m.quote?.bid! > 0))}
+                {quick("priceMid", ticketText("Mid"), !(m.quote?.bid! > 0) || !(m.quote?.ask! > 0))}
+                {quick("priceAsk", ticketText("Ask"), !(m.quote?.ask! > 0))}
+                {strategy ? null : quick("priceLast", ticketText("Last"), !m.quote?.price)}
                 {chartPick ? quick("priceChart", "Chart") : null}
               </>) : null}
               {showStop ? numeric("stopPrice", docked ? "Stop" : "Stop price", draft.stopPrice, currency, chartPick && !showLimit ? quick("priceChart", "Chart") : undefined) : null}
@@ -586,7 +589,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
                 <TicketReceiptRow label="Buying power" value={money(account?.buyingPower, accountCurrency)} width={formWidth} />
               </Box> : null}
               <Box marginTop={native && !docked ? 0.5 : 0}>{m.tradingEnabled
-                ? action("review", busy && !(blocked && asking) ? blocked ? "Order action pending..." : m.phase === "submitting" ? "Submitting..." : "Requesting preview..." : m.modifying ? "Review change" : `${sell ? "Sell" : "Buy"} ${number(draft.quantity)} ${m.symbol}`, !canReview, true)
+                ? action("review", busy && !(blocked && asking) ? blocked ? "Order action pending..." : m.phase === "submitting" ? "Submitting..." : ticketText("Requesting preview...") : m.modifying ? "Review change" : `${sell ? "Sell" : "Buy"} ${number(draft.quantity)} ${m.symbol}`, !canReview, true)
                 : action("enable", "Enable trading", !m.connected, true, "neutral")}</Box>
             </Box>
           </TicketSection>
@@ -607,7 +610,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
           {m.original && draft ? <Text fg={c.warning}>{replacementChanges(m.original, draft, (value) => money(value, currency))}</Text> : null}
           {bracket ? <TicketExits model={m} width={formWidth} currency={currency} /> : null}
           <Box marginTop={native && wide ? 1 : 0} flexDirection="column" gap={native && wide ? 0.4 : 0}>
-            {impactSource ? <TicketReceiptRow label="Impact source" value={impactSource} width={formWidth} /> : null}
+            {impactSource ? <TicketReceiptRow label={ticketText("Impact source")} value={ticketText(impactSource)} width={formWidth} /> : null}
             <TicketReceiptRow label="Fees" value={ticketImpactMoney(m.preview, m.preview?.fees, previewCurrency)} width={formWidth} />
             <TicketReceiptRow label="Commission" value={ticketImpactMoney(m.preview, m.preview?.commission, m.preview?.commissionCurrency ?? previewCurrency)} width={formWidth} />
             {!wide ? <TicketOrderSummary model={m} width={formWidth} compact receipt /> : null}

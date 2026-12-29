@@ -6,6 +6,8 @@ export interface DesktopDeepLink {
    * is opened again once signing in has put the account's workspace on screen (app/runtime/landing-view.ts).
    */
   landing?: boolean;
+  /** The browser is restoring a workspace with its own last research address. */
+  restoring?: boolean;
 }
 
 /** The link a visitor arrived on, and when. */

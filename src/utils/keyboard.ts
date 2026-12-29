@@ -8,6 +8,9 @@ export interface KeyboardModifierEventLike {
   name?: string;
 }
 
+/** Keys typed just before a prompt opened on its own do not answer it. */
+export const KEY_GRACE_MS = 600;
+
 function hasKeyboardModifier(event: KeyboardModifierEventLike): boolean {
   return !!(
     event.ctrl

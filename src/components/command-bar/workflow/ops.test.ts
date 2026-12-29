@@ -2,10 +2,17 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { cloneLayout, createDefaultConfig, createPaneInstance, findPaneInstance, type LayoutConfig } from "../../../types/config";
 import { AppContext, createInitialState, useFocusedTicker, usePaneTicker, type AppState } from "../../../state/app/context";
 import { usePaneTickerIdentity, type PaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { createStaticAppStore } from "../../../test-support/app-store";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { tickerDetailModule } from "../../../plugins/builtin/equities/ticker-detail";
+import { buildQuoteMonitorSettingsDef, getQuoteMonitorPaneSettings } from "../../../plugins/builtin/equities/ticker-detail/settings";
+import { buildPaneTemplateWorkflowRoute } from "../pane-templates/workflow-route";
+import { useCommandBarPaneTemplateActions } from "../pane-templates/workflow";
+import { buildTickerListingPicker } from "./ticker-listing-picker";
 import { appendPaneTicker } from "../../../tickers/list";
 import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model";
 import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
@@ -20,11 +27,15 @@ import type { TickerRecord } from "../../../types/ticker";
 import { addPaneFloating, bringToFront } from "../../../layout/pane-manager/floating-actions";
 import { JsonTickerRepository } from "../../../data/json-ticker-repository";
 import { createTestTicker } from "../../../test-support/ticker";
+import { sanitizeLayout } from "../../../data/config/layout";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError } from "../../../plugins/plugin-off";
 import { holdersModule } from "../../../plugins/builtin/filings/holders";
+import { optionsPositioningModule } from "../../../plugins/builtin/derivatives/options-positioning";
+import { buildRootShortcutFeedback } from "../routes/root/shortcut-feedback";
+import { parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/filings/holders/ccass-market-pane";
 import { insiderModule } from "../../../plugins/builtin/filings/insider";
 import { openTypedDescription } from "../commands/direct/runtime";
@@ -101,8 +112,9 @@ test("qualified command inputs persist each selected venue without copying exist
   for (const savedVenue of [null, "NASDAQ", "AMS"]) {
     const tickerRepository = new JsonTickerRepository();
     const state = createInitialState(createDefaultConfig(":memory:"));
+    let saved: TickerRecord | undefined;
     if (savedVenue) {
-      const saved = await tickerRepository.createTicker(createTestTicker("ASML", "ASML Holding", {
+      saved = await tickerRepository.createTicker(createTestTicker("ASML", "ASML Holding", {
         exchange: savedVenue,
         currency: savedVenue === "NASDAQ" ? "USD" : "EUR",
         portfolios: ["retirement"],
@@ -121,15 +133,49 @@ test("qualified command inputs persist each selected venue without copying exist
         currency: exchange === "NASDAQ" ? "USD" : "EUR", type: "EQUITY",
       })) }),
     };
+    // The listing the saved row is opens that row; the other venue's gets one of its own, holding nothing.
+    const [nasdaq, amsterdam] = [savedVenue === "NASDAQ" ? "ASML" : "ASML:XNAS", savedVenue === "AMS" ? "ASML" : "ASML:XAMS"];
+    // A list names the venue ASML's bare key leaves out on Amsterdam: alone it would read as the US line.
     expect(await resolveTickerListInput("ASML:XNAS ASML:XAMS ASML:NASDAQ", null, deps))
-      .toEqual(["ASML:XNAS", "ASML:XAMS"]);
-    const selected = await resolveTickerInput("ASML:XNAS", null, null, deps, { preserveListingKey: true });
-    expect(selected?.symbol).toBe("ASML:XNAS");
-    expect(selected?.ticker.metadata).toMatchObject({ ticker: "ASML:XNAS", currency: "USD", positions: [], portfolios: [] });
-    expect((await tickerRepository.loadTicker("ASML:XAMS"))?.metadata)
-      .toMatchObject({ ticker: "ASML:XAMS", currency: "EUR", positions: [], portfolios: [] });
+      .toEqual([nasdaq, "ASML:XAMS"]);
+    for (const [typed, key, currency] of [["ASML:XNAS", nasdaq, "USD"], ["ASML:XAMS", amsterdam, "EUR"]] as const) {
+      const selected = await resolveTickerInput(typed, null, null, deps, { preserveListingKey: true });
+      expect(selected?.symbol).toBe(key);
+      if (key === "ASML") expect(selected?.ticker).toBe(saved!);
+      else expect(selected?.ticker.metadata).toMatchObject({ ticker: key, currency, positions: [], portfolios: [] });
+    }
+    expect((await tickerRepository.loadAllTickers()).map((row) => row.metadata.ticker).sort())
+      .toEqual([nasdaq, amsterdam].sort());
     expect(await tickerRepository.loadTicker("ASML")).toEqual(before);
   }
+});
+
+test("a command given no symbol, a list or a code opens the rows saved for them, and adds none", async () => {
+  const open = async (rows: Array<[key: string, exchange: string]>, run: (deps: Parameters<typeof resolveTickerInput>[3]) => Promise<unknown>) => {
+    const tickerRepository = new JsonTickerRepository();
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    for (const [key, exchange] of rows) state.tickers.set(key, await tickerRepository.createTicker(createTestTicker(key, key, { exchange, currency: "" }).metadata));
+    const opened = await run({
+      ...workflowDeps(state, { events: { emit: () => {} } }), tickerRepository,
+      dataProvider: createTestDataProvider({ search: async (query) => (query.startsWith("600519")
+        ? [{ providerId: "cloud", symbol: "600519", name: "Kweichow Moutai", exchange: "SSE", currency: "CNY", type: "EQUITY" }] : []) }),
+    });
+    return { opened, rows: (await tickerRepository.loadAllTickers()).map((row) => row.metadata.ticker).sort() };
+  };
+  const typed = (query: string | undefined, active: string | null = null) => async (deps: Parameters<typeof resolveTickerInput>[3]) => (
+    (await resolveTickerInput(query, active, null, deps, { preserveListingKey: true }))?.symbol
+  );
+  for (const [key, exchange] of [["600519:SSE", "SSE"], ["600519", "SSE"], ["VOD", "LSE"], ["SAP:XETRA", "XETRA"], ["7203:TSE", "JPX"]] as const) {
+    expect([key, await open([[key, exchange]], typed(undefined, key))]).toEqual([key, { opened: key, rows: [key] }]);
+  }
+  expect(await open([["600519:SSE", "SSE"]], typed("600519"))).toEqual({ opened: "600519:SSE", rows: ["600519:SSE"] });
+  const both: Array<[string, string]> = [["600519:SSE", "SSE"], ["600519:XSHG", "SSE"]];
+  for (const key of ["600519:SSE", "600519:XSHG"]) {
+    expect(await open(both, typed(key))).toEqual({ opened: key, rows: ["600519:SSE", "600519:XSHG"] });
+  }
+  // QQ's list keeps the saved key, so its cards show the row's own holding.
+  expect(await open([["600519:SSE", "SSE"], ["0700:HKEX", "HKEX"]], (deps) => resolveTickerListInput("600519:XSHG 0700.HK", null, deps)))
+    .toEqual({ opened: ["600519:SSE", "0700:HKEX"], rows: ["0700:HKEX", "600519:SSE"] });
 });
 
 test("command ticker resolution persists the verified future without switching to a saved equity", async () => {
@@ -274,6 +320,62 @@ describe("createPaneTemplateOrThrow", () => {
     }));
 
     expect(createdSymbol).toBe("MSFT");
+  });
+
+  test("HP alone opens the saved row in focus, and adds no second row under another spelling of its venue", async () => {
+    const template = tickerDetailModule.paneTemplates!.find((entry) => entry.id === "historical-prices-pane")!;
+    const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+    const layout = cloneLayout(config.layout);
+    layout.instances = [{ instanceId: "research:1", paneId: "ticker-research", binding: { kind: "fixed", symbol: "600519:SSE" } }] as never;
+    layout.dockRoot = { kind: "pane", instanceId: "research:1" };
+    const state = createInitialState({ ...config, layout });
+    state.focusedPaneId = "research:1";
+    const tickerRepository = new JsonTickerRepository();
+    const saved = await tickerRepository.createTicker(createTestTicker("600519:SSE", "Kweichow Moutai", {
+      exchange: "SSE", currency: "CNY", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 10, avgCost: 1200, broker: "manual", currency: "CNY" }],
+    }).metadata);
+    state.tickers.set("600519:SSE", saved);
+    const before = await tickerRepository.loadAllTickers();
+    const bindings: unknown[] = [];
+    const deps = templateDeps(state, {
+      template: template as never,
+      pane: { id: template.paneId, name: "Historical Prices", component: () => null, defaultPosition: "right" },
+      registry: { getPaneTemplatePluginId: () => "ticker-core", allPlugins: new Map() },
+      buildPaneInstance: (paneId: string, options?: { binding?: unknown }) => {
+        bindings.push(options?.binding);
+        return { instanceId: "hp:1", paneId };
+      },
+      tickerRepository,
+    });
+    const opened = Promise.withResolvers<void>();
+    Object.assign(deps.pluginRegistry, {
+      createPaneFromTemplateAsync: async (id: string, options?: Parameters<typeof createPaneTemplateOrThrow>[1]) => {
+        const opening = createPaneTemplateOrThrow(id, options, deps);
+        opened.resolve(opening);
+        await opening;
+      },
+    });
+    let actions!: ReturnType<typeof useCommandBarPaneTemplateActions>;
+    renderToStaticMarkup(createElement(() => {
+      actions = useCommandBarPaneTemplateActions({
+        env: { activeCollectionId: null, activeTickerSymbol: "600519:SSE", dispatch: () => {}, state } as never,
+        buildWorkflowDeps: () => deps,
+        closeAll: () => {},
+        executeCollectionCommand: () => {},
+        notify: (body) => { opened.reject(new Error(body)); },
+        openForm: () => {},
+        openModeRoute: () => { opened.reject(new Error("asked for a ticker")); },
+        pluginRegistry: deps.pluginRegistry,
+      });
+      return null;
+    }));
+
+    await actions.createPaneTemplateItem(template).action();
+    await opened.promise;
+
+    expect(bindings).toMatchObject([{ kind: "fixed", symbol: "600519:SSE" }]);
+    expect(await tickerRepository.loadAllTickers()).toEqual(before);
   });
 
   // JOBS, CALLS and CDS open market-wide when nothing was named, so an empty
@@ -1107,6 +1209,190 @@ describe("createPaneTemplateOrThrow pane reuse", () => {
   });
 });
 
+describe("Quote Monitor ticker lists", () => {
+  const symbols = "AAPL MSFT NVDA AMD AMZN META GOOG TSLA NFLX IBM INTC ORCL CRM QCOM AVGO JPM V MA KO DIS CAT".split(" ");
+  const template = tickerDetailModule.paneTemplates!.find((item) => item.id === "quote-monitor-pane")!;
+  function board(settings: Record<string, unknown> = { chartPeriod: "1W" }) {
+    const state = createInitialState({ ...createDefaultConfig(":memory:"), watchlists: [{ id: "board", name: "Board" }] });
+    const pane = createPaneInstance("quote-monitor", { settings });
+    state.config.layout = addPaneFloating({ dockRoot: null, floating: [], detached: [], instances: [] }, pane, 120, 40);
+    for (const symbol of symbols) state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["board"] }));
+    const writes: LayoutConfig[] = [];
+    const notices: string[] = [];
+    const deps = {
+      ...workflowDeps(state, {
+        resolvePaneSettings: () => {
+          const settingsDef = buildQuoteMonitorSettingsDef(settings);
+          return { pane, rawSettings: settings, settingsDef, context: { settings: { ...settings, ...settingsDef.values } } };
+        },
+        events: { emit: () => {} },
+        notify: ({ body }: { body: string }) => notices.push(body),
+      }),
+      persistLayout: (layout: LayoutConfig) => writes.push(layout),
+    };
+    const save = (value: string, key = "symbolsText") =>
+      applyPaneSettingFieldValue(pane.instanceId, { key, type: "text", label: "Tickers" }, value, deps);
+    return { writes, notices, save, deps, pane };
+  }
+
+  test("both setting keys cap distinct input before writing and bind the first listing in the saved order", async () => {
+    for (const key of ["symbol", "symbolsText"]) {
+      const { save, writes, notices, deps } = board();
+      await expect(save(" ", key)).rejects.toThrow("at least one ticker");
+      await expect(save(symbols.join(" "), key)).rejects.toThrow("20 tickers");
+      expect(writes).toHaveLength(0);
+      for (const size of [10, 11, 20]) {
+        const list = symbols.slice(0, size).reverse();
+        await save(list.join(", ") + " aapl", key);
+        const saved = writes.at(-1)!.instances[0]!;
+        expect(saved.binding).toEqual({ kind: "fixed", symbol: list[0]! });
+        expect(saved.settings).toMatchObject({ symbols: list, symbol: list[0], symbolsText: list.join(", "), chartPeriod: "1W" });
+        expect(getQuoteMonitorPaneSettings(saved.settings).symbols).toEqual(list);
+      }
+      expect(writes).toHaveLength(3);
+      expect(notices).toEqual([]);
+    }
+  });
+
+  test("a generic ticker list still accepts ten and rejects eleven", async () => {
+    const { deps } = board();
+    const ten = symbols.slice(0, 10);
+    expect(await resolveTickerListInput(ten.join(" "), null, deps)).toEqual(ten);
+    await expect(resolveTickerListInput(symbols.slice(0, 11).join(" "), null, deps)).rejects.toThrow("10 tickers");
+  });
+
+  test("editing AAPL, MSFT to AAPL MSFT reads the populated watchlist before comparing ticker tokens", async () => {
+    const name = "AAPL MSFT";
+    const current = { symbols: ["AAPL", "MSFT"], symbolsText: "AAPL, MSFT" };
+    const { save, writes, notices, deps } = board(current);
+    const state = deps.getState();
+    const order = [...symbols.slice(2), "COST", "PEP"].reverse();
+    state.config.watchlists = [{ id: "picks", name, order }];
+
+    // An empty list still reads as tickers, so only the separators have changed.
+    await save(name);
+    expect(writes).toHaveLength(0);
+    for (const symbol of order.toReversed()) {
+      state.tickers.set(symbol, createTestTicker(symbol, symbol, { watchlists: ["picks"] }));
+    }
+    await save(current.symbolsText);
+    expect(writes).toHaveLength(0);
+    await save(name);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.instances[0]).toMatchObject({
+      binding: { kind: "fixed", symbol: order[0] },
+      settings: { symbols: order.slice(0, 20), symbolsText: order.slice(0, 20).join(", ") },
+    });
+    expect(notices).toEqual(["Read AAPL MSFT as watchlist AAPL MSFT (21 symbols); the first 20 are read."]);
+
+    // A previously saved space-separated field is unchanged, even when it now names a list.
+    const unchanged = board({ ...current, symbolsText: name });
+    unchanged.deps.getState().config.watchlists[0]!.name = name;
+    await unchanged.save(name);
+    expect(unchanged.writes).toHaveLength(0);
+    expect(unchanged.notices).toEqual([]);
+  });
+
+  test("QQ reads a named watchlist in saved order and announces truncation once per entry point", async () => {
+    const previous = getLanguage();
+    try {
+      for (const language of ["en", "zh-CN"] as const) {
+        setLanguage(language);
+        const { save, writes, notices, deps } = board();
+        const state = deps.getState();
+        const order = [...symbols].reverse();
+        state.config.watchlists[0]!.order = [...order];
+        const expected = language === "zh-CN" ? "自选列表“Board”共 21 只证券，已取前 20 只。"
+          : "Read Board as watchlist Board (21 symbols); the first 20 are read.";
+        await save("Board");
+        expect(writes).toHaveLength(1);
+        expect(writes[0]!.instances[0]!.settings?.symbols).toEqual(order.slice(0, 20));
+        expect(notices.splice(0)).toEqual([expected]);
+
+        const open = templateDeps(state, {
+          template: { ...template }, pane: { id: template.paneId },
+          registry: { notify: deps.pluginRegistry.notify },
+          buildPaneInstance: createPaneInstance,
+          placePaneInstance: (pane) => { expect(pane.settings?.symbols).toEqual(order.slice(0, 20)); },
+        });
+        const read = (paneId: string) => resolveTickerListInput("Board", null, deps, undefined, {
+          maximum: template.headless!.argument.maximum, paneId, notes: notices,
+        });
+        const listed = await read(template.paneId);
+        await createPaneTemplateOrThrow(template.id, { arg: "Board", symbols: listed }, open);
+        expect(notices.splice(0)).toEqual([expected]);
+        await createPaneTemplateOrThrow(template.id, { values: { tickers: "Board" } }, open);
+        expect(notices.splice(0)).toEqual([expected]);
+        expect(state.config.watchlists[0]!.order).toEqual(order);
+        expect([...state.tickers.values()].filter((item) => item.metadata.watchlists.includes("board"))).toHaveLength(21);
+
+        state.tickers.delete("AAPL");
+        expect(await read(template.paneId)).toEqual(order.slice(0, 20));
+        expect(notices.splice(0)).toEqual([language === "zh-CN" ? "已读取自选列表“Board”中的 20 只证券。"
+          : "Read Board as watchlist Board (20 symbols)."]);
+        await read("another-pane");
+        expect(notices).toEqual(["Read Board as watchlist Board (20 symbols)."]);
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("opening or accepting an oversized board preserves the original until its membership is edited", async () => {
+    const text = symbols.join(", ");
+    const shownText = symbols.slice(0, 20).join(", ");
+    for (const settings of [
+      { symbols, symbolsText: text }, { symbolsText: text }, { symbol: text }, { symbols },
+      { symbols: symbols.slice(0, 20), symbolsText: shownText, symbol: text },
+      { symbols: symbols.slice(0, 20), symbolsText: symbols.slice(0, 10).join(", ") },
+    ]) {
+      const original = structuredClone(settings);
+      const { save, writes, deps, pane } = board(settings);
+      const shown = buildQuoteMonitorSettingsDef(settings).values!.symbolsText;
+      expect(shown).toBe(shownText);
+      expect(getQuoteMonitorPaneSettings(settings).symbols).toEqual(symbols.slice(0, 20));
+      await save(String(shown));
+      await save(shownText.toLowerCase().replaceAll(",", ""), "symbol");
+      expect(writes).toHaveLength(0);
+      await applyPaneSettingFieldValue(pane.instanceId, { key: "chartPeriod", type: "select", options: [], label: "Period" }, "1Y", deps);
+      const reloaded = sanitizeLayout(JSON.parse(JSON.stringify(writes[0])), createDefaultConfig(":memory:").layout);
+      expect(findPaneInstance(reloaded, pane.instanceId)?.settings).toEqual({ ...original, chartPeriod: "1Y" });
+      await save("IBM, AAPL");
+      expect(writes[1]!.instances[0]!.settings?.symbols).toEqual(["IBM", "AAPL"]);
+      expect(settings).toEqual(original);
+    }
+  });
+
+  test("a listing choice rewrites just the ambiguous symbol up to the template's maximum", async () => {
+    const { deps, writes, save } = board();
+    deps.dataProvider = createTestDataProvider({ search: async () => [
+      { providerId: "cloud", symbol: "COST", exchange: "NASDAQ", name: "Costco", type: "Common Stock" },
+      { providerId: "cloud", symbol: "COST", exchange: "LSE", name: "Costain", type: "Common Stock" },
+    ] });
+    const error = await resolveTickerInputOrThrow("COST", null, null, deps).catch((reason: unknown) => reason);
+    for (const size of [10, 11, 20, 21]) {
+      const index = Math.min(12, size - 1);
+      const list = symbols.slice(0, size).with(index, "COST");
+      const arg = list.join(", ");
+      const route = buildPaneTemplateWorkflowRoute({ template, activeTicker: null, arg });
+      const picker = buildTickerListingPicker(route, error, () => arg);
+      if (size === 20) {
+        await save(picker!.options[1]!.id);
+        expect(writes.pop()!.instances[0]!.settings?.symbols).toEqual(list.with(index, "COST:XLON"));
+      }
+      if (size <= 20) {
+        expect(picker?.options.map((choice) => choice.id))
+          .toEqual(["COST:XNAS", "COST:XLON"].map((key) => list.with(index, key).join(", ")));
+      } else {
+        expect(picker).toBeNull();
+      }
+      const generic = buildPaneTemplateWorkflowRoute({ template: { ...template, headless: undefined }, activeTicker: null, arg });
+      expect(!!buildTickerListingPicker(generic, error, () => arg)).toBe(size <= 10);
+    }
+    expect(writes).toEqual([]);
+  });
+});
+
 describe("applyPaneSettingFieldValue", () => {
   test("lets a pane map derived setting fields back to its canonical settings object", async () => {
     const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
@@ -1411,4 +1697,51 @@ test("form ticker resolution preserves competing listing identities instead of c
   expect(error.listings).toEqual(["COST:XNAS", "COST:XLON"]);
   expect(error.listingNames).toEqual({ "COST:XNAS": "Costco Wholesale", "COST:XLON": "Costain Group" });
   expect(writes).toBe(0);
+});
+
+test("HK-only pane templates resolve bare numeric codes to HKEX in command-bar open and feedback", async () => {
+  const ccassTemplate = holdersModule.paneTemplates!.find((template) => template.id === "ccass-pane")!;
+  const holdersPane = holdersModule.panes!.find((pane) => pane.id === "holders")!;
+  const cbbcTemplate = optionsPositioningModule.paneTemplates!.find((template) => template.id === "options-positioning-cbbc")!;
+  const optionsPane = optionsPositioningModule.panes!.find((pane) => pane.id === "options-positioning")!;
+
+  const shared3317 = [
+    { providerId: "cloud", symbol: "3317", exchange: "HKEX", name: "Powerlong Commercial Management", currency: "HKD", type: "Common Stock" },
+    { providerId: "cloud", symbol: "3317", exchange: "TPEX", name: "Niko Semiconductor Co., Ltd.", currency: "TWD", type: "Common Stock" },
+    { providerId: "cloud", symbol: "3317", exchange: "JPX", name: "Flying Garden Co., Ltd.", currency: "JPY", type: "Common Stock" },
+  ];
+
+  for (const [template, pane, prefix] of [
+    [ccassTemplate, holdersPane, "CCASS"],
+    [cbbcTemplate, optionsPane, "CBBC"],
+  ] as const) {
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const placed: Array<{ binding?: unknown; title?: string }> = [];
+    await createPaneTemplateOrThrow(template.id, { arg: "3317" }, templateDeps(state, {
+      template,
+      pane,
+      dataProvider: createTestDataProvider({
+        search: async () => shared3317,
+      }),
+      buildPaneInstance: (paneType, opts) => createPaneInstance(paneType, opts),
+      placePaneInstance: (instance) => { placed.push({ binding: instance.binding, title: instance.title }); },
+    }));
+    expect(placed).toHaveLength(1);
+    expect(placed[0]?.binding).toMatchObject({ kind: "fixed", symbol: "3317:XHKG" });
+
+    const intent = parseRootShortcutIntent({
+      query: `${prefix} 3317`,
+      commands: [],
+      paneTemplates: [template],
+      activeTicker: null,
+    });
+    const feedback = buildRootShortcutFeedback({
+      activeCollectionId: null,
+      activeTickerSymbol: null,
+      currentRoute: null,
+      rootShortcutIntent: intent,
+      state,
+    });
+    expect(feedback).toContain("3317:HKEX");
+  }
 });

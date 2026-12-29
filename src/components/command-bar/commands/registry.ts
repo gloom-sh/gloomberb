@@ -33,6 +33,9 @@ export interface Command {
 /** What people look for the font size by: "No functions match" answered `catalog font` and `catalog accessibility`. */
 const FONT_SIZE_KEYWORDS = ["font", "text size", "zoom", "accessibility", "larger text", "smaller text"];
 
+/** What people type to get there: the pair every other app calls dark mode and light mode. */
+const THEME_KEYWORDS = ["dark mode", "light mode", "appearance", "colors", "colours"];
+
 export const commands: Command[] = [
   // Security description
   {
@@ -280,6 +283,13 @@ export const commands: Command[] = [
     category: "Config",
   },
   {
+    id: "toggle-market-colors",
+    prefix: "",
+    label: "Market Colors",
+    description: "Show gains in red and losses in green, or in the theme's colors",
+    category: "Config",
+  },
+  {
     id: "toggle-since-last-visit",
     prefix: "",
     label: "Since Last Visit",
@@ -291,6 +301,13 @@ export const commands: Command[] = [
     prefix: "",
     label: "Period Columns",
     description: "Put the newest period on the left or the right of FA and every table with a column per period",
+    category: "Config",
+  },
+  {
+    id: "toggle-row-height",
+    prefix: "",
+    label: "Row Height",
+    description: "Give every row more room at the same text size",
     category: "Config",
   },
   {
@@ -349,6 +366,7 @@ export const commands: Command[] = [
     argPlaceholder: "theme name",
     argOptions: () => getThemeIds().map((id) => ({ value: id, label: getTheme(id).name })),
     category: "Config",
+    keywords: THEME_KEYWORDS,
   },
   {
     id: "cycle-chart-renderer",

@@ -1,15 +1,19 @@
 import type { FinancialStatement, StatementPeriodFiling, TickerFinancials } from "../../../../../types/financials";
+import { getLanguage } from "../../../../../i18n";
 import { formatDay } from "../../../../../utils/day-format";
 import { ebitdaLacksDepreciation } from "../../../../../utils/ebitda";
 import { safeExternalUrl } from "../../../../../utils/external-url";
 import { longerPeriodLabel, statementPeriodLabel, ttmPeriodLabel } from "../../../../../utils/fiscal-period";
 import { areNearbyFinancialPeriodEnds, fillDate, fillDateText, statementPeriodMonths } from "../../../../../utils/financial-statements";
 import { formatPerShareNumber } from "../../../../../utils/reported-money";
-import { hasNonIncomeStatementGap } from "../../../../../utils/statement-gaps";
+import { hasNonIncomeStatementGap, hasStatementGap } from "../../../../../utils/statement-gaps";
 import { growthRate, isNotMeaningful, NOT_MEANINGFUL_TEXT, outflowGrowthRate, type Rate } from "../../../../../utils/growth";
 import {
   MISSING_VALUE,
+  chineseFinancialLocale,
+  chineseFinancialUnit,
   displayWidth,
+  formatChineseFinancialNumber,
   formatGrowthShort,
   formatNumber,
   padTo,
@@ -109,13 +113,18 @@ function statementMetricValue(
   def: Pick<MetricDef, "key" | "compute">,
   statement: FinancialStatement,
 ): number | undefined {
+  if (def.key && hasStatementGap(statement, def.key)) return undefined;
   const value = def.key ? statement[def.key] : def.compute?.(statement);
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 /** The figure a row shows for a period: a group's summary line, or the row's own. */
 function financialCellValue(row: FinancialTableRow, statement: FinancialStatement): number | undefined {
-  if (row.kind === "group") return row.summaryKey ? statement[row.summaryKey] as number | undefined : undefined;
+  if (row.kind === "group") {
+    if (!row.summaryKey || hasStatementGap(statement, row.summaryKey)) return undefined;
+    const value = statement[row.summaryKey];
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
   return statementMetricValue(row, statement);
 }
 
@@ -195,23 +204,28 @@ export function financialCellParts(
   statement: FinancialTableStatement,
   previous: FinancialStatement | undefined,
   comparisonCurrency: string | undefined,
+  locale: string | null = getLanguage(),
 ): { value: number | undefined; formattedValue: string; growth: Rate | undefined } {
   const value = financialCellValue(row, statement);
   const previousValue = previous ? financialCellValue(row, previous) : undefined;
   const growth = (row.kind === "metric" && !row.showGrowth)
     || !canCompareFinancialRow(row, statement, previous, comparisonCurrency)
     ? undefined : computeGrowth(value, previousValue, row.kind === "metric" && row.outflow === true);
-  return { value, formattedValue: formatFinancialCellValue(row, statement), growth };
+  return { value, formattedValue: formatFinancialCellValue(row, statement, locale), growth };
 }
 
 /**
  * A row's figure for a period as its cell shows it: N/M for a margin over revenue that is zero or negative, and an
  * estimated EPS or share count led by ≈ (financialCellEstimated).
  */
-export function formatFinancialCellValue(row: FinancialTableRow, statement: FinancialStatement): string {
+export function formatFinancialCellValue(
+  row: FinancialTableRow,
+  statement: FinancialStatement,
+  locale: string | null = getLanguage(),
+): string {
   return row.kind === "metric" && statementMetricNotMeaningful(row, statement)
     ? NOT_MEANINGFUL_TEXT
-    : withEstimateMark(formatFinancialValue(financialCellValue(row, statement), row, statement), financialCellEstimated(row, statement));
+    : withEstimateMark(formatFinancialValue(financialCellValue(row, statement), row, statement, locale), financialCellEstimated(row, statement));
 }
 
 /** Whether a row's figure for a period is an EPS or share count estimated where none was reported (utils/estimated-per-share). */
@@ -306,12 +320,18 @@ function formatFinancialValue(
   value: number | undefined,
   row: Pick<FinancialTableRow, "format" | "divisor"> & { key?: string },
   statement?: FinancialStatement,
+  locale: string | null = getLanguage(),
 ): string {
   // EBITDA is operating income plus D&A: a period that reports no D&A has none, and its cell says why.
   if ((value == null || !Number.isFinite(value)) && row.key === "ebitda" && ebitdaLacksDepreciation(statement)) return "no D&A";
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (row.format === "eps") return formatPerShareNumber(value);
   if (row.format === "percent") return `${formatNumber(value * 100, 1)}%`;
+  if (chineseFinancialLocale(locale)) {
+    return formatChineseFinancialNumber(value, row.divisor, {
+      wholeInteger: !!row.key && SHARE_COUNT_FIELDS.has(row.key as keyof FinancialStatement) && row.divisor === 1,
+    });
+  }
   return formatFinancialAmount(value, row.divisor);
 }
 
@@ -446,6 +466,20 @@ export function financialGrowthBasis(statement: FinancialTableStatement, previou
   return days >= 300 ? "YoY" : "QoQ";
 }
 
+/**
+ * Where a table says what its growth is against: once, on the Period end row's name (`shared`), when every
+ * column that has a growth agrees, else beside each day (`columns`). Beside the day it widens every column by
+ * six cells, and a period fewer fits.
+ */
+export function financialGrowthHeading(bases: readonly (FinancialGrowthBasis | null)[]): {
+  shared: FinancialGrowthBasis | null;
+  columns: readonly (FinancialGrowthBasis | null)[];
+} {
+  const stated = new Set(bases.filter((basis) => basis !== null));
+  if (stated.size !== 1) return { shared: null, columns: bases };
+  return { shared: [...stated][0]!, columns: bases.map(() => null) };
+}
+
 export function financialPeriodEndLabel(end: string, growthBasis?: FinancialGrowthBasis | null): string {
   const date = formatDay(end);
   return growthBasis ? `${date} · ${growthBasis}` : date;
@@ -489,6 +523,11 @@ export function financialStatementLimitations(financials: TickerFinancials | nul
 export function receiptShareCountLabel(row: Pick<FinancialTableModelRow, "key" | "label" | "unitLabel">): string {
   if (!row.key || !SHARE_COUNT_FIELDS.has(row.key)) return row.unitLabel;
   const unit = row.unitLabel.startsWith(`${row.label} (`) ? row.unitLabel.slice(row.label.length + 2, -1) : "";
+  if (unit === "ADR" || unit.endsWith(" ADR")) return row.unitLabel;
+  if (unit.endsWith("股")) {
+    const scale = unit.slice(0, -1);
+    return `${row.label} (${scale ? `${scale} ` : ""}ADR)`;
+  }
   return `${row.label} (${unit ? `${unit} ` : ""}ADRs)`;
 }
 
@@ -502,9 +541,33 @@ export function financialReportFigure(
   row: FinancialTableRow,
   statement: FinancialStatement,
   currency: string | undefined,
+  locale: string | null = getLanguage(),
 ): { value: number | null; unit: string } {
   const value = row.kind === "metric" && statementMetricNotMeaningful(row, statement) ? undefined : financialCellValue(row, statement);
   const key = row.kind === "group" ? row.summaryKey : row.key;
+  const zhLocale = chineseFinancialLocale(locale);
+  if (zhLocale) {
+    if (row.format === "percent") {
+      return { value: value == null ? null : Number.isFinite(value * 100) ? value * 100 : null, unit: "%" };
+    }
+    if (row.format === "eps") {
+      return { value: value == null ? null : value, unit: [currency, "per share"].filter(Boolean).join(" ") };
+    }
+    if (key && SHARE_COUNT_FIELDS.has(key)) {
+      const shareUnit = row.unitLabel.startsWith(`${row.label} (`) && row.unitLabel.endsWith(")")
+        ? row.unitLabel.slice(row.label.length + 2, -1)
+        : row.divisor === 1 ? "股" : `${chineseFinancialUnit([row.divisor], zhLocale).suffix}股`;
+      const shown = value == null ? null : value / row.divisor;
+      return { value: shown != null && Number.isFinite(shown) ? shown : null, unit: shareUnit };
+    }
+    if (row.moneyUnit != null) {
+      const shown = value == null ? null : value / row.divisor;
+      return {
+        value: shown != null && Number.isFinite(shown) ? shown : null,
+        unit: [currency, row.moneyUnit].filter(Boolean).join(" "),
+      };
+    }
+  }
   const scale = DIVISOR_WORDS[row.divisor] ?? "";
   const unit = row.format === "percent" ? "%"
     : row.format === "eps" ? [currency, "per share"].filter(Boolean).join(" ")
@@ -558,7 +621,9 @@ function hasStatementValue(
   statements: FinancialStatement[],
   key: keyof FinancialStatement,
 ): boolean {
-  return statements.some((statement) => typeof statement[key] === "number" && Number.isFinite(statement[key]));
+  return statements.some((statement) => (
+    !hasStatementGap(statement, key) && typeof statement[key] === "number" && Number.isFinite(statement[key])
+  ));
 }
 
 function hasFinancialRowValue(
@@ -614,17 +679,33 @@ function resolveMetricUnit(
   statements: FinancialStatement[],
   def: Pick<MetricDef, "key" | "compute" | "format">,
   label: string,
+  locale: string | null,
 ) {
   const format = def.format ?? "compact";
   const isEps = format === "eps";
   const isPercent = format === "percent";
+  const isShare = format === "compact" && !!def.key && SHARE_COUNT_FIELDS.has(def.key);
+  const allReceipts = statements.length > 0 && statements.every((statement) => statement.shareBasis === "depositary_receipt");
   const allValues = statements.map((statement) => statementMetricValue(def, statement));
+  const zhLocale = chineseFinancialLocale(locale);
+  if (zhLocale && !isEps && !isPercent) {
+    const scale = chineseFinancialUnit(allValues, zhLocale);
+    return {
+      unitLabel: isShare
+        ? `${label} (${scale.divisor === 1 ? allReceipts ? "ADR" : "股" : `${scale.suffix}${allReceipts ? " ADR" : "股"}`})`
+        : label,
+      moneyUnit: isShare ? null : scale.suffix,
+      label,
+      divisor: scale.divisor,
+      format,
+    };
+  }
   const { suffix, divisor } = isEps || isPercent ? { suffix: "", divisor: 1 } : pickUnit(allValues);
   const unit = UNIT_WORDS[suffix] ?? suffix;
   return {
     unitLabel: unit ? `${label} (${unit})` : label,
     // Share counts are not money, so they never take the table's money unit.
-    moneyUnit: format === "compact" && !(def.key && SHARE_COUNT_FIELDS.has(def.key)) ? unit : null,
+    moneyUnit: format === "compact" && !isShare ? unit : null,
     label,
     divisor,
     format,
@@ -651,6 +732,43 @@ export function shareFinancialUnit<T extends { unitLabel: string; label: string;
   };
 }
 
+function isMoneyFinancialRow(row: Pick<FinancialTableRow, "format" | "moneyUnit">): boolean {
+  return row.format === "compact" && row.moneyUnit != null;
+}
+
+/**
+ * Build a statement table's display rows. Chinese-language tables choose one
+ * money scale from every valid expanded money cell, independent of which
+ * groups are currently folded, while share counts keep one scale per row.
+ * Other languages retain the existing unit selection unchanged.
+ */
+export function financialTableRows(
+  defs: FinancialRowDef[],
+  statements: FinancialStatement[],
+  collapsedGroups: ReadonlySet<string>,
+  locale: string | null = getLanguage(),
+): { rows: FinancialTableRow[]; unit: string | undefined } {
+  const zhLocale = chineseFinancialLocale(locale);
+  if (!zhLocale) {
+    return shareFinancialUnit(buildFinancialRows(defs, statements, collapsedGroups, 0, [], locale));
+  }
+  const everyRow = buildFinancialRows(defs, statements, new Set(), 0, [], locale);
+  const values: number[] = [];
+  for (const row of everyRow) {
+    if (!isMoneyFinancialRow(row)) continue;
+    for (const statement of statements) {
+      const value = financialCellValue(row, statement);
+      if (value !== undefined) values.push(value);
+    }
+  }
+  const scale = chineseFinancialUnit(values, zhLocale);
+  const unit = scale.divisor === 1 ? "" : scale.suffix;
+  const rows = buildFinancialRows(defs, statements, collapsedGroups, 0, [], locale).map((row) => (
+    isMoneyFinancialRow(row) ? { ...row, unitLabel: row.label, moneyUnit: unit, divisor: scale.divisor } : row
+  ));
+  return { rows, unit: unit || undefined };
+}
+
 export function buildFinancialRows(
   defs: FinancialRowDef[],
   statements: FinancialStatement[],
@@ -658,6 +776,7 @@ export function buildFinancialRows(
   depth = 0,
   /** The lines the table already shows, above this one: a line equal to one of them is left out. */
   shown: Array<Pick<MetricDef, "key" | "compute" | "format">> = [],
+  locale: string | null = getLanguage(),
 ): FinancialTableRow[] {
   const rows: FinancialTableRow[] = [];
 
@@ -670,7 +789,7 @@ export function buildFinancialRows(
       if (shown.some((line) => line.format === (def.format ?? "compact") && (line.key !== def.key || line.compute !== def.compute)
         && repeatsLine(def, line, statements))) continue;
       shown.push({ key: def.key, compute: def.compute, format: def.format ?? "compact" });
-      const { unitLabel, moneyUnit, divisor, format } = resolveMetricUnit(statements, def, def.label);
+      const { unitLabel, moneyUnit, divisor, format } = resolveMetricUnit(statements, def, def.label, locale);
       rows.push({
         kind: "metric",
         id: `${def.id ?? String(def.key)}:${depth}`,
@@ -697,7 +816,7 @@ export function buildFinancialRows(
       ? children.find((child) => !isFinancialGroup(child) && child.key === def.summaryKey) : undefined;
     const summaryKey = expanded && summaryLine ? undefined : def.summaryKey;
     const metricUnit = summaryKey
-      ? resolveMetricUnit(statements, { key: summaryKey, format: def.format ?? "compact" }, def.label)
+      ? resolveMetricUnit(statements, { key: summaryKey, format: def.format ?? "compact" }, def.label, locale)
       : { unitLabel: def.label, moneyUnit: null, divisor: 1, format: def.format ?? "compact" };
 
     if (summaryKey) shown.push({ key: summaryKey, format: def.format ?? "compact" });
@@ -718,7 +837,7 @@ export function buildFinancialRows(
     });
 
     if (expanded) {
-      rows.push(...buildFinancialRows(children, statements, collapsedGroups, depth + 1, shown));
+      rows.push(...buildFinancialRows(children, statements, collapsedGroups, depth + 1, shown, locale));
     }
   }
 
@@ -936,8 +1055,10 @@ export function buildFinancialTableModel(
     quarterlyLimit?: number;
     collapsedGroupIds?: Iterable<string>;
     expandAll?: boolean;
+    locale?: string | null;
   } = {},
 ): FinancialTableModel | null {
+  const locale = options.locale ?? getLanguage();
   const annualStatements = [...(financials?.annualStatements ?? [])].sort((a, b) => a.date.localeCompare(b.date));
   const quarterlyStatements = [...(financials?.quarterlyStatements ?? [])].sort((a, b) => a.date.localeCompare(b.date));
   const hasAnnualStatements = annualStatements.length > 0;
@@ -957,10 +1078,10 @@ export function buildFinancialTableModel(
   const collapsedGroups = options.expandAll
     ? new Set<string>()
     : new Set(options.collapsedGroupIds ?? collectDefaultCollapsedGroupIds(subTab.rows));
-  const { rows: tableRows, unit } = shareFinancialUnit(buildFinancialRows(subTab.rows, statements, collapsedGroups));
+  const { rows: tableRows, unit } = financialTableRows(subTab.rows, statements, collapsedGroups, locale);
   const rows = tableRows.map((row): FinancialTableModelRow => {
     const cells = statements.map((statement) => {
-      const { value, formattedValue, growth } = financialCellParts(row, statement, previousStatementMap.get(statement.date), comparisonCurrency);
+      const { value, formattedValue, growth } = financialCellParts(row, statement, previousStatementMap.get(statement.date), comparisonCurrency, locale);
       return {
         ...formatFinancialCell(formattedValue, growth),
         value,

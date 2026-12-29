@@ -30,11 +30,11 @@ export type InlineContentToken =
   | InlineContentTickerToken
   | InlineContentUsernameToken;
 
-// A cashtag is $SYMBOL, or $SYMBOL:VENUE for a listing ($SAN:EPA, $7203:TSE).
-const INLINE_SYMBOL_TOKEN_RE = /\$[A-Z0-9][A-Z0-9.:-]{0,24}|@[A-Za-z][A-Za-z0-9_]{2,29}/g;
+// A cashtag can also name a listing ($SAN:EPA, $7203:TSE) or an index ($^GSPC).
+const INLINE_SYMBOL_TOKEN_RE = /\$\^?[A-Z0-9][A-Z0-9.:-]{0,24}|@[A-Za-z][A-Za-z0-9_]{2,29}/g;
 const SYMBOL_CHAR_RE = /[A-Za-z0-9.-]/;
 const USERNAME_CHAR_RE = /[A-Za-z0-9_]/;
-const TICKER_SYMBOL_RE = /^[A-Z0-9][A-Z0-9.-]{0,9}$/;
+const TICKER_SYMBOL_RE = /^\^?[A-Z0-9][A-Z0-9.-]{0,9}$/;
 
 function trimTrailingTickerPunctuation(value: string): string {
   let trimmed = value;
@@ -51,7 +51,7 @@ function cashtag(value: string): string | null {
   const venue = colon > 0 ? value.slice(colon + 1) : "";
   if (!TICKER_SYMBOL_RE.test(symbol)) return null;
   if (venue && /^[A-Z][A-Z0-9]{1,9}$/.test(venue) && isKnownExchangeCode(venue)) return `$${symbol}:${venue}`;
-  return /^[A-Z]/.test(symbol) ? `$${symbol}` : null;
+  return /^[A-Z^]/.test(symbol) ? `$${symbol}` : null;
 }
 
 function isValidTickerBoundary(text: string, start: number, end: number): boolean {

@@ -8,9 +8,11 @@ import { createPortal } from "react-dom";
 import { ICON_GROUP_ATTRIBUTE, type IconButtonProps, type IconName, type IconProps } from "../../../components/ui/icon";
 import { TOOLTIP_SURFACE_STYLE } from "../../../components/ui/frame";
 import { usePaneFocused } from "../../../state/app/activity";
+import { TOOLTIP_READ_EVENT } from "../tooltips";
 
 /** The desktop icon set, drawn on a 12-unit grid in the current colour. */
 const ICONS: Record<IconName, ReactNode> = {
+  open: <path d="M2.2 9.8 9.8 2.2M3.3 2.2h6.5v6.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.25" />,
   more: (
     <>
       <circle cx="2" cy="6" r="1.1" fill="currentColor" />
@@ -385,9 +387,17 @@ export function WebIconButton({
   size = 12,
   stopPropagation = true,
   onHoverChange,
+  onTitleRead,
   focusLabel = false,
 }: IconButtonProps) {
   const ref = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const button = ref.current;
+    if (!button || !onTitleRead) return;
+    const read = (event: Event) => onTitleRead(String((event as CustomEvent).detail));
+    button.addEventListener(TOOLTIP_READ_EVENT, read);
+    return () => button.removeEventListener(TOOLTIP_READ_EVENT, read);
+  }, [onTitleRead]);
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const name = title ?? (shortcut ? `${label} (${formatShortcutForHost(shortcut, "platform")})` : label);
   const paneFocused = usePaneFocused();

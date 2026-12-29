@@ -9,9 +9,12 @@ import {
   shouldReplaceTickerName,
 } from "./result";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
+import { savedListingKey, savedListingSpellings } from "../saved-listing";
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
+import { portfolioExchange } from "../../portfolio/display-ticker";
+import { loadTickerRows } from "../../data/ticker-writes";
 
 /**
  * The key a result is saved under when its symbol is already saved for another listing (`SAP:XETR`
@@ -22,15 +25,45 @@ export function otherListingTickerKey(
   symbol: string,
   saved: TickerRecord | null | undefined,
 ): string | null {
+  if (!saved) return null;
   const selectedExchange = canonicalExchange(
     result.exchange === "SMART" ? result.primaryExchange : result.exchange || result.primaryExchange,
   );
-  const savedExchange = canonicalExchange(saved?.metadata.exchange);
-  if (!saved || !selectedExchange || !savedExchange || selectedExchange === savedExchange) return null;
+  if (!selectedExchange) return null;
+  const rawSavedExchange = portfolioExchange(saved.metadata);
+  if (rawSavedExchange === null) {
+    const qualified = publicTickerKey(parsePublicTickerKey(symbol).symbol, selectedExchange);
+    return qualified !== saved.metadata.ticker ? qualified : null;
+  }
+  const savedExchange = canonicalExchange(rawSavedExchange);
+  if (!savedExchange || selectedExchange === savedExchange) return null;
   return publicTickerKey(parsePublicTickerKey(symbol).symbol, selectedExchange);
 }
 
-export async function upsertTickerFromSearchResult(
+const upsertQueues = new WeakMap<AppTickerRepositoryPort, Map<string, Promise<void>>>();
+
+/** Serializes concurrent upserts competing on the same normalized symbol key in one store. */
+function serializeUpsertForKey<T>(
+  repo: AppTickerRepositoryPort,
+  key: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  let byKey = upsertQueues.get(repo);
+  if (!byKey) {
+    byKey = new Map();
+    upsertQueues.set(repo, byKey);
+  }
+  const previous = byKey.get(key);
+  const result = previous ? previous.then(run, run) : run();
+  const tail = result.then(
+    () => { if (byKey.get(key) === tail) byKey.delete(key); },
+    () => { if (byKey.get(key) === tail) byKey.delete(key); },
+  );
+  byKey.set(key, tail);
+  return result;
+}
+
+export function upsertTickerFromSearchResult(
   tickerRepository: AppTickerRepositoryPort,
   result: InstrumentSearchResult,
   options: { tickerSymbol?: string } = {},
@@ -59,6 +92,21 @@ export async function upsertTickerFromSearchResult(
   }
   // BRK.B and BRK-B are one US share class: the row saved under either spelling, else a new one under the dotted.
   const spellings = options.tickerSymbol || result.brokerContract ? null : usShareClassSpellings(symbol, listingVenue(result));
+  const lockKey = (spellings?.[0] ?? parsePublicTickerKey(symbol).symbol).trim().toUpperCase();
+  return serializeUpsertForKey(
+    tickerRepository,
+    lockKey,
+    () => upsertTickerFromSearchResultInner(tickerRepository, result, symbol, spellings, options),
+  );
+}
+
+async function upsertTickerFromSearchResultInner(
+  tickerRepository: AppTickerRepositoryPort,
+  result: InstrumentSearchResult,
+  symbol: string,
+  spellings: readonly string[] | null,
+  options: { tickerSymbol?: string },
+): Promise<{ ticker: TickerRecord; created: boolean }> {
   if (spellings) {
     const saved = await firstSavedSpelling(tickerRepository, spellings);
     symbol = saved ?? spellings[0]!;
@@ -69,7 +117,16 @@ export async function upsertTickerFromSearchResult(
   if (otherListingKey) {
     symbol = otherListingKey;
     ticker = await tickerRepository.loadTicker(symbol);
-  } else if (!ticker && !options.tickerSymbol) {
+  }
+  if (!ticker && !result.brokerContract) {
+    // Saved under another spelling of its key (600519:SSE for a search row of 600519): that row, its blanks filled.
+    const saved = await savedListing(tickerRepository, result, symbol);
+    if (saved) {
+      if (fillBlankMetadata(saved.metadata, result)) await tickerRepository.saveTicker(saved);
+      return { ticker: saved, created: false };
+    }
+  }
+  if (!ticker && !otherListingKey && !options.tickerSymbol) {
     // The listing's row saved under its venue's key while the bare key was free (a merged GARAN.IS, as GARAN:BIST).
     const keyed = await venueKeyedRow(tickerRepository, result, symbol);
     if (keyed) {
@@ -95,7 +152,7 @@ export async function upsertTickerFromSearchResult(
       tags: [],
     };
     ticker = await tickerRepository.createTicker(metadata);
-  } else {
+  } else if (portfolioExchange(ticker.metadata) !== null) {
     const changed = mergeTickerMetadataFromSearchResult(ticker.metadata, result);
     const existingContracts = ticker.metadata.broker_contracts ?? [];
     if (result.brokerContract) {
@@ -121,7 +178,16 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   const exchange = canonicalExchange(listingVenue(result));
   if (!exchange || parsePublicTickerKey(symbol).exchange) return null;
   const row = await tickerRepository.loadTicker(publicTickerKey(symbol, exchange));
-  return row && canonicalExchange(row.metadata.exchange) === exchange ? row : null;
+  const rowExchange = row ? portfolioExchange(row.metadata) : null;
+  return row && rowExchange !== null && canonicalExchange(rowExchange) === exchange ? row : null;
+}
+
+/** The row saved for the result's listing under another spelling of `symbol` (`savedListingKey`), or null. */
+async function savedListing(tickerRepository: AppTickerRepositoryPort, result: InstrumentSearchResult, symbol: string): Promise<TickerRecord | null> {
+  const exchange = parsePublicTickerKey(symbol).exchange ?? listingVenue(result) ?? "";
+  const rows = await loadTickerRows(tickerRepository, savedListingSpellings(symbol, exchange));
+  const saved = new Map(rows.map((row) => [row.metadata.ticker, row]));
+  return saved.get(savedListingKey(saved, symbol, { name: result.name, exchange, currency: result.currency, type: result.type })) ?? null;
 }
 
 /** The first of a share class's spellings a row is saved under, or null. */
@@ -136,7 +202,22 @@ function listingVenue(result: InstrumentSearchResult): string | undefined {
   return result.exchange === "SMART" ? result.primaryExchange : result.exchange || result.primaryExchange;
 }
 
+/** Fills what a saved row left empty from a result for its listing, and replaces nothing. Whether it filled anything. */
+function fillBlankMetadata(metadata: TickerMetadata, result: InstrumentSearchResult): boolean {
+  const known = { name: result.name, exchange: result.exchange, currency: result.currency, assetCategory: result.type };
+  let changed = false;
+  for (const field of ["name", "exchange", "currency", "assetCategory"] as const) {
+    const value = known[field]?.trim();
+    if (!value || metadata[field]?.trim()) continue;
+    metadata[field] = value;
+    changed = true;
+  }
+  return changed;
+}
+
 function mergeTickerMetadataFromSearchResult(metadata: TickerMetadata, result: InstrumentSearchResult): boolean {
+  const currentExchange = portfolioExchange(metadata);
+  if (currentExchange === null) return false;
   let changed = false;
   const nextName = result.name?.trim();
   const nextExchange = result.exchange?.trim();
@@ -147,13 +228,13 @@ function mergeTickerMetadataFromSearchResult(metadata: TickerMetadata, result: I
     metadata.name = nextName;
     changed = true;
   }
-  if (nextExchange && !metadata.exchange) {
+  if (nextExchange && !currentExchange) {
     metadata.exchange = nextExchange;
     changed = true;
   } else if (
     nextExchange
-    && metadata.exchange
-    && canonicalExchange(nextExchange) !== canonicalExchange(metadata.exchange)
+    && currentExchange
+    && canonicalExchange(nextExchange) !== canonicalExchange(currentExchange)
   ) {
     metadata.exchange = nextExchange;
     if (nextName) metadata.name = nextName;

@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { TickerBadgeList } from "../../../../components/ticker/badge/list";
 import { TextAttributes } from "../../../../ui";
 import type { DataTableCell } from "../../../../components";
+import { registeredName } from "../../../../tickers/company-name";
 import { colors, priceColor } from "../../../../theme/colors";
 import {
   actionLabel,
@@ -40,7 +41,7 @@ export function renderBrowserCell(
     }
     case "fund":
       return {
-        text: row.name,
+        text: registeredName(row.name),
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
@@ -54,7 +55,7 @@ export function renderBrowserCell(
     case "value":
       return { text: formatMoneyCompact(row.tableValueTotal), color: colors.text };
     case "rows":
-      return { text: row.tableEntryTotal == null ? MISSING_VALUE : String(row.tableEntryTotal), color: colors.textDim };
+      return { text: row.tableEntryTotal == null ? MISSING_VALUE : row.tableEntryTotal.toLocaleString("en-US"), color: colors.textDim };
     case "estQuarterReturn":
       return {
         text: formatRawPercentMaybe(row.estQuarterReturn),
@@ -189,10 +190,10 @@ function actionColor(action: FundHoldingRow["action"]): string {
   switch (action) {
     case "new":
     case "add":
-      return colors.positive;
+      return colors.marketUp;
     case "trim":
     case "exit":
-      return colors.negative;
+      return colors.marketDown;
     case "held":
     case "unknown":
       return colors.textDim;

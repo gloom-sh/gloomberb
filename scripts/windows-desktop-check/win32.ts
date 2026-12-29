@@ -40,6 +40,7 @@ function load() {
     GetAncestor: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.ptr },
     WindowFromPoint: { args: [FFIType.i64], returns: FFIType.ptr },
     SendMessageTimeoutW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64, FFIType.u32, FFIType.u32, FFIType.ptr], returns: FFIType.i64 },
+    VkKeyScanW: { args: [FFIType.u16], returns: FFIType.i16 },
     SendInput: { args: [FFIType.u32, FFIType.ptr, FFIType.i32], returns: FFIType.u32 },
     GetCursorInfo: { args: [FFIType.ptr], returns: FFIType.bool },
     LoadCursorW: { args: [FFIType.u64, FFIType.u64], returns: FFIType.u64 },
@@ -487,13 +488,14 @@ export async function pressKeys(...keys: Array<number | string>): Promise<void> 
   }
 }
 
-/** Types letters, digits and spaces one key at a time, as a keyboard does. */
+/** Types text one key at a time, as the machine's keyboard layout has it: only what a key gives, alone or with Shift. */
 export async function typeText(text: string): Promise<void> {
   for (const char of text) {
-    if (!/^[a-z0-9 ]$/i.test(char)) throw new Error(`typeText only types letters, digits and spaces: ${char}`);
-    const upper = char !== char.toLowerCase();
-    if (upper) await pressKeys(VK.shift, char);
-    else await pressKeys(char === " " ? 0x20 : char);
+    // The key in the low byte, the keys held with it in the high one.
+    const key = user32.VkKeyScanW(char.charCodeAt(0));
+    const held = key >> 8;
+    if (key === -1 || held > 1) throw new Error(`typeText has no key for ${char}`);
+    await pressKeys(...held ? [VK.shift] : [], key & 0xff);
     await sleep(40);
   }
 }

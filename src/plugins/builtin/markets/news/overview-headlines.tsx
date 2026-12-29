@@ -16,7 +16,8 @@ import { openNewsStoryPane } from "./wire/news/pop-out";
 import { newsFeedRealtime } from "./wire/news/footer";
 import { CLOUD_NEWS_DELAY_HOURS } from "../../../../api-client/plan-access";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
-import { readerColumnZoneLabel, readerZoneLabel, withCellZoneLabel } from "../../../../utils/utc-time";
+import { formatDay } from "../../../../utils/day-format";
+import { formatReaderClockLabel, readerDate, readerColumnZoneLabel, readerZoneLabel, withCellZoneLabel } from "../../../../utils/utc-time";
 import {
   MIN_HEADLINE_WIDTH,
   NEWS_SOURCE_WIDTH,
@@ -34,7 +35,15 @@ const COLUMN_GAP = 1;
 /** The desktop's headline never gets narrower than this many characters; the grid clips past it. */
 const HEADLINE_MIN_TRACK = 16;
 
+export interface NewsPreview {
+  rows: Array<{ id: string; when: string; source: string; text: string; read: boolean; action: string; open: () => void }>;
+  delay?: string;
+  openAll: () => void;
+}
+
 interface TickerNewsHeadlinesProps {
+  preview?: (news: NewsPreview) => ReactNode;
+  openAll: () => void;
   ticker: TickerRecord;
   /** The terminal's width for the rows, in cells, and what the desktop decides the source column from. */
   width: number;
@@ -56,7 +65,7 @@ function gridCell(cell: NewsRowCell, width: number, desktop: boolean): { text: s
  * A ticker's latest company news, newest first, as a short section of an overview: the time, the
  * source and the headline, as the news tables show a story, under a heading that names the zone of the times (`News · HKT`).
  */
-function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: TickerNewsHeadlinesProps) {
+function TickerNewsHeadlinesView({ ticker, width, openNewsView, children, preview, openAll }: TickerNewsHeadlinesProps) {
   useReaderClockZone();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const newsOff = useAppSelector((state) => state.config.disabledPlugins.includes(newsPluginMeta.id));
@@ -83,9 +92,22 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: Tick
     openNewsStoryPane(article, createPaneFromTemplate);
   }, [createPaneFromTemplate, markArticleRead, openNewsView, setOpenArticleId, setSelectedArticleId]);
 
-  if (latest.length === 0) return null;
   const delayed = newsFeedRealtime(feed.access ?? null) === false;
 
+  const previewTime = (time: number) => {
+    const day = readerDate(time), today = readerDate(Date.now());
+    return day === today ? formatReaderClockLabel(time) : formatDay(day, day.slice(0, 4) === today.slice(0, 4) ? "no-year" : "full");
+  };
+  if (preview) return preview({
+    rows: latest.map((article) => ({
+      id: article.id, when: previewTime(article.publishedAt.getTime()), source: newsSourceCell(article).text,
+      text: newsHeadlineCell(article, { read: readArticleIds.has(article.id) }).text, read: readArticleIds.has(article.id),
+      action: t("Read"), open: () => openStory(article),
+    })),
+    delay: latest.length && delayed ? tf("{count}h delayed", { count: CLOUD_NEWS_DELAY_HOURS }) : undefined,
+    openAll,
+  });
+  if (latest.length === 0) return null;
   const instants = latest.map((article) => article.publishedAt.getTime());
   const zoneLabel = readerColumnZoneLabel(instants);
   const timeWidth = zoneLabel.kind === "mixed"

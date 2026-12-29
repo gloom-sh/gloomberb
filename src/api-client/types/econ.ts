@@ -139,6 +139,11 @@ export interface CloudFredObservationPayload {
   firstReleased?: string;
   revisedOn?: string;
   firstReleaseValue?: number;
+  /**
+   * The day the value as served became available (`YYYY-MM-DD`): its release, or its latest revision. Null
+   * or absent where the series' release history is unavailable, as on a daily rate.
+   */
+  availableOn?: string | null;
 }
 
 export interface CloudFredSeriesInfoPayload {

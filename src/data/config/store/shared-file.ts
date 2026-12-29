@@ -1,8 +1,7 @@
 import { constants, watch, type FSWatcher } from "fs";
 import { open, readFile, rm, stat } from "fs/promises";
 import { basename, dirname } from "path";
-import type { ProfileJson } from "../../profile-merge";
-import { diffSharedConfig } from "./shared-layout";
+import { parseSharedConfig, SharedConfigChanges, type SharedConfigChange } from "./shared-changes";
 import { debugLog } from "../../../utils/debug-log";
 import { errorMessage } from "../../../utils/errors";
 
@@ -12,8 +11,6 @@ import { errorMessage } from "../../../utils/errors";
  */
 
 const log = debugLog.createLogger("config");
-
-const CHANGES_HELD = Symbol.for("gloomberb.config.externalChangesHeld");
 
 /** A lock older than this was left by a program that stopped mid-write. */
 const LOCK_STALE_MS = 10_000;
@@ -25,18 +22,8 @@ const CHECK_DELAY_MS = 50;
 /** How often the file is looked at besides its change events, which some disks never send. */
 const POLL_MS = 3_000;
 
-export interface SharedFileChange {
-  /** The change's place among the ones found: a config holding it has a count past this. */
-  readonly index: number;
-  readonly apply: ReturnType<typeof diffSharedConfig>["apply"];
-}
-
 interface SharedFileState {
-  /** The file as this program last read or wrote it; null before either. */
-  known: string | null;
-  /** The changes other programs made, in the order they were found. */
-  readonly changes: SharedFileChange[];
-  readonly listeners: Set<(change: SharedFileChange) => void>;
+  readonly shared: SharedConfigChanges;
   /** The save in flight or queued last; it never rejects. */
   queue: Promise<void>;
   stopWatching: (() => void) | null;
@@ -47,47 +34,26 @@ const states = new Map<string, SharedFileState>();
 function stateFor(path: string): SharedFileState {
   let state = states.get(path);
   if (!state) {
-    state = { known: null, changes: [], listeners: new Set(), queue: Promise.resolve(), stopWatching: null };
+    state = { shared: new SharedConfigChanges(), queue: Promise.resolve(), stopWatching: null };
     states.set(path, state);
   }
   return state;
 }
 
-/** How many of the file's changes `value` holds: those found before it was read or took them in. */
-export function changesHeld(path: string, value: object, unmarked = stateFor(path).changes.length): number {
-  const held = (value as Record<symbol, unknown>)[CHANGES_HELD];
-  return typeof held === "number" ? held : unmarked;
-}
-
-/** Marks `value` as holding every change found so far, or the first `count`. */
-export function markChangesHeld<T extends object>(path: string, value: T, count = stateFor(path).changes.length): T {
-  (value as Record<symbol, unknown>)[CHANGES_HELD] = count;
-  return value;
+/** What other programs changed in the file, and which copies hold it. */
+export function sharedFileChanges(path: string): SharedConfigChanges {
+  return stateFor(path).shared;
 }
 
 /** The file was read: its first read is what later reads and writes are compared with. */
 export function noteSharedFileRead(path: string, contents: string): void {
-  const state = stateFor(path);
-  if (state.known === null) state.known = contents;
+  const { shared } = stateFor(path);
+  if (shared.known === null) shared.known = contents;
 }
 
 /** The file is gone (a reset): the next write starts over. */
 export function forgetSharedFile(path: string): void {
-  stateFor(path).known = null;
-}
-
-/** The changes found after the first `held`, to fold into a copy built before them. */
-export function changesSince(path: string, held: number): SharedFileChange[] {
-  return stateFor(path).changes.slice(held);
-}
-
-function parse(contents: string): ProfileJson | undefined {
-  try {
-    return JSON.parse(contents) as ProfileJson;
-  } catch {
-    // Intentional ignore: a file that does not parse has nothing to merge; it is written over as before.
-    return undefined;
-  }
+  stateFor(path).shared.known = null;
 }
 
 async function readIfPresent(path: string): Promise<string | null> {
@@ -96,29 +62,6 @@ async function readIfPresent(path: string): Promise<string | null> {
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === "ENOENT") return null;
     throw error;
-  }
-}
-
-/** Compares the file with what this program knows of it, and records what another program changed. */
-function noteContents(path: string, state: SharedFileState, contents: string | null): void {
-  if (contents === null || contents === state.known) return;
-  const known = state.known;
-  state.known = contents;
-  if (known === null) return;
-  const before = parse(known);
-  const after = parse(contents);
-  if (before === undefined || after === undefined) return;
-  const delta = diffSharedConfig(before, after);
-  if (delta.count === 0) return;
-  const change: SharedFileChange = { index: state.changes.length, apply: delta.apply };
-  state.changes.push(change);
-  log.info("config.changed.elsewhere", { edits: delta.count });
-  for (const listener of state.listeners) {
-    try {
-      listener(change);
-    } catch (error) {
-      log.warn("config.change.listener.failed", { error: errorMessage(error) });
-    }
   }
 }
 
@@ -140,19 +83,18 @@ export function writeSharedFile(
 ): Promise<void> {
   const state = stateFor(path);
   return enqueue(state, () => withFileLock(path, async () => {
-    noteContents(path, state, await readIfPresent(path));
-    const output = held === null ? contents : foldChanges(contents, state.changes.slice(held));
+    state.shared.note(await readIfPresent(path));
+    const output = held === null ? contents : foldChanges(contents, state.shared, held);
     await write(output);
-    state.known = output;
+    state.shared.known = output;
   }));
 }
 
-function foldChanges(contents: string, changes: readonly SharedFileChange[]): string {
-  if (changes.length === 0) return contents;
-  const mine = parse(contents);
+function foldChanges(contents: string, shared: SharedConfigChanges, held: number): string {
+  if (shared.count <= held) return contents;
+  const mine = parseSharedConfig(contents);
   if (mine === undefined) return contents;
-  let merged = mine;
-  for (const change of changes) merged = change.apply(merged);
+  const merged = shared.fold(mine, held);
   return merged === mine ? contents : JSON.stringify(merged, null, 2);
 }
 
@@ -160,7 +102,7 @@ function foldChanges(contents: string, changes: readonly SharedFileChange[]): st
 function checkSharedFile(path: string): Promise<void> {
   const state = stateFor(path);
   return enqueue(state, async () => {
-    noteContents(path, state, await readIfPresent(path));
+    state.shared.note(await readIfPresent(path));
   });
 }
 
@@ -168,13 +110,13 @@ function checkSharedFile(path: string): Promise<void> {
  * Calls `listener` with each change another program makes to the file, found by watching it, or at the
  * latest when this program next writes it.
  */
-export function watchSharedFile(path: string, listener: (change: SharedFileChange) => void): () => void {
+export function watchSharedFile(path: string, listener: (change: SharedConfigChange) => void): () => void {
   const state = stateFor(path);
-  state.listeners.add(listener);
+  state.shared.listeners.add(listener);
   if (!state.stopWatching) state.stopWatching = startWatching(path);
   return () => {
-    state.listeners.delete(listener);
-    if (state.listeners.size === 0 && state.stopWatching) {
+    state.shared.listeners.delete(listener);
+    if (state.shared.listeners.size === 0 && state.stopWatching) {
       state.stopWatching();
       state.stopWatching = null;
     }

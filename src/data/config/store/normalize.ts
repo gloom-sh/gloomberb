@@ -25,13 +25,16 @@ import { encodeBuiltinDisabledPluginIds, expandBuiltinPluginGroups } from "../..
 import { sanitizeSavedPaneState } from "./pane-state";
 import { stripLegacyNewsSnapshots } from "../../news-pane-snapshots";
 import { isRecord } from "../../../utils/guards";
+import { normalizeWatchlistFormulas } from "../../../portfolio/watchlist-formulas";
 import { normalizeWatchlistGroups } from "../../../portfolio/watchlist-groups";
+import { normalizeWatchlistOrder } from "../../../portfolio/watchlist-order";
 import { mergeDuplicateCollections } from "../../../portfolio/duplicate-collections";
 import { readExcludedAccounts } from "../../../brokers/account-choice";
 import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portfolio/cash-balances";
 import { normalizeStoredBaseCurrency } from "../../../utils/base-currency";
 import { debugLog } from "../../../utils/debug-log";
 import { DEFAULT_THEME, themes } from "../../../theme/themes";
+import { storedMarketDirectionColors } from "../../../theme/market-direction-colors";
 import { sanitizeStarPrompt } from "../../../app/star-prompt/model";
 import { sanitizeCommandBarOpens } from "../../../app/command-bar-intro";
 import { sanitizeUpdatesConfig } from "../../../updater/channel";
@@ -51,6 +54,12 @@ function sanitizeTheme(value: unknown, fallback: string): string {
     configLog.warn(`Unknown theme "${value}" in config; showing ${DEFAULT_THEME}. gloom config themes lists the ids.`);
   }
   return value;
+}
+
+/** Both looks or none: half a pair could not follow the system. */
+function withSystemThemes(value: unknown): Pick<AppConfig, "systemThemes"> {
+  if (!isRecord(value) || typeof value.dark !== "string" || typeof value.light !== "string") return {};
+  return { systemThemes: { dark: sanitizeTheme(value.dark, DEFAULT_THEME), light: sanitizeTheme(value.light, DEFAULT_THEME) } };
 }
 
 export function normalizeLoadedConfig(
@@ -82,6 +91,7 @@ export function normalizeLoadedConfig(
     : typeof candidate.onboardingComplete === "boolean"
       ? candidate.onboardingComplete
       : defaults.onboardingComplete;
+  const marketDirectionColors = storedMarketDirectionColors(candidate.marketDirectionColors);
 
   // One entry per list: copies of a list (a team list synced back as personal, a name created twice) heal on load and are saved healed.
   const portfolioEntries = sanitizePortfolioEntries(candidate.portfolios, defaults.portfolios);
@@ -113,9 +123,12 @@ export function normalizeLoadedConfig(
     ...(candidate.csvDecimal === "comma" ? { csvDecimal: "comma" as const } : {}),
     // Only the right is saved; the left is the default.
     ...(candidate.newestPeriod === "right" ? { newestPeriod: "right" as const } : {}),
+    ...(candidate.rowHeight === "roomy" ? { rowHeight: "roomy" as const } : {}),
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
+    ...(marketDirectionColors ? { marketDirectionColors } : {}),
+    ...withSystemThemes(candidate.systemThemes),
     chartPreferences: sanitizeChartPreferences(candidate.chartPreferences, defaults.chartPreferences),
     valueFlashingEnabled: typeof candidate.valueFlashingEnabled === "boolean" ? candidate.valueFlashingEnabled : defaults.valueFlashingEnabled,
     fontSize: sanitizeFontSize(candidate.fontSize, defaults.fontSize),
@@ -200,12 +213,18 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   Object.assign(persisted, withStarPrompt(sanitizeStarPrompt(config.starPrompt)));
   delete persisted.updates;
   Object.assign(persisted, withUpdates(sanitizeUpdatesConfig(config.updates)));
+  const marketDirectionColors = storedMarketDirectionColors(config.marketDirectionColors);
+  delete persisted.marketDirectionColors;
+  if (marketDirectionColors) persisted.marketDirectionColors = marketDirectionColors;
   // Only off is saved; on is the default.
   delete persisted.sinceLastVisit;
   if (config.sinceLastVisit === false) persisted.sinceLastVisit = false;
   // Only the right is saved; the left is the default.
   delete persisted.newestPeriod;
   if (config.newestPeriod === "right") persisted.newestPeriod = "right";
+  if (config.rowHeight !== "roomy") delete persisted.rowHeight;
+  delete persisted.systemThemes;
+  Object.assign(persisted, withSystemThemes(config.systemThemes));
 
   return persisted;
 }
@@ -316,7 +335,6 @@ function sanitizeOnboardingProgress(value: unknown): OnboardingProgress | undefi
     checkoutOpenedAt: typeof value.checkoutOpenedAt === "string" ? value.checkoutOpenedAt : undefined,
     desks: Array.isArray(value.desks) ? sanitizeUniqueStringList(value.desks) : undefined,
     rerun: value.rerun === true ? true : undefined,
-    asksTickers: value.asksTickers === true ? true : undefined,
   };
 }
 
@@ -444,10 +462,17 @@ function sanitizeWatchlistEntries(value: unknown, fallback: Watchlist[]): Watchl
       && typeof (entry as Watchlist).id === "string"
       && typeof (entry as Watchlist).name === "string",
     )
-    .map(({ groups, ...entry }) => {
-      // Malformed groups are dropped, and a list left with none has no `groups` at all.
-      const kept = normalizeWatchlistGroups(groups);
-      return kept ? { ...entry, groups: kept } : entry;
+    .map(({ groups, order, formulas, ...entry }) => {
+      // Malformed groups, places and formula rows are dropped, and a list left with none has no such field at all.
+      const keptGroups = normalizeWatchlistGroups(groups);
+      const keptOrder = normalizeWatchlistOrder(order);
+      const keptFormulas = normalizeWatchlistFormulas(formulas);
+      return {
+        ...entry,
+        ...(keptGroups ? { groups: keptGroups } : {}),
+        ...(keptOrder ? { order: keptOrder } : {}),
+        ...(keptFormulas ? { formulas: keptFormulas } : {}),
+      };
     });
 }
 

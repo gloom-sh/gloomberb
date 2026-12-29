@@ -1,12 +1,18 @@
-import { blendForContrast, blendForContrastOnSurfaces, blendHex, higherContrast } from "./color-utils";
+import { blendForContrast, blendForContrastOnSurfaces, blendHex, higherContrast, relativeLuminance } from "./color-utils";
 import { getTheme, DEFAULT_THEME, type Theme } from "./themes";
+import { marketTones, type MarketTones } from "./market-direction-colors";
 import { hoverColour, inactiveSelectionColour, inactiveSelectionTextColour, placeholderColour, themeCssVariables } from "./ui-tokens";
+import type { MarketDirectionColors } from "../types/config";
 
-export type ThemeColors = Readonly<Omit<Theme, "name" | "description">>;
+/** A theme as it is drawn: its own colours, and the two a market move takes under the reader's preference. */
+export type ThemeColors = Readonly<Omit<Theme, "name" | "description"> & MarketTones>;
+
+/** Which way round every palette puts the market's up and down: the reader's preference, as `syncTheme` last heard it. */
+let currentMarketDirection: MarketDirectionColors = "theme";
 
 export function getThemeColors(id: string): ThemeColors {
   const { name: _name, description: _description, ...palette } = getTheme(id);
-  return Object.freeze(palette);
+  return Object.freeze({ ...palette, ...marketTones(palette, id, currentMarketDirection) });
 }
 
 /** Soft violet the AI section is tinted with, before per-theme contrast fixup. */
@@ -48,7 +54,12 @@ export function clearTransientThemePreview(): void {
   transientPreviewThemeId = null;
 }
 
-export function syncTheme(id: string): void {
+export function syncTheme(id: string, marketDirection: MarketDirectionColors = currentMarketDirection): void {
+  if (marketDirection !== currentMarketDirection) {
+    currentMarketDirection = marketDirection;
+    // The theme on screen takes it at once, a previewed one included.
+    currentColors = getThemeColors(currentThemeId);
+  }
   if (
     transientPreviewThemeId
     && currentThemeId === transientPreviewThemeId
@@ -143,13 +154,26 @@ function syncThemeCssVariables(): void {
   for (const [name, value] of themeCssVariables(currentColors)) style.setProperty(name, value);
 }
 
+function isLightPalette(palette: ThemeColors): boolean {
+  return relativeLuminance(palette.bg) > relativeLuminance(palette.text);
+}
+
+/**
+ * How far a raised sheet stands off the page. A dark one lifts by getting lighter; a light one a step
+ * darker would only turn grey, so it stays close to the page and lifts by its border and shadow.
+ */
+function sheetContrast(palette: ThemeColors): number {
+  return isLightPalette(palette) ? 1.14 : 1.45;
+}
+
 export function commandBarBg(palette: ThemeColors = colors): string {
   const base = higherContrast(palette.commandBg, palette.panel, palette.bg);
   const accent = higherContrast(palette.textBright, palette.borderFocused, base);
-  return blendForContrast(base, palette.bg, accent, 1.45);
+  return blendForContrast(base, palette.bg, accent, sheetContrast(palette));
 }
 
 export function commandBarPanelBg(palette: ThemeColors = colors): string {
+  if (isLightPalette(palette)) return blendHex(palette.bg, "#ffffff", 0.6);
   return blendHex(commandBarBg(palette), palette.panel, 0.28);
 }
 
@@ -158,13 +182,14 @@ export function commandBarInputBg(palette: ThemeColors = colors): string {
 }
 
 export function commandBarSelectedBg(palette: ThemeColors = colors): string {
-  const base = commandBarBg(palette);
   const accent = higherContrast(palette.selectedText, palette.textBright, palette.selected);
-  return blendForContrast(palette.selected, base, accent, 1.45);
+  // On paper the tables' own selection already stands out.
+  if (isLightPalette(palette)) return blendForContrast(palette.selected, commandBarPanelBg(palette), accent, 1.3);
+  return blendForContrast(palette.selected, commandBarBg(palette), accent, 1.45);
 }
 
 export function commandBarHoverBg(palette: ThemeColors = colors): string {
-  return blendHex(commandBarBg(palette), commandBarSelectedBg(palette), 0.45);
+  return blendHex(commandBarBg(palette), commandBarSelectedBg(palette), isLightPalette(palette) ? 0.3 : 0.45);
 }
 
 export function commandBarText(palette: ThemeColors = colors): string {
@@ -259,16 +284,17 @@ export function commandBarSelectedText(palette: ThemeColors = colors): string {
   return blendForContrast(preferred, base, fallback, 4.5);
 }
 
-/** Background for docked pane bodies */
-export function paneBg(focused: boolean, palette: ThemeColors = colors): string {
-  if (focused) return blendHex(palette.bg, palette.borderFocused, 0.06);
-  return blendHex(palette.panel, palette.border, 0.08);
+/**
+ * Background for every pane body, docked, floating or popped out: the page itself, the one floor tables,
+ * charts and text all sit on. Focus and elevation are the title bar's and the frame's to show, not the body's.
+ */
+export function paneBg(_focused: boolean, palette: ThemeColors = colors): string {
+  return palette.bg;
 }
 
-/** Background for floating pane bodies — elevated above docked panes */
+/** @deprecated A floating pane's body is any pane's: use `paneBg`. */
 export function floatingPaneBg(focused: boolean, palette: ThemeColors = colors): string {
-  if (focused) return blendHex(palette.bg, palette.borderFocused, 0.08);
-  return blendHex(palette.panel, palette.border, 0.18);
+  return paneBg(focused, palette);
 }
 
 /** Background for pane title bars */
@@ -295,10 +321,13 @@ export function paneTitleText(focused: boolean, floating = false, palette: Theme
   return blendForContrast(preferred, background, fallback, focused ? 5.2 : 4.5);
 }
 
-/** Returns green for positive, red for negative, neutral for zero */
+/**
+ * The market's colour for a move: `marketUp` for a gain, `marketDown` for a loss, neutral for zero.
+ * A palette a plugin wrote by hand may know neither: its own `positive` and `negative` then stand.
+ */
 export function priceColor(value: number, palette: ThemeColors = colors): string {
-  if (value > 0) return palette.positive;
-  if (value < 0) return palette.negative;
+  if (value > 0) return palette.marketUp ?? palette.positive;
+  if (value < 0) return palette.marketDown ?? palette.negative;
   return palette.neutral;
 }
 

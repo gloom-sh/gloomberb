@@ -1,7 +1,7 @@
 import { requestAuthDialog } from "../account/auth-dialog";
+import { accountFailureText } from "../account/failure-text";
 import { apiClient } from "../api-client";
 import type { AppNotificationRequest } from "../types/plugin";
-import { errorMessage } from "../utils/errors";
 
 type Notify = (notification: AppNotificationRequest) => unknown;
 
@@ -24,7 +24,7 @@ export function readyToShare(notify: Notify, retry: () => void, purpose: string)
         onClick: () => {
           void apiClient.sendVerification()
             .then(() => notify({ body: "Verification link sent.", type: "success" }))
-            .catch((error) => notify({ body: errorMessage(error, "Couldn't send the email. Try again."), type: "error" }));
+            .catch((error) => notify({ body: accountFailureText(error, "Couldn't send the email. Try again."), type: "error" }));
         },
       },
     });

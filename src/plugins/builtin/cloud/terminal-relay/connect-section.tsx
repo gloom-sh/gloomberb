@@ -19,7 +19,7 @@ function allowedText(count: number): string {
 }
 
 /**
- * The Terminal control line of the Connect an AI assistant dialog: what it
+ * The App control line of the Connect an AI assistant dialog: what it
  * does, how many assistants may drive this terminal now, and the way to the
  * Agents tab where they are revoked. `m` or a click opens it.
  */
@@ -47,7 +47,7 @@ export function TerminalControlSection({ width, dialogId, dismiss }: McpConnectS
 
   return (
     <Box flexDirection="column" width={width}>
-      <Text fg={colors.textDim} wrapText>{t("With Terminal control, an assistant can drive this terminal.")}</Text>
+      <Text fg={colors.textDim} wrapText>{t("With App control, an assistant can drive this app.")}</Text>
       <Box flexDirection="row" gap={2} alignItems="center" flexWrap="wrap">
         <Button label={t("Manage assistants")} shortcut="m" onPress={openAgents} />
         <Text fg={colors.textDim}>{allowedText(allowed)}</Text>

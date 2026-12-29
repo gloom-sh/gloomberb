@@ -103,14 +103,14 @@ export function jpxDisclosedTotals(rows: readonly ExchangeReportRow[]): { day: s
 export function exchangeChartSeries(
   venue: ExchangeReportVenue,
   rows: readonly ExchangeReportRow[],
-  palette: { warning: string; text: string },
+  palette: { accent: string; text: string },
 ): ResolvedSeries[] {
   if (venue === "JPX") {
     const totals = jpxDisclosedTotals(rows);
     if (totals.length < CHART_MIN_POINTS) return [];
     return [{
       ...staticSeries(totals.map((total) => scalarPoint(dayDate(total.day)!, total.percent)),
-        { id: "disclosed-percent", label: "Disclosed % outstanding", color: palette.warning, calendarSpaced: true }),
+        { id: "disclosed-percent", label: "Disclosed % outstanding", color: palette.accent, calendarSpaced: true }),
       unit: "%", unitGroup: PERCENT,
     }];
   }
@@ -118,7 +118,7 @@ export function exchangeChartSeries(
   const oldest = rows
     .flatMap((row) => { const date = exchangeRowDate(venue, row); return date ? [{ row, date }] : []; })
     .sort((left, right) => left.date.getTime() - right.date.getTime());
-  const colors = [palette.warning, palette.text];
+  const colors = [palette.accent, palette.text];
   const series = keys.flatMap((key, index): ResolvedSeries[] => {
     const points = oldest.map(({ row, date }) => scalarPoint(date, finite(row[key])));
     if (points.filter((point) => point.value != null).length < CHART_MIN_POINTS) return [];

@@ -10,7 +10,8 @@ import {
   resolveHeatmapSelectionRing,
   resolveHeatmapTileColors,
 } from "../../theme/heat-colors";
-import { useThemeColors } from "../../theme/theme-context";
+import { useThemeColors, useThemeId } from "../../theme/theme-context";
+import { themeKeysDirection } from "../../theme/themes";
 import { t } from "../../i18n";
 import { clipToDisplayWidth, padTo } from "../../utils/format";
 import { readableError } from "../../utils/reason-codes";
@@ -350,7 +351,7 @@ const DomHeatTile = memo(function DomHeatTile({
   pulseCount: number;
   events: SurfaceEvents;
 }) {
-  const text = domHeatTileLayout(rect.width - gap * 2, rect.height - gap * 2, label, value, colorValue);
+  const text = domHeatTileLayout(rect.width - gap * 2, rect.height - gap * 2, label, value, colorValue, themeKeysDirection(useThemeId()));
   const shownValue = text.tier === "full"
     ? heatTileValueWithSuffix(value, valueSuffix, {
       width: (text.vertical ? rect.height : rect.width) - gap * 2,
@@ -630,6 +631,7 @@ function DomHeatTreemap<T>({
 }: HeatTreemapSurfaceProps<T>) {
   const reducedMotion = usePrefersReducedMotion();
   const colors = useThemeColors();
+  const loneMarks = themeKeysDirection(useThemeId());
   const itemsById = useItemsById(scene, items, groupSummary);
   const chartRef = useRef<{ getBoundingClientRect?: () => { x: number; y: number; width: number; height: number } } | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
@@ -726,7 +728,7 @@ function DomHeatTreemap<T>({
           const tileColors = resolveHeatmapTileColors(item.colorValue, colors);
           const label = fittingLabel(
             item,
-            (text) => domHeatTileLabelFit(tile.width - gap * 2, tile.height - gap * 2, text, item.primaryText ?? null, item.colorValue ?? null),
+            (text) => domHeatTileLabelFit(tile.width - gap * 2, tile.height - gap * 2, text, item.primaryText ?? null, item.colorValue ?? null, loneMarks),
           );
           return (
             <DomHeatTile
@@ -800,7 +802,7 @@ const TerminalHeatTile = memo(function TerminalHeatTile({
     ? resolveHeatmapSelectedTileColors(colorValue, colors)
     : resolveHeatmapTileColors(colorValue, colors);
   const { width: renderWidth, height: renderHeight } = terminalTileCells(width, height);
-  const { lines } = terminalHeatTileLayout(renderWidth, renderHeight, label, value, colorValue, valueSuffix);
+  const { lines } = terminalHeatTileLayout(renderWidth, renderHeight, label, value, colorValue, valueSuffix, themeKeysDirection(useThemeId()));
   const top = Math.max(0, Math.floor((renderHeight - lines.length) / 2));
   return (
     <Box
@@ -837,6 +839,7 @@ function TerminalHeatTreemap<T>({
   scene, items, width, height, selectedId, onSelect, onActivate, otherSummary: summarizeOther, groupSummary,
 }: HeatTreemapSurfaceProps<T>) {
   const colors = useThemeColors();
+  const loneMarks = themeKeysDirection(useThemeId());
   const itemsById = useItemsById(scene, items, groupSummary);
   const events = useSurfaceEvents(itemsById, onSelect, onActivate);
   const other = scene.other;
@@ -884,7 +887,7 @@ function TerminalHeatTreemap<T>({
               width={tile.width}
               height={tile.height}
               label={fittingLabel(item, (text) =>
-                terminalHeatTileLayout(cells.width, cells.height, text, item.primaryText ?? null, item.colorValue ?? null, item.primaryTextSuffix ?? null).rank)}
+                terminalHeatTileLayout(cells.width, cells.height, text, item.primaryText ?? null, item.colorValue ?? null, item.primaryTextSuffix ?? null, loneMarks).rank)}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
               colorValue={item.colorValue ?? null}

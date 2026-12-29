@@ -65,7 +65,7 @@ describe("plugin host resolver", () => {
       const build = Bun.spawnSync(
         [
           process.execPath, "build", "--compile", "--production", "--splitting", "--compile-autoload-package-json",
-          entry, "--outfile", outfile,
+          "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", entry, "--outfile", outfile,
         ],
         { cwd: join(import.meta.dir, "../.."), stdout: "pipe", stderr: "pipe" },
       );

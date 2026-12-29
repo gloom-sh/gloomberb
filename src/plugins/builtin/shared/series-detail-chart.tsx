@@ -7,7 +7,7 @@ import { Box, Text } from "../../../ui";
 
 const PANELS = [{ id: "main" }];
 const AXIS_WIDTH = 8;
-const MIN_CHART_ROWS = 8;
+const MIN_CHART_ROWS = 7;
 
 /** Where a line sits: the mean and reference lines share it with the data. */
 export interface SeriesAxis {

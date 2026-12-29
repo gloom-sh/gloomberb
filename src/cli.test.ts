@@ -99,12 +99,12 @@ describe("CLI watchlist commands", () => {
     await createCliFixture({ watchlists: [] });
     spyOn(apiClient, "geo").mockResolvedValue({ series: [] });
 
-    const own = await captureConsole(() => runCli(["fn", "BT", "--preset", "trend-200", "--help"]));
-    expect(own.stdout).toContain("--include-partial <boolean>");
-    expect(own.stdout).toContain("gloom fn BT <ticker> --csv --equity");
+    const own = await captureConsole(() => runCli(["fn", "SEAS", "--tab", "overlay", "--help"]));
+    expect(own.stdout).toContain("--lookback-years <integer>");
+    expect(own.stdout).toContain("gloom fn SEAS <ticker>");
     expect(own.stdout).not.toContain("Run a market function");
     // A pane id runs the function, so it is helped like one.
-    expect((await captureConsole(() => runCli(["fn", "backtest", "--help"]))).stdout).toContain("--include-partial <boolean>");
+    expect((await captureConsole(() => runCli(["fn", "seasonality", "--help"]))).stdout).toContain("--lookback-years <integer>");
     // Without a function, or with a word that names none, the command's own help stands.
     for (const args of [["fn", "--help"], ["fn", "NOTAFUNCTION", "--help"]]) {
       expect((await captureConsole(() => runCli(args))).stdout).toContain("Run a market function and print its report");
@@ -621,7 +621,7 @@ test("fund search counts before limiting rows and only enriches an exact exchang
 
 test("search counts Hong Kong counters before the limit and filters the RMB counter", async () => {
   const provider = createTestDataProvider({
-    search: async () => [{ symbol: "0700", exchange: "HKEX", name: "Tencent", searchAliases: ["腾讯控股", "腾讯控股-R"], type: "Common Stock", providerId: "fixture" }],
+    search: async () => [{ symbol: "0700", exchange: "HKEX", name: "Tencent", searchAliases: ["腾讯控股", "腾讯控股-R", "腾讯控股R"], type: "Common Stock", providerId: "fixture" }],
   });
   const { context, printed } = createTestCliContext({ dataProvider: provider });
   await searchCommand("腾讯控股-R", { ...context, limit: 1 });
@@ -629,6 +629,8 @@ test("search counts Hong Kong counters before the limit and filters the RMB coun
   await searchCommand("腾讯控股", { ...context, limit: 1 });
   expect(printed[1]?.result.metadata?.localMatchCount).toBe(2);
   expect(printed[1]?.result.data).toMatchObject([{ name: "Tencent" }]);
+  await searchCommand("腾讯控股R", { ...context, limit: 1 });
+  expect(printed[2]?.result.data).toMatchObject([{ symbol: "80700:HKEX", currency: "CNY" }]);
   const empty = createTestCliContext({ dataProvider: createTestDataProvider({ search: async () => [] }) });
   await searchCommand("中国银行", { ...empty.context, limit: 1 });
   expect(empty.printed[0]?.result.metadata?.localMatchCount).toBe(2);

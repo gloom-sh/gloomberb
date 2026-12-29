@@ -27,10 +27,10 @@ function fingerprintSavedLayout(
   layout: LayoutConfig,
   paneState: Record<string, PaneRuntimeState>,
   panes: ReadonlyMap<string, PaneDef>,
-  config: PublishableLayoutContext["config"],
+  context: PublishableLayoutContext,
 ): string | null {
   try {
-    return layoutContentFingerprint(publishableMarketplaceLayout(layout, paneState, panes, { config }), derivesTitle(panes));
+    return layoutContentFingerprint(publishableMarketplaceLayout(layout, paneState, panes, context), derivesTitle(panes));
   } catch (error) {
     return logFailure("layout-marketplace.linked", "Fingerprint linked layout failed", null)(error);
   }
@@ -40,20 +40,22 @@ export function linkedLayoutStatus(
   saved: Pick<SavedLayout, "layout" | "paneState" | "origin">,
   panes: ReadonlyMap<string, PaneDef>,
   remoteRevision: number | null | undefined,
-  config?: PublishableLayoutContext["config"],
+  { config, tickers }: Pick<PublishableLayoutContext, "config" | "tickers"> = {},
 ): LinkedLayoutStatus | null {
-  if (!saved.origin) return null;
-  const fingerprint = fingerprintSavedLayout(
+  const { origin } = saved;
+  if (!origin) return null;
+  const matches = (context: PublishableLayoutContext) => fingerprintSavedLayout(
     saved.layout,
     (saved.paneState ?? {}) as Record<string, PaneRuntimeState>,
     panes,
-    config,
-  );
+    context,
+  ) === origin.contentHash;
   return {
-    origin: saved.origin,
-    // A tab that cannot be fingerprinted may hold edits, so a newer team revision asks instead of replacing it.
-    dirty: fingerprint === null || fingerprint !== saved.origin.contentHash,
-    updateAvailable: remoteRevision != null && remoteRevision > saved.origin.revision ? remoteRevision : null,
+    origin,
+    // A tab that cannot be fingerprinted may hold edits, so a newer team revision asks instead of replacing it. One
+    // published from here names its tickers for the others (a bare VOD on LSE as VOD:XLON), which is no edit either.
+    dirty: !matches({ config }) && !(tickers?.size && matches({ config, tickers })),
+    updateAvailable: remoteRevision != null && remoteRevision > origin.revision ? remoteRevision : null,
   };
 }
 

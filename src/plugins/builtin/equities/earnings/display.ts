@@ -1,7 +1,7 @@
 import type { DataTableColumn } from "../../../../components";
 import { tableColumnWidth } from "../../../../components/ui/table-layout";
 import { getLanguage, tc } from "../../../../i18n";
-import { epsBasisPair } from "../../shared/earnings-report";
+import { epsBasisPair, epsBasisWords, type EpsBasisName } from "../../shared/earnings-report";
 import { datedYear, shortDate, weekday } from "./format";
 
 export const earningsText = (text: string) => tc("earnings", text);
@@ -27,10 +27,17 @@ export function earningsDay(date: string) {
   return `${earningsText(weekday(date))} ${earningsDate(date)}`;
 }
 
-export function earningsBasisCell(...args: Parameters<typeof epsBasisPair>) {
-  const basis = epsBasisPair(...args);
-  return earningsCell(basis, basis.split("/").map(earningsText).join("/"));
+/**
+ * What the EPS beside it is measured on, in words: the basis it shares with its estimate, both where they differ
+ * ("GAAP vs Adjusted"), and only the known one where the other is not. Exports keep the pair (`street/unknown`).
+ */
+export function earningsBasisCell(actual?: EpsBasisName | "basic" | null, estimate?: EpsBasisName | null) {
+  const words = [...new Set([actual, estimate].map(epsBasisWords))].filter(Boolean).map(earningsText);
+  return earningsCell(epsBasisPair(actual, estimate), words.join(" vs "));
 }
+
+/** " (adjusted)" after an EPS; nothing where no source states its basis. */
+export const earningsBasisNote = (basis?: EpsBasisName | null) => (basis && basis !== "unknown" ? ` (${earningsText(basis)})` : "");
 
 // English shortcuts complete a word with the key. A translated label follows the key in full.
 export function earningsHint(title: string, suffix: string) {

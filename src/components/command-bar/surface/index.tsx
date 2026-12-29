@@ -22,14 +22,21 @@ import { useCommandBarRootRuntime } from "../routes/root/runtime";
 import { useRootPickPrefetch } from "../routes/root/pick-prefetch";
 import { createQuickLookTickerCandidates } from "../routes/ticker-search/results";
 import { useCommandSearchReport } from "../routes/root/search-report";
-import { useAppStateRef } from "../../../state/app/context";
+import { getChosenThemeId, useAppStateRef } from "../../../state/app/context";
+import { t } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
+import { pickTheme, themes } from "../../../theme/themes";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
+import { savedListingKey } from "../../../tickers/saved-listing";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
+import { chineseWritePhrase, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
+import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
+import { namedAddCandidates } from "../routes/root/chinese-write-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
 import { useCommandBarThemePreview } from "../theme-preview";
-import { matchThemeOptions } from "../theme-picker";
+import { matchThemeOptions, themeSteps } from "../theme-options";
 import { CommandBarPanel } from "../panel";
 import { useCommandBarNavigationState } from "../routing/navigation-state";
 import { useCommandBarSelectionRuntime } from "../selection-runtime";
@@ -66,6 +73,7 @@ export function CommandBar({
   onRunSetupAgain,
   onNativeOccluderChange,
 }: CommandBarProps) {
+  const language = useAppLanguage();
   const env = useCommandBarEnvironment();
   const {
     activeCollectionId,
@@ -97,6 +105,7 @@ export function CommandBar({
     applyThemePreview,
     clearThemePreview,
     commitTheme,
+    matchSystemTheme,
     restoreThemePreview,
     rootThemeBaseIdRef,
   } = useCommandBarThemePreview({
@@ -183,7 +192,8 @@ export function CommandBar({
   const getTickerSearchTickers = useCallback(() => stateRef.current.tickers, []);
   const hasPaneSettings = useCallback((paneId: string) => pluginRegistry.hasPaneSettings(paneId), [pluginRegistry]);
   const buildRecentTickerItem = useCallback((symbol: string) => {
-    const ticker = state.tickers.get(symbol);
+    // A restored pane's key can spell a saved listing its own way (600519:XSHG for 600519:SSE).
+    const ticker = state.tickers.get(savedListingKey(state.tickers, symbol));
     if (!ticker) return null;
     const candidate = createQuickLookTickerCandidates([ticker])[0];
     return candidate ? mapTickerSearchCandidateToResultItem(candidate) : null;
@@ -200,9 +210,25 @@ export function CommandBar({
     commands: availableCommands,
     pluginCommands: getAvailablePluginCommands(),
     paneTemplates: getAvailablePaneShortcutTemplates(rootQuery),
+    templateOwner: (id) => pluginRegistry.getPaneTemplatePluginId(id),
     activeTicker: activeTickerSymbol,
     promptTicker: promptTickerSymbol,
-  }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, promptTickerSymbol, rootQuery]);
+  }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, language, pluginRegistry, promptTickerSymbol, rootQuery]);
+  const writePhrase = language === "zh-CN" && !currentRoute && rootShortcutIntent.kind === "none"
+    ? chineseWritePhrase(rootQuery) : null;
+  const chineseRequest = useChineseRequest({
+    query: rootQuery,
+    enabled: !currentRoute && rootShortcutIntent.kind === "none",
+    dataProvider,
+  });
+  const getReadOnlyActionTemplate = useCallback((action: ChineseReadOnlyActionId): ChineseReadOnlyActionTemplate | null => {
+    for (const template of pluginRegistry.paneTemplates.values()) {
+      if (template.shortcut?.prefix?.toUpperCase() !== action) continue;
+      if (pluginRegistry.getDisabledPaneTemplateOwner(template.id, state.config.disabledPlugins)) continue;
+      return { template, instruments: pluginRegistry.panes.get(template.paneId)?.instruments };
+    }
+    return null;
+  }, [pluginRegistry, state.config.disabledPlugins]);
   // Every code of an enabled plugin, whether or not it can open here, so text
   // it leads is never answered with only the sign-up offer.
   const leadingCode = useMemo(() => {
@@ -260,6 +286,8 @@ export function CommandBar({
   const assistAutoAsk = !currentRoute
     && !listingChoice
     && !explicitVenue
+    && !chineseRequest.active
+    && writePhrase !== rootQuery.trim()
     && planAccess.emailVerified
     && shouldAutoAskAssist({ query: rootQuery, hasShortcutIntent: rootShortcutIntent.kind !== "none" });
   // The server keeps a question unless told not to, so the answer always
@@ -267,13 +295,16 @@ export function CommandBar({
   const logSearches = useCallback((query: string) => (
     searchLoggingAllowed() && !automationActive() && !isAutomationQuery(query)
   ), [isAutomationQuery, searchLoggingAllowed]);
-  const { assistActive, assistState, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
+  const { assistActive, assistState: assistAnswer, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
     autoAsk: assistAutoAsk,
     getInventory: buildAssistInventory,
     logSearches,
     rootQuery,
   });
   searchIdForRef.current = assistSearchIdFor;
+  const assistState = useMemo(() => writePhrase && assistAnswer.status === "answered"
+    ? { ...assistAnswer, candidates: namedAddCandidates(assistAnswer.candidates) }
+    : assistAnswer, [assistAnswer, writePhrase]);
   // Filled in below once the selection runtime exists, so an AI candidate runs
   // through the very same submit path as text the user typed.
   const runRootQueryRef = useRef<
@@ -375,7 +406,7 @@ export function CommandBar({
     providers: searchProviders,
     query: rootQuery,
     // A colon or explicit venue query is a listing lookup, not a free-text corpus search.
-    enabled: !currentRoute && !listingChoice && !explicitVenue,
+    enabled: !currentRoute && !listingChoice && !explicitVenue && !chineseRequest.active,
     // A resolved prefix means the user is running a command, so free-text
     // providers neither ask the network nor add rows, unless they asked to
     // answer after that code.
@@ -400,6 +431,7 @@ export function CommandBar({
     tickerSearchPending,
     tickerSearchResults,
   } = useCommandBarRootRuntime({
+    pluginRegistry,
     env,
     nav,
     actions,
@@ -418,6 +450,9 @@ export function CommandBar({
     providerResultItems,
     providerSearching,
     rootShortcutIntent,
+    chineseRequest,
+    writePhrase,
+    getReadOnlyActionTemplate,
   });
   // The row plain Enter runs: the best match while the list is untouched. Not
   // the stand-in rows shown while the search for the typed query is out.
@@ -428,19 +463,22 @@ export function CommandBar({
   // running, so the visit reports it as it closes.
   const commitRootTheme = useCallback((themeId: string) => {
     if (!currentRouteRef.current) {
-      const themes = matchThemeOptions(themePickerFilter);
-      const rank = themes.findIndex((theme) => theme.id === themeId);
+      const rank = themeSteps(matchThemeOptions(themePickerFilter)).indexOf(themeId);
       chooseSearchResult(rootQueryRef.current, {
         kind: "shortcut",
-        label: themes[rank]?.name ?? themeId,
+        label: themes[themeId]?.name ?? themeId,
         input: rootQueryRef.current.trim(),
         rank: Math.max(0, rank),
         category: "Themes",
         fromAssist: false,
       });
     }
+    const { config, systemAppearance } = stateRef.current;
     commitTheme(themeId);
-  }, [chooseSearchResult, commitTheme, currentRouteRef, rootQueryRef, themePickerFilter]);
+    if (config.systemThemes && !pickTheme(config, themeId, systemAppearance).systemThemes) {
+      pluginRegistry.notify({ body: t("No longer matching the system"), type: "info" });
+    }
+  }, [chooseSearchResult, commitTheme, currentRouteRef, pluginRegistry, rootQueryRef, stateRef, themePickerFilter]);
 
   const {
     acceptRootShortcutTab,
@@ -511,7 +549,7 @@ export function CommandBar({
   });
   useCommandBarRouteEffects({
     clearThemePreview,
-    committedThemeId: state.config.theme,
+    committedThemeId: getChosenThemeId(state),
     currentRoute,
     lastMainBrowseRef,
     rootModeKind: rootModeInfo.kind,
@@ -527,6 +565,7 @@ export function CommandBar({
     acceptSelectedShortcutTab,
     activateListSelection,
     applyThemePreview,
+    matchSystemTheme,
     closeAll: closeAfterRun,
     commitTheme: commitRootTheme,
     dismissOverlay,

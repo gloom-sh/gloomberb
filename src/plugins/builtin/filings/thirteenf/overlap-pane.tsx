@@ -25,8 +25,10 @@ import { loadFundDetail } from "./data";
 import { formatWeightMaybe } from "./format";
 import { isCikQuery } from "./model";
 import { buildFundOverlap, buildManagerEtfOverlap, overlapPeriod, type FundOverlapRow, type ManagerEtfOverlap, type ManagerEtfRow } from "./overlap";
+import { cappedReadPrompt } from "./report-notes";
 import type { FundDetailData, ThirteenFFund } from "./types";
 import { errorMessage } from "../../../../utils/errors";
+import { registeredName } from "../../../../tickers/company-name";
 
 /** An ETF whose holdings file MEMB serves, as the second holdings of an overlap: the symbol it was asked as, and its file. */
 interface OverlapEtf {
@@ -135,10 +137,11 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
   const listError = etf ? etfFile.error : error ?? paged.error?.message ?? paged.moreError?.message ?? null;
   // Either side answered from a copy a failed refresh left says when it was saved.
   const etfSavedAt = etf ? etfFile.data?.savedAt : null;
-  const savedInfo = useMemo(() => savedCopyFooterInfo([data.savedAt, peer?.savedAt, etfSavedAt]), [data.savedAt, peer?.savedAt, etfSavedAt]);
+  const reading = loading || paged.loading || (!!etf && etfFile.loading);
+  const savedInfo = useMemo(() => savedCopyFooterInfo([data.savedAt, peer?.savedAt, etfSavedAt], reading), [data.savedAt, peer?.savedAt, etfSavedAt, reading]);
   usePaneStatusFooter({
     registrationId: "13f-overlap",
-    loading: loading || loadingMore || paged.loading || (!!etf && etfFile.loading),
+    loading: reading || loadingMore,
     error: listError,
     info: savedInfo,
     hints: open
@@ -146,7 +149,7 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
         onPress: () => setMineOnly(value => !value) }]
       : [{ id: "search", key: "/", ...ownershipHint("Search", "search"), onPress: focusSearch }],
   });
-  usePaneNoticeFooter({ registrationId: "13f-overlap-notice", focused, notices: [
+  usePaneNoticeFooter({ registrationId: "13f-overlap-notice", focused, prompt: cappedReadPrompt(peer), notices: [
     ...(peer?.warnings ?? []),
     ...(mismatch ? [ownershipText("No reporting quarter is loaded for both funds; overlap is unavailable.")] : []),
     ...(etf && etfPayload?.stale ? [tf("The {ticker} holdings file is stale.", { ticker: etf.ticker })] : []),
@@ -195,7 +198,7 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
     items={choices} getItemKey={row => row.cik} selection={{ kind: "id", selectedId, getId: row => row.cik, onChange: setSelectedId }}
     onActivate={choice => { blurSearch(); if (choice.etf) { setTarget(null); setEtf(choice.etf); } else { setEtf(null); setTarget({ cik: choice.cik, name: choice.name }); } }}
     rootBefore={<QueryBar width={width} search={{ value: query, onChange: setQuery, placeholder: ownershipText("Second fund name, CIK or ETF ticker"), focused, ...searchProps, debounceMs: 250 }} />}
-    renderCell={(row, column, _index, state) => ({ text: column.id === "name" ? row.name : row.etf ? "ETF" : row.cik, color: state.selected ? colors.selectedText : row.etf && column.id === "cik" ? colors.textDim : colors.text })}
+    renderCell={(row, column, _index, state) => ({ text: column.id === "name" ? registeredName(row.name) : row.etf ? "ETF" : row.cik, color: state.selected ? colors.selectedText : row.etf && column.id === "cik" ? colors.textDim : colors.text })}
     emptyStateTitle={loading || paged.loading ? ownershipText("Searching funds...") : query ? ownershipText("No matching funds.") : ownershipText("Search for a second fund or ETF.")}
   />;
 }

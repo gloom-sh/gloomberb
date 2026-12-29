@@ -2,7 +2,7 @@ import { useId, useRef } from "react";
 import { t } from "../../i18n";
 import { useOptionalDialog } from "../../ui/dialog";
 import { usePaneMenuItems } from "../layout/pane/footer";
-import { choiceDialog } from "../ui/choice-dialog";
+import { useColumnDialog } from "./column-dialog";
 import type { DataTableColumn } from "../ui";
 import type { ContextMenuItem } from "../../types/context-menu";
 
@@ -20,6 +20,7 @@ export function useDataTableSortMenu({
   sortDirection,
   onHeaderClick,
   onSortChange,
+  onClearSort,
   columnItems = NO_ITEMS,
 }: {
   enabled: boolean;
@@ -29,10 +30,13 @@ export function useDataTableSortMenu({
   onHeaderClick: (columnId: string) => void;
   /** Sets a direction outright, for a header click that cycles through "unsorted". */
   onSortChange?: (columnId: string, direction: "asc" | "desc") => void;
+  /** Offers Clear Sort, for a table whose own order the reader made and goes back to. */
+  onClearSort?: () => void;
   /** The table's column entries (Move Column…, Reset Columns), listed with its sort. */
   columnItems?: readonly ContextMenuItem[];
 }) {
   const dialog = useOptionalDialog();
+  const choose = useColumnDialog(columns);
   const registrationId = `data-table-sort:${useId()}`;
   const latest = useRef({ columns, sortColumnId, sortDirection, onHeaderClick, onSortChange });
   latest.current = { columns, sortColumnId, sortDirection, onHeaderClick, onSortChange };
@@ -49,19 +53,21 @@ export function useDataTableSortMenu({
     const chooseColumn = async () => {
       const current = latest.current;
       const arrow = current.sortDirection === "asc" ? "▲" : "▼";
-      const columnId = await choiceDialog(dialog, {
+      // An automatic column can appear or disappear. Keep a filter typed under the opening headers useful.
+      const labels = new Map(current.columns.map((column) => [column.id, column.label]));
+      const columnId = await choose(dialog, (name, headers) => ({
         title: t("Sort by"),
         selectedChoiceId: current.sortColumnId ?? undefined,
-        choices: current.columns
+        choices: headers
           .filter((column) => column.label.trim().length > 0)
           .map((column) => ({
             id: column.id,
-            label: column.label,
+            label: name(column),
+            translate: false,
+            keywords: [labels.get(column.id) ?? column.label, column.label],
             detail: column.id === current.sortColumnId ? arrow : undefined,
           })),
-        logSource: "data-table",
-        logMessage: "Sort by failed",
-      });
+      }));
       if (!columnId) return;
       // The current column flips, as its header does; another one sorts the way its header click would.
       if (columnId === latest.current.sortColumnId) reverse();
@@ -72,7 +78,10 @@ export function useDataTableSortMenu({
       ...(sortColumnId
         ? [{ id: "sort-reverse", label: "Reverse Sort", onSelect: reverse }]
         : []),
+      ...(sortColumnId && onClearSort
+        ? [{ id: "sort-clear", label: t("Clear Sort"), onSelect: onClearSort }]
+        : []),
       ...columnItems,
     ];
-  }, [columnItems, dialog, enabled, sortColumnId, sortableColumns.length]);
+  }, [choose, columnItems, dialog, enabled, onClearSort, sortColumnId, sortableColumns.length]);
 }

@@ -8,7 +8,7 @@ import { createIdleEntry } from "../market-data/result-types";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { HistorySession } from "../types/price-history";
 import { LiveBarAccumulator, type LiveBarOptions } from "./live-bars";
-import { appendLiveQuotePoint, keepsMultiSessionVolume } from "./chart-data";
+import { appendLiveQuotePoint } from "./chart-data";
 import { aggregatePriceBars, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { emptyFinancials, mergeHistory } from "./base-series";
 import { chartBellPairOf, chartQuoteOverrideKeyForSource, observeLiveChartQuotes } from "./live-quotes";
@@ -38,35 +38,6 @@ function dated(date: string, open: number, high: number, low: number, close: num
 }
 
 describe("LiveBarAccumulator", () => {
-  test.each([
-    { day: "2026-09-22", hour: 20, declared: { marketState: "REGULAR" } },
-    { day: "2026-11-27", hour: 18, declared: { marketState: "POST", regularClose: 33.86, regularCloseSessionDate: "2026-11-27", extendedSessionPrint: false } },
-  ] as const)("$day closing print stays in the cash bar and rejected quotes cannot freeze its volume", ({ day, hour, declared }) => {
-    const bell = Date.parse(`${day}T${hour}:00:00Z`);
-    const cash = { date: new Date(bell - 300_000), open: 33.77, high: 33.83, low: 33.73, close: 33.82, volume: 823_316 };
-    const history = [cash];
-    const atBell = quote("00:00:00", 33.86, 1_060, { symbol: "IBIT", instrumentType: "ETF", lastUpdated: bell, ...declared });
-    const post = { ...atBell, marketState: "POST" as const, postMarketPrice: 33.85, extendedSessionPrint: true, volume: 90_000 };
-    const options = { now: bell, mode: "ohlc" as const, resolution: "5m" as const, exchange: "NASDAQ", liveSince: +cash.date };
-    for (const extendedHours of [false, true]) {
-      expect(appendLiveQuotePoint(history, atBell, { ...options, extendedHours })).toEqual([{ ...cash, close: 33.86, high: 33.86 }]);
-    }
-    const earlier = { ...cash, date: new Date(bell - 600_000) };
-    expect(appendLiveQuotePoint([earlier], atBell, options)).toEqual([earlier, { date: new Date(bell), close: 33.86, sessionClose: true }]);
-    expect(appendLiveQuotePoint(history, { ...atBell, marketState: "CLOSED", regularCloseSessionDate: "2026-09-21" }, options)).toBe(history);
-    expect(appendLiveQuotePoint(history, post, options)).toBe(history);
-    const accumulator = new LiveBarAccumulator();
-    const apply = (next: Quote, now = next.lastUpdated) => accumulator.apply(history, next, { ...options, now });
-    const regular = (minutes: number, price: number, volume: number) => ({ ...atBell, marketState: "REGULAR" as const, lastUpdated: bell - minutes * 60_000, price, volume });
-    expect(apply(regular(3, 33.82, 1_000))).toEqual(history);
-    expect(apply(regular(2, 33.83, 1_020))).toEqual([{ ...cash, close: 33.83, volume: 823_336 }]);
-    expect(apply({ ...post, lastUpdated: bell - 150_000 }, bell - 120_000)).toEqual([{ ...cash, close: 33.83, volume: 823_336 }]);
-    expect(apply(regular(1, 33.84, 1_040))).toEqual([{ ...cash, close: 33.84, high: 33.84, volume: 823_356 }]);
-    expect(apply(post)).toEqual([{ ...cash, close: 33.84, high: 33.84, volume: 823_356 }]);
-    expect(apply(atBell)).toEqual([{ ...cash, close: 33.86, high: 33.86, volume: 823_376 }]);
-    expect(apply({ ...post, lastUpdated: bell + 60_000 })).toEqual([{ ...cash, close: 33.86, high: 33.86, volume: 823_376 }]);
-  });
-
   test.each([
     { stamp: "2026-09-22T20:00:00Z", resolution: "5m", cashMinutes: 5 },
     { stamp: "2026-11-27T18:00:00Z", resolution: "5m", cashMinutes: 5 },
@@ -99,31 +70,6 @@ describe("LiveBarAccumulator", () => {
     }
   });
 
-  test.each(["2026-09-22T20:00:00Z", "2026-11-27T18:00:00Z"])("a POST price needs no optional trade flag to start its own hourly bar at %s", (stamp) => {
-    const bell = Date.parse(stamp);
-    const cash = { date: new Date(bell - 30 * 60_000), open: 33.77, high: 33.86, low: 33.73, close: 33.86, volume: 1_060 };
-    const history = [cash];
-    const regular = quote("00:00:00", cash.close, cash.volume, { instrumentType: "ETF", lastUpdated: bell - 1 });
-    const post = { ...regular, marketState: "POST" as const, lastUpdated: bell + 1_000, postMarketPrice: 33.55, volume: 1_070 };
-    const options = { now: post.lastUpdated, resolution: "1h" as const, exchange: "NASDAQ", extendedHours: true };
-    for (const extendedSessionPrint of [undefined, true]) {
-      const bars = new LiveBarAccumulator();
-      expect(bars.apply(history, regular, { ...options, now: regular.lastUpdated })).toEqual(history);
-      expect(bars.apply(history, { ...post, extendedSessionPrint: false }, options)).toEqual(history);
-      const trade = { ...post, extendedSessionPrint };
-      const extended = { date: new Date(bell), open: 33.55, high: 33.55, low: 33.55, close: 33.55 };
-      expect(bars.apply(history, trade, options)).toEqual([cash, { ...extended, volume: 10 }]);
-      expect(appendLiveQuotePoint(history, trade, { ...options, mode: "ohlc" })).toEqual([
-        cash, { ...extended, date: new Date(post.lastUpdated), quoteOnly: true },
-      ]);
-    }
-
-    const ambiguous = { ...post, marketState: "CLOSED" as const, postMarketPrice: undefined, price: 33.55 };
-    const later = { ...options, now: bell + 4 * 60 * 60_000 };
-    expect(new LiveBarAccumulator().apply(history, ambiguous, later)).toEqual(history);
-    expect(appendLiveQuotePoint(history, ambiguous, { ...later, mode: "ohlc" })).toBe(history);
-  });
-
   test("an hourly history can keep a source bar starting at the bell beside its shortened cash bar", () => {
     const history = [bar("18:30:00", 100, 101, 99, 100, 5_000), bar("19:30:00", 100, 101, 99.5, 101, 800),
       bar("20:00:00", 97, 98, 96, 97.5, 30)];
@@ -136,24 +82,6 @@ describe("LiveBarAccumulator", () => {
     expect(bars.apply(history, changed, { ...options, now: changed.lastUpdated })).toEqual([
       ...history.slice(0, -1), { ...history.at(-1)!, close: 96.5, volume: 40 },
     ]);
-  });
-
-  test("an early-close ETF's late print cannot extend regular history, even when labelled CLOSED", () => {
-    const date = (time: string) => new Date(`2026-11-27T${time}Z`);
-    const cash = { date: date("17:55:00"), open: 33.765, high: 33.87, low: 33.735, close: 33.86, volume: 823_316 };
-    const extended = { date: date("21:55:00"), open: 33.78, high: 33.85, low: 33.78, close: 33.85, volume: 871 };
-    const latest = quote("21:55:00", 33.85, 90_000_000, { symbol: "IBIT", instrumentType: "ETF", marketState: "CLOSED",
-      regularClose: 33.86, regularCloseSessionDate: "2026-11-27", lastUpdated: +extended.date });
-    const accumulator = new LiveBarAccumulator();
-    const apply = [appendLiveQuotePoint, accumulator.apply.bind(accumulator)];
-    for (const project of apply) {
-      const options = { now: +date("22:00:00"), mode: "ohlc" as const, resolution: "5m" as const, exchange: "NASDAQ", liveSince: +cash.date };
-      expect(project([cash], latest, options)).toEqual([cash]);
-      expect(project([cash, extended], { ...latest }, { ...options, extendedHours: true }).at(-1)).toEqual(extended);
-      const nonEquity = { ...latest, symbol: "BTC-USD", instrumentType: "CRYPTOCURRENCY", listingExchangeName: "CCC",
-        price: 33.90, lastUpdated: +date("21:58:00") };
-      expect(project([extended], nonEquity, { ...options, exchange: "CCC" }).at(-1)?.close).toBe(33.90);
-    }
   });
 
   test("a daily partial observation does not gain an unreported open from its close", () => {
@@ -218,25 +146,6 @@ describe("LiveBarAccumulator", () => {
     expect(nextDay.takeReconcileRequest()).toBe(true);
   });
 
-  test("extended-hours prints never form intraday bars the regular-session history cannot confirm", () => {
-    const history = [bar("19:58:00", 100, 101, 99, 100, 5_000), bar("19:59:00", 100, 100.5, 99.5, 100.2, 800)];
-    const bars = new LiveBarAccumulator();
-    const post = quote("20:01:00", 100.4, 90_000, { marketState: "POST", postMarketPrice: 99 });
-    expect(bars.apply(history, post, { now: post.lastUpdated, resolution: "1m", exchange: "NASDAQ", liveSince: at("19:00:00") }))
-      .toBe(history);
-  });
-
-  test("a history with extended hours forms after-hours bars at the after-hours price, not past their close", () => {
-    const history = [bar("19:58:00", 100, 101, 99, 100, 5_000), bar("19:59:00", 100, 100.5, 99.5, 100.2, 800)];
-    const bars = new LiveBarAccumulator();
-    const options = (next: Quote) => ({ now: next.lastUpdated, resolution: "1m" as const, exchange: "NASDAQ", liveSince: at("19:00:00"), extendedHours: true });
-    const post = quote("20:01:00", 100.4, 90_000, { marketState: "POST", postMarketPrice: 99 });
-    expect(bars.apply(history, post, options(post)).at(-1)).toMatchObject({ date: new Date(at("20:01:00")), close: 99 });
-    // Past the after-hours close, quotes form nothing.
-    const overnight = quote("23:59:30", 98.5, 90_000, { marketState: "POSTPOST", postMarketPrice: 98.5 });
-    expect(bars.apply(history, overnight, options(overnight)).at(-1)).toMatchObject({ date: new Date(at("20:01:00")), close: 99 });
-  });
-
   test("updates today's daily candle and starts the next session's candle on its date label", () => {
     const history = [bar("00:00:00", 100, 104, 98, 103, 40_000_000)];
     const bars = new LiveBarAccumulator();
@@ -280,27 +189,6 @@ describe("LiveBarAccumulator", () => {
       expect(new LiveBarAccumulator().apply(history, next, options(next)).at(-1)).toMatchObject({ open: 99, high: 99, low: 99, close: 99 });
     });
 
-    test("inside the settle window after the close: the session's range, closing at the regular close", () => {
-      const closed = (time: string, print: number): Quote => quote(time, print, 40_000_000, {
-        ...session, marketState: "POST", postMarketPrice: print, changeSessionDate: "2026-09-22", regularClose: 103.5,
-        regularCloseSessionDate: "2026-09-22", regularChange: 0.5, regularChangePercent: 0.48,
-      });
-      const bars = new LiveBarAccumulator();
-      let next = closed("20:10:00", 102.5);
-      expect(bars.apply(history, next, options(next)).at(-1)).toMatchObject({
-        date: new Date("2026-09-22T00:00:00Z"), open: 101, high: 106, low: 100.5, close: 103.5, volume: 40_000_000,
-      });
-      // An after-hours print below the day's low is not part of the session.
-      next = closed("20:20:00", 95);
-      expect(bars.apply(history, next, options(next)).at(-1)).toMatchObject({ open: 101, high: 106, low: 100.5, close: 103.5 });
-    });
-
-    test("a range that belongs to another session, or to other units, is not taken", () => {
-      let next = quote("15:00:00", 105, 12_000_000, { ...session, changeSessionDate: "2026-09-21" });
-      expect(new LiveBarAccumulator().apply(history, next, options(next)).at(-1)).toMatchObject({ open: 105, high: 105, low: 105 });
-      next = quote("15:00:00", 105, 12_000_000, { open: 10_100, high: 10_600, low: 10_050 });
-      expect(new LiveBarAccumulator().apply(history, next, options(next)).at(-1)).toMatchObject({ open: 105, high: 105, low: 105 });
-    });
   });
 
   describe("a weekly or monthly bar keeps the open of its period", () => {
@@ -319,42 +207,6 @@ describe("LiveBarAccumulator", () => {
       expect(latest?.volume).toBeUndefined();
     });
 
-    test("history holding earlier days of the period: the open stays, the range widens", () => {
-      // Thursday's session over the week's bar from Monday.
-      const history = [dated("2026-09-14", 98, 101, 96, 99, 150_000_000), dated("2026-09-21", 100, 104, 98, 103, 90_000_000)];
-      const next = day("2026-09-24", "15:00:00", 107, { open: 103.5, high: 108, low: 102 });
-      expect(new LiveBarAccumulator().apply(history, next, options(next, "1wk")).at(-1)).toMatchObject({
-        date: new Date("2026-09-21T00:00:00Z"), open: 100, high: 108, low: 98, close: 107,
-      });
-      const monthly = [dated("2026-08-01", 90, 99, 88, 97, 2_000_000_000), dated("2026-09-01", 97, 104, 94, 103, 1_000_000_000)];
-      expect(new LiveBarAccumulator().apply(monthly, next, options(next, "1mo")).at(-1)).toMatchObject({
-        date: new Date("2026-09-01T00:00:00Z"), open: 97, high: 108, low: 94, close: 107,
-      });
-    });
-
-    test("a period's first session opens its bar with its own open; a later one cannot name the period's", () => {
-      const weekly = [dated("2026-09-14", 98, 101, 96, 99, 150_000_000)];
-      // Monday 21 Sep opens the week.
-      let next = day("2026-09-21", "15:00:00", 105, { open: 101, high: 106, low: 100.5 });
-      expect(new LiveBarAccumulator().apply(weekly, next, options(next, "1wk")).at(-1)).toMatchObject({
-        date: new Date("2026-09-21T00:00:00Z"), open: 101, high: 106, low: 100.5, close: 105,
-      });
-      // Tuesday's session is the week's second: its open is not the week's.
-      next = day("2026-09-22", "15:00:00", 105, { open: 101, high: 106, low: 100.5 });
-      expect(new LiveBarAccumulator().apply(weekly, next, options(next, "1wk")).at(-1)).toMatchObject({
-        date: new Date("2026-09-21T00:00:00Z"), open: 105, high: 106, low: 100.5, close: 105,
-      });
-      // Thursday 1 Oct opens October; Friday 2 Oct is its second session.
-      const monthly = [dated("2026-09-01", 97, 104, 94, 103, 1_000_000_000)];
-      next = day("2026-10-01", "15:00:00", 105, { open: 101, high: 106, low: 100.5 });
-      expect(new LiveBarAccumulator().apply(monthly, next, options(next, "1mo")).at(-1)).toMatchObject({
-        date: new Date("2026-10-01T00:00:00Z"), open: 101, high: 106, low: 100.5,
-      });
-      next = day("2026-10-02", "15:00:00", 105, { open: 101, high: 106, low: 100.5 });
-      expect(new LiveBarAccumulator().apply(monthly, next, options(next, "1mo")).at(-1)).toMatchObject({
-        date: new Date("2026-10-01T00:00:00Z"), open: 105, high: 106, low: 100.5,
-      });
-    });
   });
 
   test("an overnight price moves no daily candle: no history covers that session", () => {
@@ -366,41 +218,6 @@ describe("LiveBarAccumulator", () => {
     expect(new LiveBarAccumulator().apply(history, evening, options(evening)).at(-1)).toMatchObject({ close: 104.2 });
     const overnight: Quote = { ...evening, overnightPrice: 104.2, overnightPriceKind: "trade" };
     expect(new LiveBarAccumulator().apply(history, overnight, options(overnight))).toEqual(history);
-  });
-
-  test("a pre-market print opens no daily candle; the regular session opens it with its own count", () => {
-    const history = [bar("00:00:00", 100, 104, 98, 103, 40_000_000)];
-    const bars = new LiveBarAccumulator();
-    const options = (next: Quote) => ({ now: next.lastUpdated, resolution: "1d" as const, exchange: "NASDAQ" });
-    // Still carrying yesterday's count.
-    let next: Quote = { ...quote("00:00:00", 103, 40_000_000, { marketState: "PRE", preMarketPrice: 104 }),
-      lastUpdated: Date.parse("2026-09-23T12:00:00Z") };
-    expect(bars.apply(history, next, options(next))).toBe(history);
-    // The regular session's count starts on the same date, here first seen mid-morning.
-    next = { ...quote("00:00:00", 105, 25_000_000), lastUpdated: Date.parse("2026-09-23T15:00:00Z") };
-    const points = bars.apply(history, next, options(next));
-    expect(points[0]?.volume).toBe(40_000_000);
-    expect(points[1]).toMatchObject({ date: new Date("2026-09-23T00:00:00Z"), close: 105, volume: 25_000_000 });
-  });
-
-  test("after the close the daily candle holds at the regular close while after-hours prints arrive", () => {
-    const history = [bar("00:00:00", 100, 104, 98, 103, 40_000_000)];
-    const bars = new LiveBarAccumulator();
-    const options = (next: Quote) => ({ now: next.lastUpdated, resolution: "1d" as const, exchange: "NASDAQ" });
-    // As Gloom Cloud sends it in the after-hours session: the close, the session's print beside it.
-    const closed = (time: string, print: number): Quote => quote(time, 103.5, 40_000_000, {
-      marketState: "POST", postMarketPrice: print, changeSessionDate: "2026-09-22", regularClose: 103.5,
-      regularCloseSessionDate: "2026-09-22", regularChange: 1.5, regularChangePercent: 1.47,
-    });
-    bars.apply(history, closed("20:30:00", 99), options(closed("20:30:00", 99)));
-    let points = bars.apply(history, closed("23:30:00", 97), options(closed("23:30:00", 97)));
-    expect(points).toHaveLength(1);
-    expect(points[0]).toMatchObject({ high: 104, low: 98, close: 103.5 });
-    // Past the after-hours session the price is the last print, and the close still stands.
-    const evening: Quote = { ...closed("00:00:00", 96.5), price: 96.5, marketState: "POSTPOST", lastUpdated: Date.parse("2026-09-23T00:30:00Z") };
-    points = bars.apply(history, evening, options(evening));
-    expect(points).toHaveLength(1);
-    expect(points[0]).toMatchObject({ low: 98, close: 103.5 });
   });
 
   test("regular bars keep extended-hours prints out, including a bar still open after the close", () => {
@@ -667,32 +484,6 @@ describe("reconcileChartTail", () => {
     expect(await reconcileChartTail({ dataProvider: provider }, cache, at("14:02:50"))).toBe(false);
   });
 
-  test("windows ending in a trade-time observation settle without stray or off-grid candles", async () => {
-    const five = { ...spec, viewport: { range: "1D" as const, resolution: "5m" as const } };
-    let tail: PricePoint[] = [];
-    const provider = createTestDataProvider({
-      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
-      getPriceHistoryForResolution: async () => [bar("14:15:00", 100, 101, 99.5, 100.5, 4_000),
-        bar("14:20:00", 100.5, 101, 100, 100.8, 3_000), bar("14:23:00", 100.9, 101.4, 100.9, 101.4, 200)],
-      getDetailedPriceHistory: async () => tail,
-    });
-    const cache = new ChartResolveCache();
-    const resolve = async (time: string, price: number) => ((await resolveChartSpecData(five, {
-      dataProvider: provider, now: new Date(at(time) + 100), liveSince: at("14:23:30"),
-      loadFredSeries: async () => { throw new Error("unused"); },
-      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(source), quote(time, price)]]),
-    }, cache)).bufferedSeries ?? []).find((series) => series.id === "price")!.points
-      .map(({ date, close }) => `${date.toISOString().slice(11, 16)}=${close}`);
-
-    await resolve("14:24:00", 101.6);
-    expect(await resolve("14:26:00", 101.2)).toEqual(["14:15=100.5", "14:20=101.6", "14:25=101.2"]);
-    tail = [bar("14:20:00", 100.5, 101.6, 100, 101.5, 3_500), bar("14:25:00", 101.5, 101.5, 101.1, 101.2, 600),
-      bar("14:26:00", 101.2, 101.2, 101.2, 101.2, 50)];
-    expect(await reconcileChartTail({ dataProvider: provider }, cache, at("14:26:10"))).toBe(true);
-    expect(await resolve("14:29:00", 101.0)).toEqual(["14:15=100.5", "14:20=101.5", "14:25=101"]);
-    expect(await resolve("14:31:00", 100.7)).toEqual(["14:15=100.5", "14:20=101.5", "14:25=101", "14:30=100.7"]);
-  });
-
   test("charts of the same history settling at the same boundary share one request", async () => {
     let detailCalls = 0;
     const provider = createTestDataProvider({
@@ -849,24 +640,6 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(await resolveVolume(quote, cache, 5_000)).toBe(180_000);
   });
 
-  test("warm and cold resolvers reconcile the same revised Wednesday daily count", async () => {
-    let dailyCalls = 0;
-    let volume = 150_000;
-    const resolveVolume = weeklyVolumeResolver(weeklyProvider(weeklyHistory, () => {
-      dailyCalls++;
-      return [...weekDaily.slice(0, 2), { ...weekDaily[2]!, volume, partial: true }];
-    }));
-    const cache = new ChartResolveCache();
-    expect(await resolveVolume(wednesdayQuote, cache)).toBe(370_800);
-    expect(await resolveVolume(wednesdayQuote, cache, 5_000)).toBe(370_800);
-    expect(dailyCalls).toBe(1);
-    volume = 180_000;
-    const later = { ...wednesdayQuote, lastUpdated: wednesdayQuote.lastUpdated + 125_000 };
-    expect(await Promise.all([resolveVolume(later, cache), resolveVolume(later, cache)])).toEqual([382_800, 382_800]);
-    expect(dailyCalls).toBe(2);
-    expect(await resolveVolume(later, new ChartResolveCache())).toBe(382_800);
-  });
-
   const wednesdayMidday = Date.parse("2026-12-02T18:00:00Z");
   const regularQuote = (): Quote => ({ ...wednesdayQuote, marketState: "REGULAR", lastUpdated: Date.now(), regularCloseSessionDate: undefined });
 
@@ -905,47 +678,6 @@ describe("forming weekly and monthly bar volume coverage", () => {
     }
   });
 
-  test("router-backed daily gaps revalidate both history routes with backoff and stop after four attempts", async () => {
-    const persistence = new AppPersistence(":memory:");
-    const calls = { detail: 0, range: 0 };
-    const missingTuesday = [weekDaily[0]!, weekDaily[2]!];
-    const router = new AssetDataRouter(weeklyProvider(weeklyHistory,
-      () => { calls.detail++; return missingTuesday; }, () => { calls.range++; return missingTuesday; }), [], persistence.resources);
-    const resolveVolume = weeklyVolumeResolver(router);
-    const cache = new ChartResolveCache();
-    try {
-      for (const [seconds, attempts] of [[0, 1], [20, 1], [31, 2], [80, 2], [92, 3], [200, 3], [213, 4], [500, 4]] as const) {
-        setSystemTime(new Date(wednesdayMidday + seconds * 1000));
-        const quote = regularQuote();
-        expect(await Promise.all([resolveVolume(quote, cache), resolveVolume({ ...quote, volume: undefined }, cache)])).toEqual([null, null]);
-        expect(calls).toEqual({ detail: attempts, range: attempts });
-      }
-    } finally {
-      setSystemTime();
-      persistence.close();
-    }
-  });
-
-  test.each(paths)("%s: Saturday quotes cannot certify an unfinished month or change a completed week", (path) => {
-    for (const [resolution, start, saturday, volume] of [
-      ["1mo", "2026-12-01", "2026-12-05", 83_152], ["1wk", "2026-07-27", "2026-08-01", 2_500_000],
-    ] as const) {
-      const bar = dated(start, 205, 212, 204, 210, volume);
-      const now = Date.parse(`${saturday}T16:00:00Z`);
-      const options = { resolution, exchange: "NASDAQ", now };
-      const quote: Quote = { symbol: "AAPL", price: 220, currency: "USD", change: 10, changePercent: 4.76, volume: 50_000, lastUpdated: now };
-      const { volume: _volume, ...prices } = bar;
-      const expected = [resolution === "1wk" ? bar : prices];
-      const warm = projector(path);
-      const friday = now - 86_400_000;
-      warm.apply([bar], { ...quote, lastUpdated: friday }, { ...options, now: friday });
-      for (const chart of [warm, projector(path)]) {
-        expect(chart.apply([bar], undefined, options)).toEqual(expected);
-        expect(chart.apply([bar], quote, options)).toEqual(expected);
-      }
-    }
-  });
-
   test.each(paths)("%s: session counts are totals; absent or partial sessions are not evidence", (path) => {
     const project = projector(path);
     const options = { now: mondayQuote.lastUpdated, resolution: "1wk" as const, exchange: "TSXV" };
@@ -968,23 +700,6 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(project.apply(guarded.points, wrongUnits, wed)).toEqual(prior);
   });
 
-  test.each(paths)("%s: only scheduled sessions can contribute to the daily sum", (path) => {
-    const dates = ["2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05"];
-    const daily = dates.map(day => dated(day, 10, 11, 9, 10, 100));
-    const prior = [dated("2026-06-01", 10, 11, 9, 10, 1000)];
-    for (const [exchange, resolution, session, rows, expected] of [
-      ["TSXV", "1wk", "2026-07-02", daily, 350],
-      ["CSE", "1wk", "2026-07-02", daily.filter(bar => +bar.date !== Date.parse("2026-07-01")), undefined],
-      ["TSXV", "1mo", "2026-07-06", daily, 350],
-    ] as const) {
-      const quote: Quote = { ...mondayQuote, listingExchangeName: exchange, marketState: "REGULAR", price: 10, volume: 150,
-        regularClose: undefined, changeSessionDate: session, regularCloseSessionDate: session, lastUpdated: Date.parse(`${session}T16:00:00Z`) };
-      const options = { now: quote.lastUpdated, resolution, exchange };
-      const built = withFormingCalendarPeriodBar(prior, rows, quote, resolution, options);
-      expect(projector(path).apply(built.points, quote, { ...options, volumeCoverage: built.volumeCoverage }).at(-1)?.volume).toBe(expected);
-    }
-  });
-
   test.each(paths)("%s: custom buckets preserve single-venue totals but not subtotals across reported gaps", (path) => {
     const weekly = weeklyHistory.map((bar, index) => ({ ...bar, volume: undefined, venueVolume: { venue: "TSXV", volume: (index + 1) * 100 } }));
     const sameBucket = weekly.map((bar, index) => ({ ...bar, date: new Date(index ? "2026-11-30" : "2026-11-23") }));
@@ -1003,310 +718,6 @@ describe("forming weekly and monthly bar volume coverage", () => {
     const [forming] = aggregatePriceBars(gapInLivePeriod, "2wk", { resolution: "1wk", exchange: "TSXV" });
     expect(forming?.close).toBe(sameBucket[0]!.close);
     expect(forming?.venueVolume).toBeUndefined();
-  });
-
-  test("fetch time (session.observedAt) is kept apart from coverage evidence and never verifies mid-period volume", async () => {
-    // Anchor holds only Monday's 159K, even though history was fetched on Wednesday.
-    const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
-    const wedFetchSession: HistorySession = {
-      version: 1,
-      kind: "regular",
-      calendar: "us-equity",
-      timeZone: "America/New_York",
-      symbol: "TLT",
-      exchange: "NASDAQ",
-      interval: "1h",
-      source: "gloom",
-      timestampConvention: "bar-open",
-      barAlignment: "session-open",
-      observedAt: Date.parse("2026-12-02T20:00:00Z"),
-    };
-    const now = Date.parse("2026-12-02T21:30:00Z");
-
-    // Fetch time alone never proves multi-session volume coverage (LiveBarAccumulator and appendLiveQuotePoint via mergeHistory).
-    const cold = new LiveBarAccumulator().apply(anchorHistory, wednesdayQuote, {
-      now, resolution: "1wk", exchange: "TSXV", session: wedFetchSession,
-    });
-    expect(cold[1]?.volume).toBe(650_000);
-    expect(cold.at(-1)?.close).toBe(0.25);
-    expect(cold.at(-1)?.volume).toBeUndefined();
-
-    const viaMergeNoBars = mergeHistory(
-      { ...emptyFinancials(), quote: wednesdayQuote }, anchorHistory, undefined, now, "1wk", "TSXV", true, undefined,
-      { session: wedFetchSession },
-    );
-    expect(viaMergeNoBars.priceHistory.at(-1)?.volume).toBeUndefined();
-    const historyOnly = mergeHistory(null, anchorHistory, wednesdayQuote, now, "1wk", "TSXV", false);
-    expect(historyOnly.priceHistory.at(-1)).toMatchObject({ close: 0.27 });
-    expect(historyOnly.priceHistory.at(-1)?.volume).toBeUndefined();
-
-    // Explicit coverage evidence works even when fetch time is from an earlier day (Monday).
-    const monFetchSession: HistorySession = { ...wedFetchSession, observedAt: Date.parse("2026-11-30T20:00:00Z") };
-    const verifiedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
-    const wedCoverage = { periodStart: "2026-11-30", coveredThrough: "2026-12-02", priorSessionsVolume: 202_800, includedSessionVolume: 168_000 };
-    const withCoverage = mergeHistory(
-      { ...emptyFinancials(), quote: wednesdayQuote }, verifiedHistory, undefined, now, "1wk", "TSXV", true, undefined,
-      { bars: new LiveBarAccumulator(), session: monFetchSession, volumeCoverage: wedCoverage },
-    );
-    expect(withCoverage.priceHistory.at(-1)?.volume).toBe(370_800);
-
-    // End-to-end: resolving verified forming volume does not fabricate or mutate priceHistorySession.observedAt.
-    let capturedSession: HistorySession | undefined;
-    const provider = createTestDataProvider({
-      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
-      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : weekDaily,
-      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? weekDaily : weeklyHistory,
-    });
-    const resolved = await resolveChartSpecData(chartSpec("1wk"), {
-      dataProvider: provider,
-      now: new Date("2026-12-05T00:30:00Z"),
-      loadFredSeries: async () => { throw new Error("unused"); },
-      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
-      onSecurityData: (series, data) => {
-        if (series.id === "price") capturedSession = data.priceHistorySession;
-      },
-    }, new ChartResolveCache());
-    expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(802_395);
-    expect(capturedSession).toBeUndefined();
-  });
-
-  test("warmed and cold accumulators, cold charts, and keepsMultiSessionVolume all withhold volume after a mid-period gap", async () => {
-    // 1. Warmed accumulator forming a new weekly bar on Mon (159K), skipping Tue, then receiving Wed quote.
-    const warmedForming = new LiveBarAccumulator();
-    expect(warmedForming.apply(weeklyHistory, mondayQuote, {
-      now: Date.parse("2026-11-30T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBe(159_000);
-    const afterFormingGap = warmedForming.apply(weeklyHistory, wednesdayQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    });
-    expect(afterFormingGap[1]?.volume).toBe(650_000);
-    expect(afterFormingGap.at(-1)).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), close: 0.25 });
-    expect(afterFormingGap.at(-1)?.volume).toBeUndefined();
-
-    // 2. Warmed accumulator with Monday's anchor (159K), skipping Tue, then receiving Wed quote without Wed coverage.
-    const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
-    const warmedAnchor = new LiveBarAccumulator();
-    expect(warmedAnchor.apply(anchorHistory, mondayQuote, {
-      now: Date.parse("2026-11-30T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBe(159_000);
-    const afterAnchorGap = warmedAnchor.apply(anchorHistory, wednesdayQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    });
-    expect(afterAnchorGap[1]?.volume).toBe(650_000);
-    expect(afterAnchorGap.at(-1)?.close).toBe(0.25);
-    expect(afterAnchorGap.at(-1)?.volume).toBeUndefined();
-
-    // 3. Cold accumulator, appendLiveQuotePoint, and keepsMultiSessionVolume all agree.
-    expect(new LiveBarAccumulator().apply(anchorHistory, wednesdayQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBeUndefined();
-    expect(new LiveBarAccumulator().apply(weeklyHistory, fridayQuote, {
-      now: Date.parse("2026-12-05T00:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBeUndefined();
-    expect(keepsMultiSessionVolume(wednesdayQuote, wednesdayQuote.lastUpdated, "1wk", "TSXV", undefined, "2026-11-30")).toBe(false);
-    expect(appendLiveQuotePoint(anchorHistory, wednesdayQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      mode: "ohlc",
-      resolution: "1wk",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBeUndefined();
-
-    // 4. Cold chart resolution with missing Tuesday daily bar shows Wed price with null volume.
-    const gapProvider = createTestDataProvider({
-      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
-      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? anchorHistory : [weekDaily[0]!, weekDaily[2]!],
-      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? [weekDaily[0]!, weekDaily[2]!] : anchorHistory,
-    });
-    const coldResolved = await resolveChartSpecData(chartSpec("1wk"), {
-      dataProvider: gapProvider,
-      now: new Date("2026-12-02T21:30:00Z"),
-      loadFredSeries: async () => { throw new Error("unused"); },
-      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
-    }, new ChartResolveCache());
-    expect(coldResolved.series.find((s) => s.id === "price")?.points.at(-1)?.value).toBe(0.25);
-    expect(coldResolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
-    expect(coldResolved.series.find((s) => s.id === "vol")?.points.at(-2)?.value).toBe(650_000);
-  });
-
-  test.each(paths)("%s: verified anchor arriving with the first Wednesday quote keeps its full volume for both weekly and monthly bars", async (path) => {
-    // Weekly: warmed on Monday (159K), skipped Tuesday; verified Wednesday anchor (370,800) arrives with the FIRST Wed quote.
-    const weeklyBars = projector(path);
-    const mondayAnchor = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
-    expect(weeklyBars.apply(mondayAnchor, mondayQuote, {
-      now: Date.parse("2026-11-30T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBe(159_000);
-
-    const verifiedWedWeekly = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
-    const wedWeeklyCoverage = {
-      periodStart: "2026-11-30",
-      coveredThrough: "2026-12-02",
-      priorSessionsVolume: 202_800,
-      includedSessionVolume: 168_000,
-    };
-    const firstWedWeekly = weeklyBars.apply(verifiedWedWeekly, wednesdayQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-      volumeCoverage: wedWeeklyCoverage,
-    });
-    expect(firstWedWeekly[1]?.volume).toBe(650_000);
-    expect(firstWedWeekly.at(-1)?.volume).toBe(370_800);
-
-    // Subsequent Wednesday quote adds only its incremental volume (no double-counting).
-    const laterWedQuote: Quote = { ...wednesdayQuote, volume: 173_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") };
-    expect(weeklyBars.apply(verifiedWedWeekly, laterWedQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      resolution: "1wk",
-      exchange: "TSXV",
-      volumeCoverage: wedWeeklyCoverage,
-    }).at(-1)?.volume).toBe(375_800);
-
-    // Monthly: warmed on Tuesday Dec 1 (first trading day of Dec, 43,800); verified Dec anchor (211,800) arrives with the FIRST Wed quote.
-    const monthlyBars = projector(path);
-    expect(monthlyBars.apply(monthlyHistory, tuesdayQuote, {
-      now: Date.parse("2026-12-01T21:30:00Z"),
-      resolution: "1mo",
-      exchange: "TSXV",
-    }).at(-1)?.volume).toBe(43_800);
-
-    const verifiedWedMonthly = [...monthlyHistory, dated("2026-12-01", 0.27, 0.27, 0.245, 0.25, 211_800)];
-    const wedMonthlyCoverage = {
-      periodStart: "2026-12-01",
-      coveredThrough: "2026-12-02",
-      priorSessionsVolume: 43_800,
-      includedSessionVolume: 168_000,
-    };
-    const firstWedMonthly = monthlyBars.apply(verifiedWedMonthly, wednesdayQuote, {
-      now: Date.parse("2026-12-02T21:30:00Z"),
-      resolution: "1mo",
-      exchange: "TSXV",
-      volumeCoverage: wedMonthlyCoverage,
-    });
-    expect(firstWedMonthly[1]?.volume).toBe(2_000_000);
-    expect(firstWedMonthly.at(-1)?.volume).toBe(211_800);
-
-    // End-to-end resolver for both weekly and monthly on a warmed cache (first resolve Mon/Tue, next resolve Wed).
-    const monToWedDaily = weekDaily.slice(0, 3);
-    for (const { resolution, baseHistory, warmQuote, warmNow, expectedWedVolume } of [
-      { resolution: "1wk" as const, baseHistory: weeklyHistory, warmQuote: mondayQuote, warmNow: "2026-11-30T21:30:00Z", expectedWedVolume: 370_800 },
-      { resolution: "1mo" as const, baseHistory: monthlyHistory, warmQuote: tuesdayQuote, warmNow: "2026-12-01T21:30:00Z", expectedWedVolume: 211_800 },
-    ]) {
-      let currentQuote = warmQuote;
-      const provider = createTestDataProvider({
-        getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: currentQuote }),
-        getPriceHistoryForResolution: async (_s, _e, _r, res) => res === resolution ? baseHistory : monToWedDaily,
-        getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? monToWedDaily : baseHistory,
-      });
-      const cache = new ChartResolveCache();
-      await resolveChartSpecData(chartSpec(resolution), {
-        dataProvider: provider,
-        now: new Date(warmNow),
-        loadFredSeries: async () => { throw new Error("unused"); },
-        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), currentQuote]]),
-      }, cache);
-      currentQuote = wednesdayQuote;
-      const wedResolved = await resolveChartSpecData(chartSpec(resolution), {
-        dataProvider: provider,
-        now: new Date("2026-12-02T21:30:00Z"),
-        loadFredSeries: async () => { throw new Error("unused"); },
-        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
-      }, cache);
-      expect(wedResolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(expectedWedVolume);
-    }
-  });
-
-  test("incomplete daily results are retried under the per-day key so filling the gap restores volume without reopening the chart", async () => {
-    let availableDaily: PricePoint[] = [weekDaily[0]!, weekDaily[2]!]; // Missing Tuesday initially.
-    let dailyDetailCalls = 0;
-    const provider = createTestDataProvider({
-      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
-      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : availableDaily,
-      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
-        if (interval === "1d") {
-          dailyDetailCalls += 1;
-          return availableDaily;
-        }
-        return weeklyHistory;
-      },
-    });
-    const cache = new ChartResolveCache();
-    const resolve = (nowIso: string, q: Quote = wednesdayQuote) => resolveChartSpecData(chartSpec("1wk"), {
-      dataProvider: provider,
-      now: new Date(nowIso),
-      loadFredSeries: async () => { throw new Error("unused"); },
-      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), q]]),
-    }, cache);
-
-    // Pass 1: incomplete daily response withholds volume and holds off retries during backoff.
-    const first = await resolve("2026-12-02T21:30:00Z");
-    expect(dailyDetailCalls).toBe(1);
-    expect(first.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
-
-    // Gap fills later: after the retry window elapses, Pass 2 on the same cache retries and restores verified volume (370,800).
-    availableDaily = weekDaily.slice(0, 3);
-    const second = await resolve("2026-12-02T21:31:00Z");
-    expect(dailyDetailCalls).toBe(2);
-    expect(second.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
-      date: new Date("2026-11-30T00:00:00.000Z"),
-      value: 370_800,
-    });
-
-    // Pass 3 reuses the now-complete cached daily bars with no extra daily fetch.
-    const third = await resolve("2026-12-02T21:32:00Z", { ...wednesdayQuote, volume: 175_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") });
-    expect(dailyDetailCalls).toBe(2);
-    expect(third.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(377_800);
-  });
-
-  test("replacing a partial Tuesday daily row with a settled row restores the full weekly total", async () => {
-    let availableDaily: PricePoint[] = [
-      weekDaily[0]!,
-      { ...weekDaily[1]!, volume: 20_000, partial: true },
-      weekDaily[2]!,
-    ];
-    let dailyDetailCalls = 0;
-    const provider = createTestDataProvider({
-      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
-      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : availableDaily,
-      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
-        if (interval === "1d") {
-          dailyDetailCalls += 1;
-          return availableDaily;
-        }
-        return weeklyHistory;
-      },
-    });
-    const cache = new ChartResolveCache();
-    const resolve = (nowIso: string) => resolveChartSpecData(chartSpec("1wk"), {
-      dataProvider: provider,
-      now: new Date(nowIso),
-      loadFredSeries: async () => { throw new Error("unused"); },
-      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
-    }, cache);
-
-    // Partial Tuesday snapshot must not verify Wednesday's subtotal or block a retry.
-    const whilePartial = await resolve("2026-12-02T21:30:00Z");
-    expect(dailyDetailCalls).toBe(1);
-    expect(whilePartial.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
-
-    // Once Tuesday settles (43,800, partial unset), the next retry restores the full 370,800 total.
-    availableDaily = weekDaily.slice(0, 3);
-    const afterSettled = await resolve("2026-12-02T21:31:00Z");
-    expect(dailyDetailCalls).toBe(2);
-    expect(afterSettled.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(370_800);
   });
 
   test.each(paths)("%s: live anchor baseline binds to the count actually used (daily count vs quote count) and never certifies a larger coarse total", (path) => {

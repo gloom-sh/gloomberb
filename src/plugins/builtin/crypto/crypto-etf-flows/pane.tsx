@@ -20,6 +20,7 @@ import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import { usePaneSettingValue, usePluginPaneState } from "../../../../public/react";
 import { usePaneResource } from "../../shared/pane-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
@@ -110,14 +111,14 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
   ] : [];
 
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   // The publisher and the flows' day when it is not today, as `fn ETFF` ends.
   const footerInfo = useMemo(() => data ? [
     ...reportFooterInfo(cryptoEtfFlowsHeadless, { rows: [], freshness: cryptoEtfFlowFreshness(data, data.asOf) }),
-    ...(hasFundPriceChanges(data) ? [{ id: "etf-price-basis", capture: true, holdsPlace: true,
-      parts: [{ text: "Price %: fund close-to-close median · price time/coverage unknown", tone: "muted" as const }],
-      variants: [[{ text: "Price %: close median · coverage/time unknown", tone: "muted" as const }]],
+    ...(hasFundPriceChanges(data) ? [{ id: "etf-price-basis", capture: true,
+      parts: [{ text: "Price %: median of the funds' closes", tone: "muted" as const }],
     }] : []),
-  ] : [], [data, utcDay]);
+  ] : [], [data, language, utcDay]);
   const refresh = useCallback(() => resource.reload(), [resource.reload]);
   usePaneStatusLinkFooter({
     registrationId: CRYPTO_ETF_FLOWS_PANE_ID, focused, loading: resource.loading, error: data ? null : resource.error,

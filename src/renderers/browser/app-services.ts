@@ -8,20 +8,27 @@ import { AssetDataRouter } from "../../sources/provider-router";
 import { JsonPersistence } from "../../data/json-persistence";
 import { isBrokerAccountSnapshotKey } from "../../brokers/account-cache";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
+import { BROWSER_STORAGE_KEYS } from "../../data/json-storage";
+import { forgetSyncedRows } from "../../sync/baseline";
 import type { BrowserResources } from "./resource-db";
+import { tabStorage } from "./tab-storage";
 
 /** The web app's services. */
 export function createBrowserAppServices({ config, plugins, externalPlugins }: AppServicesFactoryOptions, resources?: BrowserResources) {
   const cloudProvider = createGloomberbCloudProvider();
-  const persistence = new JsonPersistence(localStorage, {
+  const storage = tabStorage();
+  const persistence = new JsonPersistence(storage, {
     keepResource: isBrokerAccountSnapshotKey,
     durable: resources && { saved: resources.records.splice(0), sink: resources.sink },
   });
+  const tickerRepository = new JsonTickerRepository(storage);
+  if (!tickerRepository.hasStoredRows()) forgetSyncedRows(persistence.pluginState);
+  const stopWatching = storage.onChange(BROWSER_STORAGE_KEYS.pluginState, () => persistence.pluginStateChanged());
   const dataProvider = new AssetDataRouter(null, [cloudProvider], persistence.resources, connectionHealth);
   return createAppRuntime({
     config, plugins, externalPlugins, dataProvider,
     persistence,
-    tickerRepository: new JsonTickerRepository(localStorage),
+    tickerRepository,
     registryOptions: { connectionHealth },
     configure({ pluginRegistry, newsService }) {
       dataProvider.attachRegistry(pluginRegistry);
@@ -43,6 +50,7 @@ export function createBrowserAppServices({ config, plugins, externalPlugins }: A
       const disposeCloudSources = registerGloomCloudConnectionSources(connectionHealth);
       const stopRecording = pluginRegistry.events.on("host:portfolio-ticker-saved", () => recordResearchActivity("ticker_saved"));
       return () => {
+        stopWatching();
         stopRecording();
         disposeCloudSources();
       };

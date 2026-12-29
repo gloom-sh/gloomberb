@@ -1,10 +1,11 @@
 import { usePaneMenuItems } from "../../../components";
 import { choiceDialog, textPromptDialog } from "../../../components/ui";
 import { createFormCollectionActions } from "../../../components/form-modal/deps";
-import { t, tf } from "../../../i18n";
+import { t, tc, tf } from "../../../i18n";
 import { usePluginAppActions } from "../../../public/react";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../state/app/context";
 import { formatTickerListInput, MAX_TICKER_LIST_SIZE } from "../../../tickers/list";
+import { savedListingKey } from "../../../tickers/saved-listing";
 import type { TickerMetadata, TickerRecord } from "../../../types/ticker";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { canonicalExchange, publicTickerKey } from "../../../utils/exchanges";
@@ -96,6 +97,11 @@ function memberDestinationChoices(symbols: readonly string[], destinations: read
   });
 }
 
+/** The plural the dialogs call the members by (members, a screen's matches), in the app's language. */
+function memberNoun(list: Pick<MemberList, "noun">): string {
+  return tc("member list:", list.noun ?? "members");
+}
+
 /**
  * The dialog text for `count` distinct members. A search says what it matched
  * and how many members the whole list has, so a saved or opened subset never
@@ -103,7 +109,7 @@ function memberDestinationChoices(symbols: readonly string[], destinations: read
  * one (`total`), as a screen's loaded matches are.
  */
 function memberListText(list: Pick<MemberList, "title" | "search" | "noun" | "total">, count: number) {
-  const noun = list.noun ?? "members";
+  const noun = memberNoun(list);
   const query = list.search?.query.trim();
   const search = query ? { query, total: list.search!.total } : null;
   const saved = Math.min(count, MEMBER_WATCHLIST_LIMIT);
@@ -176,11 +182,14 @@ function planMemberWatchlist(
     seen.add(symbol);
     const exchange = member.exchange?.trim() ?? "";
     let key = symbol;
-    let existing = tickers.get(symbol);
+    const savedRow = (named: string) => tickers.get(savedListingKey(tickers, named, {
+      name: symbol, exchange, currency: member.currency ?? undefined, type: "",
+    }));
+    let existing = savedRow(symbol);
     if (existing && exchange && existing.metadata.exchange
       && canonicalExchange(existing.metadata.exchange) !== canonicalExchange(exchange)) {
       key = publicTickerKey(symbol, exchange);
-      existing = tickers.get(key);
+      existing = savedRow(key);
     }
     if (existing) {
       if (!existing.metadata.watchlists.includes(watchlistId)) {
@@ -219,7 +228,7 @@ export function useMembersMenu(registrationId: string, list: MemberList | null) 
     ));
     const choices = list.openIn === false ? [] : memberDestinationChoices(symbols, destinations);
     const text = memberListText(list, symbols.length);
-    const noun = list.noun ?? "members";
+    const noun = memberNoun(list);
     const openIn = () => {
       void choiceDialog(dialog, {
         title: text.openTitle,

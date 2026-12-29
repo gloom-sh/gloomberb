@@ -1,6 +1,7 @@
 import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport, type AuthUser, type PersistedAuthUser } from "../../api-client";
 import type { CloudApiUploadRequest } from "../../api-client/request";
 import { applyExternalAccountSession, refreshExternalAccountSession } from "../../account/session";
+import { parseSessionOutcome, type SessionOutcome } from "../../api-client/session-outcome";
 import { settleWithin, signalWithTimeout } from "../../utils/async-deadline";
 import { setHttpFetchTransport } from "../../utils/http-transport";
 import { createBrowserHttpProxyTransport } from "./http-proxy-transport";
@@ -13,7 +14,7 @@ const AUTH_SYNC_STORAGE_KEY = "gloomberb.web.auth-sync.v1";
 const MAX_SEEN_SYNC_EVENTS = 32;
 
 type BrowserAuthSyncEvent =
-  | { id: string; type: "signed-out" }
+  | { id: string; type: "signed-out"; outcome?: SessionOutcome }
   | { id: string; type: "signed-in"; userId: string; authKey: string };
 
 let boundAccount: { binding: string; id: string } | null = null;
@@ -56,7 +57,7 @@ function parseAuthSyncEvent(raw: unknown): BrowserAuthSyncEvent | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   if (typeof record.id !== "string" || record.id.length === 0) return null;
-  if (record.type === "signed-out") return { id: record.id, type: "signed-out" };
+  if (record.type === "signed-out") return { id: record.id, type: "signed-out", outcome: parseSessionOutcome(record.outcome) };
   if (
     record.type === "signed-in"
     && typeof record.userId === "string"
@@ -211,7 +212,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
       rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
     } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
     apiClient.invalidatePendingSessionCheck();
-    applyExternalAccountSession(null, null);
+    applyExternalAccountSession(null, null, event.outcome);
     return;
   }
 
@@ -312,7 +313,7 @@ export function installBrowserFetchTransports(): () => void {
       expectedExternalAuthKey = null;
       lastPlantedSessionToken = null;
       if (wasSignedIn) {
-        publishAuthSyncEvent({ id: nextAuthSyncEventId(), type: "signed-out" });
+        publishAuthSyncEvent({ id: nextAuthSyncEventId(), type: "signed-out", outcome: apiClient.getSessionOutcome() ?? undefined });
       }
       return;
     }

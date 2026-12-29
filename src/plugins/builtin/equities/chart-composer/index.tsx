@@ -8,7 +8,7 @@ import type {
 import { CHART_COMPOSER_PANE_ID, type PaneInstanceConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
 import { parseTickerListInput } from "../../../../tickers/list";
-import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey, isSharedExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../../../../utils/exchanges";
 import type { ChartSpec } from "../../../../time-series/types";
 import { ChartComposerPane, ChartComposerResearchTab } from "./pane";
 import { listFieldSeries } from "./field-series";
@@ -56,6 +56,13 @@ function normalizedSymbol(value: string | null | undefined): string | null {
   return symbol ? symbol : null;
 }
 
+/** The ticker a chart opens on as its series names it: a key saved on a code several venues share (7203:TSE) takes the saved row's own venue. */
+function seriesKey(key: string | null | undefined, context: PaneTemplateContext, options?: PaneTemplateCreateOptions): string | null {
+  const symbol = normalizedSymbol(key);
+  if (!symbol || !isSharedExchangeCode(typedExchangeCode(symbol))) return symbol;
+  return canonicalTickerKey(symbol, options?.ticker?.metadata.exchange || (options?.listing ?? context.activeListing)?.exchange);
+}
+
 function templateSymbols(
   context: PaneTemplateContext,
   options?: PaneTemplateCreateOptions,
@@ -65,7 +72,7 @@ function templateSymbols(
   }
   const resolved = options?.symbol ?? options?.ticker?.metadata.ticker;
   if (resolved != null) {
-    const primary = normalizedSymbol(resolved);
+    const primary = seriesKey(resolved, context, options);
     return primary ? [primary] : [];
   }
   const explicit = options?.arg ?? options?.values?.tickers;
@@ -77,7 +84,7 @@ function templateSymbols(
       return primary ? [primary] : [];
     }
   }
-  const active = normalizedSymbol(context.activeTicker);
+  const active = seriesKey(context.activeTicker, context, options);
   return active ? [active] : [];
 }
 
@@ -91,7 +98,7 @@ function primarySecuritySymbol(spec: ChartSpec): string | null {
 function bindSelectedContract(spec: ChartSpec, context: PaneTemplateContext, options?: PaneTemplateCreateOptions): ChartSpec {
   const contract = options?.instrument !== undefined ? options.instrument : context.activeInstrument;
   const listing = options?.listing ?? context.activeListing;
-  const selected = options?.symbol ?? context.activeTicker;
+  const selected = seriesKey(options?.symbol ?? context.activeTicker, context, options);
   if (contract === undefined || !selected) return spec;
   const selectedSymbol = parsePublicTickerKey(selected).symbol;
   const selectedExchange = canonicalExchange(parsePublicTickerKey(selected).exchange
@@ -186,6 +193,10 @@ function selectedInstanceFor(spec: ChartSpec, prefix: string, context: PaneTempl
   const primary = bound.series[primaryIndex]?.source;
   const symbol = options?.symbol ?? context.activeTicker;
   // Keep the saved ticker key for followers; the series and listing retain its venue.
+  if (options?.ticker && options.ticker.metadata.ticker === options.symbol && instance.binding
+    && instance.binding.symbol === publicTickerKey(seriesKey(options.symbol, context, options) ?? "")) {
+    instance.binding = { ...instance.binding, symbol: options.symbol };
+  }
   if (symbol && primary?.kind === "security" && primary !== spec.series[primaryIndex]?.source) {
     const listing = options?.listing ?? context.activeListing;
     return { ...instance, binding: { kind: "fixed" as const, symbol,
@@ -285,7 +296,7 @@ const chartComposerTemplates: PaneTemplateDef[] = [
         });
       }
       const expression = options?.arg?.trim() || options?.values?.series?.trim() || "";
-      return selectedInstanceFor(buildCustomChartPreset(expression, context.activeTicker), "G", context, options);
+      return selectedInstanceFor(buildCustomChartPreset(expression, seriesKey(context.activeTicker, context, options)), "G", context, options);
     },
     publicShare: {
       serialize: ({ pane }) => {
@@ -402,7 +413,7 @@ const chartComposerTemplates: PaneTemplateDef[] = [
     description: "Compare price returns over shared observation dates for two or more tickers, or total returns with distributions reinvested. A leveraged or inverse fund gets its daily objective drawn from its index fund (3× daily QQQ beside TQQQ) and its decay against it.",
     // Leveraged and inverse funds: the daily line and the decay come with the comparison. An index against its members
     // (the DAX beside SIE and VOW3) is the morning's other comparison.
-    keywords: ["leveraged", "inverse", "decay", "daily-reset", "daily reset", "volatility decay", "dax", "xetra", "stoxx", "germany",
+    keywords: ["compare", "versus", "leveraged", "inverse", "decay", "daily-reset", "daily reset", "volatility decay", "dax", "xetra", "stoxx", "germany",
       "european indices"],
     argKind: "ticker-list",
     minimumSymbols: 2,
@@ -459,7 +470,8 @@ function retargetChartTicker(pane: PaneInstanceConfig, symbol: string, previous:
   const fixed = pane.binding?.kind === "fixed" ? pane.binding : undefined;
   const targetExchange = fixed?.listing?.exchange
     || (fixed?.instrument?.exchange === "SMART" ? fixed.instrument.primaryExchange : fixed?.instrument?.exchange);
-  const nextSymbol = targetExchange ? publicTickerKey(symbol, targetExchange) : symbol;
+  // A prediction market's key has its venue first (KALSHI:KXG-29), a series' has it last.
+  const nextSymbol = publicTickerKey(symbol, targetExchange);
   const rebound = bindResearchChartInstrument(
     rebindResearchChartSpec(spec, previous, nextSymbol),
     fixed

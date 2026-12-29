@@ -1,6 +1,7 @@
 import { foldTypedText } from "../../utils/typed-text";
 import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { logFailure } from "../../utils/log-failure";
+import { exchangeNameDirectory, mainlandNameDirectory } from "./name-directories";
 
 export interface MainlandListing {
   name: string;
@@ -16,6 +17,8 @@ export interface HongKongListing extends Omit<MainlandListing, "exchange"> {
 
 export type MainlandMatches = NameMatches<MainlandListing>;
 export interface EquityMatches extends NameMatches<MainlandListing | HongKongListing> {
+  /** Search and FA only. Never an exact name for collection writes. */
+  compactCounter?: boolean;
   otherCounters?: Set<string>;
 }
 
@@ -57,7 +60,7 @@ let snapshot: Promise<typeof import("./mainland-names.chunk.js")> | undefined;
 export async function readMainlandNames(raw: string, { required = false } = {}): Promise<MainlandMatches | null> {
   const query = mainlandNameQuery(raw);
   if (!query) return null;
-  snapshot ??= import("./mainland-names.chunk.js");
+  snapshot ??= mainlandNameDirectory();
   try {
     return (await snapshot).findNames(query);
   } catch (error) {
@@ -71,7 +74,7 @@ export async function readMainlandNames(raw: string, { required = false } = {}):
 
 /** Separate from the A-share lookup, including its quick-add and offline paths. */
 export async function readExchangeNames() {
-  return (await import("./exchange-names.chunk.js")).directory;
+  return (await exchangeNameDirectory()).directory;
 }
 
 /** Combine both complete sets before any surface limits rows. */
@@ -90,7 +93,7 @@ export async function readEquityNames(raw: string, required = false): Promise<Eq
 
   // A mainland company's published spelling may itself contain characters such as 昇 or 乾.
   const original = venue === "HKEX" ? null : readMainlandNames(venue ? text + ":" + venue : text, { required });
-  const exchangeNames = import("./exchange-names.chunk.js").catch((error) => {
+  const exchangeNames = exchangeNameDirectory().catch((error) => {
     if (required) throw error;
     logFailure("tickers-search", "Could not load Hong Kong company names")(error);
     return null;
@@ -98,14 +101,14 @@ export async function readEquityNames(raw: string, required = false): Promise<Eq
   const [hk, literal] = await Promise.all([exchangeNames, original]);
   const folded = hk && chinese ? hk.foldName(text) : text;
   const local = hk && (!venue || venue === "HKEX") ? hk.findHongKongNames(folded, chinese) : null;
-  if (venue === "HKEX" || local?.otherCounters) return local;
+  if (venue === "HKEX") return local;
   let mainland = literal;
   if (!mainland?.exact && folded !== text) {
     const simplified = await readMainlandNames(venue ? folded + ":" + venue : folded, { required });
     if (simplified?.exact || !mainland) mainland = simplified;
   }
   if (!local) return mainland;
-  if (!mainland) return local;
+  if (!mainland || (local.otherCounters && !mainland.exact)) return local;
   if (mainland.exact !== local.exact) return mainland.exact ? mainland : local;
   return { exact: local.exact, listings: [...mainland.listings, ...local.listings] };
 }
@@ -119,5 +122,6 @@ export function equityListingKey(symbol: string, exchange?: string): string {
 }
 
 export function isCounterName(raw: string): boolean {
-  return /\p{Script=Han}.*-[a-z]*r(?::[a-z]+|\.hk)*$/iu.test(foldTypedText(raw).replace(/\s+/g, ""));
+  // A guard while the directory is unavailable, never proof of a counter identity.
+  return /\p{Script=Han}(?:.*-[a-z]*|_?(?:sw|w)?)r(?::[a-z]+|\.(?:hk|ss|sh|sz))*$/iu.test(foldTypedText(raw).replace(/\s+/g, ""));
 }

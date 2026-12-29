@@ -61,7 +61,7 @@ interface ProfileAnalyticsPreviewMetric {
   label: string;
   value: string;
   detail?: string;
-  tone?: "positive" | "negative" | "muted";
+  tone?: "marketUp" | "marketDown" | "muted";
 }
 
 export interface ProfileAnalyticsPreview {
@@ -149,8 +149,8 @@ function signedReturn(value: number): string {
 
 function signedTone(value: number | null | undefined): ProfileAnalyticsPreviewMetric["tone"] {
   if (value == null || !Number.isFinite(value)) return "muted";
-  if (value > 0) return "positive";
-  if (value < 0) return "negative";
+  if (value > 0) return "marketUp";
+  if (value < 0) return "marketDown";
   return "muted";
 }
 

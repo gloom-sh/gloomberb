@@ -34,6 +34,94 @@ describe("browser local persistence", () => {
     expect(data.get()).toEqual({ count: 2 });
   });
 
+  const getState = () => ({ config: createDefaultConfig(":memory:") });
+  const create = (key: string) => ({
+    createOnly: "portfolio" as const, collectionId: "main",
+    choice: { key, name: key }, quote: { currency: "HKD", instrumentType: "EQUITY" },
+  });
+
+  test("create-only saves read shared storage at write time so another tab keeps its holding", async () => {
+    const storage = new MemoryStorage();
+    const firstTab = new JsonTickerRepository(storage);
+    const secondTab = new JsonTickerRepository(storage);
+    const holding = createTestTicker("0700", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 6, avgCost: 300, currency: "HKD", broker: "manual" }],
+    });
+    await secondTab.saveTicker(holding);
+    const staleConfirmation = createTestTicker("0700", "Tencent", {
+      exchange: "HKEX", currency: "HKD", watchlists: ["w1"],
+    });
+    await expect(firstTab.saveTicker(staleConfirmation, create("0700:HKEX"), getState))
+      .rejects.toThrow(/already exists/i);
+    const reloaded = new JsonTickerRepository(storage);
+    expect((await reloaded.loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
+
+    await firstTab.saveTicker(createTestTicker("AAPL", "Apple"));
+    expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
+  });
+
+  test("create-only rejects an equivalent holding and snapshot saves preserve another tab's edits", async () => {
+    const storage = new MemoryStorage();
+    const firstTab = new JsonTickerRepository(storage);
+    const otherTab = new JsonTickerRepository(storage);
+    await otherTab.saveTicker(createTestTicker("0700.HK", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 8, avgCost: 290, currency: "HKD", broker: "manual" }],
+    }));
+    await expect(firstTab.saveTicker(createTestTicker("0700", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+    }), create("0700:HKEX"), getState)).rejects.toThrow(/already exists/i);
+    expect(await new JsonTickerRepository(storage).loadTicker("0700")).toBeNull();
+
+    const initial = createTestTicker("600519", "Kweichow Moutai", {
+      exchange: "SSE", currency: "CNY", watchlists: ["w1"],
+    });
+    await firstTab.saveTicker(initial);
+    const base = (await firstTab.loadTicker("600519"))!;
+    const newer = createTestTicker("600519", "Kweichow Moutai", {
+      exchange: "SSE", currency: "CNY", isin: "CNE0000018R8", watchlists: ["w1"], portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 7, avgCost: 120, currency: "CNY", broker: "manual" }],
+    });
+    await otherTab.saveTicker(newer);
+    await firstTab.saveTicker({ metadata: { ...base.metadata, watchlists: ["w1", "w2"] } }, {
+      kind: "watchlist", collectionId: "w2", base, choice: { key: "600519:SSE", name: "Moutai", savedSymbol: "600519", verify: { currency: "CNY" } },
+      quote: { currency: "CNY", instrumentType: "EQUITY" },
+    }, () => ({ config: { ...getState().config, watchlists: [{ id: "w2", name: "Two" }] } }));
+    expect((await new JsonTickerRepository(storage).loadTicker("600519"))?.metadata).toMatchObject({
+      ticker: "600519", isin: "CNE0000018R8", watchlists: ["w1", "w2"], portfolios: ["main"],
+      positions: [expect.objectContaining({ portfolio: "main", shares: 7, avgCost: 120 })],
+    });
+  });
+
+  test("ordinary quota failures keep local edits but cannot verify a listing", async () => {
+    const storage = new MemoryStorage();
+    const app = new JsonTickerRepository(storage);
+    storage.failWrites = true;
+    const ticker = createTestTicker("AAPL");
+    await app.saveTicker(ticker);
+    expect(await app.loadTicker("AAPL")).toMatchObject(ticker);
+    await expect(app.loadAllTickers("snapshot", ["AAPL"])).rejects.toThrow("write failed");
+    expect(await app.loadTicker("AAPL")).toMatchObject(ticker);
+  });
+
+  test("guarded ticker writes never fall back to a cached document or acknowledge a failed save", async () => {
+    const storage = new MemoryStorage();
+    const first = new JsonTickerRepository(storage);
+    const second = new JsonTickerRepository(storage);
+    await first.createTicker(createTestTicker("A").metadata);
+    await second.saveTicker(createTestTicker("B"));
+    await first.deleteTicker("A");
+    expect((await second.loadAllTickers()).map(row => row.metadata.ticker)).toEqual(["B"]);
+    storage.failWrites = true;
+    await expect(second.saveTicker(createTestTicker("C", "C", { exchange: "HKEX" }), create("C:HKEX"), getState)).rejects.toThrow("full");
+    expect(await second.loadTicker("C")).toBeNull();
+    storage.failWrites = false;
+    storage.setItem(BROWSER_STORAGE_KEYS.tickers, "{");
+    await expect(first.saveTicker(createTestTicker("D"), create("D:HKEX"), getState)).rejects.toThrow();
+    expect(storage.getItem(BROWSER_STORAGE_KEYS.tickers)).toBe("{");
+  });
+
   test("normalizes config and persists tickers, plugin state, and session state", async () => {
     const storage = new MemoryStorage();
     storage.values.set(BROWSER_STORAGE_KEYS.config, JSON.stringify({ theme: 42 }));

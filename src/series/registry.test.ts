@@ -1,7 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../api-client";
+import { CapabilityRegistry } from "../capabilities/registry";
+import { registeredSeriesCapability, resolveRegisteredSeries } from "./capability";
 import { SeriesRegistry, seriesExpression, seriesNamedBy } from "./registry";
 import { normalizeSeriesPoints, resolveLoadedSeries, seriesLoadWindow } from "./resolve";
 import { chartSeriesResolveOutputSchema } from "../capabilities/chart-series";
+import { verifiedUser } from "../test-support/cloud-api";
 import { hostLabelWords, isValidSeriesUnit, validateSeriesDefinition } from "./validate";
 import type { SeriesDefinition, SeriesLoadRequest } from "./types";
 
@@ -144,6 +148,25 @@ describe("series registry", () => {
 });
 
 describe("loading a series", () => {
+  test("local and capability callers each validate registered output once", async () => {
+    const registry = new SeriesRegistry();
+    registry.register("garden", loaded({ load: () => [{ date: "2025-01-02", value: 42 }] }));
+    const capabilities = new CapabilityRegistry();
+    capabilities.register("garden", registeredSeriesCapability(registry, "garden"));
+    const request = { seriesId: "rain", viewport: { range: "1Y", resolution: "auto" } } as const;
+    const parse = spyOn(chartSeriesResolveOutputSchema, "parse");
+    try {
+      const local = await resolveRegisteredSeries(registry, "garden", request);
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(local?.points[0]?.value).toBe(42);
+      const registered = await capabilities.invoke<typeof local>("garden", "resolve", request, { renderer: true });
+      expect(registered).toEqual(local);
+      expect(parse).toHaveBeenCalledTimes(2);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test("points become one per instant, oldest first, with bare dates read as UTC days and bad values as gaps", () => {
     const points = normalizeSeriesPoints([
       { date: "2024-03-02", value: 2 },
@@ -227,6 +250,14 @@ describe("a series with lines", () => {
     expect(up.points.map((point) => point.value)).toEqual([12]);
     expect(mid.color).not.toBe(up.color);
     expect(chartSeriesResolveOutputSchema.parse(mid).priceOf).toBe("AAPL");
+    // A load just shared is not another account's: the next one to sign in asks for itself.
+    const session = spyOn(apiClient, "getCurrentUser").mockReturnValue({ ...verifiedUser, plan: "pro" });
+    try {
+      await resolveLoadedSeries(definition as never, { viewport, ticker: "aapl", line: definition.lines[0] }, now);
+    } finally {
+      session.mockRestore();
+    }
+    expect(requests).toHaveLength(2);
   });
 
   test("a line keeps its own colour, and a line filled to another spans to it as a band", async () => {

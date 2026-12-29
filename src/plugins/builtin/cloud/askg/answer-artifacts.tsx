@@ -216,7 +216,7 @@ function ArtifactLineChart({ chart, width }: { chart: ASKGArtifactChart; width: 
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
   const inner = useShellWidth(width);
-  const palette = useMemo(() => resolveChartPalette(colors, "positive"), [colors]);
+  const palette = useMemo(() => resolveChartPalette(colors), [colors]);
   const overlayColors = useMemo(
     () => [colors.borderFocused, colors.warning, colors.negative, colors.textBright],
     [colors],
@@ -322,13 +322,14 @@ const BAR_GAP = 2;
 /**
  * A bar chart: one row per label with a bar as long as its value against the
  * largest, and the value beside it. Several series give each label a row per
- * series, in the series' colour; a value below zero takes the negative colour.
+ * series, in the series' colour; a value below zero takes the market's down colour,
+ * so a fourth series is in its up colour and never looks like one.
  */
 function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
   const colors = useThemeColors();
   const inner = useShellWidth(width);
   const seriesColors = useMemo(
-    () => [colors.borderFocused, colors.warning, colors.textBright, colors.positive],
+    () => [colors.borderFocused, colors.warning, colors.textBright, colors.marketUp],
     [colors],
   );
   const built = useMemo(() => {
@@ -367,7 +368,7 @@ function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: n
       {built.labels.map((label) => built.series.map((entry, index) => {
         const value = built.values[index]!.get(label);
         if (value === undefined) return null;
-        const color = value < 0 ? colors.negative : several ? seriesColors[index % seriesColors.length]! : colors.borderFocused;
+        const color = value < 0 ? colors.marketDown : several ? seriesColors[index % seriesColors.length]! : colors.borderFocused;
         return (
           <Box key={`${label}:${index}`} flexDirection="row" gap={BAR_GAP} height={1}>
             <Box width={labelWidth} flexShrink={0}>
@@ -733,7 +734,7 @@ function kpiStatItems(kpis: readonly ASKGArtifactKpi[]): StatItem[] {
     label: kpi.label,
     value: kpi.value,
     detail: kpi.delta ?? undefined,
-    tone: kpi.tone === "pos" ? "positive" : kpi.tone === "neg" ? "negative" : "neutral",
+    tone: kpi.tone === "pos" ? "marketUp" : kpi.tone === "neg" ? "marketDown" : "neutral",
   }));
 }
 

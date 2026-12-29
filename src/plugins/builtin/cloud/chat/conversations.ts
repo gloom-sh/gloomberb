@@ -6,6 +6,7 @@ import { compareConversationActivity, isPeopleConversation, sortByConversationAc
 /** What the chat controller holds about one conversation, read without a request. */
 export interface ChatConversationState {
   channel: ChatChannel;
+  /** The unread messages it shows (see shownUnreadCount). */
   unreadCount: number;
   /** When the conversation last had a message (see conversationActivityAt); -Infinity when unknown. */
   lastActivityAt: number;
@@ -131,8 +132,8 @@ function describe(
     default:
       return {
         name: null,
-        names: [nameKey(channel.name)].filter((name): name is string => !!name),
-        words: wordsOf(channel.name),
+        names: [nameKey(channel.name), nameKey(channel.id)].filter((name): name is string => !!name),
+        words: [...wordsOf(channel.name), ...wordsOf(channel.id)],
       };
   }
 }

@@ -35,7 +35,7 @@ test.each([false, true])("Treasury maturity shows and responds to active third-l
       reload: noop, autoLoad: noop, cycleSort: (step) => sortSteps.push(step),
     });
     useShortcut(shell.handlePaneKey);
-    return shell.tabs;
+    return null;
   }
   function Section({ children }: { children?: ReactNode }) {
     const { strip } = usePaneTabs({

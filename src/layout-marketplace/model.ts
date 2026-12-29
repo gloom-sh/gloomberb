@@ -180,13 +180,12 @@ export function buildOwnedEntries(
     panes?: ReadonlyMap<string, PaneDef>;
     teams?: readonly TeamSummary[];
     remoteRevisions?: ReadonlyMap<string, number>;
-    config?: PublishableLayoutContext["config"];
-  } = {},
+  } & Pick<PublishableLayoutContext, "config" | "tickers"> = {},
 ): GalleryEntry[] {
   return layouts.map((saved, index) => {
     const team = saved.origin ? options.teams?.find((entry) => entry.id === saved.origin?.teamId) : undefined;
     const linked = saved.origin && options.panes
-      ? linkedLayoutStatus(saved, options.panes, options.remoteRevisions?.get(saved.origin.layoutId), options.config)
+      ? linkedLayoutStatus(saved, options.panes, options.remoteRevisions?.get(saved.origin.layoutId), options)
       : null;
     return {
       id: `owned:${index}`,

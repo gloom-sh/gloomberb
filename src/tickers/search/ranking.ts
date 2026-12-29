@@ -215,10 +215,11 @@ export function isOtherVenueItem(item: { otherVenue?: boolean; category?: string
   return item.otherVenue === true || item.category === OTHER_VENUES_CATEGORY;
 }
 
-/** Whether a canonical exchange code satisfies any venue in `venues` (including IOB on LSE and OTC tiers on OTC). */
+/** Whether a canonical exchange code satisfies any venue in `venues` (including IOB on LSE, TPEX on TWSE, and OTC tiers on OTC). */
 function exchangeMatchesVenues(canonical: string, venues: readonly string[]): boolean {
   return venues.includes(canonical)
     || (canonical === "IOB" && venues.includes("LSE"))
+    || (canonical === "TPEX" && venues.includes("TWSE"))
     || (venues.includes("OTC") && isUsOtcVenue(canonical));
 }
 
@@ -267,6 +268,9 @@ export function getForexQuoteCurrency(symbol: string): string | undefined {
   return currencyPairCode(normalizeTickerSymbol(symbol))?.slice(3);
 }
 
+/** A preferred share without a series is listed with or without a last dot: TY.PR. and TY.PR are one line. */
+const withoutPreferredDot = (symbol: string) => symbol.replace(/\.PR\.$/, ".PR");
+
 /** Venue and market syntax must survive exact matching. Only explicit FX forms are equivalent. */
 function matchesQualifiedTicker(
   item: Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>,
@@ -299,7 +303,7 @@ function matchesQualifiedTicker(
     // Another spelling of the row's own symbol (SHIB-USD for SHIB/USD) is no other code.
     const renamed = !isCryptoInstrumentType(item.instrumentType) && !!item.searchAliases?.some((alias) =>
       normalizeTickerSymbol(alias) === requested.symbol && compactSearchText(alias) !== compactSearchText(candidate.symbol));
-    return candidate.symbol === requested.symbol || suffixed || renamed || (pair != null && currencyPairCode(candidate.symbol) === pair);
+    return withoutPreferredDot(candidate.symbol) === withoutPreferredDot(requested.symbol) || suffixed || renamed || (pair != null && currencyPairCode(candidate.symbol) === pair);
   }
   if (isExplicitMarketSymbol(requested.symbol)) {
     const pair = currencyPairCode(requested.symbol);
@@ -682,6 +686,12 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
     seen.add(key);
     deduped.push(entry.item);
   }
+  // Of one listing saved under two keys, the row whose key was typed leads.
+  const typedKey = normalizeTickerSymbol(query);
+  const typedIndex = deduped.findIndex((item) => item.kind === "ticker" && normalizeTickerSymbol(item.label) === typedKey);
+  const typedListing = typedIndex > 0 ? getTickerSearchListingKey(deduped[typedIndex]!) : null;
+  const twinIndex = typedListing ? deduped.findIndex((item) => getTickerSearchListingKey(item) === typedListing) : -1;
+  if (twinIndex >= 0 && twinIndex < typedIndex) deduped.splice(twinIndex, 0, ...deduped.splice(typedIndex, 1));
   // "BTC CUR" means BTC-USD, which the word ranking puts behind wrapped coins
   // whose names contain "BTC".
   const marketSymbol = assetClass ? assetClassMarketSymbol(assetClass) : null;
@@ -1279,5 +1289,7 @@ function scoreSearchField(query: string, value: string, weights: { exact: number
 
 function getTickerSearchDedupKey(item: Pick<TickerSearchRankableItem, "id" | "kind" | "label" | "detail" | "right"> & Partial<TickerSearchRankableItem>): string {
   if (item.kind !== "ticker" && item.kind !== "search") return item.id;
-  return getTickerSearchListingKey(item);
+  const listing = getTickerSearchListingKey(item);
+  // One listing saved under two keys (600519:SSE, 600519:XSHG) is two rows, each with holdings of its own.
+  return item.kind === "ticker" ? `${listing}|${normalizeTickerSymbol(item.label)}` : listing;
 }

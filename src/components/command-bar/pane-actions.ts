@@ -16,11 +16,14 @@ import {
 } from "../../layout/pane-manager";
 import { resolveTickerRetargetPane, retargetTickerPane } from "../../layout/ticker-retarget";
 import type { PluginRegistry } from "../../plugins/registry";
-import type { PaneDef, PinTickerOptions } from "../../types/plugin";
+import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
+import type { PaneDef } from "../../types/plugin";
 import { instrumentFromTicker } from "../../market-data/request-types";
-import { resolveTickerForPane, type AppAction, type AppState } from "../../state/app/context";
+import { resolveShownListingKey } from "../../core/state/app/instrument";
+import type { AppAction, AppState } from "../../state/app/context";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
 import { resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
+import { sharedTickerKey } from "../../tickers/selection";
 import { offerTickerListings, publishTickerOpenTarget } from "../../app/pane-runtime/ticker-open-target";
 import { AmbiguousTickerError } from "../../tickers/search";
 import { errorMessage } from "../../utils/errors";
@@ -75,13 +78,14 @@ export function useCommandBarPaneActions({
   tickerRepository,
 }: CommandBarPaneActionsOptions) {
   const pendingRetargets = useRef(new Map<string, symbol>());
-  const openFixedTickerPane = useCallback((symbol: string, options?: PinTickerOptions) => {
+  const openFixedTickerPane = useCallback((symbol: string, options?: HostPinTickerOptions) => {
     pluginRegistry.pinTicker(symbol, {
       floating: true,
       paneType: TICKER_RESEARCH_PANE_ID,
       forceNewPane: options?.forceNewPane,
       instrument: options?.instrument,
       listing: options?.listing,
+      savedRow: options?.savedRow,
       tabId: options?.tabId,
       tabState: options?.tabState,
     });
@@ -92,7 +96,7 @@ export function useCommandBarPaneActions({
   }, [pluginRegistry]);
 
   // Changing companies keeps the research view unless the command names another tab.
-  const retargetPane = useCallback(async (target: PaneInstanceConfig, symbol: string, options?: PinTickerOptions) => {
+  const retargetPane = useCallback(async (target: PaneInstanceConfig, symbol: string, options?: HostPinTickerOptions) => {
     const request = Symbol();
     pendingRetargets.current.set(target.instanceId, request);
     const isPending = () => pendingRetargets.current.get(target.instanceId) === request;
@@ -111,12 +115,13 @@ export function useCommandBarPaneActions({
       if (target.paneId === TICKER_RESEARCH_PANE_ID) recordFunctionOpen({ shortcut: "DES", externalPluginId: null });
       const instrument = options?.instrument !== undefined ? options.instrument
         : resolved.instrument !== undefined ? resolved.instrument : instrumentFromTicker(resolved.ticker)?.instrument;
-      const previous = resolveTickerForPane(currentState, target.instanceId);
+      const listing = options?.listing ?? resolved.listing;
       persistLayoutChange(retargetTickerPane(currentState.config.layout, currentPane, resolved.symbol, {
         instrument,
-        listing: options?.listing ?? resolved.listing,
-        previous,
+        listing,
+        previous: resolveShownListingKey(currentState, target.instanceId),
         paneDef: pluginRegistry.panes.get(target.paneId),
+        listingKey: sharedTickerKey(resolved.symbol, new Map([[resolved.symbol, resolved.ticker]]), { instrument, listing }),
       }));
       if (target.paneId === TICKER_RESEARCH_PANE_ID && options?.tabId) {
         dispatch({ type: "UPDATE_PANE_STATE", paneId: target.instanceId,
@@ -136,7 +141,7 @@ export function useCommandBarPaneActions({
    * DES and the command bar's ticker rows: a focused Ticker Research pane changes to the ticker,
    * and from any other pane a research pane opens on it.
    */
-  const focusTicker = useCallback((symbol: string, options?: PinTickerOptions) => {
+  const focusTicker = useCallback((symbol: string, options?: HostPinTickerOptions) => {
     const currentState = stateRef.current;
     const target = options?.forceNewPane
       ? null
@@ -149,7 +154,7 @@ export function useCommandBarPaneActions({
    * Ticker search's Enter (the backtick, or the ticker in a pane's header): the focused pane changes to
    * the ticker when it shows one, with the panes linked to it (the rule is `resolveTickerRetargetPane`).
    */
-  const changePaneTicker = useCallback((symbol: string, options?: PinTickerOptions) => {
+  const changePaneTicker = useCallback((symbol: string, options?: HostPinTickerOptions) => {
     const currentState = stateRef.current;
     const target = options?.forceNewPane
       ? null

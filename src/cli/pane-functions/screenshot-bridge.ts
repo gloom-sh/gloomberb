@@ -11,11 +11,13 @@ import {
 import { signalWithTimeout } from "../../utils/async-deadline";
 import { fetchCheckingRedirects, readBytesWithin } from "../../utils/http-proxy-upstream";
 import { isPublicAddress } from "../../utils/public-address";
-import type { DesktopPaneShotApiProxy, DesktopPaneShotBridge } from "../desktop-pane-shot";
+import type { DesktopPaneShotBridge } from "../desktop-pane-shot";
 import type { MarketContext } from "../types";
 import { resolvePersistedCloudSessionToken } from "./cloud-session";
+import { CLOUD_OFF_MESSAGE, isBlockedCloudUrl } from "../../api-client/cloud-switch";
 import { getCloudApiBaseUrl } from "../../api-client/request";
 import { fetchShotHttpAddress } from "./screenshot-http";
+import type { DesktopPaneShotApiProxy } from "../desktop-pane-shot-api";
 
 const CREDENTIAL_FIELD_NAMES = new Set([
   "accesstoken",
@@ -161,6 +163,7 @@ async function checkShotHttpTarget(
     // Intentional ignore: a URL that does not parse is answered as an invalid target, never fetched.
     return { error: "The target URL is not valid.", status: 400 };
   }
+  if (isBlockedCloudUrl(url)) return { error: CLOUD_OFF_MESSAGE, status: 403 };
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     return { error: `Screenshot HTTP bridge refuses ${url.protocol} requests.`, status: 400 };
   }

@@ -23,6 +23,8 @@ interface TickerResearchTabVisibilityContext {
   hasOptionsChain: boolean;
   /** True when the listing belongs to a multi-class issuer (such as China A/H/D shares). */
   hasCrossListing?: boolean;
+  /** True when a CDS on the company has a recent 5Y level. False until the covered issuers are read, and where they cannot be. */
+  hasCdsCoverage?: boolean;
   /** Resolved from the quote, broker contract and saved type; `equity` when nothing says otherwise. */
   instrumentKind: TickerInstrumentKind;
 }

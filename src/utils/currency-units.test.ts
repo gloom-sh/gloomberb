@@ -92,13 +92,13 @@ test("DES says the rate a base-currency figure was converted at only where its g
     fundamentals: { sharesOutstanding: 9_150_000_000 },
   });
   const hkd = stats("HKD");
-  expect(hkd.find((field) => field.label === "Market Cap")).toMatchObject({ value: "4.58T HKD", detail: "587.89B USD",
+  expect(hkd.find((field) => field.label === "Market Cap")).toMatchObject({ value: "HK$4.58T", detail: "$587.89B",
     conversion: { nativeValue: 4_575_000_000_000, nativeCurrency: "HKD", value: 587_887_500_000, currency: "USD", fxRate: 0.1285, fxTime: "2026-12-04T15:15:00.000Z" } });
   for (const native of [false, true]) {
     // Wide enough for the cap and its dollars, the note is said; where the column drops the dollars, it is not.
     const columns = fundamentalsCurrencyGridColumns(hkd, 95, native);
     expect(shownFundamentalsConversions(hkd, 95, native, columns)).toHaveLength(1);
-    expect(shownFundamentalsConversions(hkd, 30, native)).toHaveLength(0);
+    expect(shownFundamentalsConversions(hkd, 27, native)).toHaveLength(0);
     // A cap in the base currency has nothing converted to explain.
     expect(shownFundamentalsConversions(stats("USD"), 80, native)).toHaveLength(0);
   }

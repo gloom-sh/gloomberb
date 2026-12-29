@@ -1,5 +1,6 @@
 import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-failure";
 import { OperationTimeoutError } from "../utils/async-deadline";
+import { isCloudOff } from "../api-client/cloud-switch";
 import { ApiRequestError, isTransientFailure, wasAskedTwice } from "../api-client/errors";
 import type { PriceHistoryResult } from "../types/price-history";
 import { errorMessage } from "../utils/errors";
@@ -67,6 +68,19 @@ export class StaleHistoryError extends ProviderMissError {
 function isProviderMiss(error: unknown): error is ProviderMissError {
   return error instanceof ProviderMissError
     || (!!error && typeof error === "object" && PROVIDER_MISS_BRAND in error);
+}
+
+/** Whether a provider miss explicitly answered that no listing carries the symbol (NOT_FOUND). */
+export function isNotFoundProviderMiss(error: unknown): boolean {
+  return isProviderMiss(error) && error.notFound === true;
+}
+
+/** Misses in the service's own words for listings it also answered it cannot find. `notFound` stays off them. */
+const wordedNotFound = new WeakSet<Error>();
+
+/** Whether the service answered that it found no listing, with words of its own or without. */
+export function answeredNotFound(error: unknown): boolean {
+  return isNotFoundProviderMiss(error) || (error instanceof Error && wordedNotFound.has(error));
 }
 
 /**
@@ -169,9 +183,29 @@ class NoProviderError extends Error {
   }
 }
 
+/** A client deadline or a failed listing read wrapped by the router. Keep the provider's words out of this decision. */
+export function quoteRequestFailure(error: unknown): "offline" | "TIMEOUT" | "UPSTREAM_ERROR" | undefined {
+  if (error instanceof DataServiceUnreachableError) return "offline";
+  const failure = error instanceof NoProviderError ? error.failure : error;
+  if (failure instanceof OperationTimeoutError) return "TIMEOUT";
+  if (error instanceof NoProviderError && wasAskedTwice(failure)) {
+    return serviceSourceTimedOut(failure) ? "TIMEOUT" : "UPSTREAM_ERROR";
+  }
+  return undefined;
+}
+
+/** Only the router can certify that this text is its own fallback for this symbol. */
+export function isQuoteProviderFallback(error: unknown, symbol: string): boolean {
+  return error instanceof NoProviderError && error.failure === undefined && error.message === `No quote provider available for ${symbol}`;
+}
+
 /** The router's final error when no provider answered. */
 export function noProviderError(message: string, note: ProviderMissNote | undefined, symbol?: string): Error {
-  if (note?.reason) return createProviderMiss(note.reason, note.reason);
+  if (note?.reason) {
+    const miss = createProviderMiss(note.reason, note.reason);
+    if (note.notFound === true) wordedNotFound.add(miss);
+    return miss;
+  }
   if (note?.notFound === true && symbol) return createProviderMiss(notATickerMessage(symbol), undefined, { notFound: true });
   if (isNetworkFailure(note?.failure)) {
     return note!.failure instanceof DataServiceUnreachableError ? note!.failure : new DataServiceUnreachableError(note!.failure);
@@ -181,7 +215,7 @@ export function noProviderError(message: string, note: ProviderMissNote | undefi
   if (note?.failure instanceof ApiRequestError && note.failure.status === 429) {
     return new NoProviderError(rateLimitedMessage(symbol, note.failure.retryAfterMs), note.failure);
   }
-  return new NoProviderError(message, note?.failure);
+  return new NoProviderError(isCloudOff() ? `${message}: Gloom Cloud is off` : message, note?.failure);
 }
 
 /**
@@ -268,6 +302,12 @@ function rateLimitRefusal(error: unknown, depth = 0): ApiRequestError | null {
   if (error instanceof ApiRequestError) return error.status === 429 ? error : null;
   if (error instanceof NoProviderError) return rateLimitRefusal(error.failure, depth + 1);
   return rateLimitRefusal((error as { cause?: unknown }).cause, depth + 1);
+}
+
+/** Only a typed 429 carries a retry hint. A missing delay still identifies a refusal. */
+export function rateLimitHint(error: unknown): { retryAfterMs?: number } | undefined {
+  const refusal = rateLimitRefusal(error);
+  return refusal ? { retryAfterMs: refusal.retryAfterMs } : undefined;
 }
 
 /**

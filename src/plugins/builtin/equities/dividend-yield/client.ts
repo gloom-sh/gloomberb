@@ -316,7 +316,7 @@ export async function fetchDividendData(
   const convertedSubUnit = convertedFrom && sourceUnit && resolveCurrencyUnit(sourceUnit).divisor !== 1 ? sourceUnit : undefined;
   const declarations = cashCurrency ? readDividendDeclarations(actions) : undefined;
   const declared = declarations ?? [];
-  const distributions = actions ? [...actions.dividends, ...declared.filter((row) => declaredCash.has(row.exDate) && Date.parse(row.exDate) <= Date.now())] : [];
+  const distributions = actions ? [...actions.dividends, ...declared.filter((row): row is DeclaredDividendAction & { amount: number } => typeof row.amount === "number" && declaredCash.has(row.exDate) && Date.parse(row.exDate) <= Date.now())] : [];
   // A row its issuer's forms split is one payment per dividend they state, a special typed as one.
   const partsOf = (action: (typeof distributions)[number]) => "parts" in action ? formParts(action.parts, action.amount) : null;
   const listed = cashCurrency ? distributions.flatMap(action => {
@@ -391,7 +391,7 @@ export async function fetchDividendData(
     // A stated rate dated by a declared regular distribution is that amount at the payer's cadence, as its basis
     // says: OXLC's declared $0.20 monthly is $2.40 a year, where the stated rate read $1.20.
     const row = declared.find((entry) => entry.exDate === metrics.forwardRateAsOf && !entry.special && !entry.cashEstimate);
-    if (row && Number.isFinite(row.amount) && row.amount > 0) {
+    if (row && typeof row.amount === "number" && Number.isFinite(row.amount) && row.amount > 0) {
       metrics = repriceDividendMetrics({ ...metrics, forwardRate: atSourcePrecision(row.amount * annualCount) }, price);
     }
   }

@@ -42,7 +42,6 @@
   },
   "src/components/ui/pane-link-chip.tsx": {
     "literals": {
-      "font weight": 1,
       "radius": 2,
       "spacing": 2
     },

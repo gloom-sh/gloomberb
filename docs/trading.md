@@ -2,44 +2,42 @@
 
 [Back to README](../README.md) · [User guide](usage.md)
 
-Place and manage orders through any connected broker profile that supports trading (`BR`). Trading is disabled per broker profile until you explicitly enable it.
+Gloom sends orders through a broker you connect in `BR`. Trading is off for every broker until you turn it on. It needs the desktop app or the terminal.
 
-## Opening the ticket
+> [!IMPORTANT]
+> Every account is marked **SIM** or **LIVE**. A live order is sent only after you type its symbol. Gloom never retries an order whose result is unknown: check **Open orders** first.
 
-- Press `b` or `s` on the Chart or Overview tab in Research (`DES`), choose **Trade** from the pane menu, or run `BUY AAPL 10` / `SELL AAPL 10 150` from the command bar (`Ctrl+P`).
-- The command bar pre-fills side, quantity, and optional limit price; it never previews or submits an order automatically.
-- On wide viewports, Trade docks beside the Chart tab (`F6` switches focus, `<` / `>` resizes). On narrow screens, Trade fills the pane.
+## Place an order
 
-## Order types and spreads
+1. Open the ticket: press `t` on a ticker's **Chart** tab, on a contract in `OMON` or on a spread in `OSA`. Or type `BUY AAPL 10`, or `SELL AAPL 10 350` with a limit price.
+2. Check the account, the price and the order type.
+3. Press `r` to review. The broker's preview shows the cost, fees and warnings.
+4. Confirm. Nothing is sent before this step.
 
-- **Single-leg orders:** Market, Limit, Stop, Stop Limit, plus broker-native **Take profit / stop loss** (brackets), **OCO**, and **Trailing stop** where the broker supports them (never emulated client-side).
-- **Option spreads:** Build 2-4 leg spreads in `OSA` and press `t` to load the legs into Trade as a single net debit/credit spread order (where supported by the broker).
+## Order types
 
-## Review and confirmation
+| Type | Notes |
+|---|---|
+| Market, limit, stop, stop limit | |
+| Take profit and stop loss, OCO, trailing stop | Only where the broker runs them itself. Gloom does not imitate them. |
+| Option spreads, two to four legs | Build them in `OSA`, where the broker supports them |
 
-1. Check the selected account and `SIM` / `LIVE` badge, plus the live broker quote and any delayed/stale warning.
-2. Press **Buy** or **Sell** to request a broker preview (estimated impact, fees, and warnings).
-3. Review focuses **Edit order** first so accidental double-Enter cannot submit.
-4. `SIM` orders confirm via Tab + Enter (optional one-click SIM mode resets on account/profile switch and always falls back to review on warnings).
-5. `LIVE` orders always require typing the symbol to confirm. Unknown submission outcomes are never retried automatically; refresh and reconcile in Open Orders (`o`).
+## Trade from the chart
 
-## Chart trading
+With the ticket beside the chart, press `c` on a price field and click the chart to set it. Drag a dashed line to move a draft price, or a working order's line to change the order. Every change goes through review.
 
-With Trade docked beside Chart:
+## Keys
 
-- Press `c` (or click **Chart**) to pick a price directly from the chart.
-- Drag dashed draft lines to edit limit/stop/bracket prices, or drag a working order line to open a replacement review.
-- Every chart edit goes through normal ticket review and confirmation.
-
-## Key shortcuts
-
-| Context | Key | Action |
+| Where | Key | Does |
 |---|---|---|
-| Chart / Overview | `b`, `s`, `t` | Open Buy / Sell / Trade |
-| Docked Research | `F6`, `<`, `>` | Switch chart/ticket focus, resize split |
-| Ticket | `1`-`4` | Market, Limit, Stop, Stop Limit |
-| Ticket | `5`, `6`, `7` | 25%, 50%, Max quantity |
-| Ticket | `8`, `9`, `0`, `p` | Bid, Mid, Ask, Last price |
-| Ticket | `a`, `d`, `t`, `x` | Account, broker, time-in-force, extended hours |
-| Ticket | `c`, `r`, `o` | Pick price on chart, open review, open orders |
-| Orders | `m`, `c`, `v`, `r` | Modify, cancel, toggle Open/Activity, refresh |
+| Chart and ticket | `F6` | Move between them |
+| | `<` `>` | Resize |
+| Ticket | `b` `s` | Buy, sell |
+| | `1` to `4` | Market, limit, stop, stop limit |
+| | `5` `6` `7` | 25%, 50%, maximum |
+| | `8` `9` `0` `p` | Bid, middle, ask, last price |
+| | `a` `d` | Account, broker |
+| | `t` `x` | Time in force, extended hours |
+| | `r` `o` | Review, open orders |
+| Orders (`ORD`) | `m` `c` | Change, cancel |
+| | `v` | Switch between open orders and activity |

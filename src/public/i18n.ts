@@ -13,6 +13,6 @@
  * Compatibility commitment: see the note in `./utils.ts`.
  */
 
-export { registerTranslations, t, tc, tf, tPlugin } from "../i18n";
+export { getLanguage, registerTranslations, t, tc, tf, tPlugin } from "../i18n";
 export type { AppLanguage } from "../i18n";
 export { useAppLanguage } from "../i18n/react";

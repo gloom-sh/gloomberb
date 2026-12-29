@@ -2,7 +2,16 @@ import { normalizePaneId, type AppConfig, type SavedLayout } from "../types/conf
 import type { Portfolio, Watchlist } from "../types/ticker";
 import { tc } from "./index";
 
-type Collections = Pick<AppConfig, "portfolios" | "watchlists">;
+type Collections = Pick<AppConfig, "portfolios" | "watchlists"> & Partial<Pick<AppConfig, "layouts">>;
+
+/**
+ * The list a first run makes beside the user's own "Watchlist" (first-run-workspace.ts). A list the user named
+ * "Starters" is stored the same way; only the first run's is the one its Home was built around.
+ */
+function isFirstRunStarters(list: Watchlist, layouts: AppConfig["layouts"] = []): boolean {
+  return list.name === "Starters" && list.nameIsDefault !== false && layouts.some((tab) => tab.layout.instances.some((pane) =>
+    pane.instanceId === "portfolio-list:home-watchlist" && pane.params?.collectionId === list.id));
+}
 
 /** A stored name always wins, including in pickers that only show a subset of the collections. */
 export function collectionDisplayName(collection: Portfolio | Watchlist, config: Collections): string {
@@ -10,7 +19,8 @@ export function collectionDisplayName(collection: Portfolio | Watchlist, config:
   const starter = "currency" in collection
     ? collection.id === "main" && collection.name === "Main Portfolio"
       && !collection.brokerId && !collection.brokerInstanceId && !collection.importedFrom
-    : collection.nameIsDefault !== false && collection.id === "watchlist" && collection.name === "Watchlist";
+    : (collection.nameIsDefault !== false && collection.id === "watchlist" && collection.name === "Watchlist")
+      || isFirstRunStarters(collection, config.layouts);
   if (!starter) return collection.name;
 
   const label = tc("workspace", collection.name);

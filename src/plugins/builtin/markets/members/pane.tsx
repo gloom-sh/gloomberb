@@ -21,8 +21,9 @@ import { useMembersMenu, type MemberList } from "../../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
   type MemberIndex, memberColumns, memberIndex, memberRows, membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, stockListingInput, TABS,
-  type MembersTab, unresolvedText } from "./model";
+  type MembersTab, unresolvedText, freshReturnsNotice, RETURNS_UNAVAILABLE } from "./model";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { t } from "../../../../i18n";
 
 type ViewProps = Pick<PaneProps, "width" | "height" | "focused"> & { fund: string; active: boolean };
 const rowKey = (row: SectionedRow<FundMember>) => row.key;
@@ -73,36 +74,38 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     // Today's quotes are not dated, and a full count of priced members says nothing.
     const today = new Date().toISOString().slice(0, 10);
     return [
-      ...(partial ? [{ id: "coverage", parts: [{ text: coverageText(data.aggregate, width < 60), tone: "warning" as const }] }] : []),
+      ...(partial ? [{ id: "coverage", notice: freshReturnsNotice(data.aggregate), parts: [{ text: coverageText(data.aggregate, width < 60), tone: "warning" as const }] }] : []),
       // A capture's status line says the quotes' date and delay too; it does not say returns are unavailable.
       ...(data.quotesUnavailable
-        ? [{ id: "quote-date", title: `${date ?? "Quote date unavailable"} · ${feedText} · ${holdingsText}`, parts: [{ text: "returns unavailable", tone: "muted" as const }] }]
+        ? [{ id: "quote-date", title: `${date ?? "Quote date unavailable"} · ${feedText} · ${holdingsText}`, notice: RETURNS_UNAVAILABLE, parts: [{ text: "returns unavailable", tone: "muted" as const }] }]
         : [
           ...(feed.kind === "live" ? []
             : feed.kind === "close" ? feed.date === today ? [] : [{ id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }]
             : [delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true })]),
           ...(date && !dateSaid && date !== today ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
-            parts: [{ text: width < 60 && dates.length === 1 ? date.slice(5) : date, tone: "muted" as const }] }] : []),
+            parts: [{ text: width < 60 && dates.length === 1 ? formatDay(date, "no-year") : date, tone: "muted" as const }] }] : []),
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.
       ...(nport ? [{ id: "holdings-date", capture: true, title: holdingsText,
+        notice: t("Holdings are from the fund's quarterly N-PORT report, not today's."), standing: true,
+        row: { parts: [{ text: holdingsBasisText(data, width < 100), tone: "muted" as const }] },
         parts: [{ text: holdingsBasisText(data, width < 100), tone: "warning" as const }] }]
         : width >= 60 ? [{ id: "holdings-date", asOf: true, parts: [{ text: holdingsText, tone: "muted" as const }] }] : []),
     ];
   }, [data, resource.updatedAt, width]);
   usePaneStatusFooter({ registrationId: "members:status", loading: !!data && resource.loading,
     stale: !!data && (data.stale || resource.data!.stale || !!resource.error), info });
-  usePaneNoticeFooter({ registrationId: "members:notices", focused, notices: [
+  usePaneNoticeFooter({ registrationId: "members:notices", focused, states: [resource.error, resource.data?.refreshError], notices: [
     ...(resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : []),
     // A holding no ticker matched has no quote at all, which a missing 1D return does not say; first, as a capture prints the first note.
     ...(data && unresolvedText(data.members) ? [`${unresolvedText(data.members)}: no ticker matches their identifiers, so they have no quote.`] : []),
-    ...(data && data.aggregate.fresh1D < data.aggregate.total ? [`Fresh 1D: ${data.aggregate.fresh1D}/${data.aggregate.total} holdings, ${decimal(data.aggregate.coveredWeight * 100, 1)}% of whole-fund weight. Missing returns are excluded.`] : []),
+    ...(data && data.aggregate.fresh1D < data.aggregate.total ? [freshReturnsNotice(data.aggregate)] : []),
     ...(data ? holdingsCaveats(data, movers) : []),
   ] });
   const renderCell = useCallback((item: SectionedRow<FundMember>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;
-    if (column.id === "symbol") return { text: row.symbol ?? MISSING_VALUE, color: colors.textBright };
+    if (column.id === "symbol") return { text: row.symbol ?? MISSING_VALUE, listing: row.symbol ?? undefined, color: colors.textBright };
     if (column.id === "name" || column.id === "sector") return { text: row[column.id] ?? MISSING_VALUE, color: colors.text };
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     if (column.id === "shares") return { text: decimal(row.shares, 0), value: row.shares };
@@ -144,12 +147,12 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
   useExternalLinkFooter({ registrationId: "members:source", focused, url: selectedRow?.url });
   usePaneStatusFooter({ registrationId: "members:changes", loading: !!data && resource.loading, stale: !!data && (data.stale || resource.data!.stale || !!resource.error),
     info: [timestampFooterSegment("updated", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null) });
-  usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
+  usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, states: [resource.error, resource.data?.refreshError], notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
   const renderCell = useCallback((row: FundChange, column: DataTableColumn): DataTableCell => {
     if (column.id === "effectiveDate") return { text: row.effectiveDate ?? MISSING_VALUE };
     if (column.id === "daysToGo") return { text: row.daysToGo === null ? MISSING_VALUE : `${row.daysToGo}${column.label === "In" ? "d" : ""}`, value: row.daysToGo, color: row.daysToGo === null ? colors.textMuted : colors.warning, keepColorWhenSelected: row.daysToGo !== null };
-    if (column.id === "added") return { text: row.added ?? MISSING_VALUE, color: colors.positive };
-    if (column.id === "removed") return { text: row.removed ?? MISSING_VALUE, color: colors.negative };
+    if (column.id === "added") return { text: row.added ?? MISSING_VALUE, color: colors.marketUp };
+    if (column.id === "removed") return { text: row.removed ?? MISSING_VALUE, color: colors.marketDown };
     if (column.id === "estimate") { const value = row.estimates.length === 1 ? row.estimates[0]!.days : null; return { text: percent(value, ""), value }; }
     return { text: changeReason(row), color: colors.text };
   }, [colors]);
@@ -199,10 +202,13 @@ function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" 
   const resource = useAsyncResource(loadFunds, { initialData: cachedFunds });
   const [selected, setSelected] = useState<string | null>(null);
   usePaneRefreshKey(() => resource.reload(), { focused });
-  usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale });
+  const days = [...new Set(resource.data?.payload.funds.map((fund) => fund.asOf?.slice(0, 10) ?? "") ?? [])];
+  usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale,
+    // One day for every fund is said once, here; funds of several days bring their column back.
+    info: days.length === 1 && days[0] ? [{ id: "holdings-date", asOf: true, parts: [{ text: `holdings as of ${formatDay(days[0])}`, tone: "muted" as const }] }] : [] });
   return <PaneStatusBody subject="covered funds" loading={!resource.data && resource.loading} error={!resource.data ? resource.error : null}>
     {resource.data && <DataTableView items={resource.data.payload.funds} emptyStateTitle="No covered funds." rootWidth={width} rootHeight={height} focused={focused}
-      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }],
+      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16, omitWhenSame: true }],
         tickerCells(resource.data.payload.funds.map((fund) => fund.ticker)), width)}
       getItemKey={(row) => row.ticker} selection={{ kind: "id", selectedId: selected, getId: (row) => row.ticker, onChange: (id) => setSelected(String(id)) }}
       onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => col.id === "asOf" ? dayCell(row.asOf) : ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}
@@ -225,11 +231,11 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const columns = useMemo(() => stockFundColumns(width, tickerCells((data?.funds ?? []).map((row) => row.ticker))), [data, width]);
   usePaneRefreshKey(() => resource.reload(), { focused });
   usePaneStatusFooter({ registrationId: "members:stock-funds", loading: !!data && resource.loading, stale: !!data && (resource.data!.stale || !!resource.error) });
-  usePaneNoticeFooter({ registrationId: "members:stock-funds-notices", focused, notices: resource.error && data ? [resource.error] : [] });
+  usePaneNoticeFooter({ registrationId: "members:stock-funds-notices", focused, states: [resource.error], notices: resource.error && data ? [resource.error] : [] });
   const renderCell = useCallback((item: SectionedRow<StockFund>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;
-    if (column.id === "ticker") return { text: row.ticker, color: colors.textBright };
+    if (column.id === "ticker") return { text: row.ticker, listing: row.ticker, color: colors.textBright };
     if (column.id === "name") return { text: row.name, color: colors.text };
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     return { text: stockFundAsOf(row, !stockFundAsOfFits(width)), color: colors.textMuted };

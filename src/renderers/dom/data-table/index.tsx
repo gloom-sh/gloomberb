@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -24,7 +25,12 @@ import type {
   DataTableColumn,
   DataTableProps,
 } from "../../../components/ui/data-table";
-import { resolveDataTableScrollTop } from "../../../components/ui/data-table/visible-range";
+import {
+  isLayoutScroll,
+  resolveDataTableScrollTop,
+  scrollRequestDue,
+  type PlacedScrollRequest,
+} from "../../../components/ui/data-table/visible-range";
 import { useFocusOwningPane, useVisibleRangeEmitter } from "../../../components/ui/data-table/hooks";
 import { ObservedTableRow } from "../../../components/ui/data-table/observed-row";
 import {
@@ -42,6 +48,7 @@ import { trackTable } from "../host/surface-fit";
 import {
   CSS_BG,
   CSS_PANEL,
+  CSS_TEXT,
   CSS_TEXT_DIM,
   tableHeaderPx,
   toCellX,
@@ -51,6 +58,7 @@ import {
 } from "./dom";
 import { WebDataTableHeader, WebDataTableRow } from "./row";
 import { useWebColumnDrag } from "./column-drag";
+import { useWebRowDrag } from "./row-drag";
 
 interface VirtualRow {
   index: number;
@@ -65,12 +73,12 @@ const OVERFLOW_FADE_PX = 28;
  * A fade over one horizontal edge of the table, drawn above the scroller rather than as a mask on it
  * so the vertical scrollbar stays crisp.
  */
-function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number): CSSProperties {
+function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number, top: CSSProperties["top"]): CSSProperties {
   const direction = side === "left" ? "to left" : "to right";
   const headerPx = tableHeaderPx();
   return {
     position: "absolute",
-    top: 0,
+    top,
     bottom: bottomPx,
     [side]: offsetPx,
     width: OVERFLOW_FADE_PX,
@@ -120,6 +128,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   onHeaderClick,
   onColumnMove,
   anchoredColumns = 1,
+  rowReorder,
   headerScrollRef,
   scrollRef,
   syncHeaderScroll: _syncHeaderScroll,
@@ -134,6 +143,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   visibleRangeBuffer,
   onRowMouseDown,
   onRowContextMenu,
+  onRowHover,
   rowContextMenuSurface = false,
   renderCell,
   selectedTextOverridesCellColor = false,
@@ -146,6 +156,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   emptyStateTitle,
   emptyStateHint,
   emptyStateActions,
+  emptyStateExample,
   virtualize = true,
   fitRows = false,
   overscan = 3,
@@ -163,6 +174,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   openAtEnd = false,
   reportTextColumns,
   semanticNodeId,
+  tableTop,
 }: DataTableProps<T, C>) {
   const paneInstanceId = usePaneInstance()?.instanceId ?? null;
   const focusPane = useFocusOwningPane();
@@ -176,6 +188,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     onColumnMove,
     onHeaderClick,
   });
+  const { drag: rowDrag, pressRow } = useWebRowDrag({ contentRef: contentElementRef, bodyRef: bodyElementRef, items, getItemKey, rowReorder });
   const headerHorizontal = useScrollbarState(false);
   const headerVertical = useScrollbarState(false);
   const bodyHorizontal = useScrollbarState(showHorizontalScrollbar);
@@ -191,9 +204,14 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     () => buildTableGridTemplateColumns(columns, fillAvailableWidth, columnGap),
     [columnGap, columns, fillAvailableWidth],
   );
-  const selectRow = useCallback((item: T, index: number) => {
+  // Column names over a table that never had a row head nothing. One a filter just emptied keeps them in place.
+  const everFilledRef = useRef(false);
+  if (items.length > 0) everFilledRef.current = true;
+  const showsHeader = everFilledRef.current;
+  const selectRow = useCallback((item: T, index: number, event: ReactMouseEvent<HTMLElement>) => {
     onSelect(item, index);
-  }, [onSelect]);
+    pressRow(item, index, event);
+  }, [onSelect, pressRow]);
   const activateRow = useCallback((item: T, index: number) => {
     onActivate?.(item, index);
   }, [onActivate]);
@@ -223,7 +241,9 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     emitVisibleRange();
   });
   const scheduleVisibleRangeMeasure = useRafCallback(emitVisibleRange);
-  const lastAppliedScrollRequestRef = useRef<string | null>(null);
+  const placedScrollRef = useRef<PlacedScrollRequest | null>(null);
+  /** Where the body last was in view. `hidden` while a tab that is not shown holds it. */
+  const lastScrollRef = useRef({ top: 0, left: 0, hidden: false });
   const controlledScrollOffsetRef = useRef<{ top: number; left: number } | null>(null);
 
   const headerPx = tableHeaderPx();
@@ -282,6 +302,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     if (nextValue > 0) reportViewportWidthRef.current?.(nextValue);
   }, []);
   const scheduleViewportWidthMeasure = useRafCallback(measureViewportWidth);
+  // The pane's scroll request (below), placed again when the body shows another number of rows.
+  const placeScrollRequestRef = useRef<() => void>(() => {});
   // Which columns the body's edges cut (below), read again whenever the body changes size.
   const measureCutColumnsRef = useRef<(sync: boolean) => void>(() => {});
   // Measured before the first paint, so the table is never drawn with columns it is about to give up.
@@ -293,6 +315,16 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     const element = bodyElementRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const measure = () => {
+      const last = lastScrollRef.current;
+      const reopened = last.hidden && element.clientHeight > 0;
+      last.hidden = element.clientHeight === 0;
+      if (reopened && (element.scrollTop !== last.top || element.scrollLeft !== last.left)) {
+        // WebKit drops the offset of a body its tab hid: back on that tab, it is where the reader left it.
+        element.scrollTo(last.left, last.top);
+        controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
+      }
+      // Before this frame paints, so the row asked for never shows off its place.
+      placeScrollRequestRef.current();
       scheduleViewportWidthMeasure();
       scheduleVisibleRangeMeasure();
       measureCutColumnsRef.current(false);
@@ -325,9 +357,45 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   // Rows sit on a whole-cell grid, so the offset is computed in rows and only
   // then converted to pixels. Letting the virtualizer scroll by pixels landed
   // mid-row and clipped the first and last visible rows into slivers.
+  // Its height too: a new text size shows another number of them in the same body.
+  const rowPx = WEB_CELL_HEIGHT;
+  const placeScrollRequest = useCallback(() => {
+    const element = bodyElementRef.current;
+    if (!element || lastScrollRef.current.hidden || scrollToIndex == null || items.length === 0) return;
+    const viewportRows = Math.max(1, Math.floor((element.clientHeight - tableHeaderPx()) / rowPx));
+    const key = `${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
+    // A row only brought into view keeps its place in a body that changes height.
+    const placedRows = scrollToIndexAlign === "nearest" ? 0 : viewportRows;
+    if (!scrollRequestDue(placedScrollRef.current, key, placedRows)) return;
+    const targetIndex = Math.max(0, Math.min(scrollToIndex, items.length - 1));
+    const currentTop = toCellY(element.scrollTop);
+    const nextTop = resolveDataTableScrollTop(targetIndex, currentTop, viewportRows, items.length, scrollToIndexAlign, scrollToIndexFrom);
+    if (nextTop !== currentTop) {
+      element.scrollTop = nextTop * rowPx;
+      // A controlled scroll is navigation requested by the app. Reporting it
+      // as user activity makes panes such as options stop following the spot
+      // price before the user has touched the table. Remember the actual
+      // (possibly clamped) offset to recognize the ensuing native scroll event.
+      controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
+      lastScrollRef.current.top = element.scrollTop;
+      scheduleControlledScrollActivity();
+    }
+    placedScrollRef.current = { key, viewportRows: placedRows, released: false };
+    scheduleVisibleRangeMeasure();
+  }, [
+    items.length,
+    rowPx,
+    scrollToIndex,
+    scrollToIndexAlign,
+    scrollToIndexFrom,
+    scrollToIndexVersion,
+    scheduleControlledScrollActivity,
+    scheduleVisibleRangeMeasure,
+  ]);
+  placeScrollRequestRef.current = placeScrollRequest;
   useEffect(() => {
     if (scrollToIndex == null || items.length === 0) {
-      lastAppliedScrollRequestRef.current = null;
+      placedScrollRef.current = null;
       if (items.length === 0 && bodyElementRef.current) {
         // Loading a different dataset removes the rows and the browser clamps
         // the old vertical offset to zero. Treat that ensuing scroll like our
@@ -339,34 +407,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
       }
       return;
     }
-    const scrollRequestKey = `${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
-    if (lastAppliedScrollRequestRef.current === scrollRequestKey) return;
-    const targetIndex = Math.max(0, Math.min(scrollToIndex, items.length - 1));
-    const element = bodyElementRef.current;
-    if (!element) return;
-    const viewportRows = Math.max(1, Math.floor((element.clientHeight - tableHeaderPx()) / WEB_CELL_HEIGHT));
-    const currentTop = toCellY(element.scrollTop);
-    const nextTop = resolveDataTableScrollTop(targetIndex, currentTop, viewportRows, items.length, scrollToIndexAlign, scrollToIndexFrom);
-    if (nextTop !== currentTop) {
-      element.scrollTop = nextTop * WEB_CELL_HEIGHT;
-      // A controlled scroll is navigation requested by the app. Reporting it
-      // as user activity makes panes such as options stop following the spot
-      // price before the user has touched the table. Remember the actual
-      // (possibly clamped) offset to recognize the ensuing native scroll event.
-      controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
-      scheduleControlledScrollActivity();
-    }
-    lastAppliedScrollRequestRef.current = scrollRequestKey;
-    scheduleVisibleRangeMeasure();
-  }, [
-    items.length,
-    scrollToIndex,
-    scrollToIndexAlign,
-    scrollToIndexFrom,
-    scrollToIndexVersion,
-    scheduleControlledScrollActivity,
-    scheduleVisibleRangeMeasure,
-  ]);
+    placeScrollRequest();
+  }, [items.length, placeScrollRequest, scrollToIndex]);
 
   useScrollBoxHandle(
     headerScrollRef,
@@ -494,6 +536,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     // again: a measure and a render every frame, at rest.
     contain: "inline-size",
   };
+  const tableTopNode = tableTop?.(columns);
+  const headerTop = tableTopNode ? "var(--cell-h)" : 0;
   const bodyScrollerStyle: CSSProperties = {
     width: "100%",
     // What is kept to the columns in view (a section header's action) measures the body in `cqw`.
@@ -511,6 +555,22 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
 
   return (
     <div ref={rootElementRef} role="group" aria-label={t("Data table")} data-gloom-role="data-table" data-gloom-ui-node={semanticNodeId ?? undefined} style={rootStyle}>
+      {tableTopNode ? (
+        <div
+          data-gloom-role="data-table-top"
+          style={{
+            flex: "0 0 auto",
+            padding: "0 var(--cell-w)",
+            color: CSS_TEXT,
+            height: "var(--cell-h)",
+            lineHeight: "var(--cell-h)",
+            whiteSpace: "pre",
+            overflow: "hidden",
+          }}
+        >
+          {tableTopNode}
+        </div>
+      ) : null}
       <div
         ref={bodyElementRef}
         data-gloom-role="data-table-body-scroll"
@@ -538,12 +598,23 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           if (columnsMayBeCut && event.currentTarget.scrollLeft !== measuredScrollLeftRef.current) measureCutColumns(true);
           const controlledOffset = controlledScrollOffsetRef.current;
           controlledScrollOffsetRef.current = null;
+          const { scrollTop, scrollLeft, scrollHeight, clientHeight } = event.currentTarget;
+          // The reset of a hidden body is no scroll: it comes before the body is measured in view again.
+          if (clientHeight === 0 || lastScrollRef.current.hidden) return;
+          const movedByLayout = isLayoutScroll(lastScrollRef.current.top, scrollTop, scrollHeight - clientHeight);
+          lastScrollRef.current.top = scrollTop;
+          lastScrollRef.current.left = scrollLeft;
           if (controlledOffset
-            && event.currentTarget.scrollTop === controlledOffset.top
-            && event.currentTarget.scrollLeft === controlledOffset.left) {
+            && scrollTop === controlledOffset.top
+            && scrollLeft === controlledOffset.left) {
             scheduleVisibleRangeMeasure();
             return;
           }
+          if (movedByLayout) {
+            scheduleControlledScrollActivity();
+            return;
+          }
+          if (placedScrollRef.current) placedScrollRef.current.released = true;
           scheduleBodyScrollActivity();
         }}
         onWheel={() => {
@@ -562,7 +633,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
             minHeight: WEB_CELL_HEIGHT,
           }}
         >
-          <WebDataTableHeader
+          {showsHeader && <WebDataTableHeader
             columns={columns}
             freezeFirstColumn={pinned}
             scrollLeft={frozenScrollLeft}
@@ -578,7 +649,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
             draggedColumn={columnDrag?.from ?? null}
             sortColumnId={sortColumnId}
             sortDirection={sortDirection}
-          />
+          />}
           {columnDrag?.dropLeft != null ? (
             <div
               data-gloom-role="data-table-drop-indicator"
@@ -586,10 +657,17 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
               style={{ left: columnDrag.dropLeft }}
             />
           ) : null}
+          {rowDrag?.dropTop != null ? (
+            <div
+              data-gloom-role="data-table-row-drop-indicator"
+              aria-hidden="true"
+              style={{ top: rowDrag.dropTop }}
+            />
+          ) : null}
           {items.length === 0 ? (
             emptyContent ?? (
               <EmptyBody body={bodyElementRef}>
-                <EmptyState title={emptyStateTitle} hint={emptyStateHint} actions={emptyStateActions} />
+                <EmptyState title={emptyStateTitle} hint={emptyStateHint} actions={emptyStateActions} example={emptyStateExample} />
               </EmptyBody>
             )
           ) : measurePerf(
@@ -622,6 +700,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
                     gridTemplateColumns={gridTemplateColumns}
                     onActivateRow={onActivate ? activateRow : undefined}
                     onRowContextMenu={onRowContextMenu}
+                    onRowHover={onRowHover}
                     onRowMouseDown={onRowMouseDown}
                     onSelectRow={selectRow}
                     getRowBackgroundColor={getRowBackgroundColor}
@@ -631,6 +710,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
                     rowContextMenuSurface={rowContextMenuSurface}
                     rowVersion={getRowVersion?.(item, row.index)}
                     selected={selected}
+                    dragged={rowDrag?.key === itemKey}
                     selectedTextOverridesCellColor={selectedTextOverridesCellColor}
                   />
                 );
@@ -664,14 +744,14 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
         <div
           data-gloom-role="data-table-overflow-fade"
           data-gloom-edge="left"
-          style={overflowFadeStyle("left", frozenEdgePx, overflowEdges.scrollbarBottom)}
+          style={overflowFadeStyle("left", frozenEdgePx, overflowEdges.scrollbarBottom, headerTop)}
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end ? (
         <div
           data-gloom-role="data-table-overflow-fade"
           data-gloom-edge="right"
-          style={overflowFadeStyle("right", overflowEdges.scrollbarRight, overflowEdges.scrollbarBottom)}
+          style={overflowFadeStyle("right", overflowEdges.scrollbarRight, overflowEdges.scrollbarBottom, headerTop)}
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end && items.length ? (
@@ -684,7 +764,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           const next = [...body.querySelectorAll<HTMLElement>('[data-gloom-role="data-table-header-cell"]')]
             .map((cell) => cell.getBoundingClientRect()).find((cell) => cell.right > visibleRight + 1 && cell.left > bounds.left + frozenEdgePx + 1);
           body.scrollLeft += next ? next.left - bounds.left - frozenEdgePx : body.clientWidth - frozenEdgePx;
-        }} style={{ position: "absolute", insetInlineEnd: overflowEdges.scrollbarRight, top: 0, zIndex: 4,
+        }} style={{ position: "absolute", insetInlineEnd: overflowEdges.scrollbarRight, top: headerTop, zIndex: 4,
           cursor: "pointer", border: 0, height: headerPx, background: CSS_PANEL, color: CSS_TEXT_DIM, font: "inherit" }}>
           More
         </button>

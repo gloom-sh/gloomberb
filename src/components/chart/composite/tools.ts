@@ -565,9 +565,10 @@ export function summarizeMeasure(input: {
   const delta = endValue - startValue;
   // Sign leads the unit: the axis formatter would render "$-11.0".
   const magnitude = Math.abs(delta);
-  const magnitudeText = domain
-    ? formatCompositeAxisValue(magnitude, domain)
-    : magnitude.toFixed(2);
+  // A published figure's change reads at the figure's decimals, not at the step between its axis's ticks.
+  const magnitudeText = !domain ? magnitude.toFixed(2)
+    : domain.figureDecimals !== undefined ? formatCompositeCursorValue(magnitude, domain)
+    : formatCompositeAxisValue(magnitude, domain);
   const signedDeltaText = `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${magnitudeText}`;
   // A zero or sign-flipping baseline makes the percentage meaningless, not huge.
   const percentText = startValue !== 0 && startValue * endValue > 0

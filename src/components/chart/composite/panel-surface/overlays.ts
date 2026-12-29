@@ -52,7 +52,7 @@ export function usePanelOverlays({
       bitmap,
       activeDrag,
       {
-        positive: themeColors.positive,
+        positive: themeColors.marketUp,
         negative: colors.negative,
         zoom: colors.crosshair,
         draw: drawColor,
@@ -74,6 +74,7 @@ export function usePanelOverlays({
     projectedLevels,
     selectedDrawingId,
     selectedLevelId,
+    themeColors.marketUp,
     toolDirection,
   ]);
   const vectors = useMemo<ChartSurfaceProps["vectors"]>(() => {
@@ -85,7 +86,7 @@ export function usePanelOverlays({
       selectedId: selectedDrawingId,
       drag: activeDrag,
       colors: {
-        positive: themeColors.positive,
+        positive: themeColors.marketUp,
         negative: colors.negative,
         zoom: colors.crosshair,
         draw: drawColor,
@@ -105,6 +106,7 @@ export function usePanelOverlays({
     scene,
     selectedDrawingId,
     selectedLevelId,
+    themeColors.marketUp,
     toolDirection,
   ]);
   return { bitmapLayers, vectors };

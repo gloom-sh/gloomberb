@@ -37,12 +37,18 @@ function normalizeStringList(values: string[] | undefined): string[] | undefined
   return normalized.length > 0 ? normalized : undefined;
 }
 
+function normalizeRegionList(values: string[] | undefined): string[] | undefined {
+  const normalized = [...new Set((values ?? []).map((v) => v.trim().toUpperCase()).filter((v) => v && v !== "ALL"))].sort();
+  return normalized.length > 0 ? normalized : undefined;
+}
+
 export function buildNewsQueryKey(query: NewsQuery): string {
   const feed = normalizeNewsFeed(query);
   const ticker = normalizeTicker(query.ticker);
   const exchange = canonicalExchange(query.exchange);
   const topics = normalizeStringList(query.topics ?? query.categories) ?? [];
   const sectors = normalizeStringList(query.sectors) ?? [];
+  const regions = normalizeRegionList(query.regions) ?? [];
   const sources = normalizeStringList(query.sources) ?? [];
   const excludeSources = normalizeStringList(query.excludeSources) ?? [];
   const tickerRelations = normalizeStringList(query.tickerRelations) ?? [];
@@ -64,6 +70,7 @@ export function buildNewsQueryKey(query: NewsQuery): string {
     query.since?.toISOString() ?? "",
     query.until?.toISOString() ?? "",
     query.cursor ?? "",
+    ...(regions.length > 0 ? [`regions:${regions.join(",")}`] : []),
     // A coin pair's feed falls back to stories naming the coin; a name that arrives after the
     // first load is a new query, so the pane asks again. A stock's or a major coin's key is unchanged by it.
     ...(feed === "ticker" ? [coinSearchName(ticker, exchange, query.listingName) ?? ""].filter(Boolean) : []),
@@ -74,6 +81,7 @@ export function normalizeNewsQuery(query: NewsQuery): NewsQuery {
   const feed = normalizeNewsFeed(query);
   const topics = normalizeStringList(query.topics ?? query.categories);
   const sectors = normalizeStringList(query.sectors);
+  const regions = normalizeRegionList(query.regions);
   return {
     ...query,
     feed,
@@ -84,6 +92,7 @@ export function normalizeNewsQuery(query: NewsQuery): NewsQuery {
     topics,
     categories: topics,
     sectors,
+    ...(regions ? { regions } : {}),
     sources: normalizeStringList(query.sources),
     excludeSources: normalizeStringList(query.excludeSources),
     tickerRelations: normalizeStringList(query.tickerRelations),

@@ -2,6 +2,7 @@ import type { InstrumentSearchResult } from "../../types/instrument";
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { companyLines, companyNameExtraWords, companyNameMatch, namedByService, otherLegalFormCompany, runTogether, type CompanyLineFacts } from "../company-name";
 import { majorListings } from "./major-listings";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 import { answersOnlyByKeyword, classifyInstrumentKind, getIssuerGroupKey, isPlaceholderLine, isQualifiedTickerQuery, normalizeSearchText, normalizeTickerSymbol, readsAsUsTicker } from "./ranking";
 import type { TickerSearchCandidate } from "./types";
 
@@ -11,9 +12,10 @@ const RECEIPT_TYPE = /depositary|^(?:ADR|ADS|GDR|CDR|BDR)$/i;
 
 /** The venue a row lists on; broker routing (SMART) names its primary exchange. */
 export function candidateExchange(candidate: TickerSearchCandidate): string {
+  const savedExchange = candidate.ticker ? (portfolioExchange(candidate.ticker.metadata) ?? "") : "";
   return canonicalExchange(candidate.result?.exchange === "SMART"
     ? candidate.result.primaryExchange
-    : candidate.result?.exchange || candidate.result?.primaryExchange || candidate.ticker?.metadata.exchange || candidate.right);
+    : candidate.result?.exchange || candidate.result?.primaryExchange || savedExchange || candidate.right);
 }
 
 /**

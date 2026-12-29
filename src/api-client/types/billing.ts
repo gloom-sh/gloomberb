@@ -109,6 +109,8 @@ export interface CloudPricing {
   yearly: CloudPricingTier;
   /** Plus, from servers that sell it. */
   plus?: { monthly: CloudPricingTier; yearly: CloudPricingTier };
+  /** Whether a trial's checkout can be opened before there is an account. Older servers leave it out. */
+  guestCheckout?: boolean;
 }
 
 /** A plan an account can pay for. */

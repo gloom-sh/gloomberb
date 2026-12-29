@@ -1,17 +1,20 @@
-import { tf } from "../../../i18n";
+import { getLanguage, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../../../state/app/context";
+import type { TickerSaveExpectation } from "../../../data/ticker-writes";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { isManualPortfolio } from "../../../portfolio/mutations";
 import { findNamedCollection, readWatchlistArgument, watchlistMemberSymbol } from "../../../portfolio/collection-name";
+import { orderWatchlistItems } from "../../../portfolio/watchlist-order";
 import type { DataProvider } from "../../../types/data-provider";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { AmbiguousTickerError, resolveTickerSearch, upsertTickerFromSearchResult } from "../../../tickers/search";
 import { MAX_TICKER_LIST_SIZE, parseTickerListInput } from "../../../tickers/list";
 import { resolveTickerOpenTarget, type TickerOpenTarget } from "../../../tickers/open-target";
+import { resolvedTickerOpenKey } from "../../../tickers/saved-listing";
 import { settleTypedListingKey } from "../../../tickers/listing-venues";
 import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { isProviderBusy } from "../../../sources/provider-errors";
@@ -158,9 +161,12 @@ export async function resolveTickerInput(
   let resolvedTicker;
   try {
     let query = rawInput?.trim() || activeTicker || "";
+    // The ticker already in focus is its saved row, never its key read as typed (VOD on LSE as the US line).
+    const activeRow = !rawInput?.trim() && !!activeTicker && state.tickers.has(activeTicker);
     // An index no source carries (TOPIX) is no fund that tracks it: interactive callers open ticker search, which lists them.
     if (uncarriedIndexFor(query)) return null;
-    if (options.preserveListingKey) {
+    // A row saved under the very key typed is what it means (`resolveTickerOpenTarget`).
+    if (options.preserveListingKey && !activeRow && !state.tickers.has(query.toUpperCase())) {
       // 7203:TSE is the venue its symbol trades on among those TSE names, kept as 7203:JPX would be.
       query = await settleTypedListingKey(query, {
         store: { loadTicker: (key) => deps.tickerRepository.loadTicker(key), loadAllTickers: async () => [...state.tickers.values()] },
@@ -168,11 +174,11 @@ export async function resolveTickerInput(
       });
     }
     const namedVenue = !!parsePublicTickerKey(query).exchange && !isSharedExchangeCode(typedExchangeCode(query));
-    if (options.preserveListingKey && (namedVenue || tickerHasListingSuffix(query.toUpperCase()))) {
+    if (options.preserveListingKey && !activeRow && (namedVenue || tickerHasListingSuffix(query.toUpperCase()))) {
       // Commands and incoming layouts must preserve the same validated listing
       // key, including when the repository already stores a bare-symbol holding.
       const target = await resolveTickerOpenTarget({
-        query: publicTickerKey(query),
+        query: state.tickers.has(query.toUpperCase()) ? query : publicTickerKey(query),
         tickers: state.tickers,
         dataProvider: deps.dataProvider,
         tickerRepository: deps.tickerRepository,
@@ -193,6 +199,7 @@ export async function resolveTickerInput(
       dataProvider: deps.dataProvider,
       searchContext: getTickerSearchContext(state, collectionId),
       includeNameCollisionHint: options.includeNameCollisionHint,
+      savedRow: activeRow,
     });
   } catch (error) {
     // Interactive callers already open ticker search for unresolved input: it
@@ -258,19 +265,35 @@ export async function applyCollectionMembershipChange(
   action: CollectionMembershipAction,
   collectionId: string,
   deps: SharedWorkflowDeps,
+  snapshot?: TickerSaveExpectation,
 ): Promise<{ changed: boolean; ticker: TickerRecord }> {
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;
 
-  await deps.tickerRepository.saveTicker(result.ticker);
-  deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-  return result;
+  if (!snapshot) {
+    await deps.tickerRepository.saveTicker(result.ticker);
+    deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+    return result;
+  }
+  const saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot, deps.getState) ?? result.ticker;
+  deps.dispatch({ type: "UPDATE_TICKER", ticker: saved });
+  return { changed: true, ticker: saved };
 }
 
-/** How a function reads a list argument that names a watchlist: at most `maximum` symbols, its note pushed to `notes`. */
+/** Only interactive QQ reads localize the note. Other commands keep the same text as fn. */
 export interface TickerListReading {
   maximum?: number;
+  paneId?: string;
   notes?: string[];
+  onTruncated?: (note: string) => void;
+}
+
+/** Empty watchlists fall through to ordinary ticker input. */
+export function findPopulatedWatchlist(rawInput: string, state: AppState) {
+  const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
+  if (!watchlist) return null;
+  const members = [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id));
+  return members.length ? { watchlist, members } : null;
 }
 
 export async function resolveTickerListInput(
@@ -281,14 +304,24 @@ export async function resolveTickerListInput(
   reading?: TickerListReading,
 ): Promise<string[]> {
   // A watchlist's name stands for its symbols, as `fn` reads it (`SIW HY3`), with the note saying so.
-  const state = deps.getState();
-  const watchlist = /[,;\n]/.test(rawInput) ? null : findNamedCollection(state.config.watchlists, rawInput);
-  const members = watchlist
-    ? [...state.tickers.values()].filter((ticker) => ticker.metadata.watchlists.includes(watchlist.id)).map((ticker) => watchlistMemberSymbol(ticker.metadata))
-    : [];
-  if (watchlist && members.length > 0) {
+  const named = findPopulatedWatchlist(rawInput, deps.getState());
+  if (named) {
+    const { watchlist } = named;
+    const members = orderWatchlistItems(watchlist, named.members, (ticker) => ticker.metadata.ticker)
+      .map((ticker) => watchlistMemberSymbol(ticker.metadata));
     const read = readWatchlistArgument(rawInput, watchlist, members, reading?.maximum);
-    reading?.notes?.push(read.note);
+    const total = members.length;
+    const limit = read.symbols.length;
+    const truncated = limit < total;
+    let note = read.note;
+    if (reading?.paneId === "quote-monitor" && getLanguage() === "zh-CN") {
+      const name = watchlist.name;
+      note = truncated
+        ? tf("Using the first {limit} of {total} tickers from watchlist {name}.", { limit, total, name })
+        : tf("Using {total} tickers from watchlist {name}.", { total, name });
+    }
+    reading?.notes?.push(note);
+    if (truncated) reading?.onTruncated?.(note);
     return read.symbols;
   }
 
@@ -304,7 +337,9 @@ export async function resolveTickerListInput(
       continue;
     }
     const resolvedTicker = await resolveTickerInputOrThrow(token, null, collectionId, deps, { preserveListingKey: true });
-    const symbol = resolvedTicker.symbol;
+    // A list keeps only keys, so a listing typed with its venue keeps it where the saved row's key leaves it out (VOD on LSE).
+    const symbol = parsePublicTickerKey(token).exchange || tickerHasListingSuffix(token)
+      ? resolvedTickerOpenKey(resolvedTicker.ticker) : resolvedTicker.symbol;
 
     if (seen.has(symbol)) continue;
     seen.add(symbol);

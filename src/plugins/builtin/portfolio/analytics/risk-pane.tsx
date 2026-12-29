@@ -6,7 +6,7 @@ import {
 import { loadPortfolioOptionBook } from "./risk-options";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { t, tc } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Box, ScrollBox, useRendererHost, type ScrollBoxRenderable } from "../../../../ui";
@@ -62,7 +62,8 @@ import {
   HOLDINGS_SHARE_UNIT,
   HOLDINGS_SUMMARY_ROW_IDS,
   isShockRow,
-  NO_HOLDINGS_HINT,
+  noHoldingsHint,
+  RISK_EXAMPLE,
   portfolioRiskRequests,
   portfolioRiskTickers,
   riskCoverageParts,
@@ -94,6 +95,7 @@ import { getTableWidth } from "../../../../components/ui/table-layout";
 import { apiClient } from "../../../../api-client";
 import { portfolioSectorReport } from "./risk-sectors";
 import type { HeadlessPaneRow } from "../../../../types/headless";
+import { TableExample } from "../../../../components/ui/table-example";
 
 const titles = {
   risk: "Risk",
@@ -299,7 +301,7 @@ function RiskDetail({
 }) {
   // Resolved per render so the chart follows the active theme.
   const themeColors = useThemeColors();
-  const chartColors = useMemo(() => resolveChartPalette(themeColors, "positive"), [themeColors]);
+  const chartColors = useMemo(() => resolveChartPalette(themeColors), [themeColors]);
   const items: StatItem[] = [
     {
       id: "value",
@@ -559,7 +561,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     // The currency and price shocks reprice the book without the basket, so they stay; the footer says why the basket scenarios do not.
     if (shortfall && view === "stress" && model.rows.stress.some(isShockRow)) return null;
     // A portfolio with no holdings says where they come from, as the other panes' empty states do.
-    return shortfall && !model.coverage?.holdings ? { ...shortfall, message: NO_HOLDINGS_HINT, noHoldings: true } : shortfall;
+    return shortfall && !model.coverage?.holdings ? { ...shortfall, message: noHoldingsHint(), noHoldings: true } : shortfall;
   }, [frozen, marketLoading, model, resource.data, resource.error, view]);
   // Stress with too little covered for the basket scenarios, its shocks shown alone.
   const stressShortfall = useMemo(
@@ -708,7 +710,12 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     const text = (id: string, value: string | null | undefined, extra: Partial<PaneFooterSegment> = {}): PaneFooterSegment[] =>
       value ? [{ id, parts: muted(value), ...extra }] : [];
     return [
-      ...text("coverage", coverageText, { capture: true, ...(coverage && coverage.short !== coverage.text ? { variants: [muted(coverage.short), muted(coverage.shortest)] } : {}) }),
+      ...text("coverage", coverageText, { capture: true,
+        ...(coverage?.leftOut && coverageText ? {
+          notice: tf("These figures leave out {symbols}.", { symbols: coverage.leftOut }),
+          row: { parts: muted(coverage.basket), variants: [muted(coverage.basketShort)] },
+        } : stressShortfall && coverageText ? { notice: coverageText } : {}),
+        ...(coverage && coverage.short !== coverage.text ? { variants: [muted(coverage.short), muted(coverage.shortest)] } : {}) }),
       // The tail rows' labels say 1D and 95%: a narrow row keeps the rest of the method.
       ...text("method", asOfDate ? footerEvidence : null, { capture: true, ...(tailMethodShort && tailMethodShort !== footerEvidence ? { variants: [muted(tailMethodShort)] } : {}) }),
       ...text("calendar", calendar, { capture: true }),
@@ -1078,6 +1085,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
               emptyTitle={basketBody.title}
               emptyMessage={basketBody.message || undefined}
               actions={basketBody.noHoldings ? <Button label="Open Portfolio" compact onPress={() => showPane("portfolio-list")} /> : undefined}
+              example={basketBody.noHoldings ? <TableExample {...RISK_EXAMPLE} /> : undefined}
             />
           ) : evidenceLoading ? (
             <PaneStatusBody loading loadingLabel="Loading account history" />

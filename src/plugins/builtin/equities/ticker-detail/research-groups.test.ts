@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
-import { groupTickerResearchTabs, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { tcInLanguage } from "../../../../i18n";
+import { groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, researchViewLabel, tickerResearchGroupView } from "./research-groups";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
+import { buildVisibleTickerResearchTabs } from "./settings";
+import { cdsModule } from "../../credit/cds";
+import { creditDocumentsModule } from "../../credit/credit-documents";
+import { debtMaturitiesModule } from "../../credit/debt-maturities";
+import type { TickerResearchTabDef } from "../../../../types/plugin";
 import { rangeEndpointWidth } from "./overview/components";
 import { matchOptionChoice } from "../../../../utils/option-choice";
 
@@ -49,6 +55,28 @@ test("--tab is checked against every view, group and former name, in any languag
   expect(["Corporate Actions", "earnings"].map((typed) => matchOptionChoice(fund, typed)?.value)).toEqual(["corporate-actions", "corporate-actions"]);
 });
 
+test("Credit follows Options with CDS first, for a covered equity only, and opens by group, view and function name", () => {
+  const registered: TickerResearchTabDef[] = [];
+  for (const module of [cdsModule, creditDocumentsModule, debtMaturitiesModule]) {
+    module.setup!({ registerTickerResearchTab: (entry: TickerResearchTabDef) => registered.push(entry) } as never);
+  }
+  const visible = (hasCdsCoverage: boolean | undefined, assetCategory = "STK") => buildVisibleTickerResearchTabs(registered,
+    { metadata: { ticker: "F", exchange: "NYSE", assetCategory } } as never, null, { config: {} as never, hasOptionsChain: true, hasCdsCoverage });
+  const groups = groupTickerResearchTabs([tab("corporate-actions", "Earnings", 40), tab("options", "Options", 35), ...visible(true)]);
+  expect(groups.map((group) => group.id)).toEqual(["options", "credit", "events"]);
+  expect(groups[1]!.views.map((view) => view.name)).toEqual(["CDS", "Debt Maturities", "Credit Documents"]);
+  expect(tickerResearchGroupView(groups[1]!, undefined, false)).toBe("cds");
+  expect([visible(false), visible(undefined), visible(true, "ETF"), visible(true, "IND")]).toEqual([[], [], [], []]);
+
+  const choices = researchTabChoices(registered);
+  for (const [typed, value] of [["credit", "credit"], ["cds", "cds"], ["ddis", "debt-maturities"], ["debt maturities", "debt-maturities"],
+    ["crdoc", "credit-documents"], ["Credit Documents", "credit-documents"], ["信用", "credit"], ["Crédito", "credit"]]) {
+    expect(matchOptionChoice(choices, typed!)?.value, typed).toBe(value!);
+    expect(isCreditTab(value)).toBe(true);
+  }
+  expect([undefined, "options", "overview"].some(isCreditTab)).toBe(false);
+});
+
 test("equities without statements keep Statements visible instead of falling to Diagnostic sign-in, and 5-digit range highs keep commas", () => {
   const statementsTab = TICKER_RESEARCH_BUILTIN_TABS.find((entry) => entry.id === "financials")!;
   const emptyEquity = { symbol: "GGALD", exchange: "BYMA", annualStatements: [], quarterlyStatements: [], priceHistory: [] };
@@ -63,4 +91,25 @@ test("equities without statements keep Statements visible instead of falling to 
 
   // 5-digit ARS 52W range (ARS8,280.00 to ARS16,240.00 = 12 cells) fits within RANGE_ENDPOINT_WIDTH without dropping commas.
   expect(rangeEndpointWidth([[8280, 16240]], "ARS", { minimumFractionDigits: 2 })).toBe(12);
+});
+
+test("research view labels keep English aliases and stay scoped to their view", () => {
+  const views = [
+    ["revenue", "Revenue", "营收构成"],
+    ["equity-diagnostic", "Diagnostic", "个股诊断"],
+    ["earnings-calls", "Calls", "业绩电话会"],
+    ["sec", "All Filings", "全部披露文件"],
+    ["thesis", "Thesis", "投资观点"],
+  ] as const;
+  const choices = researchTabChoices(views.map(([id, name]) => ({ id, name })));
+  for (const [id, name, label] of views) {
+    expect(researchViewLabel(id, name, "zh-CN")).toBe(label);
+    expect(researchViewLabel("plugin-view", name, "zh-CN")).toBe(name);
+    for (const language of ["en", "zh-TW", "ko", "ja", "es"] as const) {
+      expect(researchViewLabel(id, name, language)).toBe(tcInLanguage(language, "", name));
+    }
+    for (const alias of [id, name, label]) expect(matchOptionChoice(choices, alias)?.value).toBe(id);
+  }
+  expect(matchOptionChoice(choices, "SEC")?.value).toBe("sec");
+  expect(researchViewLabel("revenue", "Settings Inc.", "zh-CN")).toBe("Settings Inc.");
 });

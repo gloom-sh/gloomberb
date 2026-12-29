@@ -1,16 +1,23 @@
-import { describe, expect, test } from "bun:test";
-import type { PaneTemplateDef } from "../../../../types/plugin";
+import { describe, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../../../../api-client";
+import type { CommandDef, GloomPluginContext, PaneTemplateDef } from "../../../../types/plugin";
 import type { PluginRegistry } from "../../../../plugins/registry";
+import { registerCloudAuthCommands } from "../../../../plugins/builtin/cloud/auth-commands";
 import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-detail";
+import { buildTickerResearchSettingsDef, getTickerResearchPaneSettings } from "../../../../plugins/builtin/equities/ticker-detail/settings";
+import { buildPluginCommandItem } from "../../commands/plugin/items";
+import { buildPaneSettingResultItems } from "../../pane-settings";
 import type { Command } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
 import { OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
+import { activatePickerSelectionAction } from "../../picker-activation";
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
+import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
 import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
@@ -125,6 +132,44 @@ test("the lowercase word new names a creation command rather than the NEW listin
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
 });
 
+test("the ways to ask for an account find its command, ahead of a setting that only has the words apart", () => {
+  const pluginCommands: CommandDef[] = [];
+  registerCloudAuthCommands({ registerCommand: (command: CommandDef) => { pluginCommands.push(command); } } as unknown as GloomPluginContext);
+  const pluginRegistry = {
+    getCommandPluginId: () => undefined,
+    resolvePaneSettings: () => ({
+      paneId: "research", pane: { title: "NVDA" }, paneDef: {}, context: { settings: {} },
+      settingsDef: buildTickerResearchSettingsDef(getTickerResearchPaneSettings(undefined)),
+    }),
+  } as unknown as PluginRegistry;
+  const first = (rootQuery: string) => orderListResults(buildRootResultModel(rootOptions({
+    rootQuery,
+    pluginCommandItems: () => pluginCommands.filter((command) => !command.hidden?.())
+      .map((command) => buildPluginCommandItem({ command, pluginRegistry, activeTicker: null } as Parameters<typeof buildPluginCommandItem>[0])),
+    buildPaneSettingItems: (_paneId, query) => buildPaneSettingResultItems({ paneId: "research", query, pluginRegistry, openPaneSettings: () => {} }),
+  })).items)[0]?.id;
+  const signedIn = spyOn(apiClient, "isSignedIn").mockReturnValue(false);
+  try {
+    for (const query of ["log in", "login", "sign in", "signin"]) expect(first(query), query).toBe("auth-login");
+    for (const query of ["sign up", "signup", "register", "create account"]) expect(first(query), query).toBe("auth-signup");
+    expect(first("log in with qr")).toBe("auth-login-qr");
+    expect(first("log scale")).toBe("pane-setting:overviewChartScale");
+    signedIn.mockReturnValue(true);
+    for (const query of ["log out", "logout", "sign out", "signout"]) expect(first(query), query).toBe("auth-logout");
+  } finally {
+    signedIn.mockRestore();
+  }
+});
+
+test("a phrase counts from its first word that names something, and only where a word starts", () => {
+  const first = (query: string, rows: string[]) => fuzzyFilter(rows, query, (row) => row, undefined, () => true)[0];
+  const market = ["Earnings Days Reports due across the market", "Market Movers Gainers and losers"];
+  expect(first("the market", market)).toBe(market[1]);
+  expect(first("across the market", [...market].reverse())).toBe(market[0]);
+  expect(first("rate cut", ["Corporate cut-offs", "Rates and cuts"])).toBe("Rates and cuts");
+  expect(first("log in", ["Overview chart log scale, in the window", "Log In"])).toBe("Log In");
+});
+
 test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on the same exchange", (kind) => {
   const highlighted: ResultItem = {
     id: "hk", label: "3988", right: "HKEX", kind, category: "Instruments", detail: "Bank of China", action: () => {},
@@ -202,6 +247,102 @@ function rootOptions(overrides: Partial<RootResultModelOptions>): RootResultMode
     ...overrides,
   };
 }
+
+test("Chinese function names promote only available built-ins and preserve a same-name plugin action", () => {
+  const previous = getLanguage();
+  const opened: string[] = [];
+  const row = (id: string, label: string, right: string): ResultItem => ({
+    id, label, right, kind: "command", category: "Alerts", detail: "",
+    action: () => { opened.push(id); },
+  });
+  const custom = row("custom-alert", "创建提醒", "CUSTOM");
+  const builtin = row("set-alert", "Add Alert", "SA");
+  const search = (rootQuery: string, owner = "alerts", commands = [custom, builtin]) => buildRootResultModel(rootOptions({
+    rootQuery,
+    pluginRegistry: { getCommandPluginId: () => owner, getPaneTemplatePluginId: () => undefined },
+    pushRoute: () => {},
+    pluginCommandItems: () => commands,
+  })).items;
+  try {
+    setLanguage("zh-CN");
+    for (const phrase of ["创建提醒", "添加提醒", "设置提醒"]) {
+      expect(search(phrase)[0]?.id).toBe("set-alert");
+    }
+    expect(search("创建提醒")).toEqual([builtin, custom]);
+    expect(search("创建提醒", "external")).toEqual([custom]);
+    expect(search("创建提醒", "alerts", [custom])).toEqual([custom]);
+    expect(search("创建提醒 600519:SSE")).not.toContain(builtin);
+    expect(opened).toEqual([]);
+    void search("创建提醒")[1]!.action();
+    expect(opened).toEqual(["custom-alert"]);
+    for (const language of ["en", "zh-TW"] as const) {
+      setLanguage(language);
+      expect(search("创建提醒")).toEqual([custom]);
+    }
+  } finally {
+    setLanguage(previous);
+  }
+});
+
+test("自选股 opens the only watchlist, asks which of several by their own names, and makes the first of none", () => {
+  const previous = getLanguage();
+  const routes: unknown[] = [];
+  let opened = 0;
+  const pane: ResultItem = { id: "pane-template:new-watchlist-pane:", label: "Watchlist", detail: "", category: "Panes", kind: "action",
+    action: () => { opened += 1; } };
+  const create: Command = { id: "new-watchlist", prefix: "", label: "New Watchlist", description: "", category: "Create" };
+  const search = (watchlists: { id: string; name: string }[], disabledPlugins: string[] = []) => buildRootResultModel(rootOptions({
+    rootQuery: "自选股",
+    availableCommands: [create],
+    pluginRegistry: { getCommandPluginId: () => undefined, getPaneTemplatePluginId: () => "portfolio" },
+    pushRoute: (route) => { routes.push(route); },
+    // As the bar offers it: not without a watchlist, nor with its plugin off.
+    nonShortcutPaneTemplateItems: () => watchlists.length && !disabledPlugins.length ? [pane] : [],
+    state: { config: { watchlists, portfolios: [], disabledPlugins }, focusedPaneId: null } as unknown as RootResultModelOptions["state"],
+  })).items[0];
+  try {
+    setLanguage("zh-CN");
+    const lists = [{ id: "a", name: "Settings" }, { id: "b", name: "核心" }, { id: "c", name: "核心" }];
+    // No code beside it: PF, the one this pane shares, opens the portfolio.
+    expect(search(lists.slice(0, 1))).toEqual(pane);
+    void search(lists.slice(0, 1))!.action();
+    expect([opened, routes.length]).toEqual([1, 0]);
+    void search(lists)!.action();
+    expect(opened).toBe(1);
+    expect(routes).toMatchObject([{ kind: "picker", pickerId: "open-watchlist",
+      options: [{ id: "a", label: "Settings" }, { id: "b", label: "核心" }, { id: "c", label: "核心" }] }]);
+    expect(search([])?.id).toBe("new-watchlist");
+    expect(search([], ["portfolio"])).toBeUndefined();
+    expect(search(lists, ["portfolio"])).toBeUndefined();
+  } finally {
+    setLanguage(previous);
+  }
+});
+
+test("the watchlist picker opens the list picked by id, and nothing once that list is gone", async () => {
+  const lists = [{ id: "b", name: "核心" }, { id: "c", name: "核心" }];
+  const opened: unknown[] = [];
+  let closed = 0;
+  const pick = async (selectedId: string, watchlists = lists) => {
+    activatePickerSelectionAction({
+      route: { kind: "picker", pickerId: "open-watchlist", title: "", query: "", selectedIdx: 0, hoveredIdx: null,
+        options: lists.map(({ id, name }) => ({ id, label: name })) },
+      selectedId,
+      closeAll: () => { closed += 1; },
+      pluginRegistry: {
+        getConfig: () => ({ watchlists }),
+        getPaneTemplatePluginId: () => "portfolio",
+        createPaneFromTemplateAsync: async (...args: unknown[]) => { opened.push(args); },
+      },
+    } as unknown as Parameters<typeof activatePickerSelectionAction>[0]);
+    await Promise.resolve();
+  };
+  await pick("c", lists.slice(0, 1));
+  expect([opened.length, closed]).toEqual([0, 0]);
+  await pick("c");
+  expect(opened).toEqual([["new-watchlist-pane", { values: { watchlistId: "c" } }]]);
+  expect(closed).toBe(1);
+});
 
 test("a plain request opens Overview deliberately, while a typed code leaves the active tab alone", async () => {
   const commands: Command[] = [{ id: "security-description", prefix: "DES", label: "Description",

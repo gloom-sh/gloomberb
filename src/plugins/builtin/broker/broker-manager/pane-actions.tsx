@@ -12,6 +12,7 @@ import {
   sameExcludedAccounts,
   type AccountInclusion,
 } from "../../../../brokers/account-choice";
+import { brokerRemovalOutcome } from "../../../../brokers/broker-portfolio-sync";
 import { brokerProfileRemovalConfirm, removeBrokerProfile } from "../../../../brokers/remove-profile";
 import { reconnectSignedInBrokerProfile } from "../../../../brokers/signed-in/connect";
 import { isSignedInBrokerProfile } from "../../../../brokers/signed-in/profile";
@@ -87,6 +88,7 @@ export function useBrokerManagerActions({
   const dialog = useDialog();
   const { notify, showPane } = usePluginAppActions();
   const {
+    getBrokerAdapter,
     connectBrokerInstance,
     updateBrokerInstance,
     syncBrokerInstance,
@@ -321,7 +323,7 @@ export function useBrokerManagerActions({
       if (!listed()) notify({ body: failureText(error), type: "error" });
     };
     const confirm = {
-      ...brokerProfileRemovalConfirm(selectedRow.instance, brokerName, async () => {
+      ...brokerProfileRemovalConfirm(selectedRow.instance, brokerName, brokerRemovalOutcome(getState(), selectedRow.instance, { get: getBrokerAdapter }), async () => {
         // Read when confirmed: the profile can change, or go, while the confirm is open.
         const instances = getState().config.brokerInstances;
         const instance = instances.find((entry) => entry.id === id);
@@ -362,7 +364,7 @@ export function useBrokerManagerActions({
         toastIfGone(error);
       }
     })();
-  }, [dialog, getState, notify, removeBrokerInstance, selectedRow, setBusy, setDetailOpen, setEditDraft, setRowNote, setSelectedId, startRowAction]);
+  }, [dialog, getBrokerAdapter, getState, notify, removeBrokerInstance, selectedRow, setBusy, setDetailOpen, setEditDraft, setRowNote, setSelectedId, startRowAction]);
 
   return {
     busy,

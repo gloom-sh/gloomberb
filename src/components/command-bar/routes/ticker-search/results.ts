@@ -1,3 +1,4 @@
+import { displayExchange } from "../../../../portfolio/display-ticker";
 import type { TickerRecord } from "../../../../types/ticker";
 import {
   buildTickerSearchCandidates,
@@ -26,6 +27,9 @@ import { listingSuffixExchange, tickerHasListingSuffix } from "../../../../sourc
 import { answersToFutureName, answersToIndexCode, compactSearchText, getIssuerGroupKey, isExplicitMarketSymbol } from "../../../../tickers/search/ranking";
 import { isProviderBusy } from "../../../../sources/provider-errors";
 import { indexRootFor } from "../../../../tickers/index-roots";
+import { savedListingTwins } from "../../../../tickers/saved-listing";
+import { formatTradeSize } from "../../../../utils/format";
+import { tf } from "../../../../i18n";
 import { withIndexRootCandidate } from "../../../../tickers/search/index-root-lead";
 
 export const QUICK_LOOK_TICKER_SEARCH_OPTIONS = { includeOptionContracts: false } as const;
@@ -45,6 +49,20 @@ export function createQuickLookTickerCandidates(tickers: Iterable<TickerRecord>,
   return createLocalTickerSearchCandidates(tickers, new Map(), options);
 }
 
+/**
+ * What tells the saved rows of one listing apart (600519:SSE beside 600519:XSHG), by candidate id: the shares each
+ * holds. Empty for a list that shows every listing once.
+ */
+export function twinHoldings(candidates: readonly TickerSearchCandidate[]): ReadonlyMap<string, string> {
+  const saved = candidates.filter((candidate) => candidate.kind === "ticker" && candidate.ticker && !candidate.contractKey);
+  const twins = savedListingTwins(saved.map((candidate) => candidate.ticker!));
+  return new Map(saved.filter((candidate) => twins.has(candidate.ticker!.metadata.ticker)).map((candidate) => {
+    const held = candidate.ticker!.metadata.positions.reduce((total, position) => (
+      total + (position.side === "short" ? -Math.abs(position.shares) : position.shares)), 0);
+    return [candidate.id, tf("{count} held", { count: formatTradeSize(held) })];
+  }));
+}
+
 /** Provider type or saved asset category, whichever classified the candidate. */
 function rawInstrumentType(candidate: Pick<TickerSearchCandidate, "result" | "ticker">): string {
   return candidate.result?.brokerContract?.secType
@@ -62,7 +80,7 @@ export function formatInstrumentBadge(
     instrumentClass: candidate.instrumentClass,
     instrumentType: rawInstrumentType(candidate),
     symbol: candidate.symbol ?? candidate.result?.symbol ?? candidate.ticker?.metadata.ticker ?? "",
-    exchange: candidate.exchangeLabel ?? candidate.result?.exchange ?? candidate.ticker?.metadata.exchange,
+    exchange: candidate.exchangeLabel ?? candidate.result?.exchange ?? displayExchange(candidate.ticker),
   });
   if (code) return code;
   switch (candidate.instrumentClass) {

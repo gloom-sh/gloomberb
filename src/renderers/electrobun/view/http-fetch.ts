@@ -62,8 +62,6 @@ async function electrobunCloudApiFetch(url: string, init?: RequestInit): Promise
   const readLimit = readLimitMs(path);
   const timeoutMs = readLimit !== null
     ? readLimit + READ_FETCH_GRACE_MS
-    : path === "/telemetry/attention"
-      ? 5_000
     : path.endsWith("/feedback") && init?.method === "POST"
       ? FEEDBACK_SUBMIT_BUN_TIMEOUT_MS
       : undefined;

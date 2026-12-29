@@ -1,5 +1,6 @@
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -20,7 +21,15 @@ export type PaneHeaderTabsRegistration = Pick<
   "tabs" | "dense" | "activeValue" | "onSelect" | "focused" | "keyboardNavigation" | "paneMenu" | "onAdd" | "addLabel" | "onReorder" | "closeMode"
 >;
 
+export interface HeaderListing {
+  title: string;
+  name: string;
+  code: string;
+}
+
 export interface PaneHeaderTabsContextValue {
+  enabled: boolean;
+  setListing(listing: HeaderListing | null): void;
   set(owner: string, registration: PaneHeaderTabsRegistration): void;
   clear(owner: string): void;
 }
@@ -30,8 +39,10 @@ const PaneHeaderTabsContext = createContext<PaneHeaderTabsContextValue | null>(n
 /** Owned by the pane chrome: the current registration and the value its body provider carries. */
 export function usePaneHeaderTabsHost(enabled: boolean): {
   headerTabs: PaneHeaderTabsRegistration | null;
-  contextValue: PaneHeaderTabsContextValue | null;
+  listing: HeaderListing | null;
+  contextValue: PaneHeaderTabsContextValue;
 } {
+  const [listing, setListing] = useState<HeaderListing | null>(null);
   const [state, setState] = useState<{ owner: string; registration: PaneHeaderTabsRegistration } | null>(null);
   const set = useCallback((owner: string, registration: PaneHeaderTabsRegistration) => {
     setState({ owner, registration });
@@ -41,8 +52,8 @@ export function usePaneHeaderTabsHost(enabled: boolean): {
   const clear = useCallback((owner: string) => {
     setState((current) => current?.owner === owner ? null : current);
   }, []);
-  const value = useMemo<PaneHeaderTabsContextValue>(() => ({ set, clear }), [clear, set]);
-  return { headerTabs: enabled ? state?.registration ?? null : null, contextValue: enabled ? value : null };
+  const value = useMemo<PaneHeaderTabsContextValue>(() => ({ set, clear, enabled, setListing }), [clear, enabled, set]);
+  return { headerTabs: enabled ? state?.registration ?? null : null, listing, contextValue: value };
 }
 
 export function PaneHeaderTabsProvider({ value, children }: { value: PaneHeaderTabsContextValue | null; children: ReactNode }) {
@@ -86,7 +97,7 @@ function leadingSignature(leading: ReactNode): string | number {
 function registrationSignature(registration: PaneHeaderTabsRegistration | null): string {
   if (!registration) return "";
   return JSON.stringify([
-    registration.tabs.map((tab) => [tab.value, tab.label, tab.translate, tab.disabled === true, !!tab.onClose, tab.fg ?? "", tab.reorderable !== false, leadingSignature(tab.leading)]),
+    registration.tabs.map((tab) => [tab.value, tab.label, tab.remoteLabel, tab.translate, tab.disabled === true, !!tab.onClose, tab.fg ?? "", tab.reorderable !== false, leadingSignature(tab.leading)]),
     registration.activeValue,
     registration.focused === true,
     registration.dense === true,
@@ -101,7 +112,8 @@ function registrationSignature(registration: PaneHeaderTabsRegistration | null):
 
 /** Hands the pane's tab strip to the chrome. */
 export function usePaneHeaderTabs(registration: PaneHeaderTabsRegistration | null): boolean {
-  const context = useContext(PaneHeaderTabsContext);
+  const host = useContext(PaneHeaderTabsContext);
+  const context = host?.enabled ? host : null;
   const owner = useId();
   const latestRef = useRef(registration);
   latestRef.current = registration;
@@ -134,4 +146,16 @@ export function usePaneHeaderTabs(registration: PaneHeaderTabsRegistration | nul
   }, [context, owner, signature]);
 
   return context !== null && registration !== null;
+}
+
+/** A listing decorates only its own frame. Never write the translated name into a layout. */
+export function useHeaderListing(title: string, code: string, name: string | undefined) {
+  const setListing = useContext(PaneHeaderTabsContext)?.setListing;
+  useLayoutEffect(() => {
+    if (!name || !setListing) return;
+    // A transition, so a size observer that flushes its own render never commits the name with it: the
+    // header would move inside that delivery, a page error in the browser that fails a rendered report.
+    startTransition(() => setListing({ title, code, name }));
+    return () => setListing(null);
+  }, [setListing, title, code, name]);
 }

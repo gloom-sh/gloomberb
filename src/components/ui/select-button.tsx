@@ -1,3 +1,4 @@
+import { scopedText } from "../../i18n/scoped-display";
 import { useCallback, useImperativeHandle, useRef, type Ref } from "react";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { useFocusOwningPane } from "../../state/app/context";
@@ -11,6 +12,8 @@ import { Button } from "./button";
 import { WEB_CELL_WIDTH } from "../../theme/font-scale";
 
 /** A form field's label on the desktop: bold, as TextField draws it. */
+/** The label belongs to the box under it, as a text field's does. */
+const FORM_FIELD_STYLE = { gap: "var(--gloom-space-xs)" } as const;
 const FORM_LABEL_STYLE = { fontWeight: "var(--gloom-weight-bold)" } as const;
 
 export interface SelectControl {
@@ -20,6 +23,8 @@ export interface SelectControl {
 export interface SelectButtonOption<T extends string = string> {
   /** False for names supplied by the user. */
   translate?: boolean;
+  /** Display scope for built-in options. Remote metadata keeps the original label. */
+  labelScope?: string;
   value: T;
   label: string;
   /** Heading for a contiguous group of choices; never selectable itself. */
@@ -124,8 +129,10 @@ export function SelectButton<T extends string = string>({
       selectedChoiceId: value,
       choices: options.map((option) => ({
         id: option.value,
-        label: option.label,
+        // A stacked dialog outlives the render that opened it. Read localized getters as it redraws.
+        get label() { return option.label; },
         translate: option.translate,
+        labelScope: option.labelScope,
         group: option.group,
         description: option.description,
         keywords: option.keywords,
@@ -147,7 +154,8 @@ export function SelectButton<T extends string = string>({
       <Box
         flexDirection={isForm ? "column" : "row"}
         alignItems={isForm ? undefined : "center"}
-        gap={1}
+        gap={isForm ? undefined : 1}
+        style={isForm ? FORM_FIELD_STYLE : undefined}
         id={idPrefix ? `${idPrefix}:select` : undefined}
       >
         {showLabel && (isForm ? (
@@ -162,7 +170,7 @@ export function SelectButton<T extends string = string>({
           selectRef={(element) => { selectFieldRef.current = element; }}
           onFocus={onFocus}
           value={value}
-          options={options.map((option) => ({ value: option.value, label: option.label, group: option.group, disabled: option.disabled }))}
+          options={options.map((option) => ({ value: option.value, label: option.labelScope && option.translate !== false ? scopedText(option.labelScope, option.label) : option.label, group: option.group, disabled: option.disabled }))}
           disabled={disabled}
           onChange={selectValue}
         />

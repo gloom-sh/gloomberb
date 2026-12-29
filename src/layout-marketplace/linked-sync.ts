@@ -3,13 +3,14 @@ import { apiClient } from "../api-client";
 import { rememberLayoutRequirements } from "../components/layout/missing-pane";
 import type { PluginRegistry } from "../plugins/registry";
 import { teamStore } from "../team/store";
-import { useAppDispatch, useAppSelector } from "../state/app/context";
+import { useAppDispatch, useAppGetState, useAppSelector } from "../state/app/context";
 import { decideLinkedAction, linkedLayoutStatus, linkedLayoutUpdates, originFromEntry, rehashedOrigin } from "./linked";
 import { materializeMarketplaceLayout } from "../shares/portable-layout";
 
 /** Keeps linked tabs current, following the plan's rule: a clean tab with a newer team revision pulls silently. */
 export function useLinkedLayoutSync(pluginRegistry: PluginRegistry): void {
   const dispatch = useAppDispatch();
+  const getState = useAppGetState();
   const layouts = useAppSelector((state) => state.config.layouts);
   const layoutsRef = useRef(layouts);
   layoutsRef.current = layouts;
@@ -45,7 +46,8 @@ export function useLinkedLayoutSync(pluginRegistry: PluginRegistry): void {
           const liveIndex = layoutsRef.current.findIndex((entry) => entry.origin?.layoutId === origin.layoutId);
           if (liveIndex !== -1) dispatch({ type: "SET_LAYOUT_ORIGIN", index: liveIndex, origin: rehashed });
         }
-        const status = linkedLayoutStatus(rehashed ? { ...saved, origin: rehashed } : saved, panes, cloud.revision, pluginRegistry.getConfig());
+        const status = linkedLayoutStatus(rehashed ? { ...saved, origin: rehashed } : saved, panes, cloud.revision,
+          { config: pluginRegistry.getConfig(), tickers: getState().tickers });
         const action = decideLinkedAction(status);
         if (action === "pull") {
           const nextOrigin = originFromEntry(cloud, panes);
@@ -99,6 +101,5 @@ export function useLinkedLayoutSync(pluginRegistry: PluginRegistry): void {
       unsubscribeStore();
     };
     // Re-run when the set of linked layout ids changes, not on every edit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch, pluginRegistry, layouts.map((layout) => layout.origin?.layoutId ?? "").join("|")]);
+  }, [dispatch, getState, pluginRegistry, layouts.map((layout) => layout.origin?.layoutId ?? "").join("|")]);
 }

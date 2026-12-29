@@ -81,6 +81,7 @@ export function useCapabilityInvoker(): CapabilityInvoker {
 }
 
 const noBrokerLogo = (): string | null => null;
+const noBrokerPluginId = (): string | undefined => undefined;
 
 export function usePluginBrokerActions() {
   const { runtime } = usePluginRenderContext();
@@ -88,6 +89,7 @@ export function usePluginBrokerActions() {
     getBrokerAdapter: runtime.getBrokerAdapter,
     listBrokerAdapters: runtime.listBrokerAdapters,
     getBrokerLogo: runtime.getBrokerLogo ?? noBrokerLogo,
+    getBrokerPluginId: runtime.getBrokerPluginId ?? noBrokerPluginId,
     createBrokerInstance: runtime.createBrokerInstance,
     connectBrokerInstance: runtime.connectBrokerInstance,
     updateBrokerInstance: runtime.updateBrokerInstance,

@@ -188,9 +188,9 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   }, [mode, tab, trends, rows, width, desktop, periodView]);
   const emptyState = companyEmptyState(mode, symbol ?? "", { tab, hasRows: allRows.length > 0 });
   const metricOptions = useMemo(() => [{ value: "all", label: "All metrics" }, ...[...new Map(allRows.map((row) => [row.metricId, { value: row.metricId, label: row.metric.name }])).values()]], [allRows]);
-  const kpiChart = useMemo(() => observationChart(rows.filter((row): row is KpiObservation => !isGuidance(row)), colors.warning), [rows, colors.warning]);
+  const kpiChart = useMemo(() => observationChart(rows.filter((row): row is KpiObservation => !isGuidance(row)), colors.borderFocused), [rows, colors.borderFocused]);
   const series = useMemo(() => tab !== "chart" ? [] : mode === "kpis" ? kpiChart.series
-    : guidanceSeries(guides, selected && isGuidance(selected) ? selected : undefined, { low: colors.textMuted, high: colors.warning, actual: colors.positive }), [tab, mode, kpiChart, guides, selected, colors]);
+    : guidanceSeries(guides, selected && isGuidance(selected) ? selected : undefined, { low: colors.textMuted, high: colors.borderFocused, actual: colors.positive }), [tab, mode, kpiChart, guides, selected, colors]);
   const link = useChartTableSelection({ rows, getId: (row) => row.id, getDate: (row) => isGuidance(row) ? new Date(row.issuedDate) : kpiChart.dates.get(row.id) ?? null,
     selectedId: selected?.id ?? null, onSelect: setSelected, focused: focused && !openRow, enabled: tab === "chart" });
   const signInWall = !data && isCloudSessionRequired(resource.error);
@@ -214,7 +214,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   ] : null, [symbol, createPaneFromTemplate, openDescription]);
   usePaneStatusFooter({ registrationId: "company-kpis", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale,
     info: [timestampFooterSegment("as-of", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
-  usePaneNoticeFooter({ registrationId: "company-kpis:notices", focused, notices: [resource.data?.refreshError,
+  usePaneNoticeFooter({ registrationId: "company-kpis:notices", focused, states: [resource.data?.refreshError], notices: [resource.data?.refreshError,
     data?.truncated && data.access === "full" ? "The response reached its stored-record limit. Narrow the metric or date range in a CLI or REST query." : null,
     data?.coverage.conflicts ? "Conflicting disclosures are retained in Evidence and excluded from comparable trends." : null].filter((value): value is string => !!value) });
   // A receipt's or foreign line's disclosures are its company's, read from the home line.
@@ -241,7 +241,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
       if (!points) return { text: "" };
       const change = observationChange(row as KpiObservation, observations).value;
       const tone = changeTone(row as KpiObservation, change);
-      return { text: "", content: <PriceSparkline priceHistory={points} width={column.width} period="all" trend={tone === "positive" || tone === "negative" ? tone : "neutral"} /> };
+      return { text: "", content: <PriceSparkline priceHistory={points} width={column.width} period="all" trend={tone === "marketUp" ? "positive" : tone === "marketDown" ? "negative" : "neutral"} /> };
     }
     if (column.id === "change") {
       if (guide) return { text: directionLabel(guide), color: toneColor(directionTone(guide), colors), keepColorWhenSelected: guide.direction === "raised" || guide.direction === "cut" };
@@ -259,10 +259,10 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
     }
     const text = column.id === "metric" && !columns.some((entry) => entry.id === "basis")
       ? [row.metricId === "eps" ? "EPS" : row.metric.name, seriesDetail(row)].filter(Boolean).join(" · ")
-      : companyCellText(row, column.id, observations);
+      : companyCellText(row, column.id, observations, "sign");
     return { text, ...(column.id === "value" && !guide ? { value: exactObservation(row as KpiObservation) ? (row as KpiObservation).value : observationValue(row as KpiObservation) } : column.id === "actual" ? { value: guide?.actual?.value } : column.id === "issued" || column.id === "published" ? { value: companyCellDay(row, column.id) } : {}),
       color: column.id === "metric" ? colors.textBright : column.id === "value" || column.id === "actual" ? colors.textBright
-        : column.id === "outcome" && guide?.actual ? guide.actual.favorable === "beat" ? colors.positive : guide.actual.favorable === "miss" ? colors.negative : colors.text
+        : column.id === "outcome" && guide?.actual ? guide.actual.favorable === "beat" ? colors.marketUp : guide.actual.favorable === "miss" ? colors.marketDown : colors.text
         : column.id === "period" || column.id === "basis" || column.id === "scope" || column.id === "issued" || column.id === "published" || column.id === "revision" || column.id === "confidence" ? colors.textDim : colors.text,
       keepColorWhenSelected: column.id === "outcome" && (guide?.actual?.favorable === "beat" || guide?.actual?.favorable === "miss") };
   };

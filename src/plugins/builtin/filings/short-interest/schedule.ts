@@ -91,12 +91,12 @@ function dayText(date: string, settlement: string): string {
 }
 
 /**
- * `published Fri 9 Oct, next settlement Thu 15 Oct, published Mon 26 Oct`: what a
+ * `published Fri 9 Oct, next settlement Thu 15 Oct, out Mon 26 Oct`: what a
  * trader could see on a given day, beside the settlement date the report cites.
  */
 function shortInterestScheduleText(schedule: ShortInterestSchedule): string {
   const day = (date: string) => dayText(date, schedule.settlement);
-  return `published ${day(schedule.published)}, next settlement ${day(schedule.nextSettlement)}, published ${day(schedule.nextPublished)}`;
+  return `published ${day(schedule.published)}, next settlement ${day(schedule.nextSettlement)}, out ${day(schedule.nextPublished)}`;
 }
 
 /**

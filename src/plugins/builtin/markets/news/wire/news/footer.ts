@@ -4,7 +4,7 @@ import type { PaneFooterSegment } from "../../../../../../components";
 import { delayedFooterSegment } from "../../../../../../components/layout/pane/footer/model";
 import type { NewsAccess } from "../../../../../../news/types";
 import type { CloudAltLocalNewsPayload } from "../../../../../../api-client/altdata";
-import { tf } from "../../../../../../i18n";
+import { getLanguage, t, tf } from "../../../../../../i18n";
 import { useAppLanguage } from "../../../../../../i18n/react";
 import { CLOUD_PLAN_KEY, useCloudAccessFooter, useCloudUpgradeAction } from "../../../../../cloud-ui";
 import { cloudNewsFreshness, cloudPlanRealtimeAccess } from "../../../../shared/report-freshness";
@@ -92,9 +92,13 @@ export function useNewsArticleFooter({
   }, [access.hasLiveAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
   const footerInfo = useMemo<PaneFooterSegment[]>(() => [...accessInfo, ...(preview ? [{
     id: "news-preview",
+    inWords: "plan" as const,
     parts: [{ text: tf("{count} more with Pro", { count: regionalAccess.locked }), tone: "warning" as const }],
     onPress: openPro,
-    ...(access.isTrialActive ? {} : { shortcut: CLOUD_PLAN_KEY, label: "Upgrade to Pro" }),
+    ...(access.isTrialActive ? {} : {
+      shortcut: CLOUD_PLAN_KEY,
+      label: getLanguage() === "zh-CN" ? t("Upgrade to Pro") : "Upgrade to Pro",
+    }),
   }] : []), ...(info ?? [])], [access.isTrialActive, accessInfo, info, language, openPro, preview, regionalAccess]);
 
   // The story's header names its source, so the footer keeps to the link.

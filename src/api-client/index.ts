@@ -1,3 +1,4 @@
+import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connection-health";
 import { getLanguage } from "../i18n";
 import { logFailure } from "../utils/log-failure";
 import {
@@ -20,10 +21,12 @@ import { createListenerSet } from "../utils/listeners";
 import { sliceWholeCharacters } from "../utils/untrusted-text";
 import { CloudASKGApi } from "./askg";
 import { CloudAuthApi } from "./auth";
+import type { SessionOutcome } from "./session-outcome";
 import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
 import { ApiRequestError, nullOnNotFound } from "./errors";
 import { CloudApiRequestTransport, putWithRevision } from "./request";
+import { isCloudOff, onCloudSwitch } from "./cloud-switch";
 import { CloudApiSocket } from "./socket";
 import { CloudCollectionsApi } from "./collections";
 import { CloudFeedbackApi } from "./feedback";
@@ -61,6 +64,7 @@ export { ThesisConflictError, ThesisGoalpostError } from "./theses";
 export { TeamRevisionConflictError } from "./views";
 export { yearlyRefusalCode } from "./yearly-plan";
 export type * from "./types";
+export type { SessionOutcome } from "./session-outcome";
 export type {
   CommandSearchChoice,
   CommandSearchOutcome,
@@ -69,8 +73,6 @@ export type {
   CrashReportSurface,
   CrashReportsPayload,
   FunctionUsageCount,
-  InstallExperimentAnswer,
-  InstallExperimentReport,
   UpdateFailureReport,
   UsageCountsPayload,
   UsageCountsSurface,
@@ -95,6 +97,8 @@ function cancelFeedbackBody(feedback: CloudCancelFeedback): CloudCancelFeedback 
 const ASSIST_ARG_OPTION_VALUE_MAX_LENGTH = 40;
 const ASSIST_ARG_OPTION_LABEL_MAX_LENGTH = 60;
 const ASSIST_REQUEST_TIMEOUT_MS = 6_000;
+/** Under the 64 KiB a browser lets requests that outlive their page hold between them. */
+const MAX_KEEPALIVE_BYTES = 60_000;
 const SESSION_REVALIDATION_INITIAL_MS = 1_000;
 const SESSION_REVALIDATION_MAX_MS = 30_000;
 
@@ -232,6 +236,7 @@ class GloomApiClient {
   private verifiedSessionCredential: string | null = null;
   private socketUnverifiedUser: AuthUser | null = null;
   private sessionTransitions = 0;
+  private sessionOutcome: SessionOutcome | null = null;
   private sessionTransition: Promise<void> | null = null;
   /** Device adoption and external session installs supersede pending email auth. */
   private sessionInstallationGeneration = 0;
@@ -248,12 +253,15 @@ class GloomApiClient {
   private sessionRequest: PendingSessionRequest | null = null;
   private sessionRequestGeneration = 0;
   private readonly currentUserListeners = createListenerSet();
+  private readonly sessionOutcomeListeners = createListenerSet();
   private readonly transport = new CloudApiRequestTransport({ onCredentialChange: () => this.credentialReplaced() });
   private readonly auth: CloudAuthApi = new CloudAuthApi({
     getCurrentUser: () => this.currentUser,
     getSessionToken: () => this.transport.getSessionToken(),
     hasSessionCredential: () => this.transport.hasSessionCredential(),
     isCookieSessionMode: () => this.transport.isCookieSessionMode(),
+    getSessionOutcome: () => this.sessionOutcome,
+    noteSessionOutcome: (outcome) => this.noteSessionOutcome(outcome),
     request: (path, options, canApplySession) => this.request(path, options, canApplySession),
     requireCapturedSession: (message) => this.requireCapturedSession(message),
     setCurrentUser: (user, confirmSession) => this.setCurrentUser(user, confirmSession),
@@ -347,6 +355,7 @@ class GloomApiClient {
     this.sessionInstallationGeneration += 1;
     this.sessionChecked = false;
     this.cookieIdentity = "ready";
+    this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
     this.emitCurrentUserChange();
@@ -402,6 +411,33 @@ class GloomApiClient {
    */
   hasSessionCredential(): boolean {
     return this.transport.hasSessionCredential();
+  }
+
+  /** Whether the browser holds the session, so that only the server can say if there is one. */
+  isCookieSessionMode(): boolean {
+    return this.transport.isCookieSessionMode();
+  }
+
+  /** What the server or the person last said about the session here; null until either has. */
+  getSessionOutcome(): SessionOutcome | null {
+    return this.sessionOutcome;
+  }
+
+  /**
+   * A session the person ended stays ended by them whatever the server answers afterwards, until it confirms an account
+   * again. Said before the credential or user it is about changes, so whoever hears of that change can read why.
+   */
+  noteSessionOutcome(outcome: SessionOutcome): void {
+    const current = this.sessionOutcome;
+    if (outcome === current) return;
+    if (outcome === "ended" && (current === "log-out" || current === "account-deleted")) return;
+    if (outcome === "log-out" && current === "account-deleted") return;
+    this.sessionOutcome = outcome;
+    this.sessionOutcomeListeners.notify();
+  }
+
+  subscribeSessionOutcome(listener: () => void): () => void {
+    return this.sessionOutcomeListeners.subscribe(listener);
   }
 
   /** Notifies when the user or credential changes, including plan and trial entitlement. */
@@ -584,6 +620,9 @@ class GloomApiClient {
     return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
   }
   signOut() {
+    // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
+    if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
+    this.noteSessionOutcome("log-out");
     return this.withSessionTransition((isCurrent) => this.auth.signOut(isCurrent), false);
   }
 
@@ -690,6 +729,7 @@ class GloomApiClient {
     } catch (error) {
       if (!canApply()) return;
       if (error instanceof ApiRequestError && error.status === 401) {
+        this.noteSessionOutcome("ended");
         this.installSessionToken(null);
         return;
       }
@@ -777,6 +817,18 @@ class GloomApiClient {
       method: "POST",
       // Pro is what a server from before Plus sells whatever it is sent, so it is left unsaid.
       body: JSON.stringify({ returnTo, interval, lang: getLanguage(), ...(plan === "plus" ? { plan } : {}) }),
+    });
+  }
+
+  /**
+   * A trial checkout for someone with no account yet: Stripe asks for the email and the account is made from
+   * it. Only for a page on the web, whose cookie brings that account's sign-in back. Rejects when the server
+   * wants an account first (someone is signed in, an invite was opened, or the server has it turned off).
+   */
+  async createGuestCheckout(plan: PaidCloudPlan, interval: "month" | "year", returnTo: string, visitorId?: string): Promise<{ url: string }> {
+    return this.request<{ url: string }>("/stripe/cloud/guest-checkout", {
+      method: "POST",
+      body: JSON.stringify({ plan, interval, returnTo, lang: getLanguage(), ...(visitorId ? { visitorId } : {}) }),
     });
   }
 
@@ -965,13 +1017,16 @@ class GloomApiClient {
    * the header it refuses that write (409), raised as SyncRevisionConflictError
    * so the controller pulls again instead.
    */
-  async putSyncSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null }): Promise<CloudSyncPushResponse> {
+  async putSyncSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null; keepalive?: boolean }): Promise<CloudSyncPushResponse> {
     const baseRevision = options?.baseRevision ?? null;
+    const body = JSON.stringify({ snapshot, baseRevision });
     try {
       return await this.request<CloudSyncPushResponse>("/sync/snapshot", {
         method: "PUT",
         ...(baseRevision !== null ? { headers: { "If-Match": String(baseRevision) } } : {}),
-        body: JSON.stringify({ snapshot, baseRevision }),
+        body,
+        // A browser refuses a larger one outright; sent as an ordinary request it still lands unless the page closes.
+        ...(options?.keepalive && new Blob([body]).size <= MAX_KEEPALIVE_BYTES ? { keepalive: true } : {}),
       });
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 409) throw new SyncRevisionConflictError(error.message);
@@ -1128,6 +1183,11 @@ class GloomApiClient {
     }
   }
 
+  /** Opens or closes the realtime connection to match what wants it now. */
+  syncSocket(): void {
+    this.socket.syncAuthState();
+  }
+
   dispose(): void {
     this.cancelSessionRevalidation();
     this.sessionInstallationGeneration += 1;
@@ -1183,3 +1243,14 @@ class GloomApiClient {
 }
 
 export const apiClient = new GloomApiClient();
+/** Time for the app, and the desktop's own process, to take the plugin's sources back before panes ask again. */
+const CLOUD_ON_RELOAD_DELAY_MS = 500;
+
+// Turned off, the open connection closes; turned on, what still listens gets one, and what failed meanwhile loads.
+onCloudSwitch(() => {
+  apiClient.syncSocket();
+  if (isCloudOff()) return;
+  setTimeout(() => {
+    if (!isCloudOff()) connectionHealth.reportRecovery(GLOOM_CLOUD_HTTP_CONNECTION_ID);
+  }, CLOUD_ON_RELOAD_DELAY_MS);
+});

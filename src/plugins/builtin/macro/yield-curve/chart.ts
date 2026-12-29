@@ -150,9 +150,9 @@ export function yieldCurveChartSeries(
 
 /** The difference view: this curve minus the compare curve, in basis points, one column per tenor. */
 export function yieldDifferenceSeries(rows: readonly YieldTenorRow[], label: string,
-  colors: { positive: string; negative: string }): CurveSeries {
+  colors: { marketUp: string; marketDown: string }): CurveSeries {
   return {
-    id: "difference", label, role: "primary", style: "columns", color: colors.positive, negativeColor: colors.negative,
+    id: "difference", label, role: "primary", style: "columns", color: colors.marketUp, negativeColor: colors.marketDown,
     points: rows.map((row) => ({ id: row.id, label: row.id, x: row.years,
       value: row.changeCompare == null ? null : Math.round(row.changeCompare * 10_000) / 100 })),
   };

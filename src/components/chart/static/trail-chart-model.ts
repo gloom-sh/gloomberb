@@ -12,6 +12,8 @@ export function buildTrailChart(
   trails: readonly ScatterTrail[],
   center: number,
   axisColor: string,
+  /** An edge's colour by its age: 0 for the newest, 1 for the oldest. */
+  edgeColor: (color: string, age: number) => string = (color) => color,
 ) {
   const valid = trails.map((trail) => ({
     ...trail,
@@ -41,6 +43,7 @@ export function buildTrailChart(
     ),
   ];
   for (const trail of valid) {
+    const edges = trail.points.length - 1;
     // A time-series chart sorts x. Separate edges preserve loops and direction changes.
     for (let index = 1; index < trail.points.length; index++) {
       const a = trail.points[index - 1]!,
@@ -56,7 +59,7 @@ export function buildTrailChart(
           {
             id: `${trail.id}:edge:${index}`,
             label: trail.label,
-            color: trail.color,
+            color: edgeColor(trail.color, edges > 1 ? (edges - index) / (edges - 1) : 0),
             calendarSpaced: true,
           },
         ),

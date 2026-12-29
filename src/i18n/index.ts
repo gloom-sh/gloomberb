@@ -204,6 +204,12 @@ export function tc(context: string, text: string): string {
   return lookup(currentLanguage, `${context}${text}`) ?? lookup(currentLanguage, text) ?? text;
 }
 
+/** Context-scoped lookup for a caller that already holds an explicit language. */
+export function tcInLanguage(language: AppLanguage, context: string, text: string): string {
+  if (language === "en") return text;
+  return lookup(language, `${context}${text}`) ?? lookup(language, text) ?? text;
+}
+
 /**
  * Translates a template with `{placeholder}` params, e.g.
  * `tf("Published {date}", { date })`. The template (with placeholders intact)

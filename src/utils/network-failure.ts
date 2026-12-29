@@ -82,6 +82,23 @@ export function isDroppedConnection(error: unknown): boolean {
   return false;
 }
 
+// Registered, so a mark set by another copy of this module is still read.
+const UNANSWERED = Symbol.for("gloomberb.requestUnanswered");
+
+/** Marks the failure of a request that got no answer, whatever its transport calls it: the desktop's bridge keeps no code, only words. */
+export function markUnanswered<T>(error: T): T {
+  if (error && typeof error === "object" && Object.isExtensible(error) && !wasUnanswered(error)) {
+    Object.defineProperty(error, UNANSWERED, { value: true });
+  }
+  return error;
+}
+
+/** Whether a request to the data service failed without an answer (`markUnanswered`): its message is the connection's, not the server's. */
+export function wasUnanswered(error: unknown): boolean {
+  return error instanceof DataServiceUnreachableError
+    || (!!error && typeof error === "object" && (error as Record<symbol, unknown>)[UNANSWERED] === true);
+}
+
 /** A network failure as `DataServiceUnreachableError`; anything else as it was. */
 export function asDataServiceFailure(error: unknown): unknown {
   return isNetworkFailure(error) && !(error instanceof DataServiceUnreachableError)

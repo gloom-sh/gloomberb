@@ -45,6 +45,8 @@ import {
   type DilutionTab,
 } from "./model";
 
+const countText = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 export const DILUTION_PANE_ID = "equity-dilution";
 export const DILUTION_TEMPLATE_ID = "equity-dilution-pane";
 
@@ -71,11 +73,11 @@ function renderForm144Cell(
 ): DataTableCell {
   switch (col.id) {
     case "filed": return dayCell(row.filingDate);
-    case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+    case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
     case "seller": return { text: row.sellerName, color: brightSeller ? colors.textBright : colors.text };
     case "shares": return { text: fmtShares(row.shares), value: row.shares, color: colors.text };
-    case "value": return { text: fmtUsd(row.marketValueUsd), value: row.marketValueUsd ?? undefined, color: colors.negative };
-    case "plan": return { text: row.plan10b51Date ?? "Discretionary", color: row.plan10b51Date ? colors.textDim : colors.warning };
+    case "value": return { text: fmtUsd(row.marketValueUsd), value: row.marketValueUsd ?? undefined, color: colors.marketDown };
+    case "plan": return { ...(row.plan10b51Date ? dayCell(row.plan10b51Date) : { text: "Discretionary" }), color: row.plan10b51Date ? colors.textDim : colors.warning };
     default: return { text: row.brokerName ?? MISSING_VALUE, color: colors.textDim };
   }
 }
@@ -137,26 +139,13 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
   usePaneFooter(
     DILUTION_PANE_ID,
     () => ({
-      info: [
-        {
-          id: "dilution-status",
-          parts: [{
-            text: activeTab === "scanner"
-              ? "SEC EDGAR Dilution & Form 144 Scanner"
-              : company
-                ? `${company.symbol} · ${company.companyName}${company.cik ? ` · CIK ${company.cik}` : ""}`
-                : "Equity Dilution (DILU)",
-            tone: "muted" as const,
-          }],
-        },
-        ...loadingErrorFooterInfo(activeRes.loading, activeRes.error),
-      ],
+      info: loadingErrorFooterInfo(activeRes.loading, activeRes.error),
       hints: [
         ...(selectedSourceUrl ? [{ id: "open-edgar", key: "o", label: "pen filing", onPress: openFiling }] : []),
         { id: "refresh", key: "r", label: "efresh", onPress: () => activeRes.reload() },
       ],
     }),
-    [activeTab, company, activeRes, selectedSourceUrl, openFiling],
+    [activeRes, selectedSourceUrl, openFiling],
   );
 
   const handleKey = useCallback(
@@ -196,23 +185,23 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
         essential: true,
         label: "Shelves",
         value: unindexed ? "Not indexed" : `${metrics.activeShelfCount} active`,
-        detail: unindexed ? notIndexedDetail : metrics.hasWksiShelf ? "WKSI S-3ASR" : metrics.babyShelfRestricted ? "I.B.6 1/3 cap" : "S-3",
+        detail: unindexed ? notIndexedDetail : metrics.hasWksiShelf ? "S-3ASR, uncapped" : metrics.babyShelfRestricted ? "I.B.6 1/3 cap" : "S-3",
       },
       {
         id: "atm",
         essential: true,
         label: "ATM Capacity",
         value: unindexed ? "Not indexed" : metrics.atmCapacityUsd > 0 ? fmtUsd(metrics.atmCapacityUsd) : "None",
-        detail: unindexed ? notIndexedDetail : `${metrics.activeAtmCount} prog.`,
+        detail: unindexed ? notIndexedDetail : metrics.activeAtmCount ? countText(metrics.activeAtmCount, "program") : undefined,
         tone: !unindexed && metrics.activeAtmCount > 0 ? "warning" : undefined,
       },
       {
         id: "offerings-12m",
         label: "12m Offered",
         value: unindexed ? "Not indexed" : fmtUsd(metrics.offerings12mUsd),
-        detail: unindexed ? notIndexedDetail : `${metrics.offerings12mCount} filings`,
+        detail: unindexed ? notIndexedDetail : countText(metrics.offerings12mCount, "filing"),
       },
-      { id: "form144-90d", essential: true, label: "Form 144 (90d)", value: fmtUsd(metrics.form144Value90dUsd), detail: `${metrics.form144Count90d} notices`, tone: metrics.form144Value90dUsd > 0 ? "negative" : undefined },
+      { id: "form144-90d", essential: true, label: "Form 144 (90d)", value: fmtUsd(metrics.form144Value90dUsd), detail: countText(metrics.form144Count90d, "notice"), tone: metrics.form144Value90dUsd > 0 ? "marketDown" : undefined },
       ...(metrics.nextLockupExpiryDate
         ? [{ id: "lockup", label: "Next Lock-Up", value: metrics.nextLockupExpiryDate, detail: metrics.nextLockupDays != null ? `${metrics.nextLockupDays}d` : undefined, tone: (metrics.nextLockupDays ?? 999) <= 45 ? ("negative" as const) : undefined }]
         : metrics.hkDepositCount90d > 0
@@ -309,9 +298,9 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                 onActivate={(row) => openTickerDilution(row.symbol)}
                 renderCell={(row, col): DataTableCell => {
                   switch (col.id) {
-                    case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+                    case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
                     case "company": return { text: row.companyName, color: colors.text };
-                    case "form": return { text: row.form, color: row.isWksi ? colors.warning : colors.textBright };
+                    case "form": return { text: row.form, color: colors.textBright };
                     case "cap": return { text: row.registeredAmountUsd ? fmtUsd(row.registeredAmountUsd) : row.isWksi ? "WKSI" : MISSING_VALUE, color: colors.textBright };
                     case "atm": return { text: String(row.recentAtmCount), value: row.recentAtmCount, color: row.recentAtmCount > 0 ? colors.warning : colors.textDim };
                     case "drawn": return { text: fmtUsd(row.recentOfferingsUsd), value: row.recentOfferingsUsd, color: colors.text };
@@ -340,10 +329,11 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
               {activeTab === "overview" && (
                 <Box flexDirection="column" flexGrow={1} minHeight={0}>
                   <StatGrid items={overviewStats} width={width} />
-                  <Box flexDirection="row" paddingX={1} paddingY={0} gap={2}>
+                  {/* An uncapped shelf has no capacity to draw down, and the figures above already name it. */}
+                  {metrics.hasWksiShelf && !unindexedShelves && !capacityBar ? null : <Box flexDirection="row" paddingX={1} paddingY={0} gap={2}>
                     <Text fg={colors.textDim}>{shelfCapacitySummary(metrics, company)}</Text>
-                    {!unindexedShelves && capacityBar ? <Text fg={colors.warning}>{capacityBar}</Text> : null}
-                  </Box>
+                    {!unindexedShelves && capacityBar ? <Text fg={colors.borderFocused}>{capacityBar}</Text> : null}
+                  </Box>}
                   {metrics.signals.slice(0, 2).map((sig) => (
                     <Notice key={sig} tone={metrics.riskTier === "high" ? "warning" : "muted"}>{sig}</Notice>
                   ))}
@@ -358,7 +348,8 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                         case "form": return { text: row.isWksi ? `${row.form}*` : row.form, color: colors.textBright, attributes: TextAttributes.BOLD };
                         case "filed": return dayCell(row.filingDate);
                         case "expiry": return {
-                          text: row.expiryDate ? `${row.expiryDate}${row.daysToExpiry != null && row.daysToExpiry >= 0 ? ` (${row.daysToExpiry}d)` : ""}` : MISSING_VALUE,
+                          ...dayCell(row.expiryDate),
+                          note: row.expiryDate && row.daysToExpiry != null && row.daysToExpiry >= 0 ? `${row.daysToExpiry}d` : undefined,
                           color: row.daysToExpiry != null && row.daysToExpiry < 90 ? colors.warning : colors.text,
                         };
                         case "cap": return { text: row.registeredAmountUsd ? fmtUsd(row.registeredAmountUsd) : row.isWksi ? "Uncapped" : MISSING_VALUE, color: colors.textBright };
@@ -382,7 +373,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                       case "filed": return dayCell(row.filingDate);
                       case "type": return {
                         text: offeringTypeShort(row.offeringType),
-                        color: row.offeringType === "atm" ? colors.warning : row.offeringType === "secondary" ? colors.textDim : colors.textBright,
+                        color: row.offeringType === "secondary" ? colors.textDim : colors.textBright,
                         attributes: row.offeringType === "atm" ? TextAttributes.BOLD : undefined,
                       };
                       case "form": return { text: row.form, color: colors.textDim };

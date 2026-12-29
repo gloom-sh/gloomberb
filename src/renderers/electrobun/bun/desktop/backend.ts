@@ -1,6 +1,7 @@
 import Electrobun, { ApplicationMenu, BrowserView, Screen, Utils, type BrowserWindow } from "electrobun/bun";
 import { homedir } from "os";
-import { apiClient } from "../../../../api-client";
+import { apiClient, type SessionOutcome } from "../../../../api-client";
+import { applyCloudSwitch } from "../../../../api-client/cloud-switch";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
 import {
   APP_SESSION_ID,
@@ -12,8 +13,6 @@ import { withoutExcludedAccountPortfolios } from "../../../../brokers/broker-por
 import { assertKeepsAnAccount } from "../../../../brokers/account-choice";
 import { peekPersistedBrokerAccounts } from "../../../../brokers/account-cache";
 import { saveConfig, watchExternalConfigChanges } from "../../../../data/config/store";
-import { isAccountWorkspaceBlocked } from "../../../../sync/account-workspace";
-import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import { pluginAutoUpdateEnabled } from "../../../../plugins/auto-update";
 import { startNodePluginAutoUpdates } from "../../../../plugins/auto-update-node";
 import { getPluginSeedProgress, subscribePluginSeed } from "../../../../plugins/seed-progress";
@@ -27,9 +26,10 @@ import { createStallClocks } from "../../../../telemetry/stall-clocks";
 import { readWindowsTimeoutClock } from "../../../../telemetry/windows-time";
 import { installStallReporter, parseStallEvent, recordStall } from "../../../../telemetry/stall-reports";
 import { createNodeStallReporterHost } from "../../../../telemetry/stall-reports-node";
-import { installUpdateFailureReporter, reviewLastUpdateAttempt } from "../../../../telemetry/update-failures";
+import { forgetStagedUpdate, installUpdateFailureReporter, reviewLastUpdateAttempt } from "../../../../telemetry/update-failures";
 import { createNodeUpdateFailureHost } from "../../../../telemetry/update-failures-node";
-import type { AppConfig } from "../../../../types/config";
+import type { AppConfig, UpdateChannel } from "../../../../types/config";
+import { logFailure } from "../../../../utils/log-failure";
 import { linkDesktopCommands } from "../../../../updater/command-names";
 import { debugLog } from "../../../../utils/debug-log";
 import { setStallClocks, setStallSink, startMainThreadStallMonitor } from "../../../../utils/main-thread-stall";
@@ -70,6 +70,7 @@ import type { OpenWindowSpec } from "../../../desktop/window-host";
 import { desktopScreenSetupStore } from "./screen-setup-file";
 import { handleDesktopBackendRequest } from "./backend-requests";
 import { detectDesktopInstallKind, removeUpdateAsides } from "./update";
+import { findDesktopInstall, updateInstaller } from "./update-install";
 import { removeLegacyMacApp } from "./app-name";
 import { DesktopCapabilityBridge } from "./capability-bridge";
 import { createDeepLinkInbox } from "./deep-link-inbox";
@@ -79,7 +80,7 @@ import { handleHttpFetch } from "./http-fetch";
 import { DesktopHttpStreamBridge } from "./http-stream";
 import { initializeDesktopBackend, joinDesktopBackendLaunch } from "./initialization";
 import { applyMacosDockIcon } from "./macos-dock-icon";
-import { handleDesktopPluginStateRequest, type DesktopCloudSessionState } from "./plugin-state";
+import { handleDesktopPluginStateRequest, isDesktopWorkspaceSwitching, type DesktopCloudSessionState } from "./plugin-state";
 import { handleDesktopViewResourceRequest } from "./view-resources";
 import { scheduleDesktopRelaunch } from "./relaunch";
 import { createDesktopRpcRegistry } from "./rpc-registry";
@@ -211,9 +212,19 @@ export class DesktopBackend {
       this.rpcs.getWindowRpc(event.id)?.send["desktop.windowVisibility"]({ visible: event.visible });
     });
     // A quit from outside the app (the Dock, logging out) does not come through `quit`: where the windows are is written here.
+    // Every quit ends here, so a downloaded update is installed last, once all there is to save is saved.
     Electrobun.events.on("before-quit", () => {
       stopInstallCommands();
       if (!this.quitting) this.windowController?.flush();
+      if (!this.config) return;
+      try {
+        // On Windows a program installs it once this process is gone, which is when a restart opens the app again.
+        if (!this.restartInProgress || process.platform !== "win32") updateInstaller.installAtQuit(this.updateChannel());
+        // The app was closed, and not cut off: the next launch tells of the installs that were tried, if any was due.
+        forgetStagedUpdate();
+      } catch (error) {
+        logFailure("desktop-update", "Could not install the update at quit")(error);
+      }
     });
     // The launch restores plugins that moved into their own repositories in this process, after the services are up.
     subscribePluginSeed(() => {
@@ -419,12 +430,7 @@ export class DesktopBackend {
 
   private updateWorkspaceSwitching(accountId: string | null): void {
     const wasSwitching = this.workspaceSwitching;
-    try {
-      const store = createAccountWorkspaceStore(this.requireServices().persistence.pluginState);
-      this.workspaceSwitching = isAccountWorkspaceBlocked(store, accountId);
-    } catch {
-      this.workspaceSwitching = true;
-    }
+    this.workspaceSwitching = isDesktopWorkspaceSwitching(this.services?.persistence.pluginState, accountId);
     if (this.workspaceSwitching && !wasSwitching) this.closeAllWindows();
     if (!this.workspaceSwitching && wasSwitching) this.reconcileWindows();
   }
@@ -432,6 +438,10 @@ export class DesktopBackend {
   requireConfig(): AppConfig {
     if (!this.config) throw new Error("Backend config has not been initialized.");
     return this.config;
+  }
+
+  updateChannel(): UpdateChannel {
+    return this.config?.updates?.channel ?? "stable";
   }
 
   requireServices(): AppServices {
@@ -449,6 +459,7 @@ export class DesktopBackend {
     const previousNewsConfig = JSON.stringify(this.config?.pluginConfig?.news ?? null);
     const config = syncActiveLayout(nextConfig);
     this.config = config;
+    applyCloudSwitch(config);
     this.syncConfigAccessors();
     if (JSON.stringify(config.pluginConfig?.news ?? null) !== previousNewsConfig) {
       this.services?.newsService.reloadFeed("latest");
@@ -461,8 +472,8 @@ export class DesktopBackend {
         installKind: detectDesktopInstallKind(),
         getDataDir: () => this.config?.dataDir ?? null,
       }));
-      reviewLastUpdateAttempt();
-      void removeUpdateAsides();
+      reviewLastUpdateAttempt(updateInstaller.takeInstalls());
+      removeUpdateAsides().catch(logFailure("desktop-update", "Could not remove old copies of the app"));
       // Desktop has no Debug Log: freezes of this process and of its windows go to the stall log in the data folder.
       installStallReporter(createNodeStallReporterHost({ getDataDir: () => this.config?.dataDir ?? null }));
       setStallSink((event) => recordStall("app", event));
@@ -571,11 +582,11 @@ export class DesktopBackend {
   }
 
   /** Sends a cloud auth change to every ready window except the one that wrote it. */
-  private broadcastCloudSession(session: DesktopCloudSession | null, version: number, fromRpc?: DesktopRpc): void {
+  private broadcastCloudSession(session: DesktopCloudSession | null, version: number, outcome: SessionOutcome | undefined, fromRpc?: DesktopRpc): void {
     const encoded = encodeRpcValue(session) as DesktopCloudSession | null;
     this.rpcs.forEachReadyWindowRpc((windowRpc) => {
       if (windowRpc === fromRpc) return;
-      windowRpc.send["desktop.cloudSession"]({ session: encoded, version });
+      windowRpc.send["desktop.cloudSession"]({ session: encoded, version, outcome });
     });
   }
 
@@ -720,7 +731,8 @@ export class DesktopBackend {
       execPath: process.execPath,
       argv: process.argv,
     });
-    scheduleDesktopRelaunch().then(
+    // An update that waits goes in as the app quits, so an installed app opens as what is in its place by then.
+    scheduleDesktopRelaunch(findDesktopInstall()?.app).then(
       // As a quit does: an app whose windows are gone ends at once on Windows.
       () => this.quit(),
       (error: unknown) => {
@@ -914,9 +926,9 @@ export class DesktopBackend {
       case "pluginState.delete": {
         const result = handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request, {
           cloudSessionState: this.cloudSessionState,
-          onCloudSessionChange: (session, version) => {
+          onCloudSessionChange: (session, version, outcome) => {
             this.updateWorkspaceSwitching(session?.user?.id ?? null);
-            this.broadcastCloudSession(session, version, rpc);
+            this.broadcastCloudSession(session, version, outcome, rpc);
           },
         });
         if (request.method === "pluginState.setMany" && request.payload.immediate) {
@@ -968,7 +980,9 @@ export class DesktopBackend {
       case "ticker.loadAll":
       case "ticker.changesElsewhere":
       case "ticker.takeDeletedElsewhere":
+      case "ticker.stored":
       case "ticker.load":
+      case "ticker.loadMany":
       case "ticker.save":
       case "ticker.delete":
       case "config.save":

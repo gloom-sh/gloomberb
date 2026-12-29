@@ -78,7 +78,7 @@ function sharesDetail(shares: number | null | undefined): Pick<StatItem, "detail
 
 function deltaColor(value: number | null | undefined): string {
   if (value == null || value === 0) return colors.textDim;
-  return value > 0 ? colors.positive : colors.negative;
+  return value > 0 ? colors.marketUp : colors.marketDown;
 }
 
 export function CcassStockView({

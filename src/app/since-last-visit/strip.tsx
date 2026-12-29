@@ -109,7 +109,7 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
           id: chip.key, label: chip.item.move.symbol,
           group: t("Watchlists and holdings"),
           detail: `${chip.percent > 0 ? "+" : ""}${chip.percent.toFixed(2)}%`,
-          color: chip.percent > 0 ? colors.positive : chip.percent < 0 ? colors.negative : colors.text,
+          color: chip.percent > 0 ? colors.marketUp : chip.percent < 0 ? colors.marketDown : colors.text,
         };
       }),
     }).then((key) => {

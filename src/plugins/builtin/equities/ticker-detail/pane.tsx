@@ -1,3 +1,4 @@
+import { useListingTitle } from "../../../../tickers/use-header-listing";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import { matchOptionChoice, optionChoiceNames } from "../../../../utils/option-choice";
 import { Box } from "../../../../ui";
@@ -35,13 +36,13 @@ import {
   resolveLockedTabId,
 } from "./settings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
-import { findTickerResearchGroup, groupTickerResearchTabs, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { findTickerResearchGroup, groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, researchViewLabel, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { useCloudAccessFooter } from "../../../cloud-ui";
 import { CLOUD_QUOTE_DELAY_MINUTES, freeQuoteDelayMinutes, usePlanAccess } from "../../../../api-client/plan-access";
 import { shownPaneChoice } from "../../../../core/state/app/pane-choices";
-import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { PERPETUAL_TYPE } from "../../../../tickers/perpetual-listing";
 import { tickerQuoteFooterInfo } from "./quote-footer";
@@ -51,7 +52,7 @@ import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { useMarketData, usePluginAppActions } from "../../../../public/react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { searchRecordedListingEnd } from "../../../../tickers/listing-fate";
-import { delistingLabel } from "../../../../market-data/quotes/delisting";
+import { delistingLabel, delistingWarning } from "../../../../market-data/quotes/delisting";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { RemoteUiShownScope, useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { quoteObservation } from "../../shared/report-freshness";
@@ -60,6 +61,8 @@ import { ResearchTradeWorkspace } from "../../broker/broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
 import { useCrossListingTabPresence, useDirectoryDepositaryPair } from "./adr-pair/ah";
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
+import { useCdsCoverage } from "../../credit/cds/coverage";
+import { CDS_PANE_ID } from "../../credit/cds/model";
 
 const TICKER_RESEARCH_TAB_COMMIT_DELAY_MS = 120;
 /** A tab counts as viewed once it stays open this long, not when h/l passes over it. */
@@ -246,6 +249,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const indexChain = useOptionsChainAnswer(indexChainAsked && !optionsAbroad ? defaultOptionsChainRequest(optionsTarget!) : null);
   const optionsOffer = optionsTabOffer(optionsTarget, { abroad: optionsAbroad, answer: indexChain });
   const hasOptionsChain = optionsOffer === true;
+  const cds = useCdsCoverage(ticker, financials, tickerResearchTabs.some((tab) => tab.id === CDS_PANE_ID));
   // Index levels have no company feed. Keep explicit News and Buzz links
   // readable (including reports), without offering a permanently empty tab.
   const hideIndexNews = resolveTickerInstrumentKind(ticker, financials) === "index" && !/^(news|buzz)$/i.test(activeTabId);
@@ -253,13 +257,14 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     config,
     hasOptionsChain,
     hasCrossListing: crossListing.hasPair || !!directoryPair.pair,
+    hasCdsCoverage: !!cds.coverage,
   });
   const language = useAppLanguage();
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
   const tabChoices = useMemo(() => [
     // A name in any language the app ships opens a tab, as the check before a pane opens accepts it (researchTabNames).
-    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name, tab.otherNames), viewId: tab.id })),
+    ...allTabs.map((tab) => ({ value: tab.id, label: researchViewLabel(tab.id, tab.name), aliases: researchTabNames(tab.id, tab.name, tab.otherNames), viewId: tab.id })),
     ...groups.filter((group) => !group.id.startsWith("tab:") && !allTabs.some((tab) => tab.id === group.id))
       .map((group) => ({ value: group.id, label: t(group.name), aliases: researchTabNames(group.id, group.name), viewId: tickerResearchGroupView(group, undefined) })),
     ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
@@ -280,12 +285,16 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
       proOnly: (tabId) => proOnlyTabIds.has(tabId),
       fallback: allTabs.find((tab) => !proOnlyTabIds.has(tab.id))?.id ?? savedTabId,
     });
+  useListingTitle(resolvedTabId === "overview" || instrumentError || !ticker ? null : symbol, financials?.quote);
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
-  const registeredTab = matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name),
-    aliases: researchTabNames(tab.id, tab.name, Object.values(tab.instrumentNames ?? {})) })), committedActiveTabId);
-  const waitingForPair = registeredTab?.value === ADR_PAIR_TAB_ID && (crossListing.loading || directoryPair.loading);
-  const missingTab = !paneSettings.hideTabs && !!ticker && !waitingForPair && optionsOffer !== "pending"
+  const askedTab = matchOptionChoice(researchTabChoices(tickerResearchTabs.map((tab) => ({
+    id: tab.id, name: tab.name, otherNames: Object.values(tab.instrumentNames ?? {}) }))), committedActiveTabId)?.value;
+  const registeredTab = tickerResearchTabs.some((tab) => tab.id === askedTab);
+  const waitingForPair = askedTab === ADR_PAIR_TAB_ID && (crossListing.loading || directoryPair.loading);
+  // The covered company can be named by its quote alone, so the Credit group waits for both.
+  const waitingForCds = isCreditTab(askedTab) && (cds.loading || financials == null);
+  const missingTab = !paneSettings.hideTabs && !!ticker && !waitingForPair && !waitingForCds && optionsOffer !== "pending"
     && !matchOptionChoice(tabChoices, committedActiveTabId)
     && (financials != null || !registeredTab);
   useRemoteUiNode(missingTab ? {
@@ -322,7 +331,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const quoteFooterActive = resolvedTabId === "overview" || (resolvedTabId === "chart" && !chartBarStatus);
   const noticeInFooter = withdrawal ? resolvedTabId === "chart" : !quoteFooterActive;
   usePaneFooter("ticker-research-delisting", () => delistingNotice && noticeInFooter
-    ? { info: [{ id: "delisting", parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
+    ? { info: [{ id: "delisting", notice: delisting ? delistingWarning(delisting) : delistingNotice, parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
   [delistingNotice, noticeInFooter]);
   // A capture of another tab keeps that tab's footer, and is not dated by the quote.
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
@@ -353,11 +362,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     "ticker-research-access",
     () => quoteFooterActive ? {
       // Chart owns additional footer actions, so keep its parent status compact.
-      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended),
+      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended,
+        ticker ? canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange) : undefined),
       hints: cloudAccess.hint ? [cloudAccess.hint] : undefined,
       order: -1,
     } : null,
-    [cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
+    [ticker?.metadata.ticker, ticker?.metadata.exchange, cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
   );
 
   const visibleTabIdKey = allTabs.map((tab) => tab.id).join("\0");
@@ -384,7 +394,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // body is never an untitled table under a strip that promised statements.
   const groupViewItems = useMemo(
     () => activeGroup && (activeGroup.views.length > 1 || activeGroup.views[0]!.name !== activeGroup.name)
-      ? activeGroup.views.map((view) => ({ label: t(view.name), value: view.id }))
+      ? activeGroup.views.map((view) => ({ label: researchViewLabel(view.id, view.name), value: view.id }))
       : null,
     [activeGroup, language],
   );
@@ -427,8 +437,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     selectResearchGroup(groups[(index + 1) % groups.length]!.id);
   }, [activeGroup?.id, groups, selectResearchGroup]);
   usePaneFooter("ticker-research-tabs", () => showTabs && stripFocused && groups.length > 1 ? {
-    hints: [{ id: "research-tabs", key: "←→", label: " tabs", title: "Next Tab", onPress: stepGroup }],
-  } : null, [groups.length, showTabs, stepGroup, stripFocused]);
+    hints: [{ id: "research-tabs", key: "←→", label: language === "zh-CN" ? ` ${t("Tabs")}` : " tabs", title: "Next Tab", onPress: stepGroup }],
+  } : null, [groups.length, language, showTabs, stepGroup, stripFocused]);
   // Remember a view shown by any route (a choice, a link from Overview, the
   // pane menu, `--tab`) when it is not the one its group would open on, so the
   // group opens on it again. Landing on a group's own choice writes nothing.
@@ -469,7 +479,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
         void choiceDialog(dialog, {
           title: t("Go to Tab"),
           selectedChoiceId: resolvedTabId,
-          choices: groups.flatMap((group) => group.views.map((view) => ({ id: view.id, label: t(view.name), group: t(group.name) }))),
+          choices: groups.flatMap((group) => group.views.map((view) => {
+            const label = researchViewLabel(view.id, view.name);
+            // Typing in the list searches its labels, so a view named only here is still found by its English name, id and former names.
+            const keywords = label === t(view.name) ? undefined : [view.id, ...researchTabNames(view.id, view.name)];
+            return { id: view.id, label, group: t(group.name), keywords };
+          })),
           logSource: "ticker-detail.pane",
           logMessage: "Open research tab choices failed",
         }).then((tabId) => {

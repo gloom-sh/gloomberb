@@ -1,3 +1,4 @@
+import { getLanguage } from "../../../../i18n";
 import { apiClient } from "../../../../api-client";
 import { defaultOptionContractMultiplier, isOptionTicker } from "../../../../portfolio/position-metrics";
 import type { AppConfig } from "../../../../types/config";
@@ -51,7 +52,7 @@ export interface AskFeedCard {
   symbol: string;
   exchange: string;
   /** What the story is about, when that is not the ticker itself: its supplier, the metal a trust holds. */
-  about: { name: string; symbol: string; exchange: string } | null;
+  about: { name: string; nameEn?: string; symbol: string; exchange: string } | null;
   relation: "direct" | "underlying_of" | "exposed_to" | "supplier_of" | "customer_of" | "peer_of";
   direction: "up" | "down" | "flat";
   /** One line with its figures; for a locked card, the same finding without them. */
@@ -179,6 +180,7 @@ export function isSignalCard(value: unknown): value is AskFeedCard {
         || (action.params && (typeof action.params !== "object" || Array.isArray(action.params)
           || Object.values(action.params).some((v) => typeof v !== "string")))))) return false;
   }
+  if (card.about?.nameEn != null && typeof card.about.nameEn !== "string") return false;
   if (card.about && ![card.about.name, card.about.symbol, card.about.exchange].every((v) => typeof v === "string")) return false;
   return typeof card.id === "string" && typeof card.symbol === "string" && typeof card.line === "string" && card.line.length > 0
     && typeof card.question === "string" && typeof card.rank === "number";
@@ -229,11 +231,20 @@ export function feedByTicker(cards: readonly AskFeedCard[]): Map<string, AskFeed
   return best;
 }
 
-const RELATION_WORDS: Partial<Record<AskFeedCard["relation"], string>> = {
+export const RELATION_WORDS: Partial<Record<AskFeedCard["relation"], string>> = {
   supplier_of: "Supplier",
   customer_of: "Customer",
   peer_of: "Peer",
 };
+
+/** Keep local names in their own language. Never translate or match by bare ticker on the client. */
+export function signalCompanyName(about: NonNullable<AskFeedCard["about"]>): string {
+  const language = getLanguage();
+  const local = language.startsWith("zh") && ["TWSE", "TPEX", "HKEX", "SSE", "SZSE", "BSECN"].includes(about.exchange)
+    || language === "ja" && about.exchange === "JPX"
+    || language === "ko" && about.exchange === "KRX";
+  return local ? about.name : about.nameEn?.trim() || about.name;
+}
 
 /**
  * A card's line as the first look shows it. A story about a supplier or a
@@ -242,8 +253,8 @@ const RELATION_WORDS: Partial<Record<AskFeedCard["relation"], string>> = {
  */
 export function feedCardLine(card: AskFeedCard): string {
   const relation = card.about ? RELATION_WORDS[card.relation] : undefined;
-  if (card.about && card.research) return [relation, card.about.name, "·", card.line].filter(Boolean).join(" ");
-  return relation && card.about ? `${relation} ${card.about.name}: ${card.line}` : card.line;
+  if (card.about && card.research) return [relation, signalCompanyName(card.about), "·", card.line].filter(Boolean).join(" ");
+  return relation && card.about ? `${relation} ${signalCompanyName(card.about)}: ${card.line}` : card.line;
 }
 
 const MOVE_DIRECTIONS = new Set(["up", "down", "flat"]);
@@ -274,7 +285,7 @@ export function feedCardMove(card: AskFeedCard): { finding: string; move: AskCar
   return {
     finding,
     move: {
-      whose: card.about ? (relation ? `${relation} ${card.about.name}` : card.about.name) : null,
+      whose: card.about ? (relation ? `${relation} ${signalCompanyName(card.about)}` : signalCompanyName(card.about)) : null,
       direction: move.direction,
       text: move.direction === "flat" ? "0%" : `${move.direction === "up" ? "+" : "-"}${move.percent}`,
       over: stretch ? `${stretch[1]}${stretch[2]![0]!.toUpperCase()}` : move.over,

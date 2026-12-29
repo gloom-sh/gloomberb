@@ -1,4 +1,3 @@
-import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
 import { cliPlainLabel, cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
 import { withoutControlCharacters } from "../../utils/untrusted-text";
 import { formatReaderTime, parseCellInstant, parseReportTime, readerColumnZoneLabel } from "../../utils/utc-time";
@@ -24,6 +23,7 @@ import { isRecord } from "../../utils/guards";
 import { labelWithUnit, rowAndColumnUnits } from "../../utils/display-number";
 import { isPriceHistoryLocked, PERPETUAL_HISTORY_LOCKED } from "../../sources/provider-errors";
 import { errorMessage } from "../../utils/errors";
+import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot-state";
 
 const DOM_REPORT_WIDTH = 1280;
 const DOM_REPORT_HEIGHT = 720;

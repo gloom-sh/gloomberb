@@ -132,7 +132,7 @@ function projectFxCrosses(
   }));
 
   // The close the moves are read from: the board's one trading day (fxBoardMoveDay), never mixed closes.
-  const moveBasis = combinedChangeBasisLabel(currencies.map((currency) => readings.get(currency)?.changeBasis));
+  const moveBasis = combinedChangeBasisLabel(currencies.map((currency) => readings.get(currency)?.changeBasis), Date.now(), "en");
   const unavailable = currencies.filter((currency) => !rates.has(currency));
   const errors = unavailable.flatMap((currency) => {
     const error = readings.get(currency)?.error;

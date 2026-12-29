@@ -1,5 +1,6 @@
+import type { QuickAddListing } from "../../tickers/collection-listings";
+import { isManualPortfolio } from "../../portfolio/mutations";
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
-import { tf } from "../../i18n";
 import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
@@ -8,6 +9,7 @@ import {
   type AppState,
 } from "../../state/app/context";
 import { commandPromptTicker } from "../../layout/selected-ticker";
+import { isThirdPartyPlugin } from "../../plugins/external-runtime";
 import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
@@ -120,7 +122,11 @@ export function buildAddToPortfolioFormRoute(
   ticker: TickerRecord,
   portfolioId: string | null | undefined,
   state: AppState,
+  openedListing?: QuickAddListing,
 ): FormRouteResult {
+  if (openedListing && !state.config.portfolios.some(p => p.id === portfolioId && isManualPortfolio(p))) {
+    return { kind: "notice", message: "Choose a manual portfolio." };
+  }
   const workflow = buildAddToPortfolioWorkflow(state.config, {
     preferredPortfolioId: portfolioId,
     ticker,
@@ -133,7 +139,8 @@ export function buildAddToPortfolioFormRoute(
     route: {
       kind: "workflow",
       workflowId: "builtin:add-portfolio",
-      title: tf("Add {symbol} to Portfolio", { symbol: listingInPortfolio(state, ticker, String(workflow.values.portfolioId ?? "")) }),
+      title: "Add {symbol} to Portfolio",
+      titleParams: { symbol: listingInPortfolio(state, ticker, String(workflow.values.portfolioId ?? "")) },
       fields: workflow.fields,
       values: workflow.values,
       // The listing is chosen: what it holds is next, as on every way in that adds one.
@@ -144,7 +151,9 @@ export function buildAddToPortfolioFormRoute(
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
-      payloadMeta: openedListingMeta(workflow.listingKey),
+      payloadMeta: openedListing
+        ? { listingKey: workflow.listingKey, openedTicker: structuredClone(ticker), openedListing: structuredClone(openedListing) }
+        : openedListingMeta(workflow.listingKey),
     },
   };
 }
@@ -170,7 +179,8 @@ export function buildPortfolioPositionOfferRoute(
     route: {
       ...route,
       // The fields name the book; the title names the listing, so the line only says what is next.
-      title: tf("Set {symbol} Position", { symbol: listingInPortfolio(state, ticker, portfolioId) }),
+      title: "Set {symbol} Position",
+      titleParams: { symbol: listingInPortfolio(state, ticker, portfolioId) },
       description: ["No position yet. Enter what you hold, or Esc to skip."],
       activeFieldId: "shares",
     },
@@ -188,11 +198,15 @@ export function buildPaneTemplateFormRoute(
   if (!template) return { kind: "none" };
   const requiresTicker = (template.shortcut?.argPlaceholder === "ticker" || template.shortcut?.argKind === "ticker")
     && !template.shortcut?.argOptional;
-  const route = buildPaneTemplateWorkflowRoute({
+  const route: FormRoute = buildPaneTemplateWorkflowRoute({
     activeTicker: (requiresTicker ? commandPromptTicker(state)?.symbol : null) ?? getFocusedTickerSymbol(state),
     arg,
     template,
   });
+  if (isThirdPartyPlugin(pluginRegistry.getPaneTemplatePluginId(templateId))) {
+    // The host can add a ticker prompt alongside the plugin's own wizard fields.
+    route.externalWizardFields = template.wizard?.filter((step) => step.type !== "info").map((step) => step.key) ?? [];
+  }
   return {
     kind: "route",
     route: createOptions ? { ...route, payloadMeta: { ...route.payloadMeta, createOptions } } : route,

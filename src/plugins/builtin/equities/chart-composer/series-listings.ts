@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ListingArgError, readBareListing, type ListingChoice } from "../../../../cli/listing-arg";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../../../../data/pane-saved-copies";
+import { quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../../../market-data/quotes/metadata";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { ListingDeps } from "../../../../tickers/listing-venues";
 import { hydrateChartSpecInstruments } from "../../../../time-series/hooks";
@@ -19,7 +20,7 @@ type SeriesListing =
    * Its company, and for a bare symbol the listing `quote` reads it as: the symbol (NDX is read as the
    * index ^NDX) and the venue (NIM; empty when its own quote answered).
    */
-  | { status: "read"; symbol: string; exchange: string; name: string | null; notATicker?: true }
+  | { status: "read"; symbol: string; exchange: string; name: string | null; instrumentType?: string; notATicker?: true }
   /** A bare code several companies list (BDI): `quote`'s question, and the listings it names. */
   | { status: "choose"; message: string; listings: string | null; choices: string | null };
 
@@ -36,6 +37,7 @@ interface SeriesListings {
   choices: ReadonlyMap<string, string>;
   /** The company of each security series, by series id. */
   names: ReadonlyMap<string, string>;
+  quoteTypes: ReadonlyMap<string, string>;
 }
 
 /** The listings `quote` names under its question, on one line: the pane has no room for a list. */
@@ -124,7 +126,11 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
       if (exchange) {
         // A named venue is charted as named; its quote names the company.
         void dataProvider.getQuote(symbol, exchange)
-          .then((quote) => settle(key, { status: "read", symbol, exchange, name: quote?.name?.trim() || null }))
+          .then((quote) => {
+            const matches = quote && quoteMetadataMatchesTarget(quoteMetadataFromQuote(quote), symbol, exchange, { allowUnnamedListing: true });
+            settle(key, { status: "read", symbol, exchange, name: quote?.name?.trim() || null,
+              instrumentType: matches ? quote.instrumentType : undefined });
+          })
           .catch(() => settle(key, { status: "read", symbol, exchange, name: null }));
         continue;
       }
@@ -134,7 +140,7 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
         .then((listing) => {
           if (!listing && saved.has(key)) return;
           const result: SeriesListing = listing && !("notATicker" in listing)
-            ? { status: "read", symbol: listing.symbol, exchange: listing.exchange, name: listing.name }
+            ? { status: "read", symbol: listing.symbol, exchange: listing.exchange, name: listing.name, instrumentType: listing.instrumentType }
             : { status: "read", symbol, exchange: "", name: null, ...listing ? { notATicker: true as const } : {} };
           if (scope && listing) writeSavedCopy(savedKey, result);
           settle(key, result);
@@ -160,6 +166,7 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
   return useMemo(() => {
     const dropped = new Set<string>();
     const names = new Map<string, string>();
+    const quoteTypes = new Map<string, string>();
     const errors = new Set<string>();
     const notices = new Set<string>();
     const choices = new Map<string, string>();
@@ -199,6 +206,7 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
         return [named];
       }
       // A series labeled for what it is (FUT:CL is "WTI Crude Oil") names nothing more.
+      if (listing.instrumentType) quoteTypes.set(entry.id, listing.instrumentType);
       if (listing.name && !entry.label?.trim()) names.set(entry.id, listing.name);
       if (exchange.trim() || !listing.exchange) return [entry];
       changed = true;
@@ -218,6 +226,7 @@ export function useSeriesListings(spec: ChartSpec): SeriesListings {
       notices: [...notices],
       choices,
       names,
+      quoteTypes,
     };
   }, [hydrated, read, saved, scope]);
 }

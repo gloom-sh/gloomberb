@@ -1,12 +1,12 @@
 import { useCallback } from "react";
 import { choiceDialog } from "../../../components/ui/choice-dialog";
 import { t } from "../../../i18n";
-import { useInlineTickerOpener } from "../../../state/hooks/inline-tickers";
+import { useTickerBadgeOpener } from "../../../state/hooks/inline-tickers";
 import { useOptionalDialog } from "../../../ui/dialog";
 
 /** The keyboard way to open a ticker badge: one symbol opens straight away, several ask which one first. */
 export function useOpenTickerChoice(): (symbols: readonly string[]) => void {
-  const openTicker = useInlineTickerOpener();
+  const openTicker = useTickerBadgeOpener();
   const dialog = useOptionalDialog();
   return useCallback((symbols: readonly string[]) => {
     const unique = [...new Set(symbols.filter(Boolean))];

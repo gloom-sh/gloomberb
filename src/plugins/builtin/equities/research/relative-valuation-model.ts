@@ -1,4 +1,5 @@
 import { MISSING_VALUE, formatCompact, formatCurrency } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { comparablePriceEarnings, forwardFiscalYear, notMeaningfulMultiples } from "../../../../utils/price-earnings";
 import { marketCapBasisNote, viewMarketCapitalization, withheldMarketCap } from "../../../../utils/market-capitalization";
 import { enterpriseValueNotMeaningful, enterpriseValueReconciliationNote, enterpriseValueWithdrawn, fundamentalsCurrency, financialEnterpriseValue, reportedEnterpriseToRevenue, reportedEnterpriseValue, withFinancialEnterpriseValue, trailingEpsFiscalYear } from "../../../../utils/fundamentals";
@@ -334,11 +335,12 @@ function computedEnterpriseValueSales(snapshot: TickerFinancials, fundamentals: 
   if (rate == null) return null;
   const bridge = listing.bridge;
   const basis = bridge ? enterpriseValueBridgeBasis(bridge) : "market cap + total debt - cash";
-  const provider = bridge?.source != null ? `; the provider's ${formatCompact(bridge.source)} ${listing.currency} failed validation against it` : "";
+  const locale = getLanguage();
+  const provider = bridge?.source != null ? `; the provider's ${formatCompact(bridge.source, { locale })} ${listing.currency} failed validation against it` : "";
   const noMinority = bridge?.minority === null ? "; no minority interest is on file for that balance sheet" : "";
   return {
     evSales: listing.value / (revenue * rate),
-    note: `EV ${formatCompact(listing.value)} ${listing.currency} computed from ${basis}${provider}${noMinority}.`,
+    note: `EV ${formatCompact(listing.value, { locale })} ${listing.currency} computed from ${basis}${provider}${noMinority}.`,
   };
 }
 

@@ -3,12 +3,13 @@ import {
   hasAmbiguousTickerContracts,
   resolveInstrumentForPane,
   resolveListingForPane,
+  resolvePaneTickerReadKey,
   tickerForInstrument,
 } from "../../core/state/app/instrument";
 import { useCachedQuoteIdentity } from "../../market-data/hooks";
 import type { BrokerContractRef } from "../../types/instrument";
 import type { TickerRecord } from "../../types/ticker";
-import { resolveTickerForPane, useAppSelector, useOptionalPaneInstanceId } from "../app/context";
+import { useAppSelector, useOptionalPaneInstanceId } from "../app/context";
 
 export interface PaneTickerIdentity {
   symbol: string | null;
@@ -30,7 +31,7 @@ export function usePaneTickerIdentity(paneId?: string): PaneTickerIdentity {
   const focusedPaneId = useAppSelector((state) => (needsFocusedPane ? state.focusedPaneId : null));
   const scopedPaneId = paneId ?? paneContextId ?? focusedPaneId;
   const symbol = useAppSelector((state) => (
-    scopedPaneId ? resolveTickerForPane(state, scopedPaneId) : null
+    scopedPaneId ? resolvePaneTickerReadKey(state, scopedPaneId) : null
   ));
   const savedTicker = useAppSelector((state) => (
     symbol ? state.tickers.get(symbol) ?? null : null

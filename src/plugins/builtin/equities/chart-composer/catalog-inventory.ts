@@ -7,6 +7,7 @@ import type { SeriesCatalogEntry, SeriesFrequency, SeriesInput, SeriesPlacement 
 import { parseOptionSymbol, parseOptionTicker } from "../../../../utils/options";
 import { rankTickerMatches } from "../../../../utils/ticker-match-order";
 import { hasCompanyFields, type SeriesCatalogInstrument } from "./series-catalog";
+import { chineseSeriesWords } from "./series-display";
 import { macroReleaseTopic } from "../../shared/macro-releases";
 
 export const CHART_COMPOSER_TEMPLATE_ID = "chart-composer-pane";
@@ -326,8 +327,9 @@ export function catalogPlacedSeriesForRow(entry: CatalogSeriesRow, ticker?: stri
 }
 
 function matchesCatalogQuery(entry: CatalogSeriesRow, tokens: readonly string[]): boolean {
-  for (const token of tokens) if (!entry.searchText.includes(token)) return false;
-  return true;
+  if (tokens.length === 0) return true;
+  const chinese = chineseSeriesWords(entry.label, entry.group).join(" ").toLowerCase();
+  return tokens.every((token) => entry.searchText.includes(token) || chinese.includes(token));
 }
 
 export function filterCatalogRows(

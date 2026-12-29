@@ -49,7 +49,7 @@ export interface RssNewsCapabilityOptions {
 }
 
 function supportsQuery(query: NewsQuery): boolean {
-  return normalizeNewsFeed(query) === "latest" && !query.cursor;
+  return normalizeNewsFeed(query) === "latest" && !query.cursor && !query.regions?.length;
 }
 
 function serializeItem(item: MarketNewsItem): CachedNewsItem {

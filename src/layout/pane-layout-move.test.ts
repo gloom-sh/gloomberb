@@ -156,6 +156,36 @@ describe("Move to New Layout", () => {
     expect(findPaneInstance(back.config.layout, RESEARCH)?.binding).toEqual({ kind: "follow", sourceInstanceId: LIST });
   });
 
+  test("a list moved with nothing selected leaves its followers in place, and Move Back links them again", () => {
+    const layout = threePaneLayout();
+    layout.instances = layout.instances.map((instance) => (
+      instance.instanceId === CHART
+        ? createPaneInstance("options", { instanceId: CHART, binding: { kind: "follow", sourceInstanceId: LIST }, title: "OMON" })
+        : instance
+    ));
+    let state = stateWith([{ name: "Home", layout }]);
+    state = { ...state, paneState: { ...state.paneState, [LIST]: { ...state.paneState[LIST], cursorSymbol: null } } };
+
+    state = moveToNewLayout(state, LIST, "Main Portfolio");
+    const home = state.config.layouts[0]!.layout;
+    expect(home.dockRoot).toEqual((DOCK_ROOT as Extract<DockLayoutNode, { kind: "split" }>).second);
+    expect(home.instances.map(({ instanceId, binding }) => ({ instanceId, binding }))).toEqual([
+      { instanceId: RESEARCH, binding: { kind: "none" } },
+      { instanceId: CHART, binding: { kind: "none" } },
+    ]);
+
+    // One given a ticker of its own meanwhile keeps it.
+    const reloaded = sanitizeLayout(JSON.parse(JSON.stringify(state.config.layout)), cloneLayout(home));
+    const picked = { ...home, instances: home.instances.map((instance) => (
+      instance.instanceId === RESEARCH ? { ...instance, binding: { kind: "fixed" as const, symbol: "MSFT" } } : instance
+    )) };
+    state = { ...state, config: { ...state.config, layout: reloaded, layouts: state.config.layouts.map((entry, index) => (index === 0 ? { ...entry, layout: picked } : entry)) } };
+    const back = appReducer(state, { type: "MOVE_PANE_BACK", paneId: LIST });
+    expect(back.config.layout.dockRoot).toEqual(DOCK_ROOT);
+    expect(findPaneInstance(back.config.layout, CHART)?.binding).toEqual({ kind: "follow", sourceInstanceId: LIST });
+    expect(findPaneInstance(back.config.layout, RESEARCH)?.binding).toEqual({ kind: "fixed", symbol: "MSFT" });
+  });
+
   test("docks a floating pane alone in the new layout, and Move Back floats it where it was", () => {
     const layout = threePaneLayout();
     layout.dockRoot = { kind: "split", axis: "horizontal", ratio: 0.5, first: { kind: "pane", instanceId: LIST }, second: { kind: "pane", instanceId: RESEARCH } };

@@ -155,8 +155,8 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
     ...(tab === "graph" && !openPath && selected && selected.id !== data?.entity?.id ? [{ id: "target", key: "p", label: "aths to target", onPress: () => applyTarget(entityKey(selected)) },
       { id: "collapse", key: "c", label: collapsed.includes(selected.id) ? "expand" : "ollapse", title: collapsed.includes(selected.id) ? "Expand" : "Collapse", onPress: () => setCollapsed(old => old.includes(selected.id) ? old.filter(id => id !== selected.id) : [...old, selected.id]) }] : []),
     ...(!openPath && selected?.ticker ? [
-      { id: "description", key: "d", label: "es", onPress: () => openDescription(entityKey(selected)) },
-      { id: "financials", key: "f", label: "a", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: entityKey(selected) }) },
+      { id: "description", key: "d", label: "es", words: "overview", onPress: () => openDescription(entityKey(selected)) },
+      { id: "financials", key: "f", label: "a", words: "financials", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: entityKey(selected) }) },
       { id: "chart", key: "g", label: "raph", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: entityKey(selected) }) },
     ] : []),
     ...(!openPath && (focus !== symbol || target) ? [{ id: "home", key: "z", label: "reset focus", title: "Reset Focus", onPress: () => { setFocus(symbol); applyTarget(""); setCollapsed([]); setSelected(null); } }] : []),
@@ -169,7 +169,7 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
     info: [data?.options.asOf ? { id: "known-by", parts: [{ text: `known by ${footerDate(data.options.asOf)?.day ?? data.options.asOf}`, tone: "muted" as const }] } : null,
       timestampFooterSegment("filed", "filed through", filedThrough),
       timestampFooterSegment("graph-through", "focus coverage to", data?.asOf)].filter(entry => entry !== null) });
-  usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
+  usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, states: [resource.data?.refreshError], prompt: data?.access === "preview" ? [`Pro preview · depth ${data.options.depth}`, "Pro preview"] : undefined, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(data && !data.search.complete ? [`Search limited: ${data.search.reasons.join(", ").replaceAll("_", " ")}. Narrow filters or reduce depth to inspect more routes.`] : []),
     ...(data?.access === "preview" ? [`Pro preview: depth ${data.options.depth}. Upgrade for four hops and the full graph.`] : []),
     // A cutoff the server did not read (the free preview always reads the latest snapshot) is said, never drawn as that day's.

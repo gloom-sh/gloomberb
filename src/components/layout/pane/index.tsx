@@ -5,7 +5,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { PaneBodyFrame, getPaneWindowAttributes, type DockEdge } from "./frame";
 import { PaneHeader, paneHeaderHoldsOneStrip, type PaneHeaderChromeProps } from "./header";
 import { PaneHeaderTabsProvider, usePaneHeaderTabsHost } from "./header-tabs";
-import { hasPaneFooterContent, PaneFooterBar, type CombinedPaneFooter } from "./footer";
+import { hasPaneFooterContent, paneDelayClock, PaneFooterBar, type CombinedPaneFooter } from "./footer";
 import { paneHeaderRows, resolvePaneBodyFrame, shouldReservePaneFooter } from "./sizing";
 
 interface PaneWrapperProps extends PaneHeaderChromeProps {
@@ -52,14 +52,14 @@ export function PaneWrapper({
   const { nativePaneChrome } = useUiCapabilities();
   // A header too narrow for its stack's tabs and the pane's own strip keeps
   // the stack's: the pane draws its strip in its body.
-  const { headerTabs, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
+  const { headerTabs, listing, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
     nativePaneChrome === true && !!title && !paneHeaderHoldsOneStrip(stack, width),
   );
   // This frame can sit below a memoized layer. The body surface feeds canvas
   // charts too, so subscribe rather than reading the non-reactive facade.
   const colors = useThemeColors();
   const bg = paneBg(focused, colors);
-  const showFooter = hasPaneFooterContent(footer);
+  const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
   const reserveFooter = !!title && shouldReservePaneFooter(nativePaneChrome, showFooter);
   const renderFooter = !!title && (reserveFooter || showFooter);
   const bodyFrame = resolvePaneBodyFrame({
@@ -98,8 +98,9 @@ export function PaneWrapper({
           width={width}
           focused={focused}
           windowModeSelected={windowModeSelected}
-          tabs={headerTabs}
+          tabs={headerTabs} listing={listing}
           stack={stack}
+          delayClock={paneDelayClock(footer)}
           bodyBackground={bg}
           topRule={topRule}
         />

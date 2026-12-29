@@ -168,6 +168,7 @@ export async function refreshChatControllerSession({
       const handleValidationError = (error: unknown) => {
         if (!credentialIsCurrent()) return;
         if (error instanceof ApiRequestError && error.status === 401) {
+          apiClient.noteSessionOutcome("ended");
           apiClient.setSessionToken(null);
           session.sessionToken = null;
           applySignedOut();

@@ -13,15 +13,15 @@ import {
   watchlistGroups,
   watchlistTakesGroups,
 } from "../../../../../portfolio/watchlist-groups";
-import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
-import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
-import type { AppConfig } from "../../../../../types/config";
+import { listedRowLabel, listedRowSymbol } from "../../../../../portfolio/formula-rows/row";
+import { useAppStateRef } from "../../../../../state/app/context";
 import type { ContextMenuItem } from "../../../../../types/context-menu";
 import type { TickerRecord, Watchlist } from "../../../../../types/ticker";
 import { useDialog } from "../../../../../ui/dialog";
 import { logFailure } from "../../../../../utils/log-failure";
 import { usePluginAppActions } from "../../../../runtime";
 import { errorMessage } from "../../../../../utils/errors";
+import { useSaveConfig } from "./save-config";
 
 /** `g` moves the cursor row to a group: the row menu shows it beside Move to Group…. */
 const MOVE_TO_GROUP_KEY = "g";
@@ -42,7 +42,7 @@ export function buildWatchlistTableGroups(
   collapsed: readonly CollapsedGroup[],
 ): TickerTableGroup[] | undefined {
   if (!watchlist) return undefined;
-  const sections = sectionWatchlistItems(watchlistGroups(watchlist), sortedTickers, (ticker) => ticker.metadata.ticker);
+  const sections = sectionWatchlistItems(watchlistGroups(watchlist), sortedTickers, listedRowSymbol);
   if (!sections) return undefined;
   return sections.map(({ name, items }) => {
     const id = name ?? UNGROUPED_ID;
@@ -67,21 +67,20 @@ export function toggleCollapsedGroup(collapsed: readonly CollapsedGroup[], list:
  */
 export function useWatchlistGroupActions({
   watchlist,
-  cursorTicker,
+  cursorRow,
   cursorGroup,
   enabled,
   onMoved,
 }: {
   watchlist: Watchlist | null;
-  /** The ticker under the cursor, for `g`. */
-  cursorTicker: TickerRecord | null;
+  /** The row under the cursor, a ticker's or a formula's, for `g`. */
+  cursorRow: TickerRecord | null;
   /** The named group whose header the cursor is on. */
   cursorGroup: string | null;
   enabled: boolean;
-  onMoved: (symbol: string, group: string | null) => void;
+  onMoved: (row: TickerRecord, group: string | null) => void;
 }): ((ticker: TickerRecord) => ContextMenuItem[]) | undefined {
   const dialog = useDialog();
-  const dispatch = useAppDispatch();
   const stateRef = useAppStateRef();
   const { notify } = usePluginAppActions();
   const busyRef = useRef(false);
@@ -90,13 +89,7 @@ export function useWatchlistGroupActions({
   const onMovedRef = useRef(onMoved);
   onMovedRef.current = onMoved;
 
-  // With the panes' live state in the layout, so the config keeps the cursor where the row went.
-  const save = useCallback((config: AppConfig) => {
-    const state = stateRef.current;
-    const synced = syncConfigActiveLayoutState(config, state.paneState, state.focusedPaneId);
-    dispatch({ type: "SET_CONFIG", config: synced });
-    scheduleConfigSave(synced);
-  }, [dispatch, stateRef]);
+  const save = useSaveConfig();
 
   // The list as it is now, in case a sync changed it while a dialog was open.
   const currentList = useCallback(() => (listId ? stateRef.current.config.watchlists.find((entry) => entry.id === listId) ?? null : null), [listId, stateRef]);
@@ -105,13 +98,13 @@ export function useWatchlistGroupActions({
     notify({ type: "error", body: errorMessage(error) });
   }, [notify]);
 
-  const moveTo = useCallback((symbol: string, group: string | null) => {
+  const moveTo = useCallback((row: TickerRecord, group: string | null) => {
     const list = currentList();
     if (!list) return;
     try {
-      const result = setWatchlistGroup(stateRef.current.config, list.id, [symbol], group);
+      const result = setWatchlistGroup(stateRef.current.config, list.id, [listedRowSymbol(row)], group);
       if (result.moved.length > 0) save(result.config);
-      onMovedRef.current(symbol, result.group);
+      onMovedRef.current(row, result.group);
     } catch (error) {
       fail(error);
     }
@@ -133,12 +126,13 @@ export function useWatchlistGroupActions({
     return typed?.trim() ? typed : null;
   }, [dialog]);
 
-  const promptMove = useCallback(async (symbol: string) => {
+  const promptMove = useCallback(async (row: TickerRecord) => {
     const list = currentList();
     if (!list || busyRef.current) return;
+    const symbol = listedRowLabel(row);
     busyRef.current = true;
     try {
-      const current = watchlistGroupOf(list, symbol);
+      const current = watchlistGroupOf(list, listedRowSymbol(row));
       const others = watchlistGroups(list).filter((group) => group.name !== current);
       let choice: string | undefined = NEW_GROUP_CHOICE;
       if (others.length > 0) {
@@ -157,32 +151,33 @@ export function useWatchlistGroupActions({
       const name = choice === NEW_GROUP_CHOICE
         ? await askName(t("New Group"), tf("{symbol} moves to it in {watchlist}.", { symbol, watchlist: collectionDisplayName(list, stateRef.current.config) }), t("Move"))
         : choice;
-      if (name != null) moveTo(symbol, name);
+      if (name != null) moveTo(row, name);
     } finally {
       busyRef.current = false;
     }
   }, [askName, currentList, dialog, moveTo]);
 
-  const startMove = useCallback((symbol: string) => {
-    promptMove(symbol).catch((error: unknown) => {
+  const startMove = useCallback((row: TickerRecord) => {
+    promptMove(row).catch((error: unknown) => {
       fail(error);
       logFailure("portfolio-list.groups", "Move to group failed")(error);
     });
   }, [fail, promptMove]);
 
   const rowMenuItems = useMemo(() => listId ? (ticker: TickerRecord): ContextMenuItem[] => {
-    const symbol = ticker.metadata.ticker;
-    const inGroup = watchlistGroupOf(currentList(), symbol) != null;
+    const inGroup = watchlistGroupOf(currentList(), listedRowSymbol(ticker)) != null;
     return [
-      { id: "watchlist:move-to-group", label: t("Move to Group…"), accelerator: MOVE_TO_GROUP_KEY, onSelect: () => startMove(symbol) },
-      ...inGroup ? [{ id: "watchlist:remove-from-group", label: t("Remove from Group"), onSelect: () => moveTo(symbol, null) }] : [],
+      { id: "watchlist:move-to-group", label: t("Move to Group…"), accelerator: MOVE_TO_GROUP_KEY, onSelect: () => startMove(ticker) },
+      ...inGroup ? [{ id: "watchlist:remove-from-group", label: t("Remove from Group"), onSelect: () => moveTo(ticker, null) }] : [],
     ];
     // Built again when the list's groups change, so the cursor row's menu offers Remove from Group once it is in one.
   } : undefined, [currentList, listId, moveTo, startMove, watchlist?.groups]);
 
-  const cursorSymbol = cursorTicker?.metadata.ticker ?? null;
+  const cursorRowRef = useRef(cursorRow);
+  cursorRowRef.current = cursorRow;
+  const cursorSymbol = cursorRow?.metadata.ticker ?? null;
   usePaneFooter("portfolio-list-groups", () => enabled && listId && cursorSymbol ? {
-    keys: [{ id: "move-to-group", key: MOVE_TO_GROUP_KEY, label: "", title: t("Move to Group"), onPress: () => startMove(cursorSymbol) }],
+    keys: [{ id: "move-to-group", key: MOVE_TO_GROUP_KEY, label: "", title: t("Move to Group"), onPress: () => { if (cursorRowRef.current) startMove(cursorRowRef.current); } }],
   } : null, [cursorSymbol, enabled, listId, startMove]);
 
   const renameGroup = useCallback(async (group: string) => {

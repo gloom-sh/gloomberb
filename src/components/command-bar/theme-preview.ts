@@ -67,6 +67,13 @@ export function useCommandBarThemePreview({
     dispatch({ type: "SET_THEME", theme: themeId });
   }, [dispatch, themePickerRef]);
 
+  const matchSystemTheme = useCallback((on: boolean) => {
+    themePickerRef.current?.cancelPreview();
+    clearTransientThemePreview();
+    currentThemePreviewRef.current = null;
+    dispatch({ type: "MATCH_SYSTEM_THEME", on });
+  }, [dispatch, themePickerRef]);
+
   useEffect(() => {
     return () => {
       themePickerRef.current?.cancelPreview();
@@ -78,6 +85,7 @@ export function useCommandBarThemePreview({
     applyThemePreview,
     clearThemePreview,
     commitTheme,
+    matchSystemTheme,
     restoreThemePreview,
     rootThemeBaseIdRef,
   };

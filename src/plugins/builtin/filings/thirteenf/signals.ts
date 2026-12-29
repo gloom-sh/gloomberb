@@ -80,7 +80,7 @@ function quarterFallbackForms(data: QuarterFallback, now: Date, localize = false
       tf("{newer} not indexed yet", dates),
     ];
   }
-  const date = (period: string) => formatShortDate(period, { utc: true, year });
+  const date = (period: string) => formatShortDate(period, { utc: true, year, language: "en" });
   const newer = date(target);
   const shown = `showing ${date(data.period)}`;
   if (overdue) return [
@@ -100,9 +100,11 @@ function quarterFallbackForms(data: QuarterFallback, now: Date, localize = false
 
 export function quarterFallbackFooter(data: QuarterFallback, now = new Date()): PaneFooterSegment[] {
   const forms = quarterFallbackForms(data, now, true);
-  if (!forms) return [];
+  if (!forms || !data) return [];
   const [text, ...shorter] = forms;
-  return [{ id: "quarter-fallback", parts: [{ text, tone: "warning" }], variants: shorter.map((form) => [{ text: form, tone: "warning" as const }]) }];
+  // The quarter shown is the data's own date, so the row keeps it.
+  const quarter = tf("showing {shown}", { shown: getLanguage() === "zh-CN" ? data.period : formatShortDate(data.period, { utc: true }) });
+  return [{ id: "quarter-fallback", notice: text, row: { parts: [{ text: quarter, tone: "muted" }] }, parts: [{ text, tone: "warning" }], variants: shorter.map((form) => [{ text: form, tone: "warning" as const }]) }];
 }
 export interface TickerHoldings extends SignalsBase {
   ticker: string;

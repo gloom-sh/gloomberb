@@ -43,6 +43,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import type { ThemeColors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
 import { MISSING_VALUE, formatCompact, formatPercentileRank, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { formatDetailDate } from "../../../../utils/datetime-format";
 import { canonicalExchange } from "../../../../utils/exchanges";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
@@ -195,7 +196,7 @@ function EstimateDetail({
       id: "change",
       label: "Change",
       value: percent(period.change.percent),
-      tone: period.change.percent == null || period.change.percent === 0 ? "neutral" : period.change.percent > 0 ? "positive" : "negative",
+      tone: period.change.percent == null || period.change.percent === 0 ? "neutral" : period.change.percent > 0 ? "marketUp" : "marketDown",
       detail: `${estimateDay(period.change.fromDate)} to ${estimateDay(period.change.toDate)}`,
     },
     {
@@ -216,7 +217,7 @@ function EstimateDetail({
     ...(period.revenue ? [{
       id: "revenue",
       label: "Revenue",
-      value: `${formatCompact(period.revenue.average ?? undefined)}${period.revenue.currency ? ` ${period.revenue.currency}` : ""}`,
+      value: `${formatCompact(period.revenue.average ?? undefined, { locale: getLanguage() })}${period.revenue.currency ? ` ${period.revenue.currency}` : ""}`,
       detail: otherDate(period.revenue.asOf),
     }] : []),
   ];
@@ -254,7 +255,7 @@ function EstimateDetail({
               : column.id === "analysts"
                 ? count(row.analysts)
                 : eps(row[column.id as "average" | "low" | "high"]),
-        color: state.selected ? colors.selectedText : row.source === "gloom" ? colors.text : colors.warning,
+        color: state.selected ? colors.selectedText : row.source === "gloom" ? colors.text : colors.textDim,
       })}
       emptyStateTitle="No stored observations."
     />
@@ -345,7 +346,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
       case "percentile": return { text: estimatePercentile(row.percentile.percentile), value: row.percentile.percentile, color: colors.textDim };
       case "change": {
         const change = row.change.percent;
-        return { text: percent(change), value: change, color: change == null || change === 0 ? colors.textDim : change > 0 ? colors.positive : colors.negative };
+        return { text: percent(change), value: change, color: change == null || change === 0 ? colors.textDim : change > 0 ? colors.marketUp : colors.marketDown };
       }
       case "breadth":
         return { text: breadth?.up == null && breadth?.down == null ? MISSING_VALUE : `${count(breadth?.up)}/${count(breadth?.down)}`, color: colors.textDim };
@@ -378,7 +379,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
       series, panels: SURPRISE_PANELS, xAxis: slotAxis(bars, (row) => reportMonth(row.date), (row) => estimateDay(row.date)),
       remoteKind: "estimate-surprises", ...surpriseLink, formatValue: eps, formatAxisValue: formatEpsAxis,
     } : null;
-  }, [bars, surpriseLink, surpriseUnit]);
+  }, [bars, colors, surpriseLink, surpriseUnit]);
   const renderSurpriseCell = useCallback((row: EstimateSurprise, column: DataTableColumn): DataTableCell => {
     switch (column.id) {
       case "date": return { text: estimateDay(row.date), value: row.date, color: colors.textDim };
@@ -391,7 +392,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
         if (isNotMeaningful(rate)) return { text: NOT_MEANINGFUL_TEXT, color: colors.textDim };
         if (rate == null) return { text: MISSING_VALUE, color: colors.textDim };
         const value = rate * 100;
-        return { text: formatPercentRaw(value), value, color: value > 0 ? colors.positive : value < 0 ? colors.negative : colors.textDim };
+        return { text: formatPercentRaw(value), value, color: value > 0 ? colors.marketUp : value < 0 ? colors.marketDown : colors.textDim };
       }
       case "difference": {
         const difference = estimateDifference(row);
@@ -430,9 +431,11 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
     pinnedTarget.id,
     pinnedTarget.notice,
   ]);
+  const signInWall = !data && isCloudSessionRequired(resource.error);
   usePaneNoticeFooter({
     registrationId: "estimates:notices",
     focused,
+    states: [resource.data?.refreshError],
     notices: [
       ...(data ? revisionNotices(data) : []),
       ...(pinnedTarget.notice ? [pinnedTarget.notice] : []),
@@ -444,13 +447,13 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
     focused,
     showOpenHint: tab === "guidance",
     loading: resource.loading,
-    error: resource.error,
+    // The wall in the body asks for the account; the footer does not ask again.
+    error: signInWall ? null : resource.error,
     url: tab === "guidance" ? (data?.guidance?.transcriptURL ?? null) : null,
     // When the estimates are as of, only when it is not today: every footer dates its data so.
     info: [timestampFooterSegment("asof", "as of", data?.generatedAt)].filter((segment) => segment !== null),
     stale: !!data && resource.data?.stale,
   });
-  const signInWall = !data && isCloudSessionRequired(resource.error);
   // Every tab would show the same wall, so the strip waits for data.
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(!symbol || signInWall ? null : {
     tabs: TABS,

@@ -220,6 +220,26 @@ function sourceSeriesMismatches(
   return mismatches;
 }
 
+/** How often a series observes, as the bar size that asks for it: weekly deposits are `1wk`. */
+const OWN_FREQUENCY_BAR_SIZE: Readonly<Record<string, string>> = {
+  daily: "1d", weekly: "1wk", monthly: "1mo", quarterly: "3mo", annual: "12mo",
+};
+
+/**
+ * Whether a chart left on Auto drew what a bar size asked for. A chart with no
+ * bars to size (FRED and other published series alone) offers Auto and draws
+ * each series at the frequency it observes: asked for `1wk`, weekly deposits
+ * come back as asked. A series served in bars, or one that observes at
+ * another frequency, does not.
+ */
+function drawnAtOwnFrequency(resolution: unknown, baseSeries: readonly unknown[], asked: string): boolean {
+  if (resolution !== "auto") return false;
+  const shown = baseSeries.filter((series) => isRecord(series) && series.visible !== false);
+  return shown.length > 0 && shown.every((series) => (
+    isRecord(series) && typeof series.interval === "string" && OWN_FREQUENCY_BAR_SIZE[series.interval] === asked
+  ));
+}
+
 export function chartEvidenceMismatchesFor(
   semanticUi: RemoteUiNodeSnapshot[],
   expected: PaneScreenshotExpectedChartEvidence,
@@ -242,10 +262,11 @@ export function chartEvidenceMismatchesFor(
 
   const confirmedEmpty = semanticUi.some((candidate) => candidate.role === "pane-empty-result");
   if (expected.kind === "chart-composer") {
-    if (expected.resolution != null && metadata.resolution !== expected.resolution) {
+    const actualSeries = Array.isArray(metadata.baseSeries) ? metadata.baseSeries : [];
+    if (expected.resolution != null && metadata.resolution !== expected.resolution
+      && !drawnAtOwnFrequency(metadata.resolution, actualSeries, expected.resolution)) {
       mismatches.push("rendered chart resolution does not match");
     }
-    const actualSeries = Array.isArray(metadata.baseSeries) ? metadata.baseSeries : [];
     const expectedSeries = expected.baseSeries ?? [];
     if (actualSeries.length !== expectedSeries.length) {
       mismatches.push("rendered chart base-series count does not match");

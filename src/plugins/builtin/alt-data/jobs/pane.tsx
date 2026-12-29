@@ -32,7 +32,7 @@ import { compositeAxisTicks } from "../../../../components/chart/composite/forma
 import { statToneColor } from "../../../../components/ui/stat-grid";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";
 import type { ResolvedSeries } from "../../../../time-series/types";
-import { handleRefreshKey, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
+import { handleRefreshKey, loadFailureNotice, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
@@ -92,8 +92,11 @@ const MOVERS_PAGE = 200;
 
 type DetailTab = "signal" | "roles" | "locations" | "seniority" | "salary";
 
+/** What the hiring data holds, said on the wall with and without an account. */
+const HIRING_SUMMARY = "Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.";
+
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
-  const summary = t("Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.");
+  const summary = t(HIRING_SUMMARY);
   return (
     <ProWall
       placement="jobs-wall" lock={JOBS_LOCK}
@@ -161,7 +164,7 @@ function formatOpenRolesAxisValue(value: number, domain: CompositeAxisDomain): s
 
 function openRolesColor(summary: CloudJobsSummaryPayload): string {
   const tone = changeTone(summary.change30d?.count ?? summary.change90d?.count);
-  return tone === "positive" ? colors.positive : tone === "negative" ? colors.negative : colors.borderFocused;
+  return tone === "marketUp" ? colors.marketUp : tone === "marketDown" ? colors.marketDown : colors.borderFocused;
 }
 
 /**
@@ -379,7 +382,7 @@ function CompanyView({
     const info: PaneFooterSegment[] = [];
     if (loading) info.push({ id: "loading", progress: true, parts: [{ text: "refreshing", tone: "muted" }] });
     if (more.loadingMore) info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more roles", tone: "muted" }] });
-    if (error) info.push({ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" }] });
+    if (error) info.push({ id: "error", notice: loadFailureNotice(error), parts: [{ text: error.slice(0, 60), tone: "warning" }] });
     // When the careers platform was last read, if not today: a read that stopped would otherwise look current.
     const read = timestampFooterSegment("source", "read", summary.coverage.lastCollectedAt);
     if (read) info.push(read);
@@ -424,12 +427,13 @@ function CompanyView({
   }, [width]);
 
   const wide = width >= 96;
+  const rolesColor = openRolesColor(summary);
   const series = useMemo(() => {
     const points = historyChartPoints(summary);
     return points ? [staticSeries(points.map((point) => scalarPoint(point.date, point.close)), {
-      id: "open-roles", label: "Open roles", color: openRolesColor(summary), calendarSpaced: true,
+      id: "open-roles", label: "Open roles", color: rolesColor, calendarSpaced: true,
     })] : null;
-  }, [summary]);
+  }, [summary, rolesColor]);
   // Before a week of reads the band is a few posting-age bars, not a chart:
   // it takes the rows they need and the roles list gets the rest.
   const ageRowCount = useMemo(() => buildAgeBars(summary).length, [summary]);
@@ -520,7 +524,7 @@ function CompanyView({
             ) : tab === "locations" ? (
               countryRows.length === 0
                 ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
-                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />
+                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.borderFocused} showDelta flags />
             ) : tab === "seniority" ? (
               <Box flexDirection="column">
                 <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />
@@ -593,7 +597,7 @@ function CompanyPanel({
 
   if (data?.kind === "denied") {
     if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" message={HIRING_SUMMARY} lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;
@@ -711,7 +715,7 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
           ...(status === "loading" ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
           ...(more.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more companies", tone: "muted" as const }] }] : []),
           // A failed refresh under the list; with nothing loaded the body says it, with its Retry.
-          ...(error && data ? [{ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
+          ...(error && data ? [{ id: "error", notice: loadFailureNotice(error), parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
         ],
     hints: open || selected
       ? [{ id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker((open ?? selected?.ticker)!) }]
@@ -721,7 +725,7 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
   const renderCell = useCallback((row: MoverRow, column: MoverColumn): DataTableCell => {
     switch (column.id) {
       case "ticker":
-        return { text: row.ticker, color: colors.textBright, attributes: TextAttributes.BOLD };
+        return { text: row.ticker, listing: row.ticker, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "company":
         return { text: row.company, color: colors.text };
       case "open":
@@ -800,7 +804,7 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
 
-  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} pro />;
+  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" message={HIRING_SUMMARY} lock={JOBS_LOCK} pro />;
   if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification />;
   if (!access.hasProAccess) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
 

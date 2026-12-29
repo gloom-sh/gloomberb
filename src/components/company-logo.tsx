@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { Box, ImageSurface, useUiCapabilities } from "../ui";
 import { cloudLogoPath, type CloudLogoKind } from "../api-client/paths";
-import { getCloudApiBaseUrl } from "../api-client/request";
+import { getCloudApiBaseUrl } from "../api-client/base-url";
+import { isCloudOff } from "../api-client/cloud-switch";
 import { resolveAssetDisplayKind } from "../market-data/market/format";
 import { colors } from "../theme/colors";
 import type { DataTableCell } from "./ui/data-table";
@@ -27,6 +28,7 @@ export function resolveCompanyLogoSrc(input: {
   /** The listing's venue, so a symbol a US company also uses draws its own company's logo. */
   exchange?: string;
 }): string | null {
+  if (isCloudOff()) return null;
   const kind = logoKindForAsset(input.assetCategory, input.symbol, input.exchange);
   if (!kind) return null;
   const path = cloudLogoPath(kind, kind === "ticker" ? logoListing(input.symbol, input.exchange) : input.symbol);

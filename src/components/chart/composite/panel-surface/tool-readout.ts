@@ -101,9 +101,9 @@ export function usePanelToolReadout({
       startTime: toolStartTime,
       color: activeDrag.kind === "zoom"
         ? colors.crosshair
-        : toolReadout?.direction === "down" ? colors.negative : themeColors.positive,
+        : toolReadout?.direction === "down" ? colors.negative : themeColors.marketUp,
     };
-  }, [activeDrag, colors.crosshair, colors.negative, toolReadout?.direction, toolStartTime, toolSummary]);
+  }, [activeDrag, colors.crosshair, colors.negative, themeColors.marketUp, toolReadout?.direction, toolStartTime, toolSummary]);
   useEffect(() => {
     onToolSpanChange(toolSpan);
   }, [onToolSpanChange, toolSpan]);
@@ -120,7 +120,7 @@ export function usePanelToolReadout({
       width,
       color: activeDrag.kind === "zoom"
         ? colors.text
-        : toolReadout.direction === "down" ? colors.negative : themeColors.positive,
+        : toolReadout.direction === "down" ? colors.negative : themeColors.marketUp,
       left: leftAxisWidth + (leftAxisWidth ? axisGap : 0)
         + Math.max(0, Math.min(plotWidth - width, Math.round(centreX * plotWidth - width / 2))),
       top: Math.max(0, Math.min(panel.height - 1, Math.round(centreY * (panel.height - 1)))),
@@ -133,6 +133,7 @@ export function usePanelToolReadout({
     leftAxisWidth,
     panel.height,
     plotWidth,
+    themeColors.marketUp,
     toolReadout,
   ]);
   const anchorMarker = useMemo((): ToolAnchorMarker | null => {
@@ -144,8 +145,8 @@ export function usePanelToolReadout({
       // A keyboard anchor can leave the value range once the view moves.
       yRatio: Math.max(0, Math.min(1, activeDrag.startYRatio)),
       label: toolReadout.startValueLabel,
-      color: toolReadout.direction === "down" ? colors.negative : themeColors.positive,
+      color: toolReadout.direction === "down" ? colors.negative : themeColors.marketUp,
     };
-  }, [activeDrag, colors.negative, toolReadout]);
+  }, [activeDrag, colors.negative, themeColors.marketUp, toolReadout]);
   return { toolDirection: toolReadout?.direction, measureReadout, anchorMarker };
 }

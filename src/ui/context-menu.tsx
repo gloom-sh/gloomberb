@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { openFormModal } from "../components/form-modal/request";
 import { Menu } from "../components/ui/menu";
 import { t, tf } from "../i18n";
+import { zhOnlyText } from "../i18n/scoped-display";
 import { getSharedRegistry, type PluginRegistry } from "../plugins/registry";
 import { TICKER_RESEARCH_PANE_ID } from "../types/config";
 import {
@@ -22,6 +23,7 @@ import { useOptionalDialog } from "./dialog";
 import { formatShortcutForHost, menuAcceleratorFor, useKeybindings } from "../app/keybindings";
 import { errorMessage } from "../utils/errors";
 import { displayWidth } from "../utils/format";
+import { tableCopyMenuItems, withTableCopyItems } from "./table-copy";
 import { RemoteUiScope } from "../remote/semantic-tree";
 
 interface ContextMenuEventLike {
@@ -457,12 +459,13 @@ export function ContextMenuProvider({
 
   const handleActionError = useCallback((error: unknown) => {
     const message = errorMessage(error);
-    registry?.notify({ body: message || "Context menu action failed.", type: "error" });
+    registry?.notify({ body: message || zhOnlyText("Context menu action failed."), type: "error" });
   }, [registry]);
 
   const showContextMenu = useCallback<ContextMenuController["showContextMenu"]>(async (context, localItems, event) => {
     if (!nativeSupported && !terminalDialog) return false;
-    const contributed = withPluginContextMenuItems(context, localItems, registry);
+    const copyItems = nativeSupported ? tableCopyMenuItems(event, renderer.copyText.bind(renderer)) : [];
+    const contributed = withPluginContextMenuItems(context, withTableCopyItems(localItems, copyItems), registry);
     const items = nativeSupported ? contributed : terminalContextMenuItems(contributed);
     if (!hasRunnableContextMenuItem(items)) return false;
 

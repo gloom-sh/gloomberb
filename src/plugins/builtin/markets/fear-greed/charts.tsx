@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Badge, resolveChartPalette, StaticChartSurface, type StaticChartOverlay } from "../../../../components";
 import { blendHex, colors } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiHost } from "../../../../ui";
 import type {
   FearGreedData,
@@ -16,13 +17,18 @@ import {
   ratingColor,
   ratingLabel,
   ratingTrend,
+  sentimentText,
 } from "./format";
 
 const CHART_META_STACK_WIDTH = 84;
 
+export function sentimentPlotRows(width: number): number {
+  return width >= 96 ? 12 : 10;
+}
+
 function chartOverlay(indicator: FearGreedIndicator): StaticChartOverlay[] | undefined {
   if (indicator.secondaryPoints.length === 0) return undefined;
-  return [{ id: "secondary", color: colors.warning, points: indicator.secondaryPoints }];
+  return [{ id: "secondary", color: colors.borderFocused, points: indicator.secondaryPoints }];
 }
 
 function SentimentChart({
@@ -60,7 +66,7 @@ function SentimentChart({
       <Box flexDirection="row" height={1}>
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{title}</Text>
         <Box flexGrow={1} />
-        <Badge label={ratingLabel(rating)} color={ratingColor(rating)} />
+        <Badge label={sentimentText(ratingLabel(rating))} color={ratingColor(rating)} />
       </Box>
       {stackMeta ? (
         <>
@@ -112,6 +118,7 @@ function SentimentPlot({
   updatedAt,
   overlays,
   focused = false,
+  height: chartHeight = sentimentPlotRows(width),
 }: {
   rating: FearGreedRating;
   points: FearGreedIndicator["points"];
@@ -120,19 +127,20 @@ function SentimentPlot({
   updatedAt: Date | null;
   overlays?: StaticChartOverlay[];
   focused?: boolean;
+  height?: number;
 }) {
   const chartWidth = Math.max(24, width - 2);
-  const chartHeight = width >= 96 ? 12 : 10;
   const color = ratingColor(rating);
+  const themeColors = useThemeColors();
   const palette = useMemo(() => {
-    const basePalette = resolveChartPalette(colors, ratingTrend(rating));
+    const basePalette = resolveChartPalette(themeColors, ratingTrend(rating));
     return {
       ...basePalette,
       lineColor: color,
-      fillColor: blendHex(colors.bg, color, 0.18),
-      gridColor: blendHex(colors.bg, colors.border, 0.55),
+      fillColor: blendHex(themeColors.bg, color, 0.18),
+      gridColor: blendHex(themeColors.bg, themeColors.border, 0.55),
     };
-  }, [color, rating]);
+  }, [color, rating, themeColors]);
 
   return (
     <>
@@ -154,7 +162,7 @@ function SentimentPlot({
         </Box>
       ) : (
         <Box height={chartHeight} marginTop={1} justifyContent="center" alignItems="center">
-          <Text fg={colors.textMuted}>Not enough chart data</Text>
+          <Text fg={colors.textMuted}>{sentimentText("Not enough chart data")}</Text>
         </Box>
       )}
       <Box height={1} marginTop={1}>
@@ -179,7 +187,7 @@ function SeriesLegend({
       <Text fg={colors.textDim}>{primaryLabel}</Text>
       {secondaryLabel ? (
         <>
-          <Text fg={colors.warning}>  ● </Text>
+          <Text fg={colors.borderFocused}>  ● </Text>
           <Text fg={colors.textDim}>{secondaryLabel}</Text>
         </>
       ) : null}
@@ -207,17 +215,17 @@ function ChartStats({
   const showLatest = latestText !== formatScore(score);
   return (
     <>
-      <Text fg={colors.textDim}>score </Text>
+      <Text fg={colors.textDim}>{sentimentText("score")} </Text>
       <Text fg={color} attributes={TextAttributes.BOLD}>{formatScore(score)}</Text>
       {showLatest ? (
         <>
-          <Text fg={colors.textDim}>  latest </Text>
+          <Text fg={colors.textDim}>{"  "}{sentimentText("latest")} </Text>
           <Text fg={colors.text}>{latestText}</Text>
         </>
       ) : null}
       {secondaryLabel && secondaryValue != null ? (
         <>
-          <Text fg={colors.textDim}>  avg </Text>
+          <Text fg={colors.textDim}>{"  "}{sentimentText("avg")} </Text>
           <Text fg={colors.text}>{formatIndicatorValue(secondaryValue, valueFormat)}</Text>
         </>
       ) : null}
@@ -227,7 +235,7 @@ function ChartStats({
 
 // The gauge above already shows the score, its rating and what the series is,
 // so the history is the plot alone.
-export function IndexHistoryChart({ data, width, focused = false }: { data: FearGreedData; width: number; focused?: boolean }) {
+export function IndexHistoryChart({ data, width, height, focused = false }: { data: FearGreedData; width: number; height?: number; focused?: boolean }) {
   return (
     <Box flexDirection="column" paddingX={1}>
       <SentimentPlot
@@ -237,6 +245,7 @@ export function IndexHistoryChart({ data, width, focused = false }: { data: Fear
         valueFormat="score"
         updatedAt={data.overall.updatedAt}
         focused={focused}
+        height={height}
       />
     </Box>
   );
@@ -246,15 +255,15 @@ export function IndicatorChart({ indicator, width }: { indicator: FearGreedIndic
   const overlays = useMemo(() => chartOverlay(indicator), [indicator.secondaryPoints]);
   return (
     <SentimentChart
-      title={indicator.definition.title}
+      title={sentimentText(indicator.definition.title)}
       rating={indicator.rating}
       score={indicator.score}
       points={indicator.points}
       width={width}
       valueFormat={indicator.definition.valueFormat}
       updatedAt={indicator.updatedAt}
-      primaryLabel={indicator.definition.primaryLabel}
-      secondaryLabel={indicator.definition.secondaryLabel}
+      primaryLabel={sentimentText(indicator.definition.primaryLabel)}
+      secondaryLabel={indicator.definition.secondaryLabel && sentimentText(indicator.definition.secondaryLabel)}
       secondaryValue={indicator.latestSecondaryValue}
       overlays={overlays}
     />

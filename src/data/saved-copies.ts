@@ -1,11 +1,13 @@
 /** Answers given from a copy saved earlier because refreshing it failed: offline, a hung or refused proxy, a service error. */
 const SAVED_AT = Symbol("gloomberb.savedCopyAt");
+/** On a saved copy shown while what replaces it is on its way: its refresh has not failed. */
+const REFRESHING = Symbol("gloomberb.savedCopyRefreshing");
 
 let collecting = 0;
 /** Whether anything was ever marked, so output is not searched for marks that cannot be there. */
 let anyMarked = false;
 
-type Marked = { [SAVED_AT]?: number };
+type Marked = { [SAVED_AT]?: number; [REFRESHING]?: true };
 
 function mark<T>(value: T, savedAt: number, enumerable = true): T {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
@@ -55,6 +57,16 @@ export function unansweredRefreshError(result: { refreshError?: string | null } 
 export function savedCopyAt(value: unknown): number | null {
   const savedAt = value && typeof value === "object" ? (value as Marked)[SAVED_AT] : undefined;
   return typeof savedAt === "number" ? savedAt : null;
+}
+
+export function markSavedCopyRefreshing<T extends object>(copy: T): T {
+  return Object.defineProperty({ ...copy }, REFRESHING, { value: true, enumerable: true });
+}
+
+/** Whether the refresh of every saved copy among `values` is still on its way, so none of them stands in for one that failed. */
+export function savedCopiesRefreshing(values: Iterable<unknown>): boolean {
+  for (const value of values) if (savedCopyAt(value) != null && !(value as Marked)[REFRESHING]) return false;
+  return true;
 }
 
 /** The oldest saved copy among `values` (a pane's quotes), by when it was saved; null when none is one. */

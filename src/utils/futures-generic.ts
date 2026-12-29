@@ -27,7 +27,7 @@ const ROOT_VENUES: Readonly<Record<string, string>> = Object.fromEntries(([
   ["CME", ["ES", "NQ", "RTY", "EMD", "RS1", "NKD", "NIY", "MES", "MNQ", "M2K",
     "XAE", "XAB", "XAI", "XAY", "XAP", "XAV", "XAF", "XAK", "XAZ", "XAU", "XAR", "SXO", "SXR", "SXT", "SXB", "SXI", "SOX",
     "6E", "6J", "6B", "6A", "6C", "6S", "SR3", "LE", "GF", "HE", "LBR", "DC", "CSC", "GD", "BTC", "ETH", "SOL", "XRP"]],
-  ["CBT", ["YM", "MYM", "RX", "ZT", "ZF", "ZN", "ZB", "UB", "ZQ", "ZC", "ZS", "ZW", "ZM", "ZL", "KE", "ZO", "ZR"]],
+  ["CBT", ["YM", "MYM", "RX", "ZT", "ZF", "ZN", "TN", "ZB", "UB", "ZQ", "ZC", "ZS", "ZW", "ZM", "ZL", "KE", "ZO", "ZR"]],
   ["NYM", ["CL", "QM", "MCL", "BZ", "NG", "QG", "MNG", "HH", "RB", "HO", "PL", "PA", "B0", "TTF"]],
   ["CMX", ["GC", "SI", "HG", "ALI", "HRC", "UX"]],
   ["NYB", ["KC", "SB", "CC", "CT", "OJ"]],
@@ -36,13 +36,13 @@ const ROOT_VENUES: Readonly<Record<string, string>> = Object.fromEntries(([
 
 /** Bloomberg's codes where they differ from the exchange's. */
 const ALIASES: Readonly<Record<string, string>> = {
-  TY: "ZN", US: "ZB", FV: "ZF", TU: "ZT", WN: "UB", DM: "YM", FF: "ZQ", SFR: "SR3",
+  TY: "ZN", US: "ZB", FV: "ZF", TU: "ZT", UXY: "TN", WN: "UB", DM: "YM", FF: "ZQ", SFR: "SR3",
   CO: "BZ", XB: "RB", LC: "LE", LH: "HE", FC: "GF", SM: "ZM", BO: "ZL", KW: "KE",
 };
 
 /** Roots whose contracts give first notice before last trade; the rest roll against last trade. */
 const FIRST_NOTICE_ROOTS = new Set([
-  "ZC", "ZS", "ZW", "ZM", "ZL", "KE", "ZO", "ZR", "GC", "SI", "HG", "PL", "PA", "ALI", "ZT", "ZF", "ZN", "ZB", "UB", "KC", "CC", "CT", "LE",
+  "ZC", "ZS", "ZW", "ZM", "ZL", "KE", "ZO", "ZR", "GC", "SI", "HG", "PL", "PA", "ALI", "ZT", "ZF", "ZN", "TN", "ZB", "UB", "KC", "CC", "CT", "LE",
 ]);
 
 /**
@@ -168,7 +168,7 @@ const POINT_ROOTS: ReadonlySet<string> = new Set(["ES", "NQ", "RTY", "YM", "GD",
  */
 function futuresGenericPriceBasis(generic: Pick<FuturesGeneric, "root">): "points" | "thirty-seconds" | null {
   if (POINT_ROOTS.has(generic.root)) return "points";
-  if (["ZT", "ZF", "ZN", "ZB", "UB"].includes(generic.root)) return "thirty-seconds";
+  if (["ZT", "ZF", "ZN", "TN", "ZB", "UB"].includes(generic.root)) return "thirty-seconds";
   return null;
 }
 

@@ -47,6 +47,7 @@ import { cleanFloat32Price, historyPriceDecimals } from "../../../../cli/history
 import { nearParCoinPriceDigits } from "../../../../market-data/market/format";
 import { parseChartSpec } from "./chart-spec";
 import { paneSchemas } from "./headless-schema";
+import { servedSeriesInterval } from "./semantic";
 import { barHistoryFreshness, DAILY_CLOSES, quoteObservation, REPORTED_DATA } from "../../shared/report-freshness";
 import { regularSessionValuationStamp, valuationPriceFooter } from "../../../../market-data/quotes/regular-session-valuation";
 import type { BarPeriodToDate } from "../../../../market-data/market/bar-period";
@@ -821,18 +822,6 @@ function askedSymbol(source: ChartSeriesSource): string {
   }
 }
 
-/**
- * The bars a market series was served in (`1mo`), else how often the series
- * observes (`quarterly`), else how far apart its points are (a FRED series
- * charts at its own frequency, `daily` for DEXSFUS).
- */
-function servedInterval(series: Pick<ResolvedSeries, "historyResolution" | "barSize" | "nativeFrequency"> & Pick<HeadlessSeries, "points">): string | undefined {
-  if (series.historyResolution) return series.barSize ?? series.historyResolution;
-  if (series.nativeFrequency && series.nativeFrequency !== "auto") return series.nativeFrequency;
-  const spacing = inferSeriesFrequency(series.points.map((point) => ({ date: point.date, value: 0 })));
-  return spacing === "irregular" ? undefined : spacing;
-}
-
 /** A dropped resolution, as JSON's `metadata.resolution` states it. */
 interface ChartResolutionDrop {
   requested: ChartBarSize;
@@ -1172,7 +1161,7 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
       const asked = new Map(parsed.series.map((series) => [series.id, askedSymbol(series.source)]));
       model.series = model.series.map((series) => {
         const symbol = asked.get(series.id);
-        const interval = servedInterval(series as HeadlessSeries & Pick<ResolvedSeries, "historyResolution" | "barSize" | "nativeFrequency">);
+        const interval = servedSeriesInterval(series as HeadlessSeries & Pick<ResolvedSeries, "historyResolution" | "barSize" | "nativeFrequency">);
         return { ...series, ...(symbol ? { symbol } : {}), ...(interval ? { interval } : {}) };
       });
       // GIP keeps each intraday print as traded (a sub-penny 86.3775); a chart's bars read at the series' precision.

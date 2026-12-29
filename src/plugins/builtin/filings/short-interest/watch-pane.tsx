@@ -49,7 +49,7 @@ const SYMBOLS_DEBOUNCE_MS = 700;
 type WatchColumn = DataTableColumn & { id: ShortWatchSortId };
 const COLUMNS: WatchColumn[] = [
   { id: "symbol", label: "Symbol", width: 8, align: "left" },
-  { id: "setup", label: "Setup", width: 16, align: "left" },
+  { id: "setup", label: "Setup", width: 16, align: "left", omitWhenEmpty: true },
   { id: "percentFloat", label: "% Float", width: 8, align: "right" },
   { id: "daysToCover", label: "Days", width: 6, align: "right" },
   { id: "changePercent", label: "SI Chg%", width: 8, align: "right" },
@@ -64,7 +64,7 @@ const rowSetup = (row: ShortWatchRow) => row.error ?? (row.return1M == null ? "N
 
 const day = (iso: string | null) => iso ? formatShortDate(`${iso}T00:00:00Z`, { year: false, utc: true, fallback: MISSING_VALUE }) : MISSING_VALUE;
 const signed = (value: number | null, digits = 1) => value == null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${formatNumber(value, digits)}%`;
-const signColor = (value: number | null) => value == null || value === 0 ? colors.textDim : value > 0 ? colors.positive : colors.negative;
+const signColor = (value: number | null) => value == null || value === 0 ? colors.textDim : value > 0 ? colors.marketUp : colors.marketDown;
 
 export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const [scope, setScope] = usePaneSettingValue("scope", "mine");
@@ -125,7 +125,7 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
 
   const renderCell = useCallback((row: ShortWatchRow, column: WatchColumn): DataTableCell => {
     switch (column.id) {
-      case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "setup": return { text: rowSetup(row),
         color: row.error || row.return1M == null || row.setup === "crowded-rising" ? colors.warning : colors.textDim };
       case "percentFloat": return { text: row.percentFloat == null ? MISSING_VALUE : `${formatNumber(row.percentFloat, 1)}%`,
@@ -172,6 +172,8 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
         freezeFirstColumn
         getItemKey={rowKey}
         {...sortProps}
+        // With no setup to rank by, the names stand by their share of the float, and that header says so.
+        sortColumnId={sort.columnId === "setup" && rows.length > 0 && !rows.some(rowSetup) ? "percentFloat" : sortProps.sortColumnId}
         selection={{ kind: "id", selectedId: selectedSymbol ?? "",
           getId: rowKey, onChange: (id) => setSelected(id) }}
         onActivate={(row) => createPaneFromTemplate("short-interest-pane", { symbol: row.symbol })}

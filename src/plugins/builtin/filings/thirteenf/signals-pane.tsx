@@ -22,6 +22,7 @@ import { netFundChange, appendTickerHoldings, holdersTicker, loadCrowding, loadT
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { SEC_FILINGS } from "../../shared/report-freshness";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
+import { registeredName } from "../../../../tickers/company-name";
 
 export function ThirteenFTickerPane({ focused, width, height }: Pick<PaneProps, "focused" | "width" | "height">) {
   const { ticker } = usePaneTickerIdentity();
@@ -81,10 +82,12 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
   useRemoteUiNode(!fund && data?.period ? { role: "report-freshness", label: "13F holders",
     getMetadata: () => ({ source: SEC_FILINGS.source, status: SEC_FILINGS.status, basis: "13F filings", asOf: data.period }) } : null);
   const baseColumns: DataTableColumn[] = [
-    { id: "fund", label: "FUND", width: 20, align: "left", flexGrow: 1 },
-    { id: "value", label: "VALUE", width: 12, align: "right" },
-    { id: "shares", label: "SHARES", width: 12, align: "right" },
-    { id: "weight", label: "13F %", width: 9, align: "right" },
+    // A narrow pane lets a figure column go before the fund's name is cut short, as the holders table does.
+    { id: "fund", label: "FUND", width: 20, align: "left", flexGrow: 1, fitFloor: 24 },
+    // Figures take what they need ($110.52B, 387.21M, 12.34%), so the room goes to the name.
+    { id: "value", label: "VALUE", width: 9, align: "right" },
+    { id: "shares", label: "SHARES", width: 9, align: "right" },
+    { id: "weight", label: "13F %", width: 7, align: "right" },
     { id: "action", label: "ACTION", width: 8, align: "left" },
   ];
   const columns = useLocalizedColumns(baseColumns, "ownership");
@@ -101,7 +104,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
       detail: data.newCount == null && data.exitCount == null
         ? ownershipText("Entry and exit counts unavailable")
         : tf("{entries} new, {exits} exited", { entries: data.newCount ?? MISSING_VALUE, exits: data.exitCount ?? MISSING_VALUE }),
-      tone: net == null || net === 0 ? undefined : net > 0 ? "positive" : "negative",
+      tone: net == null || net === 0 ? undefined : net > 0 ? "marketUp" : "marketDown",
     },
   ] : [];
   const header = queryBar || data ? <>{queryBar?.(data?.period ? ownershipDay(data.period).text : undefined)}<StatGrid items={statItems} width={width} /></> : undefined;
@@ -113,7 +116,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
     rootBefore={header}
     columns={columns} items={rows} getItemKey={row => row.id}
     selection={{ kind: "id", selectedId, getId: row => row.id, onChange: setSelectedId }}
-    onActivate={row => setFund({ cik: row.cik, name: row.fund })}
+    onActivate={row => setFund({ cik: row.cik, name: registeredName(row.fund) })}
     sortColumnId={sort.id} sortDirection={sort.desc ? "desc" : "asc"}
     onHeaderClick={id => setSort(current => ({ id, desc: current.id === id ? !current.desc : id !== "fund" }))}
     renderCell={(row, column, _index, state) => {
@@ -137,6 +140,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
  */
 function fundPositionCell(fund: string, type: string): { text: string; keepEnd?: string } {
   const marked = fundPositionType(type);
+  fund = registeredName(fund);
   return marked ? { text: `${fund} ${marked}`, keepEnd: ` ${marked}` } : { text: fund };
 }
 

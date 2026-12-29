@@ -31,6 +31,7 @@ import { chartAxis, chartPoints, chartRows, historyFigures, historyRows, type Hi
 import { historyColumns, renderHistoryCell, type HistoryColumn, type LiveMove } from "./history-table";
 import { loadNoEarningsText } from "./no-earnings";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { t } from "../../../../i18n";
 
 const barDate = (row: HistoryRow) => (row.implied != null || row.move != null ? new Date(`${row.date}T00:00:00Z`) : null);
 
@@ -131,7 +132,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const utcDay = useUtcDay();
   // When the history was read when it is not today, as `fn ERN` ends.
   const footerInfo = useMemo(() => abroad
-    ? [{ id: "us-listings", parts: [{ text: earningsText("past reports: US, Hong Kong, Singapore and China A listings only"), tone: "muted" as const }] }]
+    ? [{ id: "us-listings", notice: t("Past reports cover US, Hong Kong, Singapore and China A listings only."), parts: [{ text: earningsText("past reports: US, Hong Kong, Singapore and China A listings only"), tone: "muted" as const }] }]
     : payload ? [
       ...reportFooterInfo(earningsCalendarHeadless, { rows: [], metadata: { asOf: payload.asOf } }),
     ] : [], [abroad, language, payload, utcDay]);

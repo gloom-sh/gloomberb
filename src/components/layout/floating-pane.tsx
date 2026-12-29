@@ -1,11 +1,11 @@
 import { Box, Text, useUiCapabilities, type BoxRenderable } from "../../ui";
 import type { ReactNode, RefObject } from "react";
-import { colors, floatingPaneBg } from "../../theme/colors";
+import { colors, paneBg } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { PaneBodyFrame, getPaneWindowAttributes } from "./pane/frame";
 import { PaneHeader, paneHeaderHoldsOneStrip, type PaneHeaderChromeProps } from "./pane/header";
 import { PaneHeaderTabsProvider, usePaneHeaderTabsHost } from "./pane/header-tabs";
-import { hasPaneFooterContent, PaneFooterBar, type CombinedPaneFooter } from "./pane/footer";
+import { hasPaneFooterContent, paneDelayClock, PaneFooterBar, type CombinedPaneFooter } from "./pane/footer";
 import { resolvePaneBodyFrame, shouldReservePaneFooter } from "./pane/sizing";
 
 interface FloatingPaneWrapperProps extends PaneHeaderChromeProps {
@@ -79,12 +79,12 @@ export function FloatingPaneWrapper({
 }: FloatingPaneWrapperProps) {
   const { nativePaneChrome } = useUiCapabilities();
   // As a docked pane: a header too narrow for two strips keeps its stack's.
-  const { headerTabs, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
+  const { headerTabs, listing, contextValue: headerTabsContext } = usePaneHeaderTabsHost(
     nativePaneChrome === true && !paneHeaderHoldsOneStrip(stack, width),
   );
   const palette = useThemeColors();
-  const bg = floatingPaneBg(focused, palette);
-  const showFooter = hasPaneFooterContent(footer);
+  const bg = paneBg(focused, palette);
+  const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
   const reserveFooter = shouldReservePaneFooter(nativePaneChrome, showFooter);
   const renderFooter = reserveFooter || showFooter;
   const bodyFrame = resolvePaneBodyFrame({ height, nativePaneChrome, footerVisible: renderFooter, reserveFooter });
@@ -121,8 +121,9 @@ export function FloatingPaneWrapper({
         focused={focused}
         windowModeSelected={windowModeSelected}
         floating
-        tabs={headerTabs}
+        tabs={headerTabs} listing={listing}
         stack={stack}
+        delayClock={paneDelayClock(footer)}
         bodyBackground={bg}
         topRule
         onCloseMouseDown={onCloseMouseDown}
@@ -138,7 +139,7 @@ export function FloatingPaneWrapper({
           footer={footer}
           focused={focused}
           width={width}
-          reserveRight={2}
+          reserveRight={nativePaneChrome ? 3 : 2}
           showBorder={!nativePaneChrome && !focused}
         />
       )}

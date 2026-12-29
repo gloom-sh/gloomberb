@@ -5,31 +5,44 @@ import { useAppLanguage } from "../../../i18n/react";
 import { useExternalLinkFooter } from "../../use-external-link-footer";
 import { loadingErrorFooterInfo } from "../../data-table/table-pane";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { getLanguage, t } from "../../../i18n";
+import { saysStale } from "../../../utils/stale-words";
 
 const EMPTY_STATUS_INFO: PaneFooterSegment[] = [];
 
 // `r` refreshes every pane, so it is global product knowledge and deliberately has no per-pane footer hint.
 
-/** The shared warning for data on screen older than it should be, for a pane composing its own footer. */
-export const STALE_SEGMENT: PaneFooterSegment = { id: "stale", parts: [{ text: "stale", tone: "warning" }] };
+/**
+ * The shared warning for data on screen older than it should be, for a pane composing its own footer: in Chinese in zh-CN, and in English elsewhere, though those dictionaries have a "stale" for other places.
+ * `notice` names what is out of date where it is less than the whole pane (`Price history is out of date.`).
+ */
+export function staleFooterSegment(notice = t("This pane's data is out of date.")): PaneFooterSegment {
+  return { id: "stale", notice, parts: [{ text: getLanguage() === "zh-CN" ? t("stale") : "stale", tone: "warning" }] };
+}
 
 interface PaneStatusInfoOptions {
   loading?: boolean;
   error?: string | null;
+  /** What the footer's ⚠ says of `error`, where that alone does not name what failed. */
+  errorNotice?: string;
   /** The data on screen is older than it should be; adds the shared `stale` warning after `info`. */
   stale?: boolean;
+  /** What the ⚠ says of `stale`, where that is less than the whole pane. */
+  staleNotice?: string;
   info?: readonly PaneFooterSegment[];
 }
 
-function buildPaneStatusInfo({
+export function buildPaneStatusInfo({
   loading = false,
   error,
+  errorNotice,
   stale = false,
+  staleNotice,
   info = EMPTY_STATUS_INFO,
 }: PaneStatusInfoOptions): PaneFooterSegment[] {
   // A source line that already says its data is stale (`stale (23 days old)`) is not followed by a second `stale`.
-  const saysStale = info.some((segment) => segment.asOf && /\bstale\b/.test(segment.parts.map((part) => part.text).join("")));
-  return [...info, ...(stale && !saysStale ? [STALE_SEGMENT] : []), ...loadingErrorFooterInfo(loading, error)];
+  const alreadySaid = info.some((segment) => segment.asOf && saysStale(segment.parts.map((part) => part.text).join("")));
+  return [...info, ...(stale && !alreadySaid ? [staleFooterSegment(staleNotice)] : []), ...loadingErrorFooterInfo(loading, error, errorNotice ? () => errorNotice : undefined)];
 }
 
 /**
@@ -78,8 +91,10 @@ export function usePaneStatusFooter({
   registrationId,
   loading = false,
   error,
+  errorNotice,
   emptyResult = false,
   stale = false,
+  staleNotice,
   info = EMPTY_STATUS_INFO,
   hints,
   enabled = true,
@@ -89,9 +104,10 @@ export function usePaneStatusFooter({
   hints?: PaneHint[];
   enabled?: boolean;
 }) {
+  const language = useAppLanguage();
   const statusInfo = useMemo(
-    () => buildPaneStatusInfo({ loading, error, stale, info }),
-    [error, info, loading, stale],
+    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, staleNotice, info }),
+    [error, errorNotice, info, language, loading, stale, staleNotice],
   );
   usePaneLoadErrorNode(loading, error, enabled);
   useRemoteUiNode(enabled && emptyResult && !loading && !error ? {
@@ -115,7 +131,9 @@ export function usePaneStatusLinkFooter({
   label,
   loading = false,
   error,
+  errorNotice,
   stale = false,
+  staleNotice,
   info = EMPTY_STATUS_INFO,
   hints,
   showOpenHint = false,
@@ -131,9 +149,10 @@ export function usePaneStatusLinkFooter({
   /** Opens the link in the app's own reader instead (an SEC filing in the SEC pane); the browser when absent. */
   onOpen?: (url: string) => void;
 }) {
+  const language = useAppLanguage();
   const statusInfo = useMemo(
-    () => buildPaneStatusInfo({ loading, error, stale, info }),
-    [error, info, loading, stale],
+    () => buildPaneStatusInfo({ loading, error, errorNotice, stale, staleNotice, info }),
+    [error, errorNotice, info, language, loading, stale, staleNotice],
   );
   usePaneLoadErrorNode(loading, error);
   return useExternalLinkFooter({

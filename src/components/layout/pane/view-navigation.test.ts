@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { adjacentPaneView, paneViewKeyOwners, type ViewKeyClaim } from "./view-navigation";
+import { adjacentPaneView, paneViewKeyOwners, paneViewMarkers, type ViewKeyClaim, type ViewMarkerClaim } from "./view-navigation";
 
 test("nested tabs keep precedence over segmented controls, independently of mount order", () => {
   const claims = new Map<string, ViewKeyClaim>([
@@ -13,6 +13,18 @@ test("nested tabs keep precedence over segmented controls, independently of moun
   expect(paneViewKeyOwners(claims, true)).toEqual(["section", "results"]);
   claims.delete("section");
   expect(paneViewKeyOwners(claims, false)).toEqual(["results"]);
+});
+
+test("a chart that steps its own strips takes their pairs' markers from the strips around it", () => {
+  const claims = new Map<string, ViewMarkerClaim>([
+    ["views", { kind: "tabs", depth: 1, rank: 1 }],
+    ["range", "subview"],
+    ["bars", "view"],
+  ]);
+  expect([...paneViewMarkers(claims, true)]).toEqual([["range", "subview"], ["bars", "view"]]);
+  // No bar sizes to step: the view keys are the pane's again.
+  claims.delete("bars");
+  expect([...paneViewMarkers(claims, true)]).toEqual([["range", "subview"], ["views", "view"]]);
 });
 
 test("view navigation wraps and skips disabled options in either direction", () => {

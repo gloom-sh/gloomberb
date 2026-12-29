@@ -26,6 +26,7 @@ import {
 import { MACRO_EVENT_KINDS, MACRO_EVENT_LABELS, MACRO_SURPRISE_LABELS, MACRO_SURPRISES, staleMacroReleasesNotice, type MacroEventKind,
   type MacroSurprise } from "./releases";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { t } from "../../../../i18n";
 
 export const LOOKBACK_OPTIONS = [{ value: "1", label: "1Y" }, { value: "2", label: "2Y" }, { value: "3", label: "3Y" }, { value: "5", label: "5Y" }];
 const RELEASE_OPTIONS = [{ value: "all", label: "All" }, ...MACRO_EVENT_KINDS.map((kind) => ({ value: kind, label: MACRO_EVENT_LABELS[kind] }))];
@@ -84,7 +85,7 @@ function columnsFor(release: string, rows: readonly MacroDayEvent[], basis: Macr
 /** By the sign the text shows: an average that rounds to 0.00% (or 0.0bp) is neither up nor down. */
 const moveTone = (value: number | null, basis: MacroDayMoveBasis = "return") =>
   value == null || !/[1-9]/.test((value * 100).toFixed(macroDayMoveDecimals(basis))) ? undefined
-    : value > 0 ? "positive" as const : "negative" as const;
+    : value > 0 ? "marketUp" as const : "marketDown" as const;
 
 /** The figures over the days a surprise filter keeps: the same four as one release's. */
 function surpriseFigures(model: MacroDayModel, rows: readonly MacroDayEvent[]): StatItem[] {
@@ -168,9 +169,12 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   ], [models, rows]);
   const hasEarnings = rows.some((day) => [...day.moves.values()].some((move) => move.earnings));
   const usesNextSession = rows.some((day) => [...day.moves.values()].some((move) => move.session !== day.date));
-  usePaneNoticeFooter({ registrationId: "macro-day-comparison-notices", focused, notices: [
+  const readingNotes = [
     ...(usesNextSession ? ["Where the market was shut, the move uses the next available session."] : []),
     ...(hasEarnings ? ["* Also an earnings reaction session for this instrument."] : []),
+  ];
+  usePaneNoticeFooter({ registrationId: "macro-day-comparison-notices", focused, explains: readingNotes, notices: [
+    ...readingNotes,
     ...[history.data && staleMacroReleasesNotice(history.data.releases), macroSurpriseExclusionNote(scoped, surprise)]
       .filter((note): note is string => !!note),
     ...(history.data?.targets.flatMap(({ symbol, error, earningsNotice }) => [error, earningsNotice]
@@ -241,11 +245,12 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
   const figureGaps = useMemo(() => macroFigureGapNotices(surprise === "all" ? rows : scoped.filter((event) => matchesSurprise(event, surprise)
     || macroSurpriseOf(event.figures) == null)), [rows, scoped, surprise]);
   usePaneNoticeFooter({ registrationId: "macro-day-notices", focused,
+    states: [identityError, history.error, history.data?.error, earningsNotice],
     notices: [...new Set([identityError, history.error, history.data?.error, releasesNotice, earningsNotice, excluded, ...figureGaps]
       .filter((value): value is string => !!value))] });
   usePaneFooter("macro-day", () => ({ info: [
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
-    ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
+    ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", notice: history.data.stale ? t("Price history is out of date.") : t("Earnings dates are out of date."), parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     ...(model?.asOf ? [{ id: "date", parts: [{ text: `daily closes ${footerDate(model.start)?.day ?? MISSING_VALUE} to ${footerDate(model.asOf)?.day ?? model.asOf}`, tone: "muted" as const }] }] : []),
   ], hints: [filters.lookbackKey.hint] }), [history.loading, history.data?.stale, history.data?.earnings.stale, model?.start, model?.asOf, filters.lookbackKey.hint]);
 
@@ -253,8 +258,8 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
     if (column.id === "date") return { text: event.session === event.date ? formatDay(event.date) : `${formatDay(event.date)} → ${formatDay(event.session, "no-year")}`, value: event.date };
     if (column.id === "release") return { text: release === "all" ? macroDayEventLabel(event) : macroDayEventNote(event) };
     // The print colored against the consensus, as the economic calendar colors it.
-    if (column.id === "actual") return { text: event.figures?.actual ?? "", color: event.figures?.surprise === "hot" ? colors.positive
-      : event.figures?.surprise === "cool" ? colors.negative : undefined };
+    if (column.id === "actual") return { text: event.figures?.actual ?? "", color: event.figures?.surprise === "hot" ? colors.marketUp
+      : event.figures?.surprise === "cool" ? colors.marketDown : undefined };
     if (column.id === "forecast") return { text: event.figures?.forecast ?? "" };
     if (column.id === "surprise") return { text: macroSurpriseText(event) };
     if (column.id === "prior") return { text: event.figures?.prior ?? "" };

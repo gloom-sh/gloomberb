@@ -649,7 +649,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     functions: ["DVD", "ETF", "DES"], shown: ["Muni/Treasury ratio", "Muni/Tsy"],
     definition: "A muni yield over the Treasury yield of the same maturity, both before tax: under 100% munis yield less than Treasuries, as their tax "
       + "exemption usually makes them. DVD, ETF, DES and fundamentals divide a muni fund's SEC yield by the GC Treasury par yield at the tenor nearest its "
-      + "duration (MUB's 7.15 years on 2026-11-04: the 7Y, FRED's DGS7). Market ratios read the AAA muni curve, MMD or BVAL, which are licensed and not in the terminal.",
+      + "duration (MUB's 7.15 years on 2026-11-04: the 7Y, FRED's DGS7). Market ratios read the AAA muni curve, MMD or BVAL, which are licensed and not in Gloom.",
   },
   {
     term: "Net investment income tax", short: "NIIT", aliases: ["net investment income tax", "medicare surtax", "unearned income medicare contribution tax", "3.8% tax"],

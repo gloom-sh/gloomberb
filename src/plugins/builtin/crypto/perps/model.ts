@@ -9,6 +9,7 @@ import { isUsListingExchange, publicTickerKey } from "../../../../utils/exchange
 import { isRecord } from "../../../../utils/guards";
 import type { ThemeColors } from "../../../../theme/colors";
 import { formatReaderAt, formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { tf } from "../../../../i18n";
 export const PERP_TABS = ["board", "rankings", "compare", "liquidations", "depth", "history", "evidence"] as const;
 export type PerpTab = typeof PERP_TABS[number];
 /** One market's tabs; the others list many markets. */
@@ -383,7 +384,7 @@ export function perpCellText(row: PerpBoardRow, id: PerpColumnId): string {
   const digits = SIGNED[id];
   return digits === undefined ? MISSING_VALUE : percent(row[id as keyof PerpBoardRow] as number | null, digits);
 }
-export function perpCell(row: PerpBoardRow, id: PerpColumnId, colors: Pick<ThemeColors, "positive" | "negative" | "text" | "textBright" | "textMuted" | "textDim">): DataTableCell {
+export function perpCell(row: PerpBoardRow, id: PerpColumnId, colors: Pick<ThemeColors, "marketUp" | "marketDown" | "text" | "textBright" | "textMuted" | "textDim">): DataTableCell {
   const text = perpCellText(row, id);
   if (id === "market") return { text, color: row.stale ? colors.textDim : colors.textBright };
   if (id === "venue" || id === "symbol") return { text, color: colors.textMuted };
@@ -396,7 +397,7 @@ export function perpCell(row: PerpBoardRow, id: PerpColumnId, colors: Pick<Theme
     return { text, value: reading ? reading.longShare * 100 : null, color: !reading ? colors.textMuted : reading.stale ? colors.textDim : colors.text };
   }
   const value = id === "fundingRate" ? row.fundingRate : row[id as keyof PerpBoardRow] as number | null;
-  return { text, value: value == null ? null : value * 100, color: value == null || value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative };
+  return { text, value: value == null ? null : value * 100, color: value == null || value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown };
 }
 
 /** The five ranked lists, each with the figure it ranks by. */
@@ -426,6 +427,16 @@ export function fundingSpread(rows: readonly PerpBoardRow[]) {
 }
 
 
+/** The quality flag that says how open interest is counted, rather than what is wrong with it. */
+export const PARITY_FLAG = "stablecoin-usd-parity-assumed";
+
+/** A market's quality flag in plain words. */
+export function qualityNotice(flag: string, coin: string): string {
+  return flag === PARITY_FLAG
+    ? tf("Open interest in USD counts {coin} at 1 USD.", { coin })
+    : flag.replace(/[-_]/g, " ");
+}
+
 /** Series read in percent, whose changes are percentage points. */
 export const inPoints = (metric: HistoryMetric) => metric === "funding" || metric === "premium" || metric === "long-short";
 export function historyColumns(metric: HistoryMetric, currency: string, hasCandles = true): DataTableColumn[] {
@@ -448,7 +459,7 @@ export function historyCaption(data: PerpHistoryPayload | null | undefined, metr
     : metric === "price" && data?.candles.length ? "Hourly trade closes" : metric === "oi" ? "Collected open interest" : metric === "premium" ? "Collected oracle premium" : "Collected mark";
 }
 
-export function historyCell(row: HistoryRow, column: string, metric: HistoryMetric, colors?: Pick<ThemeColors, "positive" | "negative" | "text" | "textMuted" | "textDim" | "textBright">): DataTableCell {
+export function historyCell(row: HistoryRow, column: string, metric: HistoryMetric, colors?: Pick<ThemeColors, "marketUp" | "marketDown" | "text" | "textMuted" | "textDim" | "textBright">): DataTableCell {
   // The header names the reader's zone; each row only needs the day and the hour.
   if (column === "time") return { text: formatDayTime(row.time), value: row.time };
   if (column === "basis") return { text: row.basis, color: colors?.textDim };
@@ -457,5 +468,5 @@ export function historyCell(row: HistoryRow, column: string, metric: HistoryMetr
   const value = column === "change" ? row.change : row.value;
   return { text: column === "change" ? historyChange(value, metric) : historyValue(value, metric),
     value: value === null ? null : value * (inPoints(metric) ? 100 : 1),
-    color: !colors ? undefined : column === "change" ? value == null || value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative : colors.textBright };
+    color: !colors ? undefined : column === "change" ? value == null || value === 0 ? colors.textMuted : value > 0 ? colors.marketUp : colors.marketDown : colors.textBright };
 }

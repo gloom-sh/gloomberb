@@ -1,8 +1,8 @@
 import type { DataTableColumn } from "../../../../components";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow } from "../../../../components/ui/table-layout";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
-import { displayWidth, formatDistributionAmount } from "../../../../utils/format";
-import { dividendAmountDigits, dividendRowStatus, formatDividendRowAmount, type DividendRow } from "./view";
+import { displayWidth } from "../../../../utils/format";
+import { dividendAmountDigits, dividendRowStatus, formatDeclaredAmount, formatDividendRowAmount, type DividendRow } from "./view";
 
 export type DividendColumnId = "exDate" | "amount" | "declared" | "currency" | "status" | "source";
 export type DividendColumn = DataTableColumn & { id: DividendColumnId };
@@ -26,7 +26,7 @@ export function buildDividendColumns(rows: readonly Pick<DividendRow, "amount" |
   const columns: DividendColumn[] = [
     { id: "exDate", label: "EX-DATE", width: 11, align: "left" },
     { id: "amount", label: "AMOUNT", width: Math.max(12, ...rows.map((row) => displayWidth(formatDividendRowAmount(row, converted, subUnit, digits)))), align: "right" },
-    ...(declared.length ? [{ id: "declared" as const, label: "DECLARED", width: Math.max(10, ...declared.map((entry) => displayWidth(formatDistributionAmount(entry.amount, entry.currency, declaredDigits.get(entry.currency))))), align: "right" as const }] : []),
+    ...(declared.length ? [{ id: "declared" as const, label: "DECLARED", width: Math.max(10, ...declared.map((entry) => displayWidth(formatDeclaredAmount(entry, declaredDigits)))), align: "right" as const }] : []),
     ...(mixed ? [{ id: "currency" as const, label: "CCY", width: 6, align: "left" as const }] : []),
     ...(rows.some((row) => row.pending) ? [{ id: "status" as const, label: "STATUS", width: 10, align: "left" as const }] : []),
   ];

@@ -5,6 +5,8 @@ import { isRegularSessionTime } from "../market-data/market/freshness";
 export function plusAction(placement: string, now: number): string {
   if (placement === "ma-footer") return t("Get deal updates");
   if (placement === "opx-footer" || placement === "omon-footer") return t("Get live options");
+  // The scanner runs before the open and after the close too: its offer is always its prices.
+  if (placement === "scanner-live-footer" || placement === "hilo-footer") return t("Get live quotes");
   if (placement === "news-footer" || isRegularSessionTime("NYSE", now) === false) return t("Get live news");
   return t("Get live quotes");
 }
@@ -15,7 +17,7 @@ export function planPitch(plan: PaidCloudPlan, placement?: string): string {
     if (placement === "ma-footer") return t("Deals as they are announced");
     if (placement === "omon-footer" || placement === "opx-footer") return t("Live US options and quotes");
     if (placement === "news-footer") return t("News as it breaks and live US quotes");
-    return t("Live US quotes and news");
+    return t("Live US and Hong Kong quotes and news");
   }
   switch (placement) {
     case "calls-wall":

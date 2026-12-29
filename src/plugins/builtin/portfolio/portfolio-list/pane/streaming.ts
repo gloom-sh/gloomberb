@@ -45,7 +45,8 @@ export function usePortfolioPaneStreaming({
   isPortfolioTab: boolean;
   activeSort: CollectionSortPreference;
   financialsMap: Map<string, TickerFinancials>;
-  visibleWarmupRequirements: VisibleWarmupRequirements;
+  /** What a visible row needs of its snapshot. */
+  visibleWarmupRequirements: (ticker: TickerRecord) => VisibleWarmupRequirements;
   liveStreaming: boolean;
 }) {
   const sharedCoordinator = getSharedMarketDataCoordinator();
@@ -187,7 +188,7 @@ export function usePortfolioPaneStreaming({
         if (snapshotQueueSymbols.has(ticker.metadata.ticker)) continue;
         const snapshotKey = visibleWarmupKey("snapshot", ticker);
         if (
-          needsVisibleSnapshotWarmup(ticker, financials, visibleWarmupRequirements)
+          needsVisibleSnapshotWarmup(ticker, financials, visibleWarmupRequirements(ticker))
           && !warmupInFlightRef.current.has(snapshotKey)
           && nowTimestamp - (warmupAttemptRef.current.get(snapshotKey) ?? 0) >= VISIBLE_SNAPSHOT_REFRESH_COOLDOWN_MS
         ) {
@@ -233,7 +234,7 @@ export function usePortfolioPaneStreaming({
           return [{ key, instrument }];
         });
         const normalSnapshotEntries = limitedSnapshotQueue.filter((ticker) => (
-          needsVisibleSnapshotWarmup(ticker, latestFinancials.get(ticker.metadata.ticker), visibleWarmupRequirements)
+          needsVisibleSnapshotWarmup(ticker, latestFinancials.get(ticker.metadata.ticker), visibleWarmupRequirements(ticker))
         )).flatMap((ticker) => {
           const instrument = instrumentFromTicker(ticker, ticker.metadata.ticker, instrumentOptions);
           if (!instrument) return [];

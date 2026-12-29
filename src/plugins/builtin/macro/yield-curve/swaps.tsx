@@ -47,7 +47,7 @@ export function SwapsTab({ focused, width, height }: { focused: boolean; width: 
   const history = payload?.history.tenor === tenor ? payload.history : null;
   // A refresh that failed shows the copy an earlier read saved, and says when that copy is from.
   const savedAt = resource.data?.savedAt ?? null;
-  const savedInfo = useMemo(() => savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : undefined, [savedAt]);
+  const savedInfo = useMemo(() => savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), resource.loading)] : undefined, [savedAt, resource.loading]);
   const stale = !!payload?.asOf && (payload.stale || (savedAt == null && resource.data?.stale) || false);
   const error = resource.error || (savedAt == null ? resource.data?.refreshError : null) || null;
   useAutoRefresh(stale ? null : resource.updatedAt, resource.load);

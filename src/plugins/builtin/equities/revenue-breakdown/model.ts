@@ -1,6 +1,7 @@
 import type { DataTableColumn } from "../../../../components";
 import { getTableWidth, TABLE_COLUMN_GAP } from "../../../../components/ui/table-layout";
-import { displayWidth, MISSING_VALUE, pickUnit, signedFixed } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
+import { displayWidth, formatCompact, MISSING_VALUE, pickUnit, signedFixed } from "../../../../utils/format";
 import type {
   ReportedRevenueBreakdownPeriod,
   RevenueBreakdownPayload,
@@ -39,7 +40,7 @@ export function revenuePeriodLabeler(periods: readonly RevenueBreakdownPeriod[])
   const annual = periods.findLast((period) => "kind" in period && period.kind === "annual");
   const yearEndMonth = annual ? Number(annual.end.slice(5, 7)) : 12;
   return (period: RevenueBreakdownPeriod): string => {
-    if (!("kind" in period)) return `Q${period.fiscalQuarter} ${period.fiscalYear}`;
+    if (!("kind" in period)) return `Q${period.fiscalQuarter} FY${String(period.fiscalYear).slice(-2)}`;
     const year = period.end.slice(0, 4);
     if (period.kind === "quarter") return `3M ${period.end.slice(0, 7)}`;
     if (period.kind === "annual") return `FY ${year}`;
@@ -102,6 +103,8 @@ export function sharedMaximum(rows: RevenueBreakdownRow[]): number {
 /** Three significant figures: 54.3B, 246B, 7.88B, 380M. */
 export function revenueAmount(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return MISSING_VALUE;
+  const locale = getLanguage();
+  if (locale === "zh-CN" || locale === "zh-TW") return formatCompact(value, { locale });
   const abs = Math.abs(value);
   const [divisor, suffix] = abs >= 1e12 ? [1e12, "T"] : abs >= 1e9 ? [1e9, "B"] : abs >= 1e6 ? [1e6, "M"] : abs >= 1e3 ? [1e3, "K"] : [1, ""];
   const scaled = abs / divisor;

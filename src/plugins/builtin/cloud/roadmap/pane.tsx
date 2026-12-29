@@ -25,6 +25,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box, TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { formatShortDate } from "../../../../utils/datetime-format";
+import { withoutPaddedDays } from "../../../../utils/day-format";
 import { ChangelogPane } from "../../app/changelog";
 import {
   isVotable,
@@ -55,7 +56,7 @@ const PRO_VOTES_SEGMENT: PaneFooterSegment = { id: "pro-votes", parts: [{ text: 
 const NO_SEGMENTS: PaneFooterSegment[] = [];
 
 function shippedDate(item: RoadmapItem): string {
-  return item.shippedAt ? formatShortDate(item.shippedAt, { fallback: "" }) : "";
+  return item.shippedAt ? formatShortDate(item.shippedAt, { day: "2-digit", fallback: "" }) : "";
 }
 
 /** `votesCell` is what the votes cell says: the count, or a vote's failure on that row. */
@@ -86,7 +87,7 @@ function RoadmapDetail({ item, failure, width, scrollRef }: {
   const facts: DetailFact[] = [
     { label: "Status", value: ROADMAP_STATUS_LABELS[item.status] },
     { label: "Votes", value: item.voted ? `${item.votes}, yours included` : String(item.votes) },
-    ...(item.shippedAt ? [{ label: "Shipped", value: shippedDate(item) }] : []),
+    ...(item.shippedAt ? [{ label: "Shipped", value: withoutPaddedDays(shippedDate(item)) }] : []),
     ...(failure ? [{ label: "Vote", value: failure.reason, color: colors.negative }] : []),
   ];
   return (

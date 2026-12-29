@@ -24,12 +24,29 @@ import {
 import { compositeAxisLabelWidth } from "./panel-labels";
 import { renderCompositeAxisText } from "./text-renderer";
 import { COMPOSITE_RIGHT_OFFSET_RATIO } from "./time-scale";
-import { buildCompositeTimeAxisLayout } from "./time-axis";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { buildCompositeTimeAxisLayout, buildCompositeViewportTimeAxisLayout } from "./time-axis";
 import { createTestResolvedSeries as series, createTestSeriesPoint as point } from "../../../test-support/time-series";
 import { MAX_CHART_SERIES } from "../../../time-series/spec";
 import { displayWidth } from "../../../utils/format";
 import { fitLegendLine } from "./chart-layout";
 import { assignSeriesLineCues } from "./series-cues";
+
+test("narrow time axes position ticks in display cells across New Year", () => {
+  const language = getLanguage();
+  const viewport = { start: new Date("2026-12-29T00:00Z"), end: new Date("2027-01-03T00:00Z") };
+  try {
+    for (const locale of ["zh-CN", "zh-TW", "en"] as const) {
+      setLanguage(locale);
+      const axis = buildCompositeViewportTimeAxisLayout(viewport, 38);
+      expect(displayWidth(axis.text)).toBe(38);
+      expect(axis.ticks.length).toBeGreaterThanOrEqual(2);
+      for (const tick of axis.ticks) expect(tick.end - tick.start + 1).toBe(displayWidth(tick.label));
+    }
+  } finally {
+    setLanguage(language);
+  }
+});
 
 test("a constrained percentage axis keeps a nonzero signed value and its unit", () => {
   expect(fitCompositeAxisLabel("0.04000001%", 5)).toBe("0.04%");

@@ -46,7 +46,7 @@ export const STARTER_PACKS: readonly StarterPack[] = [
   {
     id: "options-desk",
     name: "Options desk",
-    tagline: "Chains, volatility, flow, earnings moves and backtests.",
+    tagline: "Chains, volatility, flow and earnings moves.",
     plugins: ["ticker-core", "options-volatility", "earnings", "screeners", "quant"],
   },
   {
@@ -64,7 +64,7 @@ export const STARTER_PACKS: readonly StarterPack[] = [
   {
     id: "alt-data-quant",
     name: "Alt data & quant",
-    tagline: "Supply chains, hiring, attention, ownership and backtests.",
+    tagline: "Supply chains, hiring, ownership and correlations.",
     plugins: ["ticker-core", "alt-data", "quant", "ownership", "screeners"],
   },
 ];

@@ -48,7 +48,9 @@ export function VolatilitySurface(props: VolatilitySurfaceProps) {
     if (props.loading) return <PaneStatusBody loading subject="volatility surface" />;
     const quoted = input.values.filter((row) => row.some((value) => value != null)).length;
     if (quoted === 0) {
-      return <PaneStatusBody empty emptyTitle="No volatility to draw" emptyMessage={`None of the ${input.values.length} expiries has a usable quote.`} />;
+      return <PaneStatusBody empty emptyTitle="No volatility to draw" emptyMessage={input.values.length === 0
+        ? "This listing has no options."
+        : `None of the ${input.values.length} expiries has a usable quote.`} />;
     }
     return <SurfaceHeatGrid grid={props.grid} range={input} ticks={input.zTicks} selected={props.selected} onSelect={select}
       width={props.width} height={props.height} notice={thinSurfaceNotice(quoted, input.values.length)} />;

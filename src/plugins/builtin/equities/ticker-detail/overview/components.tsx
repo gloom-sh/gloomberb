@@ -1,6 +1,9 @@
+import { priceSelectorText } from "../../../../../components/price-selector-display";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import type { ReactNode } from "react";
 import { ActionRow, ColumnGrid, ColumnGridPair, RangeTrack, usePaneLinkMenuEntry, type ColumnGridCell, type ColumnGridColumn } from "../../../../../components";
-import { t, tf } from "../../../../../i18n";
+import { getLanguage, t, tf } from "../../../../../i18n";
 import { formatMarketPrice, formatMarketPriceRange, formatMarketPriceWithCurrency, liveQuoteFormatOptions, type MarketFormatOptions } from "../../../../../market-data/market/format";
 import { colors, hoverBg, priceColor } from "../../../../../theme/colors";
 import type { Quote } from "../../../../../types/financials";
@@ -142,6 +145,8 @@ export function CompactRangeBar({
   const noteCells = note ? displayWidth(note) + 1 : 0;
   const shownNote = note && width - rangeRowChrome(shownLabelWidth, endpointWidth) - noteCells >= RANGE_MIN_TRACK_WIDTH ? note : null;
   const barWidth = Math.max(1, width - rangeRowChrome(shownLabelWidth, endpointWidth) - (shownNote ? noteCells : 0));
+  // A letter is narrower than the desktop's cell: sized in letters, the high ends on the pane's right edge.
+  const endpointStyle = nativePaneChrome ? { width: `${endpointWidth}ch` } : undefined;
 
   // The desktop and the web size the row and its track by CSS, so the high end keeps to the pane's edge on every frame of a
   // resize; the label, the endpoints and which of them show are still worked out from `width`, at each catch-up.
@@ -161,7 +166,7 @@ export function CompactRangeBar({
         <Text fg={colors.textDim}>{shownLabel}</Text>
       </Box>
       {/* The low sits against the track and the high starts after it, so stacked tracks align. */}
-      <Box flexDirection="row" width={endpointWidth} flexShrink={0} justifyContent="flex-end" overflow="hidden">
+      <Box flexDirection="row" width={endpointWidth} flexShrink={0} justifyContent="flex-end" overflow="hidden" style={endpointStyle}>
         <Text fg={colors.text}>{lowText}</Text>
       </Box>
       <Box
@@ -174,7 +179,7 @@ export function CompactRangeBar({
       >
         <RangeTrack width={barWidth} position={position} markerColor={colors.textBright} fill={nativePaneChrome} />
       </Box>
-      <Box width={endpointWidth} flexShrink={0} overflow="hidden">
+      <Box width={endpointWidth} flexShrink={0} overflow="hidden" style={endpointStyle}>
         <Text fg={colors.text}>{highText}</Text>
       </Box>
       {shownNote && (
@@ -187,15 +192,18 @@ export function CompactRangeBar({
 }
 
 /** The quote book's columns: its labels, then the value right-aligned in the rest. */
-function bookColumns(width: number): ColumnGridColumn[] {
+function bookColumns(width: number, gap: number): ColumnGridColumn[] {
   return [
     { width: BOOK_LABEL_WIDTH },
     // Right-aligned, so a size changing length does not slide the price.
-    { width: Math.max(0, width - BOOK_LABEL_WIDTH), growFrom: 0, align: "right" },
+    { width: Math.max(0, width - BOOK_LABEL_WIDTH - gap), gapBefore: gap, growFrom: 0, align: "right" },
   ];
 }
 
-const undatedInWords = (part: string) => part === QUOTE_BOOK_UNDATED ? t("not dated") : part;
+function bookPart(part: string, index: number): string {
+  if (getLanguage() === "zh-CN" && (index !== 0 || part === QUOTE_BOOK_UNDATED)) return priceSelectorText(part);
+  return part === QUOTE_BOOK_UNDATED ? t("not dated") : part;
+}
 
 /**
  * The lines of the book's Time row in a book `width` cells wide. `parts` is
@@ -223,21 +231,8 @@ function quoteBookTimeLines(parts: readonly string[], shortParts: readonly strin
   return { clockLines, contextLines };
 }
 
-export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime, concise }: {
-  concise?: boolean;
-  sharedTime?: string | null;
-  /** When the book is below the quote, both sides can share the full row. */
-  belowWidth?: number;
-  quote: Quote;
-  assetCategory?: string;
-  /** Cells on the terminal. */
-  width: number;
-  /** The desktop's width for the book, in CSS. */
-  desktopWidth?: string;
-}) {
-  const { nativePaneChrome } = useUiCapabilities();
+export function quoteBookPrices(quote: Quote, priceOptions: MarketFormatOptions) {
   // Bid, ask and spread keep the instrument's decimals on every tick ($224.58 / $224.60 / $0.02).
-  const priceOptions = liveQuoteFormatOptions(quote, quote.currency, assetCategory);
   const bidPrice = quote.bid != null ? formatMarketPriceWithCurrency(quote.bid, quote.currency, priceOptions) : MISSING_VALUE;
   const askPrice = quote.ask != null ? formatMarketPriceWithCurrency(quote.ask, quote.currency, priceOptions) : MISSING_VALUE;
   let spreadText = MISSING_VALUE;
@@ -249,13 +244,30 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
     spreadText = `${formatMarketPriceWithCurrency(spread, quote.currency, priceOptions)}${spreadPercent}`;
   }
 
+  return { bidPrice, askPrice, spreadText };
+}
+
+export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime }: {
+  sharedTime?: string | null;
+  /** When the book is below the quote, both sides can share the full row. */
+  belowWidth?: number;
+  quote: Quote;
+  assetCategory?: string;
+  /** Cells on the terminal. */
+  width: number;
+  /** The desktop's width for the book, in CSS. */
+  desktopWidth?: string;
+}) {
+  const { nativePaneChrome } = useUiCapabilities();
+  const language = useAppLanguage();
+  const gap = language === "zh-CN" ? 1 : 0;
+  const { bidPrice, askPrice, spreadText } = quoteBookPrices(quote, liveQuoteFormatOptions(quote, quote.currency, assetCategory));
+
   // The book's own time, or that its source sent none: never the trade's time in the header beside it.
-  // The compact quote has none, at any width.
-  const parts = quoteBookTimeParts(quote).map(undatedInWords);
-  const { clockLines, contextLines } = concise ? { clockLines: [], contextLines: [] }
-    : sharedTime && parts[0] === sharedTime
+  const parts = quoteBookTimeParts(quote).map(bookPart);
+  const { clockLines, contextLines } = sharedTime && parts[0] === sharedTime
       ? { clockLines: [], contextLines: [parts.slice(1).join(" · ")].filter(Boolean) }
-      : quoteBookTimeLines(parts, quoteBookTimeParts(quote, undefined, { weekday: false }).map(undatedInWords), width);
+      : quoteBookTimeLines(parts, quoteBookTimeParts(quote, undefined, { weekday: false }).map(bookPart), width);
   const row = (label: string, value: string, color: string): ColumnGridCell[] => [{ text: label, color: colors.textDim }, { text: value, color }];
   const side = (label: string, price: string, size: number | undefined) => {
     const quantity = price !== MISSING_VALUE && size != null && size > 0 ? formatTradeSize(size) : null;
@@ -270,28 +282,6 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
       { width: displayWidth(combined), gapBefore: 1 },
     ]);
     const spread = `${t("Spread")} ${spreadText}`;
-    if (concise) {
-      // Packed from the left as the quote above it is, each label beside its value: Bid 2 × $690.62   Ask 3 × $690.68
-      // Spread $0.06. Narrower, the spread takes the line under the bid. The compact quote leaves out the spread's
-      // percent and the book's time; the pane menu's quote details show them.
-      const pairs: Array<[string, string, string]> = [
-        [bid.label, bid.combined, colors.textBright],
-        [ask.label, ask.combined, colors.textBright],
-        [t("Spread"), spreadText.split(" (")[0]!, colors.textDim],
-      ];
-      const cells = (shown: typeof pairs) => shown.reduce((sum, [label, value], index) => sum + (index ? 3 : 0) + displayWidth(label) + 1 + displayWidth(value), 0);
-      const line = (shown: typeof pairs, key: string) => (
-        <ColumnGrid key={key} role="quote-book" width={cells(shown)}
-          columns={shown.flatMap(([label, value], index) => [
-            { width: displayWidth(label), gapBefore: index ? 3 : 0 },
-            { width: displayWidth(value), gapBefore: 1 },
-          ])}
-          rows={[shown.flatMap(([label, value, color]) => row(label, value, color))]} />
-      );
-      const lines = cells(pairs) <= belowWidth ? [pairs]
-        : Math.max(cells(pairs.slice(0, 2)), cells(pairs.slice(2))) <= belowWidth ? [pairs.slice(0, 2), pairs.slice(2)] : null;
-      if (lines) return <Box flexDirection="column" flexShrink={0}>{lines.map((shown, index) => line(shown, String(index)))}</Box>;
-    }
     const context = [...clockLines, ...contextLines].join(" · ");
     const secondary = [spread, context].filter(Boolean).join("  ·  ");
     if (columns.reduce((sum, column) => sum + column.width + column.gapBefore, 0) <= belowWidth
@@ -307,9 +297,9 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
     }
   }
   const bookRows = ({ label, price, size, quantity, combined }: ReturnType<typeof side>): ColumnGridCell[][] => {
-    const room = Math.max(1, width - BOOK_LABEL_WIDTH);
+    const room = Math.max(1, width - BOOK_LABEL_WIDTH - gap);
     if (displayWidth(combined) <= room) return [row(label, combined, colors.textBright)];
-    const compact = quantity ? `${formatTradeSize(size, { compact: true })} × ${price}` : null;
+    const compact = quantity && language !== "zh-CN" ? `${formatTradeSize(size, { compact: true, locale: getLanguage() })} × ${price}` : null;
     if (compact && displayWidth(compact) <= room) return [row(label, compact, colors.textBright)];
     return [
       ...wrapTextLines(price, room).map((line, index) => row(index === 0 ? label : "", line, colors.textBright)),
@@ -319,14 +309,14 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
   return (
     <Box flexDirection="column" width={nativePaneChrome ? undefined : width} flexShrink={0} style={nativePaneChrome ? { width: desktopWidth } : undefined}>
       <ColumnGrid
-        columns={bookColumns(width)}
+        columns={bookColumns(width, gap)}
         width={width}
         role="quote-book"
         rows={[
           // Neutral: a red ask would read as a loss.
           ...bookRows(bid),
           ...bookRows(ask),
-          row(t("Spr"), spreadText, colors.textDim),
+          ...(gap ? wrapTextLines(spreadText, Math.max(1, width - BOOK_LABEL_WIDTH - gap)) : [spreadText]).map((line, index) => row(index ? "" : t("Spr"), line, colors.textDim)),
           ...clockLines.map((line, index) => row(index === 0 ? t("Time") : "", line, colors.textDim)),
         ]}
       />
@@ -423,7 +413,7 @@ function LinkedStatCell({
 
 /**
  * The way from a section into the function that has all of it ("Open
- * Financials" under Fundamentals), as Trending's row opens Research Attention.
+ * Financials" under Fundamentals).
  * Inside a `PaneLinkMenu` the pane menu lists it once with the section's
  * figures that open the same function.
  */
@@ -448,6 +438,7 @@ function shownStatDetail(field: StatField, colWidth: number, nativePaneChrome: b
   // ColumnGridPair cuts it, and its detail, in cells or by CSS. This is the room the cut value leaves.
   const valueCells = nativePaneChrome ? Math.min(displayWidth(field.value), valueWidth) : displayWidth(truncateToDisplayWidth(field.value, valueWidth));
   const detailRoom = valueWidth - valueCells - 1;
+  if (field.label === "Board Lot" && getLanguage() === "zh-CN") return detailRoom >= 2 ? scopedText("book:", "shares") : "";
   const details = typeof field.detail === "string" ? [field.detail] : field.detail ?? [];
   // A cut "in 4..." misleads; a title cut to "Semicond..." still names it.
   return details.find((text) => displayWidth(text) <= detailRoom)
@@ -480,12 +471,20 @@ export function FundamentalsGrid({
   fields,
   width,
   columns,
+  expandedLabels = false,
   columnGap = STAT_COLUMN_GAP,
+  labelText = t,
+  shortLabelText,
   onOpenLink,
   onOpenListing,
 }: {
   fields: StatField[];
   width: number;
+  expandedLabels?: boolean;
+  /** A label in the app's language; the overview words some by the listing's kind (figureLabel). */
+  labelText?: (label: string) => string;
+  /** A whole shorter label for a cell too narrow for the label, where there is one (figureShortLabel). */
+  shortLabelText?: (label: string) => string | undefined;
   /** Fixed column count; by default as many as keep each value near its label. */
   columns?: number;
   /** Gap between columns in cells/characters (defaults to STAT_COLUMN_GAP). */
@@ -496,6 +495,7 @@ export function FundamentalsGrid({
   onOpenListing?: (ticker: string) => void;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
+  useAppLanguage();
   const colWidths = fundamentalsGridWidths(width, columns, columnGap);
   const columnCount = colWidths.length;
   const baseColWidth = colWidths[0]!;
@@ -512,12 +512,14 @@ export function FundamentalsGrid({
       const field = fields[i + offset];
       if (!field) return null;
       const colWidth = colWidths[offset] ?? baseColWidth;
-      const labelWidth = gridLabelWidth(colWidth);
       const detail = shownStatDetail(field, colWidth, nativePaneChrome === true);
+      const labelWidth = expandedLabels
+        ? Math.max(1, Math.min(displayWidth(labelText(field.label)), colWidth - displayWidth(field.value) - (detail ? displayWidth(detail) + 1 : 0) - 1))
+        : gridLabelWidth(colWidth);
       const content = (
         <ColumnGridPair
-          label={t(field.label)}
-          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : undefined}
+          label={labelText(field.label)}
+          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : shortLabelText?.(field.label)}
           labelWidth={labelWidth}
           width={colWidth}
           value={field.value}

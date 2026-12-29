@@ -12,6 +12,7 @@ import { joinEnglishList as listText } from "../../utils/format";
 import { formatReaderClock, formatReaderClockLabel, formatReaderTime, parseInstant, parseReportTime, readerColumnZoneLabel, readerDate, readerZoneLabel, type ReportTime } from "../../utils/utc-time";
 import { timeZoneLabel, zonedDateKey, zonedDateTimeParts } from "../../utils/zoned-date-time";
 import { isRecord } from "../../utils/guards";
+import { saysStale } from "../../utils/stale-words";
 import { latestRegularSessionClose, readIndexSession, regularSessionCloseOn, sessionCalendarTimeZone } from "../../market-data/market/freshness";
 import {
   reportMarketSession,
@@ -671,7 +672,7 @@ export function deriveRenderedFreshness(
   } else if (/\bdelayed\b/i.test(footer)) {
     signals.delayed = true;
   }
-  if (/\bstale\b/i.test(footer)) signals.stale = true;
+  if (saysStale(footer)) signals.stale = true;
   if (/\breal-time\b/i.test(footer)) signals.live = true;
   const units = input.cellTimes
     .map((value) => parseReportTime(value))
@@ -764,7 +765,7 @@ function delayLengthText(freshness: Pick<ReportFreshness, "delayMinutes" | "minD
   return `${delayLength(most)} delayed`;
 }
 
-function ageText(minutes: number): string {
+export function ageText(minutes: number): string {
   if (minutes < 120) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 48) return `${hours} hours`;
@@ -1124,6 +1125,18 @@ function observedDayText(date: string, _retrievedAt: string): string {
   return dayText(date);
 }
 
+/** What a footer's plain date states: a calendar day, and the instant only where the data has a time of its own. */
+export interface FooterDate {
+  /** `2026-12-18`: the day the data names, or the reader's day of `at`. */
+  day: string;
+  at?: number;
+}
+
+/** `Fri 18 Dec 2026`, with ` 20:00 SGT` where the data states a time. */
+function footerDayText({ day, at }: FooterDate): string {
+  return at === undefined ? dayText(day) : `${dayText(day)} ${formatReaderClockLabel(at)}`;
+}
+
 interface DatasetLineDetail {
   source?: "bare" | "none";
   lag?: "none";
@@ -1196,28 +1209,30 @@ export function paneFooterDelay(freshness: ReportFreshness): { detail: string; d
   return { detail: delayedText(freshness), delay: most >= 60 && most % 60 === 0 ? `${most / 60}h` : `${most}m` };
 }
 
-export function paneFooterLine(freshness: ReportFreshness): string {
-  return paneFooterLineVariants(freshness)[0] ?? "";
-}
-
 /**
  * Minimal pane footer variants (longest first): source attribution, non-today date (with 4-digit year),
  * and issues (saved copy, stale/nominal counts). Interactive pane footers strip default `Gloom Cloud`;
  * standalone screenshots pass `includeDefaultSource: true` so every capture cites its source.
+ * `dateText` words a plain date another way (a pane in Chinese); which day it is, and whether it has a time, stays footerDate's.
+ * `state: false` leaves the issues out, for the row of a footer whose ⚠ says them.
  */
 export function paneFooterLineVariants(
   freshness: ReportFreshness,
-  { includeDefaultSource = false }: { includeDefaultSource?: boolean } = {},
+  { includeDefaultSource = false, dateText = footerDayText, state = true }: {
+    includeDefaultSource?: boolean; dateText?: (date: FooterDate) => string; state?: boolean;
+  } = {},
 ): string[] {
   const shown = includeDefaultSource ? freshness : paneFooterFreshness(freshness);
   const source = shown.sources?.length
     ? listText([...new Set(shown.sources.map(({ source: name }) => includeDefaultSource ? name : paneSourceName(name)).filter(Boolean))])
     : shown.source;
-  const date = footerDateText(shown, includeDefaultSource);
+  const stated = footerDate(shown, includeDefaultSource);
+  const date = stated && typeof stated === "object" ? dateText(stated) : stated;
+  const issues = (short: boolean) => (state ? footerStateParts(shown, !!date, short) : []);
   const lines = [
-    [source, date, ...footerStateParts(shown, !!date, false)],
-    [source, date, ...footerStateParts(shown, !!date, true)],
-    [date, ...footerStateParts(shown, !!date, true)],
+    [source, date, ...issues(false)],
+    [source, date, ...issues(true)],
+    [date, ...issues(true)],
   ].map((parts) => parts.filter(Boolean).join(" · "));
   return [...new Set(lines)].filter(Boolean);
 }
@@ -1236,8 +1251,17 @@ function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
     ...(["compact", "tight"] as const).map((asOf) => ({ ...shortest, asOf, schedule: "none" as const, basis: "none" as const }))];
 }
 
-/** Captures keep today's date and time. Interactive footers omit today unless the observation is labelled. */
+/** The date a pane's footer or a capture's status line gives, in English. */
 export function footerDateText(freshness: ReportFreshness, capture = false): string | null {
+  const stated = footerDate(freshness, capture);
+  return stated && typeof stated === "object" ? footerDayText(stated) : stated;
+}
+
+/**
+ * The date a footer states: a plain day or instant, or the words of a session's, a period's or a labelled one.
+ * Captures keep today's date and time. Interactive footers omit today unless the observation is labelled.
+ */
+function footerDate(freshness: ReportFreshness, capture: boolean): FooterDate | string | null {
   const { asOf, retrievedAt } = freshness;
   if (!asOf) return null;
   const period = freshness.periodicity;
@@ -1245,26 +1269,23 @@ export function footerDateText(freshness: ReportFreshness, capture = false): str
   if (freshness.sources?.length) {
     const newest = Math.max(...freshness.sources.map(({ asOf: at }) => parseInstant(at)).filter(Number.isFinite));
     const day = Number.isFinite(newest) ? readerDate(newest) : "";
-    return !day || (!capture && onRetrievalDate(day, retrievedAt)) ? null : observedDayText(day, retrievedAt);
+    return !day || (!capture && onRetrievalDate(day, retrievedAt)) ? null : { day };
   }
   const time = asOfAsDay(freshness, parseReportTime(asOf));
   if (!time) return null;
-  const iso = new Date(time.time).toISOString();
-  const day = freshness.asOfClose ?? (time.dateOnly ? iso.slice(0, 10) : readerDate(time.time));
+  const day = freshness.asOfClose ?? (time.dateOnly ? new Date(time.time).toISOString().slice(0, 10) : readerDate(time.time));
   if (!capture && onRetrievalDate(day, retrievedAt)) {
     return freshness.asOfLabel ? `${freshness.asOfLabel} ${formatReaderClockLabel(time.time)}` : null;
   }
   if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
-  if (freshness.venueSessions?.length) {
-    return freshness.venueSessions.every((session) => session.date === day) ? observedDayText(day, retrievedAt) : null;
-  }
+  if (freshness.venueSessions?.length) return freshness.venueSessions.every((session) => session.date === day) ? { day } : null;
   const rarer = freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
     || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate;
   if (rarer) return asOfText(freshness, true, true);
   const label = freshness.asOfLabel ? `${freshness.asOfLabel} ` : "";
-  if (freshness.asOfClose) return `${label}${observedDayText(freshness.asOfClose, retrievedAt)} ${freshness.asOfSessionPart ?? "close"}`;
-  if (time.dateOnly) return `${label}${observedDayText(iso, retrievedAt)}`;
-  return `${label}${observedDayText(day, retrievedAt)} ${formatReaderClockLabel(time.time)}`;
+  if (freshness.asOfClose) return `${label}${dayText(freshness.asOfClose)} ${freshness.asOfSessionPart ?? "close"}`;
+  const stated: FooterDate = time.dateOnly ? { day } : { day, at: time.time };
+  return label ? `${label}${footerDayText(stated)}` : stated;
 }
 
 function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boolean): string[] {

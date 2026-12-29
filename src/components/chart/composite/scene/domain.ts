@@ -118,6 +118,15 @@ function axisPriceReferences(axisSeries: ResolvedSeries[]): Record<string, numbe
   return references;
 }
 
+/** The most decimals the axis's published figures print at; undefined on an axis that holds none. */
+function axisFigureDecimals(axisSeries: ResolvedSeries[]): number | undefined {
+  let decimals: number | undefined;
+  for (const entry of axisSeries) {
+    if (entry.figureDecimals !== undefined) decimals = Math.max(decimals ?? 0, entry.figureDecimals);
+  }
+  return decimals;
+}
+
 /**
  * A one-day chart's previous close joins the axis when it lies within one
  * session range of the bars, so a quiet session still shows where it opened
@@ -161,6 +170,7 @@ export function buildAxisDomain(
   const { min, max } = manual ?? fitted;
   const first = axisSeries[0]!;
   const tickTables = axisListingTickTables(axisSeries);
+  const figureDecimals = axisFigureDecimals(axisSeries);
   return {
     side,
     min,
@@ -172,6 +182,7 @@ export function buildAxisDomain(
     priceReferences: axisPriceReferences(axisSeries),
     ...(tickTables ? { priceListingTickTables: tickTables } : {}),
     seriesIds: axisSeries.map((entry) => entry.id),
+    ...(figureDecimals !== undefined ? { figureDecimals } : {}),
     maxTicks: compositeAxisMaxTicks(rows),
     tickRows: rows,
     ...(first.tickGrid ? { tickGrid: first.tickGrid } : {}),

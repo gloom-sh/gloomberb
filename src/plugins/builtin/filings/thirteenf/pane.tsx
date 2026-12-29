@@ -1,5 +1,5 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { tf } from "../../../../i18n";
+import { tf, t } from "../../../../i18n";
 import { useLocalizedColumns } from "../../shared/column-fit";
 import { ownershipCell, ownershipHint, ownershipText } from "../ownership-display";
 import { MISSING_VALUE } from "../../../../utils/format";
@@ -34,7 +34,7 @@ import { corporateSplitLookup, createFundPrefetcher, loadBrowserRows, loadFiling
 import { FundOverlapView } from "./overlap-pane";
 import { ThirteenFCrowdingPane, ThirteenFTickerHoldingsView } from "./signals-pane";
 import { PaneFooterScope, savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
-import { handleRefreshKey } from "../../../../components/data-table/table-pane";
+import { handleRefreshKey, loadFailureNotice } from "../../../../components/data-table/table-pane";
 import { useClaimResearchTabKeys } from "../../equities/ticker-detail/research-tab-keys";
 import { isSignInChange } from "./api";
 import { beginScopedRead, useHoldingsScopeKey, useScopedShown } from "./session-scope";
@@ -67,7 +67,7 @@ import {
   sortHoldingRows,
   sortTimelineRows,
 } from "./model";
-import { cappedReadText, filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
+import { cappedReadPrompt, cappedReadText, filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
 import {
   renderBrowserCell,
   renderFilingPositionCell,
@@ -93,6 +93,7 @@ import type {
   ThirteenFDetailTab,
 } from "./types";
 import { errorMessage } from "../../../../utils/errors";
+import { registeredName } from "../../../../tickers/company-name";
 
 interface FundSeed {
   cik: string;
@@ -151,7 +152,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
     return [...new Set(notes.filter(Boolean))].join(" ") || null;
   }, [browser.moreError, browser.pages, pagesSettled, reportPaint]);
   // A page a failed refresh answered from a saved copy says when it was saved, as every pane does.
-  const savedInfo = useMemo(() => savedCopyFooterInfo(pagesSettled ? browser.pages.map((page) => page.savedAt) : []),
+  const savedInfo = useMemo(() => savedCopyFooterInfo(pagesSettled ? browser.pages.map((page) => page.savedAt) : [], false),
     [browser.pages, pagesSettled, reportPaint]);
   const [detailSeed, setDetailSeed] = useState<FundSeed | null>(() => (
     initialCik ? { cik: String(initialCik), name: normalizedQuery || String(initialCik) } : null
@@ -198,9 +199,9 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
   const baseColumns = useMemo(() => {
     if (browserMode !== "performance") return buildBrowserColumns(false);
-    if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true });
+    if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true, withCik: false });
     const history = rows[0]?.priorReturns ?? [];
-    return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
+    return [...buildBrowserColumns({ withCik: false }).filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
   }, [browserMode, newestRight, rows, rankedByReportedValue]);
   const columns = useLocalizedColumns(baseColumns, "ownership");
   // With the newest on the right it opens on the newest quarter, and the oldest leaves first for width.
@@ -222,7 +223,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
 
   const openDetail = useCallback((row: FundBrowserRow) => {
     blurSearch();
-    setDetailSeed({ cik: row.cik, name: row.name });
+    setDetailSeed({ cik: row.cik, name: registeredName(row.name) });
   }, [blurSearch]);
   // The fund's first requests are read ahead while the cursor rests on its
   // row, one fund at a time, and stopped when the cursor moves on.
@@ -233,17 +234,24 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const reportedValue = useMemo(() => (
     pagesSettled && rankedByReportedValue ? browser.pages.find((page) => page.reportedValue)?.reportedValue : undefined
   ), [browser.pages, pagesSettled, rankedByReportedValue]);
+  const reportedThrough = reportedValue?.through
+    ? tf("filings through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }) : null;
   const reportedNotice = reportedValue
-    ? [ownershipText("Ranked by reported value"),
-      reportedValue.through && tf("through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }),
+    ? [reportedThrough,
       !reportedValue.complete && ownershipText("still indexing")].filter(Boolean).join(" · ")
     : null;
   const browserStatusInfo = useMemo<PaneFooterSegment[]>(() => [
         ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ownershipText("loading more"), tone: "muted" as const }] }] : []),
-        ...(reportedNotice ? [{ id: "reported-value", parts: [{ text: reportedNotice, tone: reportedValue?.complete ? ("muted" as const) : ("warning" as const) }] }] : []),
-        ...(warning ? [{ id: "warning", parts: [{ text: warning, tone: "warning" as const }] }] : []),
+        ...(reportedNotice ? [{
+          id: "reported-value",
+          ...(reportedValue?.complete ? {} : {
+            notice: t("The latest 13F filings are still being indexed, so some funds' reported values are not in yet."),
+            ...(reportedThrough ? { row: { parts: [{ text: reportedThrough, tone: "muted" as const }] } } : {}),
+          }),
+          parts: [{ text: reportedNotice, tone: reportedValue?.complete ? ("muted" as const) : ("warning" as const) }] }] : []),
+        ...(warning ? [{ id: "warning", notice: loadFailureNotice(warning), parts: [{ text: warning, tone: "warning" as const }] }] : []),
         ...savedInfo,
-  ], [language, loadingMore, reportedNotice, reportedValue?.complete, warning, savedInfo]);
+  ], [language, loadingMore, reportedNotice, reportedThrough, reportedValue?.complete, warning, savedInfo]);
   const searchHints = useMemo(() => [{ id: "search", key: "/", ...ownershipHint("Search", "search"), onPress: focusSearch }], [focusSearch, language]);
   usePaneStatusFooter({
     registrationId: THIRTEENF_PANE_ID,
@@ -261,7 +269,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
       search={{
         value: query,
         onChange: updateQuery,
-        placeholder: ownershipText("fund, ticker, CIK, or latest"),
+        placeholder: ownershipText("fund, ticker or CIK"),
         focused: focused && !detailOpen,
         ...searchProps,
         debounceMs: SEARCH_DEBOUNCE_MS,
@@ -269,7 +277,10 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
       }}
     />
   );
-  const rootBefore = renderQueryBar();
+  // Funds of one quarter have no Period column (`omitWhenSame`): the bar over them says which.
+  const firstPeriod = sortedRows[0]?.periodOfReport;
+  const sharedPeriod = firstPeriod && sortedRows.length >= 2 && sortedRows.every((row) => row.periodOfReport === firstPeriod) ? firstPeriod : null;
+  const rootBefore = renderQueryBar(sharedPeriod ? tf("holdings on {date}", { date: filingDayText(sharedPeriod) }) : undefined);
 
   const emptyTitle = loading
     ? ownershipText("Loading 13F funds...")
@@ -616,9 +627,11 @@ export function FundDetailView({
     return warnings.map((warning) => labels.get(warning) ?? warning);
   }, [data, language]);
   const holdingNotices = useMemo(() => [...(filingGap ? [filingGap] : []), ...splitNotices, ...sourceWarnings], [filingGap, splitNotices, sourceWarnings]);
+  const signInPrompt = cappedReadPrompt(data);
   usePaneNoticeFooter({
     registrationId: "thirteenf-holdings-notices",
     notices: holdingNotices,
+    prompt: signInPrompt,
     focused,
     enabled: !openFiling && activeTab !== "overlap",
   });
@@ -630,8 +643,8 @@ export function FundDetailView({
     ? [{ id: "filing", key: "f", ...ownershipHint("Open Filing", "iling"), onPress: openSelectedFilingInPane }]
     : [], [hasHoldingFiling, language, openSelectedFilingInPane]);
   // An open filing and the overlap tab say when their own saved copies are from.
-  const detailSavedInfo = useMemo(() => savedCopyFooterInfo(openFiling || activeTab === "overlap" ? [] : [data?.savedAt]),
-    [activeTab, data?.savedAt, openFiling]);
+  const detailSavedInfo = useMemo(() => savedCopyFooterInfo(openFiling || activeTab === "overlap" ? [] : [data?.savedAt], status === "loading"),
+    [activeTab, data?.savedAt, openFiling, status]);
   usePaneStatusLinkFooter({
     registrationId: "thirteenf-detail",
     focused,
@@ -681,7 +694,7 @@ export function FundDetailView({
           onBack={closeOpenFiling}
           detailTitle={openFiling ? tf("{period} filing", { period: openFiling.periodOfReport }) : ownershipText("13F filing")}
           detailContent={openFiling ? (
-            <FilingDetailView focused={focused} filing={openFiling} width={width} sourceWarnings={sourceWarnings} sourceSavedAt={data?.savedAt} />
+            <FilingDetailView focused={focused} filing={openFiling} width={width} sourceWarnings={sourceWarnings} signInPrompt={signInPrompt} sourceSavedAt={data?.savedAt} />
           ) : (
             <Box flexGrow={1} />
           )}
@@ -750,6 +763,7 @@ function FilingDetailView({
   filing,
   width,
   sourceWarnings,
+  signInPrompt,
   sourceSavedAt,
 }: {
   focused: boolean;
@@ -757,6 +771,7 @@ function FilingDetailView({
   width: number;
   sourceWarnings: string[];
   /** When the fund's saved copy was saved, when a failed refresh left it on screen. */
+  signInPrompt: readonly string[];
   sourceSavedAt?: number;
 }) {
   const { pinTicker } = usePluginTickerActions();
@@ -804,8 +819,8 @@ function FilingDetailView({
     [refresh],
   );
 
-  usePaneNoticeFooter({ registrationId: "thirteenf-filing-notices", notices: [...new Set([...sourceWarnings, ...warnings])], focused });
-  const savedInfo = useMemo(() => savedCopyFooterInfo([sourceSavedAt, ...(pagesSettled ? positions.pages.map((page) => page.savedAt) : [])]),
+  usePaneNoticeFooter({ registrationId: "thirteenf-filing-notices", notices: [...new Set([...sourceWarnings, ...warnings])], prompt: signInPrompt, focused });
+  const savedInfo = useMemo(() => savedCopyFooterInfo([sourceSavedAt, ...(pagesSettled ? positions.pages.map((page) => page.savedAt) : [])], false),
     [pagesSettled, positions.pages, sourceSavedAt]);
   usePaneFooter("thirteenf-filing-saved", () => ({ info: savedInfo }), [savedInfo]);
 

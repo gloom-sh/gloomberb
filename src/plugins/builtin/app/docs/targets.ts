@@ -1,6 +1,5 @@
 /** The one mapping from a pane, or a function, to its place in the docs. */
 import { DOCS_SITE } from "../../../../docs/content";
-import { ATTENTION_LISTED } from "../../alt-data/attention/listing";
 import type { DocsTopic } from "../../../../docs/topics";
 import {
   helpFunctionForPane,
@@ -16,9 +15,6 @@ const PANE_DOCS: Readonly<Record<string, DocsTopic>> = {
   "twitter-feed": { kind: "function", code: "TWIT" },
   // One article opened from a news list.
   "news-story": { kind: "function", code: "N" },
-  // The ATTN page while it is listed; otherwise fall back to cloud-and-data.
-  "attention-trending": ATTENTION_LISTED ? { kind: "page", slug: "attention" } : { kind: "page", slug: "cloud-and-data" },
-  ...(ATTENTION_LISTED ? {} : { attention: { kind: "page", slug: "cloud-and-data" } as const }),
   // The reader itself: its ? goes back to the index.
   docs: { kind: "home" },
 };

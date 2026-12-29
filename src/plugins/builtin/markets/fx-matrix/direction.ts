@@ -53,7 +53,7 @@ const tints = new Map<string, string | undefined>();
 /** A cell background for a tint step: the theme's own up or down colour blended into `background`. */
 export function directionTint(level: number, surface: { background: string; text: string }): string | undefined {
   if (level === 0) return undefined;
-  const hue = level > 0 ? colors.positive : colors.negative;
+  const hue = level > 0 ? colors.marketUp : colors.marketDown;
   const key = `${level}|${hue}|${surface.background}|${surface.text}`;
   if (tints.has(key)) return tints.get(key);
   const floor = Math.min(MIN_TEXT_CONTRAST, contrastRatio(surface.text, surface.background) * 0.9);

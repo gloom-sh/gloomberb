@@ -2,9 +2,15 @@ import { medianBarGap } from "../time-series/bar-spacing";
 import type { PricePoint } from "../types/financials";
 import { isFiniteNumber } from "./guards";
 
-type ReportedPricePoint = Readonly<Omit<PricePoint, "date" | "historySource"> & {
+/** JSON represents nonfinite numbers in a rejected observation as null. */
+export type DiagnosticNumbers<T> = {
+  [K in keyof T]: T[K] extends number | undefined ? T[K] | null : T[K];
+};
+
+export type ReportedPricePoint = Readonly<DiagnosticNumbers<Omit<PricePoint, "date" | "historySource" | "venueVolume">> & {
   date: string;
   historySource?: Readonly<NonNullable<PricePoint["historySource"]>>;
+  venueVolume?: DiagnosticNumbers<NonNullable<PricePoint["venueVolume"]>>;
 }>;
 
 export interface PriceHistoryIntegrity {

@@ -20,6 +20,9 @@ export const EXTRACTED_PLUGINS = [
   { id: "gov", name: "Government Awards & Congress", repo: "gloom-sh/gloom-gov", directory: "gloom-gov", codes: ["AWARDS", "CG"], previousAllOwnerIds: ["gloomberb-cloud", "alt-data"] },
   { id: "alt-data-feeds", name: "Alternative Data Feeds", repo: "gloom-sh/gloom-alt-data", directory: "gloom-alt-data", codes: ["HIRE", "APPS", "BUZZ", "STORES", "AKPI"], previousOwnerIds: ["alt-data"] },
   { id: "power", name: "Power & Grid", repo: "gloom-sh/gloom-power", directory: "gloom-power", codes: ["POWER", "EPWR"], previousOwnerIds: ["alt-data", "market-overview"] },
+  // Only a saved layout that has the pane gets these back by itself; the command bar offers them to anyone who types the code.
+  { id: "backtest", name: "Backtest", repo: "gloom-sh/gloom-backtest", directory: "gloom-backtest", codes: ["BT", "BTST"], previousOwnerIds: ["quant"], whenPaneIds: ["backtest"] },
+  { id: "reverse-dcf", name: "Reverse DCF", repo: "gloom-sh/gloom-reverse-dcf", directory: "gloom-reverse-dcf", codes: ["RDCF"], previousOwnerIds: ["ticker-core"], whenPaneIds: ["reverse-dcf"] },
 ] as const;
 
 export type ExtractedPlugin = (typeof EXTRACTED_PLUGINS)[number];
@@ -31,13 +34,13 @@ export const EXTRACTED_PLUGIN_COMMITS: Readonly<Record<string, string>> = {
   "gloom-sh/gloom-robinhood": "7530862b1281dd5fed45d871a57b06c7964eb058",
   "gloom-sh/gloom-simplefin": "18e46d82d7ca444345b533ee3e05c55bc66caba8",
   "gloom-sh/gloom-polls": "90a780e7576e9794227bfc2322c9299c0aa5ec60",
-  "gloom-sh/gloom-prediction-markets": "ec548ee9498303a3fa4ba4fba07dc6be118bf978",
+  "gloom-sh/gloom-prediction-markets": "7933ed6b1419242d5a79c122acf317e543f0babb",
   "gloom-sh/gloom-byok-ai": "cf5882442901ae445b3a2789242532f075fb06dd",
-  "gloom-sh/gloom-buildout": "dee7f3062769ca7f1fa2c210313c7b4f890597d6",
+  "gloom-sh/gloom-buildout": "9460618ccd4e4765ec82a3b0a62b8b3a1397847a",
   "gloom-sh/gloom-twitter": "ae1d251b404c1eca9ed989d0c24577690cb7866c",
-  "gloom-sh/gloom-map": "20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
+  "gloom-sh/gloom-map": "7b0d5ec6ddeb2855fc598f1787b4d58eb7ccb96f",
   "gloom-sh/gloom-bio": "b70db4ee6aafecba93167401add3a78459c9502c",
-  "gloom-sh/gloom-gov": "977caa4be29152a50cfb85b22cb60c12679bcd6b",
-  "gloom-sh/gloom-alt-data": "3c861590544ae3f7012eb88209da1968256199de",
+  "gloom-sh/gloom-gov": "7283aa2055cf4f0961b1c8840ecdcc0ad089350f",
+  "gloom-sh/gloom-alt-data": "ac77c1bd5e16dd6263054e5a8ec85c7357145504",
   "gloom-sh/gloom-power": "fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
 };

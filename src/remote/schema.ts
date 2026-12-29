@@ -24,7 +24,7 @@ export const REMOTE_RESOURCES: RemoteResourceSchema[] = [
   { uri: "app://pane-templates", description: "Registered pane templates from core and plugins." },
   { uri: "app://pane-state/{paneId}", description: "Runtime state for a pane instance.", patchable: true },
   { uri: "app://pane-settings/{paneId}", description: "Persisted settings for a pane instance.", patchable: true },
-  { uri: "app://commands", description: "Registered command-bar commands." },
+  { uri: "app://commands", description: "Every command-bar command: the app's own with their codes, and those of plugins. Run one with app.search and its label or code, then commandBar.activateResult." },
   { uri: "app://command-bar", description: "Current command-bar state and semantic result rows." },
   { uri: "app://command-bar/results", description: "Current semantic command-bar result rows." },
   { uri: "app://form", description: "The open form or confirm: kind, title, fields with values and options, error, pending state, and submit label, with covered: true while another dialog sits over it; { open: false } when none is open, with otherDialogOpen: true while another dialog (pane settings) is. The first-run setup dialog reads as kind 'setup', with its step, title, fields and buttons by node id." },
@@ -42,6 +42,14 @@ const booleanSchema = { type: "boolean" } satisfies RemoteJsonSchema;
 const indexSchema = { type: "integer", minimum: 0 } satisfies RemoteJsonSchema;
 const openObjectSchema = { type: "object", additionalProperties: true } satisfies RemoteJsonSchema;
 const anySchema = {} satisfies RemoteJsonSchema;
+const templateOptionsSchema = {
+  type: "object",
+  properties: {
+    arg: { type: "string", description: "What is typed after the function's code: a ticker, several separated by spaces, or text. Needed by every function about a ticker." },
+    values: { type: "object", additionalProperties: true, description: "Answers to the template's settings form, by field." },
+  },
+  additionalProperties: true,
+} satisfies RemoteJsonSchema;
 
 function objectSchema(
   properties: Record<string, RemoteJsonSchema> = {},
@@ -159,10 +167,14 @@ export const REMOTE_OPERATIONS: RemoteOperationSchema[] = [
   },
   op(
     "pane.createFromTemplate",
-    "Open a pane from a registered template. It only opens the pane: it adds nothing to a portfolio or watchlist.",
-    "{ templateId: string, options?: object }",
+    "Open a pane from a registered template. It only opens the pane: it adds nothing to a portfolio or watchlist. "
+      + "A function about a ticker takes it in options.arg, as typed after its code: { arg: \"NVDA\" }, or { arg: \"NVDA AMD\" } for a comparison, a ratio or a quote monitor.",
+    "{ templateId: string, options?: { arg?: string, values?: object } }",
     "local-write",
-    objectSchema({ templateId: requiredStringSchema, options: openObjectSchema }, ["templateId"]),
+    objectSchema({
+      templateId: { ...requiredStringSchema, description: "Template id from app://pane-templates." },
+      options: templateOptionsSchema,
+    }, ["templateId"]),
   ),
   op(
     "view.create",

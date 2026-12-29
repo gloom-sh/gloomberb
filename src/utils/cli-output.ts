@@ -343,7 +343,11 @@ function padDisplay(text: string, width: number, align: CliAlign = "left"): stri
   return `${text}${" ".repeat(padding)}`;
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// The web app loads this module too, and Firefox before 125 has no Segmenter, where text is cut between code points.
+const { Segmenter } = Intl;
+const graphemes: { segment(text: string): Iterable<{ segment: string }> } = Segmenter
+  ? new Segmenter(undefined, { granularity: "grapheme" })
+  : { segment: (text) => Array.from(text, (segment) => ({ segment })) };
 
 /** Cuts text to `width` cells, ending in an ellipsis, without breaking escape codes or emoji. */
 function truncateDisplay(text: string, width: number): string {
@@ -433,9 +437,17 @@ export const cliStyles = {
   negative: (text: string) => applyAnsi(text, "31"),
 };
 
+/** Gains red and losses green, as the profile's Market Colors say. */
+let cliRedUp = false;
+
+export function setCliRedUp(redUp: boolean): void {
+  cliRedUp = redUp;
+}
+
+/** A figure in the colour of its sign: a gain green and a loss red, or the other way round (`setCliRedUp`). */
 export function colorBySign(text: string, value: number | undefined | null): string {
   if (value == null || value === 0) return text;
-  return value > 0 ? cliStyles.positive(text) : cliStyles.negative(text);
+  return value > 0 !== cliRedUp ? cliStyles.positive(text) : cliStyles.negative(text);
 }
 
 export function renderSection(title: string): string {

@@ -1,3 +1,4 @@
+import { ticketText } from "./display";
 import { FigureText } from "../../../../components/ui/figure";
 import type { ReactNode } from "react";
 import { KeyValueRow, Notice, RatioBar, SectionHeading } from "../../../../components";
@@ -44,7 +45,7 @@ export function ticketOrderTotal(
 }
 /** A preview figure: "Not available" when the broker said it gives none for this order, never a zero. */
 export const ticketImpactMoney = (preview: TicketViewModel["preview"], value: number | undefined, currency = "USD") =>
-  value === undefined && preview?.impactSource === "unavailable" ? "Not available" : ticketMoney(value, currency);
+  value === undefined && preview?.impactSource === "unavailable" ? ticketText("Not available") : ticketMoney(value, currency);
 /** The figures' source for a broker that names it: "Brokerage preview" or "Not available". */
 export const ticketImpactSource = (preview: TicketViewModel["preview"]) =>
   preview?.impactSource === "broker" ? "Brokerage preview" : preview?.impactSource === "unavailable" ? "Not available" : undefined;
@@ -63,7 +64,7 @@ export function TicketReceiptRow({ label, value, color, width, emphasis = false 
 export function TicketOrderHeadline({ model: m, large = false }: { model: TicketViewModel; large?: boolean }) {
   const c = useThemeColors(); const draft = m.draft; const side = draft?.action === "SELL" ? "Sell" : "Buy";
   return <Box flexDirection="row" alignItems="center" gap={1} flexWrap="wrap">
-    <FigureText part={large ? "value" : "sub"} fg={side === "Buy" ? c.positive : c.negative} style={large ? undefined : { fontSize: "var(--gloom-type-heading)", fontWeight: "var(--gloom-weight-bold)" }}>{side}</FigureText>
+    <FigureText part={large ? "value" : "sub"} fg={side === "Buy" ? c.marketUp : c.marketDown} style={large ? undefined : { fontSize: "var(--gloom-type-heading)", fontWeight: "var(--gloom-weight-bold)" }}>{side}</FigureText>
     <FigureText part={large ? "value" : "sub"} style={large ? undefined : { fontSize: "var(--gloom-type-heading)", fontWeight: "var(--gloom-weight-bold)" }}>{`${ticketNumber(draft?.quantity)} ${m.symbol}`}</FigureText>
   </Box>;
 }
@@ -91,7 +92,7 @@ export function TicketLegs({ model: m, width, inset = false }: { model: TicketVi
       const quote = m.legQuotes?.[index];
       const mid = quote && Number.isFinite(quote.bid) && Number.isFinite(quote.ask) ? (quote.bid! + quote.ask!) / 2 : undefined;
       return <Box key={index} flexDirection="row" gap={1}>
-        <Text fg={leg.action === "BUY" ? c.positive : c.negative} attributes={TextAttributes.BOLD}>{label.side}</Text>
+        <Text fg={leg.action === "BUY" ? c.marketUp : c.marketDown} attributes={TextAttributes.BOLD}>{label.side}</Text>
         <Text fg={c.text}>{label.contracts}</Text>
         <Box flexGrow={1} minWidth={0}><Text fg={c.text} truncate>{label.contract}</Text></Box>
         {mid !== undefined ? <Text fg={c.textDim}>{mid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</Text> : null}
@@ -112,7 +113,7 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
   // A spread changes each leg's position, which its legs list.
   const positionAfter = !strategy && m.position !== undefined && draft ? m.position + (draft.action === "SELL" ? -draft.quantity : draft.quantity) : undefined;
   const powerAfter = m.preview?.buyingPowerAfter;
-  const sideColor = draft?.action === "SELL" ? c.negative : c.positive;
+  const sideColor = draft?.action === "SELL" ? c.marketDown : c.marketUp;
   // A broker that names its preview's source reports cash, credited to whoever gave the figures.
   const cash = m.preview?.impactSource ? m.preview : undefined;
   const cashTitle = `Cash · ${cash?.impactSourceLabel ?? "broker preview"}`;

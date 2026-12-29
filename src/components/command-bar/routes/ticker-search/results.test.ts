@@ -1,12 +1,13 @@
+import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
 import { appendEquityRows } from "./mainland";
-import { readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
+import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
 import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -70,6 +71,60 @@ test("fund name collisions require a choice and preserve other venues and saved 
   expect(one[0]).toMatchObject({ label: "159919:SZSE", badge: "ETF", defaultSelectable: true });
   await one[0]!.action();
   expect(opened).toEqual(["159919:SZSE"]);
+});
+
+test("pending counter names cannot default to a saved alias or busy fallback", async () => {
+  const saved = { ...resultItem("saved", "0700:HKEX", "HKEX"), name: "腾讯控股R" };
+  const wrong = { ...resultItem("wrong", "80700", "HKEX"), listing: {
+    name: "Tencent", exchange: "HKEX", currency: "HKD", type: "STK",
+  } };
+  for (const query of ["腾讯控股R", "腾讯控股R:HKEX", "騰訊控股－Ｒ", "小米集团WR", "京东集团SWR"]) {
+    expect(isCounterName(query), query).toBe(true);
+  }
+  for (const id of ["search-busy", "search-error"]) {
+    const status = { ...resultItem(id, "Search", "", "info"), disabled: true };
+    const pending = appendEquityRows([saved, status], { listings: [], exact: false }, () => {});
+    expect(pending.map(row => row.id)).toEqual(["saved", id]);
+    expect(pending.some(isDefaultSelectable)).toBe(false);
+    for (const query of ["腾讯控股R:HKEX", "腾讯控股-R"]) {
+      const matches = await readListingNames(query);
+      const verified = appendEquityRows([saved, status], matches, () => {});
+      expect(verified.filter(isDefaultSelectable).map(row => row.label)).toEqual(["80700:HKEX"]);
+      expect(appendEquityRows([saved, wrong, status], matches, () => {}).some(isDefaultSelectable)).toBe(false);
+    }
+  }
+});
+
+test("a conflicting saved RMB line stays reachable with a note and never leads", async () => {
+  const contract = (currency: string) => ({
+    broker_contracts: [{ brokerId: "test", symbol: "80700", secType: "STK", currency }],
+  });
+  const other = { ...resultItem("adr", "TCEHY", "OTC", "search"), name: "Tencent ADR" };
+  for (const query of ["腾讯控股R", "腾讯控股-R"]) {
+    const matches = await readListingNames(query);
+    const list = (metadata: Parameters<typeof createTestTicker>[2], onScreen = true) => {
+      const ticker = createTestTicker("80700", "Mine", { exchange: "HKEX", ...metadata });
+      const rows = [...onScreen ? [resultItem("saved", "80700", "HKEX")] : [], other];
+      return appendEquityRows(rows, matches, () => {}, new Map([["80700", ticker]]));
+    };
+    // No saved currency proves nothing, and a broker files the RMB line under CNH.
+    for (const metadata of [{ currency: "" }, { currency: undefined }, { currency: "CNH" }, { currency: "CNY" },
+      { currency: "CNY", ...contract("CNH") }, { currency: "", ...contract("CNY") }]) {
+      const rows = list(metadata);
+      expect(rows.map((row) => row.id), JSON.stringify(metadata)).toEqual(["saved", "adr"]);
+      expect(rows.find(isDefaultSelectable)?.id).toBe("saved");
+    }
+    for (const metadata of [{ currency: "HKD" }, { currency: "CNY", ...contract("HKD") }]) {
+      const rows = list(metadata);
+      expect(rows.map((row) => row.id), JSON.stringify(metadata)).toEqual(["saved", "adr", "counter-conflict:80700:HKEX"]);
+      expect(rows.some(isDefaultSelectable)).toBe(false);
+      expect(rows[0]?.disabled).toBeFalsy();
+      // Saved under a name the search did not match, it is still offered by its code.
+      const unlisted = list(metadata, false);
+      expect(unlisted.map((row) => row.id)).toEqual(["adr", "counter-conflict:80700:HKEX", "mainland:80700:HKEX"]);
+      expect(unlisted.some(isDefaultSelectable)).toBe(false);
+    }
+  }
 });
 
 test("SMART routing uses the public venue for deduplication and counter selection", async () => {
@@ -430,6 +485,8 @@ test("each line the server marks with the word is a row of its own, not a furthe
 test("names the instrument class for the badge column", () => {
   const search = (type: string) => ({ providerId: "gloom", symbol: "X", name: "X", exchange: "NYQ", type });
   expect(formatInstrumentBadge({ instrumentClass: "equity" })).toBe("EQ");
+  const recent = { metadata: hydrateTickerMetadata({ ticker: "AAPL", exchange: ["CCC"] }) };
+  expect(formatInstrumentBadge({ instrumentClass: "other", ticker: recent })).toBeUndefined();
   expect(formatInstrumentBadge({ instrumentClass: "fund", result: search("ETF") })).toBe("ETF");
   expect(formatInstrumentBadge({ instrumentClass: "fund", result: search("ETN") })).toBe("ETF");
   expect(formatInstrumentBadge({ instrumentClass: "fund", result: search("MUTUALFUND") })).toBe("FUND");
@@ -506,6 +563,28 @@ test("an exact symbol keeps a row for each security before more exchanges of one
   // Fewer exact rows than the cap leave the rest to looser hits, as before.
   expect(mergePlainRootTickerResults("SAP", [sapSe[0]!, sapSe[1]!, providerItems.at(-1)!], [])
     .map((item) => item.id)).toEqual(["sap:NYSE", "sap:XETRA", "sapr"]);
+});
+
+test("both rows of a listing saved twice are listed, told apart by what they hold, the key typed first", () => {
+  const row = (key: string, shares: number) => createTestTicker(key, "Kweichow Moutai", {
+    exchange: "SSE", currency: "CNY", portfolios: ["main"], positions: [{ portfolio: "main", shares, avgCost: 10, broker: "manual" }],
+  });
+  const tickers = new Map([row("600519:SSE", 37), row("600519:XSHG", 83), createTestTicker("0700:HKEX", "Tencent", { exchange: "HKEX" })]
+    .map((ticker) => [ticker.metadata.ticker, ticker]));
+  const found: InstrumentSearchResult = { providerId: "cloud", symbol: "600519", exchange: "SSE", currency: "CNY", name: "Kweichow Moutai", type: "Common Stock" };
+  for (const providerResults of [[], [found]]) {
+    for (const [query, first, second] of [
+      ["600519:XSHG", "600519:XSHG", "600519:SSE"], ["600519:SSE", "600519:SSE", "600519:XSHG"], ["600519", "600519:SSE", "600519:XSHG"],
+    ] as const) {
+      const listed = buildTickerSearchCandidates({ query, tickers, providerResults });
+      const own = listed.filter((candidate) => candidate.label.startsWith("600519"));
+      expect(own.map((candidate) => candidate.label)).toEqual([first, second]);
+      expect(own.map((candidate) => twinHoldings(listed).get(candidate.id))).toEqual([first, second].map((key) => (key === "600519:SSE" ? "37 held" : "83 held")));
+    }
+  }
+  // A listing saved once says nothing of the kind.
+  const once = buildTickerSearchCandidates({ query: "0700", tickers, providerResults: [] });
+  expect(twinHoldings(once).size).toBe(0);
 });
 
 test("one exchange is one exact row however the listing is spelled", () => {

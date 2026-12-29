@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { showsAllFilings } from "../plugins/builtin/filings/sec/exchange-filings";
+import { localFilingListing, showsAllFilings } from "../plugins/builtin/filings/sec/exchange-filings";
 import type { TickerRecord } from "../types/ticker";
 import { isKnownNonUsEquityTicker, mayBeUsEquityTicker, secAccessionNumber, secFilingFocusStep, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
 
@@ -101,4 +101,10 @@ describe("which listings the SEC views cover", () => {
     expect(showsAllFilings(sanofi)).toBe(true);
     expect(showsAllFilings(listing("3042.HK", "HKEX", "HKD", "ETF"))).toBe(true);
   });
+});
+
+test("an exchange is asked for a company by its code alone, however the listing's key is written", () => {
+  for (const [key, exchange, symbol, venue] of [
+    ["BHP:XASX", "ASX", "BHP", "ASX"], ["600519:XSHG", "SSE", "600519", "SSE"], ["7203:JPX", "JPX", "7203", "JPX"], ["0700:XHKG", "HKEX", "0700", "HKEX"], ["BHP", "ASX", "BHP", "ASX"],
+  ] as const) expect(localFilingListing(key, exchange)).toMatchObject({ symbol, exchange: venue });
 });

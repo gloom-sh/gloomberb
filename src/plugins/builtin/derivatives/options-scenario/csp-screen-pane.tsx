@@ -227,7 +227,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (state) return state;
     switch (id) {
       case "rank": return { text: row.rank == null ? "" : String(row.rank), color: colors.textDim };
-      case "symbol": return { text: row.symbol, color: colors.textBright };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
       case "expiry": return { ...dayCell(row.expiry), color: colors.textDim };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
       case "spot": return { text: priceText(row.spot) };
@@ -238,7 +238,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "delta": return { text: typeof row.delta === "number" ? formatFixed(row.delta, 2) : MISSING_VALUE };
       case "otm": return { text: percentText(row.otm, 1) };
       case "midYield": return { text: percentText(row.midYield, 2), color: colors.textDim };
-      case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.positive };
+      case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.marketUp };
       case "ivRank": return { text: typeof row.ivRank === "number" ? row.ivRank.toFixed(0) : MISSING_VALUE };
       // The export keeps the ISO day with the flag (`2026-11-04 before expiry`), or the word for none.
       case "earnings": return { text: cspEarningsCell(row), value: String(row.earnings), color: row.earningsBeforeExpiry === true ? colors.warning : colors.textDim };
@@ -250,7 +250,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (state) return state;
     switch (id) {
       case "rank": return { text: row.rank == null ? "" : String(row.rank), color: colors.textDim };
-      case "symbol": return { text: row.symbol, color: colors.textBright };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
       case "trade": return { text: row.trade ?? MISSING_VALUE };
       case "net": return { text: row.net == null ? MISSING_VALUE : moneyText(row.net) };
@@ -259,7 +259,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "breakEven": return { text: row.breakEvens };
       case "pop": return { text: percentText(row.pop, 0) };
       // A return above zero reads as a gain; none, or nothing to rank, stays neutral.
-      case "returnPerYear": return { text: percentText(row.returnPerYear, 1), color: (row.returnPerYear ?? 0) > 0 ? colors.positive : undefined };
+      case "returnPerYear": return { text: percentText(row.returnPerYear, 1), color: (row.returnPerYear ?? 0) > 0 ? colors.marketUp : undefined };
       case "rewardRisk": return { text: rewardRiskText(row.rewardRisk, row.unlimited), value: row.rewardRisk };
       case "ivRank": return { text: typeof row.ivRank === "number" ? row.ivRank.toFixed(0) : MISSING_VALUE };
       case "spread": return { text: `${percentText(row.spread, 1)}${row.wide ? " wide" : ""}`, color: row.wide ? colors.warning : undefined };
@@ -323,7 +323,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       ? `Spot ${priceText(row.spot)}${row.spotBasis ? ` (${scenarioSpotStamp(row.spotBasis, row.source.quoteTimes?.underlying ?? Date.now())})` : ""}`
       : null;
     const parts = [spotPart, row.source.quoteTimes ? scenarioQuoteTimesLabel(row.source.quoteTimes) : null].filter(Boolean);
-    return parts.length ? `${row.symbol}: ${parts.join(" · ")}` : null;
+    return parts.length ? { text: `${row.symbol}: ${parts.join(" · ")}`, tone: "muted" as const } : null;
   };
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}

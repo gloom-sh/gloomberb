@@ -101,16 +101,36 @@ jobs:
       - name: Compare navigation speed with the base branch
         run: bun run benchmark:tui:compare --base ../base
 
+  tui-memory:
+    needs: scope
+    if: needs.scope.outputs.tui_benchmarks == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TERM: xterm-256color
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+
       # Fails when browsing more tickers keeps growing the live heap.
       - name: Check memory levels off while browsing tickers
         run: bun run benchmark:tui:memory
 
+  # In three parts at once: each measures its drags on the base and on this
+  # change in turns, on one machine.
   pane-drag-budget:
-    name: Pane drag frame budget
+    name: Pane drag frame budget (${{ matrix.part }})
     needs: scope
     if: needs.scope.outputs.pane_drag == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["0/3", "1/3", "2/3"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -136,7 +156,7 @@ jobs:
       # when a resized frame falls behind the pointer; the table lands in the
       # job summary either way.
       - name: Compare a pane drag's frame budget with the base branch
-        run: bun run benchmark:pane-drag:compare --base ../base
+        run: bun run benchmark:pane-drag:compare --base ../base --shard ${{ matrix.part }}
 
   # How long the app's database work holds the app's thread, on Windows,
   # where a flush of the disk held it for seconds. Only for changes to the

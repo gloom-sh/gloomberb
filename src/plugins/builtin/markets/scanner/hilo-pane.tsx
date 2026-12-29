@@ -9,6 +9,7 @@ import {
   type DataTableKeyEvent,
 } from "../../../../components";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { getLanguage } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneSettingValue, usePaneStateValue } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
@@ -88,11 +89,12 @@ function renderCell(
   row: ScannerHiloExtreme,
   column: DataTableColumn,
 ): DataTableCell {
-  const sideColor = side === "lows" ? colors.negative : colors.positive;
+  const sideColor = side === "lows" ? colors.marketDown : colors.marketUp;
   switch (column.id) {
     case "symbol":
       return {
         text: row.symbol,
+        listing: row.symbol,
         color: sideColor,
         attributes: TextAttributes.BOLD,
       };
@@ -100,7 +102,7 @@ function renderCell(
       return { text: formatHiloPrice(row.price) };
     default:
       return {
-        text: formatCompact(row.count),
+        text: formatCompact(row.count, { locale: getLanguage() }),
         color: colors.textDim,
       };
   }

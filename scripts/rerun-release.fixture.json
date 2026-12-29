@@ -1,0 +1,282 @@
+{
+  "repos/gloom-sh/gloomberb/actions/runs/51418916859/attempts/1": {"id": 51418916859, "name": "Release", "path": ".github/workflows/release.yml", "event": "push", "status": "completed", "conclusion": "cancelled", "run_attempt": 1, "workflow_id": 251076855, "head_branch": "v0.21.7", "head_sha": "e7275be3c4ac0bffd7becf71bc3f6ab13cc1c612", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/158882116846/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158882116912/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158882117033/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158894942330/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The run was canceled by @vincelwt."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158894942375/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The run was canceled by @vincelwt."},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158896486483/annotations?per_page=100": [],
+  "repos/gloom-sh/gloomberb/actions/runs/51418916859/attempts/1/jobs?per_page=100": { "total_count": 16, "jobs": [
+    {"id": 158882116368, "name": "build / catalog-snapshot", "conclusion": "success"},
+    {"id": 158882116829, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 158882116846, "name": "build / desktop-macos", "conclusion": "cancelled", "steps": []},
+    {"id": 158882116912, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "cancelled", "steps": []},
+    {"id": 158882116925, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 158882116934, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 158882116953, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158882117021, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158882117033, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "cancelled", "steps": []},
+    {"id": 158882117125, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 158882119528, "name": "publish-terminal", "conclusion": "skipped"},
+    {"id": 158894942330, "name": "registry-plugins / load (gloomberb-darwin-x64)", "conclusion": "cancelled", "steps": []},
+    {"id": 158894942339, "name": "registry-plugins / load (gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158894942375, "name": "registry-plugins / load (gloomberb-darwin-arm64)", "conclusion": "cancelled", "steps": []},
+    {"id": 158894942613, "name": "registry-plugins / load (gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158896486483, "name": "release", "conclusion": "cancelled", "steps": []}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/51418916859/attempts/2": {"id": 51418916859, "name": "Release", "path": ".github/workflows/release.yml", "event": "push", "status": "completed", "conclusion": "cancelled", "run_attempt": 2, "workflow_id": 251076855, "head_branch": "v0.21.7", "head_sha": "e7275be3c4ac0bffd7becf71bc3f6ab13cc1c612", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/158896630628/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158906739545/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The run was canceled by @vincelwt."},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158907883930/annotations?per_page=100": [],
+  "repos/gloom-sh/gloomberb/actions/runs/51418916859/attempts/2/jobs?per_page=100": { "total_count": 16, "jobs": [
+    {"id": 158896630628, "name": "build / desktop-macos", "conclusion": "cancelled", "steps": []},
+    {"id": 158896631440, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 158896631539, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 158896633225, "name": "publish-terminal", "conclusion": "skipped"},
+    {"id": 158896633630, "name": "build / catalog-snapshot", "conclusion": "success"},
+    {"id": 158896634126, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158896634750, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 158896693366, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158896694665, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 158896702756, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 158896749014, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 158906739545, "name": "registry-plugins / load (gloomberb-darwin-arm64)", "conclusion": "cancelled", "steps": []},
+    {"id": 158906739552, "name": "registry-plugins / load (gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 158906739583, "name": "registry-plugins / load (gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158906739656, "name": "registry-plugins / load (gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158907883930, "name": "release", "conclusion": "cancelled", "steps": []}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/51418916859/attempts/6": {"id": 51418916859, "name": "Release", "path": ".github/workflows/release.yml", "event": "push", "status": "completed", "conclusion": "failure", "run_attempt": 6, "workflow_id": 251076855, "head_branch": "v0.21.7", "head_sha": "e7275be3c4ac0bffd7becf71bc3f6ab13cc1c612", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/158945345695/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/158955944994/annotations?per_page=100": [
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/download-artifact@d3f..."},
+    {"annotation_level": "failure", "message": "Process completed with exit code 1."},
+    {"annotation_level": "failure", "message": "7 of 20 release files were not built: stable-macos-arm64-update.json, stable-macos-arm64-Gloom.app.tar.zst, stable-macos-arm64-Gloom.dmg, stable-macos-arm64-Gloom.app.zip, stable-macos-arm64-Gloomb..."}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/51418916859/attempts/6/jobs?per_page=100": { "total_count": 16, "jobs": [
+    {"id": 158945345695, "name": "build / desktop-macos", "conclusion": "cancelled", "steps": []},
+    {"id": 158945347836, "name": "publish-terminal", "conclusion": "skipped"},
+    {"id": 158945348155, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 158945349513, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 158945350051, "name": "build / catalog-snapshot", "conclusion": "success"},
+    {"id": 158945350228, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 158945418223, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 158945440789, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158945441963, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 158945449383, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 158945453188, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158955148738, "name": "registry-plugins / load (gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158955148766, "name": "registry-plugins / load (gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158955148968, "name": "registry-plugins / load (gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 158955149399, "name": "registry-plugins / load (gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 158955944994, "name": "release", "conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Check every release file was built", "conclusion": "failure"}]}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/51544081266/attempts/1": {"id": 51544081266, "name": "Release", "path": ".github/workflows/release.yml", "event": "push", "status": "completed", "conclusion": "failure", "run_attempt": 1, "workflow_id": 251076855, "head_branch": "v0.21.8", "head_sha": "cd98863e51be094007188c538258941a8a6bb6fc", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/159308726007/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/159308726042/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/51544081266/attempts/1/jobs?per_page=100": { "total_count": 16, "jobs": [
+    {"id": 159299811847, "name": "build / desktop-macos", "conclusion": "success"},
+    {"id": 159299812159, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 159299812163, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 159299812212, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 159299812267, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 159299812279, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 159299812336, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 159299812363, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 159299812448, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 159299812502, "name": "build / catalog-snapshot", "conclusion": "success"},
+    {"id": 159299813874, "name": "publish-terminal", "conclusion": "skipped"},
+    {"id": 159308726007, "name": "registry-plugins / load (gloomberb-darwin-arm64)", "conclusion": "cancelled", "steps": []},
+    {"id": 159308726027, "name": "registry-plugins / load (gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 159308726033, "name": "registry-plugins / load (gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 159308726042, "name": "registry-plugins / load (gloomberb-darwin-x64)", "conclusion": "cancelled", "steps": []},
+    {"id": 159316854219, "name": "release", "conclusion": "skipped"}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/51544081266/attempts/3": {"id": 51544081266, "name": "Release", "path": ".github/workflows/release.yml", "event": "push", "status": "completed", "conclusion": "success", "run_attempt": 3, "workflow_id": 251076855, "head_branch": "v0.21.8", "head_sha": "cd98863e51be094007188c538258941a8a6bb6fc", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/actions/runs/51544081266/attempts/3/jobs?per_page=100": { "total_count": 16, "jobs": [
+    {"id": 159325360628, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 159325360963, "name": "registry-plugins / load (gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 159325361422, "name": "publish-terminal", "conclusion": "skipped"},
+    {"id": 159325362525, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 159325362695, "name": "registry-plugins / load (gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 159325362711, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 159325363628, "name": "registry-plugins / load (gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 159325364017, "name": "registry-plugins / load (gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 159325413996, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 159325414024, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 159325415517, "name": "build / desktop-macos", "conclusion": "success"},
+    {"id": 159325417383, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 159325421237, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 159325431560, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 159325437649, "name": "build / catalog-snapshot", "conclusion": "success"},
+    {"id": 159331775225, "name": "release", "conclusion": "success"}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/51392514073/attempts/1": {"id": 51392514073, "name": "Nightly", "path": ".github/workflows/nightly.yml", "event": "workflow_dispatch", "status": "completed", "conclusion": "failure", "run_attempt": 1, "workflow_id": 385669866, "head_branch": "main", "head_sha": "f48e069edb595d52498b959f631f25020d7fea1c", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/158790908792/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/51392514073/attempts/1/jobs?per_page=100": { "total_count": 13, "jobs": [
+    {"id": 158790568631, "name": "plan", "conclusion": "success"},
+    {"id": 158790908792, "name": "build / desktop-macos", "conclusion": "cancelled", "steps": []},
+    {"id": 158790908907, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 158790909047, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 158790909205, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 158790909207, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 158790909212, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 158790909215, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 158790909248, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 158790909255, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 158790912543, "name": "build / catalog-snapshot", "conclusion": "skipped"},
+    {"id": 158801807083, "name": "registry-plugins", "conclusion": "skipped"},
+    {"id": 158801808722, "name": "publish", "conclusion": "skipped"}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/51342523897/attempts/1": {"id": 51342523897, "name": "Verify Desktop Homebrew Package", "path": ".github/workflows/verify-desktop-homebrew.yml", "event": "workflow_dispatch", "status": "completed", "conclusion": "failure", "run_attempt": 1, "workflow_id": 277907034, "head_branch": "main", "head_sha": "15d67f1dd810a74df177ee35db2729560a6b703f", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/158617392724/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/51342523897/attempts/1/jobs?per_page=100": { "total_count": 2, "jobs": [
+    {"id": 158617162235, "name": "main-only", "conclusion": "success"},
+    {"id": 158617392724, "name": "verify", "conclusion": "cancelled", "steps": []}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/49835337304/attempts/1": {"id": 49835337304, "name": "Nightly", "path": ".github/workflows/nightly.yml", "event": "schedule", "status": "completed", "conclusion": "failure", "run_attempt": 1, "workflow_id": 385669866, "head_branch": "main", "head_sha": "1fdf60e00d59172486d23db52e6c3f005750549f", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/153554360181/annotations?per_page=100": [
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "failure", "message": "Process completed with exit code 1."},
+    {"annotation_level": "failure", "message": "'Docs / Show All Functions Guides Academy FN TITLE ABOUT Start here (3) Install and update Gloom Choose the desktop app, terminal interface or browser. Your first Gloom session Build a layout with ..."},
+    {"annotation_level": "notice", "message": "Not signing: this job's environment sets no ARTIFACT_SIGNING_PROFILE, so the Windows files are built unsigned."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/153554360247/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/49835337304/attempts/1/jobs?per_page=100": { "total_count": 13, "jobs": [
+    {"id": 153554103371, "name": "plan", "conclusion": "success"},
+    {"id": 153554360051, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 153554360157, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 153554360171, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 153554360181, "name": "build / desktop-windows", "conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Verify Windows desktop artifacts", "conclusion": "failure"}]},
+    {"id": 153554360226, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 153554360247, "name": "build / desktop-macos", "conclusion": "cancelled", "steps": []},
+    {"id": 153554360310, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 153554360356, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 153554360383, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 153554363033, "name": "build / catalog-snapshot", "conclusion": "skipped"},
+    {"id": 153566130297, "name": "registry-plugins", "conclusion": "skipped"},
+    {"id": 153566131129, "name": "publish", "conclusion": "skipped"}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/49153596794/attempts/1": {"id": 49153596794, "name": "Nightly", "path": ".github/workflows/nightly.yml", "event": "schedule", "status": "completed", "conclusion": "failure", "run_attempt": 1, "workflow_id": 385669866, "head_branch": "main", "head_sha": "7f7755c56e5d20980c5e76934c7d78d66589998f", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/151210256624/annotations?per_page=100": [
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/download-artifact@d3f..."},
+    {"annotation_level": "failure", "message": "Process completed with exit code 1."}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/49153596794/attempts/1/jobs?per_page=100": { "total_count": 16, "jobs": [
+    {"id": 151205886160, "name": "plan", "conclusion": "success"},
+    {"id": 151206031313, "name": "build / desktop-macos", "conclusion": "success"},
+    {"id": 151206031321, "name": "build / build-windows (gloomberb-windows-x64)", "conclusion": "success"},
+    {"id": 151206031373, "name": "build / build (ubuntu-latest, gloomberb-linux-x64-musl, linux-x64-musl)", "conclusion": "success"},
+    {"id": 151206031382, "name": "build / desktop-windows", "conclusion": "success"},
+    {"id": 151206031415, "name": "build / build (ubuntu-latest, gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 151206031485, "name": "build / build (macos-15-intel, gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 151206031512, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 151206031565, "name": "build / build (ubuntu-24.04-arm, gloomberb-linux-arm64-musl, linux-arm64-musl)", "conclusion": "success"},
+    {"id": 151206031576, "name": "build / build (macos-latest, gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 151206033686, "name": "build / catalog-snapshot", "conclusion": "skipped"},
+    {"id": 151209922709, "name": "registry-plugins / load (gloomberb-linux-x64)", "conclusion": "success"},
+    {"id": 151209922749, "name": "registry-plugins / load (gloomberb-darwin-x64)", "conclusion": "success"},
+    {"id": 151209922755, "name": "registry-plugins / load (gloomberb-linux-arm64)", "conclusion": "success"},
+    {"id": 151209922869, "name": "registry-plugins / load (gloomberb-darwin-arm64)", "conclusion": "success"},
+    {"id": 151210256624, "name": "publish", "conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Check nightly assets", "conclusion": "failure"}]}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/50087831984/attempts/1": {"id": 50087831984, "name": "Desktop shell check", "path": ".github/workflows/desktop-shell-check.yml", "event": "pull_request", "status": "completed", "conclusion": "cancelled", "run_attempt": 1, "workflow_id": 404301903, "head_branch": "fix/9b0d881b", "head_sha": "cb57ddc6bbd0056618b084e281094ceae9022b29", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/154425660284/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "failure", "message": "The operation was canceled."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154425660902/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "failure", "message": "The operation was canceled."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154425660950/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154425661012/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "failure", "message": "The operation was canceled."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154425661121/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "failure", "message": "The operation was canceled."}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/50087831984/attempts/1/jobs?per_page=100": { "total_count": 5, "jobs": [
+    {"id": 154425660284, "name": "windows x64 chromium", "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Build the installer", "conclusion": "cancelled"}]},
+    {"id": 154425660902, "name": "windows arm64 webview2", "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Download the earlier release's installer", "conclusion": "cancelled"}]},
+    {"id": 154425660950, "name": "macos", "conclusion": "cancelled", "steps": []},
+    {"id": 154425661012, "name": "linux", "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Measure the earlier release", "conclusion": "cancelled"}]},
+    {"id": 154425661121, "name": "windows x64 webview2", "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Measure the earlier release", "conclusion": "cancelled"}]}
+  ] },
+  "repos/gloom-sh/gloomberb/actions/runs/50088862800/attempts/1": {"id": 50088862800, "name": "Desktop shell check", "path": ".github/workflows/desktop-shell-check.yml", "event": "pull_request", "status": "completed", "conclusion": "cancelled", "run_attempt": 1, "workflow_id": 404301903, "head_branch": "fix/9b0d881b", "head_sha": "6f92fa24e69228bb712cecead32dc87b27852eee", "head_repository": {"full_name": "gloom-sh/gloomberb"}},
+  "repos/gloom-sh/gloomberb/check-runs/154429603014/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "warning", "message": "No files were found with the provided path: measure\nsizes.md\nartifacts/*.json. No artifacts will be uploaded."},
+    {"annotation_level": "failure", "message": "Process completed with exit code 1."},
+    {"annotation_level": "failure", "message": "The operation was canceled."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154429603469/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154429603656/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154429603710/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"},
+    {"annotation_level": "warning", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165..."},
+    {"annotation_level": "warning", "message": "No files were found with the provided path: measure\nsizes.md\nartifacts/*.json. No artifacts will be uploaded."},
+    {"annotation_level": "failure", "message": "Process completed with exit code 1."},
+    {"annotation_level": "failure", "message": "The operation was canceled."}
+  ],
+  "repos/gloom-sh/gloomberb/check-runs/154429603857/annotations?per_page=100": [
+    {"annotation_level": "failure", "message": "Canceling since a higher priority waiting request for desktop-shell-check-refs/pull/3469/merge exists"}
+  ],
+  "repos/gloom-sh/gloomberb/actions/runs/50088862800/attempts/1/jobs?per_page=100": { "total_count": 5, "jobs": [
+    {"id": 154429603014, "name": "windows x64 chromium", "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Run ./.github/actions/setup-bun", "conclusion": "cancelled"}, {"name": "Sizes", "conclusion": "failure"}]},
+    {"id": 154429603469, "name": "macos", "conclusion": "cancelled", "steps": []},
+    {"id": 154429603656, "name": "linux", "conclusion": "cancelled", "steps": []},
+    {"id": 154429603710, "name": "windows arm64 webview2", "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "Run ./.github/actions/setup-bun", "conclusion": "cancelled"}, {"name": "Sizes", "conclusion": "failure"}]},
+    {"id": 154429603857, "name": "windows x64 webview2", "conclusion": "cancelled", "steps": []}
+  ] }
+}

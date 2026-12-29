@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { usePaneFooterScopeActive } from "../components/layout/pane/footer/registration";
+import { resolveInstrumentForPane, resolveListingForPane, resolvePaneTickerReadKey, resolveSharedTickerForPane } from "../core/state/app/instrument";
 import type { ResolvedPane } from "../layout/pane-manager";
 import { listExternalPlugins } from "../plugins/external-runtime";
 import type { PluginRegistry } from "../plugins/registry";
 import { resolveTickerForPane, useOptionalPaneInstanceId, type AppState } from "../state/app/context";
+import { selectedVenue, showsSavedListing } from "../tickers/saved-listing";
 import type { PaneTemplateDef } from "../types/plugin";
 import { logFailure } from "../utils/log-failure";
 import { shareItem, type ShareItem } from "./item";
@@ -175,16 +177,22 @@ export function paneShareItemFor({ pane, state, registry, personal }: {
   if (!allowed || personal || keepsFieldsPrivate(pane) || fromExternalPlugin(registry, instance.paneId)) return null;
   // The one ticker it shows; a list's cursor is where the list is, not something picked to share.
   const symbol = allowed.ticker && showsOneTicker(pane) ? resolveTickerForPane(state, instance.instanceId) : null;
-  const metadata = symbol ? state.tickers.get(symbol)?.metadata : undefined;
+  const saved = symbol ? resolvePaneTickerReadKey(state, instance.instanceId) : null;
+  const row = saved ? state.tickers.get(saved) : undefined;
+  // The company's name and venue are the row's, unless the pane is on another listing: Santander's contract in Sanofi's row.
+  const listing = resolveListingForPane(state, instance.instanceId);
+  const selection = { listing, instrument: resolveInstrumentForPane(state, instance.instanceId)?.instrument };
+  const shown = !row || showsSavedListing(row, selection) ? row?.metadata
+    : { name: listing?.name, exchange: selectedVenue(selection), sector: undefined, industry: undefined };
   return resolvePaneShareItem({
     paneId: allowed.open ? instance.instanceId : null,
     paneName: def.name,
     ticker: symbol ? {
-      symbol,
-      name: metadata?.name,
-      exchange: metadata?.exchange,
-      sector: metadata?.sector,
-      industry: metadata?.industry,
+      symbol: resolveSharedTickerForPane(state, instance.instanceId) ?? symbol,
+      name: shown?.name,
+      exchange: shown?.exchange,
+      sector: shown?.sector,
+      industry: shown?.industry,
     } : null,
     argument: allowed.argument ? functionArgument(registry.paneTemplates, instance.paneId, instance.title) : null,
   });

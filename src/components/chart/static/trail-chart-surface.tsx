@@ -14,6 +14,8 @@ import { buildTrailChart, trailAxisTicks, type ScatterTrail } from "./trail-char
 
 /** How far a trail behind the selected one fades toward the background. */
 const TRAIL_FADE = 0.55;
+/** How far a trail's oldest edge fades toward the background: the way it runs reads without following it from its head. */
+const TAIL_FADE = 0.6;
 
 const PANELS = [{ id: "main" }];
 /** The model's 100/100 lines, and the single-point anchors that stand in for them in cells. */
@@ -22,7 +24,7 @@ const axisValue = (value: number) => value.toFixed(1);
 /** x is strength, not time: a custom axis keeps the last point at the right edge. The row below draws it. */
 const STRENGTH_AXIS = { ticks: [] };
 
-type Tone = "text" | "dim" | "muted" | "positive" | "negative" | "warning";
+type Tone = "text" | "dim" | "muted" | "marketUp" | "marketDown" | "warning";
 
 /** One label the overlay draws over the plot, in plot cells. */
 interface TrailOverlayLabel {
@@ -245,6 +247,7 @@ export function ScatterTrailSurface({
       })),
       center,
       colors.textDim,
+      (color, age) => blendHex(color, colors.bg, age * TAIL_FADE),
     );
     // In cells the origin lines would draw as dots, like a trail. There they
     // become four anchor points on the crosshair, which keep 100 in the middle
@@ -325,16 +328,16 @@ export function ScatterTrailSurface({
         marks, heads, centerX, centerY, cursorX: selected?.x ?? null, anchors, yName: yLabel,
         quadrants: [
           { text: "Improving", tone: "muted", corner: "tl" },
-          { text: "Leading", tone: "positive", corner: "tr" },
-          { text: "Lagging", tone: "negative", corner: "bl" },
+          { text: "Leading", tone: "marketUp", corner: "tr" },
+          { text: "Lagging", tone: "marketDown", corner: "bl" },
           { text: "Weakening", tone: "warning", corner: "br" },
         ],
       }),
     };
   }, [panel, plotWidth, plotHeight, trails, selectedId, yLabel]);
 
-  const toneColor = (tone: Tone | undefined) => tone === "positive" ? colors.positive
-    : tone === "negative" ? colors.negative
+  const toneColor = (tone: Tone | undefined) => tone === "marketUp" ? colors.marketUp
+    : tone === "marketDown" ? colors.marketDown
       : tone === "warning" ? colors.warning
         : tone === "muted" ? colors.textMuted
           : tone === "dim" ? colors.textDim
@@ -368,11 +371,12 @@ export function ScatterTrailSurface({
           height={plotHeight}
           axisWidth={0}
           showLegend={false}
+          plainLines
           showTimeAxis={false}
           xAxis={STRENGTH_AXIS}
           formatAxisValue={axisValue}
-          // Cells draw their own cursor, clear of the trails; the desktop's is a hairline.
-          cursorDate={isDesktop && selectedHead ? model.toDate(selectedHead.x) : null}
+          // The overlay draws the cursor: the chart's own would mark every trail that crosses its column.
+          cursorDate={null}
           interactive={false}
           navigable={false}
           remoteKind="scatter-trails"
@@ -380,6 +384,12 @@ export function ScatterTrailSurface({
         {overlay ? (
           <Box position="absolute" left={0} top={0} width={plotWidth} height={plotHeight} zIndex={12}
             style={isDesktop ? { pointerEvents: "none" } : undefined}>
+            {isDesktop && readoutRatio !== null && cursorRatio !== null && selectedHead ? <>
+              <Box position="absolute" left={`${readoutRatio * 100}%`} top={0} width={0} height="100%"
+                style={{ borderLeft: `1px dashed ${colors.borderFocused}` }} />
+              <Box position="absolute" left={`${readoutRatio * 100}%`} top={`${cursorRatio * 100}%`} width={0} height={0}
+                style={{ boxShadow: `0 0 0 4px ${trails.find((trail) => trail.id === selectedId)?.color ?? colors.text}`, borderRadius: "var(--gloom-radius-full)" }} />
+            </> : null}
             {isDesktop ? null : overlay.lines.map(({ x, y, char, cursor }) => (
               <Box key={`line:${x}:${y}`} position="absolute" left={x} top={y} width={1} height={1}
                 backgroundColor={char === " " ? colors.bg : undefined}>

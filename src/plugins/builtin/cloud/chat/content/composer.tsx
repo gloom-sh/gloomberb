@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Box, Text, TextAttributes, type TextareaRenderable } from "../../../../../ui";
-import { getMessageComposerBlockHeight, MessageComposer, Button, ListView } from "../../../../../components/ui";
+import { getMessageComposerBlockHeight, MessageComposer, Button, Icon, ListView, terminalButtonColumns } from "../../../../../components/ui";
 import { colors } from "../../../../../theme/colors";
 import { t } from "../../../../../i18n";
+import { displayWidth } from "../../../../../utils/format";
 import { ClippedText } from "../../../../../components/ui/display";
 import { NATIVE_CLIP_STYLE } from "../../../../../components/ui/clip-style";
 import type { ChatMessage } from "../../../../../api-client";
@@ -14,6 +15,7 @@ import type { ChatDraftAttachment } from "../controller/attachments";
 import { DesktopChatAttachButton, DesktopChatAttachmentStrip } from "../attachments/desktop";
 import { TerminalChatAttachmentRows } from "../attachments/terminal";
 import type { TransferFile } from "../attachments/transfer";
+import { DesktopComposerEmojiButton } from "../message/emotes";
 import { DesktopComposerPaneChips, TerminalComposerPaneChips } from "../message/pane-chip";
 import type { ComposerShareLink } from "../pane-links/composer";
 import type { ChatMessagePaneLink } from "../pane-links/model";
@@ -22,7 +24,47 @@ const DESKTOP_CHAT_INPUT_TOP_MARGIN_PX = 6;
 /** A reply's or an edit's preview gives way to Cancel after it, cut in CSS. */
 const PREVIEW_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 
-/** The line saying why the composer is closed, a blank row, then its button, as a wall sets them. */
+function deskPromptRows(nativePaneChrome: boolean | undefined): number {
+  return nativePaneChrome ? 2 : 1;
+}
+
+/** In a narrow split the button carries the plan name on its own. */
+function DeskPostingPrompt({ contentWidth, nativePaneChrome, upgradeToPost }: {
+  contentWidth: number;
+  nativePaneChrome: boolean | undefined;
+  upgradeToPost: () => Promise<void>;
+}) {
+  const note = t("Posting requires Pro");
+  const action = t("Upgrade");
+  const fullAction = t("Upgrade to Pro");
+  // Allow two cells for the lock, gaps and the button inset.
+  const showNote = contentWidth >= displayWidth(note) + terminalButtonColumns({ label: action }) + 6;
+  const label = !showNote && contentWidth >= terminalButtonColumns({ label: fullAction }) ? fullAction : action;
+  const showLock = contentWidth >= terminalButtonColumns({ label }) + 4;
+  return (
+    <Box
+      width={contentWidth + 2}
+      height={deskPromptRows(nativePaneChrome)}
+      paddingX={1}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent={showNote ? "space-between" : "center"}
+      gap={1}
+      backgroundColor={nativePaneChrome ? colors.panel : undefined}
+      style={nativePaneChrome ? { borderTop: `1px solid ${colors.border}` } : undefined}
+    >
+      {showLock && (
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Icon name="lock" color={nativePaneChrome ? "var(--gloom-locked)" : colors.textDim} />
+          {showNote && <Text fg={colors.textDim}>{note}</Text>}
+        </Box>
+      )}
+      <Button label={label} title={fullAction} variant="primary" onPress={upgradeToPost} />
+    </Box>
+  );
+}
+
+/** Email verification and saved login prompts have a separate action row. */
 function chatAuthPromptRows(nativePaneChrome: boolean | undefined): number {
   return nativePaneChrome ? 4 : 3;
 }
@@ -34,6 +76,7 @@ interface MutableRef<T> {
 interface ChatComposerAreaProps {
   /** The first-chat handle prompt, drawn above everything else once you can send. */
   handlePrompt?: ReactNode;
+  upgradeToPost: (() => Promise<void>) | null;
   canSend: boolean;
   cancelEditMessage: () => void;
   clearReplyTarget: () => void;
@@ -53,11 +96,13 @@ interface ChatComposerAreaProps {
   replyPreview: string;
   replyTo: ChatMessage | null;
   sendMessage: () => void;
-  /** People after @, or functions after a backtick: one list at a time. */
+  /** People after @, functions after a backtick, or emotes after a colon: one list at a time. */
   suggestions: ChatComposerSuggestion[];
   mentionSelectedIndex: number;
   onMentionCursorChange: () => void;
   onMentionSelect: (index?: number) => boolean;
+  /** Desktop and web: an emoji or emote picked from the composer's button. */
+  onInsertEmoji: (emoji: string) => void;
   user: { id: string; username: string; emailVerified: boolean } | null;
   /** Images waiting for the next message. */
   draftAttachments: ChatDraftAttachment[];
@@ -75,11 +120,12 @@ interface ChatComposerAreaProps {
   attachPickerRef: { current: (() => void) | null };
 }
 
-/** A row of the list over the composer: a handle, or a function's code with its name at the end. */
+/** A row of the list over the composer: a handle, a function's code with its name at the end, or an emote with its picture. */
 interface ChatComposerSuggestion {
   id: string;
   label: string;
   detail?: string;
+  leading?: ReactNode;
 }
 
 function ChatMentionSuggestions({
@@ -112,6 +158,7 @@ function ChatMentionSuggestions({
 
 export function ChatComposerArea({
   handlePrompt,
+  upgradeToPost,
   canSend,
   cancelEditMessage,
   clearReplyTarget,
@@ -135,6 +182,7 @@ export function ChatComposerArea({
   mentionSelectedIndex,
   onMentionCursorChange,
   onMentionSelect,
+  onInsertEmoji,
   user,
   draftAttachments,
   canAttach,
@@ -146,13 +194,16 @@ export function ChatComposerArea({
   onRemoveDraftLink,
   attachPickerRef,
 }: ChatComposerAreaProps) {
+  if (upgradeToPost) {
+    return <DeskPostingPrompt contentWidth={contentWidth} nativePaneChrome={nativePaneChrome} upgradeToPost={upgradeToPost} />;
+  }
   if (!canSend) {
-    // Signed out the pane shows the sign-in wall instead; what reaches here is a saved login to finish or an address to confirm.
+    const prompt = user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.");
     return (
       // Inset like the transcript above it, so the prompt lines up with the messages.
       <Box width={contentWidth + 2} paddingX={1} height={chatAuthPromptRows(nativePaneChrome)} flexDirection="column">
-        <ClippedText fg={colors.positive} text={user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.")} width={contentWidth} />
-        <Box marginTop={1}>
+        <ClippedText fg={colors.positive} text={prompt} width={contentWidth} />
+        <Box marginTop={1} flexDirection="row">
           <InlineAuthActions showSignup={false} needsVerification={!!user} placement="chat-composer" />
         </Box>
       </Box>
@@ -255,11 +306,16 @@ export function ChatComposerArea({
           sendMessage();
         }}
         wrapText
-        accessory={nativePaneChrome && canAttach ? (
-          <DesktopChatAttachButton
-            onFiles={onAttachFiles}
-            pickerRef={attachPickerRef}
-          />
+        accessory={nativePaneChrome ? (
+          <>
+            <DesktopComposerEmojiButton onPick={onInsertEmoji} />
+            {canAttach && (
+              <DesktopChatAttachButton
+                onFiles={onAttachFiles}
+                pickerRef={attachPickerRef}
+              />
+            )}
+          </>
         ) : undefined}
       />
     </>
@@ -268,6 +324,7 @@ export function ChatComposerArea({
 
 export function getChatComposerAreaHeight({
   canSend,
+  deskLocked,
   composerHeight,
   editingMessage,
   nativePaneChrome,
@@ -278,6 +335,7 @@ export function getChatComposerAreaHeight({
   promptRows = 0,
 }: {
   canSend: boolean;
+  deskLocked: boolean;
   composerHeight: number;
   editingMessage: ChatMessage | null;
   nativePaneChrome: boolean | undefined;
@@ -290,6 +348,7 @@ export function getChatComposerAreaHeight({
   /** Terminal rows the handle prompt above the composer takes. */
   promptRows?: number;
 }) {
+  if (deskLocked) return deskPromptRows(nativePaneChrome);
   if (!canSend) return chatAuthPromptRows(nativePaneChrome);
   return promptRows + getMessageComposerBlockHeight({ height: composerHeight, nativePaneChrome })
     + (editingMessage || replyTo ? 1 : 0)

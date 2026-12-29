@@ -1,6 +1,10 @@
 import type { PluginRegistry } from "../../../../plugins/registry";
 import type { PersistedAuthUser } from "../../../../api-client";
+import { parseSessionOutcome, type SessionOutcome } from "../../../../api-client/session-outcome";
 import { applyExternalAccountSession } from "../../../../account/session";
+import type { AppPluginStateStorePort } from "../../../../core/app-service-ports";
+import { isAccountWorkspaceBlocked } from "../../../../sync/account-workspace";
+import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import type {
   DesktopCloudSession,
   DesktopPluginStateMutationResult,
@@ -24,11 +28,23 @@ interface PersistedCloudSession {
 
 export interface DesktopCloudSessionState {
   version: number;
+  /** How the last session ended, for a window whose own change to it came too late. */
+  outcome?: SessionOutcome;
 }
 
 interface HandleDesktopPluginStateOptions {
   cloudSessionState?: DesktopCloudSessionState;
-  onCloudSessionChange?: (session: DesktopCloudSession | null, version: number) => void;
+  onCloudSessionChange?: (session: DesktopCloudSession | null, version: number, outcome?: SessionOutcome) => void;
+}
+
+/** Whether `accountId`'s workspace is not open yet, so its windows and broker calls wait. One that cannot be read is not open. */
+export function isDesktopWorkspaceSwitching(pluginState: AppPluginStateStorePort | undefined, accountId: string | null): boolean {
+  if (!pluginState) return true;
+  try {
+    return isAccountWorkspaceBlocked(createAccountWorkspaceStore(pluginState), accountId);
+  } catch {
+    return true;
+  }
 }
 
 function isStaleCloudSessionVersion(
@@ -133,7 +149,7 @@ export function handleDesktopPluginStateRequest(
         const version = cloudSessionState!.version;
         return {
           cloudSessionVersion: version,
-          rejectedCloudSession: { session: readStoredCloudSession(store) ?? null, version },
+          rejectedCloudSession: { session: readStoredCloudSession(store) ?? null, version, outcome: cloudSessionState!.outcome },
         };
       }
       const previous = readStoredCloudSession(store);
@@ -160,7 +176,7 @@ export function handleDesktopPluginStateRequest(
           const version = cloudSessionState!.version;
           return {
             cloudSessionVersion: version,
-            rejectedCloudSession: { session: readStoredCloudSession(store) ?? null, version },
+            rejectedCloudSession: { session: readStoredCloudSession(store) ?? null, version, outcome: cloudSessionState!.outcome },
           };
         }
         const previous = readStoredCloudSession(store);
@@ -168,10 +184,14 @@ export function handleDesktopPluginStateRequest(
           store.delete(CLOUD_PLUGIN_ID, sessionKey);
         }
         const changed = previous !== null;
-        if (changed && cloudSessionState) cloudSessionState.version += 1;
+        const outcome = parseSessionOutcome(request.payload.sessionOutcome);
+        if (changed && cloudSessionState) {
+          cloudSessionState.version += 1;
+          cloudSessionState.outcome = outcome;
+        }
         syncBackendCloudAuthState(null);
         if (changed) {
-          options.onCloudSessionChange?.(null, cloudSessionState?.version ?? 0);
+          options.onCloudSessionChange?.(null, cloudSessionState?.version ?? 0, outcome);
         }
         return cloudSessionState ? { cloudSessionVersion: cloudSessionState.version } : null;
       }

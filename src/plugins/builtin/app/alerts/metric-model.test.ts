@@ -3,7 +3,6 @@ import { dailyMetricReading, metricTrigger, rotationQuadrant, rotationSeries, se
 import { buildRotation, DEFAULT_ROTATION_BENCHMARK } from "../../markets/relative-rotation/model";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
 import { valuationAlertValue } from "./metric-data";
-import { parseAlertAddArgs } from "./cli";
 import { parseAlertCommandValues, parseAlertEdit, parseAlertShortcutValues } from "./command";
 import { rearmAlert, evaluateAlert } from "./alert-engine";
 import { levelAlertStoreKey, readLevelAlertStores, writeLevelAlertStores } from "./storage";
@@ -175,6 +174,7 @@ test("valuation alerts keep the regular close and converted EPS basis outside re
 // These same fixtures run against delivery's valuation and bar-day adapters.
 import parity from "./metric-parity-fixture.json";
 import { barSessionDay } from "../../../../market-data/market/period-return";
+import { parseAlertAddArgs } from "./cli-add";
 test("metric model and valuation fixtures preserve delivery parity", async () => {
   expect(new Bun.CryptoHasher("sha256").update(await Bun.file(new URL("./metric-model.ts", import.meta.url)).text()).digest("hex")).toBe(parity.modelSha256);
   for (const fixture of parity.valuations) for (const kind of ["pe", "ps"] as const) {

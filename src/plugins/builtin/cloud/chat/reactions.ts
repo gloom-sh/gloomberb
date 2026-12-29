@@ -1,17 +1,21 @@
 import type { ChatMessage, ChatReaction, ChatReactionUser } from "../../../../api-client";
+import { CHAT_EMOTES, chatEmoteOf, chatEmoteText } from "./emotes";
 import { chatAuthorName } from "./ghost-user";
 
 /** The emoji the app offers, spelled as Discord spells them (the heart carries U+FE0F). */
-const CHAT_REACTION_PALETTE = ["👍", "🔥", "😂", "👀", "❤️", "🚀"] as const;
+const STANDARD_EMOJI = ["👍", "🔥", "😂", "👀", "❤️", "🚀"] as const;
+/** What the picker offers on any message: those, then Gloom's own emotes. */
+const CHAT_REACTION_PALETTE: readonly string[] = [...STANDARD_EMOJI, ...CHAT_EMOTES.map(chatEmoteText)];
 
-const CUSTOM_EMOJI = /^:[A-Za-z0-9_~-]{1,32}:$/;
-const CUSTOM_EMOJI_TERMINAL_LIMIT = 16;
+/** Written as a name: an emote of Gloom's, or a custom emoji of a Discord server. */
+const NAMED_EMOJI = /^:[A-Za-z0-9_~-]{1,32}:$/;
+const NAMED_EMOJI_TERMINAL_LIMIT = 16;
 /** Names a "who reacted" line spells out before "and N others". */
 const NAMED_REACTORS = 3;
 
 /** A custom Discord server emoji, shown as its `:name:`; only Discord adds or removes it. */
 export function isCustomReactionEmoji(emoji: string): boolean {
-  return CUSTOM_EMOJI.test(emoji);
+  return NAMED_EMOJI.test(emoji) && !chatEmoteOf(emoji);
 }
 
 /** The message's reactions, never undefined. */
@@ -20,7 +24,7 @@ function messageReactions(message: Pick<ChatMessage, "reactions">): ChatReaction
 }
 
 /**
- * What the picker offers: the palette in its order, then any other emoji a
+ * What the picker offers: the palette and the emotes in their order, then any other emoji a
  * Discord member put on the message, each with its current count.
  */
 export function reactionPickerChoices(message: Pick<ChatMessage, "reactions">): ChatReaction[] {
@@ -28,7 +32,7 @@ export function reactionPickerChoices(message: Pick<ChatMessage, "reactions">): 
   const byEmoji = new Map(current.map((reaction) => [reaction.emoji, reaction]));
   const palette = CHAT_REACTION_PALETTE.map((emoji) => byEmoji.get(emoji) ?? { emoji, count: 0, me: false, users: [] });
   const others = current.filter((reaction) => (
-    !(CHAT_REACTION_PALETTE as readonly string[]).includes(reaction.emoji)
+    !CHAT_REACTION_PALETTE.includes(reaction.emoji)
     && !isCustomReactionEmoji(reaction.emoji)
   ));
   return [...palette, ...others];
@@ -102,9 +106,9 @@ function isWideTextStyleEmoji(value: number): boolean {
  * depending on the terminal. `width` is the cells it takes.
  */
 export function terminalReactionGlyph(emoji: string): { text: string; width: number } {
-  if (isCustomReactionEmoji(emoji)) {
-    const text = emoji.length > CUSTOM_EMOJI_TERMINAL_LIMIT
-      ? `${emoji.slice(0, CUSTOM_EMOJI_TERMINAL_LIMIT - 2)}…:`
+  if (NAMED_EMOJI.test(emoji)) {
+    const text = emoji.length > NAMED_EMOJI_TERMINAL_LIMIT
+      ? `${emoji.slice(0, NAMED_EMOJI_TERMINAL_LIMIT - 2)}…:`
       : emoji;
     return { text, width: text.length };
   }
@@ -127,10 +131,9 @@ export function terminalReactionGlyph(emoji: string): { text: string; width: num
   return { text: "?", width: 1 };
 }
 
-/** A chip's text: the emoji (in its terminal form there) and the count. */
-export function reactionChipText(reaction: ChatReaction, host: "terminal" | "desktop"): string {
-  const glyph = host === "terminal" ? terminalReactionGlyph(reaction.emoji).text : reaction.emoji;
-  return `${glyph} ${reaction.count}`;
+/** A terminal chip's text: the emoji as it is drawn there, and the count. */
+export function terminalReactionChipText(reaction: ChatReaction): string {
+  return `${terminalReactionGlyph(reaction.emoji).text} ${reaction.count}`;
 }
 
 /** Cells a terminal chip takes: a space each side of the glyph and count. */

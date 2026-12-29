@@ -11,6 +11,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { hoverBg } from "../../theme/colors";
 import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
+import { zhOnlyTemplate } from "../../i18n/scoped-display";
 import { layoutDisplayName } from "../../i18n/workspace-names";
 import { useThemeColors } from "../../theme/theme-context";
 import { useAppDispatch, useAppSelector } from "../../state/app/context";
@@ -135,6 +136,7 @@ export function StatusBar() {
   const language = useAppLanguage();
   const layoutNames = useMemo(() => layouts.map((layout) => layoutDisplayName(layout, layouts)), [language, layouts]);
   const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
+  const linkedTickers = useAppSelector((state) => (state.config.layouts.some((layout) => layout.origin) ? state.tickers : undefined));
   const activeLayoutIdx = useAppSelector((state) => state.config.activeLayoutIndex);
   const statusBarVisible = useAppChromeShown().statusBar;
   const layout = useAppSelector((state) => state.config.layout);
@@ -181,7 +183,8 @@ export function StatusBar() {
   // Linked tabs show `*` when edited locally and `↓` when the team is ahead: read once a render, whatever the
   // passes below try.
   const layoutMarkers = layouts.map((layout) => (layout.origin && registry
-    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId), { pluginConfig }))
+    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId),
+      { config: { pluginConfig }, tickers: linkedTickers }))
     : ""));
   const layoutTab = (index: number, nameWidth: number, activeCut?: ActiveTabCut) => {
     const cut = index === activeLayoutIdx ? activeCut : undefined;
@@ -208,7 +211,7 @@ export function StatusBar() {
           fg: teamAccentHex(group.team.accentColor),
         }
         : group.collapsed
-          ? { label: `me·(${group.indexes.length})`, value: groupMarkerValue(group.id), reorderable: false }
+          ? { label: zhOnlyTemplate("me·({count})", { count: group.indexes.length }, language), value: groupMarkerValue(group.id), reorderable: false }
           : null;
       return [
         ...(marker ? [marker] : []),

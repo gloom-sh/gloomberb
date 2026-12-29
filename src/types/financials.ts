@@ -541,8 +541,8 @@ export interface ScheduledDividendAction {
 /** A distribution the issuer has declared and not yet paid, as the source states it. */
 export interface DeclaredDividendAction {
   exDate: string;
-  /** Per share, in the listing's dividend currency (`currency`). */
-  amount: number;
+  /** Per share, in the listing's dividend currency (`currency`), when known or estimated; omitted when withheld. */
+  amount?: number;
   cashEstimate?: DividendCashEstimate;
   declarationDate?: string;
   recordDate?: string;
@@ -556,6 +556,8 @@ export interface DeclaredDividendAction {
 export interface DividendCashEstimate {
   declaredCurrency: string;
   declaredAmount?: number;
+  /** Ordinary shares one depositary receipt represents when declaredAmount is per ordinary share. */
+  ordinarySharesPerReceipt?: number;
   fixingDate?: string;
   basis: string;
 }
@@ -577,6 +579,28 @@ export interface SplitHistory {
   splits: SplitAction[];
   /** `unavailable`: the splits could not be read, which says nothing about whether the listing split. */
   coverage: "available" | "unavailable";
+}
+
+interface SecEpsSplitEvidence {
+  date: string;
+  ratio: number;
+  accessionNumber: string;
+  filed: string;
+  comparativePeriodEnd?: string;
+  beforeAccessionNumber?: string;
+  beforeEps?: number;
+  afterEps?: number;
+}
+
+/** How Gloom Cloud put an SEC-reported EPS on the current share basis, with the filings that show the split. */
+export interface SecEpsBasis {
+  status: "split-adjusted" | "unresolved";
+  source: "sec";
+  originalValue: number;
+  originalFiled?: string;
+  basisDate: string;
+  factor?: number;
+  evidence: SecEpsSplitEvidence[];
 }
 
 /** How a reported EPS relates to the company's statements: `gaap` is the quarter's diluted EPS as the statements report it. */
@@ -968,7 +992,7 @@ export interface FinancialStatement {
    */
   withdrawnObservations?: string[];
   /** SEC EPS share basis; raw source values remain available in the evidence. */
-  epsBasis?: import("../utils/sec-eps-basis").SecEpsBasis;
+  epsBasis?: SecEpsBasis;
   /** Post-filing share splits handled by `market-data/statement-split-basis` (`adjusted`, `withheld`, or `kept`). */
   tradingBasis?: StatementTradingBasis;
   date: string;

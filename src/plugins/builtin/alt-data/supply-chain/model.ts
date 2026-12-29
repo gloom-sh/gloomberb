@@ -271,7 +271,7 @@ export function lockedDisclosures(data: Pick<SupplyChainPayload, "says" | "names
     + Math.max(0, total(data.earlierCounts?.[view]) - earlierRows(data, view).length), 0);
 }
 
-/** Countries whose companies' own filings SPLC reads (docs/supply-chain.md, Coverage and limitations). */
+/** Countries whose companies' own filings SPLC reads. */
 const FILING_COUNTRIES = new Set(["US", "KR"]);
 /**
  * Where SPLC reads companies' own annual reports from the exchange: Hong

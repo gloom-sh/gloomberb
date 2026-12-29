@@ -17,6 +17,7 @@ import {
 } from "../../../../components";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { savedCopyFooterSegment } from "../../../../components/layout/pane/footer";
+import { unitInHeader } from "../../../../components/ui/table-layout";
 import { usePluginPaneState } from "../../../../public/react";
 import { usePaneInstance } from "../../../../state/app/context";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -29,7 +30,6 @@ import {
   DOE_TABS,
   DOE_UNIT_LABEL,
   doeAxisFormatter,
-  doeComparisonBasis,
   doeCoverageNote,
   doeHeaderLine,
   doeReport,
@@ -37,6 +37,7 @@ import {
   doeSeasonalSeries,
   doeSeasonalStrip,
   doeTab,
+  doeTabGaps,
   doeWeekDate,
   doeWeekTicks,
   formatDoeChange,
@@ -107,9 +108,10 @@ function DoeBoard({ payload, tab, initialSeries, width, height, focused }: {
     minRows: CHART_ROWS_ABOVE_READ + Math.max(1, readRows),
     strip: doeSeasonalStrip(selected, colors.positive),
   } : null;
+  const columns = useMemo(() => unitInHeader(COLUMNS, rows.map((row) => DOE_UNIT_LABEL[row.unit]), ["level"]), [rows]);
   return (
-    <DataTableView<DoeSeriesRow> columns={COLUMNS} items={rows} focused={focused} rootWidth={width} rootHeight={height}
-      rootBefore={<ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={COLUMNS}
+    <DataTableView<DoeSeriesRow> columns={columns} items={rows} focused={focused} rootWidth={width} rootHeight={height}
+      rootBefore={<ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={columns.filter((column) => !column.omitWhenSame)}
         query={meta ? <QueryBar width={width} meta={meta} /> : undefined} chart={chart} />}
       selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (row) => row.id, onChange: setSelectedId }}
       onActivate={(row) => setSelectedId(row.id)} getItemKey={(row) => row.id} sortColumnId={null} sortDirection="asc"
@@ -153,16 +155,11 @@ export function DoePane({ width, height, focused }: PaneProps) {
   // A refresh that failed shows the board an earlier read saved, and says when that copy is from.
   const savedAt = resource.data?.savedAt ?? null;
   usePaneNoticeFooter({ registrationId: "doe:notices", focused,
-    notices: [...(coverage && !covering ? [coverage] : []), ...(data?.gaps ?? []), ...(resource.data?.refreshError && savedAt == null ? [resource.data.refreshError] : [])] });
-  // What Vs 1Y and Vs 5Y are measured against on this tab: the EIA's published figures for gas storage.
-  const basis = useMemo(() => data ? doeComparisonBasis(doeRows(data, tab)) : null, [data, tab]);
+    notices: [...(coverage && !covering ? [coverage] : []), ...(data ? doeTabGaps(data, tab) : []), ...(resource.data?.refreshError && savedAt == null ? [resource.data.refreshError] : [])] });
   const info = useMemo(() => {
-    const segments: PaneFooterSegment[] = [
-      ...(basis ? [{ id: "basis", parts: [{ text: basis, tone: "muted" as const }] }] : []),
-      ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : []),
-    ];
+    const segments: PaneFooterSegment[] = savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt, Date.now(), resource.loading)] : [];
     return segments.length ? segments : undefined;
-  }, [basis, savedAt]);
+  }, [resource.loading, savedAt]);
   usePaneStatusFooter({ registrationId: "doe", loading: resource.loading, error: notAvailable ? null : resource.error,
     stale: !!data && !!resource.data?.stale && savedAt == null, info });
   return (

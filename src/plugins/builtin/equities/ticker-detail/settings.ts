@@ -109,14 +109,22 @@ export function buildTickerResearchSettingsDef(settings: TickerResearchPaneSetti
   };
 }
 
-function coerceQuoteMonitorSymbols(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const parsed = value.filter((entry): entry is string => typeof entry === "string");
-  try {
-    return parseTickerListInput(parsed.join(", "), QUOTE_MONITOR_MAX_TICKERS);
-  } catch {
-    return parsed.slice(0, QUOTE_MONITOR_MAX_TICKERS);
-  }
+/** Read older oversized lists without rewriting them when the pane opens. */
+function savedQuoteSymbols(input: unknown): string[] {
+  const text = Array.isArray(input)
+    ? input.filter((entry): entry is string => typeof entry === "string").join(", ")
+    : typeof input === "string" ? input : "";
+  return /[^,\s]/.test(text) ? parseTickerListInput(text, Infinity) : [];
+}
+
+function sameQuoteSymbols(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((symbol, i) => symbol === right[i]);
+}
+
+/** A change of separators or case alone must not replace the board with its visible prefix. */
+export function matchesQuoteMonitorSymbols(settings: Record<string, unknown> | undefined, input: string): boolean {
+  const submitted = savedQuoteSymbols(input);
+  return submitted.length > 0 && sameQuoteSymbols(submitted, getQuoteMonitorPaneSettings(settings).symbols);
 }
 
 /**
@@ -135,33 +143,19 @@ export function getQuoteMonitorPaneSettings(
   settings: Record<string, unknown> | undefined,
   fallbackSymbol?: string | null,
 ): QuoteMonitorPaneSettings {
-  const storedSymbols = coerceQuoteMonitorSymbols(settings?.symbols);
-  const legacySymbol = typeof settings?.symbol === "string" ? settings.symbol.trim() : "";
   const storedText = typeof settings?.symbolsText === "string" ? settings.symbolsText : "";
-  let symbols = storedSymbols;
-
-  if (symbols.length === 0 && storedText.trim().length > 0) {
-    try {
-      symbols = parseTickerListInput(storedText, QUOTE_MONITOR_MAX_TICKERS);
-    } catch {
-      // Intentional ignore: unparseable saved ticker text falls back to the legacy symbol or the pane's ticker.
-      symbols = [];
-    }
-  }
-  if (symbols.length === 0 && legacySymbol) {
-    try {
-      symbols = parseTickerListInput(legacySymbol, QUOTE_MONITOR_MAX_TICKERS);
-    } catch {
-      symbols = [legacySymbol.toUpperCase()];
-    }
-  }
-  if (symbols.length === 0 && fallbackSymbol) {
-    symbols = [fallbackSymbol.toUpperCase()];
-  }
+  const textSymbols = savedQuoteSymbols(storedText);
+  let saved = savedQuoteSymbols(settings?.symbols);
+  if (!saved.length) saved = textSymbols;
+  if (!saved.length) saved = savedQuoteSymbols(settings?.symbol);
+  if (!saved.length && fallbackSymbol) saved = [fallbackSymbol.toUpperCase()];
+  const symbols = saved.slice(0, QUOTE_MONITOR_MAX_TICKERS);
+  // Older saves can have shorter, stale text alongside the actual board membership.
+  const keepText = textSymbols.length > 0 && sameQuoteSymbols(textSymbols, symbols);
 
   return {
     symbols,
-    symbolsText: storedText.trim().length > 0 ? storedText : formatTickerListInput(symbols),
+    symbolsText: keepText ? storedText : formatTickerListInput(symbols),
     chartPeriod: settings?.chartPeriod === "1D"
       || settings?.chartPeriod === "1W"
       || settings?.chartPeriod === "1M"
@@ -172,11 +166,10 @@ export function getQuoteMonitorPaneSettings(
 }
 
 export function buildQuoteMonitorSettingsDef(settings: Record<string, unknown> | undefined): PaneSettingsDef {
+  const { symbolsText, chartPeriod } = getQuoteMonitorPaneSettings(settings);
   return {
     title: "Quote Monitor Settings",
-    values: {
-      chartPeriod: getQuoteMonitorPaneSettings(settings).chartPeriod,
-    },
+    values: { symbolsText, chartPeriod },
     fields: [
       {
         key: "symbolsText",
@@ -209,6 +202,7 @@ export function buildVisibleTickerResearchTabs(
     config: AppConfig;
     hasOptionsChain: boolean;
     hasCrossListing?: boolean;
+    hasCdsCoverage?: boolean;
   },
 ): TickerResearchTabSummary[] {
   const tabs: TickerResearchTabSummary[] = [];
@@ -222,6 +216,7 @@ export function buildVisibleTickerResearchTabs(
       financials,
       hasOptionsChain: options.hasOptionsChain,
       hasCrossListing: options.hasCrossListing,
+      hasCdsCoverage: options.hasCdsCoverage,
       instrumentKind,
     })) continue;
     // Named for the instrument where it reads differently (a fund's Corporate Actions); its other names still open it.

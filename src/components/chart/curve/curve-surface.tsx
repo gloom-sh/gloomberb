@@ -7,6 +7,8 @@ import { EmptyState } from "../../ui";
 import { MISSING_VALUE, displayWidth, formatPercentileRank, truncateToDisplayWidth } from "../../../utils/format";
 import { CompositeChart } from "../composite/composite-chart";
 import type { CompositeAxisValueFormatter } from "../composite/format";
+import { assignSeriesLineCues, seriesCueCssBackground } from "../composite/series-cues";
+import { useShowChartTextFallback } from "../native/use-chart-text-fallback";
 import { ClippedText } from "../../ui/display";
 import {
   buildCurveChart, curveLegendLayout, curveLegendText, curveLookbackLabel, curvePlotWidth, curvePrimarySeries, curveTableRows,
@@ -62,6 +64,8 @@ const formatNumber = (value: number) => value.toFixed(2);
 const rowKey = (row: CurveTableRow) => row.id;
 const sourceTime = (value: string) => value.replace("T", " ").slice(0, 16);
 const READOUT_GAP = "  ";
+/** A legend entry's sample of its line, and the gap after it. */
+const LEGEND_MARKER_CELLS = 3;
 
 /** A flat series (a policy rate drawn across the curve) is context, not a reading. */
 function isConstant(entry: CurveSeries): boolean {
@@ -76,6 +80,7 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
   valueGrid, slope }: CurveSurfaceProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  const cellPlot = useShowChartTextFallback();
   const [localSelection, setLocalSelection] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const hoverRef = useRef<string | null>(null);
@@ -111,13 +116,13 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
           ids.add(entry.id);
           continue;
         }
-        if (used + 3 + displayWidth(text) + 2 > totalWidth - 2) {
+        if (used + 3 + displayWidth(text) + LEGEND_MARKER_CELLS > totalWidth - 2) {
           complete = false;
           break;
         }
         row.push({ id: entry.id, text, color: colorOf(entry.id) });
         ids.add(entry.id);
-        used += 3 + displayWidth(text) + 2;
+        used += 3 + displayWidth(text) + LEGEND_MARKER_CELLS;
       }
       return { row, ids, complete };
     };
@@ -136,11 +141,21 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
     () => unnamed.size ? chart.series.filter((entry) => !unnamed.has(entry.id)) : chart.series,
     [chart.series, unnamed],
   );
+  // The chart below draws these same lines, so the legend's samples are the lines' own.
+  const cues = useMemo(() => assignSeriesLineCues(drawnSeries), [drawnSeries]);
+  const legendMarker = (entry: LegendItem) => {
+    const cue = cues.get(entry.id);
+    if (!nativePaneChrome) return <Text fg={entry.color}>{cue ? `${cellPlot ? cue.glyph : cue.sample} ` : "● "}</Text>;
+    return <Box flexShrink={0} style={cue && entry.color
+      ? { width: 16, height: Math.max(2, Math.round(cue.thickness)), marginInlineEnd: 6, background: seriesCueCssBackground(cue, entry.color) }
+      : { width: 8, height: 8, marginInlineEnd: 6, borderRadius: "var(--gloom-radius-full)", backgroundColor: entry.color }} />;
+  };
   const showChart = display !== "table" && totalWidth >= 24 && totalHeight >= Math.max(1, legendRows.length) + 6 && plottedCount >= 2;
   const showTable = display === "table" || display === "both" || (display === "auto" && !showChart);
   const legendHeight = showChart ? legendRows.length : 0;
   const slopeHeight = slope && totalHeight > 5 ? 1 : 0;
-  const cursorHeight = showChart ? 1 : 0;
+  // A caller that lists the points under the chart reads the row there: the same figures over it would say them twice.
+  const cursorHeight = showChart && display !== "chart" ? 1 : 0;
   const contentHeight = Math.max(1, totalHeight - legendHeight - slopeHeight - cursorHeight);
   const tableHeight = showTable ? showChart ? Math.min(rows.length + 2, Math.max(3, Math.floor(contentHeight * 0.4))) : contentHeight : 0;
   const chartHeight = showChart ? Math.max(3, contentHeight - tableHeight) : 0;
@@ -256,10 +271,7 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
         ? <Text key={entry.id} fg={colors.textDim}>{entry.text}</Text>
         : caption
           ? <Box key={entry.id} flexDirection="row" flexShrink={0} alignItems="center">
-            {/* The desktop draws the marker as a dot, never a cell character. */}
-            {nativePaneChrome
-              ? <Box flexShrink={0} style={{ width: 8, height: 8, marginInlineEnd: 6, borderRadius: "var(--gloom-radius-full)", backgroundColor: entry.color }} />
-              : <Text fg={entry.color}>● </Text>}
+            {legendMarker(entry)}
             <Text fg={colors.text}>{entry.text}</Text>
           </Box>
           : <Text key={entry.id} fg={entry.color}>{entry.text}</Text>)}
@@ -274,7 +286,7 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
       navigable={false} showLegend={false} showTimeAxis xAxis={xAxis}
       formatAxisValue={axisFormat} cursorDate={cursorDate} onCursorDateChange={onCursorDateChange}
       onActivate={onActivate} remoteKind="curve-chart" /> : null}
-    {showChart ? <Box height={1} flexShrink={0} paddingX={1} flexDirection="row" overflow="hidden">
+    {cursorHeight ? <Box height={1} flexShrink={0} paddingX={1} flexDirection="row" overflow="hidden">
       {shownReadout.length ? shownReadout.map((part, index) => <Box key={index} flexDirection="row" flexShrink={index ? 0 : 1}>
         {index
           ? <Text fg={colors.textMuted}>{`${READOUT_GAP}${part.label} `}</Text>
