@@ -338,16 +338,21 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const wantsDirectoryNames = paneSettings.nameDisplay !== "hidden" && personalNameTable
     && language.startsWith("zh-") && (hasBaseName || paneSettings.nameDisplay === "auto" || paneSettings.nameDisplay === "always");
   const { shares, exchange } = useMemo(() => nameDirectories(wantsDirectoryNames ? collectionTickers : []), [wantsDirectoryNames, collectionTickers]);
-  const [names, setNames] = useState<{ language: string; resolve: Awaited<ReturnType<typeof collectionNames>> }>();
+  const [names, setNames] = useState<{ language: string; shares: boolean; exchange: boolean; resolve: Awaited<ReturnType<typeof collectionNames>> }>();
+  // A directory once read stays, so going back to a list shows its names at once.
+  const needsDirectory = shares || exchange;
+  const readShares = shares || !!names?.shares;
+  const readExchange = exchange || !!names?.exchange;
   useEffect(() => {
-    if (!appActive || !paneVisible || (!shares && !exchange)) return;
+    if (!appActive || !paneVisible || !needsDirectory) return;
     let active = true;
-    void collectionNames(language, shares, exchange).then(resolve => {
-      if (active) setNames({ language, resolve });
+    void collectionNames(language, readShares, readExchange).then(resolve => {
+      if (active) setNames({ language, shares: readShares, exchange: readExchange, resolve });
     }).catch(logFailure("portfolio-list", "Could not prepare the Name column"));
     return () => { active = false; };
-  }, [appActive, paneVisible, shares, exchange, language]);
+  }, [appActive, paneVisible, needsDirectory, readShares, readExchange, language]);
   const directoryName = wantsDirectoryNames && names?.language === language ? names.resolve : undefined;
+  const directoriesRead = !!directoryName && (names!.shares || !shares) && (names!.exchange || !exchange);
   // In every language a row whose code is a number takes its listing's name beside it. A list without one, such as a
   // US-only list, reads no name and keeps its columns.
   const hasNumberCodes = useMemo(() => paneSettings.nameDisplay === "auto" && personalNameTable && !hasBaseName
@@ -357,13 +362,14 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     ? (ticker, quote) => numberCodedName(ticker, quote, language, directoryName) : undefined,
   [directoryName, hasNumberCodes, language]);
   const automaticNames = useMemo((): AutomaticNames | null => {
-    if (!listingName) return null;
+    // Codes alone until every directory this list needs is read: the last list's may not cover its rows.
+    if (!listingName || (needsDirectory && !directoriesRead)) return null;
     const quoteOf = (ticker: TickerRecord) => financialsMap.get(ticker.metadata.ticker)?.quote;
     // A Chinese list keeps the Name column its directory names have always had.
     if (directoryName && collectionTickers.some((ticker) => directoryName(ticker, quoteOf(ticker)))) return "column";
     const named = collectionTickers.filter((ticker) => listingName(ticker, quoteOf(ticker))).length;
     return named === 0 ? null : named * 4 >= collectionTickers.length ? "beside" : "few";
-  }, [collectionTickers, directoryName, financialsMap, listingName]);
+  }, [collectionTickers, directoriesRead, directoryName, financialsMap, listingName, needsDirectory]);
   const columns = useMemo(() => withPortfolioNameColumn(baseColumns, {
     mode: paneSettings.nameDisplay,
     viewMode,
