@@ -386,8 +386,10 @@ export class MarketDataCoordinator {
     const now = Date.now();
     const due: InstrumentRef[] = [];
     let next = Number.POSITIVE_INFINITY;
+    // The rows of one list are read over many milliseconds: those nearly due go in the same request.
+    const dueBy = now + this.savedQuoteWaitMs / 10;
     for (const [key, { instrument, since }] of [...this.savedQuotes]) {
-      if (since + this.savedQuoteWaitMs > now) {
+      if (since + this.savedQuoteWaitMs > dueBy) {
         next = Math.min(next, since + this.savedQuoteWaitMs);
         continue;
       }

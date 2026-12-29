@@ -96,6 +96,12 @@ export function openOrdersStatus(
   return { footer: [], empty: reads ? empty : NO_ORDER_LIST, loading: reads && !feed.loaded && listed === 0 };
 }
 
+/** What the reader must do before any order can be read; null once the broker can be asked. It is never "no open orders". */
+export function ordersNotAsked(hasAccount: boolean, canRead: boolean): string | null {
+  if (!hasAccount) return "Choose an account to see its orders.";
+  return canRead ? null : "Connect this broker in Brokers to read orders.";
+}
+
 /**
  * Both the pane and report use the same account projection, including partial
  * failures. The pane passes the order feed's open orders, so only activity is

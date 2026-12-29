@@ -20,7 +20,7 @@ import { useDialog, useDialogState } from "../../../../ui/dialog";
 import { BrokerTradingController, type BrokerOrderOutcome, type BrokerTradingContext } from "./controller";
 import { usePluginAppActions } from "../../../runtime";
 import { BrokerAccountPicker, accountModeLabel } from "./account-picker";
-import { brokerOrderDone, brokerOrderKey, brokerOrderStatus, canChangeBrokerOrder, ticketEditingPriceStep, withLatestOrder, formatOrderPrice as price, formatOrderQuantity as quantity, isBuySide, loadBrokerOrdersSnapshot, openOrdersStatus, ORDERS_UNREADABLE, type BrokerOrdersSnapshot } from "./orders-data";
+import { brokerOrderDone, brokerOrderKey, brokerOrderStatus, canChangeBrokerOrder, ticketEditingPriceStep, withLatestOrder, formatOrderPrice as price, formatOrderQuantity as quantity, isBuySide, loadBrokerOrdersSnapshot, openOrdersStatus, ordersNotAsked, ORDERS_UNREADABLE, type BrokerOrdersSnapshot } from "./orders-data";
 import type { BrokerContractRef } from "../../../../types/instrument";
 import { ticketOrderMatches } from "./chart-levels";
 import { brokerOrderFeed, orderToastBody, useBrokerOrderFeed, useFeedOrderResult } from "./order-feed";
@@ -408,6 +408,7 @@ export function BrokerOrdersView({
     ?? (capabilities?.enabled === false ? capabilities.disabledReason ?? "Trading is off" : null);
   // The open list has no detail (Enter changes the order), so the chosen order's note shows in full under it.
   const selectedNote = view === "open" && selected ? noteFor(selected) : null;
+  const notAsked = ordersNotAsked(!!account, canRead);
   const ordersFailed = canRead && feed.failed || !!snapshot?.errors.includes(ORDERS_UNREADABLE);
   const openOrders = openOrdersStatus({ loaded: !canRead || feed.loaded, failed: ordersFailed }, {
     reads: !!broker.listOpenOrders, listed: rows.length, empty: compact ? "No open orders for this ticker." : "No open orders in this account." });
@@ -509,7 +510,8 @@ export function BrokerOrdersView({
         <Text selectable>{`${execution.side} ${quantity(execution.shares)} @ ${price(execution.price)}`}</Text>
       </Box>)}
       {selectedNote ? <Box paddingX={1}><Notice tone={selectedNote.tone}>{selectedNote.text}</Notice></Box> : null}
-      {!resource.loading && (view === "open" ? !ordersFailed && !openOrders.loading && !rows.length : !activityErrors.length && !executions.length) ? <Box paddingX={1}><Text fg={colors.textDim}>{view === "open" ? openOrders.empty : "No recent activity."}</Text></Box> : null}
+      {notAsked && !(view === "open" ? rows : executions).length ? <Box paddingX={1}><Text fg={colors.textDim}>{notAsked}</Text></Box> : null}
+      {!notAsked && !resource.loading && (view === "open" ? !ordersFailed && !openOrders.loading && !rows.length : !activityErrors.length && !executions.length) ? <Box paddingX={1}><Text fg={colors.textDim}>{view === "open" ? openOrders.empty : "No recent activity."}</Text></Box> : null}
     </ScrollBox>}
   </Box>;
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
@@ -522,7 +524,7 @@ export function BrokerOrdersView({
       <SegmentedControl accessibleLabel="Orders View" value={view} options={viewOptions} onChange={selectView} marker={viewMarker} />
     </Box>
     <PaneStatusBody subject="orders" loading={canRead && (resource.loading && !snapshot || view === "open" && openOrders.loading)} error={!snapshot ? resource.error : null}
-      empty={!account || !canRead} emptyTitle={!account ? "Choose an account to see its orders." : "Connect this broker in Brokers to read orders."}>
+      empty={!!notAsked} emptyTitle={notAsked ?? undefined}>
       {view === "open" ? <DataTableView<BrokerOrder> rootWidth={width} rootHeight={Math.max(2, height - 2)} focused={focused && !busy && !dialogOpen}
         columns={orderColumns} items={rows} sortColumnId={null} sortDirection="desc" getItemKey={brokerOrderKey} renderCell={(order, column) => {
           if (column.id !== "actions") return renderOrderCell(order, column, now, childKeys.has(brokerOrderKey(order)), noteFor(order));
