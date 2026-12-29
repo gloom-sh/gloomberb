@@ -307,10 +307,12 @@ describe("layout marketplace payloads", () => {
 
   // A broker's sync files a holding in whatever row has the bare symbol: NYSE's Shell in the row saved for London's.
   test("shares a pane on a broker's contract or another listing by that one's venue, never the row's, in a layout, a pane and Ask Gloom", () => {
-    const contract = (symbol: string, exchange: string, currency: string, primaryExchange?: string) => (
+    const contract = (symbol: string, exchange: string, currency?: string, primaryExchange?: string) => (
       { brokerId: "ibkr", brokerInstanceId: "ibkr:1", conId: 900001, symbol, exchange, currency, ...(primaryExchange ? { primaryExchange } : {}) }
     );
     const shell = contract("SHEL", "NYSE", "USD"), santander = contract("SAN", "SMART", "USD", "NYSE"), london = contract("VOD", "LSE", "GBP");
+    // Contracts that name no venue: in London's currency, in none, and in dollars.
+    const pounds = contract("VOD", "SMART", "GBP"), unpriced = contract("SHEL", "SMART"), dollars = contract("SHEL", "", "USD");
     const row = (symbol: string, name: string, exchange: string, currency: string, held?: typeof shell) => createTestTicker(symbol, name, { exchange, currency,
       ...(held ? { broker_contracts: [held], positions: [{ portfolio: "ibkr:1:U1234567", shares: 5, broker: "ibkr", brokerInstanceId: "ibkr:1", brokerAccountId: "U1234567", brokerContractId: held.conId }] } : {}) });
     const def: PaneDef = { ...panes.get("twitter-feed")!, tickerFollower: true, shareItem: { ticker: true } };
@@ -323,6 +325,13 @@ describe("layout marketplace payloads", () => {
       [row("VOD", "Vodafone", "LSE", "GBP", london), { symbol: "VOD" }, "VOD:XLON", "LSE"],
       [row("VOD", "Vodafone", "LSE", "GBP"), { symbol: "VOD" }, "VOD:XLON", "LSE"],
       [row("VOD", "Vodafone", "LSE", "GBP"), { symbol: "VOD", listing: { name: "Vodafone ADR", exchange: "NASDAQ", type: "ADR" } }, "VOD", "NASDAQ"],
+      [row("VOD", "Vodafone", "LSE", "GBP", pounds), { symbol: "VOD", instrument: pounds }, "VOD:XLON", "LSE"],
+      [row("VOD", "Vodafone", "LSE", "GBP", pounds), { symbol: "VOD" }, "VOD:XLON", "LSE"],
+      // Nothing says these are London's: they may be New York's.
+      [row("SHEL", "Shell", "LSE", "GBP", unpriced), { symbol: "SHEL", instrument: unpriced }, "SHEL", undefined],
+      [row("SHEL", "Shell", "LSE", "GBP", unpriced), { symbol: "SHEL" }, "SHEL", undefined],
+      [row("SHEL", "Shell", "LSE", "USD", dollars), { symbol: "SHEL", instrument: dollars }, "SHEL", undefined],
+      [row("SHEL", "Shell", "LSE", "", dollars), { symbol: "SHEL", instrument: dollars }, "SHEL", undefined],
     ] as const) {
       const instance: PaneInstanceConfig = { instanceId: "pane:1", paneId: def.id, binding: { kind: "fixed", ...binding } };
       const follower: PaneInstanceConfig = { instanceId: "pane:2", paneId: def.id, binding: { kind: "follow", sourceInstanceId: "pane:1" } };
@@ -340,7 +349,40 @@ describe("layout marketplace payloads", () => {
         .toEqual([own, own, named, named]);
       expect(share(instance).item?.excerpt).toBe(venue);
       expect(share(instance).item?.title).not.toContain("Sanofi");
+      if (!venue) expect(share(instance).item?.title).toBe(named);
       expect(JSON.stringify([layout, share(instance), share(follower), attached])).not.toMatch(/ibkr|U1234567|900001/);
+    }
+  });
+
+  test("a share says a company and a venue only where its key names that listing, as a bare key for a row that holds two does not", () => {
+    const def: PaneDef = { ...panes.get("twitter-feed")!, tickerFollower: true, shareItem: { ticker: true } };
+    const registry = { paneTemplates: new Map(), getPanePluginId: () => "ticker-core" } as unknown as PluginRegistry;
+    const lines = { london: { exchange: "LSE", currency: "GBP" }, adr: { exchange: "NASDAQ", currency: "USD" } };
+    const lots = { london: 900001, adr: 900002 };
+    for (const [saved, held, portfolio, key, title, venue] of [
+      [lines.london, ["london", "adr"], null, "VOD", "VOD", undefined],
+      // The pane draws the first one, which here is the US listing a bare key reads as.
+      [lines.london, ["adr", "london"], null, "VOD", "VOD", "NASDAQ"],
+      // A list that holds one of them, as its follower shows it.
+      [lines.london, ["london", "adr"], "london", "VOD", "VOD", undefined],
+      [lines.london, ["london", "adr"], "adr", "VOD", "VOD", "NASDAQ"],
+      // The bare key is the row's own listing, but not the one held in the second row.
+      [lines.adr, ["adr", "london"], null, "VOD", "Vodafone (VOD)", "NASDAQ"],
+      [lines.adr, ["london"], null, "VOD", "VOD", undefined],
+      [lines.london, ["london"], null, "VOD:XLON", "Vodafone (VOD)", "LSE"],
+    ] as const) {
+      const ticker = createTestTicker("VOD", "Vodafone", { ...saved, portfolios: [...held],
+        broker_contracts: held.map((line) => ({ brokerId: "ibkr", brokerInstanceId: "ibkr:1", conId: lots[line], symbol: "VOD", ...lines[line] })),
+        positions: held.map((line) => ({ portfolio: line, shares: 5, broker: "ibkr", brokerInstanceId: "ibkr:1", brokerContractId: lots[line] })) });
+      const instance: PaneInstanceConfig = { instanceId: "pane:1", paneId: def.id,
+        binding: portfolio ? { kind: "follow", sourceInstanceId: "portfolio-list:main" } : { kind: "fixed", symbol: "VOD" } };
+      const config = createDefaultConfig("/gloom");
+      config.portfolios = held.map((id) => ({ id, name: id, currency: "USD" }));
+      config.layout = { ...config.layout, instances: [...config.layout.instances, instance] };
+      const state = { ...createInitialState(config), tickers: new Map([["VOD", ticker]]) };
+      state.paneState["portfolio-list:main"] = { collectionId: portfolio ?? "london", cursorSymbol: "VOD" };
+      const item = paneShareItemFor({ pane: { instance, def } as never, state, registry, personal: false });
+      expect([resolveSharedTickerForPane(state, "pane:1"), item?.title, item?.excerpt]).toEqual([key, title, venue]);
     }
   });
 
@@ -413,6 +455,36 @@ describe("layout marketplace payloads", () => {
     const stateFails = attach({ scope: "list:family", window: "week" }, { ...def, portableShare: { ...portableShare, prepareState: failing } });
     expect(stateFails?.args).toEqual({ layer: "rail" });
     expect(stateFails?.title).toBe("Names");
+  });
+
+  // It reads a bare VOD as the US stock, so a list of tickers goes to it as it goes to a published layout.
+  test("a pane attached to Ask Gloom names the tickers in its arguments as a published layout does", () => {
+    const def: PaneDef = { id: "board", name: "Board", component, defaultPosition: "right", portableShare: { private: { settings: ["note"] } } };
+    const contract = { brokerId: "ibkr", brokerInstanceId: "ibkr:1", conId: 900001, symbol: "SHEL", exchange: "NYSE", currency: "USD" };
+    const tickers = new Map([
+      createTestTicker("VOD", "Vodafone", { exchange: "LSE", currency: "GBP" }),
+      createTestTicker("SHEL", "Shell", { exchange: "LSE", currency: "GBP", broker_contracts: [contract] }),
+      createTestTicker("7203:TSE", "Toyota", { exchange: "JPX", currency: "JPY" }),
+      createTestTicker("ES=F", "S&P 500 future", { exchange: "CME", currency: "USD" }),
+    ].map((ticker) => [ticker.metadata.ticker, ticker]));
+    const registry = { paneTemplates: new Map(), brokers: new Map(), getPanePluginId: () => "board", getBrokerPluginId: () => null } as unknown as PluginRegistry;
+    const send = (settings: Record<string, unknown>, binding: PaneBinding = { kind: "none" }) => {
+      const instance: PaneInstanceConfig = { instanceId: "board:1", paneId: "board", binding, settings };
+      const config = createDefaultConfig("/gloom");
+      config.layout = { ...config.layout, instances: [...config.layout.instances, instance] };
+      const before = structuredClone(instance);
+      const state = { ...createInitialState(config), tickers };
+      const attached = buildAskGloomPaneAttachment({ registry, pane: { instance, def }, state, layout: config.layout, title: "Board", visibleText: "" });
+      const published = publishableMarketplacePane(instance, {}, new Map([[def.id, def]]), null, { tickers }).layout.instances[0]?.settings;
+      expect(instance).toEqual(before);
+      expect(JSON.stringify([attached, published])).not.toMatch(/ibkr|900001/);
+      return { args: attached?.args, published };
+    };
+    const named = { symbol: "VOD:XLON", symbolsText: "VOD:XLON, SHEL, 7203:JPX, ES=F, MSFT", range: "1Y" };
+    expect(send({ symbol: "VOD", symbolsText: "VOD, SHEL, 7203:TSE, ES=F, MSFT", symbols: ["VOD", "MSFT"], range: "1Y", note: "mine" }))
+      .toEqual({ args: named, published: { ...named, symbols: ["VOD:XLON", "MSFT"] } });
+    // The pane's own ticker is said once.
+    expect(send({ symbol: "VOD", range: "1Y" }, { kind: "fixed", symbol: "VOD" }).args).toEqual({ range: "1Y" });
   });
 
   test("Ask Gloom checks the original portfolio pane scope before attaching it", () => {
