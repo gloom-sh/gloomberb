@@ -142,6 +142,7 @@ import { sharePaneLink } from "../shares/flow";
 import type { CommandDef, GloomPluginContext } from "../types/plugin";
 import { createManualWatchlist } from "../portfolio/mutations";
 import { createDefaultConfig } from "../types/config";
+import { normalizeLoadedConfig } from "../data/config/store/normalize";
 import { accountText } from "../plugins/builtin/cloud/account-management/display";
 import { alertsText } from "../plugins/builtin/app/alerts/words";
 import { ambiguousNumberMessage, parseTypedNumber } from "../utils/decimal-comma";
@@ -1336,6 +1337,10 @@ test("Macro keeps its translated name before and after credit spreads moved into
     pane.instanceId === "credit-conditions:macro" ? { ...pane, paneId: "credit-conditions", params: undefined } : pane) } };
   setLanguage("zh-CN");
   expect(layoutDisplayName(legacy, [legacy])).toBe("宏观");
+  for (const configVersion of [26, 28]) {
+    const { config } = normalizeLoadedConfig({ configVersion, layouts: [legacy] }, "test");
+    expect(layoutDisplayName(config.layouts[0]!, config.layouts)).toBe("宏观");
+  }
   expect(layoutDisplayName(macro, [macro])).toBe("宏观");
 });
 
