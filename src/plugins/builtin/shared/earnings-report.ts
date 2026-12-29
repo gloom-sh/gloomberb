@@ -55,7 +55,7 @@ export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" |
 export const EPS_BASIS_NOTE = "GAAP: diluted statement EPS. Company-adjusted (coAdj): diluted EPS as the company defines it. Street: a separately sourced actual that is not verified as either company figure. An actual's basis does not establish the estimate's basis. Comparisons use only a release actual identified as being on the basis of the estimate served with it.";
 export const EPS_BASIS_UNCONFIRMED = "EPS comparison unconfirmed";
 /** Why a reported quarter's surprise is blank beside both figures (EPS_BASIS_NOTE's last rule, in a pane's words). */
-export const SURPRISE_BASIS_NOTE = "No surprise where the reported EPS may be on another basis (GAAP or company-adjusted) than its estimate.";
+export const SURPRISE_BASIS_NOTE = "No surprise shown: EPS and estimate may differ in basis.";
 
 interface EpsComparisonRow {
   epsActual?: number | null;
