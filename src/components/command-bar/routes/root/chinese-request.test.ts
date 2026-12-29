@@ -242,10 +242,21 @@ describe("Chinese read-only requests", () => {
     }
   });
 
-  test("a compact paired counter can open FA without authorizing AW or AP", async () => {
-    for (const query of ["腾讯控股R财报", "财报 騰訊控股Ｒ:HKEX"]) {
+  test("a compact paired counter supports read-only actions without authorizing AW or AP", async () => {
+    for (const [query, action] of [
+      ["腾讯控股R财报", "FA"], ["财报 騰訊控股Ｒ:HKEX", "FA"],
+      ["腾讯控股R分红", "DVD"], ["分红 騰訊控股Ｒ:HKEX", "DVD"],
+      ["騰訊控股Ｒ公告", "DISC"], ["公告 腾讯控股R:HKEX", "DISC"],
+    ] as const) {
       const result = await resolved(query);
+      expect(result.request.action).toBe(action);
+      expect(result.listings).toHaveLength(1);
       expect(result.listings).toMatchObject([{ key: "80700:HKEX", currency: "CNY" }]);
+    }
+    for (const query of ["腾讯控股R:SSE 分红", "公告 腾讯控股R:SSE", "阿里巴巴SWR分红"]) {
+      const request = parseChineseReadOnlyRequest(query)!;
+      const result = await resolveChineseReadOnlyRequest(request, { search: offlineSearch });
+      expect(result.kind, query).not.toBe("resolved");
     }
     for (const query of ["加入自选 腾讯控股R", "添加持仓 腾讯控股Ｒ:HKEX", "腾讯控股R 加入自选"]) {
       const request = parseChineseWriteRequest(query)!;

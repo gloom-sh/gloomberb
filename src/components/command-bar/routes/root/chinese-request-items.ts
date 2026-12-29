@@ -81,6 +81,9 @@ export function buildChineseReadOnlyActionItems({
     const base = createPaneTemplateItem(actionTemplate.template, {
       category: "Panes",
       createOptions: { arg: listing.key },
+      // Ticker shortcuts perform another asynchronous lookup before creating a saved row.
+      ...(listing.exchange === "HKEX" && listing.currency === "CNY" && actionTemplate.template.shortcut?.argKind === "ticker"
+        ? { expectedListing: { key: listing.key, currency: listing.currency, isCurrent } } : {}),
       showShortcut: true,
       shortcutExecution: true,
     });

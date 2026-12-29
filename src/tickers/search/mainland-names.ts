@@ -17,7 +17,7 @@ export interface HongKongListing extends Omit<MainlandListing, "exchange"> {
 
 export type MainlandMatches = NameMatches<MainlandListing>;
 export interface EquityMatches extends NameMatches<MainlandListing | HongKongListing> {
-  /** Search and FA only. Never an exact name for collection writes. */
+  /** Search and read-only requests only. Never an exact name for collection writes. */
   compactCounter?: boolean;
   otherCounters?: Set<string>;
 }
