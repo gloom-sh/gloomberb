@@ -67,6 +67,8 @@ export const formatOrderPrice = (value: number | undefined) => value != null && 
 export const isBuySide = (side: string) => ["BUY", "BOT", "B"].includes(side.toUpperCase());
 
 export const ORDERS_UNREADABLE = "Open orders are unavailable. Refresh to try again.";
+/** The list's own words: a footer drops what its body already says, and this has to be in both. */
+const LIST_INCOMPLETE = "Open orders could not be read, so this list may be missing some.";
 const LAST_KNOWN_ORDERS = "Open orders could not be read. Showing the last known.";
 const ACTIVITY_UNREADABLE = "Recent activity is unavailable. Refresh to try again.";
 const NO_ORDER_LIST = "This broker does not report open orders.";
@@ -87,7 +89,7 @@ export function openOrdersStatus(
         parts: [{ text: listed > 0 ? LAST_KNOWN_ORDERS : ORDERS_UNREADABLE, tone: "warning" }],
         variants: [[{ text: "Open orders unavailable", tone: "warning" }]],
       }],
-      empty: ORDERS_UNREADABLE,
+      empty: LIST_INCOMPLETE,
       loading: false,
     };
   }

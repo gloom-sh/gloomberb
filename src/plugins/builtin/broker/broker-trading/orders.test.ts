@@ -37,12 +37,13 @@ test("open orders that could not be read are said in the footer's row and never 
   const empty = "No open orders in this account.";
   const status = (feed: { loaded: boolean; failed: boolean }, listed = 0, reads = true) => {
     const { footer, ...rest } = openOrdersStatus(feed, { reads, listed, empty });
-    const { info } = combinePaneFooterRegistrations(new Map([["orders", { info: footer }]]));
+    // The empty list says its own words in the body, which the footer does not repeat: the row still has to say it.
+    const { info } = combinePaneFooterRegistrations(new Map([["orders", { info: footer }], ["body", { said: [rest.empty] }]]));
     return { ...rest, row: info.map(({ parts }) => parts.map(({ text }) => text).join(" ")) };
   };
   const unreadable = "Open orders are unavailable. Refresh to try again.";
   // Failed before the first answer or after one: words, no icon that a reader mutes, and no claim that there are none.
-  expect(status({ loaded: false, failed: true })).toEqual({ row: [unreadable], empty: unreadable, loading: false });
+  expect(status({ loaded: false, failed: true })).toEqual({ row: [unreadable], empty: "Open orders could not be read, so this list may be missing some.", loading: false });
   expect(status({ loaded: true, failed: true }, 2).row).toEqual(["Open orders could not be read. Showing the last known."]);
   // Only the broker's own answer is "none".
   expect(status({ loaded: false, failed: false })).toMatchObject({ row: [], loading: true });

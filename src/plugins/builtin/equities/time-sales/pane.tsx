@@ -161,9 +161,10 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
   const stamp = data && resource.savedAt != null ? tapeStampNewYork(data.asOf, language === "zh-CN" ? language : "en") : null;
   // With data on screen the only transport left is a lost stream; a new session has none until its snapshot arrives.
   const down = !!data && (!data.connected || resource.transport !== null);
-  const now = useMinuteClock(down && resource.wasLive);
+  // Looks again each minute, so that the words go once the session has ended.
+  useMinuteClock(down && resource.wasLive);
   const connection = data && tapeConnection({ connected: data.connected, interrupted: resource.transport !== null, wasLive: resource.wasLive,
-    trading: activeUsMarketSession(now, exchange) !== null, snapshotOnly: resource.snapshotOnly });
+    trading: activeUsMarketSession(Date.now(), exchange) !== null, snapshotOnly: resource.snapshotOnly });
   usePaneStatusFooter({ registrationId: "time-sales:status", loading: resource.loading, error: resource.error,
     // The delay clock for a delayed tape and the session a tape from before today is of; the rows time today's prints.
     info: data ? [
