@@ -16,10 +16,10 @@ function scratchDir(prefix: string): string {
   return dir;
 }
 
-// npm installs the host as gloomberb or as @gloom-sh/terminal. Missing either
-// one leaves every external plugin without `gloomberb/*` imports.
-test("finds the host package under either published name", () => {
-  for (const name of ["@gloom-sh/terminal", "gloomberb"]) {
+// npm installs the host as @gloom-sh/gloom, or under an earlier name. Missing
+// one leaves every external plugin of that install without `gloomberb/*` imports.
+test("finds the host package under every published name", () => {
+  for (const name of ["@gloom-sh/gloom", "@gloom-sh/terminal", "gloomberb"]) {
     const hostRoot = join(scratchDir("gloom-host-root-"), "node_modules", ...name.split("/"));
     mkdirSync(join(hostRoot, "src", "plugins"), { recursive: true });
     writeFileSync(join(hostRoot, "package.json"), JSON.stringify({ name }));

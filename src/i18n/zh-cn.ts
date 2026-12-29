@@ -6169,7 +6169,7 @@ export const zhCN: Record<string, string> = {
   "Copy Formula": "复制公式",
   "Open {symbol} Chart": "打开 {symbol} 图表",
   "Its listings and other lists stay.": "公式中的标的和其他列表不受影响。",
-  "This version cannot chart {formula}. Update Gloomberb.": "此版本无法绘制 {formula} 的图表，请更新 Gloomberb。",
+  "This version cannot chart {formula}. Update Gloom.": "此版本无法绘制 {formula} 的图表，请更新 Gloom。",
   "{change} (no % at or below zero)": "{change}（前值为零或负数，无百分比）",
   "{closed} closed, {trading} trading.": "{closed} 已收盘，{trading} 仍在交易。",
   "{symbol} is not in any watchlist.": "{symbol} 不在任何自选列表中。",

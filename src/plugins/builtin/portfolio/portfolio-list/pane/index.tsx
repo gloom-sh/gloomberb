@@ -757,7 +757,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // A ratio or a spread opens its chart in G, on the listings the row was added on.
   const openFormulaChart = useCallback(({ formula, spec }: ListedFormula) => {
     if (spec) createPaneFromTemplate(CHART_COMPOSER_TEMPLATE_ID, { shareData: { chartSpec: spec } });
-    else notify({ type: "error", body: tf("This version cannot chart {formula}. Update Gloomberb.", { formula: formula.expression }) });
+    else notify({ type: "error", body: tf("This version cannot chart {formula}. Update Gloom.", { formula: formula.expression }) });
   }, [createPaneFromTemplate, notify]);
 
   // A perpetual opens PERP on its market's history, as its PERP% and FUND 8H cells do; any other row its research.
