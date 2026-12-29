@@ -96,7 +96,8 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
         : tab === "terms" ? locked ? <PaneStatusBody empty emptyTitle="Commitment rates are available with Pro." />
           : <GpuTerms board={rows} models={models} model={unknownModel ? "" : activeModel} setModel={setModel} {...body} />
         : tab === "availability" && locked ? <PaneStatusBody empty emptyTitle="Hourly availability and forecast scores are available with Pro." />
-        : tab === "history" || tab === "availability" ? <GpuHistory key={tab} availability={tab === "availability"} rows={rows} models={models} model={unknownModel ? "" : activeModel} setModel={setModel} selectedId={selectedId} onSelect={setSelectedId} reloadBoard={reloadBoard} {...body} />
+        : tab === "history" || tab === "availability" ? <GpuHistory key={tab} availability={tab === "availability"} rows={rows} models={models} model={unknownModel ? "" : activeModel} setModel={setModel} selectedId={selectedId} onSelect={setSelectedId}
+          previewError={previewKey && !preview.data ? preview.error : null} reloadBoard={reloadBoard} {...body} />
           : tab === "changes" ? <GpuChanges models={models} model={unknownModel ? "" : activeModel} setModel={setModel} reloadBoard={reloadBoard} {...body} />
             : <GpuEquities board={rows} index={index.data?.payload.latest} models={models} locked={locked} model={unknownModel ? "" : activeModel} setModel={setModel} reloadBoard={reloadBoard} {...body} /> : null}
     </PaneStatusBody>

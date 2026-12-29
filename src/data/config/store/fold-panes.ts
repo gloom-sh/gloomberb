@@ -168,7 +168,7 @@ export function foldPaneLayout(layout: LayoutConfig): FoldedLayout {
 }
 
 /** Apply the fixed-income rewrite after the original short-volume/SOVR fold. */
-function foldFixedIncomePaneLayout(layout: LayoutConfig): FoldedLayout {
+export function foldFixedIncomePaneLayout(layout: LayoutConfig): FoldedLayout {
   const folded = foldPaneLayout(layout);
   const fixedIncomeRoutes = new Map<string, FixedIncomeRoute>();
   const instances = folded.layout.instances.map((instance) => {

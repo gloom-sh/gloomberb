@@ -2092,6 +2092,8 @@ export const es: Record<string, string> = {
   "scanning": "analizando",
   "partial": "parcial",
   "stale": "desactualizado",
+  "market-board:stale": "viejo",
+  "market-board:Name": "Nom.",
   "cached": "en caché",
   "generated {date}": "generado el {date}",
   "No diagnostic available yet.": "Aún no hay diagnóstico.",
