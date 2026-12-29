@@ -9,8 +9,9 @@ import type { RateContract, RateMeeting } from "../../../../api-client/rates";
 import { usePluginPaneState } from "../../../../public/react";
 import { blendHex, colors, shownPriceColor } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
-import { Box } from "../../../../ui";
+import { Box, useUiHost } from "../../../../ui";
 import { useTableSort } from "../../../../components/data-table/table-pane";
+import { fitColumnsToWidth, keepUnfittedTableColumns } from "../../../../components/ui/table-layout";
 import type { SortDirection } from "../../../../utils/sort-values";
 import { usePaneResource } from "../../shared/pane-resource";
 import { futuresSessionRefreshInterval } from "../../shared/futures-session";
@@ -87,6 +88,7 @@ function contractCell(row: RateContract, column: DataTableColumn): DataTableCell
 }
 
 export function RatePathPane({ width, height, focused }: PaneProps) {
+  const terminal = useUiHost().kind === "opentui";
   const session = useResearchCloudSession();
   const loader = useCallback((force: boolean) => loadRatePath(force), [session.requestKey]);
   const resource = usePaneResource(loader, {
@@ -190,13 +192,23 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
     ? (data.current.targetUpper.value - data.current.targetLower.value) / 2 : null;
   const probabilityColumns: DataTableColumn[] = [MEETING_COLUMNS[0]!, ...targets.map((target) => {
     const midpoint = `${target.toFixed(3)}%`;
-    const range = halfWidth == null ? null : `${(target - halfWidth).toFixed(2)}–${(target + halfWidth).toFixed(2)}%`;
-    return { id: String(target), label: range ?? midpoint, displayLabel: midpoint,
-      title: range ? `Target range ${range}` : `Target midpoint ${midpoint}`, width: 8, align: "right" as const };
+    const bounds = halfWidth == null ? null : [(target - halfWidth).toFixed(2), (target + halfWidth).toFixed(2)];
+    const range = bounds ? `${bounds.join("–")}%` : null;
+    const displayLabel = bounds?.join("-") ?? midpoint;
+    return { id: String(target), label: range ?? midpoint, displayLabel,
+      title: range ? `Target range ${range}` : `Target midpoint ${midpoint}`, width: Math.max(6, displayLabel.length), align: "right" as const };
   })];
   // Keep the most meaningful targets in view on a narrow pane. The shared table can reveal the rest.
   const probabilityDropOrder = targets.map((target) => ({ target, peak: Math.max(0, ...meetings.map((meeting) => meetingProbability(meeting, target) ?? 0)) }))
     .sort((a, b) => a.peak - b.peak).map(({ target }) => String(target));
+  let shownProbabilityColumns = probabilityColumns;
+  if (terminal) {
+    // The terminal scrolls its remaining columns. Fit the opening view using the labels it draws.
+    const headers = probabilityColumns.map((column) => ({ ...column, label: column.displayLabel ?? column.label }));
+    const fitted = fitColumnsToWidth(headers, width - 1, { dropOrder: probabilityDropOrder, identifier: ["date"] });
+    const visible = new Set(fitted.map((column) => column.id));
+    shownProbabilityColumns = keepUnfittedTableColumns(probabilityColumns.filter((column) => visible.has(column.id)), probabilityColumns);
+  }
   return <Box width={width} height={height} flexDirection="column">
     {tabStrip}
     <PaneStatusBody loading={resource.loading && !data} error={!data ? resource.error : null} empty={!resource.loading && !resource.error && !data} subject="rate path">
@@ -211,13 +223,13 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
           ] : []}
           rootBefore={header(meetingColumns, meetings.length, pathChart)} />
         : tab === "probabilities" ? <DataTableView
-          columns={probabilityColumns}
+          columns={shownProbabilityColumns}
           // Target ranges in rate order.
           columnReorder={false}
           columnDropOrder={probabilityDropOrder}
           items={data.meetings} selection={selection} focused={focused} sortColumnId={null} sortDirection="asc"
           getItemKey={meetingKey} rootWidth={width} rootHeight={bodyHeight} emptyStateTitle="Meeting probabilities unavailable"
-          rootBefore={header(probabilityColumns, data.meetings.length)}
+          rootBefore={header(shownProbabilityColumns, data.meetings.length)}
           renderCell={(row, column) => {
             if (column.id === "date") return dayCell(row.date);
             const probability = meetingProbability(row, Number(column.id));

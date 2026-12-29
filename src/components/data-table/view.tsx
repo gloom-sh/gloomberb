@@ -857,8 +857,10 @@ export function DataTableView<
     const body = effectiveScrollRef.current;
     const viewportWidth = body?.viewport?.width ?? 0;
     const currentLeft = body?.scrollLeft ?? 0;
+    const fit = columnFitRef.current;
+    const visible = fit?.all ? (tableProps.unfittedColumns ?? columnOrder.unfittedColumns) : columns;
     // The columns in their order, at the widths the terminal's fit drew them.
-    const drawn = (body && drawnTableColumns.get(body)) ?? columns;
+    const drawn = (body && drawnTableColumns.get(body)) ?? visible;
     const shared = { columns: drawn, columnGap: tableProps.columnGap, horizontalPadding: tableProps.horizontalPadding };
     const frozenFirstColumn = tableFreezesFirstColumn({ ...shared, freezeFirstColumn: tableProps.freezeFirstColumn, viewportWidth, overflows: true });
     // As far as the steps go: beside a frozen first column the last stop that shows a column whole, short of the
@@ -867,7 +869,6 @@ export function DataTableView<
     // The step right from a table fitted to its width draws every column as set, scrolled to the first one the
     // fit had left out; the step left from the start of all its columns fits them again. A table read from its
     // end (`openAtEnd`) left out its first columns: the step left brings them, the step right from its end fits it.
-    const fit = columnFitRef.current;
     const towardLeftOut = tableProps.openAtEnd ? -1 : 1;
     if (direction === towardLeftOut && fit?.fitted) {
       stopTableKey(event);
