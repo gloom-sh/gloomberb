@@ -15,12 +15,16 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export function ThemeProvider({ themeId, marketDirectionColors = "theme", children }: {
+export function ThemeProvider({ themeId, marketDirectionColors, children }: {
   themeId: string;
-  marketDirectionColors?: MarketDirectionColors;
+  /**
+   * The preference as the config has it, undefined for the default. Required, since every palette in the process
+   * follows it: a provider that left it out would put the whole app back to the default.
+   */
+  marketDirectionColors: MarketDirectionColors | undefined;
   children: ReactNode;
 }) {
-  syncTheme(themeId, marketDirectionColors);
+  syncTheme(themeId, marketDirectionColors ?? "theme");
   // Views memoize charts and tints by the palette, so a new preference has to hand them a new one.
   const themeColors = useMemo(() => getThemeColors(themeId), [themeId, marketDirectionColors]);
   const value = useMemo(() => ({ themeId, colors: themeColors }), [themeColors, themeId]);
