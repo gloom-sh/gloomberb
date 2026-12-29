@@ -36,6 +36,7 @@ import {
   chineseWriteTargetPreview,
   namedAddCandidates,
 } from "./chinese-write-items";
+import { counterConflictItem } from "../ticker-search/mainland";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
@@ -252,6 +253,19 @@ describe("Chinese read-only requests", () => {
       expect(result.request.action).toBe(action);
       expect(result.listings).toHaveLength(1);
       expect(result.listings).toMatchObject([{ key: "80700:HKEX", currency: "CNY" }]);
+      // A saved row that disagrees leaves the action listed beside its note, and nothing opens it.
+      for (const currency of ["CNY", "CNH", "HKD"]) {
+        const opened: Array<{ code: string; arg?: string }> = [];
+        const row = createTestTicker("80700:HKEX", "Tencent", { exchange: "HKEX", currency });
+        const items = buildChineseReadOnlyActionItems({
+          request: result.request, listings: result.listings, actionTemplate: { template: paneTemplate(action) },
+          createPaneTemplateItem: createItemSpy(opened), isCurrent: () => true,
+          conflict: counterConflictItem(result.listings, new Map([[row.metadata.ticker, row]])),
+        });
+        for (const item of items) { await item.action(); await item.secondaryAction?.(); }
+        expect(items.map((item) => !!item.defaultSelectable), query).toEqual(currency === "HKD" ? [false, false] : [true]);
+        expect(opened.length > 0, query).toBe(currency !== "HKD");
+      }
     }
     for (const query of ["腾讯控股R:SSE 分红", "公告 腾讯控股R:SSE", "阿里巴巴SWR分红"]) {
       const request = parseChineseReadOnlyRequest(query)!;

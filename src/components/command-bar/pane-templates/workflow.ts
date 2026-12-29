@@ -172,7 +172,7 @@ export function useCommandBarPaneTemplateActions({
       );
       if (expectedListing) {
         if (!expectedListing.isCurrent()) return;
-        if (!resolvedTicker || resolvedTicker.ticker.metadata.currency !== expectedListing.currency) {
+        if (!resolvedTicker) {
           notify(zhOnlyText("Could not verify listing") + " · " + trimmedArg, { type: "error" });
           return;
         }

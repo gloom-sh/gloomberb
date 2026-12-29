@@ -20,6 +20,8 @@ export interface BuildChineseReadOnlyItemsOptions {
   actionTemplate: ChineseReadOnlyActionTemplate | null;
   createPaneTemplateItem: CommandBarActionRuntime["createPaneTemplateItem"];
   calendarItems?: readonly ResultItem[];
+  /** The note for a saved row that disagrees with the one counter named. The action stays listed and cannot run. */
+  conflict?: ResultItem | null;
   isCurrent: () => boolean;
 }
 
@@ -61,6 +63,7 @@ export function buildChineseReadOnlyActionItems({
   actionTemplate,
   createPaneTemplateItem,
   calendarItems = [],
+  conflict = null,
   isCurrent,
 }: BuildChineseReadOnlyItemsOptions): ResultItem[] {
   if (!actionTemplate) return [unavailableItem(request)];
@@ -87,7 +90,7 @@ export function buildChineseReadOnlyActionItems({
       showShortcut: true,
       shortcutExecution: true,
     });
-    const available = coverage && !base.disabled;
+    const available = coverage && !base.disabled && !conflict;
     const coverageNote = coverage ? "" : ` · ${tf("{thing} unavailable.", { thing: actionLabel })}`;
     return {
       ...base,
@@ -111,7 +114,7 @@ export function buildChineseReadOnlyActionItems({
   const calendars = calendarItems.map((item) => ({
     ...item, defaultSelectable: false, ...guardedActions(item, !item.disabled),
   }));
-  return [...rows, ...calendars];
+  return [...rows, ...calendars, ...(conflict ? [conflict] : [])];
 }
 
 /** A disabled explanation row: plain Enter never runs another action in its place. */
