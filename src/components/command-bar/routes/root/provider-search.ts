@@ -118,6 +118,7 @@ function answerOverrulesIndex(items: ResultItem[], query: string, named: readonl
 
 export function useRootProviderSearch(options: {
   activeCollectionId: string | null;
+  activeTickerSymbol: string | null;
   buildTickerSearchResultItems: (candidates: TickerSearchCandidate[], query: string) => ResultItem[];
   categoryPriorities?: CommandBarCategoryPriorities;
   currentRoute: CommandBarRoute | null;
@@ -165,6 +166,7 @@ export function useRootProviderSearch(options: {
 } {
   const {
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities,
     currentRoute,
@@ -423,11 +425,14 @@ export function useRootProviderSearch(options: {
   }, [categoryPriorities, commandNamed, namesListing]);
   const orderedRootResults = useMemo(
     () => {
-      const ordered = orderListResults(rootResults, { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities });
-      return rootPlainTickerSearchArg && listingSuffix == null && !reading
-        ? shortSymbolDefaults(rootPlainTickerSearchArg, ordered) : ordered;
+      const order = { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities };
+      const ordered = orderListResults(rootResults, order);
+      if (!rootPlainTickerSearchArg || listingSuffix != null || reading) return ordered;
+      return shortSymbolDefaults(rootPlainTickerSearchArg, ordered, {
+        answered: answered && !rootSearching, activeTicker: activeTickerSymbol, order,
+      });
     },
-    [listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSectionOrder],
+    [activeTickerSymbol, answered, listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSearching, rootSectionOrder],
   );
   // Only the DES route replaces the list wholesale and so wants the selection reset when the answer lands.
   const activeRootProviderResultsKey = useMemo(() => {

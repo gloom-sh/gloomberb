@@ -332,6 +332,7 @@ export function useCommandBarRootRuntime({
     rootSectionOrder,
   } = useRootProviderSearch({
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities: offerCategoryPriorities,
     currentRoute,

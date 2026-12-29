@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { getLanguage, t } from "../../i18n";
-import { listingChoiceQuery } from "../../tickers/search";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Command } from "./commands/registry";
 import { commandBarPromptBlurred } from "./panel/prompt-binding";
@@ -15,6 +14,7 @@ import {
   rootEnterSelection,
 } from "./routes/root/selection";
 import { chineseWritePhrase } from "./routes/root/chinese-request";
+import { typedListingChoice } from "./routes/root/ticker-first";
 import { activatePickerSelectionAction } from "./picker-activation";
 import { applyBaseCurrency } from "./routes/base-currency";
 import { getChosenThemeId } from "../../state/app/context";
@@ -269,7 +269,7 @@ export function useCommandBarSelectionRuntime({
       !options?.secondary
       && addListing?.kind === "add-listing"
       && !currentRoute
-      && listingChoiceQuery(rootQueryRef.current)
+      && typedListingChoice(rootQueryRef.current)
       && (selected.kind === "ticker" || selected.kind === "search")
       && selected.resolveTicker
     ) {

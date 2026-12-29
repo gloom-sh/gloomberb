@@ -6,7 +6,7 @@ import { setLanguage, t } from "../../../../i18n";
 import { AssetDataRouter } from "../../../../sources/provider-router";
 import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../../sources/provider-router/test-support";
 import type { BrokerAdapter } from "../../../../types/broker";
-import { tickerLookupText } from "../root/ticker-first";
+import { tickerLookupText, typedListingChoice } from "../root/ticker-first";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
@@ -130,7 +130,7 @@ test("short ticker searches keep fuzzy saved rows and translated collection acti
     const query = tickerLookupText(raw);
     expect(query.toUpperCase()).toBe("MT");
     expect(normalizeCommandTickerSearchText(action.label)).not.toBe(normalizeCommandTickerSearchText(query));
-    const defaults = (items: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, items, [action]))
+    const defaults = (items: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, items, [action]), { answered: true, activeTicker: "MT", order: {} })
       .filter(isDefaultSelectable).map(row => row.id);
     expect(defaults([])).toEqual([]);
     expect(defaults(fuzzy)).toEqual([]);
@@ -139,19 +139,49 @@ test("short ticker searches keep fuzzy saved rows and translated collection acti
   }
 });
 
+test("a two-letter word runs the function it names, and only a listing or a code runs before search answers", () => {
+  const fn = (label: string, searchText = "", shortcutQuery = "XYZ") => ({ ...resultItem(label, label, "", "action"), shortcutQuery, searchText });
+  const enter = (query: string, rows: ResultItem[], answered: boolean) => shortSymbolDefaults(query, rows, { answered, activeTicker: null, order: {} }).find(isDefaultSelectable)?.id;
+  for (const answered of [false, true]) {
+    expect(enter("fx", [fn("FX Cross Rates")], answered)).toBe("FX Cross Rates");
+    expect(enter("fx", [fn("外汇交叉汇率", "FX Cross Rates")], answered)).toBe("外汇交叉汇率");
+    expect(enter("he", [fn("Help", "", "HE")], answered)).toBe("Help");
+    // Letters that only occur inside or across words name nothing, nor does a row further down.
+    expect(enter("ll", [fn("Scroll Speed")], answered)).toBeUndefined();
+    expect(enter("fx", [fn("Font Size", "text extra"), fn("FX Cross Rates")], answered)).toBeUndefined();
+  }
+  // HE is a listing too, so Help waits until search has not found it.
+  expect(enter("he", [fn("Help")], false)).toBeUndefined();
+  expect(enter("he", [fn("Help")], true)).toBe("Help");
+  expect(enter("he", mergePlainRootTickerResults("he", [resultItem("HE", "HE", "NYSE")], [fn("Help")]), true)).toBe("HE");
+});
+
+test("rows a two-letter word leaves without Enter are selected in the order they are drawn", () => {
+  const order = { sectionOrder: "app-first" as const };
+  const rows = orderListResults([
+    { ...resultItem("move", "Move to New Layout", "", "action"), category: "Focused Pane", disabled: true },
+    { ...resultItem("msft", "MSFT", "NASDAQ"), category: "Instruments" },
+  ], order);
+  const left = shortSymbolDefaults("mt", rows, { answered: true, activeTicker: null, order });
+  const drawn = buildListRows({ kind: "root", title: "", emptyLabel: "", emptyDetail: "", results: left, selectedIdx: -1, hoveredIdx: null, ...order } as Parameters<typeof buildListRows>[0]);
+  expect(drawn.flatMap((row) => row.kind === "item" ? [row.item.id] : [])).toEqual(left.map((row) => row.id));
+});
+
 test("standalone width variants preserve listing keys and explicit venue defaults", () => {
   for (const [raw, expected] of [["ＭＴ：ＮＹＳＥ", "MT:NYSE"], ["０７００：ＨＫＥＸ", "0700:HKEX"],
     ["ＢＲＫ．Ｂ", "BRK.B"], ["ＭＳＦＴ", "MSFT"], ["ＱＱ：", "QQ:"]] as const) {
     expect(tickerLookupText(raw)).toBe(expected);
   }
   for (const raw of ["ＱＱ ＭＴ", "ＭＴ QQ", "腾讯控股－Ｒ", "Ａ①", "ＥＴＦ 300"]) expect(tickerLookupText(raw)).toBe(raw);
+  // The add row hands the bar "MT:", and the venue may go on in the other width.
+  for (const raw of ["MT:NY", "MT:ＮＹ", "ＭＴ：ＮＹ"]) expect(typedListingChoice(raw)).toEqual({ symbol: "MT", suffix: "NY" });
+  expect(typedListingChoice("ＱＱ ＭＴ：")).toBeNull();
   const peer = resultItem("peer", "MT", "NASDAQ");
   const exact = resultItem("exact", "MT", "NYSE");
   const foreign = resultItem("other", "MT", "AMS");
-  expect(venueDropdownResults("MT", [foreign, peer], "NYSE").some(isDefaultSelectable)).toBe(false);
-  expect(venueDropdownResults("MT", [foreign, peer, exact], "NYSE").filter(isDefaultSelectable)).toEqual([
-    { ...exact, category: "Exact Match" },
-  ]);
+  // US venues are peers: with no listing on the one typed, Enter opens the ticker where it trades (SPY:NYSE, on ARCA).
+  expect(venueDropdownResults("MT", [foreign, peer], "NYSE").filter(isDefaultSelectable).map((row) => row.id)).toEqual(["peer"]);
+  expect(venueDropdownResults("MT", [foreign, peer, exact], "NYSE").find(isDefaultSelectable)).toEqual({ ...exact, category: "Exact Match" });
 });
 
 test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {

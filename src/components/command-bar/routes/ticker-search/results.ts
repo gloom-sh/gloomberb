@@ -18,7 +18,8 @@ import {
   instrumentClassCode,
   parseAssetClassQuery,
 } from "../../../../tickers/search/asset-classes";
-import type { ResultItem } from "../../list/model";
+import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import type { CommandBarSectionOptions } from "../../view-model";
 import { ASSIST_CATEGORY } from "../../assist/model";
 import { currencyPairCode } from "../../../../utils/currency-pair";
 import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicExchange } from "../../../../utils/exchanges";
@@ -99,13 +100,35 @@ export function normalizeCommandTickerSearchText(value: string): string {
   return isExplicitMarketSymbol(normalized) ? normalized : normalized.replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-/** A two-letter symbol can occur inside many saved names and translated actions. Keep those rows for navigation. */
-export function shortSymbolDefaults(query: string, rows: ResultItem[]): ResultItem[] {
+/**
+ * Two letters occur inside many saved symbols and function names, so having them somewhere does not make a row the
+ * one Enter runs: that is the listing of the symbol, or a function by its code. The function that leads the list
+ * keeps Enter too when its name, search words or description carry the letters as an abbreviation ("fx": FX Cross
+ * Rates) and, once search has answered without such a listing, when they begin one of its words ("he": Help). The
+ * active ticker is not one of those words ("Add MT to Portfolio"). The other rows stay for the arrow keys.
+ *
+ * `rows` come and go in the order the list draws them. A section with no row for Enter sinks, so they are ordered again.
+ */
+export function shortSymbolDefaults(
+  query: string,
+  rows: ResultItem[],
+  { answered, activeTicker, order }: { answered: boolean; activeTicker: string | null; order: CommandBarSectionOptions },
+): ResultItem[] {
   if (!/^[a-z]{2}$/i.test(query) || wordNamesCommand(query, rows)) return rows;
-  return rows.map((row) => (
+  const lead = rows.find(isDefaultSelectable);
+  const namesLead = !!lead && (lead.kind === "command" || lead.kind === "action") && lead.category !== ASSIST_CATEGORY
+    && functionNamedByTwoLetters(query, lead, answered, activeTicker);
+  return orderListResults(rows.map((row) => (
     exactFunctionShortcut(query, row) || isExactTickerResultMatch(row, query) || row.category === "Exact Match"
-      ? row : { ...row, defaultSelectable: false }
-  ));
+      || (row === lead && namesLead) ? row : { ...row, defaultSelectable: false }
+  )), order);
+}
+
+function functionNamedByTwoLetters(query: string, row: ResultItem, answered: boolean, activeTicker: string | null): boolean {
+  const words = [row.shortcutQuery, row.label, row.searchText, row.detail].join(" ");
+  const own = activeTicker ? words.replaceAll(activeTicker, " ") : words;
+  return new RegExp(`(?<![A-Za-z0-9])${query.toUpperCase()}(?![A-Za-z0-9])`).test(own)
+    || (answered && new RegExp(`(?<![a-z0-9])${query}`, "i").test(own));
 }
 
 export function isThreeLetterTickerQuery(query: string): boolean {
@@ -584,16 +607,12 @@ export function venueDropdownResults(symbol: string, items: ResultItem[], suffix
     rows.push(item.category === "Exact Match" ? item : { ...item, category: "Exact Match" });
   }
   const exactVenue = suffix ? parseExplicitVenueQuery(`_:${suffix}`)?.exactVenue : undefined;
-  if (exactVenue) {
+  if (exactVenue && rows.length > 1) {
     const isExactVenue = (item: ResultItem) => {
       const fromLabel = parsePublicTickerKey(item.label.trim().toUpperCase()).exchange;
       return canonicalExchange(fromLabel || item.right) === exactVenue;
     };
     rows.sort((left, right) => Number(isExactVenue(right)) - Number(isExactVenue(left)));
-    // Peer US listings stay available, but only the venue typed can take Enter.
-    for (const [index, row] of rows.entries()) {
-      if (!isExactVenue(row) && isUsListingExchange(exactVenue)) rows[index] = { ...row, defaultSelectable: false };
-    }
   }
   return [...rows, ...searchStatusRows(items)];
 }

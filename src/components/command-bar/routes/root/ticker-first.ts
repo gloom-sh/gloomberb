@@ -1,5 +1,6 @@
 import { foldTypedText } from "../../../../utils/typed-text";
 import { COMPANIES } from "../../../../tickers/market-companies";
+import { listingChoiceQuery } from "../../../../tickers/search";
 import { readTerminalListingCode } from "../../../../tickers/terminal-codes";
 
 /**
@@ -20,6 +21,11 @@ export function tickerLookupText(query: string): string {
   if (!/[！-～]/.test(text) || !/^[!-~！-～]+$/.test(text)) return text;
   const folded = foldTypedText(text);
   return TICKER_WORD.test(folded) || /^[A-Za-z0-9^][A-Za-z0-9.\-]{0,20}:$/.test(folded) ? folded : text;
+}
+
+/** The listing choice the text asks for (`NET:`, `NET:N`), in either width. */
+export function typedListingChoice(query: string): { symbol: string; suffix: string } | null {
+  return listingChoiceQuery(tickerLookupText(query));
 }
 
 export function shortcutLookupText(query: string): string {
