@@ -9,7 +9,7 @@ import type { OpenDescription } from "../root/shortcut-items";
 import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID } from "./results";
 
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
-export function useEquityNames(query: string | null): ListingMatches | null {
+export function useEquityNames(query: string | null) {
   const [answer, setAnswer] = useState<{ query: string; matches: ListingMatches | null } | null>(null);
   useEffect(() => {
     if (!query) return;
@@ -19,13 +19,17 @@ export function useEquityNames(query: string | null): ListingMatches | null {
     readListingNames(query, { required: counter }).then(async (matches) => {
       // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
       const answered = matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null);
-      if (current && (answered || counter)) setAnswer({ query, matches: answered });
-    }).catch(logFailure("command-bar", "Could not show local listing matches"));
+      if (current) setAnswer({ query, matches: answered });
+    }).catch((error) => {
+      logFailure("command-bar", "Could not show local listing matches")(error);
+      if (current && !counter) setAnswer({ query, matches: null });
+    });
     return () => { current = false; };
   }, [query]);
-  if (answer && answer.query === query) return answer.matches;
+  const resolved = answer?.query === query;
   // Until the directory verifies a typed RMB name, a provider can offer its HKD sibling.
-  return query && isCounterName(query) ? { listings: [], exact: false } : null;
+  const matches: ListingMatches | null = query && isCounterName(query) ? { listings: [], exact: false } : null;
+  return { matches: resolved ? answer.matches : matches, pending: !!query && !resolved };
 }
 
 /** Another currency than the RMB line's. A missing one says nothing, and brokers file these lines under CNH. */

@@ -19,7 +19,8 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
-import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
+import { readListingNames } from "../../../../tickers/search/listing-names";
+import { buildImmediateRootSelection, requiresListingChoice, rootEnterSelection } from "./selection";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
 import { buildRootShortcutItem } from "./shortcut-items";
 import { parseRootShortcutIntent } from "./shortcuts";
@@ -187,6 +188,40 @@ test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on t
     }
     expect(enter(renderedQuery, navigated, false).selected).toBe(highlighted);
   }
+});
+
+test("weak functions yield to ambiguous names, but exact codes and unambiguous ticker-first shortcuts still run", async () => {
+  const pane: ResultItem = {
+    id: "cg", label: "Congress Trades", kind: "action", category: "Panes", shortcutQuery: "CG", detail: "", action: () => {},
+  };
+  const stocks = await readListingNames("wly");
+  expect(requiresListingChoice("wly", [pane], null, true)).toBe(true);
+  expect(requiresListingChoice("ｗｌｙ", [pane], stocks, false)).toBe(true);
+  expect(requiresListingChoice("WLY", [{ ...pane, shortcutQuery: "WLY" }], stocks, false)).toBe(false);
+  expect(requiresListingChoice("gzmt", [pane], await readListingNames("gzmt"), false)).toBe(false);
+  const funds = await readListingNames("300 ETF");
+  expect(requiresListingChoice("３００　ＥＴＦ", [], funds, false)).toBe(true);
+  expect(requiresListingChoice("ETF 300", [], funds, false)).toBe(false);
+  expect(requiresListingChoice("510300 ETF", [], await readListingNames("510300 ETF"), false)).toBe(false);
+  expect(requiresListingChoice("300 ETF", [], { ...funds!, fundCount: 1 }, false)).toBe(false);
+});
+
+test("Enter waits on edits and only runs a manually selected ambiguous fund shortcut", () => {
+  const highlighted: ResultItem = {
+    id: "etf", label: "Fund Profile", kind: "action", category: "Panes", detail: "", action: () => {}, defaultSelectable: false,
+  };
+  const enter = (query: string, renderedQuery: string, navigated: boolean) => rootEnterSelection({
+    query, renderedQuery, navigated, highlighted, searchPending: false,
+    intent: {
+      kind: "complete", source: "pane-template", prefix: "ETF", label: "Fund Profile", description: "",
+      argKind: "ticker", argText: "300", completionQuery: null, template: { id: "etf" } as PaneTemplateDef,
+    },
+    resolveTyped: (typed) => typed === "wly" ? null : highlighted,
+  });
+  expect(enter("300 ETF", "ETF 300", true).wait).toBe(true);
+  expect(enter("wly", "ETF 300", true).selected).toBeUndefined();
+  expect(enter("300 ETF", "300 ETF", false).selected).toBeUndefined();
+  expect(enter("300 ETF", "300 ETF", true).selected).toBe(highlighted);
 });
 
 test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {

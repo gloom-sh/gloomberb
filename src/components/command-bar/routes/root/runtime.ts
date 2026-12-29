@@ -11,9 +11,13 @@ import { assistAfterListings, type CommandBarCategoryPriorities } from "../../vi
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
-import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
+import {
+  exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText,
+  readRootTickerQuery, ROOT_INSTRUMENTS_CATEGORY,
+} from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
+import { isNumericFundQuery, requiresListingChoice } from "./selection";
 import { appendEquityRows, counterConflictItem, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
@@ -351,10 +355,21 @@ export function useCommandBarRootRuntime({
   const routeNames = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
     && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
   const plainNameQuery = !chineseActive && rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
-  const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
-  const matches = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
-  const rootCategoryPriorities = useMemo(() => matches && !currentRoute
-    ? assistAfterListings(providerPriorities) : providerPriorities, [currentRoute, matches, providerPriorities]);
+  const fundShortcut = rootShortcutIntent.kind !== "none" && rootShortcutIntent.tickerFirst && isNumericFundQuery(rootQuery);
+  const rootNameQuery = fundShortcut ? rootQuery : rootSecurityDescriptionArg ?? plainNameQuery;
+  const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootNameQuery;
+  const { matches: directory, pending: namesPending } = useEquityNames(
+    activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery,
+  );
+  const choosingName = !currentRoute && !!(fundShortcut || plainNameQuery)
+    && requiresListingChoice(rootQuery, rootResultModel.items, directory, namesPending);
+  // Keep ticker-first shortcuts such as 510300 ETF unless several funds share the name.
+  const matches = !currentRoute && fundShortcut && !choosingName ? null : directory;
+  const rootCategoryPriorities = useMemo(() => {
+    if (!matches || currentRoute) return providerPriorities;
+    const priorities = assistAfterListings(providerPriorities);
+    return choosingName ? new Map([...priorities, [ROOT_INSTRUMENTS_CATEGORY, -1]]) : priorities;
+  }, [choosingName, currentRoute, matches, providerPriorities]);
   const tickerSearchResults = useMemo(
     () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers),
     [matches, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers],
@@ -431,11 +446,15 @@ export function useCommandBarRootRuntime({
   // lead the list until the symbol's rows came in above it.
   const normalOrderedRootResults = useMemo(() => {
     const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
-    if (currentRoute || !matches) return literal;
-    return orderListResults(appendEquityRows(literal, matches, runSecurityDescriptionShortcut, state.tickers), {
+    if (currentRoute || (!matches && !choosingName)) return literal;
+    const rows = appendEquityRows(literal, matches, runSecurityDescriptionShortcut, state.tickers);
+    const guarded = choosingName ? rows.map((item) =>
+      item.category === "Exact Match" && (item.kind === "search" || item.kind === "ticker")
+      ? item : { ...item, defaultSelectable: false }) : rows;
+    return orderListResults(guarded, {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
-  }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers]);
+  }, [answeredRootResults, choosingName, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers]);
   const orderedRootResults = useMemo(() => {
     if (chineseActive) return chineseItems;
     if (!writePhrase) return normalOrderedRootResults;
@@ -443,7 +462,7 @@ export function useCommandBarRootRuntime({
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
-  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent;
+  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !(choosingName && namesPending);
   const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching;
   const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
 
@@ -530,13 +549,13 @@ export function useCommandBarRootRuntime({
     : null;
   const listingLeadsShortcut = !chineseActive && shortcutTickerQuery !== null && (rootSymbolAnswerPending ||
     (orderedRootResults[0] != null && isLiteralTickerResult(orderedRootResults[0], shortcutTickerQuery)));
-  const rootShortcutFeedback = useMemo(() => chineseActive || listingLeadsShortcut ? null : buildRootShortcutFeedback({
+  const rootShortcutFeedback = useMemo(() => chineseActive || listingLeadsShortcut || (fundShortcut && choosingName) ? null : buildRootShortcutFeedback({
     activeCollectionId,
     activeTickerSymbol,
     currentRoute,
     rootShortcutIntent,
     state,
-  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, language, listingLeadsShortcut, rootShortcutIntent, state]);
+  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, choosingName, fundShortcut, language, listingLeadsShortcut, rootShortcutIntent, state]);
 
   return {
     activeMatch,

@@ -15,11 +15,27 @@ import {
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
+import { foldTypedText } from "../../../../utils/typed-text";
+import type { ListingMatches } from "../../../../tickers/search/listing-names";
 import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
-import { isNamedListingRow } from "../ticker-search/results";
+import { exactFunctionShortcut, isNamedListingRow, wordNamesCommand } from "../ticker-search/results";
 import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
+
+export function isNumericFundQuery(query: string): boolean {
+  return /^\d+\s+ETF$/i.test(foldTypedText(query).trim());
+}
+
+/** Wait for the directory before letting a weak match take Enter. */
+export function requiresListingChoice(
+  query: string, items: readonly ResultItem[], matches: ListingMatches | null, pending: boolean,
+): boolean {
+  if (isNumericFundQuery(query)) return pending || (matches?.fundCount ?? 0) > 1;
+  const word = foldTypedText(query).trim();
+  return (pending || (matches?.listings.length ?? 0) > 1) && /^[a-z]{3,}$/i.test(word)
+    && !wordNamesCommand(word, items) && !items.some((item) => exactFunctionShortcut(word, item));
+}
 
 export function rootEnterSelection({
   query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
@@ -33,7 +49,7 @@ export function rootEnterSelection({
   resolveTyped: (query: string) => ResultItem | null;
 }): { selected?: ResultItem; typed: boolean; listingHighlighted: boolean; wait: boolean } {
   const queryChanged = query !== renderedQuery;
-  if (queryChanged && isBareCapitalCode(query)) {
+  if (queryChanged && (isBareCapitalCode(query) || isNumericFundQuery(query))) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   if (!highlighted && !navigated && searchPending && isBareCapitalCode(query)) {
@@ -46,21 +62,21 @@ export function rootEnterSelection({
   const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? query);
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
   // A highlight and any navigation belong to the rendered query, even on the same exchange.
-  const staleTicker = isTickerHighlight && queryChanged;
   const offVenueHighlight = isTickerHighlight && !navigated
     && (isOtherVenueItem(highlighted) || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
   const isOtherListing = offVenueHighlight || (namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing));
-  const selectableHighlight = highlighted && !staleTicker && !offVenueHighlight && (navigated || isDefaultSelectable(highlighted))
+  const selectableHighlight = highlighted && !queryChanged && !offVenueHighlight && (navigated || isDefaultSelectable(highlighted))
     ? highlighted
     : undefined;
   const listingHighlighted = !queryChanged && !isOtherListing
     && (selectableHighlight?.kind === "ticker" || selectableHighlight?.kind === "search");
   const writtenAsSymbol = tickerArgument !== null && /^\^?[A-Z0-9][A-Z0-9=.\-/]*$/.test(tickerArgument.trim());
   const nameAwaitingAnswer = searchPending && !queryChanged && tickerArgument !== null && !namedListing && !writtenAsSymbol;
-  const typed = !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
+  // For 300 ETF the directory decides whether the shortcut row can take Enter.
+  const typed = !isNumericFundQuery(query) && !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
     && !nameAwaitingAnswer ? resolveTyped(query) : null;
   const selected = typed ?? selectableHighlight;
-  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && (staleTicker || (searchPending && !navigated)) };
+  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && (queryChanged || (searchPending && !navigated)) };
 }
 
 interface PaneTemplateItemOptions {
