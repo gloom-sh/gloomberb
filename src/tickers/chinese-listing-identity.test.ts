@@ -46,6 +46,20 @@ describe("Chinese listing identity", () => {
     expect(prefix).toMatchObject({ kind: "none", security: "恒生" });
   });
 
+  test("only published ETF names establish identity for Chinese actions", async () => {
+    for (const query of ["300ETF", "沪深300ETF", "沪深300ETF华泰柏瑞"]) {
+      expect(await isCompleteLocalListingName(query), query).toBe(true);
+      expect(await listingKeys(query)).toEqual(["510300:SSE/CNY"]);
+    }
+    expect(await listingKeys("易方达货币ETF")).toEqual(["511800:SSE/CNY"]);
+    for (const query of ["华夏科创50ETF", "华夏恒生ETF", "华夏恒生ETF.SZ", "易方达货币ETF.SZ",
+      "华泰柏瑞沪深300ETF", "华夏沪深300ETF", "易方达沪深300ETF", "嘉实沪深300ETF",
+      "华夏 沪深３００ＥＴＦ:SSE", "华泰柏瑞沪深300ETF.SH", "沪深300ETF:SZSE"]) {
+      expect(await isCompleteLocalListingName(query), query).toBe(false);
+      expect((await resolveChineseListingIdentity(query)).kind, query).toBe("none");
+    }
+  });
+
   test("supplements a confirmed listing only with evidence of the same issuer, not a shared query alias", async () => {
     const readNames = async (raw: string) => raw === "甲公司"
       ? {
