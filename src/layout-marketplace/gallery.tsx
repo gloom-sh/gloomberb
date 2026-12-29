@@ -107,6 +107,7 @@ export function LayoutMarketplaceGallery({
   const currentLayout = useAppSelector((state) => state.config.layout);
   const currentPaneState = useAppSelector((state) => state.paneState);
   const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
+  const tickers = useAppSelector((state) => state.tickers);
   const { signedIn } = usePlanAccess();
   const discover = useLayoutMarketplace(true, signedIn);
   const teamSnapshot = useSyncExternalStore(
@@ -129,9 +130,9 @@ export function LayoutMarketplaceGallery({
   const capture = usePaneCapture();
   const language = useAppLanguage();
   const owned = useMemo(
-    () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions, config: { pluginConfig } }), query, panes)
+    () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions, config: { pluginConfig }, tickers }), query, panes)
       .filter((entry) => !capture || entry.index !== activeIndex),
-    [activeIndex, capture, language, layouts, panes, pluginConfig, query, remoteRevisions, teams],
+    [activeIndex, capture, language, layouts, panes, pluginConfig, query, remoteRevisions, teams, tickers],
   );
   const community = useMemo(
     () => filterGalleryEntries(buildCommunityEntries(discover.state.items), query, panes),
@@ -343,7 +344,7 @@ export function LayoutMarketplaceGallery({
     if (entry.index === null) return;
     const saved = savedFor(entry);
     const content = contentFor(entry);
-    const payload = publishableMarketplaceLayout(content.layout, content.paneState, panes, { config: { pluginConfig } });
+    const payload = publishableMarketplaceLayout(content.layout, content.paneState, panes, { config: { pluginConfig }, tickers });
     const requires = requirementsFor(content.layout);
     const origin = saved?.origin;
 
@@ -400,7 +401,7 @@ export function LayoutMarketplaceGallery({
     } finally {
       setPublishing(false);
     }
-  }, [chooseTeam, contentFor, dispatch, layouts.length, panes, pluginConfig, pluginRegistry, promptName, pullTeamUpdates, requestSignIn, requirementsFor, resolveConflict, savedFor, signedIn, teamLayouts]);
+  }, [chooseTeam, contentFor, dispatch, layouts.length, panes, pluginConfig, pluginRegistry, promptName, pullTeamUpdates, requestSignIn, requirementsFor, resolveConflict, savedFor, signedIn, teamLayouts, tickers]);
 
   const unlink = useCallback((entry: GalleryEntry) => {
     if (entry.index === null || !savedFor(entry)?.origin) return;
@@ -497,7 +498,7 @@ export function LayoutMarketplaceGallery({
     try {
       const item = await discover.publish(
         name,
-        publishableMarketplaceLayout(currentLayout, currentPaneState, panes, { config: { pluginConfig } }),
+        publishableMarketplaceLayout(currentLayout, currentPaneState, panes, { config: { pluginConfig }, tickers }),
       );
       try {
         await renderer.copyText(publicMarketplaceLayoutUrl(item.id));
@@ -513,7 +514,7 @@ export function LayoutMarketplaceGallery({
     } finally {
       setPublishing(false);
     }
-  }, [activeIndex, currentLayout, currentPaneState, dialog, discover, layouts, panes, pluginConfig, pluginRegistry, renderer, requestSignIn, signedIn]);
+  }, [activeIndex, currentLayout, currentPaneState, dialog, discover, layouts, panes, pluginConfig, pluginRegistry, renderer, requestSignIn, signedIn, tickers]);
 
   const search = useGallerySearch();
   // Unscoped, like the view's keys: the pane menu opened over the gallery

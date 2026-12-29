@@ -5,6 +5,8 @@ import type {
   PaneTemplateDef,
 } from "../../../types/plugin";
 import { normalizeTickerInput } from "../../../tickers/search";
+import { savedListingKey } from "../../../tickers/saved-listing";
+import { sharedTickerKey } from "../../../tickers/selection";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { debugLog } from "../../../utils/debug-log";
 import {
@@ -55,6 +57,13 @@ interface UseCommandBarPaneTemplateActionsOptions {
 }
 
 const commandBarLog = debugLog.createLogger("command-bar");
+
+/** The ticker in focus as a list takes it, by its saved listing: a bare VOD on LSE goes in with its venue, as VOD typed is the US line. */
+function focusedListTicker(key: string | null, tickers: ReadonlyMap<string, TickerRecord>): string {
+  if (!key) return "";
+  const listed = sharedTickerKey(key, tickers);
+  return savedListingKey(tickers, listed) === key ? listed : key;
+}
 
 export function useCommandBarPaneTemplateActions({
   env,
@@ -139,9 +148,7 @@ export function useCommandBarPaneTemplateActions({
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);
         return;
       }
-      // A saved prompt key (e.g. 600519:SSE) already identifies the listing. Re-parsing
-      // it as typed input can open a second, empty row under the MIC instead. A key
-      // without a venue has one spelling, so it keeps the usual path and its recent entry.
+      // A saved prompt key that names its venue (600519:SSE) opens its row as it is, whatever contracts it holds.
       if (!trimmedArg && promptSymbol?.includes(":") && template.id === "historical-prices-pane"
         && pluginRegistry.getPaneTemplatePluginId(template.id) === "ticker-core") {
         const ticker = buildWorkflowDeps().getState().tickers.get(promptSymbol);
@@ -151,8 +158,8 @@ export function useCommandBarPaneTemplateActions({
         }
       }
       const resolvedTicker = await resolveTickerInput(
-        trimmedArg || promptSymbol || undefined,
-        activeTickerSymbol,
+        trimmedArg || undefined,
+        promptSymbol ?? activeTickerSymbol,
         activeCollectionId,
         buildWorkflowDeps(),
         { preserveListingKey: true, includeNameCollisionHint: !!trimmedArg },
@@ -191,7 +198,7 @@ export function useCommandBarPaneTemplateActions({
           : undefined);
         return;
       }
-      const trimmedList = trimmedArg || normalizeTickerInput(activeTickerSymbol, undefined) || "";
+      const trimmedList = trimmedArg || focusedListTicker(normalizeTickerInput(activeTickerSymbol, undefined), buildWorkflowDeps().getState().tickers);
       if (!trimmedList && template.shortcut?.openWithoutArg) {
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);
         return;

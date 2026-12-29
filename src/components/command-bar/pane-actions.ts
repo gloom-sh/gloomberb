@@ -19,9 +19,11 @@ import type { PluginRegistry } from "../../plugins/registry";
 import type { HostPinTickerOptions } from "../../plugins/registry/host-actions";
 import type { PaneDef } from "../../types/plugin";
 import { instrumentFromTicker } from "../../market-data/request-types";
-import { resolveTickerForPane, type AppAction, type AppState } from "../../state/app/context";
+import { resolvePaneTickerReadKey } from "../../core/state/app/instrument";
+import type { AppAction, AppState } from "../../state/app/context";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
-import { resolvedTickerOpenKey, resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
+import { resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
+import { resolvedTickerOpenKey } from "../../tickers/saved-listing";
 import { offerTickerListings, publishTickerOpenTarget } from "../../app/pane-runtime/ticker-open-target";
 import { AmbiguousTickerError } from "../../tickers/search";
 import { errorMessage } from "../../utils/errors";
@@ -113,13 +115,15 @@ export function useCommandBarPaneActions({
       if (target.paneId === TICKER_RESEARCH_PANE_ID) recordFunctionOpen({ shortcut: "DES", externalPluginId: null });
       const instrument = options?.instrument !== undefined ? options.instrument
         : resolved.instrument !== undefined ? resolved.instrument : instrumentFromTicker(resolved.ticker)?.instrument;
-      const previous = resolveTickerForPane(currentState, target.instanceId);
+      const shown = resolvePaneTickerReadKey(currentState, target.instanceId);
+      const shownRow = shown ? currentState.tickers.get(shown) : undefined;
       persistLayoutChange(retargetTickerPane(currentState.config.layout, currentPane, resolved.symbol, {
         instrument,
         listing: options?.listing ?? resolved.listing,
-        previous,
+        // The listing the pane shows, which a bare key alone need not name (VOD on LSE).
+        previous: shownRow ? resolvedTickerOpenKey(shownRow) : shown,
         paneDef: pluginRegistry.panes.get(target.paneId),
-        listingKey: options?.savedRow ? resolvedTickerOpenKey(resolved.ticker) : undefined,
+        listingKey: resolvedTickerOpenKey(resolved.ticker),
       }));
       if (target.paneId === TICKER_RESEARCH_PANE_ID && options?.tabId) {
         dispatch({ type: "UPDATE_PANE_STATE", paneId: target.instanceId,

@@ -9,6 +9,7 @@ import {
   shouldReplaceTickerName,
 } from "./result";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
+import { savedListingKey, savedListingSpellings } from "../saved-listing";
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
@@ -115,7 +116,13 @@ async function upsertTickerFromSearchResultInner(
   if (otherListingKey) {
     symbol = otherListingKey;
     ticker = await tickerRepository.loadTicker(symbol);
-  } else if (!ticker && !options.tickerSymbol) {
+  }
+  if (!ticker && !result.brokerContract) {
+    // Saved under another spelling of its key (600519:SSE for a search row of 600519): that row, as it is.
+    const saved = await savedListing(tickerRepository, result, symbol);
+    if (saved) return { ticker: saved, created: false };
+  }
+  if (!ticker && !otherListingKey && !options.tickerSymbol) {
     // The listing's row saved under its venue's key while the bare key was free (a merged GARAN.IS, as GARAN:BIST).
     const keyed = await venueKeyedRow(tickerRepository, result, symbol);
     if (keyed) {
@@ -169,6 +176,17 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   const row = await tickerRepository.loadTicker(publicTickerKey(symbol, exchange));
   const rowExchange = row ? portfolioExchange(row.metadata) : null;
   return row && rowExchange !== null && canonicalExchange(rowExchange) === exchange ? row : null;
+}
+
+/** The row saved for the result's listing under another spelling of `symbol` (`savedListingKey`), or null. */
+async function savedListing(tickerRepository: AppTickerRepositoryPort, result: InstrumentSearchResult, symbol: string): Promise<TickerRecord | null> {
+  const exchange = parsePublicTickerKey(symbol).exchange ?? listingVenue(result) ?? "";
+  const saved = new Map<string, TickerRecord>();
+  for (const spelling of savedListingSpellings(symbol, exchange)) {
+    const row = await tickerRepository.loadTicker(spelling);
+    if (row) saved.set(spelling, row);
+  }
+  return saved.get(savedListingKey(saved, symbol, { name: result.name, exchange, currency: result.currency, type: result.type })) ?? null;
 }
 
 /** The first of a share class's spellings a row is saved under, or null. */

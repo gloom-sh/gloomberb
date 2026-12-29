@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { usePaneFooterScopeActive } from "../components/layout/pane/footer/registration";
-import { resolvePaneTickerReadKey } from "../core/state/app/instrument";
+import { resolvePaneTickerReadKey, resolveSharedTickerForPane } from "../core/state/app/instrument";
 import type { ResolvedPane } from "../layout/pane-manager";
 import { listExternalPlugins } from "../plugins/external-runtime";
 import type { PluginRegistry } from "../plugins/registry";
@@ -176,14 +176,14 @@ export function paneShareItemFor({ pane, state, registry, personal }: {
   if (!allowed || personal || keepsFieldsPrivate(pane) || fromExternalPlugin(registry, instance.paneId)) return null;
   // The one ticker it shows; a list's cursor is where the list is, not something picked to share.
   const symbol = allowed.ticker && showsOneTicker(pane) ? resolveTickerForPane(state, instance.instanceId) : null;
-  // The link names the pane's own key; the company's name and venue are its saved row's.
+  // The link names the listing of the row the pane reads, as the company's name and venue are that row's.
   const saved = symbol ? resolvePaneTickerReadKey(state, instance.instanceId) : null;
   const metadata = saved ? state.tickers.get(saved)?.metadata : undefined;
   return resolvePaneShareItem({
     paneId: allowed.open ? instance.instanceId : null,
     paneName: def.name,
     ticker: symbol ? {
-      symbol,
+      symbol: resolveSharedTickerForPane(state, instance.instanceId) ?? symbol,
       name: metadata?.name,
       exchange: metadata?.exchange,
       sector: metadata?.sector,

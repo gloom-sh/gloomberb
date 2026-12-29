@@ -136,6 +136,7 @@ export function StatusBar() {
   const language = useAppLanguage();
   const layoutNames = useMemo(() => layouts.map((layout) => layoutDisplayName(layout, layouts)), [language, layouts]);
   const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
+  const linkedTickers = useAppSelector((state) => (state.config.layouts.some((layout) => layout.origin) ? state.tickers : undefined));
   const activeLayoutIdx = useAppSelector((state) => state.config.activeLayoutIndex);
   const statusBarVisible = useAppChromeShown().statusBar;
   const layout = useAppSelector((state) => state.config.layout);
@@ -182,7 +183,8 @@ export function StatusBar() {
   // Linked tabs show `*` when edited locally and `↓` when the team is ahead: read once a render, whatever the
   // passes below try.
   const layoutMarkers = layouts.map((layout) => (layout.origin && registry
-    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId), { pluginConfig }))
+    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId),
+      { config: { pluginConfig }, tickers: linkedTickers }))
     : ""));
   const layoutTab = (index: number, nameWidth: number, activeCut?: ActiveTabCut) => {
     const cut = index === activeLayoutIdx ? activeCut : undefined;

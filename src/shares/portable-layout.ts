@@ -1,7 +1,7 @@
 import type { PaneRuntimeState } from "../core/state/app/types";
 import { foldPaneLayout } from "../data/config/store/fold-panes";
 import { swapDefaultPortfolioAgeColumn } from "../data/config/store/portfolio-as-of-column";
-import { publicTickerBindingSymbol } from "../tickers/selection";
+import { publicTickerBindingSymbol, sharedTickerKey } from "../tickers/selection";
 import { pinFollowingPane } from "../layout/pane-follow";
 import {
   CURRENT_CONFIG_VERSION,
@@ -543,10 +543,28 @@ function mapBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<string, s
 }
 
 /** A fixed binding carries the sender's broker contract and listing, neither of which the wire format accepts. */
-function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<string, string>): PaneBinding | undefined {
+function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<string, string>, tickers?: ReadonlyMap<string, TickerRecord>): PaneBinding | undefined {
   if (binding?.kind !== "fixed") return mapBinding(binding, ids);
-  const symbol = publicTickerBindingSymbol(binding) ?? binding.symbol.trim().toUpperCase();
+  const symbol = publicTickerBindingSymbol(binding, tickers) ?? sharedTickerKey(binding.symbol.trim().toUpperCase(), tickers);
   return symbol ? { kind: "fixed", symbol } : { kind: "none" };
+}
+
+/** A pane's ticker list with each key named for the receiver (`sharedTickerKey`), as `updateTickerListPane` keeps one. */
+function withSharedTickerKeys(settings: Record<string, unknown> | undefined, tickers?: ReadonlyMap<string, TickerRecord>): Record<string, unknown> | undefined {
+  if (!settings || !tickers?.size) return settings;
+  const { symbol, symbols, symbolsText } = settings;
+  const shared = (key: string) => {
+    const typed = key.trim().toUpperCase();
+    const named = sharedTickerKey(typed, tickers);
+    return named === typed ? key : named;
+  };
+  return {
+    ...settings,
+    // A venue beside it (`exchange`) already says which listing it is.
+    ...(typeof symbol === "string" && !settings.exchange ? { symbol: shared(symbol) } : {}),
+    ...(Array.isArray(symbols) ? { symbols: symbols.map((entry) => (typeof entry === "string" ? shared(entry) : entry)) } : {}),
+    ...(typeof symbolsText === "string" ? { symbolsText: symbolsText.replace(/[^\s,;]+/g, shared) } : {}),
+  };
 }
 
 /**
@@ -626,7 +644,7 @@ function publishableLayout(
     // whoever published it; keep its config through the generic filter so
     // publishing from here never drops a teammate's pane.
     const params = sanitizeRecord(instance.params, privacy?.params);
-    const settings = sanitizeRecord(instance.settings, privacy?.settings);
+    const settings = sanitizeRecord(withSharedTickerKeys(instance.settings, context.tickers), privacy?.settings);
     const state = sanitizeRecord(portablePaneState(def, paneState[sourceInstance.instanceId]), privacy?.state);
     if (state) projectedState[instanceId] = state as PaneRuntimeState;
     const title = !privacy?.title ? instance.title?.trim() : undefined;
@@ -634,7 +652,7 @@ function publishableLayout(
       instanceId,
       paneId: instance.paneId,
       ...(title ? { title } : {}),
-      ...(instance.binding ? { binding: publishableBinding(instance.binding, ids) } : {}),
+      ...(instance.binding ? { binding: publishableBinding(instance.binding, ids, context.tickers) } : {}),
       ...(params ? { params: params as Record<string, string> } : {}),
       ...(settings ? { settings } : {}),
     };
