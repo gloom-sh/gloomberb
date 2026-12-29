@@ -322,13 +322,14 @@ const BAR_GAP = 2;
 /**
  * A bar chart: one row per label with a bar as long as its value against the
  * largest, and the value beside it. Several series give each label a row per
- * series, in the series' colour; a value below zero takes the negative colour.
+ * series, in the series' colour; a value below zero takes the market's down colour,
+ * so a fourth series is in its up colour and never looks like one.
  */
 function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
   const colors = useThemeColors();
   const inner = useShellWidth(width);
   const seriesColors = useMemo(
-    () => [colors.borderFocused, colors.warning, colors.textBright, colors.positive],
+    () => [colors.borderFocused, colors.warning, colors.textBright, colors.marketUp],
     [colors],
   );
   const built = useMemo(() => {
