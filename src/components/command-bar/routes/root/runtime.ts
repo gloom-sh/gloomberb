@@ -18,7 +18,7 @@ import {
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
 import { isNumericFundQuery, requiresListingChoice } from "./selection";
-import { appendEquityRows, counterConflictItem, useEquityNames } from "../ticker-search/mainland";
+import { appendEquityRows, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -360,13 +360,11 @@ export function useCommandBarRootRuntime({
   const fundShortcut = rootShortcutIntent.kind !== "none" && rootShortcutIntent.tickerFirst && isNumericFundQuery(rootQuery);
   const rootNameQuery = fundShortcut ? rootQuery : rootSecurityDescriptionArg ?? plainNameQuery;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootNameQuery;
-  const { matches: directory, pending: namesPending } = useEquityNames(
-    activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery,
-  );
+  const names = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
   const choosingName = !currentRoute && !!(fundShortcut || plainNameQuery)
-    && requiresListingChoice(rootQuery, rootResultModel.items, directory, namesPending);
+    && requiresListingChoice(rootQuery, answeredRootResults, names);
   // Keep ticker-first shortcuts such as 510300 ETF unless several funds share the name.
-  const matches = !currentRoute && fundShortcut && !choosingName ? null : directory;
+  const matches = !currentRoute && fundShortcut && !choosingName ? null : names.matches;
   const rootCategoryPriorities = useMemo(() => {
     if (!matches || currentRoute) return providerPriorities;
     const priorities = assistAfterListings(providerPriorities);
@@ -448,15 +446,16 @@ export function useCommandBarRootRuntime({
   // lead the list until the symbol's rows came in above it.
   const normalOrderedRootResults = useMemo(() => {
     const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
-    if (currentRoute || (!matches && !choosingName)) return literal;
+    const namesMissing = names.state === "failed" && !matches?.listings.length && !tickerSearching;
+    if (currentRoute || (!matches && !choosingName && !namesMissing)) return literal;
     const rows = appendEquityRows(literal, matches, runSecurityDescriptionShortcut, state.tickers);
     const guarded = choosingName ? rows.map((item) =>
       item.category === "Exact Match" && (item.kind === "search" || item.kind === "ticker")
       ? item : { ...item, defaultSelectable: false }) : rows;
-    return orderListResults(guarded, {
+    return orderListResults(namesMissing && !guarded.some(isDefaultSelectable) ? noteLocalNamesFailed(guarded) : guarded, {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
-  }, [answeredRootResults, choosingName, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers]);
+  }, [answeredRootResults, choosingName, currentRoute, matches, names.state, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers, tickerSearching]);
   const orderedRootResults = useMemo(() => {
     if (chineseActive) return chineseItems;
     if (!writePhrase) return normalOrderedRootResults;
@@ -464,8 +463,10 @@ export function useCommandBarRootRuntime({
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
-  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !(choosingName && namesPending);
-  const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching;
+  // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
+  const awaitingNames = choosingName && names.state === "pending";
+  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
+  const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching || awaitingNames;
   const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
 
   useLayoutEffect(() => {

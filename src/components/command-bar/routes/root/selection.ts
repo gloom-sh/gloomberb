@@ -16,7 +16,8 @@ import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
 import { foldTypedText } from "../../../../utils/typed-text";
-import type { ListingMatches } from "../../../../tickers/search/listing-names";
+import { ASSIST_CATEGORY } from "../../assist/model";
+import type { LocalNames } from "../ticker-search/mainland";
 import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
@@ -27,14 +28,36 @@ export function isNumericFundQuery(query: string): boolean {
   return /^\d+\s+ETF$/i.test(foldTypedText(query).trim());
 }
 
-/** Wait for the directory before letting a weak match take Enter. */
+/**
+ * Whether a row is there for the letters typed ("yields", "vodaf"), not for letters inside a word ("wly" in "newly").
+ * `whole` asks for the word itself. `letters` are a to z.
+ */
+function readsWord(row: ResultItem, letters: string, whole = false): boolean {
+  const text = [row.label, row.name, row.searchText, row.detail, ...row.searchAliases ?? []].join(" ")
+    .normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
+  return new RegExp("(?<![a-z0-9])" + letters + (whole ? "(?![a-z0-9])" : ""), "i").test(text);
+}
+
+/**
+ * Whether the typed text is left for the user to choose from: several local listings share it, or the names
+ * that could say so have not loaded and the row Enter would run is not there for the text itself. A ticker, a
+ * company or a function the text does name runs at once, whether or not the names ever load.
+ */
 export function requiresListingChoice(
-  query: string, items: readonly ResultItem[], matches: ListingMatches | null, pending: boolean,
+  query: string, rows: readonly ResultItem[], { matches, state }: LocalNames,
 ): boolean {
-  if (isNumericFundQuery(query)) return pending || (matches?.fundCount ?? 0) > 1;
-  const word = foldTypedText(query).trim();
-  return (pending || (matches?.listings.length ?? 0) > 1) && /^[a-z]{3,}$/i.test(word)
-    && !wordNamesCommand(word, items) && !items.some((item) => exactFunctionShortcut(word, item));
+  const text = foldTypedText(query).trim();
+  if (isNumericFundQuery(text)) {
+    // Up to three digits, or a round thousand, is an index several funds track. Other numbers are one fund's code.
+    return (matches?.fundCount ?? 0) > 1 || (state !== "answered" && /^(?:\d{1,3}|\d000)\s/.test(text));
+  }
+  if (!/^[a-z]{3,}$/i.test(text) || wordNamesCommand(text, rows)
+    || rows.some((row) => exactFunctionShortcut(text, row))) return false;
+  const lead = rows.find((row) => isDefaultSelectable(row) && row.category !== ASSIST_CATEGORY);
+  const runsFunction = lead?.kind === "action" || lead?.kind === "command";
+  if ((matches?.listings.length ?? 0) > 1) return !(runsFunction && readsWord(lead, text, true));
+  if (state === "answered" || (lead && (lead.category === "Exact Match" || readsWord(lead, text)))) return false;
+  return state === "pending" || runsFunction;
 }
 
 export function rootEnterSelection({
