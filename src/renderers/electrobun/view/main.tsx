@@ -8,6 +8,7 @@ import { debugLog } from "../../../utils/debug-log";
 import { capturePaneImage } from "../../../utils/dom-screenshot";
 import { setStallSink } from "../../../utils/main-thread-stall";
 import { measurePerfAsync } from "../../../utils/perf-marks";
+import { detectPlatform } from "../../../utils/platform";
 import {
   backendRequest,
   initElectrobunBackend,
@@ -66,7 +67,7 @@ import { logFailure } from "../../../utils/log-failure";
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
 setCurrentPluginTarget("desktop");
-if (/^win/i.test(navigator.platform)) turnOffBrowserKeys();
+if (detectPlatform() === "win32") turnOffBrowserKeys();
 // Errors are held until the Bun process has answered `init` with the install id and the off switch.
 installWindowCrashListeners();
 installWindowUsageFlush();
