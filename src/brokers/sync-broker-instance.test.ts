@@ -1636,6 +1636,113 @@ describe("choosing Flex or a sign-in", () => {
 
 });
 
+describe("Flex default portfolio membership", () => {
+  const flex = { ...createBrokerInstance(), connectionMode: "flex" };
+  const defaultId = `broker:${flex.id}:default`;
+  const firstId = `broker:${flex.id}:ACC-1`;
+  const fallback = { id: defaultId, name: "Other", currency: "USD" };
+  const oldPosition = { portfolio: defaultId, shares: 23, broker: "demo", brokerInstanceId: flex.id };
+  const affected = () => createTestTicker("AAPL", "Apple", { portfolios: [defaultId], positions: [oldPosition] });
+
+  function setup(tickers: TickerRecord[], broker = createDemoBroker()) {
+    const config = createDefaultConfig("/unused-flex");
+    config.brokerInstances = [flex];
+    return {
+      config, instanceId: flex.id, brokers: new Map([["demo", broker]]),
+      tickerRepository: new JsonTickerRepository(undefined, tickers),
+    };
+  }
+
+  test("replaces an unowned default with just the named accounts on every sync", async () => {
+    const args = setup([affected()], {
+      ...createDemoBroker(),
+      importPositions: async () => [
+        { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", accountId: "ACC-1", shares: 11 },
+        { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", accountId: "ACC-2", shares: 23 },
+      ],
+    });
+    const secondId = `broker:${flex.id}:ACC-2`;
+    const first = await syncBrokerInstance(args);
+    const saved = await args.tickerRepository.loadTicker("AAPL");
+    expect(saved?.metadata.portfolios).toEqual([firstId, secondId]);
+    expect(saved?.metadata.positions.map(({ portfolio, shares }) => [portfolio, shares])).toEqual([[firstId, 11], [secondId, 23]]);
+
+    await syncBrokerInstance({ ...args, config: first.config });
+    expect(await args.tickerRepository.loadTicker("AAPL")).toEqual(saved);
+  });
+
+  test("removes stale links and sold positions while preserving notes, watchlists and manual holdings", async () => {
+    const manual = { portfolio: "main", broker: "manual", shares: 4 };
+    const personal = { portfolios: ["main"], positions: [manual], watchlists: ["ideas"], custom: { note: "Keep" } };
+    const args = setup([
+      createTestTicker("SOLD", "Sold", { ...personal, portfolios: [defaultId, "main"], positions: [oldPosition, manual] }),
+      createTestTicker("LEFT", "Left", { portfolios: [defaultId] }),
+      // Positions pulled from another device have no local profile ID.
+      createTestTicker("PULLED", "Pulled", {
+        portfolios: [defaultId], positions: [{ portfolio: defaultId, shares: 3, broker: "demo" }],
+      }),
+    ]);
+    await syncBrokerInstance(args);
+    expect((await args.tickerRepository.loadTicker("SOLD"))?.metadata).toMatchObject(personal);
+    for (const symbol of ["LEFT", "PULLED"]) {
+      expect((await args.tickerRepository.loadTicker(symbol))?.metadata).toMatchObject({ portfolios: [], positions: [] });
+    }
+  });
+
+  test("keeps a known default, including one that arrived while the broker answered", async () => {
+    const local = setup([affected()]);
+    local.config.portfolios.push(fallback);
+    await syncBrokerInstance(local);
+    expect((await local.tickerRepository.loadTicker("AAPL"))?.metadata.portfolios).toEqual([defaultId, firstId]);
+
+    const late = setup([affected()]);
+    const result = await syncBrokerInstance({ ...late, deferPersistence: true });
+    expect(result.tickers.get("AAPL")?.metadata.portfolios).toEqual([firstId]);
+    const live = { ...late.config, portfolios: [...late.config.portfolios, fallback] };
+    result.rebase({ config: live, tickers: new Map([["AAPL", affected()]]) });
+    await result.commit();
+    expect((await late.tickerRepository.loadTicker("AAPL"))?.metadata.portfolios).toEqual([defaultId, firstId]);
+  });
+
+  test("leaves a signed-in profile's holding and membership intact", async () => {
+    const signedIn = { ...createBrokerInstanceWithId("login"), brokerType: "signed-in", connectionMode: "demo" };
+    for (const local of [true, false]) {
+      // A pull can bring a signed-in position before its portfolio, without the local profile ID.
+      const holding = { portfolio: defaultId, broker: "signed-in", brokerInstanceId: local ? signedIn.id : undefined, shares: 7 };
+      const saved = { portfolios: [defaultId], positions: [holding] };
+      const args = setup([createTestTicker("OTHER", "Other", saved)]);
+      args.config.brokerInstances.push(signedIn);
+      if (local) args.config.portfolios.push({ ...fallback, brokerId: "demo", brokerInstanceId: signedIn.id });
+      await syncBrokerInstance(args);
+      expect((await args.tickerRepository.loadTicker("OTHER"))?.metadata).toMatchObject(saved);
+    }
+  });
+
+  test("still saves unnamed positions under default with or without a named account", async () => {
+    const unnamed = { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", shares: 5 };
+    for (const named of [false, true]) {
+      const args = setup([affected()], {
+        ...createDemoBroker(),
+        listAccounts: async () => [],
+        importPositions: async () => named ? [{ ...unnamed, accountId: "ACC-1", shares: 11 }, unnamed] : [unnamed],
+      });
+      await syncBrokerInstance(args);
+      const saved = (await args.tickerRepository.loadTicker("AAPL"))!.metadata;
+      expect(saved.portfolios).toContain(defaultId);
+      expect(saved.positions.map(({ portfolio, shares }) => [portfolio, shares])).toEqual(
+        named ? [[firstId, 11], [defaultId, 5]] : [[defaultId, 5]],
+      );
+    }
+  });
+
+  test("does not clean up the default of a non-Flex profile", async () => {
+    const args = setup([affected()]);
+    args.config.brokerInstances = [createBrokerInstance()];
+    await syncBrokerInstance(args);
+    expect((await args.tickerRepository.loadTicker("AAPL"))?.metadata.portfolios).toEqual([defaultId, firstId]);
+  });
+});
+
 describe("a signed-in import over rows other portfolios hold", () => {
   const signedIn: BrokerInstanceConfig = {
     id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
