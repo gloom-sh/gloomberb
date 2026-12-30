@@ -39,10 +39,24 @@ interface StyledRoot {
 let previewed: InterfaceStyle | null = null;
 let chosen: InterfaceStyle | undefined;
 
+const previewListeners = new Set<() => void>();
+
 /** Shows a style without choosing it; null goes back to the chosen one. */
 export function previewInterfaceStyle(style: InterfaceStyle | null): void {
+  if (previewed === style) return;
   previewed = style;
   drawStyle(previewed ?? chosen);
+  for (const listener of previewListeners) listener();
+}
+
+/** The style being tried in the theme picker, for what a stylesheet cannot reach (useInterfaceStyle). */
+export function previewedInterfaceStyle(): InterfaceStyle | null {
+  return previewed;
+}
+
+export function subscribeInterfaceStylePreview(listener: () => void): () => void {
+  previewListeners.add(listener);
+  return () => previewListeners.delete(listener);
 }
 
 /** Draws the page in the chosen style, unless another is being previewed. */

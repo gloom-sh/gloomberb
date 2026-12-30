@@ -172,7 +172,7 @@ async function devtoolsPage(): Promise<{ webSocketDebuggerUrl: string } | null> 
       const page = targets.find((target) => target.type === "page" && target.url.startsWith("views://mainview/"));
       if (page) return page;
     } catch {
-      // Intentional ignore: the port is closed or not CEF's; try the next.
+      // Intentional ignore: the port is closed or not the app's; try the next.
     }
   }
   return null;

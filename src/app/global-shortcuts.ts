@@ -20,6 +20,7 @@ import { commandBarListStep } from "../components/command-bar/keyboard-handlers"
 import { pressStarPromptKey } from "./star-prompt/runtime";
 import { pressSinceLastVisitKey } from "./since-last-visit/keys";
 import { pressProWelcomeKey } from "./pro-welcome/keys";
+import { pressStartHereKey } from "./start-here/keys";
 import {
   copyActiveSelection,
   isCopyShortcut,
@@ -208,8 +209,8 @@ export function useAppGlobalShortcuts({
     }
 
     // Toasts float above everything, so their keys work over a dialog too.
-    // The since-last-visit strip, then the Pro row under it, then the status
-    // bar's star line, answer the same keys once no toast does, but only over
+    // The since-last-visit strip, then the Pro row under it, then Start here,
+    // then the status bar's star line, answer the same keys once no toast does, but only over
     // the workspace itself.
     if (action === "notification-action" || action === "notification-dismiss") {
       if (ranAlready(action)) return;
@@ -222,7 +223,7 @@ export function useAppGlobalShortcuts({
         && !state.commandBarOpen
         && !state.inputCaptured
         && !isDetachedWindow
-        && (pressSinceLastVisitKey(kind) || pressProWelcomeKey(kind) || pressStarPromptKey(kind))
+        && (pressSinceLastVisitKey(kind) || pressProWelcomeKey(kind) || pressStartHereKey(kind) || pressStarPromptKey(kind))
       );
       if (handled) {
         event.preventDefault();
