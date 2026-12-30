@@ -280,7 +280,7 @@ test("Enter waits on edits and only runs a manually selected ambiguous fund shor
   expect(enter("300 ETF", "300 ETF", true).selected).toBe(highlighted);
 });
 
-test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {
+test.each(["CAT", "GE", "mt", "ｍｔ", "ＭＴ：ＮＹＳＥ"])("Enter on %s waits for the current result list", (query) => {
   const result = rootEnterSelection({
     query, renderedQuery: query.slice(0, -1), intent: { kind: "none" }, navigated: false, searchPending: false,
     resolveTyped: () => { throw new Error("must wait for the exact ticker check"); },
@@ -622,6 +622,7 @@ describe("provider rows in the root result model", () => {
     })).items;
     const des = { id: "security-description", prefix: "DES", name: "Security Description" } as Command;
     const items = build("CATL", [des]);
+    expect(build("ＣＡＴＬ", [des]).map((item) => item.id)).toEqual(items.map((item) => item.id));
     expect(items.map((item) => item.id)).toEqual(["pane-template:catalysts", "ticker-code:CATL"]);
     items[1]!.action?.();
     expect(opened).toEqual([["ticker-search", "CATL"]]);

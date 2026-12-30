@@ -24,7 +24,7 @@ import { buildRootResultModel, type RootResultModel, type RootResultModelOptions
 import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
-import { shortcutLookupText } from "./ticker-first";
+import { shortcutLookupText, tickerLookupText } from "./ticker-first";
 import { commandShortcutQuery, isBareCapitalCode, type ShortcutIntent } from "./shortcuts";
 import {
   isChineseReadOnlyRequest,
@@ -282,25 +282,25 @@ export function useCommandBarRootRuntime({
     && ((rootShortcutIntent.kind !== "none" && lookupQuery.trim() === rootShortcutIntent.prefix)
       || (isThreeLetterTickerQuery(lookupQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? lookupQuery.trim() : null;
   // Free text that no prefix claims also goes to symbol search, so "nvidia" finds NVDA without the backtick.
+  const tickerQuery = tickerLookupText(rootQuery);
   const rootListingChoice = useMemo(() => {
     if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
-    if (renamedListingFor(rootQuery)) return null;
-    return listingChoiceQuery(rootQuery);
-  }, [activeMatch, chineseActive, currentRoute, rootQuery, rootShortcutIntent.kind]);
+    if (renamedListingFor(tickerQuery)) return null;
+    return listingChoiceQuery(tickerQuery);
+  }, [activeMatch, chineseActive, currentRoute, tickerQuery, rootShortcutIntent.kind]);
   const rootExplicitVenue = useMemo(() => (
-    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(rootQuery)
-  ), [activeMatch, chineseActive, currentRoute, rootQuery, rootShortcutIntent.kind]);
+    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(tickerQuery)
+  ), [activeMatch, chineseActive, currentRoute, tickerQuery, rootShortcutIntent.kind]);
   // `VOD LN`, `AAPL GP` and `700.HK` search the symbol they are read as, and the rows say which listing they name.
   const rootTickerReading = useMemo(() => (
-    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(rootQuery)
-  ), [activeMatch, chineseActive, currentRoute, rootListingChoice, rootQuery, rootShortcutIntent.kind]);
+    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(tickerQuery)
+  ), [activeMatch, chineseActive, currentRoute, rootListingChoice, tickerQuery, rootShortcutIntent.kind]);
   const rootPlainTickerSearchArg = useMemo(() => {
     if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
     // An explicit venue choice also searches one-letter symbols and names shared with local actions.
     if (rootListingChoice) return rootListingChoice.symbol;
     if (rootTickerReading) return rootTickerReading.search;
-    const trimmed = rootQuery.trim();
-    const symbolQuery = symbolSearchQuery(trimmed);
+    const symbolQuery = symbolSearchQuery(tickerQuery);
     // One letter is too little to be worth a search; one digit is a Hong Kong code as people type it (5 is HSBC's 0005).
     if (symbolQuery.length < 2 && !/^\d$/.test(symbolQuery)) return null;
     const normalizedQuery = normalizeCommandTickerSearchText(symbolQuery);
@@ -312,8 +312,8 @@ export function useCommandBarRootRuntime({
       && !isProviderResultItem(item)
       && normalizeCommandTickerSearchText(item.label) === normalizedQuery
     ));
-    return hasExactLocalRow && !isThreeLetterTickerQuery(trimmed) ? null : symbolQuery;
-  }, [activeMatch, chineseActive, currentRoute, pluginInstallItem, rootListingChoice, rootQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
+    return hasExactLocalRow && !isThreeLetterTickerQuery(tickerQuery) ? null : symbolQuery;
+  }, [activeMatch, chineseActive, currentRoute, pluginInstallItem, rootListingChoice, tickerQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
   const rootTickerSearchArg = rootSecurityDescriptionArg ?? shortcutTickerQuery ?? rootPlainTickerSearchArg;
 
   // The sign-up row answers nothing: it leads only where the bar found nothing of its own.
@@ -336,6 +336,7 @@ export function useCommandBarRootRuntime({
     rootSectionOrder,
   } = useRootProviderSearch({
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities: offerCategoryPriorities,
     currentRoute,

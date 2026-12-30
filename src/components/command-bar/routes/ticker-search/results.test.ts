@@ -6,6 +6,7 @@ import { setLanguage, t } from "../../../../i18n";
 import { AssetDataRouter } from "../../../../sources/provider-router";
 import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../../sources/provider-router/test-support";
 import type { BrokerAdapter } from "../../../../types/broker";
+import { tickerLookupText, typedListingChoice } from "../root/ticker-first";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
@@ -17,7 +18,7 @@ import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResul
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { normalizeCommandTickerSearchText, shortSymbolDefaults, tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, runTickerRouteSearch, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -121,6 +122,85 @@ test("a rewritten lookup that goes unanswered is no miss, unless the text found 
   await expect(search([])).rejects.toBe(timeout);
   expect(await search([row("ZX9", "Vow3 De Tracker")])).toEqual({ symbols: ["ZX9"], failures: [timeout] });
   expect(await search([row("VOW3.DE", "Volkswagen AG")])).toEqual({ symbols: ["VOW3.DE"], failures: [] });
+});
+
+test("short ticker searches keep fuzzy saved rows and translated collection actions out of Enter", () => {
+  const action = resultItem("add", "将 MT 添加到投资组合", "AP", "command");
+  const saved = resultItem("saved", "MT", "NYSE");
+  const fuzzy = [resultItem("msft", "MSFT", "NASDAQ"), resultItem("meta", "META", "NASDAQ")];
+  for (const raw of ["MT", "mt", "ＭＴ", "ｍｔ", "MＴ"]) {
+    const query = tickerLookupText(raw);
+    expect(query.toUpperCase()).toBe("MT");
+    expect(normalizeCommandTickerSearchText(action.label)).not.toBe(normalizeCommandTickerSearchText(query));
+    const defaults = (items: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, items, [action]), { answered: true, activeTicker: "MT", order: {} })
+      .filter(isDefaultSelectable).map(row => row.id);
+    expect(defaults([])).toEqual([]);
+    expect(defaults(fuzzy)).toEqual([]);
+    expect(defaults(tickerSearchFailureItems(new ProviderBusyError(), query, [saved]))).toEqual(["saved"]);
+    expect(defaults([...fuzzy, saved])).toEqual(["saved"]);
+  }
+});
+
+test("a two-letter word runs the function it names, and only a listing or a code runs before search answers", () => {
+  const fn = (label: string, searchText = "", shortcutQuery = "XYZ") => ({ ...resultItem(label, label, "", "action"), shortcutQuery, searchText });
+  const enter = (query: string, rows: ResultItem[], answered: boolean, activeTicker: string | null = null) =>
+    shortSymbolDefaults(query, rows, { answered, activeTicker, order: {} }).find(isDefaultSelectable)?.id;
+  for (const answered of [false, true]) {
+    expect(enter("fx", [fn("FX Cross Rates")], answered)).toBe("FX Cross Rates");
+    expect(enter("fx", [fn("外汇交叉汇率", "FX Cross Rates")], answered)).toBe("外汇交叉汇率");
+    // A one-letter active ticker is not taken out of the middle of a word.
+    expect(enter("fx", [fn("FX Cross Rates")], answered, "F")).toBe("FX Cross Rates");
+    expect(enter("he", [fn("Help", "", "HE")], answered)).toBe("Help");
+    // Letters that only occur inside or across words name nothing, nor does a row further down.
+    expect(enter("ll", [fn("Scroll Speed")], answered)).toBeUndefined();
+    expect(enter("fx", [fn("Font Size", "text extra"), fn("FX Cross Rates")], answered)).toBeUndefined();
+  }
+  // HE is a listing too, so Help waits until search has not found it.
+  expect(enter("he", [fn("Help")], false)).toBeUndefined();
+  expect(enter("he", [fn("Help")], true)).toBe("Help");
+  expect(enter("he", [fn("Help")], true, "H")).toBe("Help");
+  expect(enter("he", mergePlainRootTickerResults("he", [resultItem("HE", "HE", "NYSE")], [fn("Help")]), true)).toBe("HE");
+});
+
+test("two letters run the future or the share class they name, and never the future of a code a security keeps", () => {
+  const enter = (query: string, rows: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, rows, []), {
+    answered: true, activeTicker: null, order: {},
+  }).filter(isDefaultSelectable).map((row) => row.id);
+  // Search files a future under its continuous symbol alone.
+  const bond = [resultItem("ZB=F", "ZB=F", "CBT"), resultItem("ZBH", "ZBH", "NYSE")];
+  for (const query of ["zb", "ZB"]) expect(enter(query, bond)).toEqual(["ZB=F"]);
+  const gas = [resultItem("NG=F", "NG=F", "NYM"), resultItem("NGG", "NGG", "NYSE")];
+  expect(enter("ng", gas)).toEqual([]);
+  expect(enter("ng", [resultItem("NG", "NG", "AMEX"), ...gas])).toEqual(["NG"]);
+  expect(enter("bf", [resultItem("BFAM", "BFAM", "NYSE"), resultItem("BF.B", "BF.B", "NYSE")])).toEqual(["BF.B"]);
+});
+
+test("rows a two-letter word leaves without Enter are selected in the order they are drawn", () => {
+  const order = { sectionOrder: "app-first" as const };
+  const rows = orderListResults([
+    { ...resultItem("move", "Move to New Layout", "", "action"), category: "Focused Pane", disabled: true },
+    { ...resultItem("msft", "MSFT", "NASDAQ"), category: "Instruments" },
+  ], order);
+  const left = shortSymbolDefaults("mt", rows, { answered: true, activeTicker: null, order });
+  const drawn = buildListRows({ kind: "root", title: "", emptyLabel: "", emptyDetail: "", results: left, selectedIdx: -1, hoveredIdx: null, ...order } as Parameters<typeof buildListRows>[0]);
+  expect(drawn.flatMap((row) => row.kind === "item" ? [row.item.id] : [])).toEqual(left.map((row) => row.id));
+});
+
+test("standalone width variants preserve listing keys and explicit venue defaults", () => {
+  for (const [raw, expected] of [["ＭＴ：ＮＹＳＥ", "MT:NYSE"], ["０７００：ＨＫＥＸ", "0700:HKEX"],
+    ["ＢＲＫ．Ｂ", "BRK.B"], ["ＭＳＦＴ", "MSFT"], ["ＱＱ：", "QQ:"]] as const) {
+    expect(tickerLookupText(raw)).toBe(expected);
+  }
+  for (const raw of ["ＱＱ ＭＴ", "ＭＴ QQ", "腾讯控股－Ｒ", "Ａ①", "ＥＴＦ 300"]) expect(tickerLookupText(raw)).toBe(raw);
+  // The add row hands the bar "MT:", and the venue may go on in the other width.
+  for (const raw of ["MT:NY", "MT:ＮＹ", "ＭＴ：ＮＹ"]) expect(typedListingChoice(raw)).toEqual({ symbol: "MT", suffix: "NY" });
+  expect(typedListingChoice("ＱＱ ＭＴ：")).toBeNull();
+  const peer = resultItem("peer", "MT", "NASDAQ");
+  const exact = resultItem("exact", "MT", "NYSE");
+  const foreign = resultItem("other", "MT", "AMS");
+  // US venues are peers: with no listing on the one typed, Enter opens the ticker where it trades (SPY:NYSE, on ARCA).
+  expect(venueDropdownResults("MT", [foreign, peer], "NYSE").filter(isDefaultSelectable).map((row) => row.id)).toEqual(["peer"]);
+  expect(venueDropdownResults("MT", [foreign, peer, exact], "NYSE").find(isDefaultSelectable)).toEqual({ ...exact, category: "Exact Match" });
 });
 
 test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {
@@ -766,6 +846,11 @@ test("ticker-search route preserves literal US preferreds and company-name looku
   const pref = await searchTickerRouteCandidates({ routeQuery: "USB-PA", tickers, dataProvider });
   expect(pref.effectiveQuery).toBe("USB-PA");
   expect(pref.candidates[0]).toMatchObject({ symbol: "USB-PA", exchangeLabel: "NYSE" });
+  expect(seenQueries[0]).toBe("USB-PA");
+
+  seenQueries.length = 0;
+  const wide = await searchTickerRouteCandidates({ routeQuery: "ＵＳＢ－ＰＡ", tickers, dataProvider });
+  expect(wide.effectiveQuery).toBe(pref.effectiveQuery);
   expect(seenQueries[0]).toBe("USB-PA");
 
   // Existing company-name query `nestle sw` is never rewritten to NESTLE.SW, so the company match leads.

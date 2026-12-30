@@ -456,7 +456,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     if (item) items.push(item);
     // FB is Send Feedback and a ticker too (VF, SB and CR are companies): the ticker is the row under the command,
     // which Enter still runs, for someone who typed the code meaning the listing.
-    const tickerItem = match.arg ? null : tickerCodeItem(rootQuery.trim().toUpperCase(), availableCommands, openModeRoute);
+    const tickerItem = match.arg ? null : tickerCodeItem(shortcutLookupText(rootQuery.trim()).toUpperCase(), availableCommands, openModeRoute);
     if (tickerItem) items.push(tickerItem);
   } else if (!rootQuery) {
     // One row per function: a code a group above already runs as it is (a
