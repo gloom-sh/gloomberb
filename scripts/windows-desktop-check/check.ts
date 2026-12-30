@@ -1787,33 +1787,39 @@ class Run {
       return { status: problems.length ? "fail" : "pass", detail: problems.length ? problems.join("; ") : `maximized to the work area ${fmt(work)} and restored to ${fmt(restored)}` };
     });
 
-    // The press reaches Windows by way of the page, which a quick click can be over before.
+    // The press reaches Windows by way of the page, and the button can come up on the way.
     await this.step(`${name}-title-click`, `${label}: a click on the title bar does not take the window along`, async () => {
       await this.reset(window, start);
+      const other = window === this.main ? this.detached : this.main;
       const point = await evaluate<{ x: number; y: number } | null>(window.page.cdp, "window.__winCheck.titleBarPoint()");
       if (!point) return { status: "fail", detail: "no bare spot on the title bar" };
       const at = this.toScreen(window, point);
       const before = win.visibleRect(window.hwnd);
       const moved: string[] = [];
-      for (let hold = 4; hold <= 76; hold += 4) {
-        win.moveMouse(at);
-        await sleep(60);
-        win.mouseDown();
-        await sleep(hold);
-        win.mouseUp();
-        await sleep(200);
-        win.moveMouse({ x: at.x + 60, y: at.y + 40 });
-        await sleep(200);
-        const after = win.visibleRect(window.hwnd);
-        if (!near(after.left, before.left, 2) || !near(after.top, before.top, 2)) {
-          moved.push(`${hold} ms: ${fmt(before)} -> ${fmt(after)}`);
-          await win.click({ x: at.x + 60, y: at.y + 40 });
-          await this.reset(window, start);
+      let clicks = 0;
+      for (const behind of [true, false]) {
+        for (let hold = 4; hold <= 100; hold += 4) {
+          if (behind && other) await this.raise(other);
+          win.moveMouse(at);
+          await sleep(60);
+          win.mouseDown();
+          await sleep(hold);
+          win.mouseUp();
+          await sleep(200);
+          win.moveMouse({ x: at.x + 60, y: at.y + 40 });
+          await sleep(200);
+          clicks += 1;
+          const after = win.visibleRect(window.hwnd);
+          if (!near(after.left, before.left, 2) || !near(after.top, before.top, 2)) {
+            moved.push(`${hold} ms${behind ? " from behind" : ""}: ${fmt(after)}`);
+            await win.click({ x: at.x + 60, y: at.y + 40 });
+            await this.reset(window, start);
+          }
+          // Past the double-click time.
+          await sleep(behind ? 100 : 600);
         }
-        // Past the double-click time.
-        await sleep(600);
       }
-      return { status: moved.length ? "fail" : "pass", detail: moved.length ? `the window followed the pointer after ${moved.join("; ")}` : `stayed ${fmt(before)} after clicks of 4 to 76 ms` };
+      return { status: moved.length ? "fail" : "pass", detail: `${moved.length} of ${clicks} clicks took it along from ${fmt(before)}${moved.length ? `: ${moved.join("; ")}` : ""}` };
     });
 
     await this.step(`${name}-title-double-click`, `${label}: double-click the title bar to maximize`, async (shots) => {
