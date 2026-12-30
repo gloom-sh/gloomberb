@@ -205,6 +205,7 @@ export function OverviewTab(props: OverviewTabProps) {
       <PaneStatusBody
         loading={snapshot.loading}
         error={snapshot.loading ? null : snapshot.error}
+        errorIsDisplayText={snapshot.errorIsDisplayText}
         subject="overview"
         errorTitle={unavailableText(t("Overview"))}
         retry={{ onRetry: snapshot.retry }}

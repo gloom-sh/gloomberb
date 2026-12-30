@@ -133,6 +133,8 @@ export function useTickerFinancials(symbol: string | null | undefined, ticker: T
 
 /** Where a ticker's snapshot load stands, for a pane with nothing of it to show yet. */
 export interface TickerSnapshotState {
+  /** The requested renderer supplied the message verbatim. */
+  errorIsDisplayText?: boolean;
   /** Asked for, or about to be, with no answer yet. */
   loading: boolean;
   /** Why the last load came back with nothing, or null. */
@@ -158,10 +160,12 @@ export function useTickerSnapshotState(
     if (coordinator && instrument) await coordinator.loadSnapshot(instrument, { forceRefresh: true });
   }, [instrumentKey]);
   const failed = !!entry && (entry.phase === "error" || entry.phase === "ready") && entry.error != null;
+  const displayed = failed ? displayError?.(entry.error!) : undefined;
   return {
     // Idle is a load the hook is about to start.
     loading: !!entry && entry.savedCopyAt == null && (entry.phase === "idle" || entry.phase === "loading" || entry.phase === "refreshing"),
-    error: failed ? displayError?.(entry.error!) ?? entry.error!.message : null,
+    error: failed ? displayed ?? entry.error!.message : null,
+    errorIsDisplayText: displayed !== undefined,
     retry,
   };
 }

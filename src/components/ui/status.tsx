@@ -32,6 +32,7 @@ export interface StatusRetry {
 export interface EmptyStateProps {
   title: string;
   message?: string;
+  messageIsDisplayText?: boolean;
   hint?: string;
   actions?: ReactNode;
   /** A faint sketch of the filled pane (TableExample), under everything else. */
@@ -192,7 +193,7 @@ export function EmptyState(props: EmptyStateProps) {
   return refusal ? <RefusedRead text={refusal}>{body}</RefusedRead> : body;
 }
 
-function EmptyStateBody({ title, message, hint, actions, example, retry, status = "empty", feedback, domId, inset = false }: EmptyStateProps & {
+function EmptyStateBody({ title, message, messageIsDisplayText, hint, actions, example, retry, status = "empty", feedback, domId, inset = false }: EmptyStateProps & {
   feedback: RetryFeedback;
   domId?: string;
   /** Desktop: take the pane's state inset (see useFlushInPane). */
@@ -225,7 +226,7 @@ function EmptyStateBody({ title, message, hint, actions, example, retry, status 
       style={inset ? NATIVE_STATE_INSET : undefined}
     >
       <Box><Text fg={status === "error" ? colors.negative : colors.textDim} wrapText>{translatedUiError(readableError(title))}</Text></Box>
-      {message && <Box><Text fg={colors.textMuted} wrapText>{translatedUiError(readableError(message))}</Text></Box>}
+      {message && <Box><Text fg={colors.textMuted} wrapText>{messageIsDisplayText ? message : translatedUiError(readableError(message))}</Text></Box>}
       {hint && <Box><Text fg={colors.textMuted} wrapText>{translatedUiError(readableError(hint))}</Text></Box>}
       {/* Wraps in a narrow pane rather than clipping the second action; a terminal wraps without a blank row. */}
       {(retryButton || actions) && (
@@ -294,6 +295,8 @@ export function unavailableText(thing: string): string {
 }
 
 export interface PaneStatusBodyProps {
+  /** The caller has prepared the message, including any provider text, for display. */
+  errorIsDisplayText?: boolean;
   loading?: boolean;
   error?: string | null;
   /** True when there is nothing to show and nothing is in flight. */
@@ -321,6 +324,7 @@ export const NATIVE_STATE_INSET = { padding: "var(--gloom-space-sm) var(--gloom-
 
 /** State precedence remains explicit at the caller: pass loading/error only when replacing the body. */
 export function PaneStatusBody({
+  errorIsDisplayText,
   loading = false,
   error,
   empty = false,
@@ -365,6 +369,7 @@ export function PaneStatusBody({
         <EmptyStateBody
           status={status}
           title={status === "error" ? errorTitle ?? (subject ? unavailableText(subject) : error!) : emptyTitle ?? t("Nothing to show yet.")}
+          messageIsDisplayText={status === "error" && errorIsDisplayText}
           message={status === "error"
             ? ((errorTitle || subject) && error && error !== (errorTitle ?? unavailableText(subject!)) ? error : undefined)
             : emptyMessage}
