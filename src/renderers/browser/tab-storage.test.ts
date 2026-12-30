@@ -1,4 +1,4 @@
-import { needsCompanyPicks, planCompanyPicks } from "../../tickers/company-picks";
+import { needsCompanyPicks, planCompanyPicks, saveCompanyPickRows } from "../../tickers/company-picks";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../core/state/app/state";
 import { JsonPersistence } from "../../data/json-persistence";
@@ -1615,17 +1615,38 @@ describe("two tabs of one browser", () => {
   /** Signed out, a new visitor's workspace. */
   const visitor = { owner: null, lists: ["watchlist"], symbols: defaultWatchlistTickers("watchlist").map(({ ticker }) => ticker).sort() };
 
-  async function follow(tab: Tab) {
+  async function follow(tab: Tab, failures: string[] = []) {
     const picks = ["AAPL", "MSFT"].map(symbol => ({ symbol, name: symbol }));
     const plan = planCompanyPicks(tab.config, tab.state.tickers, picks);
     if (plan.config !== tab.config) {
       tab.dispatch({ type: "SET_CONFIG", config: plan.config });
       await tab.save();
     }
-    for (const metadata of plan.create) await tab.tickers.createTicker(metadata);
-    for (const row of plan.update) await tab.tickers.saveTicker(row);
-    await tab.loadRows();
+    const failed = await saveCompanyPickRows(tab.tickers, plan, ticker => tab.dispatch({ type: "UPDATE_TICKER", ticker }));
+    failures.push(...failed.map(row => row.symbol));
   }
+
+  test.each(["create", "update"])("a failed company %s reports just that symbol and saves later picks", async operation => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, "new");
+    if (operation === "update") {
+      for (const symbol of ["AAPL", "MSFT"]) await tab.tickers.saveTicker(createTestTicker(symbol));
+      await tab.loadRows();
+      spyOn(tab.tickers, "saveTicker").mockRejectedValueOnce(new Error("Write failed"));
+    } else {
+      spyOn(tab.tickers, "createTicker").mockRejectedValueOnce(new Error("Write failed"));
+    }
+    const failures: string[] = [];
+    await follow(tab, failures);
+    expect(failures).toEqual(["AAPL"]);
+    const next = await reopened(browser, "new");
+    await next.loadRows();
+    expect(next.state.tickers.get("AAPL")?.metadata.watchlists ?? []).toEqual([]);
+    expect(next.state.tickers.get("MSFT")?.metadata.watchlists).toEqual(["watchlist"]);
+    const cloud = createSharedCloud();
+    await next.connect(cloud, true).poll();
+    expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => t.ticker)).toEqual(["MSFT"]);
+  });
 
   test.each(["login", "offline signup", "after seeding", "slow read", "starter in flight", "lost reply"])(
     "company picks survive %s, reload and sync without extra starters", async timing => {

@@ -1,3 +1,4 @@
+import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { watchlistTakesGroups } from "../portfolio/watchlist-groups";
 import type { AppConfig } from "../types/config";
 import type { InstrumentSearchResult } from "../types/instrument";
@@ -82,4 +83,34 @@ export function planCompanyPicks(
     }
   }
   return { watchlistId, config: first ? config : { ...config, watchlists: [...config.watchlists, list] }, create, update };
+}
+
+/** Once the list is saved, one unavailable listing need not prevent the remaining changes. */
+export async function saveCompanyPickRows(
+  repository: AppTickerRepositoryPort,
+  plan: CompanyPickPlan,
+  saved: (ticker: TickerRecord, created: boolean) => void,
+) {
+  const failures: { symbol: string; removing: boolean; error: unknown }[] = [];
+  for (const metadata of plan.create) {
+    let ticker: TickerRecord;
+    try {
+      ticker = await repository.createTicker(metadata);
+    } catch (error) {
+      failures.push({ symbol: metadata.ticker, removing: false, error });
+      continue;
+    }
+    saved(ticker, true);
+  }
+  for (const ticker of plan.update) {
+    try {
+      await repository.saveTicker(ticker);
+    } catch (error) {
+      const removing = !ticker.metadata.watchlists.includes(plan.watchlistId);
+      failures.push({ symbol: ticker.metadata.ticker, removing, error });
+      continue;
+    }
+    saved(ticker, false);
+  }
+  return failures;
 }

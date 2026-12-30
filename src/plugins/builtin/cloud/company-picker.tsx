@@ -31,7 +31,7 @@ import { useToastHost } from "../../../ui/toast";
 import { debugLog } from "../../../utils/debug-log";
 import { isPlainKey } from "../../../utils/keyboard";
 import type { PluginRegistry } from "../../registry";
-import { needsCompanyPicks, planCompanyPicks, type CompanyPick, type Suggestion } from "../../../tickers/company-picks";
+import { needsCompanyPicks, planCompanyPicks, saveCompanyPickRows, type CompanyPick, type Suggestion } from "../../../tickers/company-picks";
 
 const log = debugLog.createLogger("company-picker");
 
@@ -536,6 +536,8 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
   const save = useCallback(async (picks: CompanyPick[]) => {
     setAsking(false);
     releaseRef.current?.();
+    const failedAdds = new Set<string>();
+    const failedRemovals: string[] = [];
     // Search results go through the usual upsert so they get their listing and contract.
     for (const pick of picks) {
       if (!pick.result || stateRef.current.tickers.has(pick.symbol)) continue;
@@ -544,23 +546,29 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
         dispatch({ type: "UPDATE_TICKER", ticker });
         pick.symbol = ticker.metadata.ticker;
       } catch (error) {
+        failedAdds.add(pick.symbol);
         log.error("Could not save a searched ticker", { symbol: pick.symbol, error: String(error) });
       }
     }
     const { config, tickers } = stateRef.current;
-    const plan = planCompanyPicks(config, tickers, picks);
+    const ready = picks.filter(pick => !failedAdds.has(pick.symbol));
+    if (!ready.length) {
+      toast.error(tf("Failed to add {symbol}.", { symbol: [...failedAdds].join(", ") }));
+      return;
+    }
+    const plan = planCompanyPicks(config, tickers, ready);
     if (plan.config !== config) {
       dispatch({ type: "SET_CONFIG", config: plan.config });
       await saveConfigImmediately(plan.config);
     }
-    for (const metadata of plan.create) {
-      const ticker = await pluginRegistry.tickerRepository.createTicker(metadata);
+    const failures = await saveCompanyPickRows(pluginRegistry.tickerRepository, plan, (ticker, created) => {
       dispatch({ type: "UPDATE_TICKER", ticker });
-      pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-    }
-    for (const ticker of plan.update) {
-      await pluginRegistry.tickerRepository.saveTicker(ticker);
-      dispatch({ type: "UPDATE_TICKER", ticker });
+      if (created) pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
+    });
+    for (const { symbol, removing, error } of failures) {
+      log.error("Could not save watchlist membership", { symbol, error: String(error) });
+      if (removing) failedRemovals.push(symbol);
+      else failedAdds.add(symbol);
     }
     // The built-in Research tab starts without a list pane. Show the picks there once.
     // The chart saves its settings on mount, so its current fingerprint can already differ.
@@ -571,6 +579,9 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
       && !pluginRegistry.getDisabledPaneTemplateOwner("new-watchlist-pane", disabledPlugins)) {
       pluginRegistry.createPaneFromTemplate("new-watchlist-pane", { values: { watchlistId: plan.watchlistId } });
     }
+    if (failedAdds.size) toast.error(tf("Failed to add {symbol}.", { symbol: [...failedAdds].join(", ") }));
+    if (failedRemovals.length) toast.error(tf("Failed to remove {label}.", { label: failedRemovals.join(", ") }));
+    if (failedAdds.size || failedRemovals.length) return;
     toast.success(tf("Following {count} companies. Alerts and your Monday brief will cover them.", { count: picks.length }));
   }, [dispatch, pluginRegistry, stateRef, toast]);
 
