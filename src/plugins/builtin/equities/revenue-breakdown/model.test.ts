@@ -105,6 +105,11 @@ test("a listing abroad reads the split its company reports, and one short senten
   // A US company is asked once, as before.
   await expect(read("region", "NASDAQ", ["product"])).rejects.toThrow(NO_BREAKDOWN);
   expect(asked).toEqual(["region"]);
+  const undated = { ...quarter, filing: { ...quarter.filing, filed: null } };
+  const withoutDate = { ...answer, filed: null, periods: [undated] };
+  expect(await read("product", "JPX", ["product"], withoutDate)).toEqual(withoutDate);
+  const invalid = { ...quarter, filing: { ...quarter.filing, filed: "unknown" } };
+  await expect(read("product", "JPX", ["product"], { ...answer, periods: [invalid] })).rejects.toThrow("unreadable");
   // A filing link that is no web page is refused with the payload.
   const script = { ...answer, periods: [{ ...quarter, filing: { ...quarter.filing, url: "javascript:alert(1)" } }] };
   await expect(read("product", "JPX", ["product"], script)).rejects.toThrow("unreadable");

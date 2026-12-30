@@ -29,7 +29,7 @@ function validPeriod(period: RevenueBreakdownPeriod) {
       && typeof period.label === "string"
       && typeof period.revenueLabel === "string"
       && (period.singleSegment === undefined || period.singleSegment === true)
-      && day(period.filing?.filed)
+      && (period.filing?.filed === null || day(period.filing?.filed))
       && safeExternalUrl(period.filing.url) !== null
       && (period.filing.page === null || (Number.isInteger(period.filing.page) && period.filing.page > 0))
     : Number.isInteger(period.fiscalYear) && Number.isInteger(period.fiscalQuarter)

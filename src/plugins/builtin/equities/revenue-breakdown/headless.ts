@@ -89,7 +89,7 @@ export const revenueBreakdownHeadless: HeadlessPaneDefinition<"bundle"> = {
         {
           ...totalScale.section("Total revenue"),
           columns: asReported
-            ? [{ key: "period", header: "Period" }, totalScale.column("revenue", "Revenue"), { key: "basis", header: "Basis" }, { key: "filed", header: "Filed" }, { key: "filing", header: "Filing" }]
+            ? [{ key: "period", header: "Period" }, totalScale.column("revenue", "Revenue"), { key: "basis", header: "Basis" }, ...(periods.some((p) => p.filing.filed) ? [{ key: "filed", header: "Filed" }] : []), { key: "filing", header: "Filing" }]
             : [{ key: "quarter", header: "Quarter" }, { key: "end", header: "End" }, totalScale.column("revenue", "Revenue")],
           rows: data.periods.map((period, index) => "kind" in period
             ? { period: period.label, revenue: data.total[index], basis: period.revenueLabel, filed: period.filing.filed, filing: filingPageUrl(period.filing) }
