@@ -15,8 +15,8 @@ function Install-Gloom {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   $Repo = 'gloom-sh/gloomberb'
-  $Mirror = $env:GLOOM_INSTALL_MIRROR
-  if ($Mirror -and $Mirror -cnotlike 'https://?*') { throw 'GLOOM_INSTALL_MIRROR must be an HTTPS URL.' }
+  $Mirror = 'https://downloads.gloom.sh'
+  $Releases = "https://github.com/$Repo/releases"
   $Asset = 'gloom-windows-x64.exe.gz'
   $InstallDir = if ($env:GLOOM_INSTALL_DIR) { $env:GLOOM_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.local\bin' }
   $InstallDir = $InstallDir.TrimEnd('\')
@@ -29,10 +29,24 @@ function Install-Gloom {
     throw "Unsupported architecture: $Arch. Gloom needs 64-bit Windows."
   }
 
+  # Read only GitHub's first redirect. Later redirects use temporary storage URLs.
+  Add-Type -AssemblyName System.Net.Http
+  function Get-ReleaseLocation {
+    $Handler = New-Object System.Net.Http.HttpClientHandler
+    $Handler.AllowAutoRedirect = $false
+    $Client = New-Object System.Net.Http.HttpClient($Handler)
+    try {
+      $Response = $Client.GetAsync("$Releases/latest/download/$Asset.sha256").GetAwaiter().GetResult()
+      return [string]$Response.Headers.Location
+    } finally {
+      if ($Response) { $Response.Dispose() }
+      $Client.Dispose()
+    }
+  }
+
   # A request timeout misses a connection that keeps trickling bytes.
   # Count bytes received in ten-second windows, including time waiting for data.
   function Get-GitHubArchive {
-    Add-Type -AssemblyName System.Net.Http
     $Client = New-Object System.Net.Http.HttpClient
     $Stream = $null
     $OutFile = [IO.File]::Create($Archive)
@@ -70,7 +84,11 @@ function Install-Gloom {
   }
 
   # The checksum always comes from GitHub, even when the mirror serves the archive.
-  $Url = "https://github.com/$Repo/releases/latest/download/$Asset"
+  $Location = Get-ReleaseLocation
+  $Pattern = '^' + [regex]::Escape("$Releases/download/") + '(v[0-9]+\.[0-9]+\.[0-9]+)' + [regex]::Escape("/$Asset.sha256") + '$'
+  if ($Location -cnotmatch $Pattern) { throw "Could not resolve the GitHub release for $Asset. Nothing was installed." }
+  $Tag = $Matches[1]
+  $Url = "$Releases/download/$Tag/$Asset"
 
   $Temp = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $Temp | Out-Null
@@ -87,12 +105,10 @@ function Install-Gloom {
 
     $Archive = Join-Path $Temp $Asset
     Write-Host "Downloading $Asset from $Url"
-    if (-not $Mirror) {
-      Invoke-WebRequest -Uri $Url -OutFile $Archive -UseBasicParsing
-    } elseif (-not (Get-GitHubArchive)) {
+    if (-not (Get-GitHubArchive)) {
       Write-Host "GitHub download failed or was too slow. Trying the mirror for $Asset."
       $Archive = "$Archive.mirror"
-      Invoke-WebRequest -Uri "$($Mirror.TrimEnd('/'))/$Asset" -OutFile $Archive -UseBasicParsing
+      Invoke-WebRequest -Uri "$Mirror/$Tag/$Asset" -OutFile $Archive -UseBasicParsing
     }
     $Actual = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($Actual -ne $Expected) { throw "SHA-256 mismatch for $Asset. Nothing was installed." }

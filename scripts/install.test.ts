@@ -60,7 +60,7 @@ async function runInstall(machine: FakeMachine, options: {
   workDir?: string;
   downloads?: Record<string, string | Uint8Array>;
   script?: string;
-  mirror?: string;
+  redirect?: string;
   slowPrimary?: "wget" | "curl";
   /** A `gloomberb` binary from before the rename, in the install folder. */
   existingInstall?: string;
@@ -122,6 +122,14 @@ async function runInstall(machine: FakeMachine, options: {
     '  esac',
     '  shift',
     'done',
+    'case "$url" in',
+    `  ${latestRelease}/*.sha256)`,
+    `    location="\${FAKE_REDIRECT:-${releaseBase}/\${url##*/}}"`,
+    '    case "$0" in',
+    '      *wget) echo "  Location: $location" >&2; exit 8 ;;',
+    '      *) echo "$location"; exit 0 ;;',
+    '    esac ;;',
+    'esac',
     ...(options.slowPrimary ? [
       `if [ "$url" = "${assetUrl}" ]; then`,
       '  echo partial > "$dest"',
@@ -160,7 +168,7 @@ async function runInstall(machine: FakeMachine, options: {
       SHELL: options.shell ?? "/bin/sh",
       HOME: workDir,
       TMPDIR: tempDir,
-      GLOOM_INSTALL_MIRROR: options.mirror ?? "",
+      FAKE_REDIRECT: options.redirect ?? "",
       GLOOMBERB_INSTALL_DIR: installDir,
       GLOOMBERB_APP_DIR: appDir,
       FAKE_UNAME_SYSTEM: machine.unameSystem,
@@ -239,7 +247,7 @@ describe("install.sh architecture detection", () => {
 
     // It tries the app's name, then its name before the rename.
     expect(run.downloadLog).toContain("releases/latest/download/stable-macos-arm64-Gloom.app.zip");
-    expect(run.downloadLog).toContain("releases/latest/download/stable-macos-arm64-Gloomberb.app.zip");
+    expect(run.downloadLog).toContain("releases/download/v0.21.10/stable-macos-arm64-Gloomberb.app.zip");
   });
 
   test.concurrent("installs the x64 binary on Linux", async () => {
@@ -291,8 +299,9 @@ describe("install.sh architecture detection", () => {
 
 const linuxMachine = { unameSystem: "Linux", unameMachine: "x86_64" };
 const latestRelease = "https://github.com/gloom-sh/gloomberb/releases/latest/download";
+const releaseBase = "https://github.com/gloom-sh/gloomberb/releases/download/v0.21.10";
 const assetName = "gloom-linux-x64.gz";
-const assetUrl = `${latestRelease}/${assetName}`;
+const assetUrl = `${releaseBase}/${assetName}`;
 const binary = "#!/bin/sh\necho installed\n";
 const compressed = Bun.gzipSync(binary);
 const digest = new Bun.CryptoHasher("sha256").update(compressed).digest("hex");
@@ -300,15 +309,24 @@ const digest = new Bun.CryptoHasher("sha256").update(compressed).digest("hex");
 /** The latest release's `name`, with the `<name>.sha256` the release workflow writes beside it (sha256sum's line) unless `checksum` says otherwise. */
 function released(name: string, contents: string | Uint8Array, checksum?: string | null): Record<string, string | Uint8Array> {
   const line = `${new Bun.CryptoHasher("sha256").update(contents).digest("hex")}  ${name}\n`;
-  return { [`${latestRelease}/${name}`]: contents, ...(checksum === null ? {} : { [`${latestRelease}/${name}.sha256`]: checksum ?? line }) };
+  return { [`${releaseBase}/${name}`]: contents, ...(checksum === null ? {} : { [`${releaseBase}/${name}.sha256`]: checksum ?? line }) };
 }
 
 describe("installer mirror fallback", () => {
-  const mirror = "https://mirror.example/releases/";
+  const mirror = "https://downloads.gloom.sh/v0.21.10/";
   const fallback = mirror + assetName;
 
+  test.each(["https://example.org", releaseBase + "/wrong.sha256", releaseBase.replace("v0.21.10", "nightly") + "/" + assetName + ".sha256"])(
+    "rejects an unexpected checksum redirect to %s", async redirect => {
+      const run = await runInstall(linuxMachine, { redirect, downloads: released(assetName, compressed) });
+      expect(run.exitCode).toBe(1);
+      expect(run.downloadLog).not.toContain(mirror);
+      expect(run.installed).toBeUndefined();
+    },
+  );
+
   test("fast GitHub downloads never touch the mirror", async () => {
-    const run = await runInstall(linuxMachine, { mirror, downloads: released(assetName, compressed) });
+    const run = await runInstall(linuxMachine, { downloads: released(assetName, compressed) });
     expect(run.installed).toBe(binary);
     expect(run.downloadLog).not.toContain(mirror);
     expect(run.downloadLog).toContain("--speed-limit\n50000\n--speed-time\n10");
@@ -316,11 +334,11 @@ describe("installer mirror fallback", () => {
 
   test.each(["curl", "wget"] as const)("a slow %s transfer retries only the archive", async slowPrimary => {
     const run = await runInstall(linuxMachine, {
-      mirror, slowPrimary, downloads: { [fallback]: compressed, [assetUrl + ".sha256"]: digest },
+      slowPrimary, downloads: { [fallback]: compressed, [assetUrl + ".sha256"]: digest },
     });
     expect(run.installed).toBe(binary);
     expect(run.downloadLog.split("\n").filter(line => line.startsWith("https://"))).toEqual([
-      assetUrl, fallback, assetUrl + ".sha256",
+      `${latestRelease}/${assetName}.sha256`, assetUrl, fallback, assetUrl + ".sha256",
     ]);
     expect(run.temporaryFiles).toEqual([]);
   });
@@ -329,7 +347,7 @@ describe("installer mirror fallback", () => {
     const present = kind === "mismatched";
     const downloads: Record<string, string> = { [fallback]: "corrupt", [fallback + ".sha256"]: digest };
     if (present) downloads[assetUrl + ".sha256"] = digest;
-    const run = await runInstall(linuxMachine, { mirror, downloads, existingInstall: "keep" });
+    const run = await runInstall(linuxMachine, { downloads, existingInstall: "keep" });
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toContain(present ? "SHA-256 mismatch" : "could not read the SHA-256");
     expect(run.downloadLog).not.toContain(fallback + ".sha256");

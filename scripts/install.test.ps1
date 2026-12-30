@@ -16,7 +16,7 @@ function Assert-Condition {
 }
 
 $Asset = 'gloom-windows-x64.exe.gz'
-$Url = "https://github.com/gloom-sh/gloomberb/releases/latest/download/$Asset"
+$Url = "https://github.com/gloom-sh/gloomberb/releases/download/v0.21.10/$Asset"
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-test-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Work | Out-Null
 $Archive = Join-Path $Work $Asset
@@ -44,14 +44,29 @@ function Set-Release {
   }
 }
 
-$OriginalMirror = $env:GLOOM_INSTALL_MIRROR
-$env:GLOOM_INSTALL_MIRROR = $null
 $Environment = (Get-Item -Path 'HKCU:').OpenSubKey('Environment', $true)
 $HadPath = $Environment.GetValueNames() -contains 'Path'
 $OriginalPath = if ($HadPath) { $Environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { $null }
 $OriginalKind = if ($HadPath) { $Environment.GetValueKind('Path') } else { $null }
 try {
   $Script = Get-Content -Raw -Path (Join-Path $PSScriptRoot 'install.ps1')
+
+  # Keep the version parser and both download URLs real, but use the same local
+  # fixtures as Invoke-WebRequest for the two HttpClient calls.
+  $Script = $Script.Replace('$Location = Get-ReleaseLocation', '$Location = $Redirect')
+  $Script = $Script.Replace('if (-not (Get-GitHubArchive))', 'if (-not (Get-TestArchive $Url $Archive))')
+  function Get-TestArchive {
+    param($Source, $Destination)
+    if (-not $Served.ContainsKey($Source)) { return $false }
+    Copy-Item -Path $Served[$Source] -Destination $Destination
+    return $true
+  }
+  $Redirect = "https://example.org/download/v0.21.10/$Asset.sha256"
+  $Failure = $null
+  $env:GLOOM_INSTALL_DIR = Join-Path $Work 'redirect'
+  try { Invoke-Expression $Script } catch { $Failure = $_.Exception.Message }
+  Assert-Condition ($Failure -match 'Could not resolve') "Unexpected redirect accepted: $Failure"
+  $Redirect = "$Url.sha256"
 
   # A checksum that cannot be read, or that does not match, installs nothing.
   $Refusals = @(
@@ -70,11 +85,7 @@ try {
     Write-Host "Refused a $($Case.Name) checksum: $Failure"
   }
 
-  # HttpClient rejects file URIs, so the primary fails without a network request.
-  $env:GLOOM_INSTALL_MIRROR = 'https://mirror.example/releases/'
-  $Missing = 'file:///missing.gz'
-  $FallbackScript = $Script.Replace('https://github.com/$Repo/releases/latest/download/$Asset', $Missing)
-  $MirrorUrl = "$env:GLOOM_INSTALL_MIRROR$Asset"
+  $MirrorUrl = "https://downloads.gloom.sh/v0.21.10/$Asset"
   foreach ($Case in @('fallback', 'corrupt', 'absent')) {
     $Dir = Join-Path $Work $Case
     $env:GLOOM_INSTALL_DIR = $Dir
@@ -83,9 +94,9 @@ try {
     $File = Join-Path $Work 'github.sha256'
     $Digest = if ($Case -eq 'corrupt') { '0' * 64 } else { $Hash }
     [IO.File]::WriteAllText($File, "$Digest  $Asset`n")
-    if ($Case -ne 'absent') { $Served["$Missing.sha256"] = $File }
+    if ($Case -ne 'absent') { $Served["$Url.sha256"] = $File }
     $Failure = $null
-    try { Invoke-Expression $FallbackScript } catch { $Failure = $_.Exception.Message }
+    try { Invoke-Expression $Script } catch { $Failure = $_.Exception.Message }
     $Installed = Test-Path (Join-Path $Dir 'gloom.exe')
     if ($Case -eq 'fallback') {
       Assert-Condition ($Installed -and -not $Failure) "Mirror retry failed: $Failure"
@@ -93,7 +104,6 @@ try {
       Assert-Condition (-not $Installed -and $Failure -match 'SHA-256') "Expected $Case checksum rejection: $Failure"
     }
   }
-  $env:GLOOM_INSTALL_MIRROR = $null
 
   $Dir = Join-Path $Work 'verified'
   $env:GLOOM_INSTALL_DIR = $Dir
@@ -116,7 +126,6 @@ try {
     Assert-Condition ($Path.StartsWith($OriginalPath.TrimEnd(';'))) "The user PATH lost its unexpanded entries: $Path"
   }
 } finally {
-  $env:GLOOM_INSTALL_MIRROR = $OriginalMirror
   if ($HadPath) { $Environment.SetValue('Path', $OriginalPath, $OriginalKind) } else { $Environment.DeleteValue('Path', $false) }
   $Environment.Dispose()
   Remove-Item -Recurse -Force -Path $Work -ErrorAction SilentlyContinue

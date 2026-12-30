@@ -3,11 +3,9 @@ main() {
   set -e
 
   REPO="gloom-sh/gloomberb"
-  MIRROR="${GLOOM_INSTALL_MIRROR:-}"
-  case "$MIRROR" in
-    ""|https://?*) ;;
-    *) echo "GLOOM_INSTALL_MIRROR must be an HTTPS URL." >&2; exit 1 ;;
-  esac
+  RELEASES="https://github.com/$REPO/releases"
+  MIRROR="https://downloads.gloom.sh"
+  TAG=""
   INSTALL_DIR="${GLOOM_INSTALL_DIR:-${GLOOMBERB_INSTALL_DIR:-$HOME/.local/bin}}"
   APP_DIR="${GLOOM_APP_DIR:-${GLOOMBERB_APP_DIR:-/Applications}}"
   TMP_DIR="$(mktemp -d)"
@@ -126,10 +124,6 @@ main() {
   # Only the archive may come from the mirror. DOWNLOAD_URL stays on GitHub
   # for verify_download, including when trying the old Mac bundle name.
   download_asset() {
-    if [ -z "$MIRROR" ]; then
-      download_file "$DOWNLOAD_URL" "$1"
-      return
-    fi
     if command -v curl >/dev/null 2>&1; then
       if curl -fSL --progress-bar --speed-limit 50000 --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
         return 0
@@ -138,12 +132,35 @@ main() {
       if wget_primary "$1"; then return 0; fi
     fi
     echo "GitHub download failed or was too slow. Trying the mirror for $ASSET." >&2
-    download_file "${MIRROR%/}/$ASSET" "$1.mirror" && mv "$1.mirror" "$1"
+    download_file "$MIRROR/$TAG/$ASSET" "$1.mirror" && mv "$1.mirror" "$1"
   }
 
+  # Read the first redirect only. The next one points at temporary storage.
+  # Keep the tag even if the Mac needs the older bundle name or the CLI.
   select_asset() {
     ASSET="$1"
-    DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+    if [ -z "$TAG" ]; then
+      latest="$RELEASES/latest/download/$ASSET.sha256"
+      if command -v curl >/dev/null 2>&1; then
+        location="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "$latest")" || return 1
+      elif command -v wget >/dev/null 2>&1; then
+        # Stopping at the first redirect makes wget exit nonzero.
+        wget --spider -S --max-redirect=0 "$latest" 2>"$TMP_DIR/headers" || true
+        location="$(awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2; exit }' "$TMP_DIR/headers")"
+      else
+        echo "Error: curl or wget required" >&2
+        exit 1
+      fi
+      tag="${location#"$RELEASES/download/"}"
+      tag="${tag%%/*}"
+      if [ "$location" != "$RELEASES/download/$tag/$ASSET.sha256" ] ||
+         ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+[.][0-9]+[.][0-9]+$'; then
+        echo "Error: could not resolve the GitHub release for $ASSET." >&2
+        return 1
+      fi
+      TAG="$tag"
+    fi
+    DOWNLOAD_URL="$RELEASES/download/$TAG/$ASSET"
   }
 
   # Nothing is installed unverified: a checksum that cannot be read, or that
@@ -340,7 +357,7 @@ main() {
 
     downloaded=""
     for app_asset in $app_assets; do
-      select_asset "$app_asset"
+      select_asset "$app_asset" || continue
       ZIP_PATH="${TMP_DIR}/${ASSET}"
       echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
       if download_asset "$ZIP_PATH"; then
@@ -415,7 +432,7 @@ main() {
   }
 
   install_standalone_cli() {
-    select_asset "gloom-${os}-${arch}${variant}.gz"
+    select_asset "gloom-${os}-${arch}${variant}.gz" || exit 1
     TMP="${TMP_DIR}/gloom"
     echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
     echo "Will install ${INSTALL_DIR}/gloom."
