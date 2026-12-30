@@ -622,18 +622,20 @@ async function connectPage(target: { id: string; webSocketDebuggerUrl: string })
 const layoutOf = (page: Page) => evaluate<PageLayout>(page.cdp, "window.__winCheck.layout()", 5_000);
 const accountOf = (page: Page) => evaluate<AccountDialog | null>(page.cdp, "window.__winCheck.account()", 5_000);
 
+/** A new window's page can be reached before its document has loaded, and then loads again: puts the page helper back when it is gone. */
+async function keepHelper(page: Page): Promise<void> {
+  if (await evaluate<boolean>(page.cdp, "!!window.__winCheck", 3_000).catch(() => false)) return;
+  await evaluate(page.cdp, PAGE_HELPER, 3_000).catch(() => null);
+}
+
 /**
  * Waits for a page to draw the app: its top bar with the command prompt, and
- * its status bar. A new window's page can be reached before its document has
- * loaded, and then loads again: the page helper is put back when it is gone.
- * How long it took, or null when it did not within `ms`.
+ * its status bar. How long it took, or null when it did not within `ms`.
  */
 async function waitForApp(page: Page, ms: number): Promise<number | null> {
   const started = Date.now();
   while (Date.now() - started < ms) {
-    if (!await evaluate<boolean>(page.cdp, "!!window.__winCheck", 3_000).catch(() => false)) {
-      await evaluate(page.cdp, PAGE_HELPER, 3_000).catch(() => null);
-    }
+    await keepHelper(page);
     const layout = await layoutOf(page).catch(() => null);
     if (layout?.header && layout.prompt && layout.status) return Date.now() - started;
     await sleep(300);
@@ -1140,6 +1142,7 @@ class Run {
         if (page) pages.set(target.id, page);
       }
       for (const page of pages.values()) {
+        await keepHelper(page);
         const layout = await layoutOf(page).catch(() => null);
         if (!layout) continue;
         if (layout.detached) detachedPage = page;
@@ -1792,7 +1795,7 @@ class Run {
       const at = this.toScreen(window, point);
       const before = win.visibleRect(window.hwnd);
       const moved: string[] = [];
-      for (const hold of [5, 10, 20, 40, 80]) {
+      for (let hold = 4; hold <= 76; hold += 4) {
         win.moveMouse(at);
         await sleep(60);
         win.mouseDown();
@@ -1810,7 +1813,7 @@ class Run {
         // Past the double-click time.
         await sleep(600);
       }
-      return { status: moved.length ? "fail" : "pass", detail: moved.length ? `the window followed the pointer after ${moved.join("; ")}` : `stayed ${fmt(before)} after clicks of 5 to 80 ms` };
+      return { status: moved.length ? "fail" : "pass", detail: moved.length ? `the window followed the pointer after ${moved.join("; ")}` : `stayed ${fmt(before)} after clicks of 4 to 76 ms` };
     });
 
     await this.step(`${name}-title-double-click`, `${label}: double-click the title bar to maximize`, async (shots) => {
