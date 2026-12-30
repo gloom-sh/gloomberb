@@ -22,7 +22,7 @@ import type { CheckResult, CheckRun, CheckStatus } from "./results";
  * dragged onto another, a popped-out window, typing in the command bar, the
  * tooltip a title shows, a sign-up in the account form. Every step is pictured and checked from outside
  * (window rects, the cursor shape, Windows hit tests, screen pixels) and from
- * inside (the page's layout over the DevTools port CEF opens on Windows).
+ * inside (the page's layout over a DevTools port the check opens).
  *
  *   bun scripts/windows-desktop-check/check.ts install --installer <GloomSetup.exe> --dir <install dir>
  *   bun scripts/windows-desktop-check/check.ts run --app <install dir> --out <dir> [--label <name>] [--only <text>] [--scale <percent> --scales <percent,...>]
@@ -74,20 +74,34 @@ async function install(installer: string, dir: string): Promise<void> {
   await writeFile(versionPath, JSON.stringify({ ...version, channel: "dev", baseUrl: "" }, null, 2));
 }
 
+/** The policy WebView2 reads extra arguments from, by the program that hosts it. */
+const WEBVIEW2_ARGUMENTS_KEY = String.raw`Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`;
+
 /**
  * A release opens no DevTools port; the check drives the page through one,
- * so it opens it again in its own install, after `ports` has looked at the
- * build as shipped. Electrobun 2 opens one only when a build asks for it.
+ * so it opens it for its own install, after `ports` has looked at the build as
+ * shipped. WebView2 takes the port from the registry, whoever starts the app;
+ * a release from before it, compared with, from its Chromium flags.
  */
 async function enableDevtools(dir: string): Promise<void> {
   const buildPath = join(dir, "Resources", "build.json");
-  const build = JSON.parse((await readFile(buildPath, "utf8")).replace(/^\uFEFF/, "")) as { chromiumFlags?: Record<string, unknown> };
-  const flags = { ...build.chromiumFlags };
-  delete flags["remote-allow-origins"];
-  flags["remote-debugging-port"] = "9222";
-  build.chromiumFlags = flags;
-  await writeFile(buildPath, JSON.stringify(build));
-  console.log(`DevTools port open for the check (Chromium flags now ${JSON.stringify(build.chromiumFlags ?? {})})`);
+  const build = JSON.parse((await readFile(buildPath, "utf8")).replace(/^\uFEFF/, "")) as { availableRenderers?: string[]; chromiumFlags?: Record<string, unknown> };
+  if (build.availableRenderers?.includes("cef")) {
+    const flags = { ...build.chromiumFlags };
+    delete flags["remote-allow-origins"];
+    flags["remote-debugging-port"] = "9222";
+    build.chromiumFlags = flags;
+    await writeFile(buildPath, JSON.stringify(build));
+    console.log(`DevTools port open for the check (Chromium flags now ${JSON.stringify(flags)})`);
+    return;
+  }
+  for (const program of ["bun.exe", "launcher.exe"]) {
+    // An app run as administrator, as on a runner, is not told what the user's own hive says.
+    const written = ["HKLM", "HKCU"].map((hive) =>
+      Bun.spawnSync(["reg.exe", "add", `${hive}\\${WEBVIEW2_ARGUMENTS_KEY}`, "/v", program, "/t", "REG_SZ", "/d", "--remote-debugging-port=9222", "/f"]));
+    if (!written.some((result) => result.success)) throw new Error(`Could not open WebView2's DevTools port for ${program}: ${written[1]!.stderr.toString().trim()}`);
+  }
+  console.log("DevTools port open for the check (WebView2's arguments in the registry)");
 }
 
 /** Lets the Task Scheduler keep its own log, which says what a restart task did. */
@@ -582,7 +596,7 @@ async function devtoolsTargets(): Promise<Array<{ id: string; url: string; type:
       const pages = targets.filter((target) => target.type === "page" && target.url.startsWith("views://"));
       if (pages.length) return pages;
     } catch {
-      // Intentional ignore: the port is closed or not CEF's; try the next.
+      // Intentional ignore: the port is closed or not the app's; try the next.
     }
   }
   return [];
@@ -608,18 +622,20 @@ async function connectPage(target: { id: string; webSocketDebuggerUrl: string })
 const layoutOf = (page: Page) => evaluate<PageLayout>(page.cdp, "window.__winCheck.layout()", 5_000);
 const accountOf = (page: Page) => evaluate<AccountDialog | null>(page.cdp, "window.__winCheck.account()", 5_000);
 
+/** A new window's page can be reached before its document has loaded, and then loads again: puts the page helper back when it is gone. */
+async function keepHelper(page: Page): Promise<void> {
+  if (await evaluate<boolean>(page.cdp, "!!window.__winCheck", 3_000).catch(() => false)) return;
+  await evaluate(page.cdp, PAGE_HELPER, 3_000).catch(() => null);
+}
+
 /**
  * Waits for a page to draw the app: its top bar with the command prompt, and
- * its status bar. A new window's page can be reached before its document has
- * loaded, and then loads again: the page helper is put back when it is gone.
- * How long it took, or null when it did not within `ms`.
+ * its status bar. How long it took, or null when it did not within `ms`.
  */
 async function waitForApp(page: Page, ms: number): Promise<number | null> {
   const started = Date.now();
   while (Date.now() - started < ms) {
-    if (!await evaluate<boolean>(page.cdp, "!!window.__winCheck", 3_000).catch(() => false)) {
-      await evaluate(page.cdp, PAGE_HELPER, 3_000).catch(() => null);
-    }
+    await keepHelper(page);
     const layout = await layoutOf(page).catch(() => null);
     if (layout?.header && layout.prompt && layout.status) return Date.now() - started;
     await sleep(300);
@@ -1126,6 +1142,7 @@ class Run {
         if (page) pages.set(target.id, page);
       }
       for (const page of pages.values()) {
+        await keepHelper(page);
         const layout = await layoutOf(page).catch(() => null);
         if (!layout) continue;
         if (layout.detached) detachedPage = page;

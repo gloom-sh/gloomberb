@@ -1838,7 +1838,7 @@ Export-AssociatedIcon `
 $AppExecutables = @(Get-ChildItem -LiteralPath (Join-Path $BundleDir "bin") -Filter "*.exe" -File |
   Where-Object { $_.Name -in @("launcher.exe", "bun.exe", "bspatch.exe", "zig-zstd.exe") -or $_.Name -like "bun Helper*.exe" })
 if ($AppExecutables.Count -lt 3) {
-  throw "Missing the launcher, runtime or Chromium helpers in $(Join-Path $BundleDir 'bin')"
+  throw "Missing the launcher, runtime or updater tools in $(Join-Path $BundleDir 'bin')"
 }
 foreach ($Executable in $AppExecutables) {
   Assert-ExecutableDetails $Executable.FullName

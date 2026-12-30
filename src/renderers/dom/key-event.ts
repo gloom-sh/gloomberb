@@ -90,9 +90,40 @@ function isNativeControlActivationKey(event: WebKeyDefaultEvent): boolean {
   return key === "return" || key === "enter" || key === "space";
 }
 
+/** WebView2's find, print, reload and zoom keys. */
+const BROWSER_KEYS = new Set(["f3", "f5", "f7"]);
+const BROWSER_CTRL_KEYS = new Set(["f", "g", "p", "r", "+", "=", "-", "_", "0"]);
+let browserKeysOff = false;
+
+/**
+ * For an app window drawn by WebView2: a browser's own keys and Ctrl+wheel
+ * zoom do nothing in it. Ctrl+P in a text field printed the page, and a zoom
+ * had no key to undo it.
+ */
+export function turnOffBrowserKeys(target: Window = window): void {
+  browserKeysOff = true;
+  const stopZoom = (event: WheelEvent) => {
+    if (event.ctrlKey) event.preventDefault();
+  };
+  // Only while Ctrl is down: a listener that can cancel the wheel makes every scroll wait for the page.
+  target.addEventListener("keydown", (event) => {
+    if (event.key === "Control") target.addEventListener("wheel", stopZoom, { passive: false });
+  }, true);
+  const release = () => target.removeEventListener("wheel", stopZoom);
+  target.addEventListener("keyup", (event) => {
+    if (event.key === "Control") release();
+  }, true);
+  target.addEventListener("blur", release);
+}
+
+function isBrowserKey(event: WebKeyDefaultEvent): boolean {
+  const key = normalizeWebKeyName(event.key);
+  return event.ctrlKey ? BROWSER_CTRL_KEYS.has(key) : BROWSER_KEYS.has(key);
+}
+
 export function shouldConsumeWebAppKeyDown(event: WebKeyDefaultEvent): boolean {
   if (event.defaultPrevented || isImeComposing(event)) return false;
-  if (isEditableKeyboardTarget(event.target)) return false;
+  if (isEditableKeyboardTarget(event.target)) return browserKeysOff && isBrowserKey(event);
   if (isBrowserModifierShortcut(event)) return false;
   if (isNativeKeyboardControlTarget(event.target) && isNativeControlActivationKey(event)) return false;
   return true;
