@@ -6,7 +6,7 @@ import { claimReleaseNotes, exportConfig, importConfig, initDataDir, loadConfig,
 import { fitResearchGrid, withResearchWorkspace } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
 import { readSavedUpdateChannel } from "./node";
-import { getOnboardingProgress, isOnboardingWorkspaceBuilt, unbuiltDesks } from "../../../components/onboarding/wizard-model";
+import { getOnboardingProgress, isOnboardingWorkspaceBuilt, onboardingPortfolio, unbuiltDesks } from "../../../components/onboarding/wizard-model";
 import { normalizeLoadedConfig } from "./normalize";
 import {
   CURRENT_CONFIG_VERSION,
@@ -1051,6 +1051,22 @@ describe("loadConfig", () => {
       "ticker-research": { retainedPreference: "keep" },
     });
     expect(config.chartPreferences).toEqual({ renderer: "kitty" });
+  });
+
+  test("onboarding saves a personal portfolio for the first position even after all manual lists were removed", async () => {
+    const dir = await createTempConfigDir();
+    const config = { ...createDefaultConfig(dir), portfolios: [], baseCurrency: "EUR" };
+    const target = onboardingPortfolio(config, []);
+    expect(config.portfolios).toEqual([]);
+    expect(target.portfolio).toEqual({ id: "main", name: "Main Portfolio", currency: "EUR" });
+    await saveConfig(target.config);
+    const saved = await loadConfig(dir);
+    expect(onboardingPortfolio(saved, []).config).toBe(saved);
+    expect(saved.portfolios).toEqual([target.portfolio]);
+    const broker = { ...target.portfolio, brokerId: "broker" };
+    const next = onboardingPortfolio({ ...config, portfolios: [broker] }, []);
+    expect(next.portfolio.id).not.toBe(broker.id);
+    expect(next.config.portfolios).toEqual([broker, next.portfolio]);
   });
 
   test("migrates the retired security step and drops malformed onboarding progress", async () => {
