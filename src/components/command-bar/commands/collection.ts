@@ -1,3 +1,4 @@
+import { collectionAddTitle, collectionSymbol } from "../workflow/collection-symbol";
 import { isListingName, listingSnapshot, namedListings, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { namesCounter } from "../../../tickers/search/listing-names";
 import { equityListingKey } from "../../../tickers/search/mainland-names";
@@ -277,6 +278,7 @@ export async function executeCollectionCommandAction(options: {
   const requestedTarget = named || counter ? listingTarget : options.explicitTargetId;
   const active = named || counter ? null : options.activeCollectionId;
   if (!selectSavedOwner(requestedTarget ?? active)) return;
+  const displaySymbol = () => collectionSymbol(resolvedTicker.ticker, openedListing) ?? resolvedTicker.symbol;
 
   // A venue picked from the add row joins that collection directly. The AP
   // command still asks for the position.
@@ -306,7 +308,8 @@ export async function executeCollectionCommandAction(options: {
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
-        title: zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: resolvedTicker.symbol }),
+        title: collectionAddTitle("portfolio", resolvedTicker.ticker, openedListing)
+          ?? zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: resolvedTicker.symbol }),
         query: "",
         selectedIdx: 0,
         hoveredIdx: null,
@@ -390,7 +393,7 @@ export async function executeCollectionCommandAction(options: {
     if (targetOptions.length === 0) {
       options.notify(
         action === "add" && kind === "watchlist" && resolvedTicker.ticker.metadata.watchlists.length > 0
-          ? tf("{symbol} is already on your watchlist.", { symbol: resolvedTicker.symbol })
+          ? tf("{symbol} is already on your watchlist.", { symbol: displaySymbol() })
           : action === "add" ? tf(kind === "watchlist" ? "No watchlists are available for {symbol}." : "No portfolios are available for {symbol}.", { symbol: resolvedTicker.symbol })
           : zhOnlyTemplate(kind === "watchlist" ? "{symbol} is not in any watchlist." : "{symbol} is not in any portfolio.", { symbol: resolvedTicker.symbol }),
         { type: "info" },
@@ -401,7 +404,8 @@ export async function executeCollectionCommandAction(options: {
       kind: "picker",
       pickerId: "collection-target",
       title: options.commandId === "add-watchlist"
-        ? tf("Add {symbol} to Watchlist", { symbol: resolvedTicker.symbol })
+        ? collectionAddTitle("watchlist", resolvedTicker.ticker, openedListing)
+          ?? tf("Add {symbol} to Watchlist", { symbol: resolvedTicker.symbol })
         : zhOnlyTemplate(action === "add"
           ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
           : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", {
@@ -471,7 +475,7 @@ export async function executeCollectionCommandAction(options: {
   if (changed) {
     options.notify(
       action === "add"
-        ? tf("Added {symbol} to {collection}.", { symbol: resolvedTicker.symbol, collection })
+        ? tf("Added {symbol} to {collection}.", { symbol: displaySymbol(), collection })
         : zhOnlyTemplate('Removed {symbol} from "{name}".', { symbol: resolvedTicker.symbol, name: targetName }),
       { type: "success" },
     );
@@ -483,7 +487,7 @@ export async function executeCollectionCommandAction(options: {
   } else {
     options.notify(
       action === "add"
-        ? tf("{symbol} is already in {collection}.", { symbol: resolvedTicker.symbol, collection })
+        ? tf("{symbol} is already in {collection}.", { symbol: displaySymbol(), collection })
         : zhOnlyTemplate('{symbol} is not in "{name}".', { symbol: resolvedTicker.symbol, name: targetName }),
       { type: "info" },
     );

@@ -1,3 +1,5 @@
+import { collectionAddTitle } from "../command-bar/workflow/collection-symbol";
+import { readOpenedListingChoice, readOpenedListingTicker } from "../command-bar/workflow/portfolio-position";
 import {
   getFirstVisibleFieldId,
   getVisibleWorkflowFields,
@@ -62,6 +64,8 @@ export function displayFormField(route: FormRoute, field: CommandBarWorkflowFiel
 /** Derive the visible copy from the original route on each language change. */
 export function displayFormRoute(route: FormRoute): FormRoute {
   const fields = route.fields.map((field) => displayFormField(route, field));
+  const opened = route.workflowId === "builtin:add-portfolio" && readOpenedListingTicker(route.payloadMeta);
+  const listingTitle = opened ? collectionAddTitle("portfolio", opened, readOpenedListingChoice(route.payloadMeta)) : undefined;
   const missing = route.requiredFieldId && fields.find((field) => field.id === route.requiredFieldId);
   const literal = getLanguage() === "zh-CN" && route.externalWizardFields !== undefined;
   const pendingLabel = route.pendingLabel ?? (route.payload.kind === "pane-template"
@@ -70,7 +74,7 @@ export function displayFormRoute(route: FormRoute): FormRoute {
   return {
     ...route,
     error: missing ? tf("{label} is required.", { label: missing.label }) : route.error && translatedUiError(route.error),
-    title: literal ? route.title : route.titleParams ? tf(route.title, route.titleParams) : t(route.title),
+    title: listingTitle ?? (literal ? route.title : route.titleParams ? tf(route.title, route.titleParams) : t(route.title)),
     subtitle: literal || !route.subtitle ? route.subtitle : t(route.subtitle),
     description: literal ? route.description : route.description?.map((line) => t(line)),
     fields,
