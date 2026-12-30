@@ -33,7 +33,7 @@ export const EXTRACTED_PLUGIN_COMMITS: Readonly<Record<string, string>> = {
   "gloom-sh/gloom-public": "55742681dc429a9edba2c533af840c2f1d0fe768",
   "gloom-sh/gloom-robinhood": "7530862b1281dd5fed45d871a57b06c7964eb058",
   "gloom-sh/gloom-simplefin": "18e46d82d7ca444345b533ee3e05c55bc66caba8",
-  "gloom-sh/gloom-polls": "90a780e7576e9794227bfc2322c9299c0aa5ec60",
+  "gloom-sh/gloom-polls": "d7be4b7fee91ac6497ff7d4d62578dd5f122d3c3",
   "gloom-sh/gloom-prediction-markets": "7933ed6b1419242d5a79c122acf317e543f0babb",
   "gloom-sh/gloom-byok-ai": "cf5882442901ae445b3a2789242532f075fb06dd",
   "gloom-sh/gloom-buildout": "9460618ccd4e4765ec82a3b0a62b8b3a1397847a",
