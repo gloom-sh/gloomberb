@@ -13,7 +13,7 @@ export interface ReportedRevenueBreakdownPeriod {
   label: string;
   revenueLabel: string;
   singleSegment?: true;
-  filing: { filed: string; url: string; page: number | null };
+  filing: { filed: string | null; url: string; page: number | null };
 }
 
 export type RevenueBreakdownPeriod = QuarterlyRevenueBreakdownPeriod | ReportedRevenueBreakdownPeriod;

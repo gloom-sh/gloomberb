@@ -142,7 +142,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
     // Years of periods would push the newest filing out of the footer: the last two are linked.
     info: latest ? reported.slice(-2).map((period) => ({
       id: `filing:${period.end}`,
-      parts: [{ text: `${periodLabel(period)} filed ${period.filing.filed}`, tone: "value" as const }],
+      parts: [{ text: period.filing.filed ? `${periodLabel(period)} filed ${period.filing.filed}` : periodLabel(period), tone: "value" as const }],
       capture: true,
       onPress: () => openFilingLink(filingPageUrl(period.filing), { symbol }),
     })) : payload?.filed ? [{ id: "filed", parts: [{ text: `filed ${payload.filed}`, tone: "muted" as const }] }] : [],
