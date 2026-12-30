@@ -150,7 +150,7 @@ export function CommandBarPanel({
       onMouseDown={(event: any) => {
         event.stopPropagation?.();
         event.preventDefault?.();
-        onOverlayClose();
+        onOverlayClose(event);
       }}
     >
       <Box

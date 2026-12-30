@@ -146,6 +146,8 @@ export function chineseWriteTargetPreview(
 export interface BuildChineseWriteItemsOptions {
   request: ChineseWriteRequest;
   fundMatches?: ReadonlyMap<string, FundNameMatch>;
+  /** The manager of a fund picked from the other matches: the row then stands alone as the choice made. */
+  manualManager?: string;
   listings: readonly ResolvedChineseListing[];
   targetPreview: (listing: ResolvedChineseListing) => string;
   executeCollectionCommand: (
@@ -179,6 +181,7 @@ function listingName(listing: ResolvedChineseListing): string {
 export function buildChineseWriteActionItems({
   request,
   fundMatches,
+  manualManager,
   listings,
   targetPreview,
   executeCollectionCommand,
@@ -196,20 +199,23 @@ export function buildChineseWriteActionItems({
       { segments: [{ text: `${listing.key} → ${target}`, emphasis: "muted" }] },
     ];
     const match = getLanguage() === "zh-CN" ? fundMatches?.get(listing.key) : undefined;
-    if (match) lines.push({ segments: [{ text: fundPreview(match), emphasis: "muted" }] });
+    const reason = manualManager ? `${t("Manually selected")} · ${manualManager}` : match && fundPreview(match);
+    if (reason) lines.push({ segments: [{ text: reason, emphasis: "muted" }] });
     return {
-      id: `cn-write:${request.action}:${listing.key}`,
-      label: `${actionLabel} · ${name}`,
-      name: listing.key,
+      id: manualManager ? `cn-fund:preview:${listing.key}` : `cn-write:${request.action}:${listing.key}`,
+      label: manualManager ? name : `${actionLabel} · ${name}`,
+      name: manualManager ? undefined : listing.key,
       lines,
       detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency} · ${target}`,
-      category: "Portfolio",
+      category: manualManager ? tf("{action} · ↓ then Enter or click", { action: actionLabel }) : "Portfolio",
       kind: "action",
+      ...(manualManager ? { freshPress: true } : {}),
       badge: request.action,
       right: listing.currency,
       translate: false,
       shortcutQuery: undefined,
-      defaultSelectable: !ambiguous,
+      // A picked fund opens without a selection, so an Enter still arriving from the list does nothing.
+      defaultSelectable: !ambiguous && !manualManager,
       searchText: `${request.query} ${request.phrase} ${actionLabel} ${name} ${listing.key} ${listing.currency} ${target}`,
       action: () => {
         if (!isCurrent()) return;

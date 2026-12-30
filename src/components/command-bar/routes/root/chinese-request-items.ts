@@ -7,6 +7,7 @@ import type { ResultItem } from "../../list/model";
 import type {
   ChineseErrorResolution,
   ChineseReadOnlyRequest,
+  ChineseRequestResolution,
 } from "./chinese-request";
 
 export interface ChineseReadOnlyActionTemplate {
@@ -115,6 +116,18 @@ export function buildChineseReadOnlyActionItems({
     ...item, defaultSelectable: false, ...guardedActions(item, !item.disabled),
   }));
   return [...rows, ...calendars, ...(conflict ? [conflict] : [])];
+}
+
+/** The rows of an answered request: the open chooser's, the listings it names, or why there are none. */
+export function chineseRequestRows(
+  resolution: ChineseRequestResolution,
+  funds: { items?: ResultItem[]; entry?: ResultItem } | null,
+  listed: (resolution: Extract<ChineseRequestResolution, { kind: "resolved" }>) => ResultItem[],
+): ResultItem[] {
+  if (funds?.items) return funds.items;
+  if (resolution.kind === "deferred") return [];
+  if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
+  return funds?.entry ? [...listed(resolution), funds.entry] : listed(resolution);
 }
 
 /** A disabled explanation row: plain Enter never runs another action in its place. */

@@ -4,6 +4,7 @@ import {
   isCompleteLocalListingName,
   resolveChineseListingIdentity,
   type ChineseListingSearch,
+  type FundAlternative,
   type FundNameMatch,
   type ResolvedChineseListing,
   type ResolveChineseListingOptions,
@@ -232,10 +233,19 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     listings: ResolvedChineseListing[];
+    /** Other funds the typed name matches. */
+    fundAlternatives?: readonly FundAlternative[];
     fundMatches?: ReadonlyMap<string, FundNameMatch>;
   }
   | { kind: "deferred"; query: string; request: Request }
-  | { kind: "error"; query: string; request: Request; error: ChineseRequestError };
+  | {
+    kind: "error";
+    query: string;
+    request: Request;
+    error: ChineseRequestError;
+    /** Funds to choose from instead. The error still says why wherever the chooser does not open. */
+    fundAlternatives?: readonly FundAlternative[];
+  };
 
 export type ChineseReadOnlyResolution = ChineseRequestResolution<ChineseReadOnlyRequest>;
 export type ChineseWriteResolution = ChineseRequestResolution<ChineseWriteRequest>;
@@ -259,9 +269,11 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
       return { kind: "deferred", query: request.query, request };
     }
     const fundMatches = isChineseReadOnlyRequest(request) ? undefined : new Map<string, FundNameMatch>();
+    let fundAlternatives: readonly FundAlternative[] | undefined;
     const identity = await resolveChineseListingIdentity(request.securityText, {
       ...options,
       allowCompactCounter: isChineseReadOnlyRequest(request),
+      onFundAlternatives: fundMatches ? (choices) => { fundAlternatives = choices; } : undefined,
       onFundNameMatch: fundMatches ? (key, match) => fundMatches.set(key, match) : undefined,
     });
     if (identity.kind === "none") {
@@ -277,6 +289,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     }
     return {
       kind: "resolved", query: request.query, request, listings: identity.listings,
+      ...(fundAlternatives ? { fundAlternatives } : {}),
       ...(fundMatches?.size ? { fundMatches } : {}),
     };
   } catch {

@@ -71,7 +71,8 @@ export function useCommandBarPanelState({
       }));
       return;
     }
-    setRootSelectedIdx(maxIndex);
+    // A layout effect may already have cleared the selection for a new screen.
+    setRootSelectedIdx(current => Math.min(current, maxIndex));
   }, [currentRoute, routeListState, setRootSelectedIdx, updateTopRoute]);
 
   const visibleListState = routeListState;

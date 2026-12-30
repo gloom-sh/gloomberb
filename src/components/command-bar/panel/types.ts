@@ -26,7 +26,7 @@ export interface CommandBarPanelProps {
   onListRowMouseDown: (event: any, item: ResultItem, globalIdx: number) => void;
   onListScroll: (event: CommandBarListScrollEvent) => void;
   onNativeOccluderChange?: (rect: LayoutBounds | null) => void;
-  onOverlayClose: () => void;
+  onOverlayClose: (event: any) => void;
   onQueryChange: (query: string) => void;
   /** Null where nothing says what the system looks like. */
   matchSystem: MatchSystemState | null;

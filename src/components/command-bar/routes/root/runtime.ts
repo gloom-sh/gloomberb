@@ -33,12 +33,13 @@ import {
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
-  buildChineseReadOnlyErrorItem,
+  chineseRequestRows,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
 import { buildChineseWriteActionItems, chineseWriteFallbackRows, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
+import { useFundChooser } from "./fund-chooser";
 import { useAppLanguage } from "../../../../i18n/react";
 
 /** Written the way a symbol is: up to five letters and a share class (AAPL, nvda, BRK.B). */
@@ -117,6 +118,7 @@ export function useCommandBarRootRuntime({
   rootResultsCurrent: boolean;
   rootSearching: boolean;
   rootSectionOrder: ReturnType<typeof useRootProviderSearch>["rootSectionOrder"];
+  fundBack?: () => void;
   rootShortcutFeedback: string | null;
   rootShortcutIntent: ShortcutIntent;
   tickerSearchPending: boolean;
@@ -409,37 +411,37 @@ export function useCommandBarRootRuntime({
     currentChineseResolution.current = chineseRequest.resolution;
     return () => { currentChineseResolution.current = null; };
   }, [chineseRequest.resolution]);
+  const funds = useFundChooser(chineseRequest.resolution, env, nav, executeCollectionCommand, language);
   const chineseItems = useMemo(() => {
-    if (!chineseActive || !chineseRequest.parsed) return [];
-    const resolution = chineseRequest.resolution;
-    if (!resolution || resolution.kind === "deferred") return [];
-    if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
-    const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
-    const request = resolution.request;
-    if (isChineseReadOnlyRequest(request)) {
-      return buildChineseReadOnlyActionItems({
+    if (!chineseActive || !chineseRequest.resolution) return [];
+    return chineseRequestRows(chineseRequest.resolution, funds, (resolution) => {
+      const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
+      const request = resolution.request;
+      if (isChineseReadOnlyRequest(request)) {
+        return buildChineseReadOnlyActionItems({
+          request,
+          listings: resolution.listings,
+          actionTemplate: getReadOnlyActionTemplate(request.action),
+          createPaneTemplateItem,
+          calendarItems: request.phrase === "财报" ? calendarItems : [],
+          conflict: counterConflictItem(resolution.listings, state.tickers),
+          isCurrent,
+        });
+      }
+      return buildChineseWriteActionItems({
         request,
+        fundMatches: resolution.fundMatches,
         listings: resolution.listings,
-        actionTemplate: getReadOnlyActionTemplate(request.action),
-        createPaneTemplateItem,
-        calendarItems: request.phrase === "财报" ? calendarItems : [],
-        conflict: counterConflictItem(resolution.listings, state.tickers),
+        targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
+        executeCollectionCommand,
         isCurrent,
       });
-    }
-    return buildChineseWriteActionItems({
-      request,
-      fundMatches: resolution.fundMatches,
-      listings: resolution.listings,
-      targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
-      executeCollectionCommand,
-      isCurrent,
     });
   }, [
+    funds,
     activeCollectionId,
     calendarItems,
     chineseActive,
-    chineseRequest.parsed,
     chineseRequest.resolution,
     createPaneTemplateItem,
     executeCollectionCommand,
@@ -469,6 +471,7 @@ export function useCommandBarRootRuntime({
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
+  const previousFundScreen = useRef<string | undefined>(undefined);
   // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
   const awaitingNames = (choosingName || (!currentRoute && awaitingName)) && names.state === "pending";
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
@@ -484,13 +487,28 @@ export function useCommandBarRootRuntime({
 
     setRootHoveredIdx((current) => (current != null && current < resultIds.length ? current : null));
 
+    // A Chinese request reads the same with a space around it, so its rows and the one chosen stay.
+    const selectionQuery = chineseActive ? rootQuery.trim() : rootQuery;
     const selectionContextChanged =
-      previousRootSelectionContextRef.current?.query !== rootQuery
+      previousRootSelectionContextRef.current?.query !== selectionQuery
       || previousRootSelectionContextRef.current?.mode !== rootModeKind;
-    previousRootSelectionContextRef.current = { query: rootQuery, mode: rootModeKind };
+    previousRootSelectionContextRef.current = { query: selectionQuery, mode: rootModeKind };
     if (selectionContextChanged) {
       rootSelectionNavigatedRef.current = false;
       pinnedRootRowRef.current = null;
+    }
+    const fundScreen = funds?.items?.[0]?.id;
+    if (previousFundScreen.current !== fundScreen) {
+      previousFundScreen.current = fundScreen;
+      pinnedRootRowRef.current = null;
+      rootSelectionNavigatedRef.current = false;
+      setRootHoveredIdx(null);
+      if (funds?.returnIndex !== undefined) {
+        rootSelectionNavigatedRef.current = funds.returnIndex >= 0;
+        setRootSelectedIdx(funds.returnIndex);
+        nativeListScrollRef.current?.scrollTo(funds.scrollTop ?? 0);
+        return;
+      }
     }
     // An answer that led with another listing than the index named takes the highlight the user left alone.
     if (previousAnswerTookTopRef.current !== rootAnswerTookTop) {
@@ -522,6 +540,8 @@ export function useCommandBarRootRuntime({
     chineseActive,
     effectiveRootResultsCurrent,
     effectiveRootSymbolAnswerPending,
+    funds,
+    nativeListScrollRef,
     activeMatch?.command.id,
     currentRoute,
     orderedRootResults,
@@ -574,6 +594,7 @@ export function useCommandBarRootRuntime({
     rootResultsCurrent: effectiveRootResultsCurrent,
     rootSearching: effectiveRootSearching,
     rootSectionOrder,
+    fundBack: funds?.back,
     rootShortcutFeedback,
     rootShortcutIntent,
     tickerSearchPending: tickerSearchPending || (routeNames && awaitingName && names.state === "pending"),

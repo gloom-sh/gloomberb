@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { CommandBarRoute } from "../workflow/types";
+import type { TakesPress } from "./fresh-press";
 import type { ListScreenState, ResultItem } from "./model";
 import type { CommandBarListScrollEvent } from "./view";
 import { clampIndex } from "../../../utils/math";
@@ -11,6 +12,7 @@ interface CommandBarListNavigationOptions {
   setRootHoveredIdx: Dispatch<SetStateAction<number | null>>;
   setRootSelectedIdx: Dispatch<SetStateAction<number>>;
   setRouteStack: Dispatch<SetStateAction<CommandBarRoute[]>>;
+  takesPress: TakesPress;
   visibleListStateRef: RefObject<ListScreenState | null>;
 }
 
@@ -21,6 +23,7 @@ export function useCommandBarListNavigation({
   setRootHoveredIdx,
   setRootSelectedIdx,
   setRouteStack,
+  takesPress,
   visibleListStateRef,
 }: CommandBarListNavigationOptions) {
   const moveListSelection = useCallback((delta: number) => {
@@ -95,6 +98,7 @@ export function useCommandBarListNavigation({
   const handleListRowMouseDown = useCallback((event: any, item: ResultItem, globalIdx: number) => {
     event.stopPropagation?.();
     event.preventDefault?.();
+    if (!takesPress(event, item)) return;
     if (!currentRouteRef.current) {
       markRootSelectionNavigated();
       setRootSelectedIdx((current) => (current === globalIdx ? current : globalIdx));
@@ -118,6 +122,7 @@ export function useCommandBarListNavigation({
     markRootSelectionNavigated,
     setRootSelectedIdx,
     setRouteStack,
+    takesPress,
   ]);
 
   return {

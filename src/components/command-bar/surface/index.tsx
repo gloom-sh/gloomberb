@@ -423,6 +423,7 @@ export function CommandBar({
   const {
     activeMatch,
     orderedRootResults,
+    fundBack,
     rootCategoryPriorities,
     rootGhostSuffix,
     rootResultsCurrent,
@@ -561,7 +562,7 @@ export function CommandBar({
 
   const panelProps = useCommandBarPanelRuntime({
     env,
-    nav,
+    nav: fundBack ? { ...nav, dismissCommandBar: fundBack } : nav,
     acceptRootShortcutTab,
     acceptSelectedShortcutTab,
     activateListSelection,
@@ -573,7 +574,7 @@ export function CommandBar({
     onNativeOccluderChange,
     resetAssist,
     rootGhostSuffix,
-    rootShortcutFeedback,
+    rootShortcutFeedback: fundBack ? `${env.nativePaneChrome ? "‹" : "\u2190"} ${t("Back")}` : rootShortcutFeedback,
     routeListState,
     setActiveListQuery,
     themePickerActive,
@@ -608,6 +609,7 @@ export function CommandBar({
   return (
     <CommandBarPanel
       {...panelProps}
+      onRunShortcut={fundBack ?? panelProps.onRunShortcut}
       tickerSearchTarget={tickerSearchTarget}
       onRunSecondary={runSecondary}
       selectionKeyHints={selectionKeyHints}

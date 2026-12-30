@@ -326,6 +326,7 @@ export async function executeCollectionCommandAction(options: {
             label,
             detail: description,
             description,
+            ...(openedListing ? { freshPress: true } : {}),
           };
         }),
         payload: {
@@ -391,6 +392,7 @@ export async function executeCollectionCommandAction(options: {
         label: option.label,
         detail: option.description,
         description: option.description,
+        ...(confirmWatchlist ? { freshPress: true } : {}),
       }));
     if (targetOptions.length === 0) {
       options.notify(
