@@ -3,6 +3,7 @@ import { tf } from "../i18n";
 import { equityListingKey } from "../tickers/search/mainland-names";
 import { classifyInstrumentKind } from "../tickers/search/ranking";
 import { readListingNames } from "../tickers/search/listing-names";
+import { readListingQuote } from "../tickers/collection-listings";
 import type { DataProvider } from "../types/data-provider";
 import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange } from "../utils/exchanges";
@@ -34,8 +35,8 @@ export async function resolveCounterAdd(
     const matches = await readListingNames(foldTypedText(input).replace(/\s+/g, ""));
     const line = matches?.listings[0];
     if (!matches?.exact || matches.listings.length !== 1 || line?.exchange !== "HKEX" || line.currency !== "CNY") return failure;
-    const quote = await dataProvider.getQuote(line.code, line.exchange, { cacheMode: "refresh", instrument: null });
-    if (canonicalExchange(quote.listingExchangeName || quote.exchangeName) !== line.exchange
+    const quote = await readListingQuote(dataProvider, line.code, line.exchange);
+    if (!quote || canonicalExchange(quote.listingExchangeName || quote.exchangeName) !== line.exchange
       || equityListingKey(quote.symbol, line.exchange) !== line.key || quote.currency !== line.currency
       || !/^(STK|STOCK|EQUITY|COMMON STOCK)$/i.test(quote.instrumentType ?? "")
       || isQuoteStaleForCurrentSession(quote) || quote.delisting || !Number.isFinite(quote.price) || quote.price <= 0

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { getSharedRegistry, setSharedRegistryForTests, type PluginRegistry } from "../../../../registry";
 import { createTestTicker } from "../../../../../test-support/ticker";
 import { createTestDataProvider, createTestQuote } from "../../../../../test-support/data-provider";
@@ -6,6 +6,11 @@ import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import { AppPersistence } from "../../../../../data/app-persistence";
 import { TickerRepository } from "../../../../../data/ticker-repository";
 import { createDefaultConfig } from "../../../../../types/config";
+import type { Quote } from "../../../../../types/financials";
+import { AssetDataRouter } from "../../../../../sources/provider-router";
+import { resolveCounterAdd } from "../../../../../cli/counter-add";
+import { namedListings, verifiedAddWithChoice } from "../../../../../cli/named-listings";
+import { useRegularMarketSession } from "../../../../../test-support/market-session";
 import { joinPastedLines } from "../../../../../utils/pasted-lines";
 import {
   checkQuickAddList,
@@ -267,4 +272,66 @@ test("junk is refused locally, but an unknown name is checked", async () => {
   expect(search).not.toHaveBeenCalled();
   expect(await validate("不存在的公司")).toMatchObject({ status: "missing", message: "No exact ticker match" });
   expect(search).toHaveBeenCalled();
+});
+
+describe("an add is checked against the quote read for that confirmation", () => {
+  useRegularMarketSession();
+  afterEach(() => { console.error = consoleError; });
+  const consoleError = console.error;
+
+  type Check = (router: AssetDataRouter, store: TickerRepository) => Promise<boolean>;
+  const moutai = { symbol: "600519", currency: "CNY", listingExchangeName: "SSE", instrumentType: "Common Stock" };
+  const sites: Array<[string, Partial<Quote>, Check]> = [
+    ["a command or form add", moutai, async (router, store) => {
+      const [choice] = (await namedListings("贵州茅台", new Map(), router))!.choices;
+      return !!await verifiedAddWithChoice(choice!, store, router, "watchlist", "collection");
+    }],
+    ["the add row", moutai, async (router) => {
+      setSharedRegistryForTests({ marketData: router } as unknown as PluginRegistry);
+      const [selected] = await choices("贵州茅台");
+      const result = await resolveQuickAddValidation({ ...collection, collectionKind: "watchlist", query: selected!.key, selected });
+      if (result.status === "error") expect(result.message).toBe("Could not verify listing");
+      return result.status === "ready";
+    }],
+    ["an HKEX RMB counter", { symbol: "80700", currency: "CNY", listingExchangeName: "HKEX", instrumentType: "EQUITY" },
+      async (router, store) => !(await resolveCounterAdd("腾讯控股-R", store, router)).error],
+  ];
+
+  test.each(sites)("%s passes only on that answer", async (_site, listed, check) => {
+    console.error = () => {};
+    const persistence = new AppPersistence(":memory:");
+    const store = new TickerRepository(persistence.tickers);
+    const quote = createTestQuote({ ...listed, price: 111 });
+    let answer: () => Quote = () => quote;
+    const router = new AssetDataRouter(null, [createTestDataProvider({
+      search: async () => listings.map((listing) => ({ ...listing, providerId: "test", type: "stock" }))
+        .filter((listing) => listing.symbol === "600519"),
+      getQuote: async () => answer(),
+    })], persistence.resources);
+    // The preview leaves a current quote saved.
+    expect(await check(router, store)).toBe(true);
+
+    for (const [name, change] of [
+      ["HTTP 503", null],
+      ["another exchange", { listingExchangeName: "SZSE" }],
+      ["another symbol", { symbol: "600520" }],
+      ["another currency", { currency: "USD" }],
+    ] as const) {
+      answer = () => {
+        if (!change) throw new Error("HTTP 503");
+        return { ...quote, price: 222, ...change };
+      };
+      expect([name, await check(router, store)]).toEqual([name, false]);
+    }
+    expect(await store.loadAllTickers()).toEqual([]);
+
+    answer = () => ({ ...quote, price: 222 });
+    expect(await check(router, store)).toBe(true);
+
+    // A Saturday: the answer carries Friday's close.
+    Date.now = () => Date.parse("2026-09-19T12:00:00Z");
+    answer = () => ({ ...quote, marketState: "CLOSED", lastUpdated: Date.parse("2026-09-18T08:00:00Z") });
+    expect(await check(router, store)).toBe(true);
+    persistence.close();
+  });
 });

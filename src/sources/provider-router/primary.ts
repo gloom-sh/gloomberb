@@ -17,6 +17,7 @@ import {
   isProviderQuoteUsableForCurrentSession,
   lastKnownProviderQuote,
   providerFinancialsMatchTarget,
+  providerQuoteMatchesTarget,
   mergeMissingStatementArrays,
   mergeFinancials,
 } from "./financials";
@@ -172,14 +173,17 @@ export class ProviderRouterPrimaryRoutes {
           exchange,
           context?.instrument ?? null,
         ), Date.now());
-        this.options.cacheResource(
-          "quote",
-          entityKey,
-          variantKey,
-          this.options.brokerSourceKey(candidate),
-          result,
-          this.options.resolveBrokerPolicy("brokerQuote", candidate.broker),
-        );
+        // A check before a save leaves the saved quote alone when the broker answers for another listing.
+        if (!context?.noFallback || providerQuoteMatchesTarget(result, ticker, exchange)) {
+          this.options.cacheResource(
+            "quote",
+            entityKey,
+            variantKey,
+            this.options.brokerSourceKey(candidate),
+            result,
+            this.options.resolveBrokerPolicy("brokerQuote", candidate.broker),
+          );
+        }
         return { sourceKey: this.options.brokerSourceKey(candidate), value: result };
       } catch (error) {
         logFailure("sources.provider-router.primary", "Loading a broker quote failed")(error);
