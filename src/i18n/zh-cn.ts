@@ -7031,6 +7031,7 @@ export const zhCN: Record<string, string> = {
   "Keep on this device": "保留在此设备上",
   "Daily roundups, the weekly brief, position alerts, the mobile app and Ask Gloom will go without this account.": "每日汇总、每周简报、持仓提醒、移动应用和 Ask Gloom 将不再包含此账户。",
   "Account data stays on this device, out of Gloom Cloud": "账户数据保留在此设备上，不上传到 Gloom Cloud",
+  "{broker} accounts stay on this device and do not sync with Gloom Cloud.": "{broker} 账户保留在此设备上，不与 Gloom Cloud 同步。",
   "Keep at least one account, or disable the profile.": "请至少保留一个账户，或停用此资料。",
   "1 account left out of Gloom": "1 个账户未纳入 Gloom",
   "{count} accounts left out of Gloom": "{count} 个账户未纳入 Gloom",

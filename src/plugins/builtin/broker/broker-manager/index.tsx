@@ -31,7 +31,7 @@ import { usePluginBrokerActions, usePluginPaneState } from "../../../runtime";
 import type { PluginModule } from "../../plugin-module";
 import { BrokerAddFlowContent, useBrokerAddFlow } from "./add-flow";
 import { BROKER_ADD_REQUEST_KEY } from "./add-request";
-import { accountEditKey, BrokerDetailContent, editKeyAccountId, type BrokerEditKey } from "./detail";
+import { accountEditKey, BrokerDetailContent, editKeyAccountId, offersSyncChoice, type BrokerEditKey } from "./detail";
 import { useBrokerManagerFooter } from "./footer";
 import { useBrokerManagerKeyboard } from "./keyboard";
 import {
@@ -99,13 +99,20 @@ function BrokersPane({ focused, width, height }: PaneProps) {
     () => selectedRow ? profileAccountChoices(selectedRow.instance, selectedAccounts) : [],
     [selectedAccounts, selectedRow],
   );
-  const editFields = editDraft && selectedRow?.adapter
-    ? getVisibleBrokerConfigFields(selectedRow.adapter, editDraft.values)
+  const editAdapter = selectedRow?.adapter ?? null;
+  const editFields = editDraft && editAdapter
+    ? getVisibleBrokerConfigFields(editAdapter, editDraft.values)
     : [];
   const accountKeys = useMemo(() => accountChoices.map((choice) => accountEditKey(choice.accountId)), [accountChoices]);
   const editKeys = useMemo<BrokerEditKey[]>(
-    () => ["label", "enabled", ...editFields.map((field) => field.key), ...accountKeys, "localOnly"],
-    [accountKeys, editFields],
+    () => [
+      "label",
+      "enabled",
+      ...editFields.map((field) => field.key),
+      ...accountKeys,
+      ...(offersSyncChoice(editAdapter) ? ["localOnly"] : []),
+    ],
+    [accountKeys, editAdapter, editFields],
   );
   const editToggleKeys = useMemo<ReadonlySet<BrokerEditKey>>(() => new Set(accountKeys), [accountKeys]);
   const editSelectKeys = useMemo<ReadonlySet<BrokerEditKey>>(

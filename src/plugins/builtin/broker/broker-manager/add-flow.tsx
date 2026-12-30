@@ -41,7 +41,7 @@ import { useDialog } from "../../../../ui/dialog";
 import { errorMessage } from "../../../../utils/errors";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usePluginAppActions, usePluginBrokerActions } from "../../../runtime";
-import { BrokerProfileForm, profileFieldWidth, type BrokerEditKey } from "./detail";
+import { BrokerProfileForm, offersSyncChoice, profileFieldWidth, type BrokerEditKey } from "./detail";
 import { useBrokerManagerKeyboard } from "./keyboard";
 import type { BrokerManagerMessage, BrokerRowNote } from "./pane-actions";
 
@@ -568,7 +568,11 @@ function DeviceProfileForm({
 }) {
   const { adapter, draft, activeKey } = step;
   const fields = getVisibleBrokerConfigFields(adapter, draft.values);
-  const keys = useMemo<BrokerEditKey[]>(() => ["label", ...fields.map((field) => field.key), "localOnly"], [fields]);
+  const keys = useMemo<BrokerEditKey[]>(() => [
+    "label",
+    ...fields.map((field) => field.key),
+    ...(offersSyncChoice(adapter) ? ["localOnly"] : []),
+  ], [adapter, fields]);
   const selectKeys = useMemo<ReadonlySet<BrokerEditKey>>(
     () => new Set(["localOnly", ...fields.filter((field) => field.type === "select").map((field) => field.key)]),
     [fields],

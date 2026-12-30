@@ -622,7 +622,9 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
         ? brokerOptions.some((option) => option.signedIn) ? undefined : t("Credentials stay on this device.")
         : selectedBroker?.signedIn
           ? undefined
-          : t("Enter the connection details for this broker. Credentials stay on this device.");
+          : selectedBroker?.adapter?.localAccountData
+            ? tf("{broker} accounts stay on this device and do not sync with Gloom Cloud.", { broker: selectedBroker.name })
+            : t("Enter the connection details for this broker. Credentials stay on this device.");
     return renderCard({
       width: 76,
       height: portfolioModalHeight,

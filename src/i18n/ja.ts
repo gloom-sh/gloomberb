@@ -1953,6 +1953,7 @@ export const ja: Record<string, string> = {
   "Keep on this device": "このデバイスに保存",
   "Daily roundups, the weekly brief, position alerts, the mobile app and Ask Gloom will go without this account.": "デイリーまとめ、週次ブリーフ、ポジションアラート、モバイルアプリ、Ask Gloom にはこの口座が含まれなくなります。",
   "Account data stays on this device, out of Gloom Cloud": "口座データはこのデバイスに保存され、Gloom Cloud には送られません",
+  "{broker} accounts stay on this device and do not sync with Gloom Cloud.": "{broker} の口座はこのデバイスに保存され、Gloom Cloud とは同期されません。",
   "Keep at least one account, or disable the profile.": "口座を1つ以上残すか、プロフィールを無効にしてください。",
   "1 account left out of Gloom": "1 口座を Gloom から除外",
   "{count} accounts left out of Gloom": "{count} 口座を Gloom から除外",

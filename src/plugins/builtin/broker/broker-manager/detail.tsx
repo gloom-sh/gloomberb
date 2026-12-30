@@ -7,6 +7,7 @@ import {
   PRESERVED_PASSWORD_HINT,
   type BrokerProfileDraft,
 } from "../../../../brokers/profile-form";
+import { keepsAccountDataLocal } from "../../../../brokers/local-account-data";
 import { colors } from "../../../../theme/colors";
 import type { BrokerAdapter, BrokerConfigField } from "../../../../types/broker";
 import type { BrokerInstanceConfig } from "../../../../types/config";
@@ -181,6 +182,7 @@ export function BrokerProfileForm({
 }) {
   const excluded = new Set(draft.excludedAccountIds);
   const desktop = useUiCapabilities().nativePaneChrome === true;
+  const syncChoice = offersSyncChoice(adapter);
   return (
     <>
       <Box ref={rowRef("label")} onMouseDown={() => onActiveKeyChange("label")}>
@@ -250,19 +252,30 @@ export function BrokerProfileForm({
           })}
         </Box>
       ) : null}
-      <Box ref={rowRef("localOnly")} flexDirection="column" onMouseDown={() => onActiveKeyChange("localOnly")}>
-        <FieldLabel label={t("Account data")} active={activeKey === "localOnly"} />
-        <SegmentedControl
-          value={draft.localOnly ? "local" : "sync"}
-          focused={paneFocused && activeKey === "localOnly"}
-          options={[
-            { label: t("Sync with Gloom Cloud"), value: "sync" },
-            { label: t("Keep on this device"), value: "local" },
-          ]}
-          onChange={(value) => onLocalOnlyChange(value === "local")}
-          allowEditable
-          shortcutScope={scope}
-        />
+      {/* A broker that keeps its account data on this device leaves nothing to choose, so the row takes no focus. */}
+      <Box
+        ref={syncChoice ? rowRef("localOnly") : undefined}
+        flexDirection="column"
+        onMouseDown={syncChoice ? () => onActiveKeyChange("localOnly") : undefined}
+      >
+        <FieldLabel label={t("Account data")} active={syncChoice && activeKey === "localOnly"} />
+        {syncChoice ? (
+          <SegmentedControl
+            value={draft.localOnly ? "local" : "sync"}
+            focused={paneFocused && activeKey === "localOnly"}
+            options={[
+              { label: t("Sync with Gloom Cloud"), value: "sync" },
+              { label: t("Keep on this device"), value: "local" },
+            ]}
+            onChange={(value) => onLocalOnlyChange(value === "local")}
+            allowEditable
+            shortcutScope={scope}
+          />
+        ) : (
+          <Text fg={colors.text} wrapText>
+            {tf("{broker} accounts stay on this device and do not sync with Gloom Cloud.", { broker: adapter.name })}
+          </Text>
+        )}
         {draft.localOnly ? (
           <Text fg={colors.textMuted} wrapText>
             {t("Daily roundups, the weekly brief, position alerts, the mobile app and Ask Gloom will go without this account.")}
@@ -278,6 +291,11 @@ export function BrokerProfileForm({
       </Box>
     </>
   );
+}
+
+/** Whether the profile form asks where this broker's account data goes. */
+export function offersSyncChoice(adapter: BrokerAdapter | null): boolean {
+  return adapter?.localAccountData !== true;
 }
 
 /** Never wider than the pane, so a narrow floating pane shrinks a field instead of clipping it. */
@@ -400,7 +418,7 @@ export function BrokerDetailContent({
           </Text>
         )}
         <Text fg={colors.textMuted}>{tf("Last sync {time}", { time: formatRelativeAge(row.lastSyncedAt) })}</Text>
-        {row.instance.localOnly ? <Text fg={colors.textMuted}>{t("Account data stays on this device, out of Gloom Cloud")}</Text> : null}
+        {keepsAccountDataLocal(row.instance) ? <Text fg={colors.textMuted}>{t("Account data stays on this device, out of Gloom Cloud")}</Text> : null}
         <Text fg={colors.textMuted}>{tf("Status updated {time}", { time: formatRelativeAge(row.updatedAt) })}</Text>
         <Box height={1} />
 

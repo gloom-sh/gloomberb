@@ -16,6 +16,7 @@ import {
   withoutBrokerIdentity,
   withoutExcludedAccountPortfolios,
 } from "../../brokers/broker-portfolio-sync";
+import { keepsAccountDataLocal } from "../../brokers/local-account-data";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
 import type { MarketDataCoordinator } from "../../market-data/coordinator";
 import { instrumentFromTicker } from "../../market-data/request-types";
@@ -131,7 +132,7 @@ export function bindPluginRegistryRuntimeAccess({
         connectionMode: typeof values.connectionMode === "string" ? values.connectionMode : undefined,
         config: values,
         enabled: true,
-        ...(options.localOnly ? { localOnly: true } : {}),
+        ...(keepsAccountDataLocal({ brokerType, localOnly: options.localOnly }) ? { localOnly: true } : {}),
       };
       const nextConfig = {
         ...stateRef.current.config,
@@ -186,7 +187,10 @@ export function bindPluginRegistryRuntimeAccess({
           ? (() => {
             const nextValues = options.replaceConfig ? values : { ...instance.config, ...values };
             const { localOnly: wasLocalOnly, ...rest } = instance;
-            const localOnly = options.localOnly ?? wasLocalOnly === true;
+            const localOnly = keepsAccountDataLocal({
+              brokerType: instance.brokerType,
+              localOnly: options.localOnly ?? wasLocalOnly,
+            });
             return {
               ...rest,
               label: options.label ?? instance.label,
