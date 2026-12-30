@@ -1,5 +1,7 @@
 /** The launch frame's format and the inline script that draws it, for the page builds and the desktop Bun process. */
 
+import { STYLE_ATTRIBUTE, STYLE_VARIABLE } from "../../theme/interface-style";
+
 export interface BootFrame {
   /** The build that drew it; markup only matches the stylesheet it was drawn with. */
   build: string;
@@ -148,6 +150,7 @@ export function bootFrameScript({ build, source, skip = "false", shellStyle = ""
   overlay.setAttribute("aria-hidden", "true");
   var rootStyle = frame ? safeStyle(frame.rootStyle) : "";
   var bodyStyle = frame ? safeStyle(frame.bodyStyle) : "";
+  if (/${STYLE_VARIABLE}:\\s*raised/.test(rootStyle)) document.documentElement.setAttribute("${STYLE_ATTRIBUTE}", "raised");
   if (frame && frame.build === ${scriptJson(build)}
     && Math.abs(frame.width - window.innerWidth) <= 1 && Math.abs(frame.height - window.innerHeight) <= 1) {
     if (rootStyle) document.documentElement.setAttribute("style", rootStyle);

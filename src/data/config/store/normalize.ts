@@ -34,6 +34,7 @@ import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portf
 import { normalizeStoredBaseCurrency } from "../../../utils/base-currency";
 import { debugLog } from "../../../utils/debug-log";
 import { DEFAULT_THEME, themes } from "../../../theme/themes";
+import { storedInterfaceStyle } from "../../../theme/interface-style";
 import { storedMarketDirectionColors } from "../../../theme/market-direction-colors";
 import { sanitizeStarPrompt } from "../../../app/star-prompt/model";
 import { sanitizeCommandBarOpens } from "../../../app/command-bar-intro";
@@ -92,6 +93,7 @@ export function normalizeLoadedConfig(
       ? candidate.onboardingComplete
       : defaults.onboardingComplete;
   const marketDirectionColors = storedMarketDirectionColors(candidate.marketDirectionColors);
+  const style = storedInterfaceStyle(candidate.style);
 
   // One entry per list: copies of a list (a team list synced back as personal, a name created twice) heal on load and are saved healed.
   const portfolioEntries = sanitizePortfolioEntries(candidate.portfolios, defaults.portfolios);
@@ -127,6 +129,7 @@ export function normalizeLoadedConfig(
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
+    ...(style ? { style } : {}),
     ...(marketDirectionColors ? { marketDirectionColors } : {}),
     ...withSystemThemes(candidate.systemThemes),
     chartPreferences: sanitizeChartPreferences(candidate.chartPreferences, defaults.chartPreferences),
@@ -216,6 +219,9 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   const marketDirectionColors = storedMarketDirectionColors(config.marketDirectionColors);
   delete persisted.marketDirectionColors;
   if (marketDirectionColors) persisted.marketDirectionColors = marketDirectionColors;
+  const style = storedInterfaceStyle(config.style);
+  delete persisted.style;
+  if (style) persisted.style = style;
   // Only off is saved; on is the default.
   delete persisted.sinceLastVisit;
   if (config.sinceLastVisit === false) persisted.sinceLastVisit = false;

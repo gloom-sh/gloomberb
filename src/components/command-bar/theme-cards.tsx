@@ -3,6 +3,7 @@ import { t } from "../../i18n";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { getThemeColors } from "../../theme/colors";
 import { themes as themeRegistry, type ThemeAppearance } from "../../theme/themes";
+import type { InterfaceStyle } from "../../types/config";
 import { Box, ScrollBox, Span, Text, TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "../../ui";
 import { Icon } from "../ui";
 import { NATIVE_CLIP_STYLE } from "../ui/clip-style";
@@ -11,16 +12,18 @@ import { useCommandBarPalette } from "./panel/palette";
 import {
   MATCH_SYSTEM_ID,
   optionForTheme,
-  THEME_CARD_COLUMNS,
   THEME_CARD_GAP_ROWS,
   THEME_CARD_ROWS,
   THEME_HEADING_ROWS,
+  styleOfOption,
+  styleOptionId,
   themeSteps,
   type ThemeOption,
 } from "./theme-options";
 
 const rows = (count: number) => `calc(var(--cell-h) * ${count})`;
 const SECTION_LABEL: Record<ThemeAppearance, string> = { dark: "Dark themes", light: "Light themes" };
+const STYLE_LABEL: Record<InterfaceStyle, string> = { flat: "Flat", raised: "Raised" };
 /** A small invented day, so a card shows its accent the way a chart would. */
 const SPARK = "0,11 5,9 10,10 15,6 20,7 25,3 30,5 36,1";
 
@@ -32,6 +35,11 @@ interface ThemeCardsProps {
   /** The colour a family's card shows when it is not chosen. */
   familyId: string;
   height: number;
+  /** Cards side by side. */
+  columns: number;
+  /** The styles on offer, and the chosen one. */
+  styles: readonly InterfaceStyle[];
+  committedStyle: InterfaceStyle;
   /** Null where nothing says what the system looks like. */
   matchSystem: { on: boolean; dark: string; light: string } | null;
   onPick: (id: string) => void;
@@ -120,8 +128,57 @@ function ThemeCard({ option, themeId, current, selected, accent, onPick, nodeRef
   );
 }
 
-/** The desktop's and the web's themes as cards in their own colours, two to a row. */
-export function ThemeCards({ options, committedThemeId, selectedId, familyId, height, matchSystem, onPick, onPreview }: ThemeCardsProps) {
+/** Flat or Raised, apart from the colours under it: one switch, the chosen side sunk. */
+function StyleRow({ styles, committedStyle, selectedId, onPick }: Pick<ThemeCardsProps, "styles" | "committedStyle" | "selectedId" | "onPick">) {
+  const palette = useCommandBarPalette(true);
+  return (
+    <Box
+      flexDirection="row"
+      alignItems="center"
+      style={{
+        gap: 8,
+        height: rows(THEME_HEADING_ROWS),
+        marginTop: 2,
+        marginBottom: rows(THEME_CARD_GAP_ROWS),
+        paddingInline: "var(--gloom-space-sm)",
+      }}
+    >
+      <Text fg={palette.text} style={{ flex: "1 1 auto" }}>{t("Style")}</Text>
+      <Box role="radiogroup" aria-label={t("Style")} data-gloom-role="style-switch" flexDirection="row" alignItems="center">
+        {styles.map((style) => {
+          const chosen = style === committedStyle;
+          const selected = selectedId === styleOptionId(style);
+          return (
+            <Box
+              key={style}
+              role="radio"
+              aria-checked={chosen}
+              data-active={chosen}
+              data-gloom-interactive="true"
+              onMouseDown={(event: { preventDefault?: () => void }) => {
+                event.preventDefault?.();
+                onPick(styleOptionId(style));
+              }}
+              alignItems="center"
+              flexDirection="row"
+              style={{
+                height: rows(1.2),
+                paddingInline: "var(--gloom-space-md)",
+                borderRadius: "var(--gloom-radius-sm)",
+                boxShadow: selected ? `0 0 0 1px ${palette.borderFocused}` : undefined,
+              }}
+            >
+              <Text style={{ color: "inherit" }}>{t(STYLE_LABEL[style])}</Text>
+            </Box>
+          );
+        })}
+      </Box>
+    </Box>
+  );
+}
+
+/** The desktop's and the web's themes as cards in their own colours, as many to a row as fit, under the style. */
+export function ThemeCards({ options, committedThemeId, selectedId, familyId, height, columns, styles, committedStyle, matchSystem, onPick, onPreview }: ThemeCardsProps) {
   const palette = useCommandBarPalette(true);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const selectedRef = useRef<BoxRenderable | null>(null);
@@ -130,7 +187,7 @@ export function ThemeCards({ options, committedThemeId, selectedId, familyId, he
 
   // The first card brings its heading along.
   useEffect(() => afterLayout(() => {
-    if (selectedId === ids[0] || selectedId === MATCH_SYSTEM_ID) scrollRef.current?.scrollTo(0);
+    if (selectedId === ids[0] || selectedId === MATCH_SYSTEM_ID || styleOfOption(selectedId)) scrollRef.current?.scrollTo(0);
     else revealInScrollBox(scrollRef.current, selectedRef.current);
   }), [height, ids, selectedId]);
 
@@ -143,25 +200,28 @@ export function ThemeCards({ options, committedThemeId, selectedId, familyId, he
     label: "Theme picker",
     actions: {
       select: (input) => { const id = at(input); if (id && ids.includes(id)) onPreview(id); },
-      activate: (input) => { const id = at(input); if (id && ids.includes(id)) onPick(id); },
+      activate: (input) => { const id = at(input); if (id && (ids.includes(id) || styleOfOption(id))) onPick(id); },
     },
     metadata: {
       surface: "theme-picker",
       scope: "command-bar",
       selectedIndex: selectedId ? ids.indexOf(selectedId) : -1,
+      style: committedStyle,
+      styles: styles.map(styleOptionId),
       items: ids.map((id, index) => ({
         index, id, label: themeRegistry[id]!.name, category: "Themes", kind: "theme", current: id === committedThemeId,
       })),
     },
   });
 
-  if (options.length === 0 && !matchSystem) return <Text fg={palette.subtle}>{t("No themes match")}</Text>;
+  if (options.length === 0 && !matchSystem && styles.length === 0) return <Text fg={palette.subtle}>{t("No themes match")}</Text>;
 
   const matchSelected = selectedId === MATCH_SYSTEM_ID;
   return (
     <ScrollBox ref={scrollRef} height={height} scrollY focusable={false} style={{ border: "none", padding: 0, backgroundColor: "transparent" }}>
       {/* The ring of a chosen card stands two pixels out of it. */}
       <Box flexDirection="column" role="listbox" aria-label="Theme picker" style={{ paddingInline: 2 }}>
+        {styles.length > 0 ? <StyleRow styles={styles} committedStyle={committedStyle} selectedId={selectedId} onPick={onPick} /> : null}
         {matchSystem ? (
           <Box
             ref={matchSelected ? selectedRef : undefined}
@@ -200,7 +260,7 @@ export function ThemeCards({ options, committedThemeId, selectedId, familyId, he
               </Box>
               <Box style={{
                 display: "grid",
-                gridTemplateColumns: `repeat(${THEME_CARD_COLUMNS}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
                 gap: rows(THEME_CARD_GAP_ROWS),
                 paddingBottom: rows(THEME_CARD_GAP_ROWS),
               }}>

@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import type { LayoutBounds } from "../../../layout/pane-manager";
+import type { InterfaceStyle } from "../../../types/config";
 import type { ScrollBoxRenderable } from "../../../ui";
 import type { DialogKeyHint } from "../../ui/frame";
 import type { CommandBarListRow, ListScreenState, ResultItem } from "../list/model";
@@ -30,6 +31,8 @@ export interface CommandBarPanelProps {
   /** Null where nothing says what the system looks like. */
   matchSystem: MatchSystemState | null;
   onMatchSystem: (on: boolean) => void;
+  committedStyle: InterfaceStyle;
+  onStyle: (style: InterfaceStyle, typed: boolean) => void;
   onThemeCommit: (themeId: string) => void;
   onThemePreview: (themeId: string | null) => void;
   panelBounds: LayoutBounds;

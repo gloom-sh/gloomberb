@@ -1268,8 +1268,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     keys: [key("e", "nable"), key("a", "pply pack"), key("i", "nstall"), SEARCH],
   },
   TH: {
-    summary: "Switches between the bundled themes, light and dark, with a live preview.",
-    usage: ["TH", "TH amber"],
+    summary: "Switches between the bundled themes, light and dark, with a live preview. On the desktop and web it also picks the style, Flat or Raised, whatever the theme.",
+    usage: ["TH", "TH amber", "TH raised"],
   },
   LANG: {
     summary: "Switches the interface language.",

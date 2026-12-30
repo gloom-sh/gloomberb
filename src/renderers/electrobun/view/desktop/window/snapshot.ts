@@ -1,5 +1,6 @@
 import { findPaneInstance } from "../../../../../types/config";
 import type { DesktopSharedStateSnapshot } from "../../../../../types/desktop-window";
+import { DEFAULT_INTERFACE_STYLE, storedInterfaceStyle } from "../../../../../theme/interface-style";
 import { storedMarketDirectionColors } from "../../../../../theme/market-direction-colors";
 
 export function prepareDetachedSnapshot(
@@ -30,6 +31,7 @@ function detachedSnapshotKey(snapshot: DesktopSharedStateSnapshot, paneId: strin
   return JSON.stringify({
     theme: snapshot.config.theme,
     systemThemes: snapshot.config.systemThemes ?? null,
+    style: storedInterfaceStyle(snapshot.config.style) ?? DEFAULT_INTERFACE_STYLE,
     baseCurrency: snapshot.config.baseCurrency,
     portfolios: snapshot.config.portfolios,
     watchlists: snapshot.config.watchlists,
