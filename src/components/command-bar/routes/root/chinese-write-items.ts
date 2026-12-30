@@ -201,18 +201,19 @@ export function buildChineseWriteActionItems({
     const reason = manualManager ? `${t("Manually selected")} · ${manualManager}` : match && fundPreview(match);
     if (reason) lines.push({ segments: [{ text: reason, emphasis: "muted" }] });
     return {
+      ignoreRepeat: !!manualManager,
       id: manualManager ? `cn-fund:preview:${listing.key}` : `cn-write:${request.action}:${listing.key}`,
       label: manualManager ? name : `${actionLabel} · ${name}`,
       name: manualManager ? undefined : listing.key,
       lines,
       detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency} · ${target}`,
-      category: manualManager ? actionLabel : "Portfolio",
+      category: manualManager ? tf("{action} · ↓ then Enter or click", { action: actionLabel }) : "Portfolio",
       kind: "action",
       badge: request.action,
       right: listing.currency,
       translate: false,
       shortcutQuery: undefined,
-      defaultSelectable: !ambiguous,
+      defaultSelectable: !ambiguous && !manualManager,
       searchText: `${request.query} ${request.phrase} ${actionLabel} ${name} ${listing.key} ${listing.currency} ${target}`,
       action: () => {
         if (!isCurrent()) return;

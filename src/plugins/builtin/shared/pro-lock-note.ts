@@ -1,4 +1,5 @@
 import { t, tf } from "../../../i18n";
+import { isProRequired } from "../../../api-client/errors";
 import { createTtlCache, type TtlCache } from "../../../data/ttl-cache";
 import type { HeadlessPaneContext } from "../../../types/headless";
 import type { PaneLock } from "../../../types/plugin";
@@ -54,6 +55,8 @@ async function routeAnswers(route: FreeRoute, check: NonNullable<FreeRoute["answ
     // The check's own reads stop at the deadline where they take a signal.
     const signal = signalWithTimeout(context.signal, Math.max(0, deadline - Date.now()));
     return check(symbol, { ...context, signal }).catch((error: unknown) => {
+      // Kept for Gloom Pro, the route is no free way to this company's data.
+      if (isProRequired(error)) return false;
       logFailure("plugins.pro-lock-note", "Check a free route's data failed")(error);
       throw error;
     });

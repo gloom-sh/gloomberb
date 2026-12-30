@@ -20,8 +20,8 @@ export interface PortfolioAccountMetrics {
  */
 export type BrokerSnapshotBasis = "marks" | "loaded";
 
-/** Quote values first seen with each loaded snapshot, by lot, in the account's currency. */
-const loadedSnapshotBaselines = new WeakMap<BrokerAccount, Map<string, number>>();
+/** Quote values first seen with each loaded snapshot, by lot, in the account's currency: its value and what it adds to equity. */
+const loadedSnapshotBaselines = new WeakMap<BrokerAccount, Map<string, { value: number; equity: number }>>();
 
 interface SnapshotDelta {
   /** Applies to market value. */
@@ -64,14 +64,16 @@ function brokerSnapshotDelta(
     loadedSnapshotBaselines.set(account, baselines);
   }
   for (const lot of lots) {
+    // A share is worth its value to the account, so its currency's move counts whole. A contract held for
+    // its notional is worth its P&L: a dollar account short USD/JPY gains by the pair, not by the yen's rate.
+    const equity = lot.equity ?? lot.direction * lot.value;
     let baseline = baselines.get(lot.key);
     if (baseline === undefined) {
-      baseline = lot.value / accountRate;
+      baseline = { value: lot.value / accountRate, equity: equity / accountRate };
       baselines.set(lot.key, baseline);
     }
-    const move = lot.value - baseline * accountRate;
-    delta.gross += move;
-    delta.net += lot.direction * move;
+    delta.gross += lot.value - baseline.value * accountRate;
+    delta.net += equity - baseline.equity * accountRate;
   }
   return delta;
 }

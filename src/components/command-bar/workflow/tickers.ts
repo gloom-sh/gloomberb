@@ -21,6 +21,7 @@ import { shortcutTickerArgument } from "../routes/root/ticker-first";
 import { resolvedListingKey, tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { isProviderBusy } from "../../../sources/provider-errors";
 import { isSharedExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../../../utils/exchanges";
+import { logFailure } from "../../../utils/log-failure";
 
 export interface SharedWorkflowDeps {
   dataProvider: DataProvider;
@@ -220,6 +221,11 @@ export async function resolveTickerInput(
     // Interactive callers already open ticker search for unresolved input: it
     // offers the listings, and says so when search is too busy to answer.
     if ((error instanceof AmbiguousTickerError || isProviderBusy(error)) && !options.throwUnresolved) return null;
+    // The caller says the listing it asked for could not be verified, whichever step failed.
+    if (options.expectedListing) {
+      logFailure("command-bar", "Could not verify the expected listing")(error);
+      return null;
+    }
     throw error;
   }
   if (!resolvedTicker) return null;

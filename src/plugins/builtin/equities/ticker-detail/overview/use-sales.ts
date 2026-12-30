@@ -19,15 +19,16 @@ export function useSales(ticker: TickerRecord, statements: FinancialStatement[] 
   // A quote refresh can replace the statements array without changing either year.
   const breakdown = useCallback(async (force: boolean, signal: AbortSignal) => {
     if (!symbol || !move) return null;
-    const product = (await loadRevenueBreakdown(symbol, "product", hasProAccess, force, { exchange })).payload;
+    const product = (await loadRevenueBreakdown(symbol, "product", true, force, { exchange })).payload;
     if (signal.aborted || product.symbol !== symbol) return null;
     const growth = salesGrowth(move, product);
     if (growth || product.view !== "product" || !product.views.includes("segment")) return growth;
-    const segment = (await loadRevenueBreakdown(symbol, "segment", hasProAccess, force, { exchange })).payload;
+    const segment = (await loadRevenueBreakdown(symbol, "segment", true, force, { exchange })).payload;
     return segment.cik === product.cik && segment.symbol === symbol ? salesGrowth(move, segment) : null;
-  }, [symbol, exchange, key, accessKey, hasProAccess]);
+  }, [symbol, exchange, key, accessKey]);
   const enabled = !!move && !!symbol && mayBeUsEquityOrFundTicker(ticker);
-  const { data: growth } = useAsyncResource(enabled ? breakdown : null);
+  // Pro only: below it the service refuses the split of every company but its sample, whose lines cover no whole year.
+  const { data: growth } = useAsyncResource(enabled && hasProAccess ? breakdown : null);
 
   const filing = useCallback(async (_force: boolean, signal: AbortSignal) => {
     if (!symbol || !move) return null;

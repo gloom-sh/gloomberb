@@ -1,3 +1,4 @@
+import { tickerLookupText } from "../root/ticker-first";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
@@ -18,7 +19,7 @@ export function resolveTickerSearchRouteQueries(routeQuery: string): {
   rawQuery: string;
   rewrittenQuery: string | null;
 } {
-  const rawQuery = symbolSearchQuery(routeQuery);
+  const rawQuery = symbolSearchQuery(tickerLookupText(routeQuery));
   if (!rawQuery) return { rawQuery: "", rewrittenQuery: null };
   const rewritten = (endsInLegalForm(rawQuery) ? null : readTerminalListingCode(rawQuery)?.key)
     ?? readNearMissListing(rawQuery)?.symbol
@@ -82,6 +83,8 @@ export async function searchTickerRouteCandidates(options: {
   onIncomplete?: (error: Error) => void;
   /** Rows a fast source found while a slower one is still being asked. */
   onPartial?: (answer: TickerRouteAnswer) => void;
+  /** Whether the last whole answer for the text is still on screen (`searchTickerCandidates`). */
+  shown?: boolean;
   tickers: AppState["tickers"];
   dataProvider: DataProvider;
   brokerId?: string | null;
@@ -110,6 +113,7 @@ export async function searchTickerRouteCandidates(options: {
       lookup.candidates = await searchTickerCandidates({
         query,
         onIncomplete: (error) => { lookup.failure = error; },
+        shown: options.shown,
         onPartial: options.onPartial && ((candidates) => {
           lookup.candidates = candidates;
           options.onPartial!(answer());
@@ -141,7 +145,7 @@ export async function searchTickerRouteCandidates(options: {
     || (rewrittenQuery != null && findExactTickerSearchMatch(found.candidates, rewrittenQuery) !== null);
   const failure = raw.failure ?? (named ? undefined : rewritten.failure);
   if (failure) {
-    if (found.candidates.length === 0) throw failure;
+    if (options.shown || found.candidates.length === 0) throw failure;
     options.onIncomplete?.(failure);
   }
   return found;
@@ -262,13 +266,12 @@ export function useTickerSearchRouteResults(options: {
       && findExactTickerSearchMatch(cachedCandidates, rewrittenQuery) !== null
       ? rewrittenQuery
       : rawQuery;
-    setTickerSearchResults(cachedCandidates
-      ? mergeTickerSearchResultItems(
-        cachedDisplayQuery,
-        buildTickerSearchResultItems(withTypedInstrumentCandidates(cachedDisplayQuery, cachedCandidates, getTickers()), cachedDisplayQuery),
-        localItems,
-      )
-      : localItems);
+    const cachedItems = cachedCandidates && mergeTickerSearchResultItems(
+      cachedDisplayQuery,
+      buildTickerSearchResultItems(withTypedInstrumentCandidates(cachedDisplayQuery, cachedCandidates, getTickers()), cachedDisplayQuery),
+      localItems,
+    );
+    setTickerSearchResults(cachedItems ?? localItems);
     const requestId = ++searchRequestIdRef.current;
     const searchDelay = skipTickerSearchDebounceRef.current ? 0 : 200;
     skipTickerSearchDebounceRef.current = false;
@@ -283,6 +286,7 @@ export function useTickerSearchRouteResults(options: {
         brokerId,
         brokerInstanceId,
         homeVenue,
+        shown: !!cachedItems,
       }, {
         isCurrent,
         draw: ({ effectiveQuery, candidates }, failure) => {
@@ -293,7 +297,7 @@ export function useTickerSearchRouteResults(options: {
           );
           setTickerSearchResults(failure ? tickerSearchFailureItems(failure, effectiveQuery, rows) : rows);
         },
-        drawFailure: (error) => setTickerSearchResults(tickerSearchFailureItems(error, rawQuery, collectLocalItems())),
+        drawFailure: (error) => setTickerSearchResults(tickerSearchFailureItems(error, rawQuery, cachedItems ?? collectLocalItems())),
         cache: (candidates) => writeTickerSearchCache(cacheQuery, candidates, brokerId, brokerInstanceId),
       });
       if (isCurrent()) setTickerSearchPending(false);

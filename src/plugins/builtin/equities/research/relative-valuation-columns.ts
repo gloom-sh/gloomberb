@@ -16,6 +16,7 @@ import { currentTrailingValuation, latestTrailingStatement, listingStatementConv
 import { valuationQuoteIssue } from "../../../../time-series/valuation-price";
 import { selectFinancialStatements } from "../ticker-detail/financials/model";
 import { refusedLock } from "../../shared/cloud-denied";
+import { isProRequired } from "../../../../api-client/errors";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { loadShortInterest } from "../../filings/short-interest/client";
 import { settlementPercentFloat } from "../../filings/short-interest/model";
@@ -179,7 +180,7 @@ function usListing(symbol: string): string | null {
 /** A failed read of one column, as the report says it: a Pro or sign-in wall in the words its lock note uses, else why. */
 function failureMessage(label: string, error: unknown, symbol?: string): string {
   const refused = refusedLock(error);
-  if (refused?.gate === "pro") return `${label} requires Gloom Pro.`;
+  if (refused?.gate === "pro" || isProRequired(error)) return `${label} requires Gloom Pro.`;
   if (refused) return `${label} needs a free Gloom sign-in.`;
   return `${symbol ? `${symbol}: ` : ""}${label} unavailable: ${errorMessage(error)}`;
 }

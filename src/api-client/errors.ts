@@ -6,6 +6,17 @@ const HARD_SESSION_INVALID_PATTERNS = [
   /\b(no|unknown|missing)\s+(user|account)\b/i,
 ];
 
+/** The code a route sends with its 403 when it keeps the read for Gloom Pro. Never shown: its message says it. */
+const PRO_REQUIRED = "pro_required";
+const PRO_REQUIRED_TEXT = "This research requires Gloom Pro.";
+/** Whether a refusal's own words ask for Pro: "Supply chain research requires Gloom Pro. ...", not "Forbidden". */
+const ASKS_FOR_PRO = /\b(?:requires?|needs?|upgrade to)\s+(?:Gloom\s+)?(?:Cloud\s+)?Pro\b/i;
+/**
+ * The words of the Pro refusals received so far: a pane keeps a failed read's message, not the error it came with.
+ * Each one asks for Pro itself, so no other failure is ever taken for a refusal by its words.
+ */
+const proRefusalTexts = new Set([PRO_REQUIRED_TEXT]);
+
 export class ApiRequestError extends Error {
   constructor(
     message: string,
@@ -17,8 +28,11 @@ export class ApiRequestError extends Error {
     /** The rest of a JSON error body, for a route that says more, e.g. which user refused a chat. */
     readonly details?: Readonly<Record<string, unknown>>,
   ) {
-    super(message);
+    const keptForPro = status === 403 && code === PRO_REQUIRED;
+    // A refusal that says only "Forbidden" is said in words of its own.
+    super(keptForPro && !ASKS_FOR_PRO.test(message) ? PRO_REQUIRED_TEXT : message);
     this.name = "ApiRequestError";
+    if (keptForPro) proRefusalTexts.add(this.message);
   }
 }
 
@@ -51,7 +65,12 @@ export function isAccessDenied(error: unknown): boolean {
 
 /** The service keeps this read for Gloom Pro: the plan's answer, not a failed read. */
 export function isProRequired(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.status === 403 && error.code === "pro_required";
+  return error instanceof ApiRequestError && error.status === 403 && error.code === PRO_REQUIRED;
+}
+
+/** Whether a failed read's message is the service keeping it for Gloom Pro (`isProRequired`). */
+export function isProRefusalText(text: string | null | undefined): boolean {
+  return !!text && proRefusalTexts.has(text);
 }
 
 /**
@@ -149,7 +168,7 @@ export function parseApiErrorMessage(body: string): string {
   // in `details`.
   if (Array.isArray(parsed)) return NO_MESSAGE;
   const record = parsed as Record<string, unknown>;
-  const parts = [
+  const said = [
     record.message,
     record.error,
     record.code,
@@ -158,6 +177,8 @@ export function parseApiErrorMessage(body: string): string {
     (value): value is string =>
       typeof value === "string" && value.trim().length > 0,
   );
+  const parts = said.filter((value) => value !== PRO_REQUIRED);
+  if (parts.length < said.length) return parts.join(" ") || PRO_REQUIRED_TEXT;
   // A route can send the schema's refusal as its message, the same object written out as text.
   const wrapped = parts.length === 1 ? parseApiErrorDetails(parts[0]!) : undefined;
   return (wrapped && validationErrorText(wrapped)) || parts.join(" ") || validationErrorText(record) || NO_MESSAGE;

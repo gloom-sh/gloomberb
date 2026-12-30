@@ -6,6 +6,7 @@ import { answeredNothingFound, isProviderBusy, ProviderBusyError, SEARCH_BUSY_ME
 import { searchInstrumentKey } from "../../tickers/search/identity";
 import { OperationTimeoutError, settleWithin, withDeadline } from "../../utils/async-deadline";
 import { isNetworkFailure } from "../../utils/network-failure";
+import { hasNonLatinLetters } from "../../utils/typed-text";
 
 const SEARCH_CACHE_TTL_MS = 30_000;
 const SEARCH_CACHE_MAX_ENTRIES = 100;
@@ -186,6 +187,7 @@ export class ProviderRouterSearchRoutes {
     });
     let answered = false;
     let failure: Error | undefined;
+    let fallbackBusy: Error | undefined;
     let catalogue: Promise<SearchAnswer> | undefined;
     /** Lets the next search ask again, unless a later run already holds the entry. */
     const release = () => {
@@ -224,12 +226,13 @@ export class ProviderRouterSearchRoutes {
         record(await withDeadline(provider.search(query, context), SEARCH_PROVIDER_TIMEOUT_MS, `${provider.id} search timed out`));
       } catch (error) {
         if (answeredNothingFound(error)) return;
-        // Fallback catalogues supplement a valid empty answer. Only the preferred
-        // catalogue can make that answer incomplete.
-        if (provider === preferred) {
-          if (error instanceof OperationTimeoutError) failure = new ProviderBusyError(SEARCH_BUSY_MESSAGE, { cause: error });
-          else failure = error instanceof Error ? error : new Error("Search failed", { cause: error });
-        }
+        const cause = error instanceof OperationTimeoutError ? new ProviderBusyError(SEARCH_BUSY_MESSAGE, { cause: error })
+          : error instanceof Error ? error : new Error("Search failed", { cause: error });
+        // Fallback catalogues supplement a valid empty answer, so only the preferred
+        // one can make it incomplete, unless a fallback was too busy to look. A source
+        // can fail on a name in another script every time, which is not worth a retry.
+        if (provider === preferred) failure = cause;
+        else if (isProviderBusy(cause) && !hasNonLatinLetters(query)) fallbackBusy ??= cause;
         if (!isNetworkFailure(error) && !isProviderBusy(error) && shouldLogProviderError(error)) {
           this.deps.logProviderError(`${provider.id} failed: ${error}`);
         }
@@ -261,9 +264,10 @@ export class ProviderRouterSearchRoutes {
     })().then(() => {
       if (answered) return;
       answered = true;
-      if (failure) {
+      const unanswered = failure ?? fallbackBusy;
+      if (unanswered) {
         release();
-        rejectFirst(failure);
+        rejectFirst(unanswered);
         return;
       }
       // Nothing matched anywhere, so hold the empty answer briefly rather

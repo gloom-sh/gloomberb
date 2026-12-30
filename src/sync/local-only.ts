@@ -1,3 +1,4 @@
+import { keepsAccountDataLocal } from "../brokers/local-account-data";
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Quote, TickerFinancials } from "../types/financials";
 import type { BrokerContractRef } from "../types/instrument";
@@ -5,7 +6,7 @@ import type { Portfolio, TickerPosition, TickerRecord } from "../types/ticker";
 import { mergedLotPortfolio } from "../portfolio/suffixed-listings";
 
 /**
- * Broker connections the user keeps on this device (`BrokerInstanceConfig.localOnly`), and the
+ * Broker connections whose account data stays on this device (`keepsAccountDataLocal`), and the
  * portfolios of their accounts.
  */
 export interface LocalOnlyScope {
@@ -19,9 +20,9 @@ export interface LocalOnlyScope {
  */
 export type LocalMarketDataLookup = (providerId: string) => boolean;
 
-/** The connections the user keeps on this device, or null when there are none. */
+/** The connections kept on this device, or null when there are none. */
 export function localOnlyScope(config: Pick<AppConfig, "brokerInstances" | "portfolios">): LocalOnlyScope | null {
-  const instanceIds = new Set(config.brokerInstances.flatMap((instance) => instance.localOnly === true ? [instance.id] : []));
+  const instanceIds = new Set(config.brokerInstances.flatMap((instance) => keepsAccountDataLocal(instance) ? [instance.id] : []));
   if (instanceIds.size === 0) return null;
   const scope = { instanceIds, portfolioIds: new Set<string>() };
   return { instanceIds, portfolioIds: new Set(config.portfolios.flatMap((portfolio) => isLocalOnlyPortfolio(portfolio, scope) ? [portfolio.id] : [])) };

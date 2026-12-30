@@ -1,7 +1,7 @@
 // Markers on a composite chart scene's panels: the last price, the previous
 // close and the volume profile.
 import type { ResolvedSeries } from "../../../../time-series/types";
-import type { CompositePanelScene, CompositeProjectedPoint } from "../types";
+import type { CandleCountdown, CompositePanelScene, CompositeProjectedPoint } from "../types";
 import { isFiniteNumber } from "../../../../utils/guards";
 import { volumeProfile } from "../../../../time-series/trader-studies";
 import { normalizedSourcePoints } from "./points";
@@ -30,8 +30,10 @@ function lastCloseOf(points: readonly CompositeProjectedPoint[], heikinAshi = fa
 export function attachLastPriceMarker(
   panels: CompositePanelScene[],
   series: readonly ResolvedSeries[],
+  countdown?: CandleCountdown,
 ): void {
-  const primary = primaryPriceSeries(series);
+  // Round-the-clock prices have no exchange time basis, but still need a tag for the timer.
+  const primary = (countdown && series.find((entry) => entry.id === countdown.seriesId)) ?? primaryPriceSeries(series);
   if (!primary) return;
   const panel = panels.find((entry) => entry.id === primary.panelId);
   const projected = panel?.series.find((entry) => entry.source.id === primary.id);
@@ -45,7 +47,9 @@ export function attachLastPriceMarker(
   const yRatio = projectCompositeValue(value, domain);
   // An axis scaled by hand can leave the last close off the panel.
   if (yRatio === null || (domain.manual && (yRatio < 0 || yRatio > 1))) return;
+  const drawn = projected.points.at(-1)?.point.date.getTime();
   panel.lastPrice = {
+    ...(countdown && primary.id === countdown.seriesId && drawn === countdown.start ? { countdown } : {}),
     seriesId: primary.id,
     color: primary.color,
     axis: primary.axis,

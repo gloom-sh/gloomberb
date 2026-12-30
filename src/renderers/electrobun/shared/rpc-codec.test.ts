@@ -2,6 +2,11 @@ import { expect, test } from "bun:test";
 import { ApiRequestError } from "../../../api-client/errors";
 import { HistoryRetentionError, type HistoryRecoveryCandidate, type HistoryRetention } from "../../../sources/history-retention";
 import { ProviderBusyError } from "../../../sources/provider-errors";
+import { assetDataProvider } from "../../../capabilities/factories";
+import { searchByReply } from "../../../capabilities/search-reply";
+import { AssetDataRouter } from "../../../sources/provider-router";
+import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../sources/provider-router/test-support";
+import { createTestDataProvider } from "../../../test-support/data-provider";
 import { createRpcLoopback } from "../../../test-support/rpc-loopback";
 import { decodeRpcResponse, decodeRpcValue, encodeRpcResponse, encodeRpcValue } from "./rpc-codec";
 
@@ -35,6 +40,35 @@ test("a busy search reaches the view as busy, so its search does not read it as 
   const failure = await requestThroughRpc(() => { throw new ProviderBusyError("busy"); }).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(ProviderBusyError);
   expect(failure.message).toBe("busy");
+});
+
+test("a list searched across the bridge draws a fast broker's rows, then the whole answer, or why it stays short", async () => {
+  const row = (providerId: string, symbol: string) => ({ providerId, symbol, name: "Sample", exchange: "NASDAQ", type: "STK" });
+  for (const [failure, answer, reported] of [
+    [null, ["ZX8", "ZX8A"], []],
+    [new Error("catalogue failed"), ["ZX8"], [new Error("catalogue failed")]],
+    [new ProviderBusyError("busy"), ["ZX8"], [new ProviderBusyError("busy")]],
+  ] as const) {
+    let settle!: () => void;
+    const router = new AssetDataRouter(createTestDataProvider({ search: () => new Promise((resolve, reject) => {
+      settle = () => failure ? reject(failure) : resolve([row("cloud", "ZX8A")]);
+    }) }));
+    attachTestRegistry(router, { brokers: [["ibkr", { id: "ibkr", name: "IBKR", configSchema: [], validate: async () => true,
+      importPositions: async () => [], searchInstruments: async () => [row("ibkr", "ZX8")] }]] });
+    setBrokerInstances(router, [brokerInstance()]);
+    const { handler } = assetDataProvider(router).operations.search!;
+    const partial: string[][] = [];
+    const failures: Error[] = [];
+    const rows = await searchByReply(
+      (request) => requestThroughRpc(() => handler!(JSON.parse(JSON.stringify(request)), {})), "ZX8", {
+        onIncomplete: (error) => failures.push(error),
+        onPartial: (found) => { partial.push(found.map(({ symbol }) => symbol)); settle(); },
+      },
+    );
+    expect(partial).toEqual([["ZX8"]]);
+    expect(rows.map(({ symbol }) => symbol)).toEqual([...answer]);
+    expect(failures.map(({ name, message }) => [name, message])).toEqual(reported.map(({ name, message }) => [name, message]));
+  }
 });
 
 test("generic failures retain their message without inventing API status", async () => {

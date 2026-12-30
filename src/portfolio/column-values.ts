@@ -107,14 +107,14 @@ import {
  * move is known (`fxDayMoves`) that too, its value before taken at the previous FX close.
  */
 function positionDayPnl(
-  position: { units: number; isFuture: boolean },
+  position: { units: number; isNotional: boolean },
   quote: { price: number; change: number },
   quoteCurrency: string,
   ctx: Pick<ColumnContext, "baseCurrency" | "fxDayMoves">,
   toBaseQuote: (value: number) => number,
 ): number {
   const units = position.units;
-  const factor = quoteCurrency === ctx.baseCurrency || position.isFuture ? undefined : ctx.fxDayMoves?.get(quoteCurrency);
+  const factor = quoteCurrency === ctx.baseCurrency || position.isNotional ? undefined : ctx.fxDayMoves?.get(quoteCurrency);
   if (factor == null || !Number.isFinite(factor) || factor <= 0) return toBaseQuote(units * quote.change);
   return toBaseQuote(units * quote.price) - toBaseQuote(units * (quote.price - quote.change)) / factor;
 }
@@ -854,7 +854,7 @@ export function getColumnValue(
     case "day_pnl":
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
-        const dayPnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
+        const dayPnl = positionDayPnl({ units: totalPriceUnits, isNotional: positionMetrics.isNotional }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
         return { text: formatCompactAmount(dayPnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(dayPnl, 2), value: dayPnl };
       }
       return { text: MISSING_VALUE };
@@ -1097,9 +1097,9 @@ export function getSortValue(
     case "day_pnl":
       if (quote?.delisting) return null;
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
-        const pnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
+        const pnl = positionDayPnl({ units: totalPriceUnits, isNotional: positionMetrics.isNotional }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
         if (col.id === "day_pnl") return pnl;
-        const factor = quoteCurrency === ctx.baseCurrency || positionMetrics.isFuture ? undefined : ctx.fxDayMoves?.get(quoteCurrency);
+        const factor = quoteCurrency === ctx.baseCurrency || positionMetrics.isNotional ? undefined : ctx.fxDayMoves?.get(quoteCurrency);
         const previous = toBaseQuote(positionMetrics.grossPriceUnits * (activeQuote.price - activeQuote.change))
           / (factor != null && Number.isFinite(factor) && factor > 0 ? factor : 1);
         return previous && Number.isFinite(pnl) ? pnl / previous * 100 : null;

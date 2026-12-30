@@ -148,8 +148,8 @@ export function CommandBarPanel({
       onMouseDown={(event: any) => {
         event.stopPropagation?.();
         event.preventDefault?.();
-        // A second click on the old list can land outside the shorter fund preview.
-        if (event.detail > 1 && previewed?.id.startsWith("cn-fund:preview:")) return;
+        // The second click can fall outside the shorter, initially unselected preview.
+        if (event.detail > 1 && visibleListState?.results.length === 1 && visibleListState.results[0]?.ignoreRepeat) return;
         onOverlayClose();
       }}
     >

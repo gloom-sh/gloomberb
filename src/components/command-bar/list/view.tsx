@@ -12,7 +12,7 @@ import {
   TextAttributes,
   type ScrollBoxRenderable,
 } from "../../../ui";
-import { displayWidth, truncateTextSegments, truncateToDisplayWidth } from "../../../utils/format";
+import { displayWidth, padTo, truncateTextSegments, truncateToDisplayWidth } from "../../../utils/format";
 import { Icon, Spinner } from "../../ui";
 import { NATIVE_CLIP_STYLE } from "../../ui/clip-style";
 import { ClippedText } from "../../ui/display";
@@ -120,16 +120,16 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   onListScroll,
   onRowMouseDown,
 }: CommandBarListItemRowProps) {
-  useAppLanguage();
+  const language = useAppLanguage();
   // A note (a failed search, a count) has nothing on the right, so a narrow list gives its text that column too.
   const isNote = item.kind === "info" && item.disabled === true && !item.right && !item.current;
   // Fund options show their currency in the badge, leaving the full row for the key and name.
-  const fullLabel = isNote || item.id.startsWith("cn-fund:option:");
+  const fullLabel = isNote || item.fullWidthLabel;
   const labelWidth = fullLabel ? listLabelWidth + listTrailingWidth : listLabelWidth;
   const trailingWidth = fullLabel ? 0 : listTrailingWidth;
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
-  const badge = resolveRowBadge(item);
+  const badge = resolveRowBadge(item, listKind === "root" ? language : undefined);
   const theme = useThemeColors();
   const lookupInk = isSelected ? blendHex(theme.positive, palette.selectedText, 0.53) : palette.subtle;
   // The badge column and its gap come out of the label, so the right column
@@ -155,7 +155,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
       lineWidth,
       (ellipsis) => ({ text: ellipsis, emphasis: "muted" as const }),
     )),
-    [item, lineWidth, nativePaneChrome],
+    [item, language, lineWidth, nativePaneChrome],
   );
   const activate = () => onRowMouseDown({
     preventDefault() {},
@@ -313,7 +313,7 @@ function CommandBarRowBadge({ text, tone, width, nativePaneChrome }: { text: str
         </Text>
       ) : (
         <Text fg={commandBarBadgeText(tone, themeColors)}>
-          {truncateToDisplayWidth(text, width).padStart(width, " ")}
+          {padTo(truncateToDisplayWidth(text, width), width, "right")}
         </Text>
       )}
     </Box>

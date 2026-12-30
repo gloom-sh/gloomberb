@@ -4,12 +4,25 @@ import { tf } from "../i18n";
 
 const DEFAULT_TRIAL_DAYS = 7;
 
-const CURRENCY_SYMBOLS: Record<CloudCurrency, string> = { usd: "$", eur: "€", gbp: "£" };
+const CURRENCY_SYMBOLS: Record<CloudCurrency, string> = {
+  usd: "$",
+  eur: "€",
+  gbp: "£",
+  hkd: "HK$",
+  sgd: "S$",
+  cad: "C$",
+  cny: "¥",
+};
 
-/** Whole when exact, else with cents: $99, $56.50, €27. `exact` always writes them, as on an invoice. */
+/**
+ * Whole when exact, else with cents: $99, $56.50, HK$6,990. `exact` always writes them, as on an invoice.
+ * A currency newer than this build is written by its code, so a price is never shown without one.
+ */
 export function formatPlanAmount(cents: number, currency: CloudCurrency = "usd", exact = false): string {
   const units = cents / 100;
-  return `${CURRENCY_SYMBOLS[currency]}${!exact && Number.isInteger(units) ? units : units.toFixed(2)}`;
+  const digits = !exact && Number.isInteger(units) ? 0 : 2;
+  const amount = units.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${CURRENCY_SYMBOLS[currency] ?? `${String(currency).toUpperCase()} `}${amount}`;
 }
 
 export type CloudBillingInterval = "month" | "year";
@@ -25,8 +38,8 @@ const LIST_PRICES: Record<PaidCloudPlan, { monthly: { amount: number }; yearly: 
 };
 
 /**
- * `/pricing` for the signed-in account: in the euros or pounds it is billed in, or that its checkout
- * will show, when the server names them. Someone signed out always sees `/pricing` as it came.
+ * `/pricing` for the signed-in account: in the currency it is billed in, or that its checkout will
+ * show, when the server names one. Someone signed out always sees `/pricing` as it came.
  */
 export function accountPricing(
   pricing: CloudPricing | null,

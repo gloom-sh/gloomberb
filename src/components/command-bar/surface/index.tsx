@@ -26,7 +26,8 @@ import { getChosenThemeId, useAppStateRef } from "../../../state/app/context";
 import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { pickTheme, themes } from "../../../theme/themes";
-import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
+import { typedListingChoice } from "../routes/root/ticker-first";
+import { parseExplicitVenueQuery } from "../../../tickers/search";
 import { savedListingKey } from "../../../tickers/saved-listing";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
@@ -245,7 +246,7 @@ export function CommandBar({
     });
   }, [availableCommands, getAvailablePluginCommands, pluginRegistry, rootQuery, rootShortcutIntent.kind, state.config.disabledPlugins]);
   const listingChoice = !currentRoute && rootShortcutIntent.kind === "none"
-    ? listingChoiceQuery(rootQuery)
+    ? typedListingChoice(rootQuery)
     : null;
   const explicitVenue = !currentRoute && rootShortcutIntent.kind === "none"
     ? parseExplicitVenueQuery(rootQuery)
@@ -595,7 +596,7 @@ export function CommandBar({
   // prompt says so. Plain ticker search says it in its own chrome row
   // (tickerSearchTarget), and Enter on an add row's listing adds it instead.
   const { visibleListState } = panelProps;
-  const addingListing = !currentRoute && state.commandBarLaunchRequest?.kind === "add-listing" && !!listingChoiceQuery(rootQuery);
+  const addingListing = !currentRoute && state.commandBarLaunchRequest?.kind === "add-listing" && !!typedListingChoice(rootQuery);
   const plainTickerSearch = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search" && !currentRoute.payload?.action;
   const enterChangesFocusedPane = !!resolveTickerEnterTarget(state.config.layout, state.focusedPaneId, pluginRegistry.panes, "des");
   // Nothing is highlighted while DES's search is out, and Enter runs the ticker typed.

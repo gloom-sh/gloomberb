@@ -1,5 +1,5 @@
 /** The account gates panes share. */
-import { Fragment, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { Box, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../ui";
 import { Button, ButtonActionScope, Icon, PaneStatusBody, usePaneMenuItems } from "../../../components";
 import { NATIVE_STATE_INSET } from "../../../components/ui/status";
@@ -17,6 +17,8 @@ import { apiClient } from "../../../api-client";
 import { recordWallCtaClicked, recordWallViewed } from "../../../api-client/research-activity";
 import { usePaneVisible } from "../../../state/app/activity";
 import { useLockWall } from "./lock-wall";
+import { knownResearchWall, signedOutAsk } from "./research-walls";
+import { PaneSurfaceContext } from "../../../components/ui/refused-read";
 import { useCloudPromptsActive } from "../../cloud-prompts";
 
 function openAuth(
@@ -308,12 +310,14 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
 }
 
 /** The account wall for a pane body that cannot render until the account is right. */
-export function CloudSignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, message, lock, symbol, exchange, width, height }: SignInWallProps) {
+export function CloudSignInWall({ placement, action, needsVerification = false, pro: paneIsPro = false, hint: paneHint, message: paneMessage, lock, symbol, exchange, width, height }: SignInWallProps) {
+  const surface = useContext(PaneSurfaceContext);
+  const { pro, signUp } = signedOutAsk(surface, { pro: paneIsPro, placement, needsVerification });
+  const message = paneMessage ?? knownResearchWall(surface)?.message;
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const review = useCloudUpgradeAction(placement);
   const accountActions = useAccountActions();
-  const reviewResearch = placement === "calls-signin" || placement === "calls-transcript-signin" || placement === "flow-signin";
   const offer = useLockWall(cloudPrompts ? lock : undefined, "sign-in", symbol, exchange);
   useWallView(placement, cloudPrompts && !offer.pending && !offer.none);
   if (!cloudPrompts) {
@@ -333,7 +337,8 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
     : tf("Sign in to {action}.", { action: t(action) });
   const authenticate = (mode: AccountMode) => {
     recordWallCtaClicked(placement, mode);
-    if (mode === "signup" && reviewResearch) return review();
+    // Reviewing the plan signs the reader up on the way.
+    if (mode === "signup" && signUp === "Review Pro") return review();
     openAuth(openCommandBar, mode, placement);
   };
 
@@ -349,7 +354,7 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
       actions={
         <AuthButtons
           actions={accountActions}
-          signUpLabel={reviewResearch ? "Review Pro" : undefined}
+          signUpLabel={signUp}
           needsVerification={needsVerification}
           onAuth={authenticate}
           onResend={() => resendVerification(openCommandBar)}

@@ -82,6 +82,7 @@ export function useFundChooser(
     };
     const entry: ResultItem = {
       id: "cn-fund:browse", category: "Portfolio", kind: "action", translate: false,
+      ignoreRepeat: true,
       label: tf("View {count} other funds", { count: choices.length }), detail: "", defaultSelectable: false,
       action: () => { if (valid()) change({ resolution, targets }); },
     };
@@ -98,6 +99,7 @@ export function useFundChooser(
       const message = expired ? t("Collection changed. Choose again.") : t("Could not verify listing");
       const warning: ResultItem = {
         id: "cn-fund:stale", kind: "info", label: message, category: "Portfolio", detail: "",
+        ignoreRepeat: true,
         disabled: true, translate: false, action: () => {},
       };
       return { items: [warning], back };
@@ -124,6 +126,8 @@ export function useFundChooser(
         const { listing, manager } = candidate;
         return {
           id: "cn-fund:option:" + listing.key,
+          fullWidthLabel: true,
+          ignoreRepeat: true,
           label: listing.key + " · " + listing.name,
           lines: [{ segments: [{ text: manager, emphasis: "muted" }] }],
           right: listing.currency, detail: manager, category, kind: "action",
