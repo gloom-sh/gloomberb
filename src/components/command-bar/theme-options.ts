@@ -1,7 +1,28 @@
-import { getThemeIds, PHOSPHOR_FAMILY, themeAppearance, themes as themeRegistry, resolveThemeId, type ThemeAppearance, type ThemeFamily } from "../../theme/themes";
+import type { InterfaceStyle } from "../../types/config";
+import { INTERFACE_STYLES } from "../../theme/interface-style";
+import { getThemeIds, GLOOM_FAMILY, themeAppearance, themes as themeRegistry, resolveThemeId, type ThemeAppearance, type ThemeFamily } from "../../theme/themes";
 
 /** The picker's row that has the app match the system, beside the theme ids. */
 export const MATCH_SYSTEM_ID = "match-system";
+
+/** The picker's entries for the style, first in it; the desktop and web only. */
+const STYLE_OPTION_PREFIX = "style:";
+
+export function styleOptionId(style: InterfaceStyle): string {
+  return `${STYLE_OPTION_PREFIX}${style}`;
+}
+
+/** The style an entry of the picker stands for, null for a theme or the system row. */
+export function styleOfOption(id: string | null | undefined): InterfaceStyle | null {
+  return INTERFACE_STYLES.find((style) => styleOptionId(style) === id) ?? null;
+}
+
+/** The styles a filter leaves: all of them, or the one it names ("TH raised"). */
+export function matchStyles(filter: string): readonly InterfaceStyle[] {
+  const normalized = filter.trim().toLowerCase();
+  if (!normalized || "style".startsWith(normalized)) return INTERFACE_STYLES;
+  return INTERFACE_STYLES.filter((style) => style.startsWith(normalized));
+}
 
 export interface ThemeOption {
   /** The theme's id; a family's first colour. */
@@ -12,15 +33,15 @@ export interface ThemeOption {
   variants: ThemeFamily["variants"] | null;
 }
 
-const FAMILY_IDS: ReadonlySet<string> = new Set(PHOSPHOR_FAMILY.variants.map(({ id }) => id));
+const FAMILY_IDS: ReadonlySet<string> = new Set(GLOOM_FAMILY.variants.map(({ id }) => id));
 
 /** The family of the default first, then every theme by name. */
 const THEME_OPTIONS: readonly ThemeOption[] = [
   {
-    id: PHOSPHOR_FAMILY.variants[0]!.id,
-    name: PHOSPHOR_FAMILY.name,
+    id: GLOOM_FAMILY.variants[0]!.id,
+    name: GLOOM_FAMILY.name,
     appearance: "dark" as const,
-    variants: PHOSPHOR_FAMILY.variants,
+    variants: GLOOM_FAMILY.variants,
   },
   ...getThemeIds()
     .filter((id) => !FAMILY_IDS.has(id))
@@ -39,10 +60,12 @@ function matchesFilter(id: string, filter: string): boolean {
 /** The themes a filter leaves, dark ones first. "dark" and "light" keep the themes of that look. */
 export function matchThemeOptions(filter: string): ThemeOption[] {
   const normalized = filter.trim().toLowerCase();
+  // A name a theme went by before still finds it.
+  const named = normalized ? resolveThemeId(normalized) : null;
   const matching = !normalized ? THEME_OPTIONS : THEME_OPTIONS.filter((option) => (
     option.appearance === normalized
     || option.name.toLowerCase().includes(normalized)
-    || optionIds(option).some((id) => matchesFilter(id, normalized))
+    || optionIds(option).some((id) => matchesFilter(id, normalized) || (named?.ok && named.id === id))
   ));
   return [...matching.filter(({ appearance }) => appearance === "dark"), ...matching.filter(({ appearance }) => appearance === "light")];
 }
@@ -70,8 +93,9 @@ export function preferredTheme(options: readonly ThemeOption[], filter: string, 
 }
 
 /** The picker's rows as laid out: how many themes sit side by side, and where the dark ones end. */
-export function themeRows(options: readonly ThemeOption[], columns: number, matchSystem: boolean): string[][] {
-  const rows: string[][] = matchSystem ? [[MATCH_SYSTEM_ID]] : [];
+export function themeRows(options: readonly ThemeOption[], columns: number, matchSystem: boolean, styles: readonly InterfaceStyle[] = []): string[][] {
+  const rows: string[][] = styles.length > 0 ? [styles.map(styleOptionId)] : [];
+  if (matchSystem) rows.push([MATCH_SYSTEM_ID]);
   for (const appearance of ["dark", "light"] as const) {
     const section = options.filter((option) => option.appearance === appearance);
     for (let index = 0; index < section.length; index += columns) {
@@ -81,21 +105,29 @@ export function themeRows(options: readonly ThemeOption[], columns: number, matc
   return rows;
 }
 
-/** Themes side by side on the desktop. */
-export const THEME_CARD_COLUMNS = 2;
+/** The narrowest card that holds the longest theme name, in text columns. */
+const THEME_CARD_MIN_COLUMNS = 22;
+
+/** Themes side by side on the desktop, for a picker this many text columns wide. */
+export function themeCardColumns(width: number): number {
+  return Math.max(2, Math.min(5, Math.floor(width / THEME_CARD_MIN_COLUMNS)));
+}
+
 /** Heights of the desktop's cards in text rows, which the sheet is sized by. */
 export const THEME_CARD_ROWS = 2.5;
 export const THEME_CARD_GAP_ROWS = 0.4;
 export const THEME_HEADING_ROWS = 1.6;
 
 /** Text rows the desktop's picker takes when nothing scrolls. */
-export function themeCardsHeightRows(filter: string, matchSystem: boolean): number {
+export function themeCardsHeightRows(filter: string, matchSystem: boolean, width: number): number {
   const options = matchThemeOptions(filter);
-  if (options.length === 0) return 1;
-  const cardRows = themeRows(options, THEME_CARD_COLUMNS, false).length;
+  const styles = matchStyles(filter).length > 0 ? THEME_HEADING_ROWS + THEME_CARD_GAP_ROWS : 0;
+  if (options.length === 0) return Math.ceil(styles) || 1;
+  const cardRows = themeRows(options, themeCardColumns(width), false).length;
   const sections = new Set(options.map(({ appearance }) => appearance)).size;
   return Math.ceil(
-    (matchSystem ? THEME_HEADING_ROWS + THEME_CARD_GAP_ROWS : 0)
+    styles
+    + (matchSystem ? THEME_HEADING_ROWS + THEME_CARD_GAP_ROWS : 0)
     + sections * THEME_HEADING_ROWS
     + cardRows * (THEME_CARD_ROWS + THEME_CARD_GAP_ROWS),
   );

@@ -8,6 +8,7 @@ import {
   latestRegularSessionOpen, middayBreakOn, regularSessionCloseOn, sessionCalendarTimeZone, usLateSessionCloseOn,
 } from "./freshness";
 import { futuresTradingWindow } from "./futures-product-hours";
+import { DOLLAR_INDEX_SYMBOL, dollarIndexFeedWindow } from "./dollar-index-sessions";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -75,6 +76,7 @@ function sessionVenue(symbol: string | undefined, exchange: string | undefined):
  */
 export function latestTradingSessionOpen(symbol: string | undefined, exchange: string | undefined, time: number): number | null {
   if (!Number.isFinite(time)) return null;
+  if (symbol?.trim().toUpperCase() === DOLLAR_INDEX_SYMBOL) return dollarIndexFeedWindow(time).sessionOpen;
   const futures = symbol || exchange ? futuresSessionOpen(symbol ?? "", exchange) : null;
   return futures ? latestOpen(futures, time) : latestRegularSessionOpen(sessionVenue(symbol, exchange), time);
 }
@@ -84,6 +86,8 @@ export function latestTradingSessionOpen(symbol: string | undefined, exchange: s
  * hour bars start on the clock, not at the open, so a bar built from them must not straddle it.
  */
 export function futuresSessionOpenMinute(symbol: string | undefined, exchange: string | undefined): number | null {
+  // The cash index's 19:45, 18:00 and 09:30 starts all fit on quarter-hour bars.
+  if (symbol?.trim().toUpperCase() === DOLLAR_INDEX_SYMBOL) return 15;
   const session = symbol || exchange ? futuresSessionOpen(symbol ?? "", exchange) : null;
   if (!session) return null;
   const gcd = (left: number, right: number): number => (right === 0 ? left : gcd(right, left % right));

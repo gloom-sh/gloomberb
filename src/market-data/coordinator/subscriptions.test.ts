@@ -1,8 +1,9 @@
-import { describe, expect, jest, test } from "bun:test";
+import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
 import { buildQuoteKey } from "../selectors";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
+import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import { getActiveQuoteDisplay } from "../market/status";
 import type { Quote } from "../../types/financials";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
@@ -917,4 +918,91 @@ describe("MarketDataCoordinator key subscriptions", () => {
       Date.now = realDateNow;
     }
   });
+});
+
+describe("an overnight price the source takes back", () => {
+  const xlk = { symbol: "XLK", exchange: "ARCA" };
+  const { overnight, overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+  const at = (minute: number) => Date.parse("2026-10-12T00:30:00Z") + minute * 60_000;
+  /** Nothing traded, and the bid and ask are close: priced between them. */
+  const midpoint = (minute: number, price = 198.95): Quote => ({ ...overnightMark, price, change: price - 197.78, overnightPrice: price, mark: price,
+    bid: price - 0.05, ask: price + 0.05, bidAskTime: at(minute), lastUpdated: at(minute) });
+  /** Nothing traded, and the bid and ask are far apart: priced at Friday's last trade, with no overnight price or mark. */
+  const unpriced = (minute: number): Quote => ({ ...weekend, bid: 150, ask: 260, bidAskTime: at(minute) });
+  const trade: Quote = { ...overnight, mark: 198.95, bidAskTime: at(1), lastUpdated: at(1), lastTradeTime: at(1) };
+
+  type Route = "stream" | "request" | "snapshot";
+  /** What the app shows after each quote, a minute apart, by the route each arrives on. */
+  async function shownAfter(steps: [Route, Quote][], saved: Parameters<typeof setSavedCopyStore>[0] = new MemoryResourceStore()): Promise<(string | undefined)[]> {
+    const previous = setSavedCopyStore(saved);
+    const clock = createManualFrameDriver(100);
+    let answer = steps[0]![1];
+    let onQuote: ((target: QuoteSubscriptionTarget, quote: Quote) => void) | null = null;
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      id: "test-provider",
+      getQuote: async () => answer,
+      getTickerFinancials: async () => createTestFinancials({ quote: answer }),
+      subscribeQuotes: (_targets, handler) => { onQuote = handler; return () => {}; },
+    }), { frames: new DataFrameScheduler(clock.driver) });
+    const read = (quote: Quote | null | undefined) => quote
+      ? [`${quote.price} ${quote.change.toFixed(2)}`, quote.overnightPriceKind, quote.mark && `mark ${quote.mark}`, quote.stale && "stale"].filter(Boolean).join(", ") : undefined;
+    try {
+      coordinator.subscribeQuotes([{ instrument: xlk }]);
+      const shown: (string | undefined)[] = [];
+      for (const [index, [route, quote]] of steps.entries()) {
+        setSystemTime(at(index + 1));
+        answer = quote;
+        if (route === "stream") onQuote!(xlk, quote);
+        else if (route === "request") await coordinator.loadQuote(xlk, { forceRefresh: true });
+        else await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+        clock.advance(2_000);
+        await flushCoordinator();
+        const entry = read(coordinator.getQuoteEntry(xlk).data);
+        const snapshot = coordinator.getTickerFinancialsSync(xlk)?.quote;
+        shown.push(snapshot && read(snapshot) !== entry ? `${entry}, not ${read(snapshot)}` : entry);
+      }
+      return shown;
+    } finally {
+      coordinator.destroy();
+      setSavedCopyStore(previous);
+      setSystemTime();
+    }
+  }
+  const MIDPOINT = "198.95 1.17, mark, mark 198.95";
+  const LAST_TRADE = "198.8 1.02";
+  const TRADE = "198.95 1.17, trade, mark 198.95";
+
+  for (const held of ["snapshot", "request", "stream"] as const) {
+    for (const route of ["stream", "request", "snapshot"] as const) {
+      test(`a midpoint from a ${held} goes with its mark when a ${route} withdraws it, and a new one comes back`, async () => {
+        const later = midpoint(3, 198.7);
+        expect(await shownAfter([[held, midpoint(1)], [route, unpriced(2)], [route, later], [route, unpriced(4)], [route, later]])).toEqual([
+          MIDPOINT, LAST_TRADE, "198.7 0.92, mark, mark 198.7", LAST_TRADE, LAST_TRADE,
+        ]);
+        // The same bid and ask, read again, can say it: they were never a price.
+        expect(await shownAfter([[held, midpoint(1)], [route, unpriced(1)]])).toEqual([MIDPOINT, LAST_TRADE]);
+        // An answer from before the midpoint does not.
+        expect(await shownAfter([[held, midpoint(1)], [route, unpriced(0)]])).toEqual([MIDPOINT, MIDPOINT]);
+      });
+
+      test(`a last trade of an earlier day takes back a midpoint from a ${held} by ${route} too, as the last known price`, async () => {
+        const dormant = (minute: number): Quote => ({ ...unpriced(minute), price: 198.2, change: 0.42, lastUpdated: Date.parse("2026-10-07T19:00:00Z") });
+        const shown = await shownAfter([[held, midpoint(1)], [route, dormant(2)], [route, midpoint(3)], [route, dormant(4)]]);
+        expect(shown.map((quote) => quote?.replace(", stale", ""))).toEqual([MIDPOINT, "198.2 0.42", MIDPOINT, "198.2 0.42"]);
+        expect(shown[2]).toBe(MIDPOINT);
+      });
+
+      test(`an overnight trade from a ${held} stays when a ${route} without it comes later`, async () => {
+        expect(await shownAfter([[held, trade], [route, unpriced(2)]])).toEqual([TRADE, TRADE]);
+      });
+    }
+
+    test(`a midpoint saved on the last run goes when a ${held} withdraws it, and a trade saved then stays`, async () => {
+      for (const [quote, before, after] of [[midpoint(1), MIDPOINT, LAST_TRADE], [trade, TRADE, TRADE]] as const) {
+        const saved = new MemoryResourceStore();
+        expect(await shownAfter([["stream", quote]], saved)).toEqual([before]);
+        expect(await shownAfter([[held, unpriced(1)]], saved)).toEqual([after]);
+      }
+    });
+  }
 });

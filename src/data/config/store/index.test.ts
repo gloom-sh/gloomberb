@@ -16,6 +16,7 @@ import {
   removePaneInstances,
   type AppConfig,
 } from "../../../types/config";
+import { withInterfaceStyle } from "../../../theme/interface-style";
 import { getDockedPaneIds } from "../../../layout/pane-manager";
 import { EXTRACTED_PLUGINS, seedExtractedPlugins } from "../../../plugins/extracted-plugins";
 
@@ -137,6 +138,20 @@ test("market direction colour preference defaults to the theme and persists only
   const cleared = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as Record<string, unknown>;
   expect("marketDirectionColors" in cleared).toBe(false);
   expect((await loadConfig(dataDir)).marketDirectionColors).toBeUndefined();
+});
+
+test("the style is saved apart from the theme, and only when it is not the default", async () => {
+  const dataDir = await createTempConfigDir();
+  await writeConfigJson(dataDir, createSavedConfig({ style: "glass" }));
+  const loaded = await loadConfig(dataDir);
+  expect(loaded.style).toBeUndefined();
+
+  await saveConfig(withInterfaceStyle(loaded, "raised"));
+  const raised = await loadConfig(dataDir);
+  expect([raised.style, raised.theme]).toEqual(["raised", loaded.theme]);
+
+  await saveConfig(withInterfaceStyle(raised, "flat"));
+  expect("style" in JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8"))).toBe(false);
 });
 
 test("the update channel read before the app opens falls back to stable on a config that does not read", async () => {

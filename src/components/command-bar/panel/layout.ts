@@ -15,8 +15,7 @@ const TERMINAL_BOTTOM_CLEARANCE = 6;
 const DESKTOP_BOTTOM_CLEARANCE = 4;
 /** Below this many columns the terminal's sheet spans the window (see `barWidth`). */
 const TERMINAL_FULL_SHEET_COLUMNS = 100;
-/** The theme picker is a narrow sheet, so the app it previews on stays in view beside it. */
-const DESKTOP_THEME_SHEET_COLUMNS = 47;
+/** The terminal's theme list is a narrow sheet, so the app it previews on stays in view beside it. The desktop's cards use the whole width and stay short instead. */
 const TERMINAL_THEME_SHEET_COLUMNS = 60;
 /** The highlighted instrument's price and chart, right of a list that has instruments and the width to spare. */
 const PREVIEW_COLUMNS = 30;
@@ -62,7 +61,7 @@ export function resolveCommandBarPanelLayout({
   termHeight,
   termWidth,
   themePickerActive,
-  themePickerRowCount,
+  themePickerRowsAt,
   titleBarOverlay,
   windowFullscreen,
 }: {
@@ -81,7 +80,8 @@ export function resolveCommandBarPanelLayout({
   termHeight: number;
   termWidth: number;
   themePickerActive: boolean;
-  themePickerRowCount: number;
+  /** Rows the theme picker takes at a width in text columns. */
+  themePickerRowsAt: (width: number) => number;
   titleBarOverlay: boolean | undefined;
   windowFullscreen: boolean;
 }): CommandBarPanelLayout {
@@ -100,8 +100,7 @@ export function resolveCommandBarPanelLayout({
   const sheetWidth = nativePaneChrome
     ? laidOutPromptWidth != null && laidOutPromptWidth < prompt.width - 0.01 ? laidOutPromptWidth : prompt.width
     : termWidth < TERMINAL_FULL_SHEET_COLUMNS ? Math.max(prompt.width, termWidth - prompt.left - 1) : prompt.width;
-  const barWidth = !themePickerActive ? sheetWidth
-    : Math.min(sheetWidth, nativePaneChrome ? DESKTOP_THEME_SHEET_COLUMNS : TERMINAL_THEME_SHEET_COLUMNS);
+  const barWidth = themePickerActive && !nativePaneChrome ? Math.min(sheetWidth, TERMINAL_THEME_SHEET_COLUMNS) : sheetWidth;
   const contentPadding = nativePaneChrome ? 1 : 3;
   const nativePanelPaddingColumns = nativePaneChrome
     ? Math.ceil((NATIVE_COMMAND_SURFACE.paddingXPx * 2) / Math.max(1, cellWidthPx))
@@ -125,14 +124,14 @@ export function resolveCommandBarPanelLayout({
     ),
   );
   const baseBodyHeight = Math.max(BODY_MIN_ROWS, listBudget - chromeRows);
-  // The theme picker keeps its own rows rather than a list state, so it reports a count of its own.
-  const compactRowCount = themePickerActive ? themePickerRowCount : nativeListRowCount;
   const shouldUseCompactListHeight = nativePaneChrome
     && (hasVisibleListState || themePickerActive);
-  // The narrow theme sheet may run down the window: it covers a column, not the screen.
+  // The themes may run down the window: seeing them side by side is the point.
   const tallest = themePickerActive ? Math.max(baseBodyHeight, termHeight - bottomClearance - paddingRows) : baseBodyHeight;
   const innerWidth = Math.max(12, barWidth - nativePanelPaddingColumns - contentPadding * 2);
   const previewWidth = hasInstruments && innerWidth >= PREVIEW_MIN_LIST_COLUMNS + PREVIEW_GAP_COLUMNS + PREVIEW_COLUMNS ? PREVIEW_COLUMNS : 0;
+  // The theme picker keeps its own rows rather than a list state, so it reports a count of its own.
+  const compactRowCount = themePickerActive ? themePickerRowsAt(innerWidth) : nativeListRowCount;
   const listBodyHeight = shouldUseCompactListHeight
     ? Math.min(tallest, Math.max(previewWidth > 0 ? TICKER_PREVIEW_ROWS : 1, compactRowCount))
     : baseBodyHeight;

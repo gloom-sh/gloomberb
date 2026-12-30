@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { closingPriceTime, hasPublishedSessionCalendar, isRegularSessionTime, isVenueTradingDay, latestRegularSessionClose, middayBreakOn, nextRegularSessionOpen } from "./freshness";
-import { latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
+import { futuresSessionOpenMinute, latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
 import { barPeriodToDate } from "./bar-period";
 import { venueSessionNow } from "./venue-session";
 import { getPublishedUsEquityCalendarDay, getPublishedUsEquitySession, isPublishedUsEquityEarlyClose } from "../published-us-sessions";
@@ -26,10 +26,23 @@ test("CME Globex days open at 17:00 Central the evening before, Sunday for Monda
 test("ICE U.S. contracts open at their published New York times", () => {
   expect(open("KC=F", "NYB", "2026-09-29T15:00:00Z")).toBe("2026-09-29T08:15:00.000Z");
   expect(open("SBH27.NYB", "", "2026-09-29T15:00:00Z")).toBe("2026-09-29T07:30:00.000Z");
-  // Cotton opens at 21:00 the evening before; the dollar index at 20:00, 18:00 on Sundays.
+  // Cotton opens at 21:00. Dollar index futures open at 20:00 and at 18:00 on Sundays.
   expect(open("CT=F", "ICE FUTURES", "2026-09-29T15:00:00Z")).toBe("2026-09-29T01:00:00.000Z");
-  expect(open("DX-Y.NYB", "NYB", "2026-09-29T15:00:00Z")).toBe("2026-09-29T00:00:00.000Z");
-  expect(open("DX-Y.NYB", "NYB", "2026-09-28T15:00:00Z")).toBe("2026-09-27T22:00:00.000Z");
+  expect(open("DX=F", "NYB", "2026-09-29T15:00:00Z")).toBe("2026-09-29T00:00:00.000Z");
+  expect(open("DX=F", "NYB", "2026-09-28T15:00:00Z")).toBe("2026-09-27T22:00:00.000Z");
+});
+
+test("cash dollar index charts start at the index feed's session boundary", () => {
+  const indexOpen = (time: string) => open("DX-Y.NYB", "NYB", time);
+  // A print at 19:46 belongs to the new session in both daylight and standard time.
+  expect(indexOpen("2026-09-28T23:46:00Z")).toBe("2026-09-28T23:45:00.000Z");
+  expect(indexOpen("2026-12-30T00:46:00Z")).toBe("2026-12-30T00:45:00.000Z");
+  expect(indexOpen("2026-09-28T15:00:00Z")).toBe("2026-09-27T22:00:00.000Z");
+  expect(indexOpen("2026-11-27T15:00:00Z")).toBe("2026-11-27T14:30:00.000Z");
+  // Christmas Eve's daytime prints still belong to the session started the evening before.
+  expect(indexOpen("2026-12-24T15:00:00Z")).toBe("2026-12-24T00:45:00.000Z");
+  expect(futuresSessionOpenMinute("DX-Y.NYB", "NYB")).toBe(15);
+  expect(futuresSessionOpenMinute("DX=F", "NYB")).toBe(120);
 });
 
 test("stocks keep their regular open, now known for venues that only had a close", () => {

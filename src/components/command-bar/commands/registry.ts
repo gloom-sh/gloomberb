@@ -34,7 +34,7 @@ export interface Command {
 const FONT_SIZE_KEYWORDS = ["font", "text size", "zoom", "accessibility", "larger text", "smaller text"];
 
 /** What people type to get there: the pair every other app calls dark mode and light mode. */
-const THEME_KEYWORDS = ["dark mode", "light mode", "appearance", "colors", "colours"];
+const THEME_KEYWORDS = ["dark mode", "light mode", "appearance", "colors", "colours", "style", "raised", "shadows"];
 
 export const commands: Command[] = [
   // Security description
