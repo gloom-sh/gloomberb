@@ -1,3 +1,4 @@
+import { collectionSymbol } from "./collection-symbol";
 import { namesCounter } from "../../../tickers/search/listing-names";
 import { resolveCounterAdd } from "../../../cli/counter-add";
 import { listingSnapshot, verifiedAddWithChoice } from "../../../cli/named-listings";
@@ -438,7 +439,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         portfolioId: portfolio.id,
       });
       notify(tf('Set position for {symbol} in "{portfolio}".', {
-        symbol: displayTickerKey(result.ticker.metadata.ticker),
+        symbol: collectionSymbol(result.ticker, openedListing) ?? displayTickerKey(result.ticker.metadata.ticker),
         portfolio: collectionDisplayName(portfolio, currentState.config),
       }), { type: "success" });
     },
@@ -463,7 +464,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       });
       notify(
         zhOnlyTemplate(result.changed ? 'Added {symbol} to "{name}".' : '{symbol} is already in "{name}".', {
-          symbol: result.ticker.metadata.ticker, name: collectionDisplayName(portfolio, currentState.config),
+          symbol: collectionSymbol(result.ticker, openedListing) ?? result.ticker.metadata.ticker,
+          name: collectionDisplayName(portfolio, currentState.config),
         }),
         { type: result.changed ? "success" : "info" },
       );

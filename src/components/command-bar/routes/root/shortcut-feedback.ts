@@ -1,3 +1,4 @@
+import { removalSymbol } from "../../workflow/collection-symbol";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
@@ -114,13 +115,14 @@ export function buildRootShortcutFeedback({
       : null);
     const preferredTargetName = collectionDisplayNameById(state.config, preferredTargetId);
     if (displayTicker) {
+      const symbol = action === "remove" ? removalSymbol(localTicker) ?? displayTicker : displayTicker;
       if (preferredTargetName) {
         return tf(action === "add" ? 'Shortcut: Add {symbol} to "{name}"' : 'Shortcut: Remove {symbol} from "{name}"', {
-          symbol: displayTicker, name: preferredTargetName,
+          symbol, name: preferredTargetName,
         });
       }
       return tf("Shortcut: {verb} {symbol} · choose {kind}", {
-        verb: t(getCollectionCommandVerb(action)), symbol: displayTicker, kind: t(kind),
+        verb: t(getCollectionCommandVerb(action)), symbol, kind: t(kind),
       });
     }
     return tf("Shortcut: {action}", { action: t(rootShortcutIntent.command.label) });
