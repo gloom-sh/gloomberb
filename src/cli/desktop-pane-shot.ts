@@ -2,7 +2,8 @@ import type { ScannerCapture } from "../plugins/builtin/shared/scanner-capture";
 import type { TapeCapture } from "../plugins/builtin/equities/time-sales/snapshot-client";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { join } from "path";
-import { withShotTempDir } from "./shot-temp-dir";
+import { clearShotLeftovers } from "./shot-leftovers";
+import { SHOT_FOLDER, SHOT_PROFILE, withShotTempDir } from "./shot-temp-dir";
 import { encodeRpcValue } from "../renderers/electrobun/shared/rpc-codec";
 import type { AppConfig } from "../types/config";
 import type { ChartResolutionResult } from "../time-series/types";
@@ -30,6 +31,7 @@ import { ApiRequestError } from "../api-client/errors";
 import { renderElectrobunViewHtml } from "../renderers/dom/build-assets";
 import { loadShotView, SHOT_VIEW_SCRIPT, SHOT_VIEW_STYLESHEET, type ShotViewFiles } from "./desktop-pane-shot-view";
 import { errorMessage } from "../utils/errors";
+import { logFailure } from "../utils/log-failure";
 import { openShotPage } from "./desktop-pane-shot-browser";
 import { type DesktopPaneShotApiProxy, proxyShotApiRequest } from "./desktop-pane-shot-api";
 import { type ShotStatusLine, capturePageScreenshot } from "./desktop-pane-shot-capture";
@@ -148,14 +150,16 @@ export async function renderDesktopPaneScreenshot(
   options: { captureImage?: boolean; bridge?: DesktopPaneShotBridge; statusLine?: ShotStatusLine } = {},
 ): Promise<DesktopPaneShotRenderResult & { image?: Uint8Array }> {
   const captureImage = options.captureImage !== false;
-  return withShotTempDir("gloom-pane-shot-", async (tempDir) => {
+  // Beside the capture, which it neither delays nor outlives: what it has not reached is left to the next one.
+  const clearing = new AbortController();
+  clearShotLeftovers(clearing.signal).catch(logFailure("cli.screenshot", "Clear earlier captures' temporary folders failed"));
+  return withShotTempDir(SHOT_FOLDER, async (tempDir) => {
     const view = loadShotView();
     if (captureImage) await view;
     const opening = openShotPage({
       widthPx: payload.widthPx,
       heightPx: payload.heightPx,
-      userDataDir: join(tempDir, "chrome-profile"),
-      useStartupPage: !captureImage,
+      userDataDir: join(tempDir, SHOT_PROFILE),
     });
     const [prepared, opened] = await Promise.allSettled([view, opening]);
     if (opened.status === "rejected") throw prepared.status === "rejected" ? prepared.reason : opened.reason;
@@ -189,7 +193,7 @@ export async function renderDesktopPaneScreenshot(
     } finally {
       await browser.close();
     }
-  });
+  }).finally(() => clearing.abort());
 }
 
 /** The page for one capture: the shared view, with this capture's pane and data in its bootstrap script. */
