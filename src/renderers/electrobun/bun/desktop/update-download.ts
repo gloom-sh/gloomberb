@@ -4,6 +4,9 @@ import { githubReleaseDownloadBaseUrl } from "../../../../updater/github-release
 const latest = "https://github.com/gloom-sh/gloomberb/releases/latest/download";
 const archives = new Set(["stable-macos-arm64-Gloom.app.tar.zst", "stable-win-x64-Gloom.tar.zst"]);
 const windowMs = 10_000;
+// At 300 kB/s a 500 MB Windows archive takes 28 minutes. Leave the last
+// GitHub attempt enough time for the same file at just 25 kB/s.
+const transferLimitMs = { primary: 30 * 60_000, mirror: 30 * 60_000, final: 6 * 60 * 60_000 };
 
 type Save = (response: Response) => Promise<void>;
 type Manifest = { version: string; channel: string; artifact: { file: string } };
@@ -25,7 +28,7 @@ async function githubChecksum(url: string, file: string): Promise<string | null>
 
 // Electrobun owns the exclusive partial file, progress reporting and cleanup.
 // Supply a fresh stream per attempt so failed bytes never reach decompression.
-async function transfer(url: string, save: Save, primary: boolean, expected: string): Promise<void> {
+async function transfer(url: string, save: Save, attempt: keyof typeof transferLimitMs, expected: string): Promise<void> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), windowMs);
   let response: Response;
@@ -45,8 +48,10 @@ async function transfer(url: string, save: Save, primary: boolean, expected: str
   const hash = createHash("sha256");
   let received = 0;
   let previous = 0;
+  // Progress never extends this deadline, even without a Content-Length.
+  const deadline = setTimeout(() => controller.abort(), transferLimitMs[attempt]);
   const monitor = setInterval(() => {
-    if (received - previous < (primary ? 300_000 * 10 : 1)) controller.abort();
+    if (received - previous < (attempt === "primary" ? 300_000 * windowMs / 1000 : 1)) controller.abort();
     previous = received;
   }, windowMs);
   try {
@@ -74,6 +79,7 @@ async function transfer(url: string, save: Save, primary: boolean, expected: str
     await save(new Response(stream, { headers: response.headers }));
   } finally {
     clearInterval(monitor);
+    clearTimeout(deadline);
     controller.abort();
   }
 }
@@ -94,19 +100,19 @@ export async function downloadStableArchive(
   const checksum = await githubChecksum(github, file);
   if (!checksum) throw new Error("Could not verify the GitHub checksum for the update archive");
   try {
-    await transfer(github, save, true, checksum);
+    await transfer(github, save, "primary", checksum);
     return true;
   } catch (error) {
     if (!(error instanceof TransferError)) throw error;
   }
   resetProgress();
   try {
-    await transfer(`https://downloads.gloom.sh/${tag}/${file}`, save, false, checksum);
+    await transfer(`https://downloads.gloom.sh/${tag}/${file}`, save, "mirror", checksum);
     return true;
   } catch (error) {
     if (!(error instanceof TransferError)) throw error;
   }
   resetProgress();
-  await transfer(github, save, false, checksum);
+  await transfer(github, save, "final", checksum);
   return true;
 }

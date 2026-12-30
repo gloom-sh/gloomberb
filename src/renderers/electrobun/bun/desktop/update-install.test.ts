@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -692,6 +692,45 @@ describe("stable desktop archive downloads", () => {
     expect(await run()).toBe(true);
     expect(requests).toEqual([github + ".sha256", github, mirror, github]);
     expect(resets).toBe(2);
+  });
+
+  test.each(["stall", "trickle"])("bounds every attempt through final GitHub failure on a %s", async kind => {
+    jest.useFakeTimers();
+    try {
+      const durations: number[] = [];
+      globalThis.fetch = (async (url, options) => {
+        requests.push(String(url));
+        if (requests.length === 1) return sidecar();
+        const primary = requests.length === 2;
+        const signal = options!.signal!;
+        const start = Date.now();
+        let chunks = 0;
+        return new Response(new ReadableStream<Uint8Array>({
+          start(output) {
+            signal.addEventListener("abort", () => {
+              durations.push(Date.now() - start);
+              output.error(signal.reason);
+            });
+          },
+          pull(output) {
+            if (chunks) jest.advanceTimersByTime(kind === "stall" ? 20_000 : 10_000);
+            if (signal.aborted) return;
+            // A missing deadline must fail the test, not leave an infinite stream.
+            if (chunks > 2_160) throw new Error("No transfer deadline");
+            // Meet the first window exactly, then miss the floor by one byte.
+            output.enqueue(new Uint8Array(primary ? 3_000_000 - chunks : 1));
+            chunks++;
+          },
+        }, { highWaterMark: 0 }));
+      }) as typeof fetch;
+
+      await expect(run()).rejects.toThrow("Update download timed out");
+      expect(requests).toEqual([github + ".sha256", github, mirror, github]);
+      expect(resets).toBe(2);
+      expect(durations).toEqual(kind === "stall" ? [20_000, 20_000, 20_000] : [20_000, 30 * 60_000, 6 * 60 * 60_000]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test.each(["missing", "wrong file"])("stops before any archive request on a bad checksum response (%s)", async kind => {
