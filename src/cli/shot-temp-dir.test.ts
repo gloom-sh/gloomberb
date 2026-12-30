@@ -164,9 +164,11 @@ test("a leftover in use stays until it is let go, and no process is stopped for 
   inUse.push(readdirSync(root).map((name) => join(root, name)).find((folder) => !inUse.includes(folder))!);
   age(inUse[3]!);
   const wait = "setInterval(() => {}, 1000)";
-  const inside = Bun.spawn([process.execPath, "-e", wait], { cwd: join(sitting, SHOT_PROFILE), stdio: ["ignore", "ignore", "ignore"] });
+  const inside = Bun.spawn([process.execPath, "-e", `console.log("in"); ${wait}`], { cwd: join(sitting, SHOT_PROFILE), stdio: ["ignore", "pipe", "ignore"] });
   const naming = Bun.spawn([process.execPath, "-e", wait, "--", join(named, SHOT_PROFILE)], { stdio: ["ignore", "ignore", "ignore"] });
   started.push(inside, naming);
+  // On Windows a new process holds the directory it sits in only from its own first moments on.
+  await inside.stdout.getReader().read();
   const file = openSync(join(open, SHOT_PROFILE, "Local State"), "r");
   await sweep();
   expect(inUse.map((folder) => existsSync(folder))).toEqual([true, true, true, true]);
