@@ -145,6 +145,29 @@ describe("onboarding recommended plugins", () => {
     });
   });
 
+  test("one timeout defers the rest for restore and releases their install locks", async () => {
+    const { host } = createFakeHost();
+    const attempts: string[] = [];
+    const retry: string[] = [];
+    const manager: PluginManager = {
+      async install(repo) {
+        attempts.push(repo);
+        return { ok: false, error: "timeout", timedOut: true };
+      },
+      async update() { throw new Error("Unexpected update"); },
+      async remove() { throw new Error("Unexpected removal"); },
+      async load() { throw new Error("Unexpected load"); },
+    };
+    const result = await installOnboardingPlugins(["world-map", "bio", "polls"], {
+      manager, host, recordInstallFailures(ids) { retry.push(...ids); },
+    });
+    expect(attempts).toEqual(["gloom-sh/gloom-map"]);
+    expect(retry).toEqual(["world-map", "bio", "polls"]);
+    expect(result.failed).toEqual(["World Map", "Bio & FDA", "Polls"]);
+    await installOnboardingPlugins(["polls"], { host, manager });
+    expect(attempts.at(-1)).toBe("gloom-sh/gloom-polls");
+  });
+
   test("surfaces restart guidance when an installed plugin requires restart", async () => {
     const { host, notifications } = createFakeHost();
     const manager: PluginManager = {

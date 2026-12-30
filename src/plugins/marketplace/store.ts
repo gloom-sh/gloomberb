@@ -58,7 +58,7 @@ export type PluginOperationResult =
     /** Sibling plugins an install brought along, by folder, to activate before it. */
     peers?: string[];
   }
-  | { ok: false; error: string };
+  | { ok: false; error: string; timedOut?: boolean };
 
 /**
  * Installing a plugin means running git and bun, which only the Bun-hosted renderers can do — and the

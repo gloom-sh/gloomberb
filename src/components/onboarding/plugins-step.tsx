@@ -140,11 +140,20 @@ export async function installOnboardingPlugins(
   let restart = false;
 
   try {
-    for (const entry of queue) {
+    for (const [index, entry] of queue.entries()) {
       try {
         const result = await manager.install(entry.repo, undefined, { reviewed: true });
         if (!result.ok) {
           log.warn("Onboarding plugin install failed", { id: entry.id, error: result.error });
+          // As in startup restore, defer the rest after a timeout instead of
+          // waiting through the same outage once for each selected plugin.
+          if (result.timedOut) {
+            for (const pending of queue.slice(index)) {
+              installFailures.push(pending.id);
+              failed.push(pending.name);
+            }
+            break;
+          }
           installFailures.push(entry.id);
           failed.push(entry.name);
           continue;

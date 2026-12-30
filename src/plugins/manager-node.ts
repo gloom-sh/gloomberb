@@ -1,6 +1,6 @@
 import { join } from "path";
 import type { PluginManager, PluginOperationResult } from "./marketplace/store";
-import { BACKGROUND_INSTALL_LIMITS } from "./running-installs";
+import { BACKGROUND_INSTALL_LIMITS, INSTALL_TIMED_OUT } from "./running-installs";
 import { getPluginsDir, loadExternalPlugin } from "./loader";
 import type { PluginTarget } from "../types/plugin";
 import { errorMessage } from "../utils/errors";
@@ -36,7 +36,8 @@ export function createNodePluginManager(target: PluginTarget, hooks: NodePluginM
         ...(peers?.length ? { peers } : {}),
       };
     } catch (error) {
-      return { ok: false, error: errorMessage(error) };
+      const timedOut = (error as { code?: unknown } | null)?.code === INSTALL_TIMED_OUT;
+      return { ok: false, error: errorMessage(error), ...(timedOut ? { timedOut: true } : {}) };
     }
   }
 
@@ -47,7 +48,7 @@ export function createNodePluginManager(target: PluginTarget, hooks: NodePluginM
       quiet: true,
       pin,
       reviewed: options?.reviewed,
-      // Onboarding installs one at a time. A stuck clone must let the next selection run.
+      // Bound the background onboarding queue just like the next-launch restore.
       timeouts: options?.reviewed ? BACKGROUND_INSTALL_LIMITS : undefined,
     })),
     update: (directory, pin) => attempt(async () => (await installer()).updatePlugin(directory, { quiet: true, pin })),

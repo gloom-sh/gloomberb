@@ -175,7 +175,7 @@ describe("default plugin installs", () => {
       return { installed, directories: installer.installedPluginDirectories() };
     `, { GLOOMBERB_HOME: root, PATH: `${bin}${delimiter}${process.env.PATH}` },
     { plugins: [{ ...row, commit: "a".repeat(40) }] });
-    expect(result.installed).toMatchObject({ ok: false, error: expect.stringContaining("no answer within 60 s") });
+    expect(result.installed).toMatchObject({ ok: false, timedOut: true, error: expect.stringContaining("no answer within 60 s") });
     expect(result.directories).toEqual([]);
   }, 10_000);
 
