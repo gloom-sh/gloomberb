@@ -107,6 +107,54 @@ test("a bare index code offers the verified index alongside existing listings wi
   expect(calls).not.toContain("000300.SS");
 });
 
+test("a broker that answers after the catalogue leaves the rows search had added in the list", async () => {
+  for (const [query, catalogue, added] of [
+    ["000300", (asked: string) => asked === "000300.SS"
+      ? [makeSearchResult("000300", "CSI 300", { exchange: "SSE", type: "INDEX" })] : [makeSearchResult("000300", "Dhautonex", { exchange: "KRX" })], "000300 SSE"],
+    ["ELET3", (asked: string) => asked === "AXIA3"
+      ? [makeSearchResult("AXIA3", "AXIA Energia S.A.", { exchange: "B3" })] : [makeSearchResult("ELET3", "Eletrobras", { exchange: "B3" })], "AXIA3 B3"],
+    ["SPDR S&P 500", () => [makeSearchResult("SPY", "SPDR S&P 500 ETF Trust", { exchange: "ASX", type: "ETF" })], "SPY ARCA"],
+  ] as const) {
+    let answerBroker = () => {};
+    const drawn: string[][] = [];
+    const named = (rows: readonly TickerSearchCandidate[]) => rows.map((row) => `${row.symbol} ${row.exchangeLabel}`);
+    const answer = named(await searchTickerCandidates({
+      query, tickers: new Map(), onPartial: (rows) => drawn.push(named(rows)),
+      dataProvider: createTestDataProvider({ search: async (asked, context) => {
+        const rows = catalogue(asked);
+        if (asked === query) answerBroker = () => context?.onPartial?.([...rows, makeSearchResult("BRKR", query, { exchange: "LSE" })]);
+        return rows;
+      } }),
+    }));
+    expect(answer).toContain(added);
+    answerBroker();
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toContain("BRKR LSE");
+    expect(drawn[0]!.filter((row) => row !== "BRKR LSE")).toEqual(answer);
+  }
+});
+
+test("a text searched again keeps the answer on screen until the new one is whole", async () => {
+  const [broker, catalogue] = [makeSearchResult("ZX7"), makeSearchResult("ZX7A")];
+  const failure = new ProviderBusyError("busy");
+  const search = async (shown: boolean, fails: boolean) => {
+    const drawn: string[][] = [];
+    const answer = await searchTickerCandidates({
+      query: "ZX7", tickers: new Map(), shown, onIncomplete: () => {}, onPartial: (rows) => drawn.push(rows.map((row) => row.symbol)),
+      dataProvider: createTestDataProvider({ search: async (_query, context) => {
+        context?.onPartial?.([broker]);
+        if (fails) context?.onIncomplete?.(failure);
+        return fails ? [broker] : [broker, catalogue];
+      } }),
+    }).then((rows) => rows.map((row) => row.symbol), (error) => error);
+    return { drawn, answer };
+  };
+  expect(await search(false, false)).toEqual({ drawn: [["ZX7"]], answer: ["ZX7", "ZX7A"] });
+  expect(await search(false, true)).toEqual({ drawn: [["ZX7"]], answer: ["ZX7"] });
+  expect(await search(true, false)).toEqual({ drawn: [], answer: ["ZX7", "ZX7A"] });
+  expect(await search(true, true)).toEqual({ drawn: [], answer: failure });
+});
+
 describe("ticker-search utilities", () => {
   test.each([
     ["BYD", "Boyd Gaming Corporation", "1211", "HKEX", "BYD Company Limited", "HKD", 500e9, 0.128, 5e9],

@@ -2,6 +2,7 @@ import type { AssetDataProvider, SecFilingItem } from "../types/data-provider";
 import { filingContentPreview } from "../sources/sec-edgar/content";
 import { quoteMetadataFromQuote } from "../market-data/quotes/metadata";
 import { assetDataOperationContract } from "./asset-data-inputs";
+import { replyToSearch } from "./search-reply";
 import type { NewsDataProvider } from "../types/capability-route-source";
 import {
   chartSeriesCatalogOutputSchema,
@@ -52,7 +53,7 @@ export function assetDataProvider(provider: AssetDataProvider): AssetDataCapabil
       getQuoteMetadata: op((input: any) => provider.getQuoteMetadata?.(input.ticker, input.exchange, input.context)
         ?? provider.getQuote(input.ticker, input.exchange, input.context).then(quoteMetadataFromQuote)),
       getExchangeRate: op((input: any) => provider.getExchangeRate(input.fromCurrency)),
-      search: op((input: any) => provider.search(input.query, input.context), "query"),
+      search: op((input: any) => input.reply ? replyToSearch(provider, input) : provider.search(input.query, input.context), "query"),
       getSecFilings: op((input: any) => {
         if (!provider.getSecFilings) throw new Error(`${provider.name} does not provide SEC filings.`);
         return provider.getSecFilings(input.ticker, input.count, input.exchange, input.context);

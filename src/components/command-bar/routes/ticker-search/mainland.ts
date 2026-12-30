@@ -8,7 +8,8 @@ import { parseExplicitVenueQuery } from "../../../../tickers/search/ranking";
 import { foldTypedText } from "../../../../utils/typed-text";
 import { conflictsWithCounter, equityListingKey, isCounterName, readEquityNames, savedRowConflictsWithCounter } from "../../../../tickers/search/mainland-names";
 import { namesCounter, readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
-import type { ResultItem } from "../../list/model";
+import { ASSIST_CATEGORY } from "../../assist/model";
+import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
 import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID, searchRetryLines } from "./results";
 
@@ -73,7 +74,7 @@ export function noteLocalNamesFailed(rows: ResultItem[]): ResultItem[] {
   return [...rows.filter((row) => row.id !== "no-results"), {
     id: "local-names-failed", kind: "info", category: ROOT_INSTRUMENTS_CATEGORY, disabled: true,
     label: t("Search failed"), detail: "", action: () => {},
-    lines: [{ segments: [{ text: t("Try again in a moment"), emphasis: "muted" }] }],
+    ...searchRetryLines(false),
   }];
 }
 
@@ -130,6 +131,11 @@ export function chosenRowIndex(rows: readonly ResultItem[], chosen: ResultItem |
     : rows.findIndex((row) => names(row) && searchRowKey(row) === searchRowKey(chosen));
 }
 
+/** The row Enter runs, apart from the AI's own. */
+export function leadingRow(rows: readonly ResultItem[]): ResultItem | undefined {
+  return rows.find((row) => isDefaultSelectable(row) && row.category !== ASSIST_CATEGORY);
+}
+
 export function appendEquityRows(
   rows: ResultItem[], matches: Suggestions | null, open: OpenDescription, tickers?: ReadonlyMap<string, TickerRecord>,
 ): ResultItem[] {
@@ -150,13 +156,21 @@ export function appendEquityRows(
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
   // A saved listing can be absent from the search rows when its name is written in another script.
   const conflicts = new Set<string>();
-  if (pinyin && tickers) {
-    for (const record of tickers.values()) {
+  if (pinyin) {
+    for (const record of tickers?.values() ?? []) {
       const key = equityListingKey(record.metadata.ticker, record.metadata.exchange);
       const listing = remaining.get(key);
       if (listing && !matchesCurrency(undefined, listing, record)) conflicts.add(key);
     }
+    // Every row counts: a second one for the listing can carry the currency the first left out.
+    for (const row of rows) {
+      if (row.kind !== "ticker" && row.kind !== "search") continue;
+      const listing = remaining.get(searchRowKey(row));
+      if (listing && !matchesCurrency(row, listing)) conflicts.add(listing.key);
+    }
   }
+  const lead = conflicts.size ? leadingRow(rows) : undefined;
+  const leadDropped = (lead?.kind === "ticker" || lead?.kind === "search") && conflicts.has(searchRowKey(lead));
   // Count the directory before merging saved rows and limiting the visible suggestions.
   let mixedLabel: string | undefined;
   if (fundCount && getLanguage() === "zh-CN") {
@@ -182,8 +196,7 @@ export function appendEquityRows(
     const listing = remaining.get(key);
     if (pinyin && listing) {
       remaining.delete(key);
-      if (matchesCurrency(row, listing)) merged.push(labelNicknameRow(row, listing));
-      else conflicts.add(key);
+      merged.push(labelNicknameRow(row, listing));
       continue;
     }
     if (alias) {
@@ -257,10 +270,11 @@ export function appendEquityRows(
       ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,
       ...(count && !rows.some(row => row.kind === "search" || row.kind === "ticker") && status.label === "Search failed"
         ? { label: "Online search failed · local matches" } : {}),
-      lines: count ? searchRetryLines(true) : status.lines,
+      ...(count ? searchRetryLines(true) : {}),
     });
   }
-  return merged;
+  // Enter does not move on to the row below the one that was dropped.
+  return leadDropped ? merged.map((row) => ({ ...row, defaultSelectable: false })) : merged;
 }
 
 /** An online row for a listing the nickname names, with the currency and the name the local rows beside it show. */

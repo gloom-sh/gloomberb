@@ -31,6 +31,8 @@ export interface ResultItem {
   kind: "command" | "ticker" | "search" | "plugin" | "action" | "info";
   /** Extra rows under the label, e.g. a matched snippet from a search provider. */
   lines?: CommandBarResultLine[];
+  /** The lines are the bar's own words, kept in English and translated as they are drawn. */
+  translateLines?: true;
   /** Short tag drawn left of the label: a shortcut, an asset class, a document type. */
   badge?: string;
   /** An instrument's name, drawn muted after the symbol. */
@@ -164,7 +166,9 @@ export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
 }
 
 export function getResultItemLines(item: ResultItem): CommandBarResultLine[] {
-  const lines = item.lines;
+  const lines = item.translateLines
+    ? item.lines?.map(({ segments }) => ({ segments: segments.map((segment) => ({ ...segment, text: t(segment.text) })) }))
+    : item.lines;
   if (!lines || lines.length === 0) return [];
   return lines.length > MAX_RESULT_ITEM_LINES ? lines.slice(0, MAX_RESULT_ITEM_LINES) : lines;
 }

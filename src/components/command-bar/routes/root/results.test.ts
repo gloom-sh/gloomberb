@@ -260,7 +260,10 @@ test("a name spelled in pinyin is never picked, unless search has a listing call
     ["maotai:SSE", "maotai", [row("600519", "Kweichow Moutai")], true],
     ["zhaohang", "zhaohang", [row("Market", "", { kind: "action", searchText: "xzhaohangx" })], true],
     ["ping an", "ping an", [row("601318", "Ping An Insurance Group")], false],
-    ["li ning:HKEX", "li ning", [row("LNN", "Lindsay"), row("2331", "Li Ning Company Limited")], false],
+    ["li ning:HKEX", "li ning", [row("2331", "Li Ning Company Limited"), row("LNN", "Lindsay")], false],
+    // Only the row Enter would run counts, whether or not it is written with the spaces.
+    ["li ning", "li ning", [row("LNN", "Lindsay"), row("2331", "Li Ning Company Limited")], true],
+    ["hong kong", "hong kong", [row("H78", "Hongkong Land"), row("388", "Hong Kong Exchanges")], false],
     ["zhaohang", "zhaohang", [row("ZHAOHANG", "A real symbol")], false],
     ["hong kong", "hong kong", [custody], false],
   ] as const) {

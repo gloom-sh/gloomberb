@@ -16,7 +16,7 @@ import {
 import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
 import { exchangeNameDirectory, mainlandNameDirectory } from "../../../../tickers/search/name-directories";
 import { resolveRowBadge } from "../../list/badge";
-import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import { getResultItemLines, buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
@@ -59,9 +59,11 @@ test("search status follows typed causes, keeps matches and never selects an unv
     const pending = appendEquityRows(merged, { listings: [], exact: false }, () => {});
     expect(pending.some(isDefaultSelectable)).toBe(false);
     // The bar draws the label as it is, so a language without one would fall back to English.
+    // The rows stay up while the language changes, so what they draw follows it.
     for (const language of ["es", "zh-CN", "zh-TW", "ja", "ko"] as const) {
       setLanguage(language);
       for (const text of [label, "Results may be incomplete"]) expect([language, t(text)]).not.toEqual([language, text]);
+      expect(getResultItemLines(merged.at(-1)!).map(line => line.segments[0]?.text)).toEqual([t("Results may be incomplete"), t("Try again in a moment")]);
     }
     setLanguage("en");
   }
@@ -72,7 +74,8 @@ test("a function's ticker search draws a fast broker's rows, and caches only a w
     id: "ibkr", name: "IBKR", configSchema: [], validate: async () => true, importPositions: async () => [],
     searchInstruments: async () => [{ providerId: "ibkr", symbol: "ZX2", name: "Sample", exchange: "NASDAQ", type: "STK" }],
   };
-  for (const outcome of ["answers", "fails", "is replaced"] as const) {
+  // A text searched again has its last whole answer on screen, which a fast broker's rows must not cut short.
+  for (const [outcome, shown] of [["answers", false], ["fails", false], ["is replaced", false], ["answers", true], ["fails", true]] as const) {
     let settle!: () => void;
     const router = new AssetDataRouter(createTestDataProvider({
       search: () => new Promise((resolve, reject) => {
@@ -85,14 +88,14 @@ test("a function's ticker search draws a fast broker's rows, and caches only a w
     const drawn: { symbols: string[]; failure?: string }[] = [];
     const cached: string[][] = [];
     let current = true;
-    const search = runTickerRouteSearch({ routeQuery: "ZX2", tickers: new Map(), dataProvider: router }, {
+    const search = runTickerRouteSearch({ routeQuery: "ZX2", tickers: new Map(), dataProvider: router, shown }, {
       isCurrent: () => current,
       draw: ({ candidates }, failure) => drawn.push({ symbols: candidates.map((row) => row.symbol), failure: failure?.message }),
       drawFailure: () => drawn.push({ symbols: [], failure: "nothing" }),
       cache: (candidates) => cached.push(candidates.map((row) => row.symbol)),
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(drawn.map((list) => list.symbols)).toEqual([["ZX2"]]);
+    expect(drawn.map((list) => list.symbols)).toEqual(shown ? [] : [["ZX2"]]);
     expect(cached).toEqual([]);
     current = outcome !== "is replaced";
     settle();
@@ -102,7 +105,8 @@ test("a function's ticker search draws a fast broker's rows, and caches only a w
       expect(cached).toEqual([["ZX2", "ZX2A"]]);
     } else {
       expect(cached).toEqual([]);
-      expect(drawn.at(-1)).toEqual({ symbols: ["ZX2"], failure: outcome === "fails" ? "catalogue failed" : undefined });
+      expect(drawn.at(-1)).toEqual(shown ? { symbols: [], failure: "nothing" }
+        : { symbols: ["ZX2"], failure: outcome === "fails" ? "catalogue failed" : undefined });
     }
   }
 });
@@ -1181,6 +1185,21 @@ test("a hidden currency conflict is not offered under a spoken name", async () =
   const rows = appendEquityRows([], matches, () => {}, new Map([["600519:SSE", saved]]));
   expect(rows.some(row => row.kind === "search")).toBe(false);
   expect(rows.find(row => row.id === "counter-conflict:600519:SSE")?.disabled).toBe(true);
+});
+
+test("a spoken name checks every row for its listing, and the row below a dropped first one does not take Enter", async () => {
+  const matches = await readListingSuggestions("maotai", { allowPinyin: true });
+  const row = (id: string, currency: string) => ({
+    ...resultItem(id, "600519", "SSE", "search"), listing: { name: "Kweichow Moutai", exchange: "SSE", type: "STK", currency },
+  });
+  const other = resultItem("other", "MAO", "NYSE", "search");
+  for (const found of [[row("first", "CNY"), row("second", "USD")], [row("first", "USD"), row("second", "CNY")]]) {
+    const rows = appendEquityRows([...found, other], matches, () => {});
+    expect(rows.map(({ id }) => id)).toEqual(["other", "counter-conflict:600519:SSE"]);
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+  }
+  // A dropped row that was not first leaves Enter where it was.
+  expect(appendEquityRows([other, row("late", "USD")], matches, () => {}).filter(isDefaultSelectable).map(({ id }) => id)).toEqual(["other"]);
 });
 
 test("Chinese instrument badges preserve raw codes, shortcuts and counter currencies", () => {

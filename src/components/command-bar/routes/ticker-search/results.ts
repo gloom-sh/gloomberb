@@ -1,4 +1,3 @@
-import { t } from "../../../../i18n";
 import { displayExchange } from "../../../../portfolio/display-ticker";
 import type { TickerRecord } from "../../../../types/ticker";
 import {
@@ -276,10 +275,13 @@ function searchStatusRows(items: readonly ResultItem[]): ResultItem[] {
   return items.filter((item) => item.id === SEARCH_BUSY_ITEM_ID || item.id === SEARCH_ERROR_ITEM_ID);
 }
 
-/** One sentence a line: joined, a narrow bar cuts the advice off. */
-export function searchRetryLines(incomplete: boolean): ResultItem["lines"] {
-  return [...(incomplete ? [t("Results may be incomplete")] : []), t("Try again in a moment")]
-    .map((text) => ({ segments: [{ text, emphasis: "muted" }] }));
+/** One sentence a line: joined, a narrow bar cuts the advice off. The row outlives a language change. */
+export function searchRetryLines(incomplete: boolean): Pick<ResultItem, "lines" | "translateLines"> {
+  return {
+    lines: [...(incomplete ? ["Results may be incomplete"] : []), "Try again in a moment"]
+      .map((text) => ({ segments: [{ text, emphasis: "muted" }] })),
+    translateLines: true,
+  };
 }
 
 const failureLabels = {
@@ -299,7 +301,7 @@ export function tickerSearchFailureItems(error: unknown, query: string, items: R
     disabled: true,
     label: failureLabels[kind],
     detail: "",
-    lines: searchRetryLines(matches.length > 0),
+    ...searchRetryLines(matches.length > 0),
     category: "Search",
     kind: "info",
     action: () => {},
