@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, it, jest, spyOn, test } from "bun:test";
 import { createHash } from "crypto";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -622,6 +622,121 @@ describe("performUpdate", () => {
       Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  describe("stable terminal download fallback", () => {
+    const name = `${getAssetBaseNameForRuntime()}.gz`;
+    const github = `https://github.com/gloom-sh/gloomberb/releases/download/v9.9.9/${name}`;
+    const mirror = `https://downloads.gloom.sh/v9.9.9/${name}`;
+    const archive = gzipSync("new binary");
+    const release: ReleaseInfo = {
+      version: "9.9.9", tagName: "v9.9.9", publishedAt: "", downloadUrl: github,
+      checksum: createHash("sha256").update(archive).digest("hex"),
+      updateAction: { kind: "self" }, compressed: true,
+    };
+
+    async function run(
+      respond: (attempt: number, signal: AbortSignal) => Response | Promise<Response>,
+      target = release,
+      progress?: (event: UpdateProgress) => void,
+    ) {
+      const dir = mkdtempSync(join(tmpdir(), "gloom-update-"));
+      const path = join(dir, "gloom");
+      const { execPath, argv } = process;
+      const urls: string[] = [];
+      const events: UpdateProgress[] = [];
+      try {
+        writeFileSync(path, "old binary");
+        chmodSync(path, 0o755);
+        Object.defineProperty(process, "execPath", { value: path, configurable: true });
+        Object.defineProperty(process, "argv", { value: [path], configurable: true });
+        globalThis.fetch = (async (url, init) => respond(urls.push(String(url)), init!.signal!)) as typeof fetch;
+        await performUpdate(target, event => { events.push(event); progress?.(event); });
+        return { urls, events, installed: readFileSync(path, "utf8") };
+      } finally {
+        Object.defineProperty(process, "execPath", { value: execPath, configurable: true });
+        Object.defineProperty(process, "argv", { value: argv, configurable: true });
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    test("discards partial bytes and resets progress before downloading the same tag", async () => {
+      const result = await run(attempt => attempt === 1
+        ? new Response("half", { headers: { "Content-Length": "8" } })
+        : new Response(archive));
+      expect(result.urls).toEqual([github, mirror]);
+      expect(result.events.slice(0, 3).map(e => e.percent)).toEqual([0, 50, 0]);
+      expect(result.installed).toBe("new binary");
+    });
+
+    test("a corrupt mirror response stops before replacement or a third attempt", async () => {
+      const result = await run(attempt => attempt === 1 ? new Response(null, { status: 503 }) : new Response("bad"));
+      expect(result.urls).toEqual([github, mirror]);
+      expect(result.installed).toBe("old binary");
+      expect(result.events.at(-1)?.failure).toEqual({ phase: "verify", code: "corrupt" });
+    });
+
+    test("a stalled connection and a missing mirror retry GitHub only once", async () => {
+      jest.useFakeTimers();
+      try {
+        const pending = run((attempt, signal) => attempt === 1
+          ? new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+          : new Response(null, { status: 404 }));
+        jest.advanceTimersByTime(10_000);
+        const result = await pending;
+        expect(result.urls).toEqual([github, mirror, github]);
+        expect(result.installed).toBe("old binary");
+        expect(result.events.at(-1)?.failure).toEqual({ phase: "download", code: "not_found" });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test.each([60_000, 300_000])("checks a ten-second window at %i B/s", async speed => {
+      jest.useFakeTimers();
+      try {
+        const bytes = new Uint8Array(speed * 10);
+        const target = { ...release, compressed: false, checksum: createHash("sha256").update(bytes).digest("hex") };
+        const first = Promise.withResolvers<void>();
+        const retry = Promise.withResolvers<void>();
+        let current = first;
+        let finish!: () => void;
+        const pending = run((attempt, signal) => {
+          if (attempt === 2) return new Response(null, { status: 404 });
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes);
+              finish = () => controller.close();
+              signal.addEventListener("abort", () => controller.error(signal.reason));
+            },
+          }), { headers: { "Content-Length": String(bytes.length) } });
+        }, target, event => {
+          if (event.percent === 100) {
+            current.resolve();
+            current = retry;
+          }
+        });
+        await first.promise;
+        jest.advanceTimersByTime(10_000);
+        if (speed < 300_000) {
+          await retry.promise;
+          jest.advanceTimersByTime(10_000);
+        }
+        finish();
+        const result = await pending;
+        expect(result.urls).toEqual(speed < 300_000 ? [github, mirror, github] : [github]);
+        expect(result.events.at(-1)?.phase).toBe("ready");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test("nightly and unrelated URLs keep their single source", async () => {
+      for (const target of [{ ...release, channel: "nightly" as const }, { ...release, downloadUrl: github + "?other" }]) {
+        const result = await run(() => new Response(null, { status: 503 }), target);
+        expect(result.urls).toEqual([target.downloadUrl]);
+      }
+    });
   });
 
   // Release assets are gzipped; the checksum covers the downloaded bytes.
