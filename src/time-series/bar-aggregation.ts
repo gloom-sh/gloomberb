@@ -1,6 +1,6 @@
 import type { PricePoint, Quote } from "../types/financials";
 import { isAlwaysOpenExchange, isVenueTradingDay } from "../market-data/market/freshness";
-import { futuresSessionOpenMinute, latestSessionStart, listingTimeZone } from "../market-data/market/trading-sessions";
+import { futuresSessionOpenMinute, latestSessionStart, listingTimeZone, tradingStretchClose } from "../market-data/market/trading-sessions";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
 import { canonicalExchange } from "../utils/exchanges";
@@ -40,6 +40,21 @@ export interface BarAggregationListing {
    * listing's bars are that long even where no two of them are adjacent.
    */
   resolution?: ManualChartResolution;
+}
+
+/**
+ * Only the bar on screen can be forming. A delayed print can still belong to a long
+ * bar, but never advance its timestamp to today's bucket or extend it by the lag.
+ */
+export function formingBarClose(
+  start: number, size: ChartBarSize, listing: BarAggregationListing, now: number,
+): number | null {
+  const unit = chartBarSizeParts(size)?.unit;
+  if (unit !== "m" && unit !== "h") return null;
+  const end = start + chartBarSizeStepMs(size);
+  if (!(start <= now && now < end)) return null;
+  const close = tradingStretchClose(listing.symbol ?? "", listing.exchange ?? "", start, listing.extendedHours === true);
+  return close !== null && now < close ? Math.min(end, close) : null;
 }
 
 /** A built bar carries source diagnostics so a contradictory range is not treated as a valid aggregate. */

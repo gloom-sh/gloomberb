@@ -1,7 +1,13 @@
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
-import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
-import { isRegularSessionTime, latestRegularSessionClose, latestRegularSessionOpen, sessionCalendarTimeZone } from "./freshness";
+import { zonedDateKey, zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
+import { isRoundTheClockCoin } from "../../utils/crypto-pair";
+import { isCurrencyPairListing, isFxMarketOpen, latestFxWeekClose } from "../../utils/fx-market-hours";
+import {
+  activeUsMarketSession, hasRegularCloseHour, isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose,
+  latestRegularSessionOpen, middayBreakOn, regularSessionCloseOn, sessionCalendarTimeZone, usLateSessionCloseOn,
+} from "./freshness";
+import { futuresStretchClose } from "./futures-product-hours";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -118,6 +124,30 @@ export function latestSessionStart(
   };
   const today = preMarket(latest);
   return today <= latest ? today : preMarket(open);
+}
+
+/** The end of uninterrupted trading at `time`, or null in a break or without known hours. */
+export function tradingStretchClose(symbol: string, exchange: string, time: number, extendedHours: boolean): number | null {
+  const midnight = (Math.floor(time / MS_PER_DAY) + 1) * MS_PER_DAY;
+  if (isAlwaysOpenExchange(exchange) || isRoundTheClockCoin(symbol, exchange)) return midnight;
+  if (isCurrencyPairListing(symbol, exchange)) {
+    if (!isFxMarketOpen(time)) return null;
+    const friday = latestFxWeekClose(midnight);
+    return friday && friday > time ? friday : midnight;
+  }
+  const future = futuresListingVenue(symbol, exchange);
+  if (future) return futuresStretchClose(symbol, future.venue, time);
+  const venue = sessionVenue(symbol, exchange);
+  const zone = sessionCalendarTimeZone(venue);
+  if (!zone || !hasRegularCloseHour(venue)) return null;
+  const day = zonedDateKey(time, zone);
+  if (extendedHours && !symbol.startsWith("^") && isUsListingExchange(venue)) {
+    return activeUsMarketSession(time, venue) ? usLateSessionCloseOn(venue, day) : null;
+  }
+  if (!isRegularSessionTime(venue, time)) return null;
+  const pause = middayBreakOn(venue, time);
+  if (pause && time < pause.end) return time < pause.start ? pause.start : null;
+  return regularSessionCloseOn(venue, day);
 }
 
 /**

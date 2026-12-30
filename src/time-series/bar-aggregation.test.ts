@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint, Quote } from "../types/financials";
-import { aggregatePriceBars, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
+import { aggregatePriceBars, formingBarClose, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { adjacentChartBarSize, CHART_BAR_SIZE_PRESETS, chartBarSizeSource, parseChartBarSize } from "./resolution";
 import { DEFAULT_CHART_SPEC, normalizeChartSpec, validateChartSpec } from "./spec";
 
@@ -16,6 +16,63 @@ function hourly(start: string, rows: Array<[number, number, number, number, numb
 function daily(dates: string[], close = (index: number) => 100 + index): PricePoint[] {
   return dates.map((date, index) => ({ date: new Date(`${date}T00:00:00Z`), open: close(index) - 0.5, high: close(index) + 1, low: close(index) - 1, close: close(index), volume: 10 }));
 }
+
+describe("formingBarClose", () => {
+  const stock = { symbol: "AAPL", exchange: "NASDAQ" };
+  const coin = { symbol: "BTC-USD", exchange: "CCC" };
+
+  test("counts from the drawn bar's open at each cadence, including custom minutes and hours", () => {
+    const start = Date.parse("2026-10-17T00:00Z");
+    for (const [size, minutes] of Object.entries({
+      "1m": 1, "5m": 5, "15m": 15, "30m": 30, "45m": 45, "1h": 60, "7m": 7, "90m": 90, "4h": 240, "24h": 1440,
+    })) {
+      const bar = parseChartBarSize(size)!;
+      const end = start + minutes * 60_000;
+      expect(formingBarClose(start, bar, coin, start - 1)).toBeNull();
+      expect(formingBarClose(start, bar, coin, start)).toBe(end);
+      expect(formingBarClose(start, bar, coin, end - 1)).toBe(end);
+      expect(formingBarClose(start, bar, coin, end)).toBeNull();
+    }
+    expect(formingBarClose(start + 21 * HOUR, "7h", coin, start + 23 * HOUR)).toBe(start + 24 * HOUR);
+    for (const size of ["1d", "2d", "1wk", "1mo"] as const) expect(formingBarClose(start, size, coin, start)).toBeNull();
+  });
+
+  test("a delayed candle expires at its own bell, including on a short trading day", () => {
+    const start = Date.parse("2026-10-16T17:30Z");
+    const close = Date.parse("2026-10-16T20:00Z");
+    expect(formingBarClose(start, "4h", stock, start + HOUR)).toBe(close);
+    expect(formingBarClose(start, "4h", stock, close)).toBeNull();
+    expect(formingBarClose(close, "1h", stock, close)).toBeNull();
+    const early = Date.parse("2026-11-27T18:00Z");
+    expect(formingBarClose(early - HOUR / 2, "1h", stock, early - 1)).toBe(early);
+    expect(formingBarClose(early - HOUR / 2, "1h", stock, early)).toBeNull();
+    expect(formingBarClose(early, "6h", { ...stock, extendedHours: true }, early)).toBe(early + 4 * HOUR);
+    const holiday = Date.parse("2026-11-26T15:00Z");
+    expect(formingBarClose(holiday, "1h", stock, holiday)).toBeNull();
+  });
+
+  test("the morning ends at lunch and the afternoon has its own bars", () => {
+    const hk = { symbol: "0700", exchange: "HKEX" };
+    const lunch = Date.parse("2026-10-16T04:00Z");
+    expect(formingBarClose(lunch - HOUR / 2, "1h", hk, lunch - 1)).toBe(lunch);
+    expect(formingBarClose(lunch - HOUR / 2, "1h", hk, lunch)).toBeNull();
+    expect(formingBarClose(lunch, "1h", hk, lunch)).toBeNull();
+    expect(formingBarClose(lunch + HOUR, "1h", hk, lunch + HOUR)).toBe(lunch + 2 * HOUR);
+  });
+
+  test("futures pause at the daily break or an earlier product break", () => {
+    const es = { symbol: "ES=F", exchange: "CME" };
+    const stop = Date.parse("2026-10-15T21:00Z");
+    expect(formingBarClose(stop - 3 * HOUR, "4h", es, stop - 1)).toBe(stop);
+    expect(formingBarClose(stop - 3 * HOUR, "4h", es, stop)).toBeNull();
+    expect(formingBarClose(stop, "1h", es, stop)).toBeNull();
+    expect(formingBarClose(stop + HOUR, "4h", es, stop + HOUR)).toBe(stop + 5 * HOUR);
+    const corn = { symbol: "ZC=F", exchange: "CBT" };
+    const pause = Date.parse("2026-10-15T12:45Z");
+    expect(formingBarClose(pause - 45 * 60_000, "1h", corn, pause - 1)).toBe(pause);
+    expect(formingBarClose(pause, "1h", corn, pause)).toBeNull();
+  });
+});
 
 describe("aggregatePriceBars", () => {
   test("4h bars of a US stock start at the 09:30 open, and the session's last one is shorter", () => {
