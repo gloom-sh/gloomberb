@@ -1,3 +1,5 @@
+import { runTickerWrite } from "../../data/ticker-writes";
+import { upsertTickerFromSearchResult } from "../../tickers/search/upsert";
 import { needsCompanyPicks, planCompanyPicks, saveCompanyPickRows } from "../../tickers/company-picks";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../core/state/app/state";
@@ -1685,6 +1687,86 @@ describe("two tabs of one browser", () => {
       expect(ids(cloud.config()!.watchlists)).toEqual(["watchlist"]);
       expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
         .toEqual([["AAPL", ["watchlist"]], ["MSFT", ["watchlist"]]]);
+    },
+  );
+
+  test.each(["upload reply", "competing push", "lost reply", "peer picks"])(
+    "Follow with a pending search upsert replaces only untouched samples after %s", async timing => {
+      const { browser } = await wellFilled();
+      const tab = await reopened(browser, null);
+      recordAccountCreation(tab.persistence.pluginState, "new");
+      await tab.switchTo("new");
+      const cloud = createSharedCloud();
+      const local = tab.connect(cloud, true);
+      const advance = async () => {
+        const peer = await new Browser().open();
+        const sync = peer.connect(cloud, true);
+        await sync.poll();
+        if (timing === "peer picks") {
+          const plan = planCompanyPicks(peer.config, peer.state.tickers, [{ symbol: "TSLA", name: "Tesla" }, { symbol: "V", name: "Visa" }]);
+          const failed = await saveCompanyPickRows(peer.tickers, plan, ticker => peer.dispatch({ type: "UPDATE_TICKER", ticker }));
+          expect(failed).toEqual([]);
+          await sync.poll();
+          return;
+        }
+        peer.edit(config => ({ watchlists: config.watchlists.map(list => ({
+          ...list, name: "Long term", nameIsDefault: false, groups: [{ name: "Banks", symbols: ["JPM"] }],
+        })) }));
+        await peer.tickers.saveTicker(createTestTicker("KO", "Coca-Cola", { watchlists: ["watchlist"] }));
+        const nvda = peer.state.tickers.get("NVDA")!;
+        await peer.tickers.saveTicker({ ...nvda, metadata: { ...nvda.metadata, tags: ["important"] } });
+        await peer.loadRows();
+        await sync.poll();
+      };
+      let following: Promise<void> | undefined;
+      local.hooks.acknowledge = async () => {
+        local.hooks.acknowledge = undefined;
+        const paused = Promise.withResolvers<void>();
+        spyOn(tab.tickers, "loadTicker").mockImplementationOnce(async () => {
+          await paused.promise;
+          return null;
+        });
+        following = runTickerWrite(tab.tickers, [], async () => {
+          const { ticker } = await upsertTickerFromSearchResult(tab.tickers, {
+            providerId: "search", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "stock", currency: "USD",
+          });
+          tab.dispatch({ type: "UPDATE_TICKER", ticker });
+          await follow(tab);
+        });
+        // Release the search only after the upload's continuation runs. Follow has no list yet.
+        setTimeout(paused.resolve, 0);
+        if (timing === "lost reply") throw new Error("disconnected");
+        if (timing !== "upload reply") local.hooks.beforePush = async () => {
+          local.hooks.beforePush = undefined;
+          await advance();
+        };
+      };
+      await local.poll();
+      await following;
+      if (timing === "lost reply") {
+        await advance();
+        const retry = await reopened(browser, "new");
+        await retry.loadRows();
+        await retry.connect(cloud, true).poll();
+      }
+      const expected = timing === "upload reply" ? ["AAPL", "MSFT"]
+        : timing === "peer picks" ? ["AAPL", "MSFT", "TSLA", "V"] : ["AAPL", "JPM", "KO", "MSFT", "NVDA"];
+      const next = await reopened(browser, "new");
+      await next.loadRows();
+      expect([...next.state.tickers.keys()].sort()).toEqual(expected);
+      expect(ids(next.config.portfolios)).toEqual(["main"]);
+      expect(ids(cloud.config()!.portfolios)).toEqual(["main"]);
+      const rows = (cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers;
+      expect(rows.map(row => row.ticker).sort()).toEqual(expected);
+      for (const row of rows) expect(row.watchlists).toEqual(["watchlist"]);
+      expect(cloud.payload("core.watchlist-starter")).toBeUndefined();
+      expect(rows.find(row => row.ticker === "AAPL")?.name).toBe("Apple");
+      if (timing === "competing push" || timing === "lost reply") {
+        expect(next.config.watchlists[0]?.groups).toEqual([{ name: "Banks", symbols: ["JPM"] }]);
+        expect(next.config.watchlists[0]?.name).toBe("Long term");
+        expect(cloud.config()!.watchlists[0]?.name).toBe("Long term");
+        expect(rows.find(row => row.ticker === "NVDA")?.tags).toEqual(["important"]);
+      }
     },
   );
 
