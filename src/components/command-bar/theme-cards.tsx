@@ -162,7 +162,7 @@ function StyleRow({ styles, committedStyle, selectedId, onPick }: Pick<ThemeCard
               alignItems="center"
               flexDirection="row"
               style={{
-                height: rows(1.2),
+                height: rows(1),
                 paddingInline: "var(--gloom-space-md)",
                 borderRadius: "var(--gloom-radius-sm)",
                 boxShadow: selected ? `0 0 0 1px ${palette.borderFocused}` : undefined,

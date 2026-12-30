@@ -1947,7 +1947,7 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 
 /* The style switch in the theme picker (theme-cards.tsx): one box, the chosen side filled. */
 [data-gloom-role="style-switch"] {
-  padding: 2px;
+  padding: var(--gloom-space-xs);
   border: 1px solid var(--gloom-control-border);
   border-radius: var(--gloom-radius-md);
 }
@@ -1966,6 +1966,9 @@ html[data-gloom-style="raised"] body {
   --gloom-elevation: 0 1px 3px var(--gloom-shade), 0 16px 36px -8px var(--gloom-shade-strong);
   --gloom-raised: inset 0 1px 0 var(--gloom-lit-strong), 0 1px 0 var(--gloom-shade);
   --gloom-sunk: inset 0 0 0 1px var(--gloom-ring), inset 0 1px 2px var(--gloom-shade-strong), 0 1px 0 var(--gloom-lit);
+  /* A docked pane on the desk, and the top of what lies under its title bar. */
+  --gloom-pane-lift: 0 1px 2px var(--gloom-shade);
+  --gloom-pane-depth: inset 0 3px 3px -3px var(--gloom-shade-strong);
   background: var(--gloom-well);
 }
 html[data-gloom-style="raised"] :is(#root, [data-gloom-role="app-root"], [data-gloom-role="workspace"]) {
@@ -1986,7 +1989,7 @@ html[data-gloom-style="raised"] [data-gloom-role="tab-list"][data-gloom-variant=
 html[data-gloom-style="raised"] [data-gloom-role="pane-window"][data-floating="false"]:not([data-window-mode-selected="true"]) {
   border-radius: var(--gloom-radius-md);
   overflow: hidden;
-  box-shadow: 0 1px 2px var(--gloom-shade);
+  box-shadow: var(--gloom-pane-lift);
 }
 html[data-gloom-style="raised"] [data-gloom-role="pane-window"]:not([data-window-mode-selected="true"])::after {
   content: "";
@@ -2008,7 +2011,7 @@ html[data-gloom-style="raised"] [data-gloom-role="pane-body"]::after {
   inset: 0;
   z-index: 50;
   pointer-events: none;
-  box-shadow: inset 0 3px 3px -3px var(--gloom-shade-strong);
+  box-shadow: var(--gloom-pane-depth);
 }
 /* The chosen tab or inline choice is pressed in. */
 html[data-gloom-style="raised"] :is(.gloom-qb-view button, [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]) {
@@ -2036,7 +2039,7 @@ html[data-gloom-style="raised"] [data-gloom-role="header-command-prompt"][data-g
   box-shadow: var(--gloom-sunk);
 }
 html[data-gloom-style="raised"] [data-gloom-role="desktop-text-field"] {
-  box-shadow: inset 0 1px 2px var(--gloom-shade);
+  box-shadow: var(--gloom-sunk);
 }
 /* A button stands out until it is pressed. A filled one keeps its fill as it is, for the label on it. */
 html[data-gloom-style="raised"] [data-gloom-role="desktop-button"]:is([data-gloom-variant="primary"], [data-gloom-variant="secondary"], [data-gloom-variant="danger"]):not(:disabled) {
