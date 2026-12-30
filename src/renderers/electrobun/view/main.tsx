@@ -4,6 +4,7 @@ import { setCurrentPluginTarget } from "../../../plugins/current-target";
 import { createRoot } from "react-dom/client";
 import { App } from "../../../app";
 import { applyLanguageFromConfig, t } from "../../../i18n";
+import { waitForAccountAction } from "./rpc-timeout";
 import { setReaderClockZone } from "../../../utils/utc-time";
 import { debugLog } from "../../../utils/debug-log";
 import { capturePaneImage } from "../../../utils/dom-screenshot";
@@ -159,7 +160,7 @@ async function boot() {
   const primaryWindow = init.windowKind === "main" && (init.windowId ?? "main") === "main";
   if (!primaryWindow) onAccountAction(async action => {
     try {
-      await backendRequest("account.action", action);
+      await waitForAccountAction(action.kind, backendRequest("account.action", action));
     } catch (error) {
       if (action.kind !== "deleting") throw error;
       logFailure("desktop.account", "The main window could not record the deletion request")(error);

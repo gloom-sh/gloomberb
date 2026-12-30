@@ -12,10 +12,9 @@ export function parseSessionOutcome(value: unknown): SessionOutcome | undefined 
 }
 
 /** Facts a session refresh cannot tell us. The window that owns sync may be a different one. */
-export interface AccountAction {
-  kind: "created" | "login" | "deleting" | "refused";
-  accountId: string;
-}
+export type AccountAction =
+  | { kind: "created" | "login"; accountId: string }
+  | { kind: "deleting" | "refused"; accountId: string; requestId: string };
 
 type AccountListener = (action: AccountAction) => void | Promise<void>;
 const listeners = new Set<AccountListener>();

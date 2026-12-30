@@ -45,19 +45,21 @@ export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: 
   update();
   const stop = subscribeSignedOut(update);
   if (!primary) return stop;
-  let canUndoDeletion = false;
-  const stopActions = onAccountAction(({ kind, accountId }) => {
+  let undoableDeletion: string | null = null;
+  const stopActions = onAccountAction(action => {
+    const { kind, accountId } = action;
     if (kind === "deleting" || kind === "refused") {
       if (apiClient.getCurrentUser()?.id !== accountId) {
         if (kind === "deleting") throw new Error("Another sign-in replaced this request.");
         return;
       }
       if (kind === "deleting") {
-        // A refusal in another pop-out cannot take back a request whose response was lost.
-        canUndoDeletion = apiClient.getSessionOutcome() !== "account-deleted";
+        // A rollback can arrive without its handoff. Never undo another window's unanswered request.
+        undoableDeletion = apiClient.getSessionOutcome() === "account-deleted" ? null : action.requestId;
         apiClient.invalidatePendingSessionCheck();
         apiClient.noteSessionOutcome("account-deleted");
-      } else if (canUndoDeletion && apiClient.getSessionOutcome() === "account-deleted") {
+      } else if (undoableDeletion === action.requestId && apiClient.getSessionOutcome() === "account-deleted") {
+        undoableDeletion = null;
         apiClient.noteSessionOutcome("signed-in");
       }
       return;

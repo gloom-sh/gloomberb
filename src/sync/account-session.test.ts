@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
 import { CloudAuthApi } from "../api-client/auth";
-import type { SessionOutcome } from "../api-client/session-outcome";
+import { onAccountAction, type SessionOutcome } from "../api-client/session-outcome";
+import { ApiRequestError } from "../api-client/errors";
 import { installTestWebSocket } from "../test-support/cloud-api";
 import { ChatController } from "../plugins/builtin/cloud/chat/controller";
 import { cloudSyncTransport } from "../plugins/builtin/cloud/sync-transport";
@@ -1081,26 +1082,92 @@ describe("how a session ended", () => {
   };
   const unavailable = (status: number) => () => Response.json({ message: "Unavailable" }, { status });
 
-  test("a pop-out loses the deletion response and closes before the main window finds the session gone", async () => {
-    const app = await signedIn("native");
-    // Separate session state, sharing only the account action the desktop bridge relays to the main window.
-    let outcome: SessionOutcome = "signed-in";
+  // Separate session state, sharing only the account action the desktop bridge relays to the main window.
+  function deletionWindow() {
+    const state = { user: accountA, token: "token-account-a", outcome: "signed-in" as SessionOutcome, sent: 0, loseReply: false };
     const popout = new CloudAuthApi({
-      getCurrentUser: () => accountA,
-      getSessionToken: () => "token-account-a",
+      getCurrentUser: () => state.user,
+      getSessionToken: () => state.token,
       hasSessionCredential: () => true,
       isCookieSessionMode: () => false,
-      getSessionOutcome: () => outcome,
-      noteSessionOutcome: value => { outcome = value; },
+      getSessionOutcome: () => state.outcome,
+      noteSessionOutcome: value => { state.outcome = value; },
       setSessionToken: () => {}, setCurrentUser: () => {}, updateCurrentUser: () => {}, requireCapturedSession: () => {},
       request: async (path, init) => {
+        state.sent++;
         expect([path, init?.method]).toEqual(["/account", "DELETE"]);
         expect(apiClient.getSessionOutcome()).toBe("account-deleted");
-        app.server.session = null;
-        throw new TypeError("Lost response");
+        if (state.loseReply) throw new TypeError("Lost response");
+        throw new ApiRequestError("Wrong password", 403);
       },
     });
+    return { state, popout, outcomes: () => [state.outcome, apiClient.getSessionOutcome()] };
+  }
+
+  test.each(["before recording", "after recording", "credential changed"])(
+    "a pop-out that cannot send deletion (%s) restores both windows, including on a refused retry", async failure => {
+      const { state, popout, outcomes } = deletionWindow();
+      const interrupt = () => onAccountAction(({ kind }) => {
+        if (kind !== "deleting") return;
+        if (failure === "credential changed") state.token = "replacement";
+        else throw new Error("Handoff failed");
+      });
+      const before = failure === "before recording" && interrupt();
+      const app = await signedIn("native");
+      const stop = before || interrupt();
+      cleanups.push(stop);
+      await expect(popout.deleteAccount()).rejects.toThrow(failure === "credential changed" ? "Another sign-in" : "Handoff failed");
+      expect(state.sent).toBe(0);
+      expect(outcomes()).toEqual(["signed-in", "signed-in"]);
+      stop();
+      await expect(popout.deleteAccount()).rejects.toThrow("Wrong password");
+      expect(state.sent).toBe(1);
+      expect(outcomes()).toEqual(["signed-in", "signed-in"]);
+      app.server.session = null;
+      await app.check();
+      expect(app.notice()).toEqual(line);
+    },
+  );
+
+  test("a failed handoff cannot undo an earlier unanswered DELETE from this or another pop-out", async () => {
+    let offline = false;
+    cleanups.push(onAccountAction(({ kind }) => {
+      if (offline && kind === "deleting") throw new Error("Handoff failed");
+    }));
+    const app = await signedIn("native");
+    const first = deletionWindow();
+    first.state.loseReply = true;
+    await expect(first.popout.deleteAccount()).rejects.toThrow("Lost response");
+    offline = true;
+    await expect(first.popout.deleteAccount()).rejects.toThrow("Handoff failed");
+    expect(first.state.sent).toBe(1);
+    expect(first.outcomes()).toEqual(["account-deleted", "account-deleted"]);
+    const second = deletionWindow();
+    await expect(second.popout.deleteAccount()).rejects.toThrow("Handoff failed");
+    expect(second.state.sent).toBe(0);
+    expect(second.outcomes()).toEqual(["signed-in", "account-deleted"]);
+    app.server.session = null;
+    await app.check();
+    expect(app.notice()).toBeNull();
+  });
+
+  test("a cancelled deletion cannot change another account's outcome", async () => {
+    await signedIn("native");
+    const { state, popout, outcomes } = deletionWindow();
+    cleanups.push(onAccountAction(({ kind }) => {
+      if (kind === "deleting") state.user = accountB;
+    }));
+    await expect(popout.deleteAccount()).rejects.toThrow("Another sign-in");
+    expect(state.sent).toBe(0);
+    expect(outcomes()).toEqual(["account-deleted", "signed-in"]);
+  });
+
+  test("a pop-out loses the deletion response and closes before the main window finds the session gone", async () => {
+    const app = await signedIn("native");
+    const { popout, state } = deletionWindow();
+    state.loseReply = true;
     await expect(popout.deleteAccount()).rejects.toThrow("Lost response");
+    app.server.session = null;
     await app.check();
     expect(app.workspaces.owner()).toBeNull();
     expect(app.notice()).toBeNull();
