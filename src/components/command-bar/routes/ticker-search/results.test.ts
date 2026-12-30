@@ -367,6 +367,16 @@ test("Chinese index names select the named venue even when the number also trade
   expect(reading.search).toBe("000001.SS");
   expect(reading.names(resultItem("index", "000001", "SSE", "search"))).toBe(true);
   expect(reading.names(resultItem("bank", "000001", "SZSE", "search"))).toBe(false);
+  const bank = resultItem("saved", "000001:SZSE", "SZSE");
+  const index = { ...resultItem("index", "000001", "XSHG", "search"), instrumentType: "INDEX" };
+  const rows = mergePlainRootTickerResults(reading.search, [bank], [], reading);
+  expect(rows.map(row => row.id)).toEqual(["saved"]);
+  expect(rows[0]!.action).toBe(bank.action);
+  expect(rows.some(isDefaultSelectable)).toBe(false);
+  expect(reading.names({ ...index, instrumentType: "EQUITY" })).toBe(false);
+  expect(mergePlainRootTickerResults(reading.search, [bank, index], [], reading)
+    .find(isDefaultSelectable)?.id).toBe("index");
+  expect(mergePlainRootTickerResults("000001", [bank], []).find(isDefaultSelectable)?.id).toBe("saved");
 });
 
 test("keeps completed ticker-search results authoritative over provisional rows", () => {
