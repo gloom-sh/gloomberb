@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { getChosenThemeId } from "../../../state/app/context";
+import { DEFAULT_INTERFACE_STYLE, withInterfaceStyle } from "../../../theme/interface-style";
+import type { InterfaceStyle } from "../../../types/config";
 import { matchSystemThemes, pickTheme } from "../../../theme/themes";
 import type { LayoutBounds } from "../../../layout/pane-manager";
 import type { CommandBarPanelProps } from "./types";
@@ -61,6 +63,7 @@ export function useCommandBarPanelRuntime({
   const {
     cellHeightPx,
     cellWidthPx,
+    dispatch,
     nativeListScrollRef,
     nativePaneChrome,
     nativeWindowChrome,
@@ -184,8 +187,16 @@ export function useCommandBarPanelRuntime({
     closeAll({ revertThemePreview: false });
   }, [closeAll, matchSystemTheme, persistConfig, stateRef, systemAppearance]);
 
+  const handleStyle = useCallback((style: InterfaceStyle, typed: boolean) => {
+    const nextConfig = withInterfaceStyle(stateRef.current.config, style);
+    dispatch({ type: "SET_CONFIG", config: nextConfig });
+    persistConfig(nextConfig);
+    if (typed) closeAll();
+  }, [closeAll, dispatch, persistConfig, stateRef]);
+
   return {
     bodySlotKey,
+    committedStyle: state.config.style ?? DEFAULT_INTERFACE_STYLE,
     committedThemeId,
     contentPadding: panelLayout.contentPadding,
     currentRoute,
@@ -205,6 +216,7 @@ export function useCommandBarPanelRuntime({
     onQueryChange: setActiveListQuery,
     matchSystem,
     onMatchSystem: handleMatchSystem,
+    onStyle: handleStyle,
     onThemeCommit: handleThemeCommit,
     onThemePreview: applyThemePreview,
     panelBounds: panelLayout.panelBounds,

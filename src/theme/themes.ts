@@ -170,12 +170,36 @@ function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
   };
 }
 
+/** Gloom's own greys, the ones gloom.sh is drawn in: softer than white on black, and with panels a step up from the page. */
+const GLOOM_GREY: Theme = {
+  name: "Gloom",
+  description: "Calm greys, as on gloom.sh",
+  bg: "#09090b",
+  panel: "#1a1a1e",
+  border: "#2e2e34",
+  borderFocused: "#ececf0",
+  text: "#d4d4da",
+  textDim: "#9a9aa4",
+  textBright: "#fafafa",
+  textMuted: "#7d7d88",
+  positive: "#5ed6a2",
+  negative: "#ff6f6a",
+  neutral: "#8b8b95",
+  warning: "#e3b66f",
+  header: "#1d1d21",
+  headerText: "#fafafa",
+  selected: "#2c2c33",
+  selectedText: "#fafafa",
+  commandBg: "#1a1a1e",
+  commandBorder: "#3f3f46",
+};
+
 /**
- * One screen in the colour of its tube: every phosphor theme is the same steps from black to its own hue,
+ * One screen in the colour of its tube: every one of these is the same steps from black to its own hue,
  * so they differ in colour and in nothing else. White is the default. Tones that would vanish in the
  * hue (a gain on green, a loss on red) are moved off it.
  */
-const PHOSPHOR_HUES: ReadonlyArray<{ id: string; name: string; hue: string; tones?: Partial<Pick<Theme, "positive" | "negative" | "warning">> }> = [
+const GLOOM_HUES: ReadonlyArray<{ id: string; name: string; hue: string; tones?: Partial<Pick<Theme, "positive" | "negative" | "warning">> }> = [
   { id: "white", name: "White", hue: "#ffffff" },
   { id: "green", name: "Green", hue: "#33ff33", tones: { positive: "#7dffc4", warning: "#ffd000" } },
   { id: "cyan", name: "Cyan", hue: "#22e6e6", tones: { positive: "#3dff9e" } },
@@ -185,11 +209,11 @@ const PHOSPHOR_HUES: ReadonlyArray<{ id: string; name: string; hue: string; tone
   { id: "red", name: "Red", hue: "#ff5555", tones: { negative: "#ff2a2a", positive: "#44cc44" } },
 ];
 
-function phosphorThemes(): Record<string, Theme> {
-  return Object.fromEntries(PHOSPHOR_HUES.map(({ id, name, hue, tones }): [string, Theme] => {
+function hueThemes(): Record<string, Theme> {
+  return Object.fromEntries(GLOOM_HUES.map(({ id, name, hue, tones }): [string, Theme] => {
     const lit = (share: number) => blendHex("#000000", hue, share);
     return [id, {
-      name: `${name} Phosphor`,
+      name: `Gloom ${name}`,
       description: `Clean ${name.toLowerCase()}-on-black terminal`,
       bg: "#000000",
       panel: lit(0.04),
@@ -238,7 +262,8 @@ const rawThemes: Record<string, Theme> = {
     commandBorder: "#ff8800",
   },
 
-  ...phosphorThemes(),
+  gloom: GLOOM_GREY,
+  ...hueThemes(),
 
   paper: {
     name: "Paper",
@@ -663,9 +688,13 @@ export interface ThemeFamily {
   variants: ReadonlyArray<{ id: string; name: string; hue: string }>;
 }
 
-export const PHOSPHOR_FAMILY: ThemeFamily = {
-  name: "Phosphor",
-  variants: PHOSPHOR_HUES.map(({ id, name, hue }) => ({ id, name, hue })),
+/** The house themes: Gloom's greys, then one screen in each colour, White the default. */
+export const GLOOM_FAMILY: ThemeFamily = {
+  name: "Gloom",
+  variants: [
+    { id: "gloom", name: "Grey", hue: "#8b8b95" },
+    ...GLOOM_HUES.map(({ id, name, hue }) => ({ id, name, hue })),
+  ],
 };
 
 /** The same theme in the other look, where it has one. */
@@ -773,13 +802,17 @@ export type ThemeLookup =
   | { ok: true; id: string }
   | { ok: false; suggestion: string | null };
 
-/** `White Phosphor`, `white_phosphor` and `WHITE` all read as `white-phosphor` / `white`. */
+/** `Gloom White`, `gloom_white` and `WHITE` all read as `gloom-white` / `white`. */
 function themeKey(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, "-");
 }
 
 /** Names a theme went by before. */
-const THEME_ALIASES: Readonly<Record<string, string>> = { "hot-pink": "pink", phosphor: "white" };
+const THEME_ALIASES: Readonly<Record<string, string>> = {
+  "hot-pink": "pink",
+  phosphor: "white",
+  ...Object.fromEntries(GLOOM_HUES.map(({ id }) => [`${id}-phosphor`, id])),
+};
 
 /** The theme id a person meant. */
 export function resolveThemeId(input: string): ThemeLookup {

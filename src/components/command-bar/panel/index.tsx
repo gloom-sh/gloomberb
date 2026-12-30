@@ -60,6 +60,8 @@ export function CommandBarPanel({
   onQueryChange,
   matchSystem,
   onMatchSystem,
+  committedStyle,
+  onStyle,
   onThemeCommit,
   onThemePreview,
   panelBounds,
@@ -265,6 +267,8 @@ export function CommandBarPanel({
               onCommit={onThemeCommit}
               matchSystem={matchSystem}
               onMatchSystem={onMatchSystem}
+              committedStyle={committedStyle}
+              onStyle={onStyle}
             />
           )}
 

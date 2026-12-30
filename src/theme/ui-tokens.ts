@@ -126,6 +126,43 @@ function roleColours(palette: Palette): Array<[string, string]> {
   ];
 }
 
+/** A page whose text is darker than itself. */
+function isLight(palette: Palette): boolean {
+  return relativeLuminance(palette.bg) > relativeLuminance(palette.text);
+}
+
+/** A colour at part of its strength, over whatever it is drawn on. */
+function wash(colour: string, strength: number): string {
+  return `${colour}${Math.round(strength * 255).toString(16).padStart(2, "0")}`;
+}
+
+/** The least contrast at which a theme's own lines are what it separates its parts with (High Contrast). */
+const DRAWN_LINE_MIN = 4.5;
+
+/**
+ * The light and shade the raised style is drawn with (styles.css, "Raised"). A dark theme is lit by its own
+ * brightest text and shaded with black; a light one is lit with white and shaded, less, with its own ink, or its
+ * shadows would be the darkest thing on the page.
+ */
+function depthColours(palette: Palette): Array<[string, string]> {
+  const light = isLight(palette);
+  const ink = palette.textBright;
+  const drawn = contrastRatio(palette.border, palette.bg) >= DRAWN_LINE_MIN;
+  return [
+    // The upper edge of a raised part, and of one that is pressed.
+    ["--gloom-lit", light ? wash("#ffffff", 0.7) : wash(ink, 0.08)],
+    ["--gloom-lit-strong", light ? wash("#ffffff", 0.95) : wash(ink, 0.13)],
+    // A bar's fall from light to shade, always away from the colour of its text, which keeps its contrast.
+    ["--gloom-sheen", light ? `linear-gradient(${wash("#ffffff", 0.45)}, transparent)` : `linear-gradient(transparent, ${wash("#000000", 0.25)})`],
+    ["--gloom-shade", light ? wash(ink, 0.14) : wash("#000000", 0.5)],
+    ["--gloom-shade-strong", light ? wash(ink, 0.24) : wash("#000000", 0.82)],
+    // What the panes lie on, and what a chosen value or typing is sunk to.
+    ["--gloom-well", light ? blendHex(palette.bg, ink, 0.06) : blendHex(palette.bg, "#000000", 0.42)],
+    // A pane's edge. A theme that draws its lines on purpose keeps them.
+    ["--gloom-ring", drawn ? palette.border : wash(ink, light ? 0.12 : 0.07)],
+  ];
+}
+
 /** A theme's own colours: the derived ones it may leave out (the tones in a selected row) are not variables. */
 type PaletteColour = { [K in keyof Palette]-?: undefined extends Palette[K] ? never : K }[keyof Palette];
 
@@ -155,10 +192,11 @@ const PALETTE_VARIABLES: Array<[PaletteColour, string]> = [
 export function themeCssVariables(palette: Palette): Array<[string, string]> {
   return [
     ...PALETTE_VARIABLES.map(([key, name]): [string, string] => [name, palette[key]]),
-    ["--gloom-color-scheme", relativeLuminance(palette.bg) > relativeLuminance(palette.text) ? "light" : "dark"],
+    ["--gloom-color-scheme", isLight(palette) ? "light" : "dark"],
     ["--gloom-hover-bg", hoverColour(palette)],
     ["--gloom-selected-quiet", inactiveSelectionColour(palette)],
     ["--gloom-selected-quiet-text", inactiveSelectionTextColour(palette.text, palette)],
     ...roleColours(palette),
+    ...depthColours(palette),
   ];
 }
