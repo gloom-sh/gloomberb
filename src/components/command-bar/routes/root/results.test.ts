@@ -17,7 +17,7 @@ import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templa
 import { activatePickerSelectionAction } from "../../picker-activation";
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
-import { getLanguage, setLanguage, t } from "../../../../i18n";
+import { getLanguage, setLanguage, t, type AppLanguage } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
@@ -376,6 +376,8 @@ describe("what Enter runs for text that matches a removal row", () => {
   const stocks = {
     AAPL: ["Apple Inc.", "NASDAQ", "USD"],
     PRAA: ["Portfolio Recovery Associates", "NASDAQ", "USD"],
+    RMC: ["Remove Capital", "NASDAQ", "USD"],
+    DLT: ["Delete Holdings", "NASDAQ", "USD"],
     REM: ["iShares Mortgage Real Estate ETF", "BATS", "USD"],
     "000001:SZSE": ["平安银行", "SZSE", "CNY"],
     "600941:SSE": ["中国移动", "SSE", "CNY"],
@@ -385,8 +387,7 @@ describe("what Enter runs for text that matches a removal row", () => {
   const RW = "remove-watchlist", RP = "remove-portfolio", DW = "delete-watchlist", DP = "delete-portfolio";
   const savedIn = { watchlist: [true, false], portfolio: [false, true], both: [true, true] } as const;
 
-  /** The rows as the bar lists them, for a stock saved in a watchlist, in a portfolio with a position, or in both. */
-  function rows(language: "en" | "zh-CN", symbol: keyof typeof stocks, saved: keyof typeof savedIn, rootQuery: string): ResultItem[] {
+  function rows(language: AppLanguage, symbol: keyof typeof stocks, saved: keyof typeof savedIn, rootQuery: string): ResultItem[] {
     setLanguage(language);
     const [watched, held] = savedIn[saved];
     const [name, exchange, currency] = stocks[symbol];
@@ -402,7 +403,7 @@ describe("what Enter runs for text that matches a removal row", () => {
       rootShortcutIntent: parseRootShortcutIntent({ query: rootQuery, commands, pluginCommands: [], paneTemplates: [], activeTicker: symbol }),
     });
     options.state = { ...options.state, config: createDefaultConfig("/test"), paneState: {}, tickers: new Map() };
-    return orderListResults(buildRootResultModel(options).items);
+    return buildRootResultModel(options).items;
   }
   const defaults = (...args: Parameters<typeof rows>) => rows(...args).filter(isDefaultSelectable).map((row) => row.id);
 
@@ -413,11 +414,17 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["en", "AAPL", ["aapl", "AAPL", "apple"]],
     ["en", "PRAA", ["praa", "portfolio recovery", "recovery"]],
     ["en", "REM", ["rem", "REM"]],
+    ["en", "RMC", ["remove", "Remove Capital"]],
+    ["en", "DLT", ["delete", "Delete Holdings"]],
+    ["es", "AAPL", ["aapl"]],
+    ["ja", "AAPL", ["aapl"]],
+    ["ko", "AAPL", ["aapl"]],
+    ["zh-TW", "AAPL", ["aapl"]],
     ["zh-CN", "AAPL", ["aapl"]],
     ["zh-CN", "000001:SZSE", ["平安", "平安银行", "银行", "000001", "000001:SZSE", "000001:SZSE · 平安银行"]],
     ["zh-CN", "600941:SSE", ["移", "移动", "中国移动"]],
     ["zh-CN", "600061:SSE", ["资本", "国投资本"]],
-    ["zh-CN", "300999:SZSE", ["移除科技", "科技"]],
+    ["zh-CN", "300999:SZSE", ["移除科技", "移除", "科技"]],
   ] as const)("%s: the name, part of it or the symbol of %s runs nothing", (language, symbol, queries) => {
     for (const saved of ["watchlist", "portfolio", "both"] as const) {
       for (const query of queries) expect(defaults(language, symbol, saved, query), `${saved}: ${query}`).toEqual([]);
@@ -425,15 +432,18 @@ describe("what Enter runs for text that matches a removal row", () => {
   });
 
   test.each([
-    // [query, saved in a watchlist, in a portfolio, in both]: a removal with nothing to remove never becomes a deletion.
+    // Expected defaults for watchlist only, portfolio only, then both. A missing removal must never become a deletion.
     ["en", "AAPL", "remove from watchlist", RW, undefined, RW],
     ["en", "AAPL", "remove from portfolio", undefined, RP, RP],
     ["en", "AAPL", "remove", RW, RP, RW],
     ["en", "AAPL", "remove aapl", RW, RP, RW],
     ["en", "PRAA", "remove from portfolio", undefined, RP, RP],
     ["en", "REM", "remove", RW, RP, RW],
+    ["en", "RMC", "remove from watchlist", RW, undefined, RW],
+    ["en", "DLT", "delete portfolio", DP, DP, DP],
     ["zh-CN", "000001:SZSE", "remove from watchlist", RW, undefined, RW],
     ["zh-CN", "000001:SZSE", "remove from portfolio", undefined, RP, RP],
+    ["zh-CN", "000001:SZSE", "remove", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "移除", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "移除 平安银行", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "从自选列表移除", RW, undefined, RW],
@@ -444,25 +454,43 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["zh-CN", "300999:SZSE", "从自选列表移除", RW, undefined, RW],
     // Naming the list is not asking to remove the stock from it.
     ["en", "AAPL", "aapl watchlist", undefined, "add-watchlist", undefined],
+    ["zh-CN", "300999:SZSE", "移除科技 自选", undefined, undefined, undefined],
     ["zh-CN", "000001:SZSE", "平安银行 自选", undefined, undefined, undefined],
     ["en", "AAPL", "delete watchlist", DW, DW, DW],
     ["en", "AAPL", "delete portfolio", DP, DP, DP],
     ["en", "PRAA", "delete portfolio", DP, DP, DP],
     ["zh-CN", "000001:SZSE", "delete watchlist", DW, DW, DW],
+    ["zh-CN", "000001:SZSE", "delete portfolio", DP, DP, DP],
     ["zh-CN", "000001:SZSE", "删除自选列表", DW, DW, DW],
     ["zh-CN", "000001:SZSE", "删除投资组合", DP, DP, DP],
-    ["en", "AAPL", "RW", "shortcut:remove-watchlist:AAPL", "shortcut:remove-watchlist:AAPL", "shortcut:remove-watchlist:AAPL"],
-    ["en", "AAPL", "RP AAPL", "shortcut:remove-portfolio:AAPL", "shortcut:remove-portfolio:AAPL", "shortcut:remove-portfolio:AAPL"],
-    ["zh-CN", "000001:SZSE", "RP", "shortcut:remove-portfolio:000001:SZSE", "shortcut:remove-portfolio:000001:SZSE", "shortcut:remove-portfolio:000001:SZSE"],
-    ["zh-CN", "000001:SZSE", "RW 000001", "shortcut:remove-watchlist:000001", "shortcut:remove-watchlist:000001", "shortcut:remove-watchlist:000001"],
   ] as const)("%s: with %s, \"%s\" runs the command it names", (language, symbol, query, watchlist, portfolio, both) => {
-    expect(defaults(language, symbol, "watchlist", query)[0], "watchlist").toBe(watchlist);
-    expect(defaults(language, symbol, "portfolio", query)[0], "portfolio").toBe(portfolio);
-    expect(defaults(language, symbol, "both", query)[0], "both").toBe(both);
+    for (const saved of ["watchlist", "portfolio", "both"] as const) {
+      const expected = { watchlist, portfolio, both }[saved];
+      const matches = rows(language, symbol, saved, query);
+      expect(matches.find(isDefaultSelectable)?.id, saved).toBe(expected);
+      expect(orderListResults(matches).find(isDefaultSelectable)?.id, saved).toBe(expected);
+    }
   });
 
+  test.each([["en", "AAPL"], ["zh-CN", "000001:SZSE"]] as const)(
+    "%s: explicit removal shortcuts still use their own rows for %s", (language, symbol) => {
+      for (const saved of ["watchlist", "portfolio", "both"] as const) {
+        for (const [code, command] of [["RW", RW], ["RP", RP]]) {
+          for (const query of [code, `${code} ${symbol}`]) {
+            expect(defaults(language, symbol, saved, query)[0], query).toBe(`shortcut:${command}:${symbol}`);
+          }
+        }
+      }
+    },
+  );
+
   test("a removal row the text does not run is still listed for the arrows and the mouse", () => {
-    const listed = rows("zh-CN", "000001:SZSE", "both", "平安银行").filter((row) => row.id === RW || row.id === RP);
+    const results = rows("zh-CN", "000001:SZSE", "both", "平安银行");
+    const stock: ResultItem = {
+      id: "stock", label: "000001:SZSE", detail: "平安银行", kind: "ticker", category: "Saved", action() {},
+    };
+    expect(orderListResults([...results, stock], { sectionOrder: "app-first" }).find(isDefaultSelectable)).toBe(stock);
+    const listed = results.filter((row) => row.id === RW || row.id === RP);
     expect(listed).toHaveLength(2);
     for (const highlighted of listed) {
       const select = (navigated: boolean) => rootEnterSelection({
