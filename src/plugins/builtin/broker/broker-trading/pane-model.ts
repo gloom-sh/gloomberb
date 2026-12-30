@@ -1,5 +1,7 @@
 import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { parseOptionTicker } from "../../../../utils/options";
+import { normalizeAssetCategory } from "../../../../utils/asset-category";
+import { classifyInstrumentType } from "../../../../tickers/instrument-kind";
 import type { PaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import type { BrokerAdapter, BrokerPosition } from "../../../../types/broker";
 import type { BrokerInstanceConfig } from "../../../../types/config";
@@ -105,11 +107,16 @@ export function quickTicketQuantity(draft: BrokerOrderRequest, capabilities: Bro
 }
 
 const LISTING_SEC_TYPES: Record<string, string> = {
-  stock: "STK", equity: "STK", etf: "ETF", option: "OPT", future: "FUT", futures: "FUT", bond: "BOND", crypto: "CRYPTO", currency: "CASH", forex: "CASH",
+  ETF: "ETF", EXCHANGETRADEDFUND: "ETF", OPTION: "OPT", FUTURE: "FUT", FUTURES: "FUT", BOND: "BOND", CRYPTO: "CRYPTO", CURRENCY: "CASH", FOREX: "CASH",
 };
-/** A ticker's category as a broker security type: a saved ticker carries one ("STK", "ETF"), a listing picked in search its type ("stock"). */
+/**
+ * A ticker's category as a broker security type: a saved ticker carries one ("STK", "ETF"), a listing picked in search
+ * its type in words ("stock", "Common Stock", "Depositary Receipt"). Every kind of share is a STK to a broker.
+ */
 export function tickerSecType(category: string | undefined, fallback = "STK"): string {
-  return category ? LISTING_SEC_TYPES[category.toLowerCase()] ?? category.toUpperCase() : fallback;
+  if (!category) return fallback;
+  return LISTING_SEC_TYPES[normalizeAssetCategory(category)]
+    ?? (classifyInstrumentType(category) === "equity" ? "STK" : category.toUpperCase());
 }
 
 /**

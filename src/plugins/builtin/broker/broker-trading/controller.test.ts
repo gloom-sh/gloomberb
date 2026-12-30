@@ -4,6 +4,7 @@ import { ApiRequestError } from "../../../../api-client/errors";
 import { BrokerTradingController, type BrokerOrderOutcome, type BrokerTradingContext } from "./controller";
 import { brokerOrderFeed } from "./order-feed";
 import { ticketWarnings } from "./display";
+import { tickerSecType, ticketPositionContext } from "./pane-model";
 import { createDemoBroker, DEMO_LIVE_ACCOUNT, DEMO_SIM_ACCOUNT, type DemoBrokerOptions } from "./test-fixture";
 
 function setup(options: DemoBrokerOptions = {}) {
@@ -81,6 +82,17 @@ test("a failed result read cannot overwrite a newer streamed order", async () =>
   pending.reject(new Error("late failure"));
   await expect(read).rejects.toThrow();
   expect(f.controller.getSnapshot()).toMatchObject({ result: filled, resultQuantities: "confirmed", error: undefined });
+});
+
+test("a share saved with its type in search's words is the stock its broker holds", () => {
+  const { demo } = setup();
+  for (const category of ["STK", "stock", "Common Stock", "COMMON_STOCK", "Depositary Receipt", undefined]) {
+    const contract = { ...demo.draft.contract, secType: tickerSecType(category) };
+    expect(contract.secType).toBe("STK");
+    expect(ticketPositionContext({ profile: demo.instance, positions: demo.positions(), fetchedAt: 0 }, demo.instance, DEMO_SIM_ACCOUNT, contract, 0)?.quantity).toBe(25);
+  }
+  expect(["ETF", "etf", "Option", "futures", "Currency", "OPT", "Mutual Fund"].map((category) => tickerSecType(category)))
+    .toEqual(["ETF", "ETF", "OPT", "FUT", "CASH", "OPT", "MUTUAL FUND"]);
 });
 
 describe("entry submission", () => {
