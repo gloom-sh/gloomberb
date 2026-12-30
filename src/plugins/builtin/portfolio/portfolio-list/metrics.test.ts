@@ -1296,6 +1296,10 @@ test("an account's equity moves by the P&L of its currency pairs and CFDs, and b
   const pound = new Map([["GBP", 1.02], ["JPY", 0.98]]);
   expect(totals(pairs, before, beforeRates, pound).dailyPnl).toBeCloseTo(0, 8);
   expect(totals([share], before, beforeRates, pound).dailyPnl).toBeCloseTo(1_290 - 1_290 / 1.02, 6);
+  // Typed in by hand, a pair can be the currency itself.
+  const euros = held("EURGBP=X", "CASH", "GBP", 1_000, 0.86);
+  euros.metadata.positions[0]!.broker = "manual";
+  expect(totals([euros], before, beforeRates, pound).dailyPnl).toBeCloseTo(862 * 1.29 * (1 - 1 / 1.02), 6);
 });
 
 test("an account a broker lists as it was imported moves from the import's prices, not from the first quote on screen", () => {

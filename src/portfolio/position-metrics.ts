@@ -37,7 +37,7 @@ export interface PortfolioPositionMetrics {
   /** A futures contract: valued per contract, at its settlement on the regular-close basis. */
   isFuture: boolean;
   /**
-   * A future, a CFD or a currency pair: its contract value is no money held. Only its P&L is, so that alone
+   * A future, a CFD or a broker's currency pair: its contract value is no money held. Only its P&L is, so that alone
    * moves the account's equity and moves with the currency, never the notional.
    */
   isNotional: boolean;
@@ -58,11 +58,13 @@ export interface PortfolioPositionMetrics {
 /** Listed option categories, including options on futures, valued at their mark. */
 const OPTION_CATEGORIES = new Set(["OPT", "OPTION", "OPTIONS", "FOP"]);
 
-function isNotionalTicker(ticker: TickerRecord): boolean {
+function isNotionalHolding(ticker: TickerRecord, positions: readonly TickerPosition[]): boolean {
   const { ticker: symbol, assetCategory } = ticker.metadata;
-  return isFuturesTicker(ticker) || assetCategory?.trim().toUpperCase() === "CFD"
-    || classifyInstrumentType(assetCategory) === "currency"
-    || isCurrencyPairListing(symbol, portfolioExchange(ticker.metadata) ?? undefined);
+  if (isFuturesTicker(ticker) || assetCategory?.trim().toUpperCase() === "CFD") return true;
+  // A pair typed in by hand can stand for the currency itself, such as euros in a bank, which is money held.
+  return positions.length > 0 && positions.every(({ broker }) => broker !== "manual")
+    && (classifyInstrumentType(assetCategory) === "currency"
+      || isCurrencyPairListing(symbol, portfolioExchange(ticker.metadata) ?? undefined));
 }
 
 /** Equity/ETF/index option categories eligible for the standard 100-share OCC deliverable default (excludes FOP). */
@@ -290,7 +292,7 @@ export function getPortfolioPositionMetrics(
     valuesAtMark: isOption,
     isOption,
     isFuture,
-    isNotional: isNotionalTicker(ticker),
+    isNotional: isNotionalHolding(ticker, positions),
     unknownContractSize: false,
     brokerMktValue: 0, brokerNetMktValue: 0, hasBrokerMktValue: positions.length > 0,
     brokerPnl: 0, hasBrokerPnl: positions.length > 0,
