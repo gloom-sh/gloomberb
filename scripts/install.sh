@@ -3,6 +3,11 @@ main() {
   set -e
 
   REPO="gloom-sh/gloomberb"
+  RELEASES="https://github.com/$REPO/releases"
+  MIRROR="https://downloads.gloom.sh"
+  MIN_BYTES_PER_SECOND=300000
+  IDLE_SECONDS=10
+  TAG=""
   INSTALL_DIR="${GLOOM_INSTALL_DIR:-${GLOOMBERB_INSTALL_DIR:-$HOME/.local/bin}}"
   APP_DIR="${GLOOM_APP_DIR:-${GLOOMBERB_APP_DIR:-/Applications}}"
   TMP_DIR="$(mktemp -d)"
@@ -80,25 +85,103 @@ main() {
     fi
   fi
 
+  # curl has no idle timeout, and wget has no minimum speed option. Watch
+  # the output file for the cases the downloader cannot handle itself.
+  monitored_download() (
+    mode="$1"
+    dest="$2"
+    shift 2
+    # The failed primary may have left a partial archive at this path.
+    : > "$dest" || return 1
+    "$@" &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true; exit 1' HUP INT TERM
+    previous=0
+    ticks=0
+    # Give short responses a chance to finish before polling once a second.
+    if [ "$mode" = idle ]; then sleep 0.1; fi
+    while kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      ticks=$((ticks + 1))
+      if [ "$mode" = primary ] && [ "$ticks" -lt 10 ]; then continue; fi
+      bytes="$(wc -c < "$dest")"
+      if [ "$mode" = idle ]; then
+        if [ "$bytes" -gt "$previous" ]; then ticks=0; fi
+        previous="$bytes"
+        if [ "$ticks" -lt "$IDLE_SECONDS" ]; then continue; fi
+      elif [ "$((bytes - previous))" -ge "$((MIN_BYTES_PER_SECOND * 10))" ]; then
+        previous="$bytes"
+        ticks=0
+        continue
+      fi
+      if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" || true
+        return 1
+      fi
+    done
+    wait "$pid"
+  )
+
   download_file() {
     url="$1"
     dest="$2"
     if command -v curl >/dev/null 2>&1; then
-      curl -fSL --progress-bar "$url" -o "$dest"
+      # Flush even a single byte so each write resets the idle timer.
+      monitored_download idle "$dest" curl -fSL --no-buffer --connect-timeout 10 --progress-bar "$url" -o "$dest"
     elif command -v wget >/dev/null 2>&1; then
-      wget -q --show-progress "$url" -O "$dest"
+      wget -q --connect-timeout=10 --dns-timeout=10 --read-timeout="$IDLE_SECONDS" --tries=1 --show-progress "$url" -O "$dest"
     else
       echo "Error: curl or wget required" >&2
       exit 1
     fi
   }
 
-  # Every asset comes from the latest release's download URL, and its SHA-256
-  # from `<asset>.sha256` beside it: no API, so no rate limit stands between a
-  # download and its checksum.
+  # Only the archive may come from the mirror. DOWNLOAD_URL stays on GitHub
+  # for verify_download, including when trying the old Mac bundle name.
+  download_asset() {
+    if command -v curl >/dev/null 2>&1; then
+      if curl -fSL --connect-timeout 10 --progress-bar --speed-limit "$MIN_BYTES_PER_SECOND" --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
+        return 0
+      fi
+    elif command -v wget >/dev/null 2>&1; then
+      if monitored_download primary "$1" wget -q --connect-timeout=10 --dns-timeout=10 --tries=1 -O "$1" "$DOWNLOAD_URL"; then return 0; fi
+    fi
+    echo "GitHub download failed or was too slow. Trying the mirror for $ASSET." >&2
+    if download_file "$MIRROR/$TAG/$ASSET" "$1.mirror"; then
+      mv "$1.mirror" "$1"
+      return
+    fi
+    echo "Mirror unavailable. Retrying GitHub without the speed limit." >&2
+    download_file "$DOWNLOAD_URL" "$1"
+  }
+
+  # Read the first redirect only. The next one points at temporary storage.
+  # Keep the tag even if the Mac needs the older bundle name or the CLI.
   select_asset() {
     ASSET="$1"
-    DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+    if [ -z "$TAG" ]; then
+      latest="$RELEASES/latest/download/$ASSET.sha256"
+      if command -v curl >/dev/null 2>&1; then
+        location="$(curl -fsSI --connect-timeout 10 --max-time 10 -o /dev/null -w '%{redirect_url}' "$latest")" || return 1
+      elif command -v wget >/dev/null 2>&1; then
+        # Stopping at the first redirect makes wget exit nonzero.
+        wget --timeout=10 --tries=1 --spider -S --max-redirect=0 "$latest" 2>"$TMP_DIR/headers" || true
+        location="$(awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2; exit }' "$TMP_DIR/headers")"
+      else
+        echo "Error: curl or wget required" >&2
+        exit 1
+      fi
+      tag="${location#"$RELEASES/download/"}"
+      tag="${tag%%/*}"
+      if [ "$location" != "$RELEASES/download/$tag/$ASSET.sha256" ] ||
+         ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+[.][0-9]+[.][0-9]+$'; then
+        echo "Error: could not resolve the GitHub release for $ASSET." >&2
+        return 1
+      fi
+      TAG="$tag"
+    fi
+    DOWNLOAD_URL="$RELEASES/download/$TAG/$ASSET"
   }
 
   # Nothing is installed unverified: a checksum that cannot be read, or that
@@ -295,10 +378,10 @@ main() {
 
     downloaded=""
     for app_asset in $app_assets; do
-      select_asset "$app_asset"
+      select_asset "$app_asset" || continue
       ZIP_PATH="${TMP_DIR}/${ASSET}"
       echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
-      if download_file "$DOWNLOAD_URL" "$ZIP_PATH"; then
+      if download_asset "$ZIP_PATH"; then
         downloaded=1
         break
       fi
@@ -370,11 +453,11 @@ main() {
   }
 
   install_standalone_cli() {
-    select_asset "gloom-${os}-${arch}${variant}.gz"
+    select_asset "gloom-${os}-${arch}${variant}.gz" || exit 1
     TMP="${TMP_DIR}/gloom"
     echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
     echo "Will install ${INSTALL_DIR}/gloom."
-    if ! download_file "$DOWNLOAD_URL" "$TMP"; then
+    if ! download_asset "$TMP"; then
       rm -f "$TMP"
       echo "Error: ${ASSET} is not available in the latest release." >&2
       if [ "$os" = "darwin" ] && [ "$arch" = "x64" ]; then

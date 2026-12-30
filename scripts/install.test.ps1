@@ -16,7 +16,7 @@ function Assert-Condition {
 }
 
 $Asset = 'gloom-windows-x64.exe.gz'
-$Url = "https://github.com/gloom-sh/gloomberb/releases/latest/download/$Asset"
+$Url = "https://github.com/gloom-sh/gloomberb/releases/download/v0.21.10/$Asset"
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-test-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Work | Out-Null
 $Archive = Join-Path $Work $Asset
@@ -44,12 +44,107 @@ function Set-Release {
   }
 }
 
+# Exercise the real HttpClient reader, including the wait after the headers.
+function Test-ArchiveProgress {
+  param([string]$Script, [switch]$StallMirror)
+  $Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+  $Server = [PowerShell]::Create()
+  $Listener.Start()
+  try {
+    $Origin = "http://127.0.0.1:$($Listener.LocalEndpoint.Port)"
+    $Url = "$Origin/download/v0.21.10/$Asset"
+    $Redirect = "$Url.sha256"
+    Set-Release "$Hash  $Asset`n"
+    $Source = if ($StallMirror) { 'github' } else { 'mirror' }
+    $env:GLOOM_INSTALL_DIR = Join-Path $Work "slow-$Source"
+    $TempRoot = Join-Path $Work "temp-$Source"
+    New-Item -ItemType Directory -Path $TempRoot | Out-Null
+    $Script = $Script.Replace('https://github.com/$Repo/releases', $Origin).Replace('https://downloads.gloom.sh', "$Origin/mirror")
+    $Script = $Script.Replace('[IO.Path]::GetTempPath()', '$TempRoot').Replace('$IdleTimeoutMs = 10000', '$IdleTimeoutMs = 3000')
+
+    # When stalling the mirror, keep it open until the retry arrives. Bound the
+    # server wait too, so an unbounded read fails the test without hanging CI.
+    $null = $Server.AddScript({
+      param($Listener, $File, $StallMirror)
+      $ErrorActionPreference = 'Stop'
+      $Clients = @()
+      try {
+        $Last = if ($StallMirror) { 3 } else { 2 }
+        foreach ($Attempt in 1..$Last) {
+          $Accept = $Listener.AcceptTcpClientAsync()
+          if (-not $Accept.Wait(7000)) { throw "Timed out waiting for request $Attempt" }
+          $Client = $Accept.Result
+          $Clients += $Client
+          $Client.ReceiveTimeout = 5000
+          $Stream = $Client.GetStream()
+          $Reader = [IO.StreamReader]::new($Stream)
+          $Reader.ReadLine()
+          while ($Reader.ReadLine()) {}
+          $Header = if ($Attempt -eq 1) {
+            "503 Unavailable`r`nContent-Length: 0"
+          } else {
+            "200 OK`r`nContent-Length: $((Get-Item $File).Length)"
+          }
+          $Bytes = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Header`r`nConnection: close`r`n`r`n")
+          $Stream.Write($Bytes, 0, $Bytes.Length)
+          if ($Attempt -eq 1) { continue }
+          if ($Attempt -ne $Last) { $Stream.WriteByte(1); continue }
+
+          # Send one byte every two seconds for twice the three-second idle window.
+          $InputFile = [IO.File]::OpenRead($File)
+          try {
+            foreach ($Byte in 1..3) {
+              $Stream.WriteByte($InputFile.ReadByte())
+              Start-Sleep -Seconds 2
+            }
+            $InputFile.CopyTo($Stream)
+          } finally { $InputFile.Dispose() }
+        }
+      } finally {
+        foreach ($Client in $Clients) { $Client.Close() }
+      }
+    }).AddArgument($Listener).AddArgument($Archive).AddArgument($StallMirror.IsPresent)
+    $Serving = $Server.BeginInvoke()
+    Invoke-Expression $Script
+    $Requests = $Server.EndInvoke($Serving)
+    $Pinned = "GET /download/v0.21.10/$Asset HTTP/1.1"
+    $Mirror = "GET /mirror/v0.21.10/$Asset HTTP/1.1"
+    $Expected = if ($StallMirror) { "$Pinned,$Mirror,$Pinned" } else { "$Pinned,$Mirror" }
+    Assert-Condition (($Requests -join ',') -ceq $Expected) "Unexpected requests: $Requests"
+    Assert-Condition (Test-Path (Join-Path $env:GLOOM_INSTALL_DIR 'gloom.exe')) "Slow $Source download failed"
+    Assert-Condition (@(Get-ChildItem -Force $TempRoot).Count -eq 0) 'Retry left temporary files'
+  } finally {
+    $Listener.Stop()
+    $Server.Dispose()
+  }
+}
+
 $Environment = (Get-Item -Path 'HKCU:').OpenSubKey('Environment', $true)
 $HadPath = $Environment.GetValueNames() -contains 'Path'
 $OriginalPath = if ($HadPath) { $Environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { $null }
 $OriginalKind = if ($HadPath) { $Environment.GetValueKind('Path') } else { $null }
 try {
   $Script = Get-Content -Raw -Path (Join-Path $PSScriptRoot 'install.ps1')
+
+  # Keep the real archive reader for slow and stalled responses before stubbing it
+  # for the remaining cases.
+  $Script = $Script.Replace('$Location = Get-ReleaseLocation', '$Location = $Redirect')
+  Test-ArchiveProgress $Script
+  Test-ArchiveProgress $Script -StallMirror
+  $Script = $Script.Replace('(Get-Archive ', '(Get-TestArchive ')
+  function Get-TestArchive {
+    param($Source, [switch]$AllowSlow)
+    if ($Case -eq 'retry' -and $Source -eq $Url -and -not $AllowSlow) { return $false }
+    if (-not $Served.ContainsKey($Source)) { return $false }
+    Copy-Item -Path $Served[$Source] -Destination $Archive
+    return $true
+  }
+  $Redirect = "https://example.org/download/v0.21.10/$Asset.sha256"
+  $Failure = $null
+  $env:GLOOM_INSTALL_DIR = Join-Path $Work 'redirect'
+  try { Invoke-Expression $Script } catch { $Failure = $_.Exception.Message }
+  Assert-Condition ($Failure -match 'Could not resolve') "Unexpected redirect accepted: $Failure"
+  $Redirect = "$Url.sha256"
 
   # A checksum that cannot be read, or that does not match, installs nothing.
   $Refusals = @(
@@ -66,6 +161,31 @@ try {
     Assert-Condition ($Failure.Contains('Nothing was installed.')) "A $($Case.Name) checksum should say nothing was installed: $Failure"
     Assert-Condition (-not (Test-Path (Join-Path $Dir 'gloom.exe'))) "A $($Case.Name) checksum installed gloom.exe"
     Write-Host "Refused a $($Case.Name) checksum: $Failure"
+  }
+
+  $MirrorUrl = "https://downloads.gloom.sh/v0.21.10/$Asset"
+  foreach ($Case in @('fallback', 'retry', 'corrupt', 'absent')) {
+    $Dir = Join-Path $Work $Case
+    $env:GLOOM_INSTALL_DIR = $Dir
+    $Served.Clear()
+    if ($Case -eq 'retry') {
+      # Only the unthrottled GitHub retry succeeds after the mirror 404.
+      $Served[$Url] = $Archive
+    } else {
+      $Served[$MirrorUrl] = $Archive
+    }
+    $File = Join-Path $Work 'github.sha256'
+    $Digest = if ($Case -eq 'corrupt') { '0' * 64 } else { $Hash }
+    [IO.File]::WriteAllText($File, "$Digest  $Asset`n")
+    if ($Case -ne 'absent') { $Served["$Url.sha256"] = $File }
+    $Failure = $null
+    try { Invoke-Expression $Script } catch { $Failure = $_.Exception.Message }
+    $Installed = Test-Path (Join-Path $Dir 'gloom.exe')
+    if ($Case -in @('fallback', 'retry')) {
+      Assert-Condition ($Installed -and -not $Failure) "Mirror retry failed: $Failure"
+    } else {
+      Assert-Condition (-not $Installed -and $Failure -match 'SHA-256') "Expected $Case checksum rejection: $Failure"
+    }
   }
 
   $Dir = Join-Path $Work 'verified'

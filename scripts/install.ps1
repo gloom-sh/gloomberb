@@ -15,6 +15,8 @@ function Install-Gloom {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   $Repo = 'gloom-sh/gloomberb'
+  $Mirror = 'https://downloads.gloom.sh'
+  $Releases = "https://github.com/$Repo/releases"
   $Asset = 'gloom-windows-x64.exe.gz'
   $InstallDir = if ($env:GLOOM_INSTALL_DIR) { $env:GLOOM_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.local\bin' }
   $InstallDir = $InstallDir.TrimEnd('\')
@@ -27,9 +29,74 @@ function Install-Gloom {
     throw "Unsupported architecture: $Arch. Gloom needs 64-bit Windows."
   }
 
-  # The asset and its SHA-256, `<asset>.sha256` beside it, both from the latest
-  # release's download URL: no API, so no rate limit stands between them.
-  $Url = "https://github.com/$Repo/releases/latest/download/$Asset"
+  # Read only GitHub's first redirect. Later redirects use temporary storage URLs.
+  Add-Type -AssemblyName System.Net.Http
+  function Get-ReleaseLocation {
+    $Handler = New-Object System.Net.Http.HttpClientHandler
+    $Handler.AllowAutoRedirect = $false
+    $Client = New-Object System.Net.Http.HttpClient($Handler)
+    $Client.Timeout = [TimeSpan]::FromSeconds(10)
+    $Response = $null
+    try {
+      $Response = $Client.GetAsync("$Releases/latest/download/$Asset.sha256").GetAwaiter().GetResult()
+      return [string]$Response.Headers.Location
+    } finally {
+      if ($Response) { $Response.Dispose() }
+      $Client.Dispose()
+    }
+  }
+
+  # A request timeout misses a connection that keeps trickling bytes.
+  # Count bytes received in ten-second windows, including time waiting for data.
+  function Get-Archive {
+    param([string]$Source, [switch]$AllowSlow)
+    $Client = New-Object System.Net.Http.HttpClient
+    $MinBytesPerSecond = 300000
+    $IdleTimeoutMs = 10000
+    $Stream = $null
+    $OutFile = [IO.File]::Create($Archive)
+    try {
+      $StreamTask = $Client.GetStreamAsync($Source)
+      if (-not $StreamTask.Wait(10000)) { return $false }
+      $Stream = $StreamTask.Result
+      $Buffer = New-Object byte[] 65536
+      $Window = [Diagnostics.Stopwatch]::StartNew()
+      $Bytes = 0
+      while ($true) {
+        $Read = $Stream.ReadAsync($Buffer, 0, $Buffer.Length)
+        do {
+          # On the mirror and final retry, each successful read resets the idle timeout.
+          $Remaining = $IdleTimeoutMs
+          if (-not $AllowSlow) { $Remaining = [Math]::Max(0, (10000 - [int]$Window.ElapsedMilliseconds)) }
+          $Done = $Read.Wait($Remaining)
+          if ($AllowSlow -and -not $Done) { return $false }
+          if ($Done) {
+            if ($Read.Result -eq 0) { return $true }
+            $OutFile.Write($Buffer, 0, $Read.Result)
+            $Bytes += $Read.Result
+          }
+          if (-not $AllowSlow -and (-not $Done -or $Window.ElapsedMilliseconds -ge 10000)) {
+            if ($Bytes -lt ($MinBytesPerSecond * 10)) { return $false }
+            $Window.Restart()
+            $Bytes = 0
+          }
+        } until ($Done)
+      }
+    } catch [System.Management.Automation.MethodInvocationException] {
+      return $false
+    } finally {
+      if ($Stream) { $Stream.Dispose() }
+      $OutFile.Dispose()
+      $Client.Dispose()
+    }
+  }
+
+  # The checksum always comes from GitHub, even when the mirror serves the archive.
+  $Location = Get-ReleaseLocation
+  $Pattern = '^' + [regex]::Escape("$Releases/download/") + '(v[0-9]+\.[0-9]+\.[0-9]+)' + [regex]::Escape("/$Asset.sha256") + '$'
+  if ($Location -cnotmatch $Pattern) { throw "Could not resolve the GitHub release for $Asset. Nothing was installed." }
+  $Tag = $Matches[1]
+  $Url = "$Releases/download/$Tag/$Asset"
 
   $Temp = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $Temp | Out-Null
@@ -46,7 +113,14 @@ function Install-Gloom {
 
     $Archive = Join-Path $Temp $Asset
     Write-Host "Downloading $Asset from $Url"
-    Invoke-WebRequest -Uri $Url -OutFile $Archive -UseBasicParsing
+    if (-not (Get-Archive $Url)) {
+      Write-Host "GitHub download failed or was too slow. Trying the mirror for $Asset."
+      # Get-Archive truncates the partial file before each attempt.
+      if (-not (Get-Archive "$Mirror/$Tag/$Asset" -AllowSlow)) {
+        Write-Host "Mirror unavailable. Retrying GitHub without the speed limit."
+        if (-not (Get-Archive $Url -AllowSlow)) { throw "Could not download $Asset. Nothing was installed." }
+      }
+    }
     $Actual = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($Actual -ne $Expected) { throw "SHA-256 mismatch for $Asset. Nothing was installed." }
     Write-Host "Verified SHA-256 for $Asset."
