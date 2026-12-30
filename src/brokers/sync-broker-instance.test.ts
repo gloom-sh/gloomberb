@@ -18,7 +18,7 @@ import { localOnlyScope } from "../sync/local-only";
 import { sanitizePortfolio } from "../sync/sanitize";
 import { getColumnValue, getSortValue } from "../portfolio/column-values";
 import { showCollection } from "../plugins/builtin/portfolio/portfolio-list/cli/render";
-import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../test-support/data-provider";
 import { useBrokerImportRuntime, type AppBrokerImportRuntime } from "../app/runtime/broker-import";
 import { bindPluginRegistryRuntimeAccess } from "../app/runtime/plugin-bindings";
 import { apiClient, setCloudApiFetchTransport } from "../api-client";
@@ -46,7 +46,9 @@ import { createTestCliContext } from "../test-support/cli-context";
 import { captureConfigSaves } from "../test-support/config-store";
 import { createSharedCloud } from "../test-support/sync-cloud";
 import { CloudSyncController } from "../sync/controller";
-import { coreCollectionsSyncContributor, coreConfigSyncContributor } from "../sync/core-contributors";
+import { coreCollectionsSyncContributor, coreConfigSyncContributor, portfolioSymbolWeightsSyncContributor } from "../sync/core-contributors";
+import { askHiddenBrokerScope } from "../plugins/builtin/cloud/askg/broker-scope";
+import { RegistryContributions } from "../plugins/registry/contributions";
 
 function createSignedInBrokerAdapter(deps: Partial<SignedInBrokerAdapterDeps> = {}) {
   const { signal } = new AbortController();
@@ -1859,6 +1861,86 @@ describe("removing one of an account's profiles", () => {
     expect(state.tickers.has("AAPL")).toBe(false);
     expect(state.tickers.get("MSFT")?.metadata.portfolios).toEqual([]);
     expect(synced).toEqual([]);
+  });
+});
+
+describe("a broker that keeps its account data on this device", () => {
+  const saved = captureConfigSaves();
+
+  function reporting(id: string, ticker: string, price: number, flags: Partial<BrokerAdapter>): BrokerAdapter {
+    const accounts = [{ accountId: `${id}-1`, name: `${id} account`, currency: "USD", netLiquidation: price * 1000 }];
+    return {
+      id, name: id, configSchema: [], ...flags,
+      validate: async () => true,
+      listAccounts: async () => accounts,
+      importPositions: async () => [
+        { ticker, exchange: "NASDAQ", shares: 3, avgCost: price - 1, markPrice: price, marketValue: price * 3, unrealizedPnl: 3, currency: "USD", accountId: `${id}-1` },
+      ],
+    };
+  }
+
+  test("is local-only from the first write, and no account, position, mark or quote of it reaches Gloom Cloud whatever a saved profile says", async () => {
+    // `desk` keeps only its market data here, as brokers could before: its accounts still sync.
+    const contributions = new RegistryContributions({ wrapComponent: (_pluginId, component) => component });
+    contributions.registerBroker("vault-plugin", reporting("vault", "VLT", 71.17, { localAccountData: true, localMarketData: true }));
+    contributions.registerBroker("desk-plugin", reporting("desk", "DSK", 42.42, { localMarketData: true }));
+    const brokers = contributions.brokersMap;
+    const stateRef: { current: AppState } = { current: createInitialState({ ...createDefaultConfig("/tmp/gloom-local-account-data"), portfolios: [] }) };
+    const pluginRegistry = {
+      brokers,
+      persistence: { resources: new MemoryResourceStore() },
+      events: { emit() {} },
+      bindHost(actions: object) { Object.assign(this, actions); return () => {}; },
+    } as unknown as PluginRegistry;
+    bindPluginRegistryRuntimeAccess({
+      dataProvider: createTestDataProvider(),
+      dispatch: (action: AppAction) => { stateRef.current = appReducer(stateRef.current, action); },
+      importBrokerPositions: async () => {},
+      marketData: {} as any,
+      pluginRegistry,
+      stateRef,
+      tickerRepository: new JsonTickerRepository() as any,
+    });
+    const localOnly = (config: AppConfig) => config.brokerInstances.map((instance) => [instance.brokerType, instance.localOnly]);
+
+    const vault = await pluginRegistry.createBrokerInstance("vault", "Vault", { token: "vault-secret" });
+    expect(localOnly(saved[0]!)).toEqual([["vault", true]]);
+    const desk = await pluginRegistry.createBrokerInstance("desk", "Desk", {});
+    for (const id of [vault.id, desk.id]) await pluginRegistry.updateBrokerInstance(id, {}, { localOnly: true });
+    expect(localOnly(saved.at(-1)!)).toEqual([["vault", true], ["desk", true]]);
+    for (const id of [vault.id, desk.id]) await pluginRegistry.updateBrokerInstance(id, {}, { localOnly: false });
+    expect(localOnly(saved.at(-1)!)).toEqual([["vault", true], ["desk", undefined]]);
+
+    // A profile that says it syncs, as one saved before its broker declared this. A sync corrects it.
+    const saysSynced = (config: AppConfig): AppConfig => ({ ...config, brokerInstances: config.brokerInstances.map((instance) => ({ ...instance, localOnly: false })) });
+    const tickerRepository = new JsonTickerRepository();
+    let config = saysSynced(stateRef.current.config);
+    const brokerAccounts: Record<string, BrokerAccount[]> = {};
+    for (const { id } of [vault, desk]) {
+      const result = await syncBrokerInstance({ config, instanceId: id, brokers, tickerRepository });
+      config = result.config;
+      brokerAccounts[id] = result.brokerAccounts;
+    }
+    expect(localOnly(config)).toEqual([["vault", true], ["desk", false]]);
+
+    const quoted = (symbol: string, price: number, providerId: string) => createTestFinancials({ quote: createTestQuote({ symbol, price, providerId }) });
+    const state: AppState = {
+      ...createInitialState(saysSynced(config)),
+      brokerAccounts,
+      tickers: new Map((await tickerRepository.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker])),
+      financials: new Map([["VLT", quoted("VLT", 71.23, "vault")], ["DSK", quoted("DSK", 42.57, "desk")]]),
+    };
+    expect(state.tickers.get("VLT")?.metadata.positions).toMatchObject([{ markPrice: 71.17, brokerInstanceId: vault.id }]);
+    const payload = JSON.stringify([
+      await coreConfigSyncContributor.collect({ state }),
+      await portfolioSymbolWeightsSyncContributor.collect({ state }),
+      await coreCollectionsSyncContributor.collect({ state, isLocalMarketData: (id) => brokers.get(id)?.localMarketData === true }),
+    ]);
+    expect(payload).not.toMatch(/vault|VLT|71\.|71170|213\.5/i);
+    expect(payload).toContain("desk-1");
+    expect(payload).toContain("42.42");
+    expect(payload).not.toContain("42.57");
+    expect([...askHiddenBrokerScope(state.config, { brokerAccounts })!.instanceIds]).toEqual([vault.id]);
   });
 });
 

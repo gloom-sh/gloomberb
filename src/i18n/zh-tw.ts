@@ -1955,6 +1955,7 @@ export const zhTW: Record<string, string> = {
   "Keep on this device": "保留在此裝置上",
   "Daily roundups, the weekly brief, position alerts, the mobile app and Ask Gloom will go without this account.": "每日摘要、每週簡報、持倉提醒、行動應用程式和 Ask Gloom 將不再包含此帳戶。",
   "Account data stays on this device, out of Gloom Cloud": "帳戶資料保留在此裝置上，不上傳至 Gloom Cloud",
+  "{broker} accounts stay on this device and do not sync with Gloom Cloud.": "{broker} 帳戶保留在此裝置上，不與 Gloom Cloud 同步。",
   "Keep at least one account, or disable the profile.": "請至少保留一個帳戶，或停用此設定檔。",
   "1 account left out of Gloom": "1 個帳戶未納入 Gloom",
   "{count} accounts left out of Gloom": "{count} 個帳戶未納入 Gloom",

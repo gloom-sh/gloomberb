@@ -51,7 +51,7 @@ export function createBrokerProfileDraft(
   return {
     label: instance?.label || adapter.name,
     enabled: instance?.enabled !== false,
-    localOnly: instance?.localOnly === true,
+    localOnly: adapter.localAccountData === true || instance?.localOnly === true,
     excludedAccountIds: (instance?.excludedAccounts ?? []).map((entry) => entry.accountId),
     values: flattenBrokerConfigValues(adapter, instance),
   };

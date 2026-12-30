@@ -21,8 +21,9 @@ export interface BrokerInstanceConfig {
   enabled?: boolean;
   lastSyncedAt?: number;
   /**
-   * The user keeps this connection's data on this device: Cloud sync leaves out the profile, its
-   * accounts' portfolios and account values, and the positions in them.
+   * This connection's data stays on this device, by the user's choice or its broker's
+   * (`BrokerAdapter.localAccountData`): Cloud sync leaves out the profile, its accounts' portfolios and
+   * account values, and the positions in them. Read it with `keepsAccountDataLocal`.
    */
   localOnly?: boolean;
   /** The accounts the user left out of Gloom, each with the name it had then so Brokers can list it. */
