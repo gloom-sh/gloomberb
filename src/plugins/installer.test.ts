@@ -160,6 +160,25 @@ describe("default plugin installs", () => {
     }, 20_000);
   }
 
+  test.skipIf(process.platform === "win32")("a stalled onboarding clone times out and leaves the plugin available to retry", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-onboarding-"));
+    scratch.push(root);
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), "#!/bin/sh\nexec sleep 4\n");
+    chmodSync(join(bin, "git"), 0o755);
+    const result = await runIsolated(root, `
+      // Shorten only the production Git deadline in this child process.
+      const schedule = globalThis.setTimeout;
+      globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 60000 ? 200 : ms, ...args);
+      const installed = await createNodePluginManager("cli").install(${JSON.stringify(repo)}, undefined, { reviewed: true });
+      return { installed, directories: installer.installedPluginDirectories() };
+    `, { GLOOMBERB_HOME: root, PATH: `${bin}${delimiter}${process.env.PATH}` },
+    { plugins: [{ ...row, commit: "a".repeat(40) }] });
+    expect(result.installed).toMatchObject({ ok: false, error: expect.stringContaining("no answer within 60 s") });
+    expect(result.directories).toEqual([]);
+  }, 10_000);
+
   test("the next launch retries a failed restore without reinstalling a settled plugin", async () => {
     const root = mkdtempSync(join(tmpdir(), "gloom-restore-"));
     scratch.push(root);

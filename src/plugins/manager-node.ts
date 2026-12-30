@@ -1,5 +1,6 @@
 import { join } from "path";
 import type { PluginManager, PluginOperationResult } from "./marketplace/store";
+import { BACKGROUND_INSTALL_LIMITS } from "./running-installs";
 import { getPluginsDir, loadExternalPlugin } from "./loader";
 import type { PluginTarget } from "../types/plugin";
 import { errorMessage } from "../utils/errors";
@@ -42,7 +43,13 @@ export function createNodePluginManager(target: PluginTarget, hooks: NodePluginM
   return {
     // Through the registry, like `gloom install`: a plugin that builds on
     // another brings it along instead of failing to load without it.
-    install: (repo, pin, options) => attempt(async () => (await installer()).installListedPlugin(repo, { quiet: true, pin, reviewed: options?.reviewed })),
+    install: (repo, pin, options) => attempt(async () => (await installer()).installListedPlugin(repo, {
+      quiet: true,
+      pin,
+      reviewed: options?.reviewed,
+      // Onboarding installs one at a time. A stuck clone must let the next selection run.
+      timeouts: options?.reviewed ? BACKGROUND_INSTALL_LIMITS : undefined,
+    })),
     update: (directory, pin) => attempt(async () => (await installer()).updatePlugin(directory, { quiet: true, pin })),
     remove: (directory) => attempt(async () => {
       await (await installer()).removePlugin(directory, { quiet: true });

@@ -1,7 +1,6 @@
-/**
- * The commands of installs nobody waits on (a launch's restore of plugins that moved out of Gloom),
- * which quitting the app stops rather than leave a download running after it.
- */
+/** Bound each Git command and dependency install in the onboarding and restore queues. */
+export const BACKGROUND_INSTALL_LIMITS = { gitMs: 60_000, dependenciesMs: 300_000 } as const;
+
 /** The code of an install that failed because a step ran past its time limit: the network did not answer. */
 export const INSTALL_TIMED_OUT = "install_timed_out";
 
