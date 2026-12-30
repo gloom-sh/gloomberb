@@ -51,6 +51,7 @@ function Install-Gloom {
   function Get-Archive {
     param([string]$Source, [switch]$AllowSlow)
     $Client = New-Object System.Net.Http.HttpClient
+    $MinBytesPerSecond = 300000
     $Stream = $null
     $OutFile = [IO.File]::Create($Archive)
     try {
@@ -75,7 +76,7 @@ function Install-Gloom {
             $Bytes += $Read.Result
           }
           if (-not $Done -or $Window.ElapsedMilliseconds -ge 10000) {
-            if ($Bytes -lt 500000) { return $false }
+            if ($Bytes -lt ($MinBytesPerSecond * 10)) { return $false }
             $Window.Restart()
             $Bytes = 0
           }

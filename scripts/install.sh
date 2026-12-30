@@ -5,6 +5,7 @@ main() {
   REPO="gloom-sh/gloomberb"
   RELEASES="https://github.com/$REPO/releases"
   MIRROR="https://downloads.gloom.sh"
+  MIN_BYTES_PER_SECOND=300000
   TAG=""
   INSTALL_DIR="${GLOOM_INSTALL_DIR:-${GLOOMBERB_INSTALL_DIR:-$HOME/.local/bin}}"
   APP_DIR="${GLOOM_APP_DIR:-${GLOOMBERB_APP_DIR:-/Applications}}"
@@ -109,7 +110,7 @@ main() {
       ticks=$((ticks + 1))
       if [ "$ticks" -eq 10 ] && kill -0 "$pid" 2>/dev/null; then
         bytes="$(wc -c 2>/dev/null < "$1" || echo 0)"
-        if [ "$((bytes - previous))" -lt 500000 ]; then
+        if [ "$((bytes - previous))" -lt "$((MIN_BYTES_PER_SECOND * 10))" ]; then
           kill "$pid" 2>/dev/null || true
           wait "$pid" || true
           return 1
@@ -125,7 +126,7 @@ main() {
   # for verify_download, including when trying the old Mac bundle name.
   download_asset() {
     if command -v curl >/dev/null 2>&1; then
-      if curl -fSL --connect-timeout 10 --progress-bar --speed-limit 50000 --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
+      if curl -fSL --connect-timeout 10 --progress-bar --speed-limit "$MIN_BYTES_PER_SECOND" --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
         return 0
       fi
     elif command -v wget >/dev/null 2>&1; then

@@ -132,7 +132,8 @@ async function runInstall(machine: FakeMachine, options: {
     'esac',
     ...(options.slowPrimary ? [
       `if [ "$url" = "${assetUrl}" ] && [ ! -e "$HOME/partial" ]; then`,
-      '  echo partial > "$dest"',
+      // 60,000 bytes/s over one ten-second window cleared the previous threshold.
+      '  dd if=/dev/zero of="$dest" bs=60000 count=10 2>/dev/null',
       '  touch "$HOME/partial"',
       options.slowPrimary === "wget" ? '  exec sleep 30' : '  exit 28',
       'fi',
@@ -330,10 +331,10 @@ describe("installer mirror fallback", () => {
     expect(run.installed).toBe(binary);
     expect(run.downloadLog).not.toContain(mirror);
     expect(run.downloadLog).toContain("--connect-timeout\n10\n--max-time\n10");
-    expect(run.downloadLog).toContain("--connect-timeout\n10\n--progress-bar\n--speed-limit\n50000\n--speed-time\n10");
+    expect(run.downloadLog).toContain("--connect-timeout\n10\n--progress-bar\n--speed-limit\n300000\n--speed-time\n10");
   });
 
-  test.each(["curl", "wget"] as const)("a slow %s transfer retries only the archive", async slowPrimary => {
+  test.each(["curl", "wget"] as const)("a 60 KB/s %s transfer retries only the archive", async slowPrimary => {
     const run = await runInstall(linuxMachine, {
       slowPrimary, downloads: { [fallback]: compressed, [assetUrl + ".sha256"]: digest },
     });
