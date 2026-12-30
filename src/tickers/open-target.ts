@@ -14,7 +14,7 @@ import {
   upsertTickerFromSearchResult,
 } from "./search";
 import { tickerSelectionFromSearchResult } from "./selection";
-import { conflictsWithCounter, equityListingKey, savedRowConflictsWithCounter } from "./search/mainland-names";
+import { conflictsWithCounter, equityListingKey } from "./search/mainland-names";
 import { normalizeTickerSymbol } from "./search/ranking";
 import type { TickerOpenTarget } from "./search/types";
 import {
@@ -147,8 +147,7 @@ export async function resolveTickerOpenTarget({
     if (expectedListing) {
       const { symbol: listed, currency, brokerContract } = resolved.result;
       if (!sameVenue || equityListingKey(listed, resolvedVenue) !== expectedListing.key
-        || !matchesExpected(currency, resolved.result.type)
-        || (brokerContract?.currency && !matchesExpected(brokerContract.currency, resolved.result.type))
+        || ![currency, brokerContract?.currency].every((value) => matchesExpected(value, resolved.result.type))
         || (brokerContract?.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== requested.exchange)
         || !await mayStoreExpected()) return null;
       resolved.result = { ...resolved.result, currency: expectedListing.currency };
@@ -217,9 +216,12 @@ export async function resolveTickerOpenTarget({
     return null;
   }
 
+  /** A missing currency or type says nothing against the directory's listing. Brokers file CNY lines under CNH. */
   function matchesExpected(currency?: string, type?: string): boolean {
-    if (!expectedListing?.requireStock) return !conflictsWithCounter(currency);
-    return currency === expectedListing.currency && classifyInstrumentType(type) === "equity";
+    const expected = expectedListing?.currency;
+    if (expected === "CNY" ? conflictsWithCounter(currency) : currency && currency !== expected) return false;
+    const kind = classifyInstrumentType(type);
+    return !expectedListing?.requireStock || kind === null || kind === "equity";
   }
 
   /** A row with no venue saved says nothing against the key, a malformed one does. */
@@ -227,10 +229,9 @@ export async function resolveTickerOpenTarget({
     const venue = portfolioExchange(metadata);
     if (!expectedListing?.isCurrent() || venue === null
       || equityListingKey(metadata.ticker, venue || requested.exchange) !== expectedListing.key) return false;
-    if (!expectedListing.requireStock) return !savedRowConflictsWithCounter(metadata);
-    return matchesExpected(metadata.currency, metadata.assetCategory)
-      && (!venue || canonicalExchange(venue) === requested.exchange)
-      && !metadata.broker_contracts?.some(contract => contract.currency && contract.currency !== expectedListing.currency);
+    if (expectedListing.requireStock && venue && canonicalExchange(venue) !== requested.exchange) return false;
+    return [metadata.currency, ...(metadata.broker_contracts ?? []).map((contract) => contract.currency)]
+      .every((currency) => matchesExpected(currency, metadata.assetCategory));
   }
 
   /** The last check before a write. The store can hold a row the app has not read yet, saved in another window. */

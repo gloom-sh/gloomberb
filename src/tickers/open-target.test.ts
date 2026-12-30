@@ -10,7 +10,7 @@ import { upsertTickerFromSearchResult } from "./search/upsert";
 import { createTestTicker } from "../test-support/ticker";
 import { instrumentFromTicker } from "../market-data/request-types";
 import type { TickerMetadata } from "../types/ticker";
-import { publicTickerKey } from "../utils/exchanges";
+import { parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 
 test("index cashtags quote and open the same index beside a saved ticker with those letters", async () => {
   const tickerRepository = new JsonTickerRepository();
@@ -167,6 +167,30 @@ test("a chosen nickname keeps the stock and currency on its venue", async () => 
     const matches = currency === "HKD" && type === "EQUITY";
     expect(!!target).toBe(matches);
     expect(await tickerRepository.loadAllTickers()).toHaveLength(matches ? 1 : 0);
+  }
+});
+
+test("a chosen nickname opens its saved row unless the row records another stock, currency or venue", async () => {
+  const cases: Array<[string, string, Partial<TickerMetadata>, boolean]> = [
+    ["600519:SSE", "CNY", { currency: "CNY", assetCategory: undefined }, true],
+    ["600519:SSE", "CNY", { currency: "CNH", assetCategory: "STK" }, true],
+    ["600519:SSE", "CNY", { currency: "", assetCategory: "STK" }, true],
+    ["0941:HKEX", "HKD", { currency: "HKD", assetCategory: undefined }, true],
+    ["600519:SSE", "CNY", { currency: "HKD", assetCategory: "STK" }, false],
+    ["600519:SSE", "CNY", { currency: "CNY", assetCategory: "INDEX" }, false],
+    ["0941:HKEX", "HKD", { currency: "CNY", assetCategory: "STK" }, false],
+    ["0941:HKEX", "HKD", { currency: "HKD", assetCategory: "STK", exchange: "NYSE" }, false],
+  ];
+  for (const [key, currency, saved, opens] of cases) {
+    const tickerRepository = new JsonTickerRepository();
+    const row = await tickerRepository.createTicker({
+      ...createTestTicker(key, key, { exchange: parsePublicTickerKey(key).exchange }).metadata, ...saved,
+    });
+    const target = await resolveTickerOpenTarget({
+      query: key, tickerRepository, tickers: new Map([[key, row]]), dataProvider: createTestDataProvider({}),
+      expectedListing: { key, currency, requireStock: true, isCurrent: () => true },
+    });
+    expect([key, saved, target?.symbol]).toEqual([key, saved, opens ? key : undefined]);
   }
 });
 
