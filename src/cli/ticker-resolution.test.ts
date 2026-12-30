@@ -1,4 +1,4 @@
-import { addTickerToWatchlist, setManualPortfolioPosition } from "../portfolio/mutations";
+import { addTickerToPortfolio, addTickerToWatchlist, setManualPortfolioPosition } from "../portfolio/mutations";
 import { afterEach, expect, test } from "bun:test";
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
@@ -19,6 +19,12 @@ import { resolveCompanyLogoSrc } from "../components/company-logo";
 import { parsePublicTickerKey } from "../utils/exchanges";
 import { tickerDisplayName } from "../portfolio/column-values";
 import { resolveOptionsTarget } from "../utils/options";
+import { setCloudApiFetchTransport } from "../api-client";
+import { GloomberbCloudProvider } from "../sources/gloomberb-cloud";
+import { AssetDataRouter } from "../sources/provider-router";
+import { createCapabilityInvoker } from "../renderers/electrobun/view/remote/capability-invoker";
+import { createTempDbPath, removeTempDbFiles } from "../test-support/temp-db";
+import type { MarketDataRequestContext } from "../types/data-provider";
 
 const persistences: AppPersistence[] = [];
 
@@ -28,7 +34,9 @@ test("logo lookups preserve a foreign listing's venue instead of routing through
 });
 
 afterEach(() => {
+  setCloudApiFetchTransport(null);
   for (const persistence of persistences.splice(0)) persistence.close();
+  removeTempDbFiles();
 });
 
 test("names a new listing from its own quote, not a catalogue row filed under another company", async () => {
@@ -768,6 +776,126 @@ test("unverified RMB counters leave no records or memberships behind", async () 
   const dataProvider = createTestDataProvider({ getQuote: async () => quote });
   expect((await addSymbol("腾讯控股-R", { store, dataProvider, add, exchange: undefined })).row.status).toBe("failed");
   expect((await store.loadTicker("80700"))?.metadata).toMatchObject({ currency: "HKD", watchlists: [] });
+});
+
+/** An app over the real client, cloud source and router: search knows one listing and `quote` answers as the service. */
+function cloudApp(symbol: string, exchange: string, name: string, quote: () => Promise<unknown> | unknown) {
+  const sent: string[] = [];
+  setCloudApiFetchTransport(async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/market/search") {
+      return Response.json({ status: "success", data: [{ symbol, exchange, name, type: "Common Stock", currency: "CNY", searchAliases: [name] }] });
+    }
+    if (pathname !== "/market/quote") return Response.json({ status: "empty", data: null });
+    sent.push(searchParams.get("symbol")!);
+    const answer = await quote();
+    return answer instanceof Response ? answer : Response.json(answer);
+  });
+  const path = createTempDbPath("confirm-read");
+  const open = () => {
+    const persistence = new AppPersistence(path);
+    persistences.push(persistence);
+    return { store: new TickerRepository(persistence.tickers), router: new AssetDataRouter(new GloomberbCloudProvider(), [], persistence.resources) };
+  };
+  return { sent, open, reopen: () => { persistences.pop()!.close(); return open(); } };
+}
+
+const quoteAnswer = (symbol: string, exchange: string, price: number) => ({ status: "success", data: {
+  symbol, price, currency: "CNY", change: 0, changePercent: 0, lastUpdated: Date.now(),
+  listingExchangeName: exchange, exchangeName: exchange, instrumentType: "EQUITY",
+} });
+
+test.each([
+  ["贵州茅台", "600519", "SSE", "watchlist"],
+  ["贵州茅台", "600519", "SSE", "portfolio"],
+  ["腾讯控股-R", "80700", "HKEX", "watchlist"],
+  ["腾讯控股-R", "80700", "HKEX", "portfolio"],
+] as const)("adding %s (%s on %s) to a %s asks for a quote of its own, not one already on its way", async (name, symbol, exchange, kind) => {
+  let price = 111;
+  let down = false;
+  let held: ((response: unknown) => void) | null = null;
+  let holdNext = false;
+  const app = cloudApp(symbol, exchange, name, () => {
+    if (holdNext) {
+      holdNext = false;
+      return new Promise((resolve) => { held = resolve; });
+    }
+    if (down) return Response.json({ error: "unavailable" }, { status: 503 });
+    return quoteAnswer(symbol, exchange, price);
+  });
+  const options = ({ store, router }: ReturnType<typeof app.open>) => ({
+    store, dataProvider: router, exchange: undefined, target: { kind, id: "mine" },
+    add: (row: ReturnType<typeof createTestTicker>) => (kind === "watchlist" ? addTickerToWatchlist : addTickerToPortfolio)(row, "mine"),
+  });
+  const first = app.open();
+  // The preview checks the listing and saves nothing.
+  expect((await addSymbol(name, { ...options(first), dryRun: true })).row.status).toBe("added");
+
+  const asked = Promise.withResolvers<void>();
+  const getQuote = first.router.getQuote.bind(first.router);
+  first.router.getQuote = (ticker, venue, context) => {
+    const answer = getQuote(ticker, venue, context);
+    if (context?.noFallback) asked.resolve();
+    return answer;
+  };
+  // Two ordinary refreshes share one request, still unanswered when the add is confirmed.
+  const sentBefore = app.sent.length;
+  holdNext = true;
+  const ordinary = [1, 2].map(() => first.router.getQuote(symbol, exchange, { cacheMode: "refresh" }));
+  down = true;
+  const confirmation = addSymbol(name, options(first));
+  await asked.promise;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  held!(quoteAnswer(symbol, exchange, 123));
+
+  expect((await confirmation).row.status).toBe("failed");
+  expect((await Promise.all(ordinary)).map((quote) => quote.price)).toEqual([123, 123]);
+  // The ordinary request, then the confirmation's own and the one more a failed listing read gets.
+  expect(app.sent.length - sentBefore).toBe(3);
+  const second = app.reopen();
+  expect(await second.store.loadAllTickers()).toEqual([]);
+
+  down = false;
+  price = 124;
+  expect((await addSymbol(name, options(second))).row.status).toBe("added");
+  const [saved] = await app.reopen().store.loadAllTickers();
+  expect(saved?.metadata).toMatchObject({ ticker: symbol, exchange });
+  expect(kind === "watchlist" ? saved?.metadata.watchlists : saved?.metadata.portfolios).toEqual(["mine"]);
+});
+
+test("an add asks for a quote the client was just told does not exist, while ordinary reads take that answer", async () => {
+  // A listing no other test reads: the client remembers a not-found for a minute.
+  let listed = false;
+  const app = cloudApp("000858", "SZSE", "五粮液", () => listed ? quoteAnswer("000858", "SZSE", 111) : { status: "empty", reasonCode: "NOT_FOUND", data: null });
+  const { store, router } = app.open();
+  const read = () => router.getQuote("000858", "SZSE", { cacheMode: "refresh" });
+  await expect(read()).rejects.toThrow();
+  listed = true;
+  await expect(read()).rejects.toThrow();
+  expect(app.sent).toHaveLength(1);
+
+  const added = await addSymbol("五粮液", {
+    store, dataProvider: router, exchange: undefined, target: { kind: "watchlist", id: "mine" },
+    add: (row) => addTickerToWatchlist(row, "mine"),
+  });
+  expect(added.row.status).toBe("added");
+  expect(app.sent).toHaveLength(2);
+});
+
+// The desktop window reaches the router over a bridge that otherwise joins identical calls.
+test("the desktop bridge sends every quote read that decides a save and joins identical ordinary ones", () => {
+  const sent: unknown[] = [];
+  const invoke = createCapabilityInvoker({
+    request: <T>(_method: string, payload: unknown) => { sent.push(payload); return new Promise<T>(() => {}); },
+    shouldApplyDeadline: () => false,
+    timeoutMs: 1,
+  });
+  const read = (context: MarketDataRequestContext) =>
+    void invoke("asset-data.asset-data-router", "getQuote", { ticker: "600519", exchange: "SSE", context });
+  for (let turn = 0; turn < 2; turn += 1) read({ cacheMode: "refresh" });
+  expect(sent).toHaveLength(1);
+  for (let turn = 0; turn < 2; turn += 1) read({ cacheMode: "refresh", noFallback: true });
+  expect(sent).toHaveLength(3);
 });
 
 test("setting a position by RMB name preserves the HKD lot and its acquisition rate", async () => {

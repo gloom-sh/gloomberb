@@ -197,8 +197,9 @@ export interface MarketDataRequestContext {
   /** "refresh" always fetches. */
   cacheMode?: "default" | "refresh" | "current";
   /**
-   * A `getQuote` whose answer decides a save: it fetches, and when no source has a current quote it fails rather
-   * than answer with a saved or last-known one. The caller still checks which listing the quote is for.
+   * A `getQuote` whose answer decides a save: it is asked for itself, never joined to a read already on its way,
+   * and when no source has a current quote it fails rather than answer with a saved or last-known one. The caller
+   * still checks which listing the quote is for.
    */
   noFallback?: boolean;
   statementHistory?: "extended";
