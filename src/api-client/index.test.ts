@@ -9,9 +9,10 @@ import type { Quote } from "../types/financials";
 import { getActiveQuoteDisplay } from "../market-data/market/status";
 import { installTestWebSocket, verifiedUser } from "../test-support/cloud-api";
 import { cloudSessionGap } from "./verified-session";
-import { isProRefusalText } from "./errors";
+import { ApiRequestError, isProRefusalText } from "./errors";
 import { resolvePlanAccess } from "./plan-rules";
-import { refusalWall, refusedLock } from "../plugins/builtin/shared/cloud-denied";
+import { refusalWall, refusedForPro, refusedLock, trackRefusals } from "../plugins/builtin/shared/cloud-denied";
+import { signedOutAsk } from "../plugins/builtin/cloud/research-walls";
 import type { AssistCommandDescriptor } from "./types";
 import { SyncRevisionConflictError } from "../sync/types";
 import { getLanguage, setLanguage } from "../i18n";
@@ -1523,6 +1524,66 @@ describe("apiClient reads kept for Gloom Pro", () => {
       expect(refusedLock(error), `${status} ${name}`).toEqual(lock);
       if (status < 500) expect(asked, `${status} ${name}`).toBe(1);
     }
+  });
+
+  test("signed out, only a function a free account opens offers the sign-up", async () => {
+    signIn(null);
+    const diagnosticAsk = async (symbol: string, status: number, body: unknown) => {
+      setCloudApiFetchTransport(mockFetch(async () => Response.json(body, { status })));
+      const error = await apiClient.getCloudEquityDiagnostic(symbol, "NASDAQ").then(() => null, (failure: unknown) => failure);
+      expect(refusalWall(error, resolvePlanAccess(null)), symbol).toBe("sign-in");
+      return signedOutAsk("equity-diagnostic", { placement: "diag-signin", pro: refusedForPro(error) });
+    };
+    // DIAG's sample asks for an account alone; the service keeps any other company for Pro.
+    expect(await diagnosticAsk("NVDA", 401, { message: "Unauthorized" })).toEqual({ pro: false, signUp: "Sign up free" });
+    expect(await diagnosticAsk("AAPL", 403, KEPT_FOR_PRO)).toEqual({ pro: true, signUp: "Review Pro" });
+    // KPIS asks for Pro however its pane words the wall; GUID opens with a free account.
+    expect(signedOutAsk("company-kpis", { placement: "company-kpis-signin" })).toEqual({ pro: true, signUp: "Review Pro" });
+    expect(signedOutAsk("estimate-revisions", { placement: "estimate-revisions-signin" })).toEqual({ pro: false, signUp: "Sign up free" });
+  });
+
+  test("a refusal outlasts a later failure, and never lands on the next company", async () => {
+    const free = resolvePlanAccess(ACCOUNTS.Free);
+    let drawn = 0;
+    const refusals = trackRefusals(() => { drawn += 1; });
+    const wall = (question: string) => refusalWall(refusals.refusalOf(question), free);
+    const fails = async (error: unknown) => { await expect(refusals.guard(Promise.reject(error))).rejects.toBe(error); };
+    const refused = new ApiRequestError("This research requires Gloom Pro.", 403, undefined, "pro_required");
+    const others = [new ApiRequestError("Unavailable", 500), new ApiRequestError("Not found", 404), new DOMException("Aborted", "AbortError")];
+
+    expect(wall("AAPL")).toBeNull();
+    for (const error of others) await fails(error);
+    expect([wall("AAPL"), drawn]).toEqual([null, 0]);
+    await fails(refused);
+    for (const error of others) await fails(error);
+    expect([wall("AAPL"), drawn]).toEqual(["pro", 1]);
+
+    // AAPL's second read is still out when the pane moves on, and is refused after it.
+    const late = Promise.withResolvers<never>();
+    const read = refusals.guard(late.promise);
+    expect(wall("NVDA")).toBeNull();
+    late.reject(refused);
+    await expect(read).rejects.toBe(refused);
+    expect(wall("NVDA")).toBeNull();
+    // Back on AAPL the service is asked again rather than remembered.
+    expect(wall("AAPL")).toBeNull();
+  });
+
+  test("a refusal in general words never makes another failure with the same words one", async () => {
+    signIn(null);
+    for (const [words, status] of [["Forbidden", 403], ["Not found", 404], ["Pro forma figures are missing", 500]] as const) {
+      const { error } = await readKpis([403, { error: "pro_required", message: words }]);
+      expect(refusalWall(error, resolvePlanAccess(null)), words).toBe("sign-in");
+      expect(isProRefusalText((error as Error).message), words).toBe(true);
+      const { error: unrelated } = await readKpis([status, { message: words }]);
+      expect((unrelated as Error).message).toBe(words);
+      expect(isProRefusalText(words), words).toBe(false);
+    }
+    // A route that asks for Pro in its own words keeps them.
+    const own = "Supply chain research requires Gloom Pro. Try SPLC NVDA for a preview.";
+    const { error } = await readKpis([403, { error: "pro_required", message: own }]);
+    expect((error as Error).message).toBe(own);
+    expect(isProRefusalText(own)).toBe(true);
   });
 });
 

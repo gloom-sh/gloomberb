@@ -18,9 +18,9 @@ import { colors } from "../../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useOptionalDialog } from "../../../../ui/dialog";
 import { formatShortDate } from "../../../../utils/datetime-format";
-import { refusalWall } from "../../shared/cloud-denied";
+import { refusalWall, refusedForPro } from "../../shared/cloud-denied";
 import { ProWall, SignInWall, useCloudPlanAction, useCloudUpgradeAction } from "../../../cloud-ui";
-import { usePlanAccess } from "../../../../api-client/plan-access";
+import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { useBoundTicker } from "../../shared/ticker-request";
 import { errorMessage } from "../../../../utils/errors";
@@ -61,17 +61,26 @@ function failureText(failure: DiagnosticFailure): string {
   return failure.message;
 }
 
+interface DiagnosticRead {
+  report: CloudEquityDiagnosticResponse | null;
+  loading: boolean;
+  loadingStep: number;
+  failure: DiagnosticFailure | null;
+}
+
+/** A question the service has not answered yet. */
+const ASKING: DiagnosticRead = { report: null, loading: true, loadingStep: 1, failure: null };
+
 /**
  * One report request per visited surface. A failed refresh keeps the report the
  * user is already reading, so a rate limit or an outage never blanks the pane.
+ * A signed-out reader's is sent too: which companies a free account opens is the
+ * service's to say. `scope` is null until the session is known.
  */
-function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: boolean, hasProAccess: boolean) {
-  const [state, setState] = useState<{
-    report: CloudEquityDiagnosticResponse | null;
-    loading: boolean;
-    loadingStep: number;
-    failure: DiagnosticFailure | null;
-  }>({ report: null, loading: false, loadingStep: 0, failure: null });
+function useEquityDiagnostic(symbol: string | null, exchange: string, scope: string | null) {
+  // A report, or a refusal, answers for one company and one account, so neither is drawn for the next.
+  const question = JSON.stringify([scope, symbol, exchange]);
+  const [state, setState] = useState<DiagnosticRead & { question: string }>({ ...ASKING, question });
   const generationRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -81,7 +90,7 @@ function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: b
   }, []);
 
   const load = useCallback((mode: CloudEquityDiagnosticMode) => {
-    if (!symbol || !enabled) return;
+    if (!symbol || scope === null) return;
     clearPoll();
     generationRef.current += 1;
     const generation = generationRef.current;
@@ -101,12 +110,13 @@ function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: b
             return;
           }
           clearPoll();
-          setState({ report: result, loading: false, loadingStep: 0, failure: null });
+          setState({ question, report: result, loading: false, loadingStep: 0, failure: null });
         })
         .catch((error: unknown) => {
           if (generationRef.current !== generation) return;
           clearPoll();
           setState((current) => ({
+            question,
             report: current.report,
             loading: false,
             loadingStep: 0,
@@ -116,18 +126,17 @@ function useEquityDiagnostic(symbol: string | null, exchange: string, enabled: b
     };
 
     request(mode);
-  }, [clearPoll, enabled, exchange, symbol]);
+  }, [clearPoll, exchange, question, scope, symbol]);
 
   useEffect(() => {
-    // A report belongs to one company and one plan, so drop it rather than show it under the next.
     generationRef.current += 1;
     clearPoll();
-    setState({ report: null, loading: false, loadingStep: 0, failure: null });
+    setState({ ...ASKING, question });
     load("cache-first");
     return clearPoll;
-  }, [clearPoll, hasProAccess, load]);
+  }, [clearPoll, load, question]);
 
-  return { ...state, load };
+  return { ...(state.question === question ? state : ASKING), load };
 }
 
 function verdictLabel(verdict: CloudEquityDiagnosticResponse["verdict"]): string {
@@ -487,19 +496,12 @@ export function EquityDiagnosticView({ focused, width, height }: {
   const openPlan = useCloudPlanAction();
   const { nativePaneChrome } = useUiCapabilities();
 
-  const requestEnabled = access.emailVerified;
-  const { report, loading, loadingStep, failure, load } = useEquityDiagnostic(
-    symbol,
-    exchange,
-    requestEnabled,
-    access.hasProAccess,
-  );
+  const { report, loading, loadingStep, failure, load } = useEquityDiagnostic(symbol, exchange, useCloudDisplayScope());
+  // Below a verified account the service only says what would open the company: nothing is being reviewed.
+  const reviewing = !!symbol && loading && access.emailVerified;
 
   const refused = refusalWall(failure?.cause, access);
-  const signInRequired = !access.signedIn || refused === "sign-in";
-  const verificationRequired = !signInRequired && (!access.emailVerified || refused === "verify-email");
-  const proRequired = !signInRequired && !verificationRequired && refused === "pro";
-  const walled = signInRequired || verificationRequired || proRequired;
+  const walled = refused !== null;
   const canRefresh = !!symbol && access.hasProAccess && !walled;
 
   const refresh = useCallback(() => load("refresh"), [load]);
@@ -547,7 +549,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
     ? formatShortDate(generatedAt, { utc: true, year: generatedIso.slice(0, 4) === todayIso.slice(0, 4) ? false : "numeric" }) : null;
   usePaneFooter(FOOTER_ID, () => ({
     info: [
-      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
+      ...(reviewing ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
       ...(failure && !walled ? [{ id: "error", notice: loadFailureNotice(failureText(failure)), parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
       ...(report?.access === "full" && report.status === "partial"
         ? [{ id: "partial", notice: t("This report is incomplete: some of its checks could not run."), parts: [{ text: t("partial"), tone: "warning" as const }] }]
@@ -558,7 +560,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
     hints: sources.length > 0
       ? [{ id: "source", key: "o", label: "pen source", title: sources.length > 1 ? "Open Source…" : "Open Source", onPress: openSource }]
       : [],
-  }), [failure, generatedDay, loading, openSource, report, sources.length, walled]);
+  }), [failure, generatedDay, openSource, report, reviewing, sources.length, walled]);
 
   const contentWidth = Math.max(12, width - 2);
 
@@ -567,11 +569,12 @@ export function EquityDiagnosticView({ focused, width, height }: {
   if (!symbol) {
     return <PaneStatusBody empty emptyTitle="Select a ticker." emptyMessage="Move the cursor in a list pane to populate this view." />;
   }
-  if (signInRequired || verificationRequired) {
-    return <SignInWall placement="diag-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="run the Equity Diagnostic" message={DIAGNOSTIC_SUMMARY} needsVerification={verificationRequired} pro={!verificationRequired} />;
+  // Refused for want of an account alone, the company is one a free sign-up opens.
+  if (refused === "sign-in" || refused === "verify-email") {
+    return <SignInWall placement="diag-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="run the Equity Diagnostic" message={DIAGNOSTIC_SUMMARY} needsVerification={refused === "verify-email"} pro={refusedForPro(failure?.cause)} />;
   }
   // Buttons in an empty state's actions answer Enter and are in the pane menu.
-  if (proRequired) {
+  if (refused === "pro") {
     return (
       <ProWall
         placement="diag-wall"
@@ -582,6 +585,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
     );
   }
   if (loading && !report) {
+    if (!reviewing) return <PaneStatusBody loading width={width} height={height} />;
     return <Box paddingX={1} paddingY={1}><DiagnosticLoading step={loadingStep} /></Box>;
   }
   if (!report) {

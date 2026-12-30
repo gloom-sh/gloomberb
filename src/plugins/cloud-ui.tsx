@@ -1,6 +1,6 @@
 import { plusAction } from "../account/upgrade-pitch";
 import { useMinuteClock } from "../react/minute-clock";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import type { PaidCloudPlan } from "../api-client";
 import { freeQuotesDelayMinutes, usePlanAccess, type PlanAccess, type QuoteDelayFacts } from "../api-client/plan-access";
 import type { DataTableCell, PaneFooterSegment, PaneHint } from "../components";
@@ -14,7 +14,7 @@ import { Box, Text, useRendererHost, useUiCapabilities, type RendererHost } from
 import { useOptionalDialog, type DialogApi } from "../ui/dialog";
 import { createListenerSet } from "../utils/listeners";
 import { CLOUD_PLAN_KEY, isCloudPromptsActive, proUpgradeHints, useCloudPromptsActive } from "./cloud-prompts";
-import { refusalWall } from "./builtin/shared/cloud-denied";
+import { refusalWall, trackRefusals } from "./builtin/shared/cloud-denied";
 import type { ProLock } from "./builtin/shared/pro-lock-note";
 import { useBoundTicker } from "./builtin/shared/ticker-request";
 
@@ -439,14 +439,11 @@ export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: numbe
 } {
   const access = usePlanAccess();
   const { symbol, exchange } = useBoundTicker();
-  const [failure, setFailure] = useState<unknown>(null);
+  const [, refusedAgain] = useReducer((count: number) => count + 1, 0);
+  const [refusals] = useState(() => trackRefusals(refusedAgain));
   // Another account, plan or company is another question.
-  useEffect(() => setFailure(null), [access.signedIn, access.emailVerified, access.hasProAccess, symbol, exchange]);
-  const refused = refusalWall(failure, access);
-  const guard: ReadGuard = useCallback(<T,>(read: Promise<T>) => read.catch((error: unknown) => {
-    setFailure(error);
-    throw error;
-  }), []);
+  const refusal = refusals.refusalOf(JSON.stringify([access.signedIn, access.emailVerified, access.hasProAccess, symbol, exchange]));
+  const refused = refusalWall(refusal, access);
 
   const gated = !options.preview;
   let wall: ReactNode = null;
@@ -457,5 +454,5 @@ export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: numbe
   } else if ((gated && !access.hasProAccess) || refused === "pro") {
     wall = <ProWall placement={copy.placement} title={copy.title} message={copy.message} lock={copy.lock} {...size} symbol={symbol} exchange={exchange} />;
   }
-  return { wall, guard };
+  return { wall, guard: refusals.guard };
 }

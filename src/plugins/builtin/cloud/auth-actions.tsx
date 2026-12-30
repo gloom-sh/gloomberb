@@ -17,7 +17,7 @@ import { apiClient } from "../../../api-client";
 import { recordWallCtaClicked, recordWallViewed } from "../../../api-client/research-activity";
 import { usePaneVisible } from "../../../state/app/activity";
 import { useLockWall } from "./lock-wall";
-import { knownResearchWall } from "./research-walls";
+import { knownResearchWall, signedOutAsk } from "./research-walls";
 import { PaneSurfaceContext } from "../../../components/ui/refused-read";
 import { useCloudPromptsActive } from "../../cloud-prompts";
 
@@ -311,16 +311,13 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
 
 /** The account wall for a pane body that cannot render until the account is right. */
 export function CloudSignInWall({ placement, action, needsVerification = false, pro: paneIsPro = false, hint: paneHint, message: paneMessage, lock, symbol, exchange, width, height }: SignInWallProps) {
-  // A function kept for Pro asks for Pro however its pane words the wall: an account alone would open nothing more.
-  const research = knownResearchWall(useContext(PaneSurfaceContext));
-  const pro = paneIsPro || (!!research && !needsVerification);
-  const message = paneMessage ?? research?.message;
+  const surface = useContext(PaneSurfaceContext);
+  const { pro, signUp } = signedOutAsk(surface, { pro: paneIsPro, placement, needsVerification });
+  const message = paneMessage ?? knownResearchWall(surface)?.message;
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const review = useCloudUpgradeAction(placement);
   const accountActions = useAccountActions();
-  // An account alone does not open what is kept for Pro, so its card reviews the plan, which signs the reader up on the way.
-  const reviewPlan = pro || placement === "flow-signin";
   const offer = useLockWall(cloudPrompts ? lock : undefined, "sign-in", symbol, exchange);
   useWallView(placement, cloudPrompts && !offer.pending && !offer.none);
   if (!cloudPrompts) {
@@ -340,7 +337,8 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
     : tf("Sign in to {action}.", { action: t(action) });
   const authenticate = (mode: AccountMode) => {
     recordWallCtaClicked(placement, mode);
-    if (mode === "signup" && reviewPlan) return review();
+    // Reviewing the plan signs the reader up on the way.
+    if (mode === "signup" && signUp === "Review Pro") return review();
     openAuth(openCommandBar, mode, placement);
   };
 
@@ -356,7 +354,7 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
       actions={
         <AuthButtons
           actions={accountActions}
-          signUpLabel={reviewPlan ? "Review Pro" : undefined}
+          signUpLabel={signUp}
           needsVerification={needsVerification}
           onAuth={authenticate}
           onResend={() => resendVerification(openCommandBar)}

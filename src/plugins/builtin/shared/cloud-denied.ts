@@ -32,6 +32,40 @@ export function refusalWall(error: unknown, access: Pick<PlanAccess, "signedIn" 
   return denied.status === 402 ? "pro" : denied.status === 401 ? "sign-in" : "verify-email";
 }
 
+/**
+ * Whether a refused read is kept for Gloom Pro, so a free account would not open it. Refused for want of an
+ * account alone (a 401), it is one a free sign-up opens.
+ */
+export function refusedForPro(error: unknown): boolean {
+  return cloudDenied(error)?.needsPro === true;
+}
+
+/**
+ * Keeps what a pane's reads were refused with, for as long as they ask the same question: one account, on one
+ * plan, about one company. Only a refusal is kept, so a later failure of another kind does not take its wall down,
+ * and it is kept for the question the read was sent for, so one that lands late says nothing about the next.
+ */
+export function trackRefusals(onRefused: () => void) {
+  let asked: { question: string | null; refusal: unknown } = { question: null, refusal: null };
+  return {
+    /** Names the question every read from here on asks, and returns the refusal it has met. */
+    refusalOf(question: string): unknown {
+      if (asked.question !== question) asked = { question, refusal: null };
+      return asked.refusal;
+    },
+    guard<T>(read: Promise<T>): Promise<T> {
+      const sentFor = asked;
+      return read.catch((error: unknown) => {
+        if (cloudDenied(error)) {
+          sentFor.refusal = error;
+          onRefused();
+        }
+        throw error;
+      });
+    },
+  };
+}
+
 /** The wall a refused read stands for in a report, as the pane's own wall puts it up (`refusalWall`). */
 export function refusedLock(error: unknown): Pick<PaneLock, "gate" | "verifyEmail"> | null {
   const denied = cloudDenied(error);

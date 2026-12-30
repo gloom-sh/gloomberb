@@ -183,6 +183,15 @@ export function researchWallFor(surface: string | null): ResearchWall {
   return knownResearchWall(surface) ?? OTHER_WALL;
 }
 
+/**
+ * What a signed-out reader is asked for where a wall stands: Pro where the function is kept for it, however its
+ * pane words the wall, because an account alone opens nothing more there. Anywhere else a free account.
+ */
+export function signedOutAsk(surface: string | null, wall: { pro?: boolean; placement: string; needsVerification?: boolean }): { pro: boolean; signUp: "Sign up free" | "Review Pro" } {
+  const pro = !!wall.pro || (!wall.needsVerification && knownResearchWall(surface) !== null);
+  return { pro, signUp: pro || wall.placement === "flow-signin" ? "Review Pro" : "Sign up free" };
+}
+
 /** The card for a function known to be Pro, or null for any other pane. */
 export function knownResearchWall(surface: string | null): ResearchWall | null {
   return (surface !== null && WALLS.get(surface)) || null;

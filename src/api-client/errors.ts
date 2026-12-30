@@ -9,7 +9,12 @@ const HARD_SESSION_INVALID_PATTERNS = [
 /** The code a route sends with its 403 when it keeps the read for Gloom Pro. Never shown: its message says it. */
 const PRO_REQUIRED = "pro_required";
 const PRO_REQUIRED_TEXT = "This research requires Gloom Pro.";
-/** The words of the Pro refusals received so far: a pane keeps a failed read's message, not the error it came with. */
+/** Whether a refusal's own words ask for Pro: "Supply chain research requires Gloom Pro. ...", not "Forbidden". */
+const ASKS_FOR_PRO = /\b(?:requires?|needs?|upgrade to)\s+(?:Gloom\s+)?(?:Cloud\s+)?Pro\b/i;
+/**
+ * The words of the Pro refusals received so far: a pane keeps a failed read's message, not the error it came with.
+ * Each one asks for Pro itself, so no other failure is ever taken for a refusal by its words.
+ */
 const proRefusalTexts = new Set([PRO_REQUIRED_TEXT]);
 
 export class ApiRequestError extends Error {
@@ -23,9 +28,11 @@ export class ApiRequestError extends Error {
     /** The rest of a JSON error body, for a route that says more, e.g. which user refused a chat. */
     readonly details?: Readonly<Record<string, unknown>>,
   ) {
-    super(message);
+    const keptForPro = status === 403 && code === PRO_REQUIRED;
+    // A refusal that says only "Forbidden" is said in words of its own.
+    super(keptForPro && !ASKS_FOR_PRO.test(message) ? PRO_REQUIRED_TEXT : message);
     this.name = "ApiRequestError";
-    if (isProRequired(this)) proRefusalTexts.add(message);
+    if (keptForPro) proRefusalTexts.add(this.message);
   }
 }
 
