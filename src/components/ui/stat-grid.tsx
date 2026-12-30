@@ -431,7 +431,9 @@ const WRAPPED_HEAD_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
  */
 const DETAIL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 /** A desktop label column that shrinks, cut behind a `…` (NATIVE_CLIP_STYLE), so the value beside it stays whole. */
-const LABEL_YIELDS_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
+const LABEL_YIELDS_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 10000 auto" } as const;
+/** The value beside it, cut behind a `…` once the label has no room left to give: a company name wider than its cell. */
+const VALUE_YIELDS_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 /**
  * A desktop label longer than the grid's label column, cut behind a `…` where the column ends: a text box draws past
  * its width by default, so the label ran on under the value and the detail beside it.
@@ -669,7 +671,7 @@ export function StatGrid({ items: given, width, columns: columnsProp, maxLines }
                 <Text fg={colors.textDim} data-gloom-role="stat-grid-label" style={nativePaneChrome ? nativeLabelStyle({ labelYields, labelCut }) : undefined}>
                   {label}
                 </Text>
-                <Text fg={toneColor(item)} attributes={TextAttributes.BOLD} data-gloom-role="stat-grid-value">{value}</Text>
+                <Text fg={toneColor(item)} attributes={TextAttributes.BOLD} data-gloom-role="stat-grid-value" style={nativePaneChrome && labelYields ? VALUE_YIELDS_STYLE : undefined}>{value}</Text>
                 {item.split && barCells ? (
                   <Box marginLeft={nativePaneChrome ? 0 : 1} flexShrink={nativePaneChrome ? 1 : 0} style={nativePaneChrome ? { minWidth: 0 } : undefined}>
                     <SplitBar parts={item.split} width={barCells} />
