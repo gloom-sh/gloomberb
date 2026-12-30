@@ -898,6 +898,11 @@ export class DesktopBackend {
     switch (request.method) {
       case "init":
         return this.initialize(rpc, request.payload);
+      case "account.action": {
+        const main = this.readyMainWindowRpc();
+        if (!main || main === rpc) throw new Error("The main desktop window is not ready.");
+        return main.request["account.action"](request.payload);
+      }
       case "http.fetch":
         return handleHttpFetch(request.payload);
       case "http.stream.open":

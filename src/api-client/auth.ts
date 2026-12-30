@@ -1,6 +1,7 @@
+import { logFailure } from "../utils/log-failure";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import { ApiRequestError, isHardSessionInvalidMessage } from "./errors";
-import type { SessionOutcome } from "./session-outcome";
+import { reportAccountAction, type SessionOutcome } from "./session-outcome";
 import type {
   AccountProfile,
   AccountProfileUpdate,
@@ -91,6 +92,9 @@ export class CloudAuthApi {
     this.options.requireCapturedSession(
       "Account created, but Gloom could not save the login session. Please try logging in again.",
     );
+    await reportAccountAction({ kind: "created", accountId: result.user.id })
+      .catch(logFailure("cloud.auth", "Record the account change failed"));
+    if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
     this.options.setCurrentUser(result.user);
     return result.user;
@@ -109,6 +113,9 @@ export class CloudAuthApi {
     this.options.requireCapturedSession(
       "Logged in, but Gloom could not save the login session. Please try again.",
     );
+    await reportAccountAction({ kind: "login", accountId: result.user.id })
+      .catch(logFailure("cloud.auth", "Record the account change failed"));
+    if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
     this.options.setCurrentUser(result.user);
     return result.user;
@@ -323,16 +330,34 @@ export class CloudAuthApi {
   async deleteAccount(password?: string): Promise<void> {
     // Said before it is asked: a request without an answer may have deleted it, and an earlier one that had none still may.
     const asked = this.options.getSessionOutcome() === "account-deleted";
+    const accountId = this.options.getCurrentUser()?.id;
+    const credential = this.options.getSessionToken();
+    const requestId = crypto.randomUUID();
+    let sent = false;
     this.options.noteSessionOutcome("account-deleted");
     try {
+      if (accountId) {
+        // A pop-out waits for the window keeping the session record before sending anything destructive.
+        await reportAccountAction({ kind: "deleting", accountId, requestId });
+        if (this.options.getCurrentUser()?.id !== accountId || this.options.getSessionToken() !== credential) {
+          throw new Error("Another sign-in replaced this request.");
+        }
+      }
+      sent = true;
       await this.options.request("/account", {
         method: "DELETE",
         body: JSON.stringify(password ? { password } : {}),
       });
     } catch (error) {
       const refused = error instanceof ApiRequestError && error.status !== undefined && error.status < 500;
-      // Unless the person logged out meanwhile.
-      if (refused && !asked && this.options.getSessionOutcome() === "account-deleted") this.options.noteSessionOutcome("signed-in");
+      if (!asked && (!sent || refused)) {
+        if (this.options.getSessionOutcome() === "account-deleted" && this.options.getCurrentUser()?.id === accountId) {
+          this.options.noteSessionOutcome("signed-in");
+        }
+        // The main window may have recorded the request even if its reply never reached this window.
+        if (accountId) await reportAccountAction({ kind: "refused", accountId, requestId })
+          .catch(logFailure("cloud.auth", "Record refused deletion failed"));
+      }
       throw error;
     }
     this.options.setSessionToken(null);

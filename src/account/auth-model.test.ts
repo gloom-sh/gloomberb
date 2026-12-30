@@ -7,6 +7,9 @@ import { apiClient, type AuthUser, type UsageCountsPayload } from "../api-client
 import { applyCloudSwitch, GLOOM_CLOUD_PLUGIN_ID } from "../api-client/cloud-switch";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
+import { JsonPersistence } from "../data/json-persistence";
+import { JsonTickerRepository } from "../data/json-ticker-repository";
+import { createTestDataProvider } from "../test-support/data-provider";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
 import { OnboardingWizard } from "../components/onboarding/onboarding-wizard";
 import { deleteAccountConfirmingSession } from "../plugins/builtin/cloud/account-management/delete-account";
@@ -504,6 +507,7 @@ describe("the signup question after account dialogs", () => {
     const read = spyOn(apiClient, "getHeardFrom").mockResolvedValue({ ask: true, settled: false });
     const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
     const session = installAccountSession();
+    const pluginRegistry = new PluginRegistry(createTestDataProvider(), new JsonTickerRepository(), new JsonPersistence());
     const registryBefore = getSharedRegistry();
     let behind = 0;
     let openAnother = () => {};
@@ -519,7 +523,7 @@ describe("the signup question after account dialogs", () => {
       await act(async () => {
         root.render(createElement(AppContext.Provider, { value: store }, createElement(TestDialogProvider, null,
           createElement(Behind), createElement(AuthDialogHost),
-          createElement(CompanyPickerHost, { pluginRegistry: new PluginRegistry() }), createElement(HeardFromQuestionHost))));
+          createElement(CompanyPickerHost, { pluginRegistry }), createElement(HeardFromQuestionHost))));
       });
       await act(async () => { requestAuthDialog({ mode: "signup", placement: "command-bar" }); });
       await tui.waitForFrameToContain("Create Account");

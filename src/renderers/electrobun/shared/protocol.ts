@@ -1,4 +1,5 @@
 import type { AppSessionSnapshot } from "../../../core/state/session-persistence";
+import type { AccountAction } from "../../../api-client/session-outcome";
 import type { PersistedAuthUser, SessionOutcome } from "../../../api-client";
 import type { PaneRuntimeState } from "../../../core/state/app/state";
 import type {
@@ -190,6 +191,7 @@ interface DesktopBackendRequestMap {
     request: { kind?: "main" | "detached"; paneId?: string };
     response: ElectrobunBackendInit;
   };
+  "account.action": { request: AccountAction; response: null };
   "http.fetch": { request: HttpProxyRequestEnvelope; response: HttpProxyResponseEnvelope };
   "http.stream.open": {
     request: DesktopHttpStreamOpenRequest;
@@ -423,6 +425,7 @@ export interface ElectrobunDesktopRpcSchema {
   };
   webview: {
     requests: {
+      "account.action": { params: AccountAction; response: null };
       "remote.request": {
         params: RemoteControlRequestMessage;
         response: RemoteControlResponse;

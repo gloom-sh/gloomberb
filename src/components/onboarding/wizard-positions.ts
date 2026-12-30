@@ -26,7 +26,7 @@ import { normalizeHeldCurrencyCode } from "../../utils/currency-units";
 import { debugLog } from "../../utils/debug-log";
 import { ambiguousNumberMessage, parseTypedNumber } from "../../utils/decimal-comma";
 import {
-  getOnboardingPortfolioId,
+  onboardingPortfolio,
   listOnboardingPositions,
   type OnboardingPositionRow,
 } from "./wizard-model";
@@ -118,7 +118,7 @@ export function useOnboardingPositions({
   const stateRef = useAppStateRef();
   const tickers = useAppSelector((state) => state.tickers);
   const financials = useAppSelector((state) => state.financials);
-  const portfolioId = useAppSelector((state) => getOnboardingPortfolioId(state.config, state.tickers.values()));
+  const portfolioId = useAppSelector((state) => onboardingPortfolio(state.config, state.tickers.values()).portfolio.id);
   const [draft, setDraft] = useState<PositionDraft>(EMPTY_DRAFT);
   const [fieldIdx, setFieldIdx] = useState(0);
   const [preview, setPreview] = useState<PositionPreview>({ status: "idle" });
@@ -297,7 +297,6 @@ export function useOnboardingPositions({
       if (listingCurrency && !ticker.metadata.currency) {
         ticker = { ...ticker, metadata: { ...ticker.metadata, currency: listingCurrency } };
       }
-      const portfolio = stateRef.current.config.portfolios.find((entry) => entry.id === portfolioId);
       let nextTicker: TickerRecord;
       let positionCurrency: string | null = null;
       if (shares === null) {
@@ -323,7 +322,7 @@ export function useOnboardingPositions({
         positionCurrency = resolveManualPositionCurrency(
           current.currency.trim() || size?.currency || listingCurrency || undefined,
           ticker,
-          portfolio ?? { id: portfolioId, name: portfolioId, currency: stateRef.current.config.baseCurrency },
+          onboardingPortfolio(stateRef.current.config, stateRef.current.tickers.values()).portfolio,
           stateRef.current.config.baseCurrency,
         );
         nextTicker = setManualPortfolioPosition(ticker, portfolioId, {
@@ -334,7 +333,14 @@ export function useOnboardingPositions({
         }).ticker;
       }
 
-      const firstPosition = !hasOpenPortfolioPositions(portfolioId, stateRef.current.tickers.values());
+      const { config, tickers } = stateRef.current;
+      const target = onboardingPortfolio(config, tickers.values());
+      if (target.portfolio.id !== portfolioId) throw new Error(t("Could not add that position."));
+      if (target.config !== config) {
+        dispatch({ type: "SET_CONFIG", config: target.config });
+        await saveConfigImmediately(target.config);
+      }
+      const firstPosition = !hasOpenPortfolioPositions(portfolioId, tickers.values());
       await pluginRegistry.tickerRepository.saveTicker(nextTicker);
       dispatch({ type: "UPDATE_TICKER", ticker: nextTicker });
       const adopted = positionCurrency && firstPosition

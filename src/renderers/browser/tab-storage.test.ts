@@ -1,3 +1,6 @@
+import { runTickerWrite } from "../../data/ticker-writes";
+import { upsertTickerFromSearchResult } from "../../tickers/search/upsert";
+import { needsCompanyPicks, planCompanyPicks, saveCompanyPickRows } from "../../tickers/company-picks";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../core/state/app/state";
 import { JsonPersistence } from "../../data/json-persistence";
@@ -11,7 +14,7 @@ import { createDefaultConfig, createPaneInstance, type AppConfig, type LayoutCon
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
-import { createAccountWorkspaceStore, createSyncBaselineStore, forgetSyncedRows } from "../../sync/baseline";
+import { createAccountWorkspaceStore, createSyncBaselineStore, forgetSyncedRows, recordAccountCreation } from "../../sync/baseline";
 import { createSessionEndStore, type SessionEndStore } from "../../sync/session-end";
 import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
@@ -1613,6 +1616,298 @@ describe("two tabs of one browser", () => {
   const bob = { blocked: false, owner: "b", lists: ["b0"], symbols: ["BOB"], saved: 200_000 };
   /** Signed out, a new visitor's workspace. */
   const visitor = { owner: null, lists: ["watchlist"], symbols: defaultWatchlistTickers("watchlist").map(({ ticker }) => ticker).sort() };
+
+  async function follow(tab: Tab, failures: string[] = []) {
+    const picks = ["AAPL", "MSFT"].map(symbol => ({ symbol, name: symbol }));
+    const plan = planCompanyPicks(tab.config, tab.state.tickers, picks);
+    if (plan.config !== tab.config) {
+      tab.dispatch({ type: "SET_CONFIG", config: plan.config });
+      await tab.save();
+    }
+    const failed = await saveCompanyPickRows(tab.tickers, plan, ticker => tab.dispatch({ type: "UPDATE_TICKER", ticker }));
+    failures.push(...failed.map(row => row.symbol));
+  }
+
+  test.each(["create", "update"])("a failed company %s reports just that symbol and saves later picks", async operation => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, "new");
+    if (operation === "update") {
+      for (const symbol of ["AAPL", "MSFT"]) await tab.tickers.saveTicker(createTestTicker(symbol));
+      await tab.loadRows();
+      spyOn(tab.tickers, "saveTicker").mockRejectedValueOnce(new Error("Write failed"));
+    } else {
+      spyOn(tab.tickers, "createTicker").mockRejectedValueOnce(new Error("Write failed"));
+    }
+    const failures: string[] = [];
+    await follow(tab, failures);
+    expect(failures).toEqual(["AAPL"]);
+    const next = await reopened(browser, "new");
+    await next.loadRows();
+    expect(next.state.tickers.get("AAPL")?.metadata.watchlists ?? []).toEqual([]);
+    expect(next.state.tickers.get("MSFT")?.metadata.watchlists).toEqual(["watchlist"]);
+    const cloud = createSharedCloud();
+    await next.connect(cloud, true).poll();
+    expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => t.ticker)).toEqual(["MSFT"]);
+  });
+
+  test.each(["login", "offline signup", "after seeding", "slow read", "starter in flight", "lost reply"])(
+    "company picks survive %s, reload and sync without extra starters", async timing => {
+      const { browser } = await wellFilled();
+      const tab = await reopened(browser, null);
+      if (timing !== "login") recordAccountCreation(tab.persistence.pluginState, "new");
+      await tab.switchTo("new");
+      const cloud = createSharedCloud();
+      const local = tab.connect(cloud, true);
+      if (timing === "slow read") local.hooks.pause = () => follow(tab);
+      else if (timing === "starter in flight" || timing === "lost reply") {
+        local.hooks.acknowledge = async () => {
+          local.hooks.acknowledge = undefined;
+          await follow(tab);
+          if (timing === "lost reply") throw new Error("disconnected");
+        };
+      } else {
+        local.hooks.online = timing !== "offline signup";
+        await local.poll();
+        await follow(tab);
+      }
+      if (local.hooks.online) await local.poll();
+      expect(ids(tab.config.watchlists)).toEqual(["watchlist"]);
+      const next = await reopened(browser, "new");
+      await next.loadRows();
+      const members = () => [...next.state.tickers.values()].filter(row => row.metadata.watchlists.includes("watchlist"))
+        .map(row => row.metadata.ticker).sort();
+      expect(members()).toEqual(["AAPL", "MSFT"]);
+      expect(needsCompanyPicks(next.config, next.state.tickers.values())).toBe(false);
+      await next.connect(cloud, true).poll();
+      expect(members()).toEqual(["AAPL", "MSFT"]);
+      const portfolios = timing === "login" ? [] : ["main"];
+      expect(ids(cloud.config()!.portfolios)).toEqual(portfolios);
+      expect(ids(next.config.portfolios)).toEqual(portfolios);
+      expect(ids((await reopened(browser, "new")).config.portfolios)).toEqual(portfolios);
+      expect(ids(cloud.config()!.watchlists)).toEqual(["watchlist"]);
+      expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
+        .toEqual([["AAPL", ["watchlist"]], ["MSFT", ["watchlist"]]]);
+    },
+  );
+
+  test.each(["upload reply", "competing push", "lost reply", "peer picks"])(
+    "Follow with a pending search upsert replaces only untouched samples after %s", async timing => {
+      const { browser } = await wellFilled();
+      const tab = await reopened(browser, null);
+      recordAccountCreation(tab.persistence.pluginState, "new");
+      await tab.switchTo("new");
+      const cloud = createSharedCloud();
+      const local = tab.connect(cloud, true);
+      const advance = async () => {
+        const peer = await new Browser().open();
+        const sync = peer.connect(cloud, true);
+        await sync.poll();
+        if (timing === "peer picks") {
+          const plan = planCompanyPicks(peer.config, peer.state.tickers, [{ symbol: "TSLA", name: "Tesla" }, { symbol: "V", name: "Visa" }]);
+          const failed = await saveCompanyPickRows(peer.tickers, plan, ticker => peer.dispatch({ type: "UPDATE_TICKER", ticker }));
+          expect(failed).toEqual([]);
+          await sync.poll();
+          return;
+        }
+        peer.edit(config => ({ watchlists: config.watchlists.map(list => ({
+          ...list, name: "Long term", nameIsDefault: false, groups: [{ name: "Banks", symbols: ["JPM"] }],
+        })) }));
+        await peer.tickers.saveTicker(createTestTicker("KO", "Coca-Cola", { watchlists: ["watchlist"] }));
+        const nvda = peer.state.tickers.get("NVDA")!;
+        await peer.tickers.saveTicker({ ...nvda, metadata: { ...nvda.metadata, tags: ["important"] } });
+        await peer.loadRows();
+        await sync.poll();
+      };
+      let following: Promise<void> | undefined;
+      local.hooks.acknowledge = async () => {
+        local.hooks.acknowledge = undefined;
+        const paused = Promise.withResolvers<void>();
+        spyOn(tab.tickers, "loadTicker").mockImplementationOnce(async () => {
+          await paused.promise;
+          return null;
+        });
+        following = runTickerWrite(tab.tickers, [], async () => {
+          const { ticker } = await upsertTickerFromSearchResult(tab.tickers, {
+            providerId: "search", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "stock", currency: "USD",
+          });
+          tab.dispatch({ type: "UPDATE_TICKER", ticker });
+          await follow(tab);
+        });
+        // Release the search only after the upload's continuation runs. Follow has no list yet.
+        setTimeout(paused.resolve, 0);
+        if (timing === "lost reply") throw new Error("disconnected");
+        if (timing !== "upload reply") local.hooks.beforePush = async () => {
+          local.hooks.beforePush = undefined;
+          await advance();
+        };
+      };
+      await local.poll();
+      await following;
+      if (timing === "lost reply") {
+        await advance();
+        const retry = await reopened(browser, "new");
+        await retry.loadRows();
+        await retry.connect(cloud, true).poll();
+      }
+      const expected = timing === "upload reply" ? ["AAPL", "MSFT"]
+        : timing === "peer picks" ? ["AAPL", "MSFT", "TSLA", "V"] : ["AAPL", "JPM", "KO", "MSFT", "NVDA"];
+      const next = await reopened(browser, "new");
+      await next.loadRows();
+      expect([...next.state.tickers.keys()].sort()).toEqual(expected);
+      expect(ids(next.config.portfolios)).toEqual(["main"]);
+      expect(ids(cloud.config()!.portfolios)).toEqual(["main"]);
+      const rows = (cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers;
+      expect(rows.map(row => row.ticker).sort()).toEqual(expected);
+      for (const row of rows) expect(row.watchlists).toEqual(["watchlist"]);
+      expect(cloud.payload("core.watchlist-starter")).toBeUndefined();
+      expect(rows.find(row => row.ticker === "AAPL")?.name).toBe("Apple");
+      if (timing === "competing push" || timing === "lost reply") {
+        expect(next.config.watchlists[0]?.groups).toEqual([{ name: "Banks", symbols: ["JPM"] }]);
+        expect(next.config.watchlists[0]?.name).toBe("Long term");
+        expect(cloud.config()!.watchlists[0]?.name).toBe("Long term");
+        expect(rows.find(row => row.ticker === "NVDA")?.tags).toEqual(["important"]);
+      }
+    },
+  );
+
+  test("another tab can finish signup offline and save picks for the next tab to sync", async () => {
+    const { browser } = await wellFilled();
+    const first = await reopened(browser, null);
+    const second = await browser.open();
+    recordAccountCreation(first.persistence.pluginState, "new");
+    await second.switchTo("new");
+    await follow(second);
+    const third = await browser.open();
+    await third.switchTo("new");
+    await third.loadRows();
+    const cloud = createSharedCloud();
+    await third.connect(cloud, true).poll();
+    expect(ids(cloud.config()!.portfolios)).toEqual(["main"]);
+    expect(ids(cloud.config()!.watchlists)).toEqual(["watchlist"]);
+    expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
+      .toEqual([["AAPL", ["watchlist"]], ["MSFT", ["watchlist"]]]);
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+  });
+
+  test("a personal list arriving while the picker is open keeps its existing members", async () => {
+    const tab = await new Browser().open();
+    tab.edit(() => ({ watchlists: [{ id: "mine", name: "Long term" }] }));
+    await tab.tickers.saveTicker(createTestTicker("NVDA", "Nvidia", { watchlists: ["mine"] }));
+    await tab.loadRows();
+    await follow(tab);
+    expect(ids(tab.config.watchlists)).toEqual(["mine"]);
+    for (const symbol of ["AAPL", "MSFT", "NVDA"]) {
+      expect(tab.state.tickers.get(symbol)?.metadata.watchlists).toEqual(["mine"]);
+    }
+  });
+
+  test.each(["during the read", "before the first write"])("company picks merge with cloud lists saved %s", async timing => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, null);
+    recordAccountCreation(tab.persistence.pluginState, "new");
+    await tab.switchTo("new");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    const portfolios = timing === "during the read" ? [] : [{ id: "main", name: "Existing", currency: "EUR" }];
+    peer.edit(() => ({ portfolios, watchlists: [{ id: "mine", name: "Mine" }, { id: "watchlist", name: "Long term" }] }));
+    await peer.tickers.saveTicker(createTestTicker("AAPL", "Apple", { watchlists: ["mine"] }));
+    await peer.tickers.saveTicker(createTestTicker("NVDA", "Nvidia", { watchlists: ["watchlist"] }));
+    await peer.loadRows();
+    const local = tab.connect(cloud, true);
+    if (timing === "during the read") {
+      await peer.connect(cloud, true).poll();
+      local.hooks.pause = () => follow(tab);
+    } else {
+      local.hooks.beforePush = async () => {
+        local.hooks.beforePush = undefined;
+        await follow(tab);
+        await peer.connect(cloud, true).poll();
+      };
+    }
+    await local.poll();
+    expect(cloud.config()!.portfolios).toMatchObject(portfolios);
+    expect(ids(cloud.config()!.portfolios)).toEqual(ids(portfolios));
+    expect(cloud.config()!.watchlists.map(list => list.name)).toEqual(["Mine", "Long term"]);
+    expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
+      .toEqual([["AAPL", ["mine", "watchlist"]], ["MSFT", ["watchlist"]], ["NVDA", ["watchlist"]]]);
+    const next = await reopened(browser, "new");
+    await next.loadRows();
+    expect(next.state.tickers.get("AAPL")?.metadata.watchlists.sort()).toEqual(["mine", "watchlist"]);
+    expect(next.state.tickers.get("MSFT")?.metadata.watchlists).toEqual(["watchlist"]);
+  });
+
+  test("one tab signs up, another completes the switch offline and the next open syncs only fresh lists", async () => {
+    const { browser } = await wellFilled();
+    const first = await reopened(browser, null);
+    const second = await browser.open();
+    first.edit(watchlist("guest"));
+    await first.save();
+    await first.tickers.saveTicker(createTestTicker("GUEST"));
+    recordAccountCreation(first.persistence.pluginState, "new");
+    await second.switchTo("new");
+    const cloud = createSharedCloud();
+    const offline = second.connect(cloud, true);
+    offline.hooks.online = false;
+    await offline.poll();
+    expect(cloud.revision()).toBe(0);
+    expect(second.openLayout).toBe("Research");
+    second.dispatch({ type: "UPDATE_LAYOUT", layout: floated(second.config.layout, "opened-offline") });
+    await second.save();
+    const next = await reopened(browser, "new");
+    await next.loadRows();
+    await next.connect(cloud, true).poll();
+    expect(ids(cloud.config()!.watchlists)).toEqual(visitor.lists);
+    expect(cloud.config()!.layouts[0]?.name).toBe("Research");
+    expect(next.panes).toContain("opened-offline");
+    expect(cloud.config()!.layouts[0]?.layout.instances.some(pane => pane.instanceId === "opened-offline")).toBe(true);
+    expect(await seen(await reopened(browser, "new"))).toMatchObject({ ...visitor, owner: "new" });
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+  });
+
+  test("a signup with a saved cloud workspace takes its exact lists and layout without publishing a starter", async () => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, null);
+    recordAccountCreation(tab.persistence.pluginState, "new");
+    await tab.switchTo("new");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    peer.edit(() => ({ watchlists: [{ id: "mine", name: "Mine" }] }));
+    peer.dispatch({ type: "DELETE_LAYOUT", index: 0 });
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Saved" });
+    await peer.tickers.saveTicker(createTestTicker("TSM", "TSM", { watchlists: ["mine"] }));
+    await peer.loadRows();
+    await peer.connect(cloud, true).poll();
+    const names = cloud.config()!.layouts.map(({ name }) => name);
+    await tab.connect(cloud, true).poll();
+    expect(tab.openLayout).toBe("Saved");
+    expect(cloud.config()!.layouts.map(({ name }) => name)).toEqual(names);
+    expect(ids(cloud.config()!.watchlists)).toEqual(["mine"]);
+    expect(await seen(await reopened(browser, "new"))).toMatchObject({ lists: ["mine"], symbols: ["TSM"] });
+  });
+
+  test.each(["already saved", "saved during signup"])("a workspace %s on another device wins, even with empty lists", async timing => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, null);
+    recordAccountCreation(tab.persistence.pluginState, "new");
+    await tab.switchTo("new");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    peer.edit(() => ({ watchlists: [], portfolios: [] }));
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Mine" });
+    const other = peer.connect(cloud, true);
+    const local = tab.connect(cloud, true);
+    if (timing === "already saved") await other.poll();
+    else local.hooks.beforePush = async () => {
+      local.hooks.beforePush = undefined;
+      await other.poll();
+    };
+    await local.poll();
+    expect(tab.openLayout).toBe("Mine");
+    expect(cloud.config()!.watchlists).toEqual([]);
+    expect(cloud.config()!.portfolios).toEqual([]);
+    expect((cloud.payload("core.collections") as { tickers: unknown[] }).tickers).toEqual([]);
+    expect(await seen(await reopened(browser, "new"))).toMatchObject({ lists: [], symbols: [] });
+  });
 
   test("an in-place switch cannot reuse the key that still holds another account's sync history", async () => {
     spyOn(Date, "now").mockReturnValue(Date.now());

@@ -1,14 +1,15 @@
 import { brokerMethodLabel, brokerMethodTradeoff, type BrokerDirectoryEntry, type BrokerMethod } from "../../brokers/directory";
 import { brokerDirectoryLogo, type BrokerPluginLogo } from "../../brokers/logos";
 import type { SignedInBroker } from "../../brokers/signed-in/client";
-import { t } from "../../i18n";
+import { t, tc } from "../../i18n";
+import { parseCollectionRef } from "../../team/collections";
 import { isDeskKey, type DeskKey } from "../../layout/desks";
 import type { BrokerAdapter, BrokerPosition } from "../../types/broker";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import type { Quote } from "../../types/financials";
 import { getActiveQuoteDisplay } from "../../market-data/market/status";
-import type { TickerRecord } from "../../types/ticker";
-import { getManualPortfolioPosition } from "../../portfolio/mutations";
+import type { Portfolio, TickerRecord } from "../../types/ticker";
+import { getManualPortfolioPosition, isManualPortfolio } from "../../portfolio/mutations";
 import { positionContractMultiplier } from "../../portfolio/position-metrics";
 import { heldCurrencyUnit, resolveCurrencyUnit } from "../../utils/currency-units";
 import { convertCurrency } from "../../utils/format";
@@ -141,14 +142,24 @@ export function getConnectableBrokerOptions(
  * portfolios were built with the command line opens on its holdings, not on
  * the empty default; else the first one without a broker.
  */
-export function getOnboardingPortfolioId(config: AppConfig, tickers: Iterable<TickerRecord> = []): string {
-  const manual = config.portfolios.filter((portfolio) => !portfolio.brokerInstanceId && !portfolio.brokerId);
+export function onboardingPortfolio(config: AppConfig, tickers: Iterable<TickerRecord>): { config: AppConfig; portfolio: Portfolio } {
+  const manual = config.portfolios.filter(portfolio => isManualPortfolio(portfolio)
+    && !portfolio.teamId && parseCollectionRef(portfolio.id).scope !== "team");
   const held = new Set<string>();
   for (const ticker of tickers) {
     for (const id of ticker.metadata.portfolios) held.add(id);
     for (const position of ticker.metadata.positions) if (position.shares !== 0) held.add(position.portfolio);
   }
-  return (manual.find((portfolio) => held.has(portfolio.id)) ?? manual[0])?.id ?? "main";
+  const existing = manual.find(portfolio => held.has(portfolio.id)) ?? manual[0];
+  if (existing) return { config, portfolio: existing };
+
+  // A rerun can start without a personal portfolio. Only commit this choice when a position is saved.
+  const portfolio = { id: "main", name: "Main Portfolio", currency: config.baseCurrency };
+  for (let n = 2; config.portfolios.some(entry => entry.id === portfolio.id || entry.name === portfolio.name); n++) {
+    portfolio.id = `main-${n}`;
+    portfolio.name = `${tc("workspace", "Main Portfolio")} ${n}`;
+  }
+  return { config: { ...config, portfolios: [...config.portfolios, portfolio] }, portfolio };
 }
 
 export interface OnboardingPositionRow {

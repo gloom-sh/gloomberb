@@ -1,6 +1,7 @@
 import { portfolioCashBalances, withPortfolioCashBalances } from "../portfolio/cash-balances";
 import { watchlistFormulas } from "../portfolio/watchlist-formulas";
 import { watchlistGroups } from "../portfolio/watchlist-groups";
+import { STOCK_WATCHLIST } from "../tickers/starter-symbols";
 import { createDefaultConfig } from "../types/config";
 import type { Portfolio, Watchlist } from "../types/ticker";
 import { isRecord } from "../utils/guards";
@@ -137,6 +138,8 @@ export function mergeCollections(
   const order = base && movedFrom(mine) && !movedFrom(pulled) ? [...mine, ...pulled] : [...pulled, ...mine];
   return [...new Set(order.map(({ id }) => id))].flatMap((id) => {
     const [own, cloud, old] = [ours!.get(id), theirs!.get(id), before!.get(id)];
+    // A stock list created during the first pull just gives local picks a home. Keep the cloud's name and settings.
+    if (own && cloud && !base && !old && own.nameIsDefault !== false && same(intent(own), STOCK_WATCHLIST)) return [cloud];
     if (own && cloud) return [mergeEntry(own, cloud, old, base !== null)];
     if (own && !base && isUntouchedStarter(own) && !isFiled(id)) return [];
     return pick(own, cloud, old, base !== null, unchangedSince) ?? [];

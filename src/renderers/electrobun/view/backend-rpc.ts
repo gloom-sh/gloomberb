@@ -1,3 +1,4 @@
+import { reportAccountAction } from "../../../api-client/session-outcome";
 import { Electroview } from "electrobun/view";
 import {
   type DesktopCloudSession,
@@ -88,6 +89,10 @@ const rpc = Electroview.defineRPC<ElectrobunDesktopRpcSchema>({
   maxRequestTime: RPC_MAX_REQUEST_TIME_MS,
   handlers: {
     requests: {
+      "account.action": async (action) => {
+        await reportAccountAction(action);
+        return null;
+      },
       "remote.request": async (message: RemoteControlRequestMessage) => {
         if (!remoteControlRequestHandler) {
           return {

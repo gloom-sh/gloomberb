@@ -651,7 +651,7 @@ function AppInner({
             />}
             <StatusBar />
           </TransientLayoutProvider>
-          {!onboardingActive ? <CompanyPickerHost pluginRegistry={pluginRegistry} /> : null}
+          {initialized && syncsHere && !workspaceBlocked && !syncedWorkspaceArriving ? <CompanyPickerHost pluginRegistry={pluginRegistry} /> : null}
           {initialized && !onboardingActive && !signInGateActive ? <HeardFromQuestionHost /> : null}
           {initialized && syncsHere && !workspaceBlocked && !isPaneShareHandoff()
             ? <SessionEndedNotice pluginState={pluginRegistry.persistence.pluginState} /> : null}

@@ -5,11 +5,24 @@ import { encodeRpcValue } from "../shared/rpc-codec";
 import { createRpcLoopback } from "../../../test-support/rpc-loopback";
 import { flushCrashReports, installCrashReporter, reportCrash, resetCrashReporterForTests } from "../../../telemetry/crash-reports";
 import { isSleepRpcTimeout, REQUEST_TIMED_OUT_MESSAGE, type RpcClockSample, type RpcTimeoutError } from "../../../utils/rpc-timeout-error";
-import { createRpcTimeoutClockProbe, nameRpcTimeout } from "./rpc-timeout";
+import { createRpcTimeoutClockProbe, nameRpcTimeout, waitForAccountAction } from "./rpc-timeout";
 
 afterEach(() => {
   jest.useRealTimers();
   resetCrashReporterForTests();
+});
+
+test("a slow main window holds up deletion but only briefly delays signup and login", async () => {
+  jest.useFakeTimers();
+  const reply = Promise.withResolvers<null>();
+  const signup = waitForAccountAction("created", reply.promise);
+  const login = waitForAccountAction("login", reply.promise);
+  const deletion = waitForAccountAction("deleting", reply.promise);
+  jest.advanceTimersByTime(5_000);
+  await expect(signup).rejects.toThrow("did not confirm");
+  await expect(login).rejects.toThrow("did not confirm");
+  reply.resolve(null);
+  await expect(deletion).resolves.toBeNull();
 });
 
 test("Electrobun's request timeout reports the request without its payload, and a pane says only that it timed out", async () => {

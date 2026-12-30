@@ -12,7 +12,7 @@ import type { TickerMetadata, TickerRecord } from "../../types/ticker";
 import { MAX_DESK_PICKS, type DeskKey } from "../../layout/desk-keys";
 import { DESKS, isDeskKey } from "../../layout/desks";
 import { buildDockStack } from "../../layout/pane-manager/dock-stack";
-import { SEEDED_LIST_MIN_STARTERS, STARTER_SYMBOLS } from "../../tickers/starter-symbols";
+import { SEEDED_LIST_MIN_STARTERS, STARTER_SYMBOLS, STOCK_WATCHLIST } from "../../tickers/starter-symbols";
 import { slugifyName } from "../../utils/slugify";
 
 /**
@@ -40,8 +40,6 @@ const FIRST_RUN_PANE_IDS = {
   trending: "attention-trending:home",
 } as const;
 
-/** The list a profile starts with (`createDefaultConfig`), which the first run fills when it holds nothing. */
-const STOCK_WATCHLIST = { id: "watchlist", name: "Watchlist" } as const;
 /** What the starter list is called when the user's own list already has the stock list's name. */
 const STARTER_WATCHLIST_NAME = "Starters";
 

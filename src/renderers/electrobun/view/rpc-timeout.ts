@@ -1,9 +1,18 @@
+import type { AccountAction } from "../../../api-client/session-outcome";
+import { withDeadline } from "../../../utils/async-deadline";
 import { getCloudApiBaseUrl } from "../../../api-client/request";
 import { REQUEST_TIMED_OUT_MESSAGE, RPC_CLOCK_FRESHNESS_MS, rpcAwakeTimeBound, RpcTimeoutError, type RpcClockSample } from "../../../utils/rpc-timeout-error";
 import type { DesktopBackendRequestMethod } from "../shared/protocol";
 
 /** How long the view waits for the Bun process to answer one request. */
 export const RPC_MAX_REQUEST_TIME_MS = 120_000;
+
+/** Sign-in can continue without creation evidence. Deletion must wait for the main window's record. */
+export function waitForAccountAction(kind: AccountAction["kind"], reply: Promise<null>): Promise<null> {
+  return kind === "created" || kind === "login"
+    ? withDeadline(reply, 3_000, "The main window did not confirm the account change.")
+    : reply;
+}
 
 /** What Electrobun's request timer rejects with: no method, request id or caller. */
 const ELECTROBUN_REQUEST_TIMEOUT_MESSAGE = "RPC request timed out.";
