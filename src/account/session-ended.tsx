@@ -45,22 +45,24 @@ export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: 
   update();
   const stop = subscribeSignedOut(update);
   if (!primary) return stop;
+  let canUndoDeletion = false;
   const stopActions = onAccountAction(({ kind, accountId }) => {
     if (kind === "deleting" || kind === "refused") {
-      if (apiClient.getCurrentUser()?.id !== accountId) return;
+      if (apiClient.getCurrentUser()?.id !== accountId) {
+        if (kind === "deleting") throw new Error("Another sign-in replaced this request.");
+        return;
+      }
       if (kind === "deleting") {
+        // A refusal in another pop-out cannot take back a request whose response was lost.
+        canUndoDeletion = apiClient.getSessionOutcome() !== "account-deleted";
         apiClient.invalidatePendingSessionCheck();
         apiClient.noteSessionOutcome("account-deleted");
-      } else if (apiClient.getSessionOutcome() === "account-deleted") {
+      } else if (canUndoDeletion && apiClient.getSessionOutcome() === "account-deleted") {
         apiClient.noteSessionOutcome("signed-in");
       }
       return;
     }
-    try {
-      recordAccountCreation(pluginState, kind === "created" ? accountId : null);
-    } catch (error) {
-      logFailure("session-ended", "Record account creation failed")(error);
-    }
+    recordAccountCreation(pluginState, kind === "created" ? accountId : null);
   });
   return () => { stopActions(); stop(); };
 }

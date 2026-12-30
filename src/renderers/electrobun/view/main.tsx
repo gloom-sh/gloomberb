@@ -3,7 +3,7 @@ import { onAccountAction } from "../../../api-client/session-outcome";
 import { setCurrentPluginTarget } from "../../../plugins/current-target";
 import { createRoot } from "react-dom/client";
 import { App } from "../../../app";
-import { applyLanguageFromConfig } from "../../../i18n";
+import { applyLanguageFromConfig, t } from "../../../i18n";
 import { setReaderClockZone } from "../../../utils/utc-time";
 import { debugLog } from "../../../utils/debug-log";
 import { capturePaneImage } from "../../../utils/dom-screenshot";
@@ -157,7 +157,15 @@ async function boot() {
   // The main window does the app-wide work (account sync, the Dock badge,
   // remote control, the boot frame); every other window draws its tabs.
   const primaryWindow = init.windowKind === "main" && (init.windowId ?? "main") === "main";
-  if (!primaryWindow) onAccountAction(async action => { await backendRequest("account.action", action); });
+  if (!primaryWindow) onAccountAction(async action => {
+    try {
+      await backendRequest("account.action", action);
+    } catch (error) {
+      if (action.kind !== "deleting") throw error;
+      logFailure("desktop.account", "The main window could not record the deletion request")(error);
+      throw new Error(t("Failed to delete account."));
+    }
+  });
   // The environment's opt-out comes from the Bun process; the config
   // switches are read live, so the command bar toggles apply at once.
   installCrashReporter({

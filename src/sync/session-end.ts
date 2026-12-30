@@ -1,6 +1,6 @@
 import { apiClient, type SessionOutcome } from "../api-client";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
-import { createAccountWorkspaceStore, createSessionEndRecords } from "./baseline";
+import { createAccountWorkspaceStore, createSessionEndRecords, recordAccountCreation } from "./baseline";
 
 /** How the last account's session here ended. `unknown`: nobody is signed in, and neither the server nor the person said why. */
 export interface SessionEnd {
@@ -21,11 +21,13 @@ export function createSessionEndStore(
   currentOutcome: () => SessionOutcome | null = () => apiClient.getSessionOutcome(),
 ) {
   const records = createSessionEndRecords(pluginState);
-  const { owner } = createAccountWorkspaceStore(pluginState);
+  const { owner, createdAccount } = createAccountWorkspaceStore(pluginState);
 
   const note = () => {
     const outcome = currentOutcome();
     if (!outcome) return;
+    // A signup can end before email verification ever opens its workspace.
+    if (outcome !== "signed-in" && createdAccount()) recordAccountCreation(pluginState, null);
     const last = records.load();
     if (outcome === "signed-in") {
       if (last) records.save(null);

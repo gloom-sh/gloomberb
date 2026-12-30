@@ -1342,12 +1342,17 @@ describe("how a session ended", () => {
       expect({ config: app.config(), symbols: app.symbols() }).toEqual(before);
     });
 
-    test("a visitor who never had an account hears nothing, with Sign up free first", async () => {
+    test("the first signup keeps the visitor's work, with Sign up free first and no session notice", async () => {
       const app = install(surface);
       app.server.session = null;
       await app.open({ lostToken: true });
       await app.check();
       expect({ owner: app.workspaces.owner(), notice: app.notice(), actions: walls() }).toEqual({ owner: undefined, notice: null, actions: ["signup", "login"] });
+      await app.add("TSM");
+      await apiClient.signUp("b@example.invalid", "account-b", "Account B", "unused");
+      await app.check();
+      expect(app.workspaces.owner()).toBe(accountB.id);
+      expect(pushed(app, accountB.id).symbols).toEqual(["TSM"]);
     });
   });
 

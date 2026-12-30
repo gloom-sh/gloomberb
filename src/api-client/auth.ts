@@ -331,11 +331,14 @@ export class CloudAuthApi {
     // Said before it is asked: a request without an answer may have deleted it, and an earlier one that had none still may.
     const asked = this.options.getSessionOutcome() === "account-deleted";
     const accountId = this.options.getCurrentUser()?.id;
+    const credential = this.options.getSessionToken();
     this.options.noteSessionOutcome("account-deleted");
     if (accountId) {
       // A pop-out waits for the window keeping the session record before sending anything destructive.
       await reportAccountAction({ kind: "deleting", accountId });
-      if (this.options.getCurrentUser()?.id !== accountId) throw new Error("Another sign-in replaced this request.");
+      if (this.options.getCurrentUser()?.id !== accountId || this.options.getSessionToken() !== credential) {
+        throw new Error("Another sign-in replaced this request.");
+      }
     }
     try {
       await this.options.request("/account", {
