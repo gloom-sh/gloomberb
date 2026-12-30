@@ -7,7 +7,7 @@ import {
   activeUsMarketSession, hasRegularCloseHour, isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose,
   latestRegularSessionOpen, middayBreakOn, regularSessionCloseOn, sessionCalendarTimeZone, usLateSessionCloseOn,
 } from "./freshness";
-import { futuresStretchClose } from "./futures-product-hours";
+import { futuresTradingWindow } from "./futures-product-hours";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -126,28 +126,35 @@ export function latestSessionStart(
   return today <= latest ? today : preMarket(open);
 }
 
-/** The end of uninterrupted trading at `time`, or null in a break or without known hours. */
-export function tradingStretchClose(symbol: string, exchange: string, time: number, extendedHours: boolean): number | null {
+export interface TradingWindow {
+  close: number;
+  pause?: { start: number; end: number };
+}
+
+/** The session trading at `time`, or null in a break or without known hours. */
+export function tradingWindow(symbol: string, exchange: string, time: number, extendedHours: boolean): TradingWindow | null {
   const midnight = (Math.floor(time / MS_PER_DAY) + 1) * MS_PER_DAY;
-  if (isAlwaysOpenExchange(exchange) || isRoundTheClockCoin(symbol, exchange)) return midnight;
+  if (isAlwaysOpenExchange(exchange) || isRoundTheClockCoin(symbol, exchange)) return { close: midnight };
   if (isCurrencyPairListing(symbol, exchange)) {
     if (!isFxMarketOpen(time)) return null;
     const friday = latestFxWeekClose(midnight);
-    return friday && friday > time ? friday : midnight;
+    return { close: friday && friday > time ? friday : midnight };
   }
   const future = futuresListingVenue(symbol, exchange);
-  if (future) return futuresStretchClose(symbol, future.venue, time);
+  if (future) return futuresTradingWindow(symbol, future.venue, time);
   const venue = sessionVenue(symbol, exchange);
   const zone = sessionCalendarTimeZone(venue);
   if (!zone || !hasRegularCloseHour(venue)) return null;
   const day = zonedDateKey(time, zone);
   if (extendedHours && !symbol.startsWith("^") && isUsListingExchange(venue)) {
-    return activeUsMarketSession(time, venue) ? usLateSessionCloseOn(venue, day) : null;
+    const close = activeUsMarketSession(time, venue) && usLateSessionCloseOn(venue, day);
+    return close ? { close } : null;
   }
   if (!isRegularSessionTime(venue, time)) return null;
   const pause = middayBreakOn(venue, time);
-  if (pause && time < pause.end) return time < pause.start ? pause.start : null;
-  return regularSessionCloseOn(venue, day);
+  if (pause && time >= pause.start && time < pause.end) return null;
+  const close = regularSessionCloseOn(venue, day);
+  return close ? { close, pause: pause ?? undefined } : null;
 }
 
 /**

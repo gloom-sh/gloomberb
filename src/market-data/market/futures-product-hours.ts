@@ -2,6 +2,7 @@ import type { Quote } from "../../types/financials";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
 import { hasPublishedFuturesCalendar, isPublishedFuturesClosure } from "../published-futures-sessions";
+import type { TradingWindow } from "./trading-sessions";
 import { futuresSessionCloseAt, futuresTradingDayAt } from "./futures-week";
 import { globexDayOpen } from "./globex-day";
 import { getPublishedUsEquitySession } from "../published-us-sessions";
@@ -55,8 +56,8 @@ const PRODUCT_HOURS: Readonly<Record<string, ProductHours>> = {
 const isoDay = (day: number) => new Date(day * MS_PER_DAY).toISOString().slice(0, 10);
 const isWeekend = (day: number) => new Date(day * MS_PER_DAY).getUTCDay() % 6 === 0;
 
-/** The trade date, as days since the epoch, whose stretch holds the local `day` and `minutes`; null between them. */
-function productStretch(hours: ProductHours, time: number) {
+/** The trade date in days since the epoch, or null between trading stretches. */
+function productTradeDay(hours: ProductHours, time: number) {
   const { year, month, day: localDay, hour, minute } = zonedDateTimeParts(time, hours.timeZone);
   const day = Date.UTC(year, month - 1, localDay) / MS_PER_DAY;
   const minutes = hour * 60 + minute;
@@ -64,7 +65,7 @@ function productStretch(hours: ProductHours, time: number) {
     const tradeDay = stretch.evening
       ? minutes >= stretch.open ? day + 1 : minutes < stretch.close ? day : null
       : minutes >= stretch.open && minutes < stretch.close ? day : null;
-    if (tradeDay != null && !isWeekend(tradeDay)) return { tradeDay, stretch };
+    if (tradeDay != null && !isWeekend(tradeDay)) return tradeDay;
   }
   return null;
 }
@@ -85,32 +86,37 @@ export function futuresProductOpen(symbol: string | undefined, exchange: string 
   const root = futuresListingVenue(symbol, exchange)?.root;
   const hours = root ? PRODUCT_HOURS[root] : undefined;
   if (!hours) return null;
-  const active = productStretch(hours, time);
-  return active ? productTradingDay(hours, active.tradeDay) : false;
+  const day = productTradeDay(hours, time);
+  return day !== null ? hasRegularProductHours(hours, day) : false;
 }
 
-function productTradingDay(hours: ProductHours, day: number): boolean | null {
+function hasRegularProductHours(hours: ProductHours, day: number): boolean | null {
   const tradeDate = isoDay(day);
   if (!hasPublishedFuturesCalendar(hours.venue, tradeDate)) return null;
   if (isPublishedFuturesClosure(hours.venue, tradeDate)) return false;
   return isUsHolidayOrEarlyClose(tradeDate) === false ? true : null;
 }
 
-/** The next pause or close of a trading contract. Holiday hours vary by product, so require known hours. */
-export function futuresStretchClose(symbol: string, venue: string, time: number): number | null {
+/** The closing bell and any pause within a trading contract's session. Holiday hours vary by product, so require known hours. */
+export function futuresTradingWindow(symbol: string, venue: string, time: number): TradingWindow | null {
   const root = futuresListingVenue(symbol, venue)?.root;
   const hours = root && PRODUCT_HOURS[root];
   if (!hours) {
     if (!globexDayOpen(venue, time)) return null;
     const day = futuresTradingDayAt(venue, time);
-    return day ? futuresSessionCloseAt(venue, day) : null;
+    const close = day && futuresSessionCloseAt(venue, day);
+    return close ? { close } : null;
   }
-  const active = productStretch(hours, time);
-  if (!active || !productTradingDay(hours, active.tradeDay)) return null;
-  const date = new Date(active.tradeDay * MS_PER_DAY);
-  const minutes = active.stretch.close;
-  return zonedWallClockToUtcMs(hours.timeZone, date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(),
-    Math.floor(minutes / 60), minutes % 60, 0);
+  const day = productTradeDay(hours, time);
+  if (day === null || !hasRegularProductHours(hours, day)) return null;
+  const date = new Date(day * MS_PER_DAY);
+  const at = (minutes: number) => zonedWallClockToUtcMs(hours.timeZone, date.getUTCFullYear(), date.getUTCMonth() + 1,
+    date.getUTCDate(), Math.floor(minutes / 60), minutes % 60, 0);
+  const [first, second] = hours.stretches;
+  return {
+    close: at(hours.stretches.at(-1)!.close),
+    ...(first && second ? { pause: { start: at(first.close), end: at(second.open) } } : {}),
+  };
 }
 
 /** Whether a quote's contract is shut by its product's own hours now (futuresProductOpen), whatever state the quote reports. */

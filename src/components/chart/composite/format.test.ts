@@ -170,6 +170,9 @@ test("a countdown rounds up to whole seconds, holds its width and stops at the c
   const bar = { seriesId: "price", start: 0, closesAt: 7_200_000 };
   expect(formatCandleCountdown(bar, 0)).toBe("02:00:00");
   expect(formatCandleCountdown(bar, 3_601_000)).toBe("00:59:59");
+  const split = { ...bar, pause: { start: 900_000, end: 2_700_000 } };
+  expect(formatCandleCountdown(split, 900_000)).toBe("");
+  expect(formatCandleCountdown(split, 2_700_000)).toBe("01:15:00");
   expect(formatCandleCountdown(bar, bar.closesAt - 1)).toBe("00:00:01");
   expect(formatCandleCountdown(bar, bar.closesAt)).toBe("");
   expect(formatCandleCountdown({ ...bar, closesAt: 300_000 }, 1)).toBe("05:00");

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint, Quote } from "../types/financials";
-import { aggregatePriceBars, formingBarClose, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
+import { aggregatePriceBars, formingBarWindow, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { adjacentChartBarSize, CHART_BAR_SIZE_PRESETS, chartBarSizeSource, parseChartBarSize } from "./resolution";
 import { DEFAULT_CHART_SPEC, normalizeChartSpec, validateChartSpec } from "./spec";
 
@@ -17,7 +17,8 @@ function daily(dates: string[], close = (index: number) => 100 + index): PricePo
   return dates.map((date, index) => ({ date: new Date(`${date}T00:00:00Z`), open: close(index) - 0.5, high: close(index) + 1, low: close(index) - 1, close: close(index), volume: 10 }));
 }
 
-describe("formingBarClose", () => {
+describe("formingBarWindow", () => {
+  const formingBarClose = (...args: Parameters<typeof formingBarWindow>) => formingBarWindow(...args)?.closesAt ?? null;
   const stock = { symbol: "AAPL", exchange: "NASDAQ" };
   const coin = { symbol: "BTC-USD", exchange: "CCC" };
 
@@ -46,7 +47,8 @@ describe("formingBarClose", () => {
     const early = Date.parse("2026-11-27T18:00Z");
     expect(formingBarClose(early - HOUR / 2, "1h", stock, early - 1)).toBe(early);
     expect(formingBarClose(early - HOUR / 2, "1h", stock, early)).toBeNull();
-    expect(formingBarClose(early, "6h", { ...stock, extendedHours: true }, early)).toBe(early + 4 * HOUR);
+    const late = early + 3 * HOUR; // 16:00 New York on the 04:00, 10:00, 16:00 grid.
+    expect(formingBarClose(late, "6h", { ...stock, extendedHours: true }, late)).toBe(early + 4 * HOUR);
     const holiday = Date.parse("2026-11-26T15:00Z");
     expect(formingBarClose(holiday, "1h", stock, holiday)).toBeNull();
   });
@@ -58,6 +60,14 @@ describe("formingBarClose", () => {
     expect(formingBarClose(lunch - HOUR / 2, "1h", hk, lunch)).toBeNull();
     expect(formingBarClose(lunch, "1h", hk, lunch)).toBeNull();
     expect(formingBarClose(lunch + HOUR, "1h", hk, lunch + HOUR)).toBe(lunch + 2 * HOUR);
+    // The 09:30 to 13:30 aggregate resumes at 13:00. The 3h grid starts its second bar during lunch.
+    const open = lunch - 2.5 * HOUR;
+    expect(formingBarWindow(open, "4h", hk, lunch - 1)).toMatchObject({
+      closesAt: open + 4 * HOUR, pause: { start: lunch, end: lunch + HOUR },
+    });
+    expect(formingBarClose(open, "4h", hk, lunch + HOUR - 1)).toBeNull();
+    expect(formingBarClose(open, "4h", hk, lunch + HOUR)).toBe(open + 4 * HOUR);
+    expect(formingBarClose(open + 3 * HOUR, "3h", hk, lunch + HOUR)).toBe(open + 6 * HOUR);
   });
 
   test("futures pause at the daily break or an earlier product break", () => {

@@ -18,8 +18,8 @@ import { timeZoneLabel, zonedWallClockMs } from "../../../utils/zoned-date-time"
 import { formatReaderTime } from "../../../utils/utc-time";
 
 /** Keep the same number of digits all the way to the last second. */
-export function formatCandleCountdown({ start, closesAt }: CandleCountdown, now: number): string {
-  if (now < start || now >= closesAt) return "";
+export function formatCandleCountdown({ start, closesAt, pause }: CandleCountdown, now: number): string {
+  if (now < start || now >= closesAt || (pause && now >= pause.start && now < pause.end)) return "";
   const seconds = Math.ceil((closesAt - now) / 1000);
   const minutes = Math.floor(seconds / 60);
   const parts = closesAt - start > 3_600_000

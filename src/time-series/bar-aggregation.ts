@@ -1,6 +1,6 @@
 import type { PricePoint, Quote } from "../types/financials";
 import { isAlwaysOpenExchange, isVenueTradingDay } from "../market-data/market/freshness";
-import { futuresSessionOpenMinute, latestSessionStart, listingTimeZone, tradingStretchClose } from "../market-data/market/trading-sessions";
+import { futuresSessionOpenMinute, latestSessionStart, listingTimeZone, tradingWindow } from "../market-data/market/trading-sessions";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
 import { canonicalExchange } from "../utils/exchanges";
@@ -18,7 +18,7 @@ import {
   withoutBarVolume,
   type CalendarPeriodVolumeCoverage,
 } from "./chart-data";
-import { chartBarSizeParts, chartBarSizeStepMs, type ChartBarSize, type ManualChartResolution } from "./resolution";
+import { chartBarSizeParts, chartBarSizeStepMs, isCustomChartResolution, type ChartBarSize, type ManualChartResolution } from "./resolution";
 import type { CustomChartResolution } from "./range";
 import type { ResolvedSeries } from "./types";
 
@@ -46,15 +46,32 @@ export interface BarAggregationListing {
  * Only the bar on screen can be forming. A delayed print can still belong to a long
  * bar, but never advance its timestamp to today's bucket or extend it by the lag.
  */
-export function formingBarClose(
+export function formingBarWindow(
   start: number, size: ChartBarSize, listing: BarAggregationListing, now: number,
-): number | null {
+) {
   const unit = chartBarSizeParts(size)?.unit;
   if (unit !== "m" && unit !== "h") return null;
-  const end = start + chartBarSizeStepMs(size);
+  const step = chartBarSizeStepMs(size);
+  const end = start + step;
   if (!(start <= now && now < end)) return null;
-  const close = tradingStretchClose(listing.symbol ?? "", listing.exchange ?? "", start, listing.extendedHours === true);
-  return close !== null && now < close ? Math.min(end, close) : null;
+  const { symbol = "", exchange = "", extendedHours = false } = listing;
+  const built = isCustomChartResolution(size);
+  // A built bar can start inside a pause. Check its bucket against the same
+  // open aggregation uses, then read the session of the trades it contains.
+  if (built) {
+    const open = latestSessionStart(symbol, exchange, now, { extendedHours }) ?? Math.floor(now / DAY_MS) * DAY_MS;
+    if (open + Math.floor((now - open) / step) * step !== start) return null;
+  }
+  const session = tradingWindow(symbol, exchange, built ? now : start, extendedHours);
+  if (!session) return null;
+  const { pause } = session;
+  let closesAt = Math.min(end, session.close);
+  if (pause && start < pause.start && closesAt > pause.start) {
+    // Only a bucket that takes trades on both sides of lunch survives it.
+    if (built && closesAt > pause.end) return { closesAt, pause };
+    closesAt = pause.start;
+  }
+  return now < closesAt ? { closesAt } : null;
 }
 
 /** A built bar carries source diagnostics so a contradictory range is not treated as a valid aggregate. */

@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import { buildQuoteKey } from "../../../../market-data/selectors";
-import { formingBarClose } from "../../../../time-series/bar-aggregation";
-import { isMarketFieldId } from "../../../../time-series/field-catalog";
+import { formingBarWindow } from "../../../../time-series/bar-aggregation";
+import { getTimeSeriesField } from "../../../../time-series/field-catalog";
 import type { ChartSpec, ResolvedSeries } from "../../../../time-series/types";
 
 export const ChartBarStatusContext = createContext<((shown: boolean) => void) | null>(null);
@@ -21,17 +21,16 @@ export function chartCandleCountdown(spec: ChartSpec, series: readonly ResolvedS
   const price = series.find((entry) => {
     if (entry.hidden || !entry.listing || !entry.points.length) return false;
     const source = spec.series.find(({ id }) => id === entry.id)?.source;
-    return source?.kind === "security" && isMarketFieldId(source.fieldId) && source.fieldId !== "market.volume"
+    return source?.kind === "security" && getTimeSeriesField(source.fieldId)?.unitGroup === "price"
       && (!source.period || source.period === "auto");
   });
   const size = price?.barSize ?? price?.historyResolution;
   const latest = price?.points.at(-1);
   if (!price?.listing || !size || latest?.value == null) return;
   const start = latest.date.getTime();
-  const closesAt = formingBarClose(start, size, {
+  const bar = formingBarWindow(start, size, {
     ...price.listing,
     extendedHours: spec.viewport.extendedHours,
   }, now);
-  if (closesAt === null) return;
-  return { seriesId: price.id, start, closesAt };
+  if (bar) return { seriesId: price.id, start, ...bar };
 }

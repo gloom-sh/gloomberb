@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useReducer } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { colors } from "../../../theme/colors";
 import { clamp } from "../../../utils/math";
@@ -18,21 +18,24 @@ function formatAxisCell(label: string | null, width: number): string {
 /** Only this label ticks. Read the wall clock on wake and after any missed second. */
 function CountdownLabel({ bar, color }: { bar: CandleCountdown; color: string }) {
   const visible = usePaneVisible();
-  const [, tick] = useState(0);
+  const { closesAt, pause } = bar;
+  const [, tick] = useReducer((n) => n + 1, 0);
   useEffect(() => {
     if (!visible) return;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
-      const left = bar.closesAt - Date.now();
+      const now = Date.now();
+      const left = closesAt - now;
       if (left <= 0) return;
+      const delay = pause && now >= pause.start && now < pause.end ? pause.end - now : left % 1000 || 1000;
       timer = setTimeout(() => {
-        tick((value) => value + 1);
+        tick();
         schedule();
-      }, left % 1000 || 1000);
+      }, delay);
     };
     schedule();
     return () => clearTimeout(timer);
-  }, [bar.closesAt, visible]);
+  }, [closesAt, pause, visible]);
   const text = visible && formatCandleCountdown(bar, Date.now());
   return text ? <Text fg={color} selectable={false}>{text}</Text> : null;
 }
@@ -210,18 +213,19 @@ export function PriceAxisLabels({
     .filter((marker) => placedSeriesTags.every((tag) => Math.abs(tag.centerY - marker.pixelY) >= cellHeightPx));
   // Try immediately below the price, then above it. The cursor, levels and
   // observations keep their places. Only an ordinary grid tick can yield.
-  const price = visibleMarkers?.find((marker) => marker.countdown);
+  const markers = fractionalViewport ? visibleMarkers : extraMarkers;
+  const price = markers?.find((marker) => marker.countdown);
   const bar = price?.countdown;
   const pixelAxis = usePixelOverlay || usePixelTicks;
   const center = (marker: PriceAxisMarker) => pixelAxis ? marker.pixelY : (marker.row + 0.5) * cellHeightPx;
   const cursorY = usePixelOverlay ? overlay.topPercent! / 100 * pixelHeight
     : cursorLabel && cursorRow !== null ? (cursorRow + 0.5) * cellHeightPx : null;
-  const countdownY = price && bar && formatCandleCountdown(bar, bar.start).length <= axisWidth
+  const countdownY = price && bar && markers && formatCandleCountdown(bar, bar.start).length <= axisWidth
     ? [center(price) + cellHeightPx, center(price) - cellHeightPx].find((y) =>
       y >= halfLabelPx && y <= pixelHeight - halfLabelPx - (footButton ? cellHeightPx + FOOT_BUTTON_INSET_PX : 0)
       && (cursorY === null || Math.abs(y - cursorY) >= cellHeightPx)
       && placedSeriesTags.every((tag) => Math.abs(tag.centerY - y) >= cellHeightPx)
-      && visibleMarkers!.every((marker) => marker === price || Math.abs(center(marker) - y) >= cellHeightPx))
+      && markers.every((marker) => marker === price || Math.abs(center(marker) - y) >= cellHeightPx))
     : undefined;
   const placedTicks = usePixelTicks
     ? placeAxisTicks({

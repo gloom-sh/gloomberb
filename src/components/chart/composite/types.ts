@@ -116,6 +116,7 @@ export interface CandleCountdown {
   seriesId: string;
   start: number;
   closesAt: number;
+  pause?: { start: number; end: number };
 }
 
 /** Level line at the newest close of the chart's primary price series. */

@@ -508,7 +508,7 @@ export function buildChartComposerPaneSettingsDef(
       {
         key: CHART_CANDLE_COUNTDOWN_SETTING_KEY,
         label: "Candle Countdown",
-        description: "Show the time left until the current intraday bar closes beside the last price.",
+        description: "Show time to bar close next to the last price on intraday charts.",
         type: "toggle",
       },
       ...(inlineStyleTarget
