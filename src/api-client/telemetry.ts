@@ -60,6 +60,26 @@ export interface UsageCountsPayload {
   counts: FunctionUsageCount[];
 }
 
+/** Body of `POST /telemetry/experiment`: an install experiment, filed under the install id like the usage counts. */
+export type InstallExperimentReport = {
+  installId: string;
+  surface: UsageCountsSurface;
+  appVersion: string;
+  os?: string;
+  experiment: string;
+} & (
+  /** Which arm to show. */
+  | { event: "experiment_assign" }
+  /** The arm the install went on with: the exposure. */
+  | { event: "experiment_exposed"; variant: string }
+);
+
+/** The server's answer: the arm when `accepted`, nothing to show or count when not. */
+export interface InstallExperimentAnswer {
+  accepted: boolean;
+  variant?: string;
+}
+
 /** How one visit to the command bar ended. */
 export type CommandSearchOutcome = "chosen" | "dismissed";
 
@@ -160,6 +180,22 @@ export class CloudTelemetryApi {
       }),
       REPORT_TIMEOUT_MS,
       "Usage counts timed out.",
+      (error) => controller.abort(error),
+    );
+  }
+
+  /** Asks for an install experiment's arm, or counts the install in it. */
+  reportInstallExperiment(payload: InstallExperimentReport, timeoutMs = REPORT_TIMEOUT_MS): Promise<InstallExperimentAnswer> {
+    const controller = new AbortController();
+    return withDeadline(
+      this.request<InstallExperimentAnswer>("/telemetry/experiment", {
+        method: "POST",
+        body: JSON.stringify(payload),
+        keepalive: true,
+        signal: controller.signal,
+      }),
+      timeoutMs,
+      "Install experiment request timed out.",
       (error) => controller.abort(error),
     );
   }

@@ -364,6 +364,23 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   border-bottom: 1px solid var(--gloom-hairline);
   font-size: var(--gloom-type-ui);
 }
+/* A first visit's three steps: side by side in a wide window, the next one alone in a narrow one. */
+[data-gloom-role="start-here"] {
+  flex: none;
+  gap: var(--gloom-space-xs);
+  padding: 0 var(--gloom-inset);
+  border-bottom: 1px solid var(--gloom-hairline);
+  box-sizing: border-box;
+  font-size: var(--gloom-type-ui);
+}
+[data-gloom-role="start-here"][data-wide="true"] {
+  align-items: center;
+  gap: var(--gloom-space-lg);
+  padding: 0 var(--gloom-space-md);
+}
+[data-gloom-role="start-here-step"] > button {
+  width: 100%;
+}
 [data-gloom-role="pane-body"] {
   overflow: hidden;
 }
