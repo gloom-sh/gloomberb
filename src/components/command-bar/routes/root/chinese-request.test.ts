@@ -560,7 +560,7 @@ describe("Chinese read-only requests", () => {
       expect((await resolved("沪深300ETF 财报")).fundMatches).toBeUndefined();
       const row = item(former);
       expect(row.lines?.[1]?.segments[0]?.text).toBe(`曾用名 沪深300ETF · ${manager}`);
-      expect(row.lines?.[0]?.segments[0]?.text).toBe("510300:SSE → 我的组合");
+      expect(row.lines?.[0]?.segments[0]?.text).toBe("ETF 510300:SSE → 我的组合");
       expect(row.searchText).not.toContain(manager);
       expect(row.detail).not.toContain("曾用名");
       expect(item({ ...short, fundMatches: new Map([["510300:SSE", { source: "short", name: "300ETF" }]]) })
@@ -641,6 +641,26 @@ describe("Chinese read-only requests", () => {
     expect((await resolveChineseReadOnlyRequest(read, { search: offlineSearch })).kind).toBe("error");
   });
 
+  test("preview prefixes use verified types and distinguish only same-name ETFs across mainland venues", async () => {
+    const previous = getLanguage();
+    try {
+      const input = await resolvedWrite("加入自选 恒生ETF华夏");
+      const [sh, sz] = input.listings;
+      const labels = (listings: typeof input.listings) => buildChineseWriteActionItems({
+        request: input.request, listings, targetPreview: () => "目标",
+        executeCollectionCommand: () => {}, isCurrent: () => true,
+      }).map(row => row.lines![0]!.segments[0]!.text);
+      setLanguage("zh-CN");
+      expect(labels([sz!, sh!])).toEqual(["深市 ETF 159920:SZSE → 目标", "沪市 ETF 513660:SSE → 目标"]);
+      expect(labels([sh!, { ...sz!, name: "另一只基金" }])).toEqual(["ETF 513660:SSE → 目标", "ETF 159920:SZSE → 目标"]);
+      expect(labels([{ ...sh!, type: "OTHER" }])).toEqual(["513660:SSE → 目标"]);
+      setLanguage("en");
+      expect(labels([sh!])).toEqual(["513660:SSE → 目标"]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("builds write rows with target preview, explicit disambiguation, and no write before action", async () => {
     const previous = getLanguage();
     try {
@@ -682,7 +702,7 @@ describe("Chinese read-only requests", () => {
         label: "添加到自选列表 · 贵州茅台",
         detail: "添加到自选列表 · 贵州茅台 · 600519:SSE · CNY · 我的自选",
         name: "600519:SSE",
-        lines: [{ segments: [{ text: "600519:SSE → 我的自选", emphasis: "muted" }] }],
+        lines: [{ segments: [{ text: "股票 600519:SSE → 我的自选", emphasis: "muted" }] }],
         badge: "AW",
         right: "CNY",
         defaultSelectable: true,

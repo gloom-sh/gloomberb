@@ -350,6 +350,8 @@ export const zhCN: Record<string, string> = {
   "Tickers": "股票",
   "search-badge:Stock": "股票",
   "search-badge:Index": "指数",
+  "search-badge:Shanghai ETF": "沪市 ETF",
+  "search-badge:Shenzhen ETF": "深市 ETF",
   "{indices} indices · {funds} ETFs": "{indices} 项指数 · {funds} 只 ETF",
   "{count} ETFs · choose a listing": "共 {count} 只 ETF · 请选择基金",
   "{count} local matches · refine or choose a listing": "本地匹配 {count} 项 · 请选择证券",

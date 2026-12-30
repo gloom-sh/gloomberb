@@ -1,3 +1,4 @@
+import { listingPreview } from "./chinese-listing-display";
 import { collectionDisplayName } from "../../../../i18n/workspace-names";
 import { getLanguage, t, tf } from "../../../../i18n";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
@@ -168,10 +169,6 @@ function fundPreview(match: FundNameMatch): string {
   return match.manager ? `${label} · ${match.manager}` : label;
 }
 
-function listingName(listing: ResolvedChineseListing): string {
-  return getLanguage() === "zh-CN" && listing.simplifiedName ? listing.simplifiedName : listing.name;
-}
-
 /**
  * Build one selectable row per verified listing for AW or AP. A unique listing
  * may rest on the default highlight; several listings require an explicit
@@ -188,14 +185,15 @@ export function buildChineseWriteActionItems({
 }: BuildChineseWriteItemsOptions): ResultItem[] {
   const actionLabel = t(request.actionLabelKey);
   const ambiguous = listings.length !== 1;
+  const display = listingPreview(listings);
   return listings.map((listing): ResultItem => {
-    const name = listingName(listing);
+    const { name, keyLabel } = display(listing);
     const choice = chineseListingChoice(listing);
     const target = targetPreview(listing);
     // The listing key stays on the second line so narrow terminals keep it when
     // the optional name column beside the action label no longer fits.
     const lines: NonNullable<ResultItem["lines"]> = [
-      { segments: [{ text: `${listing.key} → ${target}`, emphasis: "muted" }] },
+      { segments: [{ text: `${keyLabel} → ${target}`, emphasis: "muted" }] },
     ];
     const match = getLanguage() === "zh-CN" ? fundMatches?.get(listing.key) : undefined;
     const reason = manualManager ? `${t("Manually selected")} · ${manualManager}` : match && fundPreview(match);
