@@ -53,6 +53,12 @@ irm https://gloom.sh/install.ps1 | iex
 bun install -g @gloom-sh/terminal
 ```
 
+在中国大陆，如果下载较慢，可以改用 npmmirror 安装。以下命令只选用已发布至少 24 小时的版本：
+
+```bash
+bun install -g @gloom-sh/terminal --registry https://registry.npmmirror.com --minimum-release-age 86400
+```
+
 然后运行 `gloom`。在 Apple Silicon Mac 上，脚本还会安装桌面应用。Homebrew、npm、Windows 桌面安装程序与手动下载见[安装指南（英文）](docs/installation.md)。
 
 ## 开始使用
