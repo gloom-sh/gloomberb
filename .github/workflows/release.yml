@@ -8,16 +8,20 @@ on:
       # no workflow, but a nightly tag pushed by hand must not publish to npm
       # or Homebrew either.
       - "!v*-nightly.*"
-  # Publishes @gloom-sh/terminal for a tag that already has a release, when
-  # that step failed or was skipped. It runs only the publish-terminal job:
-  # no build, no asset upload, no Homebrew, no website refresh. It lives in
-  # this file because npm trusted publishing is bound to it.
+  # Dispatch defaults to npm recovery (trusted publishing is bound to this
+  # workflow). For a mirror repair, run at a stable tag with this workflow
+  # and pass the release to repair separately, even if it's an older tag:
+  # gh workflow run release.yml --ref vX.Y.Z -f tag=vA.B.C -f mirror_only=true
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to publish as @gloom-sh/terminal, e.g. v0.19.0"
+        description: "Existing release tag for npm or mirror recovery, e.g. v0.19.0"
         required: true
         type: string
+      mirror_only:
+        description: "Only repair downloads.gloom.sh. Run from a stable tag containing this workflow."
+        type: boolean
+        default: false
 
 # Write access only where something is published.
 permissions:
@@ -257,11 +261,51 @@ jobs:
         run: |
           echo "::notice title=npm::Published as gloomberb only. Set the repository variable PUBLISH_GLOOM_TERMINAL to true to publish releases as @gloom-sh/terminal too."
 
+      # Don't hold up Homebrew or npm, or skip the mirror if either failed.
+      - name: Mirror published downloads
+        if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
+        continue-on-error: true
+        env: &mirror-env
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_MIRROR_ENDPOINT: ${{ vars.RELEASE_MIRROR_ENDPOINT }}
+          RELEASE_MIRROR_BUCKET: ${{ vars.RELEASE_MIRROR_BUCKET }}
+          RELEASE_MIRROR_ACCESS_KEY_ID: ${{ secrets.RELEASE_MIRROR_ACCESS_KEY_ID }}
+          RELEASE_MIRROR_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_MIRROR_SECRET_ACCESS_KEY }}
+        run: &mirror-upload |
+          timeout -k 5s 120s bun scripts/release-mirror.ts upload ||
+            echo "::warning title=Release mirror::Upload failed or timed out. Check the mirror and retry with mirror_only."
+
+  repair-mirror:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mirror_only && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-nightly.') }}
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: "false"
+
+      - name: Download and verify the published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bun scripts/release-mirror.ts prepare
+
+      - name: Mirror verified downloads
+        env: *mirror-env
+        run: *mirror-upload
+
   # Workflow dispatch only: publishes @gloom-sh/terminal for an existing tag,
   # the same way the release job does after a push, with nothing else.
   publish-terminal:
     environment: release
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.mirror_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

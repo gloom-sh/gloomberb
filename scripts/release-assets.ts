@@ -16,7 +16,7 @@
  * build-release-assets.yml (`build`, and `build-windows`, which signs), so a
  * platform added there is expected here too.
  */
-import { existsSync, readdirSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { legacyDesktopFiles } from "./write-legacy-desktop-files";
 
@@ -29,15 +29,14 @@ const BUILD_WORKFLOW = join(import.meta.dir, "../.github/workflows/build-release
  */
 const WINDOWS_PREFIX = "stable-win-x64-";
 const WINDOWS_INSTALLER = `${WINDOWS_PREFIX}GloomSetup.exe`;
-const DESKTOP_FILES = [
-  "stable-macos-arm64-update.json",
+const DESKTOP_DOWNLOADS = [
   "stable-macos-arm64-Gloom.app.tar.zst",
   "stable-macos-arm64-Gloom.dmg",
   "stable-macos-arm64-Gloom.app.zip",
-  `${WINDOWS_PREFIX}update.json`,
   `${WINDOWS_PREFIX}Gloom.tar.zst`,
   WINDOWS_INSTALLER,
 ];
+const DESKTOP_FILES = [...DESKTOP_DOWNLOADS, "stable-macos-arm64-update.json", `${WINDOWS_PREFIX}update.json`];
 
 /**
  * build-windows-installer.ps1 makes the installer without the prefix and
@@ -73,6 +72,12 @@ export function terminalAssets(workflowYaml: string): string[] {
     // scripts/build.ts names the Windows binary .exe before it gzips it.
     return `${asset}${asset.startsWith("gloomberb-windows-") ? ".exe" : ""}.gz`;
   });
+}
+
+/** Both the release and a later mirror repair use the current names. Checksums stay on GitHub. */
+export function mirrorAssets(): string[] {
+  const binaries = terminalAssets(readFileSync(BUILD_WORKFLOW, "utf8"));
+  return [...binaries.map((name) => name.replace(/^gloomberb-/, "gloom-")), ...DESKTOP_DOWNLOADS];
 }
 
 export function expectedReleaseAssets(workflowYaml: string): string[] {
