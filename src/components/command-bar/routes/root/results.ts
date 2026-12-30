@@ -342,6 +342,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     activeTickerData,
     activeTickerSymbol,
     hasPaneSettings,
+    query: rootQuery,
     runDirectCommand,
     state,
   });

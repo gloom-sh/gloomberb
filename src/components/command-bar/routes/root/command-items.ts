@@ -10,7 +10,9 @@ import { NIGHTLY_CHANNEL_SUMMARY, resolveUpdateChannel } from "../../../../updat
 import { updateFailureReason } from "../../../../updater/failure";
 import { packageSwitchSteps } from "../../../../updater/package-switch";
 import { getLanguage, t, tf, type AppLanguage } from "../../../../i18n";
-import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
+import { functionQueryTerms } from "../../../../utils/function-search";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
@@ -34,6 +36,7 @@ interface RootCommandItemBuilderOptions {
   activeTickerData: TickerRecord | null | undefined;
   activeTickerSymbol: string | null;
   hasPaneSettings: (paneId: string) => boolean;
+  query: string;
   runDirectCommand: (command: Command, arg: string) => void;
   state: AppState;
 }
@@ -43,6 +46,7 @@ export function createRootCommandItemBuilder({
   activeTickerData,
   activeTickerSymbol,
   hasPaneSettings,
+  query,
   runDirectCommand,
   state,
 }: RootCommandItemBuilderOptions): (command: Command, arg?: string) => ResultItem | null {
@@ -296,6 +300,64 @@ export function createRootCommandItemBuilder({
     }
   }
 
+  // Match the same terms as command search. A name can itself contain a verb
+  // ("移除科技"), so check whether the security accounts for the entire query.
+  const words = functionQueryTerms(query);
+  const displaySymbol = removalSymbol(tickerData);
+  const security = [activeTickerSymbol, tickerData?.metadata.name, displaySymbol].join(" ").toLowerCase();
+  const securityOnly = words.every((word) => security.includes(word));
+  const remove = zhOnlyText("Remove").toLowerCase();
+  const asksToRemove = words.some((word) => word === "remove" || word.endsWith(remove));
+
+  // Search also matches collection names. In "remove from portfolio AAPL",
+  // AAPL may name another portfolio, so only accept complete commands with
+  // the security before the collection. Search terms also drop tickers like IN.
+  function matchesRemoval(command: Command, label: string): boolean {
+    if (securityOnly || !asksToRemove || !activeTickerSymbol) return false;
+    const text = query.trim().toLowerCase().replace(/\s+/g, " ");
+    if ([label, command.label, zhOnlyText(command.label)].some((form) => text === form.toLowerCase())) return true;
+
+    const kind = command.id === "remove-watchlist" ? "Watchlist" : "Portfolio";
+    const englishKind = kind.toLowerCase();
+    const localKind = zhOnlyText(kind).toLowerCase();
+    const kinds = ["watchlist", "portfolio", zhOnlyText("Watchlist").toLowerCase(), zhOnlyText("Portfolio").toLowerCase()];
+    const bareSymbol = parsePublicTickerKey(activeTickerSymbol).symbol;
+    for (const name of ["", activeTickerSymbol, bareSymbol, displaySymbol, tickerData?.metadata.name]) {
+      if (name == null) continue;
+      const target = name.toLowerCase();
+      // A collection word inside a name could itself start a collection clause.
+      if (target.split(/\s+/).some((word) => kinds.includes(word))) continue;
+      const english = target ? `remove ${target}` : "remove";
+      const local = target ? `${remove} ${target}` : remove;
+      if ([
+        english, `${english} from ${englishKind}`, `${english} ${englishKind}`,
+        local, `${local} ${localKind}`, `${target} ${remove}`,
+      ].includes(text)) return true;
+    }
+    return false;
+  }
+
+  function takesEnter(command: Command, label: string): boolean {
+    if (!words.length) return true;
+    // "Remove a watchlist" is the description of Delete Watchlist. Neither it
+    // nor another destructive fallback should inherit Enter from a skipped row.
+    if (command.category === "Danger" && (securityOnly || (words.length === 1 && asksToRemove))) return false;
+    switch (command.id) {
+      case "remove-watchlist":
+      case "remove-portfolio":
+        return matchesRemoval(command, label);
+      case "delete-watchlist":
+      case "delete-portfolio":
+        return !asksToRemove && words.some((word) => "delete".startsWith(word) || word.includes(t("Delete").toLowerCase()));
+      case "add-watchlist":
+      case "add-portfolio":
+      case "set-portfolio-position":
+        return !securityOnly;
+      default:
+        return true;
+    }
+  }
+
   return (command, arg = "") => {
     if (!shouldShow(command)) return null;
     const label = smartLabel(command);
@@ -309,6 +371,7 @@ export function createRootCommandItemBuilder({
       detail: smartDetail(command),
       category: command.category,
       kind: "command",
+      defaultSelectable: takesEnter(command, label),
       right: smartRight(command, arg),
       shortcutQuery: command.prefix || undefined,
       searchText: translated === label ? keywords : `${translated} ${keywords}`.trim(),
