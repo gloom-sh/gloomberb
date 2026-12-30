@@ -58,12 +58,12 @@ test("only absent keys get immutable uploads, and public checks and failures are
     };
     const run = (version = tag, env: NodeJS.ProcessEnv = credentials) =>
       uploadMirror(version, dir, env, server.url.origin + "/public", (message) => warnings.push(message));
-    await run(tag, {});
+    expect(await run(tag, {})).toEqual(names);
     expect(warnings.pop()).toContain("credentials");
     await run(tag + "-nightly.12");
     expect(requests).toEqual([]);
 
-    await run();
+    expect(await run()).toEqual([]);
     expect(warnings).toEqual([]);
     expect(objects).toEqual(new Map(names.map((name) => [name, name])));
     expect(objects.has(mac) && objects.has(win)).toBe(true);
@@ -80,7 +80,9 @@ test("only absent keys get immutable uploads, and public checks and failures are
     simulateFailures = true;
     objects.set(mac, mac.toUpperCase()); // Same size, different SHA-256.
     for (const name of [win, failed, conflict]) objects.delete(name);
-    await run();
+    const unresolved = await run();
+    expect(unresolved.sort()).toEqual([mac, unreadable, failed, conflict, wrongSize].sort());
+    expect(requests.filter((request) => request.startsWith("GET"))).toHaveLength(names.length);
     expect(requests.filter((request) => request.startsWith("PUT")).sort()).toEqual(
       [win, failed, conflict].map((name) => `PUT /bucket/${tag}/${name}`).sort(),
     );
@@ -96,6 +98,15 @@ test("only absent keys get immutable uploads, and public checks and failures are
     await server.stop(true);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the upload command fails and names every unresolved file without credentials", () => {
+  const result = Bun.spawnSync([process.execPath, "--no-env-file", join(import.meta.dir, "release-mirror.ts"), "upload"], {
+    env: { GITHUB_REF: "refs/tags/v2.0.0", RELEASE_TAG: tag },
+    timeout: 5_000,
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain(`Unresolved files for ${tag}: ${mirrorAssets().join(", ")}`);
 });
 
 test("repair uses the requested release and rejects a bad sidecar before upload", () => {
@@ -136,10 +147,10 @@ done
     expect(valid.exitCode).toBe(0);
     expect(readdirSync(dist).sort()).toEqual(names.flatMap((name) => [name, name + ".sha256"]).sort());
     rmSync(dist, { recursive: true });
-    writeFileSync(join(dir, win + ".sha256"), `${"0".repeat(64)}  ${win}\n`);
+    for (const name of [mac, win]) writeFileSync(join(dir, name + ".sha256"), `${"0".repeat(64)}  ${name}\n`);
     const rejected = prepare();
     expect(rejected.exitCode).not.toBe(0);
-    expect(rejected.stderr.toString()).toContain(`invalid GitHub SHA-256 for ${win}`);
+    expect(rejected.stderr.toString()).toContain(`invalid GitHub SHA-256 for ${mac}, ${win}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

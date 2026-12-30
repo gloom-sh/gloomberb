@@ -28,13 +28,15 @@ async function prepareRepair(tag: string, dir: string): Promise<void> {
 
   // Match the complete sha256sum line, including the file it belongs to.
   // Verify the entire set before the workflow takes any mirror credentials.
+  const invalid: string[] = [];
   for (const name of names) {
     const file = Bun.file(join(dir, name));
     const sum = Bun.file(join(dir, `${name}.sha256`));
     if (!file.size || !await sum.exists() || (await sum.text()).trimEnd() !== `${await sha256(file.stream())}  ${name}`) {
-      throw new Error(`Missing asset or invalid GitHub SHA-256 for ${name}`);
+      invalid.push(name);
     }
   }
+  if (invalid.length) throw new Error(`Missing asset or invalid GitHub SHA-256 for ${invalid.join(", ")}`);
 }
 
 function warning(message: string): void {
@@ -47,17 +49,21 @@ export async function uploadMirror(
   env: NodeJS.ProcessEnv,
   publicOrigin = "https://downloads.gloom.sh",
   warn = warning,
-): Promise<void> {
-  if (!STABLE.test(tag)) return;
+): Promise<string[]> {
+  const names = mirrorAssets();
+  if (!STABLE.test(tag)) return names;
   const {
     RELEASE_MIRROR_ACCESS_KEY_ID: accessKeyId, RELEASE_MIRROR_SECRET_ACCESS_KEY: secretAccessKey,
     RELEASE_MIRROR_ENDPOINT: endpoint, RELEASE_MIRROR_BUCKET: bucket,
   } = env;
   if (!accessKeyId || !secretAccessKey || !endpoint || !bucket) {
     warn("Missing RELEASE_MIRROR credentials, endpoint or bucket. Skipping upload.");
-    return;
+    return names;
   }
   const s3 = new Bun.S3Client({ accessKeyId, secretAccessKey, endpoint, bucket, region: "auto" });
+  // Only a successful public size check resolves a file. Keep going after
+  // individual failures so a repair reports everything still outstanding.
+  const unresolved = new Set(names);
 
   async function mirror(name: string): Promise<void> {
     const file = Bun.file(join(dir, name));
@@ -74,7 +80,6 @@ export async function uploadMirror(
         if (await sha256(current.body) !== await sha256(file.stream())) {
           return warn(`${name}: SHA-256 differs from the locked object. Leaving it unchanged.`);
         }
-        console.log(`${name}: already mirrored (same SHA-256)`);
       } else {
         await current.body?.cancel();
         if (current.status !== 404) return warn(`${name}: S3 GET returned ${current.status}. Skipping upload.`);
@@ -89,7 +94,6 @@ export async function uploadMirror(
         });
         await put.body?.cancel();
         if (!put.ok) return warn(`${name}: S3 PUT failed (HTTP ${put.status})`);
-        console.log(`${name}: uploaded`);
       }
 
       operation = "public size check";
@@ -98,19 +102,21 @@ export async function uploadMirror(
       });
       const size = head.headers.get("content-length");
       if (!head.ok || size !== String(file.size)) {
-        warn(`${name}: public size check failed (HTTP ${head.status}, expected ${file.size} bytes, got ${size ?? "no length"})`);
+        return warn(`${name}: public size check failed (HTTP ${head.status}, expected ${file.size} bytes, got ${size ?? "no length"})`);
       }
+      unresolved.delete(name);
+      console.log(`${name}: ${current.status === 200 ? "already mirrored (same SHA-256)" : "uploaded"}, verified ${size} bytes`);
     } catch {
       // Fetch errors can contain the entire signed URL.
       warn(`${name}: ${operation} failed or timed out`);
     }
   }
 
-  const pending = mirrorAssets();
   async function worker(): Promise<void> {
-    while (pending.length) await mirror(pending.shift()!);
+    while (names.length) await mirror(names.shift()!);
   }
   await Promise.all([worker(), worker(), worker()]);
+  return [...unresolved];
 }
 
 if (import.meta.main) {
@@ -123,9 +129,14 @@ if (import.meta.main) {
     case "prepare":
       await prepareRepair(RELEASE_TAG, "dist");
       break;
-    case "upload":
-      await uploadMirror(RELEASE_TAG, "dist", process.env);
+    case "upload": {
+      const unresolved = await uploadMirror(RELEASE_TAG, "dist", process.env);
+      if (unresolved.length) {
+        warning(`Unresolved files for ${RELEASE_TAG}: ${unresolved.join(", ")}`);
+        process.exitCode = 1;
+      }
       break;
+    }
     default:
       throw new Error("Expected prepare or upload");
   }

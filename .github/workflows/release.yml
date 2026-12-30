@@ -271,15 +271,16 @@ jobs:
           RELEASE_MIRROR_BUCKET: ${{ vars.RELEASE_MIRROR_BUCKET }}
           RELEASE_MIRROR_ACCESS_KEY_ID: ${{ secrets.RELEASE_MIRROR_ACCESS_KEY_ID }}
           RELEASE_MIRROR_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_MIRROR_SECRET_ACCESS_KEY }}
-        run: &mirror-upload |
+        run: |
           timeout -k 5s 120s bun scripts/release-mirror.ts upload ||
-            echo "::warning title=Release mirror::Upload failed or timed out. Check the mirror and retry with mirror_only."
+            echo "::warning title=Release mirror::Mirror incomplete or timed out. Check the mirror and retry with mirror_only."
 
   repair-mirror:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mirror_only && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-nightly.') }}
     environment: release
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Leave time for checkout, download and checksum verification before upload.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -297,9 +298,11 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: bun scripts/release-mirror.ts prepare
 
+      # Three workers need up to four rounds of GET + PUT + HEAD (115s each).
+      # A repair must propagate both an incomplete mirror and a process failure.
       - name: Mirror verified downloads
         env: *mirror-env
-        run: *mirror-upload
+        run: timeout -k 5s 600s bun scripts/release-mirror.ts upload
 
   # Workflow dispatch only: publishes @gloom-sh/terminal for an existing tag,
   # the same way the release job does after a push, with nothing else.

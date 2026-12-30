@@ -7,6 +7,7 @@ import { RELEASE_FILES_STEP, RELEASE_JOB, WATCHED } from "./rerun-release";
 
 type Permissions = string | Record<string, string> | undefined;
 interface Step {
+  "continue-on-error"?: boolean;
   name?: string;
   id?: string;
   uses?: string;
@@ -20,6 +21,8 @@ interface Workflow {
   on?: { workflow_call?: { secrets?: Record<string, unknown> }; workflow_run?: { workflows?: string[] } };
   permissions?: Permissions;
   jobs: Record<string, {
+    "continue-on-error"?: boolean;
+    "timeout-minutes"?: number;
     permissions?: Permissions;
     environment?: string;
     if?: string;
@@ -263,6 +266,28 @@ test("only the upload after publication or a verified mirror-only repair gets mi
     expect(step.env).not.toHaveProperty("GH_TOKEN");
   }
   expect(workflowText("nightly")).not.toContain("release-mirror");
+});
+
+test("repair has time for four rounds and propagates incomplete uploads, crashes and timeouts", () => {
+  const automatic = release.jobs.release!.steps!.at(-1)!;
+  const job = release.jobs["repair-mirror"]!;
+  const repair = job.steps!.at(-1)!;
+  expect(job["continue-on-error"]).toBeFalsy();
+  expect(repair["continue-on-error"]).toBeFalsy();
+  const seconds = Number(repair.run!.match(/(\d+)s bun /)?.[1]);
+  expect(seconds).toBeGreaterThan(Math.ceil(mirrorAssets().length / 3) * (45 + 60 + 10));
+  expect(job["timeout-minutes"]! * 60).toBeGreaterThanOrEqual(seconds + 300);
+  expect(automatic.run).toContain("120s bun ");
+
+  for (const code of [0, 1, 42, 124]) {
+    const run = (step: Step) => Bun.spawnSync(["bash", "-e", "-c", `timeout() { return ${code}; }\n${step.run}`], {
+      env: { PATH: process.env.PATH! }, timeout: 5_000,
+    });
+    expect(run(repair).exitCode).toBe(code);
+    const published = run(automatic);
+    expect(published.exitCode).toBe(0);
+    expect(published.stdout.toString().includes("::warning")).toBe(code !== 0);
+  }
 });
 
 // A step gated on an output nobody sets never runs, and the nightly would quietly stop publishing.
