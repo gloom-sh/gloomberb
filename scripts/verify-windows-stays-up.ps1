@@ -4,7 +4,7 @@
 # a window and then crashes there.
 #
 # Leaves, under $EvidenceDir: what ran and when (stays-up.txt), screenshots,
-# the app's and CEF's logs, Windows' crash reports for the app's programs, and
+# the app's and its browser's logs, Windows' crash reports for the app's programs, and
 # a minidump of any that crashed.
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
@@ -150,7 +150,7 @@ foreach ($Crash in $Crashes) {
   }
 }
 
-# The app's logs and CEF's.
+# The app's logs and its browser's.
 Copy-Item -LiteralPath (Join-Path $Folder "bin\app.log") -Destination $Evidence -ErrorAction SilentlyContinue
 $LogDir = Join-Path $Evidence "logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null

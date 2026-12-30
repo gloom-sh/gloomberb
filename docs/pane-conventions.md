@@ -57,7 +57,7 @@ The desktop and web app has two styles, picked in `TH` apart from the theme. Fla
 | Sits in | Data, typing and the chosen tab or value |
 | Stays flat | The rest: key hints, labels, badges, rows |
 
-Both styles have the same sizes, so a pane shows the same rows in each. A component does not ask which style is on: use the shared controls and the tokens, and the Raised section of `styles.css` does the rest. Look at a new control in both, on a dark theme and a light one.
+Every part has the same size in both styles. The 4px between docked panes also runs round them in Raised, where Flat lets the outer ones meet the bars. A component does not ask which style is on: use the shared controls and the tokens, and the Raised section of `styles.css` does the rest. Look at a new control in both, on a dark theme and a light one.
 
 ### Colour
 

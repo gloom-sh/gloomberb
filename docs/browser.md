@@ -6,6 +6,8 @@
 
 On a phone, the panes stack at full width. The arrow in the title bar lists them.
 
+Some first visits open with **Start here**, three things to try on the company you came for. It goes once they are done, or when you close it.
+
 ## Accounts
 
 Most functions open signed out, with limits. Chat, teams and sync need a free account. [Plans](open-source.md#plans) shows what Plus and Pro add.

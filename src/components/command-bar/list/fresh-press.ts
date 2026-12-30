@@ -46,7 +46,7 @@ export function useFreshPress(
   const nativeRenderer = useNativeRenderer();
   const screen = screenOf(listState);
   const shown = useRef<{ screen: string; at: number } | null>(null);
-  const lastClick = useRef<{ x: number; y: number; at: number; screen: string | null } | null>(null);
+  const firstClick = useRef<{ x: number; y: number; at: number; screen: string | null } | null>(null);
 
   useLayoutEffect(() => {
     shown.current = null;
@@ -82,14 +82,17 @@ export function useFreshPress(
 
   return useCallback((press, row) => {
     const screen = screenOf(listStateRef.current);
-    const last = lastClick.current;
+    const first = firstClick.current;
     const click = press.detail === undefined && press.x !== undefined && press.y !== undefined
       ? { x: press.x, y: press.y, at: Date.now(), screen }
       : null;
-    // The later presses of a double click belong to the screen of the first.
-    if (click && last && click.at - last.at < DOUBLE_CLICK_MS
-      && Math.abs(click.x - last.x) <= 1 && Math.abs(click.y - last.y) <= 1) click.screen = last.screen;
-    lastClick.current = click;
+    // The later presses of a double click belong to the screen of the first, which the time also counts from.
+    if (click && first && click.at - first.at < DOUBLE_CLICK_MS
+      && Math.abs(click.x - first.x) <= 1 && Math.abs(click.y - first.y) <= 1) {
+      click.screen = first.screen;
+    } else {
+      firstClick.current = click;
+    }
     if (!row?.freshPress || press.detail === 0) return true;
     if (press.repeat === true || (press.detail !== undefined && press.detail > 1)) return false;
     if (click && click.screen !== screen) return false;

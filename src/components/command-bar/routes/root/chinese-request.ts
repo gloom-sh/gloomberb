@@ -233,12 +233,19 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     listings: ResolvedChineseListing[];
-    /** Other funds the typed name matches. With no listing of its own, the request is a choice among them. */
+    /** Other funds the typed name matches. */
     fundAlternatives?: readonly FundAlternative[];
     fundMatches?: ReadonlyMap<string, FundNameMatch>;
   }
   | { kind: "deferred"; query: string; request: Request }
-  | { kind: "error"; query: string; request: Request; error: ChineseRequestError };
+  | {
+    kind: "error";
+    query: string;
+    request: Request;
+    error: ChineseRequestError;
+    /** Funds to choose from instead. The error still says why wherever the chooser does not open. */
+    fundAlternatives?: readonly FundAlternative[];
+  };
 
 export type ChineseReadOnlyResolution = ChineseRequestResolution<ChineseReadOnlyRequest>;
 export type ChineseWriteResolution = ChineseRequestResolution<ChineseWriteRequest>;

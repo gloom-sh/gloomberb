@@ -37,7 +37,7 @@ import {
   namedAddCandidates,
 } from "./chinese-write-items";
 import { counterConflictItem } from "../ticker-search/mainland";
-import { fundTargetKey } from "./fund-chooser";
+import { buildFundChooser, createFundPages, fundPageFor, fundTargetKey } from "./fund-chooser";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
@@ -614,6 +614,95 @@ describe("Chinese read-only requests", () => {
     }
     for (const text of ["银行", "恒生ETF华夏", "机器人", "沪深300", "510300:SSE"]) {
       expect((await resolvedWrite("加入自选 " + text)).fundAlternatives).toBeUndefined();
+    }
+  });
+
+  test("the fund chooser answers a press after a space, drops a late check, and confirms once", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const resolution = await resolvedWrite("加入自选 沪深300ETF");
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const targets = fundTargetKey(state, "watchlist", null);
+      const visitRef = { current: 0 };
+      const textRef = { current: resolution.query };
+      const routeRef: Parameters<typeof buildFundChooser>[0]["routeRef"] = { current: null };
+      let page: ReturnType<typeof fundPageFor> = null;
+      const pages = createFundPages(visitRef, (next) => { page = next; });
+      const answers: Array<(verified: boolean) => Promise<void>> = [];
+      const confirmed: unknown[] = [];
+      let finish = () => {};
+      const draw = () => buildFundChooser({
+        page, pages, resolution, state, textRef, routeRef,
+        activeCollectionId: null,
+        back: () => { pages.back(); },
+        scrollTop: () => 7,
+        recheck: ({ listing }) => new Promise((resolve) => {
+          answers.push(async (verified) => { resolve(verified ? listing : null); await Bun.sleep(0); });
+        }),
+        execute: (...args) => { confirmed.push(args[6]); return new Promise((resolve) => { finish = resolve; }); },
+      })!;
+      // Every edit ends the visit after the rows were drawn, also one that leaves the request as it is.
+      const type = (text: string) => { textRef.current = text; visitRef.current++; };
+      const option = () => draw().items!.find((row) => row.id.endsWith("159919:SZSE"))!;
+
+      for (const space of [" " + resolution.query, resolution.query + " "]) {
+        const { entry } = draw();
+        type(space);
+        entry!.action();
+        expect(draw().items).toHaveLength(24);
+
+        const fund = option();
+        type(resolution.query);
+        void fund.action();
+        void fund.action();
+        expect(answers).toHaveLength(1);
+        await answers.pop()!(true);
+        const [preview] = draw().items!;
+        type(space);
+        void preview!.action();
+        void preview!.action();
+        expect(confirmed.splice(0)).toMatchObject([{ key: "159919:SZSE" }]);
+        finish();
+        await Bun.sleep(0);
+
+        const { back } = draw();
+        type(resolution.query);
+        back!();
+        const list = draw();
+        expect(list.items![list.returnIndex!]!.id).toBe(option().id);
+        expect(list.scrollTop).toBe(7);
+        type(space);
+        back!();
+        expect(page).toBeNull();
+      }
+
+      const now = { text: resolution.query, resolution, targets, language: "zh-CN" };
+      const openList = () => pages.show({ query: resolution.query, targets });
+      for (const leave of [
+        () => type(resolution.query + "增强"),
+        () => { setLanguage("en"); },
+        () => pages.show(fundPageFor(page, { ...now, targets: "other" })),
+        () => { pages.back(); },
+        () => { routeRef.current = { kind: "mode", screen: "themes", query: "", selectedIdx: 0, hoveredIdx: null }; },
+      ]) {
+        openList();
+        void option().action();
+        leave();
+        const left = page;
+        await answers.pop()!(true);
+        expect(page).toBe(left);
+        setLanguage("zh-CN");
+        textRef.current = resolution.query;
+        routeRef.current = null;
+      }
+      openList();
+      void option().action();
+      await answers.pop()!(false);
+      expect(draw().items).toMatchObject([{ label: "无法核实证券身份", disabled: true }]);
+      expect(confirmed).toEqual([]);
+    } finally {
+      setLanguage(previous);
     }
   });
 

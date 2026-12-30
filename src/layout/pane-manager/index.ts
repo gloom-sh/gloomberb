@@ -7,6 +7,7 @@ export {
 } from "./floating";
 
 export {
+  dockArea,
   dockStackTabIds,
   findDockLeaf,
   getDockDividerLayouts,

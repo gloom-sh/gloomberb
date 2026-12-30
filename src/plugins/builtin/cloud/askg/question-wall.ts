@@ -5,6 +5,7 @@ import {
   useState,
 } from "react";
 import { truncateWithEllipsis } from "../../../../utils/text-wrap";
+import { getCurrentPluginTarget } from "../../../current-target";
 import { getSharedRegistry } from "../../../registry";
 import {
   type ASKGErrorState,
@@ -25,7 +26,7 @@ export function remainingQuestions(count: number): string {
 /** What unlocks Ask Gloom: a free account with a verified email; a paid plan only changes the model. */
 const ASKG_WALL_HINT = "Free with a verified Gloom account.";
 
-/** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. */
+/** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. The browser app installs none. */
 const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
 
 /** Where a pane's rows go to a spreadsheet, for a question that asks for one. */
@@ -46,7 +47,8 @@ export function askgWallHint(found: readonly FunctionForQuestion[], commandBarKe
   // A question that asks for a file ("export ... to a spreadsheet") is told where every pane writes one.
   const exporting = question && asksForExport(question) ? ` ${t(ASKG_WALL_EXPORT)}` : "";
   const queued = question ? `“${truncateWithEllipsis(question.replace(/\s+/g, " "), 160)}”\n` : "";
-  return `${queued}${t(ASKG_WALL_HINT)} ${t(ASKG_WALL_OWN_KEY)} ${withoutAi}${exporting}`;
+  const ownKey = getCurrentPluginTarget() === "web" ? "" : ` ${t(ASKG_WALL_OWN_KEY)}`;
+  return `${queued}${t(ASKG_WALL_HINT)}${ownKey} ${withoutAi}${exporting}`;
 }
 
 /** The functions the catalog finds for a question asked behind the sign-in wall (`functionsForQuestion`); none without one. */
