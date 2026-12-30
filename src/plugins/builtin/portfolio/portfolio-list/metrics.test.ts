@@ -16,8 +16,9 @@ import { blendHex, colors } from "../../../../theme/colors";
 import { formatPercentRaw } from "../../../../utils/format";
 import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
+import { resolvePortfolioNetLiquidation } from "./account-metrics";
 import { allocationSummaryRows } from "./allocation-rows";
-import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
+import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, resolvePortfolioAccountState, summaryRowCells } from "./summary";
 import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
@@ -237,6 +238,22 @@ describe("portfolio-metrics", () => {
       futuresPriceKind: "settlement", changeSessionDate: "2026-12-04", marketState: "CLOSED", lastUpdated: Date.parse("2026-12-04T21:59:00Z") } });
     const asOf: ColumnConfig = { id: "as_of", label: "AS OF UTC", width: 16, align: "right" };
     expect(getColumnValue(asOf, crude, settled, context)).toMatchObject({ text: "Fri 19:30 settle", value: "2026-12-04T19:30:00.000Z" });
+  });
+
+  test("a CFD's price and average cost keep the decimals it is dealt at, and a share's its cents", () => {
+    const last: ColumnConfig = { id: "price", label: "LAST", width: 10, align: "right" };
+    const cost: ColumnConfig = { id: "avg_cost", label: "AVG COST", width: 10, align: "right" };
+    for (const [assetCategory, avgCost, bid, ask, text] of [
+      ["CFD", 2.8475, 2.945, 2.948, ["2.945", "2.8475"]], // natural gas
+      ["CFD", 2_588.355, 2_611.405, 2_611.855, ["2,611.405", "2,588.355"]], // gold
+      ["CFD", 195.1, 195.13, 195.14, ["195.13", "195.10"]], // a share's CFD
+      ["STK", 195.1234, 195.13, 195.14, ["195.13", "195.12"]],
+    ] as const) {
+      const ticker = createTestTicker("HELD", "Held", { exchange: "DEMO", currency: "USD", assetCategory, portfolios: ["main"],
+        positions: [{ portfolio: "main", broker: "demo", shares: 100, avgCost, currency: "USD" }] });
+      const financials = createFinancials({ quote: { symbol: "HELD", currency: "USD", price: bid, bid, ask, change: 0, changePercent: 0, lastUpdated: Date.now() } });
+      expect([last, cost].map((column) => getColumnValue(column, ticker, financials, defaultColumnContext).text)).toEqual([...text]);
+    }
   });
 
   test("withholds future holding age without changing the source date or same-day holdings", () => {
@@ -1246,6 +1263,66 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
   expect(book.dailyPnl).toBeCloseTo(moved.dailyPnl + 50 * 10 * 50, 6);
   expect(getSortValue({ id: "day_pnl", label: "DAY", width: 10, align: "right" }, es, financials.get("ES=F"),
     { ...context, futuresTerms: terms, futuresTermsVersion: 1 })).toBeCloseTo(50 * 10 * 50, 6);
+});
+
+// A dollar account at a margin broker: equity moved by the notional's translation, and not at all with USD/JPY.
+test("an account's equity moves by the P&L of its currency pairs and CFDs, and by the value of its shares", () => {
+  const held = (symbol: string, assetCategory: string, currency: string, shares: number, avgCost: number, exchange = "CCY") => createTestTicker(symbol, symbol, {
+    exchange, assetCategory, currency, portfolios: ["fx"],
+    positions: [{ portfolio: "fx", shares: Math.abs(shares), side: shares < 0 ? "short" : "long", avgCost, currency, broker: "demo" }],
+  });
+  const pairs = [held("USDJPY=X", "CASH", "JPY", -25_000, 150), held("EURGBP=X", "CASH", "GBP", 8_000, 0.86), held("UK100_GBP", "CFD", "GBP", 4, 8_200, "DEMO")];
+  const share = held("VOD.L", "STK", "GBP", 1_000, 0.9, "LSE");
+  const totals = (tickers: TickerRecord[], prices: Record<string, number>, rates: Record<string, number>, moves?: ReadonlyMap<string, number>) => calculatePortfolioSummaryTotals(
+    tickers, new Map(tickers.map(({ metadata: { ticker, currency } }) => [ticker, createFinancials({ quote: {
+      symbol: ticker, currency, price: prices[ticker]!, change: 0, changePercent: 0, previousClose: prices[ticker]!, lastUpdated: Date.now(),
+    } })])), "USD", new Map([["USD", 1], ...Object.entries(rates)]), true, "fx", "latest-print", undefined, moves,
+  );
+  const before = { "USDJPY=X": 148, "EURGBP=X": 0.862, UK100_GBP: 8_240, "VOD.L": 1 }, beforeRates = { JPY: 1 / 148, GBP: 1.29 };
+  const after = { "USDJPY=X": 151, "EURGBP=X": 0.862, UK100_GBP: 8_230, "VOD.L": 1 }, afterRates = { JPY: 1 / 151, GBP: 1.31 };
+  const pnl = (prices: typeof before, rates: typeof beforeRates) => -25_000 * (prices["USDJPY=X"] - 150) * rates.JPY
+    + (8_000 * (prices["EURGBP=X"] - 0.86) + 4 * (prices.UK100_GBP - 8_200)) * rates.GBP;
+
+  const account = { accountId: "fx", name: "FX", currency: "USD", netLiquidation: 25_000 + pnl(before, beforeRates) };
+  expect(resolvePortfolioNetLiquidation(totals(pairs, before, beforeRates), account)).toBeCloseTo(account.netLiquidation, 6);
+  expect(resolvePortfolioNetLiquidation(totals(pairs, after, afterRates), account)).toBeCloseTo(25_000 + pnl(after, afterRates), 6);
+
+  // A share is money held: the pound's move on it is the account's.
+  const shares = { accountId: "shares", name: "Shares", currency: "USD", netLiquidation: 1_290 };
+  resolvePortfolioNetLiquidation(totals([share], before, beforeRates), shares);
+  expect(resolvePortfolioNetLiquidation(totals([share], after, afterRates), shares)).toBeCloseTo(1_310, 6);
+
+  // The day's currency move is on the share's value too, and not on a notional.
+  const pound = new Map([["GBP", 1.02], ["JPY", 0.98]]);
+  expect(totals(pairs, before, beforeRates, pound).dailyPnl).toBeCloseTo(0, 8);
+  expect(totals([share], before, beforeRates, pound).dailyPnl).toBeCloseTo(1_290 - 1_290 / 1.02, 6);
+  // Typed in by hand, a pair can be the currency itself.
+  const euros = held("EURGBP=X", "CASH", "GBP", 1_000, 0.86);
+  euros.metadata.positions[0]!.broker = "manual";
+  expect(totals([euros], before, beforeRates, pound).dailyPnl).toBeCloseTo(862 * 1.29 * (1 - 1 / 1.02), 6);
+});
+
+test("an account a broker lists as it was imported moves from the import's prices, not from the first quote on screen", () => {
+  const syncedAt = Date.now();
+  const imported = { accountId: "a", name: "A", currency: "USD", netLiquidation: 10_000, updatedAt: syncedAt - 1 };
+  const portfolio = { id: "broker:demo:a", name: "A", currency: "USD", brokerId: "demo", brokerInstanceId: "demo-1", brokerAccountId: "a", lastSyncedAt: syncedAt };
+  const instance = { id: "demo-1", brokerType: "demo", label: "Demo", config: {}, enabled: true };
+  const listed = (account: typeof imported) => resolvePortfolioAccountState(portfolio,
+    { config: { ...createDefaultConfig("/tmp/equity-basis"), portfolios: [portfolio], brokerInstances: [instance] }, brokerAccounts: { "demo-1": [imported] } },
+    { status: { state: "connected", updatedAt: syncedAt }, accounts: [account] })!;
+  const share = createTestTicker("ACME", "Acme", { exchange: "NYSE", currency: "USD", portfolios: [portfolio.id],
+    positions: [{ portfolio: portfolio.id, broker: "demo", shares: 100, avgCost: 40, currency: "USD", markPrice: 52, marketValue: 5_200 }] });
+  const equity = (state: ReturnType<typeof listed>, price: number) => resolvePortfolioNetLiquidation(calculatePortfolioSummaryTotals(
+    [share], new Map([["ACME", createFinancials({ quote: { symbol: "ACME", currency: "USD", price, change: 0, changePercent: 0, previousClose: price, lastUpdated: Date.now() } })]]),
+    "USD", new Map([["USD", 1]]), true, portfolio.id,
+  ), state.account, (value) => value, state.snapshotBasis);
+
+  // The app opens on a saved quote of 50 while the broker's equity is already priced at 52.
+  const again = listed({ ...imported });
+  expect([equity(again, 50), equity(again, 52), equity(again, 53)]).toEqual([9_800, 10_000, 10_100]);
+  // Read after the import, it was priced at a moment no mark is from: the first quote then stands for it.
+  const later = listed({ ...imported, updatedAt: syncedAt + 60_000 });
+  expect([equity(later, 53), equity(later, 54)]).toEqual([10_000, 10_100]);
 });
 
 test("cost FX stays in lot units and only current conversions inherit the spot timestamp", async () => {

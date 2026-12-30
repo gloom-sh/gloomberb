@@ -73,7 +73,7 @@ export async function resolveTickerOpenTarget({
   // What a row shows is what it opens: a bare key saved for a listing abroad (AAA on ASX) is that
   // listing, never the US one the same bare symbol typed in the command bar means.
   const shown = exchange !== undefined ? savedListingRow(query, exchange, tickers) : null;
-  if (shown && publicOnly) return { symbol: shown.metadata.ticker, ticker: shown, created: false };
+  if (shown && publicOnly && !expectedListing) return { symbol: shown.metadata.ticker, ticker: shown, created: false };
   const own = shown?.metadata.ticker ?? typed;
   // A code that names several venues (7203:TSE, from a link, a chat message or
   // the command bar) opens the one its symbol trades on, under that listing's
@@ -178,7 +178,8 @@ export async function resolveTickerOpenTarget({
   // the command bar reads it, and the pane shows the quote's own state.
   if (!quote || (preserveListingKey && !quoteNamesListing(quote))) {
     if (busy) throw busy;
-    return publicOnly ? openListedPublicTarget() : null;
+    // Only the quote vouches for an expected listing here: this search does not check which one it found.
+    return publicOnly && !expectedListing ? openListedPublicTarget() : null;
   }
 
   try {

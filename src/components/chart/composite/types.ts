@@ -111,8 +111,17 @@ export interface CompositeProjectedSeries {
   points: CompositeProjectedPoint[];
 }
 
+/** Absolute times of the latest bar, before any pan or zoom cuts the series. */
+export interface CandleCountdown {
+  seriesId: string;
+  start: number;
+  closesAt: number;
+  pause?: { start: number; end: number };
+}
+
 /** Level line at the newest close of the chart's primary price series. */
 interface CompositeLastPriceMarker {
+  countdown?: CandleCountdown;
   seriesId: string;
   color: string;
   axis: CompositeAxisSide;
@@ -200,6 +209,7 @@ export interface CompositeChartScene {
 }
 
 export interface BuildCompositeChartSceneOptions {
+  candleCountdown?: CandleCountdown;
   width: number;
   height: number;
   cursorDate?: Date | null;
@@ -284,6 +294,7 @@ interface CompositeCursorLink {
 }
 
 export interface CompositeChartProps {
+  candleCountdown?: CandleCountdown;
   series: ResolvedSeries[];
   /** Optional legend model; can include hidden series that are not plotted. */
   legendSeries?: CompositeLegendSeries[];

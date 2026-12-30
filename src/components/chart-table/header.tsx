@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useContext, useMemo, type ReactNode } from "react";
 import { useThemeColors } from "../../theme/theme-context";
 import type { PricePoint } from "../../types/financials";
 import type { ChartPanelSpec, ResolvedSeries } from "../../time-series/types";
@@ -10,6 +10,7 @@ import { PriceSparkline } from "../price-sparkline/view";
 import { ClippedText } from "../ui/display";
 import { StatGrid, type StatItem } from "../ui/stat-grid";
 import type { TableWidthColumn } from "../ui/table-layout";
+import { RefusedTableContext } from "../ui/refused-read";
 import { CHART_COMPACT_ROWS, chartTableChromeRows, chartTableLayout, type ChartTableLayout } from "./layout";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 
@@ -209,9 +210,11 @@ export function useChartTableLayout(props: ChartTableHeaderProps): ChartTableLay
  * come first puts it in `rootAfter` with the chart's `maxShare`.
  */
 export function ChartTableHeader(props: ChartTableHeaderProps) {
-  const { width, query, chart } = props;
+  const { width, query } = props;
   const colors = useThemeColors();
-  const layout = useChartTableLayout(props);
+  const refused = useContext(RefusedTableContext);
+  const chart = refused && props.chart && !props.chart.render && !plottable(props.chart) ? null : props.chart;
+  const layout = useChartTableLayout({ ...props, chart });
   const essential = props.figures?.filter((item) => item.essential === true) ?? [];
   useRemoteUiNode(essential.length ? {
     role: "figure-layout", label: "Essential figures",

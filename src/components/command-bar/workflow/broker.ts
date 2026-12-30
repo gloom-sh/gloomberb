@@ -152,6 +152,15 @@ export function buildBrokerWorkflowRoute({
           values[fieldId] = field.options[0].value;
         }
       }
+      if (method.adapter.localAccountData) {
+        // Said under the last field that is always shown. A field's own description only repeats its placeholder.
+        const lastKey = method.adapter.configSchema.findLast((field) => !field.dependsOn)?.key;
+        const lastField = fields.find((field) => field.id === `${entry.key}:${lastKey}`);
+        if (lastField) {
+          lastField.description = "{broker} accounts stay on this device and do not sync with Gloom Cloud.";
+          lastField.descriptionParams = { broker: entry.name };
+        }
+      }
     }
   }
 

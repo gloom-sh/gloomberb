@@ -102,8 +102,15 @@ function finerTickReference(
   return (listingTickCeiling(table, price) ?? 0) > (listingTickCeiling(table, reference) ?? 0) ? price : reference;
 }
 
+function isCfd(context: AssetDisplayContext): boolean {
+  return normalizeType(context.contractSecType || context.assetCategory) === "CFD";
+}
+
 /** The kind's decimal ceiling at a price, raised to the decimals its listing's tick can carry. */
 function priceDigitCeiling(kind: AssetDisplayKind, value: number, context: AssetDisplayContext): number {
+  // A contract for difference is priced past cents like a currency pair, and to thousandths at any size:
+  // natural gas 2.945, silver 29.12345, gold 2,611.405.
+  if (isCfd(context)) return Math.max(3, fxRateDigits(context.currency, value));
   const tick = kind === "equity" || kind === "other" ? listingTickCeiling(context.listingTickTable, value) : undefined;
   return Math.max(getBasePriceMaxFractionDigits(kind, value, context.currency), tick ?? 0);
 }
@@ -516,7 +523,7 @@ export function formatMarketCost(value: number | undefined, options: MarketForma
     return `${formatMarketCost(value, { ...options, priceBasis: "per-unit", maxWidth })}% par`;
   }
   const kind = resolveAssetDisplayKind(options);
-  const maxFractionDigits = getCostMaxFractionDigits(kind, options.currency);
+  const maxFractionDigits = isCfd(options) ? priceDigitCeiling(kind, value, options) : getCostMaxFractionDigits(kind, options.currency);
   const minimumFractionDigits = Math.max(0, Math.min(options.minimumFractionDigits ?? 0, maxFractionDigits));
   return formatVariableNumber(value, maxFractionDigits, options.maxWidth, minimumFractionDigits);
 }
@@ -735,7 +742,7 @@ export function stablePriceFractionDigits(context: StablePriceContext): number {
   return digits;
 }
 
-type LiveQuotePrices = Pick<Quote, "price" | "previousClose" | "regularClose" | "open">;
+type LiveQuotePrices = Pick<Quote, "price" | "previousClose" | "regularClose" | "open" | "bid" | "ask">;
 
 /** The session-fixed price a quote's decimals are chosen from. */
 export function quoteReferencePrice(quote: Partial<LiveQuotePrices> | null | undefined): number | undefined {
@@ -766,7 +773,11 @@ export function withStablePriceDigits(
       ...options,
       currency,
       referencePrice,
-      sessionPrices: [prices?.previousClose, prices?.regularClose, prices?.open],
+      sessionPrices: [
+        prices?.previousClose, prices?.regularClose, prices?.open,
+        // A broker's CFD often has no close to read its decimals from, only the prices it is dealt at.
+        ...(isCfd(options) ? [prices?.price, prices?.bid, prices?.ask] : []),
+      ],
     }),
   };
 }

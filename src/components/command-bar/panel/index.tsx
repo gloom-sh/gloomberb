@@ -148,6 +148,8 @@ export function CommandBarPanel({
       onMouseDown={(event: any) => {
         event.stopPropagation?.();
         event.preventDefault?.();
+        // The second click can fall outside the shorter, initially unselected preview.
+        if (event.detail > 1 && visibleListState?.results.length === 1 && visibleListState.results[0]?.ignoreRepeat) return;
         onOverlayClose();
       }}
     >

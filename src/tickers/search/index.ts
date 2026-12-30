@@ -301,6 +301,7 @@ export async function searchTickerCandidates({
   includeOptionContracts = true,
   onPartial,
   onIncomplete,
+  shown = false,
   homeVenue,
 }: {
   query: string;
@@ -320,6 +321,11 @@ export async function searchTickerCandidates({
   onIncomplete?: (error: Error) => void;
   /** Called when a slower, richer source improves results already returned. */
   onPartial?: (candidates: TickerSearchCandidate[]) => void;
+  /**
+   * The caller still shows its last whole answer for this text. A fast source's rows would cut that list
+   * short, so they wait for the whole answer, and one that stays incomplete is thrown instead.
+   */
+  shown?: boolean;
 }): Promise<TickerSearchCandidate[]> {
   const query = symbolSearchQuery(rawQuery);
   const assemble = (providerResults: InstrumentSearchResult[], allowCoinNames = true, limit = totalLimit) => buildTickerSearchCandidates({
@@ -341,12 +347,16 @@ export async function searchTickerCandidates({
     ? dataProvider.search(getListingSymbol(benchmark.code, benchmark.exchange), searchContext)
       .catch(logFailure<InstrumentSearchResult[]>("tickers-search", "Index lookup failed", []))
     : null;
+  // A broker that answers after the catalogue sends the providers' rows again, without what is added to them below.
+  let withAdded: ((found: InstrumentSearchResult[]) => InstrumentSearchResult[]) | undefined;
   const [searched, renamedRow] = await Promise.all([
     searchProviderResults(
       dataProvider,
       query,
       searchContext,
-      onPartial ? (found) => onPartial(assemble(found)) : undefined,
+      onPartial ? (found) => {
+        if (withAdded || !shown) onPartial(assemble(withAdded?.(found) ?? found));
+      } : undefined,
       true,
       !!onIncomplete,
     ),
@@ -354,6 +364,7 @@ export async function searchTickerCandidates({
   ]);
   const { busy, unreachable } = searched;
   const failure = onIncomplete ? searched.failure : undefined;
+  if (failure && shown) throw failure;
   const cutShort = !!(failure || busy || unreachable);
   const withRenamed = renamedRow ? withRenamedListingRow(searched.results, renamedRow) : searched.results;
   const results = brokerScoped ? withRenamed : await supplementUsFundHomeListings(query, withRenamed);
@@ -373,6 +384,14 @@ export async function searchTickerCandidates({
       if (index) listings = [...listings, index];
     }
   }
+  const homeRows = results.slice(0, results.length - withRenamed.length);
+  const lastRows = listings.slice(results.length);
+  withAdded = (found) => {
+    const rows = renamedRow ? withRenamedListingRow(found, renamedRow) : found;
+    const present = new Set(rows.map(buildProviderSearchResultKey));
+    const missing = (row: InstrumentSearchResult) => !present.has(buildProviderSearchResultKey(row));
+    return [...homeRows.filter(missing), ...rows, ...lastRows.filter(missing)];
+  };
   const candidates = assemble(listings,
     !cutShort, checkCollision ? Infinity : totalLimit);
   // Saved tickers or another source's rows still answer. Nothing at all, because the data service

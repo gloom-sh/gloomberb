@@ -1,13 +1,13 @@
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
 import type { DeclaredDividendAction } from "../../../../types/financials";
-import { MISSING_VALUE, distributionAmountsDigits, formatDistributionAmount } from "../../../../utils/format";
+import { MISSING_VALUE, distributionAmountsDigits, formatDistributionAmount, formatPercentRaw } from "../../../../utils/format";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import type { ProjectedChartPoint } from "../../../../components/chart/core/data";
 import { calendarMonthsBefore } from "../../../../utils/calendar-date";
 import { NOT_MEANINGFUL, formatPriceEarnings } from "../../../../utils/price-earnings";
 import { UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
-import { CADENCE_GRACE_DAYS, LATE_GRACE_DAYS, OFF_CYCLE_DAYS, trailingCashAt, trailingCashInHindsight, type TrailingPayments } from "../../../../utils/trailing-dividend";
+import { CADENCE_GRACE_DAYS, LATE_GRACE_DAYS, OFF_CYCLE_DAYS, paymentYearEarlier, trailingCashAt, trailingCashInHindsight, type TrailingPayments } from "../../../../utils/trailing-dividend";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -27,7 +27,13 @@ function shownAmount(value: number, currency: string, subUnit?: string): { value
 export function formatConvertedAmount(value: number | null | undefined, currency: string, subUnit?: string, digits?: DividendAmountDigits): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   const shown = shownAmount(value, currency, subUnit);
-  return formatDistributionAmount(shown.value, shown.unit, digits?.get(shown.unit));
+  return formatDistributionAmount(shown.value, shown.unit, columnDigits(shown.value, shown.unit, digits));
+}
+
+/** A column's decimals, or the more a finer amount needs: a column set by its recent rows never rounds an old one. */
+function columnDigits(value: number, unit: string, digits?: DividendAmountDigits): number | undefined {
+  const shared = digits?.get(unit);
+  return shared == null ? undefined : Math.max(shared, distributionAmountsDigits([value], unit));
 }
 
 /**
@@ -46,7 +52,7 @@ export function dividendAmountDigits(amounts: readonly { amount: number | null; 
 
 export function formatDividendRowAmount(row: Pick<DividendRow, "amount" | "currency" | "cashEstimate" | "combined" | "special">, converted = false, subUnit?: string, digits?: DividendAmountDigits): string {
   if (row.amount == null) return "withheld";
-  const cash = converted ? formatConvertedAmount(row.amount, row.currency, subUnit, digits) : formatDistributionAmount(row.amount, row.currency, digits?.get(row.currency));
+  const cash = converted ? formatConvertedAmount(row.amount, row.currency, subUnit, digits) : formatDistributionAmount(row.amount, row.currency, columnDigits(row.amount, row.currency, digits));
   return `${row.cashEstimate ? "estimated " : ""}${row.combined ? `${COMBINED_PAYMENT} ` : ""}${row.special ? `${SPECIAL_PAYMENT} ` : ""}${cash}`;
 }
 
@@ -207,6 +213,63 @@ export interface DividendRow {
   combined?: true;
   /** A special, as the issuer's own form types it (DividendPayment.special). */
   special?: true;
+  /** The payment's change on the one a year earlier, a ratio (withDividendTrend). */
+  yearChange?: number;
+  /** The trailing twelve months' cash at the ex-date, as the chart draws it there (withDividendTrend). */
+  trailingCash?: number;
+}
+
+/**
+ * The rows with what each payment says about the dividend: its change on the payment a year earlier, and
+ * the chart's trailing cash at its ex-date. An estimate, a special, and a regular payment held with an
+ * extra one have no year-on-year change: neither side would be the regular dividend.
+ */
+export function withDividendTrend(rows: readonly DividendRow[], payments: readonly DividendPayment[], chartPoints: readonly Pick<ProjectedChartPoint, "date" | "close">[]): DividendRow[] {
+  const comparable = payments.filter((payment) => !payment.cashEstimate);
+  return rows.map((row) => {
+    const exDate = new Date(`${row.exDate}T00:00:00Z`);
+    const earlier = row.amount == null || row.amount <= 0 || row.cashEstimate || row.special || row.combined ? null
+      : paymentYearEarlier(comparable, { exDate, amount: row.amount });
+    const point = chartPoints.length >= 2 && row.exDate <= chartPoints.at(-1)!.date.toISOString().slice(0, 10)
+      ? chartPoints.findLast((entry) => entry.date <= exDate) : undefined;
+    return { ...row,
+      ...(earlier && !earlier.combined && earlier.currency === row.currency ? { yearChange: row.amount! / earlier.amount - 1 } : {}),
+      ...(point ? { trailingCash: point.close } : {}) };
+  });
+}
+
+export function formatYearChange(row: Pick<DividendRow, "yearChange">): string {
+  return row.yearChange == null ? MISSING_VALUE : formatPercentRaw(row.yearChange * 100);
+}
+
+/** The significant figures of a trailing total whose payments are not stated finer: a split leaves DBS's as 2.110909. */
+const TRAILING_CASH_FIGURES = 4;
+
+/** The trailing cash, to the amount column's decimals (`digits`) or the more four significant figures take. */
+export function formatTrailingCash(row: Pick<DividendRow, "currency" | "trailingCash">, digits: DividendAmountDigits, converted = false, subUnit?: string): string {
+  if (row.trailingCash == null) return MISSING_VALUE;
+  const { value, unit } = converted ? shownAmount(row.trailingCash, row.currency, subUnit) : { value: row.trailingCash, unit: row.currency };
+  const figures = value > 0 ? TRAILING_CASH_FIGURES - 1 - Math.floor(Math.log10(value)) : 0;
+  const rounded = Number(value.toFixed(Math.max(digits.get(unit) ?? 0, figures, 0)));
+  return formatDistributionAmount(rounded, unit, columnDigits(rounded, unit, digits));
+}
+
+/** How far back from the latest the rows reach that set up the table's columns, about a screen of a quarterly payer's. */
+const RECENT_YEARS = 2;
+
+export function recentRows<Row extends { exDate: string }>(rows: readonly Row[]): Row[] {
+  const latest = rows.reduce((last, row) => row.exDate > last ? row.exDate : last, "");
+  const since = `${Number(latest.slice(0, 4)) - RECENT_YEARS}${latest.slice(4)}`;
+  return rows.filter((row) => row.exDate >= since);
+}
+
+/**
+ * The decimals of the table's amounts, from its recent rows: Apple's $0.27 reads so though a
+ * split-adjusted $0.000536 sits at the foot of the same column, which keeps its own.
+ */
+export function recentAmountDigits(rows: readonly Pick<DividendRow, "exDate" | "amount" | "currency">[], converted = false, subUnit?: string): DividendAmountDigits {
+  // A unit only older rows are in still sets its own.
+  return new Map([...dividendAmountDigits(rows, converted, subUnit), ...dividendAmountDigits(recentRows(rows), converted, subUnit)]);
 }
 
 /**

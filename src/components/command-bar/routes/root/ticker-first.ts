@@ -1,4 +1,6 @@
+import { foldTypedText } from "../../../../utils/typed-text";
 import { COMPANIES } from "../../../../tickers/market-companies";
+import { listingChoiceQuery } from "../../../../tickers/search";
 import { readTerminalListingCode } from "../../../../tickers/terminal-codes";
 
 /**
@@ -11,6 +13,19 @@ const TICKER_WORD = /^(?:\$?[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|\^[A-Za-z0-9][A-Za-z
 // natural language, and arguments such as collection names and plugin text.
 function narrowCode(text: string): string {
   return text.replace(/[Ａ-Ｚａ-ｚ０-９：]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+}
+
+/** Fold only a standalone listing code. Commands, names and free-form arguments keep their spelling. */
+export function tickerLookupText(query: string): string {
+  const text = query.trim();
+  if (!/[！-～]/.test(text) || !/^[!-~！-～]+$/.test(text)) return text;
+  const folded = foldTypedText(text);
+  return TICKER_WORD.test(folded) || /^[A-Za-z0-9^][A-Za-z0-9.\-]{0,20}:$/.test(folded) ? folded : text;
+}
+
+/** The listing choice the text asks for (`NET:`, `NET:N`), in either width. */
+export function typedListingChoice(query: string): { symbol: string; suffix: string } | null {
+  return listingChoiceQuery(tickerLookupText(query));
 }
 
 export function shortcutLookupText(query: string): string {

@@ -37,8 +37,10 @@ function hostedInvoiceUrl(value: unknown): string | null {
   }
 }
 
+const CURRENCIES: readonly CloudCurrency[] = ["usd", "eur", "gbp", "hkd", "sgd", "cad", "cny"];
+
 function readCurrency(value: unknown): CloudCurrency | null {
-  return value === "usd" || value === "eur" || value === "gbp" ? value : null;
+  return CURRENCIES.find((currency) => currency === value) ?? null;
 }
 
 function readYearlyOffer(value: unknown): CloudYearlyOffer | null {

@@ -13,6 +13,7 @@ import { PaneErrorBoundary } from "./error-boundary";
 import { usePaneFooterSubject } from "./footer/registration";
 import { PaneTickerFateGate } from "./ticker-fate-gate";
 import { apiClient } from "../../../api-client";
+import { PaneSurfaceContext } from "../../ui/refused-read";
 import { PaneStatusBody } from "../../ui/status";
 
 // Under GLOOMBERB_PERF_TRACE every pane commit is reported by pane, which is
@@ -141,7 +142,9 @@ export const PaneContent = memo(function PaneContent({
               overflow="hidden"
               data-gloom-role="pane-content"
             >
-              <PaneSessionGate>{body}</PaneSessionGate>
+              <PaneSurfaceContext.Provider value={paneType}>
+                <PaneSessionGate>{body}</PaneSessionGate>
+              </PaneSurfaceContext.Provider>
             </Box>
           </PaneFocusedProvider>
         </PaneInViewProvider>

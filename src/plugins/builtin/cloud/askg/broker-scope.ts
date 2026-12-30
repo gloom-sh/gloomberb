@@ -1,3 +1,4 @@
+import { keepsAccountDataLocal } from "../../../../brokers/local-account-data";
 import { SIGNED_IN_BROKER_TYPE } from "../../../../brokers/signed-in/profile";
 import type { TickerRepository } from "../../../../data/ticker-repository";
 import { isLocalOnlyPortfolio, localOnlyScope, type LocalOnlyScope } from "../../../../sync/local-only";
@@ -9,12 +10,12 @@ import { isRecord } from "../../../../utils/guards";
 
 /**
  * Broker profiles, portfolios and broker accounts that Ask Gloom leaves out:
- * device-only connections (`localOnly`), signed-in exclusion choices, and
+ * device-only connections (`keepsAccountDataLocal`), signed-in exclusion choices, and
  * signed-in broker records owned by another Gloom Cloud account. Local
  * portfolios and unowned legacy records remain visible.
  */
 export interface AskHiddenBrokerScope {
-  /** Device-only broker instance ids (`localOnly === true`). */
+  /** Device-only broker instance ids (`keepsAccountDataLocal`). */
   instanceIds: ReadonlySet<string>;
   /** Signed-in broker instance ids (`brokerType === "signed-in"`), whose exclusion lists are omitted from Ask. */
   signedInInstanceIds: ReadonlySet<string>;
@@ -72,7 +73,7 @@ function addConfigScope(
     if (signedIn && typeof instance.id === "string" && instance.id) {
       signedInInstanceIds.add(instance.id);
     }
-    if (instance.localOnly !== true && !signedIn) continue;
+    if (!keepsAccountDataLocal(instance) && !signedIn) continue;
     for (const excluded of instance.excludedAccounts ?? []) {
       if (typeof excluded?.accountId !== "string" || !excluded.accountId) continue;
       hiddenAccountIds.add(excluded.accountId);
@@ -149,7 +150,7 @@ export function filterAskConfig<T extends BrokerScopeConfig>(
 ): T {
   if (!scope) return config;
   const brokerInstances = config.brokerInstances.filter((instance) => (
-    instance.localOnly !== true && !scope.instanceIds.has(instance.id)
+    !keepsAccountDataLocal(instance) && !scope.instanceIds.has(instance.id)
   ));
   const portfolios = config.portfolios.filter((portfolio) => (
     !isHiddenPortfolioId(portfolio.id, scope)

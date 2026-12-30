@@ -33,13 +33,12 @@ function writeApp(app: string, version: string, hash: string, identifier = "test
 
 const systemError = (code: string) => Object.assign(new Error(code), { code });
 
-/** One start of the app in `work`, as its version there then. */
-function start(platform: "linux" | "win32", host: Partial<InstallHost> = {}): UpdateInstaller {
-  const install = findDesktopInstall(join(work, "app", "bin", "bun"), platform)!;
-  return createUpdateInstaller(install, {
+function testHost(): InstallHost {
+  return {
     now: () => (clock += 1),
     unpack: async (_archive, folder) => writeApp(folder, NEW.version, NEW.hash),
-    checkApp: async () => {},
+    runTool: async () => { throw new Error("unexpected codesign"); },
+    startBun: async () => 0,
     sameDisk: () => true,
     assertReplaceable: () => {},
     bundleAccess: () => ({ writable: true, own: true }),
@@ -52,8 +51,13 @@ function start(platform: "linux" | "win32", host: Partial<InstallHost> = {}): Up
     inUseElsewhere: () => false,
     startWindowsSwap: () => {},
     removeWindowsSwapTask: () => {},
-    ...host,
-  });
+  };
+}
+
+/** One start of the app in `work`, as its version there then. */
+function start(platform: "linux" | "win32", host: Partial<InstallHost> = {}): UpdateInstaller {
+  const install = findDesktopInstall(join(work, "app", "bin", "bun"), platform)!;
+  return createUpdateInstaller(install, { ...testHost(), ...host });
 }
 
 async function waitFor(condition: () => boolean): Promise<boolean> {
@@ -246,7 +250,7 @@ describe("getting a downloaded update ready", () => {
     expect(await failure({ unpack: async (_archive, folder) => { mkdirSync(join(folder, "Resources")); throw new Error("Truncated input file"); } })).toBeInstanceOf(Error);
     expect(await failure({ unpack: async (_archive, folder) => writeApp(folder, NEW.version, NEW.hash, "other.app") })).toMatchObject({ code: "corrupt" });
     expect(await failure({ unpack: async (_archive, folder) => writeApp(folder, NEW.version, "other") })).toMatchObject({ code: "corrupt" });
-    expect(await failure({ checkApp: async () => { throw systemError("ENOENT"); } })).toMatchObject({ code: "ENOENT" });
+    expect(await failure({ startBun: async () => { throw systemError("ENOENT"); } })).toMatchObject({ code: "ENOENT" });
   });
 
   test("the next launch takes what an earlier one unpacked, and removes what one that ended left half done", async () => {
@@ -262,6 +266,93 @@ describe("getting a downloaded update ready", () => {
     expect(app.isPrepared("newer")).toBe(false);
     rmSync(readRecord().folder, { recursive: true });
     expect(app.isPrepared("new")).toBe(false);
+  });
+});
+
+describe("checking a downloaded Mac app", () => {
+  const signed = { code: 0, output: "Authority=Developer ID Application\nTeamIdentifier=ABC1234567" };
+
+  function bundle(path: string, version: string, hash: string) {
+    const contents = join(path, "Contents");
+    writeApp(contents, version, hash);
+    renameSync(join(contents, "bin"), join(contents, "MacOS"));
+  }
+
+  beforeEach(() => bundle(join(work, "Gloom.app"), "1.0.0", "old"));
+
+  function mac(display: { code: number; output: string } | Error, verify = 0, start = 0) {
+    const app = join(work, "Gloom.app");
+    const updates = join(work, "self-extraction");
+    const calls: string[][] = [];
+    let unpacked = "";
+    const install = { app, updates, platform: "darwin", identifier: "test.app", channel: "stable", version: "1.0.0", hash: "old" };
+    const installer = createUpdateInstaller(install, {
+      ...testHost(),
+      unpack: async (_archive, folder) => {
+        unpacked = folder;
+        bundle(folder, NEW.version, NEW.hash);
+      },
+      runTool: async (command) => {
+        calls.push(command);
+        if (display instanceof Error) throw display;
+        return command[1] === "-d" ? display : { code: verify, output: "" };
+      },
+      startBun: async (command) => { calls.push(command); return start; },
+    });
+    return { installer, calls, app, folder: () => unpacked };
+  }
+
+  async function refused({ installer, app }: ReturnType<typeof mac>, message: RegExp) {
+    await expect(installer.prepare(archive, NEW)).rejects.toThrow(message);
+    installer.installAtQuit("stable");
+    expect(readFileSync(join(app, "Contents", "MacOS", "bun"), "utf8")).toBe("old");
+    expect(readdirSync(join(work, "self-extraction"))).toEqual(["new.tar"]);
+  }
+
+  test("a signature mismatch stops before the downloaded program starts", async () => {
+    const update = mac(signed, 1);
+    await refused(update, /signature does not match/);
+    expect(update.calls).toEqual([
+      ["/usr/bin/codesign", "-d", "--verbose=2", update.app],
+      ["/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", '=anchor apple generic and certificate leaf[subject.OU] = "ABC1234567"', update.folder()],
+    ]);
+  });
+
+  test("missing, failed or inconclusive codesign stops before the downloaded program starts", async () => {
+    for (const display of [
+      systemError("ENOENT"),
+      { code: 1, output: signed.output },
+      { code: 1, output: "permission denied" },
+      { code: 1, output: "Signature=adhoc" },
+      { code: 0, output: "" },
+      { code: 0, output: "TeamIdentifier=not set" },
+      { code: 0, output: "TeamIdentifier=unexpected" },
+      { code: 0, output: `${signed.output}\nTeamIdentifier=XYZ1234567` },
+      { code: 0, output: `${signed.output}\nSignature=adhoc` },
+    ]) {
+      const update = mac(display);
+      await refused(update, /codesign/);
+      expect(update.calls).toEqual([["/usr/bin/codesign", "-d", "--verbose=2", update.app]]);
+    }
+  });
+
+  test.each(["unsigned", "ad-hoc"])("an %s build checks that the update starts and installs it at quit", async (kind) => {
+    const update = mac(kind === "unsigned"
+      ? { code: 1, output: `${join(work, "Gloom.app")}: code object is not signed at all` }
+      : { code: 0, output: "Signature=adhoc\nTeamIdentifier=not set" });
+    await update.installer.prepare(archive, NEW);
+    expect(update.calls).toEqual([
+      ["/usr/bin/codesign", "-d", "--verbose=2", update.app],
+      [join(update.folder(), "Contents", "MacOS", "bun"), "--version"],
+    ]);
+    update.installer.installAtQuit("stable");
+    expect(readFileSync(join(update.app, "Contents", "MacOS", "bun"), "utf8")).toBe("new");
+  });
+
+  test("a verified app that does not start is refused", async () => {
+    const update = mac(signed, 0, 1);
+    await refused(update, /does not start/);
+    expect(update.calls.map((command) => command[1])).toEqual(["-d", "--verify", "--version"]);
   });
 });
 

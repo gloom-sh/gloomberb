@@ -127,6 +127,13 @@ describe("command bar width variants", () => {
     expect(commandShortcutQuery("ＤＥＳ　６００５１９：ＳＳＥ", intent)).toBe("DES 600519:SSE");
   });
 
+  test("a watchlist shortcut keeps its code and the spelling of its list", () => {
+    const qq = { ...tickerTemplate("watchlist", "QQ"), shortcut: { prefix: "QQ", argKind: "ticker-list" as const } };
+    const read = (query: string) => parseRootShortcutIntent({ query, commands: [], paneTemplates: [qq], activeTicker: null });
+    expect(read("ＱＱ")).toEqual(read("QQ"));
+    expect(read("ＱＱ　ＭＴ")).toMatchObject({ prefix: "QQ", argText: "ＭＴ" });
+  });
+
   test("collection names, URLs, compatibility characters and plugin arguments stay literal", () => {
     for (const argText of ['"ＡＢ　① ㍿"', "https://example.invalid/Ａ：Ｂ?q=ａ", "ＡＢＣ", "腾讯控股－Ｒ"]) {
       expect(parse(`ＥＭ　${argText}`)).toMatchObject({ source: "plugin-command", argText });

@@ -21,6 +21,7 @@ import {
 } from "../../../../components";
 import { isLockedRow, lockedRowsOf, type LockedRow } from "../../../../components/data-table/locked-rows";
 import type { CloudCdsHistoryPointPayload } from "../../../../api-client";
+import { isProRefusalText } from "../../../../api-client/errors";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { signedMoveColor } from "../../../../components/market-board";
 import { useAsyncResource } from "../../../../react/async-resource";
@@ -599,6 +600,7 @@ export function CdsPane({
       <PaneStatusBody loading align="center" width={width} height={height} loadingLabel="Loading CDS activity..." />
     );
   }
+  if (!activity && isProRefusalText(error)) return <PaneStatusBody error={error} width={width} height={height} />;
   if (!activity) {
     // The reason lives in the footer, so the body never repeats it.
     return <EmptyState title={cdsText("CDS activity unavailable.", language)} />;

@@ -32,7 +32,8 @@ import { useTickerColumn } from "../../shared/column-fit";
 import { usePluginPaneState } from "../../../runtime";
 import { newYorkToday } from "../earnings/board-model";
 import { ProWall, SignInWall } from "../../../cloud-ui";
-import { cachedUpcomingCalls, calendarAway, loadUpcomingCalls, statusOf, upcomingCutNotice, type UpcomingCallsResult } from "./data";
+import { refusalWall } from "../../shared/cloud-denied";
+import { cachedUpcomingCalls, calendarAway, loadUpcomingCalls, upcomingCutNotice, type UpcomingCallsResult } from "./data";
 import { callPeriod, callPeriodMayBeBlank } from "./format";
 import { CALLS_LOCK } from "./lock-note";
 
@@ -163,14 +164,14 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
   const days = useMemo(() => calendarDays(Date.parse(`${today}T12:00:00-05:00`)), [today]);
   const range = useMemo(() => ({ from: days[0]!.from, to: days.at(-1)!.to }), [days]);
 
-  const refusal = useRef<number | undefined>(undefined);
+  const failure = useRef<unknown>(null);
   const loader = useCallback(async (force: boolean): Promise<UpcomingCallsResult> => {
     try {
       const result = await loadUpcomingCalls(range, { force });
-      refusal.current = result.errorStatus;
+      failure.current = null;
       return result;
     } catch (error) {
-      refusal.current = statusOf(error);
+      failure.current = error;
       throw error;
     }
   }, [displayScope, range]);
@@ -221,10 +222,10 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
   const detailOpen = !!openTicker && entitled;
   const reload = useCallback(() => resource.reload(), [resource.reload]);
 
-  const refused = refusal.current;
-  const signInRequired = !access.signedIn || (!data && refused === 401);
-  const verificationRequired = !signInRequired && (!access.emailVerified || (!data && refused === 403));
-  const proRequired = !signInRequired && !verificationRequired && (!access.hasProAccess || (!data && refused === 402));
+  const refused = data ? null : refusalWall(failure.current, access);
+  const signInRequired = !access.signedIn || refused === "sign-in";
+  const verificationRequired = !signInRequired && (!access.emailVerified || refused === "verify-email");
+  const proRequired = !signInRequired && !verificationRequired && (!access.hasProAccess || refused === "pro");
 
   const hints = useMemo<PaneHint[]>(() => [{ id: "search", key: "/", label: "search", onPress: focusSearch }], [focusSearch]);
   // A refresh that failed shows the calendar an earlier read saved, and says when that copy is from.
