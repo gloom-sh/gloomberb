@@ -33,7 +33,7 @@ import {
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
-  buildChineseReadOnlyErrorItem,
+  chineseRequestRows,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
 import { buildChineseWriteActionItems, chineseWriteFallbackRows, chineseWriteTargetPreview } from "./chinese-write-items";
@@ -413,39 +413,35 @@ export function useCommandBarRootRuntime({
   }, [chineseRequest.resolution]);
   const funds = useFundChooser(chineseRequest.resolution, env, nav, executeCollectionCommand, language);
   const chineseItems = useMemo(() => {
-    if (funds?.items) return funds.items;
-    if (!chineseActive || !chineseRequest.parsed) return [];
-    const resolution = chineseRequest.resolution;
-    if (!resolution || resolution.kind === "deferred") return [];
-    if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
-    const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
-    const request = resolution.request;
-    if (isChineseReadOnlyRequest(request)) {
-      return buildChineseReadOnlyActionItems({
+    if (!chineseActive || !chineseRequest.resolution) return [];
+    return chineseRequestRows(chineseRequest.resolution, funds, (resolution) => {
+      const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
+      const request = resolution.request;
+      if (isChineseReadOnlyRequest(request)) {
+        return buildChineseReadOnlyActionItems({
+          request,
+          listings: resolution.listings,
+          actionTemplate: getReadOnlyActionTemplate(request.action),
+          createPaneTemplateItem,
+          calendarItems: request.phrase === "财报" ? calendarItems : [],
+          conflict: counterConflictItem(resolution.listings, state.tickers),
+          isCurrent,
+        });
+      }
+      return buildChineseWriteActionItems({
         request,
+        fundMatches: resolution.fundMatches,
         listings: resolution.listings,
-        actionTemplate: getReadOnlyActionTemplate(request.action),
-        createPaneTemplateItem,
-        calendarItems: request.phrase === "财报" ? calendarItems : [],
-        conflict: counterConflictItem(resolution.listings, state.tickers),
+        targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
+        executeCollectionCommand,
         isCurrent,
       });
-    }
-    const items = buildChineseWriteActionItems({
-      request,
-      fundMatches: resolution.fundMatches,
-      listings: resolution.listings,
-      targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
-      executeCollectionCommand,
-      isCurrent,
     });
-    return funds?.entry ? [...items, funds.entry] : items;
   }, [
     funds,
     activeCollectionId,
     calendarItems,
     chineseActive,
-    chineseRequest.parsed,
     chineseRequest.resolution,
     createPaneTemplateItem,
     executeCollectionCommand,
@@ -491,10 +487,12 @@ export function useCommandBarRootRuntime({
 
     setRootHoveredIdx((current) => (current != null && current < resultIds.length ? current : null));
 
+    // A Chinese request reads the same with a space around it, so its rows and the one chosen stay.
+    const selectionQuery = chineseActive ? rootQuery.trim() : rootQuery;
     const selectionContextChanged =
-      previousRootSelectionContextRef.current?.query !== rootQuery
+      previousRootSelectionContextRef.current?.query !== selectionQuery
       || previousRootSelectionContextRef.current?.mode !== rootModeKind;
-    previousRootSelectionContextRef.current = { query: rootQuery, mode: rootModeKind };
+    previousRootSelectionContextRef.current = { query: selectionQuery, mode: rootModeKind };
     if (selectionContextChanged) {
       rootSelectionNavigatedRef.current = false;
       pinnedRootRowRef.current = null;
