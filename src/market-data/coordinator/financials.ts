@@ -11,6 +11,7 @@ import {
   buildSnapshotKey,
   toMarketDataContext,
 } from "../selectors";
+import { quoteRequestFailure } from "../../sources/provider-errors";
 import { traceMarketData } from "../trace";
 import { savedCopyAt } from "../../data/saved-copies";
 import { createBaselineChartRequest } from "./chart";
@@ -130,6 +131,15 @@ function canReuseSnapshotEntry(entry: QueryEntry<TickerFinancials>, failuresBefo
     || hasRecentFailedAttempt(entry, SNAPSHOT_FAILURE_RETRY_MS, Date.now(), failuresBefore);
 }
 
+// A provider can use the same words as the router. Trust only the original
+// failure, and keep that evidence out of persisted snapshots and reports.
+type SnapshotError = NonNullable<QueryEntry<TickerFinancials>["error"]>;
+const snapshotFailures = new WeakMap<SnapshotError, NonNullable<ReturnType<typeof quoteRequestFailure>>>();
+
+export function snapshotFailureKind(error: SnapshotError) {
+  return snapshotFailures.get(error);
+}
+
 function storeFinancialsFailure(
   stores: FinancialCacheStores,
   key: string,
@@ -139,7 +149,12 @@ function storeFinancialsFailure(
 ): QueryEntry<TickerFinancials> {
   const classified = classifyError(error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-  return stores.snapshotStore.update(key, (current) => marketErrorEntry(current, attempt, error));
+  const kind = quoteRequestFailure(error);
+  return stores.snapshotStore.update(key, (current) => {
+    const entry = marketErrorEntry(current, attempt, error);
+    if (kind && entry.error) snapshotFailures.set(entry.error, kind);
+    return entry;
+  });
 }
 
 type CoordinatorSingleFlight = <T>(key: string, task: () => Promise<T>) => Promise<T>;

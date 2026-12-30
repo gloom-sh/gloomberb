@@ -7,6 +7,7 @@ import { createBaselineChartRequest } from "./chart";
 import { MarketDataCoordinator } from "./index";
 import type { QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { Quote } from "../../types/financials";
+import { snapshotFailureKind } from "./financials";
 import { entryRateLimit } from "./entries";
 import { quoteFailureKind } from "./quotes";
 import { OperationTimeoutError } from "../../utils/async-deadline";
@@ -282,6 +283,30 @@ describe("MarketDataCoordinator while the quote stream is down", () => {
 // A retired listing's filings read answered 404 "Unknown ticker STPP": nothing on record, which the SEC pane says as
 // such. An outage whose message reads alike, an auth wall or a timeout is a failure to answer and keeps its error.
 describe("a failed read's answer", () => {
+  it("distinguishes typed snapshot failures from matching provider text and clears them on recovery", async () => {
+    const failure = new OperationTimeoutError("TIMEOUT");
+    const faults = [failure, new Error(failure.message), new Error("Settings")];
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getTickerFinancials: async () => {
+        const next = faults.shift();
+        if (next) throw next;
+        return createTestFinancials();
+      },
+    }));
+    try {
+      const instrument = { symbol: "ABC", exchange: "NASDAQ" };
+      for (const expected of ["TIMEOUT", undefined, undefined]) {
+        const entry = await coordinator.loadSnapshot(instrument, { forceRefresh: true });
+        expect(entry.error).not.toBeNull();
+        expect(snapshotFailureKind(entry.error!)).toBe(expected);
+        expect(snapshotFailureKind(JSON.parse(JSON.stringify(entry.error)))).toBeUndefined();
+      }
+      expect((await coordinator.loadSnapshot(instrument, { forceRefresh: true })).error).toBeNull();
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
   it("retains a typed retry hint for quote and snapshot failures without trusting a copied message", async () => {
     const limited = new ApiRequestError("Too many requests", 429, 12500);
     const refusal = noProviderError("No quote provider available for ABC", { failure: limited }, "ABC");

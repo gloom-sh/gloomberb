@@ -1,3 +1,5 @@
+import { snapshotFailureKind } from "../../../../../market-data/coordinator/financials";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import { rateLimitText } from "../rate-limit";
 import { classifyInstrumentType, resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
 import { publicTickerKey } from "../../../../../utils/exchanges";
@@ -48,6 +50,18 @@ const CHART_TAB_ID = "chart";
 /** The ticker's news: Buzz's News view in this pane, otherwise CN. */
 const NEWS: OverviewFunctionLink = { name: "News", tabId: TICKER_NEWS_TAB_ID, templateId: TICKER_NEWS_TEMPLATE_ID };
 
+/** Simplified Chinese for a failure the app itself classified. Any other message takes the shared path every pane uses. */
+function overviewFailureText(error: Parameters<typeof snapshotFailureKind>[0]): string | undefined {
+  const limit = rateLimitText(error);
+  if (limit) return limit;
+  switch (snapshotFailureKind(error)) {
+    case "offline": return scopedText("overview:", "Gloom couldn't reach its data service");
+    case "TIMEOUT": return scopedText("overview:", "Data request timed out");
+    case "UPSTREAM_ERROR": return scopedText("overview:", "The source did not answer");
+    default: return error.message ? undefined : scopedText("overview:", "Data unavailable");
+  }
+}
+
 export function OverviewResearchTab({ width, height, focused }: TickerResearchTabProps) {
   const language = useAppLanguage();
   const { symbol, ticker, financials } = usePaneTicker();
@@ -63,7 +77,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   }, [benchmark, betaError, betaHistory]);
   const cds = buildOverviewCds(useCdsLevel(ticker, financials), language);
   const coin = useCoinOverview(ticker, financials, focused);
-  const snapshot = useTickerSnapshotState(symbol, ticker, language === "zh-CN" ? rateLimitText : undefined);
+  const snapshot = useTickerSnapshotState(symbol, ticker, language === "zh-CN" ? overviewFailureText : undefined);
   const dispatch = useAppDispatch();
   const paneId = useOptionalPaneInstanceId();
   const paneInstance = usePaneInstance();
