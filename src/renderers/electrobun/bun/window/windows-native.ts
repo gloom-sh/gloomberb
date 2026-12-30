@@ -113,9 +113,9 @@ const TOP_EDGE_HIT_TESTS: Record<DesktopWindowResizeEdge, number> = { top: 12, "
 const GUI_THREAD_INFO_SIZE = 72;
 const GUI_THREAD_INFO_CAPTURE_OFFSET = 24;
 const GUI_INMOVESIZE = 0x2;
-/** How long a posted press can take to start the window's move or size loop, and how often to look. */
+/** How long a posted press can take to start the window's move or size loop, and how often to look at it. */
 const MOVE_START_TIMEOUT_MS = 1_000;
-const MOVE_START_POLL_MS = 20;
+const MOVE_POLL_MS = 25;
 
 /** The window holding the mouse on `windowHandle`'s thread, if any, and whether a window there is being moved or resized. */
 function mouseOnThreadOf(win32: Win32, windowHandle: Pointer): { capture: Pointer | null; moving: boolean } {
@@ -133,15 +133,17 @@ function mouseButtonDown(win32: Win32): boolean {
 }
 
 /**
- * A button that came up before the move began ends nothing: the window would follow the pointer
- * until the next click. Sends the window the release it missed.
+ * Ends a move or resize whose button is up. The page's process can be the one told that it came up,
+ * and the window would then follow the pointer until the next click.
  */
-function endMoveWithoutButton(win32: Win32, windowHandle: Pointer, position: bigint, waited = 0): void {
+function endMoveWithButton(win32: Win32, windowHandle: Pointer, waited = 0): void {
   setTimeout(() => {
-    if (mouseButtonDown(win32)) return;
-    if (mouseOnThreadOf(win32, windowHandle).moving) win32.symbols.PostMessageW(windowHandle, WM_LBUTTONUP, 0n, position);
-    else if (waited < MOVE_START_TIMEOUT_MS) endMoveWithoutButton(win32, windowHandle, position, waited + MOVE_START_POLL_MS);
-  }, MOVE_START_POLL_MS);
+    const { moving } = mouseOnThreadOf(win32, windowHandle);
+    if (moving && !mouseButtonDown(win32)) win32.symbols.PostMessageW(windowHandle, WM_LBUTTONUP, 0n, 0n);
+    // Once it has begun, for as long as it lasts.
+    else if (moving) endMoveWithButton(win32, windowHandle, MOVE_START_TIMEOUT_MS);
+    else if (waited < MOVE_START_TIMEOUT_MS) endMoveWithButton(win32, windowHandle, waited + MOVE_POLL_MS);
+  }, MOVE_POLL_MS);
 }
 
 /** Hands a press on the header to Windows as a press on a native title bar, from where the pointer is. */
@@ -178,7 +180,7 @@ function pressNonClientArea(win32: Win32, windowHandle: Pointer, hitTest: number
   }
   const position = BigInt((((point[1]! & 0xffff) << 16) | (point[0]! & 0xffff)) >>> 0);
   if (!win32.symbols.PostMessageW(windowHandle, WM_NCLBUTTONDOWN, BigInt(hitTest), position)) return false;
-  endMoveWithoutButton(win32, windowHandle, position);
+  endMoveWithButton(win32, windowHandle);
   return true;
 }
 

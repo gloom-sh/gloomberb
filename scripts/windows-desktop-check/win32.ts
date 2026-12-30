@@ -370,11 +370,11 @@ export function moveMouse(point: Point): void {
   mouseInput(0, point);
 }
 
-export function mouseDown(): void {
+function mouseDown(): void {
   mouseInput(MOUSEEVENTF_LEFTDOWN);
 }
 
-export function mouseUp(): void {
+function mouseUp(): void {
   mouseInput(MOUSEEVENTF_LEFTUP);
 }
 
