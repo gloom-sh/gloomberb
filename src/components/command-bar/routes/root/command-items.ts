@@ -309,27 +309,32 @@ export function createRootCommandItemBuilder({
   const remove = zhOnlyText("Remove").toLowerCase();
   const asksToRemove = words.some((word) => word === "remove" || word.endsWith(remove));
 
-  // Search includes the collection name ("My Watchlist" can be a portfolio).
-  // Only the command and its actual security can authorize a removal. Use the
-  // original words here since search drops words like "IN", also a ticker.
+  // Search also matches collection names. In "remove from portfolio AAPL",
+  // AAPL may name another portfolio, so only accept complete commands with
+  // the security before the collection. Search terms also drop tickers like IN.
   function matchesRemoval(command: Command, label: string): boolean {
     if (securityOnly || !asksToRemove || !activeTickerSymbol) return false;
     const text = query.trim().toLowerCase().replace(/\s+/g, " ");
-    if (text === label.toLowerCase()) return true;
-    const terms = text.split(" ");
-    const watchlist = command.id === "remove-watchlist";
-    const kind = watchlist ? "Watchlist" : "Portfolio";
-    const other = watchlist ? "Portfolio" : "Watchlist";
-    if (terms.includes(other.toLowerCase()) || terms.includes(zhOnlyText(other).toLowerCase())) return false;
+    if ([label, command.label, zhOnlyText(command.label)].some((form) => text === form.toLowerCase())) return true;
 
-    const kinds = [kind.toLowerCase(), zhOnlyText(kind).toLowerCase()];
-    const commandWords = ["remove", remove, zhOnlyText(command.label).toLowerCase(), ...kinds];
-    const target = terms.filter((word, i) =>
-      !commandWords.includes(word) && !(word === "from" && kinds.includes(terms[i + 1] ?? ""))
-    ).join(" ");
-    if (!target) return true;
-    const symbols = [activeTickerSymbol, parsePublicTickerKey(activeTickerSymbol).symbol, displaySymbol, tickerData?.metadata.name];
-    return symbols.some((name) => name?.toLowerCase() === target);
+    const kind = command.id === "remove-watchlist" ? "Watchlist" : "Portfolio";
+    const englishKind = kind.toLowerCase();
+    const localKind = zhOnlyText(kind).toLowerCase();
+    const kinds = ["watchlist", "portfolio", zhOnlyText("Watchlist").toLowerCase(), zhOnlyText("Portfolio").toLowerCase()];
+    const bareSymbol = parsePublicTickerKey(activeTickerSymbol).symbol;
+    for (const name of ["", activeTickerSymbol, bareSymbol, displaySymbol, tickerData?.metadata.name]) {
+      if (name == null) continue;
+      const target = name.toLowerCase();
+      // A collection word inside a name could itself start a collection clause.
+      if (target.split(/\s+/).some((word) => kinds.includes(word))) continue;
+      const english = target ? `remove ${target}` : "remove";
+      const local = target ? `${remove} ${target}` : remove;
+      if ([
+        english, `${english} from ${englishKind}`, `${english} ${englishKind}`,
+        local, `${local} ${localKind}`, `${target} ${remove}`,
+      ].includes(text)) return true;
+    }
+    return false;
   }
 
   function takesEnter(command: Command, label: string): boolean {

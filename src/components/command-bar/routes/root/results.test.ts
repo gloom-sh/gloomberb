@@ -438,6 +438,7 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["en", "AAPL", "remove from portfolio", undefined, RP, RP],
     ["en", "AAPL", "remove", RW, RP, RW],
     ["en", "AAPL", "remove aapl", RW, RP, RW],
+    ["en", "AAPL", "remove watchlist", RW, undefined, RW],
     ["en", "AAPL", "remove AAPL from watchlist", RW, undefined, RW],
     ["en", "AAPL", "remove AAPL from portfolio", undefined, RP, RP],
     ["en", "PRAA", "remove from portfolio", undefined, RP, RP],
@@ -450,6 +451,8 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["zh-CN", "000001:SZSE", "移除", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "移除 平安银行", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "移除 000001", RW, RP, RW],
+    ["zh-CN", "000001:SZSE", "移除 000001 自选列表", RW, undefined, RW],
+    ["zh-CN", "000001:SZSE", "移除 000001 投资组合", undefined, RP, RP],
     ["zh-CN", "000001:SZSE", "移除 自选列表", RW, undefined, RW],
     ["zh-CN", "000001:SZSE", "移除 投资组合", undefined, RP, RP],
     ["zh-CN", "000001:SZSE", "从自选列表移除", RW, undefined, RW],
@@ -497,6 +500,36 @@ describe("what Enter runs for text that matches a removal row", () => {
     const collection = saved === "portfolio" ? portfolios[0]! : watchlists[0]!;
     collection.name = name;
     options.activeCollectionId = collection.id;
+    await expectNoRemoval(options, saved);
+  });
+
+  test.each([
+    ["en", "AAPL", "portfolio", "AAPL", "remove from portfolio AAPL"],
+    ["en", "AAPL", "watchlist", "AAPL", "remove from watchlist AAPL"],
+    ["en", "AAPL", "portfolio", "AAPL", "remove portfolio AAPL"],
+    ["zh-CN", "000001:SZSE", "portfolio", "000001", "移除 投资组合 000001"],
+    ["zh-CN", "000001:SZSE", "watchlist", "000001", "移除 自选列表 000001"],
+    ["zh-CN", "000001:SZSE", "portfolio", "平安银行", "从投资组合移除 平安银行"],
+  ] as const)("%s: %s in Main and a second %s called %s stays in both for '%s'", async (lang, symbol, saved, name, query) => {
+    const options = optionsFor(lang, symbol, saved, query);
+    const { portfolios, watchlists } = options.state.config;
+    const ticker = options.activeTickerData!.metadata;
+    const focused = saved === "portfolio" ? portfolios[0]! : watchlists[0]!;
+    focused.name = "Main";
+    options.activeCollectionId = focused.id;
+    if (saved === "portfolio") {
+      portfolios.push({ id: "other", name, currency: ticker.currency });
+      ticker.portfolios.push("other");
+      ticker.positions.push({ ...ticker.positions[0]!, portfolio: "other", shares: 40 });
+    } else {
+      watchlists.push({ id: "other", name });
+      ticker.watchlists.push("other");
+    }
+    await expectNoRemoval(options, saved);
+  });
+
+  async function expectNoRemoval(options: RootResultModelOptions, saved: "watchlist" | "portfolio") {
+    const query = options.rootQuery;
     const ran: string[] = [];
     options.runDirectCommand = (command) => { ran.push(command.id); };
     const matches = orderListResults(buildRootResultModel(options).items);
@@ -507,6 +540,7 @@ describe("what Enter runs for text that matches a removal row", () => {
     const earlier = buildRootResultModel({ ...options, rootQuery: "remove" }).items.find(isDefaultSelectable);
     expect(earlier?.id).toBe(saved === "portfolio" ? RP : RW);
     const highlighted = matches.find(isDefaultSelectable);
+    const waits: boolean[] = [];
     for (const [renderedQuery, searchPending] of [["remove", true], [query, true], [query, false]] as const) {
       const result = rootEnterSelection({
         query, renderedQuery, searchPending, intent: options.rootShortcutIntent, navigated: false,
@@ -517,10 +551,11 @@ describe("what Enter runs for text that matches a removal row", () => {
         }),
       });
       await result.selected?.action();
-      expect(ran, `rendered ${renderedQuery}, pending ${searchPending}`).toEqual([]);
-      expect(result.wait).toBe(searchPending);
+      waits.push(result.wait);
     }
-  });
+    expect(ran).toEqual([]);
+    expect(waits).toEqual([true, true, false]);
+  }
 
   test.each([["en", "AAPL"], ["zh-CN", "000001:SZSE"]] as const)(
     "%s: explicit removal shortcuts still use their own rows for %s", (language, symbol) => {
