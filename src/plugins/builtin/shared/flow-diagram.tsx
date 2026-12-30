@@ -149,7 +149,12 @@ export function FlowFocusCard({
       style={desktop ? cardSurfaceStyle({ padding: "0" }) : undefined}
     >
       <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{label}</Text>
-      {showName ? <ClippedText fg={colors.textDim} text={name} width={width - 4} /> : null}
+      {/* A centred column gives its lines no width to be cut at, so the name brings its own. */}
+      {showName ? (
+        <Box width={Math.max(1, width - 4)} height={1} flexShrink={0} flexDirection="row" justifyContent="center" overflow="hidden">
+          <ClippedText fg={colors.textDim} text={name} width={width - 4} />
+        </Box>
+      ) : null}
     </Box>
   );
 }
