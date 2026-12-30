@@ -24,7 +24,7 @@ import { settleWithin } from "../utils/async-deadline";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
 import type { SessionEndStore } from "./session-end";
 import { withResearchWorkspace, type WorkspaceScreen } from "../layout/research-workspace";
-import { defaultWatchlistTickers } from "../tickers/starter-symbols";
+import { defaultWatchlistTickers, STOCK_WATCHLIST } from "../tickers/starter-symbols";
 import { collectCoreCollectionsPayload, coreCollectionsSyncContributor } from "./collections-contributor";
 import { coreConfigSyncContributor } from "./config-contributor";
 import { createDefaultConfig } from "../types/config";
@@ -1018,6 +1018,11 @@ export class CloudSyncController {
       const unread = await UnreadRows.in(runtime.tickerRepository, () => runtime.getState().tickers.keys());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
+      // Follow saves the list before its members. Decide what is missing only after both writes settle.
+      if (response.snapshot === null && runtime.workspaceStore?.createdAccount()) {
+        while (hasPendingTickerWrites(runtime.tickerRepository)) await settleTickerWrites(runtime.tickerRepository);
+        if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      }
       if (this.browserCommitChanged(runtime, historyEpoch)) {
         this.setStatus({ phase: "idle" });
         return "retry";
@@ -1027,10 +1032,13 @@ export class CloudSyncController {
       const created = store?.createdAccount();
       if (store && created && created === runtime.getAccountId?.()) {
         const { config, tickers } = runtime.getState();
+        const blank = !tickers.size && !config.watchlists.length;
+        const picked = config.watchlists.some(list => list.id === STOCK_WATCHLIST.id)
+          && [...tickers.values()].some(row => row.metadata.watchlists.includes(STOCK_WATCHLIST.id));
         if (response.snapshot === null && (response.revision === null || response.revision === 0) && !response.updatedAt
-          && !store.archive(created) && !unread.size && !tickers.size && !config.watchlists.length && !config.portfolios.length) {
-          // Create only. Never merge a speculative starter into a copy another device wrote first.
-          const snapshot = this.starterSnapshot(runtime);
+          && !store.archive(created) && !unread.size && !config.portfolios.length && (blank || picked)) {
+          // Create only. Follow already supplied the watchlist, so only the empty portfolio is missing.
+          const snapshot = this.starterSnapshot(runtime, picked ? "portfolio" : "full");
           try {
             const saved = await this.push(transport, snapshot, { baseRevision: 0 });
             response = { ...saved, snapshot };
@@ -1057,9 +1065,13 @@ export class CloudSyncController {
         && runtime.getState().config.watchlists.length > 0
         && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore))
         && snapshotSignature(response.snapshot, []) === snapshotSignature(this.starterSnapshot(runtime), []);
-      if (response.snapshot && !replacedStarter && this.shouldApplyPulledRevision(response.revision)) {
+      // Apply just the missing portfolio. Keep the original cloud copy for comparison and the next push.
+      let snapshot = response.snapshot;
+      if (replacedStarter) {
+        snapshot = runtime.getState().config.portfolios.length ? null : this.starterSnapshot(runtime, "portfolio");
+      }
+      if (snapshot && this.shouldApplyPulledRevision(response.revision)) {
         const contributors = runtime.getContributors();
-        const { snapshot } = response;
         this.assertSnapshotCompatible(snapshot, contributors);
         const retryBaseline = (id: string) => this.refused.get(id)?.retryBaseline?.(snapshot.contributors[id]?.payload);
 
@@ -1089,7 +1101,7 @@ export class CloudSyncController {
           const pending = this.pendingResolution;
           if (pending) {
             this.pendingResolution = null;
-            const liveRemoteDigest = computeManualLotRemoteDigest(response.snapshot);
+            const liveRemoteDigest = computeManualLotRemoteDigest(snapshot);
             const liveLocalDigest = computeManualLotLocalInputDigest(liveState);
             const liveEvidenceDigest = computeManualLotEvidenceDigest(
               liveAccountId,
@@ -1110,9 +1122,9 @@ export class CloudSyncController {
           }
 
           const ownWriter = hasCollectionsContributor
-            && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore));
+            && snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore));
           const preflight = evaluateManualLotPreflight({
-            snapshot: response.snapshot,
+            snapshot,
             ownWriter,
             unread,
             revision: response.revision,
@@ -1185,7 +1197,7 @@ export class CloudSyncController {
         };
         for (const entry of contributors) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
-          const contributorPayload = response.snapshot.contributors[entry.contributor.id];
+          const contributorPayload = snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
           const core = entry.contributor.id === "core.config" || entry.contributor.id === "core.collections";
           if (core && manualLotPlan) {
@@ -1196,7 +1208,7 @@ export class CloudSyncController {
           attempts.set(entry.contributor.id, attempt);
           await entry.contributor.apply(contributorPayload.payload, {
             attempt,
-            snapshot: response.snapshot,
+            snapshot,
             baselineState: start.state,
             baselinePayload: comparison?.[entry.contributor.id] ?? null,
             retryBaseline: retryBaseline(entry.contributor.id),
@@ -1357,11 +1369,18 @@ export class CloudSyncController {
   }
 
   /** Only the lists. A pane opened while offline, including by a ticker link, stays exactly as it is. */
-  private starterSnapshot(runtime: SyncRuntime): SyncSnapshot {
+  private starterSnapshot(runtime: SyncRuntime, mode: "full" | "portfolio" = "full"): SyncSnapshot {
     const config = createDefaultConfig(runtime.getState().config.dataDir);
+    const updatedAt = nowIso();
+    if (mode === "portfolio") {
+      return this.snapshotOf(runtime, {
+        [coreConfigSyncContributor.id]: {
+          schemaVersion: coreConfigSyncContributor.schemaVersion, updatedAt, payload: { portfolios: config.portfolios },
+        },
+      }, updatedAt);
+    }
     const tickers = new Map(defaultWatchlistTickers(config.watchlists[0]!.id).map(metadata => [metadata.ticker, { metadata }]));
     const payload = collectCoreCollectionsPayload(config, tickers, new Map(), new Map(), {});
-    const updatedAt = nowIso();
     return this.snapshotOf(runtime, {
       [coreConfigSyncContributor.id]: {
         schemaVersion: coreConfigSyncContributor.schemaVersion, updatedAt,

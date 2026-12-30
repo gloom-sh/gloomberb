@@ -2,6 +2,7 @@ import { brokerMethodLabel, brokerMethodTradeoff, type BrokerDirectoryEntry, typ
 import { brokerDirectoryLogo, type BrokerPluginLogo } from "../../brokers/logos";
 import type { SignedInBroker } from "../../brokers/signed-in/client";
 import { t, tc } from "../../i18n";
+import { parseCollectionRef } from "../../team/collections";
 import { isDeskKey, type DeskKey } from "../../layout/desks";
 import type { BrokerAdapter, BrokerPosition } from "../../types/broker";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
@@ -142,7 +143,8 @@ export function getConnectableBrokerOptions(
  * the empty default; else the first one without a broker.
  */
 export function onboardingPortfolio(config: AppConfig, tickers: Iterable<TickerRecord>): { config: AppConfig; portfolio: Portfolio } {
-  const manual = config.portfolios.filter(portfolio => isManualPortfolio(portfolio) && !portfolio.teamId);
+  const manual = config.portfolios.filter(portfolio => isManualPortfolio(portfolio)
+    && !portfolio.teamId && parseCollectionRef(portfolio.id).scope !== "team");
   const held = new Set<string>();
   for (const ticker of tickers) {
     for (const id of ticker.metadata.portfolios) held.add(id);

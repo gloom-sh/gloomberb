@@ -1067,6 +1067,10 @@ describe("loadConfig", () => {
     const next = onboardingPortfolio({ ...config, portfolios: [broker] }, []);
     expect(next.portfolio.id).not.toBe(broker.id);
     expect(next.config.portfolios).toEqual([broker, next.portfolio]);
+    const team = { ...target.portfolio, id: "team:desk:positions", name: "Team" };
+    const personal = onboardingPortfolio({ ...config, portfolios: [team] }, []);
+    expect(personal.config.portfolios).toEqual([team, target.portfolio]);
+    expect(personal.portfolio.id).toBe("main");
   });
 
   test("migrates the retired security step and drops malformed onboarding progress", async () => {

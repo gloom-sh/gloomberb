@@ -1657,6 +1657,10 @@ describe("two tabs of one browser", () => {
       expect(needsCompanyPicks(next.config, next.state.tickers.values())).toBe(false);
       await next.connect(cloud, true).poll();
       expect(members()).toEqual(["AAPL", "MSFT"]);
+      const portfolios = timing === "login" ? [] : ["main"];
+      expect(ids(cloud.config()!.portfolios)).toEqual(portfolios);
+      expect(ids(next.config.portfolios)).toEqual(portfolios);
+      expect(ids((await reopened(browser, "new")).config.portfolios)).toEqual(portfolios);
       expect(ids(cloud.config()!.watchlists)).toEqual(["watchlist"]);
       expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
         .toEqual([["AAPL", ["watchlist"]], ["MSFT", ["watchlist"]]]);
@@ -1675,6 +1679,7 @@ describe("two tabs of one browser", () => {
     await third.loadRows();
     const cloud = createSharedCloud();
     await third.connect(cloud, true).poll();
+    expect(ids(cloud.config()!.portfolios)).toEqual(["main"]);
     expect(ids(cloud.config()!.watchlists)).toEqual(["watchlist"]);
     expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
       .toEqual([["AAPL", ["watchlist"]], ["MSFT", ["watchlist"]]]);
@@ -1700,7 +1705,8 @@ describe("two tabs of one browser", () => {
     await tab.switchTo("new");
     const cloud = createSharedCloud();
     const peer = await new Browser().open();
-    peer.edit(() => ({ watchlists: [{ id: "mine", name: "Mine" }, { id: "watchlist", name: "Long term" }] }));
+    const portfolios = timing === "during the read" ? [] : [{ id: "main", name: "Existing", currency: "EUR" }];
+    peer.edit(() => ({ portfolios, watchlists: [{ id: "mine", name: "Mine" }, { id: "watchlist", name: "Long term" }] }));
     await peer.tickers.saveTicker(createTestTicker("AAPL", "Apple", { watchlists: ["mine"] }));
     await peer.tickers.saveTicker(createTestTicker("NVDA", "Nvidia", { watchlists: ["watchlist"] }));
     await peer.loadRows();
@@ -1716,6 +1722,8 @@ describe("two tabs of one browser", () => {
       };
     }
     await local.poll();
+    expect(cloud.config()!.portfolios).toMatchObject(portfolios);
+    expect(ids(cloud.config()!.portfolios)).toEqual(ids(portfolios));
     expect(cloud.config()!.watchlists.map(list => list.name)).toEqual(["Mine", "Long term"]);
     expect((cloud.payload("core.collections") as { tickers: TickerMetadata[] }).tickers.map(t => [t.ticker, t.watchlists]))
       .toEqual([["AAPL", ["mine", "watchlist"]], ["MSFT", ["watchlist"]], ["NVDA", ["watchlist"]]]);
