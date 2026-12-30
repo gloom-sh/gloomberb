@@ -1,3 +1,4 @@
+import { readListingSuggestions } from "../ticker-search/mainland";
 import { useEffect, useMemo, useState } from "react";
 import type { DataProvider } from "../../../../types/data-provider";
 import {
@@ -233,6 +234,8 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     listings: ResolvedChineseListing[];
+    /** A nickname suggests even a single listing; it never authorizes Enter. */
+    requiresChoice?: true;
     /** Other funds the typed name matches. */
     fundAlternatives?: readonly FundAlternative[];
     fundMatches?: ReadonlyMap<string, FundNameMatch>;
@@ -253,6 +256,21 @@ export type ChineseErrorResolution = Extract<ChineseRequestResolution, { kind: "
 
 export interface ResolveChineseRequestOptions extends ResolveChineseListingOptions {}
 export type ResolveChineseReadOnlyOptions = ResolveChineseRequestOptions;
+
+/** Suggestions keep their directory order. Recheck the exact key rather than trusting a prefix. */
+async function readCompanyChoices(text: string): Promise<ResolvedChineseListing[]> {
+  const suggestions = await readListingSuggestions(text, { required: true });
+  if (!suggestions?.alias) return [];
+  const listings: ResolvedChineseListing[] = [];
+  for (const row of suggestions.listings) {
+    const verified = await resolveChineseListingIdentity(row.key);
+    if (verified.kind !== "resolved") continue;
+    const listing = verified.listings.find(item => item.key === row.key && item.kind === "equity"
+      && item.currency === (row.exchange === "HKEX" ? row.currency : "CNY"));
+    if (listing) listings.push(listing);
+  }
+  return listings;
+}
 
 /**
  * Resolve a parsed request. Every step is read-only; a complete listing name
@@ -279,6 +297,10 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
+      if (isChineseReadOnlyRequest(request) && ["财报", "分红", "公告"].includes(request.phrase)) {
+        const listings = await readCompanyChoices(request.securityText);
+        if (listings.length) return { kind: "resolved", query: request.query, request, listings, requiresChoice: true };
+      }
       return {
         kind: "error",
         query: request.query,

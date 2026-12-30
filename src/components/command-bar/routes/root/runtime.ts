@@ -421,6 +421,7 @@ export function useCommandBarRootRuntime({
         return buildChineseReadOnlyActionItems({
           request,
           listings: resolution.listings,
+          requiresChoice: resolution.requiresChoice,
           actionTemplate: getReadOnlyActionTemplate(request.action),
           createPaneTemplateItem,
           calendarItems: request.phrase === "财报" ? calendarItems : [],
