@@ -20,10 +20,10 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 18
       matrix:
-        what: ["busy before 1", "busy after 1", "capture before 1", "capture after 1"]
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        what: ["steps after 3"]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup-bun

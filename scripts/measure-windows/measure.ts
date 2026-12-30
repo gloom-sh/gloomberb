@@ -1,5 +1,5 @@
 /** Temporary: times the Windows process list and repeats the capture cleanup, before and after. Not part of the change. */
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from "fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -66,17 +66,46 @@ const sayLists = () => {
   say("lists", { count: lists.length, cutOff: lists.filter((list) => list.signalCode).length, first: lists.slice(0, 4), slowest: Math.max(...lists.map((list) => list.ms)) });
 };
 
-if (mode === "test" || mode === "busy") {
+/** Notes when each step of the tests, and of the sweeps in them, starts and how long the process list takes. */
+function traceSteps(): void {
+  const mark = `require("fs").appendFileSync(Bun.env.STEPS, JSON.stringify({ at: Date.now(), step: `;
+  const note = (step: string) => `${mark}${JSON.stringify(step)} }) + "\\n");`;
+  const testFile = join(root, "src", "cli", "shot-temp-dir.test.ts");
+  let inside = false;
+  let inStart = false;
+  writeFileSync(testFile, readFileSync(testFile, "utf8").split("\n").map((line, index) => {
+    if (/^(?:test|afterEach|async function startCapture)/.test(line)) [inside, inStart] = [line.trimEnd().endsWith("{"), line.startsWith("async")];
+    if (/^}/.test(line)) inside = false;
+    return inside && /^ {2,4}(?:const|await|expect|age|child|closeSync|command|started|browsers|rmSync|inUse)\b/.test(line) && !(inStart && line.startsWith("    "))
+      ? `${note(`test ${index + 1}: ${line.trim().slice(0, 70)}`)}${line}` : line;
+  }).join("\n").replaceAll("}, 60_000);", "}, 240_000);"));
+  const sweepFile = join(root, "src", "cli", "shot-leftovers.ts");
+  writeFileSync(sweepFile, readFileSync(sweepFile, "utf8")
+    .replace("  const processes = windowsProcessList();", `  ${note("sweep: list")} const processes = windowsProcessList(); ${mark}"sweep: listed " + processes?.length }) + "\\n");`)
+    .replace("      await rename(folder, claimed);", `      ${note("sweep: rename")} await rename(folder, claimed); ${note("sweep: renamed")}`)
+    .replace("  removeChromeSocketFolder(folder);", `  removeChromeSocketFolder(folder); ${note("sweep: remove")}`));
+}
+
+if (mode === "test" || mode === "busy" || mode === "steps") {
   useSide();
-  const spinning = mode === "busy" ? Array.from({ length: 24 }, () => Bun.spawn([process.execPath, "-e", "for (;;) {}"], { stdio: ["ignore", "ignore", "ignore"] })) : [];
+  const steps = join(tmpdir(), "steps.jsonl");
+  if (mode === "steps") traceSteps();
+  const spinning = mode !== "test" ? Array.from({ length: 24 }, () => Bun.spawn([process.execPath, "-e", "for (;;) {}"], { stdio: ["ignore", "ignore", "ignore"] })) : [];
   const failed: string[] = [];
   const took: number[] = [];
   for (let i = 0; i < Number(count); i += 1) {
-    const run = Bun.spawnSync([process.execPath, "test", "--timeout", "60000", "src/cli/shot-temp-dir.test.ts"], { cwd: root, env: { ...process.env, TRACE: trace }, stdout: "pipe", stderr: "pipe" });
+    const run = Bun.spawnSync([process.execPath, "test", "--timeout", "60000", "src/cli/shot-temp-dir.test.ts"], { cwd: root, env: { ...process.env, TRACE: trace, STEPS: steps }, stdout: "pipe", stderr: "pipe" });
     const text = `${run.stdout}${run.stderr}`;
     const ms = /\((?:pass|fail)\) what a killed command left.*\[([\d.]+)ms\]/.exec(text)?.[1];
     took.push(Math.round(Number(ms)));
     if (run.exitCode !== 0) failed.push(...new Set((text.match(/^\(fail\).*$/gm) ?? [`exit ${run.exitCode}`]).map((line) => line.trim())));
+    if (mode === "steps") {
+      const notes = readFileSync(steps, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { at: number; step: string });
+      rmSync(steps);
+      const slow = notes.map((note, at) => ({ step: note.step, ms: (notes[at + 1]?.at ?? note.at) - note.at })).filter((note) => note.ms > 1_500);
+      say("slow steps", { run: i, failed: run.exitCode !== 0, notes: notes.length, slow, list: notes.flatMap((note, at) => note.step === "sweep: list" ? [notes[at + 1]!.at - note.at] : []) });
+      if (run.exitCode !== 0) console.log(text);
+    }
   }
   for (const child of spinning) child.kill();
   say("runs of the test file", { runs: Number(count), failed: failed.length, failures: failed.slice(0, 6), sweepTestMs: took.slice(0, 40) });
