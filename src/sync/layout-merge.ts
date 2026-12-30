@@ -1,6 +1,5 @@
 import { fnv1aHex, stableStringify } from "../utils/hash";
 import { createBlankLayout, type AppConfig, type SavedLayout } from "../types/config";
-import { asOpened } from "./signed-out-workspace";
 import { untouchedStarter } from "./starter-layouts";
 import { matchLegacyTabs } from "../data/config/store/legacy-tabs";
 import { isLayoutConfig } from "../data/config/layout";
@@ -490,14 +489,8 @@ export function mergeLayouts(
   const prior = before === local ? here : rows(before, startKeys, () => null);
   const selected = localKeys[local.activeLayoutIndex]!;
   const switched = selected !== startKeys[before.activeLayoutIndex];
-  // The empty workspace shown while an account's first copy loads can already have drawn its default chat.
-  // Treat that automatic selection like the untouched tab so it cannot displace the account's active tab.
-  const empty = !config.watchlists.length && !config.portfolios.length;
-  const starters = local.layouts.map((tab, i) => {
-    if (baseline) return false;
-    const layout = i === config.activeLayoutIndex ? withoutTransientPanes(config.layout) : config.layouts[i]?.layout ?? tab.layout;
-    return untouchedStarter(tab, empty ? asOpened({ ...tab, layout }).layout : layout);
-  });
+  const starters = local.layouts.map((tab, i) => !baseline && untouchedStarter(tab,
+    i === config.activeLayoutIndex ? withoutTransientPanes(config.layout) : config.layouts[i]?.layout));
   const order = baseline && reordered(localKeys) && !reordered(remoteKeys)
     ? new Set([...localKeys, ...remoteKeys]) : new Set([...remoteKeys, ...localKeys]);
   const baseIds = legacyIds(base.layouts);

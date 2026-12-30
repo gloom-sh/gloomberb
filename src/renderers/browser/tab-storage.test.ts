@@ -1628,13 +1628,39 @@ describe("two tabs of one browser", () => {
     offline.hooks.online = false;
     await offline.poll();
     expect(cloud.revision()).toBe(0);
+    expect(second.openLayout).toBe("Research");
+    second.dispatch({ type: "UPDATE_LAYOUT", layout: floated(second.config.layout, "opened-offline") });
+    await second.save();
     const next = await reopened(browser, "new");
     await next.loadRows();
     await next.connect(cloud, true).poll();
     expect(ids(cloud.config()!.watchlists)).toEqual(visitor.lists);
     expect(cloud.config()!.layouts[0]?.name).toBe("Research");
+    expect(next.panes).toContain("opened-offline");
+    expect(cloud.config()!.layouts[0]?.layout.instances.some(pane => pane.instanceId === "opened-offline")).toBe(true);
     expect(await seen(await reopened(browser, "new"))).toMatchObject({ ...visitor, owner: "new" });
     expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+  });
+
+  test("a signup with a saved cloud workspace takes its exact lists and layout without publishing a starter", async () => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, null);
+    recordAccountCreation(tab.persistence.pluginState, "new");
+    await tab.switchTo("new");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    peer.edit(() => ({ watchlists: [{ id: "mine", name: "Mine" }] }));
+    peer.dispatch({ type: "DELETE_LAYOUT", index: 0 });
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Saved" });
+    await peer.tickers.saveTicker(createTestTicker("TSM", "TSM", { watchlists: ["mine"] }));
+    await peer.loadRows();
+    await peer.connect(cloud, true).poll();
+    const names = cloud.config()!.layouts.map(({ name }) => name);
+    await tab.connect(cloud, true).poll();
+    expect(tab.openLayout).toBe("Saved");
+    expect(cloud.config()!.layouts.map(({ name }) => name)).toEqual(names);
+    expect(ids(cloud.config()!.watchlists)).toEqual(["mine"]);
+    expect(await seen(await reopened(browser, "new"))).toMatchObject({ lists: ["mine"], symbols: ["TSM"] });
   });
 
   test.each(["already saved", "saved during signup"])("a workspace %s on another device wins, even with empty lists", async timing => {

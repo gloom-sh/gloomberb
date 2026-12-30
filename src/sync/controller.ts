@@ -1,7 +1,6 @@
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
-import type { WorkspaceScreen } from "../layout/research-workspace";
 import { stableStringify } from "../utils/hash";
 import { createListenerSet } from "../utils/listeners";
 import { VERSION } from "../version";
@@ -24,7 +23,8 @@ import { errorMessage } from "../utils/errors";
 import { settleWithin } from "../utils/async-deadline";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
 import type { SessionEndStore } from "./session-end";
-import { collectCoreConfigPayload } from "./config-merge";
+import { withResearchWorkspace, type WorkspaceScreen } from "../layout/research-workspace";
+import { defaultWatchlistTickers } from "../tickers/starter-symbols";
 import { collectCoreCollectionsPayload, coreCollectionsSyncContributor } from "./collections-contributor";
 import { coreConfigSyncContributor } from "./config-contributor";
 import { createDefaultConfig } from "../types/config";
@@ -439,7 +439,13 @@ export class CloudSyncController {
       const open = async (accountId: string | null) => {
         const archive = accountId === null ? null : store.archive(accountId);
         const { config } = runtime.getState();
-        const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), refilling) : archive;
+        let opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), refilling) : archive;
+        if (!opening && accountId && store.createdAccount() === accountId) {
+          // Open Research while offline too. Lists wait for the first successful read, since another device
+          // may have saved its own copy. A reload can otherwise open the address's ticker in the empty Home tab.
+          const fresh = withResearchWorkspace(createDefaultConfig(config.dataDir), runtime.getScreen?.());
+          opening = { config: workspaceConfig({ ...fresh, portfolios: [], watchlists: [] }), tickers: [], baseline: {}, memos: {} };
+        }
         const workspace = await installAccountWorkspace(config, opening, runtime.tickerRepository, store.setAside);
         replaced = true;
         clearSyncedProfileAnalytics();
@@ -1022,8 +1028,7 @@ export class CloudSyncController {
       if (store && created && created === runtime.getAccountId?.()) {
         const { config, tickers } = runtime.getState();
         if (response.snapshot === null && (response.revision === null || response.revision === 0) && !response.updatedAt
-          && !store.archive(created) && !unread.size
-          && isUntouchedBlankWorkspace(config, tickers)) {
+          && !store.archive(created) && !unread.size && !tickers.size && !config.watchlists.length && !config.portfolios.length) {
           // Create only. Never merge a speculative starter into a copy another device wrote first.
           const snapshot = this.starterSnapshot(runtime);
           try {
@@ -1344,21 +1349,18 @@ export class CloudSyncController {
     return this.snapshotOf(runtime, payloads, createdAt);
   }
 
-  /** Built entirely from factory data, with no quotes, history or settings from the signed-out workspace. */
+  /** Only the lists. A pane opened while offline, including by a ticker link, stays exactly as it is. */
   private starterSnapshot(runtime: SyncRuntime): SyncSnapshot {
-    const defaults = createDefaultConfig(runtime.getState().config.dataDir);
-    const fresh = signedOutWorkspace(defaults, runtime.getScreen?.());
-    const config = { ...defaults, ...fresh.config };
-    const tickers = new Map(fresh.tickers.map(row => [row.metadata.ticker, row]));
+    const config = createDefaultConfig(runtime.getState().config.dataDir);
+    const tickers = new Map(defaultWatchlistTickers(config.watchlists[0]!.id).map(metadata => [metadata.ticker, { metadata }]));
+    const payload = collectCoreCollectionsPayload(config, tickers, new Map(), new Map(), {});
     const updatedAt = nowIso();
     return this.snapshotOf(runtime, {
       [coreConfigSyncContributor.id]: {
-        schemaVersion: coreConfigSyncContributor.schemaVersion, updatedAt, payload: collectCoreConfigPayload(config),
+        schemaVersion: coreConfigSyncContributor.schemaVersion, updatedAt,
+        payload: { watchlists: payload.watchlists, portfolios: payload.portfolios },
       },
-      [coreCollectionsSyncContributor.id]: {
-        schemaVersion: coreCollectionsSyncContributor.schemaVersion, updatedAt,
-        payload: collectCoreCollectionsPayload(config, tickers, new Map(), new Map(), {}),
-      },
+      [coreCollectionsSyncContributor.id]: { schemaVersion: coreCollectionsSyncContributor.schemaVersion, updatedAt, payload },
     }, updatedAt);
   }
 

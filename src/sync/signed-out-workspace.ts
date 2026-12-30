@@ -32,7 +32,7 @@ function choices(config: AppConfig) {
 }
 
 /** A tab without what its chat wrote into it by being drawn: that it is on the channel it opens on. */
-export function asOpened(tab: SavedLayout): SavedLayout {
+function asOpened(tab: SavedLayout): SavedLayout {
   const instances = tab.layout.instances.map((pane) => {
     if (pane.paneId !== "chat" || pane.settings?.channelId !== "everyone") return pane;
     const { title: _title, settings: { channelId: _channelId, ...settings }, ...rest } = pane;
