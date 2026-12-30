@@ -54,11 +54,12 @@ try {
   # Keep the version parser and both download URLs real, but use the same local
   # fixtures as Invoke-WebRequest for the two HttpClient calls.
   $Script = $Script.Replace('$Location = Get-ReleaseLocation', '$Location = $Redirect')
-  $Script = $Script.Replace('if (-not (Get-GitHubArchive))', 'if (-not (Get-TestArchive $Url $Archive))')
+  $Script = $Script.Replace('(Get-Archive ', '(Get-TestArchive ')
   function Get-TestArchive {
-    param($Source, $Destination)
+    param($Source, [switch]$AllowSlow)
+    if ($Case -eq 'retry' -and $Source -eq $Url -and -not $AllowSlow) { return $false }
     if (-not $Served.ContainsKey($Source)) { return $false }
-    Copy-Item -Path $Served[$Source] -Destination $Destination
+    Copy-Item -Path $Served[$Source] -Destination $Archive
     return $true
   }
   $Redirect = "https://example.org/download/v0.21.10/$Asset.sha256"
@@ -86,11 +87,16 @@ try {
   }
 
   $MirrorUrl = "https://downloads.gloom.sh/v0.21.10/$Asset"
-  foreach ($Case in @('fallback', 'corrupt', 'absent')) {
+  foreach ($Case in @('fallback', 'retry', 'corrupt', 'absent')) {
     $Dir = Join-Path $Work $Case
     $env:GLOOM_INSTALL_DIR = $Dir
     $Served.Clear()
-    $Served[$MirrorUrl] = $Archive
+    if ($Case -eq 'retry') {
+      # Only the unthrottled GitHub retry succeeds after the mirror 404.
+      $Served[$Url] = $Archive
+    } else {
+      $Served[$MirrorUrl] = $Archive
+    }
     $File = Join-Path $Work 'github.sha256'
     $Digest = if ($Case -eq 'corrupt') { '0' * 64 } else { $Hash }
     [IO.File]::WriteAllText($File, "$Digest  $Asset`n")
@@ -98,7 +104,7 @@ try {
     $Failure = $null
     try { Invoke-Expression $Script } catch { $Failure = $_.Exception.Message }
     $Installed = Test-Path (Join-Path $Dir 'gloom.exe')
-    if ($Case -eq 'fallback') {
+    if ($Case -in @('fallback', 'retry')) {
       Assert-Condition ($Installed -and -not $Failure) "Mirror retry failed: $Failure"
     } else {
       Assert-Condition (-not $Installed -and $Failure -match 'SHA-256') "Expected $Case checksum rejection: $Failure"

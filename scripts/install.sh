@@ -87,9 +87,9 @@ main() {
     url="$1"
     dest="$2"
     if command -v curl >/dev/null 2>&1; then
-      curl -fSL --progress-bar "$url" -o "$dest"
+      curl -fSL --connect-timeout 10 --progress-bar "$url" -o "$dest"
     elif command -v wget >/dev/null 2>&1; then
-      wget -q --show-progress "$url" -O "$dest"
+      wget -q --connect-timeout=10 --dns-timeout=10 --tries=1 --show-progress "$url" -O "$dest"
     else
       echo "Error: curl or wget required" >&2
       exit 1
@@ -99,7 +99,7 @@ main() {
   # wget's read timeout misses a connection that keeps trickling bytes.
   # Check ten-second windows, but let a completed download return promptly.
   wget_primary() (
-    wget -q -O "$1" "$DOWNLOAD_URL" &
+    wget -q --connect-timeout=10 --dns-timeout=10 --tries=1 -O "$1" "$DOWNLOAD_URL" &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
     previous=0
@@ -125,14 +125,19 @@ main() {
   # for verify_download, including when trying the old Mac bundle name.
   download_asset() {
     if command -v curl >/dev/null 2>&1; then
-      if curl -fSL --progress-bar --speed-limit 50000 --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
+      if curl -fSL --connect-timeout 10 --progress-bar --speed-limit 50000 --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
         return 0
       fi
     elif command -v wget >/dev/null 2>&1; then
       if wget_primary "$1"; then return 0; fi
     fi
     echo "GitHub download failed or was too slow. Trying the mirror for $ASSET." >&2
-    download_file "$MIRROR/$TAG/$ASSET" "$1.mirror" && mv "$1.mirror" "$1"
+    if download_file "$MIRROR/$TAG/$ASSET" "$1.mirror"; then
+      mv "$1.mirror" "$1"
+      return
+    fi
+    echo "Mirror unavailable. Retrying GitHub without the speed limit." >&2
+    download_file "$DOWNLOAD_URL" "$1"
   }
 
   # Read the first redirect only. The next one points at temporary storage.
@@ -142,10 +147,10 @@ main() {
     if [ -z "$TAG" ]; then
       latest="$RELEASES/latest/download/$ASSET.sha256"
       if command -v curl >/dev/null 2>&1; then
-        location="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "$latest")" || return 1
+        location="$(curl -fsSI --connect-timeout 10 --max-time 10 -o /dev/null -w '%{redirect_url}' "$latest")" || return 1
       elif command -v wget >/dev/null 2>&1; then
         # Stopping at the first redirect makes wget exit nonzero.
-        wget --spider -S --max-redirect=0 "$latest" 2>"$TMP_DIR/headers" || true
+        wget --timeout=10 --tries=1 --spider -S --max-redirect=0 "$latest" 2>"$TMP_DIR/headers" || true
         location="$(awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2; exit }' "$TMP_DIR/headers")"
       else
         echo "Error: curl or wget required" >&2

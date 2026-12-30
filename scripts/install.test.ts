@@ -131,7 +131,7 @@ async function runInstall(machine: FakeMachine, options: {
     '    esac ;;',
     'esac',
     ...(options.slowPrimary ? [
-      `if [ "$url" = "${assetUrl}" ]; then`,
+      `if [ "$url" = "${assetUrl}" ] && [ ! -e "$HOME/partial" ]; then`,
       '  echo partial > "$dest"',
       '  touch "$HOME/partial"',
       options.slowPrimary === "wget" ? '  exec sleep 30' : '  exit 28',
@@ -329,7 +329,8 @@ describe("installer mirror fallback", () => {
     const run = await runInstall(linuxMachine, { downloads: released(assetName, compressed) });
     expect(run.installed).toBe(binary);
     expect(run.downloadLog).not.toContain(mirror);
-    expect(run.downloadLog).toContain("--speed-limit\n50000\n--speed-time\n10");
+    expect(run.downloadLog).toContain("--connect-timeout\n10\n--max-time\n10");
+    expect(run.downloadLog).toContain("--connect-timeout\n10\n--progress-bar\n--speed-limit\n50000\n--speed-time\n10");
   });
 
   test.each(["curl", "wget"] as const)("a slow %s transfer retries only the archive", async slowPrimary => {
@@ -340,6 +341,16 @@ describe("installer mirror fallback", () => {
     expect(run.downloadLog.split("\n").filter(line => line.startsWith("https://"))).toEqual([
       `${latestRelease}/${assetName}.sha256`, assetUrl, fallback, assetUrl + ".sha256",
     ]);
+    expect(run.temporaryFiles).toEqual([]);
+  });
+
+  test.each(["curl", "wget"] as const)("slow %s and a missing mirror file retry the pinned GitHub archive", async slowPrimary => {
+    const run = await runInstall(linuxMachine, { slowPrimary, downloads: released(assetName, compressed) });
+    expect(run.installed).toBe(binary);
+    expect(run.downloadLog.split("\n").filter(line => line.startsWith("https://"))).toEqual([
+      `${latestRelease}/${assetName}.sha256`, assetUrl, fallback, assetUrl, assetUrl + ".sha256",
+    ]);
+    if (slowPrimary === "curl") expect(run.downloadLog.match(/--speed-limit/g)).toHaveLength(1);
     expect(run.temporaryFiles).toEqual([]);
   });
 

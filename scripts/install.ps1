@@ -35,6 +35,8 @@ function Install-Gloom {
     $Handler = New-Object System.Net.Http.HttpClientHandler
     $Handler.AllowAutoRedirect = $false
     $Client = New-Object System.Net.Http.HttpClient($Handler)
+    $Client.Timeout = [TimeSpan]::FromSeconds(10)
+    $Response = $null
     try {
       $Response = $Client.GetAsync("$Releases/latest/download/$Asset.sha256").GetAwaiter().GetResult()
       return [string]$Response.Headers.Location
@@ -46,14 +48,19 @@ function Install-Gloom {
 
   # A request timeout misses a connection that keeps trickling bytes.
   # Count bytes received in ten-second windows, including time waiting for data.
-  function Get-GitHubArchive {
+  function Get-Archive {
+    param([string]$Source, [switch]$AllowSlow)
     $Client = New-Object System.Net.Http.HttpClient
     $Stream = $null
     $OutFile = [IO.File]::Create($Archive)
     try {
-      $StreamTask = $Client.GetStreamAsync($Url)
+      $StreamTask = $Client.GetStreamAsync($Source)
       if (-not $StreamTask.Wait(10000)) { return $false }
       $Stream = $StreamTask.Result
+      if ($AllowSlow) {
+        $Stream.CopyTo($OutFile)
+        return $true
+      }
       $Buffer = New-Object byte[] 65536
       $Window = [Diagnostics.Stopwatch]::StartNew()
       $Bytes = 0
@@ -105,10 +112,13 @@ function Install-Gloom {
 
     $Archive = Join-Path $Temp $Asset
     Write-Host "Downloading $Asset from $Url"
-    if (-not (Get-GitHubArchive)) {
+    if (-not (Get-Archive $Url)) {
       Write-Host "GitHub download failed or was too slow. Trying the mirror for $Asset."
-      $Archive = "$Archive.mirror"
-      Invoke-WebRequest -Uri "$Mirror/$Tag/$Asset" -OutFile $Archive -UseBasicParsing
+      # Get-Archive truncates the partial file before each attempt.
+      if (-not (Get-Archive "$Mirror/$Tag/$Asset" -AllowSlow)) {
+        Write-Host "Mirror unavailable. Retrying GitHub without the speed limit."
+        if (-not (Get-Archive $Url -AllowSlow)) { throw "Could not download $Asset. Nothing was installed." }
+      }
     }
     $Actual = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($Actual -ne $Expected) { throw "SHA-256 mismatch for $Asset. Nothing was installed." }
