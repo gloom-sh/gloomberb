@@ -24,7 +24,7 @@ import {
   useAppSelector,
   useAppStateRef,
 } from "../../../state/app/context";
-import { useThemeColors } from "../../../theme/theme-context";
+import { useInterfaceStyle, useThemeColors } from "../../../theme/theme-context";
 import { zhOnlyText } from "../../../i18n/scoped-display";
 import { SPACE } from "../../../theme/ui-tokens";
 import { getPaneDisplayTitle } from "../pane/title";
@@ -239,16 +239,22 @@ export function Shell({
     layout,
     pluginRegistry,
   });
-  const dockGeometryOptions = useMemo<DockGeometryOptions>(() => (
-    nativePaneChrome ? {
+  const raised = useInterfaceStyle() === "raised";
+  const dockGeometryOptions = useMemo<DockGeometryOptions>(() => {
+    if (!nativePaneChrome) return { reserveDividerGutters: true };
+    // A small gap between docked panes: dense, but each pane reads as its own.
+    const gap = { horizontal: SPACE.xs / (cellWidthPx ?? 8), vertical: SPACE.xs / (cellHeightPx ?? 18) };
+    return {
       precise: true,
       // A whole text row overlaps the next pane's header buttons. Keep the
       // visible divider centered and share its smaller hit rect with the host.
       dividerSize: { horizontal: 1, vertical: Math.min(1, 8 / (cellHeightPx ?? 18)) },
-      // A small gap between docked panes: dense, but each pane reads as its own.
-      gap: { horizontal: SPACE.xs / (cellWidthPx ?? 8), vertical: SPACE.xs / (cellHeightPx ?? 18) },
-    } : { reserveDividerGutters: true }
-  ), [nativePaneChrome, cellWidthPx, cellHeightPx]);
+      gap,
+      // Flat rules the lines between panes and lets the outer ones meet the bars. A raised pane is a
+      // card with an edge all round, so the same gap runs round them all.
+      edge: raised ? gap : undefined,
+    };
+  }, [nativePaneChrome, cellWidthPx, cellHeightPx, raised]);
   const bounds = useMemo<LayoutBounds>(() => ({ x: 0, y: 0, width, height: contentHeight }), [contentHeight, width]);
   const magnetDistances = useMemo(() => magnetDistancesFor(
     nativePaneChrome ? { width: cellWidthPx ?? 8, height: cellHeightPx ?? 18 } : null,

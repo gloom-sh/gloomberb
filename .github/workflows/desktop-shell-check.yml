@@ -10,9 +10,10 @@ name: Desktop shell check
 #   user who is no administrator;
 # - measures the startup and memory of both with scripts/desktop-measure;
 # - on macOS and Linux, drags the window of both far past its minimum size
-#   (Windows does in the Windows desktop check).
-# Windows on x64 also builds with the system's WebView2 instead of the
-# Chromium the app ships, for its sizes and measurements. Publishes nothing.
+#   (Windows does in the Windows desktop check);
+# - on Windows, opens the app on a PC without WebView2, where it has to offer
+#   to install it.
+# Publishes nothing.
 on:
   workflow_dispatch:
   pull_request:
@@ -239,26 +240,19 @@ jobs:
           path: windows-update-helper
 
   windows:
-    name: windows ${{ matrix.machine }} ${{ matrix.renderer }}
+    name: windows ${{ matrix.machine }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
       MACHINE: ${{ matrix.machine }}
-      RENDERER: ${{ matrix.renderer }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - machine: x64
             runner: windows-latest
-            renderer: chromium
-          - machine: x64
-            runner: windows-latest
-            renderer: webview2
-          # Built for Arm: it draws with WebView2 and ships no Chromium.
           - machine: arm64
             runner: windows-11-arm
-            renderer: webview2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -268,9 +262,7 @@ jobs:
 
       - name: Build this commit's app
         shell: pwsh
-        run: |
-          if ($env:RENDERER -eq "webview2") { $env:GLOOM_WINDOWS_RENDERER = "native" }
-          ./scripts/build-windows-desktop-package.ps1
+        run: ./scripts/build-windows-desktop-package.ps1
 
       # The release's pinned Inno Setup, so this checks the compiler it ships with.
       - name: Install Inno Setup
@@ -316,7 +308,7 @@ jobs:
         shell: pwsh
         run: |
           $Installer = (Get-ChildItem artifacts -Filter "stable-win-*-GloomSetup.exe" | Select-Object -First 1).FullName
-          ./scripts/desktop-measure/win-install.ps1 -Installer $Installer -Label "this build ($env:RENDERER)"
+          ./scripts/desktop-measure/win-install.ps1 -Installer $Installer -Label "this build"
           if (Test-Path "$env:LOCALAPPDATA\Programs\Gloom") { throw "The earlier install is still in Programs\Gloom" }
           ./scripts/desktop-measure/win-update-source.ps1 -Folder "$env:LOCALAPPDATA\com.vincelwt.gloomberb\stable\app"
 
@@ -326,7 +318,7 @@ jobs:
           FOLDER: ${{ steps.head.outputs.folder }}
         run: |
           $Folder = $env:FOLDER
-          bun scripts/desktop-measure/measure.ts --shell "Electrobun 2 (this commit, $env:RENDERER)" --platform-label "windows-$env:MACHINE" `
+          bun scripts/desktop-measure/measure.ts --shell "Electrobun 2 (this commit)" --platform-label "windows-$env:MACHINE" `
             --launch "$Folder\bin\launcher.exe" --view-html "$Folder\Resources\app\views\mainview\index.html" `
             --app-root $Folder --out measure/after --skip window
 
@@ -338,6 +330,14 @@ jobs:
           $Installer = (Get-ChildItem artifacts -Filter "stable-win-*-GloomSetup.exe" | Select-Object -First 1).FullName
           bun scripts/desktop-measure/update-in-place.ts --app $env:FOLDER --release artifacts --out update-in-place --setup $Installer
 
+      # Last: it takes WebView2 off this machine. Windows 11 does not let go of it.
+      - name: Open it on a PC without WebView2
+        if: matrix.machine == 'x64'
+        shell: pwsh
+        env:
+          FOLDER: ${{ steps.head.outputs.folder }}
+        run: ./scripts/desktop-measure/win-without-webview2.ps1 -Folder $env:FOLDER
+
       - name: Sizes
         if: always()
         shell: pwsh
@@ -348,9 +348,10 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: desktop-shell-windows-${{ matrix.machine }}-${{ matrix.renderer }}
+          name: desktop-shell-windows-${{ matrix.machine }}
           path: |
             measure
             update-in-place
+            without-webview2
             sizes.md
             artifacts/*.json

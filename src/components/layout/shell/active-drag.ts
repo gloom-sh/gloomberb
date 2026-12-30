@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
+  dockArea,
   floatAtRect,
   floatingSplitRects,
   floatingStackMembers,
@@ -209,7 +210,7 @@ export function useShellActiveDrag({
       rects.delete(paneId);
       return { rect, partners: rects };
     };
-    const magnetArea = { x: 0, y: 0, width, height: contentHeight };
+    const magnetArea = dockArea({ x: 0, y: 0, width, height: contentHeight }, dockGeometryOptions);
     // The move run again once the pointer rests. A release lands where the
     // pane is drawn: no catch after it.
     const runAgain = event.type === "drag" ? () => { if (dragRef.current === drag) handleRef.current(event); } : undefined;

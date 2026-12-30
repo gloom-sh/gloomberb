@@ -388,7 +388,7 @@ export async function resolveChineseListingIdentity(
     : exactLocalListings(matches, baseQuery);
   if (rows.length === 0) {
     if (options.onFundAlternatives && matches && venue?.venues.length === 1) {
-      const choices = await venueFundAlternatives(raw, matches, (row) => verifiedFund(row, directory));
+      const choices = venueFundAlternatives(raw, matches, (row) => verifiedFund(row, directory));
       if (choices.length) options.onFundAlternatives(choices);
     }
     return { kind: "none", ...(venue ? { venue: venue.venueLabel } : {}), security: baseQuery };

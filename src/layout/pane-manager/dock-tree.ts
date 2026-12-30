@@ -48,6 +48,17 @@ export interface DockGeometryOptions {
   reserveDividerGutters?: boolean;
   /** Precise only: the space left between two panes, in cells per axis (the desktop's 4px). */
   gap?: number | { horizontal: number; vertical: number };
+  /** The space left between the docked panes and the edge of the area, in cells per axis. */
+  edge?: { horizontal: number; vertical: number };
+}
+
+/** The part of the area the docked panes share: all of it, less the space `options` keep at its edges. */
+export function dockArea(bounds: LayoutBounds, options?: DockGeometryOptions): LayoutBounds {
+  const edge = options?.edge;
+  if (!edge) return bounds;
+  const x = Math.min(edge.horizontal, bounds.width / 2);
+  const y = Math.min(edge.vertical, bounds.height / 2);
+  return { x: bounds.x + x, y: bounds.y + y, width: bounds.width - 2 * x, height: bounds.height - 2 * y };
 }
 
 export function clampRatio(ratio: number): number {
@@ -315,11 +326,11 @@ export function findDockLeaf(layout: LayoutConfig, instanceId: string): DockLeaf
 }
 
 export function getDockLeafLayouts(layout: LayoutConfig, bounds: LayoutBounds, options?: DockGeometryOptions): DockLeafLayout[] {
-  return collectDockGeometry(layout.dockRoot, bounds, [], [], [], options).leaves;
+  return collectDockGeometry(layout.dockRoot, dockArea(bounds, options), [], [], [], options).leaves;
 }
 
 export function getDockDividerLayouts(layout: LayoutConfig, bounds: LayoutBounds, options?: DockGeometryOptions): DockDividerLayout[] {
-  return collectDockGeometry(layout.dockRoot, bounds, [], [], [], options).dividers;
+  return collectDockGeometry(layout.dockRoot, dockArea(bounds, options), [], [], [], options).dividers;
 }
 
 /**

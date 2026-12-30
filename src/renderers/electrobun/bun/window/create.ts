@@ -1,6 +1,4 @@
 import { BrowserWindow } from "electrobun/bun";
-import { readFileSync } from "fs";
-import { resolve } from "path";
 import { measurePerf } from "../../../../utils/perf-marks";
 import { trackWindowAttention } from "./attention";
 import {
@@ -18,7 +16,6 @@ import { applyWindowsWindowIcon } from "./windows-icons";
 import { fitPageToClientArea } from "./windows-native";
 
 type DesktopTitleBarStyle = "default" | "hidden" | "hiddenInset";
-type DesktopWindowRenderer = "native" | "cef";
 type DesktopWindowStyleMask = {
   Borderless?: boolean;
   Closable?: boolean;
@@ -30,29 +27,6 @@ type DesktopWindowStyleMask = {
 /** No native title bar: the header is the title bar. */
 function desktopTitleBarStyle(): DesktopTitleBarStyle {
   return process.platform === "linux" ? "hidden" : "hiddenInset";
-}
-
-let chromiumShipped: boolean | undefined;
-
-/** Whether this build ships Chromium (Resources/build.json); a build that does not say is taken to. */
-function shipsChromium(): boolean {
-  if (chromiumShipped !== undefined) return chromiumShipped;
-  try {
-    const build = JSON.parse(readFileSync(resolve("../Resources/build.json"), "utf8")) as { availableRenderers?: unknown };
-    chromiumShipped = !Array.isArray(build.availableRenderers) || build.availableRenderers.includes("cef");
-  } catch {
-    // Intentional ignore: a build that does not say is taken to ship Chromium, as above.
-    chromiumShipped = true;
-  }
-  return chromiumShipped;
-}
-
-function desktopWindowRenderer(): DesktopWindowRenderer {
-  if (process.platform === "win32") {
-    const hostArchitecture = process.env.PROCESSOR_ARCHITEW6432 ?? process.env.PROCESSOR_ARCHITECTURE;
-    return hostArchitecture?.toLowerCase() === "arm64" || !shipsChromium() ? "native" : "cef";
-  }
-  return "native";
 }
 
 function desktopWindowStyleMask(): DesktopWindowStyleMask {
@@ -102,7 +76,7 @@ export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, pre
     frame,
     url: APP_VIEW_URL,
     ...(preload ? { preload } : {}),
-    renderer: desktopWindowRenderer(),
+    renderer: "native",
     rpc,
     styleMask: desktopWindowStyleMask(),
     titleBarStyle: desktopTitleBarStyle(),
