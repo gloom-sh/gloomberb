@@ -44,6 +44,8 @@ export function revenuePeriodLabeler(periods: readonly RevenueBreakdownPeriod[])
     const year = period.end.slice(0, 4);
     if (period.kind === "quarter") return `3M ${period.end.slice(0, 7)}`;
     if (period.kind === "annual") return `FY ${year}`;
+    // Without a full year beside it a half may be either one of the company's year: name its last month.
+    if (!annual) return `6M ${period.end.slice(0, 7)}`;
     return `H1 ${Number(period.end.slice(5, 7)) > yearEndMonth ? Number(year) + 1 : year}`;
   };
 }
@@ -196,12 +198,12 @@ export function mixLevels(rows: readonly RevenueBreakdownRow[]): Map<string, num
 
 /**
  * The table's columns. A US filer's quarters draw as a run of bars after the
- * names. A company that reports halves and years (`reported`: Hong Kong,
- * Korea) has two or three periods and no run to draw, so in a pane `width`
- * cells wide the same place holds each row's share of the latest period as
- * one bar (`Mix`). The bar takes only the room the names leave: in a pane too
- * narrow for both, for a company with one line, or without a `width`, the
- * table is names and figures.
+ * names. A company listed abroad (`reported`) mixes quarters, halves and
+ * years, with no even run to draw, so in a pane `width` cells wide the same
+ * place holds each row's share of the latest period as one bar (`Mix`). The
+ * bar takes only the room the names leave: in a pane too narrow for both, for
+ * a company with one line, or without a `width`, the table is names and
+ * figures.
  */
 export function revenueColumns(
   payload: RevenueBreakdownPayload,
@@ -211,10 +213,12 @@ export function revenueColumns(
   /** Cells the names column keeps for a line the pane writes in it (the terminal's upgrade line). */
   labelFloor = 0,
 ): DataTableColumn[] {
-  const labelWidth = Math.max(labelFloor, Math.min(34, Math.max(12, ...payload.rows.map((row) => row.label.length + 2))));
   const latest = payload.periods.at(-1)!;
   const first = payload.periods[0]!;
   const reported = "kind" in latest;
+  // Reported periods scroll past the names, so a wide pane gives a long name more room.
+  const longestLabel = reported ? Math.max(34, Math.floor((width ?? 0) * 0.4)) : 34;
+  const labelWidth = Math.max(labelFloor, Math.min(longestLabel, Math.max(12, ...payload.rows.map((row) => displayWidth(row.label) + 2))));
   const history: DataTableColumn[] = mode === "text" || reported
     ? payload.periods.slice(0, -1).map((period, index) => ({
       id: `q${index}`,
