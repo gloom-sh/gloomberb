@@ -233,6 +233,7 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     listings: ResolvedChineseListing[];
+    /** Other funds the typed name matches. With no listing of its own, the request is a choice among them. */
     fundAlternatives?: readonly FundAlternative[];
     fundMatches?: ReadonlyMap<string, FundNameMatch>;
   }

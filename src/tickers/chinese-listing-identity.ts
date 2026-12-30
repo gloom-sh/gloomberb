@@ -183,11 +183,27 @@ function fundNameMatch(
   if (row.former && normalizedName(row.former.name) === wanted) return { source: "former", name: row.former.name, manager };
 }
 
+/** A fund row the local directory confirms field by field, with the names it answers to. */
+function verifiedFund(row: ListingMatches["listings"][number], { index, funds }: LocalIndex) {
+  if (!("type" in row) || row.type !== "ETF") return null;
+  const fund = funds.get(row.key);
+  const listing = index.get(row.key);
+  if (!fund || !listing || row.code !== fund.code || row.exchange !== fund.exchange
+    || row.name !== fund.name || row.manager !== fund.manager
+    || ("currency" in row && row.currency !== fund.currency)) return null;
+
+  const names = [normalizedName(fund.name)];
+  if (fund.shortName && row.shortName === fund.shortName) names.push(normalizedName(fund.shortName));
+  const former = fund.former && row.former?.name === fund.former.name ? normalizedName(fund.former.name) : undefined;
+  return { names, former, choice: { listing: { ...listing }, manager: row.manager } satisfies FundAlternative };
+}
+
+/** The other funds a typed name matches, once the directory confirms that it names `target`. */
 function fundAlternatives(
   raw: string,
   matches: ListingMatches,
   target: ResolvedChineseListing,
-  { index, funds }: LocalIndex,
+  directory: LocalIndex,
 ): FundAlternative[] {
   const explicit = parseExplicitVenueQuery(raw);
   const query = fundQuery(explicit ? explicit.baseQuery + ":" + explicit.typedCode : raw);
@@ -197,21 +213,11 @@ function fundAlternatives(
   const choices = new Map<string, FundAlternative>();
   let verifiedTarget = false;
   for (const row of matches.listings) {
-    if (!("type" in row) || row.type !== "ETF" || (query.exchange && row.exchange !== query.exchange)) continue;
-    const fund = funds.get(row.key);
-    const listing = index.get(row.key);
-    if (!fund || !listing || row.code !== fund.code || row.exchange !== fund.exchange
-      || row.name !== fund.name || row.manager !== fund.manager
-      || ("currency" in row && row.currency !== fund.currency)) continue;
-
-    const names = [normalizedName(fund.name)];
-    if (fund.shortName && row.shortName === fund.shortName) names.push(normalizedName(fund.shortName));
-    if (row.key === target.key) {
-      verifiedTarget ||= names.includes(query.text)
-        || (!!fund.former && row.former?.name === fund.former.name && normalizedName(fund.former.name) === query.text);
-    } else if (names.some(name => name.includes(query.text))) {
-      choices.set(row.key, { listing: { ...listing }, manager: row.manager });
-    }
+    if (query.exchange && row.exchange !== query.exchange) continue;
+    const fund = verifiedFund(row, directory);
+    if (!fund) continue;
+    if (row.key === target.key) verifiedTarget ||= fund.names.includes(query.text) || fund.former === query.text;
+    else if (fund.names.some(name => name.includes(query.text))) choices.set(row.key, fund.choice);
   }
   return verifiedTarget ? [...choices.values()] : [];
 }

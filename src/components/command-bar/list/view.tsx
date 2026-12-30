@@ -123,8 +123,9 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   const language = useAppLanguage();
   // A note (a failed search, a count) has nothing on the right, so a narrow list gives its text that column too.
   const isNote = item.kind === "info" && item.disabled === true && !item.right && !item.current;
-  const labelWidth = isNote ? listLabelWidth + listTrailingWidth : listLabelWidth;
-  const trailingWidth = isNote ? 0 : listTrailingWidth;
+  const fullLabel = isNote || item.fullWidthLabel === true;
+  const labelWidth = fullLabel ? listLabelWidth + listTrailingWidth : listLabelWidth;
+  const trailingWidth = fullLabel ? 0 : listTrailingWidth;
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
   const badge = resolveRowBadge(item, listKind === "root" ? language : undefined);
@@ -156,6 +157,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
     [item, language, lineWidth, nativePaneChrome],
   );
   const activate = () => onRowMouseDown({
+    detail: 0,
     preventDefault() {},
     stopPropagation() {},
   }, item, globalIdx);

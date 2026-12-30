@@ -574,7 +574,7 @@ export function CommandBar({
     onNativeOccluderChange,
     resetAssist,
     rootGhostSuffix,
-    rootShortcutFeedback: fundBack ? `‹ ${t("Back")}` : rootShortcutFeedback,
+    rootShortcutFeedback: fundBack ? `${env.nativePaneChrome ? "‹" : "\u2190"} ${t("Back")}` : rootShortcutFeedback,
     routeListState,
     setActiveListQuery,
     themePickerActive,
