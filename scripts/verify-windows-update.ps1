@@ -161,7 +161,9 @@ function Open-DevToolsPort {
 
   $Path = Join-Path $AppFolder "Resources\build.json"
   $Build = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
-  $WebView2Arguments = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+  # For the whole machine: an app run as administrator, as here, is not told
+  # what the user's own hive says.
+  $WebView2Arguments = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
   New-Item -Path $WebView2Arguments -Force | Out-Null
   foreach ($Program in @("bun.exe", "launcher.exe")) {
     New-ItemProperty -Path $WebView2Arguments -Name $Program -Value "--remote-debugging-port=9222" -PropertyType String -Force | Out-Null

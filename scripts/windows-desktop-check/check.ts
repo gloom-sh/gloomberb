@@ -74,8 +74,8 @@ async function install(installer: string, dir: string): Promise<void> {
   await writeFile(versionPath, JSON.stringify({ ...version, channel: "dev", baseUrl: "" }, null, 2));
 }
 
-/** Policies WebView2 reads its extra arguments from, by the program that hosts it. */
-const WEBVIEW2_ARGUMENTS_KEY = String.raw`HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`;
+/** The policy WebView2 reads extra arguments from, by the program that hosts it. */
+const WEBVIEW2_ARGUMENTS_KEY = String.raw`Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`;
 
 /**
  * A release opens no DevTools port; the check drives the page through one,
@@ -96,8 +96,10 @@ async function enableDevtools(dir: string): Promise<void> {
     return;
   }
   for (const program of ["bun.exe", "launcher.exe"]) {
-    const result = Bun.spawnSync(["reg.exe", "add", WEBVIEW2_ARGUMENTS_KEY, "/v", program, "/t", "REG_SZ", "/d", "--remote-debugging-port=9222", "/f"]);
-    if (!result.success) throw new Error(`Could not open WebView2's DevTools port for ${program}: ${result.stderr.toString().trim()}`);
+    // An app run as administrator, as on a runner, is not told what the user's own hive says.
+    const written = ["HKLM", "HKCU"].map((hive) =>
+      Bun.spawnSync(["reg.exe", "add", `${hive}\\${WEBVIEW2_ARGUMENTS_KEY}`, "/v", program, "/t", "REG_SZ", "/d", "--remote-debugging-port=9222", "/f"]));
+    if (!written.some((result) => result.success)) throw new Error(`Could not open WebView2's DevTools port for ${program}: ${written[1]!.stderr.toString().trim()}`);
   }
   console.log("DevTools port open for the check (WebView2's arguments in the registry)");
 }
