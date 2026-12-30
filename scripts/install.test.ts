@@ -53,7 +53,7 @@ function writeStub(binDir: string, name: string, body: string) {
 }
 
 /**
- * Runs the real install script against a fake machine without network or sudo.
+ * Runs the real installer with stubbed downloads or a loopback server, without sudo.
  * Unspecified downloads fail, allowing architecture checks to stop at download.
  */
 async function runInstall(machine: FakeMachine, options: {
@@ -62,6 +62,7 @@ async function runInstall(machine: FakeMachine, options: {
   script?: string;
   redirect?: string;
   slowPrimary?: "wget" | "curl";
+  realDownloader?: "wget" | "curl";
   /** A `gloomberb` binary from before the rename, in the install folder. */
   existingInstall?: string;
   /** Puts other files in the install folder before the run. */
@@ -143,11 +144,16 @@ async function runInstall(machine: FakeMachine, options: {
     '  *) exit 22 ;;',
     'esac',
   ].join("\n");
-  writeStub(binDir, "curl", downloader);
-  writeStub(binDir, "wget", downloader);
+  if (!options.realDownloader) {
+    writeStub(binDir, "curl", downloader);
+    writeStub(binDir, "wget", downloader);
+  }
+  if (options.realDownloader === "wget" || options.slowPrimary === "wget") {
+    // Hide the host curl so the installer selects wget.
+    options.script = (options.script ?? readFileSync(installScript, "utf8")).replaceAll("command -v curl", "false");
+  }
   if (options.slowPrimary === "wget") {
-    // Hide the host curl and shorten the monitor clock, leaving the transfer running.
-    options.script = readFileSync(installScript, "utf8").replaceAll("command -v curl", "false");
+    // Shorten the monitor clock, leaving the transfer running.
     writeStub(binDir, "sleep", [
       'if [ "$1" = 30 ]; then exec /bin/sleep 30; fi',
       'for i in 1 2 3 4 5; do [ -e "$HOME/partial" ] && break; /bin/sleep 0.05; done',
@@ -165,6 +171,7 @@ async function runInstall(machine: FakeMachine, options: {
     cwd: workDir,
     env: {
       ...process.env,
+      ...(options.realDownloader ? { NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" } : {}),
       PATH: [binDir, ...(options.installDirOnPath === false ? [] : [installDir]), process.env.PATH ?? ""].join(":"),
       SHELL: options.shell ?? "/bin/sh",
       HOME: workDir,
@@ -351,9 +358,55 @@ describe("installer mirror fallback", () => {
     expect(run.downloadLog.split("\n").filter(line => line.startsWith("https://"))).toEqual([
       `${latestRelease}/${assetName}.sha256`, assetUrl, fallback, assetUrl, assetUrl + ".sha256",
     ]);
-    if (slowPrimary === "curl") expect(run.downloadLog.match(/--speed-limit/g)).toHaveLength(1);
+    if (slowPrimary === "curl") expect(run.downloadLog.match(/--speed-limit\n300000/g)).toHaveLength(1);
     expect(run.temporaryFiles).toEqual([]);
   });
+
+  for (const client of ["curl", "wget"] as const) {
+    test.skipIf(!Bun.which(client))(`${client} retries pinned GitHub after a stalled mirror and cleans up`, async () => {
+      const requests: string[] = [];
+      const latest = `/latest/download/${assetName}.sha256`;
+      const pinned = `/download/v0.21.10/${assetName}`;
+      const mirrorPath = `/mirror/v0.21.10/${assetName}`;
+      let expired = false;
+      let timer: Timer | undefined;
+      const server = Bun.serve({
+        hostname: "127.0.0.1", port: 0,
+        fetch(request) {
+          const { origin, pathname } = new URL(request.url);
+          requests.push(pathname);
+          if (pathname === latest) return Response.redirect(origin + pinned + ".sha256");
+          if (pathname === pinned + ".sha256") return new Response(digest);
+          if (pathname === pinned) return requests.length === 2 ? new Response(null, { status: 503 }) : new Response(compressed);
+          if (pathname !== mirrorPath) return new Response(null, { status: 404 });
+          // Flush the headers and a partial body. A client that waits for the
+          // server to finish must fail the test instead of hanging it.
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]));
+              timer = setTimeout(() => { expired = true; controller.close(); }, 5000);
+            },
+            cancel() { clearTimeout(timer); },
+          }));
+        },
+      });
+      try {
+        const script = readFileSync(installScript, "utf8")
+          .replace("https://github.com/$REPO/releases", server.url.origin)
+          .replace("https://downloads.gloom.sh", server.url.origin + "/mirror")
+          .replace("IDLE_SECONDS=10", "IDLE_SECONDS=1");
+        const run = await runInstall(linuxMachine, { realDownloader: client, script });
+        expect(expired).toBe(false);
+        expect(requests).toEqual([latest, pinned, mirrorPath, pinned, pinned + ".sha256"]);
+        expect(run.exitCode).toBe(0);
+        expect(run.installed).toBe(binary);
+        expect(run.temporaryFiles).toEqual([]);
+      } finally {
+        clearTimeout(timer);
+        await server.stop(true);
+      }
+    }, 10000);
+  }
 
   test.each(["missing", "mismatched"])("a mirror cannot replace a %s GitHub checksum", async kind => {
     const present = kind === "mismatched";

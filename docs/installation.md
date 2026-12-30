@@ -121,7 +121,7 @@ Everything is in `~/.gloomberb` (`%USERPROFILE%\.gloomberb` on Windows): setting
 
 It downloads the latest [GitHub release](https://github.com/gloom-sh/gloomberb/releases/latest) and checks its SHA-256 against the checksum published beside it. If they differ it installs nothing. This catches a corrupt download, not a compromised release. To check who built a file, run `gh attestation verify <file> --repo gloom-sh/gloomberb`.
 
-Both installers use the version in GitHub’s checksum redirect for the entire install. If the GitHub archive download fails or stays below 300,000 bytes per second for 10 seconds, they retry the same file at `https://downloads.gloom.sh/<tag>/<file>`. If the mirror download fails, they try GitHub once more without the minimum speed requirement. Only GitHub supplies the checksum. A missing checksum or a mismatch stops the installation.
+Both installers use the version in GitHub’s checksum redirect for the entire install. If the GitHub archive download fails or stays below 300,000 bytes per second for 10 seconds, they retry the same file at `https://downloads.gloom.sh/<tag>/<file>`. If the mirror download fails, they try GitHub once more. Both retries allow slow downloads but time out after 10 seconds without progress. Only GitHub supplies the checksum. A missing checksum or a mismatch stops the installation.
 
 The [shell script](../scripts/install.sh) needs `curl` or `wget`, `gzip`, and `sha256sum` or `shasum`. It asks for `sudo` only when a folder is not writable. `GLOOM_INSTALL_DIR` changes where the command goes, and `GLOOM_APP_DIR` where the Mac app goes. There is also a [PowerShell script](../scripts/install.ps1).
 

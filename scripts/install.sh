@@ -6,6 +6,7 @@ main() {
   RELEASES="https://github.com/$REPO/releases"
   MIRROR="https://downloads.gloom.sh"
   MIN_BYTES_PER_SECOND=300000
+  IDLE_SECONDS=10
   TAG=""
   INSTALL_DIR="${GLOOM_INSTALL_DIR:-${GLOOMBERB_INSTALL_DIR:-$HOME/.local/bin}}"
   APP_DIR="${GLOOM_APP_DIR:-${GLOOMBERB_APP_DIR:-/Applications}}"
@@ -84,13 +85,15 @@ main() {
     fi
   fi
 
+  # Allow slow transfers, but give up on a stalled body. One byte per
+  # second is curl's lowest nonzero low-speed limit.
   download_file() {
     url="$1"
     dest="$2"
     if command -v curl >/dev/null 2>&1; then
-      curl -fSL --connect-timeout 10 --progress-bar "$url" -o "$dest"
+      curl -fSL --connect-timeout 10 --speed-limit 1 --speed-time "$IDLE_SECONDS" --progress-bar "$url" -o "$dest"
     elif command -v wget >/dev/null 2>&1; then
-      wget -q --connect-timeout=10 --dns-timeout=10 --tries=1 --show-progress "$url" -O "$dest"
+      wget -q --connect-timeout=10 --dns-timeout=10 --read-timeout="$IDLE_SECONDS" --tries=1 --show-progress "$url" -O "$dest"
     else
       echo "Error: curl or wget required" >&2
       exit 1

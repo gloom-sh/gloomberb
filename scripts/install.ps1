@@ -52,30 +52,30 @@ function Install-Gloom {
     param([string]$Source, [switch]$AllowSlow)
     $Client = New-Object System.Net.Http.HttpClient
     $MinBytesPerSecond = 300000
+    $IdleTimeoutMs = 10000
     $Stream = $null
     $OutFile = [IO.File]::Create($Archive)
     try {
       $StreamTask = $Client.GetStreamAsync($Source)
       if (-not $StreamTask.Wait(10000)) { return $false }
       $Stream = $StreamTask.Result
-      if ($AllowSlow) {
-        $Stream.CopyTo($OutFile)
-        return $true
-      }
       $Buffer = New-Object byte[] 65536
       $Window = [Diagnostics.Stopwatch]::StartNew()
       $Bytes = 0
       while ($true) {
         $Read = $Stream.ReadAsync($Buffer, 0, $Buffer.Length)
         do {
-          $Remaining = [Math]::Max(0, (10000 - [int]$Window.ElapsedMilliseconds))
+          # On the mirror and final retry, each successful read resets the idle timeout.
+          $Remaining = $IdleTimeoutMs
+          if (-not $AllowSlow) { $Remaining = [Math]::Max(0, (10000 - [int]$Window.ElapsedMilliseconds)) }
           $Done = $Read.Wait($Remaining)
+          if ($AllowSlow -and -not $Done) { return $false }
           if ($Done) {
             if ($Read.Result -eq 0) { return $true }
             $OutFile.Write($Buffer, 0, $Read.Result)
             $Bytes += $Read.Result
           }
-          if (-not $Done -or $Window.ElapsedMilliseconds -ge 10000) {
+          if (-not $AllowSlow -and (-not $Done -or $Window.ElapsedMilliseconds -ge 10000)) {
             if ($Bytes -lt ($MinBytesPerSecond * 10)) { return $false }
             $Window.Restart()
             $Bytes = 0
