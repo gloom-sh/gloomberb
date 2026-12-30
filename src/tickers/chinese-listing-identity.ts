@@ -1,5 +1,6 @@
 import type { DataProvider } from "../types/data-provider";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { mainlandIndexForCode } from "./terminal-codes";
 import { sameCompanyName } from "./company-name";
 import { candidateExchange, parseExplicitVenueQuery, searchTickerCandidates } from "./search";
 import { classifyInstrumentKind } from "./search/ranking";
@@ -56,6 +57,7 @@ export interface ResolveChineseListingOptions {
   onFundAlternatives?: (choices: readonly FundAlternative[]) => void;
   onFundNameMatch?: (key: string, match: FundNameMatch) => void;
   allowCompactCounter?: boolean;
+  allowExplicitIndex?: boolean;
   dataProvider?: DataProvider;
   /** Test seam: production uses the public ticker search. */
   search?: ChineseListingSearch;
@@ -360,6 +362,20 @@ export async function resolveChineseListingIdentity(
       listings = [...index.values()].filter((entry) => entry.code === padded);
     }
     if (venue) listings = listings.filter((entry) => venue.venues.includes(entry.exchange));
+    // Check the original code, never a padded one. Bare numbers can name stocks on other markets.
+    if (options.allowExplicitIndex && baseQuery.length === 6 && venue?.venues.length === 1) {
+      const match = mainlandIndexForCode(baseQuery);
+      if (match && match.exchange === venue.venues[0]) {
+        const key = baseQuery + ":" + match.exchange;
+        if (listings.some(row => row.type !== "INDEX" || row.currency !== "CNY")) {
+          return { kind: "none", venue: venue.venueLabel, security: baseQuery };
+        }
+        return { kind: "resolved", listings: [{
+          key, code: baseQuery, exchange: match.exchange, name: match.names[0]!,
+          currency: "CNY", type: "INDEX", kind: classifyInstrumentKind("INDEX"),
+        }] };
+      }
+    }
     if (listings.length === 0) {
       return { kind: "none", ...(venue ? { venue: venue.venueLabel } : {}), security: baseQuery };
     }

@@ -272,6 +272,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     let fundAlternatives: readonly FundAlternative[] | undefined;
     const identity = await resolveChineseListingIdentity(request.securityText, {
       ...options,
+      allowExplicitIndex: !isChineseReadOnlyRequest(request) && !request.unseparated && !request.embeddedAction,
       allowCompactCounter: isChineseReadOnlyRequest(request),
       onFundAlternatives: fundMatches ? (choices) => { fundAlternatives = choices; } : undefined,
       onFundNameMatch: fundMatches ? (key, match) => fundMatches.set(key, match) : undefined,
